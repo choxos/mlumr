@@ -5,6 +5,7 @@
 [![CRAN downloads](https://cranlogs.r-pkg.org/badges/mlumr)](https://cran.r-project.org/package=mlumr)
 [![R-universe](https://choxos.r-universe.dev/mlumr/badges/version)](https://choxos.r-universe.dev/mlumr)
 [![R-CMD-check](https://github.com/choxos/mlumr/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/choxos/mlumr/actions/workflows/R-CMD-check.yaml)
+[![Codecov test coverage](https://codecov.io/gh/choxos/mlumr/graph/badge.svg)](https://app.codecov.io/gh/choxos/mlumr)
 [![pkgdown](https://github.com/choxos/mlumr/actions/workflows/pkgdown.yaml/badge.svg)](https://choxos.github.io/mlumr/)
 [![Lifecycle: maturing](https://img.shields.io/badge/lifecycle-maturing-blue.svg)](https://lifecycle.r-lib.org/articles/stages.html#maturing)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
