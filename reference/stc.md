@@ -121,7 +121,7 @@ population (`$rd` for binomial, `$md` for normal); `$estimate` is the
 link-scale contrast of the two standardized quantities. Survival STC
 contrasts the index RMST standardized to the comparator covariates with
 the RMST of an intercept-only
-[`flexsurv::flexsurvreg()`](http://chjackson.github.io/flexsurv-dev/reference/flexsurvreg.md)
+[`flexsurv::flexsurvreg()`](https://chjackson.github.io/flexsurv/reference/flexsurvreg.html)
 fit to the pseudo-IPD. The effect is not transported to the index
 population; `mlumr(model = "relaxed")` estimates comparator-specific
 covariate effects for any other target.
