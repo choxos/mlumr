@@ -889,8 +889,8 @@ real log_cond_interval_prob(int dist, real t_upper, real t_lower, real t_entry,
   if (dist <= 5) {
     real log_reach = t_lower == t_entry
                        ? 0
-                       : -exp(log_cumhaz_diff(dist, t_lower, t_entry, eta,
-                                              aux));
+                       : neg_exp_cumhaz(log_cumhaz_diff(dist, t_lower,
+                                                        t_entry, eta, aux));
     return log_reach
            + log1m_exp_neg_exp(log_cumhaz_diff(dist, t_upper, t_lower, eta,
                                                aux));

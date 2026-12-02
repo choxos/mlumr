@@ -1069,6 +1069,43 @@ test_that("an integration point whose cumulative hazard overflows leaves the gra
   }
 })
 
+test_that("an overflowing hazard between entry and an interval's start leaves the gradient finite", {
+  skip_on_cran()
+  skip_if(!cmdstan_is_usable(), "CmdStan is not usable here")
+  # Interval censoring on (2, 3] with entry at 1. The log likelihood is the
+  # log probability of surviving from entry to the interval's start, which is
+  # minus the cumulative hazard over (1, 2], plus the log probability of an
+  # event inside the interval. At the second integration point the first
+  # term's hazard is exp(712): as above, forming that exponential put NaN in
+  # the gradient of a point that carries zero weight. With shape 1 both
+  # distributions have cumulative hazard exp(b) over each unit of time, so at
+  # b = 0 the log likelihood is -1 + log(1 - exp(-1)) - log(2) and its
+  # derivative in b is -1 + 1 / (e - 1). The prior adds -b = 0.
+  for (dist in c(exponential = 1L, weibull = 2L)) {
+    code <- paste(
+      "functions {",
+      "#include include/priors_functions.stan",
+      "#include include/survival_functions.stan",
+      "}",
+      "parameters { real b; }",
+      "model {",
+      "  vector[2] gap = [0, 712]';",
+      "  vector[2] ll;",
+      paste0("  for (m in 1:2) ll[m] = surv_ll_status(", dist,
+             ", 3, 2, 1, 3, b + gap[m], 1, 1);"),
+      "  b ~ normal(0, 1);",
+      "  target += log_sum_exp(ll) - log(2);",
+      "}",
+      sep = "\n"
+    )
+    grad <- .diagnose_gradient(code,
+                               paste0("mlumr-overflow-reach-", dist),
+                               list(b = 0))
+    expect_equal(grad, -1 + 1 / (exp(1) - 1), tolerance = 1e-6,
+                 label = paste("dist", dist))
+  }
+})
+
 test_that("gamma and generalized gamma shape gradients agree with the log survival", {
   skip_on_cran()
   skip_if(!cmdstan_is_usable(), "CmdStan is not usable here")

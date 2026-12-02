@@ -769,7 +769,7 @@ static constexpr std::array<const char*, 847> locations_array__ =
   " (in 'mlumr_survival_spfa', line 911, column 51 to line 936, column 1)",
   " (in 'mlumr_survival_spfa', line 955, column 26 to column 53)",
   " (in 'mlumr_survival_spfa', line 955, column 2 to column 53)",
-  " (in 'mlumr_survival_spfa', line 957, column 4 to line 960, column 52)",
+  " (in 'mlumr_survival_spfa', line 957, column 4 to line 960, column 76)",
   " (in 'mlumr_survival_spfa', line 961, column 4 to line 963, column 53)",
   " (in 'mlumr_survival_spfa', line 956, column 17 to line 964, column 3)",
   " (in 'mlumr_survival_spfa', line 956, column 2 to line 964, column 3)",
@@ -3604,9 +3604,10 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
       current_statement__ = 755;
       log_reach = (stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
-                                                                0) : -(
-        stan::math::exp(
-          log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__))));
+                                                                0) : 
+        neg_exp_cumhaz(
+          log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__),
+          pstream__));
       current_statement__ = 756;
       return (log_reach +
              log1m_exp_neg_exp(

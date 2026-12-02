@@ -25,8 +25,10 @@
   below the tail the derivatives of Stan's `gamma_p()` and `gamma_q()` were
   off by up to 1 percent for the gamma and by far more for the generalized
   gamma at large shapes, where they could also be `NaN`. Both now agree with
-  finite differences. Log likelihood values change only in their last
-  digits; NUTS was already sampling the correct posterior, less efficiently.
+  finite differences; below the tail that covers shapes up to 500, and larger
+  shapes still use Stan's functions there. Log likelihood values change only
+  in their last digits; NUTS was already sampling the correct posterior, less
+  efficiently.
 * Documentation: `citation("mlumr")` gives standard references for the ML-UMR
   methodology, the software with its Zenodo DOI, and the two conference
   abstracts, each with a BibTeX key for use in manuscripts.

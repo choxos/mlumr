@@ -834,7 +834,7 @@ static constexpr std::array<const char*, 969> locations_array__ =
   " (in 'mlumr_survival_mspline_relaxed', line 904, column 51 to line 929, column 1)",
   " (in 'mlumr_survival_mspline_relaxed', line 948, column 26 to column 53)",
   " (in 'mlumr_survival_mspline_relaxed', line 948, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline_relaxed', line 950, column 4 to line 953, column 52)",
+  " (in 'mlumr_survival_mspline_relaxed', line 950, column 4 to line 953, column 76)",
   " (in 'mlumr_survival_mspline_relaxed', line 954, column 4 to line 956, column 53)",
   " (in 'mlumr_survival_mspline_relaxed', line 949, column 17 to line 957, column 3)",
   " (in 'mlumr_survival_mspline_relaxed', line 949, column 2 to line 957, column 3)",
@@ -3790,9 +3790,10 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
       current_statement__ = 820;
       log_reach = (stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
-                                                                0) : -(
-        stan::math::exp(
-          log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__))));
+                                                                0) : 
+        neg_exp_cumhaz(
+          log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__),
+          pstream__));
       current_statement__ = 821;
       return (log_reach +
              log1m_exp_neg_exp(
