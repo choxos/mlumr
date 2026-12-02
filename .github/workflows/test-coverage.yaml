@@ -82,7 +82,7 @@ jobs:
         with:
           # A pull request from a fork has no access to the token, so a failed
           # upload fails the job only where the token exists.
-          fail_ci_if_error: ${{ github.event_name != 'pull_request' || secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' || secrets.CODECOV_TOKEN != '' }}
           files: ./cobertura.xml
           plugins: noop
           disable_search: true
