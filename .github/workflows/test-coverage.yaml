@@ -1,0 +1,103 @@
+# Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
+name: test-coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'pre-release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the push before it.
+concurrency:
+  group: test-coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # The Stan-sampling tests are skip_on_cran(); without them the figure
+      # would leave out everything that needs a fit.
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::covr
+            any::xml2
+            any::testthat
+            stan-dev/cmdstanr
+          needs: coverage
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      - name: Test coverage
+        run: |
+          # R code only. covr's default flags compile the ten Stan models
+          # with -O0 --coverage, which makes every sampling test many times
+          # slower and reports on generated C++.
+          options(
+            covr.flags = c(CXXFLAGS = "", LDFLAGS = ""),
+            covr.gcov = ""
+          )
+          # The suite runs through `code` rather than `type = "tests"`: the
+          # test process is started with --vanilla, and the engine option has
+          # to be set inside it. cmdstanr is the engine the full-test-suite
+          # job in R-CMD-check.yaml uses.
+          cov <- covr::package_coverage(
+            type = "none",
+            quiet = FALSE,
+            clean = FALSE,
+            install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package"),
+            code = c(
+              'options(mlumr.stan_engine = "cmdstanr")',
+              'testthat::test_dir("tests/testthat", package = "mlumr",',
+              '                   load_package = "installed", reporter = "summary",',
+              '                   stop_on_failure = TRUE)'
+            )
+          )
+          print(cov)
+          covr::to_cobertura(cov)
+        shell: Rscript {0}
+
+      - uses: codecov/codecov-action@v5
+        with:
+          # A pull request from a fork has no access to the token, so a failed
+          # upload fails the job only where the token exists.
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' || secrets.CODECOV_TOKEN != '' }}
+          files: ./cobertura.xml
+          plugins: noop
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Show the test output
+        if: always()
+        run: |
+          ## --------------------------------------------------------------------
+          find '${{ runner.temp }}/package' -name '*-commands.Rout*' -exec cat '{}' \; || true
+        shell: bash
+
+      - name: Upload the test output on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-test-failures
+          path: ${{ runner.temp }}/package
