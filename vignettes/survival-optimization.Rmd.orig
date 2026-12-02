@@ -604,6 +604,8 @@ stopifnot(
   as.numeric(by_int[["16"]]) > as.numeric(by_int[["256"]]),
   # The 0.2.0 models and the computation without reuse differ by under 1%.
   abs(longer(old_off[["lo"]])) < 1, abs(longer(old_off[["hi"]])) < 1,
+  # Single workloads fall on both sides of that average.
+  any(per_workload$lr_old_off > 0), any(per_workload$lr_old_off < 0),
   # In both scenarios the savings per leapfrog step and in elapsed time
   # exclude zero.
   per_scenario["weibull_n500", "step_lo"] > 0,
