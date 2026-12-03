@@ -618,8 +618,8 @@ structural and diagnostic, not a numerical calibration.
 ## References
 
 Chandler, C., and K. J. Ishak. 2026. *Anchors Away: Navigating
-Unanchored Indirect Comparisons with Multilevel Unanchored
-Meta-Regression (ML-UMR)*. Preprint.
+Single-Arm Indirect Comparisons with Multilevel Unanchored
+Meta-Regression (ML-UMR-SA)*. Preprint.
 <https://doi.org/10.48550/arXiv.2606.20341>.
 
 Chandler, Conor, and K. Jack Ishak. 2026. *Reframing Population-Adjusted

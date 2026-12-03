@@ -37,6 +37,7 @@ mlumr(
   verbose = TRUE,
   prior_beta_comparator = NULL,
   prior_aux2 = NULL,
+  optimization = TRUE,
   ...
 )
 ```
@@ -256,6 +257,31 @@ mlumr(
   For `distribution = "gengamma"` only: prior for the second auxiliary
   parameter. `NULL` (the default) reuses `prior_aux`. Supplying it for
   any other distribution warns and has no effect.
+
+- optimization:
+
+  Logical (default `TRUE`). Whether to apply mlumr's computational
+  optimizations, which change how the log density is evaluated but not
+  the model or its posterior. This is unrelated to Stan's optimizer
+  ([`rstan::optimizing()`](https://mc-stan.org/rstan/reference/stanmodel-method-optimizing.html));
+  the model is always sampled. It currently affects
+  `family = "survival"` only: with `TRUE`, each comparator arm's linear
+  predictor at the integration points is computed once per evaluation of
+  the log density and reused for every pseudo-individual in the arm,
+  instead of being recomputed for each of them. The two settings build
+  different automatic-differentiation graphs, so floating-point sums are
+  accumulated in a different order and the gradient can differ in its
+  last digits; under one seed the draws can therefore separate, often
+  already during warmup, while agreeing in distribution. `FALSE` repeats
+  the order of computation of releases before 0.2.1, for benchmarking.
+  It reproduces an earlier fit (which also requires the same Stan
+  version, compiler, and seed) for the Weibull, exponential, Gompertz,
+  log-normal, log-logistic and M-spline baselines away from overflowing
+  cumulative hazards; 0.2.1 changed the gamma and generalized gamma
+  computations to correct their gradients. Ignored for the other
+  families. See
+  [`vignette("survival-optimization", package = "mlumr")`](https://choxos.github.io/mlumr/articles/survival-optimization.md)
+  for a simulation study of the computation time saved.
 
 - ...:
 

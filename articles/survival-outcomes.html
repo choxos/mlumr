@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -55,6 +55,7 @@
     <li><a class="dropdown-item" href="../articles/fitting-and-diagnostics.html">Fitting, priors, and diagnostics</a></li>
     <li><a class="dropdown-item" href="../articles/choosing-a-method.html">Choosing a method for single-arm indirect comparisons</a></li>
     <li><a class="dropdown-item" href="../articles/subgroup-identification.html">Aggregate subgroup information for the relaxed model</a></li>
+    <li><a class="dropdown-item" href="../articles/survival-optimization.html">Survival fits with and without optimization</a></li>
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
@@ -103,12 +104,14 @@
 myeloma (NDMM) data bundled with mlumr (<code>ndmm_ipd</code> /
 <code>ndmm_agd</code> / <code>ndmm_agd_covs</code>, copied from the
 GPL-3 <code>multinma</code> package <span class="citation">(<a href="#ref-multinma">Phillippo 2024</a>)</span>); these are the same
-datasets used in multinma’s survival ML-NMR example <span class="citation">(<a href="#ref-Phillippo2025surv">Phillippo et al.
-2025</a>)</span>. It is the unanchored analogue of that analysis <span class="citation">(<a href="#ref-ChandlerIshak2026">C. Chandler and Ishak
-2026</a>)</span>. See <code><a href="../articles/data-preparation.html">vignette("data-preparation")</a></code> for the
-integration machinery, <code><a href="../articles/fitting-and-diagnostics.html">vignette("fitting-and-diagnostics")</a></code>
-for sampler/prior detail, and <code><a href="../articles/choosing-a-method.html">vignette("choosing-a-method")</a></code>
-to choose between methods.</p>
+datasets used in multinma’s survival ML-NMR example <span class="citation">(<a href="#ref-Phillippo2025surv">Phillippo, Dias, et
+al. 2026</a>)</span>. It is the unanchored analogue of that analysis
+<span class="citation">(<a href="#ref-ChandlerIshak2026">C. Chandler and
+Ishak 2026</a>)</span>. See <code><a href="../articles/data-preparation.html">vignette("data-preparation")</a></code>
+for the integration machinery,
+<code><a href="../articles/fitting-and-diagnostics.html">vignette("fitting-and-diagnostics")</a></code> for sampler/prior
+detail, and <code><a href="../articles/choosing-a-method.html">vignette("choosing-a-method")</a></code> to choose between
+methods.</p>
 <blockquote>
 <p><strong>About these data.</strong> <code>ndmm_ipd</code> /
 <code>ndmm_agd</code> / <code>ndmm_agd_covs</code> are copied
@@ -240,9 +243,9 @@ shapes (use an <code>"mspline"</code> baseline for a hazard shape
 outside that family).</p>
 <p>The flexible baselines estimate the baseline-hazard shape from the
 data using a normalized M-spline (the piecewise exponential is the
-degree-0 case) with a random-walk smoothing prior <span class="citation">(<a href="#ref-Phillippo2026mspline">Phillippo et al.
-2026</a>)</span>. Knots are placed by <code><a href="../reference/make_knots.html">make_knots()</a></code> (control
-with <code>n_knots</code>).</p>
+degree-0 case) with a random-walk smoothing prior <span class="citation">(<a href="#ref-Phillippo2026mspline">Phillippo, Sadek,
+et al. 2026</a>)</span>. Knots are placed by <code><a href="../reference/make_knots.html">make_knots()</a></code>
+(control with <code>n_knots</code>).</p>
 </div>
 <div class="section level2">
 <h2 id="censoring">Censoring<a class="anchor" aria-label="anchor" href="#censoring"></a>
@@ -1513,11 +1516,11 @@ Meta-Analysis.”</span> <em>Research Synthesis Methods</em> 10 (4):
 546–68. <a href="https://doi.org/10.1002/jrsm.1372" class="external-link">https://doi.org/10.1002/jrsm.1372</a>.
 </div>
 <div id="ref-Phillippo2025surv" class="csl-entry">
-Phillippo, D. M., S. Dias, A. E. Ades, and N. J. Welton. 2025.
+Phillippo, D. M., S. Dias, A. E. Ades, and N. J. Welton. 2026.
 <span>“Multilevel Network Meta-Regression for General Likelihoods:
 Synthesis of Individual and Aggregate Data with Applications to Survival
 Analysis.”</span> <em>Journal of the Royal Statistical Society Series A:
-Statistics in Society</em>, ahead of print. <a href="https://doi.org/10.1093/jrsssa/qnaf169" class="external-link">https://doi.org/10.1093/jrsssa/qnaf169</a>.
+Statistics in Society</em> 189 (3): 1856–75. <a href="https://doi.org/10.1093/jrsssa/qnaf169" class="external-link">https://doi.org/10.1093/jrsssa/qnaf169</a>.
 </div>
 <div id="ref-Phillippo2026mspline" class="csl-entry">
 Phillippo, D. M., A. Sadek, H. Pedder, and N. J. Welton. 2026.

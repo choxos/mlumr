@@ -31,7 +31,7 @@
 
     <a class="navbar-brand me-2" href="index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -58,6 +58,7 @@
     <li><a class="dropdown-item" href="articles/fitting-and-diagnostics.html">Fitting, priors, and diagnostics</a></li>
     <li><a class="dropdown-item" href="articles/choosing-a-method.html">Choosing a method for single-arm indirect comparisons</a></li>
     <li><a class="dropdown-item" href="articles/subgroup-identification.html">Aggregate subgroup information for the relaxed model</a></li>
+    <li><a class="dropdown-item" href="articles/survival-optimization.html">Survival fits with and without optimization</a></li>
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="news/index.html">Changelog</a></li>
@@ -507,13 +508,13 @@
 </h2>
 <p>mlumr implements multilevel unanchored meta-regression (ML-UMR):</p>
 <blockquote>
-<p>Chandler, C. &amp; Ishak, J. (2026). “Anchors Away: Navigating Unanchored Indirect Comparisons with Multilevel Unanchored Meta-Regression (ML-UMR).” Preprint, arXiv:2606.20341 [stat.ME]. <a href="https://doi.org/10.48550/arXiv.2606.20341" class="external-link">doi:10.48550/arXiv.2606.20341</a></p>
+<p>Chandler, C. &amp; Ishak, K. J. (2026). “Anchors Away: Navigating Single-Arm Indirect Comparisons with Multilevel Unanchored Meta-Regression (ML-UMR-SA).” arXiv preprint arXiv:2606.20341 [stat.ME]. <a href="https://doi.org/10.48550/arXiv.2606.20341" class="external-link">doi:10.48550/arXiv.2606.20341</a></p>
 </blockquote>
 <blockquote>
-<p>Chandler, C. &amp; Ishak, J. (2025). “Anchors Away: Navigating Unanchored Indirect Comparisons With Multilevel Unanchored Meta-Regression (ML-UMR).” ISPOR Europe 2025, MSR28. <em>Value in Health</em>, 28, S498. <a href="https://www.valueinhealthjournal.com/article/S1098-3015(25)05944-3/abstract" class="external-link uri">https://www.valueinhealthjournal.com/article/S1098-3015(25)05944-3/abstract</a></p>
+<p>Chandler, C. &amp; Ishak, J. (2025). “Anchors Away: Navigating Unanchored Indirect Comparisons With Multilevel Unanchored Meta-Regression (ML-UMR).” <em>Value in Health</em>, 28(12), S498. Conference abstract MSR28, ISPOR Europe 2025. <a href="https://doi.org/10.1016/j.jval.2025.09.3319" class="external-link">doi:10.1016/j.jval.2025.09.3319</a></p>
 </blockquote>
 <blockquote>
-<p>Chandler, C. &amp; Ishak, J. (2026). “Surviving Unanchored Indirect Comparisons: An Extension of Multilevel Unanchored Meta-Regression (ML-UMR) for Survival Analyses.” ISPOR 2026, MSR131. <em>Value in Health</em>, 29(S6). <a href="https://www.ispor.org/heor-resources/presentations-database/presentation-cti/ispor-2026/poster-session-3-3/surviving-unanchored-indirect-comparisons-an-extension-of-multilevel-unanchored-meta-regression-ml-umr-for-survival-analyses" class="external-link uri">https://www.ispor.org/heor-resources/presentations-database/presentation-cti/ispor-2026/poster-session-3-3/surviving-unanchored-indirect-comparisons-an-extension-of-multilevel-unanchored-meta-regression-ml-umr-for-survival-analyses</a></p>
+<p>Chandler, C. &amp; Ishak, J. (2026). “Surviving Unanchored Indirect Comparisons: An Extension of Multilevel Unanchored Meta-Regression (ML-UMR) for Survival Analyses.” <em>Value in Health</em>, 29(6), S324. Conference abstract MSR131, ISPOR 2026. <a href="https://doi.org/10.1016/j.jval.2026.03.1630" class="external-link">doi:10.1016/j.jval.2026.03.1630</a></p>
 </blockquote>
 <p>ML-UMR is an adaptation of multilevel network meta-regression (ML-NMR) to the single-arm, fully unanchored case, where no common comparator arm links the two studies:</p>
 <blockquote>
@@ -525,7 +526,7 @@
 </h2>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/citation.html" class="external-link">citation</a></span><span class="op">(</span><span class="st">"mlumr"</span><span class="op">)</span></span></code></pre></div>
-<p>Each release is archived on <a href="https://zenodo.org/" class="external-link">Zenodo</a> with a citable DOI (the DOI badge above appears after the first release). The repository ships machine-readable citation and software metadata for FAIR harvesters:</p>
+<p>Each release is archived on <a href="https://zenodo.org/" class="external-link">Zenodo</a>; the concept DOI <a href="https://doi.org/10.5281/zenodo.23341927" class="external-link">10.5281/zenodo.23341927</a> resolves to the latest release. The repository ships machine-readable citation and software metadata for FAIR harvesters:</p>
 <ul>
 <li>
 <a href="CITATION.cff"><code>CITATION.cff</code></a>: Citation File Format (GitHub “Cite this repository”, Zenodo).</li>
@@ -554,6 +555,7 @@
 <h2 id="acknowledgments">Acknowledgments<a class="anchor" aria-label="anchor" href="#acknowledgments"></a>
 </h2>
 <p>mlumr is an adaptation of the GPL-3 licensed <a href="https://github.com/dmphillippo/multinma" class="external-link"><code>multinma</code></a> package, reusing its Sobol quasi-Monte Carlo and Gaussian-copula integration machinery and adding Stan likelihoods for the unanchored two-treatment problem.</p>
+<p>The survival models’ reuse of each comparator arm’s linear predictor across its pseudo-individuals was suggested by <a href="https://github.com/timdisher" class="external-link">Tim Disher</a> (Sandpiper Analytics).</p>
 <p>Portions of the package code, documentation, and Stan models were drafted and reviewed with the assistance of large language models: Anthropic’s Claude Opus 4.6, 4.7, and 5 (via <a href="https://www.anthropic.com/claude-code" class="external-link">Claude Code</a>) and OpenAI’s ChatGPT 5.4, 5.5, and 5.6 Sol (via <a href="https://openai.com/codex/" class="external-link">Codex</a>). All methodological choices, design decisions, and the final review and validation were performed by the named authors, who take responsibility for the package’s contents.</p>
 </div>
 <div class="section level2">

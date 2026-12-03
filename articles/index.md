@@ -27,3 +27,5 @@
   naive](https://choxos.github.io/mlumr/articles/choosing-a-method.md):
 - [Aggregate subgroup information for the relaxed
   model](https://choxos.github.io/mlumr/articles/subgroup-identification.md):
+- [Survival fits with and without
+  optimization](https://choxos.github.io/mlumr/articles/survival-optimization.md):

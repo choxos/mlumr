@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,7 @@
     <li><a class="dropdown-item" href="../articles/fitting-and-diagnostics.html">Fitting, priors, and diagnostics</a></li>
     <li><a class="dropdown-item" href="../articles/choosing-a-method.html">Choosing a method for single-arm indirect comparisons</a></li>
     <li><a class="dropdown-item" href="../articles/subgroup-identification.html">Aggregate subgroup information for the relaxed model</a></li>
+    <li><a class="dropdown-item" href="../articles/survival-optimization.html">Survival fits with and without optimization</a></li>
   </ul></li>
 <li class="active nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
@@ -54,6 +55,15 @@
       <small>Source: <a href="https://github.com/choxos/mlumr/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.2.1" id="mlumr-021">mlumr 0.2.1<a class="anchor" aria-label="anchor" href="#mlumr-021"></a></h2>
+<ul><li>Improvement: The four survival models compute each comparator arm’s linear predictor once per parameter evaluation instead of once per pseudo-individual. The statistical model and every pointwise log-likelihood are unchanged. Suggested by Tim Disher (<a href="https://github.com/timdisher" class="external-link">@timdisher</a>).</li>
+<li>Feature: New <code><a href="../reference/mlumr.html">mlumr()</a></code> argument <code>optimization</code> (default <code>TRUE</code>). <code>FALSE</code> disables the optimization above and repeats the order of computation of earlier releases, for benchmarking. It reproduces an earlier fit exactly only for distributions the two likelihood fixes below leave unchanged. <code><a href="../reference/prior_sensitivity.html">prior_sensitivity()</a></code> refits with the setting of the fit, and with <code>FALSE</code> for a fit made with an earlier release. The new article “Survival fits with and without optimization” reports a simulation study comparing the computation time of the two.</li>
+<li>Fix: A survival likelihood with a finite value could have a non-finite gradient. When one integration point’s cumulative hazard exceeded the double range (a linear predictor above about 710 for the exponential, Weibull, Gompertz and M-spline baselines), its zero-weight term still produced <code>NaN</code> in the gradient, and the sampler treated the step as divergent. The log survival is now <code>-Inf</code> there without forming the overflowing exponential.</li>
+<li>Fix: Gradients of the gamma and generalized gamma likelihoods with respect to the shape were inexact. The continued fraction for the upper tail stopped one term after its value terminated at a whole-number shape, and below the tail the derivatives of Stan’s <code>gamma_p()</code> and <code>gamma_q()</code> were off by up to 1 percent for the gamma and by far more for the generalized gamma at large shapes, where they could also be <code>NaN</code>. Both now agree with finite differences; below the tail that covers shapes up to 500, and larger shapes still use Stan’s functions there. Log likelihood values change only in their last digits; NUTS was already sampling the correct posterior, less efficiently.</li>
+<li>Fix: <code><a href="../reference/prior_sensitivity.html">prior_sensitivity()</a></code> stops with an error when a refit has no draws for one of the two marginal effects, for example after <code>pars</code> and <code>include = FALSE</code> reached an rstan refit through <code>...</code>. It used to return a table that silently omitted that population.</li>
+<li>Documentation: <code>citation("mlumr")</code> gives standard references for the ML-UMR methodology, the software with its Zenodo DOI, and the two conference abstracts, each with a BibTeX key for use in manuscripts.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.0" id="mlumr-020">mlumr 0.2.0<a class="anchor" aria-label="anchor" href="#mlumr-020"></a></h2><p class="text-muted">CRAN release: 2026-10-13</p>
 <div class="section level3">

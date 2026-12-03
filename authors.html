@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,7 @@
     <li><a class="dropdown-item" href="articles/fitting-and-diagnostics.html">Fitting, priors, and diagnostics</a></li>
     <li><a class="dropdown-item" href="articles/choosing-a-method.html">Choosing a method for single-arm indirect comparisons</a></li>
     <li><a class="dropdown-item" href="articles/subgroup-identification.html">Aggregate subgroup information for the relaxed model</a></li>
+    <li><a class="dropdown-item" href="articles/survival-optimization.html">Survival fits with and without optimization</a></li>
   </ul></li>
 <li class="nav-item"><a class="nav-link" href="news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
@@ -70,87 +71,92 @@
       <h2 id="citation">Citation</h2>
       <p><small class="dont-index">Source: <a href="https://github.com/choxos/mlumr/blob/main/inst/CITATION" class="external-link"><code>inst/CITATION</code></a></small></p>
 
-      <p>Chandler C, Ishak J (2026).
-“Anchors Away: Navigating Unanchored Indirect Comparisons with Multilevel Unanchored Meta-Regression (ML-UMR).”
+      <p>Chandler C, Ishak KJ (2026).
+“Anchors Away: Navigating Single-Arm Indirect Comparisons with Multilevel Unanchored Meta-Regression (ML-UMR-SA).”
 <a href="https://doi.org/10.48550/arXiv.2606.20341" class="external-link">doi:10.48550/arXiv.2606.20341</a>.
-Preprint, arXiv:2606.20341 [stat.ME], <a href="https://arxiv.org/abs/2606.20341" class="external-link">https://arxiv.org/abs/2606.20341</a>.
+arXiv preprint arXiv:2606.20341 [stat.ME].
 </p>
-      <pre>@Misc{,
-  title = {Anchors Away: Navigating Unanchored Indirect Comparisons with Multilevel Unanchored Meta-Regression (ML-UMR)},
-  author = {Conor Chandler and Jack Ishak},
+      <pre>@Misc{chandler2026mlumr,
+  title = {Anchors Away: Navigating Single-Arm Indirect Comparisons with Multilevel Unanchored Meta-Regression ({ML-UMR-SA})},
+  author = {Conor Chandler and K. Jack Ishak},
   year = {2026},
+  note = {arXiv preprint arXiv:2606.20341 [stat.ME]},
   doi = {10.48550/arXiv.2606.20341},
-  url = {https://arxiv.org/abs/2606.20341},
-  note = {Preprint, arXiv:2606.20341 [stat.ME]},
 }</pre>
       <p>Sofi-Mahmudi A, Chandler C (2026).
 <em>mlumr: Multilevel Unanchored Meta-Regression for Indirect Treatment Comparisons</em>.
-R package version 0.2.0. An adaptation of the ML-NMR methodology to the unanchored case; built on conventions established by the 'multinma' package (Phillippo et al., GPL-3)., <a href="https://github.com/choxos/mlumr" class="external-link">https://github.com/choxos/mlumr</a>.
+<a href="https://doi.org/10.5281/zenodo.23341927" class="external-link">doi:10.5281/zenodo.23341927</a>.
+R package version 0.2.1, <a href="https://CRAN.R-project.org/package=mlumr" class="external-link">https://CRAN.R-project.org/package=mlumr</a>.
 </p>
-      <pre>@Manual{,
-  title = {mlumr: Multilevel Unanchored Meta-Regression for Indirect Treatment Comparisons},
+      <pre>@Manual{sofimahmudi2026mlumr,
+  title = {{mlumr}: Multilevel Unanchored Meta-Regression for Indirect Treatment Comparisons},
   author = {Ahmad Sofi-Mahmudi and Conor Chandler},
   year = {2026},
-  note = {R package version 0.2.0. An adaptation of the ML-NMR methodology to the unanchored case; built on conventions established by the 'multinma' package (Phillippo et al., GPL-3).},
-  url = {https://github.com/choxos/mlumr},
-}</pre>
-      <p>Phillippo D (2020).
-<em>multinma: Bayesian Network Meta-Analysis of Individual and Aggregate Data</em>.
-<a href="https://doi.org/10.5281/zenodo.3904454" class="external-link">doi:10.5281/zenodo.3904454</a>.
-R package, GPL-3. The ML-NMR reference implementation that mlumr adapts to the unanchored case., <a href="https://dmphillippo.github.io/multinma/" class="external-link">https://dmphillippo.github.io/multinma/</a>.
-</p>
-      <pre>@Manual{,
-  title = {multinma: Bayesian Network Meta-Analysis of Individual and Aggregate Data},
-  author = {David M. Phillippo},
-  year = {2020},
-  note = {R package, GPL-3. The ML-NMR reference implementation that mlumr adapts to the unanchored case.},
-  url = {https://dmphillippo.github.io/multinma/},
-  doi = {10.5281/zenodo.3904454},
+  note = {R package version 0.2.1},
+  doi = {10.5281/zenodo.23341927},
+  url = {https://CRAN.R-project.org/package=mlumr},
 }</pre>
       <p>Chandler C, Ishak J (2025).
 “Anchors Away: Navigating Unanchored Indirect Comparisons With Multilevel Unanchored Meta-Regression (ML-UMR).”
-<em>Value in Health</em>, <b>28</b>, S498.
-ISPOR Europe 2025 poster, MSR28, <a href="https://www.valueinhealthjournal.com/article/S1098-3015(25)05944-3/abstract" class="external-link">https://www.valueinhealthjournal.com/article/S1098-3015(25)05944-3/abstract</a>.
+<em>Value in Health</em>, <b>28</b>(12), S498.
+<a href="https://doi.org/10.1016/j.jval.2025.09.3319" class="external-link">doi:10.1016/j.jval.2025.09.3319</a>.
+Conference abstract MSR28, ISPOR Europe 2025.
 </p>
-      <pre>@Article{,
-  title = {Anchors Away: Navigating Unanchored Indirect Comparisons With Multilevel Unanchored Meta-Regression (ML-UMR)},
+      <pre>@Article{chandler2025msr28,
+  title = {Anchors Away: Navigating Unanchored Indirect Comparisons With Multilevel Unanchored Meta-Regression ({ML-UMR})},
   author = {Conor Chandler and Jack Ishak},
   journal = {Value in Health},
   year = {2025},
   volume = {28},
+  number = {12},
   pages = {S498},
-  note = {ISPOR Europe 2025 poster, MSR28},
-  url = {https://www.valueinhealthjournal.com/article/S1098-3015(25)05944-3/abstract},
+  doi = {10.1016/j.jval.2025.09.3319},
+  note = {Conference abstract MSR28, ISPOR Europe 2025},
 }</pre>
       <p>Chandler C, Ishak J (2026).
 “Surviving Unanchored Indirect Comparisons: An Extension of Multilevel Unanchored Meta-Regression (ML-UMR) for Survival Analyses.”
-<em>Value in Health</em>, <b>29</b>(S6).
-ISPOR 2026 poster, MSR131, <a href="https://www.ispor.org/heor-resources/presentations-database/presentation-cti/ispor-2026/poster-session-3-3/surviving-unanchored-indirect-comparisons-an-extension-of-multilevel-unanchored-meta-regression-ml-umr-for-survival-analyses" class="external-link">https://www.ispor.org/heor-resources/presentations-database/presentation-cti/ispor-2026/poster-session-3-3/surviving-unanchored-indirect-comparisons-an-extension-of-multilevel-unanchored-meta-regression-ml-umr-for-survival-analyses</a>.
+<em>Value in Health</em>, <b>29</b>(6), S324.
+<a href="https://doi.org/10.1016/j.jval.2026.03.1630" class="external-link">doi:10.1016/j.jval.2026.03.1630</a>.
+Conference abstract MSR131, ISPOR 2026.
 </p>
-      <pre>@Article{,
-  title = {Surviving Unanchored Indirect Comparisons: An Extension of Multilevel Unanchored Meta-Regression (ML-UMR) for Survival Analyses},
+      <pre>@Article{chandler2026msr131,
+  title = {Surviving Unanchored Indirect Comparisons: An Extension of Multilevel Unanchored Meta-Regression ({ML-UMR}) for Survival Analyses},
   author = {Conor Chandler and Jack Ishak},
   journal = {Value in Health},
   year = {2026},
   volume = {29},
-  number = {S6},
-  note = {ISPOR 2026 poster, MSR131},
-  url = {https://www.ispor.org/heor-resources/presentations-database/presentation-cti/ispor-2026/poster-session-3-3/surviving-unanchored-indirect-comparisons-an-extension-of-multilevel-unanchored-meta-regression-ml-umr-for-survival-analyses},
+  number = {6},
+  pages = {S324},
+  doi = {10.1016/j.jval.2026.03.1630},
+  note = {Conference abstract MSR131, ISPOR 2026},
 }</pre>
-      <p>Phillippo D, Dias S, Ades A, Belger M, Brnabic A, Schacht A, Saure D, Kadziola Z, Welton N (2020).
-“Multilevel Network Meta-Regression for population-adjusted treatment comparisons.”
-<em>Journal of the Royal Statistical Society: Series A</em>, <b>183</b>(3), 1189–1210.
+      <p>Phillippo DM, Dias S, Ades AE, Belger M, Brnabic A, Schacht A, Saure D, Kadziola Z, Welton NJ (2020).
+“Multilevel Network Meta-Regression for Population-Adjusted Treatment Comparisons.”
+<em>Journal of the Royal Statistical Society: Series A (Statistics in Society)</em>, <b>183</b>(3), 1189–1210.
 <a href="https://doi.org/10.1111/rssa.12579" class="external-link">doi:10.1111/rssa.12579</a>.
 </p>
-      <pre>@Article{,
-  title = {Multilevel Network Meta-Regression for population-adjusted treatment comparisons},
+      <pre>@Article{phillippo2020mlnmr,
+  title = {Multilevel Network Meta-Regression for Population-Adjusted Treatment Comparisons},
   author = {David M. Phillippo and Sofia Dias and A. E. Ades and Mark Belger and Alan Brnabic and Alexander Schacht and Daniel Saure and Zbigniew Kadziola and Nicky J. Welton},
-  journal = {Journal of the Royal Statistical Society: Series A},
+  journal = {Journal of the Royal Statistical Society: Series A (Statistics in Society)},
   year = {2020},
   volume = {183},
   number = {3},
   pages = {1189--1210},
   doi = {10.1111/rssa.12579},
+}</pre>
+      <p>Phillippo DM (2020).
+<em>multinma: Bayesian Network Meta-Analysis of Individual and Aggregate Data</em>.
+<a href="https://doi.org/10.5281/zenodo.3904454" class="external-link">doi:10.5281/zenodo.3904454</a>.
+R package, <a href="https://CRAN.R-project.org/package=multinma" class="external-link">https://CRAN.R-project.org/package=multinma</a>.
+</p>
+      <pre>@Manual{phillippo2020multinma,
+  title = {{multinma}: Bayesian Network Meta-Analysis of Individual and Aggregate Data},
+  author = {David M. Phillippo},
+  year = {2020},
+  note = {R package},
+  doi = {10.5281/zenodo.3904454},
+  url = {https://CRAN.R-project.org/package=multinma},
 }</pre>
     </div>
 

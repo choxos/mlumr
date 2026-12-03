@@ -15,7 +15,7 @@ judging how much of the posterior is driven by the data versus the prior."><meta
 
     <a class="navbar-brand me-2" href="../index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -40,6 +40,7 @@ judging how much of the posterior is driven by the data versus the prior."><meta
     <li><a class="dropdown-item" href="../articles/fitting-and-diagnostics.html">Fitting, priors, and diagnostics</a></li>
     <li><a class="dropdown-item" href="../articles/choosing-a-method.html">Choosing a method for single-arm indirect comparisons</a></li>
     <li><a class="dropdown-item" href="../articles/subgroup-identification.html">Aggregate subgroup information for the relaxed model</a></li>
+    <li><a class="dropdown-item" href="../articles/survival-optimization.html">Survival fits with and without optimization</a></li>
   </ul></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
@@ -145,6 +146,10 @@ and replayed, so a refit reproduces the original parameterization instead of
 reverting to the defaults. A fit made with <code>center = FALSE</code> or <code>qr = TRUE</code> is
 a different parameterization, and replaying the defaults would vary the model
 as well as the prior.</p>
+<p>For a survival fit the <code>optimization</code> setting is replayed in the same way and
+cannot be overridden through <code>...</code>. A fit made before mlumr 0.2.1 records no
+setting; it was computed without predictor reuse, so its refits use
+<code>optimization = FALSE</code>, which repeats that computation and is slower.</p>
 <p>Only the scale of <code>prior_beta</code> is varied; its family and mean, and every
 other prior and setting, come from the original fit. Each scale is applied
 to every coefficient, so the sweep reflects one level of prior

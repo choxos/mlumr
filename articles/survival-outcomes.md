@@ -12,8 +12,8 @@ comparison for a **time-to-event** endpoint, using newly-diagnosed
 multiple myeloma (NDMM) data bundled with mlumr (`ndmm_ipd` / `ndmm_agd`
 / `ndmm_agd_covs`, copied from the GPL-3 `multinma` package ([Phillippo
 2024](#ref-multinma))); these are the same datasets used in multinma’s
-survival ML-NMR example ([Phillippo et al.
-2025](#ref-Phillippo2025surv)). It is the unanchored analogue of that
+survival ML-NMR example ([Phillippo, Dias, et al.
+2026](#ref-Phillippo2025surv)). It is the unanchored analogue of that
 analysis ([C. Chandler and Ishak 2026](#ref-ChandlerIshak2026)). See
 [`vignette("data-preparation")`](https://choxos.github.io/mlumr/articles/data-preparation.md)
 for the integration machinery,
@@ -115,7 +115,7 @@ limit) log-normal, but does not cover negative-`Q` shapes (use an
 
 The flexible baselines estimate the baseline-hazard shape from the data
 using a normalized M-spline (the piecewise exponential is the degree-0
-case) with a random-walk smoothing prior ([Phillippo et al.
+case) with a random-walk smoothing prior ([Phillippo, Sadek, et al.
 2026](#ref-Phillippo2026mspline)). Knots are placed by
 [`make_knots()`](https://choxos.github.io/mlumr/reference/make_knots.md)
 (control with `n_knots`).
@@ -1049,11 +1049,11 @@ Matching-Adjusted Indirect Comparison in a Bayesian Network
 Meta-Analysis.” *Research Synthesis Methods* 10 (4): 546–68.
 <https://doi.org/10.1002/jrsm.1372>.
 
-Phillippo, D. M., S. Dias, A. E. Ades, and N. J. Welton. 2025.
+Phillippo, D. M., S. Dias, A. E. Ades, and N. J. Welton. 2026.
 “Multilevel Network Meta-Regression for General Likelihoods: Synthesis
 of Individual and Aggregate Data with Applications to Survival
 Analysis.” *Journal of the Royal Statistical Society Series A:
-Statistics in Society*, ahead of print.
+Statistics in Society* 189 (3): 1856–75.
 <https://doi.org/10.1093/jrsssa/qnaf169>.
 
 Phillippo, D. M., A. Sadek, H. Pedder, and N. J. Welton. 2026. “Network
