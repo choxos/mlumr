@@ -353,7 +353,11 @@ read_log_prob <- function(file) {
 
 # Laplace draws at the mode, on the unconstrained scale. The comparison of
 # CmdStan's own log density at each draw with the one log_prob reports there
-# checks the unconstraining: the two may differ by a constant only.
+# checks the unconstraining: the two may differ by a constant only. The mode
+# and the draws are written with full precision: at CmdStan's default of six
+# significant digits, a coefficient whose posterior SD is near 1e-5 is rounded
+# by a third of an SD, and the log density at the rounded draw then differs
+# from the one CmdStan reports by more than the check allows.
 make_points <- function(mod, data_file, stem, n_par, seed, tmp) {
   fallback <- function(why) {
     u <- withr::with_seed(seed, rbind(
@@ -364,13 +368,14 @@ make_points <- function(mod, data_file, stem, n_par, seed, tmp) {
   opt <- tryCatch(suppressWarnings(suppressMessages(mod$optimize(
     data = data_file, jacobian = TRUE, seed = seed, refresh = 0,
     iter = 10000, show_messages = FALSE, show_exceptions = FALSE,
-    output_dir = tmp))), error = function(e) NULL)
+    output_dir = tmp, sig_figs = 18))), error = function(e) NULL)
   if (is.null(opt) || !isTRUE(opt$return_codes() == 0)) {
     return(fallback("no mode"))
   }
   lap <- tryCatch(suppressWarnings(suppressMessages(mod$laplace(
     data = data_file, mode = opt, draws = N_POINTS, seed = seed, refresh = 0,
-    show_messages = FALSE, show_exceptions = FALSE, output_dir = tmp))),
+    show_messages = FALSE, show_exceptions = FALSE, output_dir = tmp,
+    sig_figs = 18))),
     error = function(e) NULL)
   if (is.null(lap)) return(fallback("no Laplace draws"))
   draws <- posterior::as_draws_matrix(lap$draws())
