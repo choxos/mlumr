@@ -37,15 +37,10 @@ for (study in .studies) {
                    character(1))
     rmd <- .artifact_path("vignettes", paste0(study$article, ".Rmd"))
     html <- .artifact_path("vignettes", paste0(study$article, ".html"))
-    # `data-raw` is build-ignored, so an installed package has neither the
-    # results nor the article source; there is nothing to compare there. The
-    # study script and its results files are what say which of the two this
-    # is. Once any of them exists, a missing results file or article is the
-    # failure this test is for, not a reason to skip: a skip here is exactly
-    # how the check disappears while the build stays green.
-    script <- .artifact_path("data-raw", study$script)
-    skip_if_not(file.exists(script) || any(file.exists(csvs)),
-                "run from a source checkout, not an installed package")
+    # This directory is build-ignored, so the test only ever runs from a
+    # source checkout. A missing results file or article is the failure this
+    # test is for, not a reason to skip: a skip here is exactly how the check
+    # disappears while the build stays green.
     expect_true(all(file.exists(csvs)),
                 info = paste("results files missing:",
                              paste(basename(csvs[!file.exists(csvs)]),
@@ -83,8 +78,6 @@ for (study in .studies) {
                    character(1))
     manifest <- .artifact_path("data-raw", study$manifest)
     script <- .artifact_path("data-raw", study$script)
-    skip_if_not(file.exists(script) || any(file.exists(csvs)),
-                "run from a source checkout, not an installed package")
     expect_true(all(file.exists(csvs)),
                 info = paste("results files missing:",
                              paste(basename(csvs[!file.exists(csvs)]),

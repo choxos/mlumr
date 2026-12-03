@@ -54,9 +54,11 @@ sampling.
 There are two reasons to turn the optimization off:
 
 * to benchmark it, as in the study below;
-* to repeat the computation of a release before 0.2.1, so that a fit made with
-  such a release can be reproduced exactly. This also requires the same Stan
-  version, compiler, and seed.
+* to repeat the computation of a release before 0.2.1. With the same Stan
+  version, compiler, and seed, this reproduces a fit made with such a release,
+  except for the gamma and generalized gamma distributions and for evaluations
+  where a cumulative hazard overflows; 0.2.1 changed those computations to
+  correct their gradients.
 
 ## What predictor reuse changes
 
@@ -580,13 +582,15 @@ The study ran on the source recorded in the manifest, before two later fixes
 to the survival helpers that both computations share. One returns the log
 survival as `-Inf` without forming an overflowing cumulative hazard and
 changes no finite value. The other computes the gamma and generalized gamma
-incomplete gamma functions so that their shape gradients are exact; it can change
-the cost of a generalized gamma evaluation, so the generalized gamma timings
-describe the earlier helper. Because the fixes apply to both computations
-alike, the comparison of predictor reuse with its absence does not depend on
-them, but `optimization = FALSE` no longer repeats the 0.2.0 computation for
-the generalized gamma, and the frozen 0.2.0 models used here as the third
-computation now compile against the fixed helpers.
+incomplete gamma functions so that their shape gradients agree with finite
+differences; it can change the cost of a generalized gamma evaluation, so the
+generalized gamma timings describe the earlier helper. The fixes apply to both
+computations alike, so the two still give the same log density and predictor
+reuse removes the same products. The timings were not measured again: where the
+cost of a likelihood term changed, the percentage of time saved can differ from
+the one reported here. In addition, `optimization = FALSE` no longer repeats
+the 0.2.0 computation for the generalized gamma, and the frozen 0.2.0 models
+used here as the third computation now compile against the fixed helpers.
 
 ## Reproducing the study
 
@@ -601,6 +605,8 @@ system("Rscript data-raw/simulate_survival_optimization.R assemble")
 ```
 
 The final stage writes the results files and the manifest, which records the
-commit of the package source, the software versions, and the machine.
+commit of the package source, the software versions, and the machine. To repeat
+the study as it ran, use the source at the commit the manifest records: at
+later commits the frozen 0.2.0 models compile against the fixed helpers.
 
 ## References
