@@ -42,11 +42,16 @@
 .flag_data <- "int<lower=0,upper=1>reuse_arm_eta;"
 .fill <- "for(a in 1:n_agd_rows)eta_agd_arm[a]=Xq_int[a]*beta_tilde;"
 .per_row <- "if(!reuse_arm_eta)eta_agd_arm[a]=Xq_int[a]*beta_tilde;"
+.row_loop <- "for(j in 1:n_agd){"
 
-# The text the model executes with reuse_arm_eta = 1.
+# The text the model executes with reuse_arm_eta = 1. The guarded fill is
+# matched together with the loop header that follows it: a fill moved inside
+# the pseudo-individual loop would repeat the products the reuse removes and
+# still give the same numbers.
 .resolve_on <- function(text, info) {
   text <- .swap(text, .flag_data, "", 1, info)
-  text <- .swap(text, paste0("if(reuse_arm_eta)", .fill), .fill, 2, info)
+  text <- .swap(text, paste0("if(reuse_arm_eta)", .fill, .row_loop),
+                paste0(.fill, .row_loop), 2, info)
   .swap(text, .per_row, "", 2, info)
 }
 
@@ -82,6 +87,10 @@ test_that("the frozen baseline matches its manifest", {
   expect_identical(m$path[1], "6a366a045b597b6659917badf600e50afedff41a")
   m <- m[-1, ]
   expect_length(m$path, 12L)
+  # One entry per frozen file: a duplicated entry would leave a file unhashed.
+  expect_identical(sort(m$path),
+                   sort(setdiff(list.files(.baseline_dir, recursive = TRUE),
+                                "MANIFEST.txt")))
   for (i in seq_len(nrow(m))) {
     f <- file.path(.baseline_dir, m$path[i])
     expect_true(file.exists(f), info = m$path[i])
