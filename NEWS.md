@@ -7,7 +7,7 @@
 * Feature: New `mlumr()` argument `optimization` (default `TRUE`). `FALSE`
   disables the optimization above and repeats the order of computation of
   earlier releases, for benchmarking. It reproduces an earlier fit exactly
-  only for distributions the two fixes below leave unchanged.
+  only for distributions the two likelihood fixes below leave unchanged.
   `prior_sensitivity()` refits with the setting of the fit, and with `FALSE`
   for a fit made with an earlier release. The new article
   "Survival fits with and without optimization" reports a simulation study
@@ -29,6 +29,10 @@
   shapes still use Stan's functions there. Log likelihood values change only
   in their last digits; NUTS was already sampling the correct posterior, less
   efficiently.
+* Fix: `prior_sensitivity()` stops with an error when a refit has no draws for
+  one of the two marginal effects, for example after `pars` and
+  `include = FALSE` reached an rstan refit through `...`. It used to return a
+  table that silently omitted that population.
 * Documentation: `citation("mlumr")` gives standard references for the ML-UMR
   methodology, the software with its Zenodo DOI, and the two conference
   abstracts, each with a BibTeX key for use in manuscripts.
