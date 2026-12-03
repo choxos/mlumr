@@ -13,163 +13,165 @@ namespace model_mlumr_survival_mspline_relaxed_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 969> locations_array__ =
+static constexpr std::array<const char*, 974> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1307, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1308, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1309, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1313, column 2 to column 60)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1314, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1315, column 2 to column 34)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1316, column 2 to column 56)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1317, column 2 to column 69)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1318, column 2 to column 46)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1320, column 2 to column 39)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1321, column 2 to column 34)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1330, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1331, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1332, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1389, column 2 to column 52)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1390, column 2 to column 19)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1391, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1392, column 2 to column 58)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1393, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1394, column 2 to column 49)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1395, column 2 to column 49)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1396, column 2 to column 54)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1397, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1398, column 2 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1399, column 2 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1400, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1401, column 2 to column 46)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1402, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1403, column 2 to column 51)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1404, column 2 to column 56)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1407, column 2 to column 39)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1408, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1409, column 2 to column 24)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1410, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1411, column 2 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1412, column 2 to column 34)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1413, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1414, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1415, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1416, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1323, column 4 to line 1324, column 66)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1325, column 4 to column 56)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1322, column 24 to line 1326, column 3)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1322, column 2 to line 1326, column 3)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1334, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1334, column 4 to column 42)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1336, column 6 to column 80)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1337, column 6 to column 86)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1338, column 6 to column 80)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1339, column 6 to line 1340, column 66)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1335, column 23 to line 1341, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1335, column 4 to line 1341, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1333, column 2 to line 1342, column 3)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1418, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1418, column 4 to column 61)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1419, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1419, column 4 to column 71)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1420, column 11 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1420, column 4 to column 69)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1421, column 11 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1421, column 4 to column 79)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1422, column 4 to column 68)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1423, column 4 to column 73)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1429, column 6 to column 56)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1430, column 6 to column 55)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1431, column 6 to column 60)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1432, column 6 to column 59)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1433, column 6 to column 73)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1434, column 6 to column 73)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1435, column 6 to column 73)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1436, column 6 to column 73)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1437, column 6 to column 63)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1438, column 6 to column 63)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1439, column 6 to column 63)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1440, column 6 to column 63)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1441, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1442, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1443, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1444, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1445, column 6 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1446, column 6 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1447, column 6 to column 81)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1448, column 6 to column 81)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1449, column 6 to column 81)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1450, column 6 to column 81)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1424, column 30 to line 1451, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1424, column 4 to line 1451, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1467, column 6 to column 40)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1468, column 6 to column 45)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1466, column 22 to line 1469, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1466, column 4 to line 1469, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1470, column 4 to column 99)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1471, column 4 to column 103)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1472, column 4 to column 99)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1473, column 4 to column 103)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1474, column 4 to column 68)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1475, column 4 to column 78)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1476, column 23 to column 53)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1476, column 4 to column 53)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1478, column 12 to column 22)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1478, column 31 to column 36)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1478, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1481, column 10 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1480, column 8 to line 1481, column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1479, column 6 to line 1481, column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1483, column 8 to column 27)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1485, column 10 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1484, column 8 to line 1485, column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1486, column 8 to column 82)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1487, column 8 to column 88)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1488, column 8 to column 82)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1489, column 8 to column 52)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1490, column 15 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1490, column 8 to column 25)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1492, column 10 to line 1494, column 51)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1491, column 27 to line 1495, column 9)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1491, column 8 to line 1495, column 9)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1496, column 8 to column 54)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1482, column 25 to line 1497, column 7)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1482, column 6 to line 1497, column 7)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1477, column 4 to line 1498, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1417, column 2 to line 1499, column 3)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1345, column 2 to line 1346, column 71)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1347, column 2 to line 1348, column 71)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1349, column 2 to line 1350, column 61)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1351, column 2 to line 1353, column 55)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1354, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1356, column 4 to line 1358, column 78)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1355, column 2 to line 1358, column 78)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1359, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1364, column 10 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1364, column 29 to column 34)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1364, column 4 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1365, column 11 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1365, column 4 to column 25)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1368, column 8 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1367, column 6 to line 1368, column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1366, column 4 to line 1368, column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1370, column 6 to column 25)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1372, column 8 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1371, column 6 to line 1372, column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1373, column 6 to column 80)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1374, column 6 to column 86)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1375, column 6 to column 80)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1376, column 6 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1377, column 13 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1377, column 6 to column 23)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1379, column 8 to line 1381, column 49)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1378, column 25 to line 1382, column 7)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1378, column 6 to line 1382, column 7)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1383, column 6 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1369, column 23 to line 1384, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1369, column 4 to line 1384, column 5)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1385, column 4 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1360, column 2 to line 1386, column 3)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1314, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1315, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1316, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1320, column 2 to column 60)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1321, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1322, column 2 to column 34)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1323, column 2 to column 56)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1324, column 2 to column 69)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1325, column 2 to column 46)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1327, column 2 to column 39)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1328, column 2 to column 34)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1337, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1338, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1339, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1399, column 2 to column 52)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1400, column 2 to column 19)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1401, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1402, column 2 to column 58)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1403, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1404, column 2 to column 49)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1405, column 2 to column 49)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1406, column 2 to column 54)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1407, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1408, column 2 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1409, column 2 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1410, column 2 to column 53)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1411, column 2 to column 46)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1412, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1413, column 2 to column 51)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1414, column 2 to column 56)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1417, column 2 to column 39)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1418, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1419, column 2 to column 24)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1420, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1421, column 2 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1422, column 2 to column 34)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1423, column 2 to column 23)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1424, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1425, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1426, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1330, column 4 to line 1331, column 66)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1332, column 4 to column 56)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1329, column 24 to line 1333, column 3)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1329, column 2 to line 1333, column 3)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1341, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1341, column 4 to column 42)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1343, column 6 to column 80)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1344, column 6 to column 86)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1345, column 6 to column 80)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1346, column 6 to line 1347, column 66)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1342, column 23 to line 1348, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1342, column 4 to line 1348, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1340, column 2 to line 1349, column 3)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1428, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1428, column 4 to column 61)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1429, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1429, column 4 to column 71)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1430, column 11 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1430, column 4 to column 69)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1431, column 11 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1431, column 4 to column 79)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1432, column 4 to column 68)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1433, column 4 to column 73)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1439, column 6 to column 56)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1440, column 6 to column 55)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1441, column 6 to column 60)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1442, column 6 to column 59)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1443, column 6 to column 73)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1444, column 6 to column 73)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1445, column 6 to column 73)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1446, column 6 to column 73)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1447, column 6 to column 63)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1448, column 6 to column 63)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1449, column 6 to column 63)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1450, column 6 to column 63)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1451, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1452, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1453, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1454, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1455, column 6 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1456, column 6 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1457, column 6 to column 81)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1458, column 6 to column 81)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1459, column 6 to column 81)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1460, column 6 to column 81)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1434, column 30 to line 1461, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1434, column 4 to line 1461, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1477, column 6 to column 40)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1478, column 6 to column 45)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1476, column 22 to line 1479, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1476, column 4 to line 1479, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1480, column 4 to column 99)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1481, column 4 to column 103)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1482, column 4 to column 99)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1483, column 4 to column 103)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1484, column 4 to column 68)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1485, column 4 to column 78)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1486, column 23 to column 53)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1486, column 4 to column 53)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1488, column 12 to column 22)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1488, column 31 to column 36)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1488, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1491, column 10 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1490, column 8 to line 1491, column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1489, column 6 to line 1491, column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1493, column 8 to column 27)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1495, column 10 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1494, column 8 to line 1495, column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1496, column 8 to column 82)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1497, column 8 to column 88)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1498, column 8 to column 82)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1499, column 8 to column 52)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1500, column 15 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1500, column 8 to column 25)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1502, column 10 to line 1504, column 51)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1501, column 27 to line 1505, column 9)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1501, column 8 to line 1505, column 9)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1506, column 8 to column 54)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1492, column 25 to line 1507, column 7)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1492, column 6 to line 1507, column 7)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1487, column 4 to line 1508, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1427, column 2 to line 1509, column 3)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1352, column 2 to line 1353, column 71)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1354, column 2 to line 1355, column 71)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1356, column 2 to line 1357, column 61)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1358, column 2 to line 1360, column 55)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1361, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1363, column 4 to line 1365, column 78)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1362, column 2 to line 1365, column 78)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1366, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1371, column 10 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1371, column 29 to column 34)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1371, column 4 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1372, column 11 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1372, column 4 to column 25)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1375, column 8 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1374, column 6 to line 1375, column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1373, column 4 to line 1375, column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1377, column 6 to column 25)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1379, column 8 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1378, column 6 to line 1379, column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1380, column 6 to column 80)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1381, column 6 to column 86)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1382, column 6 to column 80)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1383, column 6 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1384, column 13 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1384, column 6 to column 23)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1386, column 8 to line 1388, column 49)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1385, column 25 to line 1389, column 7)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1385, column 6 to line 1389, column 7)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1390, column 6 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1376, column 23 to line 1391, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1376, column 4 to line 1391, column 5)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1395, column 6 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1393, column 6 to column 58)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1392, column 4 to line 1395, column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1367, column 2 to line 1396, column 3)",
   " (in 'mlumr_survival_mspline_relaxed', line 1201, column 2 to column 21)",
   " (in 'mlumr_survival_mspline_relaxed', line 1202, column 2 to column 21)",
   " (in 'mlumr_survival_mspline_relaxed', line 1203, column 9 to column 14)",
@@ -208,114 +210,117 @@ static constexpr std::array<const char*, 969> locations_array__ =
   " (in 'mlumr_survival_mspline_relaxed', line 1217, column 2 to column 47)",
   " (in 'mlumr_survival_mspline_relaxed', line 1218, column 8 to column 13)",
   " (in 'mlumr_survival_mspline_relaxed', line 1218, column 2 to column 53)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1223, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1225, column 2 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1226, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1226, column 27 to column 32)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1226, column 34 to column 39)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1226, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1228, column 2 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1229, column 2 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 16 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1231, column 8 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1231, column 27 to column 32)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1231, column 34 to column 36)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1231, column 2 to column 45)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1232, column 9 to column 11)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1232, column 13 to column 15)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1232, column 2 to column 23)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1233, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1235, column 2 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1236, column 18 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1236, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1237, column 9 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1237, column 23 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1237, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1238, column 9 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1238, column 23 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1238, column 2 to column 44)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1239, column 2 to column 27)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1240, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1240, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1241, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1241, column 22 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1222, column 8 to column 13)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1222, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1227, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1229, column 2 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 27 to column 32)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 34 to column 39)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1230, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1232, column 2 to column 26)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1233, column 2 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1234, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1234, column 16 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1234, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1235, column 8 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1235, column 27 to column 32)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1235, column 34 to column 36)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1235, column 2 to column 45)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1236, column 9 to column 11)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1236, column 13 to column 15)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1236, column 2 to column 23)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1237, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1239, column 2 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1240, column 18 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1240, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1241, column 9 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1241, column 23 to column 30)",
   " (in 'mlumr_survival_mspline_relaxed', line 1241, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1246, column 9 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1246, column 23 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1246, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1247, column 9 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1247, column 23 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1247, column 2 to column 48)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1248, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1248, column 22 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1248, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1265, column 0 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1266, column 0 to column 33)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1267, column 0 to column 42)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1268, column 0 to column 33)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1270, column 7 to column 12)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1270, column 0 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1271, column 16 to column 21)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1271, column 0 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1272, column 0 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1273, column 0 to column 28)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1278, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1278, column 2 to column 43)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1279, column 18 to column 23)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1279, column 2 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1280, column 2 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1281, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1290, column 2 to column 32)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1291, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1291, column 22 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1291, column 2 to column 50)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1292, column 18 to column 29)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1292, column 31 to column 39)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1292, column 2 to column 56)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1293, column 2 to column 35)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1294, column 2 to column 41)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1295, column 2 to column 47)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1296, column 2 to column 38)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1299, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1300, column 9 to column 18)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1300, column 20 to column 25)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1300, column 2 to column 37)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1302, column 4 to column 60)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1301, column 2 to line 1302, column 60)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1307, column 9 to column 11)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1308, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1308, column 22 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1309, column 18 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1313, column 9 to column 11)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1316, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1317, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1318, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1320, column 9 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1320, column 22 to column 30)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1321, column 9 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1321, column 18 to column 26)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1330, column 9 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1331, column 9 to column 16)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1332, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1392, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1393, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1394, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1395, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1396, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1397, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1398, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1399, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1400, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1401, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1402, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1242, column 9 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1242, column 23 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1242, column 2 to column 44)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1243, column 2 to column 27)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1244, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1244, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1245, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1245, column 22 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1245, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1250, column 9 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1250, column 23 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1250, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1251, column 9 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1251, column 23 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1251, column 2 to column 48)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1252, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1252, column 22 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1252, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1269, column 0 to column 26)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1270, column 0 to column 33)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1271, column 0 to column 42)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1272, column 0 to column 33)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1274, column 7 to column 12)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1274, column 0 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1275, column 16 to column 21)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1275, column 0 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1276, column 0 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1277, column 0 to column 28)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1282, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1282, column 2 to column 43)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1283, column 18 to column 23)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1283, column 2 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1284, column 2 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1285, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1294, column 2 to column 32)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1295, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1295, column 22 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1295, column 2 to column 50)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1296, column 18 to column 29)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1296, column 31 to column 39)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1296, column 2 to column 56)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1297, column 2 to column 35)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1298, column 2 to column 41)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1299, column 2 to column 47)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1300, column 2 to column 38)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1305, column 2 to column 46)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1306, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1307, column 9 to column 18)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1307, column 20 to column 25)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1307, column 2 to column 37)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1309, column 4 to column 60)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1308, column 2 to line 1309, column 60)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1314, column 9 to column 11)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1315, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1315, column 22 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1316, column 18 to column 26)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1320, column 9 to column 11)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1323, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1324, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1325, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1327, column 9 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1327, column 22 to column 30)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1328, column 9 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1328, column 18 to column 26)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1337, column 9 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1338, column 9 to column 16)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1339, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1402, column 9 to column 14)",
   " (in 'mlumr_survival_mspline_relaxed', line 1403, column 8 to column 20)",
   " (in 'mlumr_survival_mspline_relaxed', line 1404, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1405, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1406, column 8 to column 20)",
   " (in 'mlumr_survival_mspline_relaxed', line 1407, column 8 to column 20)",
   " (in 'mlumr_survival_mspline_relaxed', line 1408, column 8 to column 20)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1415, column 9 to column 14)",
-  " (in 'mlumr_survival_mspline_relaxed', line 1416, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1409, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1410, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1411, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1412, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1413, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1414, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1417, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1418, column 8 to column 20)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1425, column 9 to column 14)",
+  " (in 'mlumr_survival_mspline_relaxed', line 1426, column 9 to column 14)",
   " (in 'mlumr_survival_mspline_relaxed', line 29, column 7 to column 54)",
   " (in 'mlumr_survival_mspline_relaxed', line 28, column 17 to column 57)",
   " (in 'mlumr_survival_mspline_relaxed', line 28, column 2 to line 29, column 54)",
@@ -1548,12 +1553,12 @@ log_prior_scalar(const T0__& x, const T1__& location, const T2__& scale,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 304;
+    current_statement__ = 309;
     if (stan::math::logical_eq(dist, 0)) {
-      current_statement__ = 303;
+      current_statement__ = 308;
       return stan::math::normal_lpdf<false>(x, location, scale);
     } else {
-      current_statement__ = 302;
+      current_statement__ = 307;
       return stan::math::student_t_lpdf<false>(x, df, location, scale);
     }
   } catch (const std::exception& e) {
@@ -1593,12 +1598,12 @@ log_prior_vector(const T0__& x_arg__, const T1__& location_arg__, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 308;
+    current_statement__ = 313;
     if (stan::math::logical_eq(dist, 0)) {
-      current_statement__ = 307;
+      current_statement__ = 312;
       return stan::math::normal_lpdf<false>(x, location, scale);
     } else {
-      current_statement__ = 306;
+      current_statement__ = 311;
       return stan::math::student_t_lpdf<false>(x, df, location, scale);
     }
   } catch (const std::exception& e) {
@@ -1631,17 +1636,17 @@ log_prior_sigma(const T0__& sigma, const T1__& location, const T2__& scale,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 314;
+    current_statement__ = 319;
     if (stan::math::logical_eq(dist, 0)) {
-      current_statement__ = 313;
+      current_statement__ = 318;
       return stan::math::normal_lpdf<false>(sigma, location, scale);
     } else {
-      current_statement__ = 312;
+      current_statement__ = 317;
       if (stan::math::logical_eq(dist, 1)) {
-        current_statement__ = 311;
+        current_statement__ = 316;
         return stan::math::student_t_lpdf<false>(sigma, df, location, scale);
       } else {
-        current_statement__ = 310;
+        current_statement__ = 315;
         return stan::math::exponential_lpdf<false>(sigma,
                  stan::math::inv(scale));
       }
@@ -1672,12 +1677,12 @@ log_prior_std_vector(const T0__& z_arg__, const T1__& dist, const T2__& df,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 318;
+    current_statement__ = 323;
     if (stan::math::logical_eq(dist, 0)) {
-      current_statement__ = 317;
+      current_statement__ = 322;
       return stan::math::std_normal_lpdf<false>(z);
     } else {
-      current_statement__ = 316;
+      current_statement__ = 321;
       return stan::math::student_t_lpdf<false>(z, df, static_cast<double>(0),
                static_cast<double>(1));
     }
@@ -1698,7 +1703,7 @@ double log_double_max(std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 320;
+    current_statement__ = 325;
     return stan::math::promote_scalar<local_scalar_t__>(709.782712893384);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1721,13 +1726,13 @@ neg_exp_cumhaz(const T0__& log_ch, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 323;
+    current_statement__ = 328;
     if (stan::math::logical_gt(log_ch, log_double_max(pstream__))) {
-      current_statement__ = 322;
+      current_statement__ = 327;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 324;
+    current_statement__ = 329;
     return -(stan::math::exp(log_ch));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1753,85 +1758,85 @@ log_gamma_q_cf_factor(const T0__& k, const T1__& x, std::ostream* pstream__) {
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ tiny = DUMMY_VAR__;
-    current_statement__ = 326;
+    current_statement__ = 331;
     tiny = 1e-300;
     local_scalar_t__ k_s = DUMMY_VAR__;
-    current_statement__ = 327;
+    current_statement__ = 332;
     k_s = (k + 0.5);
     local_scalar_t__ b = DUMMY_VAR__;
-    current_statement__ = 328;
+    current_statement__ = 333;
     b = ((x + 1) - k);
     local_scalar_t__ b_s = DUMMY_VAR__;
-    current_statement__ = 329;
+    current_statement__ = 334;
     b_s = ((x + 1) - k_s);
     local_scalar_t__ c = DUMMY_VAR__;
-    current_statement__ = 330;
+    current_statement__ = 335;
     c = stan::math::inv(tiny);
     local_scalar_t__ c_s = DUMMY_VAR__;
-    current_statement__ = 331;
+    current_statement__ = 336;
     c_s = c;
     local_scalar_t__ d = DUMMY_VAR__;
-    current_statement__ = 332;
+    current_statement__ = 337;
     d = stan::math::inv(b);
     local_scalar_t__ d_s = DUMMY_VAR__;
-    current_statement__ = 333;
+    current_statement__ = 338;
     d_s = stan::math::inv(b_s);
     local_scalar_t__ h = DUMMY_VAR__;
-    current_statement__ = 334;
+    current_statement__ = 339;
     h = d;
-    current_statement__ = 366;
+    current_statement__ = 371;
     for (int i = 1; i <= 300; ++i) {
       local_scalar_t__ an = DUMMY_VAR__;
-      current_statement__ = 335;
+      current_statement__ = 340;
       an = (-(i) * (i - k));
       local_scalar_t__ an_s = DUMMY_VAR__;
-      current_statement__ = 336;
+      current_statement__ = 341;
       an_s = (-(i) * (i - k_s));
       local_scalar_t__ del = DUMMY_VAR__;
       local_scalar_t__ del_s = DUMMY_VAR__;
-      current_statement__ = 339;
-      b = (b + 2);
-      current_statement__ = 340;
-      b_s = (b_s + 2);
-      current_statement__ = 341;
-      d = ((an * d) + b);
       current_statement__ = 344;
+      b = (b + 2);
+      current_statement__ = 345;
+      b_s = (b_s + 2);
+      current_statement__ = 346;
+      d = ((an * d) + b);
+      current_statement__ = 349;
       if (stan::math::logical_lt(stan::math::abs(d), tiny)) {
-        current_statement__ = 342;
+        current_statement__ = 347;
         d = tiny;
       }
-      current_statement__ = 345;
+      current_statement__ = 350;
       c = (b + (an / c));
-      current_statement__ = 348;
+      current_statement__ = 353;
       if (stan::math::logical_lt(stan::math::abs(c), tiny)) {
-        current_statement__ = 346;
+        current_statement__ = 351;
         c = tiny;
       }
-      current_statement__ = 349;
+      current_statement__ = 354;
       d = stan::math::inv(d);
-      current_statement__ = 350;
-      del = (d * c);
-      current_statement__ = 351;
-      h = (h * del);
-      current_statement__ = 352;
-      d_s = ((an_s * d_s) + b_s);
       current_statement__ = 355;
+      del = (d * c);
+      current_statement__ = 356;
+      h = (h * del);
+      current_statement__ = 357;
+      d_s = ((an_s * d_s) + b_s);
+      current_statement__ = 360;
       if (stan::math::logical_lt(stan::math::abs(d_s), tiny)) {
-        current_statement__ = 353;
+        current_statement__ = 358;
         d_s = tiny;
       }
-      current_statement__ = 356;
+      current_statement__ = 361;
       c_s = (b_s + (an_s / c_s));
-      current_statement__ = 359;
+      current_statement__ = 364;
       if (stan::math::logical_lt(stan::math::abs(c_s), tiny)) {
-        current_statement__ = 357;
+        current_statement__ = 362;
         c_s = tiny;
       }
-      current_statement__ = 360;
+      current_statement__ = 365;
       d_s = stan::math::inv(d_s);
-      current_statement__ = 361;
+      current_statement__ = 366;
       del_s = (d_s * c_s);
-      current_statement__ = 364;
+      current_statement__ = 369;
       if ((stan::math::primitive_value(
              stan::math::logical_lt(stan::math::abs((del - 1)), 1e-14))
           &&
@@ -1840,7 +1845,7 @@ log_gamma_q_cf_factor(const T0__& k, const T1__& x, std::ostream* pstream__) {
         break;
       }
     }
-    current_statement__ = 367;
+    current_statement__ = 372;
     return stan::math::log(h);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1865,7 +1870,7 @@ log_gamma_q_cf(const T0__& k, const T1__& x, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 369;
+    current_statement__ = 374;
     return (((-(x) + (k * stan::math::log(x))) - stan::math::lgamma(k)) +
            log_gamma_q_cf_factor(k, x, pstream__));
   } catch (const std::exception& e) {
@@ -1892,24 +1897,24 @@ log_gamma_p_series(const T0__& k, const T1__& log_x, std::ostream* pstream__) {
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ log_term = DUMMY_VAR__;
-    current_statement__ = 371;
+    current_statement__ = 376;
     log_term = stan::math::promote_scalar<local_scalar_t__>(0);
     local_scalar_t__ log_total = DUMMY_VAR__;
-    current_statement__ = 372;
+    current_statement__ = 377;
     log_total = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 379;
+    current_statement__ = 384;
     for (int i = 1; i <= 300; ++i) {
-      current_statement__ = 373;
+      current_statement__ = 378;
       log_term = (log_term + (log_x - stan::math::log((k + i))));
-      current_statement__ = 374;
+      current_statement__ = 379;
       log_total = stan::math::log_sum_exp(log_total, log_term);
-      current_statement__ = 377;
+      current_statement__ = 382;
       if (stan::math::logical_lt(stan::math::exp((log_term - log_total)),
             1e-14)) {
         break;
       }
     }
-    current_statement__ = 380;
+    current_statement__ = 385;
     return (((-(stan::math::exp(log_x)) + (k * log_x)) -
            stan::math::lgamma((k + 1))) + log_total);
   } catch (const std::exception& e) {
@@ -1939,15 +1944,15 @@ gengamma_lpdf(const T0__& y, const T1__& mu, const T2__& sigma, const T3__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ Q = DUMMY_VAR__;
-    current_statement__ = 382;
+    current_statement__ = 387;
     Q = stan::math::pow(k, -(0.5));
     local_scalar_t__ z = DUMMY_VAR__;
-    current_statement__ = 383;
+    current_statement__ = 388;
     z = ((Q * (stan::math::log(y) - mu)) / sigma);
     local_scalar_t__ log_w = DUMMY_VAR__;
-    current_statement__ = 384;
+    current_statement__ = 389;
     log_w = (stan::math::log(k) + z);
-    current_statement__ = 385;
+    current_statement__ = 390;
     return (((((-(stan::math::log(sigma)) - stan::math::log(y)) - ((0.5 *
            stan::math::log(k)) * (1 - (2 * k)))) + (k * z)) -
            stan::math::exp(log_w)) - stan::math::lgamma(k));
@@ -1972,7 +1977,7 @@ log_std_normal_surv(const T0__& z, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 387;
+    current_statement__ = 392;
     return stan::math::std_normal_lcdf(-(z));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1995,24 +2000,24 @@ log_std_normal_hazard(const T0__& z, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 390;
+    current_statement__ = 395;
     if ((stan::math::primitive_value(stan::math::is_inf(z)) &&
         stan::math::primitive_value(stan::math::logical_gt(z, 0)))) {
-      current_statement__ = 389;
+      current_statement__ = 394;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::positive_infinity());
     }
-    current_statement__ = 394;
+    current_statement__ = 399;
     if (stan::math::logical_gt(z, 20)) {
       local_scalar_t__ iz2 = DUMMY_VAR__;
-      current_statement__ = 391;
+      current_statement__ = 396;
       iz2 = (1 / stan::math::square(z));
-      current_statement__ = 392;
+      current_statement__ = 397;
       return (stan::math::log(z) +
              stan::math::log1p((iz2 * (1 + (iz2 * (-(2) + (iz2 * (10 - (74 *
                iz2)))))))));
     }
-    current_statement__ = 395;
+    current_statement__ = 400;
     return (stan::math::std_normal_lpdf<false>(z) -
            log_std_normal_surv(z, pstream__));
   } catch (const std::exception& e) {
@@ -2035,7 +2040,7 @@ int gamma_series_shape_ok(const T0__& k, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 397;
+    current_statement__ = 402;
     return stan::math::logical_lte(k, 500);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2061,34 +2066,34 @@ log_gamma_cdf_from_log_x(const T0__& k, const T1__& log_x, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 400;
+    current_statement__ = 405;
     if (stan::math::logical_gt(log_x, log_double_max(pstream__))) {
-      current_statement__ = 399;
+      current_statement__ = 404;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
     local_scalar_t__ x = DUMMY_VAR__;
-    current_statement__ = 401;
+    current_statement__ = 406;
     x = stan::math::exp(log_x);
-    current_statement__ = 409;
+    current_statement__ = 414;
     if (stan::math::logical_lte(x, (k +
           stan::math::fmax(1, stan::math::sqrt(k))))) {
-      current_statement__ = 403;
+      current_statement__ = 408;
       if (gamma_series_shape_ok(k, pstream__)) {
-        current_statement__ = 402;
+        current_statement__ = 407;
         return log_gamma_p_series(k, log_x, pstream__);
       }
       local_scalar_t__ p = DUMMY_VAR__;
-      current_statement__ = 404;
+      current_statement__ = 409;
       p = stan::math::gamma_p(k, x);
-      current_statement__ = 406;
+      current_statement__ = 411;
       if (stan::math::logical_gt(p, 0)) {
-        current_statement__ = 405;
+        current_statement__ = 410;
         return stan::math::log(p);
       }
-      current_statement__ = 407;
+      current_statement__ = 412;
       return log_gamma_p_series(k, log_x, pstream__);
     }
-    current_statement__ = 410;
+    current_statement__ = 415;
     return stan::math::log1m_exp(log_gamma_q_cf(k, x, pstream__));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2114,49 +2119,49 @@ log_gamma_surv_from_log_x(const T0__& k, const T1__& log_x, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 413;
+    current_statement__ = 418;
     if (stan::math::logical_gt(log_x, log_double_max(pstream__))) {
-      current_statement__ = 412;
+      current_statement__ = 417;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
     local_scalar_t__ x = DUMMY_VAR__;
-    current_statement__ = 414;
+    current_statement__ = 419;
     x = stan::math::exp(log_x);
-    current_statement__ = 420;
+    current_statement__ = 425;
     if ((stan::math::primitive_value(stan::math::logical_eq(x, 0)) &&
         stan::math::primitive_value(
           stan::math::logical_negation(stan::math::is_inf(log_x))))) {
       local_scalar_t__ log_p = DUMMY_VAR__;
-      current_statement__ = 415;
+      current_statement__ = 420;
       log_p = log_gamma_p_series(k, log_x, pstream__);
-      current_statement__ = 417;
+      current_statement__ = 422;
       if (stan::math::logical_gte(log_p, 0)) {
-        current_statement__ = 416;
+        current_statement__ = 421;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::negative_infinity());
       }
-      current_statement__ = 418;
+      current_statement__ = 423;
       return stan::math::log1m_exp(log_p);
     }
-    current_statement__ = 422;
+    current_statement__ = 427;
     if (stan::math::logical_gt(x, (k +
           stan::math::fmax(1, stan::math::sqrt(k))))) {
-      current_statement__ = 421;
+      current_statement__ = 426;
       return log_gamma_q_cf(k, x, pstream__);
     }
-    current_statement__ = 427;
+    current_statement__ = 432;
     if (gamma_series_shape_ok(k, pstream__)) {
       local_scalar_t__ log_p = DUMMY_VAR__;
-      current_statement__ = 423;
+      current_statement__ = 428;
       log_p = log_gamma_p_series(k, log_x, pstream__);
-      current_statement__ = 425;
+      current_statement__ = 430;
       if (stan::math::logical_lt(log_p, -(1e-3))) {
-        current_statement__ = 424;
+        current_statement__ = 429;
         return stan::math::log1m_exp(log_p);
       }
     }
-    current_statement__ = 428;
+    current_statement__ = 433;
     return stan::math::log(stan::math::gamma_q(k, x));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2188,59 +2193,59 @@ log_surv_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 449;
+    current_statement__ = 454;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 448;
+      current_statement__ = 453;
       return neg_exp_cumhaz((stan::math::log(t) + eta), pstream__);
     } else {
-      current_statement__ = 447;
+      current_statement__ = 452;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 446;
+        current_statement__ = 451;
         return neg_exp_cumhaz(((aux * stan::math::log(t)) + eta), pstream__);
       } else {
-        current_statement__ = 445;
+        current_statement__ = 450;
         if (stan::math::logical_eq(dist, 3)) {
-          current_statement__ = 444;
+          current_statement__ = 449;
           return neg_exp_cumhaz((((eta - stan::math::log(aux)) + (aux * t)) +
                    stan::math::log1m_exp((-(aux) * t))), pstream__);
         } else {
-          current_statement__ = 443;
+          current_statement__ = 448;
           if (stan::math::logical_eq(dist, 4)) {
-            current_statement__ = 442;
+            current_statement__ = 447;
             return neg_exp_cumhaz((stan::math::log(t) - eta), pstream__);
           } else {
-            current_statement__ = 441;
+            current_statement__ = 446;
             if (stan::math::logical_eq(dist, 5)) {
-              current_statement__ = 440;
+              current_statement__ = 445;
               return neg_exp_cumhaz((aux * (stan::math::log(t) - eta)),
                        pstream__);
             } else {
-              current_statement__ = 439;
+              current_statement__ = 444;
               if (stan::math::logical_eq(dist, 6)) {
-                current_statement__ = 438;
+                current_statement__ = 443;
                 return log_std_normal_surv(((stan::math::log(t) - eta) /
                          aux), pstream__);
               } else {
-                current_statement__ = 437;
+                current_statement__ = 442;
                 if (stan::math::logical_eq(dist, 7)) {
-                  current_statement__ = 436;
+                  current_statement__ = 441;
                   return -(stan::math::log1p_exp((aux * (stan::math::log(t) -
                              eta))));
                 } else {
-                  current_statement__ = 435;
+                  current_statement__ = 440;
                   if (stan::math::logical_eq(dist, 8)) {
-                    current_statement__ = 434;
+                    current_statement__ = 439;
                     return log_gamma_surv_from_log_x(aux, (stan::math::log(t)
                              - eta), pstream__);
                   } else {
                     local_scalar_t__ Q = DUMMY_VAR__;
-                    current_statement__ = 430;
+                    current_statement__ = 435;
                     Q = stan::math::inv(stan::math::sqrt(aux2));
                     local_scalar_t__ log_w = DUMMY_VAR__;
-                    current_statement__ = 431;
+                    current_statement__ = 436;
                     log_w = (((Q * (stan::math::log(t) - eta)) / aux) +
                       stan::math::log(aux2));
-                    current_statement__ = 432;
+                    current_statement__ = 437;
                     return log_gamma_surv_from_log_x(aux2, log_w, pstream__);
                   }
                 }
@@ -2280,41 +2285,41 @@ log_haz_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 463;
+    current_statement__ = 468;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 462;
+      current_statement__ = 467;
       return eta;
     } else {
-      current_statement__ = 461;
+      current_statement__ = 466;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 460;
+        current_statement__ = 465;
         return ((stan::math::log(aux) + ((aux * stan::math::log(t)) + eta)) -
                stan::math::log(t));
       } else {
-        current_statement__ = 459;
+        current_statement__ = 464;
         if (stan::math::logical_eq(dist, 3)) {
-          current_statement__ = 458;
+          current_statement__ = 463;
           return (eta + (aux * t));
         } else {
-          current_statement__ = 457;
+          current_statement__ = 462;
           if (stan::math::logical_eq(dist, 4)) {
-            current_statement__ = 456;
+            current_statement__ = 461;
             return -(eta);
           } else {
-            current_statement__ = 455;
+            current_statement__ = 460;
             if (stan::math::logical_eq(dist, 5)) {
-              current_statement__ = 454;
+              current_statement__ = 459;
               return ((stan::math::log(aux) + (aux * (stan::math::log(t) -
                      eta))) - stan::math::log(t));
             } else {
-              current_statement__ = 453;
+              current_statement__ = 458;
               if (stan::math::logical_eq(dist, 7)) {
-                current_statement__ = 452;
+                current_statement__ = 457;
                 return ((stan::math::log(aux) - stan::math::log(t)) -
                        stan::math::log1p_exp((-(aux) * (stan::math::log(t) -
                          eta))));
               } else {
-                current_statement__ = 451;
+                current_statement__ = 456;
                 return stan::math::promote_scalar<local_scalar_t__>(0);
               }
             }
@@ -2352,70 +2357,70 @@ log_haz_full(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 488;
+    current_statement__ = 493;
     if (stan::math::logical_eq(dist, 6)) {
       local_scalar_t__ z = DUMMY_VAR__;
-      current_statement__ = 485;
+      current_statement__ = 490;
       z = ((stan::math::log(t) - eta) / aux);
-      current_statement__ = 486;
+      current_statement__ = 491;
       return ((log_std_normal_hazard(z, pstream__) - stan::math::log(aux)) -
              stan::math::log(t));
     } else {
-      current_statement__ = 484;
+      current_statement__ = 489;
       if (stan::math::logical_eq(dist, 8)) {
         local_scalar_t__ log_z = DUMMY_VAR__;
-        current_statement__ = 476;
+        current_statement__ = 481;
         log_z = (stan::math::log(t) - eta);
-        current_statement__ = 478;
+        current_statement__ = 483;
         if (stan::math::logical_gt(log_z, log_double_max(pstream__))) {
-          current_statement__ = 477;
+          current_statement__ = 482;
           return -(eta);
         }
         local_scalar_t__ z = DUMMY_VAR__;
-        current_statement__ = 479;
+        current_statement__ = 484;
         z = stan::math::exp(log_z);
-        current_statement__ = 481;
+        current_statement__ = 486;
         if (stan::math::logical_gt(z, (aux +
               stan::math::fmax(1, stan::math::sqrt(aux))))) {
-          current_statement__ = 480;
+          current_statement__ = 485;
           return (-(stan::math::log(t)) -
                  log_gamma_q_cf_factor(aux, z, pstream__));
         }
-        current_statement__ = 482;
+        current_statement__ = 487;
         return ((((((aux - 1) * log_z) - eta) - z) - stan::math::lgamma(aux))
                - log_gamma_surv_from_log_x(aux, log_z, pstream__));
       } else {
-        current_statement__ = 475;
+        current_statement__ = 480;
         if (stan::math::logical_eq(dist, 9)) {
           local_scalar_t__ z = DUMMY_VAR__;
-          current_statement__ = 466;
+          current_statement__ = 471;
           z = ((stan::math::inv(stan::math::sqrt(aux2)) * (stan::math::log(t)
             - eta)) / aux);
           local_scalar_t__ log_w = DUMMY_VAR__;
-          current_statement__ = 467;
+          current_statement__ = 472;
           log_w = (stan::math::log(aux2) + z);
-          current_statement__ = 469;
+          current_statement__ = 474;
           if (stan::math::logical_gt(log_w, log_double_max(pstream__))) {
-            current_statement__ = 468;
+            current_statement__ = 473;
             return (((-(stan::math::log(aux)) - stan::math::log(t)) + (0.5 *
                    stan::math::log(aux2))) + z);
           }
           local_scalar_t__ w = DUMMY_VAR__;
-          current_statement__ = 470;
+          current_statement__ = 475;
           w = stan::math::exp(log_w);
-          current_statement__ = 472;
+          current_statement__ = 477;
           if (stan::math::logical_gt(w, (aux2 +
                 stan::math::fmax(1, stan::math::sqrt(aux2))))) {
-            current_statement__ = 471;
+            current_statement__ = 476;
             return (((-(stan::math::log(aux)) - stan::math::log(t)) - (0.5 *
                    stan::math::log(aux2))) -
                    log_gamma_q_cf_factor(aux2, w, pstream__));
           }
-          current_statement__ = 473;
+          current_statement__ = 478;
           return (gengamma_lpdf<false>(t, eta, aux, aux2, pstream__) -
                  log_gamma_surv_from_log_x(aux2, log_w, pstream__));
         } else {
-          current_statement__ = 465;
+          current_statement__ = 470;
           return log_haz_scalar(dist, t, eta, aux, aux2, pstream__);
         }
       }
@@ -2454,109 +2459,109 @@ log_density_offset(const T0__& dist, const T1__& log_t_base, const T2__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ log_t = DUMMY_VAR__;
-    current_statement__ = 490;
+    current_statement__ = 495;
     log_t = (log_t_base + shift);
     local_scalar_t__ centered = DUMMY_VAR__;
-    current_statement__ = 491;
+    current_statement__ = 496;
     centered = ((log_t_base - eta) + shift);
-    current_statement__ = 530;
+    current_statement__ = 535;
     if (stan::math::logical_lte(dist, 5)) {
       local_scalar_t__ t = DUMMY_VAR__;
-      current_statement__ = 515;
+      current_statement__ = 520;
       t = stan::math::exp(log_t);
       local_scalar_t__ log_ch = DUMMY_VAR__;
-      current_statement__ = 525;
+      current_statement__ = 530;
       if (stan::math::logical_eq(dist, 1)) {
-        current_statement__ = 524;
+        current_statement__ = 529;
         log_ch = (log_t + eta);
       } else {
-        current_statement__ = 523;
+        current_statement__ = 528;
         if (stan::math::logical_eq(dist, 2)) {
-          current_statement__ = 522;
+          current_statement__ = 527;
           log_ch = ((aux * log_t) + eta);
         } else {
-          current_statement__ = 521;
+          current_statement__ = 526;
           if (stan::math::logical_eq(dist, 3)) {
-            current_statement__ = 520;
+            current_statement__ = 525;
             log_ch = (((eta - stan::math::log(aux)) + (aux * t)) +
               stan::math::log1m_exp((-(aux) * t)));
           } else {
-            current_statement__ = 519;
+            current_statement__ = 524;
             if (stan::math::logical_eq(dist, 4)) {
-              current_statement__ = 518;
+              current_statement__ = 523;
               log_ch = centered;
             } else {
-              current_statement__ = 517;
+              current_statement__ = 522;
               log_ch = (aux * centered);
             }
           }
         }
       }
-      current_statement__ = 527;
+      current_statement__ = 532;
       if (stan::math::logical_gt(log_ch, 700)) {
-        current_statement__ = 526;
+        current_statement__ = 531;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::negative_infinity());
       }
-      current_statement__ = 528;
+      current_statement__ = 533;
       return (log_haz_scalar(dist, t, eta, aux, aux2, pstream__) -
              stan::math::exp(log_ch));
     } else {
-      current_statement__ = 514;
+      current_statement__ = 519;
       if (stan::math::logical_eq(dist, 6)) {
         local_scalar_t__ z = DUMMY_VAR__;
-        current_statement__ = 511;
+        current_statement__ = 516;
         z = (centered / aux);
-        current_statement__ = 512;
+        current_statement__ = 517;
         return ((((-(0.5) * stan::math::square(z)) - stan::math::log(aux)) -
                log_t) - (0.5 * stan::math::log((2 * stan::math::pi()))));
       } else {
-        current_statement__ = 510;
+        current_statement__ = 515;
         if (stan::math::logical_eq(dist, 7)) {
           local_scalar_t__ z = DUMMY_VAR__;
-          current_statement__ = 505;
+          current_statement__ = 510;
           z = (aux * centered);
-          current_statement__ = 507;
+          current_statement__ = 512;
           if (stan::math::logical_gte(z, 0)) {
-            current_statement__ = 506;
+            current_statement__ = 511;
             return (((stan::math::log(aux) - log_t) - z) - (2 *
                    stan::math::log1p_exp(-(z))));
           }
-          current_statement__ = 508;
+          current_statement__ = 513;
           return (((stan::math::log(aux) - log_t) + z) - (2 *
                  stan::math::log1p_exp(z)));
         } else {
-          current_statement__ = 504;
+          current_statement__ = 509;
           if (stan::math::logical_eq(dist, 8)) {
             local_scalar_t__ log_z = DUMMY_VAR__;
-            current_statement__ = 499;
+            current_statement__ = 504;
             log_z = centered;
-            current_statement__ = 501;
+            current_statement__ = 506;
             if (stan::math::logical_gt(log_z, 700)) {
+              current_statement__ = 505;
+              return stan::math::promote_scalar<local_scalar_t__>(
+                       stan::math::negative_infinity());
+            }
+            current_statement__ = 507;
+            return (((((aux - 1) * log_z) - eta) - stan::math::exp(log_z)) -
+                   stan::math::lgamma(aux));
+          } else {
+            local_scalar_t__ Q = DUMMY_VAR__;
+            current_statement__ = 497;
+            Q = stan::math::inv(stan::math::sqrt(aux2));
+            local_scalar_t__ z = DUMMY_VAR__;
+            current_statement__ = 498;
+            z = ((Q * centered) / aux);
+            local_scalar_t__ log_w = DUMMY_VAR__;
+            current_statement__ = 499;
+            log_w = (stan::math::log(aux2) + z);
+            current_statement__ = 501;
+            if (stan::math::logical_gt(log_w, 700)) {
               current_statement__ = 500;
               return stan::math::promote_scalar<local_scalar_t__>(
                        stan::math::negative_infinity());
             }
             current_statement__ = 502;
-            return (((((aux - 1) * log_z) - eta) - stan::math::exp(log_z)) -
-                   stan::math::lgamma(aux));
-          } else {
-            local_scalar_t__ Q = DUMMY_VAR__;
-            current_statement__ = 492;
-            Q = stan::math::inv(stan::math::sqrt(aux2));
-            local_scalar_t__ z = DUMMY_VAR__;
-            current_statement__ = 493;
-            z = ((Q * centered) / aux);
-            local_scalar_t__ log_w = DUMMY_VAR__;
-            current_statement__ = 494;
-            log_w = (stan::math::log(aux2) + z);
-            current_statement__ = 496;
-            if (stan::math::logical_gt(log_w, 700)) {
-              current_statement__ = 495;
-              return stan::math::promote_scalar<local_scalar_t__>(
-                       stan::math::negative_infinity());
-            }
-            current_statement__ = 497;
             return (((((-(stan::math::log(aux)) - log_t) - ((0.5 *
                    stan::math::log(aux2)) * (1 - (2 * aux2)))) + (aux2 * z))
                    - stan::math::exp(log_w)) - stan::math::lgamma(aux2));
@@ -2594,7 +2599,7 @@ log_density_scalar(const T0__& dist, const T1__& t, const T2__& eta,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 532;
+    current_statement__ = 537;
     return log_density_offset(dist, stan::math::log(t),
              static_cast<double>(0), eta, aux, aux2, pstream__);
   } catch (const std::exception& e) {
@@ -2618,21 +2623,21 @@ log1m_exp_neg_exp(const T0__& log_h, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 537;
+    current_statement__ = 542;
     if (stan::math::logical_lt(log_h, -(20))) {
       local_scalar_t__ h = DUMMY_VAR__;
-      current_statement__ = 534;
+      current_statement__ = 539;
       h = stan::math::exp(log_h);
-      current_statement__ = 535;
+      current_statement__ = 540;
       return (log_h +
              stan::math::log1p(((-(0.5) * h) + (stan::math::square(h) / 6))));
     }
-    current_statement__ = 539;
+    current_statement__ = 544;
     if (stan::math::logical_gt(log_h, 700)) {
-      current_statement__ = 538;
+      current_statement__ = 543;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
-    current_statement__ = 540;
+    current_statement__ = 545;
     return stan::math::log1m_exp(-(stan::math::exp(log_h)));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2664,71 +2669,71 @@ log_cdf_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 573;
+    current_statement__ = 578;
     if (stan::math::logical_eq(dist, 1)) {
       local_scalar_t__ log_h = DUMMY_VAR__;
-      current_statement__ = 570;
+      current_statement__ = 575;
       log_h = (stan::math::log(t) + eta);
-      current_statement__ = 571;
+      current_statement__ = 576;
       return log1m_exp_neg_exp(log_h, pstream__);
     } else {
-      current_statement__ = 569;
+      current_statement__ = 574;
       if (stan::math::logical_eq(dist, 2)) {
         local_scalar_t__ log_h = DUMMY_VAR__;
-        current_statement__ = 566;
+        current_statement__ = 571;
         log_h = ((aux * stan::math::log(t)) + eta);
-        current_statement__ = 567;
+        current_statement__ = 572;
         return log1m_exp_neg_exp(log_h, pstream__);
       } else {
-        current_statement__ = 565;
+        current_statement__ = 570;
         if (stan::math::logical_eq(dist, 3)) {
           local_scalar_t__ log_h = DUMMY_VAR__;
-          current_statement__ = 562;
+          current_statement__ = 567;
           log_h = (((eta - stan::math::log(aux)) + (aux * t)) +
             stan::math::log1m_exp((-(aux) * t)));
-          current_statement__ = 563;
+          current_statement__ = 568;
           return log1m_exp_neg_exp(log_h, pstream__);
         } else {
-          current_statement__ = 561;
+          current_statement__ = 566;
           if (stan::math::logical_eq(dist, 4)) {
             local_scalar_t__ log_h = DUMMY_VAR__;
-            current_statement__ = 558;
+            current_statement__ = 563;
             log_h = (stan::math::log(t) - eta);
-            current_statement__ = 559;
+            current_statement__ = 564;
             return log1m_exp_neg_exp(log_h, pstream__);
           } else {
-            current_statement__ = 557;
+            current_statement__ = 562;
             if (stan::math::logical_eq(dist, 5)) {
               local_scalar_t__ log_h = DUMMY_VAR__;
-              current_statement__ = 554;
+              current_statement__ = 559;
               log_h = (aux * (stan::math::log(t) - eta));
-              current_statement__ = 555;
+              current_statement__ = 560;
               return log1m_exp_neg_exp(log_h, pstream__);
             } else {
-              current_statement__ = 553;
+              current_statement__ = 558;
               if (stan::math::logical_eq(dist, 6)) {
-                current_statement__ = 551;
+                current_statement__ = 556;
                 return stan::math::std_normal_lcdf(((stan::math::log(t) -
                          eta) / aux));
               } else {
-                current_statement__ = 550;
+                current_statement__ = 555;
                 if (stan::math::logical_eq(dist, 7)) {
-                  current_statement__ = 548;
+                  current_statement__ = 553;
                   return -(stan::math::log1p_exp((-(aux) *
                              (stan::math::log(t) - eta))));
                 } else {
-                  current_statement__ = 547;
+                  current_statement__ = 552;
                   if (stan::math::logical_eq(dist, 8)) {
-                    current_statement__ = 545;
+                    current_statement__ = 550;
                     return log_gamma_cdf_from_log_x(aux, (stan::math::log(t)
                              - eta), pstream__);
                   } else {
                     local_scalar_t__ log_w = DUMMY_VAR__;
-                    current_statement__ = 542;
+                    current_statement__ = 547;
                     log_w = (stan::math::log(aux2) +
                       ((stan::math::inv(stan::math::sqrt(aux2)) *
                       (stan::math::log(t) - eta)) / aux));
-                    current_statement__ = 543;
+                    current_statement__ = 548;
                     return log_gamma_cdf_from_log_x(aux2, log_w, pstream__);
                   }
                 }
@@ -2765,33 +2770,33 @@ log_cumhaz_scalar(const T0__& dist, const T1__& t, const T2__& eta,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 576;
+    current_statement__ = 581;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 575;
+      current_statement__ = 580;
       return (stan::math::log(t) + eta);
     }
-    current_statement__ = 578;
+    current_statement__ = 583;
     if (stan::math::logical_eq(dist, 2)) {
-      current_statement__ = 577;
+      current_statement__ = 582;
       return ((aux * stan::math::log(t)) + eta);
     }
-    current_statement__ = 580;
+    current_statement__ = 585;
     if (stan::math::logical_eq(dist, 3)) {
-      current_statement__ = 579;
+      current_statement__ = 584;
       return (((eta - stan::math::log(aux)) + (aux * t)) +
              stan::math::log1m_exp((-(aux) * t)));
     }
-    current_statement__ = 582;
+    current_statement__ = 587;
     if (stan::math::logical_eq(dist, 4)) {
-      current_statement__ = 581;
+      current_statement__ = 586;
       return (stan::math::log(t) - eta);
     }
-    current_statement__ = 584;
+    current_statement__ = 589;
     if (stan::math::logical_eq(dist, 5)) {
-      current_statement__ = 583;
+      current_statement__ = 588;
       return (aux * (stan::math::log(t) - eta));
     }
-    current_statement__ = 585;
+    current_statement__ = 590;
     {
       std::stringstream errmsg_stream__;
       stan::math::stan_print(&errmsg_stream__,
@@ -2799,7 +2804,7 @@ log_cumhaz_scalar(const T0__& dist, const T1__& t, const T2__& eta,
       stan::math::stan_print(&errmsg_stream__, dist);
       throw std::domain_error(errmsg_stream__.str());
     }
-    current_statement__ = 586;
+    current_statement__ = 591;
     return stan::math::promote_scalar<local_scalar_t__>(
              stan::math::not_a_number());
   } catch (const std::exception& e) {
@@ -2823,21 +2828,21 @@ log_expm1_from_log_x(const T0__& log_x, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 591;
+    current_statement__ = 596;
     if (stan::math::logical_lt(log_x, -(10))) {
       local_scalar_t__ x = DUMMY_VAR__;
-      current_statement__ = 588;
+      current_statement__ = 593;
       x = stan::math::exp(log_x);
-      current_statement__ = 589;
+      current_statement__ = 594;
       return (log_x +
              stan::math::log1p(((0.5 * x) + (stan::math::square(x) / 6))));
     }
-    current_statement__ = 593;
+    current_statement__ = 598;
     if (stan::math::logical_gt(log_x, stan::math::log(700))) {
-      current_statement__ = 592;
+      current_statement__ = 597;
       return stan::math::exp(log_x);
     }
-    current_statement__ = 594;
+    current_statement__ = 599;
     return stan::math::log(stan::math::expm1(stan::math::exp(log_x)));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2863,12 +2868,12 @@ log_time_ratio(const T0__& t_upper, const T1__& t_lower, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 597;
+    current_statement__ = 602;
     if (stan::math::logical_lt(t_lower, (t_upper * 1e-8))) {
-      current_statement__ = 596;
+      current_statement__ = 601;
       return (stan::math::log(t_upper) - stan::math::log(t_lower));
     }
-    current_statement__ = 598;
+    current_statement__ = 603;
     return stan::math::log1p(((t_upper - t_lower) / t_lower));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2894,14 +2899,14 @@ log1m_exp_neg_prod(const T0__& a, const T1__& b, std::ostream* pstream__) {
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ ab = DUMMY_VAR__;
-    current_statement__ = 600;
+    current_statement__ = 605;
     ab = (a * b);
-    current_statement__ = 602;
+    current_statement__ = 607;
     if (stan::math::logical_eq(ab, 0)) {
-      current_statement__ = 601;
+      current_statement__ = 606;
       return (stan::math::log(a) + stan::math::log(b));
     }
-    current_statement__ = 603;
+    current_statement__ = 608;
     return stan::math::log1m_exp(-(ab));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2934,46 +2939,46 @@ log_cumhaz_diff(const T0__& dist, const T1__& t_upper, const T2__& t_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ dt = DUMMY_VAR__;
-    current_statement__ = 605;
+    current_statement__ = 610;
     dt = (t_upper - t_lower);
-    current_statement__ = 607;
+    current_statement__ = 612;
     if (stan::math::logical_eq(dt, 0)) {
-      current_statement__ = 606;
+      current_statement__ = 611;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 609;
+    current_statement__ = 614;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 608;
+      current_statement__ = 613;
       return (eta + stan::math::log(dt));
     }
-    current_statement__ = 611;
+    current_statement__ = 616;
     if (stan::math::logical_eq(dist, 4)) {
-      current_statement__ = 610;
+      current_statement__ = 615;
       return (-(eta) + stan::math::log(dt));
     }
-    current_statement__ = 613;
+    current_statement__ = 618;
     if (stan::math::logical_eq(dist, 3)) {
-      current_statement__ = 612;
+      current_statement__ = 617;
       return (((eta - stan::math::log(aux)) + (aux * t_upper)) +
              log1m_exp_neg_prod(aux, dt, pstream__));
     }
-    current_statement__ = 615;
+    current_statement__ = 620;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 614;
+      current_statement__ = 619;
       return log_cumhaz_scalar(dist, t_upper, eta, aux, pstream__);
     }
     {
       local_scalar_t__ log_tail = DUMMY_VAR__;
-      current_statement__ = 616;
+      current_statement__ = 621;
       log_tail = log1m_exp_neg_prod(aux,
                    log_time_ratio(t_upper, t_lower, pstream__), pstream__);
-      current_statement__ = 618;
+      current_statement__ = 623;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 617;
+        current_statement__ = 622;
         return ((eta + (aux * stan::math::log(t_upper))) + log_tail);
       }
-      current_statement__ = 619;
+      current_statement__ = 624;
       return ((aux * (stan::math::log(t_upper) - eta)) + log_tail);
     }
   } catch (const std::exception& e) {
@@ -3009,113 +3014,113 @@ log_surv_increment(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 623;
+    current_statement__ = 628;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 622;
+      current_statement__ = 627;
       return neg_exp_cumhaz(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__);
     }
-    current_statement__ = 625;
+    current_statement__ = 630;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 624;
+      current_statement__ = 629;
       return log_surv_scalar(dist, t_upper, eta, aux, aux2, pstream__);
     }
     {
       local_scalar_t__ log_ratio = DUMMY_VAR__;
-      current_statement__ = 626;
+      current_statement__ = 631;
       log_ratio = log_time_ratio(t_upper, t_lower, pstream__);
-      current_statement__ = 667;
+      current_statement__ = 672;
       if (stan::math::logical_eq(dist, 6)) {
         local_scalar_t__ z_lower = DUMMY_VAR__;
-        current_statement__ = 660;
+        current_statement__ = 665;
         z_lower = ((stan::math::log(t_lower) - eta) / aux);
         local_scalar_t__ dz = DUMMY_VAR__;
-        current_statement__ = 661;
+        current_statement__ = 666;
         dz = (log_ratio / aux);
         local_scalar_t__ z_upper = DUMMY_VAR__;
-        current_statement__ = 662;
+        current_statement__ = 667;
         z_upper = (z_lower + dz);
-        current_statement__ = 665;
+        current_statement__ = 670;
         if (stan::math::logical_gt(z_lower, 5)) {
-          current_statement__ = 663;
+          current_statement__ = 668;
           return (((-(0.5) * dz) * (z_upper + z_lower)) -
                  (log_std_normal_hazard(z_upper, pstream__) -
                  log_std_normal_hazard(z_lower, pstream__)));
         }
       } else {
-        current_statement__ = 659;
+        current_statement__ = 664;
         if (stan::math::logical_eq(dist, 7)) {
           local_scalar_t__ z_lower = DUMMY_VAR__;
-          current_statement__ = 652;
-          z_lower = (aux * (stan::math::log(t_lower) - eta));
           current_statement__ = 657;
+          z_lower = (aux * (stan::math::log(t_lower) - eta));
+          current_statement__ = 662;
           if (stan::math::logical_gt(z_lower, 0)) {
             local_scalar_t__ dz = DUMMY_VAR__;
-            current_statement__ = 653;
+            current_statement__ = 658;
             dz = (aux * log_ratio);
             local_scalar_t__ z_upper = DUMMY_VAR__;
-            current_statement__ = 654;
+            current_statement__ = 659;
             z_upper = (z_lower + dz);
-            current_statement__ = 655;
+            current_statement__ = 660;
             return (-(dz) - (stan::math::log1p_exp(-(z_upper)) -
                    stan::math::log1p_exp(-(z_lower))));
           }
         } else {
           local_scalar_t__ shape = DUMMY_VAR__;
-          current_statement__ = 627;
+          current_statement__ = 632;
           shape = (stan::math::logical_eq(dist, 8) ? aux : aux2);
           local_scalar_t__ log_x_lower = DUMMY_VAR__;
           local_scalar_t__ dlog_x = DUMMY_VAR__;
-          current_statement__ = 637;
+          current_statement__ = 642;
           if (stan::math::logical_eq(dist, 8)) {
-            current_statement__ = 634;
+            current_statement__ = 639;
             log_x_lower = (stan::math::log(t_lower) - eta);
-            current_statement__ = 635;
+            current_statement__ = 640;
             dlog_x = log_ratio;
           } else {
             local_scalar_t__ Q = DUMMY_VAR__;
-            current_statement__ = 630;
+            current_statement__ = 635;
             Q = stan::math::inv(stan::math::sqrt(aux2));
-            current_statement__ = 631;
+            current_statement__ = 636;
             log_x_lower = (stan::math::log(aux2) + ((Q *
               (stan::math::log(t_lower) - eta)) / aux));
-            current_statement__ = 632;
+            current_statement__ = 637;
             dlog_x = ((Q * log_ratio) / aux);
           }
-          current_statement__ = 650;
+          current_statement__ = 655;
           if (stan::math::logical_gt(log_x_lower,
                 stan::math::log((shape +
                   stan::math::fmax(1, stan::math::sqrt(shape)))))) {
             local_scalar_t__ log_dx = DUMMY_VAR__;
-            current_statement__ = 638;
+            current_statement__ = 643;
             log_dx = (log_x_lower +
               log_expm1_from_log_x(stan::math::log(dlog_x), pstream__));
-            current_statement__ = 640;
+            current_statement__ = 645;
             if (stan::math::logical_gt(log_dx, log_double_max(pstream__))) {
-              current_statement__ = 639;
+              current_statement__ = 644;
               return stan::math::promote_scalar<local_scalar_t__>(
                        stan::math::negative_infinity());
             }
             local_scalar_t__ dx = DUMMY_VAR__;
-            current_statement__ = 641;
+            current_statement__ = 646;
             dx = stan::math::exp(log_dx);
             local_scalar_t__ log_x_upper = DUMMY_VAR__;
-            current_statement__ = 642;
+            current_statement__ = 647;
             log_x_upper = (log_x_lower + dlog_x);
-            current_statement__ = 644;
+            current_statement__ = 649;
             if (stan::math::logical_gt(log_x_upper, log_double_max(pstream__))) {
-              current_statement__ = 643;
+              current_statement__ = 648;
               return (-(dx) + ((shape - 1) * dlog_x));
             }
             {
               local_scalar_t__ x_lower = DUMMY_VAR__;
-              current_statement__ = 645;
+              current_statement__ = 650;
               x_lower = stan::math::exp(log_x_lower);
               local_scalar_t__ x_upper = DUMMY_VAR__;
-              current_statement__ = 646;
+              current_statement__ = 651;
               x_upper = stan::math::exp(log_x_upper);
-              current_statement__ = 647;
+              current_statement__ = 652;
               return (((-(dx) + (shape * dlog_x)) +
                      log_gamma_q_cf_factor(shape, x_upper, pstream__)) -
                      log_gamma_q_cf_factor(shape, x_lower, pstream__));
@@ -3124,7 +3129,7 @@ log_surv_increment(const T0__& dist, const T1__& t_upper, const T2__&
         }
       }
     }
-    current_statement__ = 669;
+    current_statement__ = 674;
     return (log_surv_scalar(dist, t_upper, eta, aux, aux2, pstream__) -
            log_surv_scalar(dist, t_lower, eta, aux, aux2, pstream__));
   } catch (const std::exception& e) {
@@ -3158,40 +3163,40 @@ surv_increment_is_analytic(const T0__& dist, const T1__& t_lower, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 672;
+    current_statement__ = 677;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 671;
+      current_statement__ = 676;
       return 1;
     }
-    current_statement__ = 674;
+    current_statement__ = 679;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 673;
+      current_statement__ = 678;
       return 1;
     }
-    current_statement__ = 676;
+    current_statement__ = 681;
     if (stan::math::logical_eq(dist, 6)) {
-      current_statement__ = 675;
+      current_statement__ = 680;
       return stan::math::logical_gt(((stan::math::log(t_lower) - eta) / aux),
                5);
     }
-    current_statement__ = 678;
+    current_statement__ = 683;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 677;
+      current_statement__ = 682;
       return stan::math::logical_gt((aux * (stan::math::log(t_lower) - eta)),
                0);
     }
     {
       local_scalar_t__ shape = DUMMY_VAR__;
-      current_statement__ = 679;
+      current_statement__ = 684;
       shape = (stan::math::logical_eq(dist, 8) ? aux : aux2);
       local_scalar_t__ log_x_lower = DUMMY_VAR__;
-      current_statement__ = 680;
+      current_statement__ = 685;
       log_x_lower = (stan::math::logical_eq(dist, 8) ? (stan::math::log(
                                                           t_lower)
         - eta) : (stan::math::log(aux2) +
         ((stan::math::inv(stan::math::sqrt(aux2)) * (stan::math::log(t_lower)
         - eta)) / aux)));
-      current_statement__ = 681;
+      current_statement__ = 686;
       return stan::math::logical_gt(log_x_lower,
                stan::math::log((shape +
                  stan::math::fmax(1, stan::math::sqrt(shape)))));
@@ -3233,80 +3238,80 @@ log_simpson_offsets(const T0__& dist, const T1__& s_l, const T2__& a,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ width = DUMMY_VAR__;
-    current_statement__ = 684;
+    current_statement__ = 689;
     width = (b - a);
     local_scalar_t__ f_a = DUMMY_VAR__;
-    current_statement__ = 685;
+    current_statement__ = 690;
     f_a = ((log_density_offset(dist, s_l, a, eta, aux, aux2, pstream__) +
       s_l) + a);
     local_scalar_t__ f_b = DUMMY_VAR__;
-    current_statement__ = 686;
+    current_statement__ = 691;
     f_b = ((log_density_offset(dist, s_l, b, eta, aux, aux2, pstream__) +
       s_l) + b);
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 687;
+    current_statement__ = 692;
     n = 8;
     local_scalar_t__ prev = DUMMY_VAR__;
-    current_statement__ = 688;
+    current_statement__ = 693;
     prev = stan::math::not_a_number();
     local_scalar_t__ cur = DUMMY_VAR__;
-    current_statement__ = 689;
+    current_statement__ = 694;
     cur = stan::math::negative_infinity();
-    current_statement__ = 691;
+    current_statement__ = 696;
     if (stan::math::logical_lte(width, 0)) {
-      current_statement__ = 690;
+      current_statement__ = 695;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 708;
+    current_statement__ = 713;
     for (int level = 1; level <= 11; ++level) {
       local_scalar_t__ h = DUMMY_VAR__;
-      current_statement__ = 692;
+      current_statement__ = 697;
       h = (width / n);
-      current_statement__ = 693;
+      current_statement__ = 698;
       stan::math::validate_non_negative_index("terms", "n + 1", (n + 1));
       Eigen::Matrix<local_scalar_t__,-1,1> terms =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant((n + 1), DUMMY_VAR__);
-      current_statement__ = 695;
+      current_statement__ = 700;
       stan::model::assign(terms, f_a, "assigning variable terms",
         stan::model::index_uni(1));
-      current_statement__ = 696;
+      current_statement__ = 701;
       stan::model::assign(terms, f_b, "assigning variable terms",
         stan::model::index_uni((n + 1)));
-      current_statement__ = 701;
+      current_statement__ = 706;
       for (int i = 1; i <= (n - 1); ++i) {
         local_scalar_t__ shift = DUMMY_VAR__;
-        current_statement__ = 697;
+        current_statement__ = 702;
         shift = (a + (i * h));
         local_scalar_t__ w = DUMMY_VAR__;
-        current_statement__ = 698;
+        current_statement__ = 703;
         w = (stan::math::logical_eq(stan::math::modulus(i, 2), 1) ? stan::math::log(
                                                                     4.0) : 
           stan::math::log(2.0));
-        current_statement__ = 699;
+        current_statement__ = 704;
         stan::model::assign(terms,
           (((log_density_offset(dist, s_l, shift, eta, aux, aux2, pstream__)
           + s_l) + shift) + w), "assigning variable terms",
           stan::model::index_uni((i + 1)));
       }
-      current_statement__ = 702;
+      current_statement__ = 707;
       cur = ((stan::math::log_sum_exp(terms) + stan::math::log(h)) -
         stan::math::log(3.0));
-      current_statement__ = 704;
+      current_statement__ = 709;
       if ((stan::math::primitive_value(
              stan::math::logical_negation(stan::math::is_nan(prev)))
           &&
           stan::math::primitive_value(
             stan::math::logical_lt(stan::math::abs((cur - prev)), 1e-9)))) {
-        current_statement__ = 703;
+        current_statement__ = 708;
         return cur;
       }
-      current_statement__ = 705;
+      current_statement__ = 710;
       prev = cur;
-      current_statement__ = 706;
+      current_statement__ = 711;
       n = (2 * n);
     }
-    current_statement__ = 709;
+    current_statement__ = 714;
     return stan::math::promote_scalar<local_scalar_t__>(
              stan::math::not_a_number());
   } catch (const std::exception& e) {
@@ -3343,96 +3348,96 @@ log_interval_prob_quad(const T0__& dist, const T1__& t_upper, const T2__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ s_l = DUMMY_VAR__;
-    current_statement__ = 711;
+    current_statement__ = 716;
     s_l = stan::math::log(t_lower);
     local_scalar_t__ width = DUMMY_VAR__;
-    current_statement__ = 712;
+    current_statement__ = 717;
     width = log_time_ratio(t_upper, t_lower, pstream__);
     local_scalar_t__ whole = DUMMY_VAR__;
     local_scalar_t__ f_l = DUMMY_VAR__;
     local_scalar_t__ f_u = DUMMY_VAR__;
     local_scalar_t__ total = DUMMY_VAR__;
-    current_statement__ = 716;
+    current_statement__ = 721;
     total = stan::math::negative_infinity();
     int from_upper = std::numeric_limits<int>::min();
-    current_statement__ = 719;
+    current_statement__ = 724;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 718;
+      current_statement__ = 723;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 720;
+    current_statement__ = 725;
     whole = log_simpson_offsets(dist, s_l, static_cast<double>(0), width,
               eta, aux, aux2, pstream__);
-    current_statement__ = 722;
+    current_statement__ = 727;
     if (stan::math::logical_negation(stan::math::is_nan(whole))) {
-      current_statement__ = 721;
+      current_statement__ = 726;
       return whole;
     }
-    current_statement__ = 723;
+    current_statement__ = 728;
     f_l = (log_density_offset(dist, s_l, static_cast<double>(0), eta, aux,
              aux2, pstream__)
       + s_l);
-    current_statement__ = 724;
+    current_statement__ = 729;
     f_u = ((log_density_offset(dist, s_l, width, eta, aux, aux2, pstream__) +
       s_l) + width);
-    current_statement__ = 725;
+    current_statement__ = 730;
     from_upper = stan::math::logical_gt(f_u, f_l);
     {
       local_scalar_t__ sliver = DUMMY_VAR__;
-      current_statement__ = 726;
+      current_statement__ = 731;
       sliver = (width / stan::math::pow(2, 60));
       local_scalar_t__ edge = DUMMY_VAR__;
-      current_statement__ = 727;
+      current_statement__ = 732;
       edge = (from_upper ? (width -
         sliver) : stan::math::promote_scalar<local_scalar_t__>(0));
-      current_statement__ = 728;
+      current_statement__ = 733;
       total = (((log_density_offset(dist, s_l, edge, eta, aux, aux2,
                    pstream__)
         + s_l) + edge) + stan::math::log(sliver));
     }
-    current_statement__ = 744;
+    current_statement__ = 749;
     for (int k = 0; k <= 59; ++k) {
       int j = std::numeric_limits<int>::min();
-      current_statement__ = 730;
+      current_statement__ = 735;
       j = (59 - k);
       local_scalar_t__ far = DUMMY_VAR__;
-      current_statement__ = 731;
+      current_statement__ = 736;
       far = (width / stan::math::pow(2, j));
       local_scalar_t__ near = DUMMY_VAR__;
-      current_statement__ = 732;
+      current_statement__ = 737;
       near = (far / 2);
       local_scalar_t__ a = DUMMY_VAR__;
-      current_statement__ = 733;
+      current_statement__ = 738;
       a = (from_upper ? (width - far) : near);
       local_scalar_t__ b = DUMMY_VAR__;
-      current_statement__ = 734;
+      current_statement__ = 739;
       b = (from_upper ? (width - near) : far);
       local_scalar_t__ piece = DUMMY_VAR__;
-      current_statement__ = 735;
+      current_statement__ = 740;
       piece = log_simpson_offsets(dist, s_l, a, b, eta, aux, aux2, pstream__);
-      current_statement__ = 741;
+      current_statement__ = 746;
       if (stan::math::is_nan(piece)) {
         local_scalar_t__ bound = DUMMY_VAR__;
-        current_statement__ = 736;
+        current_statement__ = 741;
         bound = (stan::math::fmax(
                    ((log_density_offset(dist, s_l, a, eta, aux, aux2,
                        pstream__) + s_l) + a),
                    ((log_density_offset(dist, s_l, b, eta, aux, aux2,
                        pstream__) + s_l) + b))
           + stan::math::log((b - a)));
-        current_statement__ = 738;
+        current_statement__ = 743;
         if (stan::math::logical_lt(bound, (total - 25))) {
           continue;
         }
-        current_statement__ = 739;
+        current_statement__ = 744;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::not_a_number());
       }
-      current_statement__ = 742;
+      current_statement__ = 747;
       total = stan::math::log_sum_exp(total, piece);
     }
-    current_statement__ = 745;
+    current_statement__ = 750;
     return total;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3467,32 +3472,32 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ centered_e = DUMMY_VAR__;
-    current_statement__ = 747;
+    current_statement__ = 752;
     centered_e = (stan::math::logical_gt(t_entry, 0) ? (stan::math::log(
                                                           t_entry)
       -
       eta) : stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity()));
     local_scalar_t__ centered_l = DUMMY_VAR__;
-    current_statement__ = 748;
+    current_statement__ = 753;
     centered_l = (stan::math::log(t_lower) - eta);
     int lower_from_entry = std::numeric_limits<int>::min();
-    current_statement__ = 749;
+    current_statement__ = 754;
     lower_from_entry = 0;
     local_scalar_t__ lower_ratio = DUMMY_VAR__;
-    current_statement__ = 750;
+    current_statement__ = 755;
     lower_ratio = stan::math::promote_scalar<local_scalar_t__>(0);
     local_scalar_t__ log_ratio = DUMMY_VAR__;
-    current_statement__ = 751;
+    current_statement__ = 756;
     log_ratio = log_time_ratio(t_upper, t_lower, pstream__);
     local_scalar_t__ centered_direct = DUMMY_VAR__;
-    current_statement__ = 752;
+    current_statement__ = 757;
     centered_direct = (stan::math::log(t_upper) - eta);
     local_scalar_t__ centered_u = DUMMY_VAR__;
     local_scalar_t__ z_l = DUMMY_VAR__;
     local_scalar_t__ z_u = DUMMY_VAR__;
     local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 765;
+    current_statement__ = 770;
     if ((stan::math::primitive_value(
            (stan::math::primitive_value(
               (stan::math::primitive_value(stan::math::logical_gt(t_entry, 0))
@@ -3506,22 +3511,22 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
           stan::math::logical_negation(
             stan::math::logical_lt(stan::math::abs(centered_l),
               stan::math::abs(centered_e)))))) {
-      current_statement__ = 761;
+      current_statement__ = 766;
       lower_ratio = log_time_ratio(t_lower, t_entry, pstream__);
-      current_statement__ = 762;
+      current_statement__ = 767;
       centered_l = (centered_e + lower_ratio);
-      current_statement__ = 763;
+      current_statement__ = 768;
       lower_from_entry = 1;
     } else {
-      current_statement__ = 760;
+      current_statement__ = 765;
       if (stan::math::logical_eq(t_entry, t_lower)) {
-        current_statement__ = 757;
+        current_statement__ = 762;
         centered_l = centered_e;
-        current_statement__ = 758;
+        current_statement__ = 763;
         lower_from_entry = 1;
       }
     }
-    current_statement__ = 766;
+    current_statement__ = 771;
     centered_u = ((stan::math::primitive_value(
                      stan::math::logical_lt((centered_direct * centered_l), 0))
       ||
@@ -3529,39 +3534,39 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
         stan::math::logical_lt(stan::math::abs(centered_direct),
           stan::math::abs(centered_l)))) ? centered_direct : (centered_l
       + log_ratio));
-    current_statement__ = 767;
+    current_statement__ = 772;
     z_l = (aux * centered_l);
-    current_statement__ = 768;
+    current_statement__ = 773;
     z_u = (aux * centered_u);
-    current_statement__ = 769;
+    current_statement__ = 774;
     lp = (log1m_exp_neg_prod(aux, log_ratio, pstream__) -
       stan::math::log1p_exp(-(z_u)));
-    current_statement__ = 779;
+    current_statement__ = 784;
     if (stan::math::logical_gt(t_entry, 0)) {
       local_scalar_t__ z_e = DUMMY_VAR__;
-      current_statement__ = 770;
+      current_statement__ = 775;
       z_e = (aux * centered_e);
-      current_statement__ = 774;
+      current_statement__ = 779;
       if (stan::math::logical_gte(z_e, 0)) {
         local_scalar_t__ drop = DUMMY_VAR__;
-        current_statement__ = 771;
+        current_statement__ = 776;
         drop = (lower_from_entry ? (-(aux) * lower_ratio) : (aux *
           (centered_e - centered_l)));
-        current_statement__ = 772;
+        current_statement__ = 777;
         return (((lp + drop) + stan::math::log1p(stan::math::exp(-(z_e)))) -
                stan::math::log1p(stan::math::exp(-(z_l))));
       }
-      current_statement__ = 776;
+      current_statement__ = 781;
       if (stan::math::logical_gte(z_l, 0)) {
-        current_statement__ = 775;
+        current_statement__ = 780;
         return (((lp + stan::math::log1p(stan::math::exp(z_e))) - z_l) -
                stan::math::log1p(stan::math::exp(-(z_l))));
       }
-      current_statement__ = 777;
+      current_statement__ = 782;
       return ((lp + stan::math::log1p(stan::math::exp(z_e))) -
              stan::math::log1p(stan::math::exp(z_l)));
     }
-    current_statement__ = 780;
+    current_statement__ = 785;
     return (lp - stan::math::log1p_exp(z_l));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3588,14 +3593,14 @@ cdf_diff_resolves(const T0__& log_cdf_upper, const T1__& log_cdf_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ mass = DUMMY_VAR__;
-    current_statement__ = 784;
+    current_statement__ = 789;
     if (stan::math::logical_lte(log_cdf_upper, log_cdf_lower)) {
-      current_statement__ = 783;
+      current_statement__ = 788;
       return 0;
     }
-    current_statement__ = 785;
+    current_statement__ = 790;
     mass = -(stan::math::expm1((log_cdf_lower - log_cdf_upper)));
-    current_statement__ = 786;
+    current_statement__ = 791;
     return (stan::math::primitive_value(stan::math::logical_gte(mass, 0.5))
            ||
            stan::math::primitive_value(
@@ -3627,21 +3632,21 @@ surv_increment_resolves(const T0__& increment, const T1__& log_surv_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ mass = DUMMY_VAR__;
-    current_statement__ = 790;
+    current_statement__ = 795;
     if ((stan::math::primitive_value(stan::math::is_nan(increment)) ||
         stan::math::primitive_value(stan::math::logical_gte(increment, 0)))) {
-      current_statement__ = 789;
+      current_statement__ = 794;
       return 0;
     }
-    current_statement__ = 792;
+    current_statement__ = 797;
     if ((stan::math::primitive_value(analytic) ||
         stan::math::primitive_value(stan::math::is_inf(increment)))) {
-      current_statement__ = 791;
+      current_statement__ = 796;
       return 1;
     }
-    current_statement__ = 793;
+    current_statement__ = 798;
     mass = -(stan::math::expm1(increment));
-    current_statement__ = 794;
+    current_statement__ = 799;
     return (stan::math::primitive_value(stan::math::logical_gte(mass, 0.5))
            ||
            stan::math::primitive_value(
@@ -3680,65 +3685,65 @@ log_interval_prob_scalar(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 797;
+    current_statement__ = 802;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 796;
+      current_statement__ = 801;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 799;
+    current_statement__ = 804;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 798;
+      current_statement__ = 803;
       return log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
     }
-    current_statement__ = 801;
+    current_statement__ = 806;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 800;
+      current_statement__ = 805;
       return (log_surv_scalar(dist, t_lower, eta, aux, aux2, pstream__) +
              log1m_exp_neg_exp(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__));
     }
-    current_statement__ = 803;
+    current_statement__ = 808;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 802;
+      current_statement__ = 807;
       return log_loglogistic_interval(t_upper, t_lower,
                static_cast<double>(0), eta, aux, pstream__);
     }
     {
       local_scalar_t__ log_cdf_upper = DUMMY_VAR__;
-      current_statement__ = 804;
+      current_statement__ = 809;
       log_cdf_upper = log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
-      current_statement__ = 814;
+      current_statement__ = 819;
       if (stan::math::logical_lt(log_cdf_upper, -(0.6931471805599453))) {
         local_scalar_t__ log_cdf_lower = DUMMY_VAR__;
-        current_statement__ = 810;
+        current_statement__ = 815;
         log_cdf_lower = log_cdf_scalar(dist, t_lower, eta, aux, aux2,
                           pstream__);
-        current_statement__ = 812;
+        current_statement__ = 817;
         if (cdf_diff_resolves(log_cdf_upper, log_cdf_lower, pstream__)) {
-          current_statement__ = 811;
+          current_statement__ = 816;
           return stan::math::log_diff_exp(log_cdf_upper, log_cdf_lower);
         }
       } else {
         local_scalar_t__ log_surv_lower = DUMMY_VAR__;
-        current_statement__ = 805;
+        current_statement__ = 810;
         log_surv_lower = log_surv_scalar(dist, t_lower, eta, aux, aux2,
                            pstream__);
         local_scalar_t__ inc = DUMMY_VAR__;
-        current_statement__ = 806;
+        current_statement__ = 811;
         inc = log_surv_increment(dist, t_upper, t_lower, eta, aux, aux2,
                 pstream__);
-        current_statement__ = 808;
+        current_statement__ = 813;
         if (surv_increment_resolves(inc, log_surv_lower,
               surv_increment_is_analytic(dist, t_lower, eta, aux, aux2,
                 pstream__), pstream__)) {
-          current_statement__ = 807;
+          current_statement__ = 812;
           return (log_surv_lower + stan::math::log1m_exp(inc));
         }
       }
     }
-    current_statement__ = 816;
+    current_statement__ = 821;
     return log_interval_prob_quad(dist, t_upper, t_lower, eta, aux, aux2,
              pstream__);
   } catch (const std::exception& e) {
@@ -3778,64 +3783,64 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 819;
+    current_statement__ = 824;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 818;
+      current_statement__ = 823;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 823;
+    current_statement__ = 828;
     if (stan::math::logical_lte(dist, 5)) {
       local_scalar_t__ log_reach = DUMMY_VAR__;
-      current_statement__ = 820;
+      current_statement__ = 825;
       log_reach = (stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
                                                                 0) : 
         neg_exp_cumhaz(
           log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__),
           pstream__));
-      current_statement__ = 821;
+      current_statement__ = 826;
       return (log_reach +
              log1m_exp_neg_exp(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__));
     }
-    current_statement__ = 825;
+    current_statement__ = 830;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 824;
+      current_statement__ = 829;
       return log_loglogistic_interval(t_upper, t_lower, t_entry, eta, aux,
                pstream__);
     }
     {
       local_scalar_t__ log_cdf_upper = DUMMY_VAR__;
-      current_statement__ = 826;
+      current_statement__ = 831;
       log_cdf_upper = log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
-      current_statement__ = 836;
+      current_statement__ = 841;
       if (stan::math::logical_lt(log_cdf_upper, -(0.6931471805599453))) {
         local_scalar_t__ log_cdf_lower = DUMMY_VAR__;
-        current_statement__ = 832;
+        current_statement__ = 837;
         log_cdf_lower = log_cdf_scalar(dist, t_lower, eta, aux, aux2,
                           pstream__);
-        current_statement__ = 834;
+        current_statement__ = 839;
         if (cdf_diff_resolves(log_cdf_upper, log_cdf_lower, pstream__)) {
-          current_statement__ = 833;
+          current_statement__ = 838;
           return (stan::math::log_diff_exp(log_cdf_upper, log_cdf_lower) -
                  log_surv_scalar(dist, t_entry, eta, aux, aux2, pstream__));
         }
       } else {
         local_scalar_t__ log_surv_lower = DUMMY_VAR__;
-        current_statement__ = 827;
+        current_statement__ = 832;
         log_surv_lower = log_surv_scalar(dist, t_lower, eta, aux, aux2,
                            pstream__);
         local_scalar_t__ inc = DUMMY_VAR__;
-        current_statement__ = 828;
+        current_statement__ = 833;
         inc = log_surv_increment(dist, t_upper, t_lower, eta, aux, aux2,
                 pstream__);
-        current_statement__ = 830;
+        current_statement__ = 835;
         if (surv_increment_resolves(inc, log_surv_lower,
               surv_increment_is_analytic(dist, t_lower, eta, aux, aux2,
                 pstream__), pstream__)) {
-          current_statement__ = 829;
+          current_statement__ = 834;
           return ((stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
                                                                 0) : 
@@ -3845,7 +3850,7 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
         }
       }
     }
-    current_statement__ = 838;
+    current_statement__ = 843;
     return (log_interval_prob_quad(dist, t_upper, t_lower, eta, aux, aux2,
               pstream__)
            - log_surv_scalar(dist, t_entry, eta, aux, aux2, pstream__));
@@ -3887,57 +3892,57 @@ surv_ll_status(const T0__& dist, const T1__& time, const T2__& start_time,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ l = DUMMY_VAR__;
-    current_statement__ = 859;
+    current_statement__ = 864;
     if (stan::math::logical_eq(status, 0)) {
-      current_statement__ = 857;
+      current_statement__ = 862;
       if (stan::math::logical_gt(delay_time, 0)) {
-        current_statement__ = 856;
+        current_statement__ = 861;
         l = log_surv_increment(dist, time, delay_time, eta, aux, aux2,
               pstream__);
       } else {
-        current_statement__ = 855;
+        current_statement__ = 860;
         l = log_surv_scalar(dist, time, eta, aux, aux2, pstream__);
       }
     } else {
-      current_statement__ = 854;
+      current_statement__ = 859;
       if (stan::math::logical_eq(status, 1)) {
-        current_statement__ = 852;
+        current_statement__ = 857;
         if (stan::math::logical_gt(delay_time, 0)) {
-          current_statement__ = 851;
+          current_statement__ = 856;
           l = (log_haz_full(dist, time, eta, aux, aux2, pstream__) +
             log_surv_increment(dist, time, delay_time, eta, aux, aux2,
               pstream__));
         } else {
-          current_statement__ = 850;
+          current_statement__ = 855;
           l = log_density_scalar(dist, time, eta, aux, aux2, pstream__);
         }
       } else {
-        current_statement__ = 849;
+        current_statement__ = 854;
         if (stan::math::logical_eq(status, 2)) {
-          current_statement__ = 847;
+          current_statement__ = 852;
           if (stan::math::logical_gt(delay_time, 0)) {
-            current_statement__ = 846;
+            current_statement__ = 851;
             l = log_cond_interval_prob(dist, time, delay_time, delay_time,
                   eta, aux, aux2, pstream__);
           } else {
-            current_statement__ = 845;
+            current_statement__ = 850;
             l = log_cdf_scalar(dist, time, eta, aux, aux2, pstream__);
           }
         } else {
-          current_statement__ = 843;
+          current_statement__ = 848;
           if (stan::math::logical_gt(delay_time, 0)) {
-            current_statement__ = 842;
+            current_statement__ = 847;
             l = log_cond_interval_prob(dist, time, start_time, delay_time,
                   eta, aux, aux2, pstream__);
           } else {
-            current_statement__ = 841;
+            current_statement__ = 846;
             l = log_interval_prob_scalar(dist, time, start_time, eta, aux,
                   aux2, pstream__);
           }
         }
       }
     }
-    current_statement__ = 860;
+    current_statement__ = 865;
     return l;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3972,15 +3977,15 @@ mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 862;
+    current_statement__ = 867;
     n = stan::math::num_elements(eta);
-    current_statement__ = 863;
+    current_statement__ = 868;
     stan::math::validate_non_negative_index("s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 866;
+    current_statement__ = 871;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 865;
+      current_statement__ = 870;
       stan::model::assign(s,
         stan::math::exp(
           log_surv_scalar(dist, t,
@@ -3988,7 +3993,7 @@ mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
             aux2, pstream__)), "assigning variable s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 867;
+    current_statement__ = 872;
     return stan::math::mean(s);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4023,22 +4028,22 @@ log_mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 869;
+    current_statement__ = 874;
     n = stan::math::num_elements(eta);
-    current_statement__ = 870;
+    current_statement__ = 875;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 873;
+    current_statement__ = 878;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 872;
+      current_statement__ = 877;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 874;
+    current_statement__ = 879;
     return (stan::math::log_sum_exp(log_s) - stan::math::log(n));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4073,36 +4078,36 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 876;
+    current_statement__ = 881;
     n = stan::math::num_elements(eta);
-    current_statement__ = 877;
+    current_statement__ = 882;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 879;
+    current_statement__ = 884;
     stan::math::validate_non_negative_index("log_num", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_num =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ max_log_s = DUMMY_VAR__;
-    current_statement__ = 884;
+    current_statement__ = 889;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 882;
+      current_statement__ = 887;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 885;
+    current_statement__ = 890;
     max_log_s = stan::math::max(log_s);
-    current_statement__ = 893;
+    current_statement__ = 898;
     if (stan::math::is_inf(max_log_s)) {
       int best = std::numeric_limits<int>::min();
-      current_statement__ = 886;
+      current_statement__ = 891;
       best = 1;
-      current_statement__ = 890;
+      current_statement__ = 895;
       for (int i = 2; i <= n; ++i) {
-        current_statement__ = 888;
+        current_statement__ = 893;
         if ((stan::math::primitive_value(
                (stan::math::primitive_value(stan::math::logical_lte(dist, 3))
                &&
@@ -4120,32 +4125,32 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
                   stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
                   stan::model::rvalue(eta, "eta",
                     stan::model::index_uni(best)))))))) {
-          current_statement__ = 887;
+          current_statement__ = 892;
           best = i;
         }
       }
-      current_statement__ = 891;
+      current_statement__ = 896;
       return log_haz_full(dist, t,
                stan::model::rvalue(eta, "eta", stan::model::index_uni(best)),
                aux, aux2, pstream__);
     }
-    current_statement__ = 899;
+    current_statement__ = 904;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 894;
+      current_statement__ = 899;
       stan::model::assign(log_s,
         (stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i)) -
         max_log_s), "assigning variable log_s", stan::model::index_uni(i));
-      current_statement__ = 895;
+      current_statement__ = 900;
       stan::model::assign(log_num,
         (log_haz_full(dist, t,
            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
            aux2, pstream__) +
         stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i))),
         "assigning variable log_num", stan::model::index_uni(i));
-      current_statement__ = 897;
+      current_statement__ = 902;
       if (stan::math::is_nan(
             stan::model::rvalue(log_num, "log_num", stan::model::index_uni(i)))) {
-        current_statement__ = 896;
+        current_statement__ = 901;
         stan::model::assign(log_num,
           (log_density_scalar(dist, t,
              stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
@@ -4153,7 +4158,7 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
           stan::model::index_uni(i));
       }
     }
-    current_statement__ = 900;
+    current_statement__ = 905;
     return (stan::math::log_sum_exp(log_num) -
            stan::math::log_sum_exp(log_s));
   } catch (const std::exception& e) {
@@ -4191,34 +4196,34 @@ rmst_param(const T0__& dist, const T1__& grid_arg__, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 902;
+    current_statement__ = 907;
     g = stan::math::num_elements(grid);
-    current_statement__ = 903;
+    current_statement__ = 908;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 905;
+    current_statement__ = 910;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 907;
+    current_statement__ = 912;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 906;
+      current_statement__ = 911;
       stan::model::assign(sbar,
         mean_surv(dist,
           stan::model::rvalue(grid, "grid", stan::model::index_uni(p)), eta,
           aux, aux2, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 909;
+    current_statement__ = 914;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 908;
+      current_statement__ = 913;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid, "grid", stan::model::index_uni(p)) -
         stan::model::rvalue(grid, "grid", stan::model::index_uni((p - 1)))))
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 910;
+    current_statement__ = 915;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4243,12 +4248,12 @@ mspline_cumhaz(const T0__& h0cum, const T1__& eta, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 913;
+    current_statement__ = 918;
     if (stan::math::logical_eq(h0cum, 0)) {
-      current_statement__ = 912;
+      current_statement__ = 917;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
-    current_statement__ = 914;
+    current_statement__ = 919;
     return stan::math::exp((stan::math::log(h0cum) + eta));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4284,42 +4289,42 @@ mspline_ll_status(const T0__& dH_entry_time, const T1__& dH_entry_start,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ log_ch_entry_time = DUMMY_VAR__;
-    current_statement__ = 916;
+    current_statement__ = 921;
     log_ch_entry_time = (stan::math::logical_eq(dH_entry_time, 0) ? stan::math::promote_scalar<
                                                                     local_scalar_t__>(
                                                                     stan::math::negative_infinity(
                                                                     )) : (
       stan::math::log(dH_entry_time) + eta));
-    current_statement__ = 918;
+    current_statement__ = 923;
     if (stan::math::logical_eq(status, 0)) {
-      current_statement__ = 917;
+      current_statement__ = 922;
       return neg_exp_cumhaz(log_ch_entry_time, pstream__);
     }
-    current_statement__ = 920;
+    current_statement__ = 925;
     if (stan::math::logical_eq(status, 1)) {
-      current_statement__ = 919;
+      current_statement__ = 924;
       return ((stan::math::log(h0haz) + eta) +
              neg_exp_cumhaz(log_ch_entry_time, pstream__));
     }
-    current_statement__ = 922;
+    current_statement__ = 927;
     if (stan::math::logical_eq(status, 2)) {
-      current_statement__ = 921;
+      current_statement__ = 926;
       return log1m_exp_neg_exp(log_ch_entry_time, pstream__);
     }
     {
       local_scalar_t__ log_ch_entry_start = DUMMY_VAR__;
-      current_statement__ = 923;
+      current_statement__ = 928;
       log_ch_entry_start = (stan::math::logical_eq(dH_entry_start, 0) ? 
         stan::math::promote_scalar<local_scalar_t__>(
           stan::math::negative_infinity()) : (stan::math::log(dH_entry_start)
         + eta));
       local_scalar_t__ log_ch_start_time = DUMMY_VAR__;
-      current_statement__ = 924;
+      current_statement__ = 929;
       log_ch_start_time = (stan::math::logical_eq(dH_start_time, 0) ? 
         stan::math::promote_scalar<local_scalar_t__>(
           stan::math::negative_infinity()) : (stan::math::log(dH_start_time)
         + eta));
-      current_statement__ = 925;
+      current_statement__ = 930;
       return (neg_exp_cumhaz(log_ch_entry_start, pstream__) +
              log1m_exp_neg_exp(log_ch_start_time, pstream__));
     }
@@ -4349,22 +4354,22 @@ mspline_mean_surv(const T0__& h0cum, const T1__& eta_arg__, std::ostream*
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 928;
+    current_statement__ = 933;
     n = stan::math::num_elements(eta);
-    current_statement__ = 929;
+    current_statement__ = 934;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 932;
+    current_statement__ = 937;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 931;
+      current_statement__ = 936;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 933;
+    current_statement__ = 938;
     return stan::math::exp((stan::math::log_sum_exp(log_s) -
              stan::math::log(n)));
   } catch (const std::exception& e) {
@@ -4393,22 +4398,22 @@ mspline_log_mean_surv(const T0__& h0cum, const T1__& eta_arg__, std::ostream*
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 935;
+    current_statement__ = 940;
     n = stan::math::num_elements(eta);
-    current_statement__ = 936;
+    current_statement__ = 941;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 939;
+    current_statement__ = 944;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 938;
+      current_statement__ = 943;
       stan::model::assign(log_s,
         -(mspline_cumhaz(h0cum,
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             pstream__)), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 940;
+    current_statement__ = 945;
     return (stan::math::log_sum_exp(log_s) - stan::math::log(n));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4439,45 +4444,45 @@ mspline_log_mean_haz(const T0__& h0cum, const T1__& h0haz, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 942;
+    current_statement__ = 947;
     n = stan::math::num_elements(eta);
-    current_statement__ = 943;
+    current_statement__ = 948;
     stan::math::validate_non_negative_index("log_s_relative", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s_relative =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ eta_min = DUMMY_VAR__;
-    current_statement__ = 945;
+    current_statement__ = 950;
     eta_min = stan::math::min(eta);
-    current_statement__ = 947;
+    current_statement__ = 952;
     if (stan::math::logical_eq(h0haz, 0)) {
-      current_statement__ = 946;
+      current_statement__ = 951;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 956;
+    current_statement__ = 961;
     for (int i = 1; i <= n; ++i) {
       local_scalar_t__ eta_diff = DUMMY_VAR__;
-      current_statement__ = 948;
+      current_statement__ = 953;
       eta_diff = (stan::model::rvalue(eta, "eta", stan::model::index_uni(i))
         - eta_min);
-      current_statement__ = 954;
+      current_statement__ = 959;
       if ((stan::math::primitive_value(stan::math::logical_eq(h0cum, 0)) ||
           stan::math::primitive_value(stan::math::logical_eq(eta_diff, 0)))) {
-        current_statement__ = 952;
+        current_statement__ = 957;
         stan::model::assign(log_s_relative, 0,
           "assigning variable log_s_relative", stan::model::index_uni(i));
       } else {
         local_scalar_t__ log_ch_diff = DUMMY_VAR__;
-        current_statement__ = 949;
+        current_statement__ = 954;
         log_ch_diff = ((stan::math::log(h0cum) +
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i))) +
           stan::math::log1m_exp(-(eta_diff)));
-        current_statement__ = 950;
+        current_statement__ = 955;
         stan::model::assign(log_s_relative, -(stan::math::exp(log_ch_diff)),
           "assigning variable log_s_relative", stan::model::index_uni(i));
       }
     }
-    current_statement__ = 957;
+    current_statement__ = 962;
     return ((stan::math::log(h0haz) +
            stan::math::log_sum_exp(stan::math::add(eta, log_s_relative))) -
            stan::math::log_sum_exp(log_s_relative));
@@ -4519,18 +4524,18 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 959;
+    current_statement__ = 964;
     g = stan::math::num_elements(grid_times);
-    current_statement__ = 960;
+    current_statement__ = 965;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 962;
+    current_statement__ = 967;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 964;
+    current_statement__ = 969;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 963;
+      current_statement__ = 968;
       stan::model::assign(sbar,
         mspline_mean_surv(
           stan::math::dot_product(
@@ -4538,9 +4543,9 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
             scoef), eta, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 966;
+    current_statement__ = 971;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 965;
+      current_statement__ = 970;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid_times, "grid_times",
            stan::model::index_uni(p))
@@ -4550,7 +4555,7 @@ mspline_rmst(const T0__& ib_grid_arg__, const T1__& grid_times_arg__,
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 967;
+    current_statement__ = 972;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -4576,6 +4581,7 @@ private:
   Eigen::Matrix<double,-1,-1> ib_agd_delay_data__;
   std::vector<int> agd_status;
   std::vector<int> agd_arm;
+  std::vector<int> agd_count;
   int reuse_arm_eta;
   int n_int;
   std::vector<Eigen::Matrix<double,-1,-1>> X_int;
@@ -4614,6 +4620,7 @@ private:
   double prior_sigma_smooth_scale;
   int prior_sigma_smooth_dist;
   double prior_sigma_smooth_df;
+  int tied_agd;
   int n_int_all;
   Eigen::Matrix<double,-1,-1> X_int_all_data__;
   int u_lscoef_1dim__;
@@ -4668,27 +4675,27 @@ public:
     try {
       int pos__ = std::numeric_limits<int>::min();
       pos__ = 1;
-      current_statement__ = 156;
+      current_statement__ = 158;
       context__.validate_dims("data initialization", "n_ipd", "int",
         std::vector<size_t>{});
       n_ipd = std::numeric_limits<int>::min();
-      current_statement__ = 156;
+      current_statement__ = 158;
       n_ipd = context__.vals_i("n_ipd")[(1 - 1)];
-      current_statement__ = 156;
+      current_statement__ = 158;
       stan::math::check_greater_or_equal(function__, "n_ipd", n_ipd, 1);
-      current_statement__ = 157;
+      current_statement__ = 159;
       context__.validate_dims("data initialization", "n_cov", "int",
         std::vector<size_t>{});
       n_cov = std::numeric_limits<int>::min();
-      current_statement__ = 157;
-      n_cov = context__.vals_i("n_cov")[(1 - 1)];
-      current_statement__ = 157;
-      stan::math::check_greater_or_equal(function__, "n_cov", n_cov, 1);
-      current_statement__ = 158;
-      stan::math::validate_non_negative_index("X_ipd", "n_ipd", n_ipd);
       current_statement__ = 159;
-      stan::math::validate_non_negative_index("X_ipd", "n_cov", n_cov);
+      n_cov = context__.vals_i("n_cov")[(1 - 1)];
+      current_statement__ = 159;
+      stan::math::check_greater_or_equal(function__, "n_cov", n_cov, 1);
       current_statement__ = 160;
+      stan::math::validate_non_negative_index("X_ipd", "n_ipd", n_ipd);
+      current_statement__ = 161;
+      stan::math::validate_non_negative_index("X_ipd", "n_cov", n_cov);
+      current_statement__ = 162;
       context__.validate_dims("data initialization", "X_ipd", "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
           static_cast<size_t>(n_cov)});
@@ -4699,7 +4706,7 @@ public:
         n_cov);
       {
         std::vector<local_scalar_t__> X_ipd_flat__;
-        current_statement__ = 160;
+        current_statement__ = 162;
         X_ipd_flat__ = context__.vals_r("X_ipd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -4711,19 +4718,19 @@ public:
           }
         }
       }
-      current_statement__ = 161;
+      current_statement__ = 163;
       context__.validate_dims("data initialization", "n_scoef", "int",
         std::vector<size_t>{});
       n_scoef = std::numeric_limits<int>::min();
-      current_statement__ = 161;
-      n_scoef = context__.vals_i("n_scoef")[(1 - 1)];
-      current_statement__ = 161;
-      stan::math::check_greater_or_equal(function__, "n_scoef", n_scoef, 2);
-      current_statement__ = 162;
-      stan::math::validate_non_negative_index("b_ipd", "n_ipd", n_ipd);
       current_statement__ = 163;
-      stan::math::validate_non_negative_index("b_ipd", "n_scoef", n_scoef);
+      n_scoef = context__.vals_i("n_scoef")[(1 - 1)];
+      current_statement__ = 163;
+      stan::math::check_greater_or_equal(function__, "n_scoef", n_scoef, 2);
       current_statement__ = 164;
+      stan::math::validate_non_negative_index("b_ipd", "n_ipd", n_ipd);
+      current_statement__ = 165;
+      stan::math::validate_non_negative_index("b_ipd", "n_scoef", n_scoef);
+      current_statement__ = 166;
       context__.validate_dims("data initialization", "b_ipd", "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
           static_cast<size_t>(n_scoef)});
@@ -4734,7 +4741,7 @@ public:
         n_scoef);
       {
         std::vector<local_scalar_t__> b_ipd_flat__;
-        current_statement__ = 164;
+        current_statement__ = 166;
         b_ipd_flat__ = context__.vals_r("b_ipd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4746,11 +4753,11 @@ public:
           }
         }
       }
-      current_statement__ = 165;
-      stan::math::validate_non_negative_index("ib_ipd", "n_ipd", n_ipd);
-      current_statement__ = 166;
-      stan::math::validate_non_negative_index("ib_ipd", "n_scoef", n_scoef);
       current_statement__ = 167;
+      stan::math::validate_non_negative_index("ib_ipd", "n_ipd", n_ipd);
+      current_statement__ = 168;
+      stan::math::validate_non_negative_index("ib_ipd", "n_scoef", n_scoef);
+      current_statement__ = 169;
       context__.validate_dims("data initialization", "ib_ipd", "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
           static_cast<size_t>(n_scoef)});
@@ -4761,7 +4768,7 @@ public:
         n_scoef);
       {
         std::vector<local_scalar_t__> ib_ipd_flat__;
-        current_statement__ = 167;
+        current_statement__ = 169;
         ib_ipd_flat__ = context__.vals_r("ib_ipd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4773,12 +4780,12 @@ public:
           }
         }
       }
-      current_statement__ = 168;
+      current_statement__ = 170;
       stan::math::validate_non_negative_index("ib_ipd_start", "n_ipd", n_ipd);
-      current_statement__ = 169;
+      current_statement__ = 171;
       stan::math::validate_non_negative_index("ib_ipd_start", "n_scoef",
         n_scoef);
-      current_statement__ = 170;
+      current_statement__ = 172;
       context__.validate_dims("data initialization", "ib_ipd_start",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
@@ -4791,7 +4798,7 @@ public:
         n_ipd, n_scoef);
       {
         std::vector<local_scalar_t__> ib_ipd_start_flat__;
-        current_statement__ = 170;
+        current_statement__ = 172;
         ib_ipd_start_flat__ = context__.vals_r("ib_ipd_start");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4803,12 +4810,12 @@ public:
           }
         }
       }
-      current_statement__ = 171;
+      current_statement__ = 173;
       stan::math::validate_non_negative_index("ib_ipd_delay", "n_ipd", n_ipd);
-      current_statement__ = 172;
+      current_statement__ = 174;
       stan::math::validate_non_negative_index("ib_ipd_delay", "n_scoef",
         n_scoef);
-      current_statement__ = 173;
+      current_statement__ = 175;
       context__.validate_dims("data initialization", "ib_ipd_delay",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
@@ -4821,7 +4828,7 @@ public:
         n_ipd, n_scoef);
       {
         std::vector<local_scalar_t__> ib_ipd_delay_flat__;
-        current_statement__ = 173;
+        current_statement__ = 175;
         ib_ipd_delay_flat__ = context__.vals_r("ib_ipd_delay");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4833,41 +4840,41 @@ public:
           }
         }
       }
-      current_statement__ = 174;
+      current_statement__ = 176;
       stan::math::validate_non_negative_index("ipd_status", "n_ipd", n_ipd);
-      current_statement__ = 175;
+      current_statement__ = 177;
       context__.validate_dims("data initialization", "ipd_status", "int",
         std::vector<size_t>{static_cast<size_t>(n_ipd)});
       ipd_status = std::vector<int>(n_ipd, std::numeric_limits<int>::min());
-      current_statement__ = 175;
+      current_statement__ = 177;
       ipd_status = context__.vals_i("ipd_status");
-      current_statement__ = 175;
+      current_statement__ = 177;
       stan::math::check_greater_or_equal(function__, "ipd_status",
         ipd_status, 0);
-      current_statement__ = 175;
+      current_statement__ = 177;
       stan::math::check_less_or_equal(function__, "ipd_status", ipd_status, 3);
-      current_statement__ = 176;
+      current_statement__ = 178;
       context__.validate_dims("data initialization", "n_agd", "int",
         std::vector<size_t>{});
       n_agd = std::numeric_limits<int>::min();
-      current_statement__ = 176;
+      current_statement__ = 178;
       n_agd = context__.vals_i("n_agd")[(1 - 1)];
-      current_statement__ = 176;
+      current_statement__ = 178;
       stan::math::check_greater_or_equal(function__, "n_agd", n_agd, 1);
-      current_statement__ = 177;
+      current_statement__ = 179;
       context__.validate_dims("data initialization", "n_agd_rows", "int",
         std::vector<size_t>{});
       n_agd_rows = std::numeric_limits<int>::min();
-      current_statement__ = 177;
+      current_statement__ = 179;
       n_agd_rows = context__.vals_i("n_agd_rows")[(1 - 1)];
-      current_statement__ = 177;
+      current_statement__ = 179;
       stan::math::check_greater_or_equal(function__, "n_agd_rows",
         n_agd_rows, 1);
-      current_statement__ = 178;
-      stan::math::validate_non_negative_index("b_agd", "n_agd", n_agd);
-      current_statement__ = 179;
-      stan::math::validate_non_negative_index("b_agd", "n_scoef", n_scoef);
       current_statement__ = 180;
+      stan::math::validate_non_negative_index("b_agd", "n_agd", n_agd);
+      current_statement__ = 181;
+      stan::math::validate_non_negative_index("b_agd", "n_scoef", n_scoef);
+      current_statement__ = 182;
       context__.validate_dims("data initialization", "b_agd", "double",
         std::vector<size_t>{static_cast<size_t>(n_agd),
           static_cast<size_t>(n_scoef)});
@@ -4878,7 +4885,7 @@ public:
         n_scoef);
       {
         std::vector<local_scalar_t__> b_agd_flat__;
-        current_statement__ = 180;
+        current_statement__ = 182;
         b_agd_flat__ = context__.vals_r("b_agd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4890,11 +4897,11 @@ public:
           }
         }
       }
-      current_statement__ = 181;
-      stan::math::validate_non_negative_index("ib_agd", "n_agd", n_agd);
-      current_statement__ = 182;
-      stan::math::validate_non_negative_index("ib_agd", "n_scoef", n_scoef);
       current_statement__ = 183;
+      stan::math::validate_non_negative_index("ib_agd", "n_agd", n_agd);
+      current_statement__ = 184;
+      stan::math::validate_non_negative_index("ib_agd", "n_scoef", n_scoef);
+      current_statement__ = 185;
       context__.validate_dims("data initialization", "ib_agd", "double",
         std::vector<size_t>{static_cast<size_t>(n_agd),
           static_cast<size_t>(n_scoef)});
@@ -4905,7 +4912,7 @@ public:
         n_scoef);
       {
         std::vector<local_scalar_t__> ib_agd_flat__;
-        current_statement__ = 183;
+        current_statement__ = 185;
         ib_agd_flat__ = context__.vals_r("ib_agd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4917,12 +4924,12 @@ public:
           }
         }
       }
-      current_statement__ = 184;
+      current_statement__ = 186;
       stan::math::validate_non_negative_index("ib_agd_start", "n_agd", n_agd);
-      current_statement__ = 185;
+      current_statement__ = 187;
       stan::math::validate_non_negative_index("ib_agd_start", "n_scoef",
         n_scoef);
-      current_statement__ = 186;
+      current_statement__ = 188;
       context__.validate_dims("data initialization", "ib_agd_start",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_agd),
@@ -4935,7 +4942,7 @@ public:
         n_agd, n_scoef);
       {
         std::vector<local_scalar_t__> ib_agd_start_flat__;
-        current_statement__ = 186;
+        current_statement__ = 188;
         ib_agd_start_flat__ = context__.vals_r("ib_agd_start");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4947,12 +4954,12 @@ public:
           }
         }
       }
-      current_statement__ = 187;
+      current_statement__ = 189;
       stan::math::validate_non_negative_index("ib_agd_delay", "n_agd", n_agd);
-      current_statement__ = 188;
+      current_statement__ = 190;
       stan::math::validate_non_negative_index("ib_agd_delay", "n_scoef",
         n_scoef);
-      current_statement__ = 189;
+      current_statement__ = 191;
       context__.validate_dims("data initialization", "ib_agd_delay",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_agd),
@@ -4965,7 +4972,7 @@ public:
         n_agd, n_scoef);
       {
         std::vector<local_scalar_t__> ib_agd_delay_flat__;
-        current_statement__ = 189;
+        current_statement__ = 191;
         ib_agd_delay_flat__ = context__.vals_r("ib_agd_delay");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -4977,60 +4984,71 @@ public:
           }
         }
       }
-      current_statement__ = 190;
+      current_statement__ = 192;
       stan::math::validate_non_negative_index("agd_status", "n_agd", n_agd);
-      current_statement__ = 191;
+      current_statement__ = 193;
       context__.validate_dims("data initialization", "agd_status", "int",
         std::vector<size_t>{static_cast<size_t>(n_agd)});
       agd_status = std::vector<int>(n_agd, std::numeric_limits<int>::min());
-      current_statement__ = 191;
+      current_statement__ = 193;
       agd_status = context__.vals_i("agd_status");
-      current_statement__ = 191;
+      current_statement__ = 193;
       stan::math::check_greater_or_equal(function__, "agd_status",
         agd_status, 0);
-      current_statement__ = 191;
-      stan::math::check_less_or_equal(function__, "agd_status", agd_status, 3);
-      current_statement__ = 192;
-      stan::math::validate_non_negative_index("agd_arm", "n_agd", n_agd);
       current_statement__ = 193;
+      stan::math::check_less_or_equal(function__, "agd_status", agd_status, 3);
+      current_statement__ = 194;
+      stan::math::validate_non_negative_index("agd_arm", "n_agd", n_agd);
+      current_statement__ = 195;
       context__.validate_dims("data initialization", "agd_arm", "int",
         std::vector<size_t>{static_cast<size_t>(n_agd)});
       agd_arm = std::vector<int>(n_agd, std::numeric_limits<int>::min());
-      current_statement__ = 193;
+      current_statement__ = 195;
       agd_arm = context__.vals_i("agd_arm");
-      current_statement__ = 193;
+      current_statement__ = 195;
       stan::math::check_greater_or_equal(function__, "agd_arm", agd_arm, 1);
-      current_statement__ = 193;
+      current_statement__ = 195;
       stan::math::check_less_or_equal(function__, "agd_arm", agd_arm,
         n_agd_rows);
-      current_statement__ = 194;
+      current_statement__ = 196;
+      stan::math::validate_non_negative_index("agd_count", "n_agd", n_agd);
+      current_statement__ = 197;
+      context__.validate_dims("data initialization", "agd_count", "int",
+        std::vector<size_t>{static_cast<size_t>(n_agd)});
+      agd_count = std::vector<int>(n_agd, std::numeric_limits<int>::min());
+      current_statement__ = 197;
+      agd_count = context__.vals_i("agd_count");
+      current_statement__ = 197;
+      stan::math::check_greater_or_equal(function__, "agd_count", agd_count,
+        1);
+      current_statement__ = 198;
       context__.validate_dims("data initialization", "reuse_arm_eta", "int",
         std::vector<size_t>{});
       reuse_arm_eta = std::numeric_limits<int>::min();
-      current_statement__ = 194;
+      current_statement__ = 198;
       reuse_arm_eta = context__.vals_i("reuse_arm_eta")[(1 - 1)];
-      current_statement__ = 194;
+      current_statement__ = 198;
       stan::math::check_greater_or_equal(function__, "reuse_arm_eta",
         reuse_arm_eta, 0);
-      current_statement__ = 194;
+      current_statement__ = 198;
       stan::math::check_less_or_equal(function__, "reuse_arm_eta",
         reuse_arm_eta, 1);
-      current_statement__ = 195;
+      current_statement__ = 199;
       context__.validate_dims("data initialization", "n_int", "int",
         std::vector<size_t>{});
       n_int = std::numeric_limits<int>::min();
-      current_statement__ = 195;
+      current_statement__ = 199;
       n_int = context__.vals_i("n_int")[(1 - 1)];
-      current_statement__ = 195;
+      current_statement__ = 199;
       stan::math::check_greater_or_equal(function__, "n_int", n_int, 1);
-      current_statement__ = 196;
+      current_statement__ = 200;
       stan::math::validate_non_negative_index("X_int", "n_agd_rows",
         n_agd_rows);
-      current_statement__ = 197;
+      current_statement__ = 201;
       stan::math::validate_non_negative_index("X_int", "n_int", n_int);
-      current_statement__ = 198;
+      current_statement__ = 202;
       stan::math::validate_non_negative_index("X_int", "n_cov", n_cov);
-      current_statement__ = 199;
+      current_statement__ = 203;
       context__.validate_dims("data initialization", "X_int", "double",
         std::vector<size_t>{static_cast<size_t>(n_agd_rows),
           static_cast<size_t>(n_int), static_cast<size_t>(n_cov)});
@@ -5039,7 +5057,7 @@ public:
                   std::numeric_limits<double>::quiet_NaN()));
       {
         std::vector<local_scalar_t__> X_int_flat__;
-        current_statement__ = 199;
+        current_statement__ = 203;
         X_int_flat__ = context__.vals_r("X_int");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -5054,29 +5072,29 @@ public:
           }
         }
       }
-      current_statement__ = 200;
+      current_statement__ = 204;
       context__.validate_dims("data initialization", "qr", "int",
         std::vector<size_t>{});
       qr = std::numeric_limits<int>::min();
-      current_statement__ = 200;
+      current_statement__ = 204;
       qr = context__.vals_i("qr")[(1 - 1)];
-      current_statement__ = 200;
+      current_statement__ = 204;
       stan::math::check_greater_or_equal(function__, "qr", qr, 0);
-      current_statement__ = 200;
+      current_statement__ = 204;
       stan::math::check_less_or_equal(function__, "qr", qr, 1);
-      current_statement__ = 201;
+      current_statement__ = 205;
       context__.validate_dims("data initialization", "nB", "int",
         std::vector<size_t>{});
       nB = std::numeric_limits<int>::min();
-      current_statement__ = 201;
+      current_statement__ = 205;
       nB = context__.vals_i("nB")[(1 - 1)];
-      current_statement__ = 201;
+      current_statement__ = 205;
       stan::math::check_greater_or_equal(function__, "nB", nB, 1);
-      current_statement__ = 202;
+      current_statement__ = 206;
       stan::math::validate_non_negative_index("Xq_ipd", "n_ipd", n_ipd);
-      current_statement__ = 203;
+      current_statement__ = 207;
       stan::math::validate_non_negative_index("Xq_ipd", "nB", nB);
-      current_statement__ = 204;
+      current_statement__ = 208;
       context__.validate_dims("data initialization", "Xq_ipd", "double",
         std::vector<size_t>{static_cast<size_t>(n_ipd),
           static_cast<size_t>(nB)});
@@ -5087,7 +5105,7 @@ public:
         nB);
       {
         std::vector<local_scalar_t__> Xq_ipd_flat__;
-        current_statement__ = 204;
+        current_statement__ = 208;
         Xq_ipd_flat__ = context__.vals_r("Xq_ipd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= nB; ++sym1__) {
@@ -5099,14 +5117,14 @@ public:
           }
         }
       }
-      current_statement__ = 205;
+      current_statement__ = 209;
       stan::math::validate_non_negative_index("Xq_int", "n_agd_rows",
         n_agd_rows);
-      current_statement__ = 206;
+      current_statement__ = 210;
       stan::math::validate_non_negative_index("Xq_int", "n_int", n_int);
-      current_statement__ = 207;
+      current_statement__ = 211;
       stan::math::validate_non_negative_index("Xq_int", "nB", nB);
-      current_statement__ = 208;
+      current_statement__ = 212;
       context__.validate_dims("data initialization", "Xq_int", "double",
         std::vector<size_t>{static_cast<size_t>(n_agd_rows),
           static_cast<size_t>(n_int), static_cast<size_t>(nB)});
@@ -5115,7 +5133,7 @@ public:
                    std::numeric_limits<double>::quiet_NaN()));
       {
         std::vector<local_scalar_t__> Xq_int_flat__;
-        current_statement__ = 208;
+        current_statement__ = 212;
         Xq_int_flat__ = context__.vals_r("Xq_int");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= nB; ++sym1__) {
@@ -5130,11 +5148,11 @@ public:
           }
         }
       }
-      current_statement__ = 209;
+      current_statement__ = 213;
       stan::math::validate_non_negative_index("R_inv", "nB", nB);
-      current_statement__ = 210;
+      current_statement__ = 214;
       stan::math::validate_non_negative_index("R_inv", "nB", nB);
-      current_statement__ = 211;
+      current_statement__ = 215;
       context__.validate_dims("data initialization", "R_inv", "double",
         std::vector<size_t>{static_cast<size_t>(nB), static_cast<size_t>(nB)});
       R_inv_data__ = Eigen::Matrix<double,-1,-1>::Constant(nB, nB,
@@ -5143,7 +5161,7 @@ public:
         Eigen::Map<Eigen::Matrix<double,-1,-1>>(R_inv_data__.data(), nB, nB);
       {
         std::vector<local_scalar_t__> R_inv_flat__;
-        current_statement__ = 211;
+        current_statement__ = 215;
         R_inv_flat__ = context__.vals_r("R_inv");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= nB; ++sym1__) {
@@ -5155,29 +5173,29 @@ public:
           }
         }
       }
-      current_statement__ = 212;
+      current_statement__ = 216;
       context__.validate_dims("data initialization", "link", "int",
         std::vector<size_t>{});
       link = std::numeric_limits<int>::min();
-      current_statement__ = 212;
+      current_statement__ = 216;
       link = context__.vals_i("link")[(1 - 1)];
-      current_statement__ = 212;
+      current_statement__ = 216;
       stan::math::check_greater_or_equal(function__, "link", link, 1);
-      current_statement__ = 212;
+      current_statement__ = 216;
       stan::math::check_less_or_equal(function__, "link", link, 1);
-      current_statement__ = 213;
+      current_statement__ = 217;
       context__.validate_dims("data initialization", "n_pred_times", "int",
         std::vector<size_t>{});
       n_pred_times = std::numeric_limits<int>::min();
-      current_statement__ = 213;
+      current_statement__ = 217;
       n_pred_times = context__.vals_i("n_pred_times")[(1 - 1)];
-      current_statement__ = 213;
+      current_statement__ = 217;
       stan::math::check_greater_or_equal(function__, "n_pred_times",
         n_pred_times, 1);
-      current_statement__ = 214;
+      current_statement__ = 218;
       stan::math::validate_non_negative_index("pred_times", "n_pred_times",
         n_pred_times);
-      current_statement__ = 215;
+      current_statement__ = 219;
       context__.validate_dims("data initialization", "pred_times", "double",
         std::vector<size_t>{static_cast<size_t>(n_pred_times)});
       pred_times_data__ = Eigen::Matrix<double,-1,1>::Constant(n_pred_times,
@@ -5187,7 +5205,7 @@ public:
         n_pred_times);
       {
         std::vector<local_scalar_t__> pred_times_flat__;
-        current_statement__ = 215;
+        current_statement__ = 219;
         pred_times_flat__ = context__.vals_r("pred_times");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_pred_times; ++sym1__) {
@@ -5196,16 +5214,16 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 215;
+      current_statement__ = 219;
       stan::math::check_greater_or_equal(function__, "pred_times",
         pred_times, 0);
-      current_statement__ = 216;
+      current_statement__ = 220;
       stan::math::validate_non_negative_index("pred_basis", "n_pred_times",
         n_pred_times);
-      current_statement__ = 217;
+      current_statement__ = 221;
       stan::math::validate_non_negative_index("pred_basis", "n_scoef",
         n_scoef);
-      current_statement__ = 218;
+      current_statement__ = 222;
       context__.validate_dims("data initialization", "pred_basis", "double",
         std::vector<size_t>{static_cast<size_t>(n_pred_times),
           static_cast<size_t>(n_scoef)});
@@ -5217,7 +5235,7 @@ public:
         n_pred_times, n_scoef);
       {
         std::vector<local_scalar_t__> pred_basis_flat__;
-        current_statement__ = 218;
+        current_statement__ = 222;
         pred_basis_flat__ = context__.vals_r("pred_basis");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5229,13 +5247,13 @@ public:
           }
         }
       }
-      current_statement__ = 219;
+      current_statement__ = 223;
       stan::math::validate_non_negative_index("pred_ibasis", "n_pred_times",
         n_pred_times);
-      current_statement__ = 220;
+      current_statement__ = 224;
       stan::math::validate_non_negative_index("pred_ibasis", "n_scoef",
         n_scoef);
-      current_statement__ = 221;
+      current_statement__ = 225;
       context__.validate_dims("data initialization", "pred_ibasis", "double",
         std::vector<size_t>{static_cast<size_t>(n_pred_times),
           static_cast<size_t>(n_scoef)});
@@ -5247,7 +5265,7 @@ public:
         n_pred_times, n_scoef);
       {
         std::vector<local_scalar_t__> pred_ibasis_flat__;
-        current_statement__ = 221;
+        current_statement__ = 225;
         pred_ibasis_flat__ = context__.vals_r("pred_ibasis");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5259,19 +5277,19 @@ public:
           }
         }
       }
-      current_statement__ = 222;
+      current_statement__ = 226;
       context__.validate_dims("data initialization", "n_rmst_grid", "int",
         std::vector<size_t>{});
       n_rmst_grid = std::numeric_limits<int>::min();
-      current_statement__ = 222;
+      current_statement__ = 226;
       n_rmst_grid = context__.vals_i("n_rmst_grid")[(1 - 1)];
-      current_statement__ = 222;
+      current_statement__ = 226;
       stan::math::check_greater_or_equal(function__, "n_rmst_grid",
         n_rmst_grid, 2);
-      current_statement__ = 223;
+      current_statement__ = 227;
       stan::math::validate_non_negative_index("rmst_grid_times",
         "n_rmst_grid", n_rmst_grid);
-      current_statement__ = 224;
+      current_statement__ = 228;
       context__.validate_dims("data initialization", "rmst_grid_times",
         "double", std::vector<size_t>{static_cast<size_t>(n_rmst_grid)});
       rmst_grid_times_data__ = Eigen::Matrix<double,-1,1>::Constant(n_rmst_grid,
@@ -5281,7 +5299,7 @@ public:
         n_rmst_grid);
       {
         std::vector<local_scalar_t__> rmst_grid_times_flat__;
-        current_statement__ = 224;
+        current_statement__ = 228;
         rmst_grid_times_flat__ = context__.vals_r("rmst_grid_times");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_rmst_grid; ++sym1__) {
@@ -5291,16 +5309,16 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 224;
+      current_statement__ = 228;
       stan::math::check_greater_or_equal(function__, "rmst_grid_times",
         rmst_grid_times, 0);
-      current_statement__ = 225;
+      current_statement__ = 229;
       stan::math::validate_non_negative_index("rmst_ibasis", "n_rmst_grid",
         n_rmst_grid);
-      current_statement__ = 226;
+      current_statement__ = 230;
       stan::math::validate_non_negative_index("rmst_ibasis", "n_scoef",
         n_scoef);
-      current_statement__ = 227;
+      current_statement__ = 231;
       context__.validate_dims("data initialization", "rmst_ibasis", "double",
         std::vector<size_t>{static_cast<size_t>(n_rmst_grid),
           static_cast<size_t>(n_scoef)});
@@ -5312,7 +5330,7 @@ public:
         n_rmst_grid, n_scoef);
       {
         std::vector<local_scalar_t__> rmst_ibasis_flat__;
-        current_statement__ = 227;
+        current_statement__ = 231;
         rmst_ibasis_flat__ = context__.vals_r("rmst_ibasis");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5324,13 +5342,13 @@ public:
           }
         }
       }
-      current_statement__ = 228;
+      current_statement__ = 232;
       stan::math::validate_non_negative_index("pred_basis_cmp",
         "n_pred_times", n_pred_times);
-      current_statement__ = 229;
+      current_statement__ = 233;
       stan::math::validate_non_negative_index("pred_basis_cmp", "n_scoef",
         n_scoef);
-      current_statement__ = 230;
+      current_statement__ = 234;
       context__.validate_dims("data initialization", "pred_basis_cmp",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_pred_times),
@@ -5343,7 +5361,7 @@ public:
         n_pred_times, n_scoef);
       {
         std::vector<local_scalar_t__> pred_basis_cmp_flat__;
-        current_statement__ = 230;
+        current_statement__ = 234;
         pred_basis_cmp_flat__ = context__.vals_r("pred_basis_cmp");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5355,13 +5373,13 @@ public:
           }
         }
       }
-      current_statement__ = 231;
+      current_statement__ = 235;
       stan::math::validate_non_negative_index("pred_ibasis_cmp",
         "n_pred_times", n_pred_times);
-      current_statement__ = 232;
+      current_statement__ = 236;
       stan::math::validate_non_negative_index("pred_ibasis_cmp", "n_scoef",
         n_scoef);
-      current_statement__ = 233;
+      current_statement__ = 237;
       context__.validate_dims("data initialization", "pred_ibasis_cmp",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_pred_times),
@@ -5374,7 +5392,7 @@ public:
         n_pred_times, n_scoef);
       {
         std::vector<local_scalar_t__> pred_ibasis_cmp_flat__;
-        current_statement__ = 233;
+        current_statement__ = 237;
         pred_ibasis_cmp_flat__ = context__.vals_r("pred_ibasis_cmp");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5387,13 +5405,13 @@ public:
           }
         }
       }
-      current_statement__ = 234;
+      current_statement__ = 238;
       stan::math::validate_non_negative_index("rmst_ibasis_cmp",
         "n_rmst_grid", n_rmst_grid);
-      current_statement__ = 235;
+      current_statement__ = 239;
       stan::math::validate_non_negative_index("rmst_ibasis_cmp", "n_scoef",
         n_scoef);
-      current_statement__ = 236;
+      current_statement__ = 240;
       context__.validate_dims("data initialization", "rmst_ibasis_cmp",
         "double",
         std::vector<size_t>{static_cast<size_t>(n_rmst_grid),
@@ -5406,7 +5424,7 @@ public:
         n_rmst_grid, n_scoef);
       {
         std::vector<local_scalar_t__> rmst_ibasis_cmp_flat__;
-        current_statement__ = 236;
+        current_statement__ = 240;
         rmst_ibasis_cmp_flat__ = context__.vals_r("rmst_ibasis_cmp");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_scoef; ++sym1__) {
@@ -5419,48 +5437,48 @@ public:
           }
         }
       }
-      current_statement__ = 237;
+      current_statement__ = 241;
       context__.validate_dims("data initialization", "prior_intercept_mean",
         "double", std::vector<size_t>{});
       prior_intercept_mean = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 237;
+      current_statement__ = 241;
       prior_intercept_mean = context__.vals_r("prior_intercept_mean")[(1 -
         1)];
-      current_statement__ = 238;
+      current_statement__ = 242;
       context__.validate_dims("data initialization", "prior_intercept_sd",
         "double", std::vector<size_t>{});
       prior_intercept_sd = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 238;
+      current_statement__ = 242;
       prior_intercept_sd = context__.vals_r("prior_intercept_sd")[(1 - 1)];
-      current_statement__ = 238;
+      current_statement__ = 242;
       stan::math::check_greater_or_equal(function__, "prior_intercept_sd",
         prior_intercept_sd, 0);
-      current_statement__ = 239;
+      current_statement__ = 243;
       context__.validate_dims("data initialization", "prior_intercept_dist",
         "int", std::vector<size_t>{});
       prior_intercept_dist = std::numeric_limits<int>::min();
-      current_statement__ = 239;
+      current_statement__ = 243;
       prior_intercept_dist = context__.vals_i("prior_intercept_dist")[(1 -
         1)];
-      current_statement__ = 239;
+      current_statement__ = 243;
       stan::math::check_greater_or_equal(function__, "prior_intercept_dist",
         prior_intercept_dist, 0);
-      current_statement__ = 239;
+      current_statement__ = 243;
       stan::math::check_less_or_equal(function__, "prior_intercept_dist",
         prior_intercept_dist, 1);
-      current_statement__ = 240;
+      current_statement__ = 244;
       context__.validate_dims("data initialization", "prior_intercept_df",
         "double", std::vector<size_t>{});
       prior_intercept_df = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 240;
+      current_statement__ = 244;
       prior_intercept_df = context__.vals_r("prior_intercept_df")[(1 - 1)];
-      current_statement__ = 240;
+      current_statement__ = 244;
       stan::math::check_greater_or_equal(function__, "prior_intercept_df",
         prior_intercept_df, 0);
-      current_statement__ = 241;
+      current_statement__ = 245;
       stan::math::validate_non_negative_index("prior_beta_mean", "n_cov",
         n_cov);
-      current_statement__ = 242;
+      current_statement__ = 246;
       context__.validate_dims("data initialization", "prior_beta_mean",
         "double", std::vector<size_t>{static_cast<size_t>(n_cov)});
       prior_beta_mean_data__ = Eigen::Matrix<double,-1,1>::Constant(n_cov,
@@ -5470,7 +5488,7 @@ public:
         n_cov);
       {
         std::vector<local_scalar_t__> prior_beta_mean_flat__;
-        current_statement__ = 242;
+        current_statement__ = 246;
         prior_beta_mean_flat__ = context__.vals_r("prior_beta_mean");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -5480,9 +5498,9 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 243;
+      current_statement__ = 247;
       stan::math::validate_non_negative_index("prior_beta_sd", "n_cov", n_cov);
-      current_statement__ = 244;
+      current_statement__ = 248;
       context__.validate_dims("data initialization", "prior_beta_sd",
         "double", std::vector<size_t>{static_cast<size_t>(n_cov)});
       prior_beta_sd_data__ = Eigen::Matrix<double,-1,1>::Constant(n_cov,
@@ -5492,7 +5510,7 @@ public:
         n_cov);
       {
         std::vector<local_scalar_t__> prior_beta_sd_flat__;
-        current_statement__ = 244;
+        current_statement__ = 248;
         prior_beta_sd_flat__ = context__.vals_r("prior_beta_sd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -5502,34 +5520,34 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 244;
+      current_statement__ = 248;
       stan::math::check_greater_or_equal(function__, "prior_beta_sd",
         prior_beta_sd, 0);
-      current_statement__ = 245;
+      current_statement__ = 249;
       context__.validate_dims("data initialization", "prior_beta_dist",
         "int", std::vector<size_t>{});
       prior_beta_dist = std::numeric_limits<int>::min();
-      current_statement__ = 245;
+      current_statement__ = 249;
       prior_beta_dist = context__.vals_i("prior_beta_dist")[(1 - 1)];
-      current_statement__ = 245;
+      current_statement__ = 249;
       stan::math::check_greater_or_equal(function__, "prior_beta_dist",
         prior_beta_dist, 0);
-      current_statement__ = 245;
+      current_statement__ = 249;
       stan::math::check_less_or_equal(function__, "prior_beta_dist",
         prior_beta_dist, 1);
-      current_statement__ = 246;
+      current_statement__ = 250;
       context__.validate_dims("data initialization", "prior_beta_df",
         "double", std::vector<size_t>{});
       prior_beta_df = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 246;
+      current_statement__ = 250;
       prior_beta_df = context__.vals_r("prior_beta_df")[(1 - 1)];
-      current_statement__ = 246;
+      current_statement__ = 250;
       stan::math::check_greater_or_equal(function__, "prior_beta_df",
         prior_beta_df, 0);
-      current_statement__ = 247;
+      current_statement__ = 251;
       stan::math::validate_non_negative_index("prior_beta_comparator_mean",
         "n_cov", n_cov);
-      current_statement__ = 248;
+      current_statement__ = 252;
       context__.validate_dims("data initialization",
         "prior_beta_comparator_mean", "double",
         std::vector<size_t>{static_cast<size_t>(n_cov)});
@@ -5541,7 +5559,7 @@ public:
         n_cov);
       {
         std::vector<local_scalar_t__> prior_beta_comparator_mean_flat__;
-        current_statement__ = 248;
+        current_statement__ = 252;
         prior_beta_comparator_mean_flat__ = context__.vals_r("prior_beta_comparator_mean");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -5552,10 +5570,10 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 249;
+      current_statement__ = 253;
       stan::math::validate_non_negative_index("prior_beta_comparator_sd",
         "n_cov", n_cov);
-      current_statement__ = 250;
+      current_statement__ = 254;
       context__.validate_dims("data initialization",
         "prior_beta_comparator_sd", "double",
         std::vector<size_t>{static_cast<size_t>(n_cov)});
@@ -5567,7 +5585,7 @@ public:
         n_cov);
       {
         std::vector<local_scalar_t__> prior_beta_comparator_sd_flat__;
-        current_statement__ = 250;
+        current_statement__ = 254;
         prior_beta_comparator_sd_flat__ = context__.vals_r("prior_beta_comparator_sd");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_cov; ++sym1__) {
@@ -5578,49 +5596,49 @@ public:
           pos__ = (pos__ + 1);
         }
       }
-      current_statement__ = 250;
+      current_statement__ = 254;
       stan::math::check_greater_or_equal(function__,
         "prior_beta_comparator_sd", prior_beta_comparator_sd, 0);
-      current_statement__ = 251;
+      current_statement__ = 255;
       context__.validate_dims("data initialization",
         "prior_beta_comparator_dist", "int", std::vector<size_t>{});
       prior_beta_comparator_dist = std::numeric_limits<int>::min();
-      current_statement__ = 251;
+      current_statement__ = 255;
       prior_beta_comparator_dist = context__.vals_i("prior_beta_comparator_dist")[(1
         - 1)];
-      current_statement__ = 251;
+      current_statement__ = 255;
       stan::math::check_greater_or_equal(function__,
         "prior_beta_comparator_dist", prior_beta_comparator_dist, 0);
-      current_statement__ = 251;
+      current_statement__ = 255;
       stan::math::check_less_or_equal(function__,
         "prior_beta_comparator_dist", prior_beta_comparator_dist, 1);
-      current_statement__ = 252;
+      current_statement__ = 256;
       context__.validate_dims("data initialization",
         "prior_beta_comparator_df", "double", std::vector<size_t>{});
       prior_beta_comparator_df = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 252;
+      current_statement__ = 256;
       prior_beta_comparator_df = context__.vals_r("prior_beta_comparator_df")[(1
         - 1)];
-      current_statement__ = 252;
+      current_statement__ = 256;
       stan::math::check_greater_or_equal(function__,
         "prior_beta_comparator_df", prior_beta_comparator_df, 0);
-      current_statement__ = 253;
+      current_statement__ = 257;
       context__.validate_dims("data initialization", "n_strata", "int",
         std::vector<size_t>{});
       n_strata = std::numeric_limits<int>::min();
-      current_statement__ = 253;
+      current_statement__ = 257;
       n_strata = context__.vals_i("n_strata")[(1 - 1)];
-      current_statement__ = 253;
+      current_statement__ = 257;
       stan::math::check_greater_or_equal(function__, "n_strata", n_strata, 1);
-      current_statement__ = 253;
+      current_statement__ = 257;
       stan::math::check_less_or_equal(function__, "n_strata", n_strata, 2);
-      current_statement__ = 254;
+      current_statement__ = 258;
       stan::math::validate_non_negative_index("lscoef_prior_mean",
         "n_scoef - 1", (n_scoef - 1));
-      current_statement__ = 255;
+      current_statement__ = 259;
       stan::math::validate_non_negative_index("lscoef_prior_mean",
         "n_strata", n_strata);
-      current_statement__ = 256;
+      current_statement__ = 260;
       context__.validate_dims("data initialization", "lscoef_prior_mean",
         "double",
         std::vector<size_t>{static_cast<size_t>((n_scoef - 1)),
@@ -5633,7 +5651,7 @@ public:
         (n_scoef - 1), n_strata);
       {
         std::vector<local_scalar_t__> lscoef_prior_mean_flat__;
-        current_statement__ = 256;
+        current_statement__ = 260;
         lscoef_prior_mean_flat__ = context__.vals_r("lscoef_prior_mean");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_strata; ++sym1__) {
@@ -5646,13 +5664,13 @@ public:
           }
         }
       }
-      current_statement__ = 257;
+      current_statement__ = 261;
       stan::math::validate_non_negative_index("lscoef_weights",
         "n_scoef - 1", (n_scoef - 1));
-      current_statement__ = 258;
+      current_statement__ = 262;
       stan::math::validate_non_negative_index("lscoef_weights", "n_strata",
         n_strata);
-      current_statement__ = 259;
+      current_statement__ = 263;
       context__.validate_dims("data initialization", "lscoef_weights",
         "double",
         std::vector<size_t>{static_cast<size_t>((n_scoef - 1)),
@@ -5665,7 +5683,7 @@ public:
         (n_scoef - 1), n_strata);
       {
         std::vector<local_scalar_t__> lscoef_weights_flat__;
-        current_statement__ = 259;
+        current_statement__ = 263;
         lscoef_weights_flat__ = context__.vals_r("lscoef_weights");
         pos__ = 1;
         for (int sym1__ = 1; sym1__ <= n_strata; ++sym1__) {
@@ -5677,162 +5695,166 @@ public:
           }
         }
       }
-      current_statement__ = 259;
+      current_statement__ = 263;
       stan::math::check_greater_or_equal(function__, "lscoef_weights",
         lscoef_weights, 0);
-      current_statement__ = 260;
+      current_statement__ = 264;
       context__.validate_dims("data initialization",
         "prior_sigma_smooth_location", "double", std::vector<size_t>{});
       prior_sigma_smooth_location = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 260;
+      current_statement__ = 264;
       prior_sigma_smooth_location = context__.vals_r("prior_sigma_smooth_location")[(1
         - 1)];
-      current_statement__ = 261;
+      current_statement__ = 265;
       context__.validate_dims("data initialization",
         "prior_sigma_smooth_scale", "double", std::vector<size_t>{});
       prior_sigma_smooth_scale = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 261;
+      current_statement__ = 265;
       prior_sigma_smooth_scale = context__.vals_r("prior_sigma_smooth_scale")[(1
         - 1)];
-      current_statement__ = 261;
+      current_statement__ = 265;
       stan::math::check_greater_or_equal(function__,
         "prior_sigma_smooth_scale", prior_sigma_smooth_scale, 0);
-      current_statement__ = 262;
+      current_statement__ = 266;
       context__.validate_dims("data initialization",
         "prior_sigma_smooth_dist", "int", std::vector<size_t>{});
       prior_sigma_smooth_dist = std::numeric_limits<int>::min();
-      current_statement__ = 262;
+      current_statement__ = 266;
       prior_sigma_smooth_dist = context__.vals_i("prior_sigma_smooth_dist")[(1
         - 1)];
-      current_statement__ = 262;
+      current_statement__ = 266;
       stan::math::check_greater_or_equal(function__,
         "prior_sigma_smooth_dist", prior_sigma_smooth_dist, 0);
-      current_statement__ = 262;
+      current_statement__ = 266;
       stan::math::check_less_or_equal(function__, "prior_sigma_smooth_dist",
         prior_sigma_smooth_dist, 2);
-      current_statement__ = 263;
+      current_statement__ = 267;
       context__.validate_dims("data initialization", "prior_sigma_smooth_df",
         "double", std::vector<size_t>{});
       prior_sigma_smooth_df = std::numeric_limits<double>::quiet_NaN();
-      current_statement__ = 263;
+      current_statement__ = 267;
       prior_sigma_smooth_df = context__.vals_r("prior_sigma_smooth_df")[(1 -
         1)];
-      current_statement__ = 263;
+      current_statement__ = 267;
       stan::math::check_greater_or_equal(function__, "prior_sigma_smooth_df",
         prior_sigma_smooth_df, 0);
-      current_statement__ = 264;
+      current_statement__ = 268;
+      tied_agd = std::numeric_limits<int>::min();
+      current_statement__ = 268;
+      tied_agd = (stan::math::logical_gt(stan::math::max(agd_count), 1) ? 1 : 0);
+      current_statement__ = 269;
       n_int_all = std::numeric_limits<int>::min();
-      current_statement__ = 264;
+      current_statement__ = 269;
       n_int_all = (n_agd_rows * n_int);
-      current_statement__ = 265;
+      current_statement__ = 270;
       stan::math::validate_non_negative_index("X_int_all", "n_int_all",
         n_int_all);
-      current_statement__ = 266;
+      current_statement__ = 271;
       stan::math::validate_non_negative_index("X_int_all", "n_cov", n_cov);
-      current_statement__ = 267;
+      current_statement__ = 272;
       X_int_all_data__ = Eigen::Matrix<double,-1,-1>::Constant(n_int_all,
                            n_cov, std::numeric_limits<double>::quiet_NaN());
       new (&X_int_all)
         Eigen::Map<Eigen::Matrix<double,-1,-1>>(X_int_all_data__.data(),
         n_int_all, n_cov);
-      current_statement__ = 269;
+      current_statement__ = 274;
       for (int a = 1; a <= n_agd_rows; ++a) {
-        current_statement__ = 268;
+        current_statement__ = 273;
         stan::model::assign(X_int_all,
           stan::model::rvalue(X_int, "X_int", stan::model::index_uni(a)),
           "assigning variable X_int_all",
           stan::model::index_min_max((((a - 1) * n_int) + 1), (a * n_int)));
       }
-      current_statement__ = 270;
+      current_statement__ = 275;
       stan::math::validate_non_negative_index("beta_tilde", "nB", nB);
-      current_statement__ = 271;
+      current_statement__ = 276;
       u_lscoef_1dim__ = std::numeric_limits<int>::min();
-      current_statement__ = 271;
+      current_statement__ = 276;
       u_lscoef_1dim__ = (n_scoef - 1);
-      current_statement__ = 271;
+      current_statement__ = 276;
       stan::math::validate_non_negative_index("u_lscoef", "n_scoef - 1",
         u_lscoef_1dim__);
-      current_statement__ = 272;
+      current_statement__ = 277;
       stan::math::validate_non_negative_index("u_lscoef", "n_strata",
         n_strata);
-      current_statement__ = 273;
+      current_statement__ = 278;
       stan::math::validate_non_negative_index("sigma_smooth", "n_strata",
         n_strata);
-      current_statement__ = 274;
+      current_statement__ = 279;
       stan::math::validate_non_negative_index("allbeta", "nB", nB);
-      current_statement__ = 275;
+      current_statement__ = 280;
       stan::math::validate_non_negative_index("beta_index", "n_cov", n_cov);
-      current_statement__ = 276;
+      current_statement__ = 281;
       stan::math::validate_non_negative_index("beta_comparator", "n_cov",
         n_cov);
-      current_statement__ = 277;
+      current_statement__ = 282;
       stan::math::validate_non_negative_index("eta_ipd", "n_ipd", n_ipd);
-      current_statement__ = 278;
+      current_statement__ = 283;
       lscoef_1dim__ = std::numeric_limits<int>::min();
-      current_statement__ = 278;
+      current_statement__ = 283;
       lscoef_1dim__ = (n_scoef - 1);
-      current_statement__ = 278;
+      current_statement__ = 283;
       stan::math::validate_non_negative_index("lscoef", "n_scoef - 1",
         lscoef_1dim__);
-      current_statement__ = 279;
-      stan::math::validate_non_negative_index("lscoef", "n_strata", n_strata);
-      current_statement__ = 280;
-      stan::math::validate_non_negative_index("scoef", "n_scoef", n_scoef);
-      current_statement__ = 281;
-      stan::math::validate_non_negative_index("scoef", "n_strata", n_strata);
-      current_statement__ = 282;
-      stan::math::validate_non_negative_index("scoef_idx", "n_scoef", n_scoef);
-      current_statement__ = 283;
-      stan::math::validate_non_negative_index("scoef_cmp", "n_scoef", n_scoef);
       current_statement__ = 284;
-      stan::math::validate_non_negative_index("log_L_ipd", "n_ipd", n_ipd);
+      stan::math::validate_non_negative_index("lscoef", "n_strata", n_strata);
       current_statement__ = 285;
-      stan::math::validate_non_negative_index("delta_beta", "n_cov", n_cov);
+      stan::math::validate_non_negative_index("scoef", "n_scoef", n_scoef);
       current_statement__ = 286;
+      stan::math::validate_non_negative_index("scoef", "n_strata", n_strata);
+      current_statement__ = 287;
+      stan::math::validate_non_negative_index("scoef_idx", "n_scoef", n_scoef);
+      current_statement__ = 288;
+      stan::math::validate_non_negative_index("scoef_cmp", "n_scoef", n_scoef);
+      current_statement__ = 289;
+      stan::math::validate_non_negative_index("log_L_ipd", "n_ipd", n_ipd);
+      current_statement__ = 290;
+      stan::math::validate_non_negative_index("delta_beta", "n_cov", n_cov);
+      current_statement__ = 291;
       stan::math::validate_non_negative_index("surv_index_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 287;
+      current_statement__ = 292;
       stan::math::validate_non_negative_index("surv_comparator_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 288;
+      current_statement__ = 293;
       stan::math::validate_non_negative_index("surv_index_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 289;
+      current_statement__ = 294;
       stan::math::validate_non_negative_index("surv_comparator_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 290;
+      current_statement__ = 295;
       stan::math::validate_non_negative_index("haz_index_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 291;
+      current_statement__ = 296;
       stan::math::validate_non_negative_index("haz_comparator_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 292;
+      current_statement__ = 297;
       stan::math::validate_non_negative_index("haz_index_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 293;
+      current_statement__ = 298;
       stan::math::validate_non_negative_index("haz_comparator_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 294;
+      current_statement__ = 299;
       stan::math::validate_non_negative_index("cumhaz_index_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 295;
+      current_statement__ = 300;
       stan::math::validate_non_negative_index("cumhaz_comparator_index",
         "n_pred_times", n_pred_times);
-      current_statement__ = 296;
+      current_statement__ = 301;
       stan::math::validate_non_negative_index("cumhaz_index_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 297;
+      current_statement__ = 302;
       stan::math::validate_non_negative_index("cumhaz_comparator_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 298;
+      current_statement__ = 303;
       stan::math::validate_non_negative_index("loghr_index", "n_pred_times",
         n_pred_times);
-      current_statement__ = 299;
+      current_statement__ = 304;
       stan::math::validate_non_negative_index("loghr_comparator",
         "n_pred_times", n_pred_times);
-      current_statement__ = 300;
+      current_statement__ = 305;
       stan::math::validate_non_negative_index("log_lik_ipd", "n_ipd", n_ipd);
-      current_statement__ = 301;
+      current_statement__ = 306;
       stan::math::validate_non_negative_index("log_lik_agd", "n_agd", n_agd);
     } catch (const std::exception& e) {
       stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -6130,8 +6152,15 @@ public:
               stan::math::log(n_int)), "assigning variable agd_ll",
               stan::model::index_uni(j));
           }
-          current_statement__ = 154;
-          lp_accum__.add(stan::math::sum(agd_ll));
+          current_statement__ = 156;
+          if (tied_agd) {
+            current_statement__ = 155;
+            lp_accum__.add(stan::math::dot_product(
+                             stan::math::to_vector(agd_count), agd_ll));
+          } else {
+            current_statement__ = 154;
+            lp_accum__.add(stan::math::sum(agd_ll));
+          }
         }
       }
     } catch (const std::exception& e) {
@@ -6424,8 +6453,15 @@ public:
               stan::math::log(n_int)), "assigning variable agd_ll",
               stan::model::index_uni(j));
           }
-          current_statement__ = 154;
-          lp_accum__.add(stan::math::sum(agd_ll));
+          current_statement__ = 156;
+          if (tied_agd) {
+            current_statement__ = 155;
+            lp_accum__.add(stan::math::dot_product(
+                             stan::math::to_vector(agd_count), agd_ll));
+          } else {
+            current_statement__ = 154;
+            lp_accum__.add(stan::math::sum(agd_ll));
+          }
         }
       }
     } catch (const std::exception& e) {
