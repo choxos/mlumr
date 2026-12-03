@@ -19,7 +19,8 @@
 # test compares `delta_comparator` against `loghr`; tests that look at the
 # marginal HR over follow-up (test-survival-predict.R) expect it to vary.
 sim_survival_data <- function(seed = 2026, n_ipd = 150, n_agd = 180,
-                              loghr = -0.4, shape = 1.2, n_int = 32) {
+                              loghr = -0.4, shape = 1.2, n_int = 32,
+                              round_agd = NULL) {
   set.seed(seed)
   beta <- c(0.3, -0.2)
 
@@ -42,6 +43,11 @@ sim_survival_data <- function(seed = 2026, n_ipd = 150, n_agd = 180,
                      family = "survival", time = "time", status = "status")
 
   cmp <- sim_arm(n_agd, mu = -loghr, age_mean = 0.2, male_prob = 0.45)
+  # Tied comparator times, for the tie-aggregation tests: rounding simulated
+  # times to `round_agd` decimals. The package never rounds a time itself.
+  if (!is.null(round_agd)) {
+    cmp$time <- pmax(round(cmp$time, round_agd), 10^-round_agd)
+  }
   agd <- data.frame(trt = "B", time = cmp$time, status = cmp$status,
                     age_mean = mean(cmp$age), age_sd = stats::sd(cmp$age),
                     male_prop = mean(cmp$male))

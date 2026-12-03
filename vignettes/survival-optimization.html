@@ -472,7 +472,7 @@ coincide until such differences accumulate along the sampler’s
 trajectory, which can happen as early as warmup, and they agree in
 distribution throughout. The package’s parity tests
 (<code>tests/parity/</code> in the source repository) compare, for each
-of 52 test cases and both settings, the log density, its gradient, the
+of 76 test cases and both settings, the log density, its gradient, the
 parameter transforms, and every generated quantity against the 0.2.0
 models.</p>
 </div>
@@ -1175,6 +1175,12 @@ time saved can differ from the one reported here. In addition,
 <code>optimization = FALSE</code> no longer repeats the 0.2.0
 computation for the generalized gamma, and the frozen 0.2.0 models used
 here as the third computation now compile against the fixed helpers.</p>
+<p>Since 0.2.2 each comparator row also carries a multiplicity, which
+<code>mlumr(tieagg = TRUE)</code> uses to keep one row for each group of
+tied pseudo-individuals. With the default <code>tieagg = FALSE</code>
+every multiplicity is 1 and the models take the same sum over rows as the
+models timed here, so both computations of this study are unchanged. The
+study did not time <code>tieagg = TRUE</code>.</p>
 </div>
 <div id="reproducing-the-study" class="section level2">
 <h2>Reproducing the study</h2>

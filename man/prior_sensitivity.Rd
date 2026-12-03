@@ -69,7 +69,9 @@ as well as the prior.
 For a survival fit the \code{optimization} setting is replayed in the same way and
 cannot be overridden through \code{...}. A fit made before mlumr 0.2.1 records no
 setting; it was computed without predictor reuse, so its refits use
-\code{optimization = FALSE}, which repeats that computation and is slower.
+\code{optimization = FALSE}, which repeats that computation and is slower. The
+\code{tieagg} setting is replayed too; a fit that records none was made without
+tie aggregation.
 
 Only the scale of \code{prior_beta} is varied; its family and mean, and every
 other prior and setting, come from the original fit. Each scale is applied

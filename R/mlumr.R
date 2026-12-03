@@ -179,12 +179,26 @@
 #'   already during warmup, while agreeing in distribution. `FALSE` repeats the
 #'   order of computation of releases before 0.2.1, for benchmarking. It
 #'   reproduces an earlier fit (which also requires the same Stan version,
-#'   compiler, and seed) for the Weibull, exponential, Gompertz, log-normal,
+#'   compiler, and seed, and `tieagg = FALSE`) for the Weibull, exponential, Gompertz, log-normal,
 #'   log-logistic and M-spline baselines away from overflowing cumulative
 #'   hazards; 0.2.1 changed the gamma and generalized gamma computations to
 #'   correct their gradients. Ignored for the other families. See
 #'   `vignette("survival-optimization", package = "mlumr")` for a simulation
 #'   study of the computation time saved.
+#' @param tieagg Logical (default `FALSE`). For `family = "survival"`, whether
+#'   to aggregate tied comparator pseudo-individuals. Reconstructed
+#'   pseudo-individuals with the same arm, status and times (event or
+#'   censoring time, interval lower bound and delayed-entry time) have
+#'   identical likelihood terms, so with `TRUE` one row is kept for each such
+#'   group and its term is multiplied by the number of pseudo-individuals it
+#'   stands for. The model and its posterior are unchanged. An evaluation of
+#'   the log density costs less when the comparator data hold many ties, for
+#'   example times recorded in whole days or months, and the same when they
+#'   hold none. The weighted sum is accumulated in a different order than the
+#'   plain one, so under one seed the draws can separate from those of
+#'   `tieagg = FALSE` while agreeing in distribution. LOO, WAIC and DIC still
+#'   use one term per pseudo-individual. With `FALSE` the log density is
+#'   computed as in mlumr 0.2.1. Ignored for the other families.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)
 #' @param warmup Number of warmup iterations (default 1000)
@@ -279,6 +293,7 @@ mlumr <- function(data,
                   prior_beta_comparator = NULL,
                   prior_aux2 = NULL,
                   optimization = TRUE,
+                  tieagg = FALSE,
                   ...) {
 
   model <- match.arg(model)
@@ -287,6 +302,7 @@ mlumr <- function(data,
   .validate_flag(center, "center")
   .validate_flag(qr, "qr")
   .validate_flag(optimization, "optimization")
+  .validate_flag(tieagg, "tieagg")
   .validate_mlumr_sampling_args(
     chains = chains,
     iter = iter,
@@ -576,11 +592,34 @@ mlumr <- function(data,
   .mlumr_log_fit_start(model_name, family, link_info$link, stan_data,
                        engine, seed_info, verbose)
 
+  # Tied comparator rows are merged last, so centering, the QR design and
+  # every guard above saw each pseudo-individual. Both settings add
+  # `agd_count`. The fit keeps the list with its map back to the original
+  # rows; the sampler gets a copy without attributes, which cmdstanr's JSON
+  # writer refuses.
+  sampler_data <- stan_data
+  if (family == "survival") {
+    stan_data <- .tieagg_prepare_survival(stan_data, collapse = tieagg)
+    sampler_data <- stan_data
+    attributes(sampler_data) <- attributes(stan_data)["names"]
+    # One retained row: rstan reads a length-one vector as a scalar and
+    # refuses it for a declared array, so give each per-row field its dim.
+    if (sampler_data$n_agd == 1L) {
+      per_row <- c("agd_time", "agd_start_time", "agd_delay_time",
+                   "agd_status", "agd_arm", "agd_count")
+      sampler_data[per_row] <- lapply(sampler_data[per_row], as.array)
+    }
+    if (tieagg) {
+      mlumr_message(sprintf("  Tie aggregation: %d distinct comparator rows",
+                            stan_data$n_agd), verbose = verbose)
+    }
+  }
+
   # Fit model
   result <- .mlumr_fit_backend(
     engine = engine,
     model_name = model_name,
-    stan_data = stan_data,
+    stan_data = sampler_data,
     chains = chains,
     iter = iter,
     warmup = warmup,
@@ -667,7 +706,8 @@ mlumr <- function(data,
     model_controls = list(
       center = center,
       qr = qr,
-      optimization = optimization
+      optimization = optimization,
+      tieagg = tieagg
     ),
     engine = engine,
     priors = priors,

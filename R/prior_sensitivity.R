@@ -15,7 +15,9 @@
 #' For a survival fit the `optimization` setting is replayed in the same way and
 #' cannot be overridden through `...`. A fit made before mlumr 0.2.1 records no
 #' setting; it was computed without predictor reuse, so its refits use
-#' `optimization = FALSE`, which repeats that computation and is slower.
+#' `optimization = FALSE`, which repeats that computation and is slower. The
+#' `tieagg` setting is replayed too; a fit that records none was made without
+#' tie aggregation.
 #'
 #' @param fit A fitted `mlumr_fit` object to re-fit under alternative priors.
 #' @param prior_beta_scales Numeric vector of scales for `prior_beta`.
@@ -127,7 +129,8 @@ prior_sensitivity <- function(fit,
     protected <- c("data", "model", "link", "distribution", "prior_beta",
                    "prior_beta_comparator", "prior_intercept", "prior_sigma",
                    "prior_aux", "prior_aux2", "prior_smooth", "center", "qr",
-                   "optimization", "n_knots", "knots", "mspline_degree", "pred_times",
+                   "optimization", "tieagg", "n_knots", "knots", "mspline_degree",
+                   "pred_times",
                    "rmst_horizon", "n_rmst_grid", "aux_by")
     clash <- intersect(names(dots), protected)
     if (length(clash)) {
@@ -304,6 +307,7 @@ prior_sensitivity <- function(fit,
     # predictor reuse. The two computations can give different draws under one
     # seed, so the replay repeats the old one.
     optimization = mc$optimization %||% FALSE,
+    tieagg       = mc$tieagg       %||% FALSE,
     chains       = sa$chains       %||% 4,
     iter         = sa$iter         %||% 2000,
     warmup       = sa$warmup       %||% 1000,

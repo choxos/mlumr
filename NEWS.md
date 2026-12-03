@@ -1,5 +1,14 @@
 # mlumr (development version)
 
+* Feature: New `mlumr()` argument `tieagg` (default `FALSE`) for survival
+  models. With `TRUE`, comparator pseudo-individuals with the same arm, status
+  and times enter the likelihood as one row weighted by their number, so an
+  evaluation of the log density costs less when the reconstructed data hold
+  many tied times. The model and its posterior are unchanged, and LOO, WAIC
+  and DIC still use one term per pseudo-individual. `prior_sensitivity()`
+  replays the setting. With the default the log density is computed as in
+  0.2.1.
+
 # mlumr 0.2.1
 
 * Improvement: The four survival models compute each comparator arm's linear

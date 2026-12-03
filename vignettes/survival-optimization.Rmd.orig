@@ -394,7 +394,7 @@ The posterior distribution is the same. Under a common seed the draws coincide
 until such differences accumulate along the sampler's trajectory, which can
 happen as early as warmup, and they agree in distribution throughout. The
 package's parity tests (`tests/parity/` in the source repository) compare, for
-each of 52 test cases and both settings, the log density, its gradient, the
+each of 76 test cases and both settings, the log density, its gradient, the
 parameter transforms, and every generated quantity against the 0.2.0 models.
 
 ## Simulation design
@@ -929,6 +929,13 @@ cost of a likelihood term changed, the percentage of time saved can differ from
 the one reported here. In addition, `optimization = FALSE` no longer repeats
 the 0.2.0 computation for the generalized gamma, and the frozen 0.2.0 models
 used here as the third computation now compile against the fixed helpers.
+
+Since 0.2.2 each comparator row also carries a multiplicity, which
+`mlumr(tieagg = TRUE)` uses to keep one row for each group of tied
+pseudo-individuals. With the default `tieagg = FALSE` every multiplicity is 1
+and the models take the same sum over rows as the models timed here, so both
+computations of this study are unchanged. The study did not time
+`tieagg = TRUE`.
 
 ## Reproducing the study
 

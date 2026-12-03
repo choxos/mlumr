@@ -35,6 +35,7 @@ mlumr(
   prior_beta_comparator = NULL,
   prior_aux2 = NULL,
   optimization = TRUE,
+  tieagg = FALSE,
   ...
 )
 }
@@ -194,12 +195,27 @@ last digits; under one seed the draws can therefore separate, often
 already during warmup, while agreeing in distribution. \code{FALSE} repeats the
 order of computation of releases before 0.2.1, for benchmarking. It
 reproduces an earlier fit (which also requires the same Stan version,
-compiler, and seed) for the Weibull, exponential, Gompertz, log-normal,
+compiler, and seed, and \code{tieagg = FALSE}) for the Weibull, exponential, Gompertz, log-normal,
 log-logistic and M-spline baselines away from overflowing cumulative
 hazards; 0.2.1 changed the gamma and generalized gamma computations to
 correct their gradients. Ignored for the other families. See
 \code{vignette("survival-optimization", package = "mlumr")} for a simulation
 study of the computation time saved.}
+
+\item{tieagg}{Logical (default \code{FALSE}). For \code{family = "survival"}, whether
+to aggregate tied comparator pseudo-individuals. Reconstructed
+pseudo-individuals with the same arm, status and times (event or
+censoring time, interval lower bound and delayed-entry time) have
+identical likelihood terms, so with \code{TRUE} one row is kept for each such
+group and its term is multiplied by the number of pseudo-individuals it
+stands for. The model and its posterior are unchanged. An evaluation of
+the log density costs less when the comparator data hold many ties, for
+example times recorded in whole days or months, and the same when they
+hold none. The weighted sum is accumulated in a different order than the
+plain one, so under one seed the draws can separate from those of
+\code{tieagg = FALSE} while agreeing in distribution. LOO, WAIC and DIC still
+use one term per pseudo-individual. With \code{FALSE} the log density is
+computed as in mlumr 0.2.1. Ignored for the other families.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method)}
