@@ -389,16 +389,27 @@ fits.</li>
 <h2>The <code>optimization</code> argument</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(mlumr)</span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a></span>
-<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="co"># Predictor reuse (the default).</span></span>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="co"># Every optimization (the default).</span></span>
 <span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(dat, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>)</span>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a><span class="co"># The computation of releases before 0.2.1.</span></span>
-<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>fit_ref <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(dat, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>, <span class="at">optimization =</span> <span class="cn">FALSE</span>)</span></code></pre></div>
+<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>fit_ref <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(dat, <span class="at">distribution =</span> <span class="st">&quot;weibull&quot;</span>, <span class="at">optimization =</span> <span class="st">&quot;none&quot;</span>)</span></code></pre></div>
 <p>The setting is stored in the fit as
 <code>fit$model_controls$optimization</code>, and
 <code>prior_sensitivity()</code> refits the model with the same setting.
 A fit made with a release before 0.2.1 records no setting;
 <code>prior_sensitivity()</code> refits it with
-<code>optimization = FALSE</code>, the computation it used.</p>
+<code>optimization = &quot;none&quot;</code>, the computation it used.</p>
+<p>From 0.2.2 the argument takes four values.
+<code>&quot;armfast&quot;</code> is the predictor reuse this vignette
+studies. <code>&quot;tieagg&quot;</code> aggregates tied comparator
+pseudo-individuals: those with the same arm, status and times enter the
+likelihood as one row weighted by their number.
+<code>&quot;all&quot;</code>, the default, applies both, and
+<code>&quot;none&quot;</code> neither. In 0.2.1 the argument was logical,
+and <code>TRUE</code> and <code>FALSE</code> are still accepted with the
+meaning they had then, <code>&quot;armfast&quot;</code> and
+<code>&quot;none&quot;</code>. The study below was run with 0.2.1 and is
+described with those two values.</p>
 <p>In this release the argument affects survival fits only. Binary,
 continuous, and count fits ignore it. It is unrelated to Stan’s
 optimization algorithms: the posterior distribution is always explored
@@ -1175,12 +1186,15 @@ time saved can differ from the one reported here. In addition,
 <code>optimization = FALSE</code> no longer repeats the 0.2.0
 computation for the generalized gamma, and the frozen 0.2.0 models used
 here as the third computation now compile against the fixed helpers.</p>
-<p>Since 0.2.2 each comparator row also carries a multiplicity, which
-<code>mlumr(tieagg = TRUE)</code> uses to keep one row for each group of
-tied pseudo-individuals. With the default <code>tieagg = FALSE</code>
-every multiplicity is 1 and the models take the same sum over rows as the
-models timed here, so both computations of this study are unchanged. The
-study did not time <code>tieagg = TRUE</code>.</p>
+<p>Since 0.2.2 each comparator row also carries a multiplicity, which tie
+aggregation uses to keep one row for each group of tied
+pseudo-individuals. With <code>optimization = &quot;armfast&quot;</code>
+or <code>&quot;none&quot;</code> every multiplicity is 1 and the models
+take the same sum over rows as the models timed here, so both
+computations of this study are unchanged. The study did not time tie
+aggregation, which the default
+<code>optimization = &quot;all&quot;</code> now adds to the predictor
+reuse.</p>
 </div>
 <div id="reproducing-the-study" class="section level2">
 <h2>Reproducing the study</h2>

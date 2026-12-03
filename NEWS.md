@@ -1,13 +1,21 @@
 # mlumr (development version)
 
-* Feature: New `mlumr()` argument `tieagg` (default `FALSE`) for survival
-  models. With `TRUE`, comparator pseudo-individuals with the same arm, status
-  and times enter the likelihood as one row weighted by their number, so an
-  evaluation of the log density costs less when the reconstructed data hold
-  many tied times. The model and its posterior are unchanged, and LOO, WAIC
-  and DIC still use one term per pseudo-individual. `prior_sensitivity()`
-  replays the setting. With the default the log density is computed as in
-  0.2.1.
+* Feature: Survival models can aggregate tied comparator pseudo-individuals.
+  Those with the same arm, status and times enter the likelihood as one row
+  weighted by their number, so an evaluation of the log density costs less
+  when the reconstructed data hold many tied times. The model and its
+  posterior are unchanged, and LOO, WAIC and DIC still use one term per
+  pseudo-individual.
+
+* Improvement: The `optimization` argument of `mlumr()` now selects the
+  optimizations by name: `"all"` (the default), `"armfast"` (the predictor
+  reuse of 0.2.1), `"tieagg"` (tie aggregation) or `"none"`. `TRUE` and `FALSE`
+  are still accepted with their 0.2.1 meaning, `"armfast"` and `"none"`. The
+  default therefore adds tie aggregation: for survival data with tied
+  comparator times, the draws under one seed can differ from those of 0.2.1
+  while agreeing in distribution, and `optimization = "armfast"` repeats the
+  0.2.1 computation. `fit$model_controls$optimization` holds the name, and
+  `prior_sensitivity()` replays it.
 
 # mlumr 0.2.1
 

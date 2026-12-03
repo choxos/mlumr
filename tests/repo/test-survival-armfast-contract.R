@@ -10,7 +10,7 @@
 # text, and resolving it to 1 must give the frozen text plus the reuse.
 #
 # Each comparator row carries a multiplicity, `agd_count`
-# (mlumr(tieagg = TRUE)), applied once, in the joint target, and only when
+# (tie aggregation), applied once, in the joint target, and only when
 # some multiplicity exceeds 1. Resolving that branch for unit multiplicities
 # must give back the text without multiplicities, which is what the two
 # checks above then compare.

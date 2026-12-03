@@ -35,16 +35,25 @@ This vignette covers three things:
 ``` r
 library(mlumr)
 
-# Predictor reuse (the default).
+# Every optimization (the default).
 fit <- mlumr(dat, distribution = "weibull")
 # The computation of releases before 0.2.1.
-fit_ref <- mlumr(dat, distribution = "weibull", optimization = FALSE)
+fit_ref <- mlumr(dat, distribution = "weibull", optimization = "none")
 ```
 
 The setting is stored in the fit as `fit$model_controls$optimization`, and
 `prior_sensitivity()` refits the model with the same setting. A fit made with a
 release before 0.2.1 records no setting; `prior_sensitivity()` refits it with
-`optimization = FALSE`, the computation it used.
+`optimization = "none"`, the computation it used.
+
+From 0.2.2 the argument takes four values. `"armfast"` is the predictor reuse
+this vignette studies. `"tieagg"` aggregates tied comparator
+pseudo-individuals: those with the same arm, status and times enter the
+likelihood as one row weighted by their number. `"all"`, the default, applies
+both, and `"none"` neither. In 0.2.1 the argument was logical, and `TRUE` and
+`FALSE` are still accepted with the meaning they had then, `"armfast"` and
+`"none"`. The study below was run with 0.2.1 and is described with those two
+values.
 
 In this release the argument affects survival fits only. Binary, continuous,
 and count fits ignore it. It is unrelated to Stan's optimization algorithms:
@@ -592,12 +601,13 @@ the one reported here. In addition, `optimization = FALSE` no longer repeats
 the 0.2.0 computation for the generalized gamma, and the frozen 0.2.0 models
 used here as the third computation now compile against the fixed helpers.
 
-Since 0.2.2 each comparator row also carries a multiplicity, which
-`mlumr(tieagg = TRUE)` uses to keep one row for each group of tied
-pseudo-individuals. With the default `tieagg = FALSE` every multiplicity is 1
-and the models take the same sum over rows as the models timed here, so both
-computations of this study are unchanged. The study did not time
-`tieagg = TRUE`.
+Since 0.2.2 each comparator row also carries a multiplicity, which tie
+aggregation uses to keep one row for each group of tied pseudo-individuals.
+With `optimization = "armfast"` or `"none"` every multiplicity is 1 and the
+models take the same sum over rows as the models timed here, so both
+computations of this study are unchanged. The study did not time tie
+aggregation, which the default `optimization = "all"` now adds to the
+predictor reuse.
 
 ## Reproducing the study
 

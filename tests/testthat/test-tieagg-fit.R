@@ -1,5 +1,6 @@
-# `tieagg` on the fit path: what mlumr() sends to the sampler under each
-# setting, what the fit keeps, how prior_sensitivity() replays it, and that the
+# Tie aggregation on the fit path (`optimization = "all"` or "tieagg", against
+# "armfast" or "none"): what mlumr() sends to the sampler under each setting,
+# what the fit keeps, and that the
 # diagnostics of a fit with tied comparator rows aggregated are those of the
 # same fit without. The helpers are tested in test-tieagg.R; the log density
 # of the collapsed data against the frozen models is tested natively by
@@ -31,9 +32,9 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
   for (distribution in c("weibull", "mspline")) {
     for (qr in c(FALSE, TRUE)) {
       info <- paste(distribution, qr)
-      off <- .captured_fit_data(dat, distribution = distribution, qr = qr)
-      on <- .captured_fit_data(dat, distribution = distribution, qr = qr,
-                               tieagg = TRUE)
+      off <- .captured_fit_data(dat, distribution = distribution, qr = qr,
+                                optimization = "armfast")
+      on <- .captured_fit_data(dat, distribution = distribution, qr = qr)
       # Plain lists: cmdstanr's JSON writer refuses any other attribute.
       expect_named(attributes(off), "names", info = info)
       expect_named(attributes(on), "names", info = info)
@@ -54,14 +55,26 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
       expect_false(anyDuplicated(key(on)) > 0L, info = info)
       expect_identical(as.integer(table(key(off))[key(on)]), on$agd_count,
                        info = info)
+      # "tieagg" sends the same rows as "all", and "none" the same as
+      # "armfast"; each pair differs in the reuse flag alone.
+      alone <- .captured_fit_data(dat, distribution = distribution, qr = qr,
+                                  optimization = "tieagg")
+      none <- .captured_fit_data(dat, distribution = distribution, qr = qr,
+                                 optimization = "none")
+      expect_identical(alone$reuse_arm_eta, 0L, info = info)
+      expect_identical(on$reuse_arm_eta, 1L, info = info)
+      expect_identical(alone[names(alone) != "reuse_arm_eta"],
+                       on[names(on) != "reuse_arm_eta"], info = info)
+      expect_identical(none[names(none) != "reuse_arm_eta"],
+                       off[names(off) != "reuse_arm_eta"], info = info)
     }
   }
 })
 
 test_that("data without ties are sent unchanged apart from the counts", {
   dat <- sim_survival_data(n_ipd = 40, n_agd = 50, n_int = 8)
-  off <- .captured_fit_data(dat)
-  on <- .captured_fit_data(dat, tieagg = TRUE)
+  off <- .captured_fit_data(dat, optimization = "armfast")
+  on <- .captured_fit_data(dat)
   expect_identical(on, off)
   expect_identical(off$agd_count, rep(1L, 50))
 })
@@ -88,7 +101,7 @@ test_that("data without ties are sent unchanged apart from the counts", {
 }
 
 test_that("one retained row is sent as arrays of length one", {
-  sd <- .captured_fit_data(.all_tied_data(), tieagg = TRUE)
+  sd <- .captured_fit_data(.all_tied_data())
   expect_identical(sd$n_agd, 1L)
   expect_identical(as.vector(sd$agd_count), 40L)
   # rstan reads a bare length-one vector as a scalar and refuses it.
@@ -109,42 +122,8 @@ test_that("other families get no counts", {
   dat <- suppressWarnings(add_integration(
     combine_data(ipd, agd), n_int = 8,
     x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE))
-  sd <- .captured_fit_data(dat, tieagg = TRUE)
+  sd <- .captured_fit_data(dat)
   expect_false("agd_count" %in% names(sd))
-})
-
-test_that("tieagg must be one logical value", {
-  dat <- sim_survival_data(n_ipd = 40, n_agd = 50, n_int = 8)
-  for (bad in list(NA, "yes", c(TRUE, FALSE), 1)) {
-    expect_error(mlumr(dat, tieagg = bad, seed = 2026, verbose = FALSE),
-                 "`tieagg` must be TRUE or FALSE.", fixed = TRUE)
-  }
-})
-
-test_that("prior_sensitivity() replays the setting and protects it", {
-  mk <- function(controls) {
-    structure(
-      list(family = "survival", model = "spfa", link = "log",
-           engine = "rstan", data = list(covariates = "age"),
-           distribution = "weibull",
-           sampling_args = list(chains = 2, iter = 600, warmup = 300),
-           model_controls = controls,
-           surv_controls = list(aux_by = ".study", n_knots = 7L,
-                                mspline_degree = NA_integer_),
-           priors = list(intercept = prior_normal(0, 10),
-                         beta = prior_normal(0, 2.5))),
-      class = "mlumr_fit"
-    )
-  }
-  replay <- function(controls) {
-    .prior_sensitivity_args(mk(controls), prior_normal(0, 1), FALSE)$tieagg
-  }
-  expect_true(replay(list(center = TRUE, qr = FALSE, tieagg = TRUE)))
-  expect_false(replay(list(center = TRUE, qr = FALSE, tieagg = FALSE)))
-  # A fit made before the argument existed had every row in the likelihood.
-  expect_false(replay(list(center = TRUE, qr = FALSE, optimization = TRUE)))
-  expect_error(prior_sensitivity(mk(list()), tieagg = TRUE),
-               "cannot override", fixed = TRUE)
 })
 
 # The package's own compiled models (the rstan path every CRAN user takes).
@@ -154,16 +133,16 @@ test_that("both settings give one log density through the package's models", {
   for (distribution in c("weibull", "mspline")) {
     for (model in c("spfa", "relaxed")) {
       info <- paste(distribution, model)
-      fit_with <- function(tieagg) {
+      fit_with <- function(optimization) {
         suppressWarnings(fit_survival_test(
           dat, model = model, distribution = distribution, chains = 1,
           iter = 40, warmup = 20, engine = "rstan", verbose = FALSE,
-          tieagg = tieagg))
+          optimization = optimization))
       }
-      on <- fit_with(TRUE)
-      off <- fit_with(FALSE)
-      expect_true(on$model_controls$tieagg, info = info)
-      expect_false(off$model_controls$tieagg, info = info)
+      on <- fit_with("all")
+      off <- fit_with("armfast")
+      expect_identical(on$model_controls$optimization, "all", info = info)
+      expect_null(on$model_controls$tieagg)
       expect_lt(on$stan_data$n_agd, off$stan_data$n_agd)
       np <- rstan::get_num_upars(on$stanfit)
       u <- withr::with_seed(2026, matrix(stats::rnorm(3 * np, sd = 0.3), 3))
@@ -184,13 +163,14 @@ test_that("diagnostics count every pseudo-individual of a tie-aggregated fit", {
   skip_if_not_installed("loo")
   withr::local_options(mlumr.quiet_survival_loo = TRUE)
   dat <- sim_survival_data(n_ipd = 60, n_agd = 80, n_int = 16, round_agd = 1)
-  fit_with <- function(tieagg) {
+  fit_with <- function(optimization) {
     suppressWarnings(fit_survival_test(dat, chains = 2, iter = 300,
                                        warmup = 150, engine = "rstan",
-                                       verbose = FALSE, tieagg = tieagg))
+                                       verbose = FALSE,
+                                       optimization = optimization))
   }
-  full <- fit_with(FALSE)
-  tied <- fit_with(TRUE)
+  full <- fit_with("armfast")
+  tied <- fit_with("all")
   n_original <- 80L
   n_retained <- tied$stan_data$n_agd
   map <- attr(tied$stan_data, "tieagg_map")
@@ -259,7 +239,7 @@ test_that("both engines fit data that collapse to one row", {
   for (engine in engines) {
     fit <- suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 60, warmup = 30, engine = engine,
-      verbose = FALSE, tieagg = TRUE))
+      verbose = FALSE))
     expect_identical(fit$stan_data$n_agd, 1L, info = engine)
     expect_identical(fit$stan_data$agd_count, 40L, info = engine)
     ll <- extract_log_lik(fit)
@@ -274,10 +254,10 @@ test_that("CmdStan samples the collapsed data", {
   skip_on_cran()
   skip_if_not(cmdstan_is_usable(), "CmdStan is not usable")
   dat <- sim_survival_data(n_ipd = 60, n_agd = 80, n_int = 16, round_agd = 1)
-  fits <- lapply(c(TRUE, FALSE), function(tieagg) {
+  fits <- lapply(c("tieagg", "none"), function(optimization) {
     suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 200, warmup = 100, engine = "cmdstanr",
-      verbose = FALSE, tieagg = tieagg))
+      verbose = FALSE, optimization = optimization))
   })
   expect_identical(ncol(extract_log_lik(fits[[1L]])), 140L)
   means <- vapply(fits, function(f) {

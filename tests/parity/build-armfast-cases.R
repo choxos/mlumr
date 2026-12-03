@@ -12,8 +12,9 @@
 # does not load mlumr, because cmdstanr's model methods cannot be loaded next
 # to the package's own copy of TBB.
 #
-# Each case carries the data mlumr(tieagg = FALSE) sends (`data`, every
-# multiplicity 1), the data mlumr(tieagg = TRUE) sends (`collapsed`), the map
+# Each case carries the data mlumr(optimization = "armfast") sends (`data`,
+# every multiplicity 1), the data mlumr() sends by default, with tied rows
+# aggregated (`collapsed`), the map
 # from each original comparator row to its retained row (`map`), and what the
 # collapse is expected to do (`expect`: "ties", "no_ties" or "all_ties").
 #
@@ -140,7 +141,7 @@ strip_attributes <- function(x) {
 drop_1d <- function(v) if (length(dim(v)) == 1L) as.vector(v) else v
 
 # Attach the collapsed data and the row map to a case, and check what the
-# collapse did against the original rows. `sent` is what mlumr(tieagg = TRUE)
+# collapse did against the original rows. `sent` is what mlumr(), with tie aggregation,
 # handed to the sampler, when the case came through the public route.
 add_collapse <- function(case, sent = NULL) {
   sd <- case$data
@@ -194,12 +195,13 @@ for (i in seq_along(specs)) {
   fixture <- c(list(seed = 2026 + i), s$fixture)
   dat <- do.call(make_data, fixture)
   cond <- do.call(capture_stan_data, c(
-    list(dat = dat, model = s$model, distribution = s$distribution), s$fit))
-  sd <- cond$stan_data
-  sent <- do.call(capture_stan_data, c(
     list(dat = dat, model = s$model, distribution = s$distribution,
-         tieagg = TRUE), s$fit))$stan_data
-  # mlumr()'s default; the gate runs each case under both settings.
+         optimization = "armfast"), s$fit))
+  sd <- cond$stan_data
+  # mlumr()'s default, "all".
+  sent <- do.call(capture_stan_data, c(
+    list(dat = dat, model = s$model, distribution = s$distribution), s$fit))$stan_data
+  # The gate sets the reuse flag itself and runs each case under both values.
   stopifnot(sd$n_agd_rows == 1L, identical(sd$reuse_arm_eta, 1L))
   if (identical(s$fixture$censoring, "mixed")) {
     stopifnot(all(0:3 %in% sd$ipd_status), all(0:3 %in% sd$agd_status))

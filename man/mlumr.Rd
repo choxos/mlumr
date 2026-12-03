@@ -34,8 +34,7 @@ mlumr(
   verbose = TRUE,
   prior_beta_comparator = NULL,
   prior_aux2 = NULL,
-  optimization = TRUE,
-  tieagg = FALSE,
+  optimization = "all",
   ...
 )
 }
@@ -181,41 +180,45 @@ index-population estimand; see \code{\link[=check_identification]{check_identifi
 second auxiliary parameter. \code{NULL} (the default) reuses \code{prior_aux}.
 Supplying it for any other distribution warns and has no effect.}
 
-\item{optimization}{Logical (default \code{TRUE}). Whether to apply mlumr's
-computational optimizations, which change how the log density is
-evaluated but not the model or its posterior. This is unrelated to Stan's
-optimizer (\code{\link[rstan:optimizing]{rstan::optimizing()}}); the model is always sampled. It
-currently affects \code{family = "survival"} only: with \code{TRUE}, each comparator
-arm's linear predictor at the integration points is computed once per
-evaluation of the log density and reused for every pseudo-individual in
-the arm, instead of being recomputed for each of them. The two settings
-build different automatic-differentiation graphs, so floating-point sums
-are accumulated in a different order and the gradient can differ in its
-last digits; under one seed the draws can therefore separate, often
-already during warmup, while agreeing in distribution. \code{FALSE} repeats the
-order of computation of releases before 0.2.1, for benchmarking. It
-reproduces an earlier fit (which also requires the same Stan version,
-compiler, and seed, and \code{tieagg = FALSE}) for the Weibull, exponential, Gompertz, log-normal,
-log-logistic and M-spline baselines away from overflowing cumulative
-hazards; 0.2.1 changed the gamma and generalized gamma computations to
-correct their gradients. Ignored for the other families. See
-\code{vignette("survival-optimization", package = "mlumr")} for a simulation
-study of the computation time saved.}
+\item{optimization}{Which of mlumr's computational optimizations to apply:
+\code{"all"} (default), \code{"armfast"}, \code{"tieagg"} or \code{"none"}. They change how
+the log density is evaluated but not the model or its posterior. This is
+unrelated to Stan's optimizer (\code{\link[rstan:optimizing]{rstan::optimizing()}}); the model is always
+sampled. The optimizations currently affect \code{family = "survival"} only,
+and the argument is ignored for the other families.
+\itemize{
+\item \code{"armfast"}: each comparator arm's linear predictor at the integration
+points is computed once per evaluation of the log density and reused
+for every pseudo-individual in the arm, instead of being recomputed for
+each of them.
+\item \code{"tieagg"}: tied comparator pseudo-individuals are aggregated.
+Reconstructed pseudo-individuals with the same arm, status and times
+(event or censoring time, interval lower bound and delayed-entry time)
+have identical likelihood terms, so one row is kept for each such group
+and its term is multiplied by the number of pseudo-individuals it
+stands for. An evaluation of the log density costs less when the
+comparator data hold many ties, for example times recorded in whole
+days or months. Data without ties are sent unchanged. LOO, WAIC and DIC
+still use one term per pseudo-individual.
+\item \code{"all"} applies both, and \code{"none"} neither.
+}
 
-\item{tieagg}{Logical (default \code{FALSE}). For \code{family = "survival"}, whether
-to aggregate tied comparator pseudo-individuals. Reconstructed
-pseudo-individuals with the same arm, status and times (event or
-censoring time, interval lower bound and delayed-entry time) have
-identical likelihood terms, so with \code{TRUE} one row is kept for each such
-group and its term is multiplied by the number of pseudo-individuals it
-stands for. The model and its posterior are unchanged. An evaluation of
-the log density costs less when the comparator data hold many ties, for
-example times recorded in whole days or months, and the same when they
-hold none. The weighted sum is accumulated in a different order than the
-plain one, so under one seed the draws can separate from those of
-\code{tieagg = FALSE} while agreeing in distribution. LOO, WAIC and DIC still
-use one term per pseudo-individual. With \code{FALSE} the log density is
-computed as in mlumr 0.2.1. Ignored for the other families.}
+The settings accumulate floating-point sums in different orders, so the
+log density and its gradient can differ in their last digits; under one
+seed the draws can therefore separate, often already during warmup, while
+agreeing in distribution. \code{"armfast"} is the computation of the 0.2.1
+default. \code{"all"} gives the same computation when the comparator data hold
+no ties, and so does \code{"tieagg"} for \code{"none"}. \code{"none"} repeats the order
+of computation of releases before 0.2.1, for benchmarking. It reproduces
+an earlier fit (which also requires the same Stan version, compiler, and
+seed) for the Weibull, exponential, Gompertz, log-normal, log-logistic and
+M-spline baselines away from overflowing cumulative hazards; 0.2.1 changed
+the gamma and generalized gamma computations to correct their gradients.
+
+\code{TRUE} and \code{FALSE} are accepted with the meaning they had in 0.2.1, where
+the argument was logical: \code{"armfast"} and \code{"none"}. See
+\code{vignette("survival-optimization", package = "mlumr")} for a simulation
+study of the computation time \code{"armfast"} saves.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method)}

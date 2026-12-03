@@ -3,8 +3,9 @@
 The four survival models in `inst/stan` compute each comparator arm's linear
 predictor once per parameter evaluation and reuse it across the arm's
 pseudo-individuals, a change suggested by Tim Disher (@timdisher). They also
-accept a multiplicity per comparator row, so that `mlumr(tieagg = TRUE)` can
-send one row for each group of tied pseudo-individuals. This directory holds
+accept a multiplicity per comparator row, so that `mlumr()` can send one row
+for each group of tied pseudo-individuals. `mlumr(optimization = )` selects
+both, either or neither. This directory holds
 the evidence that neither changes anything the models compute, and the gate
 that keeps it that way. It is excluded from the package build
 (`.Rbuildignore`).
@@ -26,8 +27,8 @@ that keeps it that way. It is excluded from the package build
   `combine_data()`, `add_integration()`, `mlumr()`) with the sampler replaced
   by a capture, from the source tree this directory belongs to. Twenty-four
   have tied comparator times, made by rounding simulated times. Each fixture
-  holds the data `mlumr(tieagg = FALSE)` sends, the data `mlumr(tieagg = TRUE)`
-  sends, and the map from each original comparator row to its retained row.
+  holds the data `mlumr(optimization = "armfast")` sends (every row), the
+  data `mlumr()` sends by default (tied rows aggregated), and the map from each original comparator row to its retained row.
 * `armfast-parity-gate.R` and `armfast-cmdstan.R`: compile both sides with
   CmdStan and compare, at the same unconstrained points, the log density and
   its gradient (with and without the Jacobian), the constrained parameters and

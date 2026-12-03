@@ -1,6 +1,6 @@
 #' Refuse a pointwise log-likelihood collapsed over tied aggregate rows
 #'
-#' `mlumr(tieagg = TRUE)` keeps one `log_lik_agd` column per distinct row with
+#' Tie aggregation (`optimization` in [mlumr()]) keeps one `log_lik_agd` column per distinct row with
 #' the multiplicity in `stan_data$agd_count`. LOO, WAIC and DIC need one column
 #' per observation, which `.tieagg_diagnostic_view()` restores; a collapsed
 #' object that reaches this point without it is refused.

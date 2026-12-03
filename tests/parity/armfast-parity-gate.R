@@ -3,11 +3,12 @@
 # inst/stan, which compute the comparator linear predictor once per arm unless
 # the data flag `reuse_arm_eta` is 0, against the frozen pre-reuse models in
 # survival-baseline-6a366a0/. Every case runs twice, with the flag set to 1
-# (tagged `:reuse`) and to 0 (tagged `:no_reuse`), so both settings of
-# mlumr(optimization =) are held to the frozen models. A case whose comparator
+# (tagged `:reuse`) and to 0 (tagged `:no_reuse`). A case whose comparator
 # rows hold ties runs twice more (tagged `:tied`): the production model then
-# receives the collapsed rows mlumr(tieagg = TRUE) sends, with their
-# multiplicities, while the frozen model still receives every row.
+# receives the collapsed rows that tie aggregation sends, with their
+# multiplicities, while the frozen model still receives every row. The four
+# runs are the four values of mlumr(optimization =): "armfast", "none", "all"
+# and "tieagg", each held to the frozen models.
 #
 # Usage:
 #   Rscript tests/parity/armfast-parity-gate.R CASES.rds OUTPUT_DIR
