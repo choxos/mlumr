@@ -7,7 +7,7 @@
 # pseudo-individual j in arm a integrates over the arm's n_int integration
 # points, with the linear predictor eta = Xq_int[a] * beta_tilde.
 #
-#   Predictor reuse ("armfast"). Without it (and in every release before
+#   Predictor reuse ("reuse"). Without it (and in every release before
 #   0.2.1) eta is recomputed for every pseudo-individual; with it, once per
 #   arm and parameter evaluation. Both run in ONE executable, selected by the
 #   data flag `reuse_arm_eta`.
@@ -57,7 +57,7 @@
 # METHODS compared (`arm`):
 #   all        both optimizations, mlumr()'s default (reuse_arm_eta = 1, tied
 #              rows aggregated)
-#   armfast    predictor reuse alone, the default of 0.2.1 (reuse_arm_eta = 1,
+#   reuse      predictor reuse alone, the default of 0.2.1 (reuse_arm_eta = 1,
 #              every row)
 #   tieagg     tie aggregation alone (reuse_arm_eta = 0, tied rows aggregated)
 #   none       neither (reuse_arm_eta = 0, every row)
@@ -88,7 +88,7 @@
 #
 # LEVEL B, complete fits. A few scenarios, with exact and monthly comparator
 # times, each fitted with optimization
-# "all", "armfast" and "none" on the same data and the same seed (so the same
+# "all", "reuse" and "none" on the same data and the same seed (so the same
 # initial values), through mlumr(engine = "cmdstanr") with its default sampler
 # settings and the four chains run in parallel. The order of the three fits
 # follows a Williams design over the data sets of a scenario. The machine's
@@ -97,7 +97,7 @@
 # per fit: the elapsed time of the mlumr() call, the comparator rows sent,
 # bulk and tail ESS of rmst_diff_comparator, max R-hat and the number of
 # quantities with no R-hat; per fit and chain: the first sampling iteration at
-# which its parameter draws differ from those of the "armfast" fit (they are
+# which its parameter draws differ from those of the "reuse" fit (they are
 # written with 18 significant digits).
 #
 # Run from the package root with the branch's mlumr INSTALLED, the machine
@@ -474,10 +474,10 @@ williams <- function(n) {
   square
 }
 
-ARMS <- c("all", "armfast", "tieagg", "none", "v0.2.0")
+ARMS <- c("all", "reuse", "tieagg", "none", "v0.2.0")
 # What each arm is given: the reuse flag, and every row or the aggregated rows.
-ARM_REUSE <- c(all = 1L, armfast = 1L, tieagg = 0L, none = 0L, v0.2.0 = 1L)
-ARM_ROWS <- c(all = "tied", armfast = "full", tieagg = "tied", none = "full",
+ARM_REUSE <- c(all = 1L, reuse = 1L, tieagg = 0L, none = 0L, v0.2.0 = 1L)
+ARM_ROWS <- c(all = "tied", reuse = "full", tieagg = "tied", none = "full",
               v0.2.0 = "full")
 N_POINTS <- 5L
 TARGET_SECONDS <- 0.5
@@ -515,7 +515,7 @@ time_workload <- function(w, models, tmp) {
   dat <- integrate_data(make_data(w$n_agd, w$n_cov, w$seed, w$resolution), w$n_int)
   # Every row, and the rows mlumr() sends by default. The frozen models know
   # no multiplicity, so they are always given every row.
-  cap <- capture_stan_data(dat, w$model, w$distribution, "armfast")
+  cap <- capture_stan_data(dat, w$model, w$distribution, "reuse")
   stem <- cap$model_name
   rows <- list(full = cap$stan_data,
                tied = capture_stan_data(dat, w$model, w$distribution,
@@ -545,7 +545,7 @@ time_workload <- function(w, models, tmp) {
 
   sd_full <- rows$full
   n_par <- n_unconstrained(sd_full, w$distribution)
-  pts <- make_points(models$candidate[[stem]], data_files[["armfast"]], stem,
+  pts <- make_points(models$candidate[[stem]], data_files[["reuse"]], stem,
                      n_par, w$seed + 1L, tmp)
   base_file <- write_points(pts$u, N_POINTS, file.path(tmp, "p_base.json"))
 
@@ -556,35 +556,35 @@ time_workload <- function(w, models, tmp) {
     read_log_prob(f)
   })
   names(outs) <- ARMS
-  if (any(!is.finite(outs$armfast))) stop("Nonfinite log density in ", w$key)
-  if (ncol(outs$armfast) != n_par + 1L) {
+  if (any(!is.finite(outs$reuse))) stop("Nonfinite log density in ", w$key)
+  if (ncol(outs$reuse) != n_par + 1L) {
     stop("Expected ", n_par, " gradient coordinates in ", w$key, ", got ",
-         ncol(outs$armfast) - 1L)
+         ncol(outs$reuse) - 1L)
   }
   gap <- function(a, b) max(abs(outs[[a]] - outs[[b]]))
   # Every arm computes the same log density and gradient up to the order of
   # its floating-point sums; anything larger means an arm was given the wrong
   # data or executable, and its time would mean nothing.
-  tol <- 1e-6 * max(1, max(abs(outs$armfast)))
-  for (a in setdiff(ARMS, "armfast")) {
-    if (gap(a, "armfast") > tol) {
-      stop("Arm ", a, " disagrees with armfast by ", signif(gap(a, "armfast"), 3),
+  tol <- 1e-6 * max(1, max(abs(outs$reuse)))
+  for (a in setdiff(ARMS, "reuse")) {
+    if (gap(a, "reuse") > tol) {
+      stop("Arm ", a, " disagrees with reuse by ", signif(gap(a, "reuse"), 3),
            " in ", w$key)
     }
   }
   if (!is.null(pts$log_p)) {
-    shift <- outs$armfast[, "lp__"] - pts$log_p
+    shift <- outs$reuse[, "lp__"] - pts$log_p
     if (stats::sd(shift) > 1e-6 * max(1, abs(pts$log_p))) {
       stop("The Laplace points were unconstrained wrongly for ", w$key)
     }
   }
 
-  # Rows per timed run: enough for about TARGET_SECONDS under "armfast", a
+  # Rows per timed run: enough for about TARGET_SECONDS under "reuse", a
   # multiple of N_POINTS, the same for every arm.
   probe_file <- write_points(pts$u, 10L * N_POINTS, file.path(tmp, "p_probe.json"))
-  probe <- run_log_prob(exes[["armfast"]], data_files[["armfast"]], probe_file,
+  probe <- run_log_prob(exes[["reuse"]], data_files[["reuse"]], probe_file,
                         file.path(tmp, "probe.csv"))
-  base <- run_log_prob(exes[["armfast"]], data_files[["armfast"]], base_file,
+  base <- run_log_prob(exes[["reuse"]], data_files[["reuse"]], base_file,
                        file.path(tmp, "base.csv"))
   per_eval <- max((probe[["cpu"]] - base[["cpu"]]) / (9L * N_POINTS), 1e-6)
   n_rows <- N_POINTS * min(1000L, max(4L, ceiling(TARGET_SECONDS / per_eval /
@@ -626,10 +626,10 @@ time_workload <- function(w, models, tmp) {
         n_events_agd = sum(sd_full$agd_status == 1L),
         n_agd_rows_tied = rows$tied$n_agd,
         points = pts$source,
-        max_abs_diff_all = gap("all", "armfast"),
-        max_abs_diff_tieagg = gap("tieagg", "armfast"),
-        max_abs_diff_none = gap("none", "armfast"),
-        max_abs_diff_v020 = gap("v0.2.0", "armfast"),
+        max_abs_diff_all = gap("all", "reuse"),
+        max_abs_diff_tieagg = gap("tieagg", "reuse"),
+        max_abs_diff_none = gap("none", "reuse"),
+        max_abs_diff_v020 = gap("v0.2.0", "reuse"),
         max_abs_diff_none_v020 = gap("none", "v0.2.0"),
         out, row.names = NULL)
 }
@@ -648,7 +648,7 @@ SCENARIOS <- merge(
 SCENARIOS$scenario <- paste(SCENARIOS$base, SCENARIOS$resolution, sep = "_")
 SCENARIOS <- SCENARIOS[order(SCENARIOS$scenario), ]
 rownames(SCENARIOS) <- NULL
-FIT_ARMS <- c("all", "armfast", "none")
+FIT_ARMS <- c("all", "reuse", "none")
 FIT_ORDERS <- williams(length(FIT_ARMS))
 # Fixed before any fit was run: one replicate of the order design, so every
 # setting is fitted first, second and third equally often in each scenario.
@@ -756,8 +756,8 @@ run_fit_set <- function(f, pilot = FALSE) {
   rows <- lapply(FIT_ARMS, function(arm) {
     r <- res[[arm]]
     # Against the fit with predictor reuse alone, the computation of 0.2.1.
-    diverged <- first_divergence(r$draws, res$armfast$draws)
-    lp_gap <- max(abs(r$draws$lp__ - res$armfast$draws$lp__))
+    diverged <- first_divergence(r$draws, res$reuse$draws)
+    lp_gap <- max(abs(r$draws$lp__ - res$reuse$draws$lp__))
     data.frame(key = f$key, scenario = f$scenario, base = f$base,
                distribution = f$distribution, model = f$model,
                resolution = f$resolution, n_agd = f$n_agd, n_int = f$n_int,
