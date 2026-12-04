@@ -400,14 +400,14 @@ A fit made with a release before 0.2.1 records no setting;
 <code>prior_sensitivity()</code> refits it with
 <code>optimization = &quot;none&quot;</code>, the computation it used.</p>
 <p>From 0.2.2 the argument takes four values.
-<code>&quot;armfast&quot;</code> is the predictor reuse this vignette
+<code>&quot;reuse&quot;</code> is the predictor reuse this vignette
 studies. <code>&quot;tieagg&quot;</code> aggregates tied comparator
 pseudo-individuals: those with the same arm, status and times enter the
 likelihood as one row weighted by their number.
 <code>&quot;all&quot;</code>, the default, applies both, and
 <code>&quot;none&quot;</code> neither. In 0.2.1 the argument was logical,
 and <code>TRUE</code> and <code>FALSE</code> are still accepted with the
-meaning they had then, <code>&quot;armfast&quot;</code> and
+meaning they had then, <code>&quot;reuse&quot;</code> and
 <code>&quot;none&quot;</code>. The study below was run with 0.2.1 and is
 described with those two values.</p>
 <p>In this release the argument affects survival fits only. Binary,
@@ -1188,7 +1188,7 @@ computation for the generalized gamma, and the frozen 0.2.0 models used
 here as the third computation now compile against the fixed helpers.</p>
 <p>Since 0.2.2 each comparator row also carries a multiplicity, which tie
 aggregation uses to keep one row for each group of tied
-pseudo-individuals. With <code>optimization = &quot;armfast&quot;</code>
+pseudo-individuals. With <code>optimization = &quot;reuse&quot;</code>
 or <code>&quot;none&quot;</code> every multiplicity is 1 and the models
 take the same sum over rows as the models timed here, so both
 computations of this study are unchanged. The study did not time tie

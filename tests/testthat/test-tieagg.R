@@ -3,7 +3,7 @@
 # metadata invariants the restore enforces, the canonical expanded names, the
 # representation states, and the diagnostics view on a synthetic fit object.
 # The fit path and the compiled models are covered by test-tieagg-fit.R, the
-# native log density by tests/parity/armfast-parity-gate.R.
+# native log density by tests/parity/reuse-parity-gate.R.
 
 # ---- helpers -----------------------------------------------------------------
 

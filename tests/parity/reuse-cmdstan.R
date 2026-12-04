@@ -1,7 +1,7 @@
 # cmdstanr helpers shared by the parity gate and the benchmark: compile a
 # model with its model methods available across R sessions, and open a
 # data-bound fit skeleton without sampling. Not a test file; source it from a
-# script that does not load mlumr (see armfast-parity-gate.R for why).
+# script that does not load mlumr (see reuse-parity-gate.R for why).
 
 compile_model <- function(stan_file, include_path, dir) {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)

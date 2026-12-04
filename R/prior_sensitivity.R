@@ -16,7 +16,7 @@
 #' cannot be overridden through `...`. A fit made before mlumr 0.2.1 records no
 #' setting; it was computed with no optimization, so its refits use
 #' `optimization = "none"`, which repeats that computation and is slower. A fit
-#' made with 0.2.1 records `TRUE` or `FALSE` and is refitted with `"armfast"`
+#' made with 0.2.1 records `TRUE` or `FALSE` and is refitted with `"reuse"`
 #' or `"none"`, the computation it used.
 #'
 #' @param fit A fitted `mlumr_fit` object to re-fit under alternative priors.

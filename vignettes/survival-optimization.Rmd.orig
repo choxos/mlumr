@@ -323,12 +323,12 @@ The setting is stored in the fit as `fit$model_controls$optimization`, and
 release before 0.2.1 records no setting; `prior_sensitivity()` refits it with
 `optimization = "none"`, the computation it used.
 
-From 0.2.2 the argument takes four values. `"armfast"` is the predictor reuse
+From 0.2.2 the argument takes four values. `"reuse"` is the predictor reuse
 this vignette studies. `"tieagg"` aggregates tied comparator
 pseudo-individuals: those with the same arm, status and times enter the
 likelihood as one row weighted by their number. `"all"`, the default, applies
 both, and `"none"` neither. In 0.2.1 the argument was logical, and `TRUE` and
-`FALSE` are still accepted with the meaning they had then, `"armfast"` and
+`FALSE` are still accepted with the meaning they had then, `"reuse"` and
 `"none"`. The study below was run with 0.2.1 and is described with those two
 values.
 
@@ -941,7 +941,7 @@ used here as the third computation now compile against the fixed helpers.
 
 Since 0.2.2 each comparator row also carries a multiplicity, which tie
 aggregation uses to keep one row for each group of tied pseudo-individuals.
-With `optimization = "armfast"` or `"none"` every multiplicity is 1 and the
+With `optimization = "reuse"` or `"none"` every multiplicity is 1 and the
 models take the same sum over rows as the models timed here, so both
 computations of this study are unchanged. The study did not time tie
 aggregation, which the default `optimization = "all"` now adds to the
