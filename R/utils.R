@@ -196,12 +196,12 @@ eval_distr <- function(d, p, data = list()) {
 # keeps the meaning it had in 0.2.1, where the argument was logical and the
 # predictor reuse the only optimization.
 .resolve_optimization <- function(x) {
-  choices <- c("all", "armfast", "tieagg", "none")
+  choices <- c("all", "reuse", "tieagg", "none")
   if (length(x) == 1L && !is.na(x)) {
-    if (is.logical(x)) return(if (x) "armfast" else "none")
+    if (is.logical(x)) return(if (x) "reuse" else "none")
     if (is.character(x) && x %in% choices) return(x)
   }
-  stop("`optimization` must be one of \"all\", \"armfast\", \"tieagg\" or ",
+  stop("`optimization` must be one of \"all\", \"reuse\", \"tieagg\" or ",
        "\"none\".", call. = FALSE)
 }
 

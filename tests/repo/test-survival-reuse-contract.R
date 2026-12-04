@@ -16,7 +16,7 @@
 # checks above then compare.
 #
 # Token for token, ignoring comments and whitespace. Pure R, no Stan
-# compilation; the numerical parity gate is tests/parity/armfast-parity-gate.R.
+# compilation; the numerical parity gate is tests/parity/reuse-parity-gate.R.
 #
 # Missing inputs fail rather than skip: a skipped contract would let CI pass
 # with no contract checked.

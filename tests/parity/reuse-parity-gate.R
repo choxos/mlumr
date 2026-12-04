@@ -7,14 +7,14 @@
 # rows hold ties runs twice more (tagged `:tied`): the production model then
 # receives the collapsed rows that tie aggregation sends, with their
 # multiplicities, while the frozen model still receives every row. The four
-# runs are the four values of mlumr(optimization =): "armfast", "none", "all"
+# runs are the four values of mlumr(optimization =): "reuse", "none", "all"
 # and "tieagg", each held to the frozen models.
 #
 # Usage:
-#   Rscript tests/parity/armfast-parity-gate.R CASES.rds OUTPUT_DIR
+#   Rscript tests/parity/reuse-parity-gate.R CASES.rds OUTPUT_DIR
 #          [--mutations] [--exe-dir DIR] [--only PATTERN]
 #
-# CASES.rds comes from build-armfast-cases.R. This script does not load mlumr:
+# CASES.rds comes from build-reuse-cases.R. This script does not load mlumr:
 # cmdstanr's model methods are built against a second copy of TBB, and loading
 # them next to the package's RcppParallel copy fails on macOS and crashes on
 # Linux, so the fixtures are built in one process and compared in this one.
@@ -71,7 +71,7 @@ do_mutations <- take_flag("--mutations")
 exe_dir <- take_option("--exe-dir")
 only <- take_option("--only")
 if (length(args) != 2L) {
-  stop("Usage: Rscript armfast-parity-gate.R CASES.rds OUTPUT_DIR ",
+  stop("Usage: Rscript reuse-parity-gate.R CASES.rds OUTPUT_DIR ",
        "[--mutations] [--exe-dir DIR] [--only PATTERN]")
 }
 cases_file <- args[[1L]]
@@ -91,7 +91,7 @@ if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
 if (!nzchar(Sys.which("git"))) stop("git is required for source hashes.")
 cmdstan_version <- cmdstanr::cmdstan_version()
 if (is.null(exe_dir)) {
-  exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "armfast-gate",
+  exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "reuse-gate",
                        paste0("cmdstan-", cmdstan_version))
 }
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
@@ -206,7 +206,7 @@ flatten <- function(x, order) {
 
 # ---- compilation -------------------------------------------------------------
 
-source(file.path(dirname(script), "armfast-cmdstan.R"))
+source(file.path(dirname(script), "reuse-cmdstan.R"))
 
 parameter_names <- function(stem) {
   if (grepl("mspline", stem, fixed = TRUE)) {
@@ -242,13 +242,13 @@ run_case <- function(pair, case, flag, tied = FALSE,
   if (is.null(sd$agd_count) || !all(sd$agd_count == 1L) ||
         is.null(case$collapsed) || is.null(case$map)) {
     stop("Case ", case$id, " carries no multiplicities; rebuild the cases ",
-         "with build-armfast-cases.R from this tree.")
+         "with build-reuse-cases.R from this tree.")
   }
   # Cases built before the flag existed would fail at the first skeleton with a
   # missing-variable error from CmdStan; say why instead.
   if (!identical(sd$reuse_arm_eta, 1L)) {
     stop("Case ", case$id, " was not built with reuse_arm_eta = 1; rebuild the ",
-         "cases with build-armfast-cases.R from this tree.")
+         "cases with build-reuse-cases.R from this tree.")
   }
   sd$reuse_arm_eta <- flag
   sd_new <- if (tied) case$collapsed else sd

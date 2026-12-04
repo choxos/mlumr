@@ -181,13 +181,13 @@ second auxiliary parameter. \code{NULL} (the default) reuses \code{prior_aux}.
 Supplying it for any other distribution warns and has no effect.}
 
 \item{optimization}{Which of mlumr's computational optimizations to apply:
-\code{"all"} (default), \code{"armfast"}, \code{"tieagg"} or \code{"none"}. They change how
+\code{"all"} (default), \code{"reuse"}, \code{"tieagg"} or \code{"none"}. They change how
 the log density is evaluated but not the model or its posterior. This is
 unrelated to Stan's optimizer (\code{\link[rstan:optimizing]{rstan::optimizing()}}); the model is always
 sampled. The optimizations currently affect \code{family = "survival"} only,
 and the argument is ignored for the other families.
 \itemize{
-\item \code{"armfast"}: each comparator arm's linear predictor at the integration
+\item \code{"reuse"}: each comparator arm's linear predictor at the integration
 points is computed once per evaluation of the log density and reused
 for every pseudo-individual in the arm, instead of being recomputed for
 each of them.
@@ -206,7 +206,7 @@ still use one term per pseudo-individual.
 The settings accumulate floating-point sums in different orders, so the
 log density and its gradient can differ in their last digits; under one
 seed the draws can therefore separate, often already during warmup, while
-agreeing in distribution. \code{"armfast"} is the computation of the 0.2.1
+agreeing in distribution. \code{"reuse"} is the computation of the 0.2.1
 default. \code{"all"} gives the same computation when the comparator data hold
 no ties, and so does \code{"tieagg"} for \code{"none"}. \code{"none"} repeats the order
 of computation of releases before 0.2.1, for benchmarking. It reproduces
@@ -216,9 +216,9 @@ M-spline baselines away from overflowing cumulative hazards; 0.2.1 changed
 the gamma and generalized gamma computations to correct their gradients.
 
 \code{TRUE} and \code{FALSE} are accepted with the meaning they had in 0.2.1, where
-the argument was logical: \code{"armfast"} and \code{"none"}. See
+the argument was logical: \code{"reuse"} and \code{"none"}. See
 \code{vignette("survival-optimization", package = "mlumr")} for a simulation
-study of the computation time \code{"armfast"} saves.}
+study of the computation time \code{"reuse"} saves.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method)}

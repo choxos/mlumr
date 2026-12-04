@@ -1,10 +1,10 @@
 # Tie aggregation on the fit path (`optimization = "all"` or "tieagg", against
-# "armfast" or "none"): what mlumr() sends to the sampler under each setting,
+# "reuse" or "none"): what mlumr() sends to the sampler under each setting,
 # what the fit keeps, and that the
 # diagnostics of a fit with tied comparator rows aggregated are those of the
 # same fit without. The helpers are tested in test-tieagg.R; the log density
 # of the collapsed data against the frozen models is tested natively by
-# tests/parity/armfast-parity-gate.R.
+# tests/parity/reuse-parity-gate.R.
 
 .captured_fit_data <- function(dat, ...) {
   local_mocked_bindings(
@@ -33,7 +33,7 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
     for (qr in c(FALSE, TRUE)) {
       info <- paste(distribution, qr)
       off <- .captured_fit_data(dat, distribution = distribution, qr = qr,
-                                optimization = "armfast")
+                                optimization = "reuse")
       on <- .captured_fit_data(dat, distribution = distribution, qr = qr)
       # Plain lists: cmdstanr's JSON writer refuses any other attribute.
       expect_named(attributes(off), "names", info = info)
@@ -56,7 +56,7 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
       expect_identical(as.integer(table(key(off))[key(on)]), on$agd_count,
                        info = info)
       # "tieagg" sends the same rows as "all", and "none" the same as
-      # "armfast"; each pair differs in the reuse flag alone.
+      # "reuse"; each pair differs in the reuse flag alone.
       alone <- .captured_fit_data(dat, distribution = distribution, qr = qr,
                                   optimization = "tieagg")
       none <- .captured_fit_data(dat, distribution = distribution, qr = qr,
@@ -73,7 +73,7 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
 
 test_that("data without ties are sent unchanged apart from the counts", {
   dat <- sim_survival_data(n_ipd = 40, n_agd = 50, n_int = 8)
-  off <- .captured_fit_data(dat, optimization = "armfast")
+  off <- .captured_fit_data(dat, optimization = "reuse")
   on <- .captured_fit_data(dat)
   expect_identical(on, off)
   expect_identical(off$agd_count, rep(1L, 50))
@@ -140,7 +140,7 @@ test_that("both settings give one log density through the package's models", {
           optimization = optimization))
       }
       on <- fit_with("all")
-      off <- fit_with("armfast")
+      off <- fit_with("reuse")
       expect_identical(on$model_controls$optimization, "all", info = info)
       expect_null(on$model_controls$tieagg)
       expect_lt(on$stan_data$n_agd, off$stan_data$n_agd)
@@ -169,7 +169,7 @@ test_that("diagnostics count every pseudo-individual of a tie-aggregated fit", {
                                        verbose = FALSE,
                                        optimization = optimization))
   }
-  full <- fit_with("armfast")
+  full <- fit_with("reuse")
   tied <- fit_with("all")
   n_original <- 80L
   n_retained <- tied$stan_data$n_agd

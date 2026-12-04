@@ -2,9 +2,9 @@
 # (and as aggregated comparator rows, tested in test-tieagg-fit.R), travels
 # with the fit, and is replayed by prior_sensitivity(). The numerical
 # equivalence of the two settings is tested natively by
-# tests/parity/armfast-parity-gate.R, which runs every case under both.
+# tests/parity/reuse-parity-gate.R, which runs every case under both.
 # Because the settings are equivalent by design, no test of values here can
-# show that a program reads the flag; tests/repo/test-survival-armfast-contract.R
+# show that a program reads the flag; tests/repo/test-survival-reuse-contract.R
 # does, by resolving each program's flag branches and comparing the result with
 # the frozen baseline and with the baseline plus the reuse.
 
@@ -41,7 +41,7 @@ test_that("survival fits pass the flag the argument sets", {
       .captured_stan_data(dat, distribution = distribution,
                           optimization = optimization)$reuse_arm_eta
     }
-    expect_identical(flag("armfast"), 1L, info = distribution)
+    expect_identical(flag("reuse"), 1L, info = distribution)
     expect_identical(flag("tieagg"), 0L, info = distribution)
     # A logical keeps its 0.2.1 meaning.
     expect_identical(flag(TRUE), 1L, info = distribution)
@@ -50,9 +50,9 @@ test_that("survival fits pass the flag the argument sets", {
 })
 
 test_that("a logical is read as in 0.2.1", {
-  expect_identical(.resolve_optimization(TRUE), "armfast")
+  expect_identical(.resolve_optimization(TRUE), "reuse")
   expect_identical(.resolve_optimization(FALSE), "none")
-  for (value in c("all", "armfast", "tieagg", "none")) {
+  for (value in c("all", "reuse", "tieagg", "none")) {
     expect_identical(.resolve_optimization(value), value)
   }
   expect_identical(formals(mlumr)$optimization, "all")
@@ -78,7 +78,7 @@ test_that("optimization must be one of its four values or a logical", {
   for (bad in list(NA, "yes", c(TRUE, FALSE), 1, NULL, NA_character_,
                    c("all", "none"), "ALL")) {
     expect_error(mlumr(dat, optimization = bad, seed = 2026, verbose = FALSE),
-                 "`optimization` must be one of \"all\", \"armfast\"",
+                 "`optimization` must be one of \"all\", \"reuse\"",
                  fixed = TRUE)
   }
 })
@@ -102,13 +102,13 @@ test_that("prior_sensitivity() replays the setting, and older fits the old compu
     mlumr:::.prior_sensitivity_args(mk(controls), prior_normal(0, 1),
                                     FALSE)$optimization
   }
-  for (value in c("all", "armfast", "tieagg", "none")) {
+  for (value in c("all", "reuse", "tieagg", "none")) {
     expect_identical(
       replay(list(center = TRUE, qr = FALSE, optimization = value)), value)
   }
   # A 0.2.1 fit records a logical: reuse alone, or nothing.
   expect_identical(
-    replay(list(center = TRUE, qr = FALSE, optimization = TRUE)), "armfast")
+    replay(list(center = TRUE, qr = FALSE, optimization = TRUE)), "reuse")
   expect_identical(
     replay(list(center = TRUE, qr = FALSE, optimization = FALSE)), "none")
   # A fit made before the argument existed used no optimization.
@@ -131,9 +131,9 @@ test_that("both settings give one log density through the package's models", {
           iter = 40, warmup = 20, engine = "rstan", verbose = FALSE,
           optimization = optimization))
       }
-      on <- fit_with("armfast")
+      on <- fit_with("reuse")
       off <- fit_with("none")
-      expect_identical(on$model_controls$optimization, "armfast", info = info)
+      expect_identical(on$model_controls$optimization, "reuse", info = info)
       expect_identical(off$model_controls$optimization, "none", info = info)
       np <- rstan::get_num_upars(on$stanfit)
       u <- withr::with_seed(2026, matrix(stats::rnorm(3 * np, sd = 0.3), 3))
@@ -153,7 +153,7 @@ test_that("CmdStan reads the flag under both settings", {
   skip_on_cran()
   skip_if_not(cmdstan_is_usable(), "CmdStan is not usable")
   dat <- sim_survival_data(n_ipd = 60, n_agd = 80, n_int = 16)
-  fits <- lapply(c("armfast", "none"), function(optimization) {
+  fits <- lapply(c("reuse", "none"), function(optimization) {
     suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 200, warmup = 100, engine = "cmdstanr",
       verbose = FALSE, optimization = optimization))
