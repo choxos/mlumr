@@ -1,4 +1,4 @@
-# Benchmark results: v0.2.1 armfast against the frozen baseline
+# Benchmark results: v0.2.1 reuse against the frozen baseline
 
 These measurements were taken before promotion, with the prototype's benchmark
 scripts, which are not part of this tree. The candidate models benchmarked

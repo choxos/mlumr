@@ -166,13 +166,13 @@
 #'   priors still apply to the original coefficients. Useful with many
 #'   correlated or ill-scaled covariates.
 #' @param optimization Which of mlumr's computational optimizations to apply:
-#'   `"all"` (default), `"armfast"`, `"tieagg"` or `"none"`. They change how
+#'   `"all"` (default), `"reuse"`, `"tieagg"` or `"none"`. They change how
 #'   the log density is evaluated but not the model or its posterior. This is
 #'   unrelated to Stan's optimizer ([rstan::optimizing()]); the model is always
 #'   sampled. The optimizations currently affect `family = "survival"` only,
 #'   and the argument is ignored for the other families.
 #'
-#'   * `"armfast"`: each comparator arm's linear predictor at the integration
+#'   * `"reuse"`: each comparator arm's linear predictor at the integration
 #'     points is computed once per evaluation of the log density and reused
 #'     for every pseudo-individual in the arm, instead of being recomputed for
 #'     each of them.
@@ -190,7 +190,7 @@
 #'   The settings accumulate floating-point sums in different orders, so the
 #'   log density and its gradient can differ in their last digits; under one
 #'   seed the draws can therefore separate, often already during warmup, while
-#'   agreeing in distribution. `"armfast"` is the computation of the 0.2.1
+#'   agreeing in distribution. `"reuse"` is the computation of the 0.2.1
 #'   default. `"all"` gives the same computation when the comparator data hold
 #'   no ties, and so does `"tieagg"` for `"none"`. `"none"` repeats the order
 #'   of computation of releases before 0.2.1, for benchmarking. It reproduces
@@ -200,9 +200,9 @@
 #'   the gamma and generalized gamma computations to correct their gradients.
 #'
 #'   `TRUE` and `FALSE` are accepted with the meaning they had in 0.2.1, where
-#'   the argument was logical: `"armfast"` and `"none"`. See
+#'   the argument was logical: `"reuse"` and `"none"`. See
 #'   `vignette("survival-optimization", package = "mlumr")` for a simulation
-#'   study of the computation time `"armfast"` saves.
+#'   study of the computation time `"reuse"` saves.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)
 #' @param warmup Number of warmup iterations (default 1000)
@@ -305,7 +305,7 @@ mlumr <- function(data,
   .validate_flag(center, "center")
   .validate_flag(qr, "qr")
   optimization <- .resolve_optimization(optimization)
-  reuse_arm_eta <- optimization %in% c("all", "armfast")
+  reuse_arm_eta <- optimization %in% c("all", "reuse")
   aggregate_ties <- optimization %in% c("all", "tieagg")
   .validate_mlumr_sampling_args(
     chains = chains,

@@ -32,7 +32,7 @@
 # "expanded"); `.tieagg_diagnostic_view()` applies the expansion to a fit
 # object for the package's diagnostics. The sampler's data are never edited in
 # place. Floating-point parity of the weighted target is verified natively at
-# a stated tolerance (tests/parity/armfast-parity-gate.R), because changing the
+# a stated tolerance (tests/parity/reuse-parity-gate.R), because changing the
 # summation structure need not be bitwise identical.
 
 .tieagg_version <- 1L

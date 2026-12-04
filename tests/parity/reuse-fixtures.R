@@ -1,10 +1,10 @@
-# Fixture builders shared by build-armfast-cases.R and the benchmark workload
+# Fixture builders shared by build-reuse-cases.R and the benchmark workload
 # builder. Sourcing this file replaces mlumr's sampler with a capture, so every
 # mlumr() call in the sourcing script stops just before Stan would run and
 # hands back the complete Stan data list.
 #
 # Not a test file: source it from a script that defines `script` as its own
-# path (see build-armfast-cases.R).
+# path (see build-reuse-cases.R).
 
 # Always the source tree this script sits in (two levels up), never an
 # installed copy, so the fixtures are built by the code under review.
@@ -16,7 +16,7 @@ suppressPackageStartupMessages(library(survival))
 # complete Stan data list before this function is reached.
 ns <- asNamespace("mlumr")
 capture_backend <- function(engine, model_name, stan_data, ...) {
-  stop(structure(class = c("armfast_capture", "condition"),
+  stop(structure(class = c("reuse_capture", "condition"),
                  list(message = "captured", call = NULL,
                       stan_data = stan_data, model_name = model_name)))
 }
@@ -28,8 +28,8 @@ capture_stan_data <- function(dat, ...) {
   res <- tryCatch(
     suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
                            refresh = 0, verbose = FALSE, seed = 2026)),
-    armfast_capture = function(cond) cond)
-  if (!inherits(res, "armfast_capture")) {
+    reuse_capture = function(cond) cond)
+  if (!inherits(res, "reuse_capture")) {
     stop("mlumr() returned without reaching the sampler.")
   }
   res

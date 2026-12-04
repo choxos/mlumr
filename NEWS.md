@@ -8,12 +8,12 @@
   pseudo-individual.
 
 * Improvement: The `optimization` argument of `mlumr()` now selects the
-  optimizations by name: `"all"` (the default), `"armfast"` (the predictor
+  optimizations by name: `"all"` (the default), `"reuse"` (the predictor
   reuse of 0.2.1), `"tieagg"` (tie aggregation) or `"none"`. `TRUE` and `FALSE`
-  are still accepted with their 0.2.1 meaning, `"armfast"` and `"none"`. The
+  are still accepted with their 0.2.1 meaning, `"reuse"` and `"none"`. The
   default therefore adds tie aggregation: for survival data with tied
   comparator times, the draws under one seed can differ from those of 0.2.1
-  while agreeing in distribution, and `optimization = "armfast"` repeats the
+  while agreeing in distribution, and `optimization = "reuse"` repeats the
   0.2.1 computation. `fit$model_controls$optimization` holds the name, and
   `prior_sensitivity()` replays it.
 

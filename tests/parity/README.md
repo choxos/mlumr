@@ -22,14 +22,14 @@ that keeps it that way. It is excluded from the package build
   include may only be refreshed deliberately, with its hash, in the same
   change as the production include. They live outside `inst/stan` so that `rstantools`
   does not register them as package models.
-* `build-armfast-cases.R` and `armfast-fixtures.R`: build 76 Stan data
+* `build-reuse-cases.R` and `reuse-fixtures.R`: build 76 Stan data
   fixtures through the public route (`set_ipd()`, `set_agd_surv()`,
   `combine_data()`, `add_integration()`, `mlumr()`) with the sampler replaced
   by a capture, from the source tree this directory belongs to. Twenty-four
   have tied comparator times, made by rounding simulated times. Each fixture
-  holds the data `mlumr(optimization = "armfast")` sends (every row), the
+  holds the data `mlumr(optimization = "reuse")` sends (every row), the
   data `mlumr()` sends by default (tied rows aggregated), and the map from each original comparator row to its retained row.
-* `armfast-parity-gate.R` and `armfast-cmdstan.R`: compile both sides with
+* `reuse-parity-gate.R` and `reuse-cmdstan.R`: compile both sides with
   CmdStan and compare, at the same unconstrained points, the log density and
   its gradient (with and without the Jacobian), the constrained parameters and
   every generated quantity, componentwise within `1e-8 + 1e-10 * max(|x|, |y|)`.
@@ -44,13 +44,13 @@ that keeps it that way. It is excluded from the package build
 
 The source contract (each production model is the frozen model plus the reuse
 and the multiplicity, token for token) is
-`tests/repo/test-survival-armfast-contract.R`.
+`tests/repo/test-survival-reuse-contract.R`.
 
 Run from the package root, in two processes:
 
 ```sh
-Rscript tests/parity/build-armfast-cases.R /tmp/parity/cases.rds
-Rscript tests/parity/armfast-parity-gate.R /tmp/parity/cases.rds /tmp/parity/out \
+Rscript tests/parity/build-reuse-cases.R /tmp/parity/cases.rds
+Rscript tests/parity/reuse-parity-gate.R /tmp/parity/cases.rds /tmp/parity/out \
         --mutations --exe-dir /tmp/parity/exe
 ```
 

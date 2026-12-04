@@ -2,17 +2,17 @@
 # Build the Stan data fixtures for the survival parity gate.
 #
 # Usage:
-#   Rscript tests/parity/build-armfast-cases.R OUTPUT.rds
+#   Rscript tests/parity/build-reuse-cases.R OUTPUT.rds
 #
 # Every fixture comes from the public route (set_ipd(), set_agd_surv(),
 # combine_data(), add_integration(), mlumr()) with the sampler replaced by a
 # capture, so the Stan data are exactly what a user's call would send and no
 # MCMC runs. A fixture the package refuses aborts the builder; nothing is
-# skipped. The gate (armfast-parity-gate.R) reads the result in a process that
+# skipped. The gate (reuse-parity-gate.R) reads the result in a process that
 # does not load mlumr, because cmdstanr's model methods cannot be loaded next
 # to the package's own copy of TBB.
 #
-# Each case carries the data mlumr(optimization = "armfast") sends (`data`,
+# Each case carries the data mlumr(optimization = "reuse") sends (`data`,
 # every multiplicity 1), the data mlumr() sends by default, with tied rows
 # aggregated (`collapsed`), the map
 # from each original comparator row to its retained row (`map`), and what the
@@ -23,13 +23,13 @@
 # Stan array code defensively and are not a supported public workflow.
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 1L) stop("Usage: Rscript build-armfast-cases.R OUTPUT.rds")
+if (length(args) != 1L) stop("Usage: Rscript build-reuse-cases.R OUTPUT.rds")
 out_file <- args[[1L]]
 
 
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 if (length(script) != 1L) stop("Run this script with Rscript.")
-source(file.path(dirname(script), "armfast-fixtures.R"))
+source(file.path(dirname(script), "reuse-fixtures.R"))
 
 specs <- list()
 add <- function(id, model, distribution, fixture = list(), fit = list()) {
@@ -196,7 +196,7 @@ for (i in seq_along(specs)) {
   dat <- do.call(make_data, fixture)
   cond <- do.call(capture_stan_data, c(
     list(dat = dat, model = s$model, distribution = s$distribution,
-         optimization = "armfast"), s$fit))
+         optimization = "reuse"), s$fit))
   sd <- cond$stan_data
   # mlumr()'s default, "all".
   sent <- do.call(capture_stan_data, c(
@@ -250,7 +250,7 @@ for (base in c("weibull_spfa_base", "weibull_relaxed_base",
 }
 
 stopifnot(!anyDuplicated(vapply(cases, `[[`, character(1), "id")))
-# Record which source tree built the fixtures: armfast-fixtures.R loads the
+# Record which source tree built the fixtures: reuse-fixtures.R loads the
 # checkout this script sits in, so its commit and whether it had local edits.
 root <- normalizePath(file.path(dirname(script), "..", ".."))
 git_head <- tryCatch(system2("git", c("-C", shQuote(root), "rev-parse", "HEAD"),
