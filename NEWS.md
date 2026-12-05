@@ -1,3 +1,5 @@
+# mlumr (development version)
+
 # mlumr 0.2.2
 
 * Feature: Survival models can aggregate tied comparator pseudo-individuals.
