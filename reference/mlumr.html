@@ -11,7 +11,7 @@ count, and time-to-event outcomes."><meta property="og:image" content="https://c
 
     <a class="navbar-brand me-2" href="../index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,7 @@ count, and time-to-event outcomes."><meta property="og:image" content="https://c
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.svg" class="logo" alt=""><h1>Fit ML-UMR Model</h1>
-      <small class="dont-index">Source: <a href="https://github.com/choxos/mlumr/blob/v0.2.1/R/mlumr.R" class="external-link"><code>R/mlumr.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/choxos/mlumr/blob/main/R/mlumr.R" class="external-link"><code>R/mlumr.R</code></a></small>
       <div class="d-none name"><code>mlumr.Rd</code></div>
     </div>
 
@@ -98,7 +98,7 @@ count, and time-to-event outcomes.</p>
 <span>  verbose <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  prior_beta_comparator <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  prior_aux2 <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  optimization <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  optimization <span class="op">=</span> <span class="st">"all"</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -307,26 +307,44 @@ Supplying it for any other distribution warns and has no effect.</p></dd>
 
 
 <dt id="arg-optimization">optimization<a class="anchor" aria-label="anchor" href="#arg-optimization"></a></dt>
-<dd><p>Logical (default <code>TRUE</code>). Whether to apply mlumr's
-computational optimizations, which change how the log density is
-evaluated but not the model or its posterior. This is unrelated to Stan's
-optimizer (<code><a href="https://mc-stan.org/rstan/reference/stanmodel-method-optimizing.html" class="external-link">rstan::optimizing()</a></code>); the model is always sampled. It
-currently affects <code>family = "survival"</code> only: with <code>TRUE</code>, each comparator
-arm's linear predictor at the integration points is computed once per
-evaluation of the log density and reused for every pseudo-individual in
-the arm, instead of being recomputed for each of them. The two settings
-build different automatic-differentiation graphs, so floating-point sums
-are accumulated in a different order and the gradient can differ in its
-last digits; under one seed the draws can therefore separate, often
-already during warmup, while agreeing in distribution. <code>FALSE</code> repeats the
-order of computation of releases before 0.2.1, for benchmarking. It
-reproduces an earlier fit (which also requires the same Stan version,
-compiler, and seed) for the Weibull, exponential, Gompertz, log-normal,
-log-logistic and M-spline baselines away from overflowing cumulative
-hazards; 0.2.1 changed the gamma and generalized gamma computations to
-correct their gradients. Ignored for the other families. See
+<dd><p>Which of mlumr's computational optimizations to apply:
+<code>"all"</code> (default), <code>"reuse"</code>, <code>"tieagg"</code> or <code>"none"</code>. They change how
+the log density is evaluated but not the model or its posterior. This is
+unrelated to Stan's optimizer (<code><a href="https://mc-stan.org/rstan/reference/stanmodel-method-optimizing.html" class="external-link">rstan::optimizing()</a></code>); the model is always
+sampled. The optimizations currently affect <code>family = "survival"</code> only,
+and the argument is ignored for the other families.</p><ul><li><p><code>"reuse"</code>: each comparator arm's linear predictor at the integration
+points is computed once per evaluation of the log density and reused
+for every pseudo-individual in the arm, instead of being recomputed for
+each of them.</p></li>
+<li><p><code>"tieagg"</code>: tied comparator pseudo-individuals are aggregated.
+Reconstructed pseudo-individuals with the same arm, status and times
+(event or censoring time, interval lower bound and delayed-entry time)
+have identical likelihood terms, so one row is kept for each such group
+and its term is multiplied by the number of pseudo-individuals it
+stands for. An evaluation of the log density costs less when the
+comparator data hold many ties, for example times recorded in whole
+days or months. Data without ties are sent unchanged. LOO, WAIC and DIC
+still use one term per pseudo-individual: <code><a href="calculate_loo.html">calculate_loo()</a></code>,
+<code><a href="calculate_waic.html">calculate_waic()</a></code> and <code><a href="calculate_dic.html">calculate_dic()</a></code> expand the fitted rows. The
+<code>log_lik_agd</code> columns in the returned <code>draws</code> and <code>stanfit</code> hold one
+unweighted term per retained row, not per pseudo-individual, so pass
+the fit to those functions rather than these columns to <code><a href="https://mc-stan.org/loo/reference/loo.html" class="external-link">loo::loo()</a></code>.</p></li>
+<li><p><code>"all"</code> applies both, and <code>"none"</code> neither.</p></li>
+</ul><p>The settings accumulate floating-point sums in different orders, so the
+log density and its gradient can differ in their last digits; under one
+seed the draws can therefore separate, often from the first saved draw,
+while agreeing in distribution. <code>"reuse"</code> is the computation of the 0.2.1
+default. <code>"all"</code> gives the same computation when the comparator data hold
+no ties, and so does <code>"tieagg"</code> for <code>"none"</code>. <code>"none"</code> repeats the order
+of computation of releases before 0.2.1, for benchmarking. It reproduces
+an earlier fit (which also requires the same Stan version, compiler, and
+seed) for the Weibull, exponential, Gompertz, log-normal, log-logistic and
+M-spline baselines away from overflowing cumulative hazards; 0.2.1 changed
+the gamma and generalized gamma computations to correct their gradients.</p>
+<p><code>TRUE</code> and <code>FALSE</code> are accepted with the meaning they had in 0.2.1, where
+the argument was logical: <code>"reuse"</code> and <code>"none"</code>. See
 <code><a href="../articles/survival-optimization.html">vignette("survival-optimization", package = "mlumr")</a></code> for a simulation
-study of the computation time saved.</p></dd>
+study of the computation time <code>"reuse"</code> saves.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>

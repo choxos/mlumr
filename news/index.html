@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mlumr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,11 +52,17 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.svg" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/choxos/mlumr/blob/v0.2.1/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/choxos/mlumr/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.2.1" id="mlumr-021">mlumr 0.2.1<a class="anchor" aria-label="anchor" href="#mlumr-021"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.2.2" id="mlumr-022">mlumr 0.2.2<a class="anchor" aria-label="anchor" href="#mlumr-022"></a></h2>
+<ul><li><p>Feature: Survival models can aggregate tied comparator pseudo-individuals. Those with the same arm, status and times enter the likelihood as one row weighted by their number, so an evaluation of the log density costs less when the reconstructed data hold many tied times. The model and its posterior are unchanged, and LOO, WAIC and DIC still use one term per pseudo-individual. The <code>log_lik_agd</code> columns of <code>fit$draws</code> and <code>fit$stanfit</code> then hold one term per retained row: pass the fit to <code><a href="../reference/calculate_loo.html">calculate_loo()</a></code>, <code><a href="../reference/calculate_waic.html">calculate_waic()</a></code> or <code><a href="../reference/calculate_dic.html">calculate_dic()</a></code>, which expand them, rather than these columns to <code><a href="https://mc-stan.org/loo/reference/loo.html" class="external-link">loo::loo()</a></code>.</p></li>
+<li><p>Improvement: The <code>optimization</code> argument of <code><a href="../reference/mlumr.html">mlumr()</a></code> now selects the optimizations by name: <code>"all"</code> (the default), <code>"reuse"</code> (the predictor reuse of 0.2.1), <code>"tieagg"</code> (tie aggregation) or <code>"none"</code>. <code>TRUE</code> and <code>FALSE</code> are still accepted with their 0.2.1 meaning, <code>"reuse"</code> and <code>"none"</code>. The default therefore adds tie aggregation: for survival data with tied comparator times, the draws under one seed can differ from those of 0.2.1 while agreeing in distribution, and <code>optimization = "reuse"</code> repeats the 0.2.1 computation. <code>fit$model_controls$optimization</code> holds the name, and <code><a href="../reference/prior_sensitivity.html">prior_sensitivity()</a></code> replays it.</p></li>
+<li><p>Documentation: The article “Survival fits with and without optimization” reports a new run of its simulation study. It now times tie aggregation alone and together with predictor reuse, with comparator times exact, rounded to the day and rounded to the month, in addition to the complete fits.</p></li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.2.1" id="mlumr-021">mlumr 0.2.1<a class="anchor" aria-label="anchor" href="#mlumr-021"></a></h2><p class="text-muted">CRAN release: 2026-12-03</p>
 <ul><li>Improvement: The four survival models compute each comparator arm’s linear predictor once per parameter evaluation instead of once per pseudo-individual. The statistical model and every pointwise log-likelihood are unchanged. Suggested by Tim Disher (<a href="https://github.com/timdisher" class="external-link">@timdisher</a>).</li>
 <li>Feature: New <code><a href="../reference/mlumr.html">mlumr()</a></code> argument <code>optimization</code> (default <code>TRUE</code>). <code>FALSE</code> disables the optimization above and repeats the order of computation of earlier releases, for benchmarking. It reproduces an earlier fit exactly only for distributions the two likelihood fixes below leave unchanged. <code><a href="../reference/prior_sensitivity.html">prior_sensitivity()</a></code> refits with the setting of the fit, and with <code>FALSE</code> for a fit made with an earlier release. The new article “Survival fits with and without optimization” reports a simulation study comparing the computation time of the two.</li>
 <li>Fix: A survival likelihood with a finite value could have a non-finite gradient. When one integration point’s cumulative hazard exceeded the double range (a linear predictor above about 710 for the exponential, Weibull, Gompertz and M-spline baselines), its zero-weight term still produced <code>NaN</code> in the gradient, and the sampler treated the step as divergent. The log survival is now <code>-Inf</code> there without forming the overflowing exponential.</li>

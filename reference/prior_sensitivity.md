@@ -85,9 +85,13 @@ defaults would vary the model as well as the prior.
 
 For a survival fit the `optimization` setting is replayed in the same
 way and cannot be overridden through `...`. A fit made before mlumr
-0.2.1 records no setting; it was computed without predictor reuse, so
-its refits use `optimization = FALSE`, which repeats that computation
-and is slower.
+0.2.1 records no setting; it was computed with no optimization, so its
+refits use `optimization = "none"`, which repeats that computation and
+is slower, except for the gamma and generalized gamma baselines and
+cumulative hazards that overflow, whose computations 0.2.1 corrected
+(see [`mlumr()`](https://choxos.github.io/mlumr/reference/mlumr.md)). A
+fit made with 0.2.1 records `TRUE` or `FALSE` and is refitted with
+`"reuse"` or `"none"`, the computation it used.
 
 Only the scale of `prior_beta` is varied; its family and mean, and every
 other prior and setting, come from the original fit. Each scale is

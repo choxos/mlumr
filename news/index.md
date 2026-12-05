@@ -1,6 +1,44 @@
 # Changelog
 
+## mlumr 0.2.2
+
+- Feature: Survival models can aggregate tied comparator
+  pseudo-individuals. Those with the same arm, status and times enter
+  the likelihood as one row weighted by their number, so an evaluation
+  of the log density costs less when the reconstructed data hold many
+  tied times. The model and its posterior are unchanged, and LOO, WAIC
+  and DIC still use one term per pseudo-individual. The `log_lik_agd`
+  columns of `fit$draws` and `fit$stanfit` then hold one term per
+  retained row: pass the fit to
+  [`calculate_loo()`](https://choxos.github.io/mlumr/reference/calculate_loo.md),
+  [`calculate_waic()`](https://choxos.github.io/mlumr/reference/calculate_waic.md)
+  or
+  [`calculate_dic()`](https://choxos.github.io/mlumr/reference/calculate_dic.md),
+  which expand them, rather than these columns to
+  [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html).
+
+- Improvement: The `optimization` argument of
+  [`mlumr()`](https://choxos.github.io/mlumr/reference/mlumr.md) now
+  selects the optimizations by name: `"all"` (the default), `"reuse"`
+  (the predictor reuse of 0.2.1), `"tieagg"` (tie aggregation) or
+  `"none"`. `TRUE` and `FALSE` are still accepted with their 0.2.1
+  meaning, `"reuse"` and `"none"`. The default therefore adds tie
+  aggregation: for survival data with tied comparator times, the draws
+  under one seed can differ from those of 0.2.1 while agreeing in
+  distribution, and `optimization = "reuse"` repeats the 0.2.1
+  computation. `fit$model_controls$optimization` holds the name, and
+  [`prior_sensitivity()`](https://choxos.github.io/mlumr/reference/prior_sensitivity.md)
+  replays it.
+
+- Documentation: The article “Survival fits with and without
+  optimization” reports a new run of its simulation study. It now times
+  tie aggregation alone and together with predictor reuse, with
+  comparator times exact, rounded to the day and rounded to the month,
+  in addition to the complete fits.
+
 ## mlumr 0.2.1
+
+CRAN release: 2026-12-03
 
 - Improvement: The four survival models compute each comparator arm’s
   linear predictor once per parameter evaluation instead of once per

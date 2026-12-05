@@ -37,7 +37,7 @@ mlumr(
   verbose = TRUE,
   prior_beta_comparator = NULL,
   prior_aux2 = NULL,
-  optimization = TRUE,
+  optimization = "all",
   ...
 )
 ```
@@ -260,28 +260,59 @@ mlumr(
 
 - optimization:
 
-  Logical (default `TRUE`). Whether to apply mlumr's computational
-  optimizations, which change how the log density is evaluated but not
-  the model or its posterior. This is unrelated to Stan's optimizer
+  Which of mlumr's computational optimizations to apply: `"all"`
+  (default), `"reuse"`, `"tieagg"` or `"none"`. They change how the log
+  density is evaluated but not the model or its posterior. This is
+  unrelated to Stan's optimizer
   ([`rstan::optimizing()`](https://mc-stan.org/rstan/reference/stanmodel-method-optimizing.html));
-  the model is always sampled. It currently affects
-  `family = "survival"` only: with `TRUE`, each comparator arm's linear
-  predictor at the integration points is computed once per evaluation of
-  the log density and reused for every pseudo-individual in the arm,
-  instead of being recomputed for each of them. The two settings build
-  different automatic-differentiation graphs, so floating-point sums are
-  accumulated in a different order and the gradient can differ in its
-  last digits; under one seed the draws can therefore separate, often
-  already during warmup, while agreeing in distribution. `FALSE` repeats
-  the order of computation of releases before 0.2.1, for benchmarking.
-  It reproduces an earlier fit (which also requires the same Stan
-  version, compiler, and seed) for the Weibull, exponential, Gompertz,
-  log-normal, log-logistic and M-spline baselines away from overflowing
-  cumulative hazards; 0.2.1 changed the gamma and generalized gamma
-  computations to correct their gradients. Ignored for the other
-  families. See
+  the model is always sampled. The optimizations currently affect
+  `family = "survival"` only, and the argument is ignored for the other
+  families.
+
+  - `"reuse"`: each comparator arm's linear predictor at the integration
+    points is computed once per evaluation of the log density and reused
+    for every pseudo-individual in the arm, instead of being recomputed
+    for each of them.
+
+  - `"tieagg"`: tied comparator pseudo-individuals are aggregated.
+    Reconstructed pseudo-individuals with the same arm, status and times
+    (event or censoring time, interval lower bound and delayed-entry
+    time) have identical likelihood terms, so one row is kept for each
+    such group and its term is multiplied by the number of
+    pseudo-individuals it stands for. An evaluation of the log density
+    costs less when the comparator data hold many ties, for example
+    times recorded in whole days or months. Data without ties are sent
+    unchanged. LOO, WAIC and DIC still use one term per
+    pseudo-individual:
+    [`calculate_loo()`](https://choxos.github.io/mlumr/reference/calculate_loo.md),
+    [`calculate_waic()`](https://choxos.github.io/mlumr/reference/calculate_waic.md)
+    and
+    [`calculate_dic()`](https://choxos.github.io/mlumr/reference/calculate_dic.md)
+    expand the fitted rows. The `log_lik_agd` columns in the returned
+    `draws` and `stanfit` hold one unweighted term per retained row, not
+    per pseudo-individual, so pass the fit to those functions rather
+    than these columns to
+    [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html).
+
+  - `"all"` applies both, and `"none"` neither.
+
+  The settings accumulate floating-point sums in different orders, so
+  the log density and its gradient can differ in their last digits;
+  under one seed the draws can therefore separate, often from the first
+  saved draw, while agreeing in distribution. `"reuse"` is the
+  computation of the 0.2.1 default. `"all"` gives the same computation
+  when the comparator data hold no ties, and so does `"tieagg"` for
+  `"none"`. `"none"` repeats the order of computation of releases before
+  0.2.1, for benchmarking. It reproduces an earlier fit (which also
+  requires the same Stan version, compiler, and seed) for the Weibull,
+  exponential, Gompertz, log-normal, log-logistic and M-spline baselines
+  away from overflowing cumulative hazards; 0.2.1 changed the gamma and
+  generalized gamma computations to correct their gradients.
+
+  `TRUE` and `FALSE` are accepted with the meaning they had in 0.2.1,
+  where the argument was logical: `"reuse"` and `"none"`. See
   [`vignette("survival-optimization", package = "mlumr")`](https://choxos.github.io/mlumr/articles/survival-optimization.md)
-  for a simulation study of the computation time saved.
+  for a simulation study of the computation time `"reuse"` saves.
 
 - ...:
 

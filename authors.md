@@ -10,7 +10,7 @@
 ## Citation
 
 Source:
-[`inst/CITATION`](https://github.com/choxos/mlumr/blob/v0.2.1/inst/CITATION)
+[`inst/CITATION`](https://github.com/choxos/mlumr/blob/main/inst/CITATION)
 
 Chandler C, Ishak KJ (2026). “Anchors Away: Navigating Single-Arm
 Indirect Comparisons with Multilevel Unanchored Meta-Regression
@@ -29,13 +29,13 @@ arXiv preprint arXiv:2606.20341 \[stat.ME\].
 Sofi-Mahmudi A, Chandler C (2026). *mlumr: Multilevel Unanchored
 Meta-Regression for Indirect Treatment Comparisons*.
 [doi:10.5281/zenodo.23341927](https://doi.org/10.5281/zenodo.23341927).
-R package version 0.2.1, <https://CRAN.R-project.org/package=mlumr>.
+R package version 0.2.2, <https://CRAN.R-project.org/package=mlumr>.
 
     @Manual{sofimahmudi2026mlumr,
       title = {{mlumr}: Multilevel Unanchored Meta-Regression for Indirect Treatment Comparisons},
       author = {Ahmad Sofi-Mahmudi and Conor Chandler},
       year = {2026},
-      note = {R package version 0.2.1},
+      note = {R package version 0.2.2},
       doi = {10.5281/zenodo.23341927},
       url = {https://CRAN.R-project.org/package=mlumr},
     }
