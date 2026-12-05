@@ -425,7 +425,9 @@
 #' A fit without `agd_count`, or with every multiplicity equal to one, is
 #' returned unchanged when no row map or original row count says that rows
 #' were merged: its rows are the original rows. When the metadata do say so,
-#' the fit is refused, because its multiplicities have been lost. A fit whose draws are
+#' the fit is refused, because its multiplicities have been lost; this includes
+#' a fit with no row map whose original row count differs from its retained
+#' rows. A fit whose draws are
 #' already expanded (a view) is returned unchanged. So is a fit with
 #' multiplicities above one and no row map: there is nothing to restore it
 #' with, and `.assert_agd_loglik_per_observation()`, which every diagnostic
@@ -435,8 +437,19 @@
 #' @noRd
 .tieagg_diagnostic_view <- function(fit) {
   sd <- fit$stan_data
-  if (.tieagg_rows_are_original(sd) ||
-        is.null(attr(sd, "tieagg_map", exact = TRUE))) {
+  if (.tieagg_rows_are_original(sd)) return(fit)
+  if (is.null(attr(sd, "tieagg_map", exact = TRUE))) {
+    # The original row count says rows were merged, but neither a row map nor
+    # multiplicities above one survive: nothing restores the pointwise terms
+    # and the per-observation guard would let the retained rows through.
+    cnt <- sd$agd_count
+    expanded <- identical(attr(fit$draws, "tieagg_state", exact = TRUE), "expanded")
+    if (!expanded && (is.null(cnt) || isTRUE(all(cnt == 1L)))) {
+      stop("The fit records that tied aggregate rows were merged, but its row ",
+           "map and multiplicities (`stan_data$agd_count`) are missing, so the ",
+           "pointwise log-likelihood cannot be restored to one value per ",
+           "observation.", call. = FALSE)
+    }
     return(fit)
   }
   draws <- fit$draws
