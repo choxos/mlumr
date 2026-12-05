@@ -17,6 +17,12 @@
   0.2.1 computation. `fit$model_controls$optimization` holds the name, and
   `prior_sensitivity()` replays it.
 
+* Documentation: The article "Survival fits with and without optimization"
+  reports a new run of its simulation study. It now times tie aggregation
+  alone and together with predictor reuse, with comparator times exact,
+  rounded to the day and rounded to the month, in addition to the complete
+  fits.
+
 # mlumr 0.2.1
 
 * Improvement: The four survival models compute each comparator arm's linear
