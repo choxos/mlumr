@@ -1,31 +1,31 @@
-Generated: 2026-12-04 05:24:26 EST
+Generated: 2026-12-04 22:29:49 EST
 Script: simulate_survival_optimization.R
-Script-MD5: 5f44c456da956964577220ade88c42ef
+Script-MD5: 2fd7200e385258b3d69cca08f6138323
 Results-Fixed: survival_optimization_fixed.csv
-Results-Fixed-MD5: 8c04657002e17dacdbfb27e8d417242d
+Results-Fixed-MD5: bbf92c08e8099f636e29bb6ce7a7855a
 Results-Fixed-Rows: 36000
 Results-Fits: survival_optimization_fits.csv
-Results-Fits-MD5: 89f56c5f75da88129e8ca2a39457c825
+Results-Fits-MD5: d903b1162763706b9a0af2c37c4a8cb5
 Results-Fits-Rows: 288
 Workloads: 360
 Datasets-Per-Workload: 2
 Blocks: 10
-Arms: all, armfast, tieagg, none, v0.2.0
+Arms: all, reuse, tieagg, none, v0.2.0
 Resolutions: exact, day, month
 Scenarios: mspline_n300_exact, mspline_n300_month, weibull_n500_exact, weibull_n500_month
 Datasets-Per-Scenario: 6
-Fit-arms: all, armfast, none
+Fit-arms: all, reuse, none
 Chains: 4
 Iter: 2000
 Warmup: 1000
 Parallel-chains: 4
 Load-max: 6
 mlumr: 0.2.1.9000
-mlumr-code-MD5: 4fe6be855416da34aeb04ec6805c989f
+mlumr-code-MD5: 7a7737b5e576d66195c37cf5b87b887c
 Stan-sources: mlumr_survival_spfa.stan 64f90dcefafa855ffe56a6b00a974788; mlumr_survival_relaxed.stan 19472e76963ddce26bd5318785d1b96d; mlumr_survival_mspline_spfa.stan 7ad04f798801d5fd94eaaa1da09bc673; mlumr_survival_mspline_relaxed.stan 3e80a99dcc848feaf78cf618b0027493; include/binary_functions.stan 0a99f21ea3b67f16f8f9c6124e8cd7f9; include/numerical_functions.stan d548b50dfece2927b9aad1c89ee0d44e; include/priors_functions.stan 7147e20474a04112d83676f8228f96dc; include/priors_hyperparameters.stan 00d3d41ede42c126fedec72bcadbba84; include/priors_sigma_hyperparameters.stan a7b14c3f682b327183c317476c4b50d8; include/survival_aux_hyperparameters.stan 3fb9458f227c20b9f2f2f0bd70a8164d; include/survival_functions.stan 255b3aafbfdd77ec61791bb6ae1a31a6; include/survival_mspline_functions.stan 5d9a488787ec86c06fd20d6e31ad5205
 Baseline: tests/parity/survival-baseline-6a366a0
-Commit: d4d309be94d2d3099a781db7dec05b294da39038
-Tree: 9ade14105450eeff47eaf68f9dcf9448266395da
+Commit: a60adf4415813bf0c357aa06759f0278ff63c6a7
+Tree: 36d41c792d314b3344241ad7ed5045bbb568d7c3
 Working-tree-dirty: false
 R: 4.6.0
 cmdstanr: 0.9.0.9002
