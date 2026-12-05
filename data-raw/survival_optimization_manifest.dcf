@@ -1,34 +1,37 @@
-Generated: 2026-10-22 11:54:13 EDT
+Generated: 2026-12-04 22:29:49 EST
 Script: simulate_survival_optimization.R
-Script-MD5: b168acdd5a30da670de302b495ae5b62
+Script-MD5: 2fd7200e385258b3d69cca08f6138323
 Results-Fixed: survival_optimization_fixed.csv
-Results-Fixed-MD5: 4dfebf427fcd54c36ecf9239b7db15d9
-Results-Fixed-Rows: 15552
+Results-Fixed-MD5: bbf92c08e8099f636e29bb6ce7a7855a
+Results-Fixed-Rows: 36000
 Results-Fits: survival_optimization_fits.csv
-Results-Fits-MD5: b61eca06deeeb989d24083986760313e
-Results-Fits-Rows: 160
-Workloads: 216
+Results-Fits-MD5: d903b1162763706b9a0af2c37c4a8cb5
+Results-Fits-Rows: 288
+Workloads: 360
 Datasets-Per-Workload: 2
-Blocks: 12
-Arms: reuse, no_reuse, v0.2.0
-Scenarios: weibull_n500, mspline_n300
+Blocks: 10
+Arms: all, reuse, tieagg, none, v0.2.0
+Resolutions: exact, day, month
+Scenarios: mspline_n300_exact, mspline_n300_month, weibull_n500_exact, weibull_n500_month
+Datasets-Per-Scenario: 6
+Fit-arms: all, reuse, none
 Chains: 4
 Iter: 2000
 Warmup: 1000
 Parallel-chains: 4
 Load-max: 6
-mlumr: 0.2.0.9000
-mlumr-code-MD5: afddd5c355286b8b702367ba39c9d511
-Stan-sources: mlumr_survival_spfa.stan de808040cba26ab52a5f500922fe8343; mlumr_survival_relaxed.stan ab8af48ad058edffbca3535743c89b07; mlumr_survival_mspline_spfa.stan 40c46a355a88357260518584c257b243; mlumr_survival_mspline_relaxed.stan 99315a07466f4abb9e2f8dda76bae225; include/binary_functions.stan 0a99f21ea3b67f16f8f9c6124e8cd7f9; include/numerical_functions.stan d548b50dfece2927b9aad1c89ee0d44e; include/priors_functions.stan 7147e20474a04112d83676f8228f96dc; include/priors_hyperparameters.stan 00d3d41ede42c126fedec72bcadbba84; include/priors_sigma_hyperparameters.stan a7b14c3f682b327183c317476c4b50d8; include/survival_aux_hyperparameters.stan 3fb9458f227c20b9f2f2f0bd70a8164d; include/survival_functions.stan cf80e6ff6f95aaeeed02c22af89a3cf3; include/survival_mspline_functions.stan 628caefd9b0dee524abb797662cb36fc
+mlumr: 0.2.1.9000
+mlumr-code-MD5: 7a7737b5e576d66195c37cf5b87b887c
+Stan-sources: mlumr_survival_spfa.stan 64f90dcefafa855ffe56a6b00a974788; mlumr_survival_relaxed.stan 19472e76963ddce26bd5318785d1b96d; mlumr_survival_mspline_spfa.stan 7ad04f798801d5fd94eaaa1da09bc673; mlumr_survival_mspline_relaxed.stan 3e80a99dcc848feaf78cf618b0027493; include/binary_functions.stan 0a99f21ea3b67f16f8f9c6124e8cd7f9; include/numerical_functions.stan d548b50dfece2927b9aad1c89ee0d44e; include/priors_functions.stan 7147e20474a04112d83676f8228f96dc; include/priors_hyperparameters.stan 00d3d41ede42c126fedec72bcadbba84; include/priors_sigma_hyperparameters.stan a7b14c3f682b327183c317476c4b50d8; include/survival_aux_hyperparameters.stan 3fb9458f227c20b9f2f2f0bd70a8164d; include/survival_functions.stan 255b3aafbfdd77ec61791bb6ae1a31a6; include/survival_mspline_functions.stan 5d9a488787ec86c06fd20d6e31ad5205
 Baseline: tests/parity/survival-baseline-6a366a0
-Commit: 4c34a4d0b3360dc12aebe70d4d26c7b02680f543
-Tree: 08a3b9a1ed7ff355afcbe8df571720483f8d9113
+Commit: a60adf4415813bf0c357aa06759f0278ff63c6a7
+Tree: 36d41c792d314b3344241ad7ed5045bbb568d7c3
 Working-tree-dirty: false
 R: 4.6.0
 cmdstanr: 0.9.0.9002
 CmdStan: 2.40.0
 CmdStan-make-local: CXXFLAGS += -Wno-deprecated-declarations
-Compiler: Apple clang version 21.0.0 (clang-2100.3.34.2)
+Compiler: Apple clang version 21.0.0 (clang-2100.4.1.1)
 Platform: aarch64-apple-darwin23
 CPU: Apple M2
 Cores: 4 performance, 4 efficiency

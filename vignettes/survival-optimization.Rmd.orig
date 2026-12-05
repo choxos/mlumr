@@ -33,6 +33,7 @@ fixed_md5 <- unname(tools::md5sum(fixed_csv))
 fits_md5 <- unname(tools::md5sum(fits_csv))
 
 pct <- function(log_ratio) 100 * (1 - exp(-log_ratio))
+longer <- function(log_ratio) 100 * (exp(log_ratio) - 1)
 # Adding zero turns a rounded negative zero into zero, so no "-0" is printed.
 fmt_pct <- function(x, digits = 0) {
   formatC(round(x, digits) + 0, format = "f", digits = digits)
@@ -42,249 +43,318 @@ t_interval <- function(x) {
   half <- if (n > 1) stats::qt(0.975, n - 1) * stats::sd(x) / sqrt(n) else NA_real_
   c(est = mean(x), lo = mean(x) - half, hi = mean(x) + half, n = n)
 }
-
-# ---- Level A: one row per block and method. Paired log ratios per block. ----
-fixed$workload <- sub("_d[0-9]+$", "", fixed$key)
-wide <- reshape(fixed[, c("key", "workload", "block", "arm", "ms_per_eval_cpu")],
-                idvar = c("key", "workload", "block"), timevar = "arm",
-                direction = "wide")
-names(wide) <- sub("ms_per_eval_cpu.", "", names(wide), fixed = TRUE)
-stopifnot(all(wide[, c("reuse", "no_reuse", "v0.2.0")] > 0))
-wide$lr_off <- log(wide$no_reuse / wide$reuse)
-wide$lr_old <- log(wide$`v0.2.0` / wide$reuse)
-wide$lr_old_off <- log(wide$`v0.2.0` / wide$no_reuse)
-
-# The blocks of a data set share the fixed-cost estimate subtracted from every
-# run, so the data set, not the block, is the independent unit. A workload's
-# estimate is the mean of its data-set means. Its interval uses the variance
-# between data-set means, pooled over the workloads that share the
-# distribution and the number of integration points. A data set belongs to a
-# size (pseudo-individuals, integration points, covariates) and is shared by
-# every distribution and model of that size, so the two models in a pool share
-# their data sets and the degrees of freedom count distinct sizes.
-factors <- unique(fixed[, c("workload", "distribution", "model", "n_agd",
-                            "n_int", "n_cov")])
-by_dataset <- stats::aggregate(cbind(lr_off, lr_old, lr_old_off) ~ key + workload,
-                               data = wide, FUN = mean)
-per_workload <- do.call(rbind, lapply(split(by_dataset, by_dataset$workload), function(d) {
-  data.frame(workload = d$workload[1], datasets = nrow(d),
-             lr_off = mean(d$lr_off), v_off = stats::var(d$lr_off),
-             lr_old = mean(d$lr_old), v_old = stats::var(d$lr_old),
-             lr_old_off = mean(d$lr_old_off))
-}))
-medians <- do.call(rbind, lapply(split(wide, wide$workload), function(w) {
-  data.frame(workload = w$workload[1], ms_reuse = stats::median(w$reuse),
-             ms_no_reuse = stats::median(w$no_reuse),
-             ms_v020 = stats::median(w$`v0.2.0`))
-}))
-per_workload <- merge(merge(factors, per_workload, by = "workload"), medians,
-                      by = "workload")
-per_workload$group <- interaction(per_workload$distribution, per_workload$n_int,
-                                  drop = TRUE)
-per_workload$size <- paste(per_workload$n_agd, per_workload$n_int,
-                           per_workload$n_cov)
-n_sizes <- length(unique(per_workload$size))
-pooled_n <- tapply(per_workload$datasets - 1, per_workload$group, sum)
-pooled_df <- tapply(seq_len(nrow(per_workload)), per_workload$group, function(i) {
-  sum(tapply(per_workload$datasets[i] - 1, per_workload$size[i], max))
-})
-stopifnot(length(unique(pooled_df)) == 1, length(unique(pooled_n)) == 1)
-pool_ci <- function(est, v) {
-  g <- as.character(per_workload$group)
-  s2 <- tapply(v * (per_workload$datasets - 1), per_workload$group, sum) / pooled_n
-  half <- stats::qt(0.975, pooled_df[g]) * sqrt(s2[g] / per_workload$datasets)
-  list(lo = unname(est - half), hi = unname(est + half))
-}
-ci_off <- pool_ci(per_workload$lr_off, per_workload$v_off)
-ci_old <- pool_ci(per_workload$lr_old, per_workload$v_old)
-per_workload$lr_off_lo <- ci_off$lo
-per_workload$lr_off_hi <- ci_off$hi
-per_workload$lr_old_lo <- ci_old$lo
-per_workload$lr_old_hi <- ci_old$hi
-per_workload$saved_off <- pct(per_workload$lr_off)
-per_workload$saved_old <- pct(per_workload$lr_old)
-
-dist_label <- c(weibull = "Weibull", lognormal = "log-normal",
-                gengamma = "generalized gamma", mspline = "M-spline")
-per_workload$Distribution <- factor(dist_label[per_workload$distribution],
-                                    levels = dist_label)
-per_workload$Model <- factor(per_workload$model, levels = c("spfa", "relaxed"),
-                             labels = c("SPFA", "relaxed"))
-
-# The blocks of a data set used each of the six orders of the three methods
-# equally often, so every method ran in every position equally often. A
-# regression per workload with block, method, and position effects checks the
-# position effect and gives the estimate adjusted for it.
-n_blocks <- max(fixed$block)
-reuse_first_blocks <- sum(fixed$arm == "reuse" & fixed$position == 1) /
-  length(unique(fixed$key))
-stopifnot(n_blocks %% 6 == 0, reuse_first_blocks == n_blocks / 3)
-position_fit <- do.call(rbind, lapply(split(fixed, fixed$workload), function(d) {
-  d$block_id <- interaction(d$key, d$block, drop = TRUE)
-  d$method <- factor(d$arm, levels = c("reuse", "no_reuse", "v0.2.0"))
-  d$position <- factor(d$position)
-  m <- stats::lm(log(ms_per_eval_cpu) ~ block_id + method + position, data = d)
-  cf <- stats::coef(m)
-  data.frame(workload = d$workload[1], lr_off_adj = cf[["methodno_reuse"]],
-             position2 = cf[["position2"]], position3 = cf[["position3"]])
-}))
-per_workload$lr_off_adj <- position_fit$lr_off_adj[match(per_workload$workload,
-                                                         position_fit$workload)]
-position_shift <- abs(pct(per_workload$lr_off_adj) - per_workload$saved_off)
-position_effect <- 100 * (exp(colMeans(position_fit[, c("position2", "position3")])) - 1)
-mean_off <- pct(mean(per_workload$lr_off))
-mean_off_adj <- pct(mean(per_workload$lr_off_adj))
-
-n_workloads <- nrow(per_workload)
-n_units <- length(unique(fixed$key))
-range_off <- range(per_workload$saved_off)
-range_old <- range(per_workload$saved_old)
-max_diff_off <- max(fixed$max_abs_diff_no_reuse)
-max_diff_old <- max(fixed$max_abs_diff_v020)
-gaps_equal <- all(fixed$max_abs_diff_no_reuse == fixed$max_abs_diff_v020)
-n_points_fallback <- length(unique(fixed$key[fixed$points != "laplace"]))
-min_rows <- min(fixed$n_rows)
-share_min_rows <- mean(fixed$n_rows == min_rows)
-run_seconds <- stats::quantile(fixed$cpu_rows, c(0.5, 1))
-
-# ---- Level B: one row per chain and setting. --------------------------------
-fits$step_ms <- 1000 * fits$sampling_s / fits$leapfrog_sampling
-fit_pairs <- do.call(rbind, lapply(split(fits, fits$key), function(d) {
-  on <- d[d$arm == "reuse", ]
-  off <- d[d$arm == "no_reuse", ]
-  on <- on[order(on$chain), ]
-  off <- off[order(off$chain), ]
-  data.frame(
-    key = d$key[1], scenario = d$scenario[1],
-    reuse_first = on$order[1] == 1,
-    lr_step = mean(log(off$step_ms / on$step_ms)),
-    lr_wall = log(off$wall_s[1] / on$wall_s[1]),
-    lr_ess_s = log((on$ess_bulk[1] / on$wall_s[1]) /
-                     (off$ess_bulk[1] / off$wall_s[1])),
-    wall_on = on$wall_s[1], wall_off = off$wall_s[1],
-    step_on = mean(on$step_ms), step_off = mean(off$step_ms),
-    chains_identical = sum(is.na(on$first_diverging_iteration)),
-    chains = nrow(on),
-    mean_gap_sd = abs(on$post_mean[1] - off$post_mean[1]) / on$post_sd[1],
-    divergent = sum(on$divergent) + sum(off$divergent),
-    treedepth = sum(on$max_treedepth_hits) + sum(off$max_treedepth_hits),
-    rhat = max(on$rhat_max[1], off$rhat_max[1]))
-}))
-per_scenario <- do.call(rbind, lapply(split(fit_pairs, fit_pairs$scenario), function(p) {
-  st <- t_interval(p$lr_step)
-  wl <- t_interval(p$lr_wall)
-  es <- t_interval(p$lr_ess_s)
-  data.frame(scenario = p$scenario[1], datasets = nrow(p),
-             wall_on = stats::median(p$wall_on), wall_off = stats::median(p$wall_off),
-             step_on = stats::median(p$step_on), step_off = stats::median(p$step_off),
-             step = st[["est"]], step_lo = st[["lo"]], step_hi = st[["hi"]],
-             wall = wl[["est"]], wall_lo = wl[["lo"]], wall_hi = wl[["hi"]],
-             ess = es[["est"]], ess_lo = es[["lo"]], ess_hi = es[["hi"]],
-             identical = sum(p$chains_identical), chains = sum(p$chains),
-             max_gap_sd = max(p$mean_gap_sd), divergent = sum(p$divergent),
-             treedepth = sum(p$treedepth), rhat = max(p$rhat),
-             reuse_first = sum(p$reuse_first))
-}))
-# The order of the two fits alternates between data sets, and each scenario has
-# an even number of them, so each order ran equally often.
-stopifnot(all(2 * per_scenario$reuse_first == per_scenario$datasets))
-per_scenario <- per_scenario[order(match(per_scenario$scenario,
-                                         c("weibull_n500", "mspline_n300"))), ]
-rownames(per_scenario) <- per_scenario$scenario
-scenario_label <- c(weibull_n500 = "Weibull, 500 pseudo-individuals",
-                    mspline_n300 = "M-spline, 300 pseudo-individuals")
-
-# Work done by the two settings of each scenario, summed over data sets and
-# chains: leapfrog steps in sampling and warmup time.
-work <- stats::aggregate(cbind(leapfrog_sampling, warmup_s) ~ scenario + arm,
-                         data = fits, FUN = sum)
-more_work <- function(scenario, what) {
-  w <- work[work$scenario == scenario, ]
-  100 * (w[[what]][w$arm == "no_reuse"] / w[[what]][w$arm == "reuse"] - 1)
-}
-# Chains that separated, and those whose draws already differed at the first
-# sampling iteration, that is, chains that separated during warmup.
-first_div <- fits$first_diverging_iteration[fits$arm == "reuse"]
-n_separated <- sum(!is.na(first_div))
-n_separated_warmup <- sum(first_div == 1, na.rm = TRUE)
-max_mcse_sd <- max(fits$post_mcse / fits$post_sd)
-
-# ---- Quantities quoted in the text. -----------------------------------------
-fixed_caption <- paste(
-  "Saving in time per evaluation from predictor reuse, relative to the",
-  "computation without it, by distribution (columns), number of covariates",
-  "(rows), number of integration points (horizontal axis), number of",
-  "pseudo-individuals (color), and model (line type). Each point is a",
-  "workload estimate, expressed as a percentage.")
-fmt_ci <- function(est, lo, hi, digits = 1) {
-  sprintf("%s%% (95%% interval %s%% to %s%%)", fmt_pct(pct(est), digits),
-          fmt_pct(pct(lo), digits), fmt_pct(pct(hi), digits))
-}
-workload_ci <- function(workload) {
-  w <- per_workload[per_workload$workload == workload, ]
-  fmt_ci(w$lr_off, w$lr_off_lo, w$lr_off_hi)
-}
-scenario_ci <- function(scenario, what) {
-  s <- per_scenario[scenario, ]
-  fmt_ci(s[[what]], s[[paste0(what, "_lo")]], s[[paste0(what, "_hi")]])
-}
-scenario_ratio <- function(scenario, what) {
-  s <- per_scenario[scenario, ]
-  sprintf("%.2f (95%% interval %.2f to %.2f)", exp(s[[what]]),
-          exp(s[[paste0(what, "_lo")]]), exp(s[[paste0(what, "_hi")]]))
-}
-factor_pct <- function(var) {
-  agg <- stats::aggregate(per_workload$lr_off, list(level = per_workload[[var]]),
-                          mean)
-  stats::setNames(fmt_pct(pct(agg$x), 1), as.character(agg$level))
-}
-by_dist <- factor_pct("Distribution")
-by_model <- factor_pct("Model")
-by_agd <- factor_pct("n_agd")
-by_int <- factor_pct("n_int")
-by_cov <- factor_pct("n_cov")
-n_reduced <- sum(per_workload$lr_off_lo > 0)
-n_increased <- sum(per_workload$lr_off_hi < 0)
-median_off <- stats::median(per_workload$saved_off)
-range_ms <- range(per_workload$ms_reuse)
-# The 0.2.0 models against the computation without predictor reuse: the
-# workload estimates are averaged within each size, whose data sets are
-# separate, and a t interval is taken over the sizes.
-old_off <- t_interval(tapply(per_workload$lr_old_off, per_workload$size, mean))
-longer <- function(log_ratio) 100 * (exp(log_ratio) - 1)
 # Counts up to twelve are written as words in the text.
 as_words <- function(n) {
   words <- c("one", "two", "three", "four", "five", "six", "seven", "eight",
              "nine", "ten", "eleven", "twelve")
   if (n >= 1 && n <= 12 && n == round(n)) words[n] else format(n)
 }
+dist_label <- c(weibull = "Weibull", lognormal = "log-normal",
+                gengamma = "generalized gamma", mspline = "M-spline")
+res_label <- c(exact = "exact", day = "to the day", month = "to the month")
 
-# Data sets whose parameter values fell back to the origin. Within the
-# workloads where one data set used the fallback values and the other the
-# Laplace draws, the difference between the two data sets' log time ratios.
-points_by_key <- unique(fixed[, c("key", "distribution", "points")])
-fallback_by_dist <- table(points_by_key$distribution[points_by_key$points != "laplace"])
-fallback_text <- knitr::combine_words(
-  sprintf("%d %s", as.integer(fallback_by_dist), dist_label[names(fallback_by_dist)]))
-by_dataset$laplace <- points_by_key$points[match(by_dataset$key, points_by_key$key)] ==
-  "laplace"
-dataset_pairs <- split(by_dataset, by_dataset$workload)
+# ---- Level A: one row per block and computation. ------------------------------
+# A workload is a distribution, model, size, and time resolution; a data set is
+# a size and replicate, shared by every distribution, model, and resolution.
+fixed$workload <- sub("_d[0-9]+$", "", fixed$key)
+fixed$size <- paste(fixed$n_agd, fixed$n_int, fixed$n_cov)
+fixed$data_set <- paste(fixed$size, fixed$dataset)
+wide <- reshape(fixed[, c("key", "workload", "block", "arm", "ms_per_eval_cpu")],
+                idvar = c("key", "workload", "block"), timevar = "arm",
+                direction = "wide")
+names(wide) <- sub("ms_per_eval_cpu.", "", names(wide), fixed = TRUE)
+arms <- c("all", "reuse", "tieagg", "none", "v0.2.0")
+stopifnot(all(wide[, arms] > 0))
+# Log ratios of the slower computation's time to the faster one's, per block.
+contrasts <- list(
+  pred = c("none", "reuse"),   # predictor reuse, every row
+  tie = c("reuse", "all"),      # tie aggregation added to predictor reuse
+  tie_alone = c("none", "tieagg"),
+  both = c("none", "all"),        # the default against no optimization
+  old = c("v0.2.0", "all"),       # the default against the 0.2.0 models
+  old_off = c("v0.2.0", "none"))  # the 0.2.0 models against no optimization
+for (k in names(contrasts)) {
+  wide[[k]] <- log(wide[[contrasts[[k]][1]]] / wide[[contrasts[[k]][2]]])
+}
+
+# Blocks of a data set are not independent, so the data set is the unit. A
+# workload's estimate is the mean of its two data-set means. Its interval uses
+# the variance between data-set means, pooled over a group of workloads: those
+# sharing the distribution and the number of integration points with exact
+# times, and those sharing the distribution and the resolution with rounded
+# times. Each group holds the two models at nine sizes, so its degrees of
+# freedom count distinct sizes, not workloads.
+factors <- unique(fixed[, c("workload", "distribution", "model", "resolution",
+                            "n_agd", "n_int", "n_cov", "size")])
+by_dataset <- stats::aggregate(
+  as.formula(paste("cbind(", paste(names(contrasts), collapse = ", "),
+                   ") ~ key + workload")),
+  data = wide, FUN = mean)
+per_workload <- do.call(rbind, lapply(split(by_dataset, by_dataset$workload), function(d) {
+  out <- data.frame(workload = d$workload[1], datasets = nrow(d))
+  for (k in names(contrasts)) {
+    out[[k]] <- mean(d[[k]])
+    out[[paste0("v_", k)]] <- stats::var(d[[k]])
+  }
+  out
+}))
+medians <- stats::aggregate(ms_per_eval_cpu ~ workload + arm, data = fixed,
+                            FUN = stats::median)
+medians <- reshape(medians, idvar = "workload", timevar = "arm", direction = "wide")
+names(medians) <- sub("ms_per_eval_cpu.", "ms_", names(medians), fixed = TRUE)
+rows_kept <- unique(fixed[, c("workload", "key", "n_agd", "n_agd_rows_tied")])
+rows_kept <- stats::aggregate(cbind(share = n_agd_rows_tied / n_agd) ~ workload,
+                              data = rows_kept, FUN = mean)
+per_workload <- merge(merge(merge(factors, per_workload, by = "workload"),
+                            medians, by = "workload"), rows_kept, by = "workload")
+per_workload$group <- interaction(
+  per_workload$distribution, per_workload$resolution,
+  ifelse(per_workload$resolution == "exact", per_workload$n_int, 0L), drop = TRUE)
+pooled_n <- tapply(per_workload$datasets - 1, per_workload$group, sum)
+pooled_df <- tapply(seq_len(nrow(per_workload)), per_workload$group, function(i) {
+  sum(tapply(per_workload$datasets[i] - 1, per_workload$size[i], max))
+})
+stopifnot(length(unique(pooled_df)) == 1, length(unique(pooled_n)) == 1)
+pool_ci <- function(k) {
+  g <- as.character(per_workload$group)
+  v <- per_workload[[paste0("v_", k)]]
+  s2 <- tapply(v * (per_workload$datasets - 1), per_workload$group, sum) / pooled_n
+  half <- stats::qt(0.975, pooled_df[g]) * sqrt(s2[g] / per_workload$datasets)
+  per_workload[[paste0(k, "_lo")]] <<- unname(per_workload[[k]] - half)
+  per_workload[[paste0(k, "_hi")]] <<- unname(per_workload[[k]] + half)
+}
+for (k in names(contrasts)) pool_ci(k)
+per_workload$Distribution <- factor(dist_label[per_workload$distribution],
+                                    levels = dist_label)
+per_workload$Model <- factor(per_workload$model, levels = c("spfa", "relaxed"),
+                             labels = c("SPFA", "relaxed"))
+per_workload$Resolution <- factor(res_label[per_workload$resolution],
+                                  levels = res_label)
+exact <- per_workload[per_workload$resolution == "exact", ]
+rounded <- per_workload[per_workload$resolution != "exact", ]
+
+# Position within a block: ten blocks from a Williams design, so every
+# computation ran in every position, and after every other one, equally often.
+n_blocks <- max(fixed$block)
+balance <- table(fixed$arm, fixed$position) / length(unique(fixed$key))
+stopifnot(all(balance == n_blocks / length(arms)))
+position_fit <- do.call(rbind, lapply(split(fixed, fixed$workload), function(d) {
+  d$block_id <- interaction(d$key, d$block, drop = TRUE)
+  d$method <- factor(d$arm, levels = c("reuse", arms[arms != "reuse"]))
+  d$position <- factor(d$position)
+  cf <- stats::coef(stats::lm(log(ms_per_eval_cpu) ~ block_id + method + position,
+                              data = d))
+  data.frame(workload = d$workload[1], pred_adj = cf[["methodnone"]],
+             t(cf[paste0("position", 2:length(arms))]))
+}))
+exact$pred_adj <- position_fit$pred_adj[match(exact$workload, position_fit$workload)]
+position_shift <- abs(pct(exact$pred_adj) - pct(exact$pred))
+position_effect <- 100 * (exp(colMeans(position_fit[, paste0("position", 2:length(arms))])) - 1)
+
+# Agreement of the computations at the timed parameter values.
+diff_cols <- c(all = "max_abs_diff_all", tieagg = "max_abs_diff_tieagg",
+               none = "max_abs_diff_none", v0.2.0 = "max_abs_diff_v020")
+max_diff <- vapply(diff_cols, function(cl) max(fixed[[cl]]), numeric(1))
+max_diff_none_v020 <- max(fixed$max_abs_diff_none_v020)
+n_units <- length(unique(fixed$key))
+n_units_exact <- length(unique(fixed$key[fixed$resolution == "exact"]))
+n_points_fallback <- length(unique(fixed$key[fixed$points != "laplace"]))
+min_rows <- min(fixed$n_rows)
+share_min_rows <- mean(fixed$n_rows == min_rows)
+run_seconds <- stats::quantile(fixed$cpu_rows, c(0.5, 1))
+
+# Quantities quoted for the exact times.
+factor_pct <- function(d, var, k) {
+  agg <- stats::aggregate(d[[k]], list(level = d[[var]]), mean)
+  stats::setNames(fmt_pct(pct(agg$x), 1), as.character(agg$level))
+}
+by_dist <- factor_pct(exact, "Distribution", "pred")
+by_model <- factor_pct(exact, "Model", "pred")
+by_agd <- factor_pct(exact, "n_agd", "pred")
+by_int <- factor_pct(exact, "n_int", "pred")
+by_cov <- factor_pct(exact, "n_cov", "pred")
+n_exact <- nrow(exact)
+n_reduced <- sum(exact$pred_lo > 0)
+n_increased <- sum(exact$pred_hi < 0)
+range_pred <- range(pct(exact$pred))
+median_pred <- stats::median(pct(exact$pred))
+range_ms <- range(exact$ms_all)
+# Tie aggregation with exact times, where almost every row is distinct: its
+# effect averaged within each size (whose data sets are separate), then a t
+# interval over sizes. Likewise the 0.2.0 models against no optimization.
+size_interval <- function(d, k) t_interval(tapply(d[[k]], d$size, mean))
+tie_exact <- size_interval(exact, "tie")
+old_off <- size_interval(exact, "old_off")
+n_sizes <- length(unique(exact$size))
+share_exact <- range(exact$share)
+
+# Tie aggregation with rounded times.
+tie_by_res <- lapply(split(rounded, rounded$resolution), function(d) {
+  list(share = range(d$share), tie = range(pct(d$tie)),
+       both = range(pct(d$both)), n_reduced = sum(d$tie_lo > 0), n = nrow(d))
+})
+tie_cor <- stats::cor(1 - rounded$share, pct(rounded$tie))
+# The saving as a fraction of the share of rows removed, by distribution.
+tie_ratio <- tapply(pct(rounded$tie) / (100 * (1 - rounded$share)),
+                    rounded$distribution, mean)
+# Tie aggregation alone ("tieagg" against "none") against tie aggregation
+# added to predictor reuse ("reuse" against "all"), in percentage points.
+tie_alone_gap <- mean(pct(rounded$tie_alone) - pct(rounded$tie))
+
+# Tie aggregation with exact times, by data set: those with no tied rows send
+# the same data under "all" as under "reuse", so their contrast is the
+# measurement's own error.
+tied_keys <- unique(fixed$key[fixed$n_agd_rows_tied < fixed$n_agd])
+exact_sets <- by_dataset[by_dataset$key %in% unique(fixed$key[fixed$resolution == "exact"]), ]
+untied_sets <- exact_sets[!exact_sets$key %in% tied_keys, ]
+n_untied <- nrow(untied_sets)
+tie_untied <- pct(mean(untied_sets$tie))
+n_tie_exact_reduced <- sum(exact$tie_lo > 0)
+tie_exact_increased <- exact[exact$tie_hi < 0, ]
+
+# Data sets whose parameter values fell back to the origin, with exact times.
+# Within the workloads where one data set used the fallback values and the
+# other the Laplace draws, the difference between the two data sets' log time
+# ratios for predictor reuse.
+points_by_key <- unique(fixed[fixed$resolution == "exact",
+                              c("key", "distribution", "points")])
+by_dataset_exact <- by_dataset[by_dataset$key %in% points_by_key$key, ]
+by_dataset_exact$laplace <- points_by_key$points[
+  match(by_dataset_exact$key, points_by_key$key)] == "laplace"
+dataset_pairs <- split(by_dataset_exact, by_dataset_exact$workload)
 mixed <- Filter(function(d) length(unique(d$laplace)) == 2, dataset_pairs)
 both_laplace <- Filter(function(d) all(d$laplace), dataset_pairs)
 mixed_diff <- vapply(mixed, function(d) {
-  d$lr_off[!d$laplace] - d$lr_off[d$laplace]
+  d$pred[!d$laplace] - d$pred[d$laplace]
 }, numeric(1))
 # Workloads of one size share data sets, so the interval is taken over sizes.
-mixed_size <- per_workload$size[match(names(mixed), per_workload$workload)]
+mixed_size <- exact$size[match(names(mixed), exact$workload)]
 fallback_diff <- t_interval(tapply(mixed_diff, mixed_size, mean))
 n_mixed_sizes <- length(unique(mixed_size))
 sd_fallback_diff <- stats::sd(mixed_diff)
-sd_laplace_diff <- stats::sd(vapply(both_laplace, function(d) diff(d$lr_off),
+sd_laplace_diff <- stats::sd(vapply(both_laplace, function(d) diff(d$pred),
                                     numeric(1)))
+fallback_by_dist <- table(points_by_key$distribution[points_by_key$points != "laplace"])
 
-n_chains_identical <- stats::setNames(per_scenario$identical, per_scenario$scenario)
-n_chains <- stats::setNames(per_scenario$chains, per_scenario$scenario)
-n_datasets <- stats::setNames(per_scenario$datasets, per_scenario$scenario)
+# ---- Level B: one row per chain and setting. --------------------------------
+fits$step_ms <- 1000 * fits$sampling_s / fits$leapfrog_sampling
+fit_arms <- c("all", "reuse", "none")
+fit_contrasts <- contrasts[c("pred", "tie", "both")]
+scenario_order <- c("weibull_n500_exact", "weibull_n500_month",
+                    "mspline_n300_exact", "mspline_n300_month")
+scenario_label <- c(
+  weibull_n500_exact = "Weibull, 500, exact times",
+  weibull_n500_month = "Weibull, 500, times to the month",
+  mspline_n300_exact = "M-spline, 300, exact times",
+  mspline_n300_month = "M-spline, 300, times to the month")
+stopifnot(setequal(unique(fits$scenario), scenario_order),
+          setequal(unique(fits$arm), fit_arms))
+# Each setting was fitted first, second, and third equally often in every
+# scenario.
+fit_balance <- table(fits$scenario, fits$arm, fits$order) / max(fits$chain)
+stopifnot(length(unique(as.vector(fit_balance))) == 1)
+
+fit_sets <- do.call(rbind, lapply(split(fits, fits$key), function(d) {
+  by_arm <- lapply(split(d, d$arm), function(a) a[order(a$chain), ])
+  ref <- by_arm$reuse
+  out <- data.frame(key = d$key[1], scenario = d$scenario[1])
+  for (k in names(fit_contrasts)) {
+    slow <- by_arm[[fit_contrasts[[k]][1]]]
+    fast <- by_arm[[fit_contrasts[[k]][2]]]
+    out[[paste0(k, "_step")]] <- mean(log(slow$step_ms / fast$step_ms))
+    out[[paste0(k, "_wall")]] <- log(slow$wall_s[1] / fast$wall_s[1])
+    out[[paste0(k, "_ess")]] <- log((fast$ess_bulk[1] / fast$wall_s[1]) /
+                                      (slow$ess_bulk[1] / slow$wall_s[1]))
+  }
+  for (a in fit_arms) {
+    out[[paste0("wall_", a)]] <- by_arm[[a]]$wall_s[1]
+    out[[paste0("step_", a)]] <- mean(by_arm[[a]]$step_ms)
+    out[[paste0("rows_", a)]] <- by_arm[[a]]$n_agd_rows[1]
+  }
+  # Agreement with the fit with predictor reuse alone.
+  for (a in c("all", "none")) {
+    r <- by_arm[[a]]
+    out[[paste0("common_", a)]] <- sum(is.na(r$first_diverging_iteration))
+    out[[paste0("gap_", a)]] <- abs(r$post_mean[1] - ref$post_mean[1]) / ref$post_sd[1]
+    # The same difference in units of its Monte Carlo standard error.
+    out[[paste0("z_", a)]] <- abs(r$post_mean[1] - ref$post_mean[1]) /
+      sqrt(r$post_mcse[1]^2 + ref$post_mcse[1]^2)
+  }
+  out$chains <- nrow(ref)
+  out$divergent <- sum(d$divergent)
+  out$treedepth <- sum(d$max_treedepth_hits)
+  out$rhat <- max(d$rhat_max)
+  out
+}))
+
+per_scenario <- do.call(rbind, lapply(split(fit_sets, fit_sets$scenario), function(p) {
+  out <- data.frame(scenario = p$scenario[1], datasets = nrow(p))
+  for (a in fit_arms) {
+    out[[paste0("wall_", a)]] <- stats::median(p[[paste0("wall_", a)]])
+    out[[paste0("step_", a)]] <- stats::median(p[[paste0("step_", a)]])
+    out[[paste0("rows_", a)]] <- stats::median(p[[paste0("rows_", a)]])
+  }
+  for (k in names(fit_contrasts)) {
+    for (what in c("step", "wall", "ess")) {
+      ti <- t_interval(p[[paste0(k, "_", what)]])
+      nm <- paste0(k, "_", what)
+      out[[nm]] <- ti[["est"]]
+      out[[paste0(nm, "_lo")]] <- ti[["lo"]]
+      out[[paste0(nm, "_hi")]] <- ti[["hi"]]
+    }
+  }
+  for (a in c("all", "none")) {
+    out[[paste0("common_", a)]] <- sum(p[[paste0("common_", a)]])
+    out[[paste0("gap_", a)]] <- max(p[[paste0("gap_", a)]])
+  }
+  out$chains <- sum(p$chains)
+  out$divergent <- sum(p$divergent)
+  out$treedepth <- sum(p$treedepth)
+  out$rhat <- max(p$rhat)
+  out
+}))
+per_scenario <- per_scenario[match(scenario_order, per_scenario$scenario), ]
+rownames(per_scenario) <- per_scenario$scenario
+
+# Work done by each setting, summed over data sets and chains: leapfrog steps
+# in sampling.
+work <- stats::aggregate(leapfrog_sampling ~ scenario + arm, data = fits, FUN = sum)
+more_work <- function(scenario, slow, fast) {
+  w <- work[work$scenario == scenario, ]
+  100 * (w$leapfrog_sampling[w$arm == slow] / w$leapfrog_sampling[w$arm == fast] - 1)
+}
+first_div <- fits$first_diverging_iteration[fits$arm != "reuse"]
+n_compared <- length(first_div)
+n_separated <- sum(!is.na(first_div))
+n_separated_first <- sum(first_div == 1, na.rm = TRUE)
+max_gap <- max(fit_sets$gap_all, fit_sets$gap_none)
+max_z <- max(fit_sets$z_all, fit_sets$z_none)
+n_pairs <- 2 * nrow(fit_sets)
+# Two-sided 5% level, Bonferroni-corrected for the number of pairs of fits.
+z_limit <- stats::qnorm(1 - 0.025 / n_pairs)
+fit_load <- fits$load1[!duplicated(fits[, c("key", "arm")])]
+
+fmt_ci <- function(est, lo, hi, digits = 1) {
+  sprintf("%s%% (95%% interval %s%% to %s%%)", fmt_pct(pct(est), digits),
+          fmt_pct(pct(lo), digits), fmt_pct(pct(hi), digits))
+}
+scenario_ci <- function(scenario, k, what) {
+  s <- per_scenario[scenario, ]
+  nm <- paste0(k, "_", what)
+  fmt_ci(s[[nm]], s[[paste0(nm, "_lo")]], s[[paste0(nm, "_hi")]])
+}
+workload_ci <- function(workload, k) {
+  w <- per_workload[per_workload$workload == workload, ]
+  fmt_ci(w[[k]], w[[paste0(k, "_lo")]], w[[paste0(k, "_hi")]])
+}
+# The bulk ESS per second of elapsed time under the faster setting divided by
+# that under the slower one.
+scenario_ratio <- function(scenario, k) {
+  s <- per_scenario[scenario, ]
+  nm <- paste0(k, "_ess")
+  sprintf("%.1f (95%% interval %.1f to %.1f)", exp(s[[nm]]),
+          exp(s[[paste0(nm, "_lo")]]), exp(s[[paste0(nm, "_hi")]]))
+}
 ```
 
 Survival fits spend most of their time on the comparator likelihood. Each
@@ -294,18 +364,21 @@ comparator contributes one likelihood term per pseudo-individual and
 integration point, and the sampler evaluates all of them, with their gradient,
 at every leapfrog step.
 
-From version 0.2.1 the survival models compute the comparator linear predictor
-once per arm instead of once per pseudo-individual. This *predictor reuse* is
-on by default. It changes how the log density is computed, not the model and
-not the posterior distribution.
+Two optimizations reduce this cost. From version 0.2.1 the survival models
+compute the comparator linear predictor once per arm instead of once per
+pseudo-individual (*predictor reuse*). From version 0.2.2 they can also keep a
+single row for each group of tied pseudo-individuals, weighted by the size of
+the group (*tie aggregation*). Both are on by default. Each changes how the log
+density is computed, not the model and not the posterior distribution.
 
 This vignette covers three things:
 
-1. how to turn the optimization off, and when that is useful;
-2. what predictor reuse changes in the computation, and why draws can still
+1. how to choose the optimizations, and when to turn them off;
+2. what each optimization changes in the computation, and why draws can still
    differ in their final digits;
-3. a simulation study that compares survival fits with and without the
-   optimization, both per evaluation of the log density and in complete fits.
+3. a simulation study that compares survival fits under the four settings and
+   with the models of version 0.2.0, both per evaluation of the log density and
+   in complete fits.
 
 ## The `optimization` argument
 
@@ -314,37 +387,43 @@ library(mlumr)
 
 # Every optimization (the default).
 fit <- mlumr(dat, distribution = "weibull")
+# Predictor reuse alone: the computation of 0.2.1.
+fit_021 <- mlumr(dat, distribution = "weibull", optimization = "reuse")
 # The computation of releases before 0.2.1.
 fit_ref <- mlumr(dat, distribution = "weibull", optimization = "none")
 ```
 
+The argument takes four values. `"reuse"` turns on predictor reuse and
+`"tieagg"` tie aggregation; `"all"`, the default, applies both, and `"none"`
+neither. In 0.2.1 the argument was logical, and `TRUE` and `FALSE` are still
+accepted with the meaning they had then, `"reuse"` and `"none"`.
+
 The setting is stored in the fit as `fit$model_controls$optimization`, and
-`prior_sensitivity()` refits the model with the same setting. A fit made with a
-release before 0.2.1 records no setting; `prior_sensitivity()` refits it with
-`optimization = "none"`, the computation it used.
+`prior_sensitivity()` refits the model with the same setting. A fit made with
+0.2.1 stores `TRUE` or `FALSE`, which `prior_sensitivity()` reads as
+`"reuse"` or `"none"`. A fit made with a release before 0.2.1 records no
+setting; `prior_sensitivity()` refits it with `optimization = "none"`, the
+computation it used.
 
-From 0.2.2 the argument takes four values. `"reuse"` is the predictor reuse
-this vignette studies. `"tieagg"` aggregates tied comparator
-pseudo-individuals: those with the same arm, status and times enter the
-likelihood as one row weighted by their number. `"all"`, the default, applies
-both, and `"none"` neither. In 0.2.1 the argument was logical, and `TRUE` and
-`FALSE` are still accepted with the meaning they had then, `"reuse"` and
-`"none"`. The study below was run with 0.2.1 and is described with those two
-values.
+The argument affects survival fits only. Binary, continuous, and count fits
+ignore it. It is unrelated to Stan's optimization algorithms: the posterior
+distribution is always explored by Markov chain Monte Carlo sampling.
 
-In this release the argument affects survival fits only. Binary, continuous,
-and count fits ignore it. It is unrelated to Stan's optimization algorithms:
-the posterior distribution is always explored by Markov chain Monte Carlo
-sampling.
+There are three reasons to choose a setting other than the default:
 
-There are two reasons to turn the optimization off:
+* to benchmark the optimizations, as in the study below;
+* to repeat the computation of 0.2.1 with `optimization = "reuse"`. With
+  the same Stan version, compiler, and seed, this reproduces a survival fit
+  made with 0.2.1;
+* to repeat the computation of a release before 0.2.1 with
+  `optimization = "none"`. This reproduces a fit made with such a release in
+  the same way, except for the gamma and generalized gamma distributions and
+  for evaluations where a cumulative hazard overflows; 0.2.1 changed those
+  computations to correct their gradients.
 
-* to benchmark it, as in the study below;
-* to repeat the computation of a release before 0.2.1. With the same Stan
-  version, compiler, and seed, this reproduces a fit made with such a release,
-  except for the gamma and generalized gamma distributions and for evaluations
-  where a cumulative hazard overflows; 0.2.1 changed those computations to
-  correct their gradients.
+Data without tied pseudo-individuals are sent to the sampler unchanged under
+every setting, so for them `"all"` computes exactly as `"reuse"`, and
+`"tieagg"` exactly as `"none"`.
 
 ## What predictor reuse changes
 
@@ -390,34 +469,74 @@ removed products account for. It should be larger when the design is wider
 coefficients) and the likelihood terms are inexpensive. It should be smaller
 when the likelihood terms or the index study dominate the cost.
 
+## What tie aggregation changes
+
+Reconstructed comparator data often contain ties. Data reconstructed from a
+digitized Kaplan-Meier curve place the events at the times of the curve's
+steps, so pseudo-individuals with an event at the same step share a time, and
+trial data are often recorded to the day or to the month. Two
+pseudo-individuals in the same arm with the same event indicator and the same
+times (the observed time, and where present the lower bound of an interval and
+the time of delayed entry) have the same likelihood contribution $L_j$.
+
+With tie aggregation, `mlumr()` keeps one row for each group $g$ of tied
+pseudo-individuals and multiplies its log-likelihood by the group's size
+$n_g$:
+
+$$
+\sum_{j=1}^{n_{\text{agd}}} \log L_j = \sum_{g=1}^{G} n_g \log L_g ,
+$$
+
+where $G$ is the number of distinct rows. The comparator then contributes
+$G \times M$ likelihood terms instead of $n_{\text{agd}} \times M$. The saving
+per evaluation should follow the share of rows removed, $1 - G / n_{\text{agd}}$,
+multiplied by the share of the total cost that the comparator likelihood terms
+account for. Censoring at the end of follow-up makes a tied group even when
+every event time is distinct.
+
+Rows are merged after the data have been prepared and checked, immediately
+before the sampler is called, so centering, the design, the spline bases, and
+the checks on the data all see every pseudo-individual. The fit records which
+row each pseudo-individual was merged into, and the pointwise log-likelihood
+used by `calculate_loo()`, `calculate_waic()`, `calculate_dic()`, and
+`compare_models()` has one term per
+pseudo-individual, as without aggregation. When no two pseudo-individuals are
+tied the models take the same sum over rows as without aggregation.
+
 ### Same posterior, different final digits
 
-Both computations evaluate the same function. The matrix-vector products give
-identical values, but the reverse pass adds up the contributions to each
-coefficient's gradient in a different order: once per arm after summing over
-pseudo-individuals, instead of once per pseudo-individual. Floating-point
-addition is not associative, so the two gradients can differ in their final
-digits.
+Under every setting the models evaluate the same function. The values agree,
+but the sums are formed in a different order. With predictor reuse the reverse
+pass adds up the contributions to each coefficient's gradient once per arm
+after summing over pseudo-individuals, instead of once per pseudo-individual;
+with tie aggregation the log density adds up groups instead of
+pseudo-individuals. Floating-point addition is not associative, so the log
+density and its gradient can differ in their final digits.
 
 The posterior distribution is the same. Under a common seed the draws coincide
 until such differences accumulate along the sampler's trajectory, which can
 happen as early as warmup, and they agree in distribution throughout. The
 package's parity tests (`tests/parity/` in the source repository) compare, for
-each of 76 test cases and both settings, the log density, its gradient, the
-parameter transforms, and every generated quantity against the 0.2.0 models.
+each of 76 test cases, the log density, its gradient, the parameter
+transforms, and every generated quantity against the 0.2.0 models, with
+predictor reuse on and off and, for the 24 cases with ties, with tied rows
+merged and not.
 
 ## Simulation design
 
-The study answers three questions:
+The study answers four questions:
 
 1. How much time does predictor reuse save per evaluation of the log density
    and its gradient, the operation repeated at every leapfrog step, and how
    does the saving depend on the distribution, the model, the number of
    comparator pseudo-individuals $n_{\text{agd}}$, the number of integration
    points $M$, and the number of covariates $K$?
-2. How much of that saving reaches a complete `mlumr()` fit?
-3. Did the computations with and without predictor reuse, and the 0.2.0 models,
-   give the same values in every run?
+2. How much more does tie aggregation save when the comparator's times are
+   recorded to the day or to the month, and what does it cost when almost every
+   time is distinct?
+3. How much of these savings reaches a complete `mlumr()` fit?
+4. Did the four settings and the 0.2.0 models give the same values in every
+   run?
 
 The questions concern computation time and numerical agreement, not bias or
 coverage. The script that ran the study is a development file, kept in the
@@ -450,6 +569,11 @@ the sampler's trajectories. The study does not vary these systematically.
 * Censoring times are independent and exponential with rate 0.02 per month,
   with administrative censoring at 24 months: right censoring only, without
   delayed entry.
+* The comparator's observed times are recorded at one of three resolutions:
+  as simulated (*exact*), rounded up to the next day, or rounded up to the next
+  month, and at most 24 months. The index study's times are not rounded. The
+  same individuals are used at every resolution, so only the number of tied
+  comparator times changes.
 * The comparator cohort's times and event indicators are supplied to
   `set_agd_surv()` as its pseudo-individual data, with its realized covariate
   means, standard deviations, and proportions. For computation this is
@@ -458,74 +582,79 @@ the sampler's trajectories. The study does not vary these systematically.
   copula. The restricted mean survival time (RMST) is computed to 18 months,
   and predictions are made at 6, 12, and 18 months.
 
-Each data set is shared by every distribution and model of the same size, so
-those comparisons are made on the same individuals.
+Each data set is shared by every distribution, model, and resolution of the
+same size, so those comparisons are made on the same individuals.
 
-### Three computations
+### Five computations
 
-* **With predictor reuse** (`optimization = TRUE`): the 0.2.1 survival models,
-  which compute the linear predictor once per comparator arm.
-* **Without predictor reuse** (`optimization = FALSE`): the same compiled
-  models, which recompute the linear predictor for every pseudo-individual.
+* **`optimization = "all"`**, the default: predictor reuse and tie
+  aggregation.
+* **`optimization = "reuse"`**: predictor reuse alone, the computation of
+  0.2.1.
+* **`optimization = "tieagg"`**: tie aggregation alone.
+* **`optimization = "none"`**: neither, the computation of releases before
+  0.2.1.
 * **Version 0.2.0**: the survival models as released in mlumr 0.2.0, kept
-  unchanged in the repository for the parity tests. They answer two further
-  questions: whether 0.2.1 is faster than the previous release, and whether
-  the switch between the two computations adds any cost when predictor reuse
-  is off.
+  unchanged in the repository for the parity tests and compiled with the
+  survival helpers of the current source, which 0.2.1 corrected. They answer
+  whether the switches between the computations add any cost when both
+  optimizations are off. They always receive one row per pseudo-individual.
 
 ### Level A: one evaluation at a time
 
-**Workloads.** Every combination of distribution (Weibull, log-normal,
-generalized gamma, and the M-spline flexible baseline), model (SPFA and
-relaxed), $n_{\text{agd}}$ (100, 500, 2000), $M$ (16, 64, 256), and $K$ (1, 3,
-6): `r n_workloads` workloads, each with two data sets. The piecewise
-exponential baseline shares the likelihood code of the M-spline baseline and is
-not measured separately.
+**Workloads.** With exact times, every combination of distribution (Weibull,
+log-normal, generalized gamma, and the M-spline flexible baseline), model (SPFA
+and relaxed), $n_{\text{agd}}$ (100, 500, 2000), $M$ (16, 64, 256), and $K$ (1,
+3, 6): `r n_exact` workloads. With times to the day and to the month, the same
+combinations with three covariates: `r nrow(rounded)` workloads. Each workload
+has two data sets, `r n_units` in all. The piecewise exponential baseline shares
+the likelihood code of the M-spline baseline and is not measured separately.
 
 **Measurement.** Time is measured inside the CmdStan executable that
 `mlumr(engine = "cmdstanr")` uses, through CmdStan's `log_prob` method. It reads
 a file of parameter values and, for each row, evaluates the log density and its
 gradient and writes the result. The CPU time of a run over $N$ rows, minus the
-median CPU time of three runs over five rows, divided by $N - 5$, estimates the
-cost per row without process start-up, data input, and model construction.
-The three short runs are made once per data set and method, so all blocks of a
-data set share this subtraction.
+CPU time of a run over five rows made with the same computation directly before
+it, divided by $N - 5$, estimates the cost per row without process start-up,
+data input, and model construction.
 
 The cost per row is one evaluation of the log density and its gradient, plus
 reading one row of parameter values and writing one row of results. The reading
-and writing are the same for the three computations; they dilute the relative
-savings slightly for the least expensive workloads without favoring any of
-them. $N$ is chosen per data set so that a run lasts about 0.5 s, with a
-minimum of `r min_rows` rows, and is the same for all three computations. The
-minimum applied to `r fmt_pct(100 * share_min_rows)`% of runs, and the longest
-run took `r sprintf("%.1f", run_seconds[[2]])` s of CPU time.
+and writing are the same for all computations; they dilute the relative savings
+slightly for the least expensive workloads without favoring any of them. $N$ is
+chosen per data set so that a run with predictor reuse alone lasts about
+0.5 s, with a minimum of `r min_rows` rows, and is the same for all five
+computations. The minimum applied to `r fmt_pct(100 * share_min_rows)`% of
+runs, and the longest run took `r sprintf("%.1f", run_seconds[[2]])` s of CPU
+time.
 
 **Parameter values.** The timings use five draws from CmdStan's Laplace
 approximation at the posterior mode of each data set, so that they are taken
 where the sampler spends its time.
-`r if (n_points_fallback) paste0("For ", n_points_fallback, " of the ", n_units, " data sets (", fallback_text, ") the posterior mode could not be located, and the origin together with four small perturbations of it was used instead.") else "The posterior mode was located for every data set."`
+`r if (n_points_fallback) paste0("For ", n_points_fallback, " of the ", n_units, " data sets the posterior mode could not be located, and the origin together with four small perturbations of it was used instead.") else "The posterior mode was located for every data set."`
+Before any run is timed, every computation evaluates the log density and its
+gradient at these values, and the unit stops unless all five agree.
 
 **Pairing.** Each data set is timed in `r as_words(n_blocks)` blocks, and each
-block runs each of the three computations once. The blocks use each of the six
-possible orders of the three computations `r as_words(n_blocks / 6)` times, in
-random sequence, so every computation runs in every position in
-`r as_words(n_blocks / 3)` of the `r as_words(n_blocks)` blocks of every data
-set. Data sets are processed in random order, so that any drift in timing over
-the run is spread across the experimental factors.
+block runs each of the five computations once. The orders of the blocks form a
+Williams design: every computation runs in every position, and directly after
+every other computation, in two of the `r as_words(n_blocks)` blocks of every
+data set. Blocks and data sets are processed in random order, so that any drift
+in timing over the run is spread across the experimental factors.
 
 **Estimate and interval.** For each block the quantity of interest is the log
-ratio of the time per evaluation without predictor reuse to the time with it,
-and likewise for the 0.2.0 models. The blocks of a data set share the
-subtracted cost of the short runs, so the data set, not the block, is the
-independent unit. The estimate for a workload is the mean of its two data-set
-means, each the mean of `r as_words(n_blocks)` block log ratios.
+ratio of the times per evaluation of two computations. The blocks of a data set
+share its parameter values and run one after another, so the data set, not the
+block, is the independent unit. The estimate for a workload is the mean of its
+two data-set means, each the mean of `r as_words(n_blocks)` block log ratios.
 
 With two data sets per workload, the variance between data-set means cannot be
 estimated reliably for each workload on its own. It is pooled over the
-`r unique(pooled_n)` workloads that share the distribution and the number of
-integration points. The two models of a given size are fitted to the same data
-sets, so these workloads hold `r unique(pooled_df)` independent pairs of data
-sets, and the 95% interval for a workload uses the $t$ distribution with
+`r unique(pooled_n)` workloads that share the distribution and either, with
+exact times, the number of integration points or, with rounded times, the
+resolution. The two models of a given size are fitted to the same data sets, so
+each pool holds `r unique(pooled_df)` independent pairs of data sets, and the
+95% interval for a workload uses the $t$ distribution with
 `r unique(pooled_df)` degrees of freedom. Results are reported as the
 percentage saving in time per evaluation, $100\,(1 - 1/\text{ratio})$.
 
@@ -533,20 +662,22 @@ percentage saving in time per evaluation, $100\,(1 - 1/\text{ratio})$.
 
 **Scenarios.** Two SPFA scenarios with three covariates and 64 integration
 points: a Weibull baseline with 500 comparator pseudo-individuals and an
-M-spline baseline with 300, each with ten data sets.
+M-spline baseline with 300. Each is run with exact times and with times to the
+month, on six data sets shared by the two resolutions.
 
-**Fits.** Each data set is fitted with `optimization = TRUE` and with
-`optimization = FALSE` through `mlumr(engine = "cmdstanr")` with the default
-sampler settings (four chains of 2000 iterations, 1000 of them warmup,
-`adapt_delta = 0.95`, `max_treedepth = 15`). The four chains run in parallel,
-and both fits use the same seed and hence the same initial values. The order of
-the two settings alternates between data sets, so each order is used for half
-of the data sets. Draws are written with 18 significant digits.
+**Fits.** Each data set is fitted with `optimization = "all"`, `"reuse"`, and
+`"none"` through `mlumr(engine = "cmdstanr")` with the default sampler settings
+(four chains of 2000 iterations, 1000 of them warmup, `adapt_delta = 0.95`,
+`max_treedepth = 15`). The four chains run in parallel, and all three fits use
+the same seed and hence the same initial values. The six data sets of a
+scenario use the six orders of the three settings, so each setting is fitted
+first, second, and third equally often. Draws are written with 18 significant
+digits.
 
-A chain *follows a common trajectory* under both settings when, at every
-sampling iteration, each sampled parameter (the regression coefficients and the
-auxiliary and spline parameters) differs between the settings by at most
-$10^{-6} \max(1, |x|)$, where $x$ is its value with predictor reuse. This
+A chain *follows a common trajectory* with the fit under `"reuse"` when, at
+every sampling iteration, each sampled parameter (the regression coefficients
+and the auxiliary and spline parameters) differs from that fit's by at most
+$10^{-6} \max(1, |x|)$, where $x$ is its value under `"reuse"`. This
 tolerance admits the rounding differences described above but not a separation
 of trajectories.
 
@@ -558,8 +689,10 @@ independent of the number of steps per iteration, but it is much less
 sensitive to that number than the elapsed time is. The elapsed time of the
 `mlumr()` call and the bulk effective sample size (ESS) of the
 comparator-population RMST difference per second of elapsed time are also
-reported. Each is summarized as the mean of the log ratios over data sets, with
-a $t$ interval; with ten data sets these intervals are wide.
+reported. Predictor reuse is measured by `"none"` against `"reuse"` and tie
+aggregation by `"reuse"` against `"all"`. Each is summarized as the mean of
+the log ratios over the six data sets, with a $t$ interval; with six data sets
+these intervals are wide.
 
 ### The machine
 
@@ -571,26 +704,21 @@ labels <- c("Processor", "Cores", "Memory (GB)", "Platform", "R", "CmdStan",
 knitr::kable(data.frame(Item = labels, Value = unname(manifest[fields])),
              row.names = FALSE, caption = "Hardware and software used.")
 load_max <- as.numeric(manifest[["Load-max"]])
-# One load per fit: every chain row of a fit records the same value.
-fit_load <- fits$load1[!duplicated(fits[, c("key", "arm")])]
 ```
 
 Everything ran on the single machine above; mlumr `r manifest[["mlumr"]]` is
-the development version of 0.2.1. Level A ran one CmdStan process at a time;
-Level B ran the four chains of each fit in parallel. A unit of either level
-started only when the one-minute load average was below
+the development version of 0.2.2. Level A ran one CmdStan process at a time;
+Level B ran the four chains of each fit in parallel. A unit of Level A, and
+each fit of Level B, started only when the one-minute load average was below
 `r manifest[["Load-max"]]`. The load average was recorded right after each
 timed run in Level A, with median `r sprintf("%.1f", stats::median(fixed$load1))`
 (range `r sprintf("%.1f", min(fixed$load1))` to
 `r sprintf("%.1f", max(fixed$load1))`), and at the start of each fit in Level
-B, with median `r sprintf("%.1f", stats::median(fits$load1))` (range
-`r sprintf("%.1f", min(fits$load1))` to `r sprintf("%.1f", max(fits$load1))`).
+B, with median `r sprintf("%.1f", stats::median(fit_load))` (range
+`r sprintf("%.1f", min(fit_load))` to `r sprintf("%.1f", max(fit_load))`).
 The one-minute load average decays over about a minute, so these values include
 the unit's own preceding runs as well as other activity on the machine, and
-the two cannot be separated. In Level B a unit is a pair of fits, so the
-threshold was checked before the first fit of each pair only;
-`r sum(fit_load > load_max)` of the `r length(fit_load)` fits started above
-it.`r if (max(fit_load) > 2 * load_max) sprintf(" Load averages above %d, up to %.1f, are too high to come from the study's own four chains and reflect other work on the machine during part of Level B.", 2 * load_max, max(fit_load)) else ""`
+the two cannot be separated.
 
 ## What the study found
 
@@ -598,138 +726,200 @@ it.`r if (max(fit_load) > 2 * load_max) sprintf(" Load averages above %d, up to 
 # The headings and paragraphs below state qualitative findings. They hold for
 # the committed results files; a rerun could make any of them false while every
 # other check stayed green, so the article stops building instead.
-agree_tol <- 1e-8
+num <- function(x) as.numeric(x)
 stopifnot(
-  # The computations agree to rounding.
-  max(max_diff_off, max_diff_old) < agree_tol,
-  # No workload's interval indicates a slowdown.
-  n_increased == 0,
-  # Every distribution and both models are faster on average.
-  all(as.numeric(by_dist) > 0), all(as.numeric(by_model) > 0),
-  # The M-spline baseline gains most and the generalized gamma least.
-  as.numeric(by_dist[["M-spline"]]) == max(as.numeric(by_dist)),
-  as.numeric(by_dist[["generalized gamma"]]) == min(as.numeric(by_dist)),
-  # Wider designs gain more; more integration points gain less.
-  as.numeric(by_cov[["6"]]) > as.numeric(by_cov[["1"]]),
-  as.numeric(by_model[["relaxed"]]) > as.numeric(by_model[["SPFA"]]),
-  as.numeric(by_int[["16"]]) > as.numeric(by_int[["256"]]),
-  # The 0.2.0 models and the computation without reuse differ by under 1%.
+  # The computations agree to rounding, and without optimization the current
+  # models compute exactly what the 0.2.0 models compute.
+  max(max_diff) < 1e-6, max_diff_none_v020 == 0,
+  # Every chain was returned, without divergences or saturated trees.
+  all(fits$chains_returned == 4), sum(fits$divergent) == 0,
+  sum(fits$max_treedepth_hits) == 0, max(fits$rhat_max) < 1.01,
+  # Some chains under "all" follow "reuse" even when "all" sends about a
+  # tenth of the rows; differences in posterior means stay within Monte Carlo
+  # error.
+  per_scenario["weibull_n500_month", "common_all"] > 0,
+  all(per_scenario[c("weibull_n500_month", "mspline_n300_month"), "rows_all"] /
+        c(500, 300) > 0.05),
+  all(per_scenario[c("weibull_n500_month", "mspline_n300_month"), "rows_all"] /
+        c(500, 300) < 0.15),
+  n_separated_first <= n_separated, max_z < z_limit,
+  # Predictor reuse: no workload slower, every distribution and both models
+  # faster on average; M-spline gains most and the generalized gamma least.
+  n_increased == 0, all(num(by_dist) > 0), all(num(by_model) > 0),
+  num(by_dist[["M-spline"]]) == max(num(by_dist)),
+  num(by_dist[["generalized gamma"]]) == min(num(by_dist)),
+  # Wider designs gain more; the saving rises from 100 to 500
+  # pseudo-individuals and then changes little; more integration points gain
+  # less, with little change from 64 to 256.
+  num(by_cov[["1"]]) < num(by_cov[["3"]]), num(by_cov[["3"]]) < num(by_cov[["6"]]),
+  num(by_model[["relaxed"]]) > num(by_model[["SPFA"]]),
+  num(by_agd[["500"]]) > num(by_agd[["100"]]),
+  abs(num(by_agd[["2000"]]) - num(by_agd[["500"]])) < 1,
+  num(by_int[["16"]]) > num(by_int[["64"]]),
+  abs(num(by_int[["64"]]) - num(by_int[["256"]])) < 1,
+  # Tie aggregation with exact times: a small saving whose interval excludes
+  # zero, nothing in data sets without ties, and an increase of less than 5%
+  # in every workload whose interval indicates one.
+  tie_exact[["lo"]] > 0, pct(tie_exact[["hi"]]) < 5, abs(tie_untied) < 0.5,
+  all(pct(tie_exact_increased$tie) > -5),
+  # With rounded times the saving follows the share of rows removed; it is
+  # close to that share except for the generalized gamma distribution.
+  tie_cor > 0.9, tie_by_res$month$n_reduced == tie_by_res$month$n,
+  tie_ratio[["gengamma"]] == min(tie_ratio),
+  all(tie_ratio[names(tie_ratio) != "gengamma"] > 0.9),
+  all(tie_ratio[names(tie_ratio) != "gengamma"] < 1.1),
+  abs(tie_alone_gap) < 2,
+  # The 0.2.0 models and the computation without optimization differ by under
+  # 1% on average, and single workloads fall on both sides.
   abs(longer(old_off[["lo"]])) < 1, abs(longer(old_off[["hi"]])) < 1,
-  # Single workloads fall on both sides of that average.
-  any(per_workload$lr_old_off > 0), any(per_workload$lr_old_off < 0),
-  # In both scenarios the savings per leapfrog step and in elapsed time
-  # exclude zero.
-  per_scenario["weibull_n500", "step_lo"] > 0,
-  per_scenario["weibull_n500", "wall_lo"] > 0,
-  per_scenario["mspline_n300", "step_lo"] > 0,
-  per_scenario["mspline_n300", "wall_lo"] > 0,
-  # The Weibull saving in elapsed time is smaller than its saving per step.
-  per_scenario["weibull_n500", "wall"] < per_scenario["weibull_n500", "step"],
-  # The M-spline point estimates exceed the Weibull ones, and its saving in
-  # elapsed time exceeds its saving per step, with the fits without reuse
-  # taking more leapfrog steps in sampling.
-  per_scenario["mspline_n300", "step"] > per_scenario["weibull_n500", "step"],
-  per_scenario["mspline_n300", "wall"] > per_scenario["weibull_n500", "wall"],
-  per_scenario["mspline_n300", "wall"] > per_scenario["mspline_n300", "step"],
-  more_work("mspline_n300", "leapfrog_sampling") > 0,
-  # No M-spline chain followed a common trajectory.
-  n_chains_identical[["mspline_n300"]] == 0,
-  # Later positions in a block are slower than the first.
-  all(position_effect > 0),
+  any(exact$old_off > 0), any(exact$old_off < 0),
+  # Complete fits: predictor reuse per leapfrog step, every interval
+  # excluding no change.
+  all(per_scenario$pred_step_lo > 0),
+  # Tie aggregation in complete fits: large savings with times to the month,
+  # intervals including no change with exact times.
+  all(per_scenario[c("weibull_n500_month", "mspline_n300_month"),
+                   c("tie_step_lo", "tie_wall_lo")] > 0),
+  all(per_scenario[c("weibull_n500_exact", "mspline_n300_exact"), "tie_step_lo"] < 0),
+  all(per_scenario[c("weibull_n500_exact", "mspline_n300_exact"), "tie_step_hi"] > 0),
+  # The default against no optimization saves elapsed time in every scenario.
+  all(per_scenario$both_wall_lo > 0),
+  # M-spline with exact times: "all" took more leapfrog steps than "reuse",
+  # and its saving in elapsed time fell below its saving per step.
+  more_work("mspline_n300_exact", "all", "reuse") > 0,
+  per_scenario["mspline_n300_exact", "tie_wall"] <
+    per_scenario["mspline_n300_exact", "tie_step"],
+  # Position within a block hardly matters, and the balanced design makes the
+  # adjustment for it change nothing.
+  all(abs(position_effect) < 0.5), max(position_shift) < 1e-6,
   # Savings at fallback and Laplace points do not differ systematically.
   fallback_diff[["lo"]] < 0, fallback_diff[["hi"]] > 0
 )
 ```
 
-In short: predictor reuse cut the time per evaluation of the log density and
-its gradient by `r fmt_pct(median_off, 1)`% in the median workload and by up to
-`r fmt_pct(range_off[2])`%. The largest savings came with the M-spline
-baseline, wide designs, and few integration points, and the smallest with the
-generalized gamma distribution. In complete fits the elapsed time fell by about
-`r fmt_pct(pct(per_scenario["weibull_n500", "wall"]))`% with the Weibull
-baseline and `r fmt_pct(pct(per_scenario["mspline_n300", "wall"]))`% with the
-M-spline baseline. Because the
-optimization is on by default, survival fits get this saving without any change
-to user code.
+In short: with exact times, where almost every comparator row is distinct,
+predictor reuse cut the time per evaluation of the log density and its gradient
+by `r fmt_pct(median_pred, 1)`% in the median workload and by up to
+`r fmt_pct(range_pred[2])`%, most with the M-spline baseline and least with the
+generalized gamma distribution. Tie aggregation saved about the share of rows
+it merged, somewhat less with the generalized gamma distribution: with times
+rounded to the month, where
+`r fmt_pct(100 * tie_by_res$month$share[1], 1)`% to
+`r fmt_pct(100 * tie_by_res$month$share[2])`% of the rows were kept, it cut the
+time per evaluation by `r fmt_pct(tie_by_res$month$tie[1])`% to
+`r fmt_pct(tie_by_res$month$tie[2])`%. In complete fits the default, `"all"`,
+took `r fmt_pct(pct(per_scenario["weibull_n500_exact", "both_wall"]))`% and
+`r fmt_pct(pct(per_scenario["mspline_n300_exact", "both_wall"]))`% less elapsed
+time than `"none"` with exact times (Weibull and M-spline baselines), and
+`r fmt_pct(pct(per_scenario["weibull_n500_month", "both_wall"]))`% and
+`r fmt_pct(pct(per_scenario["mspline_n300_month", "both_wall"]))`% less with
+times to the month. Both optimizations are on by default, so survival fits get
+these savings without any change to user code.
 
 ### The computations agree to the final digits
 
 Across the `r n_units` data sets of Level A, the largest absolute difference in
-the log density or in any component of its gradient between the computations
-with and without predictor reuse, over all parameter values timed, was
-`r formatC(max_diff_off, format = "g", digits = 2)`; between predictor reuse
-and the 0.2.0 models it was `r formatC(max_diff_old, format = "g", digits = 2)`.
-`r if (gaps_equal) "In every data set the two differences were identical, which is consistent with the computation without predictor reuse and the 0.2.0 models producing identical output." else ""`
+the log density or in any component of its gradient between predictor reuse
+alone and the other computations, over all parameter values timed, was
+`r formatC(max_diff[["all"]], format = "g", digits = 2)` for the default,
+`r formatC(max_diff[["tieagg"]], format = "g", digits = 2)` for tie aggregation
+alone, `r formatC(max_diff[["none"]], format = "g", digits = 2)` without
+optimization, and `r formatC(max_diff[["v0.2.0"]], format = "g", digits = 2)`
+for the 0.2.0 models.
+`r if (max_diff_none_v020 == 0) "The computation without optimization and the 0.2.0 models gave identical output in every data set." else sprintf("Between the computation without optimization and the 0.2.0 models it was %s.", formatC(max_diff_none_v020, format = "g", digits = 2))`
 
 ```{r fit-agreement, echo = FALSE}
-agree <- per_scenario[, c("scenario", "datasets", "identical", "chains",
-                          "max_gap_sd", "divergent", "treedepth", "rhat")]
-agree$scenario <- scenario_label[agree$scenario]
-agree$max_gap_sd <- formatC(agree$max_gap_sd, format = "g", digits = 2)
-agree$rhat <- formatC(agree$rhat, format = "f", digits = 3)
-names(agree) <- c("Scenario", "Data sets", "Chains on a common trajectory",
-                  "Chains", "Largest difference in posterior mean (posterior SDs)",
-                  "Divergent transitions", "Transitions at maximum tree depth",
-                  "Largest R-hat")
+agree <- data.frame(
+  Scenario = scenario_label[per_scenario$scenario],
+  `Data sets` = per_scenario$datasets,
+  `Chains` = per_scenario$chains,
+  `Common trajectory, "all"` = per_scenario$common_all,
+  `Common trajectory, "none"` = per_scenario$common_none,
+  `Largest difference in posterior mean (posterior SDs)` =
+    formatC(pmax(per_scenario$gap_all, per_scenario$gap_none), format = "f",
+            digits = 3),
+  `Divergent transitions` = per_scenario$divergent,
+  `Transitions at maximum tree depth` = per_scenario$treedepth,
+  `Largest R-hat` = formatC(per_scenario$rhat, format = "f", digits = 3),
+  check.names = FALSE)
 knitr::kable(agree, row.names = FALSE,
-             caption = paste("Agreement between the complete fits with and",
-                             "without predictor reuse. A chain followed a",
-                             "common trajectory when every sampled parameter",
-                             "agreed between the two settings to within",
-                             "1e-6 max(1, |x|) at every sampling iteration."))
+             caption = paste("Agreement of the complete fits under \"all\" and",
+                             "\"none\" with the fit under \"reuse\". A chain",
+                             "followed a common trajectory when every sampled",
+                             "parameter agreed with the \"reuse\" fit to",
+                             "within 1e-6 max(1, |x|) at every sampling",
+                             "iteration. Divergent transitions, transitions at",
+                             "the maximum tree depth, and R-hat cover all",
+                             "three fits of every data set."))
 ```
 
-In the complete fits, `r n_chains_identical[["weibull_n500"]]` of the
-`r n_chains[["weibull_n500"]]` Weibull chains and
-`r n_chains_identical[["mspline_n300"]]` of the
-`r n_chains[["mspline_n300"]]` M-spline chains followed a common trajectory
-under both settings throughout sampling. Of the `r n_separated` chains that
-separated, `r n_separated_warmup` already differed at the first sampling
-iteration. The study saves no warmup draws, so it cannot tell whether those
-chains separated during warmup or in the first sampling transition. Separated
-chains are still sampling the same posterior:
-in every pair of fits the posterior means of the RMST difference differed by at
-most `r formatC(max(per_scenario$max_gap_sd), format = "f", digits = 3)`
-posterior standard deviations, comparable with the Monte Carlo standard error
-of a single fit's posterior mean (at most
-`r formatC(max_mcse_sd, format = "f", digits = 3)` posterior standard
-deviations).
+In the complete fits, `r sum(per_scenario$common_all)` of the
+`r sum(per_scenario$chains)` chains under `"all"` and
+`r sum(per_scenario$common_none)` under `"none"` followed a common trajectory
+with the fit under `"reuse"` throughout sampling. With times to the month,
+where `"all"` sent the sampler about a tenth of the comparator rows,
+`r per_scenario["weibull_n500_month", "common_all"]` of the
+`r per_scenario["weibull_n500_month", "chains"]` Weibull chains still did: the
+weighted sum over distinct rows and the sum over every pseudo-individual differ
+in rounding only. Of the `r n_separated` chains that separated,
+`r n_separated_first` already differed at the first sampling iteration. The
+study saves no warmup draws, so it cannot tell whether those chains separated
+during warmup or in the first sampling transition.
 
-### Every distribution and both models run faster
+Separated chains still sample the same posterior. In every pair of fits the
+posterior means of the RMST difference differed by at most
+`r formatC(max_gap, format = "f", digits = 3)` posterior standard deviations,
+and by at most `r sprintf("%.1f", max_z)` times the Monte Carlo standard error
+of the difference. Across `r n_pairs` pairs of fits, Monte Carlo error alone
+would exceed `r sprintf("%.1f", z_limit)` standard errors somewhere with
+probability at most 5%.
+
+### Predictor reuse: every distribution and both models run faster
+
+The results in this section are for exact times, where almost every comparator
+row is distinct and tie aggregation removes few rows.
 
 ```{r center-table, echo = FALSE}
-center <- per_workload[per_workload$n_agd == 500 & per_workload$n_int == 64 &
-                         per_workload$n_cov == 3, ]
+center <- exact[exact$n_agd == 500 & exact$n_int == 64 & exact$n_cov == 3, ]
 center <- center[order(center$Distribution, center$Model), ]
 ci <- function(est, lo, hi) {
   sprintf("%s (%s to %s)", fmt_pct(pct(est)), fmt_pct(pct(lo)), fmt_pct(pct(hi)))
 }
 knitr::kable(data.frame(
   Distribution = center$Distribution, Model = center$Model,
-  `ms per evaluation, reuse` = formatC(center$ms_reuse, format = "f", digits = 2),
-  `Saving vs no reuse, %` = ci(center$lr_off, center$lr_off_lo, center$lr_off_hi),
-  `Saving vs 0.2.0, %` = ci(center$lr_old, center$lr_old_lo, center$lr_old_hi),
+  `ms per evaluation, "reuse"` = formatC(center$ms_reuse, format = "f",
+                                           digits = 2),
+  `Saving from predictor reuse, %` = ci(center$pred, center$pred_lo,
+                                        center$pred_hi),
+  `Saving of the default vs 0.2.0, %` = ci(center$old, center$old_lo,
+                                            center$old_hi),
   check.names = FALSE), row.names = FALSE,
   caption = paste("Time per evaluation of the log density and its gradient",
-                  "with 500 pseudo-individuals, 64 integration points, and",
-                  "three covariates, and the percentage saving from",
-                  "predictor reuse, with 95% intervals."))
+                  "with 500 pseudo-individuals, 64 integration points, three",
+                  "covariates, and exact times. The saving from predictor reuse",
+                  "compares \"none\" with \"reuse\"; the last column compares",
+                  "the 0.2.0 models with the default, \"all\". 95% intervals in",
+                  "parentheses."))
+reuse_caption <- paste(
+  "Saving in time per evaluation from predictor reuse (\"none\" against",
+  "\"reuse\") with exact times, by distribution (columns), number of",
+  "covariates (rows), number of integration points (horizontal axis), number",
+  "of pseudo-individuals (color), and model (line type). Each point is a",
+  "workload estimate, expressed as a percentage.")
 ```
 
-Across all `r n_workloads` workloads, the estimated saving in time per
-evaluation ranged from `r fmt_pct(range_off[1])`% to `r fmt_pct(range_off[2])`%
-relative to the computation without predictor reuse, and from
-`r fmt_pct(range_old[1])`% to `r fmt_pct(range_old[2])`% relative to the 0.2.0
-models; a negative value is an increase. The 95% interval excluded no change in
-`r n_reduced` of the `r n_workloads` workloads, and in
+Across the `r n_exact` workloads with exact times, the estimated saving in time
+per evaluation from predictor reuse ranged from `r fmt_pct(range_pred[1], 1)`% to
+`r fmt_pct(range_pred[2])`%; a negative value is an increase. The 95% interval
+excluded no change in `r n_reduced` of the `r n_exact` workloads, and in
 `r if (n_increased == 0) "none" else n_increased` did it indicate an increase.
-The median time per evaluation with predictor reuse, by workload, ranged from
+The median time per evaluation under the default, by workload, ranged from
 `r formatC(range_ms[1], format = "f", digits = 2)` ms to
 `r formatC(range_ms[2], format = "f", digits = 0)` ms.
 
-```{r fixed-figure, echo = FALSE, fig.height = 6.5, fig.cap = fixed_caption, fig.alt = fixed_caption}
-ggplot(per_workload, aes(x = n_int, y = saved_off, color = factor(n_agd),
-                         linetype = Model)) +
+```{r reuse-figure, echo = FALSE, fig.height = 6.5, fig.cap = reuse_caption, fig.alt = reuse_caption}
+ggplot(exact, aes(x = n_int, y = pct(pred), color = factor(n_agd),
+                  linetype = Model)) +
   geom_hline(yintercept = 0, color = "grey60") +
   geom_line() +
   geom_point(size = 1.2) +
@@ -742,14 +932,12 @@ ggplot(per_workload, aes(x = n_int, y = saved_off, color = factor(n_agd),
   theme(legend.position = "bottom")
 ```
 
-### The saving follows the share of the cost that reuse removes
-
 ```{r main-effects, echo = FALSE}
 main <- function(var, label) {
-  agg <- stats::aggregate(per_workload$lr_off, list(level = per_workload[[var]]),
-                          mean)
+  agg <- stats::aggregate(exact$pred, list(level = exact[[var]]), mean)
   data.frame(Factor = label, Level = as.character(agg$level),
-             `Saving vs no reuse, %` = fmt_pct(pct(agg$x)), check.names = FALSE)
+             `Saving from predictor reuse, %` = fmt_pct(pct(agg$x)),
+             check.names = FALSE)
 }
 knitr::kable(rbind(main("Distribution", "Distribution"), main("Model", "Model"),
                    main("n_agd", "Pseudo-individuals"),
@@ -757,9 +945,9 @@ knitr::kable(rbind(main("Distribution", "Distribution"), main("Model", "Model"),
                    main("n_cov", "Covariates")),
              row.names = FALSE,
              caption = paste("Saving in time per evaluation from predictor",
-                             "reuse by level of each factor, averaged over the",
-                             "other factors (geometric mean of the time",
-                             "ratios)."))
+                             "reuse with exact times, by level of each factor,",
+                             "averaged over the other factors (geometric mean",
+                             "of the time ratios)."))
 ```
 
 The saving was largest for the M-spline baseline (`r by_dist[["M-spline"]]`%
@@ -770,12 +958,13 @@ share of the total cost.
 
 The other factors behave as the structure of the computation predicts. The
 saving grew with the number of covariates, from `r by_cov[["1"]]`% with one
-covariate to `r by_cov[["6"]]`% with six, and was larger for the relaxed model
-than for the SPFA model (`r by_model[["relaxed"]]`% against
-`r by_model[["SPFA"]]`%), since both widen the design. It grew slightly with
-the number of pseudo-individuals, from `r by_agd[["100"]]`% at 100 to
-`r by_agd[["2000"]]`% at 2000, as the fixed cost of the index study's
-likelihood became a smaller share of the total.
+covariate to `r by_cov[["3"]]`% with three and `r by_cov[["6"]]`% with six, and
+was larger for the relaxed model than for the SPFA model
+(`r by_model[["relaxed"]]`% against `r by_model[["SPFA"]]`%), since both widen
+the design. It grew from `r by_agd[["100"]]`% at 100 pseudo-individuals to
+`r by_agd[["500"]]`% at 500, as the fixed cost of the index study's likelihood
+became a smaller share of the total, and changed little beyond that
+(`r by_agd[["2000"]]`% at 2000).
 
 It fell with the number of integration points, from `r by_int[["16"]]`% at 16
 to `r by_int[["64"]]`% at 64 and `r by_int[["256"]]`% at 256. The operation
@@ -785,90 +974,195 @@ consistent with a cost per product that does not grow with $M$, such as the
 bookkeeping needed to differentiate each product, which is a larger share of
 the total when $M$ is small.
 
-### Turning reuse off costs what 0.2.0 cost
+### Tie aggregation follows the share of rows removed
 
-The savings relative to the 0.2.0 models are close to those relative to the
-computation without predictor reuse, because the two take nearly the same
-time. Averaged over workloads, the 0.2.0 models took
+```{r tie-table, echo = FALSE}
+tie_center <- per_workload[per_workload$n_agd == 500 & per_workload$n_int == 64 &
+                             per_workload$n_cov == 3 & per_workload$model == "spfa", ]
+tie_center <- tie_center[order(tie_center$Distribution, tie_center$Resolution), ]
+knitr::kable(data.frame(
+  Distribution = tie_center$Distribution, Times = tie_center$Resolution,
+  `Rows kept, %` = fmt_pct(100 * tie_center$share),
+  `ms per evaluation, "reuse"` = formatC(tie_center$ms_reuse, format = "f",
+                                           digits = 2),
+  `ms per evaluation, "all"` = formatC(tie_center$ms_all, format = "f",
+                                       digits = 2),
+  `Saving from tie aggregation, %` = ci(tie_center$tie, tie_center$tie_lo,
+                                        tie_center$tie_hi),
+  `Saving of "all" vs "none", %` = ci(tie_center$both, tie_center$both_lo,
+                                      tie_center$both_hi),
+  check.names = FALSE), row.names = FALSE,
+  caption = paste("Tie aggregation for the SPFA model with 500",
+                  "pseudo-individuals, 64 integration points, and three",
+                  "covariates. Rows kept is the number of distinct comparator",
+                  "rows as a percentage of the pseudo-individuals, averaged",
+                  "over the two data sets. The saving from tie aggregation",
+                  "compares \"reuse\" with \"all\"; the last column compares",
+                  "\"none\" with \"all\". 95% intervals in parentheses."))
+tie_caption <- paste(
+  "Saving in time per evaluation from tie aggregation (\"reuse\" against",
+  "\"all\") against the share of comparator rows kept, for every workload with",
+  "three covariates, by distribution (columns) and resolution of the",
+  "comparator's times (color). The dashed line is the share of rows removed.")
+```
+
+```{r tie-figure, echo = FALSE, fig.height = 4.5, fig.cap = tie_caption, fig.alt = tie_caption}
+tie_plot <- per_workload[per_workload$n_cov == 3, ]
+ggplot(tie_plot, aes(x = 100 * share, y = pct(tie), color = Resolution)) +
+  geom_abline(intercept = 100, slope = -1, linetype = "dashed", color = "grey50") +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_point(size = 1.4) +
+  facet_wrap(~ Distribution, nrow = 1) +
+  labs(x = "Comparator rows kept (% of pseudo-individuals)",
+       y = "Saving in time per evaluation (%)",
+       color = "Comparator times") +
+  theme_bw() +
+  theme(legend.position = "bottom")
+```
+
+With times rounded to the day, between
+`r fmt_pct(100 * tie_by_res$day$share[1])`% and
+`r fmt_pct(100 * tie_by_res$day$share[2])`% of the comparator rows were kept,
+and tie aggregation cut the time per evaluation by
+`r fmt_pct(tie_by_res$day$tie[1])`% to `r fmt_pct(tie_by_res$day$tie[2])`%.
+With times rounded to the month, between
+`r fmt_pct(100 * tie_by_res$month$share[1], 1)`% and
+`r fmt_pct(100 * tie_by_res$month$share[2])`% were kept, and the saving was
+`r fmt_pct(tie_by_res$month$tie[1])`% to `r fmt_pct(tie_by_res$month$tie[2])`%.
+The 95% interval indicated a saving in `r tie_by_res$day$n_reduced` of the
+`r tie_by_res$day$n` workloads with times to the day and in all
+`r tie_by_res$month$n` with times to the month.
+
+The saving follows the share of rows removed (correlation
+`r sprintf("%.2f", tie_cor)` across the workloads with rounded times). With the
+Weibull, log-normal, and M-spline distributions it was on average between
+`r fmt_pct(100 * min(tie_ratio[names(tie_ratio) != "gengamma"]))`% and
+`r fmt_pct(100 * max(tie_ratio[names(tie_ratio) != "gengamma"]))`% of that
+share; with the generalized gamma distribution it was
+`r fmt_pct(100 * tie_ratio[["gengamma"]])`%. The cost of a generalized gamma
+likelihood term depends on the values of time and of the parameters, so the
+rows merged need not cost as much as the average row. Tie aggregation alone
+(`"none"` against `"tieagg"`) saved about as much as when added to predictor
+reuse, on average `r fmt_pct(abs(tie_alone_gap), 1)` percentage points
+`r if (tie_alone_gap >= 0) "more" else "less"`.
+
+With exact times tie aggregation has little to merge: between
+`r fmt_pct(100 * share_exact[1], 1)`% and `r fmt_pct(100 * share_exact[2])`% of
+the comparator rows were kept, the only ties being among the pseudo-individuals
+censored at the end of follow-up. Adding it to predictor reuse saved
+`r fmt_pct(pct(tie_exact[["est"]]), 1)`% on average (95% interval
+`r fmt_pct(pct(tie_exact[["lo"]]), 1)`% to
+`r fmt_pct(pct(tie_exact[["hi"]]), 1)`%, computed over the `r n_sizes`
+data-set sizes). In the `r n_untied` data sets without any tied row, where
+`"all"` sends the sampler the same data as `"reuse"` and the two run the same
+computation, the mean difference was `r fmt_pct(tie_untied, 1)`%. The 95%
+interval for a workload indicated a saving in `r n_tie_exact_reduced` of the
+`r n_exact` workloads and an increase in
+`r if (nrow(tie_exact_increased) == 0) "none." else paste0(as_words(nrow(tie_exact_increased)), ", of at most ", fmt_pct(-pct(min(tie_exact_increased$tie)), 1), "%; with ", n_exact, " intervals at the 95% level, a few are expected to exclude no change by chance.")`
+
+### With both optimizations off, the cost is that of 0.2.0
+
+Averaged over the workloads with exact times, the 0.2.0 models took
 `r fmt_pct(longer(old_off[["est"]]), 1)`% longer than the computation without
-predictor reuse (95% interval `r fmt_pct(longer(old_off[["lo"]]), 1)`% to
+optimization (95% interval `r fmt_pct(longer(old_off[["lo"]]), 1)`% to
 `r fmt_pct(longer(old_off[["hi"]]), 1)`%, computed over the `r n_sizes`
-data-set sizes). On average, then, the data flag that selects between the two
-computations does not slow down `optimization = FALSE`; the study does not
-estimate that cost for each workload separately, and single workloads vary in
-both directions.
+data-set sizes). On average, then, the computation without optimization costs
+what the 0.2.0 models cost, to within 1%: the switches between the computations
+add no measurable cost when both optimizations are off. The study does not
+estimate this difference for each workload separately, and single workloads
+vary in both directions.
 
-### The saving reaches complete fits
+### The savings reach complete fits
 
 ```{r fits-table, echo = FALSE}
 knitr::kable(data.frame(
   Scenario = scenario_label[per_scenario$scenario],
-  `Data sets` = per_scenario$datasets,
-  `Elapsed time (s), reuse` = round(per_scenario$wall_on),
-  `Elapsed time (s), no reuse` = round(per_scenario$wall_off),
-  `Saving per leapfrog step, %` = ci(per_scenario$step, per_scenario$step_lo,
-                                     per_scenario$step_hi),
-  `Saving in elapsed time, %` = ci(per_scenario$wall, per_scenario$wall_lo,
-                                   per_scenario$wall_hi),
-  `ESS per second, ratio` = sprintf("%.2f (%.2f to %.2f)", exp(per_scenario$ess),
-                                    exp(per_scenario$ess_lo),
-                                    exp(per_scenario$ess_hi)),
+  `Rows, "all"` = per_scenario$rows_all,
+  `Elapsed (s), "all"` = round(per_scenario$wall_all),
+  `Elapsed (s), "reuse"` = round(per_scenario$wall_reuse),
+  `Elapsed (s), "none"` = round(per_scenario$wall_none),
   check.names = FALSE), row.names = FALSE,
-  caption = paste("Elapsed times are medians over data sets. Savings are",
-                  "means of the log ratios over data sets, expressed as",
-                  "percentages. The ESS ratio is the bulk ESS of the RMST",
-                  "difference per second with predictor reuse divided by that",
-                  "without it. All intervals are 95% t intervals."))
+  caption = paste("Comparator rows sent to the sampler under \"all\" and the",
+                  "elapsed times of the mlumr() calls, as medians over the",
+                  "six data sets of each scenario."))
+knitr::kable(data.frame(
+  Scenario = scenario_label[per_scenario$scenario],
+  `Predictor reuse, per leapfrog step, %` =
+    ci(per_scenario$pred_step, per_scenario$pred_step_lo,
+       per_scenario$pred_step_hi),
+  `Predictor reuse, elapsed, %` =
+    ci(per_scenario$pred_wall, per_scenario$pred_wall_lo,
+       per_scenario$pred_wall_hi),
+  `Tie aggregation, per leapfrog step, %` =
+    ci(per_scenario$tie_step, per_scenario$tie_step_lo, per_scenario$tie_step_hi),
+  `Tie aggregation, elapsed, %` =
+    ci(per_scenario$tie_wall, per_scenario$tie_wall_lo, per_scenario$tie_wall_hi),
+  check.names = FALSE), row.names = FALSE,
+  caption = paste("Savings in complete fits: predictor reuse compares \"none\"",
+                  "with \"reuse\", and tie aggregation compares \"reuse\"",
+                  "with \"all\". Savings are means of the log ratios over the",
+                  "six data sets, expressed as percentages, with 95% t",
+                  "intervals."))
 ```
 
-In the Weibull scenario predictor reuse cut the sampling time per leapfrog
-step by `r scenario_ci("weibull_n500", "step")`, in line with the Level A
-estimate of `r workload_ci("weibull_spfa_agd0500_int064_cov3")` for the same
-distribution, model, sample size, number of integration points, and number of
-covariates. The elapsed time of the `mlumr()` call fell by
-`r scenario_ci("weibull_n500", "wall")`, and the bulk ESS of the RMST
-difference per second rose by a factor of
-`r scenario_ratio("weibull_n500", "ess")`.
+Predictor reuse cut the sampling time per leapfrog step in the Weibull
+scenarios by `r scenario_ci("weibull_n500_exact", "pred", "step")` with exact
+times and `r scenario_ci("weibull_n500_month", "pred", "step")` with times to
+the month, against
+`r workload_ci("weibull_spfa_agd0500_int064_cov3_exact", "pred")` per
+evaluation in the Level A workload with the same distribution, model, number of
+integration points, and number of covariates. In the M-spline scenarios it cut
+it by `r scenario_ci("mspline_n300_exact", "pred", "step")` and
+`r scenario_ci("mspline_n300_month", "pred", "step")`, against
+`r workload_ci("mspline_spfa_agd0500_int064_cov3_exact", "pred")` per
+evaluation in Level A with 500 pseudo-individuals. All four intervals exclude
+no change.
 
-In the M-spline scenario the point estimates were larger: a saving of
-`r scenario_ci("mspline_n300", "step")` per leapfrog step and
-`r scenario_ci("mspline_n300", "wall")` in elapsed time, against
-`r workload_ci("mspline_spfa_agd0500_int064_cov3")` per evaluation in Level A
-at 500 pseudo-individuals. Both intervals exclude no change. In the Weibull
-scenario the saving in elapsed time is smaller than the saving per leapfrog
-step, as expected when work that predictor reuse does not touch dilutes it. In
-the M-spline scenario it is larger. No M-spline chain followed a common
-trajectory under the two settings, so the number of leapfrog steps differed
-between them by chance; the fits without predictor reuse took
-`r fmt_pct(more_work("mspline_n300", "leapfrog_sampling"), 1)`% more leapfrog
-steps in sampling in total. These differences reflect the sampler's paths
-rather than an effect of predictor reuse. That is why the time per leapfrog
-step is the main quantity compared.
+With times to the month, tie aggregation sent the sampler a median of
+`r per_scenario["weibull_n500_month", "rows_all"]` of the 500 Weibull rows and
+`r per_scenario["mspline_n300_month", "rows_all"]` of the 300 M-spline rows. It
+cut the sampling time per leapfrog step by
+`r scenario_ci("weibull_n500_month", "tie", "step")` and
+`r scenario_ci("mspline_n300_month", "tie", "step")`, and the elapsed time of
+the `mlumr()` call by `r scenario_ci("weibull_n500_month", "tie", "wall")` and
+`r scenario_ci("mspline_n300_month", "tie", "wall")`. Against `"none"`, the
+default raised the bulk ESS of the RMST difference per second of elapsed time
+by a factor of `r scenario_ratio("weibull_n500_month", "both")` in the Weibull
+scenario and `r scenario_ratio("mspline_n300_month", "both")` in the M-spline
+scenario. With exact times, where it merged at most
+`r 500 - min(fits$n_agd_rows[fits$scenario == "weibull_n500_exact"])` Weibull
+and `r 300 - min(fits$n_agd_rows[fits$scenario == "mspline_n300_exact"])`
+M-spline rows, the intervals for its saving per leapfrog step include no
+change.
+
+The elapsed time also depends on how many leapfrog steps the sampler takes,
+which differs between the settings by chance once the trajectories separate. In
+the M-spline scenario with exact times the fits under `"all"` took
+`r fmt_pct(more_work("mspline_n300_exact", "all", "reuse"), 1)`% more leapfrog
+steps in sampling than those under `"reuse"`. Their elapsed time was
+`r tw <- per_scenario["mspline_n300_exact", "tie_wall"]; if (tw < 0) paste0(fmt_pct(longer(-tw), 1), "% longer") else paste0("only ", fmt_pct(pct(tw), 1), "% shorter")`
+on average, and the time per step was
+`r ts <- per_scenario["mspline_n300_exact", "tie_step"]; if (ts < 0) paste0(fmt_pct(longer(-ts), 1), "% longer") else paste0(fmt_pct(pct(ts), 1), "% shorter")`,
+with a 95% interval that includes no change. Differences of this kind reflect the sampler's paths rather than an
+effect of either optimization, which is why the time per leapfrog step is the
+main quantity compared.
 
 ### Checks on the timing design
 
-**Position within a block.** Times were slightly shorter in the first position
-of a block: relative to it, times were on average
-`r fmt_pct(position_effect[["position2"]], 1)`% longer in the second position
-and `r fmt_pct(position_effect[["position3"]], 1)`% longer in the third. A
-linear model for the log time per workload, with effects of block, computation,
-and position, gives estimates adjusted for position. The adjustment changed the
-workload estimates of the saving by a median of
-`r fmt_pct(stats::median(position_shift), 1)` and at most
-`r fmt_pct(max(position_shift), 1)` percentage points, and changed the mean
-saving over all workloads from `r fmt_pct(mean_off, 1)`% to
-`r fmt_pct(mean_off_adj, 1)`%.
+**Position within a block.** Relative to the first position of a block, times
+were on average `r fmt_pct(position_effect[["position2"]], 2)`%,
+`r fmt_pct(position_effect[["position3"]], 2)`%,
+`r fmt_pct(position_effect[["position4"]], 2)`%, and
+`r fmt_pct(position_effect[["position5"]], 2)`% longer in the second to fifth
+positions, estimated by a linear model for the log time per workload with
+effects of block, computation, and position; a negative value is a shorter
+time. Every computation occupies every position equally often in every data
+set, so adjusting for position leaves the estimates of the savings unchanged:
+with exact times the largest change in a workload's estimate of the saving from
+predictor reuse was `r formatC(max(position_shift), format = "g", digits = 1)`
+percentage points, which is rounding.
 
-**Fallback parameter values.** In the `r length(mixed)` workloads in which one
-data set was timed at the fallback parameter values and the other at Laplace
-draws, the log time ratio at the fallback values minus that at the Laplace
-draws, averaged within each of the `r n_mixed_sizes` data-set sizes involved
-and then over sizes, was `r sprintf("%.3f", fallback_diff[["est"]])` (95%
-interval `r sprintf("%.3f", fallback_diff[["lo"]])` to
-`r sprintf("%.3f", fallback_diff[["hi"]])`), with standard deviation
-`r sprintf("%.3f", sd_fallback_diff)` across workloads. For comparison, the
-difference between the two data sets of the workloads in which both used
-Laplace draws had standard deviation `r sprintf("%.3f", sd_laplace_diff)`.
+`r if (length(mixed)) paste0("**Fallback parameter values.** In the ", length(mixed), " workloads with exact times in which one data set was timed at the fallback parameter values and the other at Laplace draws, the log time ratio for predictor reuse at the fallback values minus that at the Laplace draws, averaged within each of the ", n_mixed_sizes, " data-set sizes involved and then over sizes, was ", sprintf("%.3f", fallback_diff[["est"]]), " (95% interval ", sprintf("%.3f", fallback_diff[["lo"]]), " to ", sprintf("%.3f", fallback_diff[["hi"]]), "), with standard deviation ", sprintf("%.3f", sd_fallback_diff), " across workloads. For comparison, the difference between the two data sets of the workloads in which both used Laplace draws had standard deviation ", sprintf("%.3f", sd_laplace_diff), ".") else ""`
 
 ## What this vignette does not claim
 
@@ -883,69 +1177,44 @@ process evaluating the log density and its gradient at fixed parameter values.
 Level B is the elapsed time of complete `mlumr()` calls whose four chains ran
 in parallel, which also includes data preparation, the generated quantities,
 reading the sampler output, and post-processing, and depends on how many
-leapfrog steps the sampler takes. When both settings take the same number of
-steps, the work that predictor reuse does not touch dilutes the saving, so the
+leapfrog steps the sampler takes. When two settings take the same number of
+steps, the work that an optimization does not touch dilutes its saving, so the
 saving in elapsed time should be smaller than the saving per evaluation. Once
 trajectories separate, the number of steps differs between the settings by
 chance, and the saving in elapsed time of a single fit can be larger or smaller
-than the saving per evaluation, as in the M-spline scenario.
+than the saving per evaluation.
 
 The Level A intervals assume that the variance between the data-set means of a
-workload is the same for all workloads with the same distribution and number
-of integration points. With two data sets per workload this cannot be checked
-for each workload, and the pooled estimates for workloads that share data sets
-are correlated. The pooled variance includes both the variation between data
-sets and the error of the short runs subtracted from all blocks of a data set.
+workload is the same for all workloads in its pool. With two data sets per
+workload this cannot be checked for each workload, and the pooled estimates for
+workloads that share data sets are correlated.
 
-Level B has two scenarios with ten data sets each, and its intervals are
-wide. The saving in elapsed time for other distributions, sample sizes, numbers
-of integration points, or for the relaxed model was not measured directly; it
-can be inferred only from the corresponding Level A workloads.
+Level B has four scenarios with six data sets each, and its intervals are wide.
+The saving in elapsed time for other distributions, sample sizes, numbers of
+integration points, times to the day, or for the relaxed model was not
+measured directly; it can be inferred only from the corresponding Level A
+workloads.
 
 One data-generating mechanism was used, with right censoring only. Delayed
 entry and left or interval censoring add terms to each likelihood evaluation
 and would be expected to shrink the share of the cost that predictor reuse
-removes. For `r n_points_fallback` data sets the timings were taken at fallback
-parameter values rather than at draws near the posterior mode. The cost of the
-incomplete gamma functions in the generalized gamma likelihood depends on the
-parameter values, but within workloads the savings at the two kinds of points
-did not differ systematically (see the checks above). That comparison is
-between different data sets; no data set was timed at both kinds of points.
-
-Each unit started only when the load average was below the stated threshold,
-but the machine was not otherwise idle; the recorded load averages are reported
-above. Background activity adds variability to single timings. In Level A, the
-random order of data sets and the placement of every computation in every
-position within blocks limit its effect on the comparison. In Level B, the
-order of the two fits of a pair may also affect timing; each order was used for
-half of the data sets of each scenario.
+removes; they also make ties less likely, because a tie needs every time of a
+row to agree. Ties were produced here by rounding simulated times. Data
+reconstructed from a digitized curve can contain more or fewer ties than these,
+and the saving from tie aggregation depends on how many. The share of rows kept
+is reported so that the results can be read against it.
+`r if (n_points_fallback) paste0("For ", n_points_fallback, " data sets the timings were taken at fallback parameter values rather than at draws near the posterior mode.") else ""`
+Each unit and each fit started only when the load average was below the stated
+threshold, but the machine was not otherwise idle; the recorded load averages
+are reported above. Background activity adds variability to single timings. In
+Level A, the random order of data sets and the balanced placement of every
+computation within blocks limit its effect on the comparison. In Level B each
+order of the three settings was used for one data set of each scenario.
 
 The processor has four performance cores and four efficiency cores, and the
 operating system decided which processes ran on which. A chain scheduled on an
 efficiency core runs more slowly, which is a plausible source of the
 variability between data sets in Level B, where four chains ran at once.
-
-The study ran on the source recorded in the manifest, before two later fixes
-to the survival helpers that both computations share. One returns the log
-survival as `-Inf` without forming an overflowing cumulative hazard and
-changes no finite value. The other computes the gamma and generalized gamma
-incomplete gamma functions so that their shape gradients agree with finite
-differences; it can change the cost of a generalized gamma evaluation, so the
-generalized gamma timings describe the earlier helper. The fixes apply to both
-computations alike, so the two still give the same log density and predictor
-reuse removes the same products. The timings were not measured again: where the
-cost of a likelihood term changed, the percentage of time saved can differ from
-the one reported here. In addition, `optimization = FALSE` no longer repeats
-the 0.2.0 computation for the generalized gamma, and the frozen 0.2.0 models
-used here as the third computation now compile against the fixed helpers.
-
-Since 0.2.2 each comparator row also carries a multiplicity, which tie
-aggregation uses to keep one row for each group of tied pseudo-individuals.
-With `optimization = "reuse"` or `"none"` every multiplicity is 1 and the
-models take the same sum over rows as the models timed here, so both
-computations of this study are unchanged. The study did not time tie
-aggregation, which the default `optimization = "all"` now adds to the
-predictor reuse.
 
 ## Reproducing the study
 
@@ -960,7 +1229,6 @@ system("Rscript data-raw/simulate_survival_optimization.R assemble")
 
 The final stage writes the results files and the manifest, which records the
 commit of the package source, the software versions, and the machine. To repeat
-the study as it ran, use the source at the commit the manifest records: at
-later commits the frozen 0.2.0 models compile against the fixed helpers.
+the study as it ran, use the source at the commit the manifest records.
 
 ## References
