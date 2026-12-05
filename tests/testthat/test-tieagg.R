@@ -464,8 +464,13 @@ test_that("the view passes through fits without tie aggregation and refuses brok
   lost_ones <- lost
   lost_ones$stan_data$agd_count <- rep(1L, lost_ones$stan_data$n_agd)
   expect_error(.tieagg_diagnostic_view(lost_ones), "row map and multiplicities")
+  # The expanded tag alone is not enough: the draws must hold one column per
+  # original observation.
+  lost_tagged <- lost
+  attr(lost_tagged$draws, "tieagg_state") <- "expanded"
+  expect_error(.tieagg_diagnostic_view(lost_tagged), "row map and multiplicities")
   lost_expanded <- lost
-  attr(lost_expanded$draws, "tieagg_state") <- "expanded"
+  lost_expanded$draws <- .tieagg_diagnostic_view(x$fit)$draws
   expect_identical(.tieagg_diagnostic_view(lost_expanded), lost_expanded)
   nostate <- x$fit
   attr(nostate$stan_data, "tieagg_state") <- NULL

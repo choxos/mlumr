@@ -443,7 +443,11 @@
     # multiplicities above one survive: nothing restores the pointwise terms
     # and the per-observation guard would let the retained rows through.
     cnt <- sd$agd_count
-    expanded <- identical(attr(fit$draws, "tieagg_state", exact = TRUE), "expanded")
+    n_original <- attr(sd, "tieagg_n_original", exact = TRUE)
+    n_cols <- if (is.null(colnames(fit$draws))) 0L else
+      length(grep("^log_lik_agd\\[", colnames(fit$draws)))
+    expanded <- identical(attr(fit$draws, "tieagg_state", exact = TRUE), "expanded") &&
+      !is.null(n_original) && n_cols == as.integer(n_original)
     if (!expanded && (is.null(cnt) || isTRUE(all(cnt == 1L)))) {
       stop("The fit records that tied aggregate rows were merged, but its row ",
            "map and multiplicities (`stan_data$agd_count`) are missing, so the ",
