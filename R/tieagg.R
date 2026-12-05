@@ -173,14 +173,6 @@
       stop("Survival time fields must contain one value per AgD row.",
            call. = FALSE)
     }
-    if (!key) {
-      # Without aggregation nothing is merged: validate the fields and skip the
-      # key and the checks that only guard a merge.
-      fields <- c(time = "agd_time", start = "agd_start_time",
-                  delay = "agd_delay_time")
-      for (f in names(raw)) .tieagg_encode_double(raw[[f]], fields[[f]])
-      return(invisible(NULL))
-    }
     # This branch is the one the package builder actually takes, for M-spline
     # models as well as parametric ones, because .build_stan_data_survival()
     # always sets agd_time before the flexible-baseline branch adds the bases.
@@ -199,6 +191,9 @@
         stop(sprintf("`stan_data$%s` must have one row per AgD row.", f),
              call. = FALSE)
       }
+      # Without aggregation nothing is merged, so the equal-time comparison,
+      # which only guards a merge, is skipped.
+      if (!key) next
       src <- switch(f, b_agd = raw$time, ib_agd = raw$time,
                     ib_agd_start = raw$start, ib_agd_delay = raw$delay)
       enc <- .tieagg_encode_double(src, f)
@@ -217,6 +212,7 @@
     parts$time <- .tieagg_encode_double(raw$time, "agd_time")
     parts$start <- .tieagg_encode_double(raw$start, "agd_start_time")
     parts$delay <- .tieagg_encode_double(raw$delay, "agd_delay_time")
+    if (!key) return(invisible(NULL))
   } else {
     serialize_rows <- function(m, name) {
       if (!is.matrix(m) || !is.numeric(m) || nrow(m) != n) {
@@ -232,6 +228,7 @@
     parts$ib <- serialize_rows(stan_data$ib_agd, "ib_agd")
     parts$ibs <- serialize_rows(stan_data$ib_agd_start, "ib_agd_start")
     parts$ibd <- serialize_rows(stan_data$ib_agd_delay, "ib_agd_delay")
+    if (!key) return(invisible(NULL))
   }
   do.call(paste, c(parts, sep = "|"))
 }

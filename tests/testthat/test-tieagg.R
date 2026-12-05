@@ -172,6 +172,19 @@ test_that("without aggregation the row fields are validated and no key is built"
   bad$agd_start_time[2] <- Inf
   expect_error(.tieagg_row_key(bad, key = FALSE), "agd_start_time")
   expect_error(.tieagg_prepare_survival(bad, collapse = FALSE), "agd_start_time")
+  # The basis matrices are still checked, and the path without raw times
+  # (isolated already-transformed inputs) builds no key either.
+  basis <- c(sd, list(b_agd = matrix(1, 8, 2), ib_agd = matrix(1, 8, 2),
+                      ib_agd_start = matrix(0, 8, 2), ib_agd_delay = matrix(0, 8, 2)))
+  expect_null(.tieagg_row_key(basis, key = FALSE))
+  short <- basis
+  short$b_agd <- matrix(1, 7, 2)
+  expect_error(.tieagg_row_key(short, key = FALSE), "b_agd")
+  expect_error(.tieagg_prepare_survival(short, collapse = FALSE), "b_agd")
+  no_time <- basis[setdiff(names(basis), c("agd_time", "agd_start_time",
+                                           "agd_delay_time"))]
+  expect_null(.tieagg_row_key(no_time, key = FALSE))
+  expect_type(.tieagg_row_key(no_time), "character")
 })
 
 test_that("same time with a different status, arm, entry, or lower bound stays apart", {

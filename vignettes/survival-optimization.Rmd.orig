@@ -570,8 +570,8 @@ the sampler's trajectories. The study does not vary these systematically.
   month, and at most 24 months. The index study's times are not rounded. The
   same individuals are used at every resolution. Rounding changes the observed
   times as well as the number of ties, and with the M-spline baseline it can
-  change the knots and the number of basis functions, so results at different
-  resolutions are for slightly different models. The optimizations are
+  move the knots, which are placed at quantiles of the observed times, so
+  results at different resolutions are for slightly different models. The optimizations are
   compared within each data set and resolution.
 * The comparator cohort's times and event indicators are supplied to
   `set_agd_surv()` as its pseudo-individual data, with its realized covariate
@@ -870,10 +870,9 @@ during warmup or in the first sampling transition.
 Separated chains still sample the same posterior. In every pair of fits the
 posterior means of the RMST difference differed by at most
 `r formatC(max_gap, format = "f", digits = 3)` posterior standard deviations.
-The two fits of a pair share their seeds and often the start of their
-trajectory, so their Monte Carlo errors are correlated; the difference is
-therefore not compared with Monte Carlo standard errors estimated for each fit
-alone.
+The two fits of a pair share their seeds, so their Monte Carlo errors need not
+be independent; the difference is therefore not compared with Monte Carlo
+standard errors estimated for each fit alone.
 
 ### Predictor reuse: every distribution and both models run faster
 
