@@ -577,7 +577,7 @@ The 95% interval indicated a saving in 68 of the
 72 with times to the month.
 
 The saving follows the share of rows removed (correlation
--0.98 across the workloads with rounded times). With the
+0.98 across the workloads with rounded times). With the
 Weibull, log-normal, and M-spline distributions it was on average between
 95% and
 101% of that
@@ -740,13 +740,6 @@ reconstructed from a digitized curve can contain more or fewer ties than these,
 and the saving from tie aggregation depends on how many. The share of rows kept
 is reported so that the results can be read against it.
 For 105 data sets the timings were taken at fallback parameter values rather than at draws near the posterior mode.
-With times rounded to the month, the posterior mode of a few log-normal and
-generalized gamma fits lay near the edge of the parameter space, with a shape
-or scale parameter close to zero, and those data sets were timed at draws
-around that mode. Every computation was timed at the same values, so the
-comparisons between them hold, but the cost of an evaluation there may differ
-from its cost in a better-behaved posterior.
-
 Each unit and each fit started only when the load average was below the stated
 threshold, but the machine was not otherwise idle; the recorded load averages
 are reported above. Background activity adds variability to single timings. In

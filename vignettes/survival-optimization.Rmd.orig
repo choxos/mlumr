@@ -193,7 +193,7 @@ tie_by_res <- lapply(split(rounded, rounded$resolution), function(d) {
   list(share = range(d$share), tie = range(pct(d$tie)),
        both = range(pct(d$both)), n_reduced = sum(d$tie_lo > 0), n = nrow(d))
 })
-tie_cor <- stats::cor(rounded$share, pct(rounded$tie))
+tie_cor <- stats::cor(1 - rounded$share, pct(rounded$tie))
 # The saving as a fraction of the share of rows removed, by distribution.
 tie_ratio <- tapply(pct(rounded$tie) / (100 * (1 - rounded$share)),
                     rounded$distribution, mean)
@@ -758,13 +758,13 @@ stopifnot(
   num(by_int[["16"]]) > num(by_int[["64"]]),
   abs(num(by_int[["64"]]) - num(by_int[["256"]])) < 1,
   # Tie aggregation with exact times: a small saving whose interval excludes
-  # zero, nothing in data sets without ties, and every workload whose
-  # interval indicates an increase has no tied rows at all.
+  # zero, nothing in data sets without ties, and an increase of less than 5%
+  # in every workload whose interval indicates one.
   tie_exact[["lo"]] > 0, pct(tie_exact[["hi"]]) < 5, abs(tie_untied) < 0.5,
   all(pct(tie_exact_increased$tie) > -5),
   # With rounded times the saving follows the share of rows removed; it is
   # close to that share except for the generalized gamma distribution.
-  tie_cor < -0.9, tie_by_res$month$n_reduced == tie_by_res$month$n,
+  tie_cor > 0.9, tie_by_res$month$n_reduced == tie_by_res$month$n,
   tie_ratio[["gengamma"]] == min(tie_ratio),
   all(tie_ratio[names(tie_ratio) != "gengamma"] > 0.9),
   all(tie_ratio[names(tie_ratio) != "gengamma"] < 1.1),
@@ -1204,13 +1204,6 @@ reconstructed from a digitized curve can contain more or fewer ties than these,
 and the saving from tie aggregation depends on how many. The share of rows kept
 is reported so that the results can be read against it.
 `r if (n_points_fallback) paste0("For ", n_points_fallback, " data sets the timings were taken at fallback parameter values rather than at draws near the posterior mode.") else ""`
-With times rounded to the month, the posterior mode of a few log-normal and
-generalized gamma fits lay near the edge of the parameter space, with a shape
-or scale parameter close to zero, and those data sets were timed at draws
-around that mode. Every computation was timed at the same values, so the
-comparisons between them hold, but the cost of an evaluation there may differ
-from its cost in a better-behaved posterior.
-
 Each unit and each fit started only when the load average was below the stated
 threshold, but the machine was not otherwise idle; the recorded load averages
 are reported above. Background activity adds variability to single timings. In
