@@ -95,7 +95,7 @@
   }
   if (collapse) return(.tieagg_collapse_survival(stan_data))
   n <- .tieagg_check_fresh(stan_data)
-  .tieagg_row_key(stan_data)             # validates the row fields
+  .tieagg_row_key(stan_data, key = FALSE) # validates the row fields
   .tieagg_stamp(stan_data, count = rep.int(1L, n), map = seq_len(n),
                 original_arm = as.integer(stan_data$agd_arm), n_original = n)
 }
@@ -144,8 +144,11 @@
 #' The normal path keys on raw times even for M-spline models. The basis-row
 #' branch is retained for isolated already-transformed inputs and uses the
 #' same lossless hexadecimal representation.
+#'
+#' With `key = FALSE` the row fields are validated and no key is built (the
+#' path for settings without tie aggregation); the result is then `NULL`.
 #' @noRd
-.tieagg_row_key <- function(stan_data) {
+.tieagg_row_key <- function(stan_data, key = TRUE) {
   parts <- list(arm = stan_data$agd_arm, status = stan_data$agd_status)
   n <- length(parts$arm)
   valid_integer_field <- function(x, lower, upper = Inf) {
@@ -188,6 +191,9 @@
         stop(sprintf("`stan_data$%s` must have one row per AgD row.", f),
              call. = FALSE)
       }
+      # Without aggregation nothing is merged, so the equal-time comparison,
+      # which only guards a merge, is skipped.
+      if (!key) next
       src <- switch(f, b_agd = raw$time, ib_agd = raw$time,
                     ib_agd_start = raw$start, ib_agd_delay = raw$delay)
       enc <- .tieagg_encode_double(src, f)
@@ -206,6 +212,7 @@
     parts$time <- .tieagg_encode_double(raw$time, "agd_time")
     parts$start <- .tieagg_encode_double(raw$start, "agd_start_time")
     parts$delay <- .tieagg_encode_double(raw$delay, "agd_delay_time")
+    if (!key) return(invisible(NULL))
   } else {
     serialize_rows <- function(m, name) {
       if (!is.matrix(m) || !is.numeric(m) || nrow(m) != n) {
@@ -221,6 +228,7 @@
     parts$ib <- serialize_rows(stan_data$ib_agd, "ib_agd")
     parts$ibs <- serialize_rows(stan_data$ib_agd_start, "ib_agd_start")
     parts$ibd <- serialize_rows(stan_data$ib_agd_delay, "ib_agd_delay")
+    if (!key) return(invisible(NULL))
   }
   do.call(paste, c(parts, sep = "|"))
 }
@@ -232,7 +240,9 @@
     stop(sprintf("`stan_data$%s` must contain only finite numeric values.", name),
          call. = FALSE)
   }
-  sprintf("%a", as.double(x))
+  # Adding zero turns a negative zero into a positive one, so the two zeros,
+  # which give identical likelihood contributions, share a key.
+  sprintf("%a", as.double(x) + 0)
 }
 
 #' Read and check the compact-to-original metadata against the fitted counts
@@ -413,7 +423,9 @@
 #' never modified; the view is a separate object built on request.
 #'
 #' A fit without `agd_count`, or with every multiplicity equal to one, is
-#' returned unchanged: its rows are the original rows. A fit whose draws are
+#' returned unchanged when no row map or original row count says that rows
+#' were merged: its rows are the original rows. When the metadata do say so,
+#' the fit is refused, because its multiplicities have been lost. A fit whose draws are
 #' already expanded (a view) is returned unchanged. So is a fit with
 #' multiplicities above one and no row map: there is nothing to restore it
 #' with, and `.assert_agd_loglik_per_observation()`, which every diagnostic
@@ -449,8 +461,20 @@
 }
 
 #' Whether the fitted comparator rows are the original pseudo-individuals
+#'
+#' A row map or original row count that covers more rows than were fitted
+#' proves that rows were merged, whatever `agd_count` says, so such a fit is
+#' never treated as original: a missing or overwritten `agd_count` then fails
+#' the metadata checks instead of letting the diagnostics score the retained
+#' rows as if they were every observation.
 #' @noRd
 .tieagg_rows_are_original <- function(stan_data) {
+  n_fit <- length(stan_data$agd_arm)
+  map <- attr(stan_data, "tieagg_map", exact = TRUE)
+  n_original <- attr(stan_data, "tieagg_n_original", exact = TRUE)
+  merged <- (!is.null(map) && length(map) != n_fit) ||
+    (!is.null(n_original) && !identical(as.integer(n_original), n_fit))
+  if (merged) return(FALSE)
   cnt <- stan_data$agd_count
   is.null(cnt) || isTRUE(all(cnt == 1L))
 }

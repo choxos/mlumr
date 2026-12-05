@@ -69,7 +69,9 @@ as well as the prior.
 For a survival fit the \code{optimization} setting is replayed in the same way and
 cannot be overridden through \code{...}. A fit made before mlumr 0.2.1 records no
 setting; it was computed with no optimization, so its refits use
-\code{optimization = "none"}, which repeats that computation and is slower. A fit
+\code{optimization = "none"}, which repeats that computation and is slower,
+except for the gamma and generalized gamma baselines and cumulative hazards
+that overflow, whose computations 0.2.1 corrected (see \code{\link[=mlumr]{mlumr()}}). A fit
 made with 0.2.1 records \code{TRUE} or \code{FALSE} and is refitted with \code{"reuse"}
 or \code{"none"}, the computation it used.
 

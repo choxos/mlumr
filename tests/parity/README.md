@@ -23,10 +23,14 @@ that keeps it that way. It is excluded from the package build
   change as the production include. They live outside `inst/stan` so that `rstantools`
   does not register them as package models.
 * `build-reuse-cases.R` and `reuse-fixtures.R`: build 76 Stan data
-  fixtures through the public route (`set_ipd()`, `set_agd_surv()`,
-  `combine_data()`, `add_integration()`, `mlumr()`) with the sampler replaced
-  by a capture, from the source tree this directory belongs to. Twenty-four
-  have tied comparator times, made by rounding simulated times. Each fixture
+  fixtures from the source tree this directory belongs to. Sixty-eight come
+  through the public route (`set_ipd()`, `set_agd_surv()`, `combine_data()`,
+  `add_integration()`, `mlumr()`) with the sampler replaced by a capture. The
+  other eight are defensive: they copy four base and four tied fixtures and
+  give them three comparator arms with different designs after `mlumr()` has
+  built the data, so that the per-arm lookup is tested with arms whose
+  designs differ. They test the Stan code on data that no public call made.
+  Twenty-four have tied comparator times, made by rounding simulated times. Each fixture
   holds the data `mlumr(optimization = "reuse")` sends (every row), the
   data `mlumr()` sends by default (tied rows aggregated), and the map from each original comparator row to its retained row.
 * `reuse-parity-gate.R` and `reuse-cmdstan.R`: compile both sides with

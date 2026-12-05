@@ -5,7 +5,10 @@
   weighted by their number, so an evaluation of the log density costs less
   when the reconstructed data hold many tied times. The model and its
   posterior are unchanged, and LOO, WAIC and DIC still use one term per
-  pseudo-individual.
+  pseudo-individual. The `log_lik_agd` columns of `fit$draws` and
+  `fit$stanfit` then hold one term per retained row: pass the fit to
+  `calculate_loo()`, `calculate_waic()` or `calculate_dic()`, which expand
+  them, rather than these columns to `loo::loo()`.
 
 * Improvement: The `optimization` argument of `mlumr()` now selects the
   optimizations by name: `"all"` (the default), `"reuse"` (the predictor

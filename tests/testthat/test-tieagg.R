@@ -156,6 +156,35 @@ test_that("adjacent and display-equal doubles never merge", {
   expect_false(t3 == t2)
   sd <- make_sd(data.frame(arm = 1L, time = c(t2, t3), status = 1L))
   expect_identical(.tieagg_collapse_survival(sd)$n_agd, 2L)
+  # Positive and negative zero give identical contributions and share a key.
+  sd <- make_sd(data.frame(arm = 1L, time = 2, status = 1L, start = 0,
+                           delay = c(0, -0)))
+  expect_identical(1 / sd$agd_delay_time, c(Inf, -Inf))
+  coll <- .tieagg_collapse_survival(sd)
+  expect_identical(coll$n_agd, 1L)
+  expect_identical(coll$agd_count, 2L)
+})
+
+test_that("without aggregation the row fields are validated and no key is built", {
+  sd <- make_sd(tied_rows)
+  expect_null(.tieagg_row_key(sd, key = FALSE))
+  bad <- sd
+  bad$agd_start_time[2] <- Inf
+  expect_error(.tieagg_row_key(bad, key = FALSE), "agd_start_time")
+  expect_error(.tieagg_prepare_survival(bad, collapse = FALSE), "agd_start_time")
+  # The basis matrices are still checked, and the path without raw times
+  # (isolated already-transformed inputs) builds no key either.
+  basis <- c(sd, list(b_agd = matrix(1, 8, 2), ib_agd = matrix(1, 8, 2),
+                      ib_agd_start = matrix(0, 8, 2), ib_agd_delay = matrix(0, 8, 2)))
+  expect_null(.tieagg_row_key(basis, key = FALSE))
+  short <- basis
+  short$b_agd <- matrix(1, 7, 2)
+  expect_error(.tieagg_row_key(short, key = FALSE), "b_agd")
+  expect_error(.tieagg_prepare_survival(short, collapse = FALSE), "b_agd")
+  no_time <- basis[setdiff(names(basis), c("agd_time", "agd_start_time",
+                                           "agd_delay_time"))]
+  expect_null(.tieagg_row_key(no_time, key = FALSE))
+  expect_type(.tieagg_row_key(no_time), "character")
 })
 
 test_that("same time with a different status, arm, entry, or lower bound stays apart", {
@@ -400,9 +429,22 @@ test_that("the view expands the draws and the arm map and leaves the fit alone",
 
 test_that("the view passes through fits without tie aggregation and refuses broken ones", {
   x <- fake_fit()
+  # A fit from before tie aggregation: no multiplicities and no metadata.
+  legacy <- x$fit
+  legacy$stan_data$agd_count <- NULL
+  attributes(legacy$stan_data) <- attributes(legacy$stan_data)["names"]
+  expect_identical(.tieagg_diagnostic_view(legacy), legacy)
+  # Multiplicities removed or overwritten with ones while the row map still
+  # shows merged rows: refused, not scored as if every row were retained.
   no_count <- x$fit
   no_count$stan_data$agd_count <- NULL
-  expect_identical(.tieagg_diagnostic_view(no_count), no_count)
+  expect_false(.tieagg_rows_are_original(no_count$stan_data))
+  expect_error(.tieagg_diagnostic_view(no_count), "missing")
+  ones <- x$fit
+  ones$stan_data$agd_count <- rep(1L, ones$stan_data$n_agd)
+  expect_false(.tieagg_rows_are_original(ones$stan_data))
+  expect_error(.tieagg_diagnostic_view(ones), "multiplicities sum")
+  expect_error(.tieagg_expand_rows(ones$stan_data), "multiplicities sum")
   # No row map: nothing to restore with, so the object is handed on as it is
   # and the per-observation guard refuses it.
   nometa <- x$fit
