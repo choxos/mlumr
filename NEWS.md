@@ -1,4 +1,4 @@
-# mlumr (development version)
+# mlumr 0.2.2
 
 * Feature: Survival models can aggregate tied comparator pseudo-individuals.
   Those with the same arm, status and times enter the likelihood as one row
