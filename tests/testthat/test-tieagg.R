@@ -453,6 +453,25 @@ test_that("the view passes through fits without tie aggregation and refuses brok
   expect_error(.assert_agd_loglik_per_observation(nometa),
                "collapsed tied aggregate rows")
   expect_error(.tieagg_expand_rows(nometa$stan_data), "missing")
+  # Row map and multiplicities both lost, original row count kept: the count
+  # proves rows were merged, so the view refuses instead of scoring the
+  # retained rows. Expanded draws still pass.
+  lost <- x$fit
+  lost$stan_data$agd_count <- NULL
+  attr(lost$stan_data, "tieagg_map") <- NULL
+  expect_identical(attr(lost$stan_data, "tieagg_n_original"), 8L)
+  expect_error(.tieagg_diagnostic_view(lost), "row map and multiplicities")
+  lost_ones <- lost
+  lost_ones$stan_data$agd_count <- rep(1L, lost_ones$stan_data$n_agd)
+  expect_error(.tieagg_diagnostic_view(lost_ones), "row map and multiplicities")
+  # The expanded tag alone is not enough: the draws must hold one column per
+  # original observation.
+  lost_tagged <- lost
+  attr(lost_tagged$draws, "tieagg_state") <- "expanded"
+  expect_error(.tieagg_diagnostic_view(lost_tagged), "row map and multiplicities")
+  lost_expanded <- lost
+  lost_expanded$draws <- .tieagg_diagnostic_view(x$fit)$draws
+  expect_identical(.tieagg_diagnostic_view(lost_expanded), lost_expanded)
   nostate <- x$fit
   attr(nostate$stan_data, "tieagg_state") <- NULL
   expect_error(.tieagg_diagnostic_view(nostate), "missing")
