@@ -184,13 +184,17 @@
 #'     stands for. An evaluation of the log density costs less when the
 #'     comparator data hold many ties, for example times recorded in whole
 #'     days or months. Data without ties are sent unchanged. LOO, WAIC and DIC
-#'     still use one term per pseudo-individual.
+#'     still use one term per pseudo-individual: [calculate_loo()],
+#'     [calculate_waic()] and [calculate_dic()] expand the fitted rows. The
+#'     `log_lik_agd` columns in the returned `draws` and `stanfit` hold one
+#'     unweighted term per retained row, not per pseudo-individual, so pass
+#'     the fit to those functions rather than these columns to [loo::loo()].
 #'   * `"all"` applies both, and `"none"` neither.
 #'
 #'   The settings accumulate floating-point sums in different orders, so the
 #'   log density and its gradient can differ in their last digits; under one
-#'   seed the draws can therefore separate, often already during warmup, while
-#'   agreeing in distribution. `"reuse"` is the computation of the 0.2.1
+#'   seed the draws can therefore separate, often from the first saved draw,
+#'   while agreeing in distribution. `"reuse"` is the computation of the 0.2.1
 #'   default. `"all"` gives the same computation when the comparator data hold
 #'   no ties, and so does `"tieagg"` for `"none"`. `"none"` repeats the order
 #'   of computation of releases before 0.2.1, for benchmarking. It reproduces

@@ -28,9 +28,9 @@ This vignette covers three things:
 1. how to choose the optimizations, and when to turn them off;
 2. what each optimization changes in the computation, and why draws can still
    differ in their final digits;
-3. a simulation study that compares survival fits under the four settings and
-   with the models of version 0.2.0, both per evaluation of the log density and
-   in complete fits.
+3. a simulation study that compares the four settings and the models of
+   version 0.2.0 per evaluation of the log density, and the settings `"all"`,
+   `"reuse"` and `"none"` in complete fits.
 
 ## The `optimization` argument
 
@@ -225,8 +225,11 @@ the sampler's trajectories. The study does not vary these systematically.
 * The comparator's observed times are recorded at one of three resolutions:
   as simulated (*exact*), rounded up to the next day, or rounded up to the next
   month, and at most 24 months. The index study's times are not rounded. The
-  same individuals are used at every resolution, so only the number of tied
-  comparator times changes.
+  same individuals are used at every resolution. Rounding changes the observed
+  times as well as the number of ties, and with the M-spline baseline it can
+  change the knots and the number of basis functions, so results at different
+  resolutions are for slightly different models. The optimizations are
+  compared within each data set and resolution.
 * The comparator cohort's times and event indicators are supplied to
   `set_agd_surv()` as its pseudo-individual data, with its realized covariate
   means, standard deviations, and proportions. For computation this is
@@ -260,7 +263,9 @@ log-normal, generalized gamma, and the M-spline flexible baseline), model (SPFA
 and relaxed), $n_{\text{agd}}$ (100, 500, 2000), $M$ (16, 64, 256), and $K$ (1,
 3, 6): 216 workloads. With times to the day and to the month, the same
 combinations with three covariates: 144 workloads. Each workload
-has two data sets, 720 in all. The piecewise exponential baseline shares
+is timed on two data sets, which gives 720 units, one for each workload
+and data set. Workloads of one size share their data sets, so the units come
+from 54 simulated data sets. The piecewise exponential baseline shares
 the likelihood code of the M-spline baseline and is not measured separately.
 
 **Measurement.** Time is measured inside the CmdStan executable that
@@ -284,7 +289,7 @@ time.
 **Parameter values.** The timings use five draws from CmdStan's Laplace
 approximation at the posterior mode of each data set, so that they are taken
 where the sampler spends its time.
-For 105 of the 720 data sets the posterior mode could not be located, and the origin together with four small perturbations of it was used instead.
+For 105 of the 720 units the posterior mode could not be located, and the origin together with four small perturbations of it was used instead.
 Before any run is timed, every computation evaluates the log density and its
 gradient at these values, and the unit stops unless all five agree.
 
@@ -330,9 +335,9 @@ digits.
 A chain *follows a common trajectory* with the fit under `"reuse"` when, at
 every sampling iteration, each sampled parameter (the regression coefficients
 and the auxiliary and spline parameters) differs from that fit's by at most
-$10^{-6} \max(1, |x|)$, where $x$ is its value under `"reuse"`. This
-tolerance admits the rounding differences described above but not a separation
-of trajectories.
+$10^{-6} \max(1, |x|)$, where $x$ is its value under the setting compared
+with `"reuse"`. This tolerance admits the rounding differences described above
+but not a separation of trajectories.
 
 **What is compared.** The main quantity is the sampling time per leapfrog step,
 paired by data set and chain. It is dominated by the cost of a step within the
@@ -407,7 +412,7 @@ these savings without any change to user code.
 
 ### The computations agree to the final digits
 
-Across the 720 data sets of Level A, the largest absolute difference in
+Across the 720 units of Level A, the largest absolute difference in
 the log density or in any component of its gradient between predictor reuse
 alone and the other computations, over all parameter values timed, was
 4.1e-08 for the default,
@@ -445,11 +450,11 @@ during warmup or in the first sampling transition.
 
 Separated chains still sample the same posterior. In every pair of fits the
 posterior means of the RMST difference differed by at most
-0.053 posterior standard deviations,
-and by at most 2.4 times the Monte Carlo standard error
-of the difference. Across 48 pairs of fits, Monte Carlo error alone
-would exceed 3.3 standard errors somewhere with
-probability at most 5%.
+0.053 posterior standard deviations.
+The two fits of a pair share their seeds and often the start of their
+trajectory, so their Monte Carlo errors are correlated; the difference is
+therefore not compared with Monte Carlo standard errors estimated for each fit
+alone.
 
 ### Predictor reuse: every distribution and both models run faster
 
@@ -596,7 +601,8 @@ censored at the end of follow-up. Adding it to predictor reuse saved
 1.8% on average (95% interval
 1.2% to
 2.3%, computed over the 27
-data-set sizes). In the 112 data sets without any tied row, where
+data-set sizes). In the 112 units without any tied row (from 14
+simulated data sets), where
 `"all"` sends the sampler the same data as `"reuse"` and the two run the same
 computation, the mean difference was 0.1%. The 95%
 interval for a workload indicated a saving in 60 of the
@@ -739,7 +745,7 @@ row to agree. Ties were produced here by rounding simulated times. Data
 reconstructed from a digitized curve can contain more or fewer ties than these,
 and the saving from tie aggregation depends on how many. The share of rows kept
 is reported so that the results can be read against it.
-For 105 data sets the timings were taken at fallback parameter values rather than at draws near the posterior mode.
+For 105 units the timings were taken at fallback parameter values rather than at draws near the posterior mode.
 Each unit and each fit started only when the load average was below the stated
 threshold, but the machine was not otherwise idle; the recorded load averages
 are reported above. Background activity adds variability to single timings. In
@@ -765,7 +771,11 @@ system("Rscript data-raw/simulate_survival_optimization.R assemble")
 ```
 
 The final stage writes the results files and the manifest, which records the
-commit of the package source, the software versions, and the machine. To repeat
-the study as it ran, use the source at the commit the manifest records.
+commit of the package source, the software versions, and the machine. The
+machine is read when the results are assembled, so run the last stage on the
+machine that ran the first two. The recorded commit was merged into the release
+history as part of one squashed commit and is not on a release branch itself;
+the study script and the Stan models of release 0.2.2 are unchanged from it
+except for comments. To repeat the study, use the source of that release.
 
 ## References

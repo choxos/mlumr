@@ -11,3 +11,12 @@ cmdstan_is_usable <- function() {
     error = function(e) FALSE
   )
 }
+
+# A whole-number scalar from the data file CmdStan read for a cmdstanr fit,
+# without a JSON parser among the package's dependencies.
+cmdstan_data_int <- function(fit, name) {
+  txt <- paste(readLines(fit$stanfit$data_file(), warn = FALSE), collapse = " ")
+  pattern <- sprintf('.*"%s"[[:space:]]*:[[:space:]]*(-?[0-9]+).*', name)
+  stopifnot(grepl(pattern, txt))
+  as.integer(sub(pattern, "\\1", txt))
+}

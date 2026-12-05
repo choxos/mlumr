@@ -158,6 +158,9 @@ test_that("CmdStan reads the flag under both settings", {
       dat, chains = 1, iter = 200, warmup = 100, engine = "cmdstanr",
       verbose = FALSE, optimization = optimization))
   })
+  # The data file CmdStan read carries the flag each setting dispatches.
+  sent <- vapply(fits, cmdstan_data_int, integer(1), name = "reuse_arm_eta")
+  expect_identical(sent, c(1L, 0L))
   means <- vapply(fits, function(f) {
     f$summary$mean[f$summary$variable == "rmst_diff_comparator"]
   }, numeric(1))

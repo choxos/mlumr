@@ -38,8 +38,8 @@ data {
   array[n_agd] int<lower=0,upper=3> agd_status;
   array[n_agd] int<lower=1,upper=n_agd_rows> agd_arm;
   // Number of pseudo-individuals each row stands for. Rows with identical
-  // likelihood inputs contribute identical terms, so mlumr(tieagg = TRUE)
-  // keeps one of them with its multiplicity; otherwise every count is 1.
+  // likelihood inputs contribute identical terms, so optimization = "tieagg"
+  // or "all" keeps one of them with its multiplicity; otherwise every count is 1.
   array[n_agd] int<lower=1> agd_count;
   // 1 = compute each comparator arm's linear predictor once per parameter
   // evaluation and reuse it across the arm's pseudo-individuals

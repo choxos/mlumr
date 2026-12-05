@@ -71,6 +71,43 @@ test_that("the sampler gets every row with unit counts, or the distinct rows", {
   }
 })
 
+test_that("interval-censored rows with one upper bound and different lower bounds stay apart", {
+  # The intervals (1, 4] and (3, 4] share their upper bound, so a key or a
+  # likelihood that dropped the lower bound of an interval-censored row would
+  # merge them. Each appears twice, so each pair must merge with itself.
+  base <- sim_survival_data(n_ipd = 40, n_agd = 20, n_int = 8)
+  ipd_obj <- base$ipd
+  cmp <- data.frame(trt = "B", lo = c(1, 1, 3, 3, 2, 5), hi = c(4, 4, 4, 4, 2, NA),
+                    age_mean = 0.2, age_sd = 1, male_prop = 0.45)
+  surv <- survival::Surv(cmp$lo, cmp$hi, type = "interval2")
+  agd_obj <- set_agd_surv(cmp, "trt", Surv = surv,
+                          cov_means = c("age_mean", "male_prop"),
+                          cov_sds = c("age_sd", NA),
+                          cov_types = c("continuous", "binary"))
+  combined <- combine_data(ipd_obj, agd_obj)
+  dat <- suppressWarnings(
+    add_integration(combined, n_int = 8,
+                    age = distr(qnorm, mean = age_mean, sd = age_sd),
+                    male = distr(qbern, prob = male_mean), verbose = FALSE)
+  )
+  for (distribution in c("weibull", "mspline")) {
+    off <- .captured_fit_data(dat, distribution = distribution,
+                              optimization = "none")
+    on <- .captured_fit_data(dat, distribution = distribution,
+                             optimization = "tieagg")
+    expect_identical(off$n_agd, 6L, info = distribution)
+    expect_identical(on$n_agd, 4L, info = distribution)
+    expect_identical(on$agd_count, c(2L, 2L, 1L, 1L), info = distribution)
+    interval <- off$agd_status == off$agd_status[1]
+    expect_identical(off$agd_start_time[interval], c(1, 1, 3, 3),
+                     info = distribution)
+    expect_identical(on$agd_start_time[on$agd_count == 2L], c(1, 3),
+                     info = distribution)
+    expect_identical(on$agd_time[on$agd_count == 2L], c(4, 4),
+                     info = distribution)
+  }
+})
+
 test_that("data without ties are sent unchanged apart from the counts", {
   dat <- sim_survival_data(n_ipd = 40, n_agd = 50, n_int = 8)
   off <- .captured_fit_data(dat, optimization = "reuse")
@@ -260,6 +297,16 @@ test_that("CmdStan samples the collapsed data", {
       verbose = FALSE, optimization = optimization))
   })
   expect_identical(ncol(extract_log_lik(fits[[1L]])), 140L)
+  # The sampler itself saw the distinct rows: CmdStan wrote one `log_lik_agd`
+  # column per retained row, and read the reuse flag off.
+  native <- function(f) sum(startsWith(colnames(f$draws), "log_lik_agd["))
+  expect_lt(fits[[1L]]$stan_data$n_agd, 80L)
+  expect_identical(native(fits[[1L]]), fits[[1L]]$stan_data$n_agd)
+  expect_identical(native(fits[[2L]]), 80L)
+  expect_identical(vapply(fits, cmdstan_data_int, integer(1), name = "n_agd"),
+                   c(fits[[1L]]$stan_data$n_agd, 80L))
+  expect_identical(vapply(fits, cmdstan_data_int, integer(1),
+                          name = "reuse_arm_eta"), c(0L, 0L))
   means <- vapply(fits, function(f) {
     f$summary$mean[f$summary$variable == "rmst_diff_comparator"]
   }, numeric(1))
