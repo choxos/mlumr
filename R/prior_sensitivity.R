@@ -14,8 +14,12 @@
 #'
 #' For a survival fit the `optimization` setting is replayed in the same way and
 #' cannot be overridden through `...`. A fit made before mlumr 0.2.1 records no
-#' setting; it was computed without predictor reuse, so its refits use
-#' `optimization = FALSE`, which repeats that computation and is slower.
+#' setting; it was computed with no optimization, so its refits use
+#' `optimization = "none"`, which repeats that computation and is slower,
+#' except for the gamma and generalized gamma baselines and cumulative hazards
+#' that overflow, whose computations 0.2.1 corrected (see [mlumr()]). A fit
+#' made with 0.2.1 records `TRUE` or `FALSE` and is refitted with `"reuse"`
+#' or `"none"`, the computation it used.
 #'
 #' @param fit A fitted `mlumr_fit` object to re-fit under alternative priors.
 #' @param prior_beta_scales Numeric vector of scales for `prior_beta`.
@@ -127,7 +131,8 @@ prior_sensitivity <- function(fit,
     protected <- c("data", "model", "link", "distribution", "prior_beta",
                    "prior_beta_comparator", "prior_intercept", "prior_sigma",
                    "prior_aux", "prior_aux2", "prior_smooth", "center", "qr",
-                   "optimization", "n_knots", "knots", "mspline_degree", "pred_times",
+                   "optimization", "n_knots", "knots", "mspline_degree",
+                   "pred_times",
                    "rmst_horizon", "n_rmst_grid", "aux_by")
     clash <- intersect(names(dots), protected)
     if (length(clash)) {
@@ -300,10 +305,10 @@ prior_sensitivity <- function(fit,
     prior_sigma = fit$priors$sigma %||% default_prior_sigma(),
     center       = mc$center       %||% FALSE,
     qr           = mc$qr           %||% FALSE,
-    # Fits from before 0.2.1 record no setting and were computed without
-    # predictor reuse. The two computations can give different draws under one
-    # seed, so the replay repeats the old one.
-    optimization = mc$optimization %||% FALSE,
+    # Fits from before 0.2.1 record no setting and were computed with no
+    # optimization; 0.2.1 fits record a logical. The computations can give
+    # different draws under one seed, so the replay repeats the one used.
+    optimization = .resolve_optimization(mc$optimization %||% "none"),
     chains       = sa$chains       %||% 4,
     iter         = sa$iter         %||% 2000,
     warmup       = sa$warmup       %||% 1000,

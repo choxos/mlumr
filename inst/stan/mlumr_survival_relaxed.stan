@@ -37,6 +37,10 @@ data {
   vector<lower=0>[n_agd] agd_delay_time;
   array[n_agd] int<lower=0,upper=3> agd_status;
   array[n_agd] int<lower=1,upper=n_agd_rows> agd_arm;
+  // Number of pseudo-individuals each row stands for. Rows with identical
+  // likelihood inputs contribute identical terms, so optimization = "tieagg"
+  // or "all" keeps one of them with its multiplicity; otherwise every count is 1.
+  array[n_agd] int<lower=1> agd_count;
   // 1 = compute each comparator arm's linear predictor once per parameter
   // evaluation and reuse it across the arm's pseudo-individuals
   // (mlumr(optimization = TRUE)); 0 = recompute it for every
@@ -87,6 +91,9 @@ data {
 }
 
 transformed data {
+  // With every multiplicity equal to 1 the plain sum is kept, so the log
+  // density is computed exactly as it was before the multiplicities existed.
+  int tied_agd = (max(agd_count) > 1) ? 1 : 0;
   int nonexp = (dist != 1 && dist != 4) ? 1 : 0;
   int is_gengamma = (dist == 9) ? 1 : 0;
   int n_int_all = n_agd_rows * n_int;
@@ -167,7 +174,10 @@ model {
                                eta_agd_arm[a][m], aux_val_cmp, aux2_val_cmp);
       agd_ll[j] = log_sum_exp(ll) - log(n_int);
     }
-    target += sum(agd_ll);
+    if (tied_agd)
+      target += dot_product(to_vector(agd_count), agd_ll);
+    else
+      target += sum(agd_ll);
   }
 }
 

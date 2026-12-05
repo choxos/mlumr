@@ -3,14 +3,18 @@
 # inst/stan, which compute the comparator linear predictor once per arm unless
 # the data flag `reuse_arm_eta` is 0, against the frozen pre-reuse models in
 # survival-baseline-6a366a0/. Every case runs twice, with the flag set to 1
-# (tagged `:reuse`) and to 0 (tagged `:no_reuse`), so both settings of
-# mlumr(optimization =) are held to the frozen models.
+# (tagged `:reuse`) and to 0 (tagged `:no_reuse`). A case whose comparator
+# rows hold ties runs twice more (tagged `:tied`): the production model then
+# receives the collapsed rows that tie aggregation sends, with their
+# multiplicities, while the frozen model still receives every row. The four
+# runs are the four values of mlumr(optimization =): "reuse", "none", "all"
+# and "tieagg", each held to the frozen models.
 #
 # Usage:
-#   Rscript tests/parity/armfast-parity-gate.R CASES.rds OUTPUT_DIR
+#   Rscript tests/parity/reuse-parity-gate.R CASES.rds OUTPUT_DIR
 #          [--mutations] [--exe-dir DIR] [--only PATTERN]
 #
-# CASES.rds comes from build-armfast-cases.R. This script does not load mlumr:
+# CASES.rds comes from build-reuse-cases.R. This script does not load mlumr:
 # cmdstanr's model methods are built against a second copy of TBB, and loading
 # them next to the package's RcppParallel copy fails on macOS and crashes on
 # Linux, so the fixtures are built in one process and compared in this one.
@@ -20,7 +24,12 @@
 #     the Jacobian adjustment;
 #   * the constrained parameter mapping, exactly;
 #   * every generated quantity, including each log_lik_ipd[i] and
-#     log_lik_agd[j] in declaration order.
+#     log_lik_agd[j] in declaration order. For collapsed rows the production
+#     model's log_lik_agd is first repeated over the original rows by the
+#     case's row map, which is the expansion the package's diagnostics apply.
+# With every multiplicity 1 and reuse_arm_eta = 0 the production model must
+# reproduce the frozen model's log density and gradient exactly, not within
+# the tolerance.
 # Ordinary fixtures must be finite on both sides. The acceptance rule is
 # componentwise, |x - y| <= atol + rtol * max(|x|, |y|), with atol = 1e-8 and
 # rtol = 1e-10; every comparison's worst coordinate is written to
@@ -32,9 +41,9 @@
 # to its baseline, a parameter-count or output-schema change, a nonfinite
 # value, a mismatch.
 #
-# --mutations additionally compiles four deliberately wrong candidates and
+# --mutations additionally compiles six deliberately wrong candidates and
 # checks that the gate rejects each for the right reason, and exercises the
-# missing-file, identical-pair, and nonfinite rules directly.
+# missing-file, identical-pair, nonfinite, and wrong-row-map rules directly.
 #
 # The baseline is compiled against the frozen includes in
 # survival-baseline-6a366a0/include, the candidate against the production
@@ -62,7 +71,7 @@ do_mutations <- take_flag("--mutations")
 exe_dir <- take_option("--exe-dir")
 only <- take_option("--only")
 if (length(args) != 2L) {
-  stop("Usage: Rscript armfast-parity-gate.R CASES.rds OUTPUT_DIR ",
+  stop("Usage: Rscript reuse-parity-gate.R CASES.rds OUTPUT_DIR ",
        "[--mutations] [--exe-dir DIR] [--only PATTERN]")
 }
 cases_file <- args[[1L]]
@@ -82,7 +91,7 @@ if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
 if (!nzchar(Sys.which("git"))) stop("git is required for source hashes.")
 cmdstan_version <- cmdstanr::cmdstan_version()
 if (is.null(exe_dir)) {
-  exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "armfast-gate",
+  exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "reuse-gate",
                        paste0("cmdstan-", cmdstan_version))
 }
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
@@ -197,7 +206,7 @@ flatten <- function(x, order) {
 
 # ---- compilation -------------------------------------------------------------
 
-source(file.path(dirname(script), "armfast-cmdstan.R"))
+source(file.path(dirname(script), "reuse-cmdstan.R"))
 
 parameter_names <- function(stem) {
   if (grepl("mspline", stem, fixed = TRUE)) {
@@ -210,25 +219,56 @@ parameter_names <- function(stem) {
 # ---- one case ----------------------------------------------------------------
 
 flag_name <- function(flag) if (identical(flag, 1L)) "reuse" else "no_reuse"
+case_tag <- function(case, flag, tied) {
+  paste0(case$id, if (tied) ":tied", ":", flag_name(flag))
+}
+has_ties <- function(case) case$collapsed$n_agd < case$data$n_agd
 
-run_case <- function(pair, case, flag, tag = paste0(case$id, ":", flag_name(flag))) {
+# Repeat the retained rows' log_lik_agd over the original rows.
+expand_pointwise <- function(q, map) {
+  at <- which(startsWith(names(q), "log_lik_agd["))
+  if (length(at) != max(map) || any(diff(at) != 1L)) {
+    stop("log_lik_agd does not hold one value per retained row.")
+  }
+  agd <- q[at][map]
+  names(agd) <- paste0("log_lik_agd[", seq_along(map), "]")
+  c(q[seq_len(at[1L] - 1L)], agd, q[-seq_len(at[length(at)])])
+}
+
+run_case <- function(pair, case, flag, tied = FALSE,
+                     tag = case_tag(case, flag, tied), map = case$map) {
   sd <- case$data
   if (!is.list(sd)) stop("Case has no Stan data list: ", tag)
+  if (is.null(sd$agd_count) || !all(sd$agd_count == 1L) ||
+        is.null(case$collapsed) || is.null(case$map)) {
+    stop("Case ", case$id, " carries no multiplicities; rebuild the cases ",
+         "with build-reuse-cases.R from this tree.")
+  }
   # Cases built before the flag existed would fail at the first skeleton with a
   # missing-variable error from CmdStan; say why instead.
   if (!identical(sd$reuse_arm_eta, 1L)) {
     stop("Case ", case$id, " was not built with reuse_arm_eta = 1; rebuild the ",
-         "cases with build-armfast-cases.R from this tree.")
+         "cases with build-reuse-cases.R from this tree.")
   }
   sd$reuse_arm_eta <- flag
+  sd_new <- if (tied) case$collapsed else sd
+  sd_new$reuse_arm_eta <- flag
   old <- skeleton(pair$old, sd)
-  new <- skeleton(pair$new, sd)
+  new <- skeleton(pair$new, sd_new)
 
   vars_old <- old$metadata()$stan_variables
   vars_new <- new$metadata()$stan_variables
+  sizes_new <- new$metadata()$stan_variable_sizes
+  if (tied) {
+    # The one size that may differ, and only in this way.
+    if (!identical(sizes_new$log_lik_agd, as.numeric(sd_new$n_agd))) {
+      fail(tag, "schema", "log_lik_agd is not one value per retained row")
+      return(invisible(FALSE))
+    }
+    sizes_new$log_lik_agd <- as.numeric(sd$n_agd)
+  }
   if (!identical(vars_old, vars_new) ||
-        !identical(old$metadata()$stan_variable_sizes,
-                   new$metadata()$stan_variable_sizes)) {
+        !identical(old$metadata()$stan_variable_sizes, sizes_new)) {
     fail(tag, "schema", "generated-output schema differs")
     return(invisible(FALSE))
   }
@@ -254,6 +294,8 @@ run_case <- function(pair, case, flag, tag = paste0(case$id, ":", flag_name(flag
   }
   pointwise <- c(paste0("log_lik_ipd[", seq_len(sd$n_ipd), "]"),
                  paste0("log_lik_agd[", seq_len(sd$n_agd), "]"))
+  # Without the reuse and without ties nothing in the computation changed.
+  exact <- !tied && identical(flag, 0L) && is.null(pair$mutant)
 
   for (k in seq_len(nrow(U))) {
     u <- U[k, ]
@@ -262,6 +304,7 @@ run_case <- function(pair, case, flag, tag = paste0(case$id, ":", flag_name(flag
       b <- as.numeric(new$log_prob(u, jacobian = jac))
       names(a) <- names(b) <- "lp"
       record(tag, "log_prob", k, jac, near(a, b))
+      if (exact) record(tag, "log_prob_exact", k, jac, near(a, b, 0, 0))
       ga <- as.numeric(old$grad_log_prob(u, jacobian = jac))
       gb <- as.numeric(new$grad_log_prob(u, jacobian = jac))
       if (length(ga) != np || length(gb) != np) {
@@ -270,6 +313,7 @@ run_case <- function(pair, case, flag, tag = paste0(case$id, ":", flag_name(flag
       }
       names(ga) <- names(gb) <- paste0("u[", seq_len(np), "]")
       record(tag, "gradient", k, jac, near(ga, gb))
+      if (exact) record(tag, "gradient_exact", k, jac, near(ga, gb, 0, 0))
     }
     po <- flatten(old$constrain_variables(u, transformed_parameters = FALSE,
                                           generated_quantities = FALSE), pars)
@@ -284,6 +328,7 @@ run_case <- function(pair, case, flag, tag = paste0(case$id, ":", flag_name(flag
                                           generated_quantities = TRUE), vars_old)
     qn <- flatten(new$constrain_variables(u, transformed_parameters = TRUE,
                                           generated_quantities = TRUE), vars_new)
+    if (tied) qn <- expand_pointwise(qn, map)
     if (!identical(names(qo), names(qn))) {
       fail(tag, "generated_quantities", "output names or order differ")
       next
@@ -334,16 +379,21 @@ for (s in used_stems) {
 }
 
 for (case in cases) {
-  for (flag in c(1L, 0L)) {
-    t0 <- Sys.time()
-    tag <- paste0(case$id, ":", flag_name(flag))
-    run_case(compiled[[case$stem]], case, flag)
-    write_records()
-    cat(sprintf("%-55s %s (%.0f s)\n", tag,
-                if (all(vapply(records, function(r) r$case != tag || r$pass,
-                               logical(1)))) "pass" else "FAIL",
-                as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  for (tied in c(FALSE, if (has_ties(case)) TRUE)) {
+    for (flag in c(1L, 0L)) {
+      t0 <- Sys.time()
+      tag <- case_tag(case, flag, tied)
+      run_case(compiled[[case$stem]], case, flag, tied)
+      write_records()
+      cat(sprintf("%-62s %s (%.0f s)\n", tag,
+                  if (all(vapply(records, function(r) r$case != tag || r$pass,
+                                 logical(1)))) "pass" else "FAIL",
+                  as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+    }
   }
+}
+if (!any(vapply(cases, has_ties, logical(1))) && is.null(only)) {
+  stop("No case has tied comparator rows, so tie aggregation went untested.")
 }
 write_records()
 parity <- do.call(rbind, records)
@@ -378,6 +428,13 @@ if (do_mutations) {
       hit <- grep("if (!reuse_arm_eta)", x, fixed = TRUE)
       if (length(hit) != 2L) stop("Cannot locate the per-row predictor.")
       x <- x[-c(hit, hit + 1L)]
+    } else if (kind == "M9_multiplicity_ignored") {
+      x <- sub("target += dot_product(to_vector(agd_count), agd_ll);",
+               "target += sum(agd_ll);", x, fixed = TRUE)
+    } else if (kind == "M10_pointwise_weighted") {
+      x[tail_idx] <- sub("log_lik_agd[j] = log_sum_exp(ll) - log(n_int);",
+                         "log_lik_agd[j] = agd_count[j] * (log_sum_exp(ll) - log(n_int));",
+                         x[tail_idx], fixed = TRUE)
     } else {
       stop("Unknown mutation ", kind)
     }
@@ -398,25 +455,48 @@ if (do_mutations) {
   stem <- "mlumr_survival_spfa"
   single <- pick("^weibull_spfa_base$")
   multi <- pick("^weibull_spfa_base_multiarm_defensive$")
+  with_ties <- pick("^weibull_spfa_tied$")
   src <- readLines(file.path(candidate_dir, candidate_file(stem)),
                    warn = FALSE)
   base_mod <- compiled[[stem]]$old
 
   # A mutant may also throw rather than return a wrong value; that is a failure
   # of the case, not of the gate.
-  run_mutant <- function(pair, case, flag, tag) {
-    tryCatch(run_case(pair, case, flag, tag = tag),
+  run_mutant <- function(pair, case, flag, tag, tied = FALSE, map = case$map) {
+    tryCatch(run_case(pair, case, flag, tied = tied, tag = tag, map = map),
              error = function(e) fail(tag, "log_prob", conditionMessage(e)))
   }
   for (kind in c("M1_arm_one_everywhere", "M2_gq_wrong_grid_point",
-                 "M3_gq_reversed_rows", "M8_no_reuse_skips_predictor")) {
+                 "M3_gq_reversed_rows", "M8_no_reuse_skips_predictor",
+                 "M9_multiplicity_ignored", "M10_pointwise_weighted")) {
     mdir <- file.path(exe_dir, "mutants", kind)
     dir.create(mdir, recursive = TRUE, showWarnings = FALSE)
     mfile <- file.path(mdir, candidate_file(stem))
     writeLines(mutate_source(src, kind), mfile)
     mutant <- compile_model(mfile, production_dir, mdir)
-    pair <- list(old = base_mod, new = mutant)
-    if (kind == "M1_arm_one_everywhere") {
+    pair <- list(old = base_mod, new = mutant, mutant = kind)
+    if (kind %in% c("M9_multiplicity_ignored", "M10_pointwise_weighted")) {
+      # Both are invisible while every multiplicity is 1.
+      run_mutant(pair, with_ties, 1L, tag = paste0(kind, ":unit"))
+      o <- outcome(paste0(kind, ":unit"))
+      note_mutation(kind, with_ties$id, "passes with every multiplicity 1",
+                    paste(names(o)[!o], collapse = ","), all(o))
+      run_mutant(pair, with_ties, 1L, tag = paste0(kind, ":tied"), tied = TRUE)
+      o <- outcome(paste0(kind, ":tied"))
+      if (kind == "M9_multiplicity_ignored") {
+        note_mutation(kind, with_ties$id,
+                      "fails log_prob and gradient on collapsed rows; pointwise passes",
+                      paste(names(o)[!o], collapse = ","),
+                      !o[["log_prob"]] && !o[["gradient"]] &&
+                        o[["pointwise_log_lik"]])
+      } else {
+        note_mutation(kind, with_ties$id,
+                      "log_prob and gradient pass on collapsed rows; pointwise fails",
+                      paste(names(o)[!o], collapse = ","),
+                      o[["log_prob"]] && o[["gradient"]] &&
+                        !o[["pointwise_log_lik"]])
+      }
+    } else if (kind == "M1_arm_one_everywhere") {
       run_mutant(pair, single, 1L, tag = paste0(kind, ":single_arm"))
       o <- outcome(paste0(kind, ":single_arm"))
       note_mutation(kind, single$id, "passes on one arm (the lookup is then correct)",
@@ -458,31 +538,48 @@ if (do_mutations) {
   note_mutation("M6_nonfinite_both_sides", "", "fails", r6$reason, !r6$pass)
   r7 <- near(c(a = 1, b = NaN), c(a = 1, b = NaN))
   note_mutation("M7_nan_both_sides", "", "fails", r7$reason, !r7$pass)
+  # A row map with the right histogram that sends two rows to each other's
+  # retained row: the model is right and the expansion is wrong.
+  swapped <- with_ties$map
+  rows <- c(1L, which(swapped != swapped[1L])[1L])
+  swapped[rows] <- swapped[rev(rows)]
+  run_mutant(compiled[[stem]], with_ties, 1L, tag = "M11_wrong_row_map",
+             tied = TRUE, map = swapped)
+  o <- outcome("M11_wrong_row_map")
+  note_mutation("M11_wrong_row_map", with_ties$id,
+                "log_prob and gradient pass; pointwise fails",
+                paste(names(o)[!o], collapse = ","),
+                o[["log_prob"]] && o[["gradient"]] && !o[["pointwise_log_lik"]])
 
   mut <- do.call(rbind, mutations)
   write.csv(mut, file.path(out, "mutations.csv"), row.names = FALSE)
   print(mut[, c("mutation", "expectation", "observed", "pass")], row.names = FALSE)
   # Mutant rows are not parity evidence; keep them in parity.csv for the
   # record but judge the parity verdict on the real cases only.
-  parity_failed <- any(!parity$pass[!grepl("^M[0-9]_", parity$case)])
+  parity_failed <- any(!parity$pass[!grepl("^M[0-9]+_", parity$case)])
   write_records()
 }
 
 # ---- verdict -----------------------------------------------------------------
 
-real <- parity[!grepl("^M[0-9]_", parity$case), ]
+real <- parity[!grepl("^M[0-9]+_", parity$case), ]
 cat(sprintf("\n%d cases, %d comparisons, %d failed; max abs error %.3g, max scaled error %.3g\n",
             length(cases), nrow(real), sum(!real$pass),
             max(real$max_abs_err, na.rm = TRUE),
             max(real$max_scaled_err, na.rm = TRUE)))
 # Per setting, because the two answer different questions: with the reuse the
 # summation order differs from the frozen model, without it nothing should.
+is_tied <- grepl(":tied:", real$case, fixed = TRUE)
 by_flag <- vapply(c("reuse", "no_reuse"), function(f) {
-  r <- real[endsWith(real$case, paste0(":", f)), ]
+  r <- real[endsWith(real$case, paste0(":", f)) & !is_tied, ]
   max(r$max_abs_err, na.rm = TRUE)
 }, numeric(1))
-cat(sprintf("Max abs error with reuse %.3g, without reuse %.3g\n",
+cat(sprintf("Every row sent: max abs error with reuse %.3g, without reuse %.3g\n",
             by_flag[["reuse"]], by_flag[["no_reuse"]]))
+tied_rows <- real[is_tied, ]
+n_tied <- length(unique(tied_rows$case))
+tied_err <- if (nrow(tied_rows)) max(tied_rows$max_abs_err, na.rm = TRUE) else NA
+cat(sprintf("Collapsed rows: %d runs, max abs error %.3g\n", n_tied, tied_err))
 mutations_failed <- length(mutations) && !all(vapply(mutations, `[[`, logical(1), "pass"))
 if (parity_failed || mutations_failed) {
   stop("Parity gate failed; see ", file.path(out, "parity.csv"))
@@ -498,8 +595,12 @@ writeLines(c(
         "constrained parameters exact"),
   sprintf("Max absolute error %.3g, max scaled error %.3g",
           max(real$max_abs_err, na.rm = TRUE), max(real$max_scaled_err, na.rm = TRUE)),
-  sprintf("Max absolute error with reuse_arm_eta = 1: %.3g; with 0: %.3g",
+  sprintf("Every row sent, max absolute error with reuse_arm_eta = 1: %.3g; with 0: %.3g",
           by_flag[["reuse"]], by_flag[["no_reuse"]]),
+  sprintf("Collapsed comparator rows: %d runs, max absolute error %.3g",
+          n_tied, tied_err),
+  paste("With every multiplicity 1 and reuse_arm_eta = 0 the log density and",
+        "gradient equal the frozen model's exactly"),
   if (length(mutations)) sprintf("Mutation controls: %d of %d behaved as expected",
                                  sum(vapply(mutations, `[[`, logical(1), "pass")),
                                  length(mutations)),

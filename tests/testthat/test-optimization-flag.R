@@ -1,9 +1,10 @@
-# `optimization` reaches the survival models as the data flag `reuse_arm_eta`,
-# travels with the fit, and is replayed by prior_sensitivity(). The numerical
+# `optimization` reaches the survival models as the data flag `reuse_arm_eta`
+# (and as aggregated comparator rows, tested in test-tieagg-fit.R), travels
+# with the fit, and is replayed by prior_sensitivity(). The numerical
 # equivalence of the two settings is tested natively by
-# tests/parity/armfast-parity-gate.R, which runs every case under both.
+# tests/parity/reuse-parity-gate.R, which runs every case under both.
 # Because the settings are equivalent by design, no test of values here can
-# show that a program reads the flag; tests/repo/test-survival-armfast-contract.R
+# show that a program reads the flag; tests/repo/test-survival-reuse-contract.R
 # does, by resolving each program's flag branches and comparing the result with
 # the frozen baseline and with the baseline plus the reuse.
 
@@ -30,13 +31,31 @@ test_that("survival fits pass the flag the argument sets", {
   for (distribution in c("weibull", "mspline")) {
     on <- .captured_stan_data(dat, distribution = distribution)
     off <- .captured_stan_data(dat, distribution = distribution,
-                               optimization = FALSE)
+                               optimization = "none")
     expect_identical(on$reuse_arm_eta, 1L, info = distribution)
     expect_identical(off$reuse_arm_eta, 0L, info = distribution)
-    # Nothing else in the Stan data depends on the setting.
+    # These data hold no ties, so nothing else depends on the setting.
     on$reuse_arm_eta <- off$reuse_arm_eta <- NULL
     expect_identical(on, off, info = distribution)
+    flag <- function(optimization) {
+      .captured_stan_data(dat, distribution = distribution,
+                          optimization = optimization)$reuse_arm_eta
+    }
+    expect_identical(flag("reuse"), 1L, info = distribution)
+    expect_identical(flag("tieagg"), 0L, info = distribution)
+    # A logical keeps its 0.2.1 meaning.
+    expect_identical(flag(TRUE), 1L, info = distribution)
+    expect_identical(flag(FALSE), 0L, info = distribution)
   }
+})
+
+test_that("a logical is read as in 0.2.1", {
+  expect_identical(.resolve_optimization(TRUE), "reuse")
+  expect_identical(.resolve_optimization(FALSE), "none")
+  for (value in c("all", "reuse", "tieagg", "none")) {
+    expect_identical(.resolve_optimization(value), value)
+  }
+  expect_identical(formals(mlumr)$optimization, "all")
 })
 
 test_that("other families get no flag", {
@@ -54,11 +73,13 @@ test_that("other families get no flag", {
   expect_false("reuse_arm_eta" %in% names(sd))
 })
 
-test_that("optimization must be one logical value", {
+test_that("optimization must be one of its four values or a logical", {
   dat <- sim_survival_data(n_ipd = 40, n_agd = 50, n_int = 8)
-  for (bad in list(NA, "yes", c(TRUE, FALSE), 1)) {
+  for (bad in list(NA, "yes", c(TRUE, FALSE), 1, NULL, NA_character_,
+                   c("all", "none"), "ALL")) {
     expect_error(mlumr(dat, optimization = bad, seed = 2026, verbose = FALSE),
-                 "`optimization` must be TRUE or FALSE.", fixed = TRUE)
+                 "`optimization` must be one of \"all\", \"reuse\"",
+                 fixed = TRUE)
   }
 })
 
@@ -81,10 +102,19 @@ test_that("prior_sensitivity() replays the setting, and older fits the old compu
     mlumr:::.prior_sensitivity_args(mk(controls), prior_normal(0, 1),
                                     FALSE)$optimization
   }
-  expect_false(replay(list(center = TRUE, qr = FALSE, optimization = FALSE)))
-  expect_true(replay(list(center = TRUE, qr = FALSE, optimization = TRUE)))
-  # A fit made before the argument existed used the computation without reuse.
-  expect_false(replay(list(center = TRUE, qr = FALSE)))
+  for (value in c("all", "reuse", "tieagg", "none")) {
+    expect_identical(
+      replay(list(center = TRUE, qr = FALSE, optimization = value)), value)
+  }
+  # A 0.2.1 fit records a logical: reuse alone, or nothing.
+  expect_identical(
+    replay(list(center = TRUE, qr = FALSE, optimization = TRUE)), "reuse")
+  expect_identical(
+    replay(list(center = TRUE, qr = FALSE, optimization = FALSE)), "none")
+  # A fit made before the argument existed used no optimization.
+  expect_identical(replay(list(center = TRUE, qr = FALSE)), "none")
+  expect_error(prior_sensitivity(mk(list()), optimization = "all"),
+               "cannot override", fixed = TRUE)
 })
 
 # The package's own compiled models (the rstan path every CRAN user takes): one
@@ -101,10 +131,10 @@ test_that("both settings give one log density through the package's models", {
           iter = 40, warmup = 20, engine = "rstan", verbose = FALSE,
           optimization = optimization))
       }
-      on <- fit_with(TRUE)
-      off <- fit_with(FALSE)
-      expect_true(on$model_controls$optimization, info = info)
-      expect_false(off$model_controls$optimization, info = info)
+      on <- fit_with("reuse")
+      off <- fit_with("none")
+      expect_identical(on$model_controls$optimization, "reuse", info = info)
+      expect_identical(off$model_controls$optimization, "none", info = info)
       np <- rstan::get_num_upars(on$stanfit)
       u <- withr::with_seed(2026, matrix(stats::rnorm(3 * np, sd = 0.3), 3))
       for (k in seq_len(nrow(u))) {
@@ -123,11 +153,14 @@ test_that("CmdStan reads the flag under both settings", {
   skip_on_cran()
   skip_if_not(cmdstan_is_usable(), "CmdStan is not usable")
   dat <- sim_survival_data(n_ipd = 60, n_agd = 80, n_int = 16)
-  fits <- lapply(c(TRUE, FALSE), function(optimization) {
+  fits <- lapply(c("reuse", "none"), function(optimization) {
     suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 200, warmup = 100, engine = "cmdstanr",
       verbose = FALSE, optimization = optimization))
   })
+  # The data file CmdStan read carries the flag each setting dispatches.
+  sent <- vapply(fits, cmdstan_data_int, integer(1), name = "reuse_arm_eta")
+  expect_identical(sent, c(1L, 0L))
   means <- vapply(fits, function(f) {
     f$summary$mean[f$summary$variable == "rmst_diff_comparator"]
   }, numeric(1))

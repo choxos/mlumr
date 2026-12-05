@@ -1,14 +1,22 @@
 # Source contract for the four survival models: each production model in
 # inst/stan is the frozen pre-reuse model in
-# tests/parity/survival-baseline-6a366a0/ with one change, the comparator linear
-# predictor computed once per arm before the pseudo-individual loop and reused
-# inside it, in the likelihood and in the generated quantities. Since the data
-# flag `reuse_arm_eta` (mlumr(optimization =)) selects between the two, the
-# contract is checked for each setting: resolving the flag to 0 on the
-# production text must give back the frozen text, and resolving it to 1 must
-# give the frozen text plus the reuse, token for token, ignoring comments and
-# whitespace. Pure R, no Stan compilation; the numerical parity gate is
-# tests/parity/armfast-parity-gate.R.
+# tests/parity/survival-baseline-6a366a0/ with two changes.
+#
+# The comparator linear predictor is computed once per arm before the
+# pseudo-individual loop and reused inside it, in the likelihood and in the
+# generated quantities. The data flag `reuse_arm_eta` (mlumr(optimization =))
+# selects between the two, so the contract is checked for each setting:
+# resolving the flag to 0 on the production text must give back the frozen
+# text, and resolving it to 1 must give the frozen text plus the reuse.
+#
+# Each comparator row carries a multiplicity, `agd_count`
+# (tie aggregation), applied once, in the joint target, and only when
+# some multiplicity exceeds 1. Resolving that branch for unit multiplicities
+# must give back the text without multiplicities, which is what the two
+# checks above then compare.
+#
+# Token for token, ignoring comments and whitespace. Pure R, no Stan
+# compilation; the numerical parity gate is tests/parity/reuse-parity-gate.R.
 #
 # Missing inputs fail rather than skip: a skipped contract would let CI pass
 # with no contract checked.
@@ -23,7 +31,9 @@
 # Executable text: comments removed, whitespace normalized, no spaces next to
 # punctuation, so that a line break inside an argument list does not count.
 .executable_text <- function(path) {
-  x <- paste(readLines(path, warn = FALSE), collapse = "\n")
+  .normalize(paste(readLines(path, warn = FALSE), collapse = "\n"))
+}
+.normalize <- function(x) {
   x <- gsub("/\\*.*?\\*/", " ", x, perl = TRUE)
   x <- gsub("//[^\n]*", " ", x, perl = TRUE)
   x <- gsub("\\s+", " ", x, perl = TRUE)
@@ -76,6 +86,27 @@
        text, fixed = TRUE)
 }
 
+# The multiplicity layer, as written and as it executes in each case.
+.count_data <- .normalize("array[n_agd] int<lower=1> agd_count;")
+.count_flag <- .normalize("int tied_agd = (max(agd_count) > 1) ? 1 : 0;")
+.plain_target <- .normalize("target += sum(agd_ll);")
+.weighted_target <- .normalize(
+  "target += dot_product(to_vector(agd_count), agd_ll);")
+.count_branch <- paste0("if(tied_agd)", .weighted_target, "else ",
+                        .plain_target)
+
+# The text the model executes when every multiplicity is 1, with the
+# declarations that only the weighted branch reads removed.
+.resolve_untied <- function(text, info) {
+  text <- .swap(text, .count_data, "", 1, info)
+  text <- .swap(text, .count_flag, "", 1, info)
+  .swap(text, .count_branch, .plain_target, 1, info)
+}
+
+.count_of <- function(text, needle) {
+  lengths(regmatches(text, gregexpr(needle, text, fixed = TRUE)))
+}
+
 .git_blob <- function(path) {
   system2("git", c("hash-object", shQuote(path)), stdout = TRUE)
 }
@@ -104,8 +135,8 @@ test_that("with the flag off each production model is the frozen baseline", {
     cand <- file.path(.production_dir, paste0(s, ".stan"))
     expect_true(file.exists(base), info = s)
     expect_true(file.exists(cand), info = s)
-    expect_identical(.resolve_off(.executable_text(cand), s),
-                     .executable_text(base), info = s)
+    untied <- .resolve_untied(.executable_text(cand), s)
+    expect_identical(.resolve_off(untied, s), .executable_text(base), info = s)
   }
 })
 
@@ -113,7 +144,7 @@ test_that("with the flag on each production model is the baseline plus the reuse
   for (s in .stems) {
     base <- file.path(.baseline_dir, paste0(s, ".stan"))
     cand <- file.path(.production_dir, paste0(s, ".stan"))
-    on <- .resolve_on(.executable_text(cand), s)
+    on <- .resolve_on(.resolve_untied(.executable_text(cand), s), s)
     expect_identical(.undo_reuse(on), .executable_text(base), info = s)
     # The reuse is present in both places it belongs: the model block and the
     # generated quantities. Nothing else is cached.
@@ -122,6 +153,27 @@ test_that("with the flag on each production model is the baseline plus the reuse
                    fixed = TRUE))), 2L, info = s)
     expect_false(grepl("exp(eta_agd_arm", on, fixed = TRUE), info = s)
     expect_false(grepl("surv_ll_status_pre", on, fixed = TRUE), info = s)
+  }
+})
+
+test_that("the multiplicity is applied once, in the joint target only", {
+  for (s in .stems) {
+    text <- .executable_text(file.path(.production_dir, paste0(s, ".stan")))
+    # Declared, summarized into the branch flag, and used in the weighted sum.
+    expect_identical(.count_of(text, "agd_count"), 3L, info = s)
+    expect_identical(.count_of(text, "tied_agd"), 2L, info = s)
+    expect_identical(.count_of(text, .weighted_target), 1L, info = s)
+    expect_identical(.count_of(text, .plain_target), 1L, info = s)
+    # The pointwise value per retained row is unweighted: the generated
+    # quantities never read the multiplicity.
+    gq <- sub("^.*generated quantities\\{", "", text)
+    expect_false(identical(gq, text), info = s)
+    expect_identical(.count_of(gq, "agd_count"), 0L, info = s)
+    expect_identical(.count_of(gq, "tied_agd"), 0L, info = s)
+    expect_identical(
+      .count_of(gq, "log_lik_agd[j]=log_sum_exp(ll)-log(n_int);"), 1L,
+      info = s)
+    expect_identical(.count_of(text, "vector[n_agd]log_lik_agd;"), 1L, info = s)
   }
 })
 

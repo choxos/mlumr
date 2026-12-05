@@ -1,12 +1,16 @@
-# Benchmark results: v0.2.1 armfast against the frozen baseline
+# Benchmark results: v0.2.1 reuse against the frozen baseline
 
 These measurements were taken before promotion, with the prototype's benchmark
 scripts, which are not part of this tree. The candidate models benchmarked
 always reused the predictor; the survival models now in `inst/stan` add the
 `reuse_arm_eta` data flag that `mlumr(optimization = )` sets, and with the flag
 on they compute what the candidate computed. The baseline was
-pinned at `4e650fd`; it differs from `survival-baseline-6a366a0/` only by two
-include helpers that no model calls. Ratios below are baseline time over
+pinned at `4e650fd`. At the time it differed from `survival-baseline-6a366a0/`
+only by two include helpers that no model calls. The frozen baseline has since
+received the 0.2.1 gradient corrections (#130): a guard against an overflowing
+cumulative hazard, which the M-spline likelihood calls, and a continued
+fraction for the gamma distribution that runs until its derivative converges.
+The measurements below predate those corrections. Ratios below are baseline time over
 candidate time, so a ratio of 1.27 means the candidate takes 21 percent less
 time (1 - 1/1.27).
 

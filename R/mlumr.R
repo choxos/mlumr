@@ -165,26 +165,48 @@
 #'   the combined design matrix, which decorrelates its columns for HMC. The
 #'   priors still apply to the original coefficients. Useful with many
 #'   correlated or ill-scaled covariates.
-#' @param optimization Logical (default `TRUE`). Whether to apply mlumr's
-#'   computational optimizations, which change how the log density is
-#'   evaluated but not the model or its posterior. This is unrelated to Stan's
-#'   optimizer ([rstan::optimizing()]); the model is always sampled. It
-#'   currently affects `family = "survival"` only: with `TRUE`, each comparator
-#'   arm's linear predictor at the integration points is computed once per
-#'   evaluation of the log density and reused for every pseudo-individual in
-#'   the arm, instead of being recomputed for each of them. The two settings
-#'   build different automatic-differentiation graphs, so floating-point sums
-#'   are accumulated in a different order and the gradient can differ in its
-#'   last digits; under one seed the draws can therefore separate, often
-#'   already during warmup, while agreeing in distribution. `FALSE` repeats the
-#'   order of computation of releases before 0.2.1, for benchmarking. It
-#'   reproduces an earlier fit (which also requires the same Stan version,
-#'   compiler, and seed) for the Weibull, exponential, Gompertz, log-normal,
-#'   log-logistic and M-spline baselines away from overflowing cumulative
-#'   hazards; 0.2.1 changed the gamma and generalized gamma computations to
-#'   correct their gradients. Ignored for the other families. See
+#' @param optimization Which of mlumr's computational optimizations to apply:
+#'   `"all"` (default), `"reuse"`, `"tieagg"` or `"none"`. They change how
+#'   the log density is evaluated but not the model or its posterior. This is
+#'   unrelated to Stan's optimizer ([rstan::optimizing()]); the model is always
+#'   sampled. The optimizations currently affect `family = "survival"` only,
+#'   and the argument is ignored for the other families.
+#'
+#'   * `"reuse"`: each comparator arm's linear predictor at the integration
+#'     points is computed once per evaluation of the log density and reused
+#'     for every pseudo-individual in the arm, instead of being recomputed for
+#'     each of them.
+#'   * `"tieagg"`: tied comparator pseudo-individuals are aggregated.
+#'     Reconstructed pseudo-individuals with the same arm, status and times
+#'     (event or censoring time, interval lower bound and delayed-entry time)
+#'     have identical likelihood terms, so one row is kept for each such group
+#'     and its term is multiplied by the number of pseudo-individuals it
+#'     stands for. An evaluation of the log density costs less when the
+#'     comparator data hold many ties, for example times recorded in whole
+#'     days or months. Data without ties are sent unchanged. LOO, WAIC and DIC
+#'     still use one term per pseudo-individual: [calculate_loo()],
+#'     [calculate_waic()] and [calculate_dic()] expand the fitted rows. The
+#'     `log_lik_agd` columns in the returned `draws` and `stanfit` hold one
+#'     unweighted term per retained row, not per pseudo-individual, so pass
+#'     the fit to those functions rather than these columns to [loo::loo()].
+#'   * `"all"` applies both, and `"none"` neither.
+#'
+#'   The settings accumulate floating-point sums in different orders, so the
+#'   log density and its gradient can differ in their last digits; under one
+#'   seed the draws can therefore separate, often from the first saved draw,
+#'   while agreeing in distribution. `"reuse"` is the computation of the 0.2.1
+#'   default. `"all"` gives the same computation when the comparator data hold
+#'   no ties, and so does `"tieagg"` for `"none"`. `"none"` repeats the order
+#'   of computation of releases before 0.2.1, for benchmarking. It reproduces
+#'   an earlier fit (which also requires the same Stan version, compiler, and
+#'   seed) for the Weibull, exponential, Gompertz, log-normal, log-logistic and
+#'   M-spline baselines away from overflowing cumulative hazards; 0.2.1 changed
+#'   the gamma and generalized gamma computations to correct their gradients.
+#'
+#'   `TRUE` and `FALSE` are accepted with the meaning they had in 0.2.1, where
+#'   the argument was logical: `"reuse"` and `"none"`. See
 #'   `vignette("survival-optimization", package = "mlumr")` for a simulation
-#'   study of the computation time saved.
+#'   study of the computation time `"reuse"` saves.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)
 #' @param warmup Number of warmup iterations (default 1000)
@@ -278,7 +300,7 @@ mlumr <- function(data,
                   verbose = TRUE,
                   prior_beta_comparator = NULL,
                   prior_aux2 = NULL,
-                  optimization = TRUE,
+                  optimization = "all",
                   ...) {
 
   model <- match.arg(model)
@@ -286,7 +308,9 @@ mlumr <- function(data,
   .validate_flag(verbose, "verbose")
   .validate_flag(center, "center")
   .validate_flag(qr, "qr")
-  .validate_flag(optimization, "optimization")
+  optimization <- .resolve_optimization(optimization)
+  reuse_arm_eta <- optimization %in% c("all", "reuse")
+  aggregate_ties <- optimization %in% c("all", "tieagg")
   .validate_mlumr_sampling_args(
     chains = chains,
     iter = iter,
@@ -555,7 +579,7 @@ mlumr <- function(data,
     model = model,
     center = center,
     qr = qr,
-    optimization = optimization
+    optimization = reuse_arm_eta
   )
   stan_data <- prepared$stan_data
   # Judged on the design the model fits, before any backend is chosen.
@@ -576,11 +600,36 @@ mlumr <- function(data,
   .mlumr_log_fit_start(model_name, family, link_info$link, stan_data,
                        engine, seed_info, verbose)
 
+  # Tied comparator rows are merged last, so centering, the QR design and
+  # every guard above saw each pseudo-individual. Both settings add
+  # `agd_count`. The fit keeps the list with its map back to the original
+  # rows; the sampler gets a copy without attributes, which cmdstanr's JSON
+  # writer refuses.
+  sampler_data <- stan_data
+  if (family == "survival") {
+    stan_data <- .tieagg_prepare_survival(stan_data, collapse = aggregate_ties)
+    sampler_data <- stan_data
+    attributes(sampler_data) <- attributes(stan_data)["names"]
+    # One retained row: rstan reads a length-one vector as a scalar and
+    # refuses it for a declared array, so give each per-row field its dim.
+    if (sampler_data$n_agd == 1L) {
+      per_row <- c("agd_time", "agd_start_time", "agd_delay_time",
+                   "agd_status", "agd_arm", "agd_count")
+      sampler_data[per_row] <- lapply(sampler_data[per_row], as.array)
+    }
+    n_pseudo <- sum(stan_data$agd_count)
+    if (stan_data$n_agd < n_pseudo) {
+      msg <- sprintf("  Tie aggregation: %d comparator pseudo-individuals in %d rows",
+                     n_pseudo, stan_data$n_agd)
+      mlumr_message(msg, verbose = verbose)
+    }
+  }
+
   # Fit model
   result <- .mlumr_fit_backend(
     engine = engine,
     model_name = model_name,
-    stan_data = stan_data,
+    stan_data = sampler_data,
     chains = chains,
     iter = iter,
     warmup = warmup,

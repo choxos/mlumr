@@ -2,21 +2,30 @@
 # Simulation study behind the article "Survival fits with and without optimization"
 # (vignettes/survival-optimization).
 #
-# It measures what `mlumr(optimization = TRUE)` saves. In the four survival
-# models the comparator likelihood of pseudo-individual j in arm a integrates
-# over the arm's n_int integration points, with the linear predictor
-# eta = Xq_int[a] * beta_tilde. Without the shortcut (`optimization = FALSE`,
-# and every release before 0.2.1) eta is recomputed for every
-# pseudo-individual; with it, once per arm and parameter evaluation. Both
-# settings run in ONE executable, selected by the data flag `reuse_arm_eta`.
+# It measures what the two optimizations selected by `mlumr(optimization = )`
+# save. In the four survival models the comparator likelihood of
+# pseudo-individual j in arm a integrates over the arm's n_int integration
+# points, with the linear predictor eta = Xq_int[a] * beta_tilde.
+#
+#   Predictor reuse ("reuse"). Without it (and in every release before
+#   0.2.1) eta is recomputed for every pseudo-individual; with it, once per
+#   arm and parameter evaluation. Both run in ONE executable, selected by the
+#   data flag `reuse_arm_eta`.
+#
+#   Tie aggregation ("tieagg"). Pseudo-individuals with the same arm, status
+#   and times have identical likelihood terms. mlumr() then sends one row for
+#   each such group with its multiplicity `agd_count`, and the model weights
+#   the row's term by it.
 #
 # AIMS
-#   A1. The time saved per evaluation of the log density and its gradient, the
-#       unit of work the sampler repeats, and how it depends on the fitted
-#       distribution, the model, the number of comparator pseudo-individuals
-#       (n_agd), integration points (n_int) and covariates (n_cov).
+#   A1. The time each optimization saves, alone and together, per evaluation
+#       of the log density and its gradient, the unit of work the sampler
+#       repeats, and how it depends on the fitted distribution, the model, the
+#       number of comparator pseudo-individuals (n_agd), integration points
+#       (n_int), covariates (n_cov) and the resolution at which the comparator
+#       times were recorded, which decides how many of them are tied.
 #   A2. How much of that reaches a complete mlumr() fit.
-#   A3. That both settings compute the same thing (the parity gate in
+#   A3. That every setting computes the same thing (the parity gate in
 #       tests/parity is the proof; here the agreement is recorded at every
 #       point timed and every fit, as a check on the runs themselves).
 #
@@ -33,44 +42,63 @@
 # computation this is the same as a digitized Kaplan-Meier curve. Integration
 # points come from add_integration() with its default Gaussian copula.
 #
+# The comparator times are recorded at one of three resolutions (`resolution`):
+# "exact" (as simulated, tied only at the administrative censoring time),
+# "day" and "month" (rounded up to the next whole day or month). The people
+# are the same at every resolution; only the recorded comparator times differ.
+# The index times are never rounded: tie aggregation acts on comparator rows.
+#
 # The fitted model is not the generating one: the timing depends on the code
-# path of the FITTED distribution, and on the data only through the mix of
-# event and censoring statuses, which is held fixed here.
+# path of the FITTED distribution, and on the data only through the number of
+# rows, the tied rows among them and the mix of event and censoring statuses.
+# The mix is not controlled: it varies between data sets as the simulation
+# gives it, and the number of comparator events is recorded with every unit.
 #
 # METHODS compared (`arm`):
-#   reuse      the 0.2.1 models, reuse_arm_eta = 1 (optimization = TRUE)
-#   no_reuse   the 0.2.1 models, reuse_arm_eta = 0 (optimization = FALSE)
+#   all        both optimizations, mlumr()'s default (reuse_arm_eta = 1, tied
+#              rows aggregated)
+#   reuse      predictor reuse alone, the default of 0.2.1 (reuse_arm_eta = 1,
+#              every row)
+#   tieagg     tie aggregation alone (reuse_arm_eta = 0, tied rows aggregated)
+#   none       neither (reuse_arm_eta = 0, every row)
 #   v0.2.0     the frozen 0.2.0 models in tests/parity/survival-baseline-6a366a0
-#              (Level A only), so the article can compare with the release
-#              users ran before, not only with the switch turned off.
+#              on every row (Level A only), so the article can compare with the
+#              release before either optimization, not only with both turned off.
 #
 # LEVEL A, fixed-point timing. Each workload is a fitted distribution, model,
-# n_agd, n_int and n_cov; each has N_DATASETS data sets. The cost of one
-# evaluation is measured INSIDE the CmdStan executable the sampler uses, with
-# CmdStan's `log_prob` method, which evaluates the log density and its
-# gradient at every row of a file of unconstrained parameter values. A run
-# with N rows minus a run with N_POINTS rows, divided by N - N_POINTS, is the
-# cost of one evaluation with process start, data input and model construction
-# removed. The time is the CPU time of the CmdStan process (user plus system),
-# which other work on the machine slows but does not inflate the way it
-# inflates elapsed time; elapsed time is recorded as well. The points are
-# N_POINTS draws from CmdStan's Laplace approximation at the posterior mode of
-# the data set, so they lie where the sampler spends its time; when the mode
-# cannot be found the points are the origin and small perturbations of it,
-# and the row says so. Every block times every arm once; the arms of one
-# block are a paired comparison. The N_BLOCKS blocks use each of the six
-# orders of the three arms N_BLOCKS / 6 times, in a random sequence, so every
-# arm occupies every position equally often.
+# n_agd, n_int, n_cov and resolution; each has N_DATASETS data sets. Every
+# size is timed with exact times; the sizes with TIED_N_COV covariates are
+# timed at the two rounded resolutions as well. The cost of one evaluation is
+# measured INSIDE the CmdStan executable the sampler uses, with CmdStan's
+# `log_prob` method, which evaluates the log density and its gradient at every
+# row of a file of unconstrained parameter values. A run with N rows minus a
+# run with N_POINTS rows, divided by N - N_POINTS, is the cost of one
+# evaluation with process start, data input and model construction removed.
+# The time is the CPU time of the CmdStan process (user plus system), which
+# other work on the machine slows but does not inflate the way it inflates
+# elapsed time; elapsed time is recorded as well. The points are N_POINTS
+# draws from CmdStan's Laplace approximation at the posterior mode of the data
+# set, so they lie where the sampler spends its time; when the mode cannot be
+# found the points are the origin and small perturbations of it, and the row
+# says so. Every block times every arm once, each long run directly after its
+# own short run; the arms of one block are a paired comparison. The N_BLOCKS
+# blocks are the rows of a Williams design in a random sequence, so every arm
+# occupies every position equally often and follows every other arm equally
+# often.
 #
-# LEVEL B, complete fits. A few scenarios, each fitted with optimization TRUE
-# and FALSE on the same data and the same seed (so the same initial values),
-# through mlumr(engine = "cmdstanr") with its default sampler settings and the
-# four chains run in parallel. The order of the two fits alternates between
-# data sets. Recorded per chain: warmup and sampling seconds, leapfrog steps
-# in sampling, divergences, saturated trees, E-BFMI; per fit: the elapsed time
-# of the mlumr() call, bulk and tail ESS of rmst_diff_comparator, max R-hat;
-# per pair: the first sampling iteration at which the two fits' parameter
-# draws differ in each chain (they are written with 18 significant digits).
+# LEVEL B, complete fits. A few scenarios, with exact and monthly comparator
+# times, each fitted with optimization
+# "all", "reuse" and "none" on the same data and the same seed (so the same
+# initial values), through mlumr(engine = "cmdstanr") with its default sampler
+# settings and the four chains run in parallel. The order of the three fits
+# follows a Williams design over the data sets of a scenario. The machine's
+# load is checked before every fit. Recorded per chain: warmup and sampling
+# seconds, leapfrog steps in sampling, divergences, saturated trees, E-BFMI;
+# per fit: the elapsed time of the mlumr() call, the comparator rows sent,
+# bulk and tail ESS of rmst_diff_comparator, max R-hat and the number of
+# quantities with no R-hat; per fit and chain: the first sampling iteration at
+# which its parameter draws differ from those of the "reuse" fit (they are
+# written with 18 significant digits).
 #
 # Run from the package root with the branch's mlumr INSTALLED, the machine
 # plugged in and otherwise idle:
@@ -81,8 +109,10 @@
 #   Rscript data-raw/simulate_survival_optimization.R assemble
 #
 # Every unit writes its own checkpoint, so an interrupted stage resumes where
-# it stopped. `assemble` refuses to publish unless every unit is present, then
-# writes the two results files and the manifest beside them.
+# it stopped; a stage in which a unit failed ends with an error. `assemble`
+# refuses to publish unless every unit is present, then writes the two results
+# files and the manifest beside them. Do not edit this file while a stage
+# runs: R reads it as it goes, and the checkpoints are tied to its digest.
 
 stage <- commandArgs(trailingOnly = TRUE)
 if (length(stage) != 1L ||
@@ -112,8 +142,20 @@ CELLS_FIXED <- if (stage == "pilot") file.path(PILOT_DIR, "fixed") else
   paste0(FIXED_CSV, ".cells")
 CELLS_FITS <- if (stage == "pilot") file.path(PILOT_DIR, "fits") else
   paste0(FITS_CSV, ".cells")
+md5_text <- function(x) {
+  f <- tempfile()
+  on.exit(unlink(f))
+  writeLines(x, f)
+  unname(tools::md5sum(f))
+}
+COMPILER <- tryCatch(system2("clang++", "--version", stdout = TRUE)[1],
+                     error = function(e) NA_character_)
+MAKE_LOCAL <- paste(cmdstanr::cmdstan_make_local(), collapse = "; ")
+# The frozen models' executables are cached per CmdStan version, compiler and
+# compiler flags, so one cache never mixes builds.
 EXE_DIR <- file.path(tools::R_user_dir("mlumr", "cache"), "survival-optimization",
-                     paste0("cmdstan-", cmdstanr::cmdstan_version()))
+                     paste0("cmdstan-", cmdstanr::cmdstan_version(), "-",
+                            substr(md5_text(c(COMPILER, MAKE_LOCAL)), 1, 8)))
 
 ROOT_SEED <- 2026L
 
@@ -132,6 +174,10 @@ ADMIN <- 24
 RMST_HORIZON <- 18
 PRED_TIMES <- c(6, 12, 18)
 
+# The unit, in months, to which comparator times are rounded up; 0 leaves them
+# as simulated.
+RESOLUTIONS <- c(exact = 0, day = 12 / 365.25, month = 1)
+
 cov_names <- function(k) paste0("x", seq_len(k))
 is_binary <- function(k) seq_len(k) %% 2L == 0L
 
@@ -147,10 +193,15 @@ simulate_arm <- function(n, k, mu, shift, prev) {
              status = as.integer(t_event <= t_cens), X)
 }
 
+record_time <- function(time, resolution) {
+  unit <- RESOLUTIONS[[resolution]]
+  if (unit == 0) time else pmin(ceiling(time / unit) * unit, ADMIN)
+}
+
 # One data set, before integration. The seed fixes the people; the same data
-# set is shared by every fitted distribution and model of its size, so those
-# comparisons are on common random numbers.
-make_data <- function(n_agd, n_cov, seed) {
+# set is shared by every fitted distribution, model and resolution of its
+# size, so those comparisons are on common random numbers.
+make_data <- function(n_agd, n_cov, seed, resolution = "exact") {
   set.seed(seed)
   covs <- cov_names(n_cov)
   idx <- simulate_arm(N_IPD, n_cov, MU_INDEX + LOGHR, 0, BIN_INDEX)
@@ -158,7 +209,8 @@ make_data <- function(n_agd, n_cov, seed) {
   ipd <- set_ipd(idx, "trt", covariates = covs, family = "survival",
                  time = "time", status = "status")
   cmp <- simulate_arm(n_agd, n_cov, MU_INDEX, CMP_SHIFT, BIN_CMP)
-  agd <- data.frame(trt = "B", time = cmp$time, status = cmp$status)
+  agd <- data.frame(trt = "B", time = record_time(cmp$time, resolution),
+                    status = cmp$status)
   for (j in seq_len(n_cov)) {
     x <- cmp[[covs[j]]]
     if (is_binary(n_cov)[j]) {
@@ -199,7 +251,7 @@ integrate_data <- function(dat, n_int) {
 # The Stan data a user's call would send, without sampling: mlumr() runs every
 # guard and builds the complete data list before it reaches the backend, which
 # is replaced here by a capture for the duration of the call.
-capture_stan_data <- function(dat, model, distribution) {
+capture_stan_data <- function(dat, model, distribution, optimization) {
   ns <- asNamespace("mlumr")
   real <- get(".mlumr_fit_backend", envir = ns)
   capture <- function(engine, model_name, stan_data, ...) {
@@ -218,7 +270,7 @@ capture_stan_data <- function(dat, model, distribution) {
                            rmst_horizon = RMST_HORIZON, pred_times = PRED_TIMES,
                            chains = 1, iter = 2, warmup = 1, refresh = 0,
                            seed = ROOT_SEED, verbose = FALSE,
-                           engine = "cmdstanr")),
+                           engine = "cmdstanr", optimization = optimization)),
     stan_data_capture = function(cond) cond)
   if (!inherits(res, "stan_data_capture")) {
     stop("mlumr() returned without reaching the sampler.", call. = FALSE)
@@ -253,7 +305,7 @@ stan_sources <- function() {
   setNames(unname(checkout), files)
 }
 
-# The 0.2.1 models are compiled exactly as mlumr's cmdstanr backend compiles
+# The current models are compiled exactly as mlumr's cmdstanr backend compiles
 # them, into the same cache, so Level A and Level B time one executable.
 candidate_model <- function(stem) {
   stan_file <- installed_stan(paste0(stem, ".stan"))
@@ -301,7 +353,11 @@ read_log_prob <- function(file) {
 
 # Laplace draws at the mode, on the unconstrained scale. The comparison of
 # CmdStan's own log density at each draw with the one log_prob reports there
-# checks the unconstraining: the two may differ by a constant only.
+# checks the unconstraining: the two may differ by a constant only. The mode
+# and the draws are written with full precision: at CmdStan's default of six
+# significant digits, a coefficient whose posterior SD is near 1e-5 is rounded
+# by a third of an SD, and the log density at the rounded draw then differs
+# from the one CmdStan reports by more than the check allows.
 make_points <- function(mod, data_file, stem, n_par, seed, tmp) {
   fallback <- function(why) {
     u <- withr::with_seed(seed, rbind(
@@ -312,13 +368,14 @@ make_points <- function(mod, data_file, stem, n_par, seed, tmp) {
   opt <- tryCatch(suppressWarnings(suppressMessages(mod$optimize(
     data = data_file, jacobian = TRUE, seed = seed, refresh = 0,
     iter = 10000, show_messages = FALSE, show_exceptions = FALSE,
-    output_dir = tmp))), error = function(e) NULL)
+    output_dir = tmp, sig_figs = 18))), error = function(e) NULL)
   if (is.null(opt) || !isTRUE(opt$return_codes() == 0)) {
     return(fallback("no mode"))
   }
   lap <- tryCatch(suppressWarnings(suppressMessages(mod$laplace(
     data = data_file, mode = opt, draws = N_POINTS, seed = seed, refresh = 0,
-    show_messages = FALSE, show_exceptions = FALSE, output_dir = tmp))),
+    show_messages = FALSE, show_exceptions = FALSE, output_dir = tmp,
+    sig_figs = 18))),
     error = function(e) NULL)
   if (is.null(lap)) return(fallback("no Laplace draws"))
   draws <- posterior::as_draws_matrix(lap$draws())
@@ -392,17 +449,48 @@ wait_for_idle <- function() {
   }
 }
 
-ARMS <- c("reuse", "no_reuse", "v0.2.0")
+# Williams design for n treatments: rows are sequences. Every treatment is in
+# every position equally often and directly follows every other treatment
+# equally often. For odd n it needs the mirror images as well, 2n rows.
+williams <- function(n) {
+  n <- as.integer(n)
+  first <- integer(n)
+  low <- 1L
+  high <- n - 1L
+  for (j in seq_len(n)[-1L]) {
+    if (j %% 2L == 0L) {
+      first[j] <- low
+      low <- low + 1L
+    } else {
+      first[j] <- high
+      high <- high - 1L
+    }
+  }
+  square <- t(vapply(seq_len(n) - 1L, function(i) (first + i) %% n, integer(n))) + 1L
+  if (n %% 2L == 1L) square <- rbind(square, square[, n:1L, drop = FALSE])
+  follows <- table(factor(square[, -n], seq_len(n)), factor(square[, -1L], seq_len(n)))
+  stopifnot(all(apply(square, 2L, tabulate, n) == nrow(square) / n),
+            length(unique(follows[row(follows) != col(follows)])) == 1L)
+  square
+}
+
+ARMS <- c("all", "reuse", "tieagg", "none", "v0.2.0")
+# What each arm is given: the reuse flag, and every row or the aggregated rows.
+ARM_REUSE <- c(all = 1L, reuse = 1L, tieagg = 0L, none = 0L, v0.2.0 = 1L)
+ARM_ROWS <- c(all = "tied", reuse = "full", tieagg = "tied", none = "full",
+              v0.2.0 = "full")
 N_POINTS <- 5L
 TARGET_SECONDS <- 0.5
-N_BLOCKS <- 12L
-stopifnot(N_BLOCKS %% 6L == 0L)
+BLOCK_ORDERS <- williams(length(ARMS))
+N_BLOCKS <- nrow(BLOCK_ORDERS)
 N_DATASETS <- 2L
 DISTRIBUTIONS <- c("weibull", "lognormal", "gengamma", "mspline")
 MODELS <- c("spfa", "relaxed")
 N_AGD <- c(100L, 500L, 2000L)
 N_INT <- c(16L, 64L, 256L)
 N_COV <- c(1L, 3L, 6L)
+# The sizes also timed at the rounded resolutions.
+TIED_N_COV <- 3L
 
 fixed_grid <- function() {
   sizes <- expand.grid(n_agd = N_AGD, n_int = N_INT, n_cov = N_COV,
@@ -410,34 +498,53 @@ fixed_grid <- function() {
   # A data set's seed belongs to its size and replicate, not to the fitted
   # model, so every distribution and model of one size sees the same people.
   sizes$seed <- ROOT_SEED + 10L * seq_len(nrow(sizes))
+  # One seed per size and replicate at every resolution: the same people.
+  sizes <- merge(sizes, data.frame(resolution = names(RESOLUTIONS),
+                                   stringsAsFactors = FALSE), by = NULL)
+  sizes <- sizes[sizes$resolution == "exact" | sizes$n_cov == TIED_N_COV, ]
   g <- merge(sizes, expand.grid(distribution = DISTRIBUTIONS, model = MODELS,
                                 stringsAsFactors = FALSE), by = NULL)
-  g$key <- with(g, sprintf("%s_%s_agd%04d_int%03d_cov%d_d%d", distribution,
-                           model, n_agd, n_int, n_cov, dataset))
+  g$key <- with(g, sprintf("%s_%s_agd%04d_int%03d_cov%d_%s_d%d", distribution,
+                           model, n_agd, n_int, n_cov, resolution, dataset))
   g <- g[order(g$key), ]
   rownames(g) <- NULL
   g
 }
 
 time_workload <- function(w, models, tmp) {
-  dat <- integrate_data(make_data(w$n_agd, w$n_cov, w$seed), w$n_int)
-  cap <- capture_stan_data(dat, w$model, w$distribution)
+  dat <- integrate_data(make_data(w$n_agd, w$n_cov, w$seed, w$resolution), w$n_int)
+  # Every row, and the rows mlumr() sends by default. The frozen models know
+  # no multiplicity, so they are always given every row.
+  cap <- capture_stan_data(dat, w$model, w$distribution, "reuse")
   stem <- cap$model_name
-  sd_on <- cap$stan_data
-  if (!identical(sd_on$reuse_arm_eta, 1L)) stop("Captured data lack the flag.")
-  sd_off <- sd_on
-  sd_off$reuse_arm_eta <- 0L
-  data_files <- c(reuse = file.path(tmp, "on.json"),
-                  no_reuse = file.path(tmp, "off.json"))
-  cmdstanr::write_stan_json(sd_on, data_files[["reuse"]])
-  cmdstanr::write_stan_json(sd_off, data_files[["no_reuse"]])
-  # The frozen models declare no flag; CmdStan ignores the extra entry.
-  data_files[["v0.2.0"]] <- data_files[["reuse"]]
-  exes <- c(reuse = models$candidate[[stem]]$exe_file(),
-            no_reuse = models$candidate[[stem]]$exe_file(),
-            v0.2.0 = models$baseline[[stem]]$exe_file())
+  rows <- list(full = cap$stan_data,
+               tied = capture_stan_data(dat, w$model, w$distribution,
+                                        "all")$stan_data)
+  if (!identical(rows$full$reuse_arm_eta, 1L) ||
+        !identical(rows$tied$reuse_arm_eta, 1L)) {
+    stop("Captured data lack the flag.")
+  }
+  if (!all(rows$full$agd_count == 1L) || rows$full$n_agd != w$n_agd ||
+        sum(rows$tied$agd_count) != w$n_agd) {
+    stop("Captured comparator rows do not add up in ", w$key)
+  }
+  # One data file per row set and flag, written afresh for every unit. The
+  # frozen models declare neither the flag nor the multiplicity; CmdStan
+  # ignores the extra entries.
+  data_keys <- paste0(ARM_ROWS, ARM_REUSE)
+  data_files <- setNames(file.path(tmp, paste0("data_", data_keys, ".json")), ARMS)
+  for (k in unique(data_keys)) {
+    a <- ARMS[match(k, data_keys)]
+    sd <- rows[[ARM_ROWS[[a]]]]
+    sd$reuse_arm_eta <- ARM_REUSE[[a]]
+    cmdstanr::write_stan_json(sd, data_files[[a]])
+  }
+  exes <- vapply(ARMS, function(a) {
+    models[[if (a == "v0.2.0") "baseline" else "candidate"]][[stem]]$exe_file()
+  }, character(1))
 
-  n_par <- n_unconstrained(sd_on, w$distribution)
+  sd_full <- rows$full
+  n_par <- n_unconstrained(sd_full, w$distribution)
   pts <- make_points(models$candidate[[stem]], data_files[["reuse"]], stem,
                      n_par, w$seed + 1L, tmp)
   base_file <- write_points(pts$u, N_POINTS, file.path(tmp, "p_base.json"))
@@ -455,6 +562,16 @@ time_workload <- function(w, models, tmp) {
          ncol(outs$reuse) - 1L)
   }
   gap <- function(a, b) max(abs(outs[[a]] - outs[[b]]))
+  # Every arm computes the same log density and gradient up to the order of
+  # its floating-point sums; anything larger means an arm was given the wrong
+  # data or executable, and its time would mean nothing.
+  tol <- 1e-6 * max(1, max(abs(outs$reuse)))
+  for (a in setdiff(ARMS, "reuse")) {
+    if (gap(a, "reuse") > tol) {
+      stop("Arm ", a, " disagrees with reuse by ", signif(gap(a, "reuse"), 3),
+           " in ", w$key)
+    }
+  }
   if (!is.null(pts$log_p)) {
     shift <- outs$reuse[, "lp__"] - pts$log_p
     if (stats::sd(shift) > 1e-6 * max(1, abs(pts$log_p))) {
@@ -462,8 +579,8 @@ time_workload <- function(w, models, tmp) {
     }
   }
 
-  # Rows per timed run: enough for about TARGET_SECONDS, a multiple of
-  # N_POINTS, the same for every arm.
+  # Rows per timed run: enough for about TARGET_SECONDS under "reuse", a
+  # multiple of N_POINTS, the same for every arm.
   probe_file <- write_points(pts$u, 10L * N_POINTS, file.path(tmp, "p_probe.json"))
   probe <- run_log_prob(exes[["reuse"]], data_files[["reuse"]], probe_file,
                         file.path(tmp, "probe.csv"))
@@ -474,32 +591,23 @@ time_workload <- function(w, models, tmp) {
                                                     N_POINTS)))
   rows_file <- write_points(pts$u, n_rows, file.path(tmp, "p_rows.json"))
 
-  perms <- withr::with_seed(w$seed + 2L, {
-    all <- list(c(1, 2, 3), c(1, 3, 2), c(2, 1, 3), c(2, 3, 1), c(3, 1, 2),
-                c(3, 2, 1))
-    sample(rep(all, N_BLOCKS / 6L))
-  })
+  orders <- BLOCK_ORDERS[withr::with_seed(w$seed + 2L, sample(N_BLOCKS)), ,
+                         drop = FALSE]
   # The fixed cost of a run (start, data input, model construction, output)
-  # does not depend on the number of rows; each arm's is the median of three
-  # runs over the base points, and is subtracted from every timed run of that
-  # arm.
-  fixed_cost <- lapply(setNames(ARMS, ARMS), function(a) {
-    r <- vapply(1:3, function(i) run_log_prob(exes[[a]], data_files[[a]], base_file,
-                                              file.path(tmp, "small.csv")),
-                numeric(2))
-    apply(r, 1, stats::median)
-  })
+  # does not depend on the number of rows. It is measured again in every
+  # block: a run over the base points directly before the arm's long run.
   timings <- list()
   for (b in seq_len(N_BLOCKS)) {
     for (pos in seq_along(ARMS)) {
-      a <- ARMS[perms[[b]][pos]]
+      a <- ARMS[orders[b, pos]]
+      small <- run_log_prob(exes[[a]], data_files[[a]], base_file,
+                            file.path(tmp, "small.csv"))
       big <- run_log_prob(exes[[a]], data_files[[a]], rows_file,
                           file.path(tmp, "big.csv"))
       timings[[length(timings) + 1L]] <- data.frame(
         block = b, position = pos, arm = a, n_rows = n_rows,
-        cpu_rows = big[["cpu"]], cpu_base = fixed_cost[[a]][["cpu"]],
-        elapsed_rows = big[["elapsed"]],
-        elapsed_base = fixed_cost[[a]][["elapsed"]],
+        cpu_rows = big[["cpu"]], cpu_base = small[["cpu"]],
+        elapsed_rows = big[["elapsed"]], elapsed_base = small[["elapsed"]],
         load1 = machine_state()[["load1"]],
         time = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
         stringsAsFactors = FALSE)
@@ -510,26 +618,41 @@ time_workload <- function(w, models, tmp) {
     (out$n_rows - N_POINTS)
   out$ms_per_eval_elapsed <- 1000 * (out$elapsed_rows - out$elapsed_base) /
     (out$n_rows - N_POINTS)
+  unlink(unique(data_files))
   cbind(w[rep(1L, nrow(out)), c("key", "distribution", "model", "n_agd",
-                                "n_int", "n_cov", "dataset", "seed")],
-        stem = stem, n_ipd = N_IPD, n_par = n_par, nB = sd_on$nB,
-        n_events_agd = sum(sd_on$agd_status == 1L),
+                                "n_int", "n_cov", "resolution", "dataset",
+                                "seed")],
+        stem = stem, n_ipd = N_IPD, n_par = n_par, nB = sd_full$nB,
+        n_events_agd = sum(sd_full$agd_status == 1L),
+        n_agd_rows_tied = rows$tied$n_agd,
         points = pts$source,
-        max_abs_diff_no_reuse = gap("no_reuse", "reuse"),
+        max_abs_diff_all = gap("all", "reuse"),
+        max_abs_diff_tieagg = gap("tieagg", "reuse"),
+        max_abs_diff_none = gap("none", "reuse"),
         max_abs_diff_v020 = gap("v0.2.0", "reuse"),
+        max_abs_diff_none_v020 = gap("none", "v0.2.0"),
         out, row.names = NULL)
 }
 
 # ---- complete fits -----------------------------------------------------------
 
-SCENARIOS <- data.frame(
-  scenario = c("weibull_n500", "mspline_n300"),
-  distribution = c("weibull", "mspline"),
-  model = "spfa", n_agd = c(500L, 300L), n_int = 64L, n_cov = 3L,
-  # Fixed before any fit was run. An even number of data sets lets the order
-  # of the two settings, which alternates between data sets, balance exactly.
-  n_datasets = c(10L, 10L),
-  stringsAsFactors = FALSE)
+SCENARIOS <- merge(
+  data.frame(base = c("weibull_n500", "mspline_n300"),
+             distribution = c("weibull", "mspline"),
+             model = "spfa", n_agd = c(500L, 300L), n_int = 64L, n_cov = 3L,
+             stringsAsFactors = FALSE),
+  # The day resolution is timed at Level A only, to keep Level B within one
+  # night; exact and month bracket it.
+  data.frame(resolution = c("exact", "month"), stringsAsFactors = FALSE),
+  by = NULL)
+SCENARIOS$scenario <- paste(SCENARIOS$base, SCENARIOS$resolution, sep = "_")
+SCENARIOS <- SCENARIOS[order(SCENARIOS$scenario), ]
+rownames(SCENARIOS) <- NULL
+FIT_ARMS <- c("all", "reuse", "none")
+FIT_ORDERS <- williams(length(FIT_ARMS))
+# Fixed before any fit was run: one replicate of the order design, so every
+# setting is fitted first, second and third equally often in each scenario.
+N_FIT_DATASETS <- nrow(FIT_ORDERS)
 CHAINS <- 4L
 ITER <- 2000L
 WARMUP <- 1000L
@@ -538,17 +661,17 @@ ADAPT_DELTA <- 0.95
 MAX_TREEDEPTH <- 15L
 
 fits_grid <- function(pilot = FALSE) {
-  g <- do.call(rbind, lapply(seq_len(nrow(SCENARIOS)), function(i) {
-    s <- SCENARIOS[i, ]
-    n <- if (pilot) 1L else s$n_datasets
-    data.frame(s[rep(1L, n), setdiff(names(s), "n_datasets")],
-               dataset = seq_len(n), row.names = NULL)
-  }))
-  g$seed <- ROOT_SEED + 100000L + 10L * seq_len(nrow(g))
-  # Which setting runs first alternates, so drift on the machine falls on
-  # both settings alike.
-  g$first <- ifelse(g$dataset %% 2L == 1L, "reuse", "no_reuse")
+  n <- if (pilot) 1L else N_FIT_DATASETS
+  g <- merge(SCENARIOS, data.frame(dataset = seq_len(n)), by = NULL)
+  # One seed per base scenario and data set at every resolution: the same
+  # people, recorded more or less finely.
+  bases <- unique(SCENARIOS$base)
+  g$seed <- ROOT_SEED + 100000L +
+    10L * ((match(g$base, bases) - 1L) * N_FIT_DATASETS + g$dataset)
+  g$order_id <- g$dataset
   g$key <- sprintf("%s_d%02d", g$scenario, g$dataset)
+  g <- g[order(g$key), ]
+  rownames(g) <- NULL
   g
 }
 
@@ -566,14 +689,19 @@ fit_once <- function(dat, f, optimization, iter, warmup) {
     engine = "cmdstanr", verbose = FALSE, optimization = optimization,
     parallel_chains = PARALLEL_CHAINS, sig_figs = 18))
   wall <- (proc.time() - t0)[["elapsed"]]
+  if (!identical(fit$model_controls$optimization, optimization)) {
+    stop("The fit did not record the optimization it was asked for.")
+  }
   cs <- fit$stanfit
   times <- cs$time()$chains
   sd_df <- posterior::as_draws_df(cs$sampler_diagnostics())
   diag <- cs$diagnostic_summary(quiet = TRUE)
   draws <- posterior::as_draws_df(cs$draws())
   target <- posterior::extract_variable_matrix(cs$draws(), "rmst_diff_comparator")
+  # The draws are in memory now; the chain files would otherwise accumulate.
+  unlink(cs$output_files())
   list(
-    wall = wall,
+    wall = wall, n_agd_rows = fit$stan_data$n_agd,
     chains = data.frame(
       chain = times$chain_id, warmup_s = times$warmup, sampling_s = times$sampling,
       leapfrog_sampling = vapply(times$chain_id, function(ch)
@@ -581,7 +709,10 @@ fit_once <- function(dat, f, optimization, iter, warmup) {
       divergent = diag$num_divergent, max_treedepth_hits = diag$num_max_treedepth,
       ebfmi = diag$ebfmi),
     ess_bulk = posterior::ess_bulk(target), ess_tail = posterior::ess_tail(target),
+    # R-hat is undefined for a quantity that is constant over the draws; how
+    # many had none is recorded beside the largest of the others.
     rhat_max = max(fit$summary$Rhat, na.rm = TRUE),
+    rhat_unavailable = sum(is.na(fit$summary$Rhat)),
     mean = mean(target), sd = stats::sd(target), mcse = posterior::mcse_mean(target),
     chains_returned = fit$diagnostics$n_chains_returned,
     draws = draws)
@@ -589,7 +720,7 @@ fit_once <- function(dat, f, optimization, iter, warmup) {
 
 # The first sampling iteration at which two fits' parameter draws differ by
 # more than rounding in a chain (relative 1e-6), NA when they never do, and the
-# largest difference in the chain. The two settings' gradients differ in their
+# largest difference in the chain. The settings' gradients differ in their
 # last digits, so draws that follow one path still differ there, by up to about
 # 1e-7 after a few hundred iterations; paths that have separated differ by the
 # order of a posterior standard deviation.
@@ -606,33 +737,38 @@ first_divergence <- function(a, b) {
   }))
 }
 
-run_fit_pair <- function(f, pilot = FALSE) {
+run_fit_set <- function(f, pilot = FALSE) {
   iter <- if (pilot) 400L else ITER
   warmup <- if (pilot) 200L else WARMUP
-  dat <- integrate_data(make_data(f$n_agd, f$n_cov, f$seed), f$n_int)
-  order <- if (f$first == "reuse") c(TRUE, FALSE) else c(FALSE, TRUE)
+  dat <- integrate_data(make_data(f$n_agd, f$n_cov, f$seed, f$resolution), f$n_int)
+  arms <- FIT_ARMS[FIT_ORDERS[f$order_id, ]]
   res <- list()
-  for (k in seq_along(order)) {
-    arm <- if (order[k]) "reuse" else "no_reuse"
+  for (k in seq_along(arms)) {
+    # Each fit starts on a quiet machine, not under the previous fit's chains.
+    wait_for_idle()
     started <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
     load1 <- machine_state()[["load1"]]
-    res[[arm]] <- fit_once(dat, f, order[k], iter, warmup)
-    res[[arm]]$order <- k
-    res[[arm]]$started <- started
-    res[[arm]]$load1 <- load1
+    res[[arms[k]]] <- fit_once(dat, f, arms[k], iter, warmup)
+    res[[arms[k]]]$order <- k
+    res[[arms[k]]]$started <- started
+    res[[arms[k]]]$load1 <- load1
   }
-  diverged <- first_divergence(res$reuse$draws, res$no_reuse$draws)
-  lp_gap <- max(abs(res$reuse$draws$lp__ - res$no_reuse$draws$lp__))
-  rows <- lapply(c("reuse", "no_reuse"), function(arm) {
+  rows <- lapply(FIT_ARMS, function(arm) {
     r <- res[[arm]]
-    data.frame(key = f$key, scenario = f$scenario, distribution = f$distribution,
-               model = f$model, n_agd = f$n_agd, n_int = f$n_int, n_cov = f$n_cov,
-               n_ipd = N_IPD, dataset = f$dataset, seed = f$seed, arm = arm,
-               order = r$order, started = r$started, load1 = r$load1,
-               iter = iter, warmup = warmup, wall_s = r$wall,
-               r$chains, diverged, max_abs_lp_diff = lp_gap,
+    # Against the fit with predictor reuse alone, the computation of 0.2.1.
+    diverged <- first_divergence(r$draws, res$reuse$draws)
+    lp_gap <- max(abs(r$draws$lp__ - res$reuse$draws$lp__))
+    data.frame(key = f$key, scenario = f$scenario, base = f$base,
+               distribution = f$distribution, model = f$model,
+               resolution = f$resolution, n_agd = f$n_agd, n_int = f$n_int,
+               n_cov = f$n_cov, n_ipd = N_IPD, dataset = f$dataset,
+               seed = f$seed, arm = arm, order = r$order, started = r$started,
+               load1 = r$load1, iter = iter, warmup = warmup, wall_s = r$wall,
+               n_agd_rows = r$n_agd_rows, r$chains, diverged,
+               max_abs_lp_diff = lp_gap,
                ess_bulk = r$ess_bulk, ess_tail = r$ess_tail,
-               rhat_max = r$rhat_max, post_mean = r$mean, post_sd = r$sd,
+               rhat_max = r$rhat_max, rhat_unavailable = r$rhat_unavailable,
+               post_mean = r$mean, post_sd = r$sd,
                post_mcse = r$mcse, chains_returned = r$chains_returned,
                row.names = NULL)
   })
@@ -645,29 +781,26 @@ run_fit_pair <- function(f, pilot = FALSE) {
   rdb <- tryCatch(
     unname(tools::md5sum(file.path(find.package("mlumr"), "R", "mlumr.rdb"))),
     error = function(e) NA_character_)
-  clang <- tryCatch(system2("clang++", "--version", stdout = TRUE)[1],
-                    error = function(e) NA_character_)
   list(mlumr = as.character(utils::packageVersion("mlumr")), mlumr_code = rdb,
        r = paste0(R.version$major, ".", R.version$minor),
        cmdstanr = as.character(utils::packageVersion("cmdstanr")),
        cmdstan = as.character(cmdstanr::cmdstan_version()),
-       make_local = paste(cmdstanr::cmdstan_make_local(), collapse = "; "),
-       compiler = clang, platform = R.version$platform)
+       make_local = MAKE_LOCAL, compiler = COMPILER,
+       platform = R.version$platform)
 }
 
 # Everything that decides what a recorded number means. A resumed stage
 # refuses checkpoints written under anything else.
 CONFIG <- list(
+  # The whole script: a checkpoint is kept only by the script that wrote it.
+  script = unname(tools::md5sum(SCRIPT_PATH)),
   dgm = list(N_IPD, BETA, SHAPE, MU_INDEX, LOGHR, CMP_SHIFT, BIN_INDEX, BIN_CMP,
-             CENS_RATE, ADMIN, RMST_HORIZON, PRED_TIMES, ROOT_SEED),
-  fixed = list(ARMS, N_POINTS, TARGET_SECONDS, N_BLOCKS, N_DATASETS,
-               DISTRIBUTIONS, MODELS, N_AGD, N_INT, N_COV),
-  fits = list(SCENARIOS, CHAINS, ITER, WARMUP, PARALLEL_CHAINS, ADAPT_DELTA,
-              MAX_TREEDEPTH),
-  code = lapply(list(simulate_arm, make_data, integrate_data, capture_stan_data,
-                     unconstrain, make_points, run_log_prob, time_workload,
-                     fit_once, first_divergence, run_fit_pair, fixed_grid,
-                     fits_grid, n_unconstrained), function(f) deparse(body(f))),
+             CENS_RATE, ADMIN, RMST_HORIZON, PRED_TIMES, ROOT_SEED, RESOLUTIONS),
+  fixed = list(ARMS, ARM_REUSE, ARM_ROWS, N_POINTS, TARGET_SECONDS, BLOCK_ORDERS,
+               N_DATASETS, DISTRIBUTIONS, MODELS, N_AGD, N_INT, N_COV,
+               TIED_N_COV),
+  fits = list(SCENARIOS, FIT_ARMS, FIT_ORDERS, CHAINS, ITER, WARMUP,
+              PARALLEL_CHAINS, ADAPT_DELTA, MAX_TREEDEPTH),
   divergence_tol = DIVERGENCE_TOL, load_max = LOAD_MAX,
   stan = NULL, baseline = NULL, software = NULL)
 
@@ -707,6 +840,7 @@ run_units <- function(grid, dir, fun, label) {
   # the factors instead of following the grid.
   todo <- todo[withr::with_seed(ROOT_SEED + 3L, sample(nrow(todo))), ]
   cat(sprintf("%s: %d of %d units to run\n", label, nrow(todo), nrow(grid)))
+  failed <- character(0)
   for (i in seq_len(nrow(todo))) {
     wait_for_idle()
     t0 <- Sys.time()
@@ -714,6 +848,7 @@ run_units <- function(grid, dir, fun, label) {
     if (inherits(value, "error")) {
       cat(sprintf("[%s] %s FAILED: %s\n", format(Sys.time(), "%H:%M:%S"),
                   todo$key[i], conditionMessage(value)))
+      failed <- c(failed, todo$key[i])
       next
     }
     save_cell(dir, todo$key[i], value)
@@ -721,6 +856,11 @@ run_units <- function(grid, dir, fun, label) {
                 nrow(todo), todo$key[i],
                 as.numeric(difftime(Sys.time(), t0, units = "secs"))))
     utils::flush.console()
+  }
+  if (length(failed)) {
+    stop(label, ": ", length(failed), " unit(s) failed, for example ",
+         paste(utils::head(failed, 3), collapse = ", "),
+         ". Run the stage again to retry them.", call. = FALSE)
   }
 }
 
@@ -801,20 +941,21 @@ if (stage %in% c("pilot", "fits")) {
   guard_cells(CELLS_FITS)
   # Compiled before any timed call, so no fit pays for compilation.
   invisible(lapply(STEMS[c("spfa_parametric", "spfa_flexible")], candidate_model))
-  run_units(grid, CELLS_FITS, function(f) run_fit_pair(f, pilot = stage == "pilot"),
+  run_units(grid, CELLS_FITS, function(f) run_fit_set(f, pilot = stage == "pilot"),
             "Level B")
 }
 
 if (stage == "pilot") {
   fixed <- do.call(rbind, lapply(list.files(CELLS_FIXED, "^[^_].*[.]rds$",
                                             full.names = TRUE), readRDS))
-  print(stats::aggregate(ms_per_eval_cpu ~ distribution + model + arm, fixed,
-                         stats::median))
+  print(stats::aggregate(ms_per_eval_cpu ~ arm + resolution + distribution + model,
+                         fixed, stats::median))
+  print(unique(fixed[, c("resolution", "n_agd", "n_agd_rows_tied")]))
   fits <- do.call(rbind, lapply(list.files(CELLS_FITS, "^[^_].*[.]rds$",
                                            full.names = TRUE), readRDS))
-  print(fits[, c("key", "arm", "chain", "wall_s", "warmup_s", "sampling_s",
-                 "leapfrog_sampling", "first_diverging_iteration",
-                 "max_abs_param_diff")])
+  print(fits[, c("key", "arm", "order", "chain", "n_agd_rows", "wall_s",
+                 "warmup_s", "sampling_s", "leapfrog_sampling",
+                 "first_diverging_iteration", "max_abs_param_diff")])
   cat("Pilot output is in", PILOT_DIR, "and is not part of the results.\n")
 }
 
@@ -843,7 +984,10 @@ if (stage == "assemble") {
     sprintf("Datasets-Per-Workload: %d", N_DATASETS),
     sprintf("Blocks: %d", N_BLOCKS),
     sprintf("Arms: %s", paste(ARMS, collapse = ", ")),
+    sprintf("Resolutions: %s", paste(names(RESOLUTIONS), collapse = ", ")),
     sprintf("Scenarios: %s", paste(SCENARIOS$scenario, collapse = ", ")),
+    sprintf("Datasets-Per-Scenario: %d", N_FIT_DATASETS),
+    sprintf("Fit-arms: %s", paste(FIT_ARMS, collapse = ", ")),
     sprintf("Chains: %d", CHAINS), sprintf("Iter: %d", ITER),
     sprintf("Warmup: %d", WARMUP), sprintf("Parallel-chains: %d", PARALLEL_CHAINS),
     sprintf("Load-max: %g", LOAD_MAX),

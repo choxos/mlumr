@@ -1,8 +1,9 @@
 #' Refuse a pointwise log-likelihood collapsed over tied aggregate rows
 #'
-#' Tie aggregation (not shipped yet) would keep one `log_lik_agd` column per
-#' distinct row with the multiplicity in `stan_data$agd_count`. LOO, WAIC and
-#' DIC need one column per observation, so that shape is refused here.
+#' Tie aggregation (`optimization` in [mlumr()]) keeps one `log_lik_agd` column per distinct row with
+#' the multiplicity in `stan_data$agd_count`. LOO, WAIC and DIC need one column
+#' per observation, which `.tieagg_diagnostic_view()` restores; a collapsed
+#' object that reaches this point without it is refused.
 #' @noRd
 .assert_agd_loglik_per_observation <- function(object) {
   cnt <- object$stan_data$agd_count
@@ -76,7 +77,10 @@
             "ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
             "agd_time", "agd_start_time", "agd_delay_time", "agd_status",
             "agd_arm")
-  sd <- object$stan_data
+  # In the original row order, so a fit with tied rows aggregated pairs with
+  # one of the same data without.
+  sd <- .tieagg_expand_rows(object$stan_data)
+  if (!is.null(sd$agd_count)) sd$n_agd <- sum(sd$agd_count)
   sd[intersect(keep, names(sd))]
 }
 
@@ -99,6 +103,7 @@
 #' @noRd
 extract_log_lik <- function(object) {
   .validate_mlumr_fit_object(object)
+  object <- .tieagg_diagnostic_view(object)
   .assert_agd_loglik_per_observation(object)
 
   draws <- object$draws
@@ -319,6 +324,7 @@ calculate_loo <- function(object,
 #' The index IPD stays per individual.
 #' @noRd
 .survival_log_lik_by_unit <- function(object, survival_unit = "observation") {
+  object <- .tieagg_diagnostic_view(object)
   .assert_agd_loglik_per_observation(object)
   if (!identical(object$family, "survival") ||
         identical(survival_unit, "observation")) {

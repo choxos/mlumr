@@ -1,10 +1,10 @@
-# Fixture builders shared by build-armfast-cases.R and the benchmark workload
+# Fixture builders shared by build-reuse-cases.R and the benchmark workload
 # builder. Sourcing this file replaces mlumr's sampler with a capture, so every
 # mlumr() call in the sourcing script stops just before Stan would run and
 # hands back the complete Stan data list.
 #
 # Not a test file: source it from a script that defines `script` as its own
-# path (see build-armfast-cases.R).
+# path (see build-reuse-cases.R).
 
 # Always the source tree this script sits in (two levels up), never an
 # installed copy, so the fixtures are built by the code under review.
@@ -16,7 +16,7 @@ suppressPackageStartupMessages(library(survival))
 # complete Stan data list before this function is reached.
 ns <- asNamespace("mlumr")
 capture_backend <- function(engine, model_name, stan_data, ...) {
-  stop(structure(class = c("armfast_capture", "condition"),
+  stop(structure(class = c("reuse_capture", "condition"),
                  list(message = "captured", call = NULL,
                       stan_data = stan_data, model_name = model_name)))
 }
@@ -28,8 +28,8 @@ capture_stan_data <- function(dat, ...) {
   res <- tryCatch(
     suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
                            refresh = 0, verbose = FALSE, seed = 2026)),
-    armfast_capture = function(cond) cond)
-  if (!inherits(res, "armfast_capture")) {
+    reuse_capture = function(cond) cond)
+  if (!inherits(res, "reuse_capture")) {
     stop("mlumr() returned without reaching the sampler.")
   }
   res
@@ -47,6 +47,29 @@ sim_arm <- function(n, mu, shift, n_cov, shape) {
   t_event <- (-log(stats::runif(n)) / exp(eta))^(1 / shape)
   cens <- stats::rexp(n, 0.08)
   data.frame(time = pmin(t_event, cens), status = as.integer(t_event <= cens), X)
+}
+
+# Tie patterns for simulated comparator times, all strictly positive. Rounding
+# is for synthetic data only: the package never rounds a time it is given.
+#   none      the simulated doubles, all distinct with probability one
+#   moderate  rounded to one decimal
+#   heavy     rounded to the nearest half unit
+#   all       one time for every row (the caller makes every row an event)
+tie_times <- function(t, ties) {
+  switch(ties,
+         none = t,
+         moderate = pmax(round(t, 1), 0.1),
+         heavy = pmax(0.5 * round(t / 0.5), 0.5),
+         all = rep(2, length(t)),
+         stop("Unknown tie pattern: ", ties))
+}
+
+# A double one or two units in the last place above `x`: the two print alike
+# at fifteen significant digits and differ as binaries.
+next_double <- function(x) {
+  y <- x * (1 + .Machine$double.eps)
+  stopifnot(all(y != x), all(format(y, digits = 15) == format(x, digits = 15)))
+  y
 }
 
 # Turn simulated right-censored rows into the requested censoring pattern.
@@ -79,10 +102,22 @@ outcome_columns <- function(d, censoring, entry) {
   list(data = d, args = out)
 }
 
+# `ties` applies to the comparator only. `order` is the comparator row order
+# handed to set_agd_surv(): "simulated" (equal times scattered, so the map
+# from rows to retained rows is not monotone), "sorted" (tied rows contiguous)
+# or "shuffled" (a seeded permutation of the sorted rows). `adjacent = k`
+# gives comparator rows 2, 4, ..., 2k the status of the preceding row and a
+# time one or two units in the last place above it; such pairs must never
+# merge.
 make_data <- function(seed = 2026, n_ipd = 60, n_agd = 80, n_cov = 2,
                       censoring = c("right", "mixed"), entry = FALSE,
-                      n_int = 16, shape = 1.2, loghr = -0.4) {
+                      n_int = 16, shape = 1.2, loghr = -0.4,
+                      ties = c("none", "moderate", "heavy", "all"),
+                      order = c("simulated", "sorted", "shuffled"),
+                      adjacent = 0L) {
   censoring <- match.arg(censoring)
+  ties <- match.arg(ties)
+  order <- match.arg(order)
   set.seed(seed)
   covs <- c("age", "male", "score")[seq_len(n_cov)]
 
@@ -94,6 +129,17 @@ make_data <- function(seed = 2026, n_ipd = 60, n_agd = 80, n_cov = 2,
          family = "survival"), o$args))
 
   cmp <- sim_arm(n_agd, mu = -loghr, shift = 0.2, n_cov = n_cov, shape = shape)
+  cmp$time <- tie_times(cmp$time, ties)
+  if (ties == "all") cmp$status <- 1L
+  if (order != "simulated") cmp <- cmp[order(cmp$time), , drop = FALSE]
+  if (order == "shuffled") cmp <- cmp[sample.int(nrow(cmp)), , drop = FALSE]
+  if (adjacent > 0L) {
+    stopifnot(censoring == "right", 2L * adjacent <= n_agd)
+    for (i in seq_len(adjacent)) {
+      cmp$time[2L * i] <- next_double(cmp$time[2L * i - 1L])
+      cmp$status[2L * i] <- cmp$status[2L * i - 1L]
+    }
+  }
   agd <- data.frame(trt = "B", time = cmp$time, status = cmp$status,
                     age_mean = mean(cmp$age), age_sd = stats::sd(cmp$age))
   if (n_cov >= 2) agd$male_prop <- mean(cmp$male)
@@ -118,7 +164,9 @@ make_data <- function(seed = 2026, n_ipd = 60, n_agd = 80, n_cov = 2,
 }
 
 # Defensive multi-arm fixture: the arm designs must differ, otherwise a
-# lookup that always reads arm 1 would be invisible. Only qr = 0 data are
+# lookup that always reads arm 1 would be invisible, and with tied times equal
+# rows land in different arms, so a row key that ignored the arm would merge
+# them. Only qr = 0 data are
 # turned into multi-arm fixtures, so the comparator covariate block of Xq_int
 # is the centered design in X_int and the two can be perturbed together. The
 # block is located by matching columns, because the relaxed design carries
