@@ -202,6 +202,33 @@ test_that("the smoothing of a spline runs from a constant hazard to none", {
   expect_null(.surv_model_spline(single, 1)$smoothing_sd)
 })
 
+test_that("the spline Hessian is the derivative of its gradient", {
+  set.seed(2026)
+  sim <- sim_coarsened(120L)
+  # Every kind of time, and delayed entry, in one data set.
+  expect_true(all(0:3 %in% sim$obs$.status))
+  expect_true(any(sim$obs$.delay_time > 0))
+  knots <- .knots_from_times(sim$obs$.time,
+                             sim$obs$.time[sim$obs$.status == 1L], 4L)
+  for (degree in c(3L, 0L)) {
+    spec <- .build_mspline_basis(knots, degree)
+    for (sd in list(NULL, 0.5)) {
+      for (X in list(cbind(x = sim$x), no_covariates(nrow(sim$obs)))) {
+        fit <- .surv_ml_fit(sim$obs, X, .surv_model_spline(spec, sd))
+        # Away from the optimum, where every term of the curvature counts.
+        theta <- fit$par + stats::rnorm(length(fit$par), sd = 0.2)
+        hessian <- fit$hessian(theta)
+        expect_equal(hessian, t(hessian), tolerance = 1e-12)
+        numeric_hessian <- vapply(seq_along(theta), function(j) {
+          step <- replace(numeric(length(theta)), j, 1e-5)
+          (fit$gradient(theta + step) - fit$gradient(theta - step)) / 2e-5
+        }, numeric(length(theta)))
+        expect_equal(hessian, numeric_hessian, tolerance = 1e-6)
+      }
+    }
+  }
+})
+
 test_that("the origin and unit of a covariate do not change the fit", {
   skip_if_not_installed("flexsurv")
   set.seed(2026)

@@ -213,6 +213,33 @@
   out
 }
 
+#' What a likelihood fit needs of the data and of the baseline's basis
+#'
+#' The standardized covariates and each patient's stretches of time, with the
+#' baseline evaluated over them. None of it depends on the smoothing, so the
+#' choice of smoothing builds it once for all of its fits.
+#' @inheritParams .surv_ml_fit
+#' @noRd
+.surv_ml_data <- function(obs, X, model) {
+  center <- colMeans(X)
+  spread <- vapply(seq_len(ncol(X)), function(j) stats::sd(X[, j]),
+                   numeric(1))
+  spread[!is.finite(spread) | spread == 0] <- 1
+  event <- obs$.status == 1L
+  inside <- obs$.status >= 2L
+  certain_to <- obs$.time
+  certain_to[obs$.status == 2L] <- obs$.delay_time[obs$.status == 2L]
+  certain_to[obs$.status == 3L] <- obs$.start_time[obs$.status == 3L]
+  list(
+    center = center, spread = spread,
+    Z = sweep(sweep(X, 2L, center), 2L, spread, `/`),
+    event = event, inside = inside,
+    at_event = model$hazard(obs$.time[event]),
+    certain = model$between(obs$.delay_time, certain_to),
+    interval = model$between(certain_to[inside], obs$.time[inside])
+  )
+}
+
 #' Fit one arm's survival model by maximum likelihood
 #'
 #' The likelihood of [mlumr()]'s survival models: an event contributes its
@@ -235,30 +262,28 @@
 #'   columns.
 #' @param model A baseline model from [.surv_model_parametric()] or
 #'   [.surv_model_spline()].
+#' @param prepared The data and baseline as [.surv_ml_data()] prepares them,
+#'   for the same `obs`, `X` and basis.
 #' @return A list of the estimates on the scale of `X` (`base`, `beta`), the
 #'   log likelihood there and the `penalty` a smoothed spline subtracted from
-#'   it, the optimizer's convergence code, the model,
-#'   and what [.surv_ml_covariance()] needs: the optimizer's own parameters
-#'   `par` with their objective and gradient, and `to_original`, the matrix
-#'   that takes them to `c(base, beta)`.
+#'   it, the optimizer's convergence code, the model, and what
+#'   [.surv_ml_covariance()] needs: the optimizer's own parameters `par` with
+#'   their objective, gradient and, for a spline, `hessian`, and
+#'   `to_original`, the matrix that takes them to `c(base, beta)`.
 #' @noRd
-.surv_ml_fit <- function(obs, X, model) {
+.surv_ml_fit <- function(obs, X, model,
+                         prepared = .surv_ml_data(obs, X, model)) {
   n <- nrow(obs)
   n_base <- model$n_base
   n_beta <- ncol(X)
-  center <- colMeans(X)
-  spread <- vapply(seq_len(n_beta), function(j) stats::sd(X[, j]), numeric(1))
-  spread[!is.finite(spread) | spread == 0] <- 1
-  Z <- sweep(sweep(X, 2L, center), 2L, spread, `/`)
-
-  event <- obs$.status == 1L
-  inside <- obs$.status >= 2L
-  certain_to <- obs$.time
-  certain_to[obs$.status == 2L] <- obs$.delay_time[obs$.status == 2L]
-  certain_to[obs$.status == 3L] <- obs$.start_time[obs$.status == 3L]
-  at_event <- model$hazard(obs$.time[event])
-  certain <- model$between(obs$.delay_time, certain_to)
-  interval <- model$between(certain_to[inside], obs$.time[inside])
+  center <- prepared$center
+  spread <- prepared$spread
+  Z <- prepared$Z
+  event <- prepared$event
+  inside <- prepared$inside
+  at_event <- prepared$at_event
+  certain <- prepared$certain
+  interval <- prepared$interval
 
   # A spline's log coefficients are a linear map of its parameters.
   to_base <- function(theta) {
@@ -273,7 +298,7 @@
       numeric(n)
     }
     list(base = base, lp = lp, H_certain = certain$H(base, lp),
-         H_interval = interval$H(base, lp[inside]))
+         H_interval = if (any(inside)) interval$H(base, lp[inside]))
   }
   loglik <- function(theta) {
     p <- parts(theta)
@@ -281,9 +306,11 @@
     if (any(event)) {
       ll[event] <- ll[event] + at_event$logh(p$base, p$lp[event])
     }
-    w <- p$H_interval
-    ll[inside] <- ll[inside] +
-      ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
+    if (any(inside)) {
+      w <- p$H_interval
+      ll[inside] <- ll[inside] +
+        ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
+    }
     sum(ll)
   }
   # The smoothing of a spline baseline: its standardized steps are standard
@@ -304,21 +331,68 @@
   gradient <- function(theta) {
     p <- parts(theta)
     weight <- exp(p$base - max(p$base))
-    share <- function(rows) {
-      weighted <- sweep(rows, 2L, weight, `*`)
-      weighted / rowSums(weighted)
+    # The column sums of each row's shares, the row scaled by `by`, as two
+    # products with the basis rather than a matrix of shares.
+    shares <- function(rows, by) {
+      weight * drop(crossprod(rows, by / drop(rows %*% weight)))
     }
-    interval_weight <- .surv_interval_weight(p$H_interval)
-    d_base <- -exp(p$base) * drop(crossprod(certain$increment, exp(p$lp))) +
-      colSums(interval_weight * share(interval$increment))
-    if (any(event)) d_base <- d_base + colSums(share(at_event$basis))
+    d_base <- -exp(p$base) * drop(crossprod(certain$increment, exp(p$lp)))
     d_lp <- event - p$H_certain
-    d_lp[inside] <- d_lp[inside] + interval_weight
+    if (any(inside)) {
+      interval_weight <- .surv_interval_weight(p$H_interval)
+      d_base <- d_base + shares(interval$increment, interval_weight)
+      d_lp[inside] <- d_lp[inside] + interval_weight
+    }
+    if (any(event)) d_base <- d_base + shares(at_event$basis, 1)
     d_own <- drop(crossprod(model$map, d_base)) - steps(theta)
     out <- -unname(c(d_own, drop(crossprod(Z, d_lp))))
     # Reached only where the likelihood is undefined, and the optimizer
     # stops on a gradient that is not finite.
     if (all(is.finite(out))) out else numeric(length(out))
+  }
+  # The second derivatives of `negloglik` for a spline baseline, which the
+  # choice of smoothing needs at every fit; differencing the gradient costs
+  # two gradients per parameter. The log of a row's hazard curves in the log
+  # coefficients as the variance of its shares, and the log probability of
+  # an interval curves in the log of its cumulative hazard `w` as `w` times
+  # the derivative of the interval weight.
+  hessian <- function(theta) {
+    p <- parts(theta)
+    weight <- exp(p$base - max(p$base))
+    shares <- function(rows) {
+      weighted <- rows * rep(weight, each = nrow(rows))
+      weighted / rowSums(weighted)
+    }
+    # Each certain stretch: the cumulative hazard is linear in the
+    # coefficients, and exp(lp) times it.
+    at_risk <- certain$increment * rep(exp(p$base), each = n) * exp(p$lp)
+    h_bb <- -diag(colSums(at_risk), n_base)
+    h_bl <- -at_risk
+    h_ll <- -p$H_certain
+    if (any(event)) {
+      s <- shares(at_event$basis)
+      h_bb <- h_bb + diag(colSums(s), n_base) - crossprod(s)
+    }
+    if (any(inside)) {
+      s <- shares(interval$increment)
+      w <- p$H_interval
+      g <- .surv_interval_weight(w)
+      # With the interval weight g = w / (exp(w) - 1), the curvature is
+      # w g'(w) = g (1 - g - w). Near zero `1 - g` loses digits, and the
+      # series -w / 2 + w^2 / 6 holds them; for large w it goes to zero with
+      # g, which is zero there even where w is infinite.
+      curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
+      curve[g == 0] <- 0
+      h_bb <- h_bb + diag(colSums(g * s), n_base) +
+        crossprod(s, (curve - g) * s)
+      h_bl[inside, ] <- h_bl[inside, ] + curve * s
+      h_ll[inside] <- h_ll[inside] + curve
+    }
+    h_oo <- crossprod(model$map, h_bb %*% model$map) -
+      diag(steps(rep(1, n_base)), n_base)
+    h_og <- crossprod(model$map, crossprod(h_bl, Z))
+    h_gg <- crossprod(Z, h_ll * Z)
+    -unname(rbind(cbind(h_oo, h_og), cbind(t(h_og), h_gg)))
   }
 
   start <- model$init(obs, Z)
@@ -376,6 +450,7 @@
        penalty = penalty(par), convergence = opt$convergence,
        at_bound = at_zero,
        negloglik = negloglik, gradient = if (is_spline) gradient,
+       hessian = if (is_spline) hessian,
        to_original = to_original, time_scale = max(obs$.time),
        model = model)
 }
@@ -415,13 +490,15 @@
   if (spec$n_scoef < 2L) return(NULL)
   # A finite number where there is no fit, for the one-dimensional search.
   no_fit <- -.Machine$double.xmax^0.5
+  prepared <- .surv_ml_data(obs, X, .surv_model_spline(spec))
   log_posterior <- function(log_sd) {
-    fit <- .surv_ml_fit(obs, X, .surv_model_spline(spec, exp(log_sd)))
+    fit <- .surv_ml_fit(obs, X, .surv_model_spline(spec, exp(log_sd)),
+                        prepared)
     if (!identical(as.integer(fit$convergence), 0L) ||
           !is.finite(fit$loglik)) {
       return(no_fit)
     }
-    information <- stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    information <- fit$hessian(fit$par)
     root <- tryCatch(chol((information + t(information)) / 2),
                      error = function(e) NULL)
     if (is.null(root)) return(no_fit)
@@ -453,7 +530,11 @@
 #' @noRd
 .surv_ml_covariance <- function(fit, arm) {
   free <- !fit$at_bound
-  hessian <- stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+  hessian <- if (is.null(fit$hessian)) {
+    stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+  } else {
+    fit$hessian(fit$par)
+  }
   hessian <- (hessian + t(hessian))[free, free, drop = FALSE] / 2
   ev <- tryCatch(eigen(hessian, symmetric = TRUE, only.values = TRUE)$values,
                  error = function(e) NA_real_)
