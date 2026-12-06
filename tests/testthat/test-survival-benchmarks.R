@@ -142,6 +142,117 @@ test_that("the spline gradient is the derivative of its likelihood", {
   }
 })
 
+test_that("the origin and unit of a covariate do not change the fit", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  sim <- sim_coarsened(400L)
+  grid <- stats::rnorm(40)
+  moved <- function(v) 200 + 50 * v
+  models <- list(
+    .surv_model_parametric("weibull"),
+    .surv_model_spline(.build_mspline_basis(
+      .knots_from_times(sim$obs$.time, sim$obs$.time[sim$obs$.status == 1L],
+                        5L), 0L
+    )),
+    .surv_model_spline(.build_mspline_basis(
+      .knots_from_times(sim$obs$.time, sim$obs$.time[sim$obs$.status == 1L],
+                        5L), 3L
+    ))
+  )
+  for (model in models) {
+    here <- .surv_ml_fit(sim$obs, cbind(x = sim$x), model)
+    there <- .surv_ml_fit(sim$obs, cbind(x = moved(sim$x)), model)
+    expect_equal(there$loglik, here$loglik, tolerance = 1e-9)
+    expect_equal(unname(there$beta) * 50, unname(here$beta), tolerance = 1e-5)
+    expect_equal(.surv_ml_standardize(there, cbind(moved(grid)), 2)$rmst,
+                 .surv_ml_standardize(here, cbind(grid), 2)$rmst,
+                 tolerance = 1e-5)
+    # So do the standard errors, on the scale of the covariate.
+    last <- length(here$par)
+    expect_equal(sqrt(.surv_ml_covariance(there, "one")[last, last]) * 50,
+                 sqrt(.surv_ml_covariance(here, "one")[last, last]),
+                 tolerance = 1e-3)
+  }
+})
+
+test_that("the likelihood keeps its digits and its starting values", {
+  skip_if_not_installed("flexsurv")
+  # A short interval late in follow-up, after a hazard so high that the
+  # cumulative hazard at its two ends is the same number to rounding.
+  model <- .surv_model_spline(.build_mspline_basis(
+    list(internal = c(1, 2), boundary = c(0, 3)), 0L
+  ))
+  obs <- data.frame(.time = c(0.5, 1.5, 2.5, 2.5),
+                    .start_time = c(0, 0, 2.2, 0), .delay_time = 0,
+                    .status = c(1L, 1L, 3L, 0L))
+  fit <- .surv_ml_fit(obs, no_covariates(4L), model)
+  steep <- c(25, 0, -14)
+  expect_lt(fit$negloglik(steep), 1e100)
+  expect_true(all(is.finite(fit$gradient(steep))))
+  # Where the likelihood is undefined the optimizer is given numbers.
+  expect_true(all(is.finite(fit$gradient(c(800, 800, 800)))))
+  expect_true(is.finite(fit$negloglik(c(800, 800, 800))))
+
+  # A constant hazard to start from, whatever the spacing of the knots.
+  uneven <- .build_mspline_basis(
+    list(internal = c(0.01, 0.02, 0.05, 4), boundary = c(0, 10)), 3L
+  )
+  start <- .surv_model_spline(uneven)$init(
+    data.frame(.time = c(2, 4, 6), .delay_time = 0, .status = c(1L, 0L, 1L)),
+    no_covariates(3L)
+  )
+  hazard <- drop(.eval_basis(uneven, c(0.005, 0.03, 1, 9)) %*% exp(start))
+  expect_equal(hazard, rep(2 / 12, 4))
+
+  # Covariates named as the starting fit names its own columns.
+  set.seed(2026)
+  sim <- sim_coarsened(300L)
+  X <- cbind(.t = sim$x, .e = stats::rnorm(length(sim$x)))
+  named <- .surv_ml_fit(sim$obs, X, .surv_model_parametric("weibull"))
+  expect_identical(named$convergence, 0L)
+  expect_equal(unname(named$beta[1]), 0.3, tolerance = 0.5)
+
+  # A covariate that repeats another is not identified, and is not returned.
+  twice <- .surv_ml_fit(sim$obs, cbind(a = sim$x, b = sim$x), model)
+  expect_error(.surv_ml_covariance(twice, "index"), "not identified")
+})
+
+test_that("the restricted mean is found however far the horizon", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  n <- 200L
+  x <- stats::rnorm(n)
+  t0 <- stats::rweibull(n, 1.3, exp(0.3 * x))
+  cens <- stats::runif(n, 0.4, 3)
+  obs <- data.frame(.time = pmin(t0, cens), .start_time = 0, .delay_time = 0,
+                    .status = as.integer(t0 <= cens))
+  fit <- .surv_ml_fit(obs, cbind(x = x), .surv_model_parametric("weibull"))
+  grid <- cbind(x = stats::rnorm(16))
+  # The Weibull restricted mean in closed form, at the fitted parameters.
+  shape <- exp(fit$base[1])
+  scale <- exp(fit$base[2] + drop(grid %*% fit$beta))
+  for (horizon in c(0.01, 2, 1e3, 1e6)) {
+    want <- mean(scale * gamma(1 + 1 / shape) *
+                   stats::pgamma((horizon / scale)^shape, 1 / shape))
+    expect_equal(.surv_ml_standardize(fit, grid, horizon)$rmst, want,
+                 tolerance = 1e-6)
+  }
+  # A spline baseline is a constant hazard past its last knot.
+  knots <- .knots_from_times(obs$.time, obs$.time[obs$.status == 1L], 3L)
+  spline <- .surv_ml_fit(obs, cbind(x = x),
+                         .surv_model_spline(.build_mspline_basis(knots, 3L)))
+  one <- grid[1, , drop = FALSE]
+  last <- knots$boundary[2]
+  to_last <- .surv_ml_standardize(spline, one, last)
+  rate <- exp(spline$model$hazard(last)$logh(spline$base,
+                                             drop(one %*% spline$beta)))
+  expect_equal(
+    .surv_ml_standardize(spline, one, 1e6)$rmst,
+    to_last$rmst + exp(-to_last$cumhaz) * -expm1(-rate * (1e6 - last)) / rate,
+    tolerance = 1e-6
+  )
+})
+
 test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
@@ -193,6 +304,26 @@ test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   boot <- stc(dat, distribution = "pexp", n_boot = 20, seed = 2026)
   expect_identical(boot$n_boot_ok, 20L)
   expect_true(is.finite(boot$se) && boot$se > 0)
+  smooth <- stc(dat, distribution = "mspline", n_boot = 20, seed = 2026)
+  expect_gte(smooth$n_boot_ok, 19L)
+  expect_true(is.finite(smooth$se) && smooth$se > 0)
+
+  # The result says where the knots are, and they are mlumr()'s: with tied
+  # comparator times both arms take the knot count the two can share.
+  expect_identical(fine$knots$index$boundary, c(0, max(dat$ipd$data$.time)))
+  expect_length(fine$knots$index$internal, 7L)
+  expect_null(weibull$knots)
+  tied <- sim_survival_data(seed = 2026, round_agd = 0)
+  bases <- suppressMessages(.matched_per_study_bases(
+    tied$ipd$data, tied$agd$pseudo_ipd, 7L, 0L
+  ))
+  expect_lt(bases$n_knots, 7L)
+  expect_message(
+    shared <- stc(tied, distribution = "pexp", n_boot = 0), "Reduced `n_knots`"
+  )
+  for (arm in c("index", "comparator")) {
+    expect_identical(shared$knots[[arm]]$internal, bases[[arm]]$internal)
+  }
 })
 
 test_that("stc() takes delayed entry and left and interval censoring", {
@@ -222,31 +353,37 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   )
   expect_false(isTRUE(all.equal(res$rmst_comparator, plain$rmst_comparator)))
 
-  # A third of the index events known only to an interval or as earlier than
-  # the recorded time, alone and together with delayed entry.
+  # Half the index events seen only at visits every half unit of time: known
+  # to the interval between two visits, or as earlier than the first. Alone
+  # and together with delayed entry.
   coarsen <- function(d) {
     rows <- which(d$ipd$data$.status == 1L)
-    interval <- rows[seq(1, length(rows), by = 3)]
-    left <- rows[seq(2, length(rows), by = 6)]
-    d$ipd$data$.status[interval] <- 3L
-    d$ipd$data$.start_time[interval] <- pmax(d$ipd$data$.time[interval] * 0.8,
-                                             d$ipd$data$.delay_time[interval])
-    d$ipd$data$.time[interval] <- d$ipd$data$.time[interval] * 1.2
-    d$ipd$data$.status[left] <- 2L
+    rows <- rows[seq(1, length(rows), by = 2)]
+    visit_before <- floor(d$ipd$data$.time[rows] * 2) / 2
+    d$ipd$data$.status[rows] <- ifelse(visit_before == 0, 2L, 3L)
+    d$ipd$data$.start_time[rows] <- visit_before
+    d$ipd$data$.time[rows] <- visit_before + 0.5
     d
   }
-  for (d in list(coarsen(dat), coarsen(delayed))) {
+  expect_true(all(2:3 %in% coarsen(dat)$ipd$data$.status))
+  for (exact in list(dat, delayed)) {
+    # The same restriction time for every fit, inside every follow-up.
+    at <- stc(exact, distribution = "weibull", n_boot = 0, rmst_horizon = 4)
     for (distribution in c("weibull", "gengamma", "mspline", "pexp")) {
-      res <- suppressWarnings(stc(d, distribution = distribution, n_boot = 0,
-                                  rmst_horizon = 5))
-      expect_true(is.finite(res$estimate))
-      expect_gt(res$rmst_index, 0)
-      # Widening a few intervals moves the estimate a little, not far.
-      expect_equal(res$rmst_index, plain$rmst_index, tolerance = 0.5)
+      expect_no_warning(suppressMessages(
+        res <- stc(coarsen(exact), distribution = distribution, n_boot = 0,
+                   rmst_horizon = 4)
+      ))
+      # Seeing some events only at visits moves the estimate a little.
+      expect_equal(res$rmst_index, at$rmst_index, tolerance = 0.1)
+      # Without smoothing, the M-spline hazard is free where nobody is at
+      # risk before the first entry time.
+      if (distribution == "mspline") next
+      expect_equal(res$rmst_comparator, at$rmst_comparator, tolerance = 0.1)
     }
   }
   boot <- suppressWarnings(stc(coarsen(delayed), distribution = "weibull",
-                               n_boot = 10, seed = 2026, rmst_horizon = 5))
+                               n_boot = 10, seed = 2026, rmst_horizon = 4))
   expect_gte(boot$n_boot_ok, 8L)
   expect_true(is.finite(boot$se))
 
@@ -256,10 +393,12 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   all_interval$agd$pseudo_ipd$.status[events] <- 3L
   all_interval$agd$pseudo_ipd$.start_time[events] <-
     all_interval$agd$pseudo_ipd$.time[events] * 0.9
-  for (distribution in c("weibull", "mspline", "pexp")) {
-    res <- stc(all_interval, distribution = distribution, n_boot = 0)
+  for (distribution in c("weibull", "lognormal", "gamma", "mspline", "pexp")) {
+    at <- stc(dat, distribution = distribution, n_boot = 0, rmst_horizon = 5)
+    res <- stc(all_interval, distribution = distribution, n_boot = 0,
+               rmst_horizon = 5)
     expect_true(is.finite(res$estimate))
-    expect_equal(res$rmst_comparator, plain$rmst_comparator, tolerance = 0.2)
+    expect_equal(res$rmst_comparator, at$rmst_comparator, tolerance = 0.1)
   }
 })
 
@@ -295,13 +434,44 @@ test_that("naive() fits interval-censored data with a piecewise baseline", {
   expect_true(is.finite(res$median_index))
   expect_output(print(res), "piecewise-exponential baseline")
 
-  # Delayed entry as well: the medians are not reported.
+  expect_identical(res$knots$boundary[1], 0)
+  expect_length(res$knots$internal, 7L)
+
+  # Delayed entry in one arm: its median is not estimated, and the print
+  # does not call that "not reached"; the other arm keeps its median.
   delayed <- coarse
   delayed$ipd$data$.delay_time <- pmin(delayed$ipd$data$.time / 4,
                                        delayed$ipd$data$.start_time)
   res_delayed <- naive(delayed)
   expect_true(is.finite(res_delayed$estimate))
   expect_true(is.na(res_delayed$median_index))
+  expect_identical(res_delayed$median_comparator, res$median_comparator)
+  expect_output(print(res_delayed), "not estimated under delayed entry")
+
+  # Few exact times: the knots follow the events, wherever in their
+  # intervals they fell, and not the two or three times known exactly.
+  mostly <- dat
+  for (arm in c("ipd", "agd")) {
+    d <- if (arm == "ipd") mostly$ipd$data else mostly$agd$pseudo_ipd
+    rows <- which(d$.status == 1L)[-1]
+    d$.status[rows] <- 3L
+    d$.start_time[rows] <- d$.time[rows] * 0.9
+    d$.time[rows] <- d$.time[rows] * 1.1
+    if (arm == "ipd") mostly$ipd$data <- d else mostly$agd$pseudo_ipd <- d
+  }
+  res_mostly <- naive(mostly)
+  expect_length(res_mostly$knots$internal, 7L)
+  expect_equal(res_mostly$estimate, cox$estimate, tolerance = 0.25)
+  expect_equal(res_mostly$se, cox$se, tolerance = 0.25, ignore_attr = TRUE)
+
+  # Every patient known only to have had the event before one time, a
+  # different time in each arm: nothing compares the two hazards.
+  before <- dat
+  before$ipd$data$.status[] <- 2L
+  before$ipd$data$.time[] <- 1
+  before$agd$pseudo_ipd$.status[] <- 2L
+  before$agd$pseudo_ipd$.time[] <- 2
+  expect_error(naive(before), "not identified|estimable")
 
   # An arm without an event has no treatment coefficient.
   empty <- coarse

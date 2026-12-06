@@ -296,5 +296,9 @@ test_that("naive() takes left/interval-censored survival data", {
   expect_true(is.finite(res_left$estimate) && is.finite(res_left$se))
   dat_interval <- dat
   dat_interval$agd$pseudo_ipd$.status[1] <- 3L
-  expect_identical(naive(dat_interval)$method, "pexp")
+  dat_interval$agd$pseudo_ipd$.start_time[1] <-
+    dat_interval$agd$pseudo_ipd$.time[1] / 2
+  res_interval <- naive(dat_interval)
+  expect_identical(res_interval$method, "pexp")
+  expect_true(is.finite(res_interval$estimate) && is.finite(res_interval$se))
 })

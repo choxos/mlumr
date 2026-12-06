@@ -1208,6 +1208,10 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     distribution = distribution,
     distribution_fit = dist_fit,
     approximated = approximated,
+    # The knots of a flexible baseline, as realized for each arm.
+    knots = if (flexible) {
+      lapply(models, function(m) m$spec[c("internal", "boundary")])
+    },
     # Non-NULL when the fitted shape/Q left the Bayesian model's parameter
     # space; names the parameter that did so.
     out_of_family = out_of_family,
@@ -1278,20 +1282,26 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
            "knot specifications.", call. = FALSE)
     }
     degree <- if (distribution == "mspline") 3L else 0L
-    spline <- function(arm, label) {
-      arm_knots <- if (is.null(knots)) {
-        .knots_from_times(arm$.time, arm$.time[arm$.status == 1L], n_knots)
-      } else {
-        .validate_user_knots(knots[[label]], max(arm$.time), label)
+    specs <- if (is.null(knots)) {
+      # The bases mlumr() builds for its study-specific baselines.
+      .matched_per_study_bases(ipd, pseudo, n_knots, degree)
+    } else {
+      supplied <- function(arm, label) {
+        .build_mspline_basis(
+          .validate_user_knots(knots[[label]], max(arm$.time), label), degree
+        )
       }
-      .surv_model_spline(.build_mspline_basis(arm_knots, degree))
+      list(index = supplied(ipd, "index"),
+           comparator = supplied(pseudo, "comparator"))
     }
-    return(list(index = spline(ipd, "index"),
-                comparator = spline(pseudo, "comparator")))
+    return(list(index = .surv_model_spline(specs$index),
+                comparator = .surv_model_spline(specs$comparator)))
   }
   status <- c(ipd$.status, pseudo$.status)
   delay <- c(ipd$.delay_time, pseudo$.delay_time)
-  if (all(status %in% c(0L, 1L)) && !any(delay > 0)) return(NULL)
+  if (all(status %in% c(0L, 1L)) && !any(delay > 0, na.rm = TRUE)) {
+    return(NULL)
+  }
   list(index = .surv_model_parametric(dist_fs),
        comparator = .surv_model_parametric(dist_fs))
 }
@@ -1384,22 +1394,21 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                       comparator = unname(fit_b$res[par_name, "est"]))
     }
   } else {
+    # The covariates are numeric columns, so the frame is the design.
     design <- function(frame) {
-      stats::model.matrix(stats::as.formula(call("~", rhs)),
-                          frame)[, -1L, drop = FALSE]
+      X <- as.matrix(frame[, cov_names, drop = FALSE])
+      storage.mode(X) <- "double"
+      X
     }
     none <- function(n) matrix(numeric(0), nrow = n, ncol = 0L)
     fit_a <- .surv_ml_fit(ipd, design(ipd), models$index)
     fit_b <- .surv_ml_fit(pseudo, none(nrow(pseudo)), models$comparator)
     .validate_surv_ml_fit(fit_a, "index")
     .validate_surv_ml_fit(fit_b, "comparator")
-    if (!is.null(dist_fs)) {
-      # As for a flexsurvreg() fit: a parametric estimate must be a maximum.
-      # A spline coefficient may sit at zero, and nothing here uses its
-      # curvature.
-      .surv_ml_covariance(fit_a, "index")
-      .surv_ml_covariance(fit_b, "comparator")
-    }
+    # As for a flexsurvreg() fit: the estimate must be a maximum, with every
+    # parameter the data bear on identified.
+    .surv_ml_covariance(fit_a, "index")
+    .surv_ml_covariance(fit_b, "comparator")
     std_a <- .surv_ml_standardize(fit_a, design(comp_cov), horizon)
     std_b <- .surv_ml_standardize(fit_b, none(1L), horizon)
     rmst_index <- std_a$rmst

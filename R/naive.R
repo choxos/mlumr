@@ -516,22 +516,34 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
          "identified.", call. = FALSE)
   }
 
-  # Knots at the exact event times, as mlumr() places them.
-  knots <- .knots_from_times(pooled$.time, pooled$.time[pooled$.status == 1L],
-                             n_knots)
+  # Knots where the events are: an exact time, or the middle of the interval
+  # a time is known to. With few exact times their quantiles alone would
+  # leave most of the events in one piece. No more pieces than half the
+  # events, so that a piece has events to estimate its hazard from.
+  inside <- pooled$.status >= 2L
+  from <- ifelse(pooled$.status == 3L, pooled$.start_time, pooled$.delay_time)
+  location <- ifelse(inside, (from + pooled$.time) / 2, pooled$.time)
+  has_event <- pooled$.status >= 1L
+  knots <- .knots_from_times(
+    pooled$.time, location[has_event],
+    min(n_knots, max(1L, sum(has_event) %/% 2L))
+  )
   fit <- .surv_ml_fit(pooled, cbind(index = index),
                       .surv_model_spline(.build_mspline_basis(knots, 0L)))
   .validate_surv_ml_fit(fit, "pooled")
   estimate <- unname(fit$beta)
   last <- length(fit$par)
   se <- sqrt(.surv_ml_covariance(fit, "pooled")[last, last])
-  # The arms are separated in time when the coefficient runs away.
+  # The coefficient runs away, or its standard error does, where the data
+  # do not compare the arms: separated in time, or every event known only
+  # to have happened before one time.
   if (!is.finite(estimate) || !is.finite(se) || se <= 0 ||
-        abs(estimate) > 20) {
+        abs(estimate) > 20 || se > 10) {
     stop("The naive comparison did not produce an estimable treatment ",
          "effect (coefficient ", format(estimate), ", standard error ",
          format(se), "). This usually means the arms are separated in time, ",
-         "so the likelihood has no interior maximum.", call. = FALSE)
+         "or the censoring leaves the hazard ratio unidentified, so the ",
+         "likelihood has no interior maximum.", call. = FALSE)
   }
 
   medians <- .turnbull_medians(pooled, index)
@@ -544,8 +556,14 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     conf_level = conf_level,
     family = "survival",
     method = "pexp",
+    knots = knots[c("internal", "boundary")],
     median_index = medians[["index"]],
     median_comparator = medians[["comparator"]],
+    # FALSE where an arm has delayed entry, which the estimate does not take.
+    median_estimated = c(
+      index = !any(ipd$.delay_time > 0, na.rm = TRUE),
+      comparator = !any(pseudo$.delay_time > 0, na.rm = TRUE)
+    ),
     n_index = nrow(ipd),
     n_comparator = nrow(pseudo),
     events_index = events[["index"]],
@@ -557,23 +575,22 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 #' Median survival by arm for interval-censored times
 #'
 #' From the nonparametric maximum likelihood estimate of each arm's survival
-#' function. `NA` under delayed entry, which that estimate does not take.
+#' function. `NA` for an arm with delayed entry, which that estimate does
+#' not take.
 #' @noRd
 .turnbull_medians <- function(pooled, index) {
-  missing <- c(index = NA_real_, comparator = NA_real_)
-  if (any(pooled$.delay_time > 0)) return(missing)
-  status <- pooled$.status
-  lower <- ifelse(status == 2L, NA,
-                  ifelse(status == 3L, pooled$.start_time, pooled$.time))
-  upper <- ifelse(status == 0L, NA, pooled$.time)
-  arm <- factor(ifelse(index == 1, "index", "comparator"),
-                levels = c("comparator", "index"))
-  tryCatch({
-    fit <- survival::survfit(
-      survival::Surv(lower, upper, type = "interval2") ~ arm
-    )
-    med <- summary(fit)$table[, "median"]
-    c(index = unname(med[grep("index", names(med))][1]),
-      comparator = unname(med[grep("comparator", names(med))][1]))
-  }, error = function(e) missing)
+  one_arm <- function(arm) {
+    if (any(arm$.delay_time > 0, na.rm = TRUE)) return(NA_real_)
+    lower <- ifelse(arm$.status == 2L, NA,
+                    ifelse(arm$.status == 3L, arm$.start_time, arm$.time))
+    upper <- ifelse(arm$.status == 0L, NA, arm$.time)
+    tryCatch({
+      fit <- survival::survfit(
+        survival::Surv(lower, upper, type = "interval2") ~ 1
+      )
+      unname(summary(fit)$table["median"])
+    }, error = function(e) NA_real_)
+  }
+  c(index = one_arm(pooled[index == 1, , drop = FALSE]),
+    comparator = one_arm(pooled[index == 0, , drop = FALSE]))
 }

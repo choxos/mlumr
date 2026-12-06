@@ -377,12 +377,19 @@ print.mlumr_naive <- function(x, ...) {
     .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
-    fmt_med <- function(m) if (is.na(m)) "not reached" else sprintf("%.3f", m)
+    fmt_med <- function(m, arm) {
+      if (!is.na(m)) return(sprintf("%.3f", m))
+      if (isFALSE(x$median_estimated[[arm]])) {
+        return("not estimated under delayed entry")
+      }
+      "not reached"
+    }
     cat("Median survival:\n")
     cat(sprintf("  Index (IPD):      %s (%d events / %d)\n",
-                fmt_med(x$median_index), x$events_index, x$n_index))
+                fmt_med(x$median_index, "index"), x$events_index, x$n_index))
     cat(sprintf("  Comparator (AgD): %s (%d events / %d)\n",
-                fmt_med(x$median_comparator), x$events_comparator, x$n_comparator))
+                fmt_med(x$median_comparator, "comparator"),
+                x$events_comparator, x$n_comparator))
     model <- if (identical(x$method, "pexp")) {
       "piecewise-exponential baseline"
     } else {
@@ -466,7 +473,8 @@ print.mlumr_stc <- function(x, ...) {
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
     cat(sprintf("Method note: package-specific %s survival extension.\n",
-                if (x$distribution %in% c("mspline", "pexp")) {
+                if (x$distribution %in% c("mspline", "pexp") &&
+                      !isTRUE(x$approximated)) {
                   "flexible-baseline"
                 } else {
                   "parametric"
