@@ -629,21 +629,38 @@ mlumr <- function(data,
     }
   }
 
-  # Fit model
-  result <- .mlumr_fit_backend(
-    engine = engine,
-    model_name = stan_program,
-    stan_data = sampler_data,
-    chains = chains,
-    iter = iter,
-    warmup = warmup,
-    seed = seed,
-    adapt_delta = adapt_delta,
-    max_treedepth = max_treedepth,
-    refresh = refresh,
-    verbose = verbose,
-    ...
-  )
+  # rstan's `pars` and `include` choose the variables to store, and a caller
+  # names them as a fit does (`mu_index`, `p_index_comparator`). Under the
+  # general layout the sampler is asked for the program's variables that hold
+  # them, and the selection is applied to the stored names below. cmdstanr
+  # has no such arguments and refuses them itself.
+  dots <- list(...)
+  selection <- NULL
+  if (general_layout && engine == "rstan" &&
+      .is_pars_selection(dots$pars, dots$include)) {
+    selection <- list(pars = dots$pars, include = !isFALSE(dots$include))
+    dots <- .two_treatment_pars(dots, family)
+  }
+
+  # Fit model. Only the caller's own arguments are spliced into the call, so
+  # that a condition raised by the backend does not carry the data in its call.
+  fit_backend <- function(...) {
+    .mlumr_fit_backend(
+      engine = engine,
+      model_name = stan_program,
+      stan_data = sampler_data,
+      chains = chains,
+      iter = iter,
+      warmup = warmup,
+      seed = seed,
+      adapt_delta = adapt_delta,
+      max_treedepth = max_treedepth,
+      refresh = refresh,
+      verbose = verbose,
+      ...
+    )
+  }
+  result <- do.call(fit_backend, dots)
 
   fit <- result$native_fit
   draws <- result$draws
@@ -663,6 +680,15 @@ mlumr <- function(data,
     summary_df <- summary_df[.two_treatment_order(summary_df$variable, family),
                              , drop = FALSE]
     rownames(summary_df) <- if (named_rows) summary_df$variable else NULL
+    if (!is.null(selection)) {
+      draws <- draws[, .two_treatment_stored(names(draws), selection, family),
+                     drop = FALSE]
+      summary_df <- summary_df[
+        .two_treatment_stored(summary_df$variable, selection, family), ,
+        drop = FALSE
+      ]
+      if (!named_rows) rownames(summary_df) <- NULL
+    }
   }
   n_divergent <- result$n_divergent
   n_max_td <- result$n_max_td
@@ -1224,20 +1250,97 @@ mlumr <- function(data,
   x <- swap(x, "^delta_beta\\[1,([0-9]+)\\]$",
             function(m) sprintf("delta_beta[%s]", m[2]))
   # Estimand [intercept, population] becomes <stem>_<treatment>_<population>.
-  cfg <- get_family_config(family)
-  stems <- c(p_pop = cfg$predict_prefix, log_p_pop = "log_p",
-             log_q_pop = "log_q")
+  stems <- get_family_config(family)$program_estimands
   for (stem in names(stems)) {
     x <- swap(x, sprintf("^%s\\[([12]),([12])\\]$", stem), function(m) {
       paste(stems[[stem]], arm[as.integer(m[2])], arm[as.integer(m[3])],
             sep = "_")
     })
   }
-  for (effect in cfg$effect_measures) {
+  for (effect in .two_treatment_effects(family)) {
     x <- swap(x, sprintf("^%s\\[([12])\\]$", effect),
               function(m) paste0(effect, "_", arm[as.integer(m[2])]))
   }
   x
+}
+
+#' Program variable that holds a two-treatment variable
+#'
+#' The inverse of `.two_treatment_names()` for whole variables: `mu` for
+#' `mu_index`, `beta` for `beta_comparator`, `p_pop` for
+#' `p_index_comparator`, `lor` for `lor_index`. Other names are returned
+#' unchanged.
+#' @noRd
+.two_treatment_native <- function(x, family) {
+  arm <- "(index|comparator)"
+  x <- sub(sprintf("^(mu|beta)_%s$", arm), "\\1", x)
+  stems <- get_family_config(family)$program_estimands
+  for (native in names(stems)) {
+    x <- sub(sprintf("^%s_%s_%s$", stems[[native]], arm, arm), native, x)
+  }
+  for (effect in .two_treatment_effects(family)) {
+    x <- sub(sprintf("^%s_%s$", effect, arm), effect, x)
+  }
+  x
+}
+
+# Whether rstan would apply `pars` as a selection. Keeping variables, it reads
+# an empty vector or one with a missing value, such as its default `NA`, as
+# every variable. Leaving variables out, it ignores missing values next to
+# names, and a lone `NA` leaves out everything, which needs no translation.
+.is_pars_selection <- function(pars, include = TRUE) {
+  if (isFALSE(include)) return(any(!is.na(pars)))
+  length(pars) > 0L && !anyNA(pars)
+}
+
+#' rstan's `pars` and `include`, in the program's variable names
+#'
+#' To keep variables, the sampler stores every program variable that holds
+#' one of them. To leave variables out, it leaves out only those the selection
+#' names whole, since one treatment's intercept is part of `mu`.
+#' `.two_treatment_stored()` then applies the selection as the caller wrote
+#' it.
+#' @noRd
+.two_treatment_pars <- function(dots, family) {
+  native <- .two_treatment_native(dots$pars, family)
+  if (isFALSE(dots$include)) {
+    whole <- dots$pars[which(native == dots$pars)]
+    if (length(whole)) {
+      dots$pars <- whole
+    } else {
+      dots$pars <- dots$include <- NULL
+    }
+  } else {
+    dots$pars <- unique(native)
+  }
+  dots
+}
+
+#' Stored variables a `pars` selection keeps, in stored order
+#'
+#' `x` holds the stored names; a selection may name a variable as a fit
+#' stores it or as the program does. Returns positions in `x`. rstan stores
+#' kept variables in the order the selection gives them, with `lp__` after
+#' them, and leaves the order alone when the selection names what to drop.
+#' @noRd
+.two_treatment_stored <- function(x, selection, family) {
+  base <- sub("\\[.*$", "", x)
+  rank <- pmin(match(base, selection$pars),
+               match(.two_treatment_native(base, family), selection$pars),
+               na.rm = TRUE)
+  if (!selection$include) return(which(is.na(rank)))
+  rank[is.na(rank) & base == "lp__"] <- Inf
+  keep <- which(!is.na(rank))
+  keep[order(rank[keep])]
+}
+
+#' Marginal effects a general-layout program reports, by variable stem
+#'
+#' `lor`, `rd` and `rr` for a binary outcome; `delta` for the others.
+#' @noRd
+.two_treatment_effects <- function(family) {
+  vars <- unlist(get_family_config(family)$marginal_effect_vars)
+  unique(sub("_(index|comparator)$", "", vars))
 }
 
 #' Stored order of a two-treatment fit's variables
@@ -1245,22 +1348,27 @@ mlumr <- function(data,
 #' The program reports its output grouped by kind (all intercepts, all slope
 #' groups, each estimand as a matrix), while a two-treatment fit has always
 #' listed the index slopes before the comparator slopes, the effects before
-#' the predictions, and each log probability next to the log of its
-#' complement. Returns the permutation that restores that order. Names it
+#' the predictions on the response scale, and after those, population by
+#' population, the predictions on every other scale (each log probability
+#' next to the log of its complement). Returns the permutation that restores
+#' that order. Names it
 #' does not know, such as `lp__` (last under rstan, first under CmdStan),
 #' keep their positions.
 #' @noRd
 .two_treatment_order <- function(x, family) {
-  cfg <- get_family_config(family)
+  stems <- unname(get_family_config(family)$program_estimands)
   # <treatment>_<population>, index population first.
   cell <- c("index_index", "comparator_index", "index_comparator",
             "comparator_comparator")
   known <- c(
-    "beta_tilde", "allbeta", "mu_index", "mu_comparator", "beta",
-    "beta_index", "beta_comparator", "eta_ipd",
-    paste0(rep(cfg$effect_measures, each = 2L), c("_index", "_comparator")),
-    paste0(cfg$predict_prefix, "_", cell),
-    paste0(c("log_p_", "log_q_"), rep(cell, each = 2L)),
+    "beta_tilde", "sigma", "allbeta", "mu_index", "mu_comparator", "beta",
+    "beta_index", "beta_comparator",
+    # The IPD linear predictor, as each family's program calls it.
+    "eta_ipd", "theta_ipd", "log_lambda_ipd",
+    paste0(rep(.two_treatment_effects(family), each = 2L),
+           c("_index", "_comparator")),
+    paste0(stems[1L], "_", cell),
+    paste0(stems[-1L], "_", rep(cell, each = length(stems) - 1L)),
     "delta_beta", "log_lik_ipd", "log_lik_agd"
   )
   rank <- match(sub("\\[.*$", "", x), known)

@@ -1,0 +1,30 @@
+  // Coefficient layout: `n_mu` intercepts, then `n_slope` blocks of `n_cov`
+  // slopes. An intercept belongs to a treatment, or to one study of a
+  // treatment; a slope group is shared by every treatment under SPFA and
+  // belongs to one treatment under the relaxed model. `slope_of_mu[a]` is
+  // the slope group that goes with intercept a.
+  int<lower=1> n_mu;
+  int<lower=1> n_slope;
+  array[n_mu] int<lower=1,upper=n_slope> slope_of_mu;
+  array[n_ipd] int<lower=1,upper=n_mu> mu_ipd;        // intercept of each patient
+  array[n_agd_rows] int<lower=1,upper=n_mu> mu_agd;   // intercept of each AgD row
+
+  // Combined (intercepts + covariates) design and optional QR
+  // reparameterization. The leading `n_mu` columns select a row's intercept
+  // and the remaining columns hold the covariates in the row's slope group.
+  int<lower=0,upper=1> qr;               // 1 = sample on the QR scale
+  int<lower=1> nB;                       // design columns = n_mu + n_slope * n_cov
+  matrix[n_ipd, nB] Xq_ipd;             // design for IPD rows (Q if qr = 1)
+  array[n_agd_rows] matrix[n_int, nB] Xq_int;     // design for AgD integration rows
+  matrix[nB, nB] R_inv;                  // R^{-1} (identity when qr = 0)
+
+  // Priors: one for every intercept and one per slope group.
+  // `_dist`: 0 = normal, 1 = student_t; `_df` is read only when dist == 1.
+  real prior_intercept_mean;
+  real<lower=0> prior_intercept_sd;
+  int<lower=0,upper=1> prior_intercept_dist;
+  real<lower=0> prior_intercept_df;
+  array[n_slope] vector[n_cov] prior_slope_mean;
+  array[n_slope] vector<lower=0>[n_cov] prior_slope_sd;
+  array[n_slope] int<lower=0,upper=1> prior_slope_dist;
+  array[n_slope] real<lower=0> prior_slope_df;

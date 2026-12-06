@@ -1,0 +1,375 @@
+#!/usr/bin/env Rscript
+# Build the Stan data fixtures for the layout parity gate: the binary, normal
+# and Poisson programs.
+#
+# Usage:
+#   Rscript tests/parity/build-layout-cases.R OUTPUT.rds
+#
+# Two kinds of case for each family:
+#
+# * "public": the data a two-treatment call sends to the sampler, captured from
+#   the public route (set_ipd(), set_agd(), combine_data(), add_integration(),
+#   mlumr()) with the sampler replaced by a capture. The 0.2.2 programs read
+#   the same list, because the layout fields the current programs need were
+#   added next to the fields they read. A fixture the package refuses aborts
+#   the builder; nothing is skipped.
+# * "layout": data for layouts no public call builds yet, assembled here from
+#   index vectors: three and four treatments, patients on several treatments,
+#   several studies of a treatment with their own intercepts, populations of
+#   several aggregate rows. The gate compares the program with the model
+#   written in R.
+#
+# The gate (layout-parity-gate.R) reads the result in a process that does not
+# load mlumr, because cmdstanr's model methods cannot be loaded next to the
+# package's own copy of TBB.
+
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 1L) stop("Usage: Rscript build-layout-cases.R OUTPUT.rds")
+out_file <- args[[1L]]
+
+script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+if (length(script) != 1L) stop("Run this script with Rscript.")
+# Always the source tree this script sits in, never an installed copy.
+pkgload::load_all(normalizePath(file.path(dirname(script), "..", "..")),
+                  quiet = TRUE)
+
+ns <- asNamespace("mlumr")
+capture_backend <- function(engine, model_name, stan_data, ...) {
+  stop(structure(class = c("layout_capture", "condition"),
+                 list(message = "captured", call = NULL,
+                      stan_data = stan_data, model_name = model_name)))
+}
+unlockBinding(".mlumr_fit_backend", ns)
+assign(".mlumr_fit_backend", capture_backend, envir = ns)
+lockBinding(".mlumr_fit_backend", ns)
+
+capture_stan_data <- function(dat, ...) {
+  res <- tryCatch(
+    suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
+                           refresh = 0, verbose = FALSE, seed = 2026)),
+    layout_capture = function(cond) cond)
+  if (!inherits(res, "layout_capture")) {
+    stop("mlumr() returned without reaching the sampler.")
+  }
+  res
+}
+
+# The cases of the family being built; `all_cases` collects every family's
+# under <family>_<id>.
+family <- NULL
+cases <- list()
+all_cases <- list()
+programs <- c(binomial = "mlumr_binary", normal = "mlumr_normal",
+              poisson = "mlumr_poisson")
+links <- list(binomial = c("logit", "probit", "cloglog"),
+              normal = c("identity", "log"), poisson = "log")
+start_family <- function(name) {
+  family <<- name
+  cases <<- list()
+}
+end_family <- function() {
+  names(cases) <- paste0(family, "_", names(cases))
+  all_cases <<- c(all_cases, cases)
+}
+
+# ---- Two-treatment cases through the public route ---------------------------
+
+# Patients on treatment A and one or two aggregate rows on treatment B, with
+# an outcome of the family being built. The second aggregate row has its own
+# sample size and exposure, so a population of both rows is not their plain
+# average.
+public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L) {
+  set.seed(2026)
+  n <- 90L
+  covs <- c("age", "bmi", "score")[seq_len(n_cov)]
+  X <- data.frame(age = stats::rnorm(n, 0.3, 1), bmi = stats::rnorm(n, 0.1, 0.8),
+                  score = stats::rnorm(n, -0.2, 1.3))
+  eta <- -0.4 + 0.5 * X$age - 0.3 * X$bmi + 0.2 * X$score
+  agd <- data.frame(trt = "B", n = c(140L, 95L),
+                    age_mean = c(0.1, 0.6), age_sd = c(1.1, 0.9),
+                    bmi_mean = c(0.3, -0.1), bmi_sd = c(0.7, 0.9),
+                    score_mean = c(0.2, -0.4), score_sd = c(1.2, 1.0))
+  ipd <- data.frame(trt = "A", X)
+  ipd_args <- list()
+  if (family == "binomial") {
+    ipd$y <- stats::rbinom(n, 1, stats::plogis(eta))
+    agd$r <- c(61L, 33L)
+    agd_args <- list(outcome_n = "n", outcome_r = "r")
+  } else if (family == "normal") {
+    # Positive, so that the same data serve the log link.
+    ipd$y <- exp(0.3 * eta) + stats::rnorm(n, 0, 0.25)
+    agd$y <- c(1.05, 0.82)
+    agd$se <- c(0.04, 0.06)
+    agd_args <- list(outcome_n = "n", outcome_mean = "y", outcome_se = "se")
+  } else {
+    ipd$E <- stats::runif(n, 0.5, 2.5)
+    ipd$y <- stats::rpois(n, ipd$E * exp(eta))
+    agd$r <- c(88L, 41L)
+    agd$E <- c(131.5, 72.25)
+    ipd_args <- list(exposure = "E")
+    agd_args <- list(outcome_r = "r", outcome_E = "E")
+  }
+  agd <- agd[seq_len(agd_rows), , drop = FALSE]
+  ipd_obj <- do.call(set_ipd, c(list(ipd, "trt", "y", covs, family = family),
+                                ipd_args))
+  agd_obj <- do.call(set_agd, c(
+    list(agd, "trt", family = family, cov_means = paste0(covs, "_mean"),
+         cov_sds = paste0(covs, "_sd")),
+    agd_args))
+  dists <- list(age = distr(stats::qnorm, mean = age_mean, sd = age_sd),
+                bmi = distr(stats::qnorm, mean = bmi_mean, sd = bmi_sd),
+                score = distr(stats::qnorm, mean = score_mean, sd = score_sd))
+  suppressWarnings(suppressMessages(do.call(
+    add_integration,
+    c(list(combine_data(ipd_obj, agd_obj), n_int = n_int, verbose = FALSE),
+      dists[covs]))))
+}
+
+add_public <- function(id, model, data_args = list(), fit = list()) {
+  dat <- do.call(public_data, data_args)
+  cap <- do.call(capture_stan_data, c(list(dat, model = model), fit))
+  if (!identical(cap$model_name, programs[[family]])) {
+    stop("Unexpected program for ", id, ": ", cap$model_name)
+  }
+  cases[[id]] <<- list(type = "public", family = family,
+                       id = paste0(family, "_", id), data = cap$stan_data,
+                       frozen = paste0(programs[[family]], "_", model))
+}
+
+# The public cases of one family: every link under both models, QR, two
+# aggregate rows, one and three covariates, Student t priors, a comparator
+# slope prior and no centering. `first` and `last` are the family's first and
+# last link.
+public_cases <- function() {
+  first <- links[[family]][1L]
+  last <- utils::tail(links[[family]], 1L)
+  for (m in c("spfa", "relaxed")) {
+    for (l in links[[family]]) {
+      add_public(sprintf("%s_%s", l, m), m, fit = list(link = l))
+    }
+    add_public(sprintf("%s_%s_qr", first, m), m, fit = list(qr = TRUE))
+    add_public(sprintf("%s_%s_two_agd_rows", first, m), m,
+               data_args = list(agd_rows = 2L))
+  }
+  add_public(sprintf("%s_spfa_one_covariate", first), "spfa",
+             data_args = list(n_cov = 1L))
+  second <- links[[family]][min(2L, length(links[[family]]))]
+  add_public(sprintf("%s_relaxed_three_covariates_qr", second), "relaxed",
+             data_args = list(n_cov = 3L), fit = list(link = second, qr = TRUE))
+  add_public(sprintf("%s_spfa_student_t_priors", first), "spfa",
+             fit = list(prior_intercept = prior_student_t(4, 0, 5),
+                        prior_beta = prior_student_t(5, 0, 1.5)))
+  add_public(sprintf("%s_relaxed_comparator_prior", first), "relaxed",
+             fit = list(prior_beta_comparator = prior_normal(0.2, 0.7)))
+  add_public(sprintf("%s_spfa_no_center", last), "spfa",
+             fit = list(link = last, center = FALSE))
+  add_public(sprintf("%s_relaxed_two_agd_rows_qr", last), "relaxed",
+             data_args = list(agd_rows = 2L), fit = list(link = last, qr = TRUE))
+}
+
+# ---- Layouts assembled from index vectors ------------------------------------
+
+# One design row per predictor: an indicator for the row's intercept, then the
+# covariates in the columns of the row's slope group.
+design <- function(mu_idx, slope_idx, X, n_mu, n_slope) {
+  n_cov <- ncol(X)
+  D <- matrix(0, nrow(X), n_mu + n_slope * n_cov)
+  D[cbind(seq_len(nrow(X)), mu_idx)] <- 1
+  for (i in seq_len(nrow(X))) {
+    D[i, n_mu + (slope_idx[i] - 1L) * n_cov + seq_len(n_cov)] <- X[i, ]
+  }
+  D
+}
+
+# The outcome fields of the family being built. Aggregate rows get unequal
+# sample sizes and exposures, and patients unequal exposures, so that a
+# dropped weight or offset changes the result. The residual SD prior rotates
+# through its three distributions, with a location away from zero.
+outcome_fields <- function(n_ipd, n_agd_rows, student) {
+  n_agd <- as.integer(60L + 15L * seq_len(n_agd_rows))
+  if (family == "binomial") {
+    return(list(
+      y_ipd = as.array(stats::rbinom(n_ipd, 1, 0.45)),
+      n_agd = as.array(n_agd),
+      r_agd = as.array(as.integer(round(n_agd *
+                                          stats::runif(n_agd_rows, 0.2, 0.7))))))
+  }
+  if (family == "normal") {
+    return(list(
+      y_ipd = as.array(stats::rnorm(n_ipd, 1.2, 0.8)),
+      y_agd = as.array(stats::runif(n_agd_rows, 0.8, 1.8)),
+      se_agd = as.array(stats::runif(n_agd_rows, 0.05, 0.2)),
+      agd_weight = as.array(as.numeric(n_agd)),
+      prior_sigma_location = 0.4, prior_sigma_scale = 1.5,
+      prior_sigma_dist = if (student) 1L else c(0L, 2L)[length(cases) %% 2L + 1L],
+      prior_sigma_df = 4))
+  }
+  E_ipd <- stats::runif(n_ipd, 0.5, 2.5)
+  E_agd <- stats::runif(n_agd_rows, 40, 120)
+  list(y_ipd = as.array(stats::rpois(n_ipd, 1.2 * E_ipd)),
+       E_ipd = as.array(E_ipd),
+       r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
+       E_agd = as.array(E_agd))
+}
+
+# spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
+# n_cov, ipd_mu (intercept of each patient), agd_mu (intercept of each
+# aggregate row), pop_ipd and pop_agd (population of each patient and row; the
+# default is one population of all patients and one per distinct aggregate
+# intercept), effects (rows of intercept, reference, population), link, qr,
+# student (Student t priors).
+build_layout <- function(id, spec) {
+  set.seed(2026 + length(cases))
+  n_cov <- spec$n_cov
+  n_mu <- length(spec$trt_of_mu)
+  n_slope <- if (spec$relaxed) spec$K else 1L
+  slope_of_mu <- if (spec$relaxed) spec$trt_of_mu else rep(1L, n_mu)
+  nB <- n_mu + n_slope * n_cov
+  n_int <- 16L
+  draw_X <- function(n, shift) {
+    matrix(stats::rnorm(n * n_cov, shift, 1), n, n_cov)
+  }
+
+  n_ipd <- length(spec$ipd_mu)
+  X_ipd <- draw_X(n_ipd, 0.2)
+  Xq_ipd <- design(spec$ipd_mu, slope_of_mu[spec$ipd_mu], X_ipd, n_mu, n_slope)
+  n_agd_rows <- length(spec$agd_mu)
+  X_int <- array(0, c(n_agd_rows, n_int, n_cov))
+  Xq_int <- array(0, c(n_agd_rows, n_int, nB))
+  for (k in seq_len(n_agd_rows)) {
+    a <- spec$agd_mu[k]
+    X_int[k, , ] <- draw_X(n_int, -0.1 * k)
+    Xq_int[k, , ] <- design(rep(a, n_int), rep(slope_of_mu[a], n_int),
+                            matrix(X_int[k, , ], n_int, n_cov), n_mu, n_slope)
+  }
+
+  R_inv <- diag(nB)
+  if (isTRUE(spec$qr)) {
+    stacked <- rbind(Xq_ipd, matrix(aperm(Xq_int, c(2, 1, 3)), ncol = nB))
+    R <- qr.R(qr(stacked))
+    R_inv <- solve(R * sign(diag(R)) / sqrt(nrow(stacked) - 1))
+    Xq_ipd <- Xq_ipd %*% R_inv
+    for (k in seq_len(n_agd_rows)) Xq_int[k, , ] <- Xq_int[k, , ] %*% R_inv
+  }
+
+  pop_ipd <- spec$pop_ipd
+  pop_agd <- spec$pop_agd
+  if (is.null(pop_ipd)) pop_ipd <- rep(as.integer(n_ipd > 0L), n_ipd)
+  if (is.null(pop_agd)) {
+    pop_agd <- max(pop_ipd, 0L) + match(spec$agd_mu, unique(spec$agd_mu))
+  }
+  n_pop <- max(pop_ipd, pop_agd)
+  effects <- spec$effects
+  if (is.null(effects)) {
+    pairs <- utils::combn(n_mu, 2L)
+    effects <- cbind(rep(pairs[1L, ], n_pop), rep(pairs[2L, ], n_pop),
+                     rep(seq_len(n_pop), each = ncol(pairs)))
+  }
+
+  student <- isTRUE(spec$student)
+  data <- c(
+    list(n_ipd = n_ipd, n_cov = n_cov, X_ipd = X_ipd, n_agd_rows = n_agd_rows),
+    outcome_fields(n_ipd, n_agd_rows, student),
+    list(
+      n_int = n_int, X_int = X_int,
+      n_mu = n_mu, n_slope = n_slope, slope_of_mu = as.array(slope_of_mu),
+      mu_ipd = as.array(spec$ipd_mu), mu_agd = as.array(spec$agd_mu),
+      qr = as.integer(isTRUE(spec$qr)), nB = nB, Xq_ipd = Xq_ipd,
+      Xq_int = Xq_int, R_inv = R_inv,
+      prior_intercept_mean = 0.1, prior_intercept_sd = 4,
+      prior_intercept_dist = as.integer(student), prior_intercept_df = 4,
+      prior_slope_mean = matrix(seq(-0.2, 0.2, length.out = n_slope * n_cov),
+                                n_slope, n_cov),
+      prior_slope_sd = matrix(seq(1, 2.5, length.out = n_slope * n_cov),
+                              n_slope, n_cov),
+      prior_slope_dist = as.array(rep(as.integer(student), n_slope)),
+      prior_slope_df = as.array(rep(5, n_slope)),
+      link = match(spec$link, links[[family]]),
+      n_pop = n_pop, pop_ipd = as.array(pop_ipd), pop_agd = as.array(pop_agd),
+      n_effect = nrow(effects), effect_mu = as.array(effects[, 1L]),
+      effect_ref = as.array(effects[, 2L]), effect_pop = as.array(effects[, 3L]),
+      n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
+      delta_ref = as.array(rep(1L, n_slope - 1L))))
+  cases[[id]] <<- list(type = "layout", family = family,
+                       id = paste0(family, "_", id), data = data)
+}
+
+# The nine layouts, each built once per family under the link named for it.
+layout_cases <- function(link) {
+  add <- function(shape, suffix = NULL, ...) {
+    l <- link[[length(cases) - n_public + 1L]]
+    build_layout(paste(c(shape, l, suffix), collapse = "_"),
+                 list(link = l, ...))
+  }
+  n_public <- length(cases)
+  # Three treatments: patients on two of them, aggregate rows on two of them.
+  add("three_treatments_spfa", K = 3L, trt_of_mu = 1:3, relaxed = FALSE,
+      n_cov = 2L, ipd_mu = rep(1:2, c(40L, 30L)), agd_mu = c(2L, 3L, 3L))
+  # The same shape, relaxed: patients span two slope groups, so the fused GLM
+  # does not apply and the likelihood takes the other branch.
+  add("three_treatments_relaxed", K = 3L, trt_of_mu = 1:3, relaxed = TRUE,
+      n_cov = 2L, ipd_mu = rep(1:2, c(40L, 30L)), agd_mu = c(2L, 3L, 3L))
+  add("four_treatments_relaxed", K = 4L, trt_of_mu = 1:4, relaxed = TRUE,
+      n_cov = 2L, ipd_mu = rep(c(1L, 3L), c(35L, 35L)), agd_mu = c(2L, 3L, 4L))
+  add("three_treatments_spfa", "student_t", K = 3L, trt_of_mu = 1:3,
+      relaxed = FALSE, n_cov = 3L, student = TRUE, ipd_mu = rep(1L, 50L),
+      agd_mu = c(2L, 3L))
+  add("three_treatments_relaxed", "qr", K = 3L, trt_of_mu = 1:3, relaxed = TRUE,
+      n_cov = 2L, qr = TRUE, ipd_mu = rep(1:2, c(40L, 40L)),
+      agd_mu = c(2L, 3L, 3L))
+  # Two treatments, two studies each, every study with its own intercept; each
+  # patient study is its own population.
+  add("study_intercepts_relaxed", K = 2L, trt_of_mu = c(1L, 1L, 2L, 2L),
+      relaxed = TRUE, n_cov = 2L, ipd_mu = rep(c(1L, 3L), c(40L, 30L)),
+      agd_mu = c(2L, 4L, 4L), pop_ipd = rep(1:2, c(40L, 30L)),
+      pop_agd = c(3L, 4L, 4L))
+  add("study_intercepts_spfa", "qr", K = 3L, trt_of_mu = c(1L, 2L, 2L, 3L),
+      relaxed = FALSE, n_cov = 2L, qr = TRUE, ipd_mu = rep(1:2, c(40L, 30L)),
+      agd_mu = c(3L, 4L))
+  # One population of five aggregate rows from three intercepts, and patients
+  # that are in no population.
+  add("pooled_aggregate_population_spfa", K = 3L, trt_of_mu = 1:3,
+      relaxed = FALSE, n_cov = 1L, ipd_mu = rep(1L, 30L),
+      agd_mu = c(1L, 1L, 2L, 3L, 3L), pop_ipd = rep(0L, 30L),
+      pop_agd = rep(1L, 5L))
+  # Aggregate data alone.
+  add("aggregate_only_spfa", K = 3L, trt_of_mu = 1:3, relaxed = FALSE,
+      n_cov = 1L, ipd_mu = integer(0), agd_mu = c(1L, 1L, 2L, 3L, 3L))
+}
+
+# ---- The three families ------------------------------------------------------
+
+start_family("binomial")
+public_cases()
+layout_cases(c("logit", "logit", "probit", "cloglog", "cloglog", "logit",
+               "probit", "logit", "logit"))
+end_family()
+
+start_family("normal")
+public_cases()
+# The residual SD prior: half Student t and exponential next to the default.
+add_public("identity_spfa_student_t_sigma", "spfa",
+           fit = list(prior_sigma = prior_student_t(4, 0, 2)))
+add_public("log_relaxed_exponential_sigma", "relaxed",
+           fit = list(link = "log", prior_sigma = prior_exponential(2)))
+# Both links meet the populations of several aggregate rows: the weighted
+# mean under the identity link and its logarithmic form under the log link.
+layout_cases(c("identity", "identity", "log", "log", "identity", "identity",
+               "log", "identity", "log"))
+end_family()
+
+start_family("poisson")
+public_cases()
+layout_cases(rep("log", 9L))
+end_family()
+
+dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
+saveRDS(all_cases, out_file)
+for (f in names(programs)) {
+  of <- function(type) {
+    sum(vapply(all_cases, function(c) c$family == f && c$type == type,
+               logical(1)))
+  }
+  cat(sprintf("%-8s %d public, %d layout\n", f, of("public"), of("layout")))
+}
+cat(sprintf("Wrote %d cases to %s\n", length(all_cases), out_file))

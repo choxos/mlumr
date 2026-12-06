@@ -1,0 +1,195 @@
+// ML-UMR: continuous outcomes.
+// Normal likelihood for individual patient data and for the reported mean and
+// standard error of each aggregate arm, the arm's mean averaged over its
+// covariate distribution.
+//
+// The linear predictor of a patient or an integration point is
+// mu[a] + x' beta[s]: an intercept a, one per treatment or one per study of a
+// treatment, and a slope group s, one group under the shared prognostic
+// factor assumption (SPFA) and one per treatment under the relaxed model.
+// With two treatments, mu[1] is the index and mu[2] the comparator intercept.
+//
+// The (intercepts + covariates) design is supplied as `Xq_*` (raw centered
+// design when qr = 0, scaled thin-QR factor Q when qr = 1); coefficients are
+// recovered as `allbeta = R_inv * beta_tilde`. See R/mlumr.R
+// (.mlumr_qr_design()) for the centering and QR design construction.
+
+functions {
+#include include/priors_functions.stan
+#include include/numerical_functions.stan
+#include include/layout_functions.stan
+}
+
+data {
+  // IPD contributes individual observations.
+  int<lower=0> n_ipd;
+  vector[n_ipd] y_ipd;
+  int<lower=1> n_cov;
+  matrix[n_ipd, n_cov] X_ipd;            // centered covariates
+
+  // AgD contributes a mean and its standard error per arm or reported
+  // subgroup. y_agd and se_agd must be on the original outcome scale.
+  int<lower=0> n_agd_rows;
+  array[n_agd_rows] real y_agd;
+  // set_agd() rejects a non-positive standard error, so the normal density
+  // below never sees a zero scale.
+  array[n_agd_rows] real<lower=1e-12> se_agd;
+  // Target-population weights for the estimands (sample-size weights when
+  // outcome_n is supplied, else all 1 = equal per-row). Separate from the
+  // likelihood's precision weighting; they define which population a
+  // standardized effect targets.
+  vector<lower=0>[n_agd_rows] agd_weight;
+
+  // Row-specific integration points approximate each AgD covariate distribution.
+  int<lower=1> n_int;
+  array[n_agd_rows] matrix[n_int, n_cov] X_int;   // centered covariates
+
+#include include/layout_data.stan
+
+#include include/priors_sigma_hyperparameters.stan
+
+  int<lower=1,upper=2> link;
+
+  // AgD rows of a population are weighted by `agd_weight`.
+#include include/estimand_data.stan
+}
+
+transformed data {
+#include include/layout_transformed_data.stan
+}
+
+parameters {
+  // Combined coefficients on the (QR) sampling scale: the intercepts, then
+  // the slope groups.
+  vector[nB] beta_tilde;
+  real<lower=0> sigma;                   // residual SD, common to all patients
+}
+
+transformed parameters {
+  // Recover original-scale coefficients (affine map, no Jacobian needed).
+  vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
+  vector[n_mu] mu = head(allbeta, n_mu);
+  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
+  // IPD linear predictor via the (possibly QR-rotated) design.
+  vector[n_ipd] theta_ipd = Xq_ipd * beta_tilde;
+}
+
+model {
+  // Priors on the original-scale parameters.
+  for (a in 1:n_mu)
+    target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
+                               prior_intercept_dist, prior_intercept_df);
+  for (s in 1:n_slope)
+    target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],
+                               prior_slope_dist[s], prior_slope_df[s]);
+  // sigma has <lower=0> so normal / student_t become half-*
+  target += log_prior_sigma(sigma, prior_sigma_location, prior_sigma_scale,
+                            prior_sigma_dist, prior_sigma_df);
+
+  // IPD likelihood. For log link, theta is transformed to the outcome scale.
+  // Keep the fused GLM for the (default) non-QR identity-link path.
+  if (link == 1) {
+    if (qr || ipd_slope == 0)
+      y_ipd ~ normal(theta_ipd, sigma);
+    else if (ipd_mu > 0)
+      y_ipd ~ normal_id_glm(X_ipd, mu[ipd_mu], beta[ipd_slope], sigma);
+    else
+      y_ipd ~ normal_id_glm(X_ipd, mu[mu_ipd], beta[ipd_slope], sigma);
+  } else {
+    y_ipd ~ normal(exp(theta_ipd), sigma);
+  }
+
+  // AgD likelihood matches the reported mean and standard error on the
+  // original outcome scale after marginalizing over the row's covariates.
+  for (k in 1:n_agd_rows) {
+    vector[n_int] theta_agd_int = Xq_int[k] * beta_tilde;
+    if (link == 1) {
+      real theta_agd_bar = mean(theta_agd_int);
+      y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);
+    } else {
+      real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));
+      y_agd[k] ~ normal(mu_agd_bar, se_agd[k]);
+    }
+  }
+}
+
+generated quantities {
+  // Marginal effects: the mean under intercept `effect_mu` minus the mean
+  // under `effect_ref`, both standardized to population `effect_pop`.
+  vector[n_effect] delta;
+
+  // Absolute predictions: `y_pop[a, p]` is the mean outcome under intercept a
+  // standardized to population p, and `link_y_pop[a, p]` the same mean on the
+  // link scale.
+  matrix[n_mu, n_pop] y_pop;
+  matrix[n_mu, n_pop] link_y_pop;
+
+  // Effect modification parameters (difference in regression coefficients)
+  array[n_delta] vector[n_cov] delta_beta;
+
+  // Pointwise log-likelihoods keep IPD observations and AgD rows separate.
+  // This is the contract used by loo(), waic(), and DIC helpers.
+  vector[n_ipd] log_lik_ipd;
+  vector[n_agd_rows] log_lik_agd;
+
+  for (a in 1:n_mu) {
+    vector[n_cov] b = beta[slope_of_mu[a]];
+    // Patients: the intercept applied to every patient's covariates.
+    vector[n_ipd] theta_a = mu[a] + X_ipd * b;
+    // AgD rows: the average over each row's integration points, on the
+    // outcome scale under the identity link and its logarithm under the log
+    // link.
+    vector[n_agd_rows] row_a;
+    for (k in 1:n_agd_rows) {
+      vector[n_int] theta_k = mu[a] + X_int[k] * b;
+      row_a[k] = link == 1 ? mean(theta_k) : log_mean_exp_vec(theta_k);
+    }
+    for (p in 1:n_pop) {
+      if (n_ipd_pop[p] > 0) {
+        array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
+        link_y_pop[a, p] = link == 1 ? mean(theta_a[rows])
+                                     : log_mean_exp_vec(theta_a[rows]);
+      } else {
+        // The target population is the `agd_weight`-weighted mixture of its
+        // AgD rows, so splitting one population into two rows does not change
+        // the estimand. This weighting is deliberately separate from the
+        // likelihood's precision (1/se^2) weighting.
+        array[n_agd_pop[p]] int rows = agd_of_pop[p, 1:n_agd_pop[p]];
+        vector[n_agd_pop[p]] weights = agd_weight[rows];
+        link_y_pop[a, p] = link == 1
+          ? dot_product(weights, row_a[rows]) / sum(weights)
+          : log_weighted_mean_exp_vec(row_a[rows], weights);
+      }
+      y_pop[a, p] = link == 1 ? link_y_pop[a, p] : exp(link_y_pop[a, p]);
+    }
+  }
+
+  for (e in 1:n_effect) {
+    int a = effect_mu[e];
+    int r = effect_ref[e];
+    int p = effect_pop[e];
+    delta[e] = link == 1 ? y_pop[a, p] - y_pop[r, p]
+                         : exp_difference(link_y_pop[a, p], link_y_pop[r, p]);
+  }
+
+  for (d in 1:n_delta)
+    delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
+
+  // Per-observation log-likelihoods
+  for (i in 1:n_ipd)
+    log_lik_ipd[i] = normal_lpdf(y_ipd[i] | link == 1 ? theta_ipd[i]
+                                                       : exp(theta_ipd[i]),
+                                 sigma);
+
+  for (k in 1:n_agd_rows) {
+    vector[n_int] theta_agd_int = mu[mu_agd[k]] +
+                                  X_int[k] * beta[slope_of_mu[mu_agd[k]]];
+    if (link == 1) {
+      real theta_agd_bar = mean(theta_agd_int);
+      log_lik_agd[k] = normal_lpdf(y_agd[k] | theta_agd_bar, se_agd[k]);
+    } else {
+      real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));
+      log_lik_agd[k] = normal_lpdf(y_agd[k] | mu_agd_bar, se_agd[k]);
+    }
+  }
+}

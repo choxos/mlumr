@@ -49,9 +49,9 @@
 # survival-baseline-6a366a0/include, the candidate against the production
 # includes in inst/stan, which must hash to the same files. Compiled
 # executables and their generated C++ are kept in --exe-dir (default: the mlumr
-# user cache, one directory per CmdStan version) and reused while neither the
-# model nor any include is newer than the executable. A release gate should
-# pass a fresh --exe-dir.
+# user cache, one directory per CmdStan version) and reused while the model
+# and the includes hold what the executable was built from. A release gate
+# should pass a fresh --exe-dir.
 
 args <- commandArgs(trailingOnly = TRUE)
 take_flag <- function(name) {
@@ -87,6 +87,12 @@ production_dir <- file.path(root, "inst", "stan")
 candidate_dir <- production_dir
 candidate_file <- function(stem) paste0(stem, ".stan")
 
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# Nothing an earlier run wrote may stand next to this run's results or outlive
+# a run that stops before it has any: not the marker, and not a table this run
+# may have no reason to write (mutations.csv, when no control applies).
+unlink(file.path(out, c("SUCCESS.txt", "parity.csv", "mutations.csv",
+                        "sessionInfo.txt")))
 if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
 if (!nzchar(Sys.which("git"))) stop("git is required for source hashes.")
 cmdstan_version <- cmdstanr::cmdstan_version()
@@ -94,7 +100,6 @@ if (is.null(exe_dir)) {
   exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "reuse-gate",
                        paste0("cmdstan-", cmdstan_version))
 }
-dir.create(out, recursive = TRUE, showWarnings = FALSE)
 if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
 
 stems <- c("mlumr_survival_spfa", "mlumr_survival_relaxed",

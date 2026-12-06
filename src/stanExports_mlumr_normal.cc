@@ -2,12 +2,12 @@
 
 #include <Rcpp.h>
 using namespace Rcpp ;
-#include "stanExports_mlumr_poisson_spfa.h"
+#include "stanExports_mlumr_normal.h"
 
-RCPP_MODULE(stan_fit4mlumr_poisson_spfa_mod) {
+RCPP_MODULE(stan_fit4mlumr_normal_mod) {
 
 
-    class_<rstan::stan_fit<stan_model, stan::rng_t> >("rstantools_model_mlumr_poisson_spfa")
+    class_<rstan::stan_fit<stan_model, stan::rng_t> >("rstantools_model_mlumr_normal")
 
     .constructor<SEXP,SEXP,SEXP>()
 

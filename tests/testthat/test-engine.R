@@ -43,6 +43,59 @@ test_that("get_engine rejects invalid option values", {
 })
 
 
+test_that("CmdStan output names do not repeat from one generator state", {
+  set.seed(2026)
+  state <- .Random.seed
+  first <- mlumr:::.cmdstan_output_basename("mlumr_binary")
+  set.seed(2026)
+  second <- mlumr:::.cmdstan_output_basename("mlumr_binary")
+  expect_false(identical(first, second))
+  expect_true(all(startsWith(c(first, second), "mlumr_binary-")))
+  # Naming a run must not move the caller's random number stream.
+  expect_identical(.Random.seed, state)
+})
+
+
+test_that("two fits of one program after the same set.seed() keep their own output", {
+  skip_on_cran()
+  skip_if_not_installed("cmdstanr")
+  skip_if_not(cmdstan_is_usable(), "CmdStan not available")
+
+  set.seed(2026)
+  n <- 50
+  x1 <- rbinom(n, 1, 0.5)
+  y <- rbinom(n, 1, plogis(-0.5 + 0.8 * x1))
+  ipd <- set_ipd(data.frame(trt = "A", outcome = y, x1 = x1),
+                 "trt", "outcome", "x1")
+  agd <- set_agd(data.frame(trt = "B", n_total = 100, n_events = 35,
+                            x1_mean = 0.4),
+                 "trt", outcome_n = "n_total", outcome_r = "n_events",
+                 cov_means = "x1_mean")
+  dat <- add_integration(combine_data(ipd, agd), n_int = 32,
+                         x1 = distr(qbern, prob = x1_mean))
+  short_fit <- function(model) {
+    # The SPFA and the relaxed model are one Stan program, and the generator
+    # state at the start of each fit is the same.
+    set.seed(2026)
+    suppressWarnings(mlumr(dat, model = model, engine = "cmdstanr", chains = 1,
+                           iter = 40, warmup = 20, refresh = 0, seed = 2026,
+                           verbose = FALSE))
+  }
+  spfa <- short_fit("spfa")
+  relaxed <- short_fit("relaxed")
+  spfa_files <- spfa$stanfit$output_files()
+  relaxed_files <- relaxed$stanfit$output_files()
+  expect_length(intersect(spfa_files, relaxed_files), 0L)
+
+  # cmdstanr deletes a run's files when the fit object is collected; the other
+  # fit must still be readable.
+  rm(spfa)
+  gc()
+  expect_true(all(file.exists(relaxed_files)))
+  expect_gt(nrow(relaxed$stanfit$draws(variables = "mu", format = "df")), 0L)
+})
+
+
 test_that("cmdstanr backend fits a model end-to-end", {
   skip_on_cran()
   skip_if_not_installed("cmdstanr")
