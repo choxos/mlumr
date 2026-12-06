@@ -1000,12 +1000,12 @@ ones.</p>
 <span id="cb16-2"><a href="#cb16-2" tabindex="-1"></a>res_stc_nb <span class="ot">&lt;-</span> <span class="fu">stc</span>(dat_nb)</span>
 <span id="cb16-3"><a href="#cb16-3" tabindex="-1"></a><span class="fu">c</span>(<span class="at">naive =</span> res_naive_nb<span class="sc">$</span>phi, <span class="at">stc =</span> res_stc_nb<span class="sc">$</span>phi)</span>
 <span id="cb16-4"><a href="#cb16-4" tabindex="-1"></a><span class="co">#&gt;    naive      stc </span></span>
-<span id="cb16-5"><a href="#cb16-5" tabindex="-1"></a><span class="co">#&gt; 48.70743 71.73806</span></span>
+<span id="cb16-5"><a href="#cb16-5" tabindex="-1"></a><span class="co">#&gt; 48.70744 71.73804</span></span>
 <span id="cb16-6"><a href="#cb16-6" tabindex="-1"></a><span class="fu">rbind</span>(<span class="at">Poisson =</span> <span class="fu">c</span>(<span class="at">naive =</span> res_naive<span class="sc">$</span>se, <span class="at">stc =</span> res_stc<span class="sc">$</span>se),</span>
 <span id="cb16-7"><a href="#cb16-7" tabindex="-1"></a>      <span class="st">`</span><span class="at">Negative binomial</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">c</span>(<span class="at">naive =</span> res_naive_nb<span class="sc">$</span>se, <span class="at">stc =</span> res_stc_nb<span class="sc">$</span>se))</span>
 <span id="cb16-8"><a href="#cb16-8" tabindex="-1"></a><span class="co">#&gt;                        naive        stc</span></span>
 <span id="cb16-9"><a href="#cb16-9" tabindex="-1"></a><span class="co">#&gt; Poisson           0.04971893 0.05140688</span></span>
-<span id="cb16-10"><a href="#cb16-10" tabindex="-1"></a><span class="co">#&gt; Negative binomial 0.05369317 0.05425179</span></span></code></pre></div>
+<span id="cb16-10"><a href="#cb16-10" tabindex="-1"></a><span class="co">#&gt; Negative binomial 0.05369317 0.05425182</span></span></code></pre></div>
 </div>
 <div id="convergence" class="section level3">
 <h3>Convergence</h3>

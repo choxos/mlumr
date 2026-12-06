@@ -573,12 +573,12 @@ res_naive_nb <- naive(dat_nb)
 res_stc_nb <- stc(dat_nb)
 c(naive = res_naive_nb$phi, stc = res_stc_nb$phi)
 #>    naive      stc 
-#> 48.70743 71.73806
+#> 48.70744 71.73804
 rbind(Poisson = c(naive = res_naive$se, stc = res_stc$se),
       `Negative binomial` = c(naive = res_naive_nb$se, stc = res_stc_nb$se))
 #>                        naive        stc
 #> Poisson           0.04971893 0.05140688
-#> Negative binomial 0.05369317 0.05425179
+#> Negative binomial 0.05369317 0.05425182
 ```
 
 ### Convergence

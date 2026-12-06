@@ -17,18 +17,20 @@
 #' with a 0.5 continuity correction for a zero comparator count.
 #'
 #' Negative binomial counts: for `family = "negbinomial"` the outcome model
-#' is the negative binomial regression ([MASS::glm.nb()]), and the estimands
-#' are those of the Poisson family. The observed comparator count is a total,
-#' which carries no information about the dispersion of the counts it sums,
-#' so its variance uses the dispersion `phi` of the outcome model, with each
-#' row's exposure divided equally among its `outcome_n` patients and with
-#' the patients' rates spread over the row's covariate distribution as the
-#' fitted coefficients say: the variance [mlumr()] gives a row's total under
-#' shared prognostic factors. `phi` and that spread are used as if known, so
-#' the intervals are somewhat narrow in a small index study. Where the
-#' patients' counts are no more variable than a Poisson model allows, the
-#' estimate of `1 / phi` is zero and the result is the Poisson one. The
-#' result holds `phi`.
+#' is the negative binomial (NB2) regression, fitted by maximum likelihood
+#' with the dispersion found on the likelihood profiled over the
+#' coefficients, and the estimands are those of the Poisson family. The
+#' observed comparator count is one total per row, which says little about
+#' the dispersion of the counts it sums, so its variance uses the dispersion
+#' `phi` of the outcome model, with each row's exposure divided equally
+#' among its `outcome_n` patients and with the patients' rates spread over
+#' the row's covariate distribution as the fitted coefficients say: the
+#' variance [mlumr()] gives a row's total under shared prognostic factors,
+#' the rows sharing one comparator baseline rate. `phi` and that spread are
+#' used as if known, so the intervals are somewhat narrow in a small index
+#' study. Where the patients' counts are no more variable than a Poisson
+#' model allows, the estimate of `1 / phi` is zero and the result is the
+#' Poisson one. The result holds `phi`.
 #'
 #' Scale note: `$estimate` (and the binomial `$log_rr`) is on the link / log
 #' scale, where the null is 0. To compare against the natural-scale risk ratio
@@ -227,7 +229,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     .stc_refuse_separation(fit)
   }
   beta_hat <- coef(fit)
-  V <- vcov(fit)
+  # The scale of a count model is one: a negative binomial `glm` at a fixed
+  # dispersion would otherwise estimate it.
+  V <- if (.is_count_family(family)) vcov(fit, dispersion = 1) else vcov(fit)
   if (anyNA(beta_hat) || anyNA(V)) {
     stop(
       paste(
@@ -251,29 +255,58 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 }
 
 
-#' Refuse a count fit with no events
+#' Refuse a count fit whose likelihood has no finite maximum
 #'
-#' With no events the Poisson likelihood rises toward a supremum it never
-#' attains as the log rate falls, so no finite coefficient maximizes it, yet
-#' iterative reweighting stops and reports convergence. The negative binomial
-#' likelihood has the same recession.
+#' The log likelihood of a log-linear count model rises toward a supremum it
+#' never attains along a direction `d` of the coefficients where the linear
+#' predictor is unchanged for every row with events and falls for a row
+#' without: with no events at all, or with a covariate stratum that has
+#' none. Iterative reweighting stops there and reports convergence. That
+#' direction separates the binary data in which a row with events is both a
+#' success and a failure and a row without is a failure, so the linear
+#' program of [.stc_separation_status()] finds it. Where the rows with
+#' events span the design there is no such direction and no program is run.
 #' @param fit A fitted count `glm`.
 #' @param family `"poisson"` or `"negbinomial"`.
 #' @return The status list recorded on the result, invisibly.
 #' @noRd
 .stc_refuse_count_recession <- function(fit, family) {
   label <- if (family == "poisson") "Poisson" else "negative binomial"
-  if (all(fit$y == 0)) {
-    stop("The STC outcome model has no events, so the ", label, " likelihood ",
-         "has no finite maximum and the fit would describe where the ",
-         "iteration stopped. Use mlumr(), whose prior makes the posterior ",
-         "proper.", call. = FALSE)
+  refuse <- function(why) {
+    stop("The STC outcome model has ", why, ", so the ", label,
+         " likelihood has no finite maximum and the fit would describe ",
+         "where the iteration stopped. Use mlumr(), whose prior makes the ",
+         "posterior proper.", call. = FALSE)
   }
-  invisible(list(
+  has_events <- fit$y > 0
+  if (!any(has_events)) refuse("no events")
+  status <- list(
     status = "not_applicable",
     reason = paste("the outcome model is", paste0(label, ","),
                    "so the binomial separation test does not apply")
-  ))
+  )
+  X <- stats::model.matrix(fit)
+  rank_of <- function(m) qr(m)$rank
+  if (rank_of(X[has_events, , drop = FALSE]) == rank_of(X)) {
+    return(invisible(status))
+  }
+  screen <- data.frame(.events = as.integer(has_events), .none = 1L)
+  screen$.X <- X
+  exact <- .stc_separation_status(
+    suppressWarnings(glm(cbind(.events, .none) ~ .X - 1, family = binomial(),
+                         data = screen))
+  )
+  if (identical(exact$status, "separated")) {
+    refuse("no events along a direction of its covariates")
+  }
+  if (identical(exact$status, "unknown")) {
+    warning("The STC outcome model has rows without events that the rows ",
+            "with events do not span, and the check that its likelihood ",
+            "has a finite maximum did not run, because ", exact$reason,
+            ". Treat the estimate as unverified; install detectseparation ",
+            "to run the check.", call. = FALSE)
+  }
+  invisible(status)
 }
 
 #' Fit the count outcome model of the frequentist benchmarks
@@ -281,33 +314,83 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' The Poisson regression for `family = "poisson"`, and for
 #' `family = "negbinomial"` the negative binomial (NB2) regression, a count
 #' of mean `m` having variance `m + m^2 / phi`. The Poisson model is the
-#' boundary `1 / phi = 0`, and the slope of the log likelihood in `1 / phi`
-#' at the Poisson fit is `sum((y - m)^2 - y) / 2`. When that is not positive
-#' the Poisson fit is the maximum, and it is returned with `inv_phi = 0`
-#' without asking [MASS::glm.nb()] for an estimate it cannot reach.
-#' @return A list of `fit` and `inv_phi`, the estimate of `1 / phi`.
+#' boundary `1 / phi = 0`.
+#' @return A list of `fit`, of `inv_phi`, the estimate of `1 / phi`, and of
+#'   `dispersion`: `"poisson"` for the Poisson family, `"estimated"`,
+#'   `"boundary"` where the Poisson fit is the maximum, and
+#'   `"not_estimated"` where the Poisson fit did not converge or there are
+#'   no events, which leaves the caller to refuse or to say so.
 #' @noRd
 .fit_count_glm <- function(formula, data, family) {
   fit <- glm(formula, family = poisson(link = "log"), data = data)
-  # A fit with no events or no convergence is refused by its caller.
-  if (family == "poisson" || !isTRUE(fit$converged) || all(fit$y == 0)) {
-    return(list(fit = fit, inv_phi = 0))
+  result <- function(fit, inv_phi, dispersion) {
+    list(fit = fit, inv_phi = inv_phi, dispersion = dispersion)
   }
-  if (sum((fit$y - stats::fitted(fit))^2 - fit$y) <= 0) {
-    return(list(fit = fit, inv_phi = 0))
+  if (family == "poisson") return(result(fit, 0, "poisson"))
+  if (!isTRUE(fit$converged) || all(fit$y == 0)) {
+    return(result(fit, 0, "not_estimated"))
   }
   if (!requireNamespace("MASS", quietly = TRUE)) {
     stop("family = \"negbinomial\" needs the MASS package for naive() and ",
          "stc(). Install it with install.packages(\"MASS\").", call. = FALSE)
   }
-  fit <- MASS::glm.nb(formula, data = data)
-  if (!isTRUE(fit$converged) || !is.null(fit$th.warn) ||
-        !is.finite(fit$theta) || fit$theta <= 0) {
-    stop("The negative binomial outcome model did not converge, so its ",
-         "dispersion cannot be used. Use mlumr(), or family = \"poisson\" ",
-         "for the Poisson benchmark.", call. = FALSE)
+  profile <- .nb_dispersion_profile(formula, data, fit)
+  if (profile$inv_phi == 0) return(result(fit, 0, "boundary"))
+  result(profile$fit, profile$inv_phi, "estimated")
+}
+
+#' Maximize the negative binomial likelihood over its dispersion
+#'
+#' The likelihood profiled over the coefficients, as a function of
+#' `1 / phi`. It need not have one maximum, and the Poisson boundary can be
+#' the maximum while the likelihood rises again further out, or fail to be
+#' while it falls at first, so the profile is searched over a grid from
+#' `1e-8` to `1e4` before it is refined. Near the boundary an iteration in
+#' `phi` itself, as in [MASS::glm.nb()], runs to its limit; the profile has
+#' no such difficulty.
+#' @param poisson_fit The Poisson fit of the same model.
+#' @return A list of `inv_phi`, zero where no negative binomial model
+#'   improves on the Poisson fit, and of `fit`, the regression at that
+#'   dispersion.
+#' @noRd
+.nb_dispersion_profile <- function(formula, data, poisson_fit) {
+  y <- poisson_fit$y
+  loglik_poisson <- sum(stats::dpois(y, stats::fitted(poisson_fit),
+                                     log = TRUE))
+  start <- stats::coef(poisson_fit)
+  if (anyNA(start)) start <- NULL
+  at <- function(log_inv_phi) {
+    size <- exp(-log_inv_phi)
+    fit <- tryCatch(
+      suppressWarnings(glm(formula, family = MASS::negative.binomial(size),
+                           data = data, start = start)),
+      error = function(e) NULL
+    )
+    if (is.null(fit) || !isTRUE(fit$converged)) {
+      return(list(loglik = -Inf, fit = NULL))
+    }
+    loglik <- sum(stats::dnbinom(y, size = size, mu = stats::fitted(fit),
+                                 log = TRUE))
+    list(loglik = if (is.finite(loglik)) loglik else -Inf, fit = fit)
   }
-  list(fit = fit, inv_phi = 1 / fit$theta)
+  grid <- log(10^(-8:4))
+  on_grid <- vapply(grid, function(v) at(v)$loglik, numeric(1))
+  best <- which.max(on_grid)
+  # The smallest dispersion tried is the Poisson model to rounding.
+  if (best == 1L || on_grid[best] <= loglik_poisson + 1e-7) {
+    return(list(inv_phi = 0, fit = poisson_fit))
+  }
+  refined <- stats::optimize(
+    function(v) at(v)$loglik,
+    interval = grid[c(best - 1L, min(best + 1L, length(grid)))],
+    maximum = TRUE, tol = 1e-9
+  )
+  log_inv_phi <- if (refined$objective >= on_grid[best]) {
+    refined$maximum
+  } else {
+    grid[best]
+  }
+  list(inv_phi = exp(log_inv_phi), fit = at(log_inv_phi)$fit)
 }
 
 #' Refuse a separated binomial fit
@@ -762,8 +845,10 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   if (inv_phi > 0) {
     # One column per aggregate row. Scaled by the largest rate, which cancels.
     rate_rows <- matrix(exp(eta_comp - max(eta_comp)), nrow = n_int)
-    extra_B <- inv_phi * sum(agd$.E^2 * colMeans(rate_rows^2) / agd$.n) /
-      sum(agd$.E * colMeans(rate_rows))^2
+    # So is the largest exposure, whose square need not be representable.
+    exposure <- agd$.E / max(agd$.E)
+    extra_B <- inv_phi * sum(exposure^2 * colMeans(rate_rows^2) / agd$.n) /
+      sum(exposure * colMeans(rate_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
   se <- .sqrt_variance(var_lrr_A + var_lrr_B,

@@ -24,10 +24,14 @@
   measures are those of the Poisson family, and `compare_models()` scores a
   negative binomial fit against a Poisson fit of the same data. `naive()`
   and `stc()` take the family too. `naive()` keeps the crude rates and
-  `stc()` fits the negative binomial regression (`MASS::glm.nb()`, so MASS
-  is now suggested); both estimate the dispersion from the index patients
-  and use it for the variance of the comparator's total, and both give the
-  Poisson result where the counts are no more variable than Poisson.
+  `stc()` fits the negative binomial regression by maximum likelihood, the
+  dispersion found on the likelihood profiled over the coefficients (it
+  uses `MASS::negative.binomial()`, so MASS is now suggested); both
+  estimate the dispersion from the index patients and use it for the
+  variance of the comparator's total, and both give the Poisson result
+  where the counts are no more variable than Poisson. `stc()` now refuses
+  a count model, Poisson or negative binomial, with a covariate stratum
+  that has no events, where the likelihood has no finite maximum.
 
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`

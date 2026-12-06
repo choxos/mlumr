@@ -213,18 +213,26 @@ test_that("naive() keeps the crude rates and widens their standard errors", {
 
   ipd <- dat$negbinomial$ipd$data
   agd <- dat$negbinomial$agd$data
-  theta <- MASS::glm.nb(.outcome ~ 1 + offset(log(.exposure)), data = ipd)$theta
-  expect_equal(nb$phi, theta)
-  extra_index <- sum(ipd$.exposure^2) / sum(ipd$.exposure)^2 / theta
-  extra_comparator <- sum(agd$.E^2 / agd$.n) / sum(agd$.E)^2 / theta
+  # The dispersion is the maximum likelihood one, which MASS::glm.nb() also
+  # iterates to, within its own stopping rule.
+  reference <- MASS::glm.nb(.outcome ~ 1 + offset(log(.exposure)), data = ipd)
+  expect_equal(nb$phi, reference$theta, tolerance = 1e-3)
+  extra_index <- sum(ipd$.exposure^2) / sum(ipd$.exposure)^2 / nb$phi
+  extra_comparator <- sum(agd$.E^2 / agd$.n) / sum(agd$.E)^2 / nb$phi
   expect_equal(nb$se^2, pois$se^2 + extra_index + extra_comparator)
   expect_gt(nb$se, pois$se)
   var_log <- 1 / sum(agd$.r) + extra_comparator
   expect_equal(nb$rate_comparator_se, nb$rate_comparator * sqrt(var_log))
+  # No narrower than the exact Poisson interval at either end.
+  wald <- nb$rate_comparator *
+    exp(c(-1, 1) * stats::qnorm(0.975) * sqrt(var_log))
   expect_equal(
     c(nb$rate_comparator_lower, nb$rate_comparator_upper),
-    nb$rate_comparator * exp(c(-1, 1) * stats::qnorm(0.975) * sqrt(var_log))
+    c(min(wald[1], pois$rate_comparator_lower),
+      max(wald[2], pois$rate_comparator_upper))
   )
+  expect_lte(nb$rate_index_lower, pois$rate_index_lower)
+  expect_gte(nb$rate_index_upper, pois$rate_index_upper)
   expect_output(print(nb), "Dispersion \\(from the index IPD\\): phi = ")
 })
 
@@ -234,8 +242,15 @@ test_that("stc() fits the negative binomial outcome model", {
   nb <- stc(dat$negbinomial)
   pois <- stc(dat$poisson)
   expect_identical(nb$family, "negbinomial")
-  expect_s3_class(nb$glm_fit, "negbin")
-  expect_equal(nb$phi, nb$glm_fit$theta)
+  expect_identical(stats::family(nb$glm_fit)$family,
+                   sprintf("Negative Binomial(%s)", format(round(nb$phi, 4))))
+  reference <- MASS::glm.nb(stats::formula(nb$glm_fit),
+                            data = dat$negbinomial$ipd$data)
+  expect_equal(nb$phi, reference$theta, tolerance = 1e-3)
+  expect_equal(stats::coef(nb$glm_fit), stats::coef(reference),
+               tolerance = 1e-4)
+  expect_equal(stats::vcov(nb$glm_fit, dispersion = 1),
+               stats::vcov(reference), tolerance = 1e-3)
   expect_identical(nb$separation$status, "not_applicable")
   expect_match(nb$separation$reason, "negative binomial")
   expect_identical(nb$rate_comparator, pois$rate_comparator)
@@ -262,7 +277,8 @@ test_that("stc() fits the negative binomial outcome model", {
   grad <- colSums((rep(agd$.E, each = dim(X)[2]) * as.numeric(rate)) *
                     cbind(1, as.numeric(t(X[, , 1])))) /
     sum(agd$.E * colMeans(rate)) / dim(X)[2]
-  var_index <- drop(grad %*% stats::vcov(nb$glm_fit) %*% grad)
+  var_index <- drop(grad %*% stats::vcov(nb$glm_fit, dispersion = 1) %*%
+                      grad)
   expect_equal(nb$se^2, var_index + var_log)
   expect_output(print(nb), "Dispersion \\(from the index IPD\\): phi = ")
 })
@@ -276,7 +292,86 @@ test_that("counts no more variable than Poisson give the Poisson benchmarks", {
     expect_identical(comparable(nb), comparable(pois))
     expect_output(print(nb), "none beyond the Poisson model")
   }
-  expect_s3_class(stc(dat$negbinomial)$glm_fit, "glm")
+  expect_identical(stats::family(stc(dat$negbinomial)$glm_fit)$family,
+                   "poisson")
+})
+
+test_that("Poisson counts never stop the negative binomial benchmarks", {
+  skip_if_not_installed("MASS")
+  # On Poisson counts the estimate of 1 / phi is zero about half the time
+  # and small otherwise, where an iteration in phi itself runs to its limit.
+  set.seed(2026)
+  dispersion <- vapply(seq_len(60), function(i) {
+    d <- data.frame(x = stats::rnorm(200), E = stats::runif(200, 0.5, 2))
+    d$y <- stats::rpois(200, d$E * exp(0.3 + 0.4 * d$x))
+    expect_no_warning(
+      fit <- .fit_count_glm(y ~ x + offset(log(E)), d, "negbinomial")
+    )
+    expect_true(is.finite(fit$inv_phi) && fit$inv_phi < 0.2)
+    fit$dispersion
+  }, character(1))
+  expect_setequal(dispersion, c("boundary", "estimated"))
+})
+
+test_that("the dispersion is the maximum over the whole profile", {
+  skip_if_not_installed("MASS")
+  # The likelihood falls as 1 / phi leaves zero and rises again further out:
+  # its slope at the Poisson fit is negative, and the Poisson fit is not
+  # the maximum.
+  d <- data.frame(y = rep(c(20, 5, 0, 0, 0, 0), 2),
+                  E = rep(c(20, 1, 1, 1, 1, 1), 2), x = rep(0:1, each = 6))
+  poisson_fit <- stats::glm(y ~ x + offset(log(E)), family = stats::poisson(),
+                            data = d)
+  expect_lt(sum((d$y - stats::fitted(poisson_fit))^2 - d$y), 0)
+  fit <- .fit_count_glm(y ~ x + offset(log(E)), d, "negbinomial")
+  expect_identical(fit$dispersion, "estimated")
+  loglik <- function(size, mu) sum(stats::dnbinom(d$y, size = size, mu = mu,
+                                                  log = TRUE))
+  best <- loglik(1 / fit$inv_phi, stats::fitted(fit$fit))
+  expect_gt(best, sum(stats::dpois(d$y, stats::fitted(poisson_fit),
+                                   log = TRUE)) + 1)
+  # No dispersion nearby does better at its own coefficients.
+  for (factor in c(0.5, 0.9, 1.1, 2)) {
+    size <- factor / fit$inv_phi
+    other <- stats::glm(y ~ x + offset(log(E)), data = d,
+                        family = MASS::negative.binomial(size))
+    expect_lt(loglik(size, stats::fitted(other)), best + 1e-8)
+  }
+})
+
+test_that("a covariate stratum without events is refused", {
+  skip_if_not_installed("detectseparation")
+  # The slope runs to minus infinity; the fit stops at a finite number with
+  # a standard error in the thousands.
+  empty_stratum <- function(ipd) {
+    ifelse(ipd$x1 == 1, 0L, rep(c(0L, 0L, 4L, 2L), length.out = nrow(ipd)))
+  }
+  dat <- count_pair(events = empty_stratum, n = 200L, rows = 2L)
+  for (family in names(dat)) {
+    expect_error(stc(dat[[family]]),
+                 "no events along a direction of its covariates")
+  }
+  # A stratum with one event has a finite maximum.
+  one_event <- function(ipd) {
+    y <- empty_stratum(ipd)
+    y[which(ipd$x1 == 1)[1]] <- 1L
+    y
+  }
+  dat <- count_pair(events = one_event, n = 200L, rows = 2L)
+  for (family in names(dat)) {
+    expect_true(is.finite(stc(dat[[family]])$se))
+  }
+})
+
+test_that("exposures too large to square leave the variances finite", {
+  skip_if_not_installed("MASS")
+  dat <- count_pair(n = 200L, rows = 2L)$negbinomial
+  huge <- dat
+  huge$ipd$data$.exposure <- huge$ipd$data$.exposure * 1e160
+  huge$agd$data$.E <- huge$agd$data$.E * 1e160
+  for (benchmark in list(naive, stc)) {
+    expect_equal(benchmark(huge)$se, benchmark(dat)$se, tolerance = 1e-6)
+  }
 })
 
 test_that("stc() refuses a negative binomial model with no events", {
@@ -284,8 +379,13 @@ test_that("stc() refuses a negative binomial model with no events", {
   expect_error(stc(dat$negbinomial),
                "no events, so the negative binomial likelihood")
   expect_error(stc(dat$poisson), "no events, so the Poisson likelihood")
-  # The crude comparison still has its continuity correction.
-  expect_identical(naive(dat$negbinomial)$phi, Inf)
+  # The crude comparison still has its continuity correction, and says that
+  # nothing estimates the dispersion rather than calling it Poisson.
+  expect_warning(crude <- naive(dat$negbinomial),
+                 "could not be estimated from the index IPD \\(it has no events")
+  expect_identical(crude$phi, NA_real_)
+  expect_identical(crude$se, suppressWarnings(naive(dat$poisson))$se)
+  expect_output(print(crude), "Dispersion: not estimated")
 })
 
 test_that("the benchmark standard errors match the spread of the estimates", {
@@ -333,31 +433,30 @@ test_that("the benchmark standard errors match the spread of the estimates", {
       poisson.se = stc(build("poisson"))$se)
   }
   # naive() has no covariates, so its patients share a rate here.
+  # The ratio of the mean standard error to the spread, whose own standard
+  # error over 300 replicates is about 0.04.
   crude <- replicate(300, replicate_once(slope = 0))
-  expect_equal(mean(crude["naive.se", ]), stats::sd(crude["naive.estimate", ]),
-               tolerance = 0.12)
+  expect_equal(mean(crude["naive.se", ]) / stats::sd(crude["naive.estimate", ]),
+               1, tolerance = 0.12)
   adjusted <- replicate(300, replicate_once(slope = 0.4))
-  expect_equal(mean(adjusted["stc.se", ]),
-               stats::sd(adjusted["stc.estimate", ]), tolerance = 0.12)
+  expect_equal(mean(adjusted["stc.se", ]) /
+                 stats::sd(adjusted["stc.estimate", ]), 1, tolerance = 0.12)
   # The Poisson standard error misses by far more than that.
   expect_gt(stats::sd(adjusted["stc.estimate", ]),
             1.3 * mean(adjusted["poisson.se", ]))
 })
 
-test_that("a negative binomial fit that did not converge is refused", {
+test_that("an intercept-only fit that fails leaves the dispersion unset", {
   skip_if_not_installed("MASS")
   dat <- count_pair(n = 200L, rows = 2L)$negbinomial
-  fit_nb <- MASS::glm.nb
   local_mocked_bindings(
-    glm.nb = function(formula, data, ...) {
-      fit <- fit_nb(formula, data = data)
-      fit$th.warn <- "iteration limit reached"
-      fit
-    },
-    .package = "MASS"
+    .fit_count_glm = function(formula, data, family) {
+      fit <- stats::glm(formula, family = stats::poisson(), data = data)
+      list(fit = fit, inv_phi = 0, dispersion = "not_estimated")
+    }
   )
-  expect_error(naive(dat), "did not converge")
-  expect_error(stc(dat), "did not converge")
+  expect_warning(res <- naive(dat), "intercept-only fit did not converge")
+  expect_identical(res$phi, NA_real_)
 })
 
 test_that("a sensitivity refit keeps the fitted dispersion prior", {
@@ -397,6 +496,7 @@ test_that("mlumr fits the negative binomial model", {
   # The counts were drawn with phi = 1.5.
   expect_gt(stats::quantile(fit$draws$phi, 0.975), 1.5)
   expect_lt(stats::quantile(fit$draws$phi, 0.025), 1.5)
+  expect_true(is.finite(max(fit$summary$Rhat, na.rm = TRUE)))
   expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE))
 
   # The pointwise term of an aggregate row is the negative binomial with the
@@ -441,6 +541,7 @@ test_that("the negative binomial model reaches its Poisson limit", {
   pois <- suppressWarnings(do.call(
     mlumr, c(list(nb_data("poisson", n = 300L, phi = Inf)), args)
   ))
+  expect_true(is.finite(max(nb$summary$Rhat, na.rm = TRUE)))
   expect_true(all(nb$summary$Rhat < 1.05, na.rm = TRUE))
   expect_lt(stats::median(nb$draws$inv_sqrt_phi), 0.25)
   expect_true(all(is.finite(nb$draws$phi)))

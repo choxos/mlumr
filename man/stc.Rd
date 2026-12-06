@@ -75,18 +75,20 @@ is a rate difference per unit exposure and \verb{$estimate} the log rate ratio,
 with a 0.5 continuity correction for a zero comparator count.
 
 Negative binomial counts: for \code{family = "negbinomial"} the outcome model
-is the negative binomial regression (\code{\link[MASS:glm.nb]{MASS::glm.nb()}}), and the estimands
-are those of the Poisson family. The observed comparator count is a total,
-which carries no information about the dispersion of the counts it sums,
-so its variance uses the dispersion \code{phi} of the outcome model, with each
-row's exposure divided equally among its \code{outcome_n} patients and with
-the patients' rates spread over the row's covariate distribution as the
-fitted coefficients say: the variance \code{\link[=mlumr]{mlumr()}} gives a row's total under
-shared prognostic factors. \code{phi} and that spread are used as if known, so
-the intervals are somewhat narrow in a small index study. Where the
-patients' counts are no more variable than a Poisson model allows, the
-estimate of \code{1 / phi} is zero and the result is the Poisson one. The
-result holds \code{phi}.
+is the negative binomial (NB2) regression, fitted by maximum likelihood
+with the dispersion found on the likelihood profiled over the
+coefficients, and the estimands are those of the Poisson family. The
+observed comparator count is one total per row, which says little about
+the dispersion of the counts it sums, so its variance uses the dispersion
+\code{phi} of the outcome model, with each row's exposure divided equally
+among its \code{outcome_n} patients and with the patients' rates spread over
+the row's covariate distribution as the fitted coefficients say: the
+variance \code{\link[=mlumr]{mlumr()}} gives a row's total under shared prognostic factors,
+the rows sharing one comparator baseline rate. \code{phi} and that spread are
+used as if known, so the intervals are somewhat narrow in a small index
+study. Where the patients' counts are no more variable than a Poisson
+model allows, the estimate of \code{1 / phi} is zero and the result is the
+Poisson one. The result holds \code{phi}.
 
 Scale note: \verb{$estimate} (and the binomial \verb{$log_rr}) is on the link / log
 scale, where the null is 0. To compare against the natural-scale risk ratio

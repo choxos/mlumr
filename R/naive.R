@@ -43,11 +43,11 @@
 #' @section Negative binomial counts:
 #' For `family = "negbinomial"` the crude rates and their contrasts are those
 #' of the Poisson family; the standard errors allow for the extra variation.
-#' A comparator row reports one total count, which carries no information
-#' about the dispersion of the counts it sums, so the dispersion `phi` is
-#' estimated from the index patients (the negative binomial model with an
-#' intercept and the exposure offset, fitted with [MASS::glm.nb()]) and taken
-#' to hold in the comparator study, with a row's exposure divided equally
+#' A comparator row reports one total count, which says little about the
+#' dispersion of the counts it sums, so the dispersion `phi` is estimated
+#' from the index patients (the negative binomial model with an intercept
+#' and the exposure offset, fitted by maximum likelihood) and taken to hold
+#' in the comparator study, with a row's exposure divided equally
 #' among its `outcome_n` patients. That model has no covariates, so variation
 #' in rate that covariates would explain counts as extra variation, and its
 #' `phi` is typically smaller than the one [stc()] estimates. The variance of
@@ -56,9 +56,13 @@
 #' exposures `e`. `phi` is used as if known, so the intervals are somewhat
 #' narrow in a small index study. Where the patients' counts are no more
 #' variable than a Poisson model allows, the estimate of `1 / phi` is zero
-#' and the result is the Poisson one. The result holds `phi`; the arm
-#' intervals are Wald intervals on the log scale, because the exact Poisson
-#' interval does not apply. [stc()] treats the family the same way, with the
+#' and the result is the Poisson one. With no events in the index IPD the
+#' dispersion cannot be estimated: `phi` is `NA`, a warning says so, and the
+#' standard errors are the Poisson ones. The result holds `phi`; each limit
+#' of an arm interval is the wider of the exact Poisson limit and the Wald
+#' limit on the log scale, since the exact Poisson interval does not allow
+#' for the extra variation. The comparator rows are taken to share one
+#' baseline rate. [stc()] treats the family the same way, with the
 #' dispersion of its covariate model.
 #'
 #' @return An object of class `mlumr_naive`
@@ -233,14 +237,32 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 .naive_count <- function(data, ipd, agd, conf_level, z, family) {
   inv_phi <- 0
   if (family == "negbinomial") {
-    inv_phi <- .fit_count_glm(.outcome ~ 1 + offset(log(.exposure)), ipd,
-                              family)$inv_phi
+    count_fit <- .fit_count_glm(.outcome ~ 1 + offset(log(.exposure)), ipd,
+                                family)
+    inv_phi <- count_fit$inv_phi
+    if (count_fit$dispersion == "not_estimated") {
+      # Nothing to estimate it from: say so, and do not call it Poisson.
+      inv_phi <- NA_real_
+      warning("The dispersion of the negative binomial model could not be ",
+              "estimated from the index IPD (",
+              if (all(ipd$.outcome == 0)) {
+                "it has no events"
+              } else {
+                "its intercept-only fit did not converge"
+              },
+              "), so the standard errors and intervals are the Poisson ",
+              "ones, which are too narrow for overdispersed counts.",
+              call. = FALSE)
+    }
   }
   extra_index <- extra_comparator <- 0
-  if (inv_phi > 0) {
-    extra_index <- inv_phi * sum(ipd$.exposure^2) / sum(ipd$.exposure)^2
+  if (isTRUE(inv_phi > 0)) {
+    # Shares of the exposure: its square need not be representable.
+    share_index <- ipd$.exposure / sum(ipd$.exposure)
+    share_comparator <- agd$.E / sum(agd$.E)
+    extra_index <- inv_phi * sum(share_index^2)
     # A row's exposure divided equally among its patients.
-    extra_comparator <- inv_phi * sum(agd$.E^2 / agd$.n) / sum(agd$.E)^2
+    extra_comparator <- inv_phi * sum(share_comparator^2 / agd$.n)
   }
 
   n_index <- nrow(ipd)
@@ -271,21 +293,22 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
   # Rate difference per unit exposure; the arms are independent.
   rd <- rate_index - rate_comparator
   rd_se <- sqrt(rate_index_se^2 + rate_comparator_se^2)
-  if (inv_phi > 0) {
-    # The exact Poisson interval does not allow for the extra variation.
-    rate_index_ci <- .log_wald_rate_interval(
+  # The arms are observed directly, so their Poisson intervals are exact
+  # (Garwood).
+  rate_index_ci <- .garwood_interval(events_index, exposure_index, conf_level)
+  rate_comparator_ci <- .garwood_interval(events_comparator,
+                                          exposure_comparator, conf_level)
+  if (isTRUE(inv_phi > 0)) {
+    # The exact Poisson interval does not allow for the extra variation, and
+    # extra variation does not narrow it: each limit is the wider of the two.
+    rate_index_ci <- .widen_interval(rate_index_ci, .log_wald_rate_interval(
       events_index, events_index_adjusted, exposure_index, var_log_index, z
+    ))
+    rate_comparator_ci <- .widen_interval(
+      rate_comparator_ci,
+      .log_wald_rate_interval(events_comparator, events_comparator_adjusted,
+                              exposure_comparator, var_log_comparator, z)
     )
-    rate_comparator_ci <- .log_wald_rate_interval(
-      events_comparator, events_comparator_adjusted, exposure_comparator,
-      var_log_comparator, z
-    )
-  } else {
-    # The arms are observed directly, so their intervals are exact (Garwood).
-    rate_index_ci <- .garwood_interval(events_index, exposure_index,
-                                       conf_level)
-    rate_comparator_ci <- .garwood_interval(events_comparator,
-                                            exposure_comparator, conf_level)
   }
 
   out <- list(
@@ -316,6 +339,12 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
   )
   if (family == "negbinomial") out$phi <- 1 / inv_phi
   out
+}
+
+#' The interval that covers two intervals for one quantity
+#' @noRd
+.widen_interval <- function(a, b) {
+  list(lower = min(a$lower, b$lower), upper = max(a$upper, b$upper))
 }
 
 #' Wald interval for a rate on the log scale

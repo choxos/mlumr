@@ -60,11 +60,11 @@ normalized population weights. The same weighting applies to \code{\link[=stc]{s
 
 For \code{family = "negbinomial"} the crude rates and their contrasts are those
 of the Poisson family; the standard errors allow for the extra variation.
-A comparator row reports one total count, which carries no information
-about the dispersion of the counts it sums, so the dispersion \code{phi} is
-estimated from the index patients (the negative binomial model with an
-intercept and the exposure offset, fitted with \code{\link[MASS:glm.nb]{MASS::glm.nb()}}) and taken
-to hold in the comparator study, with a row's exposure divided equally
+A comparator row reports one total count, which says little about the
+dispersion of the counts it sums, so the dispersion \code{phi} is estimated
+from the index patients (the negative binomial model with an intercept
+and the exposure offset, fitted by maximum likelihood) and taken to hold
+in the comparator study, with a row's exposure divided equally
 among its \code{outcome_n} patients. That model has no covariates, so variation
 in rate that covariates would explain counts as extra variation, and its
 \code{phi} is typically smaller than the one \code{\link[=stc]{stc()}} estimates. The variance of
@@ -73,9 +73,13 @@ a log rate is then
 exposures \code{e}. \code{phi} is used as if known, so the intervals are somewhat
 narrow in a small index study. Where the patients' counts are no more
 variable than a Poisson model allows, the estimate of \code{1 / phi} is zero
-and the result is the Poisson one. The result holds \code{phi}; the arm
-intervals are Wald intervals on the log scale, because the exact Poisson
-interval does not apply. \code{\link[=stc]{stc()}} treats the family the same way, with the
+and the result is the Poisson one. With no events in the index IPD the
+dispersion cannot be estimated: \code{phi} is \code{NA}, a warning says so, and the
+standard errors are the Poisson ones. The result holds \code{phi}; each limit
+of an arm interval is the wider of the exact Poisson limit and the Wald
+limit on the log scale, since the exact Poisson interval does not allow
+for the extra variation. The comparator rows are taken to share one
+baseline rate. \code{\link[=stc]{stc()}} treats the family the same way, with the
 dispersion of its covariate model.
 }
 

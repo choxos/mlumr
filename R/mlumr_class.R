@@ -211,9 +211,11 @@ summary.mlumr_fit <- function(object, ...) {
             row.names = FALSE)
       # phi = 1 / inv_sqrt_phi^2 has no posterior mean while the Poisson
       # model, inv_sqrt_phi = 0, is not ruled out: quantiles only.
-      print(.summary_columns(rows("phi"),
-                             c("variable", "2.5%", "50%", "97.5%")),
-            row.names = FALSE)
+      if (nrow(rows("phi")) > 0) {
+        print(.summary_columns(rows("phi"),
+                               c("variable", "2.5%", "50%", "97.5%")),
+              row.names = FALSE)
+      }
     }
   }
 
@@ -395,7 +397,9 @@ print.mlumr_naive <- function(x, ...) {
 #' @noRd
 .print_count_dispersion <- function(x) {
   if (!identical(x$family, "negbinomial")) return(invisible())
-  if (is.finite(x$phi)) {
+  if (is.na(x$phi)) {
+    cat("Dispersion: not estimated; Poisson standard errors\n")
+  } else if (is.finite(x$phi)) {
     cat(sprintf("Dispersion (from the index IPD): phi = %.4g\n", x$phi))
   } else {
     cat("Dispersion (from the index IPD): none beyond the Poisson model\n")
@@ -540,7 +544,12 @@ summary.mlumr_stc <- function(object, ...) {
   # A survival STC has no GLM behind it.
   if (!is.null(object$glm_fit)) {
     cat("\nFull GLM summary:\n")
-    print(summary(object$glm_fit))
+    # The scale of a count model is one, as in the reported standard errors.
+    if (.is_count_family(object$family)) {
+      print(summary(object$glm_fit, dispersion = 1))
+    } else {
+      print(summary(object$glm_fit))
+    }
   }
   invisible(object)
 }
