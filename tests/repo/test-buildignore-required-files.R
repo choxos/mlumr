@@ -54,6 +54,9 @@ test_that("the built source tarball contains what the package promises", {
     "DESCRIPTION", "NAMESPACE", "NEWS.md",
     "R/predict.R", "R/survival.R",
     "inst/stan/mlumr_binary.stan",
+    "inst/stan/mlumr_normal.stan",
+    "inst/stan/mlumr_poisson.stan",
+    "inst/stan/include/layout_data.stan",
     "data/psoriasis_ipd.rda",
     "vignettes/binary-outcomes.html",
     "vignettes/binary-outcomes.html.asis"

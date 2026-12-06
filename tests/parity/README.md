@@ -1,7 +1,7 @@
 # Parity gates
 
 Two gates live here, both excluded from the package build (`.Rbuildignore`):
-the survival gate and the binary gate. Neither loads mlumr in the process
+the survival gate and the layout gate. Neither loads mlumr in the process
 that compares, because cmdstanr's model methods link their own copy of TBB,
 which cannot share a process with the package's.
 
@@ -69,63 +69,78 @@ The gate never loads mlumr: cmdstanr's model methods link their own copy of
 TBB, which cannot share a process with the package's. CI runs both steps in the
 full-test-suite job.
 
-## Binary parity gate
+## Layout parity gate
 
-`inst/stan/mlumr_binary.stan` fits both binary models with any number of
-treatments. Every linear predictor is a row of one design times one coefficient
-vector: the leading columns select an intercept (one per treatment, or one per
-study when studies keep their own baselines) and the rest hold the covariates
-in the row's slope group (one group under the shared prognostic factor
-assumption, one per treatment under the relaxed model). Individual patient
-data and aggregate arms may come from any treatment. The generated quantities
-are indexed by intercept and target population, and the reported effects are
-pairs of intercepts in a population, all read from the data.
+`inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
+each fit both models of their family with any number of treatments. Every
+linear predictor is a row of one design times one coefficient vector: the
+leading columns select an intercept (one per treatment, or one per study when
+studies keep their own baselines) and the rest hold the covariates in the
+row's slope group (one group under the shared prognostic factor assumption,
+one per treatment under the relaxed model). Individual patient data and
+aggregate arms may come from any treatment. The generated quantities are
+indexed by intercept and target population, and the reported effects are pairs
+of intercepts in a population, all read from the data. The three programs
+share that layout through `inst/stan/include/layout_*.stan` and
+`estimand_data.stan`.
 
-With two treatments the program has to reproduce mlumr 0.2.2, which had one
-program per model.
+With two treatments each program has to reproduce mlumr 0.2.2, which had one
+program per family and model.
 
-* `two-treatment-baseline-0.2.2/`: `mlumr_binary_spfa.stan`,
-  `mlumr_binary_relaxed.stan` and the includes they read, as they were at the
-  0.2.2 release, with a `MANIFEST.txt` of git blob hashes that the gate checks
-  before it compiles anything.
-* `build-binary-cases.R` builds the fixtures. Sixteen are the data a
-  two-treatment call sends to the sampler, captured from the public route with
-  the sampler replaced by a capture: three links, both models, QR, two
-  aggregate rows, one and three covariates, Student t priors, a separate
-  comparator slope prior and no centering. The 0.2.2 programs read the same
-  list. Nine are layouts no public call builds yet, assembled from index
+* `two-treatment-baseline-0.2.2/`: the six programs
+  (`mlumr_{binary,normal,poisson}_{spfa,relaxed}.stan`) and the includes they
+  read, as they were at the 0.2.2 release, with a `MANIFEST.txt` of git blob
+  hashes that the gate checks before it compiles anything.
+* `build-layout-cases.R` builds the fixtures for each family. The "public"
+  ones are the data a two-treatment call sends to the sampler, captured from
+  the public route with the sampler replaced by a capture: every link, both
+  models, QR, two aggregate rows of unequal size, one and three covariates,
+  Student t priors, a separate comparator slope prior and no centering, and
+  for the normal family a half Student t and an exponential prior on the
+  residual SD. The 0.2.2 programs read the same list. Nine "layout" fixtures
+  per family are layouts no public call builds yet, assembled from index
   vectors: three and four treatments, patients on two treatments, both models,
-  three links, QR, Student t priors, study intercepts, a population pooled
-  from five aggregate rows, and aggregate data alone.
-* `binary-parity-gate.R` compares, at the origin and six seeded unconstrained
+  every link, QR, Student t priors, study intercepts, a population pooled from
+  five aggregate rows, and aggregate data alone. Patients have unequal
+  exposures and aggregate rows unequal sample sizes and exposures, and the
+  residual SD prior has a location away from zero.
+* `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture, the 0.2.2 program and the current program on
     the same data: the log density, the gradient, and every transformed
     parameter and generated quantity the 0.2.2 program reports (coefficients,
-    probabilities and their logs in both populations, odds ratios, risk
-    differences, risk ratios, effect modification, pointwise log
-    likelihoods), each matched by name to the current program's output;
+    the residual SD, predictions on the response and link scales in both
+    populations, effects, effect modification, pointwise log likelihoods),
+    each matched by name to the current program's output;
   * for the other fixtures, the current program and the model written in R
-    from its definition (`binary-reference.R`): the log density, the pointwise
+    from its definition (`layout-reference.R`): the log density, the pointwise
     log likelihoods, every estimand, and the gradient against Richardson
     central differences of the R density (within
     `1e-7 + 1e-6 * max(|x|, |y|)`). The reference forms each linear predictor
-    from the index vectors and never reads the design.
+    from the index vectors and never reads the design. A sampling statement
+    leaves the terms without a parameter out of the log density, so the
+    reference subtracts them there and keeps them in the pointwise terms.
 
-  `--mutations` also compiles deliberately wrong copies of the program (one
-  prior for every slope group, a wrong intercept in each form of the fused
-  GLM, the binomial probability at the average predictor, a shifted pointwise
-  term, equal weights for the aggregate rows of a population, one slope group
-  for every estimand, an effect read in the wrong population) and requires
-  each to be rejected, by the 0.2.2 comparison and by the R comparison where
-  both apply.
+  `--mutations` also compiles deliberately wrong copies of each program and
+  requires each to be rejected, by the 0.2.2 comparison and by the R
+  comparison where both apply: one prior for every slope group, a wrong
+  intercept in each form of the fused GLM, the aggregate likelihood at the
+  average predictor (for the normal family under the log link, since the
+  identity link cannot tell), a shifted pointwise term, equal weights for the
+  aggregate rows of a population, one slope group for every estimand, an
+  effect read in the wrong population; for the normal family also the
+  residual SD in place of an aggregate standard error and a residual SD prior
+  moved to zero; for the Poisson family also the patients' exposures dropped
+  from either form of the likelihood and patients weighted by exposure in a
+  population.
 
-* `binary-rstan-check.R` loads the source tree and repeats the log density
+* `layout-rstan-check.R` loads the source tree and repeats the log density
   and gradient comparison against the R density on every fixture with the
-  program as the package compiles it for rstan, then samples a three-treatment
-  fixture briefly and compares its estimand draws with the reference. rstan
-  reads empty and length-one arrays differently from CmdStan, and the gate
-  above never loads the package's own build.
+  programs as the package compiles them for rstan, then samples a
+  three-treatment fixture of each family briefly and compares its estimand
+  draws with the reference. rstan reads empty and length-one arrays
+  differently from CmdStan, and the gate above never loads the package's own
+  build.
 
 Under the probit link the gradient differs from finite differences of the
 program's own log density by up to 6.2e-6 of the largest component, because
@@ -137,8 +152,11 @@ differences and nothing extra under the other links, where the same
 structures are compared exactly.
 
 ```sh
-Rscript tests/parity/build-binary-cases.R /tmp/binary/cases.rds
-Rscript tests/parity/binary-parity-gate.R /tmp/binary/cases.rds /tmp/binary/out \
+Rscript tests/parity/build-layout-cases.R /tmp/layout/cases.rds
+Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
   --mutations
-Rscript tests/parity/binary-rstan-check.R /tmp/binary/cases.rds
+Rscript tests/parity/layout-rstan-check.R /tmp/layout/cases.rds
 ```
+
+`--only PATTERN` keeps the cases whose name matches, for example
+`--only '^normal_'` for one family.

@@ -1,0 +1,496 @@
+#!/usr/bin/env Rscript
+# Layout parity gate: the binary, normal and Poisson programs.
+#
+# Usage:
+#   Rscript tests/parity/layout-parity-gate.R CASES.rds OUTPUT_DIR
+#          [--mutations] [--exe-dir DIR] [--only PATTERN]
+#
+# CASES.rds comes from build-layout-cases.R. This script must not load mlumr:
+# cmdstanr's model methods link their own copy of TBB, which cannot share a
+# process with the package's.
+#
+# Two comparisons, both on cmdstanr's model methods at the same unconstrained
+# points (the origin and six seeded draws):
+#
+# * "public" cases: the data of a two-treatment call. The program in
+#   inst/stan is compared with the 0.2.2 program for the same model, frozen in
+#   two-treatment-baseline-0.2.2/, on the same data list. Both have the same
+#   parameter vector, and must give the same log density and gradient and the
+#   same value for every transformed parameter and generated quantity the
+#   0.2.2 program reports, each matched by name to the current program's
+#   output (`mu_index` to `mu[1]`, `p_index_comparator` to `p_pop[1, 2]`,
+#   `delta_comparator` to `delta[2]`, ...).
+# * "layout" cases: three or more treatments, patients on several treatments,
+#   study intercepts, populations of several aggregate rows. No 0.2.2 program
+#   accepts them, so the program is compared with the model written in R from
+#   its definition (layout-reference.R): the log density, the pointwise terms
+#   and every estimand. The gradient is compared with Richardson central
+#   differences of that R density.
+#
+# Acceptance is componentwise, |x - y| <= atol + rtol * max(|x|, |y|), with
+# atol = 1e-8 and rtol = 1e-10, except the gradient against finite
+# differences, where atol = 1e-7 and rtol = 1e-6, with a further allowance
+# under the probit link (see `probit_slack`). The worst coordinate of every
+# comparison is written to OUTPUT_DIR/parity.csv. A missing input, a
+# nonfinite value or a mismatch fails the run; nothing is skipped.
+#
+# The frozen directory is checked against its MANIFEST.txt first, so an edit
+# to the reference fails the run instead of moving the target.
+#
+# --mutations additionally compiles deliberately wrong copies of each program
+# and requires the gate to reject each one.
+
+args <- commandArgs(trailingOnly = TRUE)
+take_flag <- function(name) {
+  hit <- name %in% args
+  args <<- setdiff(args, name)
+  hit
+}
+take_option <- function(name) {
+  hit <- match(name, args)
+  if (is.na(hit)) return(NULL)
+  value <- args[hit + 1L]
+  args <<- args[-c(hit, hit + 1L)]
+  value
+}
+do_mutations <- take_flag("--mutations")
+exe_dir <- take_option("--exe-dir")
+only <- take_option("--only")
+if (length(args) != 2L) {
+  stop("Usage: Rscript layout-parity-gate.R CASES.rds OUTPUT_DIR ",
+       "[--mutations] [--exe-dir DIR] [--only PATTERN]")
+}
+cases_file <- args[[1L]]
+out <- args[[2L]]
+
+script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+if (length(script) != 1L) stop("Run this script with Rscript.")
+parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
+root <- normalizePath(file.path(parity_dir, "..", ".."), mustWork = TRUE)
+stan_dir <- file.path(root, "inst", "stan")
+
+if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
+if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
+if (is.null(exe_dir)) {
+  exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "layout-gate",
+                       paste0("cmdstan-", cmdstanr::cmdstan_version()))
+}
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# The marker of an earlier run must not stand next to this run's results.
+unlink(file.path(out, "SUCCESS.txt"))
+source(file.path(parity_dir, "reuse-cmdstan.R"))
+source(file.path(parity_dir, "layout-reference.R"))
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+if (!file.exists(cases_file)) stop("Missing cases file: ", cases_file)
+cases <- readRDS(cases_file)
+if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
+if (!length(cases)) stop("No cases selected.")
+
+# ---- comparison rule ---------------------------------------------------------
+
+near <- function(a, b, atol = 1e-8, rtol = 1e-10) {
+  bad <- function(reason) {
+    list(pass = FALSE, reason = reason, n = length(a), max_abs = NA_real_)
+  }
+  if (length(a) != length(b)) return(bad("length"))
+  if (!is.numeric(a) || !is.numeric(b) || !all(is.finite(a)) ||
+        !all(is.finite(b))) {
+    return(bad("nonfinite or non-numeric"))
+  }
+  if (!length(a)) return(list(pass = TRUE, reason = "", n = 0L, max_abs = 0))
+  gap <- abs(a - b)
+  list(pass = all(gap <= atol + rtol * pmax(abs(a), abs(b))), reason = "",
+       n = length(a), max_abs = max(gap))
+}
+records <- list()
+record <- function(case, quantity, point, res) {
+  records[[length(records) + 1L]] <<- data.frame(
+    family = cases[[case]]$family, case = case, quantity = quantity,
+    point = point, n = res$n,
+    max_abs_err = res$max_abs, pass = res$pass, reason = res$reason,
+    stringsAsFactors = FALSE)
+  invisible(res$pass)
+}
+
+# ---- models ------------------------------------------------------------------
+
+frozen_dir <- file.path(parity_dir, "two-treatment-baseline-0.2.2")
+manifest <- readLines(file.path(frozen_dir, "MANIFEST.txt"))[-1L]
+for (entry in strsplit(manifest, " ", fixed = TRUE)) {
+  file <- file.path(frozen_dir, entry[[2L]])
+  if (!file.exists(file)) stop("Frozen file missing: ", entry[[2L]])
+  hash <- system2("git", c("hash-object", shQuote(file)), stdout = TRUE)
+  if (!identical(hash, entry[[1L]])) {
+    stop("Frozen file differs from its manifest: ", entry[[2L]])
+  }
+}
+
+models <- new.env()
+model <- function(stem, source_dir = stan_dir, dir = exe_dir,
+                  file = file.path(source_dir, paste0(stem, ".stan"))) {
+  key <- paste(stem, dir)
+  if (is.null(models[[key]])) {
+    models[[key]] <- compile_model(file, source_dir, dir)
+  }
+  models[[key]]
+}
+current <- function(fam) model(fam$program)
+frozen <- function(stem) {
+  model(stem, frozen_dir, file.path(exe_dir, "frozen-0.2.2"))
+}
+
+# ---- comparisons -------------------------------------------------------------
+
+outputs <- function(fit, u) {
+  fit$constrain_variables(u, transformed_parameters = TRUE,
+                          generated_quantities = TRUE)
+}
+
+# Where the current program reports each output of a 0.2.2 program.
+arm <- c(index = 1L, comparator = 2L)
+unchanged <- c("allbeta", "sigma", "eta_ipd", "theta_ipd", "log_lambda_ipd",
+               "log_lik_ipd", "log_lik_agd")
+current_value <- function(fam, v, name) {
+  part <- strsplit(name, "_", fixed = TRUE)[[1L]]
+  last <- arm[part[length(part)]]
+  if (name %in% unchanged) return(as.numeric(v[[name]]))
+  if (name %in% c("mu_index", "mu_comparator")) return(v$mu[last])
+  if (name == "beta") return(as.numeric(v$beta[1L, ]))
+  if (name %in% c("beta_index", "beta_comparator")) {
+    return(as.numeric(v$beta[last, ]))
+  }
+  if (name == "delta_beta") return(as.numeric(v$delta_beta[1L, ]))
+  # <effect>_<population>
+  if (length(part) == 2L) return(v[[part[1L]]][last])
+  # <stem>_<treatment>_<population>
+  stem <- paste(part[seq_len(length(part) - 2L)], collapse = "_")
+  v[[fam$stems[[stem]]]][arm[part[length(part) - 1L]], last]
+}
+
+# Returns a named logical vector: did each quantity pass at every point?
+compare_public <- function(case, candidate = NULL) {
+  fam <- families[[case$family]]
+  old <- skeleton(frozen(case$frozen), case$data)
+  new <- skeleton(candidate %||% current(fam), case$data)
+  ok <- c(log_prob = TRUE, gradient = TRUE, coefficients = TRUE,
+          estimands = TRUE, pointwise_log_lik = TRUE)
+  group <- function(name) {
+    if (grepl("^log_lik", name)) return("pointwise_log_lik")
+    if (name %in% unchanged || grepl("^(mu_|beta|delta_beta)", name)) {
+      return("coefficients")
+    }
+    "estimands"
+  }
+  pts <- points_for(case$data$nB + fam$n_aux)
+  for (k in seq_along(pts)) {
+    u <- pts[[k]]
+    ok["log_prob"] <- ok["log_prob"] & record(case$id, "log_prob", k, near(
+      as.numeric(old$log_prob(u, jacobian = FALSE)),
+      as.numeric(new$log_prob(u, jacobian = FALSE))))
+    ok["gradient"] <- ok["gradient"] & record(case$id, "gradient", k, near(
+      as.numeric(old$grad_log_prob(u, jacobian = FALSE)),
+      as.numeric(new$grad_log_prob(u, jacobian = FALSE))))
+    v_old <- outputs(old, u)
+    v_new <- outputs(new, u)
+    for (name in setdiff(names(v_old), "beta_tilde")) {
+      ok[group(name)] <- ok[group(name)] & record(case$id, name, k, near(
+        as.numeric(v_old[[name]]), current_value(fam, v_new, name)))
+    }
+  }
+  ok
+}
+
+# Stan's derivative of std_normal_lcdf(), which the probit helpers call, is
+# itself inexact: the gradient of a probit case differs from central
+# differences of the same program's own log density by up to 6.2e-6 of the
+# largest gradient component, while the logit and cloglog cases agree to
+# 1e-10. The log density is unaffected. The probit gradient is therefore
+# compared within this fraction of the largest component; the layouts with
+# three or more treatments, study intercepts, both models and QR also run
+# under the other two links, where the comparison is exact.
+probit_slack <- 5e-5
+is_probit <- function(case) case$family == "binomial" && case$data$link == 2L
+
+compare_layout <- function(case, candidate = NULL) {
+  fam <- families[[case$family]]
+  d <- case$data
+  cand <- skeleton(candidate %||% current(fam), d)
+  ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
+          pointwise_log_lik = TRUE)
+  pts <- points_for(d$nB + fam$n_aux)
+  for (k in seq_along(pts)) {
+    u <- pts[[k]]
+    terms <- ref_terms(fam, d, u)
+    ok["log_prob"] <- ok["log_prob"] & record(case$id, "log_prob", k, near(
+      sum(unlist(terms)) - fam$dropped(d),
+      as.numeric(cand$log_prob(u, jacobian = FALSE))))
+    grad <- as.numeric(cand$grad_log_prob(u, jacobian = FALSE))
+    ok["gradient"] <- ok["gradient"] & record(case$id, "gradient", k, near(
+      ref_grad(fam, d, u), grad,
+      atol = 1e-7 + if (is_probit(case)) probit_slack * max(abs(grad)) else 0,
+      rtol = 1e-6))
+    v <- outputs(cand, u)
+    ok["pointwise_log_lik"] <- ok["pointwise_log_lik"] & record(
+      case$id, "pointwise_log_lik", k,
+      near(c(terms$ipd, terms$agd),
+           c(as.numeric(v$log_lik_ipd), as.numeric(v$log_lik_agd))))
+    want <- ref_estimands(fam, d, u)
+    for (name in setdiff(names(want), "delta_beta")) {
+      ok["estimands"] <- ok["estimands"] & record(case$id, name, k, near(
+        as.numeric(want[[name]]), as.numeric(v[[name]])))
+    }
+    # One row per reported pair; none under one slope group.
+    ok["estimands"] <- ok["estimands"] & record(case$id, "delta_beta", k, near(
+      as.numeric(unlist(want$delta_beta)),
+      as.numeric(t(matrix(as.numeric(v$delta_beta), nrow = d$n_delta)))))
+  }
+  ok
+}
+
+compare <- function(case, ...) {
+  if (case$type == "public") compare_public(case, ...) else compare_layout(case, ...)
+}
+
+for (case in cases) {
+  cat(sprintf("%-50s", case$id))
+  ok <- compare(case)
+  cat(if (all(ok)) "pass" else paste("FAIL:", paste(names(ok)[!ok], collapse = ", ")),
+      "\n")
+}
+
+# ---- mutation controls -------------------------------------------------------
+
+mutations <- list()
+# A copy of a family's program with one line changed. The line must be the
+# only one holding `pattern`, unless `occurrence` picks one of several (the
+# model block comes before the generated quantities).
+mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
+  source_text <- readLines(file.path(stan_dir, paste0(fam$program, ".stan")))
+  hit <- grep(pattern, source_text, fixed = TRUE)
+  if (is.null(occurrence) && length(hit) != 1L) {
+    stop("Mutation ", name, " of ", fam$program, " must match one line.")
+  }
+  hit <- hit[occurrence %||% 1L]
+  if (is.na(hit)) stop("Mutation ", name, " of ", fam$program, " matched nothing.")
+  source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
+  dir <- file.path(exe_dir, "mutants", fam$program, name)
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  file <- file.path(dir, paste0(fam$program, ".stan"))
+  # Rewritten only when it changes, so that a compiled mutant is reused.
+  if (!file.exists(file) || !identical(readLines(file), source_text)) {
+    writeLines(source_text, file)
+  }
+  model(paste("mutant", fam$program, name), stan_dir, dir, file)
+}
+# `reject` names, for each case the mutant must fail, the comparison that
+# must fail there.
+mutate <- function(family, name, pattern, replacement, reject,
+                   occurrence = NULL) {
+  if (!any(vapply(cases, function(c) c$family == family, logical(1)))) return()
+  mod <- mutant(families[[family]], name, pattern, replacement, occurrence)
+  for (id in names(reject)) {
+    case_id <- paste0(family, "_", id)
+    if (is.null(cases[[case_id]])) stop("Mutation case missing: ", case_id)
+    keep <- length(records)
+    ok <- compare(cases[[case_id]], mod)
+    records <<- records[seq_len(keep)]
+    mutations[[length(mutations) + 1L]] <<- data.frame(
+      family = family, mutation = name, case = case_id,
+      must_fail = reject[[id]], rejected = !ok[[reject[[id]]]],
+      stringsAsFactors = FALSE)
+  }
+}
+if (do_mutations) {
+  # In all three programs.
+  first_link <- c(binomial = "logit", normal = "identity", poisson = "log")
+  for (f in names(families)) {
+    l <- first_link[[f]]
+    relaxed_public <- paste0(l, "_relaxed")
+    # Every slope group given the first group's prior.
+    mutate(f, "first_slope_prior",
+           "target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],",
+           "target += log_prior_vector(beta[s], prior_slope_mean[1], prior_slope_sd[1],",
+           reject = stats::setNames(
+             c("log_prob", "log_prob"),
+             c(paste0("three_treatments_relaxed_", l),
+               paste0(relaxed_public, "_comparator_prior"))))
+    # Every intercept standardized with the first slope group.
+    mutate(f, "first_slope_estimand",
+           "vector[n_cov] b = beta[slope_of_mu[a]];",
+           "vector[n_cov] b = beta[1];",
+           reject = stats::setNames(
+             c("estimands", "estimands"),
+             c(paste0("three_treatments_relaxed_", l), relaxed_public)))
+  }
+
+  # ---- binary ----
+  # The fused GLM with the first intercept for every patient.
+  mutate("binomial", "glm_one_intercept",
+         "y_ipd ~ bernoulli_logit_glm(X_ipd, mu[mu_ipd], beta[ipd_slope]);",
+         "y_ipd ~ bernoulli_logit_glm(X_ipd, mu[1], beta[ipd_slope]);",
+         reject = c(three_treatments_spfa_logit = "log_prob"))
+  # The fused GLM with the comparator's intercept for the patients.
+  mutate("binomial", "glm_other_intercept",
+         "y_ipd ~ bernoulli_logit_glm(X_ipd, mu[ipd_mu], beta[ipd_slope]);",
+         "y_ipd ~ bernoulli_logit_glm(X_ipd, mu[2], beta[ipd_slope]);",
+         reject = c(logit_spfa = "log_prob"))
+  # The binomial probability at the average predictor.
+  mutate("binomial", "average_predictor",
+         "target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);",
+         "target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], rep_vector(mean(eta_int), n_int), link);",
+         reject = c(logit_spfa = "log_prob"))
+  # A pointwise term that leaves the density alone.
+  mutate("binomial", "pointwise_only",
+         "log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);",
+         "log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link) + 1e-6;",
+         reject = c(three_treatments_spfa_logit = "pointwise_log_lik"))
+  # Aggregate rows of a population weighted equally.
+  mutate("binomial", "equal_weights",
+         "vector[n_agd_pop[p]] weights = to_vector(n_agd[rows]);",
+         "vector[n_agd_pop[p]] weights = rep_vector(1, n_agd_pop[p]);",
+         reject = c(pooled_aggregate_population_spfa_logit = "estimands",
+                    logit_relaxed_two_agd_rows = "estimands"))
+  # Every effect read in the first population.
+  mutate("binomial", "effect_wrong_population",
+         "int p = effect_pop[e];", "int p = 1;",
+         reject = c(three_treatments_spfa_logit = "estimands"))
+
+  # ---- normal ----
+  mutate("normal", "glm_one_intercept",
+         "y_ipd ~ normal_id_glm(X_ipd, mu[mu_ipd], beta[ipd_slope], sigma);",
+         "y_ipd ~ normal_id_glm(X_ipd, mu[1], beta[ipd_slope], sigma);",
+         reject = c(three_treatments_spfa_identity = "log_prob"))
+  mutate("normal", "glm_other_intercept",
+         "y_ipd ~ normal_id_glm(X_ipd, mu[ipd_mu], beta[ipd_slope], sigma);",
+         "y_ipd ~ normal_id_glm(X_ipd, mu[2], beta[ipd_slope], sigma);",
+         reject = c(identity_spfa = "log_prob"))
+  # The mean at the average predictor. Under the identity link that is the
+  # average mean, so only a log-link case can tell.
+  mutate("normal", "average_predictor",
+         "real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));",
+         "real mu_agd_bar = exp(mean(theta_agd_int));", occurrence = 1L,
+         reject = c(log_spfa = "log_prob",
+                    four_treatments_relaxed_log = "log_prob"))
+  # The aggregate mean given the residual SD in place of its standard error.
+  mutate("normal", "agd_residual_sd",
+         "y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);",
+         "y_agd[k] ~ normal(theta_agd_bar, sigma);",
+         reject = c(identity_spfa = "log_prob",
+                    three_treatments_spfa_identity = "log_prob"))
+  # The residual SD prior centered at zero.
+  mutate("normal", "sigma_prior_location",
+         "target += log_prior_sigma(sigma, prior_sigma_location, prior_sigma_scale,",
+         "target += log_prior_sigma(sigma, 0, prior_sigma_scale,",
+         reject = c(three_treatments_spfa_identity = "log_prob",
+                    three_treatments_spfa_log_student_t = "log_prob"))
+  mutate("normal", "pointwise_only",
+         "log_lik_agd[k] = normal_lpdf(y_agd[k] | theta_agd_bar, se_agd[k]);",
+         "log_lik_agd[k] = normal_lpdf(y_agd[k] | theta_agd_bar, se_agd[k]) + 1e-6;",
+         reject = c(three_treatments_spfa_identity = "pointwise_log_lik"))
+  # Both forms of the weighted average: identity link, then log link.
+  mutate("normal", "equal_weights",
+         "vector[n_agd_pop[p]] weights = agd_weight[rows];",
+         "vector[n_agd_pop[p]] weights = rep_vector(1, n_agd_pop[p]);",
+         reject = c(pooled_aggregate_population_spfa_identity = "estimands",
+                    identity_relaxed_two_agd_rows = "estimands",
+                    aggregate_only_spfa_log = "estimands",
+                    log_relaxed_two_agd_rows_qr = "estimands"))
+  # With shared slopes and the identity link a mean difference is the same in
+  # every population, so the cases are a relaxed one and a log-link one.
+  mutate("normal", "effect_wrong_population",
+         "int p = effect_pop[e];", "int p = 1;",
+         reject = c(three_treatments_relaxed_identity = "estimands",
+                    three_treatments_spfa_log_student_t = "estimands"))
+
+  # ---- Poisson ----
+  mutate("poisson", "glm_one_intercept",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[1] + log(E_ipd), beta[ipd_slope]);",
+         reject = c(three_treatments_spfa_log = "log_prob"))
+  mutate("poisson", "glm_other_intercept",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[2] + log(E_ipd), beta[ipd_slope]);",
+         reject = c(log_spfa = "log_prob"))
+  # The patients' exposures left out of the fused GLM, and out of the
+  # predictor the other branch and the pointwise terms read.
+  mutate("poisson", "glm_no_offset",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);",
+         "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu], beta[ipd_slope]);",
+         reject = c(log_spfa = "log_prob"))
+  mutate("poisson", "predictor_no_offset",
+         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         reject = c(log_spfa_qr = "log_prob",
+                    three_treatments_relaxed_log = "log_prob",
+                    three_treatments_spfa_log = "pointwise_log_lik"))
+  # The rate at the average predictor.
+  mutate("poisson", "average_predictor",
+         "real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);",
+         "real log_lambda_agd_bar = log(E_agd[k]) + mean(log_lambda_agd_int);",
+         occurrence = 1L,
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  mutate("poisson", "pointwise_only",
+         "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);",
+         "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar) + 1e-6;",
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+  mutate("poisson", "equal_weights",
+         "to_vector(E_agd[rows]));",
+         "rep_vector(1, n_agd_pop[p]));",
+         reject = c(pooled_aggregate_population_spfa_log = "estimands",
+                    log_relaxed_two_agd_rows = "estimands"))
+  # Patients of a population weighted by their exposures.
+  mutate("poisson", "exposure_weighted_patients",
+         "log_rate_pop[a, p] = log_mean_exp_vec(log_rate_i[rows]);",
+         "log_rate_pop[a, p] = log_weighted_mean_exp_vec(log_rate_i[rows], E_ipd[rows]);",
+         reject = c(log_spfa = "estimands", three_treatments_spfa_log = "estimands"))
+  mutate("poisson", "effect_wrong_population",
+         "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
+         "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",
+         reject = c(three_treatments_spfa_log = "estimands"))
+}
+
+# ---- outputs -----------------------------------------------------------------
+
+parity <- do.call(rbind, records)
+write.csv(parity, file.path(out, "parity.csv"), row.names = FALSE)
+failed <- parity[!parity$pass, , drop = FALSE]
+mutation_table <- if (length(mutations)) do.call(rbind, mutations)
+if (!is.null(mutation_table)) {
+  write.csv(mutation_table, file.path(out, "mutations.csv"), row.names = FALSE)
+}
+writeLines(capture.output(utils::sessionInfo()), file.path(out, "sessionInfo.txt"))
+
+# The gradient of a "layout" case is compared with finite differences, so its
+# difference is reported apart from the other comparisons.
+case_field <- function(field) {
+  vapply(cases[parity$case], function(c) c[[field]], character(1))
+}
+against_fd <- parity$quantity == "gradient" & case_field("type") == "layout"
+largest <- function(rows) {
+  if (any(rows)) max(parity$max_abs_err[rows], na.rm = TRUE) else 0
+}
+summary_lines <- character()
+for (f in unique(parity$family)) {
+  rows <- parity$family == f
+  line <- sprintf(
+    "%-8s %d cases, %d comparisons, %d failures; largest absolute difference %.3g (gradient against finite differences: %.3g)",
+    f, length(unique(parity$case[rows])), sum(rows), sum(rows & !parity$pass),
+    largest(rows & !against_fd), largest(rows & against_fd))
+  if (!is.null(mutation_table)) {
+    mine <- mutation_table$family == f
+    line <- sprintf("%s; %d of %d mutations rejected", line,
+                    sum(mutation_table$rejected[mine]), sum(mine))
+  }
+  summary_lines <- c(summary_lines, line)
+}
+summary_lines <- c(summary_lines, sprintf(
+  "%d cases, %d comparisons, %d failures", length(cases), nrow(parity),
+  nrow(failed)))
+cat("\n", paste(summary_lines, collapse = "\n"), "\n", sep = "")
+if (nrow(failed) || (!is.null(mutation_table) && !all(mutation_table$rejected))) {
+  print(utils::head(failed, 20L))
+  if (!is.null(mutation_table)) print(mutation_table)
+  stop("Layout parity gate failed.")
+}
+writeLines(summary_lines, file.path(out, "SUCCESS.txt"))

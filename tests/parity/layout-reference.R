@@ -1,0 +1,227 @@
+# Shared by layout-parity-gate.R and layout-rstan-check.R: the binary, normal
+# and Poisson models written in R from their definitions, and the
+# unconstrained points both scripts evaluate. Not a test file.
+#
+# The reference never reads the design `Xq_*`. It forms every linear predictor
+# from the intercept and slope-group indexes and the centered covariates, so
+# agreement with a program also shows that the design and the indexes
+# describe the same model.
+
+log_event <- function(eta, link) {
+  switch(link, stats::plogis(eta, log.p = TRUE),
+         stats::pnorm(eta, log.p = TRUE), log(-expm1(-exp(eta))))
+}
+log_nonevent <- function(eta, link) {
+  switch(link, stats::plogis(-eta, log.p = TRUE),
+         stats::pnorm(-eta, log.p = TRUE), -exp(eta))
+}
+log_mean_exp <- function(x, w = rep(1, length(x))) {
+  m <- max(x)
+  m + log(sum(w * exp(x - m)) / sum(w))
+}
+weighted_mean <- function(x, w = rep(1, length(x))) sum(w * x) / sum(w)
+log_prior <- function(x, location, scale, dist, df) {
+  if (dist == 0L) {
+    sum(stats::dnorm(x, location, scale, log = TRUE))
+  } else {
+    sum(stats::dt((x - location) / scale, df, log = TRUE) - log(scale))
+  }
+}
+slice <- function(a, i) {
+  d <- dim(a)
+  matrix(a[i, , ], d[2L], d[3L])
+}
+coefficients_of <- function(d, beta_tilde) {
+  allbeta <- if (d$qr == 1L) drop(d$R_inv %*% beta_tilde) else beta_tilde
+  list(mu = allbeta[seq_len(d$n_mu)],
+       beta = lapply(seq_len(d$n_slope), function(s) {
+         allbeta[d$n_mu + (s - 1L) * d$n_cov + seq_len(d$n_cov)]
+       }))
+}
+# Linear predictor of covariate rows X under intercept a.
+eta_under <- function(d, co, a, X) {
+  co$mu[a] + drop(X %*% co$beta[[d$slope_of_mu[a]]])
+}
+
+# `value(eta)` under every intercept, averaged over every population:
+# patients equally weighted; aggregate rows averaged over their integration
+# points and then across rows with `weight`. `average` is `weighted_mean`, or
+# `log_mean_exp` for the logarithm of an average of `exp(value)`.
+standardized <- function(d, co, value, average, weight) {
+  out <- matrix(NA_real_, d$n_mu, d$n_pop)
+  for (a in seq_len(d$n_mu)) {
+    for (p in seq_len(d$n_pop)) {
+      patients <- which(d$pop_ipd == p)
+      rows <- which(d$pop_agd == p)
+      out[a, p] <- if (length(patients)) {
+        average(value(eta_under(d, co, a, d$X_ipd[patients, , drop = FALSE])))
+      } else {
+        by_row <- vapply(rows, function(k) {
+          average(value(eta_under(d, co, a, slice(d$X_int, k))))
+        }, numeric(1))
+        average(by_row, weight[rows])
+      }
+    }
+  }
+  out
+}
+# Entry [effect_mu or effect_ref, effect_pop] of an estimand matrix.
+at <- function(d, m, a) m[cbind(a, d$effect_pop)]
+
+# What differs between the families.
+#   program     the Stan program in inst/stan
+#   stems       where the program reports what a 0.2.2 program stored as
+#               <stem>_<treatment>_<population>
+#   n_aux       unconstrained parameters after `beta_tilde`
+#   aux_prior   log prior of those, on the constrained scale
+#   ipd, agd    log likelihood of patient i at linear predictor `eta`, and of
+#               aggregate row k at the predictors of its integration points
+#   dropped     the terms of the log likelihood that involve no parameter. A
+#               sampling statement leaves them out of the log density; the
+#               pointwise terms keep them.
+#   estimands   the generated quantities
+families <- list(
+  binomial = list(
+    program = "mlumr_binary",
+    stems = c(p = "p_pop", log_p = "log_p_pop", log_q = "log_q_pop"),
+    n_aux = 0L,
+    aux_prior = function(d, aux) 0,
+    ipd = function(d, eta, i, aux) {
+      if (d$y_ipd[i] == 1L) log_event(eta, d$link) else log_nonevent(eta, d$link)
+    },
+    agd = function(d, eta, k) {
+      lchoose(d$n_agd[k], d$r_agd[k]) +
+        d$r_agd[k] * log_mean_exp(log_event(eta, d$link)) +
+        (d$n_agd[k] - d$r_agd[k]) * log_mean_exp(log_nonevent(eta, d$link))
+    },
+    dropped = function(d) 0,
+    # Aggregate rows of a population are weighted by their sample sizes.
+    estimands = function(d, co) {
+      log_p <- standardized(d, co, function(eta) log_event(eta, d$link),
+                            log_mean_exp, d$n_agd)
+      log_q <- standardized(d, co, function(eta) log_nonevent(eta, d$link),
+                            log_mean_exp, d$n_agd)
+      p_a <- at(d, log_p, d$effect_mu)
+      p_r <- at(d, log_p, d$effect_ref)
+      list(p_pop = exp(log_p), log_p_pop = log_p, log_q_pop = log_q,
+           lor = (p_a - at(d, log_q, d$effect_mu)) -
+             (p_r - at(d, log_q, d$effect_ref)),
+           rd = exp(p_a) - exp(p_r), rr = exp(p_a - p_r))
+    }
+  ),
+  normal = list(
+    program = "mlumr_normal",
+    stems = c(y = "y_pop", link_y = "link_y_pop"),
+    # The residual SD, sampled as its logarithm.
+    n_aux = 1L,
+    # The program does not renormalize the prior for the truncation at zero.
+    aux_prior = function(d, aux) {
+      sigma <- exp(aux)
+      switch(d$prior_sigma_dist + 1L,
+             stats::dnorm(sigma, d$prior_sigma_location, d$prior_sigma_scale,
+                          log = TRUE),
+             stats::dt((sigma - d$prior_sigma_location) / d$prior_sigma_scale,
+                       d$prior_sigma_df, log = TRUE) - log(d$prior_sigma_scale),
+             stats::dexp(sigma, 1 / d$prior_sigma_scale, log = TRUE))
+    },
+    ipd = function(d, eta, i, aux) {
+      stats::dnorm(d$y_ipd[i], if (d$link == 1L) eta else exp(eta), exp(aux),
+                   log = TRUE)
+    },
+    # The mean of the outcome over the row's covariates, not of the predictor.
+    agd = function(d, eta, k) {
+      stats::dnorm(d$y_agd[k],
+                   if (d$link == 1L) mean(eta) else exp(log_mean_exp(eta)),
+                   d$se_agd[k], log = TRUE)
+    },
+    dropped = function(d) {
+      -(d$n_ipd + d$n_agd_rows) * log(2 * pi) / 2 - sum(log(d$se_agd))
+    },
+    # Aggregate rows of a population are weighted by `agd_weight`.
+    estimands = function(d, co) {
+      log_link <- d$link == 2L
+      link_y <- standardized(d, co, identity,
+                             if (log_link) log_mean_exp else weighted_mean,
+                             d$agd_weight)
+      y <- if (log_link) exp(link_y) else link_y
+      list(y_pop = y, link_y_pop = link_y,
+           delta = at(d, y, d$effect_mu) - at(d, y, d$effect_ref))
+    }
+  ),
+  poisson = list(
+    program = "mlumr_poisson",
+    stems = c(rate = "rate_pop", log_rate = "log_rate_pop"),
+    n_aux = 0L,
+    aux_prior = function(d, aux) 0,
+    ipd = function(d, eta, i, aux) {
+      stats::dpois(d$y_ipd[i], d$E_ipd[i] * exp(eta), log = TRUE)
+    },
+    # The mean of the rate over the row's covariates, times its exposure.
+    agd = function(d, eta, k) {
+      stats::dpois(d$r_agd[k], d$E_agd[k] * exp(log_mean_exp(eta)), log = TRUE)
+    },
+    dropped = function(d) -sum(lgamma(d$y_ipd + 1)) - sum(lgamma(d$r_agd + 1)),
+    # Rates per unit exposure: patients equally weighted, aggregate rows of a
+    # population by their exposures.
+    estimands = function(d, co) {
+      log_rate <- standardized(d, co, identity, log_mean_exp, d$E_agd)
+      list(rate_pop = exp(log_rate), log_rate_pop = log_rate,
+           delta = exp(at(d, log_rate, d$effect_mu) -
+                         at(d, log_rate, d$effect_ref)))
+    }
+  )
+)
+
+# Terms of the log density at unconstrained point u (`beta_tilde`, then the
+# family's other parameters): the priors, then one entry per patient and per
+# aggregate row.
+ref_terms <- function(fam, d, u) {
+  co <- coefficients_of(d, u[seq_len(d$nB)])
+  aux <- u[d$nB + seq_len(fam$n_aux)]
+  prior <- log_prior(co$mu, d$prior_intercept_mean, d$prior_intercept_sd,
+                     d$prior_intercept_dist, d$prior_intercept_df) +
+    fam$aux_prior(d, aux)
+  for (s in seq_len(d$n_slope)) {
+    prior <- prior + log_prior(co$beta[[s]], d$prior_slope_mean[s, ],
+                               d$prior_slope_sd[s, ], d$prior_slope_dist[s],
+                               d$prior_slope_df[s])
+  }
+  ipd <- vapply(seq_len(d$n_ipd), function(i) {
+    eta <- eta_under(d, co, d$mu_ipd[i], d$X_ipd[i, , drop = FALSE])
+    fam$ipd(d, eta, i, aux)
+  }, numeric(1))
+  agd <- vapply(seq_len(d$n_agd_rows), function(k) {
+    fam$agd(d, eta_under(d, co, d$mu_agd[k], slice(d$X_int, k)), k)
+  }, numeric(1))
+  list(prior = prior, ipd = ipd, agd = agd)
+}
+# The log density a program reports: without the Jacobian of its constrained
+# parameters and without the terms its sampling statements drop.
+ref_lp <- function(fam, d, u) {
+  sum(unlist(ref_terms(fam, d, u))) - fam$dropped(d)
+}
+# Richardson extrapolation of central differences: error O(h^4).
+ref_grad <- function(fam, d, u, h = 1e-3) {
+  vapply(seq_along(u), function(j) {
+    step <- function(s) {
+      e <- replace(numeric(length(u)), j, s)
+      (ref_lp(fam, d, u + e) - ref_lp(fam, d, u - e)) / (2 * s)
+    }
+    (4 * step(h / 2) - step(h)) / 3
+  }, numeric(1))
+}
+
+# The generated quantities: every standardized prediction and reported
+# effect, and the reported differences between slope groups.
+ref_estimands <- function(fam, d, u) {
+  co <- coefficients_of(d, u[seq_len(d$nB)])
+  c(fam$estimands(d, co),
+    list(delta_beta = lapply(seq_len(d$n_delta), function(e) {
+      co$beta[[d$delta_slope[e]]] - co$beta[[d$delta_ref[e]]]
+    })))
+}
+
+points_for <- function(n) {
+  set.seed(2026)
+  c(list(numeric(n)), replicate(6L, stats::rnorm(n, 0, 0.6), simplify = FALSE))
+}

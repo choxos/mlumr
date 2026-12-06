@@ -21,6 +21,7 @@ functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
+#include include/layout_functions.stan
 }
 
 data {
@@ -39,88 +40,16 @@ data {
   int<lower=1> n_int;
   array[n_agd_rows] matrix[n_int, n_cov] X_int;   // centered covariates
 
-  // Coefficient layout: `n_mu` intercepts, then `n_slope` blocks of `n_cov`
-  // slopes. `slope_of_mu[a]` is the slope group that goes with intercept a.
-  int<lower=1> n_mu;
-  int<lower=1> n_slope;
-  array[n_mu] int<lower=1,upper=n_slope> slope_of_mu;
-  array[n_ipd] int<lower=1,upper=n_mu> mu_ipd;        // intercept of each patient
-  array[n_agd_rows] int<lower=1,upper=n_mu> mu_agd;   // intercept of each AgD row
-
-  // Combined (intercepts + covariates) design and optional QR reparameterization.
-  int<lower=0,upper=1> qr;               // 1 = sample on the QR scale
-  int<lower=1> nB;                       // design columns = n_mu + n_slope * n_cov
-  matrix[n_ipd, nB] Xq_ipd;             // design for IPD rows (Q if qr = 1)
-  array[n_agd_rows] matrix[n_int, nB] Xq_int;     // design for AgD integration rows
-  matrix[nB, nB] R_inv;                  // R^{-1} (identity when qr = 0)
-
-  // Priors: one for every intercept and one per slope group.
-  // `_dist`: 0 = normal, 1 = student_t; `_df` is read only when dist == 1.
-  real prior_intercept_mean;
-  real<lower=0> prior_intercept_sd;
-  int<lower=0,upper=1> prior_intercept_dist;
-  real<lower=0> prior_intercept_df;
-  array[n_slope] vector[n_cov] prior_slope_mean;
-  array[n_slope] vector<lower=0>[n_cov] prior_slope_sd;
-  array[n_slope] int<lower=0,upper=1> prior_slope_dist;
-  array[n_slope] real<lower=0> prior_slope_df;
+#include include/layout_data.stan
 
   int<lower=1,upper=3> link;
 
-  // Target populations of the generated quantities. A population is the
-  // patients with `pop_ipd == p`, equally weighted, or the AgD rows with
-  // `pop_agd == p`, weighted by their sample sizes; not both. 0 = in none.
-  int<lower=1> n_pop;
-  array[n_ipd] int<lower=0,upper=n_pop> pop_ipd;
-  array[n_agd_rows] int<lower=0,upper=n_pop> pop_agd;
-
-  // Marginal effects to report: intercept `effect_mu` against intercept
-  // `effect_ref` in population `effect_pop`.
-  int<lower=0> n_effect;
-  array[n_effect] int<lower=1,upper=n_mu> effect_mu;
-  array[n_effect] int<lower=1,upper=n_mu> effect_ref;
-  array[n_effect] int<lower=1,upper=n_pop> effect_pop;
-
-  // Effect modification to report: the slopes of group `delta_slope` minus
-  // those of group `delta_ref`.
-  int<lower=0> n_delta;
-  array[n_delta] int<lower=1,upper=n_slope> delta_slope;
-  array[n_delta] int<lower=1,upper=n_slope> delta_ref;
+  // AgD rows of a population are weighted by their sample sizes.
+#include include/estimand_data.stan
 }
 
 transformed data {
-  // The fused GLM takes one slope vector, so it serves the IPD likelihood
-  // whenever every patient is in the same slope group (0 otherwise). When
-  // every patient also has the same intercept, `ipd_mu` is that intercept
-  // and the GLM takes it as a scalar (0 otherwise).
-  int ipd_slope = n_ipd > 0 ? slope_of_mu[mu_ipd[1]] : 0;
-  int ipd_mu = n_ipd > 0 ? mu_ipd[1] : 0;
-  // Patients and AgD rows listed by population, for the generated quantities.
-  array[n_pop] int n_ipd_pop = rep_array(0, n_pop);
-  array[n_pop] int n_agd_pop = rep_array(0, n_pop);
-  array[n_pop, n_ipd] int ipd_of_pop = rep_array(0, n_pop, n_ipd);
-  array[n_pop, n_agd_rows] int agd_of_pop = rep_array(0, n_pop, n_agd_rows);
-
-  if (nB != n_mu + n_slope * n_cov)
-    reject("nB must equal n_mu + n_slope * n_cov.");
-  for (i in 1:n_ipd) {
-    if (slope_of_mu[mu_ipd[i]] != ipd_slope) ipd_slope = 0;
-    if (mu_ipd[i] != ipd_mu) ipd_mu = 0;
-    if (pop_ipd[i] > 0) {
-      n_ipd_pop[pop_ipd[i]] += 1;
-      ipd_of_pop[pop_ipd[i], n_ipd_pop[pop_ipd[i]]] = i;
-    }
-  }
-  for (k in 1:n_agd_rows) {
-    if (pop_agd[k] > 0) {
-      n_agd_pop[pop_agd[k]] += 1;
-      agd_of_pop[pop_agd[k], n_agd_pop[pop_agd[k]]] = k;
-    }
-  }
-  for (p in 1:n_pop) {
-    if ((n_ipd_pop[p] > 0) == (n_agd_pop[p] > 0))
-      reject("Population ", p, " must hold patients or AgD rows, and not both.");
-  }
+#include include/layout_transformed_data.stan
 }
 
 parameters {
@@ -134,11 +63,9 @@ transformed parameters {
   // in data, so no Jacobian is needed for priors placed on the originals.
   vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
   vector[n_mu] mu = head(allbeta, n_mu);
-  array[n_slope] vector[n_cov] beta;
+  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
   // IPD linear predictor via the (possibly QR-rotated) design.
   vector[n_ipd] eta_ipd = Xq_ipd * beta_tilde;
-  for (s in 1:n_slope)
-    beta[s] = segment(allbeta, n_mu + (s - 1) * n_cov + 1, n_cov);
 }
 
 model {

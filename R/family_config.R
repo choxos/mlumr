@@ -12,6 +12,10 @@
 #'     `<stan_prefix>`, fits both models through the coefficient layout of
 #'     `.mlumr_general_layout()`: any number of intercepts and slope groups,
 #'     with the generated quantities indexed by intercept and population.}
+#'   \item{`program_estimands`}{For a `general_layout` family, the program's
+#'     matrices of standardized predictions, `[intercept, population]`, named
+#'     by the stem a two-treatment fit stores each under
+#'     (`<stem>_<treatment>_<population>`). The response scale comes first.}
 #'   \item{`predict_prefix`}{Column prefix for generated-quantity variables
 #'     in [predict.mlumr_fit()] (e.g. `"p"`, `"y"`, `"rate"`).}
 #'   \item{`link_default`}{The default link when the user passes
@@ -35,6 +39,8 @@ family_config <- list(
   binomial = list(
     stan_prefix          = "mlumr_binary",
     general_layout       = TRUE,
+    program_estimands    = c(p_pop = "p", log_p_pop = "log_p",
+                             log_q_pop = "log_q"),
     predict_prefix       = "p",
     link_default         = "logit",
     links                = c("logit", "probit", "cloglog"),
@@ -48,6 +54,8 @@ family_config <- list(
   ),
   normal = list(
     stan_prefix          = "mlumr_normal",
+    general_layout       = TRUE,
+    program_estimands    = c(y_pop = "y", link_y_pop = "link_y"),
     predict_prefix       = "y",
     link_default         = "identity",
     links                = c("identity", "log"),
@@ -62,6 +70,8 @@ family_config <- list(
   ),
   poisson = list(
     stan_prefix          = "mlumr_poisson",
+    general_layout       = TRUE,
+    program_estimands    = c(rate_pop = "rate", log_rate_pop = "log_rate"),
     predict_prefix       = "rate",
     link_default         = "log",
     links                = c("log"),

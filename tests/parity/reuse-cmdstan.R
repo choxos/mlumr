@@ -8,16 +8,25 @@ compile_model <- function(stan_file, include_path, dir) {
   stem <- sub("[.]stan$", "", basename(stan_file))
   exe <- file.path(dir, stem)
   hpp <- file.path(dir, paste0(stem, ".hpp"))
-  # An include edit changes the model as surely as a model edit, so the
-  # executable is reused only while it is newer than both.
+  key_file <- file.path(dir, paste0(stem, ".md5"))
+  # The executable is reused only when it was built from these sources, by
+  # content: an include edit changes the model as surely as a model edit, and
+  # a cache directory may be shared by checkouts whose sources differ. The
+  # key is written last, after the generated C++ is saved, so a build that
+  # was interrupted is never reused.
   sources <- c(stan_file, list.files(file.path(include_path, "include"),
                                      pattern = "[.]stan$", full.names = TRUE))
-  reuse <- file.exists(exe) && file.exists(hpp) &&
-    file.mtime(exe) >= max(file.mtime(sources))
+  key <- unname(tools::md5sum(sources))
+  reuse <- file.exists(exe) && file.exists(hpp) && file.exists(key_file) &&
+    identical(readLines(key_file), key)
+  if (!reuse) unlink(key_file)
   mod <- cmdstanr::cmdstan_model(stan_file, include_paths = include_path,
                                  dir = dir, compile_model_methods = !reuse,
                                  force_recompile = !reuse, quiet = TRUE)
-  if (!reuse) mod$save_hpp_file(dir)
+  if (!reuse) {
+    mod$save_hpp_file(dir)
+    writeLines(key, key_file)
+  }
   # cmdstanr keeps the generated C++ only for a model compiled in the same
   # session and refuses model methods without it. Hand it the copy saved next
   # to the executable and expose the methods once, on the model, so that every

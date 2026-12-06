@@ -49,9 +49,9 @@
 # survival-baseline-6a366a0/include, the candidate against the production
 # includes in inst/stan, which must hash to the same files. Compiled
 # executables and their generated C++ are kept in --exe-dir (default: the mlumr
-# user cache, one directory per CmdStan version) and reused while neither the
-# model nor any include is newer than the executable. A release gate should
-# pass a fresh --exe-dir.
+# user cache, one directory per CmdStan version) and reused while the model
+# and the includes hold what the executable was built from. A release gate
+# should pass a fresh --exe-dir.
 
 args <- commandArgs(trailingOnly = TRUE)
 take_flag <- function(name) {
@@ -95,6 +95,8 @@ if (is.null(exe_dir)) {
                        paste0("cmdstan-", cmdstan_version))
 }
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# The marker of an earlier run must not stand next to this run's results.
+unlink(file.path(out, "SUCCESS.txt"))
 if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
 
 stems <- c("mlumr_survival_spfa", "mlumr_survival_relaxed",

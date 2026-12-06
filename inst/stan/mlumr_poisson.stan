@@ -1,0 +1,151 @@
+// ML-UMR: count outcomes.
+// Poisson likelihood for individual patient data and for the event count of
+// each aggregate arm, the arm's rate averaged over its covariate
+// distribution.
+//
+// The log rate of a patient or an integration point is mu[a] + x' beta[s]:
+// an intercept a, one per treatment or one per study of a treatment, and a
+// slope group s, one group under the shared prognostic factor assumption
+// (SPFA) and one per treatment under the relaxed model. With two treatments,
+// mu[1] is the index and mu[2] the comparator intercept.
+//
+// The (intercepts + covariates) design is supplied as `Xq_*` (raw centered
+// design when qr = 0, scaled thin-QR factor Q when qr = 1); coefficients are
+// recovered as `allbeta = R_inv * beta_tilde`. See R/mlumr.R
+// (.mlumr_qr_design()) for the centering and QR design construction.
+
+functions {
+#include include/priors_functions.stan
+#include include/numerical_functions.stan
+#include include/layout_functions.stan
+}
+
+data {
+  // IPD contributes individual counts.
+  int<lower=0> n_ipd;
+  array[n_ipd] int<lower=0> y_ipd;
+  // Exposure is a log offset in the IPD likelihood. set_ipd() rejects a
+  // non-positive exposure, so the logarithm below is finite.
+  vector<lower=1e-12>[n_ipd] E_ipd;
+  int<lower=1> n_cov;
+  matrix[n_ipd, n_cov] X_ipd;            // centered covariates
+
+  // AgD contributes an event count and its total exposure per arm or
+  // reported subgroup.
+  int<lower=0> n_agd_rows;
+  array[n_agd_rows] int<lower=0> r_agd;
+  array[n_agd_rows] real<lower=1e-12> E_agd;
+
+  // Row-specific integration points approximate each AgD covariate distribution.
+  int<lower=1> n_int;
+  array[n_agd_rows] matrix[n_int, n_cov] X_int;   // centered covariates
+
+#include include/layout_data.stan
+
+  int<lower=1,upper=1> link;
+
+  // AgD rows of a population are weighted by their exposures.
+#include include/estimand_data.stan
+}
+
+transformed data {
+#include include/layout_transformed_data.stan
+}
+
+parameters {
+  // Combined coefficients on the (QR) sampling scale: the intercepts, then
+  // the slope groups.
+  vector[nB] beta_tilde;
+}
+
+transformed parameters {
+  // Recover original-scale coefficients (affine map, no Jacobian needed).
+  vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
+  vector[n_mu] mu = head(allbeta, n_mu);
+  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
+  // IPD log expected count via the (possibly QR-rotated) design.
+  vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);
+}
+
+model {
+  // Priors on the original-scale parameters.
+  for (a in 1:n_mu)
+    target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
+                               prior_intercept_dist, prior_intercept_df);
+  for (s in 1:n_slope)
+    target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],
+                               prior_slope_dist[s], prior_slope_df[s]);
+
+  // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
+  if (qr || ipd_slope == 0)
+    y_ipd ~ poisson_log(log_lambda_ipd);
+  else if (ipd_mu > 0)
+    y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);
+  else
+    y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
+
+  // The AgD likelihood uses the average rate, not the average log rate.
+  for (k in 1:n_agd_rows) {
+    vector[n_int] log_lambda_agd_int = Xq_int[k] * beta_tilde;
+    real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+    r_agd[k] ~ poisson_log(log_lambda_agd_bar);
+  }
+}
+
+generated quantities {
+  // Marginal effects: the rate under intercept `effect_mu` over the rate
+  // under `effect_ref`, both standardized to population `effect_pop`.
+  vector[n_effect] delta;
+
+  // Absolute predictions: `rate_pop[a, p]` is the rate per unit exposure
+  // under intercept a standardized to population p, with its logarithm.
+  matrix[n_mu, n_pop] rate_pop;
+  matrix[n_mu, n_pop] log_rate_pop;
+
+  // Effect modification parameters (difference in regression coefficients)
+  array[n_delta] vector[n_cov] delta_beta;
+
+  // Pointwise log-likelihoods keep IPD observations and AgD rows separate.
+  // This is the contract used by loo(), waic(), and DIC helpers.
+  vector[n_ipd] log_lik_ipd;
+  vector[n_agd_rows] log_lik_agd;
+
+  for (a in 1:n_mu) {
+    vector[n_cov] b = beta[slope_of_mu[a]];
+    // Patients: the intercept applied to every patient's covariates.
+    vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;
+    // AgD rows: the average over each row's integration points.
+    vector[n_agd_rows] log_rate_k;
+    for (k in 1:n_agd_rows)
+      log_rate_k[k] = log_mean_exp_vec(mu[a] + X_int[k] * b);
+    for (p in 1:n_pop) {
+      if (n_ipd_pop[p] > 0) {
+        array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
+        log_rate_pop[a, p] = log_mean_exp_vec(log_rate_i[rows]);
+      } else {
+        // AgD rows are weighted by their exposures.
+        array[n_agd_pop[p]] int rows = agd_of_pop[p, 1:n_agd_pop[p]];
+        log_rate_pop[a, p] = log_weighted_mean_exp_vec(log_rate_k[rows],
+                                                       to_vector(E_agd[rows]));
+      }
+      rate_pop[a, p] = exp(log_rate_pop[a, p]);
+    }
+  }
+
+  for (e in 1:n_effect)
+    delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -
+                   log_rate_pop[effect_ref[e], effect_pop[e]]);
+
+  for (d in 1:n_delta)
+    delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
+
+  for (i in 1:n_ipd)
+    log_lik_ipd[i] = poisson_log_lpmf(y_ipd[i] | log_lambda_ipd[i]);
+
+  for (k in 1:n_agd_rows) {
+    vector[n_int] log_lambda_agd_int = mu[mu_agd[k]] +
+                                       X_int[k] * beta[slope_of_mu[mu_agd[k]]];
+    real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+    log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);
+  }
+}

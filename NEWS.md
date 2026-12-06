@@ -1,15 +1,20 @@
 # mlumr (development version)
 
-* Breaking: For a binary outcome, `fit$stanfit`, the engine's own object,
-  names its variables by position: `mu[1]` and `mu[2]` for `mu_index` and
-  `mu_comparator`, `beta[g, j]` for covariate `j` in slope group `g`,
-  `p_pop[t, p]`, `log_p_pop[t, p]` and `log_q_pop[t, p]` for treatment `t`
-  standardized to population `p` (1 is the index, 2 the comparator), `lor[p]`,
-  `rd[p]` and `rr[p]` for the effects, and `delta_beta[1, j]` for effect
-  modification. Code that reads `fit$stanfit` by variable name needs these
-  names. `fit$draws`, `fit$summary` and `fit$model_name` are unchanged, and so
-  is everything computed from them. The reason is that the binary SPFA and
-  relaxed models are now one Stan program, `inst/stan/mlumr_binary.stan`,
+* Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
+  engine's own object, names its variables by position: `mu[1]` and `mu[2]`
+  for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope
+  group `g`, and `delta_beta[1, j]` for effect modification. Treatment `t`
+  standardized to population `p` (1 is the index, 2 the comparator) is
+  `p_pop[t, p]`, `log_p_pop[t, p]` and `log_q_pop[t, p]` for a binary outcome,
+  `y_pop[t, p]` and `link_y_pop[t, p]` for a continuous one, and
+  `rate_pop[t, p]` and `log_rate_pop[t, p]` for a count. The effects in
+  population `p` are `lor[p]`, `rd[p]` and `rr[p]` for a binary outcome and
+  `delta[p]` otherwise. Code that reads `fit$stanfit` by variable name needs
+  these names. `fit$draws`, `fit$summary` and `fit$model_name` are unchanged,
+  and so is everything computed from them; rstan's `pars` and `include` still
+  take the names a fit stores, and also take these. The reason is that the SPFA and
+  relaxed models of each of these families are now one Stan program
+  (`inst/stan/mlumr_binary.stan`, `mlumr_normal.stan`, `mlumr_poisson.stan`),
   which reads the number of intercepts and of slope groups, the target
   populations and the effects to report from its data, as a fit of more than
   two treatments needs. A two-treatment fit runs the sampling statements of
