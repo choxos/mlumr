@@ -1,6 +1,7 @@
 #!/usr/bin/env Rscript
 # Build the Stan data fixtures for the layout parity gate: the binary, normal
-# and Poisson programs.
+# and count programs, the last under its Poisson and its negative binomial
+# likelihood.
 #
 # Usage:
 #   Rscript tests/parity/build-layout-cases.R OUTPUT.rds
@@ -11,7 +12,9 @@
 #   the public route (set_ipd(), set_agd(), combine_data(), add_integration(),
 #   mlumr()) with the sampler replaced by a capture. The 0.2.2 programs read
 #   the same list, because the layout fields the current programs need were
-#   added next to the fields they read. A fixture the package refuses aborts
+#   added next to the fields they read. The negative binomial family has no
+#   0.2.2 program, so its cases carry no `frozen` name and the gate compares
+#   them with the model written in R. A fixture the package refuses aborts
 #   the builder; nothing is skipped.
 # * "layout": data for layouts no public call builds yet, assembled here from
 #   index vectors: three and four treatments, patients on several treatments,
@@ -60,9 +63,12 @@ family <- NULL
 cases <- list()
 all_cases <- list()
 programs <- c(binomial = "mlumr_binary", normal = "mlumr_normal",
-              poisson = "mlumr_poisson")
+              poisson = "mlumr_poisson", negbinomial = "mlumr_poisson")
 links <- list(binomial = c("logit", "probit", "cloglog"),
-              normal = c("identity", "log"), poisson = "log")
+              normal = c("identity", "log"), poisson = "log",
+              negbinomial = "log")
+# The families a 0.2.2 program fits.
+has_frozen <- function() family != "negbinomial"
 start_family <- function(name) {
   family <<- name
   cases <<- list()
@@ -103,11 +109,17 @@ public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L) {
     agd_args <- list(outcome_n = "n", outcome_mean = "y", outcome_se = "se")
   } else {
     ipd$E <- stats::runif(n, 0.5, 2.5)
-    ipd$y <- stats::rpois(n, ipd$E * exp(eta))
+    ipd$y <- if (family == "poisson") {
+      stats::rpois(n, ipd$E * exp(eta))
+    } else {
+      stats::rnbinom(n, size = 1.5, mu = ipd$E * exp(eta))
+    }
     agd$r <- c(88L, 41L)
     agd$E <- c(131.5, 72.25)
     ipd_args <- list(exposure = "E")
     agd_args <- list(outcome_r = "r", outcome_E = "E")
+    # The patients behind each row, which only the negative binomial reads.
+    if (family == "negbinomial") agd_args$outcome_n <- "n"
   }
   agd <- agd[seq_len(agd_rows), , drop = FALSE]
   ipd_obj <- do.call(set_ipd, c(list(ipd, "trt", "y", covs, family = family),
@@ -133,7 +145,9 @@ add_public <- function(id, model, data_args = list(), fit = list()) {
   }
   cases[[id]] <<- list(type = "public", family = family,
                        id = paste0(family, "_", id), data = cap$stan_data,
-                       frozen = paste0(programs[[family]], "_", model))
+                       frozen = if (has_frozen()) {
+                         paste0(programs[[family]], "_", model)
+                       })
 }
 
 # The public cases of one family: every link under both models, QR, two
@@ -183,8 +197,9 @@ design <- function(mu_idx, slope_idx, X, n_mu, n_slope) {
 
 # The outcome fields of the family being built. Aggregate rows get unequal
 # sample sizes and exposures, and patients unequal exposures, so that a
-# dropped weight or offset changes the result. The residual SD prior rotates
-# through its three distributions, with a location away from zero.
+# dropped weight or offset changes the result. The priors of the residual SD
+# and of the negative binomial dispersion rotate through their three
+# distributions, with a location away from zero.
 outcome_fields <- function(n_ipd, n_agd_rows, student) {
   n_agd <- as.integer(60L + 15L * seq_len(n_agd_rows))
   if (family == "binomial") {
@@ -206,10 +221,17 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
   }
   E_ipd <- stats::runif(n_ipd, 0.5, 2.5)
   E_agd <- stats::runif(n_agd_rows, 40, 120)
+  overdispersed <- family == "negbinomial"
   list(y_ipd = as.array(stats::rpois(n_ipd, 1.2 * E_ipd)),
        E_ipd = as.array(E_ipd),
        r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
-       E_agd = as.array(E_agd))
+       E_agd = as.array(E_agd),
+       overdispersed = as.integer(overdispersed),
+       # Empty under the Poisson likelihood, which reads no patient count.
+       n_agd_patients = as.array(if (overdispersed) as.numeric(n_agd) else numeric(0)),
+       prior_aux_location = 0.3, prior_aux_scale = 0.8,
+       prior_aux_dist = if (student) 1L else c(0L, 2L)[length(cases) %% 2L + 1L],
+       prior_aux_df = 4)
 }
 
 # spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
@@ -337,7 +359,7 @@ layout_cases <- function(link) {
       n_cov = 1L, ipd_mu = integer(0), agd_mu = c(1L, 1L, 2L, 3L, 3L))
 }
 
-# ---- The three families ------------------------------------------------------
+# ---- The families ------------------------------------------------------------
 
 start_family("binomial")
 public_cases()
@@ -363,6 +385,16 @@ public_cases()
 layout_cases(rep("log", 9L))
 end_family()
 
+start_family("negbinomial")
+public_cases()
+# The dispersion prior: half Student t and exponential next to the default.
+add_public("log_spfa_student_t_dispersion", "spfa",
+           fit = list(prior_aux = prior_student_t(4, 0, 0.7)))
+add_public("log_relaxed_exponential_dispersion", "relaxed",
+           fit = list(prior_aux = prior_exponential(2)))
+layout_cases(rep("log", 9L))
+end_family()
+
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(all_cases, out_file)
 for (f in names(programs)) {
@@ -370,6 +402,6 @@ for (f in names(programs)) {
     sum(vapply(all_cases, function(c) c$family == f && c$type == type,
                logical(1)))
   }
-  cat(sprintf("%-8s %d public, %d layout\n", f, of("public"), of("layout")))
+  cat(sprintf("%-11s %d public, %d layout\n", f, of("public"), of("layout")))
 }
 cat(sprintf("Wrote %d cases to %s\n", length(all_cases), out_file))

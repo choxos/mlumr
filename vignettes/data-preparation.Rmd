@@ -74,6 +74,7 @@ integration) is identical. Each family has a complete worked example.
 | binomial | `outcome` (0/1) | `outcome_n`, `outcome_r` | `vignette("binary-outcomes")` |
 | normal | `outcome`, `family = "normal"` | `outcome_mean`, `outcome_se` (+ `outcome_n`) | `vignette("continuous-outcomes")` |
 | poisson | `outcome`, `exposure`, `family = "poisson"` | `outcome_r`, `outcome_E` | `vignette("count-outcomes")` |
+| negbinomial | `outcome`, `exposure`, `family = "negbinomial"` | `outcome_n`, `outcome_r`, `outcome_E` | `vignette("count-outcomes")` |
 | survival | `Surv`/`time`/`status`, `family = "survival"` | `set_agd_surv()`: pseudo-IPD `time`/`status` | `vignette("survival-outcomes")` |
 
 `set_ipd()` validates that the outcome matches the family (binary 0/1; numeric

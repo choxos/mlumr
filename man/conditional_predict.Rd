@@ -20,7 +20,7 @@ means.}
 
 \item{type}{\code{"response"} for probabilities, means, or rates; \code{"link"} for
 the fitted linear-predictor scale. \code{NULL}, the default, resolves to
-\code{"response"} for binomial, normal and Poisson fits. Ignored for survival
+\code{"response"} for binomial, normal and count fits. Ignored for survival
 fits, which return the conditional survival probability S(t | x) at each
 fitted prediction time.}
 

@@ -19,6 +19,7 @@ print.mlumr_fit <- function(x, ...) {
     binomial = "Binary",
     normal   = "Continuous (Normal)",
     poisson  = "Count (Poisson)",
+    negbinomial = "Count (Negative binomial)",
     survival = "Time-to-event"
   )
   if (family == "survival" && !is.null(x$distribution)) {
@@ -33,7 +34,7 @@ print.mlumr_fit <- function(x, ...) {
 
   link_label <- x$link %||% switch(family, binomial = "logit",
                                    normal = "identity", poisson = "log",
-                                   survival = "log")
+                                   negbinomial = "log", survival = "log")
 
   cat("Model:", model_label, "\n")
   cat("Family:", family_label, "\n")
@@ -62,8 +63,9 @@ print.mlumr_fit <- function(x, ...) {
   } else if (family == "normal") {
     params <- c("mu_index", "mu_comparator", "sigma",
                 "delta_index", "delta_comparator")
-  } else if (family == "poisson") {
-    params <- c("mu_index", "mu_comparator",
+  } else if (.is_count_family(family)) {
+    # A Poisson fit has no dispersion; the match below is on exact names.
+    params <- c("mu_index", "mu_comparator", "inv_sqrt_phi",
                 "delta_index", "delta_comparator")
   } else {
     # aux_val_cmp / sigma_smooth[2] only exist when aux_by = ".study"; the
@@ -125,6 +127,7 @@ summary.mlumr_fit <- function(object, ...) {
     binomial = "Binary",
     normal   = "Continuous (Normal)",
     poisson  = "Count (Poisson)",
+    negbinomial = "Count (Negative binomial)",
     survival = "Time-to-event"
   )
   if (family == "survival" && !is.null(object$distribution)) {
@@ -133,7 +136,7 @@ summary.mlumr_fit <- function(object, ...) {
 
   link_label <- object$link %||% switch(family, binomial = "logit",
                                         normal = "identity", poisson = "log",
-                                        survival = "log")
+                                        negbinomial = "log", survival = "log")
 
   cat("Model:", model_label, "\n")
   cat("Family:", family_label, "\n")
@@ -193,6 +196,23 @@ summary.mlumr_fit <- function(object, ...) {
       cat("\nResidual SD:\n")
       print(.summary_columns(object$summary[sigma_idx, , drop = FALSE],
                              keep_cols),
+            row.names = FALSE)
+    }
+  }
+
+  # Dispersion (negative binomial only)
+  if (family == "negbinomial") {
+    rows <- function(name) {
+      object$summary[object$summary$variable == name, , drop = FALSE]
+    }
+    if (nrow(rows("inv_sqrt_phi")) > 0) {
+      cat("\nDispersion (count variance = mean + mean^2 / phi):\n")
+      print(.summary_columns(rows("inv_sqrt_phi"), keep_cols),
+            row.names = FALSE)
+      # phi = 1 / inv_sqrt_phi^2 has no posterior mean while the Poisson
+      # model, inv_sqrt_phi = 0, is not ruled out: quantiles only.
+      print(.summary_columns(rows("phi"),
+                             c("variable", "2.5%", "50%", "97.5%")),
             row.names = FALSE)
     }
   }
@@ -306,7 +326,7 @@ summary.mlumr_fit <- function(object, ...) {
       print(object$summary[rmst_idx, c("variable", "mean", "sd", "2.5%", "97.5%")],
             row.names = FALSE)
     }
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     delta_idx <- grep("^delta_(index|comparator)$", object$summary$variable)
     if (length(delta_idx) > 0) {
       cat("  Rate Ratios:\n")
@@ -348,10 +368,11 @@ print.mlumr_naive <- function(x, ...) {
     cat(sprintf("  Index (IPD):      %.4f\n", x$mean_index))
     cat(sprintf("  Comparator (AgD): %.4f\n", x$mean_comparator))
     cat(sprintf("\nMean Difference: %.4f (SE: %.4f)\n", x$estimate, x$se))
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     cat("Rates:\n")
     cat(sprintf("  Index (IPD):      %.4f\n", x$rate_index))
     cat(sprintf("  Comparator (AgD): %.4f\n", x$rate_comparator))
+    .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
     fmt_med <- function(m) if (is.na(m)) "not reached" else sprintf("%.3f", m)
@@ -367,6 +388,18 @@ print.mlumr_naive <- function(x, ...) {
               x$conf_level * 100, x$ci_lower, x$ci_upper))
   .print_effect_measures(x)
   invisible(x)
+}
+
+
+#' Print the dispersion a negative binomial benchmark used
+#' @noRd
+.print_count_dispersion <- function(x) {
+  if (!identical(x$family, "negbinomial")) return(invisible())
+  if (is.finite(x$phi)) {
+    cat(sprintf("Dispersion (from the index IPD): phi = %.4g\n", x$phi))
+  } else {
+    cat("Dispersion (from the index IPD): none beyond the Poisson model\n")
+  }
 }
 
 
@@ -416,9 +449,10 @@ print.mlumr_stc <- function(x, ...) {
     } else {
       cat(sprintf("\nMean Difference: %.4f (SE: %.4f)\n", x$estimate, x$se))
     }
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     cat(sprintf("Marginalized rate (index trt, comp pop): %.4f\n", x$rate_hat_index))
     cat(sprintf("Observed rate (comp trt, comp pop):      %.4f\n", x$rate_comparator))
+    .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
     cat("Method note: package-specific parametric survival extension.\n")
@@ -582,7 +616,7 @@ summary.mlumr_stc <- function(object, ...) {
       }
       add("Mean difference", x$md, x$md_se, x$md_lower, x$md_upper)
     }
-  } else if (fam == "poisson") {
+  } else if (.is_count_family(fam)) {
     add("Log rate ratio", x$estimate, x$se, x$ci_lower, x$ci_upper)
     add("Rate ratio", eexp(x$estimate), NA_real_, eexp(x$ci_lower), eexp(x$ci_upper))
     # Rate difference per unit exposure; an older result without it omits the row.

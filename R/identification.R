@@ -64,7 +64,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
   family <- data$family %||% "binomial"
   if (identical(family, "survival")) {
     stop("check_identification() is a subgroup-mean geometry diagnostic for ",
-         "the binomial, normal and poisson families and is not valid for ",
+         "the binomial, normal, poisson and negbinomial families and is not ",
+         "valid for ",
          "reconstructed survival curves, whose repeated event and censoring ",
          "times identify model-dependent combinations of the comparator ",
          "parameters. For a relaxed survival fit, inspect the coefficient ",

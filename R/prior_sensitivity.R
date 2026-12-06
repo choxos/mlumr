@@ -330,6 +330,10 @@ prior_sensitivity <- function(fit,
     args$prior_beta_comparator <- prior_beta_comparator_i
   }
 
+  # The dispersion prior of a negative binomial fit is held at its fitted
+  # value, like the intercept prior.
+  if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+
   # mlumr() tests these with missing(), so the whole group is omitted rather
   # than passed as NULL for the other families.
   if (identical(fit$family, "survival")) {
@@ -394,6 +398,7 @@ prior_sensitivity <- function(fit,
     binomial = c("lor_index",   "lor_comparator"),
     normal   = c("delta_index", "delta_comparator"),
     poisson  = c("delta_index", "delta_comparator"),
+    negbinomial = c("delta_index", "delta_comparator"),
     # Log scale, like every other family here.
     survival = c("delta_index", "delta_comparator")
   )
@@ -417,7 +422,8 @@ prior_sensitivity <- function(fit,
     eff_label <- lab$label
     eff_at_time <- lab$at_time
   } else {
-    eff_label <- switch(family, binomial = "LOR", normal = "MD", poisson = "RR")
+    eff_label <- switch(family, binomial = "LOR", normal = "MD",
+                        poisson = "RR", negbinomial = "RR")
     eff_at_time <- NA_real_
   }
 

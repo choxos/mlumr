@@ -272,7 +272,7 @@ the comparator evidence and can be optimistic when the AgD is clustered.
    ML-UMR SPFA can be the primary analysis and the relaxed model can probe that
    assumption. If uncertain, fit both. Before reading anything
    into a disagreement, check that the relaxed model is identified, with
-   `check_identification()` on the data (binomial, normal, and poisson; it
+   `check_identification()` on the data (binomial, normal, and the count families; it
    refuses survival, where a reconstructed curve is not a scalar subgroup
    summary) and `prior_sensitivity()` on the fit.
    Where the aggregate evidence is weak, a divergence between the two is

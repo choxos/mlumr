@@ -90,11 +90,14 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("\n")
   }
 
-  # Survival baseline: `aux` is the parametric shape or scale, `smooth` the
+  # `aux` is the dispersion of a negative binomial fit. For a survival
+  # baseline it is the parametric shape or scale, and `smooth` the
   # random-walk SD of a flexible baseline.
   if (!is.null(priors$aux)) {
     aux_label <- .constrained_prior_label(priors$aux)
-    label <- if (is.null(priors$aux2)) {
+    label <- if (identical(object$family, "negbinomial")) {
+      paste0("Dispersion (inv_sqrt_phi = 1 / sqrt(phi), ", aux_label, "):")
+    } else if (is.null(priors$aux2)) {
       paste0("Survival auxiliary (shape / scale, ", aux_label, "):")
     } else {
       paste0("Survival auxiliary 1 (gengamma sigma, ", aux_label, "):")

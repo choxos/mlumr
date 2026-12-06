@@ -81,6 +81,21 @@ family_config <- list(
     ),
     comp_weight_field    = "E_agd"
   ),
+  # The count program again, with its negative binomial likelihood. The mean
+  # structure, the estimands and their names are those of the Poisson family.
+  negbinomial = list(
+    stan_prefix          = "mlumr_poisson",
+    general_layout       = TRUE,
+    program_estimands    = c(rate_pop = "rate", log_rate_pop = "log_rate"),
+    predict_prefix       = "rate",
+    link_default         = "log",
+    links                = c("log"),
+    effect_measures      = c("rr"),
+    marginal_effect_vars = list(
+      rr = c("delta_index", "delta_comparator")
+    ),
+    comp_weight_field    = "E_agd"
+  ),
   survival = list(
     # NB stan_prefix is overridden to "mlumr_survival_mspline" in mlumr() for
     # the flexible-baseline distributions ("mspline", "pexp"); see
@@ -114,4 +129,13 @@ get_family_config <- function(family) {
          call. = FALSE)
   }
   cfg
+}
+
+#' Is the outcome an event count over an exposure?
+#'
+#' The Poisson and negative binomial families share the count program, the log
+#' link and the rate estimands; they differ in the likelihood only.
+#' @noRd
+.is_count_family <- function(family) {
+  family %in% c("poisson", "negbinomial")
 }

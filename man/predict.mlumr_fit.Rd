@@ -20,7 +20,7 @@
 
 \item{population}{Which population: \code{"both"}, \code{"index"}, or \code{"comparator"}}
 
-\item{type}{Prediction type. For binomial/normal/poisson: \code{"response"}
+\item{type}{Prediction type. For binomial/normal/count: \code{"response"}
 (default) or \code{"link"}. For survival: \code{"survival"} (default), \code{"hazard"},
 \code{"cumhaz"}, \code{"rmst"} (restricted mean survival time), \code{"median"} (median
 survival, obtained by linear interpolation on the fitted \code{pred_times} grid;
@@ -31,7 +31,7 @@ so it is never reported as later than the first grid time, though a denser
 \code{"loghr"} (time-varying marginal log hazard ratio of
 index vs comparator at each fitted time, per population). For \code{"response"}:
 probabilities (binomial), means
-(normal), or rates (poisson). For \code{"link"}: the fitted link applied to the
+(normal), or rates (count). For \code{"link"}: the fitted link applied to the
 population-standardized response mean, \code{g(E[g^{-1}(eta)])}. This is the
 marginal link-scale prediction used by G-computation; it is generally not
 the mean conditional linear predictor \code{E[eta]}.}
@@ -55,7 +55,7 @@ approximation.}
 \strong{target population}. When supplied, per-treatment absolute predictions are
 standardized to this population by g-computation (averaging model-based
 predictions over the rows at each posterior draw), and \code{population} is
-ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/poisson) and
+ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/count) and
 \code{type = "survival"}/\code{"hazard"}/\code{"cumhaz"}/\code{"rmst"}/\code{"median"}/\code{"loghr"}
 (survival). Rows outside the fitted covariate support are model-based
 extrapolation; overlap is not checked.}

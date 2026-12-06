@@ -1,7 +1,13 @@
 // ML-UMR: count outcomes.
-// Poisson likelihood for individual patient data and for the event count of
-// each aggregate arm, the arm's rate averaged over its covariate
-// distribution.
+// Poisson or negative binomial likelihood for individual patient data and
+// for the event count of each aggregate arm, the arm's rate averaged over its
+// covariate distribution.
+//
+// The negative binomial is NB2: a patient's count has variance
+// mean + mean^2 / phi, the Poisson with its mean multiplied by a gamma
+// variable of mean 1 and standard deviation 1 / sqrt(phi), drawn for each
+// patient. The sampled parameter is that standard deviation, so that the
+// Poisson model is the value 0.
 //
 // The log rate of a patient or an integration point is mu[a] + x' beta[s]:
 // an intercept a, one per treatment or one per study of a treatment, and a
@@ -18,6 +24,28 @@ functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
 #include include/layout_functions.stan
+
+  // Log probability of an aggregate arm's total count under the negative
+  // binomial. `log_rate` holds the log rate at the arm's integration points
+  // and `n` the number of its patients.
+  //
+  // The total of n independent NB2 counts with one phi is itself NB2, of
+  // size n * phi, only when the patients share a mean. Their means differ
+  // with the covariates, so the total is given the NB2 distribution with the
+  // mean and the variance it has given the patients' covariates: size
+  // n * phi * (mean rate)^2 / mean(rate^2), the averages over the patients
+  // replaced by averages over the arm's covariate distribution. As phi
+  // grows this is the Poisson total of the other likelihood. The patients
+  // of an arm are taken to have equal exposures, as only their total is
+  // reported.
+  real nb2_arm_total_lpmf(int r, real log_exposure, vector log_rate, real n,
+                          real phi) {
+    int n_int = rows(log_rate);
+    real log_mean_rate = log_sum_exp(log_rate) - log(n_int);
+    real log_mean_square = log_sum_exp(2 * log_rate) - log(n_int);
+    real size = n * phi * exp(2 * log_mean_rate - log_mean_square);
+    return neg_binomial_2_log_lupmf(r | log_exposure + log_mean_rate, size);
+  }
 }
 
 data {
@@ -35,6 +63,17 @@ data {
   int<lower=0> n_agd_rows;
   array[n_agd_rows] int<lower=0> r_agd;
   array[n_agd_rows] real<lower=1e-12> E_agd;
+
+  // 0: Poisson. 1: negative binomial (NB2).
+  int<lower=0,upper=1> overdispersed;
+  // The patients behind each AgD row, which the negative binomial needs for
+  // the dispersion of the row's total.
+  vector<lower=1>[overdispersed ? n_agd_rows : 0] n_agd_patients;
+  // Prior on 1 / sqrt(phi), truncated at zero by the parameter's bound.
+  real prior_aux_location;
+  real<lower=0> prior_aux_scale;
+  int<lower=0,upper=2> prior_aux_dist;
+  real<lower=0> prior_aux_df;
 
   // Row-specific integration points approximate each AgD covariate distribution.
   int<lower=1> n_int;
@@ -56,6 +95,8 @@ parameters {
   // Combined coefficients on the (QR) sampling scale: the intercepts, then
   // the slope groups.
   vector[nB] beta_tilde;
+  // Standard deviation of the patient-level gamma multiplier, 1 / sqrt(phi).
+  vector<lower=0>[overdispersed] inv_sqrt_phi;
 }
 
 transformed parameters {
@@ -65,6 +106,8 @@ transformed parameters {
   array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
   // IPD log expected count via the (possibly QR-rotated) design.
   vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);
+  // NB2 size: the variance of a count is mean + mean^2 / phi.
+  vector<lower=0>[overdispersed] phi = inv_square(inv_sqrt_phi);
 }
 
 model {
@@ -76,19 +119,34 @@ model {
     target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],
                                prior_slope_dist[s], prior_slope_df[s]);
 
-  // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
-  if (qr || ipd_slope == 0)
-    y_ipd ~ poisson_log(log_lambda_ipd);
-  else if (ipd_mu > 0)
-    y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);
-  else
-    y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
+  if (overdispersed) {
+    target += log_prior_sigma(inv_sqrt_phi[1], prior_aux_location,
+                              prior_aux_scale, prior_aux_dist,
+                              prior_aux_df);
 
-  // The AgD likelihood uses the average rate, not the average log rate.
-  for (k in 1:n_agd_rows) {
-    vector[n_int] log_lambda_agd_int = Xq_int[k] * beta_tilde;
-    real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
-    r_agd[k] ~ poisson_log(log_lambda_agd_bar);
+    // IPD likelihood. Not the fused GLM form of the Poisson branch:
+    // neg_binomial_2_log_glm loses all accuracy as phi grows, and the
+    // Poisson model is the limit this parameter must be able to approach.
+    y_ipd ~ neg_binomial_2_log(log_lambda_ipd, phi[1]);
+
+    for (k in 1:n_agd_rows)
+      r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * beta_tilde,
+                               n_agd_patients[k], phi[1]);
+  } else {
+    // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
+    if (qr || ipd_slope == 0)
+      y_ipd ~ poisson_log(log_lambda_ipd);
+    else if (ipd_mu > 0)
+      y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);
+    else
+      y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
+
+    // The AgD likelihood uses the average rate, not the average log rate.
+    for (k in 1:n_agd_rows) {
+      vector[n_int] log_lambda_agd_int = Xq_int[k] * beta_tilde;
+      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+      r_agd[k] ~ poisson_log(log_lambda_agd_bar);
+    }
   }
 }
 
@@ -139,13 +197,23 @@ generated quantities {
   for (d in 1:n_delta)
     delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
 
-  for (i in 1:n_ipd)
-    log_lik_ipd[i] = poisson_log_lpmf(y_ipd[i] | log_lambda_ipd[i]);
+  for (i in 1:n_ipd) {
+    if (overdispersed)
+      log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]);
+    else
+      log_lik_ipd[i] = poisson_log_lpmf(y_ipd[i] | log_lambda_ipd[i]);
+  }
 
   for (k in 1:n_agd_rows) {
     vector[n_int] log_lambda_agd_int = mu[mu_agd[k]] +
                                        X_int[k] * beta[slope_of_mu[mu_agd[k]]];
-    real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
-    log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);
+    if (overdispersed) {
+      log_lik_agd[k] = nb2_arm_total_lpmf(r_agd[k] | log(E_agd[k]),
+                                          log_lambda_agd_int,
+                                          n_agd_patients[k], phi[1]);
+    } else {
+      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+      log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);
+    }
   }
 }

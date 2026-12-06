@@ -410,22 +410,176 @@ integration machinery (rather than mean-covariate plug-in) is needed.
 
 The Poisson model assumes the count mean equals its variance. Caries counts are
 often **overdispersed** (variance > mean, e.g. from unmodeled clustering), in
-which case the Poisson intervals are optimistically narrow. mlumr's count family
-is Poisson and has no dispersion parameter. Diagnose it conditionally. Comparing
+which case the Poisson intervals are optimistically narrow. Diagnose it
+conditionally. Comparing
 `var(dmft)` against `mean(dmft)` answers a different question: a Poisson
 regression gives every subject its own fitted mean, so the marginal variance
 exceeds the marginal mean whenever the covariates explain anything, even when
 the model is exactly right. Fit the same regression with
 `glm(family = poisson)` on the IPD and compare its sum of squared Pearson
 residuals against the residual degrees of freedom; a ratio well above 1 is the
-evidence that matters. Where it is large, say that the reported intervals
+evidence that matters. Where it is large, say that the Poisson intervals
 understate uncertainty. Do not call them a guaranteed lower bound: that follows
 for extra dispersion around a correct mean model, and a misspecified mean can
 move an interval either way. Prespecified
 prognostic covariates may explain part of the excess variation, but they are not
 a correction for it, and neither the naive contrast nor Poisson STC adjusts for
-residual overdispersion; both inherit the same assumption. Material
-overdispersion calls for a dispersion-aware model outside mlumr.
+residual overdispersion; both inherit the same assumption.
+
+
+``` r
+pois_glm <- glm(dmft ~ age + log_cfu + offset(log(exposure)),
+                family = poisson, data = caries_ipd)
+sum(residuals(pois_glm, type = "pearson")^2) / df.residual(pois_glm)
+#> [1] 1.133179
+```
+
+The ratio is close to 1, so these counts show little excess dispersion.
+
+Where the ratio is well above 1, fit the **negative binomial** model,
+`family = "negbinomial"`. It is the same model with one more parameter: a count
+with mean $m$ has variance $m + m^2/\phi$, and the Poisson model is the limit
+$\phi\to\infty$. mlumr samples $1/\sqrt{\phi}$ (`inv_sqrt_phi`), the standard
+deviation of a gamma multiplier on each child's rate, so the Poisson model is
+the value 0 and the prior (`prior_aux`, by default a half-normal(0, 1)) says
+how far from it the counts are expected to be. The data are those of the
+Poisson family plus one column: `set_agd()` also needs `outcome_n`, the number
+of children behind the comparator total, because the dispersion of a total
+depends on how many counts it sums.
+
+
+``` r
+ipd_nb <- set_ipd(caries_ipd, treatment = "treatment", outcome = "dmft",
+                  family = "negbinomial", exposure = "exposure",
+                  covariates = covariates)
+agd_nb <- set_agd(caries_agd, treatment = "treatment", family = "negbinomial",
+                  outcome_n = "n", outcome_r = "r", outcome_E = "E",
+                  cov_means = c("age_mean", "log_cfu_mean"),
+                  cov_sds   = c("age_sd", "log_cfu_sd"),
+                  cov_types = c("continuous", "continuous"))
+dat_nb <- add_integration(combine_data(ipd_nb, agd_nb), n_int = 64,
+                          age     = distr(qnorm, mean = age_mean, sd = age_sd),
+                          log_cfu = distr(qnorm, mean = log_cfu_mean, sd = log_cfu_sd))
+fit_nb <- mlumr(dat_nb, model = "spfa", link = "log",
+                prior_beta = prior_normal(0, 1, autoscale = TRUE),
+                chains = 4, iter = 2000, warmup = 1000, seed = 2026, refresh = 0)
+#> Running MCMC with 4 parallel chains...
+#> Chain 4 finished in 0.8 seconds.
+#> Chain 1 finished in 1.0 seconds.
+#> Chain 2 finished in 0.9 seconds.
+#> Chain 3 finished in 1.1 seconds.
+#> 
+#> All 4 chains finished successfully.
+#> Mean chain execution time: 1.0 seconds.
+#> Total execution time: 1.3 seconds.
+fit_nb
+#> ML-UMR Fit
+#> ==========
+#> 
+#> Model: SPFA (Shared Prognostic Factors) 
+#> Family: Count (Negative binomial) 
+#> Link: log 
+#> Engine: cmdstanr 
+#> Treatments:
+#>   Index (IPD): SDF 
+#>   Comparator (AgD): NSF 
+#> 
+#> Data:
+#>   IPD: n = 103 observations
+#>   AgD: 1 rows
+#>   Covariates: 2 
+#>   Integration points: 64 
+#> 
+#> Sampling:
+#>   Chains: 4 
+#>   Iterations: 2000 (warmup: 1000 )
+#> 
+#> Key Parameters:
+#>          variable      mean         sd        2.5%     97.5%     Rhat
+#>      inv_sqrt_phi 0.1236495 0.06794322 0.008994491 0.2534275 1.002992
+#>          mu_index 1.9841824 0.03924991 1.907002653 2.0613313 1.000656
+#>     mu_comparator 2.1923381 0.03985970 2.114018495 2.2711233 1.001083
+#>       delta_index 0.8134068 0.04655835 0.725981717 0.9099691 1.000099
+#>  delta_comparator 0.8134068 0.04655835 0.725981717 0.9099691 1.000099
+#> 
+#> Use summary() for full results
+```
+
+The posterior of `inv_sqrt_phi` sits near zero, in line with the residual
+check: these counts are close to Poisson. The rate ratio is the Poisson one
+with a slightly wider interval, and leave-one-out cross-validation does not
+tell the two models apart.
+
+
+``` r
+rr <- function(fit) marginal_effects(fit)[1, c("mean", "sd", "q2.5", "q97.5")]
+knitr::kable(
+  cbind(Model = c("Poisson", "Negative binomial"),
+        rbind(rr(fit_spfa), rr(fit_nb))),
+  digits = 3, row.names = FALSE,
+  caption = "SPFA rate ratio (SDF vs NSF) under the two count models"
+)
+```
+
+
+
+Table: SPFA rate ratio (SDF vs NSF) under the two count models
+
+|Model             |  mean|    sd|  q2.5| q97.5|
+|:-----------------|-----:|-----:|-----:|-----:|
+|Poisson           | 0.812| 0.043| 0.731| 0.899|
+|Negative binomial | 0.813| 0.047| 0.726| 0.910|
+
+
+
+``` r
+compare_models(Poisson = fit_spfa, `Negative binomial` = fit_nb,
+               criterion = "loo")
+#> 
+#> Model Comparison (LOO)
+#> ======================
+#> 
+#>              model elpd_diff se_diff p_worse       diag_diff      diag_elpd
+#>            Poisson       0.0     0.0      NA                 1 k_psis > 0.7
+#>  Negative binomial      -0.4     1.0    0.64 |elpd_diff| < 4 1 k_psis > 0.7
+#> 
+#> elpd_diff is the difference in expected log pointwise predictive
+#> density vs the best model, and se_diff is its standard error: the
+#> uncertainty about that difference, not evidence for it. Read the two
+#> together. A difference small relative to se_diff is not distinguished
+#> from zero by this comparison, whatever se_diff itself is.
+#> Treat any ratio as a heuristic, not a decision rule, and check the
+#> PSIS diagnostics and whether the difference matters for the
+#> prediction you care about.
+```
+
+Two limits matter when the counts are overdispersed. The comparator contributes
+one total, which says almost nothing about $\phi$: the dispersion is learned
+from the index IPD and assumed to hold in the comparator study, so a comparator
+that is more dispersed than the index study has intervals that are too narrow.
+And the children behind an aggregate row are taken to have equal exposures,
+which holds here (one whole mouth each); with unequal exposures the total is
+more dispersed than the model says.
+
+`naive()` and `stc()` take the same data. They estimate $\phi$ from the index
+IPD (`naive()` with no covariates, `stc()` with its outcome model) and use it
+for the variance of the comparator's total. With no covariates, the variation
+that age and bacterial load explain counts as dispersion, so the $\phi$ of
+`naive()` is the smaller one. Both estimates are large here, so the standard
+errors are only a little above the Poisson ones.
+
+``` r
+res_naive_nb <- naive(dat_nb)
+res_stc_nb <- stc(dat_nb)
+c(naive = res_naive_nb$phi, stc = res_stc_nb$phi)
+#>    naive      stc 
+#> 48.70743 71.73806
+rbind(Poisson = c(naive = res_naive$se, stc = res_stc$se),
+      `Negative binomial` = c(naive = res_naive_nb$se, stc = res_stc_nb$se))
+#>                        naive        stc
+#> Poisson           0.04971893 0.05140688
+#> Negative binomial 0.05369317 0.05425179
+```
 
 ### Convergence
 

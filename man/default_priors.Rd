@@ -6,6 +6,7 @@
 \alias{default_prior_beta}
 \alias{default_prior_sigma}
 \alias{default_prior_aux}
+\alias{default_prior_dispersion}
 \alias{default_prior_smooth}
 \title{Default priors used by \code{\link[=mlumr]{mlumr()}}}
 \usage{
@@ -16,6 +17,8 @@ default_prior_beta()
 default_prior_sigma()
 
 default_prior_aux()
+
+default_prior_dispersion()
 
 default_prior_smooth()
 }
@@ -38,6 +41,12 @@ parameter(s) of parametric survival distributions (Weibull/Gompertz/gamma
 shape, log-normal sdlog, generalized-gamma shapes). \code{prior_smooth} is a
 half-normal(0, 1) on the random-walk smoothing SD of the M-spline /
 piecewise-exponential baseline hazard.
+
+\code{default_prior_dispersion()} applies to the negative binomial family only:
+a half-normal(0, 1) on \code{1 / sqrt(phi)}, the standard deviation of the gamma
+multiplier on a patient's rate, passed to \code{\link[=mlumr]{mlumr()}} as \code{prior_aux}. At 0
+the model is the Poisson; at 1 a patient's rate varies around its mean
+with a coefficient of variation of 1.
 }
 \examples{
 default_prior_intercept()

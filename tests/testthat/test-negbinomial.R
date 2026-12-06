@@ -1,0 +1,473 @@
+# The negative binomial family: the data it needs, what mlumr() sends to the
+# count program, how its dispersion is stored and reported, and the fit.
+
+nb_frames <- function(n = 120L, phi = 1.5, rows = 1L) {
+  set.seed(2026)
+  ipd <- data.frame(trt = "A", x1 = rbinom(n, 1, 0.5), pyears = runif(n, 0.5, 2))
+  ipd$events <- rnbinom(n, size = phi,
+                        mu = ipd$pyears * exp(0.4 + 0.3 * ipd$x1))
+  agd <- data.frame(trt = "B", n = c(180L, 120L), n_events = c(260L, 150L),
+                    pyears = c(200, 130), x1_mean = c(0.4, 0.6))
+  list(ipd = ipd, agd = agd[seq_len(rows), , drop = FALSE])
+}
+
+nb_data <- function(family = "negbinomial", ..., n_int = 32L) {
+  f <- nb_frames(...)
+  agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
+                   outcome_E = "pyears", cov_means = "x1_mean")
+  if (family == "negbinomial") agd_args$outcome_n <- "n"
+  dat <- combine_data(
+    set_ipd(f$ipd, "trt", "events", "x1", family = family, exposure = "pyears"),
+    do.call(set_agd, agd_args)
+  )
+  add_integration(dat, n_int = n_int, x1 = distr(qbern, prob = x1_mean),
+                  verbose = FALSE)
+}
+
+# What mlumr() hands the sampler, with the warnings it raised on the way.
+nb_capture <- function(dat, ...) {
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stop(structure(class = c("captured_stan_data", "condition"),
+                     list(message = "captured", call = NULL,
+                          stan_data = stan_data, model_name = model_name)))
+    },
+    .package = "mlumr"
+  )
+  tryCatch(
+    mlumr(dat, ..., chains = 1, iter = 2, warmup = 1, refresh = 0,
+          verbose = FALSE, seed = 2026),
+    captured_stan_data = function(cond) cond
+  )
+}
+
+test_that("the data layer takes the Poisson data plus the patients per row", {
+  f <- nb_frames(rows = 2L)
+  ipd <- set_ipd(f$ipd, "trt", "events", "x1", family = "negbinomial",
+                 exposure = "pyears")
+  expect_identical(ipd$family, "negbinomial")
+  expect_equal(ipd$total_events, sum(f$ipd$events))
+  expect_error(
+    set_ipd(f$ipd, "trt", "events", "x1", family = "negbinomial"),
+    "`exposure` is required for negbinomial family"
+  )
+  bad <- f$ipd
+  bad$events[1] <- 0.5
+  expect_error(
+    set_ipd(bad, "trt", "events", "x1", family = "negbinomial",
+            exposure = "pyears"),
+    "non-negative integer counts for negbinomial family"
+  )
+
+  agd <- set_agd(f$agd, "trt", family = "negbinomial", outcome_n = "n",
+                 outcome_r = "n_events", outcome_E = "pyears",
+                 cov_means = "x1_mean")
+  expect_identical(agd$family, "negbinomial")
+  expect_identical(agd$data$.n, f$agd$n)
+  expect_identical(agd$n, f$agd$n)
+  # A total says nothing about how many counts it sums.
+  expect_error(
+    set_agd(f$agd, "trt", family = "negbinomial", outcome_r = "n_events",
+            outcome_E = "pyears", cov_means = "x1_mean"),
+    "`outcome_n`, `outcome_r` and `outcome_E` are required for negbinomial"
+  )
+  for (n in list(c(0L, 120L), c(180.5, 120), c(NA, 120L))) {
+    bad <- f$agd
+    bad$n <- n
+    expect_error(
+      set_agd(bad, "trt", family = "negbinomial", outcome_n = "n",
+              outcome_r = "n_events", outcome_E = "pyears",
+              cov_means = "x1_mean"),
+      "`outcome_n` must"
+    )
+  }
+  # The two sources must name the same family.
+  expect_error(
+    combine_data(ipd, set_agd(f$agd, "trt", family = "poisson",
+                              outcome_r = "n_events", outcome_E = "pyears",
+                              cov_means = "x1_mean")),
+    "Family mismatch"
+  )
+  expect_output(print(combine_data(ipd, agd)), "Count, negative binomial")
+  expect_output(print(combine_data(ipd, agd)), "N = 300")
+})
+
+test_that("mlumr() sends the count program its negative binomial switch", {
+  cap <- nb_capture(nb_data(rows = 2L))
+  expect_s3_class(cap, "captured_stan_data")
+  expect_identical(cap$model_name, "mlumr_poisson")
+  sd <- cap$stan_data
+  expect_identical(sd$overdispersed, 1L)
+  expect_identical(as.numeric(sd$n_agd_patients), c(180, 120))
+  expect_identical(dim(sd$n_agd_patients), 2L)
+  # default_prior_dispersion(): half-normal(0, 1) on 1 / sqrt(phi).
+  expect_identical(sd$prior_aux_location, 0)
+  expect_identical(sd$prior_aux_scale, 1)
+  expect_identical(sd$prior_aux_dist, 0L)
+
+  # One aggregate row keeps its dimension, which rstan needs for a vector.
+  one <- nb_capture(nb_data())$stan_data
+  expect_identical(dim(one$n_agd_patients), 1L)
+
+  # The Poisson family runs the same program with the switch off and no
+  # patient count.
+  pois <- nb_capture(nb_data("poisson"))
+  expect_identical(pois$model_name, "mlumr_poisson")
+  expect_identical(pois$stan_data$overdispersed, 0L)
+  expect_length(pois$stan_data$n_agd_patients, 0L)
+  expect_identical(dim(pois$stan_data$n_agd_patients), 0L)
+})
+
+test_that("prior_aux is the dispersion prior of a negative binomial fit", {
+  dat <- nb_data()
+  sd <- nb_capture(dat, prior_aux = prior_exponential(2))$stan_data
+  expect_identical(sd$prior_aux_dist, 2L)
+  expect_identical(sd$prior_aux_scale, 0.5)
+  sd <- nb_capture(dat, prior_aux = prior_student_t(4, 0, 0.7))$stan_data
+  expect_identical(sd$prior_aux_dist, 1L)
+  expect_identical(sd$prior_aux_df, 4)
+
+  expect_error(nb_capture(dat, prior_aux = "tight"), "prior_aux")
+  expect_warning(
+    nb_capture(dat, prior_aux2 = prior_normal(0, 1)),
+    "`prior_aux2` / `prior_smooth` are ignored for family = 'negbinomial'"
+  )
+  # A Poisson fit has no auxiliary parameter.
+  expect_warning(
+    nb_capture(nb_data("poisson"), prior_aux = prior_normal(0, 1)),
+    "ignored for non-survival families"
+  )
+  expect_true(isTRUE(default_prior_dispersion()$default))
+  expect_identical(default_prior_dispersion()$sd, 1)
+})
+
+test_that("the dispersion and the size are stored as scalars, in place", {
+  program <- c("lp__", "beta_tilde[1]", "beta_tilde[2]", "beta_tilde[3]",
+               "inv_sqrt_phi[1]", "allbeta[1]", "mu[1]", "mu[2]", "beta[1,1]",
+               "log_lambda_ipd[1]", "phi[1]", "delta[1]", "delta[2]",
+               "rate_pop[1,1]", "rate_pop[2,1]", "rate_pop[1,2]",
+               "rate_pop[2,2]", "log_lik_ipd[1]", "log_lik_agd[1]")
+  stored <- .two_treatment_names(program, "negbinomial", "spfa")
+  expect_true(all(c("inv_sqrt_phi", "phi") %in% stored))
+  expect_false(any(grepl("phi\\[", stored)))
+  expect_identical(stored[7:8], c("mu_index", "mu_comparator"))
+  ordered <- stored[.two_treatment_order(stored, "negbinomial")]
+  # The dispersion follows the sampled coefficients, as `sigma` does in a
+  # normal fit, and the size follows the patients' predictor.
+  expect_identical(ordered[5], "inv_sqrt_phi")
+  expect_identical(ordered[which(ordered == "log_lambda_ipd[1]") + 1L], "phi")
+  # Whole variables of the program, so a `pars` selection needs no translation.
+  expect_identical(.two_treatment_native(c("inv_sqrt_phi", "phi"), "negbinomial"),
+                   c("inv_sqrt_phi", "phi"))
+})
+
+test_that("the count families share the mean structure and its estimands", {
+  expect_true(.is_count_family("poisson"))
+  expect_true(.is_count_family("negbinomial"))
+  expect_false(any(.is_count_family(c("binomial", "normal", "survival"))))
+  nb <- get_family_config("negbinomial")
+  pois <- get_family_config("poisson")
+  expect_identical(nb, pois)
+  expect_identical(check_link("negbinomial")$link, "log")
+  expect_error(check_link("negbinomial", "identity"), "log")
+  expect_identical(.conditional_effect_choices("negbinomial"), c("all", "rr"))
+})
+
+# The same data under both count families, with the counts replaced when
+# `events` is given.
+count_pair <- function(events = NULL, ...) {
+  one <- function(family) {
+    f <- nb_frames(...)
+    if (!is.null(events)) f$ipd$events <- events(f$ipd)
+    agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
+                     outcome_E = "pyears", cov_means = "x1_mean")
+    if (family == "negbinomial") agd_args$outcome_n <- "n"
+    dat <- combine_data(
+      set_ipd(f$ipd, "trt", "events", "x1", family = family,
+              exposure = "pyears"),
+      do.call(set_agd, agd_args)
+    )
+    add_integration(dat, n_int = 32L, x1 = distr(qbern, prob = x1_mean),
+                    verbose = FALSE)
+  }
+  list(negbinomial = one("negbinomial"), poisson = one("poisson"))
+}
+# Counts with less variation than a Poisson model gives them.
+underdispersed <- function(ipd) {
+  as.integer(round(ipd$pyears * exp(0.4 + 0.3 * ipd$x1)))
+}
+# What a result holds besides the family, the dispersion and its inputs.
+comparable <- function(x) {
+  x[setdiff(names(x), c("family", "phi", "data", "glm_fit", "separation"))]
+}
+
+test_that("naive() keeps the crude rates and widens their standard errors", {
+  skip_if_not_installed("MASS")
+  dat <- count_pair(n = 200L, rows = 2L)
+  nb <- naive(dat$negbinomial)
+  pois <- naive(dat$poisson)
+  expect_identical(nb$family, "negbinomial")
+  for (field in c("estimate", "rd", "rate_index", "rate_comparator")) {
+    expect_identical(nb[[field]], pois[[field]])
+  }
+
+  ipd <- dat$negbinomial$ipd$data
+  agd <- dat$negbinomial$agd$data
+  theta <- MASS::glm.nb(.outcome ~ 1 + offset(log(.exposure)), data = ipd)$theta
+  expect_equal(nb$phi, theta)
+  extra_index <- sum(ipd$.exposure^2) / sum(ipd$.exposure)^2 / theta
+  extra_comparator <- sum(agd$.E^2 / agd$.n) / sum(agd$.E)^2 / theta
+  expect_equal(nb$se^2, pois$se^2 + extra_index + extra_comparator)
+  expect_gt(nb$se, pois$se)
+  var_log <- 1 / sum(agd$.r) + extra_comparator
+  expect_equal(nb$rate_comparator_se, nb$rate_comparator * sqrt(var_log))
+  expect_equal(
+    c(nb$rate_comparator_lower, nb$rate_comparator_upper),
+    nb$rate_comparator * exp(c(-1, 1) * stats::qnorm(0.975) * sqrt(var_log))
+  )
+  expect_output(print(nb), "Dispersion \\(from the index IPD\\): phi = ")
+})
+
+test_that("stc() fits the negative binomial outcome model", {
+  skip_if_not_installed("MASS")
+  dat <- count_pair(n = 200L, rows = 2L)
+  nb <- stc(dat$negbinomial)
+  pois <- stc(dat$poisson)
+  expect_identical(nb$family, "negbinomial")
+  expect_s3_class(nb$glm_fit, "negbin")
+  expect_equal(nb$phi, nb$glm_fit$theta)
+  expect_identical(nb$separation$status, "not_applicable")
+  expect_match(nb$separation$reason, "negative binomial")
+  expect_identical(nb$rate_comparator, pois$rate_comparator)
+
+  # The standardized rate of the index treatment, from the fitted
+  # coefficients over each row's integration points.
+  agd <- dat$negbinomial$agd$data
+  b <- stats::coef(nb$glm_fit)
+  X <- dat$negbinomial$integration_points
+  rate <- vapply(seq_len(nrow(agd)), function(k) {
+    exp(b[[1]] + as.numeric(X[k, , 1]) * b[[2]])
+  }, numeric(dim(X)[2]))
+  expect_equal(nb$rate_hat_index,
+               sum(agd$.E * colMeans(rate)) / sum(agd$.E))
+
+  # The observed total of row k has variance
+  # M_k + M_k^2 * mean(rate^2) / (n_k * phi * mean(rate)^2).
+  extra <- sum(agd$.E^2 * colMeans(rate^2) / agd$.n) /
+    sum(agd$.E * colMeans(rate))^2 / nb$phi
+  var_log <- 1 / sum(agd$.r) + extra
+  expect_equal(nb$rate_comparator_se, nb$rate_comparator * sqrt(var_log))
+  expect_gt(nb$rate_comparator_se, pois$rate_comparator_se)
+  expect_output(summary(nb), "Negative Binomial")
+  grad <- colSums((rep(agd$.E, each = dim(X)[2]) * as.numeric(rate)) *
+                    cbind(1, as.numeric(t(X[, , 1])))) /
+    sum(agd$.E * colMeans(rate)) / dim(X)[2]
+  var_index <- drop(grad %*% stats::vcov(nb$glm_fit) %*% grad)
+  expect_equal(nb$se^2, var_index + var_log)
+  expect_output(print(nb), "Dispersion \\(from the index IPD\\): phi = ")
+})
+
+test_that("counts no more variable than Poisson give the Poisson benchmarks", {
+  dat <- count_pair(events = underdispersed, n = 200L, rows = 2L)
+  for (benchmark in list(naive, stc)) {
+    nb <- benchmark(dat$negbinomial)
+    pois <- benchmark(dat$poisson)
+    expect_identical(nb$phi, Inf)
+    expect_identical(comparable(nb), comparable(pois))
+    expect_output(print(nb), "none beyond the Poisson model")
+  }
+  expect_s3_class(stc(dat$negbinomial)$glm_fit, "glm")
+})
+
+test_that("stc() refuses a negative binomial model with no events", {
+  dat <- count_pair(events = function(ipd) rep(0L, nrow(ipd)))
+  expect_error(stc(dat$negbinomial),
+               "no events, so the negative binomial likelihood")
+  expect_error(stc(dat$poisson), "no events, so the Poisson likelihood")
+  # The crude comparison still has its continuity correction.
+  expect_identical(naive(dat$negbinomial)$phi, Inf)
+})
+
+test_that("the benchmark standard errors match the spread of the estimates", {
+  skip_on_cran()
+  skip_if_not_installed("MASS")
+
+  set.seed(2026)
+  phi <- 1.5
+  n_ipd <- 300L
+  n_agd <- c(250L, 120L)
+  E_agd <- c(400, 150)
+  x_mean <- c(0.5, -0.3)
+  x_ipd <- stats::rnorm(n_ipd)
+  e_ipd <- stats::runif(n_ipd, 0.5, 2.5)
+  # The comparator's patients: a total is the sum of their counts, each over
+  # an equal share of the row's exposure.
+  x_agd <- lapply(1:2, function(k) stats::rnorm(n_agd[k], x_mean[k]))
+  replicate_once <- function(slope) {
+    ipd <- data.frame(trt = "A", x = x_ipd, E = e_ipd)
+    ipd$y <- stats::rnbinom(n_ipd, size = phi,
+                            mu = e_ipd * exp(0.3 + slope * x_ipd))
+    agd <- data.frame(trt = "B", n = n_agd, E = E_agd, x_mean = x_mean,
+                      x_sd = 1)
+    agd$r <- vapply(1:2, function(k) {
+      sum(stats::rnbinom(n_agd[k], size = phi,
+                         mu = E_agd[k] / n_agd[k] *
+                           exp(0.1 + slope * x_agd[[k]])))
+    }, numeric(1))
+    build <- function(family) {
+      agd_args <- list(agd, "trt", family = family, outcome_r = "r",
+                       outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+      if (family == "negbinomial") agd_args$outcome_n <- "n"
+      add_integration(
+        combine_data(
+          set_ipd(ipd, "trt", "y", "x", family = family, exposure = "E"),
+          do.call(set_agd, agd_args)
+        ),
+        n_int = 64L, x = distr(qnorm, mean = x_mean, sd = x_sd),
+        verbose = FALSE
+      )
+    }
+    dat <- build("negbinomial")
+    c(naive = unlist(naive(dat)[c("estimate", "se")]),
+      stc = unlist(stc(dat)[c("estimate", "se")]),
+      poisson.se = stc(build("poisson"))$se)
+  }
+  # naive() has no covariates, so its patients share a rate here.
+  crude <- replicate(300, replicate_once(slope = 0))
+  expect_equal(mean(crude["naive.se", ]), stats::sd(crude["naive.estimate", ]),
+               tolerance = 0.12)
+  adjusted <- replicate(300, replicate_once(slope = 0.4))
+  expect_equal(mean(adjusted["stc.se", ]),
+               stats::sd(adjusted["stc.estimate", ]), tolerance = 0.12)
+  # The Poisson standard error misses by far more than that.
+  expect_gt(stats::sd(adjusted["stc.estimate", ]),
+            1.3 * mean(adjusted["poisson.se", ]))
+})
+
+test_that("a negative binomial fit that did not converge is refused", {
+  skip_if_not_installed("MASS")
+  dat <- count_pair(n = 200L, rows = 2L)$negbinomial
+  fit_nb <- MASS::glm.nb
+  local_mocked_bindings(
+    glm.nb = function(formula, data, ...) {
+      fit <- fit_nb(formula, data = data)
+      fit$th.warn <- "iteration limit reached"
+      fit
+    },
+    .package = "MASS"
+  )
+  expect_error(naive(dat), "did not converge")
+  expect_error(stc(dat), "did not converge")
+})
+
+test_that("a sensitivity refit keeps the fitted dispersion prior", {
+  stored <- function(family, aux) {
+    structure(
+      list(family = family, model = "spfa", link = "log", engine = "rstan",
+           data = list(covariates = "x1"),
+           sampling_args = list(chains = 2, iter = 600, warmup = 300),
+           model_controls = list(center = TRUE, qr = FALSE),
+           priors = list(intercept = prior_normal(0, 10),
+                         beta = prior_normal(0, 2.5), aux = aux)),
+      class = "mlumr_fit"
+    )
+  }
+  aux <- prior_exponential(2)
+  args <- .prior_sensitivity_args(stored("negbinomial", aux),
+                                  prior_normal(0, 1), FALSE)
+  expect_identical(args$prior_aux, aux)
+  # A Poisson refit passes none, which mlumr() would warn about.
+  args <- .prior_sensitivity_args(stored("poisson", NULL),
+                                  prior_normal(0, 1), FALSE)
+  expect_false("prior_aux" %in% names(args))
+})
+
+test_that("mlumr fits the negative binomial model", {
+  skip_on_cran()
+
+  dat <- nb_data(n = 300L, rows = 2L)
+  fit <- suppressWarnings(mlumr(dat, model = "spfa", chains = 2, iter = 1000,
+                                warmup = 500, refresh = 0, seed = 2026,
+                                verbose = FALSE))
+  expect_s3_class(fit, "mlumr_fit")
+  expect_identical(fit$family, "negbinomial")
+  expect_identical(fit$model_name, "mlumr_poisson_spfa")
+  expect_true(all(c("inv_sqrt_phi", "phi") %in% names(fit$draws)))
+  expect_equal(fit$draws$phi, fit$draws$inv_sqrt_phi^-2)
+  # The counts were drawn with phi = 1.5.
+  expect_gt(stats::quantile(fit$draws$phi, 0.975), 1.5)
+  expect_lt(stats::quantile(fit$draws$phi, 0.025), 1.5)
+  expect_true(all(fit$summary$Rhat < 1.05, na.rm = TRUE))
+
+  # The pointwise term of an aggregate row is the negative binomial with the
+  # mean and the variance of the total over its patients.
+  sd <- fit$stan_data
+  d <- fit$draws[1:25, ]
+  for (k in seq_len(sd$n_agd_rows)) {
+    X <- matrix(sd$X_int[k, , ], nrow = sd$n_int)
+    want <- vapply(seq_len(nrow(d)), function(i) {
+      rate <- exp(d$mu_comparator[i] + drop(X %*% d[["beta[1]"]][i]))
+      size <- sd$n_agd_patients[k] * d$phi[i] * mean(rate)^2 / mean(rate^2)
+      stats::dnbinom(sd$r_agd[k], size = size, mu = sd$E_agd[k] * mean(rate),
+                     log = TRUE)
+    }, numeric(1))
+    expect_equal(d[[sprintf("log_lik_agd[%d]", k)]], want, tolerance = 1e-8)
+  }
+  want_ipd <- stats::dnbinom(sd$y_ipd[1], size = d$phi,
+                             mu = exp(d[["log_lambda_ipd[1]"]]), log = TRUE)
+  expect_equal(d[["log_lik_ipd[1]"]], want_ipd, tolerance = 1e-8)
+
+  expect_output(print(fit), "Negative binomial")
+  expect_output(print(fit), "inv_sqrt_phi")
+  expect_output(summary(fit), "Dispersion")
+  expect_output(summary(fit), "Rate Ratios")
+  expect_output(prior_summary(fit), "Dispersion \\(inv_sqrt_phi")
+  expect_equal(nrow(predict(fit, population = "both")), 4)
+  expect_true("RR" %in% marginal_effects(fit)$effect)
+  expect_s3_class(suppressWarnings(calculate_loo(fit)), "loo")
+  expect_s3_class(plot_prior_posterior(fit, pars = "inv_sqrt_phi"), "ggplot")
+})
+
+test_that("the negative binomial model reaches its Poisson limit", {
+  skip_on_cran()
+
+  # Poisson counts, where the dispersion sits against its boundary at zero
+  # and the size is unbounded.
+  args <- list(model = "spfa", chains = 2, iter = 1000, warmup = 500,
+               refresh = 0, seed = 2026, verbose = FALSE)
+  nb <- suppressWarnings(do.call(
+    mlumr, c(list(nb_data(n = 300L, phi = Inf)), args)
+  ))
+  pois <- suppressWarnings(do.call(
+    mlumr, c(list(nb_data("poisson", n = 300L, phi = Inf)), args)
+  ))
+  expect_true(all(nb$summary$Rhat < 1.05, na.rm = TRUE))
+  expect_lt(stats::median(nb$draws$inv_sqrt_phi), 0.25)
+  expect_true(all(is.finite(nb$draws$phi)))
+  expect_equal(mean(nb$draws$delta_index), mean(pois$draws$delta_index),
+               tolerance = 0.03)
+  expect_equal(stats::sd(nb$draws$delta_index), stats::sd(pois$draws$delta_index),
+               tolerance = 0.25)
+})
+
+test_that("a negative binomial fit can be scored against a Poisson fit", {
+  skip_on_cran()
+
+  args <- list(model = "spfa", chains = 2, iter = 600, warmup = 300,
+               refresh = 0, seed = 2026, verbose = FALSE)
+  nb <- suppressWarnings(do.call(mlumr, c(list(nb_data(n = 200L)), args)))
+  pois <- suppressWarnings(do.call(
+    mlumr, c(list(nb_data("poisson", n = 200L)), args)
+  ))
+  # The same observations, so the two scores pair row by row.
+  expect_identical(.scoring_identity(nb), .scoring_identity(pois))
+  utils::capture.output(cmp <- suppressWarnings(
+    compare_models(negbinomial = nb, poisson = pois, criterion = "loo")
+  ))
+  expect_s3_class(cmp, "compare.loo")
+  # The counts are overdispersed, and the scores say so.
+  elpd <- function(fit) {
+    suppressWarnings(calculate_loo(fit))$estimates["elpd_loo", "Estimate"]
+  }
+  expect_gt(elpd(nb), elpd(pois))
+})

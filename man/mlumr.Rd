@@ -47,8 +47,8 @@ mlumr(
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
-poisson and survival: \code{"log"} (default, only option). If \code{NULL}, uses the
-canonical default for the family.}
+poisson, negbinomial and survival: \code{"log"} (default, only option). If
+\code{NULL}, uses the canonical default for the family.}
 
 \item{prior_intercept}{Prior for treatment intercepts. Default from
 \code{\link[=default_prior_intercept]{default_prior_intercept()}} (\code{prior_normal(0, 10)}), on the
@@ -87,7 +87,12 @@ families.}
 for the shape or scale parameter(s), half-normal, half-t or exponential
 through the \verb{<lower=0>} constraint. Default \code{\link[=default_prior_aux]{default_prior_aux()}}. The
 Gompertz shape has units of 1 / time, so set this explicitly for a
-Gompertz baseline and check it against the time unit.}
+Gompertz baseline and check it against the time unit. For
+\code{family = "negbinomial"}: prior for the dispersion \code{1 / sqrt(phi)}, the
+standard deviation of the gamma multiplier on each patient's rate, with
+the same three forms. Default \code{\link[=default_prior_dispersion]{default_prior_dispersion()}}, a
+half-normal(0, 1). The Poisson model is the value 0, so the prior says
+how far from the Poisson the counts are expected to be.}
 
 \item{prior_smooth}{For \code{family = "survival"} flexible baselines
 (\code{"mspline"}/\code{"pexp"}): prior for the random-walk smoothing SD. Default
@@ -250,7 +255,8 @@ scale.
 \strong{The comparator population is the size-weighted mixture of its aggregate
 rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
-(required for more than one row) and \code{E_agd} for poisson. These are
+(required for more than one row) and \code{E_agd} for poisson and
+negbinomial. These are
 mixing weights, separate from the likelihood's precision weights, so
 splitting a comparator population into subgroup rows leaves the estimand
 unchanged.
@@ -261,6 +267,21 @@ row per stratum, are what can separate it from the comparator intercept;
 a single aggregate summary constrains one combination of them. Use
 \code{\link[=check_identification]{check_identification()}} before fitting and \code{\link[=prior_sensitivity]{prior_sensitivity()}} after;
 the subgroup-identification vignette works through the geometry.
+
+\strong{Negative binomial counts.} \code{family = "negbinomial"} fits the count
+model of \code{family = "poisson"} with one more parameter, \code{inv_sqrt_phi}: a
+patient's count has variance \code{mean + mean^2 / phi} (NB2) and
+\code{inv_sqrt_phi = 1 / sqrt(phi)} is the standard deviation of the gamma
+multiplier on the patient's rate. Its prior is \code{prior_aux}; the Poisson
+model is \code{inv_sqrt_phi = 0}. \code{phi} is stored next to it; read it by its
+quantiles, because its posterior has no mean while the Poisson model is
+not ruled out. An aggregate row's total count is given the negative
+binomial distribution with the mean and the variance that the sum over
+its \code{outcome_n} patients has given their covariates, with the row's
+exposure divided equally among them and with the \code{phi} of the individual
+patient data; see the details of \code{\link[=set_agd]{set_agd()}} for what those choices
+assume. Fit both families and compare them with \code{\link[=calculate_loo]{calculate_loo()}} to see
+whether the extra parameter is needed.
 
 \strong{Normal outcomes.} A normal fit whose IPD covariates reproduce the
 outcome exactly has an improper posterior for the residual SD, so

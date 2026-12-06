@@ -35,7 +35,7 @@ identity-link model.
 
 ## What an aggregate row contributes
 
-For the binomial, normal, and Poisson families, each mutually exclusive
+For the binomial, normal, and count families, each mutually exclusive
 aggregate stratum contributes one scalar outcome summary. With $K$ covariates,
 the relaxed comparator model has $K + 1$ coefficients: an intercept and $K$
 slopes. Therefore

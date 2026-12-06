@@ -16,6 +16,20 @@
 #' is a rate difference per unit exposure and `$estimate` the log rate ratio,
 #' with a 0.5 continuity correction for a zero comparator count.
 #'
+#' Negative binomial counts: for `family = "negbinomial"` the outcome model
+#' is the negative binomial regression ([MASS::glm.nb()]), and the estimands
+#' are those of the Poisson family. The observed comparator count is a total,
+#' which carries no information about the dispersion of the counts it sums,
+#' so its variance uses the dispersion `phi` of the outcome model, with each
+#' row's exposure divided equally among its `outcome_n` patients and with
+#' the patients' rates spread over the row's covariate distribution as the
+#' fitted coefficients say: the variance [mlumr()] gives a row's total under
+#' shared prognostic factors. `phi` and that spread are used as if known, so
+#' the intervals are somewhat narrow in a small index study. Where the
+#' patients' counts are no more variable than a Poisson model allows, the
+#' estimate of `1 / phi` is zero and the result is the Poisson one. The
+#' result holds `phi`.
+#'
 #' Scale note: `$estimate` (and the binomial `$log_rr`) is on the link / log
 #' scale, where the null is 0. To compare against the natural-scale risk ratio
 #' or rate ratio from [marginal_effects()] (where the null is 1), exponentiate
@@ -35,7 +49,7 @@
 #'   of aggregate means is exact only for a normal identity-link model.
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
-#'   poisson: `"log"` (default). Ignored for survival. If `NULL`, uses the
+#'   poisson and negbinomial: `"log"` (default). Ignored for survival. If `NULL`, uses the
 #'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param distribution For `family = "survival"`: the parametric distribution
@@ -60,7 +74,7 @@
 #'   `"not_separated"` when the exact check ran and found none, `"unknown"`
 #'   when only the fitted-value screen ran (it cannot see quasi-complete
 #'   separation), and `"not_applicable"` for other outcome models. A
-#'   separated fit, and a Poisson fit with no events, are refused rather than
+#'   separated fit, and a count fit with no events, are refused rather than
 #'   returned.
 #' @importFrom stats gaussian poisson dnorm
 #' @export
@@ -146,16 +160,21 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "means is generally biased.", call. = FALSE)
   }
 
-  if (family == "binomial") {
-    glm_family <- binomial(link = link_resolved)
-  } else if (family == "normal") {
-    glm_family <- gaussian(link = link_resolved)
+  inv_phi <- 0
+  if (.is_count_family(family)) {
+    count_fit <- .fit_count_glm(.stc_formula(cov_names, family), ipd, family)
+    fit <- count_fit$fit
+    inv_phi <- count_fit$inv_phi
   } else {
-    glm_family <- poisson(link = link_resolved)
+    glm_family <- if (family == "binomial") {
+      binomial(link = link_resolved)
+    } else {
+      gaussian(link = link_resolved)
+    }
+    fit <- glm(.stc_formula(cov_names, family), family = glm_family,
+               data = ipd)
   }
-
-  fit <- glm(.stc_formula(cov_names, family), family = glm_family, data = ipd)
-  glm_params <- .stc_glm_parameters(fit)
+  glm_params <- .stc_glm_parameters(fit, family)
 
   comparator <- .stc_comparator_data(data, cov_names, family)
   newdata <- comparator$newdata
@@ -169,8 +188,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                              conf_level, z, beta_hat, V, n_int),
     normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
                          conf_level, z, beta_hat, V, n_int),
-    poisson = .stc_poisson(data, fit, ipd, agd, newdata, link_resolved,
-                           conf_level, z, beta_hat, V, n_int)
+    poisson = ,
+    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
+                             conf_level, z, beta_hat, V, n_int, family,
+                             inv_phi),
+    stop("Unsupported outcome family.", call. = FALSE)
   )
 
   out$separation <- glm_params$separation
@@ -182,7 +204,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_formula <- function(cov_names, family) {
   terms <- lapply(cov_names, as.name)
-  if (family == "poisson") {
+  if (.is_count_family(family)) {
     terms <- c(terms, list(call("offset", call("log", as.name(".exposure")))))
   }
   rhs <- Reduce(function(left, right) call("+", left, right), terms)
@@ -192,16 +214,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
 #' Validate fitted STC GLM parameters before delta-method calculations
 #' @noRd
-.stc_glm_parameters <- function(fit) {
+.stc_glm_parameters <- function(fit, family) {
   if (!isTRUE(fit$converged)) {
     stop("STC GLM did not converge; check the IPD model or use mlumr().",
          call. = FALSE)
   }
   # Decided before the coefficients are read: a fit with no finite maximum
   # can stop at finite numbers.
-  fam <- tryCatch(stats::family(fit)$family, error = function(e) NA_character_)
-  separation <- if (identical(fam, "poisson")) {
-    .stc_refuse_poisson_recession(fit)
+  separation <- if (.is_count_family(family)) {
+    .stc_refuse_count_recession(fit, family)
   } else {
     .stc_refuse_separation(fit)
   }
@@ -230,26 +251,63 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 }
 
 
-#' Refuse a Poisson fit with no events
+#' Refuse a count fit with no events
 #'
 #' With no events the Poisson likelihood rises toward a supremum it never
 #' attains as the log rate falls, so no finite coefficient maximizes it, yet
-#' iterative reweighting stops and reports convergence.
-#' @param fit A fitted Poisson `glm`.
+#' iterative reweighting stops and reports convergence. The negative binomial
+#' likelihood has the same recession.
+#' @param fit A fitted count `glm`.
+#' @param family `"poisson"` or `"negbinomial"`.
 #' @return The status list recorded on the result, invisibly.
 #' @noRd
-.stc_refuse_poisson_recession <- function(fit) {
+.stc_refuse_count_recession <- function(fit, family) {
+  label <- if (family == "poisson") "Poisson" else "negative binomial"
   if (all(fit$y == 0)) {
-    stop("The STC outcome model has no events, so the Poisson likelihood ",
+    stop("The STC outcome model has no events, so the ", label, " likelihood ",
          "has no finite maximum and the fit would describe where the ",
          "iteration stopped. Use mlumr(), whose prior makes the posterior ",
          "proper.", call. = FALSE)
   }
   invisible(list(
     status = "not_applicable",
-    reason = paste("the outcome model is Poisson, so the binomial separation",
-                   "test does not apply")
+    reason = paste("the outcome model is", paste0(label, ","),
+                   "so the binomial separation test does not apply")
   ))
+}
+
+#' Fit the count outcome model of the frequentist benchmarks
+#'
+#' The Poisson regression for `family = "poisson"`, and for
+#' `family = "negbinomial"` the negative binomial (NB2) regression, a count
+#' of mean `m` having variance `m + m^2 / phi`. The Poisson model is the
+#' boundary `1 / phi = 0`, and the slope of the log likelihood in `1 / phi`
+#' at the Poisson fit is `sum((y - m)^2 - y) / 2`. When that is not positive
+#' the Poisson fit is the maximum, and it is returned with `inv_phi = 0`
+#' without asking [MASS::glm.nb()] for an estimate it cannot reach.
+#' @return A list of `fit` and `inv_phi`, the estimate of `1 / phi`.
+#' @noRd
+.fit_count_glm <- function(formula, data, family) {
+  fit <- glm(formula, family = poisson(link = "log"), data = data)
+  # A fit with no events or no convergence is refused by its caller.
+  if (family == "poisson" || !isTRUE(fit$converged) || all(fit$y == 0)) {
+    return(list(fit = fit, inv_phi = 0))
+  }
+  if (sum((fit$y - stats::fitted(fit))^2 - fit$y) <= 0) {
+    return(list(fit = fit, inv_phi = 0))
+  }
+  if (!requireNamespace("MASS", quietly = TRUE)) {
+    stop("family = \"negbinomial\" needs the MASS package for naive() and ",
+         "stc(). Install it with install.packages(\"MASS\").", call. = FALSE)
+  }
+  fit <- MASS::glm.nb(formula, data = data)
+  if (!isTRUE(fit$converged) || !is.null(fit$th.warn) ||
+        !is.finite(fit$theta) || fit$theta <= 0) {
+    stop("The negative binomial outcome model did not converge, so its ",
+         "dispersion cannot be used. Use mlumr(), or family = \"poisson\" ",
+         "for the Poisson benchmark.", call. = FALSE)
+  }
+  list(fit = fit, inv_phi = 1 / fit$theta)
 }
 
 #' Refuse a separated binomial fit
@@ -668,10 +726,18 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   )
 }
 
-#' Poisson-outcome STC estimator
+#' Count-outcome STC estimator
+#'
+#' `inv_phi` is the outcome model's estimate of `1 / phi`, zero for the
+#' Poisson family. The observed comparator total of row k then has variance
+#' `M_k + M_k^2 / (n_k * phi * f_k)` around its mean `M_k`, where `f_k` is
+#' `mean(rate)^2 / mean(rate^2)` over the row's covariate distribution: the
+#' variance of a sum of `n_k` negative binomial counts of equal exposure.
+#' The rates of the comparator's patients are taken to vary with the
+#' covariates as the fitted coefficients say, as the row means `M_k` are.
 #' @noRd
-.stc_poisson <- function(data, fit, ipd, agd, newdata, link_resolved,
-                         conf_level, z, beta_hat, V, n_int) {
+.stc_count <- function(data, fit, ipd, agd, newdata, link_resolved,
+                       conf_level, z, beta_hat, V, n_int, family, inv_phi) {
   weights <- if (data$has_integration) rep(agd$.E, each = n_int) else agd$.E
   events_B <- sum(agd$.r)
   exposure_B <- sum(agd$.E)
@@ -690,11 +756,18 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   grad_log_rate <- colSums(contribution * X_comp_design)
   var_lrr_A <- .nonnegative_variance(
     as.numeric(t(grad_log_rate) %*% V %*% grad_log_rate),
-    "poisson STC standardized log-rate variance"
+    "count STC standardized log-rate variance"
   )
-  var_lrr_B <- 1 / events_B_adjusted
+  extra_B <- 0
+  if (inv_phi > 0) {
+    # One column per aggregate row. Scaled by the largest rate, which cancels.
+    rate_rows <- matrix(exp(eta_comp - max(eta_comp)), nrow = n_int)
+    extra_B <- inv_phi * sum(agd$.E^2 * colMeans(rate_rows^2) / agd$.n) /
+      sum(agd$.E * colMeans(rate_rows))^2
+  }
+  var_lrr_B <- 1 / events_B_adjusted + extra_B
   se <- .sqrt_variance(var_lrr_A + var_lrr_B,
-                       "poisson STC contrast variance")
+                       "count STC contrast variance")
 
   # Gradient of the standardized rate itself, a different weighting from the
   # log-rate gradient above.
@@ -703,21 +776,23 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   grad_rate <- colSums(w_norm * lambda_comp * X_comp_design)
   var_rate_A <- .nonnegative_variance(
     as.numeric(t(grad_rate) %*% V %*% grad_rate),
-    "poisson STC rate variance"
+    "count STC rate variance"
   )
   # Rate difference per unit exposure; the arms are independent, so the
   # variances add, with the comparator count continuity corrected.
   rd <- rate_hat_A - rate_B
-  var_rd <- var_rate_A + events_B_adjusted / exposure_B^2
-  se_rd <- .sqrt_variance(var_rd, "poisson STC rate-difference variance")
+  var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
+    exposure_B^2
+  var_rd <- var_rate_A + var_rate_B
+  se_rd <- .sqrt_variance(var_rd, "count STC rate-difference variance")
 
-  list(
+  out <- list(
     estimate = estimate,
     se = se,
     ci_lower = estimate - z * se,
     ci_upper = estimate + z * se,
     conf_level = conf_level,
-    family = "poisson",
+    family = family,
     link = link_resolved,
     population = "comparator",
     rd = rd,
@@ -727,13 +802,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     rate_hat_index = rate_hat_A,
     rate_hat_index_se = sqrt(var_rate_A),
     rate_comparator = rate_B,
-    rate_comparator_se = sqrt(events_B_adjusted) / exposure_B,
+    rate_comparator_se = sqrt(events_B_adjusted +
+                                events_B_adjusted^2 * extra_B) / exposure_B,
     events_comparator = events_B,
     exposure_comparator = exposure_B,
     events_comparator_adjusted = events_B_adjusted,
     glm_fit = fit,
     data = data
   )
+  if (family == "negbinomial") out$phi <- 1 / inv_phi
+  out
 }
 
 #' Build comparator-population covariates for STC prediction
@@ -763,7 +841,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     newdata <- .stc_agd_mean_newdata(agd, cov_names)
   }
 
-  if (family == "poisson") {
+  if (.is_count_family(family)) {
     newdata$.exposure <- 1
   }
 

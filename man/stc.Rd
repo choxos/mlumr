@@ -22,7 +22,7 @@ of aggregate means is exact only for a normal identity-link model.}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
-poisson: \code{"log"} (default). Ignored for survival. If \code{NULL}, uses the
+poisson and negbinomial: \code{"log"} (default). Ignored for survival. If \code{NULL}, uses the
 canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
@@ -53,7 +53,7 @@ the outcome of the binomial separation check: \code{status} is
 \code{"not_separated"} when the exact check ran and found none, \code{"unknown"}
 when only the fitted-value screen ran (it cannot see quasi-complete
 separation), and \code{"not_applicable"} for other outcome models. A
-separated fit, and a Poisson fit with no events, are refused rather than
+separated fit, and a count fit with no events, are refused rather than
 returned.
 }
 \description{
@@ -73,6 +73,20 @@ observed comparator arm with zero or all events uses the pseudo-count
 \code{(r + 0.5) / (n + 1)} in transformed measures. For Poisson outcomes \verb{$rd}
 is a rate difference per unit exposure and \verb{$estimate} the log rate ratio,
 with a 0.5 continuity correction for a zero comparator count.
+
+Negative binomial counts: for \code{family = "negbinomial"} the outcome model
+is the negative binomial regression (\code{\link[MASS:glm.nb]{MASS::glm.nb()}}), and the estimands
+are those of the Poisson family. The observed comparator count is a total,
+which carries no information about the dispersion of the counts it sums,
+so its variance uses the dispersion \code{phi} of the outcome model, with each
+row's exposure divided equally among its \code{outcome_n} patients and with
+the patients' rates spread over the row's covariate distribution as the
+fitted coefficients say: the variance \code{\link[=mlumr]{mlumr()}} gives a row's total under
+shared prognostic factors. \code{phi} and that spread are used as if known, so
+the intervals are somewhat narrow in a small index study. Where the
+patients' counts are no more variable than a Poisson model allows, the
+estimate of \code{1 / phi} is zero and the result is the Poisson one. The
+result holds \code{phi}.
 
 Scale note: \verb{$estimate} (and the binomial \verb{$log_rr}) is on the link / log
 scale, where the null is 0. To compare against the natural-scale risk ratio

@@ -55,6 +55,7 @@ them.
 | binomial | binary (0/1) response | `vignette("binary-outcomes")` |
 | normal | continuous | `vignette("continuous-outcomes")` |
 | poisson | counts with exposure | `vignette("count-outcomes")` |
+| negbinomial | overdispersed counts with exposure | `vignette("count-outcomes")` |
 | survival | time-to-event | `vignette("survival-outcomes")` |
 
 ## The four methods

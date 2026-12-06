@@ -26,7 +26,7 @@ Ignored when \code{newdata} is supplied (the effect is standardized to the
 \code{newdata} target population instead).}
 
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"lor"}, \code{"rd"},
-or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For poisson: \code{"all"} or
+or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For a count: \code{"all"} or
 \code{"rr"}. For survival: \code{"all"}, \code{"rmstd"}, \code{"rmstr"}, and the one scalar
 name the fit's contrast is, \code{"hr"} for a proportional-hazards fit, \code{"tr"}
 for a shared-shape SPFA accelerated-failure-time fit and
@@ -61,7 +61,7 @@ For survival, RMST rows carry a \code{horizon} column and the scalar rows an
 \description{
 Extract marginal treatment effects from a fitted ML-UMR model. For
 binomial: log odds ratio, risk difference, risk ratio. For normal:
-mean difference. For poisson: rate ratio. For survival: the hazard ratio
+mean difference. For a count: rate ratio. For survival: the hazard ratio
 (proportional-hazards distributions, labeled \code{HR}), the time ratio
 (accelerated-failure-time distributions with one shared shape and one shared
 coefficient vector, labeled \code{TR}), or the exponentiated linear-predictor
