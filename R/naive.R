@@ -25,10 +25,8 @@
 #' @param data An `mlumr_data` object from [combine_data()]
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal and count outcomes: ignored (identity/log always used).
-#'   For survival: ignored (an unadjusted Cox proportional-hazards log hazard
-#'   ratio is returned). The naive Cox benchmark accepts only right-censored /
-#'   event data (optionally with delayed entry); left- or interval-censored data
-#'   (which the Bayesian [mlumr()] model supports) are rejected. If `NULL`, uses
+#'   For survival: ignored (an unadjusted proportional-hazards log hazard
+#'   ratio is returned; see the section on survival outcomes). If `NULL`, uses
 #'   the canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #'
@@ -39,6 +37,19 @@
 #' than one row; a single row has weight one. The comparator-mean variance
 #' combines independent, mutually exclusive strata as `sum(w^2 * se^2)` using
 #' normalized population weights. The same weighting applies to [stc()].
+#'
+#' @section Survival outcomes:
+#' For right-censored data, with or without delayed entry, the result is the
+#' log hazard ratio of a Cox model with the treatment as its only covariate,
+#' and `$method` is `"cox"`. The partial likelihood needs exact event times,
+#' so where a time is left- or interval-censored the same proportional-hazards
+#' model is fitted by maximum likelihood with a piecewise-constant baseline
+#' hazard (seven internal knots at quantiles of the pooled exact event
+#' times) in place of the unspecified one, and `$method` is `"pexp"`. With
+#' exact times
+#' and a knot at every event time that model is the Cox model. The median
+#' survival times are then those of the nonparametric estimate for
+#' interval-censored data, and are not reported under delayed entry.
 #'
 #' @section Negative binomial counts:
 #' For `family = "negbinomial"` the crude rates and their contrasts are those
@@ -374,14 +385,9 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
 
-  # A right-censored Cox model: left- and interval-censored records (status
-  # 2 and 3) are refused rather than collapsed, as stc() and geom_km() do.
+  # The Cox partial likelihood needs exact event times.
   if (any(c(ipd$.status, pseudo$.status) %in% c(2L, 3L))) {
-    stop("`naive()` fits a right-censored Cox benchmark and does not support ",
-         "left- or interval-censored survival data (internal status 2 or 3), ",
-         "which `mlumr()` does. Restrict the naive comparison to right-censored ",
-         "and event data (status 0/1, optional delayed entry).",
-         call. = FALSE)
+    return(.naive_survival_pexp(data, conf_level, z))
   }
 
   pooled <- data.frame(
@@ -471,6 +477,7 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     ci_upper = estimate + z * se,
     conf_level = conf_level,
     family = "survival",
+    method = "cox",
     median_index = med_index,
     median_comparator = med_comparator,
     n_index = nrow(ipd),
@@ -479,4 +486,94 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     events_comparator = sum(pseudo$.status == 1L),
     data = data
   )
+}
+
+#' Naive comparison for left- or interval-censored survival data
+#'
+#' The proportional-hazards model of the Cox comparison, the treatment its
+#' only covariate, with a piecewise-constant baseline hazard so that its full
+#' likelihood exists: [.surv_ml_fit()] maximizes it over events, right, left
+#' and interval censoring, and delayed entry. With exact times and a knot at
+#' every event time it is the Cox model.
+#' @param n_knots Internal knots of the baseline, at quantiles of the pooled
+#'   event times.
+#' @noRd
+.naive_survival_pexp <- function(data, conf_level, z, n_knots = 7L) {
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  columns <- c(".time", ".start_time", ".delay_time", ".status")
+  pooled <- rbind(ipd[, columns], pseudo[, columns])
+  index <- rep(c(1, 0), c(nrow(ipd), nrow(pseudo)))
+
+  # A left- or interval-censored time is an event known to an interval.
+  events <- c(index = sum(ipd$.status >= 1L),
+              comparator = sum(pseudo$.status >= 1L))
+  if (any(events == 0L)) {
+    stop("The naive comparison needs at least one event in each arm: ",
+         sprintf("observed %d in the comparator arm and %d in the index arm. ",
+                 events[["comparator"]], events[["index"]]),
+         "With an event-free arm the treatment coefficient is not ",
+         "identified.", call. = FALSE)
+  }
+
+  # Knots at the exact event times, as mlumr() places them.
+  knots <- .knots_from_times(pooled$.time, pooled$.time[pooled$.status == 1L],
+                             n_knots)
+  fit <- .surv_ml_fit(pooled, cbind(index = index),
+                      .surv_model_spline(.build_mspline_basis(knots, 0L)))
+  .validate_surv_ml_fit(fit, "pooled")
+  estimate <- unname(fit$beta)
+  last <- length(fit$par)
+  se <- sqrt(.surv_ml_covariance(fit, "pooled")[last, last])
+  # The arms are separated in time when the coefficient runs away.
+  if (!is.finite(estimate) || !is.finite(se) || se <= 0 ||
+        abs(estimate) > 20) {
+    stop("The naive comparison did not produce an estimable treatment ",
+         "effect (coefficient ", format(estimate), ", standard error ",
+         format(se), "). This usually means the arms are separated in time, ",
+         "so the likelihood has no interior maximum.", call. = FALSE)
+  }
+
+  medians <- .turnbull_medians(pooled, index)
+  list(
+    estimate = estimate,
+    log_hr = estimate,
+    se = se,
+    ci_lower = estimate - z * se,
+    ci_upper = estimate + z * se,
+    conf_level = conf_level,
+    family = "survival",
+    method = "pexp",
+    median_index = medians[["index"]],
+    median_comparator = medians[["comparator"]],
+    n_index = nrow(ipd),
+    n_comparator = nrow(pseudo),
+    events_index = events[["index"]],
+    events_comparator = events[["comparator"]],
+    data = data
+  )
+}
+
+#' Median survival by arm for interval-censored times
+#'
+#' From the nonparametric maximum likelihood estimate of each arm's survival
+#' function. `NA` under delayed entry, which that estimate does not take.
+#' @noRd
+.turnbull_medians <- function(pooled, index) {
+  missing <- c(index = NA_real_, comparator = NA_real_)
+  if (any(pooled$.delay_time > 0)) return(missing)
+  status <- pooled$.status
+  lower <- ifelse(status == 2L, NA,
+                  ifelse(status == 3L, pooled$.start_time, pooled$.time))
+  upper <- ifelse(status == 0L, NA, pooled$.time)
+  arm <- factor(ifelse(index == 1, "index", "comparator"),
+                levels = c("comparator", "index"))
+  tryCatch({
+    fit <- survival::survfit(
+      survival::Surv(lower, upper, type = "interval2") ~ arm
+    )
+    med <- summary(fit)$table[, "median"]
+    c(index = unname(med[grep("index", names(med))][1]),
+      comparator = unname(med[grep("comparator", names(med))][1]))
+  }, error = function(e) missing)
 }

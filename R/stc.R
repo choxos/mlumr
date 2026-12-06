@@ -55,12 +55,30 @@
 #'   poisson and negbinomial: `"log"` (default). Ignored for survival. If `NULL`, uses the
 #'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
-#' @param distribution For `family = "survival"`: the parametric distribution
-#'   of the survival G-computation (default `"weibull"`), fitted with
-#'   \pkg{flexsurv}; the estimand is the restricted mean survival time
-#'   difference. `"mspline"` and `"pexp"` have no parametric analogue and fall
-#'   back to a Weibull fit with a warning, recorded as `approximated = TRUE`.
-#'   Survival STC supports right-censored data without delayed entry.
+#' @param distribution For `family = "survival"`: the distribution of the
+#'   survival G-computation (default `"weibull"`), any of those [mlumr()]
+#'   fits; the estimand is the restricted mean survival time difference.
+#'   Each arm is fitted by maximum likelihood, with the likelihood [mlumr()]
+#'   uses: events, right, left and interval censoring, and delayed entry.
+#'   The parametric distributions are in \pkg{flexsurv}'s parameterization
+#'   and, for right-censored data without delayed entry, fitted by
+#'   [flexsurv::flexsurvreg()]. `"mspline"` and `"pexp"` use the M-spline
+#'   and piecewise-constant baseline hazards of [mlumr()], each arm with
+#'   knots over its own times, without the smoothing prior of the Bayesian
+#'   model: the fit is the unpenalized one of the same basis. Each arm is
+#'   fitted on its own, the counterpart of the study-specific baselines that
+#'   are the default of [mlumr()]; there is none of `aux_by = "none"`. Without
+#'   smoothing, the M-spline hazard is poorly determined where few patients
+#'   remain at risk, so its cumulative-hazard ratio at a horizon near the end
+#'   of follow-up has a wide interval; the RMST difference is not affected in
+#'   the same way.
+#' @param n_knots For `distribution = "mspline"` or `"pexp"`: the number of
+#'   internal knots of each arm's baseline (default `7`, as in [mlumr()]),
+#'   placed at quantiles of the arm's event times.
+#' @param knots For `distribution = "mspline"` or `"pexp"`: optional knots
+#'   in place of `n_knots`, as `list(index = ..., comparator = ...)` with
+#'   the structure [mlumr()] takes for its study-specific baselines (each
+#'   element has `internal` and `boundary`).
 #' @param n_boot For `family = "survival"` only: number of bootstrap resamples
 #'   for the RMST-difference standard error (default `200`; 0 gives a point
 #'   estimate with no interval). Other families use the delta method.
@@ -69,8 +87,10 @@
 #'   number stream is restored on exit. Ignored for other families.
 #' @param rmst_horizon For `family = "survival"` only: the restriction time of
 #'   the RMST difference. Defaults to the largest observed time across both
-#'   arms; set it explicitly to match an [mlumr()] fit, whose default can
-#'   differ. A horizon beyond the observed range extrapolates and warns.
+#'   arms, or for `"mspline"` and `"pexp"` to the follow-up both arms
+#'   observed, since those baselines are a constant hazard past their arm's
+#'   last time; set it explicitly to match an [mlumr()] fit, whose default
+#'   can differ. A horizon beyond the observed range extrapolates and warns.
 #'
 #' @return An object of class `mlumr_stc`. Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is
@@ -115,7 +135,8 @@
 #' print(result)
 #' }
 stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
-                n_boot = 200L, seed = NULL, rmst_horizon = NULL) {
+                n_boot = 200L, seed = NULL, rmst_horizon = NULL,
+                n_knots = 7L, knots = NULL) {
 
   .validate_mlumr_data_object(data)
 
@@ -137,9 +158,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     if (!is.null(seed)) {
       .validate_mlumr_integer(seed, "seed", lower = 0L)
     }
+    .validate_mlumr_integer(n_knots, "n_knots", lower = 0L)
     out <- .stc_survival(data, conf_level, z, distribution,
                          n_boot = as.integer(n_boot), seed = seed,
-                         rmst_horizon = rmst_horizon)
+                         rmst_horizon = rmst_horizon,
+                         n_knots = as.integer(n_knots), knots = knots)
     # No binomial GLM, so the separation field says so instead of being absent.
     out$separation <- list(
       status = "not_applicable",
@@ -1016,15 +1039,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' package.
 #' @noRd
 .stc_survival <- function(data, conf_level, z, distribution, n_boot = 200L,
-                          seed = NULL, rmst_horizon = NULL) {
-  if (!requireNamespace("flexsurv", quietly = TRUE)) {
-    stop("Package 'flexsurv' is required for survival STC. ",
-         "Install it or use mlumr() / naive().", call. = FALSE)
-  }
+                          seed = NULL, rmst_horizon = NULL, n_knots = 7L,
+                          knots = NULL) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   cov_names <- data$covariates
-  # Flexible baselines have no flexsurv analogue: fit a Weibull and say so.
   valid_distributions <- c("exponential", "weibull", "gompertz",
                            "exponential-aft", "weibull-aft", "lognormal",
                            "loglogistic", "gamma", "gengamma",
@@ -1034,39 +1053,51 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("`distribution` must be one of: ",
          paste(valid_distributions, collapse = ", "), ".", call. = FALSE)
   }
-  approximated <- distribution %in% c("mspline", "pexp")
-  dist_fit <- if (approximated) "weibull" else distribution
-  if (approximated) {
-    warning(sprintf(paste0("Survival STC has no parametric analogue for a ",
-                           "'%s' baseline; a Weibull G-computation is fitted ",
-                           "instead (distribution_fit = \"weibull\")."),
-                    distribution), call. = FALSE)
+  flexible <- distribution %in% c("mspline", "pexp")
+  if (!flexible && !requireNamespace("flexsurv", quietly = TRUE)) {
+    stop("Package 'flexsurv' is required for a parametric survival STC. ",
+         "Install it, or use distribution = \"mspline\" or \"pexp\", ",
+         "mlumr() or naive().", call. = FALSE)
   }
-  dist_fs <- .stc_flexsurv_dist(dist_fit)
+  approximated <- FALSE
+  dist_fit <- distribution
+  dist_fs <- if (flexible) NULL else .stc_flexsurv_dist(distribution)
   # RMST at another horizon is another estimand, so the horizon is settable.
+  # A flexible baseline is a constant hazard past its arm's last time, so
+  # its default is the follow-up both arms observed, as in mlumr().
+  followup <- c(max(ipd$.time), max(pseudo$.time))
+  observed <- if (flexible) min(followup) else max(followup)
   horizon <- if (is.null(rmst_horizon)) {
-    max(c(ipd$.time, pseudo$.time))
+    observed
   } else {
     if (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
           !is.finite(rmst_horizon) || rmst_horizon <= 0) {
       stop("`rmst_horizon` must be a single positive finite time.",
            call. = FALSE)
     }
-    obs_max <- max(c(ipd$.time, pseudo$.time))
-    if (rmst_horizon > obs_max) {
-      warning(sprintf(paste0("`rmst_horizon` = %.4g is beyond the largest ",
-                             "observed time (%.4g); the fitted parametric ",
-                             "survival function is extrapolated past the data ",
-                             "there."), rmst_horizon, obs_max), call. = FALSE)
+    if (rmst_horizon > observed) {
+      warning(sprintf(
+        if (flexible) {
+          paste0("`rmst_horizon` = %.4g is beyond the follow-up both arms ",
+                 "observed (%.4g); the baseline hazard of the arm with the ",
+                 "shorter follow-up is extrapolated as constant there.")
+        } else {
+          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
+                 "(%.4g); the fitted parametric survival function is ",
+                 "extrapolated past the data there.")
+        }, rmst_horizon, observed
+      ), call. = FALSE)
     }
     rmst_horizon
   }
   comp_cov <- .stc_comparator_data(data, cov_names, "survival")$newdata
 
-  .validate_stc_survival_right_censored(ipd, pseudo)
   .validate_stc_survival_events(ipd, pseudo)
+  models <- .stc_survival_models(ipd, pseudo, distribution, dist_fs, n_knots,
+                                 knots)
 
-  point <- .stc_survival_point(ipd, pseudo, cov_names, comp_cov, dist_fs, horizon)
+  point <- .stc_survival_point(ipd, pseudo, cov_names, comp_cov, dist_fs,
+                               horizon, models)
 
   # A negative fitted shape or Q is outside the parameter space of the
   # Bayesian model of the same name, so the two are different families there.
@@ -1107,12 +1138,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       ib <- ipd[sample(nrow(ipd), replace = TRUE), , drop = FALSE]
       pb <- pseudo[sample(nrow(pseudo), replace = TRUE), , drop = FALSE]
       # A resample with no events in an arm is a failed fit, whatever
-      # flexsurvreg() returns.
-      if (sum(ib$.status == 1L) == 0L || sum(pb$.status == 1L) == 0L) {
+      # the optimizer returns.
+      if (!any(ib$.status >= 1L) || !any(pb$.status >= 1L)) {
         return(rep(NA_real_, 4L))
       }
       tryCatch({
-        pt <- .stc_survival_point(ib, pb, cov_names, comp_cov, dist_fs, horizon)
+        pt <- .stc_survival_point(ib, pb, cov_names, comp_cov, dist_fs,
+                                  horizon, models)
         par_b <- c(NA_real_, NA_real_)
         if (!is.null(pt$family_par)) par_b <- unname(pt$family_par)
         c(pt$rmst_diff, pt$log_chr, par_b)
@@ -1168,7 +1200,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     conf_level = conf_level,
     family = "survival",
     population = "comparator",
-    method = "package-specific parametric survival G-computation",
+    method = if (flexible) {
+      "package-specific flexible-baseline survival G-computation"
+    } else {
+      "package-specific parametric survival G-computation"
+    },
     distribution = distribution,
     distribution_fit = dist_fit,
     approximated = approximated,
@@ -1207,8 +1243,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' difference and its interval look ordinary.
 #' @noRd
 .validate_stc_survival_events <- function(ipd, pseudo) {
-  n_idx <- sum(ipd$.status == 1L)
-  n_cmp <- sum(pseudo$.status == 1L)
+  # A left- or interval-censored time is an event known to an interval.
+  n_idx <- sum(ipd$.status >= 1L)
+  n_cmp <- sum(pseudo$.status >= 1L)
   if (n_idx == 0L || n_cmp == 0L) {
     stop("Survival STC needs at least one event in each arm: observed ",
          n_idx, " in the index arm and ", n_cmp, " in the comparator arm.",
@@ -1217,23 +1254,46 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   invisible(TRUE)
 }
 
-#' Validate survival STC input supported by flexsurv formula construction
+#' Baseline models for the two arms of a survival STC
+#'
+#' `NULL` where `flexsurv::flexsurvreg()` fits the data as it stands: a
+#' parametric distribution, right-censored data and no delayed entry.
+#' Otherwise the baseline each arm's likelihood is maximized over in
+#' [.surv_ml_fit()]: the parametric distribution, or for `"mspline"` and
+#' `"pexp"` a spline basis with knots over that arm's own times. The knots
+#' stay those of the data when the arms are resampled.
 #' @noRd
-.validate_stc_survival_right_censored <- function(ipd, pseudo) {
-  status <- c(ipd$.status, pseudo$.status)
-  start_time <- c(ipd$.start_time, pseudo$.start_time)
-  delay_time <- c(ipd$.delay_time, pseudo$.delay_time)
-
-  if (any(!status %in% c(0L, 1L)) ||
-        any(start_time > 0, na.rm = TRUE) ||
-        any(delay_time > 0, na.rm = TRUE)) {
-    stop(
-      "Survival STC currently supports only right-censored data without delayed entry. ",
-      "Use mlumr() for left-censored, interval-censored, or delayed-entry survival data.",
-      call. = FALSE
-    )
+.stc_survival_models <- function(ipd, pseudo, distribution, dist_fs, n_knots,
+                                 knots = NULL) {
+  flexible <- distribution %in% c("mspline", "pexp")
+  if (!is.null(knots) && !flexible) {
+    stop("`knots` applies only to `distribution = \"mspline\"` or ",
+         "\"pexp\".", call. = FALSE)
   }
-  invisible(TRUE)
+  if (flexible) {
+    if (!is.null(knots) &&
+          (!is.list(knots) ||
+             !all(c("index", "comparator") %in% names(knots)))) {
+      stop("`knots` must be a named list with `index` and `comparator` ",
+           "knot specifications.", call. = FALSE)
+    }
+    degree <- if (distribution == "mspline") 3L else 0L
+    spline <- function(arm, label) {
+      arm_knots <- if (is.null(knots)) {
+        .knots_from_times(arm$.time, arm$.time[arm$.status == 1L], n_knots)
+      } else {
+        .validate_user_knots(knots[[label]], max(arm$.time), label)
+      }
+      .surv_model_spline(.build_mspline_basis(arm_knots, degree))
+    }
+    return(list(index = spline(ipd, "index"),
+                comparator = spline(pseudo, "comparator")))
+  }
+  status <- c(ipd$.status, pseudo$.status)
+  delay <- c(ipd$.delay_time, pseudo$.delay_time)
+  if (all(status %in% c(0L, 1L)) && !any(delay > 0)) return(NULL)
+  list(index = .surv_model_parametric(dist_fs),
+       comparator = .surv_model_parametric(dist_fs))
 }
 
 #' Require a flexsurv fit that converged to a maximum
@@ -1275,55 +1335,91 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 }
 
 #' One STC survival point estimate (RMST_index, RMST_comparator, difference)
+#'
+#' @param models `NULL` to fit both arms with `flexsurv::flexsurvreg()`, or
+#'   the two baseline models of [.stc_survival_models()].
 #' @noRd
-.stc_survival_point <- function(ipd, pseudo, cov_names, comp_cov, dist_fs, horizon) {
-  ipd$.stc_event <- as.integer(ipd$.status == 1L)
-  pseudo$.stc_event <- as.integer(pseudo$.status == 1L)
-
+.stc_survival_point <- function(ipd, pseudo, cov_names, comp_cov, dist_fs,
+                                horizon, models = NULL) {
   # Built from symbols, as `.stc_formula()` does, so any column name parses.
   rhs <- Reduce(function(left, right) call("+", left, right),
                 lapply(cov_names, as.name))
-  form_a <- stats::as.formula(
-    call("~", quote(survival::Surv(.time, .stc_event)), rhs),
-    env = parent.frame()
-  )
-  fit_a <- flexsurv::flexsurvreg(form_a, data = ipd, dist = dist_fs)
-  .validate_flexsurv_fit(fit_a, "index")
-  rmst_a_rows <- summary(fit_a, newdata = comp_cov, type = "rmst",
-                         t = horizon, ci = FALSE, tidy = TRUE)
-  # Survival AgD carries one arm, so the grid points are equally weighted.
-  rmst_index <- mean(rmst_a_rows$est)
+  # flexsurv admits the negative Gompertz shape and negative Q, which the
+  # Bayesian models of the same name do not; report the parameter so stc()
+  # can say so.
+  par_name <- if (is.null(dist_fs)) {
+    NULL
+  } else {
+    switch(dist_fs, gompertz = "shape", gengamma = "Q", NULL)
+  }
+  family_par <- NULL
 
-  fit_b <- flexsurv::flexsurvreg(survival::Surv(.time, .stc_event) ~ 1,
-                                 data = pseudo, dist = dist_fs)
-  .validate_flexsurv_fit(fit_b, "comparator")
-  rmst_b <- summary(fit_b, type = "rmst", t = horizon, ci = FALSE,
-                    tidy = TRUE)$est[1]
+  if (is.null(models)) {
+    ipd$.stc_event <- as.integer(ipd$.status == 1L)
+    pseudo$.stc_event <- as.integer(pseudo$.status == 1L)
+    form_a <- stats::as.formula(
+      call("~", quote(survival::Surv(.time, .stc_event)), rhs),
+      env = parent.frame()
+    )
+    fit_a <- flexsurv::flexsurvreg(form_a, data = ipd, dist = dist_fs)
+    .validate_flexsurv_fit(fit_a, "index")
+    rmst_a_rows <- summary(fit_a, newdata = comp_cov, type = "rmst",
+                           t = horizon, ci = FALSE, tidy = TRUE)
+    # Survival AgD carries one arm, so the grid points are equally weighted.
+    rmst_index <- mean(rmst_a_rows$est)
+
+    fit_b <- flexsurv::flexsurvreg(survival::Surv(.time, .stc_event) ~ 1,
+                                   data = pseudo, dist = dist_fs)
+    .validate_flexsurv_fit(fit_b, "comparator")
+    rmst_b <- summary(fit_b, type = "rmst", t = horizon, ci = FALSE,
+                      tidy = TRUE)$est[1]
+
+    cumhaz_a_rows <- summary(fit_a, newdata = comp_cov, type = "cumhaz",
+                             t = horizon, ci = FALSE, tidy = TRUE)$est
+    cumhaz_a <- -.weighted_log_mean_exp(-cumhaz_a_rows)
+    cumhaz_b <- summary(fit_b, type = "cumhaz", t = horizon, ci = FALSE,
+                        tidy = TRUE)$est[1]
+    if (!is.null(par_name)) {
+      family_par <- c(index = unname(fit_a$res[par_name, "est"]),
+                      comparator = unname(fit_b$res[par_name, "est"]))
+    }
+  } else {
+    design <- function(frame) {
+      stats::model.matrix(stats::as.formula(call("~", rhs)),
+                          frame)[, -1L, drop = FALSE]
+    }
+    none <- function(n) matrix(numeric(0), nrow = n, ncol = 0L)
+    fit_a <- .surv_ml_fit(ipd, design(ipd), models$index)
+    fit_b <- .surv_ml_fit(pseudo, none(nrow(pseudo)), models$comparator)
+    .validate_surv_ml_fit(fit_a, "index")
+    .validate_surv_ml_fit(fit_b, "comparator")
+    if (!is.null(dist_fs)) {
+      # As for a flexsurvreg() fit: a parametric estimate must be a maximum.
+      # A spline coefficient may sit at zero, and nothing here uses its
+      # curvature.
+      .surv_ml_covariance(fit_a, "index")
+      .surv_ml_covariance(fit_b, "comparator")
+    }
+    std_a <- .surv_ml_standardize(fit_a, design(comp_cov), horizon)
+    std_b <- .surv_ml_standardize(fit_b, none(1L), horizon)
+    rmst_index <- std_a$rmst
+    rmst_b <- std_b$rmst
+    cumhaz_a <- std_a$cumhaz
+    cumhaz_b <- std_b$cumhaz
+    if (!is.null(par_name)) {
+      natural <- function(fit) unname(fit$model$natural_base(fit$base)[par_name])
+      family_par <- c(index = natural(fit_a), comparator = natural(fit_b))
+    }
+  }
 
   # Cumulative-hazard ratio at the horizon, H(t) = -log S(t), for the
   # standardized index survival against the comparator. Not a hazard ratio
   # in general; NA where either survival sits at a boundary.
-  cumhaz_a_rows <- summary(fit_a, newdata = comp_cov, type = "cumhaz",
-                           t = horizon, ci = FALSE, tidy = TRUE)$est
-  log_surv_a <- .weighted_log_mean_exp(-cumhaz_a_rows)
-  cumhaz_a <- -log_surv_a
-  cumhaz_b <- summary(fit_b, type = "cumhaz", t = horizon, ci = FALSE,
-                      tidy = TRUE)$est[1]
   log_chr <- if (is.finite(cumhaz_a) && is.finite(cumhaz_b) &&
                    cumhaz_a > 0 && cumhaz_b > 0) {
     log(cumhaz_a) - log(cumhaz_b)
   } else {
     NA_real_
-  }
-
-  # flexsurv admits the negative Gompertz shape and negative Q, which the
-  # Bayesian models of the same name do not; report the parameter so stc()
-  # can say so.
-  par_name <- switch(dist_fs, gompertz = "shape", gengamma = "Q", NULL)
-  family_par <- NULL
-  if (!is.null(par_name)) {
-    family_par <- c(index = unname(fit_a$res[par_name, "est"]),
-                    comparator = unname(fit_b$res[par_name, "est"]))
   }
 
   list(rmst_index = rmst_index, rmst_comparator = rmst_b,
@@ -1339,9 +1435,6 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     weibull = "weibull", "weibull-aft" = "weibull",
     gompertz = "gompertz", lognormal = "lnorm", loglogistic = "llogis",
     gamma = "gamma", gengamma = "gengamma",
-    # Flexible baselines have no parametric STC analogue; approximate with
-    # a Weibull G-computation.
-    mspline = "weibull", pexp = "weibull",
     # No unnamed default: stc() validates the name first.
     stop("Unsupported survival distribution: ", distribution, call. = FALSE)
   )

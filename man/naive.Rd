@@ -11,10 +11,8 @@ naive(data, link = NULL, conf_level = 0.95)
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal and count outcomes: ignored (identity/log always used).
-For survival: ignored (an unadjusted Cox proportional-hazards log hazard
-ratio is returned). The naive Cox benchmark accepts only right-censored /
-event data (optionally with delayed entry); left- or interval-censored data
-(which the Bayesian \code{\link[=mlumr]{mlumr()}} model supports) are rejected. If \code{NULL}, uses
+For survival: ignored (an unadjusted proportional-hazards log hazard
+ratio is returned; see the section on survival outcomes). If \code{NULL}, uses
 the canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
@@ -54,6 +52,21 @@ comparator-population estimand. \code{outcome_n} is required when there is more
 than one row; a single row has weight one. The comparator-mean variance
 combines independent, mutually exclusive strata as \code{sum(w^2 * se^2)} using
 normalized population weights. The same weighting applies to \code{\link[=stc]{stc()}}.
+}
+
+\section{Survival outcomes}{
+
+For right-censored data, with or without delayed entry, the result is the
+log hazard ratio of a Cox model with the treatment as its only covariate,
+and \verb{$method} is \code{"cox"}. The partial likelihood needs exact event times,
+so where a time is left- or interval-censored the same proportional-hazards
+model is fitted by maximum likelihood with a piecewise-constant baseline
+hazard (seven internal knots at quantiles of the pooled exact event
+times) in place of the unspecified one, and \verb{$method} is \code{"pexp"}. With
+exact times
+and a knot at every event time that model is the Cox model. The median
+survival times are then those of the nonparametric estimate for
+interval-censored data, and are not reported under delayed entry.
 }
 
 \section{Negative binomial counts}{

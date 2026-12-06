@@ -38,26 +38,18 @@ test_that("survival STC returns an RMST difference via flexsurv", {
   expect_output(print(res), "RMST Difference")
 })
 
-test_that("survival STC flags flexible baselines as a Weibull approximation", {
+test_that("a result of the earlier Weibull stand-in still prints as one", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
 
-  dat <- sim_survival_data(seed = 2026)
-  # "mspline"/"pexp" have no parametric flexsurv analogue: STC must approximate
-  # with Weibull, warn, and report the substitution honestly instead of claiming
-  # it fitted the requested flexible baseline.
-  expect_warning(res <- stc(dat, distribution = "mspline", n_boot = 0),
-                 "Weibull G-computation")
-  expect_true(res$approximated)
-  expect_equal(res$distribution, "mspline")     # requested value preserved
-  expect_equal(res$distribution_fit, "weibull") # what was actually fitted
-  expect_output(print(res), "Weibull approximation")
-
-  # the same Weibull fit, requested explicitly, must not warn or flag
-  expect_warning(res_w <- stc(dat, distribution = "weibull", n_boot = 0), NA)
-  expect_false(res_w$approximated)
-  expect_equal(res_w$distribution_fit, "weibull")
-  expect_equal(res$estimate, res_w$estimate)    # identical underlying Weibull fit
+  # stc() once fitted a Weibull where "mspline" or "pexp" was asked for and
+  # recorded the substitution; a stored result keeps saying so.
+  old <- stc(sim_survival_data(seed = 2026), distribution = "weibull",
+             n_boot = 0)
+  old$distribution <- "mspline"
+  old$distribution_fit <- "weibull"
+  old$approximated <- TRUE
+  expect_output(print(old), "Weibull approximation of 'mspline'")
 })
 
 test_that("survival STC is reproducible with a seed and preserves the RNG stream", {
@@ -92,25 +84,6 @@ test_that("survival STC n_boot = 0 gives a point estimate with no interval", {
   expect_true(is.na(res$ci_lower) && is.na(res$ci_upper))
   expect_equal(res$n_boot, 0L)
   expect_output(print(res), "point estimate only")
-})
-
-test_that("survival STC rejects censoring forms it cannot model", {
-  skip_on_cran()
-  skip_if_not_installed("flexsurv")
-
-  dat_left <- sim_survival_data(seed = 2026)
-  dat_left$ipd$data$.status[1] <- 2L
-  expect_error(
-    stc(dat_left, distribution = "weibull", n_boot = 0),
-    "right-censored data without delayed entry"
-  )
-
-  dat_delayed <- sim_survival_data(seed = 2026)
-  dat_delayed$ipd$data$.delay_time[1] <- dat_delayed$ipd$data$.time[1] / 2
-  expect_error(
-    stc(dat_delayed, distribution = "weibull", n_boot = 0),
-    "right-censored data without delayed entry"
-  )
 })
 
 test_that("survival STC rejects an invalid n_boot", {

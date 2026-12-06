@@ -383,7 +383,13 @@ print.mlumr_naive <- function(x, ...) {
                 fmt_med(x$median_index), x$events_index, x$n_index))
     cat(sprintf("  Comparator (AgD): %s (%d events / %d)\n",
                 fmt_med(x$median_comparator), x$events_comparator, x$n_comparator))
-    cat(sprintf("\nLog Hazard Ratio (Cox): %.4f (SE: %.4f)\n", x$estimate, x$se))
+    model <- if (identical(x$method, "pexp")) {
+      "piecewise-exponential baseline"
+    } else {
+      "Cox"
+    }
+    cat(sprintf("\nLog Hazard Ratio (%s): %.4f (SE: %.4f)\n", model,
+                x$estimate, x$se))
   }
 
   cat(sprintf("%.0f%% CI: [%.4f, %.4f]\n",
@@ -459,7 +465,12 @@ print.mlumr_stc <- function(x, ...) {
     .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
-    cat("Method note: package-specific parametric survival extension.\n")
+    cat(sprintf("Method note: package-specific %s survival extension.\n",
+                if (x$distribution %in% c("mspline", "pexp")) {
+                  "flexible-baseline"
+                } else {
+                  "parametric"
+                }))
     if (!is.null(x$out_of_family)) {
       # The fitted shape or Q left the Bayesian model's parameter space.
       cat(sprintf(paste0("Distribution: %s (%s = %s is outside mlumr()'s '%s' ",
@@ -468,8 +479,10 @@ print.mlumr_stc <- function(x, ...) {
                   paste(sprintf("%.4g", x$family_par), collapse = " / "),
                   x$distribution, x$horizon))
     } else if (isTRUE(x$approximated)) {
-      cat(sprintf(paste0("Distribution: %s (Weibull approximation; '%s' has no",
-                         " parametric STC analogue) | RMST horizon: %.3f\n"),
+      # A result from a version that fitted a Weibull in place of a flexible
+      # baseline.
+      cat(sprintf(paste0("Distribution: %s (Weibull approximation of '%s') | ",
+                         "RMST horizon: %.3f\n"),
                   x$distribution_fit %||% "weibull", x$distribution, x$horizon))
     } else {
       cat(sprintf("Distribution: %s | RMST horizon: %.3f\n",
