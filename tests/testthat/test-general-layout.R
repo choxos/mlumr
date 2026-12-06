@@ -192,6 +192,27 @@ test_that("a pars selection by stored name reaches the program's variables", {
   expect_null(none$include)
 })
 
+test_that("pars is a selection only where rstan applies it as one", {
+  expect_true(.is_pars_selection("mu_index"))
+  expect_true(.is_pars_selection(c("mu_index", "lor_index"), include = TRUE))
+  # Kept variables: rstan's default, an empty vector and any missing value
+  # all mean every variable.
+  expect_false(.is_pars_selection(NULL))
+  expect_false(.is_pars_selection(NA))
+  expect_false(.is_pars_selection(character(0)))
+  expect_false(.is_pars_selection(c("mu_index", NA)))
+  # Left-out variables: a missing value next to a name is ignored, and a lone
+  # `NA` is rstan's own case.
+  expect_true(.is_pars_selection("mu_index", include = FALSE))
+  expect_true(.is_pars_selection(c("mu_index", NA), include = FALSE))
+  expect_false(.is_pars_selection(NA, include = FALSE))
+  expect_false(.is_pars_selection(character(0), include = FALSE))
+  drop <- .two_treatment_pars(
+    list(pars = c("log_lik_agd", "mu_index", NA), include = FALSE), "binomial"
+  )
+  expect_identical(drop$pars, "log_lik_agd")
+})
+
 test_that("a pars selection is applied to the stored names", {
   stored <- c("beta_tilde[1]", "mu_index", "mu_comparator", "beta[1]",
               "p_index_index", "p_comparator_index", "lor_index", "lp__")

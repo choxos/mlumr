@@ -69,15 +69,16 @@ parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 root <- normalizePath(file.path(parity_dir, "..", ".."), mustWork = TRUE)
 stan_dir <- file.path(root, "inst", "stan")
 
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# The marker of an earlier run must not stand next to this run's results, nor
+# outlive a run that stops before it has any.
+unlink(file.path(out, "SUCCESS.txt"))
 if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
 if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
 if (is.null(exe_dir)) {
   exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "layout-gate",
                        paste0("cmdstan-", cmdstanr::cmdstan_version()))
 }
-dir.create(out, recursive = TRUE, showWarnings = FALSE)
-# The marker of an earlier run must not stand next to this run's results.
-unlink(file.path(out, "SUCCESS.txt"))
 source(file.path(parity_dir, "reuse-cmdstan.R"))
 source(file.path(parity_dir, "layout-reference.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
@@ -86,6 +87,15 @@ if (!file.exists(cases_file)) stop("Missing cases file: ", cases_file)
 cases <- readRDS(cases_file)
 if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
 if (!length(cases)) stop("No cases selected.")
+# A run of everything must hold every family: a cases file without one would
+# otherwise pass with that family's program never compared.
+if (is.null(only)) {
+  absent <- setdiff(names(families),
+                    vapply(cases, function(c) c$family, character(1)))
+  if (length(absent)) {
+    stop("The cases file has no case for: ", paste(absent, collapse = ", "))
+  }
+}
 
 # ---- comparison rule ---------------------------------------------------------
 
@@ -284,14 +294,20 @@ mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
   model(paste("mutant", fam$program, name), stan_dir, dir, file)
 }
 # `reject` names, for each case the mutant must fail, the comparison that
-# must fail there.
+# must fail there. Under --only a control runs on the cases the pattern kept,
+# and not at all when it kept none of them.
 mutate <- function(family, name, pattern, replacement, reject,
                    occurrence = NULL) {
-  if (!any(vapply(cases, function(c) c$family == family, logical(1)))) return()
+  absent <- !paste0(family, "_", names(reject)) %in% names(cases)
+  if (any(absent) && is.null(only)) {
+    stop("Mutation case missing: ",
+         paste0(family, "_", names(reject)[absent], collapse = ", "))
+  }
+  reject <- reject[!absent]
+  if (!length(reject)) return(invisible())
   mod <- mutant(families[[family]], name, pattern, replacement, occurrence)
   for (id in names(reject)) {
     case_id <- paste0(family, "_", id)
-    if (is.null(cases[[case_id]])) stop("Mutation case missing: ", case_id)
     keep <- length(records)
     ok <- compare(cases[[case_id]], mod)
     records <<- records[seq_len(keep)]
@@ -487,6 +503,10 @@ for (f in unique(parity$family)) {
 summary_lines <- c(summary_lines, sprintf(
   "%d cases, %d comparisons, %d failures", length(cases), nrow(parity),
   nrow(failed)))
+if (do_mutations && is.null(mutation_table)) {
+  summary_lines <- c(summary_lines,
+                     "no mutation control applies to the selected cases")
+}
 cat("\n", paste(summary_lines, collapse = "\n"), "\n", sep = "")
 if (nrow(failed) || (!is.null(mutation_table) && !all(mutation_table$rejected))) {
   print(utils::head(failed, 20L))

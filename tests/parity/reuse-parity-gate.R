@@ -87,6 +87,10 @@ production_dir <- file.path(root, "inst", "stan")
 candidate_dir <- production_dir
 candidate_file <- function(stem) paste0(stem, ".stan")
 
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+# The marker of an earlier run must not stand next to this run's results, nor
+# outlive a run that stops before it has any.
+unlink(file.path(out, "SUCCESS.txt"))
 if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
 if (!nzchar(Sys.which("git"))) stop("git is required for source hashes.")
 cmdstan_version <- cmdstanr::cmdstan_version()
@@ -94,9 +98,6 @@ if (is.null(exe_dir)) {
   exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "reuse-gate",
                        paste0("cmdstan-", cmdstan_version))
 }
-dir.create(out, recursive = TRUE, showWarnings = FALSE)
-# The marker of an earlier run must not stand next to this run's results.
-unlink(file.path(out, "SUCCESS.txt"))
 if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
 
 stems <- c("mlumr_survival_spfa", "mlumr_survival_relaxed",

@@ -46,6 +46,26 @@
   ), detail, evidence), call. = FALSE)
 }
 
+#' A name for one run's CmdStan output files that no other run shares
+#'
+#' cmdstanr draws the random part of its default file names from R's random
+#' number generator, so two fits of one program started in the same minute
+#' from the same generator state, as after `set.seed()`, get the same files.
+#' The later fit then overwrites the earlier one's draws, and cmdstanr deletes
+#' the files of both when either fit object is garbage collected. The SPFA
+#' and the relaxed model of a family are one program, so fitting both
+#' after the same `set.seed()` is such a pair.
+#'
+#' `tempfile()` does not read or advance R's generator, and the process ID
+#' keeps forked workers, which share a temporary directory, apart.
+#'
+#' @param model_name The Stan program's name.
+#' @return A string.
+#' @noRd
+.cmdstan_output_basename <- function(model_name) {
+  paste(model_name, Sys.getpid(), basename(tempfile("")), sep = "-")
+}
+
 #' Fit a Stan model using cmdstanr
 #' @noRd
 fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
@@ -83,6 +103,9 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
   sample_formals <- names(formals(mod$sample))
   for (nm in intersect(c("show_messages", "show_exceptions"), sample_formals)) {
     if (!nm %in% names(dots)) dots[[nm]] <- isTRUE(verbose)
+  }
+  if ("output_basename" %in% setdiff(sample_formals, names(dots))) {
+    dots$output_basename <- .cmdstan_output_basename(model_name)
   }
 
   sample_args <- c(

@@ -636,7 +636,8 @@ mlumr <- function(data,
   # has no such arguments and refuses them itself.
   dots <- list(...)
   selection <- NULL
-  if (general_layout && engine == "rstan" && !is.null(dots$pars)) {
+  if (general_layout && engine == "rstan" &&
+      .is_pars_selection(dots$pars, dots$include)) {
     selection <- list(pars = dots$pars, include = !isFALSE(dots$include))
     dots <- .two_treatment_pars(dots, family)
   }
@@ -1283,6 +1284,15 @@ mlumr <- function(data,
   x
 }
 
+# Whether rstan would apply `pars` as a selection. Keeping variables, it reads
+# an empty vector or one with a missing value, such as its default `NA`, as
+# every variable. Leaving variables out, it ignores missing values next to
+# names, and a lone `NA` leaves out everything, which needs no translation.
+.is_pars_selection <- function(pars, include = TRUE) {
+  if (isFALSE(include)) return(any(!is.na(pars)))
+  length(pars) > 0L && !anyNA(pars)
+}
+
 #' rstan's `pars` and `include`, in the program's variable names
 #'
 #' To keep variables, the sampler stores every program variable that holds
@@ -1294,7 +1304,7 @@ mlumr <- function(data,
 .two_treatment_pars <- function(dots, family) {
   native <- .two_treatment_native(dots$pars, family)
   if (isFALSE(dots$include)) {
-    whole <- dots$pars[native == dots$pars]
+    whole <- dots$pars[which(native == dots$pars)]
     if (length(whole)) {
       dots$pars <- whole
     } else {

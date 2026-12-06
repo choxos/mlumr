@@ -10,13 +10,15 @@ compile_model <- function(stan_file, include_path, dir) {
   hpp <- file.path(dir, paste0(stem, ".hpp"))
   key_file <- file.path(dir, paste0(stem, ".md5"))
   # The executable is reused only when it was built from these sources, by
-  # content: an include edit changes the model as surely as a model edit, and
-  # a cache directory may be shared by checkouts whose sources differ. The
-  # key is written last, after the generated C++ is saved, so a build that
-  # was interrupted is never reused.
+  # content, and by this CmdStan: an include edit changes the model as surely
+  # as a model edit, and a cache directory may be shared by checkouts whose
+  # sources differ or outlive a CmdStan upgrade. The key is written last,
+  # after the generated C++ is saved, so a build that was interrupted is
+  # never reused.
   sources <- c(stan_file, list.files(file.path(include_path, "include"),
                                      pattern = "[.]stan$", full.names = TRUE))
-  key <- unname(tools::md5sum(sources))
+  key <- c(unname(tools::md5sum(sources)),
+           paste("cmdstan", cmdstanr::cmdstan_version()))
   reuse <- file.exists(exe) && file.exists(hpp) && file.exists(key_file) &&
     identical(readLines(key_file), key)
   if (!reuse) unlink(key_file)

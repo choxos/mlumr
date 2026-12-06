@@ -100,6 +100,11 @@ for (f in names(sampled)) {
       mine <- if (length(dim(mine)) == 3L) mine[i, , ] else mine[i, ]
       worst_estimand <- max(worst_estimand, abs(want[[name]] - mine))
     }
+    # One vector per slope contrast.
+    for (e in seq_along(want$delta_beta)) {
+      mine <- array(got$delta_beta, dim(got$delta_beta))[i, e, ]
+      worst_estimand <- max(worst_estimand, abs(want$delta_beta[[e]] - mine))
+    }
   }
   stopifnot(all(is.finite(got$log_lik_ipd)), all(is.finite(got$log_lik_agd)),
             is.finite(worst_estimand), worst_estimand <= 1e-8)

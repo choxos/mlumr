@@ -159,4 +159,7 @@ Rscript tests/parity/layout-rstan-check.R /tmp/layout/cases.rds
 ```
 
 `--only PATTERN` keeps the cases whose name matches, for example
-`--only '^normal_'` for one family.
+`--only '^normal_'` for one family. A mutation control then runs on the
+cases the pattern kept, and not at all when it kept none of them. A run
+without `--only` must hold a case of every family and every case a control
+names.

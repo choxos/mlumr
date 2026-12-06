@@ -20,6 +20,15 @@
   two treatments needs. A two-treatment fit runs the sampling statements of
   0.2.2 and gives the same draws under one seed.
 
+* Fix: Under the cmdstanr engine, two fits of one Stan program started in the
+  same minute from the same state of R's random number generator, as after
+  `set.seed()`, no longer share their CmdStan output files. cmdstanr draws
+  the random part of its default file names from that generator, so the
+  later fit overwrote the files `fit$stanfit` of the earlier one reads, and
+  removing either fit deleted the files of both, after which reading them
+  failed with "File does not exist". Each run now has its own file names;
+  pass `output_basename` to choose them.
+
 # mlumr 0.2.2
 
 * Feature: Survival models can aggregate tied comparator pseudo-individuals.
