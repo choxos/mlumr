@@ -596,6 +596,10 @@ mlumr <- function(data,
     get_family_config(family)$stan_prefix
   }
   model_name <- paste0(stan_prefix, "_", model)
+  # Under the general layout one Stan program fits both models.
+  general_layout <- family != "survival" &&
+    isTRUE(get_family_config(family)$general_layout)
+  stan_program <- if (general_layout) stan_prefix else model_name
 
   .mlumr_log_fit_start(model_name, family, link_info$link, stan_data,
                        engine, seed_info, verbose)
@@ -628,7 +632,7 @@ mlumr <- function(data,
   # Fit model
   result <- .mlumr_fit_backend(
     engine = engine,
-    model_name = model_name,
+    model_name = stan_program,
     stan_data = sampler_data,
     chains = chains,
     iter = iter,
@@ -645,6 +649,21 @@ mlumr <- function(data,
   draws <- result$draws
   chain_ids <- result$chain_ids
   summary_df <- result$summary_df
+  if (general_layout) {
+    # The program indexes its output by intercept, slope group and
+    # population; a two-treatment fit is stored under the index/comparator
+    # names, in the order it has always had. The native fit keeps the
+    # program's own names.
+    names(draws) <- .two_treatment_names(names(draws), family, model)
+    draws <- draws[, .two_treatment_order(names(draws), family), drop = FALSE]
+    summary_df$variable <- .two_treatment_names(summary_df$variable, family,
+                                                model)
+    named_rows <- !identical(rownames(summary_df),
+                             as.character(seq_len(nrow(summary_df))))
+    summary_df <- summary_df[.two_treatment_order(summary_df$variable, family),
+                             , drop = FALSE]
+    rownames(summary_df) <- if (named_rows) summary_df$variable else NULL
+  }
   n_divergent <- result$n_divergent
   n_max_td <- result$n_max_td
 
@@ -884,6 +903,9 @@ mlumr <- function(data,
   .check_grid_nodes_kept(data$integration_points, stan_data$X_int,
                          covariates = data$covariates)
   stan_data <- .mlumr_qr_design(stan_data, model = model, qr = qr)
+  if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
+    stan_data <- .mlumr_general_layout(stan_data, model = model)
+  }
 
   list(stan_data = stan_data,
        beta_fields = beta_fields,
@@ -1120,6 +1142,133 @@ mlumr <- function(data,
   stan_data$Xq_int <- xq_int
   stan_data$R_inv <- r_inv
   stan_data
+}
+
+#' Coefficient layout of a two-treatment fit, as the Stan program reads it
+#'
+#' A program with `general_layout` takes any number of intercepts and slope
+#' groups, and reports its generated quantities by intercept and population.
+#' This writes the two-treatment case in those terms, next to the fields
+#' `.mlumr_qr_design()` built: intercept 1 is the index treatment's and every
+#' patient has it, intercept 2 is the comparator's and every AgD row has it;
+#' SPFA has one slope group and the relaxed model one per treatment;
+#' population 1 is the patients and population 2 the AgD rows; the two
+#' reported effects are index against comparator in each population, and the
+#' relaxed model reports the index slopes minus the comparator slopes.
+#'
+#' Length-one fields carry a dimension, because rstan reads a bare length-one
+#' vector as a scalar and refuses it for a declared array.
+#' @noRd
+.mlumr_general_layout <- function(stan_data, model = "spfa") {
+  relaxed <- identical(model, "relaxed")
+  n_cov <- stan_data$n_cov
+  n_slope <- if (relaxed) 2L else 1L
+  slope_field <- function(suffix) {
+    index <- stan_data[[paste0("prior_beta_", suffix)]]
+    if (relaxed) list(index, stan_data[[paste0("prior_beta_comparator_", suffix)]])
+    else list(index)
+  }
+  by_group <- function(suffix) {
+    matrix(unlist(slope_field(suffix)), nrow = n_slope, ncol = n_cov,
+           byrow = TRUE)
+  }
+  n_ipd <- stan_data$n_ipd
+  n_agd_rows <- stan_data$n_agd_rows
+  c(stan_data, list(
+    n_mu = 2L,
+    n_slope = n_slope,
+    slope_of_mu = if (relaxed) 1:2 else c(1L, 1L),
+    mu_ipd = as.array(rep(1L, n_ipd)),
+    mu_agd = as.array(rep(2L, n_agd_rows)),
+    prior_slope_mean = by_group("mean"),
+    prior_slope_sd = by_group("sd"),
+    prior_slope_dist = as.array(as.integer(unlist(slope_field("dist")))),
+    prior_slope_df = as.array(as.numeric(unlist(slope_field("df")))),
+    n_pop = 2L,
+    pop_ipd = as.array(rep(1L, n_ipd)),
+    pop_agd = as.array(rep(2L, n_agd_rows)),
+    n_effect = 2L,
+    effect_mu = c(1L, 1L),
+    effect_ref = c(2L, 2L),
+    effect_pop = 1:2,
+    n_delta = as.integer(relaxed),
+    delta_slope = as.array(if (relaxed) 1L else integer(0)),
+    delta_ref = as.array(if (relaxed) 2L else integer(0))
+  ))
+}
+
+#' Index/comparator names for the output of a general-layout program
+#'
+#' Maps the program's variable names (`mu[1]`, `beta[2,1]`, `p_pop[1,2]`,
+#' `lor[2]`, ...) to the names a two-treatment fit has always stored
+#' (`mu_index`, `beta_comparator[1]`, `p_index_comparator`,
+#' `lor_comparator`, `delta_beta[1]`, ...). Names it does not know are
+#' returned unchanged.
+#' @noRd
+.two_treatment_names <- function(x, family, model) {
+  arm <- c("index", "comparator")
+  swap <- function(x, pattern, make) {
+    hit <- regmatches(x, regexec(pattern, x))
+    found <- lengths(hit) > 0L
+    x[found] <- vapply(hit[found], make, character(1))
+    x
+  }
+  x <- swap(x, "^mu\\[([12])\\]$",
+            function(m) paste0("mu_", arm[as.integer(m[2])]))
+  x <- if (identical(model, "relaxed")) {
+    swap(x, "^beta\\[([12]),([0-9]+)\\]$",
+         function(m) sprintf("beta_%s[%s]", arm[as.integer(m[2])], m[3]))
+  } else {
+    swap(x, "^beta\\[1,([0-9]+)\\]$", function(m) sprintf("beta[%s]", m[2]))
+  }
+  x <- swap(x, "^delta_beta\\[1,([0-9]+)\\]$",
+            function(m) sprintf("delta_beta[%s]", m[2]))
+  # Estimand [intercept, population] becomes <stem>_<treatment>_<population>.
+  cfg <- get_family_config(family)
+  stems <- c(p_pop = cfg$predict_prefix, log_p_pop = "log_p",
+             log_q_pop = "log_q")
+  for (stem in names(stems)) {
+    x <- swap(x, sprintf("^%s\\[([12]),([12])\\]$", stem), function(m) {
+      paste(stems[[stem]], arm[as.integer(m[2])], arm[as.integer(m[3])],
+            sep = "_")
+    })
+  }
+  for (effect in cfg$effect_measures) {
+    x <- swap(x, sprintf("^%s\\[([12])\\]$", effect),
+              function(m) paste0(effect, "_", arm[as.integer(m[2])]))
+  }
+  x
+}
+
+#' Stored order of a two-treatment fit's variables
+#'
+#' The program reports its output grouped by kind (all intercepts, all slope
+#' groups, each estimand as a matrix), while a two-treatment fit has always
+#' listed the index slopes before the comparator slopes, the effects before
+#' the predictions, and each log probability next to the log of its
+#' complement. Returns the permutation that restores that order. Names it
+#' does not know, such as `lp__` (last under rstan, first under CmdStan),
+#' keep their positions.
+#' @noRd
+.two_treatment_order <- function(x, family) {
+  cfg <- get_family_config(family)
+  # <treatment>_<population>, index population first.
+  cell <- c("index_index", "comparator_index", "index_comparator",
+            "comparator_comparator")
+  known <- c(
+    "beta_tilde", "allbeta", "mu_index", "mu_comparator", "beta",
+    "beta_index", "beta_comparator", "eta_ipd",
+    paste0(rep(cfg$effect_measures, each = 2L), c("_index", "_comparator")),
+    paste0(cfg$predict_prefix, "_", cell),
+    paste0(c("log_p_", "log_q_"), rep(cell, each = 2L)),
+    "delta_beta", "log_lik_ipd", "log_lik_agd"
+  )
+  rank <- match(sub("\\[.*$", "", x), known)
+  perm <- seq_along(x)
+  slots <- which(!is.na(rank))
+  # order() is stable, so the elements of a vector keep their sequence.
+  perm[slots] <- slots[order(rank[slots])]
+  perm
 }
 
 #' Rank of the AgD comparator covariate design

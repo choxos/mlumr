@@ -8,6 +8,10 @@
 #' \describe{
 #'   \item{`stan_prefix`}{Prefix for the Stan model name (the full name
 #'     is `<stan_prefix>_{spfa,relaxed}`).}
+#'   \item{`general_layout`}{`TRUE` when one Stan program, named
+#'     `<stan_prefix>`, fits both models through the coefficient layout of
+#'     `.mlumr_general_layout()`: any number of intercepts and slope groups,
+#'     with the generated quantities indexed by intercept and population.}
 #'   \item{`predict_prefix`}{Column prefix for generated-quantity variables
 #'     in [predict.mlumr_fit()] (e.g. `"p"`, `"y"`, `"rate"`).}
 #'   \item{`link_default`}{The default link when the user passes
@@ -30,6 +34,7 @@
 family_config <- list(
   binomial = list(
     stan_prefix          = "mlumr_binary",
+    general_layout       = TRUE,
     predict_prefix       = "p",
     link_default         = "logit",
     links                = c("logit", "probit", "cloglog"),

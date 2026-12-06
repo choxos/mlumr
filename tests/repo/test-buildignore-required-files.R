@@ -53,7 +53,7 @@ test_that("the built source tarball contains what the package promises", {
   must_ship <- c(
     "DESCRIPTION", "NAMESPACE", "NEWS.md",
     "R/predict.R", "R/survival.R",
-    "inst/stan/mlumr_binary_spfa.stan",
+    "inst/stan/mlumr_binary.stan",
     "data/psoriasis_ipd.rda",
     "vignettes/binary-outcomes.html",
     "vignettes/binary-outcomes.html.asis"

@@ -230,6 +230,24 @@ jobs:
           "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
           --mutations --exe-dir "${{ runner.temp }}/parity/exe"
 
+      # The binary program against the 0.2.2 programs, frozen in
+      # tests/parity, on the data a two-treatment call sends, and against the
+      # model written in R on layouts with three or more treatments and study
+      # intercepts, plus mutation controls. Two processes, as above.
+      - name: Build the binary parity fixtures
+        run: Rscript tests/parity/build-binary-cases.R "${{ runner.temp }}/binary/cases.rds"
+
+      - name: Binary parity gate
+        run: >-
+          Rscript tests/parity/binary-parity-gate.R
+          "${{ runner.temp }}/binary/cases.rds" "${{ runner.temp }}/binary/out"
+          --mutations --exe-dir "${{ runner.temp }}/binary/exe"
+
+      # The same fixtures through the program as the package compiles it for
+      # rstan, the default engine, which the CmdStan gate above never loads.
+      - name: Binary program through rstan
+        run: Rscript tests/parity/binary-rstan-check.R "${{ runner.temp }}/binary/cases.rds"
+
       # Nothing else samples through rstan, so fit the models most likely to
       # break with it: parametric SPFA, flexible baseline and relaxed.
       - name: rstan survival sampling smoke test

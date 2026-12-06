@@ -51,7 +51,7 @@ jobs:
 
       - name: Test coverage
         run: |
-          # R code only. covr's default flags compile the ten Stan models
+          # R code only. covr's default flags compile the Stan models
           # with -O0 --coverage, which makes every sampling test many times
           # slower and reports on generated C++.
           options(
