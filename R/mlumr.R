@@ -252,7 +252,8 @@
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
 #' row per stratum, are what can separate it from the comparator intercept;
-#' a single aggregate summary constrains one combination of them. Use
+#' a single aggregate summary constrains one combination of them through
+#' its mean, and a negative binomial row's size can constrain another. Use
 #' [check_identification()] before fitting and [prior_sensitivity()] after;
 #' the subgroup-identification vignette works through the geometry.
 #'
@@ -499,6 +500,8 @@ mlumr <- function(data,
                  !is.null(prior_smooth)) {
       warning("`prior_aux` / `prior_aux2` / `prior_smooth` are ignored for ",
               "non-survival families.", call. = FALSE)
+      # Ignored, so nothing downstream may read or validate them.
+      prior_aux <- prior_aux2 <- prior_smooth <- NULL
     }
   }
 

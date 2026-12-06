@@ -53,8 +53,9 @@ the outcome of the binomial separation check: \code{status} is
 \code{"not_separated"} when the exact check ran and found none, \code{"unknown"}
 when only the fitted-value screen ran (it cannot see quasi-complete
 separation), and \code{"not_applicable"} for other outcome models. A
-separated fit, and a count fit with no events, are refused rather than
-returned.
+separated fit, a count fit with no events, and a count fit whose
+finite maximum the exact check could not confirm are refused rather
+than returned.
 }
 \description{
 Perform an unanchored simulated treatment comparison (STC) with marginal
@@ -88,7 +89,8 @@ the rows sharing one comparator baseline rate. \code{phi} and that spread are
 used as if known, so the intervals are somewhat narrow in a small index
 study. Where the patients' counts are no more variable than a Poisson
 model allows, the estimate of \code{1 / phi} is zero and the result is the
-Poisson one. The result holds \code{phi}.
+Poisson one. Where no maximum of the likelihood over the dispersion is
+found, the fit is refused. The result holds \code{phi}.
 
 Scale note: \verb{$estimate} (and the binomial \verb{$log_rr}) is on the link / log
 scale, where the null is 0. To compare against the natural-scale risk ratio

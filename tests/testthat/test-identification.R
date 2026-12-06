@@ -247,3 +247,36 @@ test_that("declared means that the integration grid does not reproduce are caugh
                  "do not reproduce the declared")
   expect_equal(as.numeric(got), c(0, 0))
 })
+
+test_that("the row-count verdict for negative binomial data is about the means", {
+  set.seed(2026)
+  count_data <- function(family) {
+    ipd <- data.frame(trt = "A", x1 = stats::rbinom(100, 1, 0.5),
+                      E = stats::runif(100, 0.5, 2))
+    ipd$y <- stats::rpois(100, ipd$E)
+    agd <- data.frame(trt = "B", n = 100L, r = 120L, E = 110, x1_mean = 0.3)
+    agd_args <- list(agd, "trt", family = family, outcome_r = "r",
+                     outcome_E = "E", cov_means = "x1_mean")
+    if (family == "negbinomial") agd_args$outcome_n <- "n"
+    add_integration(
+      combine_data(set_ipd(ipd, "trt", "y", "x1", family = family,
+                           exposure = "E"),
+                   do.call(set_agd, agd_args)),
+      n_int = 32L, x1 = distr(qbern, prob = x1_mean), verbose = FALSE
+    )
+  }
+  verdict <- function(family) {
+    paste(utils::capture.output(res <- check_identification(count_data(family))),
+          collapse = " ")
+  }
+  # A row's size also depends on the comparator coefficients.
+  expect_match(verdict("negbinomial"),
+               "through their means alone \\(a negative binomial row's size")
+  # The other families keep their message.
+  expect_match(verdict("poisson"), paste(
+    "WEAK: 1 distinct aggregate row\\(s\\) cannot separate the 2 comparator",
+    "parameters; supply jointly defined subgroup rows or use model =",
+    "\"spfa\"\\. Confirm"
+  ))
+  expect_false(grepl("negative binomial", verdict("poisson")))
+})

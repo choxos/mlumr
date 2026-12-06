@@ -56,8 +56,9 @@
 #' exposures `e`. `phi` is used as if known, so the intervals are somewhat
 #' narrow in a small index study. Where the patients' counts are no more
 #' variable than a Poisson model allows, the estimate of `1 / phi` is zero
-#' and the result is the Poisson one. With no events in the index IPD the
-#' dispersion cannot be estimated: `phi` is `NA`, a warning says so, and the
+#' and the result is the Poisson one. With no events in the index IPD, or
+#' where no maximum of the likelihood over the dispersion is found, the
+#' dispersion is not estimated: `phi` is `NA`, a warning says so, and the
 #' standard errors are the Poisson ones. The result holds `phi`; each limit
 #' of an arm interval is the wider of the exact Poisson limit and the Wald
 #' limit on the log scale, since the exact Poisson interval does not allow
@@ -248,7 +249,7 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
               if (all(ipd$.outcome == 0)) {
                 "it has no events"
               } else {
-                "its intercept-only fit did not converge"
+                count_fit$reason %||% "its intercept-only fit did not converge"
               },
               "), so the standard errors and intervals are the Poisson ",
               "ones, which are too narrow for overdispersed counts.",

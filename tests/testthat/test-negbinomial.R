@@ -141,6 +141,17 @@ test_that("prior_aux is the dispersion prior of a negative binomial fit", {
   expect_identical(default_prior_dispersion()$sd, 1)
 })
 
+test_that("a prior_aux that a Poisson fit ignores does not stop it", {
+  for (aux in list("tight", prior_normal(0, 1))) {
+    expect_warning(cap <- nb_capture(nb_data("poisson"), prior_aux = aux),
+                   "ignored for non-survival families")
+    expect_s3_class(cap, "captured_stan_data")
+    # The program reads no dispersion prior when the switch is off.
+    expect_identical(cap$stan_data$prior_aux_scale,
+                     default_prior_dispersion()$sd)
+  }
+})
+
 test_that("the dispersion and the size are stored as scalars, in place", {
   program <- c("lp__", "beta_tilde[1]", "beta_tilde[2]", "beta_tilde[3]",
                "inv_sqrt_phi[1]", "allbeta[1]", "mu[1]", "mu[2]", "beta[1,1]",
@@ -284,6 +295,7 @@ test_that("stc() fits the negative binomial outcome model", {
 })
 
 test_that("counts no more variable than Poisson give the Poisson benchmarks", {
+  skip_if_not_installed("MASS")
   dat <- count_pair(events = underdispersed, n = 200L, rows = 2L)
   for (benchmark in list(naive, stc)) {
     nb <- benchmark(dat$negbinomial)
@@ -325,8 +337,9 @@ test_that("the dispersion is the maximum over the whole profile", {
   expect_lt(sum((d$y - stats::fitted(poisson_fit))^2 - d$y), 0)
   fit <- .fit_count_glm(y ~ x + offset(log(E)), d, "negbinomial")
   expect_identical(fit$dispersion, "estimated")
-  loglik <- function(size, mu) sum(stats::dnbinom(d$y, size = size, mu = mu,
-                                                  log = TRUE))
+  loglik <- function(size, mu) {
+    sum(stats::dnbinom(d$y, size = size, mu = mu, log = TRUE))
+  }
   best <- loglik(1 / fit$inv_phi, stats::fitted(fit$fit))
   expect_gt(best, sum(stats::dpois(d$y, stats::fitted(poisson_fit),
                                    log = TRUE)) + 1)
@@ -339,13 +352,121 @@ test_that("the dispersion is the maximum over the whole profile", {
   }
 })
 
+test_that("a dispersion below the first grid point is found", {
+  skip_if_not_installed("MASS")
+  # Counts near 1e8 with variance near 4e8, so 1 / phi near 3e-8: a size so
+  # large that the first point of the grid is not yet the Poisson model.
+  d <- data.frame(y = rep(c(99980000, 100020000), 2), x = rep(0:1, each = 2),
+                  E = 1)
+  formula <- y ~ x + offset(log(E))
+  fit <- .fit_count_glm(formula, d, "negbinomial")
+  expect_identical(fit$dispersion, "estimated")
+  loglik <- function(size, mu) {
+    sum(stats::dnbinom(d$y, size = size, mu = mu, log = TRUE))
+  }
+  best <- loglik(1 / fit$inv_phi, stats::fitted(fit$fit))
+  poisson_fit <- stats::glm(formula, family = stats::poisson(), data = d)
+  expect_gt(best, sum(stats::dpois(d$y, stats::fitted(poisson_fit),
+                                   log = TRUE)) + 1)
+  for (factor in c(0.5, 0.9, 1.1, 2)) {
+    size <- factor / fit$inv_phi
+    other <- stats::glm(formula, data = d,
+                        family = MASS::negative.binomial(size))
+    expect_lt(loglik(size, stats::fitted(other)), best + 1e-8)
+  }
+})
+
+test_that("the dispersion search goes past the top of its grid", {
+  skip_if_not_installed("MASS")
+  # One patient has every event. The fitted mean is 1 at every dispersion,
+  # and the likelihood peaks near 1 / phi = 1.2e5.
+  d <- data.frame(y = c(10000, rep(0, 9999)), E = 1)
+  formula <- y ~ 1 + offset(log(E))
+  fit <- .fit_count_glm(formula, d, "negbinomial")
+  expect_identical(fit$dispersion, "estimated")
+  peak <- stats::optimize(
+    function(v) sum(stats::dnbinom(d$y, size = exp(-v), mu = 1, log = TRUE)),
+    log(c(1e4, 1e7)), maximum = TRUE, tol = 1e-10
+  )$maximum
+  expect_equal(fit$inv_phi, exp(peak), tolerance = 1e-4)
+  # A search that has to stop below the peak says so rather than returning
+  # its end as the maximum.
+  poisson_fit <- stats::glm(formula, family = stats::poisson(), data = d)
+  cut <- .nb_dispersion_profile(formula, d, poisson_fit,
+                                limit = c(1e-16, 1e5))
+  expect_identical(cut$inv_phi, NA_real_)
+  expect_match(cut$reason, "still rises at 1 / phi = 1e\\+05")
+  # So does one whose fits fail from 1 / phi = 1e5 on.
+  local_mocked_bindings(
+    glm = function(formula, family, ...) {
+      theta <- environment(family$variance)$.Theta
+      if (!is.null(theta) && 1 / theta > 0.99e5) stop("no fit")
+      stats::glm(formula, family = family, ...)
+    }
+  )
+  stopped <- .nb_dispersion_profile(formula, d, poisson_fit)
+  expect_identical(stopped$inv_phi, NA_real_)
+  expect_match(stopped$reason, "where the fits stop")
+})
+
+test_that("the largest exposure and the largest rate can sit in different rows", {
+  skip_if_not_installed("MASS")
+  # The comparator's first row has `scale` times the exposure, and its second
+  # row lies `x_far` IPD SDs out, where the rate is about exp(0.3 * x_far)
+  # times as high.
+  build <- function(scale, x_far) {
+    set.seed(2026)
+    ipd <- data.frame(trt = "A", x = stats::rnorm(200),
+                      pyears = stats::runif(200, 0.5, 2))
+    ipd$events <- stats::rnbinom(200, size = 1.5,
+                                 mu = ipd$pyears * exp(0.4 + 0.3 * ipd$x))
+    agd <- data.frame(trt = "B", n = c(180L, 120L), n_events = c(260L, 150L),
+                      pyears = c(200 * scale, 130), x_mean = c(0, x_far),
+                      x_sd = 1)
+    add_integration(
+      combine_data(
+        set_ipd(ipd, "trt", "events", "x", family = "negbinomial",
+                exposure = "pyears"),
+        set_agd(agd, "trt", family = "negbinomial", outcome_n = "n",
+                outcome_r = "n_events", outcome_E = "pyears",
+                cov_means = "x_mean", cov_sds = "x_sd")
+      ),
+      n_int = 32L, x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
+    )
+  }
+  log_sum_exp <- function(v) max(v) + log(sum(exp(v - max(v))))
+  # An ordinary data set, and one where the rows' exposures differ by 1e180
+  # and their rates by more, the other way.
+  for (setting in list(c(1, 1), c(1e180, 2000))) {
+    dat <- build(setting[1], setting[2])
+    res <- stc(dat)
+    expect_true(is.finite(res$se))
+    # The variance of the comparator total, on the log scale throughout.
+    agd <- dat$agd$data
+    b <- stats::coef(res$glm_fit)
+    X <- dat$integration_points
+    log_m1 <- log_m2 <- numeric(nrow(agd))
+    for (k in seq_len(nrow(agd))) {
+      eta <- b[[1]] + as.numeric(X[k, , 1]) * b[[2]]
+      log_m1[k] <- log(agd$.E[k]) + log_sum_exp(eta) - log(length(eta))
+      log_m2[k] <- 2 * log(agd$.E[k]) + log_sum_exp(2 * eta) -
+        log(length(eta)) - log(agd$.n[k])
+    }
+    extra <- exp(log_sum_exp(log_m2) - 2 * log_sum_exp(log_m1)) / res$phi
+    expect_equal(res$rate_comparator_se,
+                 res$rate_comparator * sqrt(1 / sum(agd$.r) + extra))
+  }
+})
+
+# Counts with no events where x1 is 1: the slope runs to minus infinity, and
+# the fit stops at a finite number with a standard error in the thousands.
+empty_stratum <- function(ipd) {
+  ifelse(ipd$x1 == 1, 0L, rep(c(0L, 0L, 4L, 2L), length.out = nrow(ipd)))
+}
+
 test_that("a covariate stratum without events is refused", {
   skip_if_not_installed("detectseparation")
-  # The slope runs to minus infinity; the fit stops at a finite number with
-  # a standard error in the thousands.
-  empty_stratum <- function(ipd) {
-    ifelse(ipd$x1 == 1, 0L, rep(c(0L, 0L, 4L, 2L), length.out = nrow(ipd)))
-  }
+  skip_if_not_installed("MASS")
   dat <- count_pair(events = empty_stratum, n = 200L, rows = 2L)
   for (family in names(dat)) {
     expect_error(stc(dat[[family]]),
@@ -386,6 +507,58 @@ test_that("stc() refuses a negative binomial model with no events", {
   expect_identical(crude$phi, NA_real_)
   expect_identical(crude$se, suppressWarnings(naive(dat$poisson))$se)
   expect_output(print(crude), "Dispersion: not estimated")
+})
+
+test_that("a count model whose finite maximum cannot be checked is refused", {
+  skip_if_not_installed("MASS")
+  # As on a machine without detectseparation.
+  local_mocked_bindings(
+    .stc_separation_status = function(fit) {
+      list(status = "unknown",
+           reason = paste("the optional detectseparation package is not",
+                          "installed, so the linear program was not run"))
+    }
+  )
+  dat <- count_pair(events = empty_stratum, n = 200L, rows = 2L)
+  for (family in names(dat)) {
+    expect_error(stc(dat[[family]]), "detectseparation package is not")
+  }
+  # Where the rows with events span the design no check is needed.
+  dat <- count_pair(n = 200L, rows = 2L)
+  for (family in names(dat)) {
+    expect_no_warning(res <- stc(dat[[family]]))
+    expect_true(is.finite(res$se))
+  }
+})
+
+test_that("a check that failed with its package installed keeps its reason", {
+  skip_if_not_installed("MASS")
+  skip_if_not_installed("detectseparation")
+  local_mocked_bindings(
+    .stc_separation_status = function(fit) {
+      list(status = "unknown",
+           reason = "the linear program could not be run: solver failed")
+    }
+  )
+  dat <- count_pair(events = empty_stratum, n = 200L, rows = 2L)
+  err <- expect_error(stc(dat$negbinomial), "solver failed")
+  expect_false(grepl("Install", conditionMessage(err)))
+})
+
+test_that("a profile with no negative binomial fit is not the Poisson one", {
+  skip_if_not_installed("MASS")
+  dat <- count_pair(n = 200L, rows = 2L)$negbinomial
+  # Every fit at a fixed dispersion fails; the Poisson fit does not.
+  local_mocked_bindings(
+    glm = function(formula, family, ...) {
+      if (grepl("Negative Binomial", family$family)) stop("no fit")
+      stats::glm(formula, family = family, ...)
+    }
+  )
+  expect_warning(res <- naive(dat),
+                 "could not be estimated .*no negative binomial fit")
+  expect_identical(res$phi, NA_real_)
+  expect_error(stc(dat), "no negative binomial fit")
 })
 
 test_that("the benchmark standard errors match the spread of the estimates", {
@@ -492,7 +665,12 @@ test_that("mlumr fits the negative binomial model", {
   expect_identical(fit$family, "negbinomial")
   expect_identical(fit$model_name, "mlumr_poisson_spfa")
   expect_true(all(c("inv_sqrt_phi", "phi") %in% names(fit$draws)))
-  expect_equal(fit$draws$phi, fit$draws$inv_sqrt_phi^-2)
+  # cmdstanr reads the draws back from CSV files, which keep a limited number
+  # of significant digits, as few as six, so a draw and a value computed
+  # from other draws can differ by about 1e-6. A wrong formula misses by
+  # more than 1e-3.
+  draw_tol <- 1e-5
+  expect_equal(fit$draws$phi, fit$draws$inv_sqrt_phi^-2, tolerance = draw_tol)
   # The counts were drawn with phi = 1.5.
   expect_gt(stats::quantile(fit$draws$phi, 0.975), 1.5)
   expect_lt(stats::quantile(fit$draws$phi, 0.025), 1.5)
@@ -511,11 +689,12 @@ test_that("mlumr fits the negative binomial model", {
       stats::dnbinom(sd$r_agd[k], size = size, mu = sd$E_agd[k] * mean(rate),
                      log = TRUE)
     }, numeric(1))
-    expect_equal(d[[sprintf("log_lik_agd[%d]", k)]], want, tolerance = 1e-8)
+    expect_equal(d[[sprintf("log_lik_agd[%d]", k)]], want,
+                 tolerance = draw_tol)
   }
   want_ipd <- stats::dnbinom(sd$y_ipd[1], size = d$phi,
                              mu = exp(d[["log_lambda_ipd[1]"]]), log = TRUE)
-  expect_equal(d[["log_lik_ipd[1]"]], want_ipd, tolerance = 1e-8)
+  expect_equal(d[["log_lik_ipd[1]"]], want_ipd, tolerance = draw_tol)
 
   expect_output(print(fit), "Negative binomial")
   expect_output(print(fit), "inv_sqrt_phi")

@@ -96,8 +96,8 @@ its patients. That is the distribution of the sum when the patients of the
 row share a rate and close to it otherwise, and it is the Poisson total of
 \code{family = "poisson"} in the limit of large \code{phi}. Two things follow. The
 row's total exposure is taken to be divided equally among its patients;
-unequal follow-up makes the total more variable than the model allows, so
-the comparator is then estimated with too little uncertainty. And one
+unequal follow-up can make the total more variable than the model allows,
+and the comparator is then estimated with too little uncertainty. And one
 \code{phi} is shared by both studies: a single aggregate row cannot inform it,
 so the dispersion of the comparator arm is the one learned from the
 individual patient data.

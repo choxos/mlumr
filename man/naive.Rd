@@ -73,8 +73,9 @@ a log rate is then
 exposures \code{e}. \code{phi} is used as if known, so the intervals are somewhat
 narrow in a small index study. Where the patients' counts are no more
 variable than a Poisson model allows, the estimate of \code{1 / phi} is zero
-and the result is the Poisson one. With no events in the index IPD the
-dispersion cannot be estimated: \code{phi} is \code{NA}, a warning says so, and the
+and the result is the Poisson one. With no events in the index IPD, or
+where no maximum of the likelihood over the dispersion is found, the
+dispersion is not estimated: \code{phi} is \code{NA}, a warning says so, and the
 standard errors are the Poisson ones. The result holds \code{phi}; each limit
 of an arm interval is the wider of the exact Poisson limit and the Wald
 limit on the log scale, since the exact Poisson interval does not allow

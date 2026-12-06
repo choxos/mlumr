@@ -558,8 +558,8 @@ one total, which says almost nothing about $\phi$: the dispersion is learned
 from the index IPD and assumed to hold in the comparator study, so a comparator
 that is more dispersed than the index study has intervals that are too narrow.
 And the children behind an aggregate row are taken to have equal exposures,
-which holds here (one whole mouth each); with unequal exposures the total is
-more dispersed than the model says.
+which holds here (one whole mouth each); with unequal exposures the total can
+be more dispersed than the model says.
 
 `naive()` and `stc()` take the same data. They estimate $\phi$ from the index
 IPD (`naive()` with no covariates, `stc()` with its outcome model) and use it

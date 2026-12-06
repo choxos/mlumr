@@ -16,7 +16,8 @@ family default. A fitted object always uses its stored link.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
-repeat another's integration grid), \code{n_cov}, \code{n_rows_needed} (\code{K + 1}),
+repeat another's integration grid), \code{n_cov}, \code{n_rows_needed} (\code{K + 1},
+the rows the means need),
 \code{cond_inv}, \code{eff_dim}, \code{spread}, \code{singular_values}, \code{means} (the scaled,
 centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
 \code{"descriptive"}) and \code{flagged}.
@@ -24,9 +25,13 @@ centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
 \description{
 In the relaxed model the comparator coefficients \code{beta_comparator} are
 informed only by the aggregate rows. With \code{K} covariates there are \code{K + 1}
-comparator parameters, so at least \code{K + 1} distinct aggregate rows are
-needed, and under an identity link the rows must also differ in every
-covariate direction.
+comparator parameters, so the row means need at least \code{K + 1} distinct
+aggregate rows, and under an identity link the rows must also differ in
+every covariate direction. For \code{family = "negbinomial"} a row's size also
+depends on the comparator coefficients, through the ratio of the first two
+moments of the rate over the row's covariate distribution, so one row can
+inform more than one combination of them and the row-count verdict there
+describes the means alone.
 }
 \details{
 The subgroup mean profiles are centered, divided by the IPD covariate SDs
@@ -41,7 +46,8 @@ lacks. For a normal identity-link model the subgroup means are the
 aggregate design and the screen flags \code{cond_inv < 0.2} or \code{spread < 0.05},
 which are package heuristics. For other links the integrated response also
 depends on each row's covariate distribution, so the geometry is
-descriptive only and \code{flagged} is \code{NA} unless there are too few rows.
+descriptive only and \code{flagged} is \code{NA} unless there are too few rows
+for the means.
 Reconstructed survival curves are refused, since a curve is not one scalar
 summary per row. Neither measure sees subgroup sizes or outcome precision,
 so confirm any verdict with the coefficient posterior and

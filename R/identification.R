@@ -2,9 +2,13 @@
 #'
 #' In the relaxed model the comparator coefficients `beta_comparator` are
 #' informed only by the aggregate rows. With `K` covariates there are `K + 1`
-#' comparator parameters, so at least `K + 1` distinct aggregate rows are
-#' needed, and under an identity link the rows must also differ in every
-#' covariate direction.
+#' comparator parameters, so the row means need at least `K + 1` distinct
+#' aggregate rows, and under an identity link the rows must also differ in
+#' every covariate direction. For `family = "negbinomial"` a row's size also
+#' depends on the comparator coefficients, through the ratio of the first two
+#' moments of the rate over the row's covariate distribution, so one row can
+#' inform more than one combination of them and the row-count verdict there
+#' describes the means alone.
 #'
 #' The subgroup mean profiles are centered, divided by the IPD covariate SDs
 #' and decomposed. `cond_inv` is the ratio of the smallest to the largest
@@ -18,7 +22,8 @@
 #' aggregate design and the screen flags `cond_inv < 0.2` or `spread < 0.05`,
 #' which are package heuristics. For other links the integrated response also
 #' depends on each row's covariate distribution, so the geometry is
-#' descriptive only and `flagged` is `NA` unless there are too few rows.
+#' descriptive only and `flagged` is `NA` unless there are too few rows
+#' for the means.
 #' Reconstructed survival curves are refused, since a curve is not one scalar
 #' summary per row. Neither measure sees subgroup sizes or outcome precision,
 #' so confirm any verdict with the coefficient posterior and
@@ -31,7 +36,8 @@
 #'   family default. A fitted object always uses its stored link.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
-#'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`),
+#'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
+#'   the rows the means need),
 #'   `cond_inv`, `eff_dim`, `spread`, `singular_values`, `means` (the scaled,
 #'   centered subgroup mean matrix), `diagnostic_scope` (`"identity"` or
 #'   `"descriptive"`) and `flagged`.
@@ -95,7 +101,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
     NA
   }
 
-  if (verbose) .print_identification(out, covs)
+  if (verbose) .print_identification(out, covs, family)
   invisible(out)
 }
 
@@ -263,7 +269,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
 
 #' Print the identification report
 #' @noRd
-.print_identification <- function(x, covs) {
+.print_identification <- function(x, covs, family = NULL) {
   cat("\nComparator identification (relaxed model)\n\n")
   cat(sprintf("Aggregate rows:      %d (%d distinct)\n", x$n_rows,
               x$n_distinct))
@@ -274,9 +280,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
   verdict <- if (x$n_distinct < x$n_rows_needed) {
-    sprintf(paste("WEAK: %d distinct aggregate row(s) cannot separate the %d",
-                  "comparator parameters; supply jointly defined subgroup",
-                  "rows or use model = \"spfa\"."),
+    # The count is what the row means need; a negative binomial row's size
+    # carries the coefficients too.
+    means_only <- if (identical(family, "negbinomial")) {
+      paste0(" through their means alone (a negative binomial row's size",
+             " also depends on them)")
+    } else {
+      ""
+    }
+    sprintf(paste0("WEAK: %d distinct aggregate row(s) cannot separate the %d ",
+                   "comparator parameters", means_only, "; supply jointly ",
+                   "defined subgroup rows or use model = \"spfa\"."),
             x$n_distinct, x$n_rows_needed)
   } else if (x$diagnostic_scope == "descriptive") {
     paste("DESCRIPTIVE ONLY: under a nonlinear link the subgroup means do not",

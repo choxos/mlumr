@@ -26,7 +26,7 @@ identity-link model.
 
 ## What an aggregate row contributes
 
-For the binomial, normal, and count families, each mutually exclusive
+For the binomial, normal, and Poisson families, each mutually exclusive
 aggregate stratum contributes one scalar outcome summary. With $K$ covariates,
 the relaxed comparator model has $K + 1$ coefficients: an intercept and $K$
 slopes. Therefore
@@ -36,6 +36,16 @@ S \geq K + 1
 $$
 
 is a necessary counting condition. It is not sufficient.
+
+The negative binomial family is different. A row's total has the mean of the
+Poisson family, but its size, $n_s \phi\, \mathbb{E}[\lambda]^2 /
+\mathbb{E}[\lambda^2]$ for a patient rate $\lambda$ over the row's covariate
+distribution, also depends on the comparator coefficients. With $\phi$ learned
+from the IPD, one row can then inform two functions of the coefficients, so
+$S \geq K + 1$ is necessary only for what the row means identify. How much
+the size adds depends on the data, and `check_identification()` applies the
+same row count to negative binomial data, so its row-count verdict there
+describes the means alone.
 
 For a normal identity-link model, stratum $s$ has mean
 

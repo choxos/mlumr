@@ -13,7 +13,7 @@
   covariates, with the moments of the row's covariate distribution in place
   of theirs. That is its exact distribution when the patients share a rate,
   and the Poisson total in the limit. The patients of a row are taken to have equal exposures; if
-  they do not, the total is more dispersed than the model says. One `phi` is
+  they do not, the total can be more dispersed than the model says. One `phi` is
   shared by both studies and is learned from the individual patient data: a
   single total says almost nothing about it, so a comparator study that is
   more dispersed than the index study has intervals that are too narrow.
@@ -31,7 +31,8 @@
   variance of the comparator's total, and both give the Poisson result
   where the counts are no more variable than Poisson. `stc()` now refuses
   a count model, Poisson or negative binomial, with a covariate stratum
-  that has no events, where the likelihood has no finite maximum.
+  that has no events, where the likelihood has no finite maximum, and one
+  where that cannot be ruled out because detectseparation is not installed.
 
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
