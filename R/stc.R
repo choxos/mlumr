@@ -58,23 +58,33 @@
 #' @param distribution For `family = "survival"`: the distribution of the
 #'   survival G-computation (default `"weibull"`), any of those [mlumr()]
 #'   fits; the estimand is the restricted mean survival time difference.
-#'   Each arm is fitted by maximum likelihood, with the likelihood [mlumr()]
-#'   uses: events, right, left and interval censoring, and delayed entry.
-#'   The parametric distributions are in \pkg{flexsurv}'s parameterization
-#'   and, for right-censored data without delayed entry, fitted by
-#'   [flexsurv::flexsurvreg()]. `"mspline"` and `"pexp"` use the M-spline
-#'   and piecewise-constant baseline hazards of [mlumr()], each arm with
-#'   knots over its own times, without the smoothing prior of the Bayesian
-#'   model: the fit is the unpenalized one of the same basis. Each arm is
-#'   fitted on its own, the counterpart of the study-specific baselines that
-#'   are the default of [mlumr()]; there is none of `aux_by = "none"`. Without
-#'   smoothing, the M-spline hazard is poorly determined where few patients
-#'   remain at risk, so its cumulative-hazard ratio at a horizon near the end
-#'   of follow-up has a wide interval; the RMST difference is not affected in
-#'   the same way.
+#'   Each arm is fitted by maximum likelihood, with the contributions
+#'   [mlumr()] gives events, right, left and interval censoring, and delayed
+#'   entry. The index arm has the covariates; the comparator arm has none,
+#'   so its curve is the marginal one of its own population. The parametric
+#'   distributions are in \pkg{flexsurv}'s parameterization and, for
+#'   right-censored data without delayed entry, fitted by
+#'   [flexsurv::flexsurvreg()]; its Gompertz shape and generalized gamma `Q`
+#'   may be negative, which [mlumr()] does not allow, and a fit there warns.
+#'   `"mspline"` and `"pexp"` use the M-spline and piecewise-constant
+#'   baseline hazards of [mlumr()], each arm with the knots [mlumr()] places
+#'   for a study-specific baseline, and with its random-walk smoothing as a
+#'   penalty on the likelihood. The smoothing standard deviation of each arm
+#'   is the value between 0.01 and 10 where its posterior under the default
+#'   [default_prior_smooth()] is largest, with the spline coefficients
+#'   integrated out by Laplace's approximation; the result holds it as
+#'   `smoothing_sd`. The bootstrap keeps the knots and chooses the smoothing
+#'   again in every resample, so the standard errors carry that choice; this
+#'   takes a few tenths of a second per resample. Each arm
+#'   is fitted on its own, the counterpart of the study-specific baselines
+#'   that are the default of [mlumr()]; there is none of `aux_by = "none"`.
+#'   Survival STC needs an event in each arm.
 #' @param n_knots For `distribution = "mspline"` or `"pexp"`: the number of
 #'   internal knots of each arm's baseline (default `7`, as in [mlumr()]),
-#'   placed at quantiles of the arm's event times.
+#'   placed at quantiles of the arm's exact event times, or of all its
+#'   times when it has none. Tied times can leave an arm fewer distinct
+#'   knots; both arms then take the count they can share, with a message.
+#'   The result holds the knots as `knots`.
 #' @param knots For `distribution = "mspline"` or `"pexp"`: optional knots
 #'   in place of `n_knots`, as `list(index = ..., comparator = ...)` with
 #'   the structure [mlumr()] takes for its study-specific baselines (each
@@ -89,8 +99,9 @@
 #'   the RMST difference. Defaults to the largest observed time across both
 #'   arms, or for `"mspline"` and `"pexp"` to the follow-up both arms
 #'   observed, since those baselines are a constant hazard past their arm's
-#'   last time; set it explicitly to match an [mlumr()] fit, whose default
-#'   can differ. A horizon beyond the observed range extrapolates and warns.
+#'   upper boundary knot, by default its last time; set it explicitly to
+#'   match an [mlumr()] fit, whose default can differ. A horizon beyond the
+#'   observed range extrapolates and warns.
 #'
 #' @return An object of class `mlumr_stc`. Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is
@@ -1094,7 +1105,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   .validate_stc_survival_events(ipd, pseudo)
   models <- .stc_survival_models(ipd, pseudo, distribution, dist_fs, n_knots,
-                                 knots)
+                                 knots, cov_names)
 
   point <- .stc_survival_point(ipd, pseudo, cov_names, comp_cov, dist_fs,
                                horizon, models)
@@ -1143,8 +1154,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
         return(rep(NA_real_, 4L))
       }
       tryCatch({
+        .surv_require_time_survived(list(index = ib, comparator = pb))
+        models_b <- models
+        if (flexible) {
+          models_b <- .stc_smooth_baselines(models, ib, pb, cov_names)
+        }
         pt <- .stc_survival_point(ib, pb, cov_names, comp_cov, dist_fs,
-                                  horizon, models)
+                                  horizon, models_b)
         par_b <- c(NA_real_, NA_real_)
         if (!is.null(pt$family_par)) par_b <- unname(pt$family_par)
         c(pt$rmst_diff, pt$log_chr, par_b)
@@ -1208,9 +1224,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     distribution = distribution,
     distribution_fit = dist_fit,
     approximated = approximated,
-    # The knots of a flexible baseline, as realized for each arm.
+    # The knots of a flexible baseline, as realized for each arm, and the
+    # smoothing standard deviation chosen for it.
     knots = if (flexible) {
       lapply(models, function(m) m$spec[c("internal", "boundary")])
+    },
+    smoothing_sd = if (flexible) {
+      vapply(models, function(m) m$smoothing_sd %||% NA_real_, numeric(1))
     },
     # Non-NULL when the fitted shape/Q left the Bayesian model's parameter
     # space; names the parameter that did so.
@@ -1255,6 +1275,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          n_idx, " in the index arm and ", n_cmp, " in the comparator arm.",
          call. = FALSE)
   }
+  .surv_require_time_survived(list(index = ipd, comparator = pseudo))
   invisible(TRUE)
 }
 
@@ -1264,11 +1285,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' parametric distribution, right-censored data and no delayed entry.
 #' Otherwise the baseline each arm's likelihood is maximized over in
 #' [.surv_ml_fit()]: the parametric distribution, or for `"mspline"` and
-#' `"pexp"` a spline basis with knots over that arm's own times. The knots
-#' stay those of the data when the arms are resampled.
+#' `"pexp"` a spline basis with knots over that arm's own times, smoothed as
+#' [.surv_smoothing_sd()] chooses for that arm. The knots stay those of the
+#' data when the arms are resampled; the smoothing is chosen again.
 #' @noRd
 .stc_survival_models <- function(ipd, pseudo, distribution, dist_fs, n_knots,
-                                 knots = NULL) {
+                                 knots = NULL, cov_names = character(0)) {
   flexible <- distribution %in% c("mspline", "pexp")
   if (!is.null(knots) && !flexible) {
     stop("`knots` applies only to `distribution = \"mspline\"` or ",
@@ -1294,8 +1316,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       list(index = supplied(ipd, "index"),
            comparator = supplied(pseudo, "comparator"))
     }
-    return(list(index = .surv_model_spline(specs$index),
-                comparator = .surv_model_spline(specs$comparator)))
+    return(.stc_smooth_baselines(
+      list(index = .surv_model_spline(specs$index),
+           comparator = .surv_model_spline(specs$comparator)),
+      ipd, pseudo, cov_names
+    ))
   }
   status <- c(ipd$.status, pseudo$.status)
   delay <- c(ipd$.delay_time, pseudo$.delay_time)
@@ -1304,6 +1329,34 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   list(index = .surv_model_parametric(dist_fs),
        comparator = .surv_model_parametric(dist_fs))
+}
+
+#' Choose the smoothing of each arm's flexible baseline for its data
+#'
+#' The bases stay as they are; [.surv_smoothing_sd()] chooses the smoothing
+#' standard deviation of each for the data given. The bootstrap calls this
+#' on every resample, so its standard errors carry that choice.
+#' @param models The two spline models of [.stc_survival_models()].
+#' @noRd
+.stc_smooth_baselines <- function(models, ipd, pseudo, cov_names) {
+  smoothed <- function(model, obs, X) {
+    .surv_model_spline(model$spec, .surv_smoothing_sd(obs, X, model$spec))
+  }
+  list(
+    index = smoothed(models$index, ipd, .stc_survival_design(ipd, cov_names)),
+    comparator = smoothed(models$comparator, pseudo,
+                          .stc_survival_design(pseudo, character(0)))
+  )
+}
+
+#' The covariate matrix of one arm's survival model
+#'
+#' The covariates are numeric columns, so the frame is the design.
+#' @noRd
+.stc_survival_design <- function(frame, cov_names) {
+  X <- as.matrix(frame[, cov_names, drop = FALSE])
+  storage.mode(X) <- "double"
+  X
 }
 
 #' Require a flexsurv fit that converged to a maximum
@@ -1394,12 +1447,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                       comparator = unname(fit_b$res[par_name, "est"]))
     }
   } else {
-    # The covariates are numeric columns, so the frame is the design.
-    design <- function(frame) {
-      X <- as.matrix(frame[, cov_names, drop = FALSE])
-      storage.mode(X) <- "double"
-      X
-    }
+    design <- function(frame) .stc_survival_design(frame, cov_names)
     none <- function(n) matrix(numeric(0), nrow = n, ncol = 0L)
     fit_a <- .surv_ml_fit(ipd, design(ipd), models$index)
     fit_b <- .surv_ml_fit(pseudo, none(nrow(pseudo)), models$comparator)

@@ -96,15 +96,43 @@
 #'
 #' The baseline of `distribution = "mspline"` (degree 3) and `"pexp"`
 #' (degree 0) in [mlumr()]: the hazard is `exp(x' beta)` times a nonnegative
-#' combination of the basis functions. The coefficients are optimized on the
-#' log scale without the smoothing prior of the Bayesian model, so this is
-#' the unpenalized fit of the same basis; a coefficient may go to zero.
+#' combination of the basis functions, with the coefficients optimized on
+#' the log scale.
+#'
+#' With `smoothing_sd` the fit carries the random-walk smoothing of the
+#' Bayesian model as a penalty: the steps of the log coefficients away from
+#' those of a constant hazard are normal with standard deviation
+#' `smoothing_sd` times the knot-spacing weights of [.rw1_prior_weights()].
+#' The level is free. The optimizer then works in the level and the
+#' standardized steps, as the Stan program samples them, which keeps the
+#' problem well conditioned however small `smoothing_sd` is. Without it the
+#' fit is the unpenalized one of the same basis, in which a coefficient may
+#' go to zero.
 #' @param spec A basis from [.build_mspline_basis()].
+#' @param smoothing_sd The smoothing standard deviation, or `NULL` for none.
 #' @return A baseline model for [.surv_ml_fit()].
 #' @noRd
-.surv_model_spline <- function(spec) {
+.surv_model_spline <- function(spec, smoothing_sd = NULL) {
+  n_coef <- spec$n_scoef
+  # Log coefficients of a constant hazard, up to their level.
+  constant <- c(0, .mspline_constant_hazard(spec))
+  smoothed <- !is.null(smoothing_sd) && n_coef > 1L
+  # The log coefficients are `offset + map %*% par`: the parameters
+  # themselves, or the constant hazard moved by a level and by the running
+  # sum of the weighted steps.
+  offset <- numeric(n_coef)
+  map <- diag(n_coef)
+  if (smoothed) {
+    running <- outer(seq_len(n_coef), seq_len(n_coef - 1L), `>`) * 1
+    offset <- constant
+    map <- cbind(1, smoothing_sd *
+                   sweep(running, 2L, .rw1_prior_weights(spec), `*`))
+  }
   list(
-    n_base = spec$n_scoef,
+    n_base = n_coef,
+    offset = offset,
+    map = map,
+    smoothing_sd = if (smoothed) smoothing_sd,
     # A constant added to the linear predictor moves every log coefficient.
     lp_base = seq_len(spec$n_scoef),
     # The hazard, or one of its derivatives, jumps at an internal knot.
@@ -139,11 +167,38 @@
     init = function(obs, X) {
       rate <- max(sum(obs$.status >= 1L), 0.5) /
         sum(obs$.time - obs$.delay_time)
-      flat <- c(0, .mspline_constant_hazard(spec))
-      at_middle <- drop(.eval_basis(spec, mean(spec$boundary)) %*% exp(flat))
-      c(flat + log(rate / at_middle), numeric(ncol(X)))
+      at_middle <- drop(.eval_basis(spec, mean(spec$boundary)) %*%
+                          exp(constant))
+      level <- log(rate / at_middle)
+      c(if (smoothed) c(level, numeric(n_coef - 1L)) else constant + level,
+        numeric(ncol(X)))
     }
   )
+}
+
+#' Require time survived without the event in each arm
+#'
+#' An event pulls the fitted hazard up and time survived without one pulls
+#' it down. Where every time in an arm is left-censored, each patient is
+#' known to have had the event before some time and none to have survived
+#' any stretch, so the likelihood rises without end as the hazard grows. An
+#' arm without events is the other half, refused by its callers.
+#' @param arms A named list of arm data frames, as [.surv_ml_fit()] takes.
+#' @noRd
+.surv_require_time_survived <- function(arms) {
+  for (arm in names(arms)) {
+    obs <- arms[[arm]]
+    until <- ifelse(obs$.status == 2L, obs$.delay_time,
+                    ifelse(obs$.status == 3L, obs$.start_time, obs$.time))
+    if (!any(until > obs$.delay_time)) {
+      stop("Every time in the ", arm, " arm is left-censored: each patient ",
+           "is known to have had the event before a time and none to have ",
+           "survived any stretch of time, so nothing bounds the hazard from ",
+           "above and the likelihood has no maximum. Use mlumr(), whose ",
+           "prior makes the posterior proper.", call. = FALSE)
+    }
+  }
+  invisible(TRUE)
 }
 
 #' `w / (exp(w) - 1)`, with its limits
@@ -181,7 +236,8 @@
 #' @param model A baseline model from [.surv_model_parametric()] or
 #'   [.surv_model_spline()].
 #' @return A list of the estimates on the scale of `X` (`base`, `beta`), the
-#'   maximized log likelihood, the optimizer's convergence code, the model,
+#'   log likelihood there and the `penalty` a smoothed spline subtracted from
+#'   it, the optimizer's convergence code, the model,
 #'   and what [.surv_ml_covariance()] needs: the optimizer's own parameters
 #'   `par` with their objective and gradient, and `to_original`, the matrix
 #'   that takes them to `c(base, beta)`.
@@ -204,8 +260,13 @@
   certain <- model$between(obs$.delay_time, certain_to)
   interval <- model$between(certain_to[inside], obs$.time[inside])
 
+  # A spline's log coefficients are a linear map of its parameters.
+  to_base <- function(theta) {
+    own <- theta[seq_len(n_base)]
+    if (is.null(model$map)) own else model$offset + drop(model$map %*% own)
+  }
   parts <- function(theta) {
-    base <- theta[seq_len(n_base)]
+    base <- to_base(theta)
     lp <- if (n_beta > 0L) {
       drop(Z %*% theta[n_base + seq_len(n_beta)])
     } else {
@@ -225,10 +286,17 @@
       ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
     sum(ll)
   }
+  # The smoothing of a spline baseline: its standardized steps are standard
+  # normal. The level, the first parameter, is free.
+  smoothed <- !is.null(model$smoothing_sd)
+  steps <- function(theta) {
+    if (smoothed) c(0, theta[2:n_base]) else numeric(n_base)
+  }
+  penalty <- function(theta) sum(steps(theta)^2) / 2
   # The optimizers need a finite value where the likelihood is undefined.
   undefined <- .Machine$double.xmax^0.5
   negloglik <- function(theta) {
-    total <- loglik(theta)
+    total <- loglik(theta) - penalty(theta)
     if (is.finite(total)) -total else undefined
   }
   # For a spline baseline. A coefficient's derivative is its share of each
@@ -246,7 +314,8 @@
     if (any(event)) d_base <- d_base + colSums(share(at_event$basis))
     d_lp <- event - p$H_certain
     d_lp[inside] <- d_lp[inside] + interval_weight
-    out <- -unname(c(d_base, drop(crossprod(Z, d_lp))))
+    d_own <- drop(crossprod(model$map, d_base)) - steps(theta)
+    out <- -unname(c(d_own, drop(crossprod(Z, d_lp))))
     # Reached only where the likelihood is undefined, and the optimizer
     # stops on a gradient that is not finite.
     if (all(is.finite(out))) out else numeric(length(out))
@@ -256,12 +325,22 @@
   is_spline <- !is.null(certain$increment)
   lower <- rep(-Inf, n_base + n_beta)
   opt <- tryCatch(
-    if (is_spline) {
-      # A coefficient with no events under its basis function goes to zero;
-      # the bound keeps its logarithm finite.
+    if (smoothed) {
+      # The penalty keeps every coefficient finite, so there are no bounds.
+      # With little smoothing a standardized step is a small number; the
+      # optimizer then takes its steps on the scale of the log coefficients.
+      unit <- rep(1, n_base + n_beta)
+      unit[2:n_base] <- 1 / max(model$smoothing_sd, 1)
+      stats::optim(start, negloglik, gradient, method = "BFGS",
+                   control = list(maxit = 2000L, reltol = 1e-12,
+                                  parscale = unit))
+    } else if (is_spline) {
+      # Without smoothing, a coefficient with no events under its basis
+      # function goes to zero; the bound keeps its logarithm finite.
       lower[seq_len(n_base)] <- start[seq_len(n_base)] - 30
       stats::optim(start, negloglik, gradient, method = "L-BFGS-B",
-                   lower = lower, control = list(maxit = 2000L, factr = 1e4))
+                   lower = lower,
+                   control = list(maxit = 2000L, factr = 1e4))
     } else {
       stats::optim(start, negloglik, method = "BFGS",
                    control = list(maxit = 1000L, reltol = 1e-12))
@@ -269,10 +348,13 @@
     error = function(e) list(par = start, convergence = 99L)
   )
   par <- opt$par
-  base <- par[seq_len(n_base)]
+  base <- to_base(par)
   beta <- par[n_base + seq_len(n_beta)] / spread
   base[model$lp_base] <- base[model$lp_base] - sum(center * beta)
   to_original <- diag(n_base + n_beta)
+  if (!is.null(model$map)) {
+    to_original[seq_len(n_base), seq_len(n_base)] <- model$map
+  }
   if (n_beta > 0L) {
     columns <- n_base + seq_len(n_beta)
     to_original[cbind(columns, columns)] <- 1 / spread
@@ -282,7 +364,7 @@
   # A coefficient that accounts for no events in any stretch of time at risk
   # is estimated as zero, wherever above its bound the optimizer left it.
   at_zero <- rep(FALSE, n_base + n_beta)
-  if (is_spline) {
+  if (is_spline && !smoothed) {
     p <- parts(par)
     expected <- exp(p$base) * (
       drop(crossprod(certain$increment, exp(p$lp))) +
@@ -291,7 +373,8 @@
     at_zero[seq_len(n_base)] <- expected < 1e-8
   }
   list(base = base, beta = beta, par = par, loglik = loglik(par),
-       convergence = opt$convergence, at_bound = at_zero,
+       penalty = penalty(par), convergence = opt$convergence,
+       at_bound = at_zero,
        negloglik = negloglik, gradient = if (is_spline) gradient,
        to_original = to_original, time_scale = max(obs$.time),
        model = model)
@@ -314,10 +397,57 @@
   invisible(TRUE)
 }
 
+#' Choose the smoothing standard deviation of a spline baseline
+#'
+#' The Bayesian model gives the smoothing standard deviation a prior and
+#' integrates over it. Here it is the value its posterior is largest at,
+#' with the coefficients integrated out by Laplace's approximation and the
+#' prior the default of [mlumr()], a half-normal(0, 1): the penalized
+#' likelihood at its maximum, less half the log determinant of the penalized
+#' information, in the level and the standardized steps the fit is made in.
+#' Small values give the constant hazard and large ones the unpenalized fit.
+#' @inheritParams .surv_ml_fit
+#' @param spec A basis from [.build_mspline_basis()].
+#' @return The standard deviation, or `NULL` for a basis of one coefficient,
+#'   which has no steps to smooth.
+#' @noRd
+.surv_smoothing_sd <- function(obs, X, spec) {
+  if (spec$n_scoef < 2L) return(NULL)
+  # A finite number where there is no fit, for the one-dimensional search.
+  no_fit <- -.Machine$double.xmax^0.5
+  log_posterior <- function(log_sd) {
+    fit <- .surv_ml_fit(obs, X, .surv_model_spline(spec, exp(log_sd)))
+    if (!identical(as.integer(fit$convergence), 0L) ||
+          !is.finite(fit$loglik)) {
+      return(no_fit)
+    }
+    information <- stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    root <- tryCatch(chol((information + t(information)) / 2),
+                     error = function(e) NULL)
+    if (is.null(root)) return(no_fit)
+    fit$loglik - fit$penalty - sum(log(diag(root))) - exp(2 * log_sd) / 2
+  }
+  grid <- log(10^seq(-2, 1, by = 0.5))
+  on_grid <- vapply(grid, log_posterior, numeric(1))
+  best <- which.max(on_grid)
+  if (on_grid[best] <= no_fit) {
+    stop("The smoothed spline baseline could not be fitted at any smoothing ",
+         "standard deviation: the likelihood has no maximum, or a covariate ",
+         "is constant or repeats another.", call. = FALSE)
+  }
+  refined <- stats::optimize(
+    log_posterior,
+    interval = grid[c(max(best - 1L, 1L), min(best + 1L, length(grid)))],
+    maximum = TRUE, tol = 0.01
+  )
+  exp(if (refined$objective >= on_grid[best]) refined$maximum else grid[best])
+}
+
 #' Covariance matrix of a likelihood fit, required to exist
 #'
 #' From the observed information, for `c(base, beta)` on the scale of the
-#' covariates. A spline coefficient estimated as zero is a maximum of the
+#' covariates, with the curvature of the penalty added for a smoothed
+#' spline. A spline coefficient estimated as zero is a maximum of the
 #' unpenalized likelihood, so the curvature is taken in the others; its rows
 #' are `NA`.
 #' @noRd

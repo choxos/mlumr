@@ -142,6 +142,66 @@ test_that("the spline gradient is the derivative of its likelihood", {
   }
 })
 
+test_that("the smoothing of a spline runs from a constant hazard to none", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  n <- 300L
+  x <- stats::rnorm(n)
+  t0 <- stats::rweibull(n, 1.6, exp(0.3 * x))
+  cens <- stats::runif(n, 0.4, 3)
+  obs <- data.frame(.time = pmin(t0, cens), .start_time = 0, .delay_time = 0,
+                    .status = as.integer(t0 <= cens))
+  X <- cbind(x = x)
+  constant <- flexsurv::flexsurvreg(
+    survival::Surv(.time, .status) ~ x, data = cbind(obs, x = x), dist = "exp"
+  )$loglik
+  for (degree in c(3L, 0L)) {
+    spec <- .build_mspline_basis(
+      .knots_from_times(obs$.time, obs$.time[obs$.status == 1L], 7L), degree
+    )
+    at <- function(sd) .surv_ml_fit(obs, X, .surv_model_spline(spec, sd))
+    free <- .surv_ml_fit(obs, X, .surv_model_spline(spec))
+    expect_equal(at(0.01)$loglik, constant, tolerance = 1e-3)
+    expect_equal(at(1000)$loglik, free$loglik, tolerance = 1e-5)
+    # However much or little the smoothing, the optimizer stops at the fit.
+    for (sd in c(1e-4, 0.01, 1, 100)) {
+      expect_identical(as.integer(at(sd)$convergence), 0L)
+    }
+    expect_equal(at(1e-4)$loglik, constant, tolerance = 1e-6)
+    # Less smoothing fits no worse, and the penalty is what was paid.
+    logliks <- vapply(c(0.03, 0.1, 0.3, 1, 3), function(sd) at(sd)$loglik,
+                      numeric(1))
+    expect_true(all(diff(logliks) > 0))
+    expect_gt(at(0.3)$penalty, 0)
+    expect_identical(free$penalty, 0)
+
+    # The gradient carries the penalty.
+    fit <- at(0.5)
+    theta <- fit$par + stats::rnorm(length(fit$par), sd = 0.2)
+    numeric_gradient <- vapply(seq_along(theta), function(j) {
+      step <- replace(numeric(length(theta)), j, 1e-5)
+      (fit$negloglik(theta + step) - fit$negloglik(theta - step)) / 2e-5
+    }, numeric(1))
+    expect_equal(fit$gradient(theta), numeric_gradient, tolerance = 1e-5)
+
+    # The level of the hazard is not smoothed: the same fit at any origin.
+    moved <- .surv_ml_fit(obs, cbind(x = x + 200), .surv_model_spline(spec, 0.5))
+    expect_equal(moved$loglik, fit$loglik, tolerance = 1e-8)
+    expect_equal(moved$penalty, fit$penalty, tolerance = 1e-6)
+
+    # The chosen value is inside the range searched, for data whose hazard
+    # rises: neither the constant hazard nor the unpenalized fit.
+    chosen <- .surv_smoothing_sd(obs, X, spec)
+    expect_gt(chosen, 0.05)
+    expect_lt(chosen, 5)
+  }
+  # One coefficient has no steps to smooth.
+  single <- .build_mspline_basis(list(internal = numeric(0),
+                                      boundary = c(0, 3)), 0L)
+  expect_null(.surv_smoothing_sd(obs, X, single))
+  expect_null(.surv_model_spline(single, 1)$smoothing_sd)
+})
+
 test_that("the origin and unit of a covariate do not change the fit", {
   skip_if_not_installed("flexsurv")
   set.seed(2026)
@@ -272,7 +332,12 @@ test_that("stc() fits the M-spline and piecewise-exponential baselines", {
                  tolerance = 0.05)
     expect_output(print(res), "flexible-baseline survival extension")
     expect_output(print(res), paste("Distribution:", distribution))
+    # Each arm has its own smoothing, which the result and the print report.
+    expect_named(res$smoothing_sd, c("index", "comparator"))
+    expect_true(all(res$smoothing_sd > 0.01 & res$smoothing_sd < 10))
+    expect_output(print(res), "Smoothing SD")
   }
+  expect_null(weibull$smoothing_sd)
   expect_warning(
     stc(dat, distribution = "mspline", n_boot = 0,
         rmst_horizon = 1.5 * followup),
@@ -304,9 +369,31 @@ test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   boot <- stc(dat, distribution = "pexp", n_boot = 20, seed = 2026)
   expect_identical(boot$n_boot_ok, 20L)
   expect_true(is.finite(boot$se) && boot$se > 0)
-  smooth <- stc(dat, distribution = "mspline", n_boot = 20, seed = 2026)
-  expect_gte(smooth$n_boot_ok, 19L)
+  expect_no_warning(
+    smooth <- stc(dat, distribution = "mspline", n_boot = 20, seed = 2026)
+  )
+  expect_identical(smooth$n_boot_ok, 20L)
+  # A comparator whose hazard is close to constant takes the most smoothing
+  # searched, and its resamples still fit.
+  flat_hazard <- sim_survival_data(seed = 2026 + 63)
+  expect_no_warning(
+    heavy <- stc(flat_hazard, distribution = "mspline", n_boot = 30,
+                 seed = 2026, rmst_horizon = 3)
+  )
+  expect_lt(heavy$smoothing_sd[["comparator"]], 0.02)
+  expect_identical(heavy$n_boot_ok, 30L)
+  # The bootstrap chooses the smoothing of both arms again in each resample,
+  # so its standard errors carry that choice.
+  chosen <- 0L
+  choose <- .surv_smoothing_sd
+  local_mocked_bindings(.surv_smoothing_sd = function(...) {
+    chosen <<- chosen + 1L
+    choose(...)
+  })
+  stc(dat, distribution = "pexp", n_boot = 3, seed = 2026)
+  expect_identical(chosen, 2L * (1L + 3L))
   expect_true(is.finite(smooth$se) && smooth$se > 0)
+  expect_true(is.finite(smooth$log_chr_se))
 
   # The result says where the knots are, and they are mlumr()'s: with tied
   # comparator times both arms take the knot count the two can share.
@@ -376,9 +463,6 @@ test_that("stc() takes delayed entry and left and interval censoring", {
       ))
       # Seeing some events only at visits moves the estimate a little.
       expect_equal(res$rmst_index, at$rmst_index, tolerance = 0.1)
-      # Without smoothing, the M-spline hazard is free where nobody is at
-      # risk before the first entry time.
-      if (distribution == "mspline") next
       expect_equal(res$rmst_comparator, at$rmst_comparator, tolerance = 0.1)
     }
   }
@@ -387,6 +471,28 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   expect_gte(boot$n_boot_ok, 8L)
   expect_true(is.finite(boot$se))
 
+  # An arm known only to have had its events before one time has no upper
+  # bound on its hazard, with any baseline.
+  unbounded <- dat
+  unbounded$agd$pseudo_ipd$.status[] <- 2L
+  unbounded$agd$pseudo_ipd$.time[] <- 2
+  for (distribution in c("weibull", "mspline", "pexp")) {
+    expect_error(stc(unbounded, distribution = distribution, n_boot = 0),
+                 "Every time in the comparator arm is left-censored")
+  }
+  # A covariate that repeats another, or does not vary, is not identified,
+  # and a smoothed baseline does not hide it.
+  repeated <- dat
+  repeated$ipd$data$male <- repeated$ipd$data$age
+  constant <- dat
+  constant$ipd$data$male <- 1
+  for (distribution in c("mspline", "pexp")) {
+    expect_error(stc(repeated, distribution = distribution, n_boot = 0),
+                 "not identified")
+    expect_error(stc(constant, distribution = distribution, n_boot = 0),
+                 "constant or repeats another")
+  }
+
   # An arm whose events are all interval-censored still has events.
   all_interval <- dat
   events <- all_interval$agd$pseudo_ipd$.status == 1L
@@ -394,9 +500,9 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   all_interval$agd$pseudo_ipd$.start_time[events] <-
     all_interval$agd$pseudo_ipd$.time[events] * 0.9
   for (distribution in c("weibull", "lognormal", "gamma", "mspline", "pexp")) {
-    at <- stc(dat, distribution = distribution, n_boot = 0, rmst_horizon = 5)
+    at <- stc(dat, distribution = distribution, n_boot = 0, rmst_horizon = 4)
     res <- stc(all_interval, distribution = distribution, n_boot = 0,
-               rmst_horizon = 5)
+               rmst_horizon = 4)
     expect_true(is.finite(res$estimate))
     expect_equal(res$rmst_comparator, at$rmst_comparator, tolerance = 0.1)
   }
@@ -471,7 +577,13 @@ test_that("naive() fits interval-censored data with a piecewise baseline", {
   before$ipd$data$.time[] <- 1
   before$agd$pseudo_ipd$.status[] <- 2L
   before$agd$pseudo_ipd$.time[] <- 2
-  expect_error(naive(before), "not identified|estimable")
+  expect_error(naive(before), "Every time in the index arm is left-censored")
+  # In one arm alone its hazard still has no upper bound.
+  one_arm <- dat
+  one_arm$agd$pseudo_ipd$.status[] <- 2L
+  one_arm$agd$pseudo_ipd$.time[] <- 2
+  expect_error(naive(one_arm),
+               "Every time in the comparator arm is left-censored")
 
   # An arm without an event has no treatment coefficient.
   empty <- coarse

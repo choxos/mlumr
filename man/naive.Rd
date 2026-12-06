@@ -61,12 +61,16 @@ log hazard ratio of a Cox model with the treatment as its only covariate,
 and \verb{$method} is \code{"cox"}. The partial likelihood needs exact event times,
 so where a time is left- or interval-censored the same proportional-hazards
 model is fitted by maximum likelihood with a piecewise-constant baseline
-hazard (seven internal knots at quantiles of the pooled exact event
-times) in place of the unspecified one, and \verb{$method} is \code{"pexp"}. With
-exact times
-and a knot at every event time that model is the Cox model. The median
-survival times are then those of the nonparametric estimate for
-interval-censored data, and are not reported under delayed entry.
+hazard in place of the unspecified one, and \verb{$method} is \code{"pexp"}. Its
+knots (up to seven, and no more than half the number of events) are at
+quantiles of where the pooled events are: an exact time, or the middle
+of the interval a time is known to. The result holds them as \code{knots}.
+On exact times this model approaches the Cox model as its knots
+multiply; it is not the same estimator. The median survival times are
+then those of the nonparametric estimate for interval-censored data, and
+are not estimated for an arm with delayed entry. The comparison needs an
+event in each arm, and is refused where the censoring leaves the hazard
+ratio unidentified.
 }
 
 \section{Negative binomial counts}{

@@ -32,20 +32,27 @@ canonical default.}
 \item{distribution}{For \code{family = "survival"}: the distribution of the
 survival G-computation (default \code{"weibull"}), any of those \code{\link[=mlumr]{mlumr()}}
 fits; the estimand is the restricted mean survival time difference.
-Each arm is fitted by maximum likelihood, with the likelihood \code{\link[=mlumr]{mlumr()}}
-uses: events, right, left and interval censoring, and delayed entry.
-The parametric distributions are in \pkg{flexsurv}'s parameterization
-and, for right-censored data without delayed entry, fitted by
-\code{\link[flexsurv:flexsurvreg]{flexsurv::flexsurvreg()}}. \code{"mspline"} and \code{"pexp"} use the M-spline
-and piecewise-constant baseline hazards of \code{\link[=mlumr]{mlumr()}}, each arm with
-knots over its own times, without the smoothing prior of the Bayesian
-model: the fit is the unpenalized one of the same basis. Each arm is
-fitted on its own, the counterpart of the study-specific baselines that
-are the default of \code{\link[=mlumr]{mlumr()}}; there is none of \code{aux_by = "none"}. Without
-smoothing, the M-spline hazard is poorly determined where few patients
-remain at risk, so its cumulative-hazard ratio at a horizon near the end
-of follow-up has a wide interval; the RMST difference is not affected in
-the same way.}
+Each arm is fitted by maximum likelihood, with the contributions
+\code{\link[=mlumr]{mlumr()}} gives events, right, left and interval censoring, and delayed
+entry. The index arm has the covariates; the comparator arm has none,
+so its curve is the marginal one of its own population. The parametric
+distributions are in \pkg{flexsurv}'s parameterization and, for
+right-censored data without delayed entry, fitted by
+\code{\link[flexsurv:flexsurvreg]{flexsurv::flexsurvreg()}}; its Gompertz shape and generalized gamma \code{Q}
+may be negative, which \code{\link[=mlumr]{mlumr()}} does not allow, and a fit there warns.
+\code{"mspline"} and \code{"pexp"} use the M-spline and piecewise-constant
+baseline hazards of \code{\link[=mlumr]{mlumr()}}, each arm with the knots \code{\link[=mlumr]{mlumr()}} places
+for a study-specific baseline, and with its random-walk smoothing as a
+penalty on the likelihood. The smoothing standard deviation of each arm
+is the value between 0.01 and 10 where its posterior under the default
+\code{\link[=default_prior_smooth]{default_prior_smooth()}} is largest, with the spline coefficients
+integrated out by Laplace's approximation; the result holds it as
+\code{smoothing_sd}. The bootstrap keeps the knots and chooses the smoothing
+again in every resample, so the standard errors carry that choice; this
+takes a few tenths of a second per resample. Each arm
+is fitted on its own, the counterpart of the study-specific baselines
+that are the default of \code{\link[=mlumr]{mlumr()}}; there is none of \code{aux_by = "none"}.
+Survival STC needs an event in each arm.}
 
 \item{n_boot}{For \code{family = "survival"} only: number of bootstrap resamples
 for the RMST-difference standard error (default \code{200}; 0 gives a point
@@ -59,12 +66,16 @@ number stream is restored on exit. Ignored for other families.}
 the RMST difference. Defaults to the largest observed time across both
 arms, or for \code{"mspline"} and \code{"pexp"} to the follow-up both arms
 observed, since those baselines are a constant hazard past their arm's
-last time; set it explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default
-can differ. A horizon beyond the observed range extrapolates and warns.}
+upper boundary knot, by default its last time; set it explicitly to
+match an \code{\link[=mlumr]{mlumr()}} fit, whose default can differ. A horizon beyond the
+observed range extrapolates and warns.}
 
 \item{n_knots}{For \code{distribution = "mspline"} or \code{"pexp"}: the number of
 internal knots of each arm's baseline (default \code{7}, as in \code{\link[=mlumr]{mlumr()}}),
-placed at quantiles of the arm's event times.}
+placed at quantiles of the arm's exact event times, or of all its
+times when it has none. Tied times can leave an arm fewer distinct
+knots; both arms then take the count they can share, with a message.
+The result holds the knots as \code{knots}.}
 
 \item{knots}{For \code{distribution = "mspline"} or \code{"pexp"}: optional knots
 in place of \code{n_knots}, as \code{list(index = ..., comparator = ...)} with

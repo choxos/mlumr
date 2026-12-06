@@ -44,12 +44,16 @@
 #' and `$method` is `"cox"`. The partial likelihood needs exact event times,
 #' so where a time is left- or interval-censored the same proportional-hazards
 #' model is fitted by maximum likelihood with a piecewise-constant baseline
-#' hazard (seven internal knots at quantiles of the pooled exact event
-#' times) in place of the unspecified one, and `$method` is `"pexp"`. With
-#' exact times
-#' and a knot at every event time that model is the Cox model. The median
-#' survival times are then those of the nonparametric estimate for
-#' interval-censored data, and are not reported under delayed entry.
+#' hazard in place of the unspecified one, and `$method` is `"pexp"`. Its
+#' knots (up to seven, and no more than half the number of events) are at
+#' quantiles of where the pooled events are: an exact time, or the middle
+#' of the interval a time is known to. The result holds them as `knots`.
+#' On exact times this model approaches the Cox model as its knots
+#' multiply; it is not the same estimator. The median survival times are
+#' then those of the nonparametric estimate for interval-censored data, and
+#' are not estimated for an arm with delayed entry. The comparison needs an
+#' event in each arm, and is refused where the censoring leaves the hazard
+#' ratio unidentified.
 #'
 #' @section Negative binomial counts:
 #' For `family = "negbinomial"` the crude rates and their contrasts are those
@@ -377,9 +381,9 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 #'
 #' Unadjusted Cox proportional-hazards log hazard ratio comparing the index IPD
 #' against the reconstructed comparator pseudo-IPD, plus Kaplan-Meier median
-#' survival per arm. Because this benchmark is a right-censored Cox model, left-
-#' and interval-censored records (internal status 2/3) are rejected rather than
-#' collapsed to right-censoring.
+#' survival per arm. The partial likelihood needs exact event times, so data
+#' with left- or interval-censored records (internal status 2/3) go to
+#' [.naive_survival_pexp()].
 #' @noRd
 .naive_survival <- function(data, conf_level, z) {
   ipd <- data$ipd$data
@@ -493,10 +497,11 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 #' The proportional-hazards model of the Cox comparison, the treatment its
 #' only covariate, with a piecewise-constant baseline hazard so that its full
 #' likelihood exists: [.surv_ml_fit()] maximizes it over events, right, left
-#' and interval censoring, and delayed entry. With exact times and a knot at
-#' every event time it is the Cox model.
-#' @param n_knots Internal knots of the baseline, at quantiles of the pooled
-#'   event times.
+#' and interval censoring, and delayed entry. On exact times it approaches
+#' the Cox model as its knots multiply. The baseline is not smoothed: the
+#' knots follow the events, so each piece has events to estimate its hazard.
+#' @param n_knots The most internal knots of the baseline, at quantiles of
+#'   where the pooled events are.
 #' @noRd
 .naive_survival_pexp <- function(data, conf_level, z, n_knots = 7L) {
   ipd <- data$ipd$data
@@ -515,6 +520,7 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
          "With an event-free arm the treatment coefficient is not ",
          "identified.", call. = FALSE)
   }
+  .surv_require_time_survived(list(index = ipd, comparator = pseudo))
 
   # Knots where the events are: an exact time, or the middle of the interval
   # a time is known to. With few exact times their quantiles alone would

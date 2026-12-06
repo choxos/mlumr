@@ -34,23 +34,28 @@
   that has no events, where the likelihood has no finite maximum, and one
   where that cannot be ruled out because detectseparation is not installed.
 
-* New: `naive()` and `stc()` take every survival model and data shape
-  `mlumr()` fits. `stc()` fits `distribution = "mspline"` and `"pexp"` with
+* New: `naive()` and `stc()` take every survival model and censoring
+  pattern `mlumr()` fits, given an event and some time survived without
+  one in each arm. `stc()` fits `distribution = "mspline"` and `"pexp"` with
   the M-spline and piecewise-constant baseline hazards of `mlumr()`, each arm
   with knots over its own times (new arguments `n_knots` and `knots`); it
   used to fit a Weibull in their place with a warning, so those estimates
   change. The fit
-  is by maximum likelihood without the smoothing prior of the Bayesian model,
-  and the default `rmst_horizon` for these baselines is the follow-up both
-  arms observed, as in `mlumr()`. `stc()` also takes delayed entry and left-
-  and interval-censored times, which it used to refuse; results for
-  right-censored data without delayed entry are unchanged. `stc()` fits each
-  arm on its own, so it has no counterpart of the shared baseline shape of
-  `mlumr(aux_by = "none")`. `naive()` takes
+  is by maximum likelihood with the random-walk smoothing of the Bayesian
+  model as a penalty, at the smoothing standard deviation its posterior is
+  largest at under the default prior (reported as `smoothing_sd`, and
+  chosen again in every bootstrap resample), and the default `rmst_horizon`
+  for these
+  baselines is the follow-up both arms observed, as in `mlumr()`. `stc()`
+  also takes delayed entry and left- and interval-censored times, which it
+  used to refuse; results for right-censored data without delayed entry are
+  unchanged. `stc()` fits each arm on its own, so it has no counterpart of
+  the shared baseline shape of `mlumr(aux_by = "none")`. `naive()` takes
   left- and interval-censored times: the Cox partial likelihood needs exact
   event times, so the same proportional-hazards comparison is then fitted
   with a piecewise-constant baseline hazard, and `$method` says which model
-  the result is (`"cox"` or `"pexp"`).
+  the result is (`"cox"` or `"pexp"`). Both results hold the knots of a
+  flexible baseline as `knots`.
 
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`

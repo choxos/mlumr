@@ -496,6 +496,10 @@ print.mlumr_stc <- function(x, ...) {
       cat(sprintf("Distribution: %s | RMST horizon: %.3f\n",
                   x$distribution, x$horizon))
     }
+    if (!is.null(x$smoothing_sd)) {
+      cat(sprintf("Smoothing SD: %.3g (index), %.3g (comparator)\n",
+                  x$smoothing_sd[["index"]], x$smoothing_sd[["comparator"]]))
+    }
     # The comparator RMST is a parametric fit too, not a Kaplan-Meier area.
     cat(sprintf("Marginalized RMST (index trt, comp pop): %.4f\n", x$rmst_index))
     cat(sprintf("Fitted RMST (comp trt, comp pop):        %.4f\n",
