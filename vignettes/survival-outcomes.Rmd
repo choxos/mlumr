@@ -277,7 +277,9 @@ and transports it to the comparator population by G-computation, returning a
 restricted-mean-survival-time (RMST) difference via `flexsurv`. Both are fast
 frequentist reference points for the Bayesian fit below (the two estimands, log
 HR and RMST difference, are on different scales, so each is compared like for
-like later).
+like later). By default `stc()` fits each arm on its own, the counterpart of the
+study-specific baselines used below; `aux_by = "none"` fits one baseline shape
+shared by both arms, the counterpart of `mlumr(aux_by = "none")`.
 
 RMST is an integral to a restriction time, so two RMST differences computed to
 different horizons are different estimands and must not be placed side by side.

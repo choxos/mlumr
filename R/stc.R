@@ -60,9 +60,10 @@
 #'   fits; the estimand is the restricted mean survival time difference.
 #'   Each arm is fitted by maximum likelihood, with the contributions
 #'   [mlumr()] gives events, right, left and interval censoring, and delayed
-#'   entry. The index arm has the covariates; the comparator arm has none,
-#'   so its curve is the marginal one of its own population. The parametric
-#'   distributions are in \pkg{flexsurv}'s parameterization and, for
+#'   entry. Fitted per arm (the default), the index arm has the covariates
+#'   and the comparator arm has none, so its curve is the marginal one of its
+#'   own population; see `aux_by` for one fit of both. The parametric
+#'   distributions are in \pkg{flexsurv}'s parameterization and, per arm on
 #'   right-censored data without delayed entry, fitted by
 #'   [flexsurv::flexsurvreg()]; its Gompertz shape and generalized gamma `Q`
 #'   may be negative, which [mlumr()] does not allow, and a fit there warns.
@@ -75,20 +76,23 @@
 #'   integrated out by Laplace's approximation; the result holds it as
 #'   `smoothing_sd`. The bootstrap keeps the knots and chooses the smoothing
 #'   again in every resample, so the standard errors carry that choice; this
-#'   takes a few tenths of a second per resample. Each arm
+#'   takes a few tenths of a second per resample. By default each arm
 #'   is fitted on its own, the counterpart of the study-specific baselines
-#'   that are the default of [mlumr()]; there is none of `aux_by = "none"`.
-#'   Survival STC needs an event in each arm.
+#'   that are the default of [mlumr()]; `aux_by = "none"` fits one baseline
+#'   shape shared by both arms. Survival STC needs an event in each arm.
 #' @param n_knots For `distribution = "mspline"` or `"pexp"`: the number of
 #'   internal knots of each arm's baseline (default `7`, as in [mlumr()]),
 #'   placed at quantiles of the arm's exact event times, or of all its
 #'   times when it has none. Tied times can leave an arm fewer distinct
 #'   knots; both arms then take the count they can share, with a message.
-#'   The result holds the knots as `knots`.
+#'   With `aux_by = "none"` the one baseline has the knots [make_knots()]
+#'   places over both arms' times, as in [mlumr()]. The result holds the
+#'   knots as `knots`.
 #' @param knots For `distribution = "mspline"` or `"pexp"`: optional knots
 #'   in place of `n_knots`, as `list(index = ..., comparator = ...)` with
 #'   the structure [mlumr()] takes for its study-specific baselines (each
-#'   element has `internal` and `boundary`).
+#'   element has `internal` and `boundary`), or with `aux_by = "none"` one
+#'   [make_knots()] result, as [mlumr()] takes for its shared baseline.
 #' @param n_boot For `family = "survival"` only: number of bootstrap resamples
 #'   for the RMST-difference standard error (default `200`; 0 gives a point
 #'   estimate with no interval). Other families use the delta method.
@@ -97,11 +101,31 @@
 #'   number stream is restored on exit. Ignored for other families.
 #' @param rmst_horizon For `family = "survival"` only: the restriction time of
 #'   the RMST difference. Defaults to the largest observed time across both
-#'   arms, or for `"mspline"` and `"pexp"` to the follow-up both arms
-#'   observed, since those baselines are a constant hazard past their arm's
-#'   upper boundary knot, by default its last time; set it explicitly to
-#'   match an [mlumr()] fit, whose default can differ. A horizon beyond the
-#'   observed range extrapolates and warns.
+#'   arms, or for `"mspline"` and `"pexp"` fitted per arm to the follow-up
+#'   both arms observed, since those baselines are a constant hazard past
+#'   their arm's upper boundary knot, by default its last time; set it
+#'   explicitly to match an [mlumr()] fit, whose default can differ. A
+#'   horizon beyond the observed range extrapolates and warns.
+#' @param aux_by For `family = "survival"` only: how the baseline hazard is
+#'   shared, as in [mlumr()]. `".study"` (the default, and what `NULL`
+#'   means) fits each arm on its own, with its own baseline; it requires one
+#'   study in the index data and one in the comparator data, as [mlumr()]
+#'   does, since one baseline per source cannot represent several studies
+#'   within a source. `"none"` fits one baseline shape for both arms by
+#'   maximum likelihood, the counterpart of [mlumr()] with
+#'   `model = "spfa", aux_by = "none"`: the index patients enter with their
+#'   own covariates, the comparator differs from them only in a shift of
+#'   the linear predictor, and each comparator pseudo-patient's likelihood
+#'   is the mean over the comparator integration points, each conditioned
+#'   on surviving to entry at that point's covariates, as the Stan models
+#'   read delayed entry. Its comparator covariate effects are therefore the
+#'   index ones. Every bootstrap resample is fitted again, starting from the
+#'   fit to the data, and a spline baseline's smoothing is chosen again in
+#'   each. `".trt"` is refused, as in [mlumr()].
+#' @param mspline_degree For `family = "survival"` only: the spline degree,
+#'   as [mlumr()] takes it. It names the distribution (3 for `"mspline"`, 0
+#'   for `"pexp"`), so it confirms the degree and cannot change it: any
+#'   other value, or a value for a parametric distribution, is refused.
 #'
 #' @return An object of class `mlumr_stc`. Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is
@@ -124,8 +148,10 @@
 #' The estimand is `E_B[m_A(X)] - E_B[Y_B]` in the comparator population
 #' (`$rd` for binomial, `$md` for normal); `$estimate` is the link-scale
 #' contrast of the two standardized quantities. Survival STC contrasts the
-#' index RMST standardized to the comparator covariates with the RMST of an
-#' intercept-only [flexsurv::flexsurvreg()] fit to the pseudo-IPD. The effect
+#' index RMST standardized to the comparator covariates with the RMST of a
+#' fit to the pseudo-IPD: with no covariates when each arm is fitted on its
+#' own, and at the comparator's integration points with the index
+#' covariate effects when the baseline shape is shared. The effect
 #' is not transported to the index population; `mlumr(model = "relaxed")`
 #' estimates comparator-specific covariate effects for any other target.
 #'
@@ -147,7 +173,8 @@
 #' }
 stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_boot = 200L, seed = NULL, rmst_horizon = NULL,
-                n_knots = 7L, knots = NULL) {
+                n_knots = 7L, knots = NULL, aux_by = ".study",
+                mspline_degree = NULL) {
 
   .validate_mlumr_data_object(data)
 
@@ -155,6 +182,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   z <- .z_from_conf_level(conf_level)
 
   if (family == "survival") {
+    shared <- .resolve_aux_strata(aux_by) == 1L
+    if (!is.null(mspline_degree) &&
+          !(is.numeric(mspline_degree) && length(mspline_degree) == 1L &&
+              is.finite(mspline_degree) && mspline_degree >= 0 &&
+              mspline_degree == floor(mspline_degree))) {
+      stop("`mspline_degree` must be a non-negative integer.", call. = FALSE)
+    }
+    .validate_survival_studies(data, aux_by)
     if (!isTRUE(data$has_integration)) {
       stop("Survival STC requires comparator-population integration points. ",
            "Call add_integration() with a joint covariate distribution; ",
@@ -173,7 +208,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     out <- .stc_survival(data, conf_level, z, distribution,
                          n_boot = as.integer(n_boot), seed = seed,
                          rmst_horizon = rmst_horizon,
-                         n_knots = as.integer(n_knots), knots = knots)
+                         n_knots = as.integer(n_knots), knots = knots,
+                         shared = shared, mspline_degree = mspline_degree)
     # No binomial GLM, so the separation field says so instead of being absent.
     out$separation <- list(
       status = "not_applicable",
@@ -182,6 +218,17 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     )
     class(out) <- c("mlumr_stc", "list")
     return(out)
+  }
+  # Refused as mlumr() refuses them: the other families have no baseline
+  # hazard. `aux_by` has a default, so only a value given is refused.
+  if (!missing(aux_by)) {
+    stop("`aux_by` is only used for family = 'survival': it stratifies the ",
+         "baseline hazard, which the other families do not have.",
+         call. = FALSE)
+  }
+  if (!is.null(mspline_degree)) {
+    stop("`mspline_degree` describes a survival baseline hazard, which ",
+         "family = '", family, "' does not have.", call. = FALSE)
   }
 
   ipd <- data$ipd$data
@@ -1051,7 +1098,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_survival <- function(data, conf_level, z, distribution, n_boot = 200L,
                           seed = NULL, rmst_horizon = NULL, n_knots = 7L,
-                          knots = NULL) {
+                          knots = NULL, shared = FALSE,
+                          mspline_degree = NULL) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   cov_names <- data$covariates
@@ -1064,6 +1112,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("`distribution` must be one of: ",
          paste(valid_distributions, collapse = ", "), ".", call. = FALSE)
   }
+  if (!is.null(mspline_degree)) {
+    .resolve_mspline_degree(
+      mspline_degree, .survival_distribution_info(distribution)$mspline_degree,
+      distribution
+    )
+  }
   flexible <- distribution %in% c("mspline", "pexp")
   if (!flexible && !requireNamespace("flexsurv", quietly = TRUE)) {
     stop("Package 'flexsurv' is required for a parametric survival STC. ",
@@ -1075,9 +1129,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   dist_fs <- if (flexible) NULL else .stc_flexsurv_dist(distribution)
   # RMST at another horizon is another estimand, so the horizon is settable.
   # A flexible baseline is a constant hazard past its arm's last time, so
-  # its default is the follow-up both arms observed, as in mlumr().
+  # its default is the follow-up both arms observed, as in mlumr(). A shared
+  # one spans the follow-up of either arm.
+  per_arm_spline <- flexible && !shared
   followup <- c(max(ipd$.time), max(pseudo$.time))
-  observed <- if (flexible) min(followup) else max(followup)
+  observed <- if (per_arm_spline) min(followup) else max(followup)
   horizon <- if (is.null(rmst_horizon)) {
     observed
   } else {
@@ -1088,10 +1144,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     }
     if (rmst_horizon > observed) {
       warning(sprintf(
-        if (flexible) {
+        if (per_arm_spline) {
           paste0("`rmst_horizon` = %.4g is beyond the follow-up both arms ",
                  "observed (%.4g); the baseline hazard of the arm with the ",
                  "shorter follow-up is extrapolated as constant there.")
+        } else if (flexible) {
+          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
+                 "(%.4g); the shared baseline hazard is extrapolated as ",
+                 "constant there.")
         } else {
           paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
                  "(%.4g); the fitted parametric survival function is ",
@@ -1105,7 +1165,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   .validate_stc_survival_events(ipd, pseudo)
   models <- .stc_survival_models(ipd, pseudo, distribution, dist_fs, n_knots,
-                                 knots, cov_names)
+                                 knots, cov_names, shared = shared,
+                                 data = data, comp_cov = comp_cov)
 
   point <- .stc_survival_point(ipd, pseudo, cov_names, comp_cov, dist_fs,
                                horizon, models)
@@ -1156,13 +1217,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       tryCatch({
         .surv_require_time_survived(list(index = ib, comparator = pb))
         models_b <- models
+        # A shared-shape resample starts from the full data's fit.
         if (flexible) {
-          models_b <- .stc_smooth_baselines(models, ib, pb, cov_names)
+          models_b <- .stc_smooth_baselines(models, ib, pb, cov_names,
+                                            comp_cov, warm = point$fit)
         }
         pt <- .stc_survival_point(ib, pb, cov_names, comp_cov, dist_fs,
-                                  horizon, models_b)
+                                  horizon, models_b, warm = point$fit)
+        # One value for a shared shape, one per arm otherwise.
         par_b <- c(NA_real_, NA_real_)
-        if (!is.null(pt$family_par)) par_b <- unname(pt$family_par)
+        par_b[seq_along(pt$family_par)] <- unname(pt$family_par)
         c(pt$rmst_diff, pt$log_chr, par_b)
       }, error = function(e) rep(NA_real_, 4L))
     }, numeric(4))
@@ -1224,9 +1288,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     distribution = distribution,
     distribution_fit = dist_fit,
     approximated = approximated,
+    aux_by = if (shared) "none" else ".study",
     # The knots of a flexible baseline, as realized for each arm, and the
-    # smoothing standard deviation chosen for it.
-    knots = if (flexible) {
+    # smoothing standard deviation chosen for it; a shared baseline's knots
+    # in the form `knots` takes them.
+    knots = if (flexible && shared) {
+      models$shared$spec[c("internal", "boundary")]
+    } else if (flexible) {
       lapply(models, function(m) m$spec[c("internal", "boundary")])
     },
     smoothing_sd = if (flexible) {
@@ -1288,13 +1356,30 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' `"pexp"` a spline basis with knots over that arm's own times, smoothed as
 #' [.surv_smoothing_sd()] chooses for that arm. The knots stay those of the
 #' data when the arms are resampled; the smoothing is chosen again.
+#'
+#' With `shared = TRUE`, one model `shared` for both arms, fitted by the
+#' shared-shape fitters: the parametric distribution, or a spline basis
+#' over both arms' times with [mlumr()]'s checks, smoothed as
+#' [.surv_joint_smoothing_sd()] chooses.
+#' @param data,comp_cov For `shared`: the combined data, for the knots, and
+#'   the comparator's integration points.
 #' @noRd
 .stc_survival_models <- function(ipd, pseudo, distribution, dist_fs, n_knots,
-                                 knots = NULL, cov_names = character(0)) {
+                                 knots = NULL, cov_names = character(0),
+                                 shared = FALSE, data = NULL,
+                                 comp_cov = NULL) {
   flexible <- distribution %in% c("mspline", "pexp")
   if (!is.null(knots) && !flexible) {
     stop("`knots` applies only to `distribution = \"mspline\"` or ",
          "\"pexp\".", call. = FALSE)
+  }
+  if (shared) {
+    if (!flexible) return(list(shared = .surv_model_parametric(dist_fs)))
+    # The basis, knots and checks mlumr() uses for its shared baseline.
+    degree <- if (distribution == "mspline") 3L else 0L
+    spec <- .shared_basis(data, ipd, pseudo, knots, n_knots, degree)
+    return(.stc_smooth_baselines(list(shared = .surv_model_spline(spec)),
+                                 ipd, pseudo, cov_names, comp_cov))
   }
   if (flexible) {
     if (!is.null(knots) &&
@@ -1336,9 +1421,21 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' The bases stay as they are; [.surv_smoothing_sd()] chooses the smoothing
 #' standard deviation of each for the data given. The bootstrap calls this
 #' on every resample, so its standard errors carry that choice.
-#' @param models The two spline models of [.stc_survival_models()].
+#' @param models The two spline models of [.stc_survival_models()], or its
+#'   one shared model.
+#' @param comp_cov,warm For a shared model: the comparator's integration
+#'   points, and a fit to nearby data to start from.
 #' @noRd
-.stc_smooth_baselines <- function(models, ipd, pseudo, cov_names) {
+.stc_smooth_baselines <- function(models, ipd, pseudo, cov_names,
+                                  comp_cov = NULL, warm = NULL) {
+  if (!is.null(models$shared)) {
+    spec <- models$shared$spec
+    smoothing_sd <- .surv_joint_smoothing_sd(
+      ipd, .stc_survival_design(ipd, cov_names), pseudo,
+      .stc_survival_design(comp_cov, cov_names), spec, warm = warm
+    )
+    return(list(shared = .surv_model_spline(spec, smoothing_sd)))
+  }
   smoothed <- function(model, obs, X) {
     .surv_model_spline(model$spec, .surv_smoothing_sd(obs, X, model$spec))
   }
@@ -1400,10 +1497,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' One STC survival point estimate (RMST_index, RMST_comparator, difference)
 #'
 #' @param models `NULL` to fit both arms with `flexsurv::flexsurvreg()`, or
-#'   the two baseline models of [.stc_survival_models()].
+#'   the two baseline models of [.stc_survival_models()], or its one shared
+#'   model.
+#' @param warm For a shared model, a fit to nearby data to start from.
+#' @return The estimates, and for a shared model its `fit`.
 #' @noRd
 .stc_survival_point <- function(ipd, pseudo, cov_names, comp_cov, dist_fs,
-                                horizon, models = NULL) {
+                                horizon, models = NULL, warm = NULL) {
   # Built from symbols, as `.stc_formula()` does, so any column name parses.
   rhs <- Reduce(function(left, right) call("+", left, right),
                 lapply(cov_names, as.name))
@@ -1416,8 +1516,30 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     switch(dist_fs, gompertz = "shape", gengamma = "Q", NULL)
   }
   family_par <- NULL
+  natural <- function(fit) unname(fit$model$natural_base(fit$base)[par_name])
+  fit <- NULL
 
-  if (is.null(models)) {
+  if (!is.null(models$shared)) {
+    # One fit of both arms; the comparator is the index arm shifted, so each
+    # arm's curve is the fit's at its own value of the first column.
+    X_int <- .stc_survival_design(comp_cov, cov_names)
+    fitter <- if (is.null(models$shared$map)) {
+      .surv_joint_fit_parametric
+    } else {
+      .surv_joint_fit_spline
+    }
+    fit <- fitter(ipd, .stc_survival_design(ipd, cov_names), pseudo, X_int,
+                  models$shared, warm = warm)
+    .validate_surv_ml_fit(fit, "both")
+    .surv_ml_covariance(fit, "both")
+    std_a <- .surv_ml_standardize(fit, cbind(0, X_int), horizon)
+    std_b <- .surv_ml_standardize(fit, cbind(1, X_int), horizon)
+    rmst_index <- std_a$rmst
+    rmst_b <- std_b$rmst
+    cumhaz_a <- std_a$cumhaz
+    cumhaz_b <- std_b$cumhaz
+    if (!is.null(par_name)) family_par <- c(shared = natural(fit))
+  } else if (is.null(models)) {
     ipd$.stc_event <- as.integer(ipd$.status == 1L)
     pseudo$.stc_event <- as.integer(pseudo$.status == 1L)
     form_a <- stats::as.formula(
@@ -1472,7 +1594,6 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     cumhaz_a <- std_a$cumhaz
     cumhaz_b <- std_b$cumhaz
     if (!is.null(par_name)) {
-      natural <- function(fit) unname(fit$model$natural_base(fit$base)[par_name])
       family_par <- c(index = natural(fit_a), comparator = natural(fit_b))
     }
   }
@@ -1489,7 +1610,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   list(rmst_index = rmst_index, rmst_comparator = rmst_b,
        rmst_diff = rmst_index - rmst_b, log_chr = log_chr,
-       family_par = family_par, family_par_name = par_name)
+       family_par = family_par, family_par_name = par_name, fit = fit)
 }
 
 #' Map an mlumr survival distribution to a flexsurv distribution name

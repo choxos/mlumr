@@ -501,6 +501,7 @@ test_that("with no covariates the shared-shape fit is a pooled fit with a treatm
 })
 
 test_that("the shared-shape gradient and information are the derivatives", {
+  skip_if_not_installed("flexsurv")
   set.seed(2026)
   s <- sim_shared()
   # One integration point far out, where its hazard overflows and its
@@ -534,6 +535,7 @@ test_that("the shared-shape gradient and information are the derivatives", {
 })
 
 test_that("a fit from a nearby one reaches the maximum of a fit from its own start", {
+  skip_if_not_installed("flexsurv")
   set.seed(2026)
   s <- sim_shared()
   times <- c(s$obs_a$.time, s$obs_b$.time)
@@ -587,6 +589,188 @@ test_that("a fit from a nearby one reaches the maximum of a fit from its own sta
     warm = TRUE, unit = 1
   )
   expect_false(identical(unbounded$convergence, 0L))
+})
+
+test_that("a fit stopped where the likelihood is not finite has not converged", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  s <- sim_shared()
+  times <- c(s$obs_a$.time, s$obs_b$.time)
+  spec <- .build_mspline_basis(.knots_from_times(times, times, 3L), 3L)
+  fits <- list(
+    list(fitter = .surv_joint_fit_parametric,
+         model = .surv_model_parametric("weibull"), far = c(0, -800)),
+    list(fitter = .surv_joint_fit_spline,
+         model = .surv_model_spline(spec, 0.5), far = 800)
+  )
+  for (case in fits) {
+    full <- case$fitter(s$obs_a, s$X_a, s$obs_b, s$X_int, case$model)
+    # A start so far out that every cumulative hazard overflows: the
+    # gradient there is set to zero, which a quasi-Newton step reads as a
+    # maximum.
+    far <- full
+    far$base <- full$base + case$far
+    stuck <- suppressWarnings(
+      case$fitter(s$obs_a, s$X_a, s$obs_b, s$X_int, case$model, warm = far)
+    )
+    expect_false(is.finite(stuck$loglik))
+    expect_false(identical(as.integer(stuck$convergence), 0L))
+    expect_error(.validate_surv_ml_fit(stuck, "both"),
+                 "both arms together did not converge")
+  }
+  # The optimizer alone, at a point with no gradient and no finite value.
+  undefined <- .Machine$double.xmax^0.5
+  for (warm in c(TRUE, FALSE)) {
+    stopped <- .surv_joint_optimize(
+      0, function(p) undefined, function(p) 0,
+      function(p) list(gradient = 0, hessian = matrix(1)),
+      warm = warm, unit = 1
+    )
+    expect_false(identical(as.integer(stopped$convergence), 0L))
+  }
+})
+
+test_that("stc() fits one baseline shape for both arms", {
+  skip_if_not_installed("flexsurv")
+  dat <- sim_survival_data(seed = 2026, n_ipd = 80, n_agd = 80, n_int = 8)
+  ipd <- dat$ipd$data
+  pseudo <- dat$agd$pseudo_ipd
+  cov_names <- dat$covariates
+  X_a <- .stc_survival_design(ipd, cov_names)
+  X_int <- .stc_survival_design(
+    .stc_comparator_data(dat, cov_names, "survival")$newdata, cov_names
+  )
+  # The restricted means are those of the shared-shape fit, the index arm at
+  # the first column's 0 and the comparator at its 1, here from the Weibull
+  # survival function itself.
+  res <- stc(dat, distribution = "weibull", aux_by = "none", n_boot = 0)
+  fit <- .surv_joint_fit_parametric(ipd, X_a, pseudo, X_int,
+                                    .surv_model_parametric("weibull"))
+  natural <- fit$model$natural_base(fit$base)
+  rmst <- function(arm) {
+    lp <- drop(cbind(arm, X_int) %*% fit$beta)
+    stats::integrate(function(t) {
+      vapply(t, function(u) {
+        mean(stats::pweibull(u, natural[["shape"]],
+                             natural[["scale"]] * exp(lp),
+                             lower.tail = FALSE))
+      }, numeric(1))
+    }, 0, res$horizon, rel.tol = 1e-10)$value
+  }
+  expect_equal(res$rmst_index, rmst(0), tolerance = 1e-6)
+  expect_equal(res$rmst_comparator, rmst(1), tolerance = 1e-6)
+  expect_identical(res$aux_by, "none")
+  expect_identical(stc(dat, n_boot = 0)$aux_by, ".study")
+  expect_equal(res$horizon, max(c(ipd$.time, pseudo$.time)))
+  expect_identical(names(stc(dat, distribution = "gengamma", aux_by = "none",
+                             n_boot = 0)$family_par), "shared")
+
+  # A spline baseline shared by both arms has mlumr()'s pooled knots, and
+  # its default horizon is the follow-up of either arm.
+  spline <- stc(dat, distribution = "mspline", aux_by = "none", n_boot = 0,
+                n_knots = 4)
+  expect_identical(spline$knots, make_knots(dat, n_knots = 4)[
+    c("internal", "boundary")
+  ])
+  expect_identical(names(spline$smoothing_sd), "shared")
+  expect_equal(spline$horizon, max(c(ipd$.time, pseudo$.time)))
+  expect_lt(stc(dat, distribution = "mspline", n_boot = 0)$horizon,
+            spline$horizon)
+  # The knots it reports can be given back.
+  expect_equal(stc(dat, distribution = "mspline", aux_by = "none",
+                   n_boot = 0, knots = spline$knots)$estimate,
+               spline$estimate)
+  printed <- paste(utils::capture.output(print(spline)), collapse = "\n")
+  expect_match(printed, "Baseline shape: shared by both arms", fixed = TRUE)
+  expect_match(printed, "Smoothing SD: [0-9.]+ \\(shared baseline\\)")
+
+  # The bootstrap chooses the shared smoothing again in each resample.
+  chosen <- 0L
+  choose <- .surv_joint_smoothing_sd
+  local_mocked_bindings(.surv_joint_smoothing_sd = function(...) {
+    chosen <<- chosen + 1L
+    choose(...)
+  })
+  boot <- stc(dat, distribution = "pexp", aux_by = "none", n_boot = 3,
+              seed = 2026, n_knots = 4)
+  expect_identical(chosen, 1L + 3L)
+  expect_identical(boot$n_boot_ok, 3L)
+  expect_true(is.finite(boot$se) && boot$se > 0)
+  expect_identical(
+    stc(dat, distribution = "pexp", aux_by = "none", n_boot = 3,
+        seed = 2026, n_knots = 4)$se,
+    boot$se
+  )
+
+  # Refused as mlumr() refuses them.
+  expect_error(stc(dat, aux_by = ".trt", n_boot = 0), "same as \".study\"")
+  expect_error(stc(dat, aux_by = "arm", n_boot = 0), "must be NULL")
+  by_arm <- list(index = spline$knots, comparator = spline$knots)
+  expect_error(stc(dat, distribution = "mspline", aux_by = "none",
+                   n_boot = 0, knots = by_arm),
+               "shared knot specification")
+  binary <- suppressWarnings(add_integration(
+    combine_data(
+      set_ipd(data.frame(trt = "A", y = rep(0:1, 20), x = stats::rnorm(40)),
+              "trt", "y", "x"),
+      set_agd(data.frame(trt = "B", n = 40, r = 12, x_mean = 0, x_sd = 1),
+              "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+              cov_sds = "x_sd", cov_types = "continuous")
+    ),
+    n_int = 8, x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
+  ))
+  expect_error(stc(binary, aux_by = "none"), "only used for family = 'survival'")
+  expect_error(stc(binary, mspline_degree = 3), "survival baseline hazard")
+})
+
+test_that("stc() takes mspline_degree as mlumr() does", {
+  dat <- sim_survival_data(seed = 2026, n_ipd = 80, n_agd = 80, n_int = 8)
+  expect_identical(
+    stc(dat, distribution = "pexp", n_boot = 0, n_knots = 4,
+        mspline_degree = 0)$estimate,
+    stc(dat, distribution = "pexp", n_boot = 0, n_knots = 4)$estimate
+  )
+  # The degree names the distribution, so a value that contradicts it is
+  # refused with the message of mlumr().
+  for (call in list(
+    quote(stc(dat, distribution = "mspline", n_boot = 0, mspline_degree = 0)),
+    quote(mlumr(dat, distribution = "mspline", mspline_degree = 0,
+                seed = 2026))
+  )) {
+    expect_error(eval(call), "contradicts `distribution = \"mspline\"`")
+  }
+  expect_error(stc(dat, distribution = "weibull", n_boot = 0,
+                   mspline_degree = 3), "applies only to the flexible")
+  expect_error(stc(dat, distribution = "mspline", n_boot = 0,
+                   mspline_degree = 2.5), "non-negative integer")
+})
+
+test_that("stc() takes one study per source unless the baseline is shared", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  ipd <- data.frame(trt = "A", time = stats::rexp(100), status = 1L,
+                    age = stats::rnorm(100), study = rep(c("S1", "S2"), 50))
+  agd <- data.frame(trt = "B", time = stats::rexp(80), status = 1L,
+                    age_mean = 0.2, age_sd = 1)
+  dat <- suppressWarnings(add_integration(
+    combine_data(
+      set_ipd(ipd, "trt", covariates = "age", family = "survival",
+              time = "time", status = "status", study = "study"),
+      set_agd_surv(agd, "trt", time = "time", status = "status",
+                   cov_means = "age_mean", cov_sds = "age_sd",
+                   cov_types = "continuous")
+    ),
+    n_int = 8, age = distr(qnorm, mean = age_mean, sd = age_sd),
+    verbose = FALSE
+  ))
+  # Two studies in a source would be pooled into one baseline per source
+  # without a word.
+  expect_error(stc(dat, distribution = "exponential", n_boot = 0),
+               "exactly one index study and one comparator study")
+  expect_error(mlumr(dat, distribution = "exponential", seed = 2026),
+               "exactly one index study and one comparator study")
+  expect_true(is.finite(stc(dat, distribution = "exponential",
+                            aux_by = "none", n_boot = 0)$estimate))
 })
 
 test_that("stc() fits the M-spline and piecewise-exponential baselines", {

@@ -49,13 +49,42 @@
   baselines is the follow-up both arms observed, as in `mlumr()`. `stc()`
   also takes delayed entry and left- and interval-censored times, which it
   used to refuse; results for right-censored data without delayed entry are
-  unchanged. `stc()` fits each arm on its own, so it has no counterpart of
-  the shared baseline shape of `mlumr(aux_by = "none")`. `naive()` takes
+  unchanged apart from the restricted mean (see the fix below). `naive()` takes
   left- and interval-censored times: the Cox partial likelihood needs exact
   event times, so the same proportional-hazards comparison is then fitted
   with a piecewise-constant baseline hazard, and `$method` says which model
   the result is (`"cox"` or `"pexp"`). Both results hold the knots of a
   flexible baseline as `knots`.
+
+* New: `stc()` takes `aux_by` and `mspline_degree` for survival data, with
+  the meanings they have in `mlumr()`. `aux_by = "none"` fits one baseline
+  shape shared by both arms, the counterpart of
+  `mlumr(model = "spfa", aux_by = "none")`: the index patients enter the
+  likelihood with their own covariates, and each comparator pseudo-patient
+  with the mean of its likelihood over the comparator's integration points,
+  each conditioned on surviving to entry at that point's covariates, as the
+  Stan models read delayed entry. The comparator arm is the index arm with
+  its linear predictor shifted, so it takes the index covariate effects. A
+  spline baseline then has the knots `make_knots()` places over both arms,
+  and the default `rmst_horizon` is the follow-up of either arm. Every
+  bootstrap resample is fitted again from the fit to the data. The default,
+  `aux_by = ".study"`, fits each arm on its own as before, and
+  `mspline_degree` confirms the degree of `"mspline"` (3) or `"pexp"` (0)
+  and refuses any other value. Both arguments are refused for other
+  families.
+
+* Breaking: `stc()` on survival data with more than one study in the index
+  data or in the comparator data now stops under the default
+  `aux_by = ".study"`, as `mlumr()` does, and points to `aux_by = "none"`.
+  Such calls used to pool the studies of each source into one baseline per
+  arm without saying so.
+
+* Fix: The restricted mean survival times of a parametric `stc()` survival
+  fit on right-censored data without delayed entry are now integrated by
+  the package, as for every other survival fit, rather than taken from
+  flexsurv's restricted mean, which falls toward zero at long horizons.
+  Within the observed follow-up the two agree to within 2e-7 relative, so
+  results there barely change; the cumulative-hazard ratio is unchanged.
 
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`

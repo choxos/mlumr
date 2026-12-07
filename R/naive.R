@@ -53,7 +53,9 @@
 #' then those of the nonparametric estimate for interval-censored data, and
 #' are not estimated for an arm with delayed entry. The comparison needs an
 #' event in each arm, and is refused where the censoring leaves the hazard
-#' ratio unidentified.
+#' ratio unidentified. Both models have one baseline hazard for the two arms,
+#' as [mlumr()] has with `aux_by = "none"`, so `naive()` has no `aux_by`;
+#' the median survival times are each arm's own.
 #'
 #' @section Negative binomial counts:
 #' For `family = "negbinomial"` the crude rates and their contrasts are those

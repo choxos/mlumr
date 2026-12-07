@@ -1487,11 +1487,11 @@ mlumr <- function(data,
   agd_studies <- unique(as.character(data$agd$pseudo_ipd$.study))
   if (length(ipd_studies) != 1L || length(agd_studies) != 1L) {
     stop(
-      "Survival fits with the default `aux_by = \".study\"` contract require ",
-      "exactly one index study and one comparator study. The current Stan ",
-      "models have two source-specific baselines and cannot represent multiple ",
-      "studies within either source. Use `aux_by = \"none\"` only if complete ",
-      "baseline pooling across those studies is scientifically intended.",
+      "Survival fits with the default `aux_by = \".study\"` require exactly ",
+      "one index study and one comparator study: that setting gives each ",
+      "source a baseline of its own, which cannot represent several studies ",
+      "within a source. Use `aux_by = \"none\"` only if complete baseline ",
+      "pooling across those studies is scientifically intended.",
       call. = FALSE
     )
   }

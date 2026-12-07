@@ -466,17 +466,24 @@
 #'
 #' The counterpart of [.validate_flexsurv_fit()], whose check of the
 #' curvature is [.surv_ml_covariance()].
+#' @param arm `"index"`, `"comparator"`, or `"both"` for a shared-shape fit.
 #' @noRd
 .validate_surv_ml_fit <- function(fit, arm) {
   if (!identical(as.integer(fit$convergence), 0L)) {
-    stop("The survival fit for the ", arm, " arm did not converge ",
+    stop("The survival fit for ", .surv_fit_label(arm), " did not converge ",
          "(optimizer code ", as.integer(fit$convergence), ").", call. = FALSE)
   }
   if (!is.finite(fit$loglik) || any(!is.finite(fit$par))) {
-    stop("The survival fit for the ", arm, " arm returned non-finite ",
-         "parameter estimates.", call. = FALSE)
+    stop("The survival fit for ", .surv_fit_label(arm), " returned ",
+         "non-finite parameter estimates.", call. = FALSE)
   }
   invisible(TRUE)
+}
+
+#' The arms a fit is of, for its messages
+#' @noRd
+.surv_fit_label <- function(arm) {
+  if (identical(arm, "both")) "both arms together" else paste("the", arm, "arm")
 }
 
 #' Choose the smoothing standard deviation of a spline baseline
@@ -547,9 +554,9 @@
                  error = function(e) NA_real_)
   # Singular to working precision is not positive definite.
   if (anyNA(ev) || min(ev) <= max(ev) * 1e-12) {
-    stop("The survival fit for the ", arm, " arm has no positive definite ",
-         "information matrix, so the optimizer did not stop at a maximum ",
-         "or a parameter is not identified.", call. = FALSE)
+    stop("The survival fit for ", .surv_fit_label(arm), " has no positive ",
+         "definite information matrix, so the optimizer did not stop at a ",
+         "maximum or a parameter is not identified.", call. = FALSE)
   }
   take <- fit$to_original[, free, drop = FALSE]
   covariance <- take %*% solve(hessian) %*% t(take)
@@ -690,19 +697,28 @@
 #'
 #' From a start of its own, by quasi-Newton steps. From a nearby fit, by
 #' [.surv_newton()]; should that stall, by at most 100 quasi-Newton steps, so
-#' a resample that cannot be fitted soon is reported as not converged.
+#' a resample that cannot be fitted soon is reported as not converged. The
+#' fitters give a gradient of zero, and the objective `.Machine$double.xmax^0.5`,
+#' where the likelihood is not finite, so a stop there is reported as not
+#' converged too.
 #' @noRd
 .surv_joint_optimize <- function(start, negloglik, gradient, gradient_hessian,
                                  warm, unit) {
-  tryCatch({
-    if (warm) {
-      newton <- .surv_newton(start, negloglik, gradient_hessian)
-      if (!is.null(newton)) return(list(par = newton$par, convergence = 0L))
+  opt <- tryCatch({
+    newton <- if (warm) .surv_newton(start, negloglik, gradient_hessian)
+    if (is.null(newton)) {
+      stats::optim(start, negloglik, gradient, method = "BFGS",
+                   control = list(maxit = if (warm) 100L else 2000L,
+                                  reltol = 1e-12, parscale = unit))
+    } else {
+      list(par = newton$par, convergence = 0L)
     }
-    stats::optim(start, negloglik, gradient, method = "BFGS",
-                 control = list(maxit = if (warm) 100L else 2000L,
-                                reltol = 1e-12, parscale = unit))
   }, error = function(e) list(par = start, convergence = 99L))
+  if (identical(as.integer(opt$convergence), 0L) &&
+        !(negloglik(opt$par) < .Machine$double.xmax^0.5)) {
+    opt$convergence <- 98L
+  }
+  opt
 }
 
 #' The rows of a shared-shape fit, the comparator ones once per point
@@ -851,7 +867,7 @@
   # gradients within each block.
   hessian_from <- function(rows) {
     w <- combine(rows$f0)$w
-    keep <- w > 0
+    keep <- !is.na(w) & w > 0
     w <- w[keep]
     D <- rows$D[keep, , drop = FALSE]
     D2 <- rows$D2[keep, , , drop = FALSE]
