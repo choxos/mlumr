@@ -55,8 +55,9 @@ on the log scale; \code{exp(location)} is the median.
 \code{qgent()} may instead be given the \code{mean} and \code{sd} of the distribution, as
 a baseline table reports them, which override \code{location} and \code{scale}: the
 mean is the location and \code{scale = sd * sqrt((df - 2) / df)}, so \code{df} must be
-above 2. The log Student t distribution has no finite mean, so \code{qlogt()}
-takes \code{location} and \code{scale} only.
+above 2; with \code{df = Inf} the scale is \code{sd}, the normal distribution. The log
+Student t distribution has no finite mean, so \code{qlogt()} takes \code{location} and
+\code{scale} only.
 
 The argument order follows \code{\link[stats:qt]{stats::qt()}}, with \code{df} second.
 }

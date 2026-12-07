@@ -422,8 +422,9 @@ qlogitnorm <- function(p, mu = 0, sigma = 1, ..., mean, sd) {
 #' `qgent()` may instead be given the `mean` and `sd` of the distribution, as
 #' a baseline table reports them, which override `location` and `scale`: the
 #' mean is the location and `scale = sd * sqrt((df - 2) / df)`, so `df` must be
-#' above 2. The log Student t distribution has no finite mean, so `qlogt()`
-#' takes `location` and `scale` only.
+#' above 2; with `df = Inf` the scale is `sd`, the normal distribution. The log
+#' Student t distribution has no finite mean, so `qlogt()` takes `location` and
+#' `scale` only.
 #'
 #' The argument order follows [stats::qt()], with `df` second.
 #'
@@ -471,19 +472,18 @@ qgent <- function(p, df, location = 0, scale = 1, lower.tail = TRUE,
            "`sd`. Supply the other one, or give `location` and `scale`.",
            call. = FALSE)
     }
-    if (!is.numeric(mean) || any(!is.finite(mean))) {
-      stop("Student t `mean` must be finite.", call. = FALSE)
-    }
-    if (!is.numeric(sd) || any(!is.finite(sd) | sd <= 0)) {
-      stop("Student t `sd` must be finite and strictly positive.",
-           call. = FALSE)
-    }
+    # Checked as given, before `sd` and `df` recycle into one scale.
+    .validate_t_location_scale(mean, sd, df, c("mean", "sd"))
     if (any(df <= 2)) {
       stop("A Student t `sd` needs `df` above 2; the variance is infinite ",
            "otherwise. Give `location` and `scale` instead.", call. = FALSE)
     }
+    # (df - 2) / df keeps full precision near df = 2, where 1 - 2 / df
+    # cancels; at df = Inf it is NaN, and the normal limit has ratio 1.
+    ratio <- (df - 2) / df
+    ratio[is.infinite(df)] <- 1
     location <- mean
-    scale <- sd * sqrt((df - 2) / df)
+    scale <- sd * sqrt(ratio)
   }
   .validate_t_location_scale(location, scale, df)
   location + scale * stats::qt(p, df, lower.tail = lower.tail, log.p = log.p)
@@ -517,21 +517,26 @@ qlogt <- function(p, df, location = 0, scale = 1, lower.tail = TRUE,
 #'
 #' Partial recycling would pair values with the wrong row, so parameters of
 #' different lengths above one are refused.
+#' @param names How the errors name `location` and `scale`; `qgent()` passes
+#'   `c("mean", "sd")` for its moment parameterization.
 #' @noRd
-.validate_t_location_scale <- function(location, scale, df) {
+.validate_t_location_scale <- function(location, scale, df,
+                                       names = c("location", "scale")) {
   if (!is.numeric(location) || !length(location) ||
         any(!is.finite(location))) {
-    stop("Student t `location` must be finite numbers.", call. = FALSE)
+    stop(sprintf("Student t `%s` must be finite numbers.", names[[1L]]),
+         call. = FALSE)
   }
   if (!is.numeric(scale) || !length(scale) ||
         any(!is.finite(scale) | scale <= 0)) {
-    stop("Student t `scale` must be finite and strictly positive.",
-         call. = FALSE)
+    stop(sprintf("Student t `%s` must be finite and strictly positive.",
+                 names[[2L]]), call. = FALSE)
   }
   lens <- c(length(location), length(scale), length(df))
   if (length(unique(lens[lens > 1L])) > 1L) {
-    stop("Student t `location`, `scale` and `df` must be the same length, ",
-         "or single values.", call. = FALSE)
+    stop(sprintf(paste0("Student t `%s`, `%s` and `df` must be the same ",
+                        "length, or single values."), names[[1L]],
+                 names[[2L]]), call. = FALSE)
   }
   invisible(TRUE)
 }

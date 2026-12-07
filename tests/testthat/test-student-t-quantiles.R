@@ -86,6 +86,23 @@ test_that("qgent() also takes the mean and SD of the distribution", {
   expect_error(qgent(0.5, 2, mean = 60, sd = 8), "`df` above 2")
   expect_error(qgent(0.5, df, mean = 60, sd = 0), "`sd` must be finite")
   expect_error(qgent(0.5, df, mean = NA, sd = 8), "`mean` must be finite")
+  # Infinite degrees of freedom give the normal with that mean and SD, also
+  # when only some elements of `df` are infinite.
+  expect_equal(qgent(p_grid, Inf, mean = 60, sd = 8),
+               stats::qnorm(p_grid, 60, 8))
+  expect_equal(qgent(c(0.1, 0.9, 0.9), c(Inf, 6, Inf), mean = 60, sd = 8),
+               c(stats::qnorm(0.1, 60, 8),
+                 qgent(0.9, 6, 60, 8 * sqrt(4 / 6)),
+                 stats::qnorm(0.9, 60, 8)))
+  # Lengths are checked as given, before `sd` and `df` are combined.
+  expect_error(qgent(0.9, c(3, 4, 5, 6), mean = 60, sd = c(8, 10)),
+               "`mean`, `sd` and `df` must be the same length")
+  expect_error(qgent(0.9, c(3, 4, 5, 6), mean = c(60, 62), sd = 8),
+               "`mean`, `sd` and `df` must be the same length")
+  dfs <- c(3, 5, 9)
+  expect_equal(qgent(0.9, dfs, mean = c(55, 60, 65), sd = c(6, 8, 10)),
+               qgent(0.9, dfs, c(55, 60, 65),
+                     c(6, 8, 10) * sqrt((dfs - 2) / dfs)))
 })
 
 test_that("invalid parameters are refused by name", {
