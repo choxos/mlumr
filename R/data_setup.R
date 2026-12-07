@@ -1,9 +1,12 @@
 #' Set up individual patient data (IPD)
 #'
 #' Prepare IPD from the index treatment for an unanchored indirect comparison.
+#' One data frame may also hold several treatments, as arms of one or more
+#' studies; [combine_data()] then builds the treatment, study and arm tables.
 #'
 #' @param data Data frame containing IPD
-#' @param treatment Column name for treatment variable
+#' @param treatment Column name for treatment variable. With more than one
+#'   treatment, `study` is required: an arm is one treatment in one study.
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
 #'   must be binary (0/1). For `family = "normal"`, any numeric. For
 #'   `family = "poisson"` and `family = "negbinomial"`, non-negative integer
@@ -15,7 +18,8 @@
 #'   the details of [set_agd()]), or `"survival"` (time-to-event)
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
-#' @param study Column name for study identifier (optional)
+#' @param study Column name for study identifier (optional; required when
+#'   `data` holds more than one treatment)
 #' @param Surv For `family = "survival"`, an optional [survival::Surv()] object
 #'   describing the outcome (use for left/interval censoring or delayed entry).
 #' @param time,status,entry_time For `family = "survival"`, character column
@@ -87,7 +91,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
     c(covariates, treatment, outcome, exposure, study),
-    c(".study", ".trt", ".outcome", ".exposure"),
+    c(".study", ".trt", ".outcome", ".exposure", .network_columns),
     "Column name(s)"
   )
   .validate_ipd_covariates(data, covariates)
@@ -97,7 +101,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_complete_rows_remain(data, "IPD")
   .warn_constant_ipd_covariates(data, covariates)
   .warn_collinear_ipd_covariates(data, covariates)
-  .validate_single_treatment(data, treatment, "IPD")
+  .validate_treatment_labels(data, treatment, "IPD", !is.null(study))
   ipd_data <- .standardize_ipd_data(data, treatment, outcome, covariates,
                                     family, exposure, study)
 
@@ -204,9 +208,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   invisible(TRUE)
 }
 
-#' Validate a data source contains only one treatment
+#' Validate the treatment labels of a data source
+#'
+#' Several treatments in one data frame are several arms, and an arm is one
+#' treatment in one study, so they need a study column to say which rows go
+#' together.
+#' @param has_study Whether the rows carry a study (or arm) identifier.
 #' @noRd
-.validate_single_treatment <- function(data, treatment, label) {
+.validate_treatment_labels <- function(data, treatment, label, has_study) {
   raw <- data[[treatment]]
   # Reject missing labels: an all-NA column collapses to a single unique value
   # and would otherwise pass as "one treatment", fitting an unlabeled arm.
@@ -214,13 +223,15 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     stop(sprintf("%s treatment column '%s' contains missing (NA) values.",
                  label, treatment), call. = FALSE)
   }
-  trt_vals <- unique(raw)
+  trt_vals <- unique(as.character(raw))
   if (length(trt_vals) < 1L) {
     stop(sprintf("%s treatment column '%s' has no values.", label, treatment),
          call. = FALSE)
   }
-  if (length(trt_vals) > 1L) {
-    stop(sprintf("%s should contain a single treatment. Found: %s",
+  if (length(trt_vals) > 1L && !has_study) {
+    stop(sprintf(paste0("%s contains several treatments (%s). Supply `study`, ",
+                        "the column saying which study each row comes from: ",
+                        "an arm is one treatment in one study."),
                  label, paste(trt_vals, collapse = ", ")), call. = FALSE)
   }
   invisible(TRUE)
@@ -413,10 +424,13 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' Set up aggregate data (AgD)
 #'
 #' Prepare AgD from the comparator treatment for an unanchored indirect
-#' comparison.
+#' comparison. One data frame may also hold several treatments, as arms of
+#' one or more studies; [combine_data()] then builds the treatment, study and
+#' arm tables.
 #'
 #' @param data Data frame containing AgD summary statistics
-#' @param treatment Column name for treatment variable
+#' @param treatment Column name for treatment variable. With more than one
+#'   treatment, `study` is required: an arm is one treatment in one study.
 #' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
 #'   `"negbinomial"`. Time-to-event comparator data go to [set_agd_surv()] instead, which takes
 #'   reconstructed pseudo-IPD rather than a scalar outcome summary.
@@ -438,7 +452,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   (`NA` for binary covariates)
 #' @param cov_types Character vector specifying `"continuous"` or `"binary"` for
 #'   each covariate. If `NULL`, inferred from presence of SD.
-#' @param study Column name for study identifier (optional)
+#' @param study Column name for study identifier (optional; required when
+#'   `data` holds more than one treatment)
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
@@ -552,11 +567,11 @@ set_agd <- function(data, treatment,
   )
 
   .check_required_columns(data, required_cols)
-  .validate_single_treatment(data, treatment, "AgD")
+  .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,
       outcome_n, outcome_r, outcome_mean, outcome_se, outcome_E),
-    c(".study", ".trt", ".n", ".r", ".y", ".se", ".E"),
+    c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", .network_columns),
     "Column name(s)"
   )
   .validate_agd_covariate_names(cov_means)
@@ -1017,24 +1032,75 @@ set_agd <- function(data, treatment,
 
 #' Combine IPD and AgD for unanchored comparison
 #'
-#' @param ipd An `mlumr_ipd` object from [set_ipd()]
-#' @param agd An `mlumr_agd` object from [set_agd()]
+#' @param ipd An `mlumr_ipd` object from [set_ipd()], a list of such objects,
+#'   or `NULL` when every arm is aggregate.
+#' @param agd An `mlumr_agd` object from [set_agd()] or [set_agd_surv()], a
+#'   list of such objects, or `NULL` when every arm is patient-level.
 #'
-#' @return An object of class `mlumr_data`
+#' @details
+#' **Two shapes.** One patient-level source with one treatment and one
+#' aggregate source with another treatment give the two-treatment object that
+#' [mlumr()], [naive()] and [stc()] fit. Any other data give the second shape:
+#' several sources (pass lists), several treatments in one source (with a
+#' `study` column), one treatment in studies of both kinds, several
+#' reconstructed arms, or aggregate data alone. The data functions accept it;
+#' fitting it follows in a later version, and until then the fitting
+#' functions refuse it by name.
+#'
+#' **Arms and studies.** An arm is one treatment in one study within one
+#' source. Treatments are numbered in the order they first appear, sources
+#' with patient-level data first and then the aggregate sources, each in the
+#' order given; labels are never sorted. A study label may appear in one
+#' source only. A study with several arms (the arms of a randomized trial)
+#' enters as separate single-arm evidence: this ignores the randomization and
+#' the dependence between the arms, and a message says so once per call.
+#' Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
+#' single-arm studies are also present, is the method for randomized
+#' comparisons. All sources must have the same family and the same
+#' covariates, and aggregate sources the same covariate types. The link is
+#' chosen once per fit, in [mlumr()].
+#'
+#' @return An object of class `mlumr_data`. For the two-treatment shape:
+#'   `ipd`, `agd`, `family`, `covariates`, `n_covariates`, `treatments` (the
+#'   two labels), `index_treatment`, `comparator_treatment` and
+#'   `has_integration`. For the second shape, `treatments` is a table instead,
+#'   there is no `index_treatment` or `comparator_treatment`, and there are
+#'   three tables, all in input order:
+#'   \describe{
+#'     \item{`treatments`}{`trt` (integer code), `treatment` (label),
+#'       `n_studies`, `n_arms`, `n` (patients over its arms).}
+#'     \item{`studies`}{`study` (label), `type` (`"ipd"` or `"agd"`),
+#'       `source` (position of the source within its type), `n_arms`, `n`.}
+#'     \item{`arms`}{`arm` (integer code), `study`, `treatment`, `trt`,
+#'       `type`, `source`, `n` (patients: individual rows, the sum of the
+#'       aggregate rows' sample sizes, or the reconstructed rows; `NA` for
+#'       aggregate rows without a sample size), `n_rows` (rows of the
+#'       likelihood).}
+#'   }
+#'   `ipd$data` and `agd$data` (and `agd$pseudo_ipd` for survival) are then the
+#'   sources' rows stacked, with labels as character and three more columns:
+#'   `.arm` (the arm code; for reconstructed survival data it replaces the
+#'   arm label), `.source` (the source position) and, on rows from
+#'   [set_agd()], `.table` (the table a row belongs to; one table per arm for
+#'   now). The survival arm table `agd$data` gets `.arm` and `.source` only.
 #' @export
 #'
 #' @examples
 #' \dontrun{
 #' dat <- combine_data(ipd, agd)
+#'
+#' # Several sources
+#' dat <- combine_data(ipd = list(ipd_a, ipd_b), agd = list(agd_c, agd_d))
+#' summary(dat)
 #' }
-combine_data <- function(ipd, agd) {
-
-  if (!inherits(ipd, "mlumr_ipd")) {
-    stop("`ipd` must be created with set_ipd()", call. = FALSE)
+combine_data <- function(ipd = NULL, agd = NULL) {
+  ipd_list <- .as_source_list(ipd, "mlumr_ipd", "`ipd` must be created with set_ipd()")
+  agd_list <- .as_source_list(agd, "mlumr_agd", "`agd` must be created with set_agd() or set_agd_surv()")
+  if (!.is_two_treatment_input(ipd_list, agd_list)) {
+    return(.combine_network(ipd_list, agd_list))
   }
-  if (!inherits(agd, "mlumr_agd")) {
-    stop("`agd` must be created with set_agd()", call. = FALSE)
-  }
+  ipd <- ipd_list[[1L]]
+  agd <- agd_list[[1L]]
 
   if (ipd$family != agd$family) {
     stop(sprintf("Family mismatch: IPD uses '%s' but AgD uses '%s'",
@@ -1045,19 +1111,9 @@ combine_data <- function(ipd, agd) {
     stop("Covariates must match between IPD and AgD", call. = FALSE)
   }
 
-  shared_trt <- intersect(ipd$treatment, agd$treatment)
-  if (length(shared_trt) > 0) {
-    # A shared label would make the two intercepts describe one treatment and
-    # report a baseline difference as a treatment effect.
-    msg <- paste0(
-      "IPD and AgD share treatment label(s): %s. An unanchored comparison ",
-      "requires two distinct treatments (one per source); a shared label would ",
-      "estimate a treatment effect from baseline differences between the ",
-      "studies. Relabel the arms, or use an anchored method for shared-comparator ",
-      "evidence."
-    )
-    stop(sprintf(msg, paste(shared_trt, collapse = ", ")), call. = FALSE)
-  }
+  # A shared treatment label never reaches this point: one treatment in two
+  # sources is the second shape, which the fitting functions refuse rather
+  # than read a baseline difference between the studies as a treatment effect.
 
   # A shared study label is likely a data-entry error.
   shared_studies <- intersect(unique(ipd$data$.study), unique(agd$data$.study))
@@ -1090,16 +1146,12 @@ combine_data <- function(ipd, agd) {
 #' @export
 print.mlumr_data <- function(x, ...) {
   family <- x$family %||% "binomial"
-  family_label <- switch(family,
-    binomial = "Binary",
-    normal   = "Continuous",
-    poisson  = "Count",
-    negbinomial = "Count, negative binomial",
-    survival = "Time-to-event"
-  )
-
-  cat(sprintf("Unanchored Comparison Data (%s)\n", family_label))
+  cat(sprintf("Unanchored Comparison Data (%s)\n", .family_label(family)))
   cat("====================================\n\n")
+  if (.is_network_data(x)) {
+    .print_network_data(x)
+    return(invisible(x))
+  }
   cat("Index treatment (IPD):", x$index_treatment, "\n")
   cat("  N =", x$ipd$n, "\n")
 
@@ -1139,6 +1191,13 @@ print.mlumr_data <- function(x, ...) {
                 sum(x$agd$n_events), sum(x$agd$total_exposure)))
   }
 
+  .print_covariates_and_integration(x)
+  invisible(x)
+}
+
+#' Covariate and integration lines shared by both shapes
+#' @noRd
+.print_covariates_and_integration <- function(x) {
   cat("Covariates (", x$n_covariates, "):",
       paste(x$covariates, collapse = ", "), "\n")
   if (x$has_integration) {
@@ -1147,4 +1206,16 @@ print.mlumr_data <- function(x, ...) {
     cat("Integration points: not yet added (use add_integration())\n")
   }
   invisible(x)
+}
+
+#' Display label of an outcome family
+#' @noRd
+.family_label <- function(family) {
+  switch(family,
+    binomial = "Binary",
+    normal   = "Continuous",
+    poisson  = "Count",
+    negbinomial = "Count, negative binomial",
+    survival = "Time-to-event"
+  )
 }

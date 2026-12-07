@@ -9,6 +9,30 @@
   `exp(location + scale * qt(p, df))`, for a positive, right-skewed
   covariate. Both take `lower.tail` and `log.p`. See `?StudentT`.
 
+* New: the data functions accept more than two treatments, more than one
+  study, and more than two sources; fitting such data follows in a later
+  version. `combine_data()` takes a list of `set_ipd()` objects and a list of
+  `set_agd()` or `set_agd_surv()` objects (or `NULL` for aggregate data
+  alone), `set_ipd()` and `set_agd()` take several treatments in one data
+  frame when `study` says which study each row comes from, and
+  `set_agd_surv()` takes several reconstructed arms. Data other than one
+  patient-level source with one treatment and one aggregate source with
+  another give a second shape of `mlumr_data`, with a `treatments`, a
+  `studies` and an `arms` table in input order (never sorted) and the
+  sources' rows stacked with their arm, source and table codes. A study label
+  may belong to one source only; all sources must share the family and the
+  covariates; and the arms of one study enter as separate single-arm
+  evidence, with a message that this ignores the randomization and that
+  multilevel network meta-regression is the method for randomized
+  comparisons. `print()` shows the tables, and the new `summary()` method
+  returns them for either shape. `mlumr()`, `naive()`, `stc()`,
+  `add_integration()`, `check_integration()`, `unnest_integration()`,
+  `check_identification()`, `geom_km()` and `make_knots()` refuse the second
+  shape by name until they can take it. Two inputs that were refused are now
+  data of the second shape, which those functions refuse in turn: one
+  treatment in both sources, and several reconstructed survival arms. Data
+  of the two-treatment shape are unchanged.
+
 * New: `family = "negbinomial"` fits an overdispersed count with the negative
   binomial (NB2) model, next to the Poisson model and with the same data plus
   one column. A patient's count has mean `exposure * rate` and variance

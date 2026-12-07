@@ -94,6 +94,7 @@
 naive <- function(data, link = NULL, conf_level = 0.95) {
 
   .validate_mlumr_data_object(data)
+  .require_classic_shape(data, "naive")
 
   family <- data$family %||% "binomial"
   ipd <- data$ipd$data

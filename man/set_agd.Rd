@@ -22,7 +22,8 @@ set_agd(
 \arguments{
 \item{data}{Data frame containing AgD summary statistics}
 
-\item{treatment}{Column name for treatment variable}
+\item{treatment}{Column name for treatment variable. With more than one
+treatment, \code{study} is required: an arm is one treatment in one study.}
 
 \item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
 \code{"negbinomial"}. Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes
@@ -54,7 +55,8 @@ negbinomial)}
 \item{cov_types}{Character vector specifying \code{"continuous"} or \code{"binary"} for
 each covariate. If \code{NULL}, inferred from presence of SD.}
 
-\item{study}{Column name for study identifier (optional)}
+\item{study}{Column name for study identifier (optional; required when
+\code{data} holds more than one treatment)}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, the internal
@@ -62,7 +64,9 @@ column names cannot be used as column names in \code{data}.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect
-comparison.
+comparison. One data frame may also hold several treatments, as arms of
+one or more studies; \code{\link[=combine_data]{combine_data()}} then builds the treatment, study and
+arm tables.
 }
 \details{
 \strong{Rows must partition the aggregate sample.} Each row contributes its own

@@ -177,6 +177,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 mspline_degree = NULL) {
 
   .validate_mlumr_data_object(data)
+  .require_classic_shape(data, "stc")
 
   family <- data$family %||% "binomial"
   z <- .z_from_conf_level(conf_level)

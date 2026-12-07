@@ -179,7 +179,8 @@
   .check_required_columns(data, required_cols)
   .validate_reserved_internal_names(
     c(covariates, treatment, study, time, status, entry_time),
-    c(".study", ".trt", ".time", ".start_time", ".delay_time", ".status"),
+    c(".study", ".trt", ".time", ".start_time", ".delay_time", ".status",
+      .network_columns),
     "Column name(s)"
   )
   .validate_ipd_covariates(data, covariates)
@@ -207,7 +208,7 @@
   .validate_complete_rows_remain(ipd_data, "IPD")
   .validate_survival_times(ipd_data$.time, ipd_data$.start_time,
                            ipd_data$.delay_time, ipd_data$.status, "IPD")
-  .validate_single_treatment(ipd_data, ".trt", "IPD")
+  .validate_treatment_labels(ipd_data, ".trt", "IPD", !is.null(study))
   .warn_constant_ipd_covariates(ipd_data, covariates)
 
   out <- list(
@@ -246,7 +247,9 @@
 #'
 #' @param data Data frame of reconstructed pseudo-IPD (one row per
 #'   pseudo-individual).
-#' @param treatment Column name for the (single) comparator treatment.
+#' @param treatment Column name for the treatment. Several treatments are
+#'   several arms, each identified by `arm` (or by `study` when `arm` is not
+#'   given).
 #' @param Surv Optional [survival::Surv()] object describing the outcome. Use
 #'   this for left/interval censoring or delayed entry.
 #' @param time,status,entry_time Character column names as an alternative to
@@ -259,10 +262,12 @@
 #' @param cov_types Character vector of `"continuous"`/`"binary"` per covariate.
 #'   If `NULL`, inferred from the presence of an SD column.
 #' @param study Optional study identifier column.
-#' @param arm Optional arm identifier column. Only a single comparator arm is
-#'   supported; if supplied, it must have one unique value.
-#'   Multi-arm reconstructed survival comparators are rejected until a
-#'   weighting estimand is implemented. Defaults to a single arm.
+#' @param arm Optional arm identifier column. An arm is one reconstructed
+#'   curve from one study on one treatment, so each arm label must have one
+#'   study and one treatment, and no two arm labels may share both. Without
+#'   `arm`, each study is one arm; without either, all rows are one arm. Data
+#'   with more than one arm are accepted by [combine_data()] but not yet
+#'   fitted.
 #'
 #' @details
 #' Under delayed entry the comparator likelihood conditions each integration
@@ -312,11 +317,13 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   required_cols <- c(treatment, cov_means, cov_sds[!is.na(cov_sds)],
                      surv_cols, study, arm)
   .check_required_columns(data, required_cols)
-  .validate_single_treatment(data, treatment, "AgD survival")
+  # Several treatments are several arms; the arm check below names the fix.
+  .validate_treatment_labels(data, treatment, "AgD survival", TRUE)
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study, arm,
       time, status, entry_time),
-    c(".study", ".trt", ".arm", ".time", ".start_time", ".delay_time", ".status"),
+    c(".study", ".trt", ".time", ".start_time", ".delay_time", ".status",
+      .network_columns),
     "Column name(s)"
   )
   .validate_agd_covariate_names(cov_means)
@@ -351,15 +358,12 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   )
 
   arms <- unique(arm_vec)
-  # An arm is one reconstructed curve from one study, and only one comparator
-  # arm is supported: the generated quantities would otherwise average an
-  # undefined equal-arm mixture.
+  # An arm is one reconstructed curve from one study on one treatment. With
+  # several arms the combined data are of the shape that mlumr() does not fit
+  # yet, so no arm is ever averaged into another with weights nobody chose.
   .require_single_identity(study_vec, arm_vec, "study")
-  if (length(arms) > 1L) {
-    stop("Multi-arm reconstructed survival comparators are not yet supported. ",
-         "Supply a single comparator arm (one reconstructed Kaplan-Meier curve).",
-         call. = FALSE)
-  }
+  .require_single_identity(as.character(trt_vec), arm_vec, "treatment")
+  .require_distinct_arms(arms, arm_vec, study_vec, trt_vec)
   arm_summary <- .build_arm_summary(data, arms, arm_vec, study_vec, trt_vec,
                                     cov_means, cov_sds, cov_names)
   cov_info <- .agd_cov_info(cov_names, cov_sds, cov_types)
@@ -411,6 +415,24 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                    a, label, paste(sQuote(vals), collapse = ", ")),
            call. = FALSE)
     }
+  }
+  invisible(TRUE)
+}
+
+
+#' Refuse two arm labels for one treatment in one study
+#'
+#' Two curves for the same treatment in the same study would be one arm of
+#' the combined data counted twice.
+#' @noRd
+.require_distinct_arms <- function(arms, arm_vec, study_vec, trt_vec) {
+  first <- match(arms, arm_vec)
+  key <- paste(study_vec[first], as.character(trt_vec[first]), sep = "\r")
+  dup <- key %in% key[duplicated(key)]
+  if (any(dup)) {
+    stop(sprintf(paste0("Arms %s are the same treatment in the same study. ",
+                        "Give each curve its own study label, or keep one."),
+                 paste(sQuote(arms[dup]), collapse = ", ")), call. = FALSE)
   }
   invisible(TRUE)
 }

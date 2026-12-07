@@ -245,6 +245,7 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 #' }
 geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
                     linewidth = 0.4, ...) {
+  .require_classic_shape(data, "geom_km")
   .validate_km_data(data)
   # The cohorts are chosen before anything is examined. `population` selects
   # the cohort itself, which `treatments` cannot when both arms share a label.

@@ -22,7 +22,9 @@ set_agd_surv(
 \item{data}{Data frame of reconstructed pseudo-IPD (one row per
 pseudo-individual).}
 
-\item{treatment}{Column name for the (single) comparator treatment.}
+\item{treatment}{Column name for the treatment. Several treatments are
+several arms, each identified by \code{arm} (or by \code{study} when \code{arm} is not
+given).}
 
 \item{Surv}{Optional \code{\link[survival:Surv]{survival::Surv()}} object describing the outcome. Use
 this for left/interval censoring or delayed entry.}
@@ -42,10 +44,12 @@ If \code{NULL}, inferred from the presence of an SD column.}
 
 \item{study}{Optional study identifier column.}
 
-\item{arm}{Optional arm identifier column. Only a single comparator arm is
-supported; if supplied, it must have one unique value.
-Multi-arm reconstructed survival comparators are rejected until a
-weighting estimand is implemented. Defaults to a single arm.}
+\item{arm}{Optional arm identifier column. An arm is one reconstructed
+curve from one study on one treatment, so each arm label must have one
+study and one treatment, and no two arm labels may share both. Without
+\code{arm}, each study is one arm; without either, all rows are one arm. Data
+with more than one arm are accepted by \code{\link[=combine_data]{combine_data()}} but not yet
+fitted.}
 }
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).
