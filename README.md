@@ -247,6 +247,7 @@ arms as separate sources, only to illustrate the method.
 | `prior_sensitivity()` | Refit across a grid of prior scales, varying only the prior |
 | `calculate_loo()`, `calculate_waic()`, `compare_models()` | Bayesian model comparison (LOO-CV, WAIC); `unit` sets the pointwise unit (one patient or row, one comparator arm, or all of the aggregate evidence) |
 | `calculate_dic()` | Deviance information criterion, computed from the fit's own log likelihood |
+| `bayes_R2()`, `loo_R2()` | Bayesian and leave-one-out R squared of the index patients (binary, continuous and count outcomes) |
 | `plot()`, `mlumr_forest()`, `geom_km()`, `plot_prior_posterior()` | Forest, curve, and prior-versus-posterior figures |
 
 ## Stan backend

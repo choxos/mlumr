@@ -144,6 +144,7 @@ reference:
   - calculate_dic
   - calculate_loo
   - calculate_waic
+  - r_squared
 - title: Plots
   desc: >
     The `plot()` methods, the Kaplan-Meier overlay, the method-comparison forest,
