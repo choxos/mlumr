@@ -230,7 +230,9 @@ the argument was logical: \code{"reuse"} and \code{"none"}. See
 study of the computation time \code{"reuse"} saves.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
-(\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method)}
+(\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,
+\code{sig_figs} defaults to 18, so the draws keep the precision rstan gives
+them; pass \code{sig_figs} to write fewer digits.}
 }
 \value{
 An object of class \code{mlumr_fit}

@@ -262,7 +262,9 @@ mlumr_engine()             # check current engine
 
 The preference persists for the session. Set a permanent default in
 `.Rprofile` with `options(mlumr.stan_engine = "cmdstanr")`, or override per fit:
-`mlumr(dat, model = "spfa", engine = "cmdstanr")`.
+`mlumr(dat, model = "spfa", engine = "cmdstanr")`. Under cmdstanr, `mlumr()`
+writes the draws with 18 significant digits (`sig_figs = 18`) so that they are
+as precise as rstan's; pass `sig_figs` to `mlumr()` to choose another value.
 
 ## Using mlumr alongside multinma
 
