@@ -1257,22 +1257,36 @@ marginal_effects <- function(object,
 
 #' Divide mean difference draws by the chosen outcome SD
 #'
-#' One path for the fit's own populations and for `newdata`. The residual SD
-#' is passed per treatment; both are the fit's one `sigma` today.
+#' One path for the fit's own populations and for `newdata`. Both treatments
+#' share the fit's one `sigma`, so the residual SMD is `md / sigma` exactly;
+#' `.smd_outcome_sd()` still takes the residual SD per treatment.
 #' @param md Mean difference draws (index minus comparator treatment).
 #' @param x Centered covariate rows of the population.
 #' @param w Row weights of the population.
 #' @noRd
 .smd_from_md <- function(object, md, x, w, standardize_by) {
   .require_draw_columns(object$draws, "sigma", "standardized mean difference")
-  sigma <- list(index = object$draws$sigma, comparator = object$draws$sigma)
-  sds <- if (identical(standardize_by, "residual")) {
-    sigma
-  } else {
-    params <- .conditional_parameters(object, object$data$covariates)
-    .smd_outcome_sd(params, x, w, object$link %||% "identity", sigma)
-  }
-  md / sqrt((sds$index^2 + sds$comparator^2) / 2)
+  sigma <- object$draws$sigma
+  if (identical(standardize_by, "residual")) return(md / sigma)
+  params <- .conditional_parameters(object, object$data$covariates)
+  sds <- .smd_outcome_sd(params, x, w, object$link %||% "identity",
+                         list(index = sigma, comparator = sigma))
+  # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring.
+  md / (.smd_hypot(sds$index, sds$comparator) / sqrt(2))
+}
+
+
+#' `sqrt(a^2 + b^2)` per element without forming the squares
+#'
+#' The squares of a representable SD can overflow or underflow, so both terms
+#' are divided by the larger magnitude first.
+#' @noRd
+.smd_hypot <- function(a, b) {
+  scale <- pmax(abs(a), abs(b))
+  out <- scale * sqrt((a / scale)^2 + (b / scale)^2)
+  out[scale == 0] <- 0
+  out[is.infinite(a) | is.infinite(b)] <- Inf
+  out
 }
 
 
@@ -1301,14 +1315,18 @@ marginal_effects <- function(object,
     mbar$index <- mbar$index + w[i] * m$index
     mbar$comparator <- mbar$comparator + w[i] * m$comparator
   }
-  v <- list(index = 0, comparator = 0)
+  # The SD of the conditional means is accumulated as a root,
+  # `r_i = sqrt(r_{i-1}^2 + w_i d_i^2)`, so no square of a log-link mean
+  # overflows or underflows when the SD itself is representable.
+  r <- list(index = 0, comparator = 0)
   for (i in seq_len(nrow(x))) {
     m <- means(i)
-    v$index <- v$index + w[i] * (m$index - mbar$index)^2
-    v$comparator <- v$comparator + w[i] * (m$comparator - mbar$comparator)^2
+    r$index <- .smd_hypot(r$index, sqrt(w[i]) * (m$index - mbar$index))
+    r$comparator <- .smd_hypot(r$comparator,
+                               sqrt(w[i]) * (m$comparator - mbar$comparator))
   }
-  list(index = sqrt(sigma$index^2 + v$index),
-       comparator = sqrt(sigma$comparator^2 + v$comparator))
+  list(index = .smd_hypot(sigma$index, r$index),
+       comparator = .smd_hypot(sigma$comparator, r$comparator))
 }
 
 

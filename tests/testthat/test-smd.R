@@ -11,10 +11,13 @@
 # unequal `agd_weight` and different covariate means for the comparator
 # population. The `delta_*` draws are computed here by a plain loop, as the
 # Stan program computes them, so they are an oracle for the mean difference.
+# Under the log link, `shift` moves both intercepts and multiplies `sigma` by
+# `exp(shift)`, which multiplies every mean, the mean difference and the
+# outcome SD by `exp(shift)` and so leaves the SMD unchanged.
 smd_mock_fit <- function(link = "identity", model = "spfa", n_agd = 2L,
                          n_int = 8L, n_draws = 40L, zero_slopes = FALSE,
                          agd_weight = c(30, 10)[seq_len(n_agd)],
-                         seed = 2026) {
+                         seed = 2026, shift = 0) {
   withr::local_seed(seed)
   covariates <- c("age", "bmi")
   n_ipd <- 40L
@@ -41,6 +44,9 @@ smd_mock_fit <- function(link = "identity", model = "spfa", n_agd = 2L,
     slope_c <- cbind(stats::rnorm(n_draws, 0.005, 0.002),
                      stats::rnorm(n_draws, 0.04, 0.002))
     sigma <- stats::rgamma(n_draws, 100, 10)
+    mu_i <- mu_i + shift
+    mu_c <- mu_c + shift
+    sigma <- sigma * exp(shift)
     inv <- exp
   } else {
     mu_i <- stats::rnorm(n_draws, 140, 1)
@@ -276,6 +282,91 @@ test_that("a built-in population equals the same population through newdata", {
       expect_equal(cmp$smd_target, builtin$smd_comparator, tolerance = 1e-10,
                    info = info)
     }
+  }
+})
+
+# ---- Extreme scales ---------------------------------------------------------
+
+# The SMD has no unit, so rescaling every mean and SD must leave it unchanged
+# while the squares of those quantities overflow or underflow. Adding 400 to a
+# linear predictor rounds it at about 6e-14, and the mean difference and the
+# spread of the conditional means are differences of such terms; the largest
+# relative change seen here is about 1e-11, so 1e-10 leaves room for that
+# rounding and nothing else. Scaling by a power of two is exact, so the
+# identity link is held to 1e-14.
+test_that("the SMD is unchanged when every mean and SD is rescaled to an extreme", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  for (model in c("spfa", "relaxed")) {
+    for (sb in c("pooled", "residual")) {
+      fit <- smd_mock_fit("log", model)
+      nd <- fit$data$ipd$data
+      base <- smd_draws(fit, standardize_by = sb)
+      base_nd <- smd_draws(fit, newdata = nd, standardize_by = sb)
+      for (a in c(-400, 400)) {
+        info <- paste("log", model, sb, a)
+        far <- smd_mock_fit("log", model, shift = a)
+        out <- smd_draws(far, standardize_by = sb)
+        expect_true(all(is.finite(far$draws$delta_comparator)), info = info)
+        expect_equal(out, base, tolerance = 1e-10, info = info)
+        expect_equal(smd_draws(far, newdata = nd, standardize_by = sb),
+                     base_nd, tolerance = 1e-10, info = info)
+      }
+      fit <- smd_mock_fit("identity", model)
+      base <- smd_draws(fit, standardize_by = sb)
+      for (k in c(-560, 560)) {
+        far <- fit
+        far$draws <- fit$draws * 2^k
+        expect_equal(smd_draws(far, standardize_by = sb), base,
+                     tolerance = 1e-14, info = paste("identity", model, sb, k))
+      }
+    }
+  }
+})
+
+test_that("a zero spread of the conditional means survives an extreme scale", {
+  withr::local_seed(2026)
+  n_draws <- 6L
+  mu_i <- stats::rnorm(n_draws, 0, 0.3)
+  mu_c <- stats::rnorm(n_draws, -0.5, 0.3)
+  b_c <- stats::rnorm(n_draws, 0.8, 0.1)
+  sigma <- stats::rgamma(n_draws, 20, 20)
+  x <- matrix(c(-1, 1), ncol = 1)
+  w <- c(1, 1)
+  # The index slope is zero, so the index treatment's conditional means do not
+  # spread at all; the comparator's do.
+  one_side <- function(a) {
+    list(
+      fit = structure(list(
+        family = "normal", link = "log", model = "relaxed",
+        data = list(covariates = "z"),
+        draws = data.frame(mu_index = mu_i + a, mu_comparator = mu_c + a,
+                           "beta_index[1]" = 0, "beta_comparator[1]" = b_c,
+                           sigma = sigma * exp(a), check.names = FALSE)
+      ), class = "mlumr_fit"),
+      m_i = exp(mu_i + a),
+      m_c = cbind(exp(mu_c + a - b_c), exp(mu_c + a + b_c))
+    )
+  }
+  # Oracle at the ordinary scale: equal weights on two rows give the variance
+  # ((m_1 - m_2) / 2)^2.
+  ref <- one_side(0)
+  md0 <- ref$m_i - rowMeans(ref$m_c)
+  v_c <- ((ref$m_c[, 1] - ref$m_c[, 2]) / 2)^2
+  oracle <- md0 / sqrt((2 * sigma^2 + v_c) / 2)
+  # A single row: neither treatment spreads, so the pooled SD is sigma.
+  single <- md0 / sigma
+  for (a in c(0, -400, 400)) {
+    s <- one_side(a)
+    md <- s$m_i - rowMeans(s$m_c)
+    for (sb in c("pooled", "residual")) {
+      expected <- if (sb == "pooled") oracle else single
+      expect_equal(mlumr:::.smd_from_md(s$fit, md, x, w, sb), expected,
+                   tolerance = 1e-10, info = paste(a, sb))
+    }
+    md1 <- s$m_i - exp(mu_c + a - b_c)
+    expect_equal(mlumr:::.smd_from_md(s$fit, md1, x[1, , drop = FALSE], 1, "pooled"),
+                 (ref$m_i - ref$m_c[, 1]) / sigma, tolerance = 1e-10,
+                 info = paste(a, "single row"))
   }
 })
 
