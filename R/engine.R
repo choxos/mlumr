@@ -6,7 +6,9 @@
 #' `.Rprofile`. When cmdstanr or CmdStan is missing, an interactive session is
 #' offered their installation (cmdstanr from stan-dev's maintained
 #' repository); otherwise the install commands are printed and the engine is
-#' left unchanged.
+#' left unchanged. Under cmdstanr, `mlumr()` asks CmdStan for 18 significant
+#' digits (`sig_figs = 18`) unless `sig_figs` is passed to it, so the draws
+#' read back from CmdStan's output files are as precise as rstan's.
 #'
 #' @param engine `"rstan"` or `"cmdstanr"`, matched exactly. `NULL` (the
 #'   default) returns the current engine without changing it.

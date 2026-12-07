@@ -7,7 +7,8 @@
 compare_models(
   ...,
   criterion = c("dic", "loo", "waic"),
-  survival_unit = c("observation", "arm", "aggregate")
+  unit = c("observation", "arm", "aggregate"),
+  survival_unit = NULL
 )
 }
 \arguments{
@@ -17,12 +18,15 @@ objects are also accepted.}
 \item{criterion}{One of \code{"dic"} (default), \code{"loo"}, or \code{"waic"}.
 LOO and WAIC require the optional \code{loo} package.}
 
-\item{survival_unit}{For survival fits compared by \code{"loo"}/\code{"waic"}, the
-pointwise unit forwarded to \code{\link[=calculate_loo]{calculate_loo()}} / \code{\link[=calculate_waic]{calculate_waic()}}:
-\code{"observation"} (default; per reconstructed comparator pseudo-individual,
-optimistic), \code{"arm"}, or \code{"aggregate"}. Choose \code{"arm"} or \code{"aggregate"} to
-select on whole-external-arm predictive fit. Ignored for non-survival
-families and for \code{criterion = "dic"}.}
+\item{unit}{For \code{"loo"}/\code{"waic"}, the pointwise unit forwarded to
+\code{\link[=calculate_loo]{calculate_loo()}} / \code{\link[=calculate_waic]{calculate_waic()}}, for every family: \code{"observation"}
+(default; one index patient or one aggregate row, or one reconstructed
+comparator pseudo-individual for a survival fit), \code{"arm"}, or
+\code{"aggregate"}. Choose \code{"arm"} or \code{"aggregate"} to select on how well the
+models predict a whole comparator arm or all of the aggregate evidence.
+Ignored for \code{criterion = "dic"}.}
+
+\item{survival_unit}{Deprecated; use \code{unit}.}
 }
 \value{
 For \code{"loo"} / \code{"waic"}: a \code{compare.loo} table from

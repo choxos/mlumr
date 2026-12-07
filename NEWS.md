@@ -86,6 +86,21 @@
   Within the observed follow-up the two agree to within 2e-7 relative, so
   results there barely change; the cumulative-hazard ratio is unchanged.
 
+* New: `calculate_loo()`, `calculate_waic()` and `compare_models()` take
+  `unit` in place of `survival_unit`, for every family. `unit` chooses what
+  one held-out unit is: `"observation"` (the default, as before: one index
+  patient or one aggregate row, or one reconstructed comparator
+  pseudo-individual for a survival fit), `"arm"` (the aggregate terms of each
+  comparator arm summed into one unit) or `"aggregate"` (all of them summed
+  into one unit). The index patients stay one unit each. By default the
+  criterion mixes leaving out one patient with leaving out one aggregate row;
+  `"arm"` and `"aggregate"` hold out the comparator evidence as a whole
+  instead. Each fit has one comparator arm, so the two give the same result,
+  and that unit usually has a high Pareto k. `survival_unit` still works with
+  a deprecation warning and gives the same result as `unit`; passing both is
+  an error. A binary, continuous or count fit given `survival_unit = "arm"` or
+  `"aggregate"` used to ignore it and is now grouped.
+
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
   for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope
@@ -114,6 +129,16 @@
   removing either fit deleted the files of both, after which reading them
   failed with "File does not exist". Each run now has its own file names;
   pass `output_basename` to choose them.
+
+* Improvement: Under the cmdstanr engine, `mlumr()` asks CmdStan for 18
+  significant digits (`sig_figs = 18`). mlumr reads the draws back from
+  CmdStan's output files, which by default round them to 6 significant digits
+  (8 since CmdStan 2.37), so a quantity computed in R from the stored draws,
+  such as a population summary from `marginal_effects(newdata = )`, differed
+  from the same quantity reported by the Stan program by more than rounding
+  error. The draws now keep the precision the rstan engine gives them, and the
+  two agree to rounding error. The output files are larger and take longer to
+  read; pass `sig_figs` to `mlumr()` to write fewer digits.
 
 # mlumr 0.2.2
 

@@ -6,18 +6,20 @@
 \usage{
 calculate_waic(
   object,
-  survival_unit = c("observation", "arm", "aggregate"),
-  ...
+  unit = c("observation", "arm", "aggregate"),
+  ...,
+  survival_unit = NULL
 )
 }
 \arguments{
 \item{object}{An \code{mlumr_fit} object.}
 
-\item{survival_unit}{For survival fits, the WAIC pointwise unit:
-\code{"observation"} (default), \code{"arm"}, or \code{"aggregate"} (see \code{\link[=calculate_loo]{calculate_loo()}}
-for details). Ignored for non-survival families.}
+\item{unit}{The pointwise unit, for every family: \code{"observation"}
+(default), \code{"arm"}, or \code{"aggregate"} (see \code{\link[=calculate_loo]{calculate_loo()}} for details).}
 
 \item{...}{Further arguments passed to \code{\link[loo:waic]{loo::waic()}}.}
+
+\item{survival_unit}{Deprecated; use \code{unit}.}
 }
 \value{
 An object of class \code{waic} (see \code{\link[loo:waic]{loo::waic()}}).
@@ -28,12 +30,12 @@ pointwise log-likelihoods. WAIC is asymptotically equivalent to
 LOO-CV; prefer \code{\link[=calculate_loo]{calculate_loo()}} when Pareto-k is well-behaved.
 }
 \note{
-As with \code{\link[=calculate_loo]{calculate_loo()}}, each AgD row is treated as an
-independent observation. WAIC will be optimistic for AgD rows
-that share a study (see the note on \code{calculate_loo()}). For
-\strong{survival} fits the AgD pointwise unit is a reconstructed
-pseudo-individual, so WAIC is at the pseudo-individual level
-(see the survival note on \code{\link[=calculate_loo]{calculate_loo()}}).
+As with \code{\link[=calculate_loo]{calculate_loo()}}, under the default unit each aggregate row is
+treated as an independent observation, so WAIC will be optimistic for
+aggregate rows that share a study (see the note on \code{calculate_loo()}). For
+\strong{survival} fits each aggregate unit is then a reconstructed
+pseudo-individual, so WAIC is at the pseudo-individual level (see the
+survival note on \code{\link[=calculate_loo]{calculate_loo()}}).
 }
 \examples{
 \dontrun{

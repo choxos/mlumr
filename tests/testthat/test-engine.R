@@ -56,6 +56,48 @@ test_that("CmdStan output names do not repeat from one generator state", {
 })
 
 
+# The arguments fit_cmdstanr() hands to `$sample()`, without CmdStan: the
+# model object is a stand-in whose `$sample()` records its call and stops.
+# `sample_formals` adds named formals to the stand-in, as a newer cmdstanr has.
+cmdstan_sample_call <- function(sample_formals = list(), ...) {
+  seen <- new.env()
+  sample <- function(...) {
+    seen$args <- as.list(sys.call())[-1L]
+    stop("sample reached", call. = FALSE)
+  }
+  formals(sample) <- c(formals(sample), sample_formals)
+  local_mocked_bindings(cmdstan_model = function(...) list(sample = sample),
+                        .package = "cmdstanr")
+  local_mocked_bindings(.cmdstanr_compile_dir = function(...) tempdir())
+  expect_error(
+    fit_cmdstanr("mlumr_binary", list(), chains = 1, iter = 20, warmup = 10,
+                 seed = 2026, adapt_delta = 0.8, max_treedepth = 10,
+                 refresh = 0, verbose = FALSE, ...),
+    "sample reached"
+  )
+  seen$args
+}
+
+test_that("cmdstanr sampling keeps full precision by default", {
+  skip_if_not_installed("cmdstanr")
+  args <- cmdstan_sample_call(alist(sig_figs = NULL))
+  expect_identical(args$sig_figs, 18)
+})
+
+test_that("a sig_figs passed to the cmdstanr sampler is used as given", {
+  skip_if_not_installed("cmdstanr")
+  args <- cmdstan_sample_call(alist(sig_figs = NULL), sig_figs = 6)
+  expect_identical(sum(names(args) == "sig_figs"), 1L)
+  expect_identical(args$sig_figs, 6)
+})
+
+test_that("a cmdstanr whose sampler has no sig_figs is not given one", {
+  skip_if_not_installed("cmdstanr")
+  args <- cmdstan_sample_call()
+  expect_false("sig_figs" %in% names(args))
+})
+
+
 test_that("two fits of one program after the same set.seed() keep their own output", {
   skip_on_cran()
   skip_if_not_installed("cmdstanr")
@@ -140,4 +182,34 @@ test_that("cmdstanr backend fits a model end-to-end", {
   }, numeric(1))
   got <- fit$summary$se_mean[match(vars, fit$summary$variable)]
   expect_equal(got, unname(expected))
+})
+
+
+test_that("cmdstanr draws carry more digits than CmdStan writes by default", {
+  skip_on_cran()
+  skip_if_not_installed("cmdstanr")
+  skip_if_not(cmdstan_is_usable(), "CmdStan not available")
+  withr::local_options(list(mlumr.stan_engine = "cmdstanr"))
+
+  set.seed(2026)
+  n <- 50
+  x1 <- rbinom(n, 1, 0.5)
+  y <- rbinom(n, 1, plogis(-0.5 + 0.8 * x1))
+  ipd <- set_ipd(data.frame(trt = "A", outcome = y, x1 = x1),
+                 "trt", "outcome", "x1")
+  agd <- set_agd(data.frame(trt = "B", n_total = 100, n_events = 35,
+                            x1_mean = 0.4),
+                 "trt", outcome_n = "n_total", outcome_r = "n_events",
+                 cov_means = "x1_mean")
+  dat <- add_integration(combine_data(ipd, agd), n_int = 32,
+                         x1 = distr(qbern, prob = x1_mean))
+  fit <- suppressWarnings(mlumr(dat, model = "spfa", chains = 1, iter = 40,
+                                warmup = 20, refresh = 0, seed = 2026,
+                                verbose = FALSE))
+  expect_identical(fit$engine, "cmdstanr")
+  # CmdStan's own default writes 6 significant digits before 2.37 and 8 since,
+  # which would make every draw equal to its rounding to 10.
+  x <- fit$draws$mu_index
+  expect_gt(length(x), 0L)
+  expect_true(any(abs(x - signif(x, 10)) > 1e-13 * abs(x)))
 })

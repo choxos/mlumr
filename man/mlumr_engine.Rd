@@ -20,7 +20,9 @@ switches to cmdstanr for the session; the choice is stored in
 \code{.Rprofile}. When cmdstanr or CmdStan is missing, an interactive session is
 offered their installation (cmdstanr from stan-dev's maintained
 repository); otherwise the install commands are printed and the engine is
-left unchanged.
+left unchanged. Under cmdstanr, \code{mlumr()} asks CmdStan for 18 significant
+digits (\code{sig_figs = 18}) unless \code{sig_figs} is passed to it, so the draws
+read back from CmdStan's output files are as precise as rstan's.
 }
 \examples{
 mlumr_engine()

@@ -226,7 +226,9 @@
 #' @param verbose Logical; if `FALSE`, suppresses mlumr progress messages.
 #'   Stan sampler progress is still controlled by `refresh`.
 #' @param ... Additional arguments passed to the Stan sampling function
-#'   ([rstan::sampling()] or cmdstanr's `$sample()` method)
+#'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
+#'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
+#'   them; pass `sig_figs` to write fewer digits.
 #'
 #' @details
 #' The model assumes that all AgD rows come from the same comparator treatment
