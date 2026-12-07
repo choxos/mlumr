@@ -1271,19 +1271,22 @@ marginal_effects <- function(object,
   params <- .conditional_parameters(object, object$data$covariates)
   sds <- .smd_outcome_sd(params, x, w, object$link %||% "identity",
                          list(index = sigma, comparator = sigma))
-  # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring.
-  md / (.smd_hypot(sds$index, sds$comparator) / sqrt(2))
+  # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring; each `sds`
+  # term already carries its 1 / sqrt(2).
+  md / .smd_hypot(sds$index, sds$comparator)
 }
 
 
 #' `sqrt(a^2 + b^2)` per element without forming the squares
 #'
 #' The squares of a representable SD can overflow or underflow, so both terms
-#' are divided by the larger magnitude first.
+#' are divided by the larger magnitude first. With `halve = TRUE` it is
+#' `sqrt((a^2 + b^2) / 2)`, which never exceeds `max(|a|, |b|)`, and the
+#' halving happens inside the root so no intermediate exceeds the result.
 #' @noRd
-.smd_hypot <- function(a, b) {
+.smd_hypot <- function(a, b, halve = FALSE) {
   scale <- pmax(abs(a), abs(b))
-  out <- scale * sqrt((a / scale)^2 + (b / scale)^2)
+  out <- scale * sqrt(((a / scale)^2 + (b / scale)^2) / if (halve) 2 else 1)
   out[scale == 0] <- 0
   out[is.infinite(a) | is.infinite(b)] <- Inf
   out
@@ -1300,7 +1303,10 @@ marginal_effects <- function(object,
 #' @param w Nonnegative row weights; normalized here.
 #' @param link `"identity"` or `"log"`.
 #' @param sigma List of residual SD draws, `index` and `comparator`.
-#' @return List of SD draws, `index` and `comparator`.
+#' @return List of SD draws divided by `sqrt(2)`, `index` and `comparator`.
+#'   Pooling the two as `sqrt(a^2 + b^2)` then gives the pooled SD, and the
+#'   undivided SD of one treatment, which can overflow when the pooled SD
+#'   does not, is never formed.
 #' @noRd
 .smd_outcome_sd <- function(params, x, w, link, sigma) {
   w <- w / sum(w)
@@ -1317,16 +1323,22 @@ marginal_effects <- function(object,
   }
   # The SD of the conditional means is accumulated as a root,
   # `r_i = sqrt(r_{i-1}^2 + w_i d_i^2)`, so no square of a log-link mean
-  # overflows or underflows when the SD itself is representable.
+  # overflows or underflows when the SD itself is representable. The
+  # deviations are taken on halves: under the identity link two means of
+  # opposite sign near the largest double differ by more than it, while their
+  # SD is at most the largest mean. Halving is exact above the subnormal range.
   r <- list(index = 0, comparator = 0)
   for (i in seq_len(nrow(x))) {
     m <- means(i)
-    r$index <- .smd_hypot(r$index, sqrt(w[i]) * (m$index - mbar$index))
-    r$comparator <- .smd_hypot(r$comparator,
-                               sqrt(w[i]) * (m$comparator - mbar$comparator))
+    r$index <- .smd_hypot(r$index,
+                          sqrt(w[i]) * (m$index / 2 - mbar$index / 2))
+    r$comparator <- .smd_hypot(
+      r$comparator, sqrt(w[i]) * (m$comparator / 2 - mbar$comparator / 2)
+    )
   }
-  list(index = .smd_hypot(sigma$index, r$index),
-       comparator = .smd_hypot(sigma$comparator, r$comparator))
+  list(index = .smd_hypot(sigma$index, 2 * r$index, halve = TRUE),
+       comparator = .smd_hypot(sigma$comparator, 2 * r$comparator,
+                               halve = TRUE))
 }
 
 

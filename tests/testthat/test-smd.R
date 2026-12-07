@@ -370,6 +370,39 @@ test_that("a zero spread of the conditional means survives an extreme scale", {
   }
 })
 
+# Near the largest double the pooled SD is representable while a sum of
+# squares, one treatment's SD or a difference of two means is not. Each
+# oracle is written in units of 1e308 so it cannot overflow itself.
+test_that("the SMD survives SDs and means near the largest double", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  big_fit <- function(sigma, b_i) {
+    structure(list(
+      family = "normal", link = "identity", model = "relaxed",
+      data = list(covariates = "z"),
+      draws = data.frame(mu_index = 0, mu_comparator = 0,
+                         "beta_index[1]" = b_i, "beta_comparator[1]" = 0,
+                         sigma = sigma, check.names = FALSE)
+    ), class = "mlumr_fit")
+  }
+  x <- matrix(c(-1, 1), ncol = 1)
+  md <- 1e308
+  # Both treatments have SD 1.3e308, so the unpooled hypotenuse overflows.
+  expect_equal(mlumr:::.smd_from_md(big_fit(1.3e308, 0), md, x, c(1, 1),
+                                    "pooled"),
+               1 / 1.3, tolerance = 1e-12)
+  # The index means are +-1.3e308, so the index SD is sqrt(2) * 1.3e308 and
+  # overflows, while the pooled SD is 1.3e308 * sqrt(1.5).
+  expect_equal(mlumr:::.smd_from_md(big_fit(1.3e308, 1.3e308), md, x, c(1, 1),
+                                    "pooled"),
+               1 / (1.3 * sqrt(1.5)), tolerance = 1e-12)
+  # Weights 1/4 and 3/4 on means -+1.5e308 put the weighted mean at 0.75e308,
+  # so the lower mean minus it is -2.25e308, while the SD of the means is
+  # sqrt(3) / 4 * 3e308. The residual SD of 1 is negligible next to it.
+  expect_equal(mlumr:::.smd_from_md(big_fit(1, 1.5e308), md, x, c(1, 3),
+                                    "pooled"),
+               sqrt(2) / (sqrt(3) / 4 * 3), tolerance = 1e-12)
+})
+
 # ---- Output -----------------------------------------------------------------
 
 test_that("effect = \"smd\" returns only the SMD and \"all\" does not gain it", {
