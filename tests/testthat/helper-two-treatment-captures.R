@@ -24,6 +24,31 @@
 # identical(); doubles with a relative tolerance of 1e-12, because quantiles,
 # Sobol points, Cholesky and QR factors, spline bases, logarithms and sums can
 # differ in the last bits between platforms and math libraries.
+#
+# With `qr = TRUE` the QR pieces sent to Stan (`Xq_ipd`, `Xq_int`, `R_inv`)
+# are compared up to the sign of each column. A thin QR is unique only up to
+# those signs: column j of Q and row j of R can both be negated. R's qr()
+# takes the sign of column j from the pivot it meets at step j, and in the
+# relaxed design the comparator slope columns are zero in the patient-level
+# rows, so that pivot is zero up to rounding (about 1e-18 of the column norm)
+# and its sign differs between platforms. The model does not depend on it: the
+# linear predictor is `Xq * beta_tilde` and the priors are on
+# `R_inv * beta_tilde`, so a negated column is absorbed by `beta_tilde`. Both
+# the current and the frozen data are brought to one convention before they
+# are compared (column j of each piece multiplied by the sign of
+# `R_inv[j, j]`, which is nonzero for a full-rank design), so the stored
+# references need no regeneration.
+
+.qr_sign_convention <- function(stan_data) {
+  if (!identical(as.integer(stan_data$qr), 1L) || is.null(stan_data$R_inv)) {
+    return(stan_data)
+  }
+  s <- sign(diag(stan_data$R_inv))
+  stan_data$R_inv <- sweep(stan_data$R_inv, 2L, s, `*`)
+  stan_data$Xq_ipd <- sweep(stan_data$Xq_ipd, 2L, s, `*`)
+  stan_data$Xq_int <- sweep(stan_data$Xq_int, 3L, s, `*`)
+  stan_data
+}
 
 .two_treatment_capture_dir <- function() {
   testthat::test_path("two-treatment-captures")

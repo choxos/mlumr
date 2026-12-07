@@ -35,14 +35,16 @@ expect_frozen_fits <- function(group) {
     was <- frozen[[id]]
     now <- .two_treatment_capture_fit(data[[case$data]]$integrated, case$args)
     expect_identical(now$program, was$program, label = paste0(id, ": program"))
-    expect_frozen(now$sampler_data, was$sampler_data,
+    expect_frozen(.qr_sign_convention(now$sampler_data),
+                  .qr_sign_convention(was$sampler_data),
                   paste0(id, ": Stan data"))
     expect_frozen(now$fit_stan_data_attributes, was$fit_stan_data_attributes,
                   paste0(id, ": attributes of the Stan data kept on the fit"))
     kept <- now$fit$stan_data
     attributes(kept) <- list(names = names(kept))
     kept[.two_treatment_not_frozen] <- NULL
-    expect_frozen(kept, was$sampler_data,
+    expect_frozen(.qr_sign_convention(kept),
+                  .qr_sign_convention(was$sampler_data),
                   paste0(id, ": Stan data kept on the fit"))
     expect_frozen(now$metadata, was$metadata, paste0(id, ": fit metadata"))
     named <- now[c("program_variables", "stored_variables",
