@@ -26,12 +26,23 @@
   multilevel network meta-regression is the method for randomized
   comparisons. `print()` shows the tables, and the new `summary()` method
   returns them for either shape. `mlumr()`, `naive()`, `stc()`,
-  `add_integration()`, `check_integration()`, `unnest_integration()`,
-  `check_identification()`, `geom_km()` and `make_knots()` refuse the second
-  shape by name until they can take it. Two inputs that were refused are now
-  data of the second shape, which those functions refuse in turn: one
-  treatment in both sources, and several reconstructed survival arms. Data
-  of the two-treatment shape are unchanged.
+  `check_integration()`, `unnest_integration()`, `check_identification()`,
+  `geom_km()` and `make_knots()` refuse the second shape by name until they
+  can take it. Two inputs that were refused are now data of the second
+  shape, which those functions refuse in turn: one treatment in both
+  sources, and several reconstructed survival arms. Data of the
+  two-treatment shape are unchanged.
+
+* New: `add_integration()` takes data of the second shape and gives each
+  aggregate study its own integration points, from its own specification:
+  the `distr()` calls in `...`, any of which the new `by_study` argument
+  replaces for a named study, and its own correlation. `cor` may be one
+  matrix or a list named by study. Without `cor`, the correlation is the
+  average of the within-study correlations of the patient-level studies,
+  weighted by their sizes, and without patient-level data the covariates are
+  taken as independent, with a message. The distribution types are read from
+  each study's own rows. Every study's specification is stored in
+  `integration_specs`. Integration of two-treatment data is unchanged.
 
 * New: `family = "negbinomial"` fits an overdispersed count with the negative
   binomial (NB2) model, next to the Poisson model and with the same data plus

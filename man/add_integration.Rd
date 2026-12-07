@@ -10,7 +10,8 @@ add_integration(
   cor = NULL,
   cor_adjust = NULL,
   verbose = TRUE,
-  ...
+  ...,
+  by_study = NULL
 )
 }
 \arguments{
@@ -32,6 +33,12 @@ correlation-transport note in Details.}
 \item{verbose}{Logical; if \code{FALSE}, suppresses progress messages.}
 
 \item{...}{Distribution specifications for each covariate using \code{\link[=distr]{distr()}}}
+
+\item{by_study}{For data with more treatments, studies or sources (see
+\code{\link[=combine_data]{combine_data()}}): a list named by aggregate study label, each element a
+named list of \code{\link[=distr]{distr()}} specifications that replace those in \code{...} for
+that study. Covariates it does not name keep the specification in
+\code{...}. Not used for two-treatment data.}
 }
 \value{
 An \code{mlumr_data} object with integration points added
@@ -55,6 +62,28 @@ prevalence-independent heuristics. A nonbinary discrete margin (a count or
 an ordered category) is treated as continuous and its realized association
 need not match the target; \code{add_integration()} warns when it sees one.
 \code{"none"} passes a latent Gaussian-copula matrix through unchanged.
+
+\strong{Data with more treatments, studies or sources.} Each aggregate study
+gets its own integration points, from its own specification: the
+\code{\link[=distr]{distr()}} calls in \code{...}, with any replaced through \code{by_study}, and its
+own correlation. \code{cor} may then be one matrix for every study or a list
+named by aggregate study label; a study it does not name gets the default.
+With \code{cor = NULL} the default is the within-study correlation of the
+patient-level studies, each computed as above and averaged with weights
+equal to the study sizes (a study whose correlation cannot be computed,
+for example because a covariate is constant in it, is left out); without
+patient-level data the covariates are taken as independent, and a message
+says so. The default \code{cor_adjust} follows each study's correlation as
+above: \code{"spearman"} for one computed from the patients, \code{"pearson"} for
+one supplied, \code{"none"} for independence. All studies use the same
+\code{n_int}. The specification of every
+study is stored in \code{integration_specs}: a list with \code{n_int} and
+\code{studies}, a list named by study label whose elements hold \code{study},
+\code{rows} (the rows of the aggregate data), \code{ds} (the \code{\link[=distr]{distr()}} calls, by
+covariate), \code{cor_source} (\code{"ipd_within_study"}, \code{"user"}, \code{"identity"} or
+\code{"single_covariate"}), \code{cor_adjust}, \code{cor} (covariate scale) and
+\code{copula_cor}. These data are not fitted yet, and \code{\link[=check_integration]{check_integration()}}
+and \code{\link[=unnest_integration]{unnest_integration()}} do not take them yet.
 }
 \examples{
 \dontrun{

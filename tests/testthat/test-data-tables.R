@@ -339,11 +339,15 @@ test_that("stc() refuses the second shape", {
   .expect_shape_refusal(stc(.tables_three_treatments()), "stc")
 })
 
-test_that("add_integration() refuses the second shape", {
-  .expect_shape_refusal(
-    add_integration(.tables_three_treatments(), x = distr(qnorm, 0.2, 1)),
-    "add_integration"
+test_that("add_integration() takes the second shape", {
+  # The one consumer open to such data: one set of points per aggregate study
+  # (test-integration-network.R).
+  dat <- suppressWarnings(
+    add_integration(.tables_three_treatments(), x = distr(qnorm, 0.2, 1),
+                    verbose = FALSE)
   )
+  expect_true(dat$has_integration)
+  expect_named(dat$integration_specs$studies, c("S2", "S1"))
 })
 
 test_that("check_integration() refuses the second shape", {

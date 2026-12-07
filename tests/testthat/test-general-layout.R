@@ -5,6 +5,7 @@
 
 layout_data <- function(model, n_cov = 2L) {
   list(
+    model = model,
     n_cov = n_cov, n_ipd = 3L, n_agd_rows = 2L,
     prior_beta_mean = rep(0, n_cov), prior_beta_sd = rep(2.5, n_cov),
     prior_beta_dist = 0L, prior_beta_df = 0,
@@ -14,8 +15,35 @@ layout_data <- function(model, n_cov = 2L) {
   )
 }
 
+# The layout of two-treatment data with the rows of `stan_data`: patients on
+# the index treatment, aggregate rows (subgroups) on the comparator.
+general_layout <- function(stan_data) {
+  n_cov <- stan_data$n_cov
+  covs <- paste0("x", seq_len(n_cov))
+  ipd <- data.frame(trt = "A", y = rep(0:1, length.out = stan_data$n_ipd))
+  agd <- data.frame(trt = "B", n = rep(50, stan_data$n_agd_rows), r = 20)
+  for (j in seq_len(n_cov)) {
+    ipd[[covs[[j]]]] <- sin(seq_len(stan_data$n_ipd) * j)
+    agd[[paste0(covs[[j]], "_mean")]] <- seq_len(stan_data$n_agd_rows) / 10
+  }
+  # One patient has constant covariates, which set_ipd() reports.
+  ipd_source <- withCallingHandlers(
+    set_ipd(ipd, "trt", "y", covs),
+    warning = function(w) {
+      if (stan_data$n_ipd == 1L) invokeRestart("muffleWarning")
+    }
+  )
+  dat <- combine_data(
+    ipd_source,
+    set_agd(agd, "trt", outcome_n = "n",
+            outcome_r = "r", cov_means = paste0(covs, "_mean"))
+  )
+  layout <- .build_layout(dat, model = stan_data$model)
+  .mlumr_general_layout(stan_data, layout)
+}
+
 test_that("SPFA is two intercepts on one slope group", {
-  out <- .mlumr_general_layout(layout_data("spfa"), model = "spfa")
+  out <- general_layout(layout_data("spfa"))
   expect_identical(out$n_mu, 2L)
   expect_identical(out$n_slope, 1L)
   expect_identical(out$slope_of_mu, c(1L, 1L))
@@ -30,7 +58,7 @@ test_that("SPFA is two intercepts on one slope group", {
 })
 
 test_that("the relaxed model is one slope group per treatment", {
-  out <- .mlumr_general_layout(layout_data("relaxed"), model = "relaxed")
+  out <- general_layout(layout_data("relaxed"))
   expect_identical(out$n_slope, 2L)
   expect_identical(out$slope_of_mu, 1:2)
   expect_identical(out$prior_slope_mean[2, ], c(0.2, 0.2))
@@ -43,7 +71,7 @@ test_that("the relaxed model is one slope group per treatment", {
 })
 
 test_that("populations and effects are index against comparator in each", {
-  out <- .mlumr_general_layout(layout_data("spfa"), model = "spfa")
+  out <- general_layout(layout_data("spfa"))
   expect_identical(out$n_pop, 2L)
   expect_identical(as.integer(out$pop_ipd), rep(1L, 3L))
   expect_identical(as.integer(out$pop_agd), rep(2L, 2L))
@@ -56,7 +84,7 @@ test_that("length-one fields keep a dimension for rstan", {
   sd <- layout_data("spfa", n_cov = 1L)
   sd$n_ipd <- 1L
   sd$n_agd_rows <- 1L
-  out <- .mlumr_general_layout(sd, model = "spfa")
+  out <- general_layout(sd)
   for (field in c("mu_ipd", "mu_agd", "pop_ipd", "pop_agd",
                   "prior_slope_dist", "prior_slope_df")) {
     expect_false(is.null(dim(out[[field]])), info = field)
