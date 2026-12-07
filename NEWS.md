@@ -9,6 +9,23 @@
   `exp(location + scale * qt(p, df))`, for a positive, right-skewed
   covariate. Both take `lower.tail` and `log.p`. See `?StudentT`.
 
+* New: `compare_populations()` measures, before any fit, how similar the
+  covariate distributions of every pair of studies are. With
+  `method = "propensity"` it fits a logistic regression of the study on the
+  covariates, shifts the score to two samples of equal size, and reports the
+  overlap effective sample size as a percentage of the pair's rows (100 for
+  identical populations); with `method = "euclidean"` it reports the distance
+  between the covariate means standardized by an SD pooled over all studies.
+  An aggregate study enters through its integration points, each row's
+  points weighted by the row's share of the study's sample size (of its
+  exposure for counts), so its rows total `n_int`; the percentage is
+  therefore relative to a count chosen in `add_integration()`, not to a
+  number of patients, and depends on the correlation assumed there.
+  Completely separated samples are reported as 0 with a warning naming the
+  pair. `covariates` restricts the comparison to a subset, and `plot()`
+  draws the pairs as a heat map. Aggregate studies of data of the second
+  shape are refused until `add_integration()` takes such data.
+
 * New: the data functions accept more than two treatments, more than one
   study, and more than two sources; fitting such data follows in a later
   version. `combine_data()` takes a list of `set_ipd()` objects and a list of
