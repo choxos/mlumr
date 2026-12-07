@@ -107,6 +107,13 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
   if ("output_basename" %in% setdiff(sample_formals, names(dots))) {
     dots$output_basename <- .cmdstan_output_basename(model_name)
   }
+  # The draws are read back from CmdStan's CSV files, which round them to 6
+  # significant digits (8 since CmdStan 2.37) by default; 18 keeps them as
+  # precise as rstan's, so quantities recomputed in R from the draws agree with
+  # those the Stan program reports.
+  if ("sig_figs" %in% setdiff(sample_formals, names(dots))) {
+    dots$sig_figs <- 18
+  }
 
   sample_args <- c(
     list(

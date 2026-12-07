@@ -63,6 +63,16 @@
   failed with "File does not exist". Each run now has its own file names;
   pass `output_basename` to choose them.
 
+* Improvement: Under the cmdstanr engine, `mlumr()` asks CmdStan for 18
+  significant digits (`sig_figs = 18`). mlumr reads the draws back from
+  CmdStan's output files, which by default round them to 6 significant digits
+  (8 since CmdStan 2.37), so a quantity computed in R from the stored draws,
+  such as a population summary from `marginal_effects(newdata = )`, differed
+  from the same quantity reported by the Stan program by more than rounding
+  error. The draws now keep the precision the rstan engine gives them, and the
+  two agree to rounding error. The output files are larger and take longer to
+  read; pass `sig_figs` to `mlumr()` to write fewer digits.
+
 # mlumr 0.2.2
 
 * Feature: Survival models can aggregate tied comparator pseudo-individuals.
