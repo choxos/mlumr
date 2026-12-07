@@ -157,11 +157,63 @@ test_that("the leave-one-out value is the direct computation for fixed weights",
   got <- mlumr:::.loo_r2_from_weights(y, mu_loo, w)
   for (s in 1:3) {
     ws <- w[s, ]
-    var_y <- (sum(ws * y^2) - sum(ws * y)^2) * n / (n - 1)
+    var_y <- sum(ws * (y - sum(ws * y))^2) * n / (n - 1)
     mse <- sum(ws * e^2) * n / (n - 1)
     expect_equal(got[s], max(-1, min(1, 1 - mse / var_y)), tolerance = 1e-12,
                  info = paste("row", s))
   }
+})
+
+test_that("an offset added to the outcomes and the predictions changes nothing", {
+  withr::local_seed(2026)
+  n <- 40L
+  y <- stats::rnorm(n, 0, 2)
+  mu_loo <- y + stats::rnorm(n, 0.3, 1)
+  w <- matrix(stats::rexp(50 * n), 50, n)
+  w <- w / rowSums(w)
+  base <- mlumr:::.loo_r2_from_weights(y, mu_loo, w)
+  expect_equal(mlumr:::.loo_r2_from_weights(y + 1e8, mu_loo + 1e8, w), base,
+               tolerance = 1e-6)
+})
+
+test_that("constant outcomes give no value instead of a clipped one", {
+  withr::local_seed(2026)
+  n <- 30L
+  w <- matrix(stats::rexp(200 * n), 200, n)
+  w <- w / rowSums(w)
+  for (v in c(0.1, 1 / 3, 3)) {
+    got <- mlumr:::.loo_r2_from_weights(rep(v, n),
+                                        v + stats::rnorm(n, 0, 0.1), w)
+    expect_false(any(got %in% 1), info = paste("y =", v))
+    expect_true(all(is.na(got)), info = paste("y =", v))
+  }
+  # All zero, as for a binary outcome without events.
+  got <- mlumr:::.loo_r2_from_weights(rep(0, n), stats::runif(n, 0, 0.2), w)
+  expect_true(all(is.na(got)))
+})
+
+test_that("the leave-one-out value is the per-row weighted computation", {
+  withr::local_seed(2026)
+  n <- 25L
+  y <- stats::rnorm(n, 1e6, 1)
+  mu_loo <- y + stats::rnorm(n, 0, 0.5)
+  w <- matrix(stats::rexp(20 * n), 20, n)
+  w <- w / rowSums(w)
+  got <- mlumr:::.loo_r2_from_weights(y, mu_loo, w)
+  for (s in 1:20) {
+    ws <- w[s, ]
+    ybar <- sum(ws * y)
+    var_y <- sum(ws * (y - ybar)^2) * n / (n - 1)
+    mse <- sum(ws * (mu_loo - y)^2) * n / (n - 1)
+    expect_equal(got[s], max(-1, min(1, 1 - mse / var_y)), tolerance = 1e-8,
+                 info = paste("row", s))
+  }
+})
+
+test_that("loo_R2 refuses index outcomes that are all equal", {
+  fit <- rsq_mock_fit("binomial")
+  fit$stan_data$y_ipd[] <- 1
+  expect_error(quiet_r2(loo_R2(fit)), "same outcome")
 })
 
 test_that("the value is truncated to [-1, 1]", {
@@ -179,8 +231,12 @@ test_that("a biased prediction lowers the value where an error variance would no
   w <- matrix(stats::rexp(20 * n), 20, n)
   w <- w / rowSums(w)
   e <- mu_loo - y
-  var_y <- (as.vector(w %*% y^2) - as.vector(w %*% y)^2) * n / (n - 1)
-  var_e <- (as.vector(w %*% e^2) - as.vector(w %*% e)^2) * n / (n - 1)
+  weighted_var <- function(v) {
+    rowSums(w * (matrix(v, nrow(w), n, byrow = TRUE) - as.vector(w %*% v))^2) *
+      n / (n - 1)
+  }
+  var_y <- weighted_var(y)
+  var_e <- weighted_var(e)
   variance_form <- 1 - var_e / var_y
   got <- mlumr:::.loo_r2_from_weights(y, mu_loo, w)
   expect_true(all(variance_form > 0.9))

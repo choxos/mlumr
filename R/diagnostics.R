@@ -506,9 +506,12 @@ calculate_waic <- function(object,
 #' likelihood of the index patients as [calculate_loo()] computes it, and the
 #' posterior draws by a Bayesian bootstrap: for each draw, Dirichlet weights
 #' `w` (summing to one) over the `n` patients give
-#' `var_y = (sum(w * y^2) - sum(w * y)^2) * n / (n - 1)` and the weighted mean
+#' `var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)` and the weighted mean
 #' squared leave-one-out error `mse = sum(w * e^2) * n / (n - 1)`, with
 #' `e = mu_loo - y`, and the value `1 - mse / var_y`, truncated to \[-1, 1\].
+#' `loo_R2()` refuses a fit whose index patients all have the same outcome,
+#' since the outcomes then have no variance to explain; `bayes_R2()` does not
+#' use the observed outcomes and is still defined there.
 #' The numerator is a mean squared error rather than a variance of the
 #' errors, so predictions that are biased as a whole lower the value.
 #' Implementations that subtract the sum of the squared weighted errors in
@@ -584,6 +587,12 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   .validate_mlumr_integer(seed, "seed", lower = 0L)
   fitted <- .ipd_fitted_means(object)
   n <- ncol(fitted$mu)
+  if (all(fitted$y == fitted$y[1L])) {
+    stop("`loo_R2()` is not defined when every index patient has the same ",
+         "outcome (", format(fitted$y[1L]), "): the outcomes have no ",
+         "variance to explain. `bayes_R2()` does not use the observed ",
+         "outcomes and is still defined.", call. = FALSE)
+  }
   if (length(.ordered_log_lik_columns(object$draws, "ipd")) != n) {
     stop("`loo_R2()` needs the pointwise log likelihood of every index ",
          "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
@@ -659,17 +668,26 @@ rstantools::loo_R2
 #' Leave-one-out R squared for given Bayesian bootstrap weights
 #'
 #' One value per row of `w`: `1 - mse / var_y`, both with the `n / (n - 1)`
-#' factor, truncated to \[-1, 1\].
+#' factor, truncated to \[-1, 1\]. The weighted variance is a weighted sum of
+#' squared deviations from the row's weighted mean, so it is never negative
+#' and an offset in `y` costs no digits. A row whose variance is not positive
+#' and finite, or whose ratio is not finite, gives `NA`; constant `y` gives
+#' `NA` in every row.
 #' @param y Observed outcomes.
 #' @param mu_loo Leave-one-out expected means.
 #' @param w Weights, one row per value, each row summing to one.
 #' @noRd
 .loo_r2_from_weights <- function(y, mu_loo, w) {
   n <- length(y)
+  if (all(y == y[1L])) return(rep(NA_real_, nrow(w)))
   e <- mu_loo - y
-  var_y <- (as.vector(w %*% y^2) - as.vector(w %*% y)^2) * n / (n - 1)
+  yc <- y - mean(y)
+  dev <- matrix(yc, nrow(w), n, byrow = TRUE) - as.vector(w %*% yc)
+  var_y <- rowSums(w * dev^2) * n / (n - 1)
   mse <- as.vector(w %*% e^2) * n / (n - 1)
-  pmin(pmax(1 - mse / var_y, -1), 1)
+  r2 <- 1 - mse / var_y
+  r2[!(is.finite(var_y) & var_y > 0 & is.finite(r2))] <- NA_real_
+  pmin(pmax(r2, -1), 1)
 }
 
 

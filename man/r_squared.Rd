@@ -50,9 +50,12 @@ sampling leave-one-out expectations, computed from the stored pointwise log
 likelihood of the index patients as \code{\link[=calculate_loo]{calculate_loo()}} computes it, and the
 posterior draws by a Bayesian bootstrap: for each draw, Dirichlet weights
 \code{w} (summing to one) over the \code{n} patients give
-\code{var_y = (sum(w * y^2) - sum(w * y)^2) * n / (n - 1)} and the weighted mean
+\code{var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)} and the weighted mean
 squared leave-one-out error \code{mse = sum(w * e^2) * n / (n - 1)}, with
 \code{e = mu_loo - y}, and the value \code{1 - mse / var_y}, truncated to [-1, 1].
+\code{loo_R2()} refuses a fit whose index patients all have the same outcome,
+since the outcomes then have no variance to explain; \code{bayes_R2()} does not
+use the observed outcomes and is still defined there.
 The numerator is a mean squared error rather than a variance of the
 errors, so predictions that are biased as a whole lower the value.
 Implementations that subtract the sum of the squared weighted errors in

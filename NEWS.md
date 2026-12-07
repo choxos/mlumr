@@ -58,7 +58,8 @@
   bootstrap over the patients, with the mean squared error as the numerator,
   so a biased prediction lowers it; `seed` (default 2026) fixes the bootstrap
   without changing the global random number stream. Both leave out the
-  aggregate rows and say so; survival fits are refused.
+  aggregate rows and say so; survival fits are refused, and `loo_R2()` refuses
+  index outcomes that are all equal, which leave nothing to explain.
 
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
