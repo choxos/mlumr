@@ -12,7 +12,7 @@ data (IPD) study on the index treatment and aggregate data (AgD) on a
 comparator. Two model variants are provided: a shared-prognostic-factor
 (SPFA) model and a relaxed-SPFA model that allows treatment-specific
 covariate coefficients. Supports binary (binomial), continuous (normal),
-count (Poisson), and time-to-event (survival) outcomes, each with
+count (Poisson or negative binomial), and time-to-event (survival) outcomes, each with
 appropriate link functions. Frequentist outcome regression (Simulated
 Treatment Comparison) and a naive unadjusted benchmark are included for
 side-by-side comparison.

@@ -96,7 +96,7 @@
 #' @return A numeric matrix of dimension `n_draws x (n_ipd + n_agd)`. IPD
 #'   columns come first, then the AgD columns. The AgD pointwise unit is whatever
 #'   the family's Stan model emits as `log_lik_agd`: for binomial / normal /
-#'   poisson this is **one column per aggregate row**; for **survival** it is
+#'   count this is **one column per aggregate row**; for **survival** it is
 #'   **one column per reconstructed pseudo-individual** (not per aggregate row),
 #'   so survival LOO/WAIC operate at the pseudo-individual level. See the notes
 #'   on [calculate_loo()] / [calculate_waic()].

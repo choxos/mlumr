@@ -5,7 +5,7 @@
 #'
 #' @param object An `mlumr_fit` object
 #' @param population Which population: `"both"`, `"index"`, or `"comparator"`
-#' @param type Prediction type. For binomial/normal/poisson: `"response"`
+#' @param type Prediction type. For binomial/normal/count: `"response"`
 #'   (default) or `"link"`. For survival: `"survival"` (default), `"hazard"`,
 #'   `"cumhaz"`, `"rmst"` (restricted mean survival time), `"median"` (median
 #'   survival, obtained by linear interpolation on the fitted `pred_times` grid;
@@ -16,7 +16,7 @@
 #'   `"loghr"` (time-varying marginal log hazard ratio of
 #'   index vs comparator at each fitted time, per population). For `"response"`:
 #'   probabilities (binomial), means
-#'   (normal), or rates (poisson). For `"link"`: the fitted link applied to the
+#'   (normal), or rates (count). For `"link"`: the fitted link applied to the
 #'   population-standardized response mean, `g(E[g^{-1}(eta)])`. This is the
 #'   marginal link-scale prediction used by G-computation; it is generally not
 #'   the mean conditional linear predictor `E[eta]`.
@@ -36,7 +36,7 @@
 #'   **target population**. When supplied, per-treatment absolute predictions are
 #'   standardized to this population by g-computation (averaging model-based
 #'   predictions over the rows at each posterior draw), and `population` is
-#'   ignored. Supports `type = "response"`/`"link"` (binomial/normal/poisson) and
+#'   ignored. Supports `type = "response"`/`"link"` (binomial/normal/count) and
 #'   `type = "survival"`/`"hazard"`/`"cumhaz"`/`"rmst"`/`"median"`/`"loghr"`
 #'   (survival). Rows outside the fitted covariate support are model-based
 #'   extrapolation; overlap is not checked.
@@ -621,7 +621,7 @@ predict.mlumr_fit <- function(object,
 #'
 #' Extract marginal treatment effects from a fitted ML-UMR model. For
 #' binomial: log odds ratio, risk difference, risk ratio. For normal:
-#' mean difference. For poisson: rate ratio. For survival: the hazard ratio
+#' mean difference. For a count: rate ratio. For survival: the hazard ratio
 #' (proportional-hazards distributions, labeled `HR`), the time ratio
 #' (accelerated-failure-time distributions with one shared shape and one shared
 #' coefficient vector, labeled `TR`), or the exponentiated linear-predictor
@@ -668,7 +668,7 @@ predict.mlumr_fit <- function(object,
 #'   Ignored when `newdata` is supplied (the effect is standardized to the
 #'   `newdata` target population instead).
 #' @param effect Which effect measure. For binomial: `"all"`, `"lor"`, `"rd"`,
-#'   or `"rr"`. For normal: `"all"` or `"md"`. For poisson: `"all"` or
+#'   or `"rr"`. For normal: `"all"` or `"md"`. For a count: `"all"` or
 #'   `"rr"`. For survival: `"all"`, `"rmstd"`, `"rmstr"`, and the one scalar
 #'   name the fit's contrast is, `"hr"` for a proportional-hazards fit, `"tr"`
 #'   for a shared-shape SPFA accelerated-failure-time fit and
@@ -815,7 +815,7 @@ marginal_effects <- function(object,
 #'   `mu_k = (1/M) sum_m g^{-1}(alpha_k + (x_m - xbar)' beta_k)`
 #' averaged over the `M` rows of `newdata` (the target covariate distribution).
 #' Non-survival families only.
-#' @param object An `mlumr_fit` (binomial / normal / poisson).
+#' @param object An `mlumr_fit` (binomial / normal / count).
 #' @param newdata Data frame of target-population covariate profiles.
 #' @return A list with `index` and `comparator`, each a length-`n_draws` vector
 #'   of target-standardized marginal response means.
@@ -1066,7 +1066,7 @@ marginal_effects <- function(object,
 #' Transports the marginal effect to the target covariate distribution by
 #' g-computation (Chandler & Ishak Eq 9-10). Effect-measure conventions match the
 #' built-in populations: binomial `LOR` is the logit-based marginal odds ratio,
-#' `RD`/`RR` are natural; normal `MD`; poisson `RR` natural.
+#' `RD`/`RR` are natural; normal `MD`; count `RR` natural.
 #' @noRd
 .marginal_effects_target <- function(object, newdata, effect, summary, probs,
                                      at_time = NULL) {
@@ -2040,7 +2040,7 @@ marginal_effects <- function(object,
       }
       as.data.frame(apply(p, 2L, link_fun, link = lnk))
     }
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     log_cols <- paste0("log_rate_", suffix)
     if (all(log_cols %in% names(draws))) {
       as.data.frame(draws[log_cols])
@@ -2048,7 +2048,7 @@ marginal_effects <- function(object,
       .require_draw_columns(draws, pred_cols, "marginal link prediction")
       rate <- as.matrix(draws[pred_cols])
       if (any(!is.finite(rate)) || any(rate <= 0)) {
-        stop("This older Poisson fit lacks stable marginal log-rate draws; ",
+        stop("This older count fit lacks stable marginal log-rate draws; ",
              "refit the model to obtain them.", call. = FALSE)
       }
       as.data.frame(log(rate))

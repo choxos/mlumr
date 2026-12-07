@@ -10,7 +10,7 @@ naive(data, link = NULL, conf_level = 0.95)
 \item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
-or \code{"cloglog"}. For normal/poisson: ignored (identity/log always used).
+or \code{"cloglog"}. For normal and count outcomes: ignored (identity/log always used).
 For survival: ignored (an unadjusted Cox proportional-hazards log hazard
 ratio is returned). The naive Cox benchmark accepts only right-censored /
 event data (optionally with delayed entry); left- or interval-censored data
@@ -54,6 +54,34 @@ comparator-population estimand. \code{outcome_n} is required when there is more
 than one row; a single row has weight one. The comparator-mean variance
 combines independent, mutually exclusive strata as \code{sum(w^2 * se^2)} using
 normalized population weights. The same weighting applies to \code{\link[=stc]{stc()}}.
+}
+
+\section{Negative binomial counts}{
+
+For \code{family = "negbinomial"} the crude rates and their contrasts are those
+of the Poisson family; the standard errors allow for the extra variation.
+A comparator row reports one total count, which says little about the
+dispersion of the counts it sums, so the dispersion \code{phi} is estimated
+from the index patients (the negative binomial model with an intercept
+and the exposure offset, fitted by maximum likelihood) and taken to hold
+in the comparator study, with a row's exposure divided equally
+among its \code{outcome_n} patients. That model has no covariates, so variation
+in rate that covariates would explain counts as extra variation, and its
+\code{phi} is typically smaller than the one \code{\link[=stc]{stc()}} estimates. The variance of
+a log rate is then
+\code{1 / events + sum(e^2) / (phi * sum(e)^2)} over the arm's patient
+exposures \code{e}. \code{phi} is used as if known, so the intervals are somewhat
+narrow in a small index study. Where the patients' counts are no more
+variable than a Poisson model allows, the estimate of \code{1 / phi} is zero
+and the result is the Poisson one. With no events in the index IPD, or
+where no maximum of the likelihood over the dispersion is found, the
+dispersion is not estimated: \code{phi} is \code{NA}, a warning says so, and the
+standard errors are the Poisson ones. The result holds \code{phi}; each limit
+of an arm interval is the wider of the exact Poisson limit and the Wald
+limit on the log scale, since the exact Poisson interval does not allow
+for the extra variation. The comparator rows are taken to share one
+baseline rate. \code{\link[=stc]{stc()}} treats the family the same way, with the
+dispersion of its covariate model.
 }
 
 \examples{

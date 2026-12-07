@@ -122,6 +122,7 @@ reference:
   - default_prior_beta
   - default_prior_sigma
   - default_prior_aux
+  - default_prior_dispersion
   - default_prior_smooth
 - title: Treatment effects and predictions
   desc: Population-standardized effects and absolute predictions in either population.

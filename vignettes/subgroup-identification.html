@@ -393,6 +393,16 @@ slopes. Therefore</p>
 S \geq K + 1
 \]</span></p>
 <p>is a necessary counting condition. It is not sufficient.</p>
+<p>The negative binomial family is different. A row’s total has the
+mean of the Poisson family, but its size, <span class="math inline">\(n_s \phi\, \mathbb{E}[\lambda]^2 /
+\mathbb{E}[\lambda^2]\)</span> for a patient rate <span class="math inline">\(\lambda\)</span> over the row’s
+covariate distribution, also depends on the comparator coefficients.
+With <span class="math inline">\(\phi\)</span> learned from the IPD,
+one row can then inform two functions of the coefficients, so <span class="math inline">\(S \geq K + 1\)</span> is necessary only for what the
+row means identify. How much the size adds depends on the data, and
+<code>check_identification()</code> applies the same row count to
+negative binomial data, so its row-count verdict there describes the
+means alone.</p>
 <p>For a normal identity-link model, stratum <span class="math inline">\(s\)</span> has mean</p>
 <p><span class="math display">\[
 \bar y_s = \mu_c + m_s^\mathsf{T}\beta_c,

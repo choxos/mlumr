@@ -72,7 +72,9 @@ full-test-suite job.
 ## Layout parity gate
 
 `inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
-each fit both models of their family with any number of treatments. Every
+each fit both models of their family with any number of treatments; the last
+fits a count under the Poisson or the negative binomial likelihood, chosen by
+its data. Every
 linear predictor is a row of one design times one coefficient vector: the
 leading columns select an intercept (one per treatment, or one per study when
 studies keep their own baselines) and the rest hold the covariates in the
@@ -103,16 +105,20 @@ program per family and model.
   every link, QR, Student t priors, study intercepts, a population pooled from
   five aggregate rows, and aggregate data alone. Patients have unequal
   exposures and aggregate rows unequal sample sizes and exposures, and the
-  residual SD prior has a location away from zero.
+  residual SD prior has a location away from zero. The negative binomial
+  family has the same fixtures, with a half Student t and an exponential
+  prior on its dispersion, and no 0.2.2 program to read them.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
-  * for a two-treatment fixture, the 0.2.2 program and the current program on
+  * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
+    and the current program on
     the same data: the log density, the gradient, and every transformed
     parameter and generated quantity the 0.2.2 program reports (coefficients,
     the residual SD, predictions on the response and link scales in both
     populations, effects, effect modification, pointwise log likelihoods),
     each matched by name to the current program's output;
-  * for the other fixtures, the current program and the model written in R
+  * for the other fixtures, every negative binomial one among them, the
+    current program and the model written in R
     from its definition (`layout-reference.R`): the log density, the pointwise
     log likelihoods, every estimand, and the gradient against Richardson
     central differences of the R density (within
@@ -132,7 +138,10 @@ program per family and model.
   residual SD in place of an aggregate standard error and a residual SD prior
   moved to zero; for the Poisson family also the patients' exposures dropped
   from either form of the likelihood and patients weighted by exposure in a
-  population.
+  population; for the negative binomial family the Poisson statements under
+  its switch, the size taken as `1 / inv_sqrt_phi`, the patients' exposures
+  dropped, the total of a row given one patient's size, the size it has
+  under equal rates or no exposure, and a dispersion prior moved to zero.
 
 * `layout-rstan-check.R` loads the source tree and repeats the log density
   and gradient comparison against the R density on every fixture with the

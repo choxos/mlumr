@@ -6,13 +6,15 @@
 #' @param treatment Column name for treatment variable
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
 #'   must be binary (0/1). For `family = "normal"`, any numeric. For
-#'   `family = "poisson"`, non-negative integer counts. Not used (leave `NULL`)
-#'   for `family = "survival"`, which uses `Surv`/`time`/`status` instead.
+#'   `family = "poisson"` and `family = "negbinomial"`, non-negative integer
+#'   counts. Not used (leave `NULL`) for `family = "survival"`, which uses
+#'   `Surv`/`time`/`status` instead.
 #' @param covariates Character vector of covariate column names
-#' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
-#'   `"survival"` (time-to-event)
+#' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`,
+#'   `"negbinomial"` (counts with more variation than the Poisson allows; see
+#'   the details of [set_agd()]), or `"survival"` (time-to-event)
 #' @param exposure Column name for exposure/time-at-risk (required when
-#'   `family = "poisson"`)
+#'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional)
 #' @param Surv For `family = "survival"`, an optional [survival::Surv()] object
 #'   describing the outcome (use for left/interval censoring or delayed entry).
@@ -55,7 +57,8 @@
 #' )
 #' }
 set_ipd <- function(data, treatment, outcome = NULL, covariates,
-                    family = c("binomial", "normal", "poisson", "survival"),
+                    family = c("binomial", "normal", "poisson", "negbinomial",
+                               "survival"),
                     exposure = NULL, study = NULL,
                     Surv = NULL, time = NULL, status = NULL, entry_time = NULL) {
 
@@ -71,8 +74,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   }
 
   if (is.null(outcome)) {
-    stop("`outcome` is required for binomial, normal, and poisson families",
-         call. = FALSE)
+    stop("`outcome` is required for binomial, normal, poisson, and ",
+         "negbinomial families", call. = FALSE)
   }
   .validate_non_empty_data(data, "IPD")
   .validate_required_covariates(covariates, "covariates")
@@ -183,12 +186,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     }
   } else {
     if (is.null(exposure)) {
-      stop("`exposure` is required for poisson family", call. = FALSE)
+      stop("`exposure` is required for ", family, " family", call. = FALSE)
     }
     outcome_vals <- data[[outcome]]
     if (!.is_whole_number_count(outcome_vals, allow_missing = TRUE)) {
-      stop("`outcome` must be non-negative integer counts for poisson family",
-           call. = FALSE)
+      stop("`outcome` must be non-negative integer counts for ", family,
+           " family", call. = FALSE)
     }
     exposure_vals <- data[[exposure]]
     # The Stan models declare the exposures `<lower=1e-12>`.
@@ -261,7 +264,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   if (any(!is.finite(outcome_nona))) {
     stop("`outcome` contains non-finite values", call. = FALSE)
   }
-  if (family == "poisson") {
+  if (.is_count_family(family)) {
     exposure_nona <- data[[exposure]][!is.na(data[[exposure]])]
     if (any(!is.finite(exposure_nona))) {
       stop("`exposure` contains non-finite values", call. = FALSE)
@@ -383,7 +386,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   } else {
     ipd_data$.outcome <- .as_count_integer(data[[outcome]])
   }
-  if (family == "poisson") {
+  if (.is_count_family(family)) {
     ipd_data$.exposure <- as.numeric(data[[exposure]])
   }
 
@@ -400,8 +403,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     binomial = list(n_events = sum(ipd_data$.outcome)),
     normal = list(mean_outcome = mean(ipd_data$.outcome),
                   sd_outcome = sd(ipd_data$.outcome)),
-    poisson = list(total_events = sum(ipd_data$.outcome),
-                   total_exposure = sum(ipd_data$.exposure))
+    poisson = ,
+    negbinomial = list(total_events = sum(ipd_data$.outcome),
+                       total_exposure = sum(ipd_data$.exposure))
   )
 }
 
@@ -413,20 +417,22 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'
 #' @param data Data frame containing AgD summary statistics
 #' @param treatment Column name for treatment variable
-#' @param family Outcome family: `"binomial"`, `"normal"`, or `"poisson"`.
-#'   Time-to-event comparator data go to [set_agd_surv()] instead, which takes
+#' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
+#'   `"negbinomial"`. Time-to-event comparator data go to [set_agd_surv()] instead, which takes
 #'   reconstructed pseudo-IPD rather than a scalar outcome summary.
-#' @param outcome_n Column name for sample size. Required for binomial. For
-#'   normal, required when there is more than one aggregate row, because the
+#' @param outcome_n Column name for sample size. Required for binomial and
+#'   for negbinomial, where the variation of a row's total count depends on
+#'   how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 #'   comparator-population estimand is the size-weighted mixture of those rows
 #'   and they cannot be combined without knowing how large each is; optional for
 #'   a single row, where the weighting is irrelevant.
-#' @param outcome_r Column name for number of events (required for binomial
-#'   and poisson)
+#' @param outcome_r Column name for number of events (required for binomial,
+#'   poisson and negbinomial)
 #' @param outcome_mean Column name for mean outcome (required for normal)
 #' @param outcome_se Column name for standard error of outcome (required for
 #'   normal)
-#' @param outcome_E Column name for total exposure (required for poisson)
+#' @param outcome_E Column name for total exposure (required for poisson and
+#'   negbinomial)
 #' @param cov_means Character vector of column names for covariate means/proportions
 #' @param cov_sds Character vector of column names for covariate SDs
 #'   (`NA` for binary covariates)
@@ -453,6 +459,24 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' person-level moments stand in for that only when exposure carries no
 #' information about the rate within the row. For `family = "binomial"`,
 #' `outcome_r` and `outcome_n` are counts of events and trials.
+#'
+#' **Negative binomial counts.** `family = "negbinomial"` takes the data of
+#' `family = "poisson"` plus `outcome_n`, the number of patients in each row.
+#' A patient's count then has variance `mean + mean^2 / phi` (the NB2 form):
+#' the Poisson with each patient's rate multiplied by a gamma variable of mean
+#' 1 and standard deviation `1 / sqrt(phi)`. A row reports only the total over
+#' its patients, and that total is given the negative binomial distribution
+#' with the mean and the variance the sum has given its patients' covariates,
+#' the moments of the row's covariate distribution standing in for those of
+#' its patients. That is the distribution of the sum when the patients of the
+#' row share a rate and close to it otherwise, and it is the Poisson total of
+#' `family = "poisson"` in the limit of large `phi`. Two things follow. The
+#' row's total exposure is taken to be divided equally among its patients;
+#' unequal follow-up can make the total more variable than the model allows,
+#' and the comparator is then estimated with too little uncertainty. And one
+#' `phi` is shared by both studies: a single aggregate row cannot inform it,
+#' so the dispersion of the comparator arm is the one learned from the
+#' individual patient data.
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], the internal
 #'   column names cannot be used as column names in `data`.
@@ -493,7 +517,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' )
 #' }
 set_agd <- function(data, treatment,
-                    family = c("binomial", "normal", "poisson"),
+                    family = c("binomial", "normal", "poisson", "negbinomial"),
                     outcome_n = NULL, outcome_r = NULL,
                     outcome_mean = NULL, outcome_se = NULL,
                     outcome_E = NULL,
@@ -591,6 +615,12 @@ set_agd <- function(data, treatment,
     stop("`outcome_r` and `outcome_E` are required for poisson family",
          call. = FALSE)
   }
+  if (family == "negbinomial" &&
+        (is.null(outcome_n) || is.null(outcome_r) || is.null(outcome_E))) {
+    stop("`outcome_n`, `outcome_r` and `outcome_E` are required for ",
+         "negbinomial family: the variation of a row's total count depends ",
+         "on how many patients it sums over.", call. = FALSE)
+  }
   invisible(TRUE)
 }
 
@@ -677,6 +707,7 @@ set_agd <- function(data, treatment,
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
+    if (family == "negbinomial") .validate_agd_sample_size(data[[outcome_n]])
   }
   invisible(TRUE)
 }
@@ -940,6 +971,7 @@ set_agd <- function(data, treatment,
   } else {
     agd_data$.r <- data[[outcome_r]]
     agd_data$.E <- data[[outcome_E]]
+    if (family == "negbinomial") agd_data$.n <- data[[outcome_n]]
   }
 
   for (i in seq_along(cov_means)) {
@@ -976,7 +1008,9 @@ set_agd <- function(data, treatment,
     normal = list(y = data[[outcome_mean]], se = data[[outcome_se]],
                   n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL),
     poisson = list(n_events = data[[outcome_r]],
-                   total_exposure = data[[outcome_E]])
+                   total_exposure = data[[outcome_E]]),
+    negbinomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]],
+                       total_exposure = data[[outcome_E]])
   )
 }
 
@@ -1060,6 +1094,7 @@ print.mlumr_data <- function(x, ...) {
     binomial = "Binary",
     normal   = "Continuous",
     poisson  = "Count",
+    negbinomial = "Count, negative binomial",
     survival = "Time-to-event"
   )
 
@@ -1099,6 +1134,7 @@ print.mlumr_data <- function(x, ...) {
                 x$agd$n_events, 100 * x$agd$n_events / x$agd$n_pseudo,
                 x$agd$n_pseudo - x$agd$n_events))
   } else {
+    if (!is.null(x$agd$n)) cat("  N =", sum(x$agd$n), "\n")
     cat(sprintf("  Total events = %d, Total exposure = %.1f\n\n",
                 sum(x$agd$n_events), sum(x$agd$total_exposure)))
   }

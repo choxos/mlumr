@@ -250,7 +250,7 @@ prior_sensitivity(fit, prior_beta_scales = c(1, 2.5, 5))
 
 The case that motivates the check is the relaxed model, whose comparator
 coefficients are informed only through the aggregate likelihood and can
-therefore be prior-sensitive. For a relaxed binomial, normal, or poisson fit, run
+therefore be prior-sensitive. For a relaxed binomial, normal, or count fit, run
 `check_identification()` on the data first, since a sweep cannot repair a design
 that carries no information about a coefficient, then pass the relaxed fit to
 `prior_sensitivity()` and sweep the comparator prior alongside the index one

@@ -16,6 +16,7 @@ linters: linters_with_defaults(
             "^lower[.]tail$",
             "^log[.]p$",
             "^DIC$",
+            "^nB$",
             "^pD(_[a-z]+)*$"
         )
     )

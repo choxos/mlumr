@@ -7,7 +7,7 @@
 set_agd(
   data,
   treatment,
-  family = c("binomial", "normal", "poisson"),
+  family = c("binomial", "normal", "poisson", "negbinomial"),
   outcome_n = NULL,
   outcome_r = NULL,
   outcome_mean = NULL,
@@ -24,25 +24,27 @@ set_agd(
 
 \item{treatment}{Column name for treatment variable}
 
-\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, or \code{"poisson"}.
-Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes
+\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
+\code{"negbinomial"}. Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes
 reconstructed pseudo-IPD rather than a scalar outcome summary.}
 
-\item{outcome_n}{Column name for sample size. Required for binomial. For
-normal, required when there is more than one aggregate row, because the
+\item{outcome_n}{Column name for sample size. Required for binomial and
+for negbinomial, where the variation of a row's total count depends on
+how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 comparator-population estimand is the size-weighted mixture of those rows
 and they cannot be combined without knowing how large each is; optional for
 a single row, where the weighting is irrelevant.}
 
-\item{outcome_r}{Column name for number of events (required for binomial
-and poisson)}
+\item{outcome_r}{Column name for number of events (required for binomial,
+poisson and negbinomial)}
 
 \item{outcome_mean}{Column name for mean outcome (required for normal)}
 
 \item{outcome_se}{Column name for standard error of outcome (required for
 normal)}
 
-\item{outcome_E}{Column name for total exposure (required for poisson)}
+\item{outcome_E}{Column name for total exposure (required for poisson and
+negbinomial)}
 
 \item{cov_means}{Character vector of column names for covariate means/proportions}
 
@@ -81,6 +83,24 @@ is averaged over has to describe the covariates weighted by exposure;
 person-level moments stand in for that only when exposure carries no
 information about the rate within the row. For \code{family = "binomial"},
 \code{outcome_r} and \code{outcome_n} are counts of events and trials.
+
+\strong{Negative binomial counts.} \code{family = "negbinomial"} takes the data of
+\code{family = "poisson"} plus \code{outcome_n}, the number of patients in each row.
+A patient's count then has variance \code{mean + mean^2 / phi} (the NB2 form):
+the Poisson with each patient's rate multiplied by a gamma variable of mean
+1 and standard deviation \code{1 / sqrt(phi)}. A row reports only the total over
+its patients, and that total is given the negative binomial distribution
+with the mean and the variance the sum has given its patients' covariates,
+the moments of the row's covariate distribution standing in for those of
+its patients. That is the distribution of the sum when the patients of the
+row share a rate and close to it otherwise, and it is the Poisson total of
+\code{family = "poisson"} in the limit of large \code{phi}. Two things follow. The
+row's total exposure is taken to be divided equally among its patients;
+unequal follow-up can make the total more variable than the model allows,
+and the comparator is then estimated with too little uncertainty. And one
+\code{phi} is shared by both studies: a single aggregate row cannot inform it,
+so the dispersion of the comparator arm is the one learned from the
+individual patient data.
 }
 \examples{
 \dontrun{

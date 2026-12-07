@@ -630,7 +630,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   if (base == "sigma") {
     return(list(prior = priors$sigma_resolved %||% priors$sigma, lower = 0))
   }
-  if (base %in% c("aux_val", "aux_val_cmp")) {
+  if (base %in% c("aux_val", "aux_val_cmp", "inv_sqrt_phi")) {
     return(list(prior = priors$aux, lower = 0))
   }
   # The second generalized-gamma shape has its own prior.

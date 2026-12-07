@@ -27,6 +27,17 @@ log_prior <- function(x, location, scale, dist, df) {
     sum(stats::dt((x - location) / scale, df, log = TRUE) - log(scale))
   }
 }
+# Log prior of a parameter bounded below at zero, as log_prior_sigma() of the
+# programs gives it: not renormalized for the truncation. `field` names the
+# data fields that hold it (prior_<field>_location, ...).
+log_prior_positive <- function(x, d, field) {
+  get <- function(part) d[[paste0("prior_", field, "_", part)]]
+  switch(get("dist") + 1L,
+         stats::dnorm(x, get("location"), get("scale"), log = TRUE),
+         stats::dt((x - get("location")) / get("scale"), get("df"),
+                   log = TRUE) - log(get("scale")),
+         stats::dexp(x, 1 / get("scale"), log = TRUE))
+}
 slice <- function(a, i) {
   d <- dim(a)
   matrix(a[i, , ], d[2L], d[3L])
@@ -73,9 +84,11 @@ at <- function(d, m, a) m[cbind(a, d$effect_pop)]
 #   stems       where the program reports what a 0.2.2 program stored as
 #               <stem>_<treatment>_<population>
 #   n_aux       unconstrained parameters after `beta_tilde`
+#   aux_name    the program's name for that parameter on its constrained scale
 #   aux_prior   log prior of those, on the constrained scale
 #   ipd, agd    log likelihood of patient i at linear predictor `eta`, and of
-#               aggregate row k at the predictors of its integration points
+#               aggregate row k at the predictors of its integration points,
+#               given those parameters `aux`
 #   dropped     the terms of the log likelihood that involve no parameter. A
 #               sampling statement leaves them out of the log density; the
 #               pointwise terms keep them.
@@ -89,7 +102,7 @@ families <- list(
     ipd = function(d, eta, i, aux) {
       if (d$y_ipd[i] == 1L) log_event(eta, d$link) else log_nonevent(eta, d$link)
     },
-    agd = function(d, eta, k) {
+    agd = function(d, eta, k, aux) {
       lchoose(d$n_agd[k], d$r_agd[k]) +
         d$r_agd[k] * log_mean_exp(log_event(eta, d$link)) +
         (d$n_agd[k] - d$r_agd[k]) * log_mean_exp(log_nonevent(eta, d$link))
@@ -114,22 +127,14 @@ families <- list(
     stems = c(y = "y_pop", link_y = "link_y_pop"),
     # The residual SD, sampled as its logarithm.
     n_aux = 1L,
-    # The program does not renormalize the prior for the truncation at zero.
-    aux_prior = function(d, aux) {
-      sigma <- exp(aux)
-      switch(d$prior_sigma_dist + 1L,
-             stats::dnorm(sigma, d$prior_sigma_location, d$prior_sigma_scale,
-                          log = TRUE),
-             stats::dt((sigma - d$prior_sigma_location) / d$prior_sigma_scale,
-                       d$prior_sigma_df, log = TRUE) - log(d$prior_sigma_scale),
-             stats::dexp(sigma, 1 / d$prior_sigma_scale, log = TRUE))
-    },
+    aux_name = "sigma",
+    aux_prior = function(d, aux) log_prior_positive(exp(aux), d, "sigma"),
     ipd = function(d, eta, i, aux) {
       stats::dnorm(d$y_ipd[i], if (d$link == 1L) eta else exp(eta), exp(aux),
                    log = TRUE)
     },
     # The mean of the outcome over the row's covariates, not of the predictor.
-    agd = function(d, eta, k) {
+    agd = function(d, eta, k, aux) {
       stats::dnorm(d$y_agd[k],
                    if (d$link == 1L) mean(eta) else exp(log_mean_exp(eta)),
                    d$se_agd[k], log = TRUE)
@@ -157,7 +162,7 @@ families <- list(
       stats::dpois(d$y_ipd[i], d$E_ipd[i] * exp(eta), log = TRUE)
     },
     # The mean of the rate over the row's covariates, times its exposure.
-    agd = function(d, eta, k) {
+    agd = function(d, eta, k, aux) {
       stats::dpois(d$r_agd[k], d$E_agd[k] * exp(log_mean_exp(eta)), log = TRUE)
     },
     dropped = function(d) -sum(lgamma(d$y_ipd + 1)) - sum(lgamma(d$r_agd + 1)),
@@ -171,6 +176,34 @@ families <- list(
     }
   )
 )
+# The count program with `overdispersed = 1`: the negative binomial (NB2),
+# a count of mean m having variance m + m^2 / phi. The estimands are the
+# Poisson family's.
+families$negbinomial <- utils::modifyList(families$poisson, list(
+  # 1 / sqrt(phi), sampled as its logarithm.
+  n_aux = 1L,
+  aux_name = "inv_sqrt_phi",
+  aux_prior = function(d, aux) log_prior_positive(exp(aux), d, "aux"),
+  ipd = function(d, eta, i, aux) {
+    stats::dnbinom(d$y_ipd[i], size = exp(-2 * aux),
+                   mu = d$E_ipd[i] * exp(eta), log = TRUE)
+  },
+  # The total of the row's patients: the negative binomial with the mean and
+  # the variance that a sum of `n_agd_patients` counts has given their
+  # rates, when those rates are spread as the integration points and the
+  # exposures are equal. Its size is n * phi * mean(rate)^2 / mean(rate^2),
+  # which is n * phi when the rates are equal, where the distribution of the
+  # sum is exact.
+  agd = function(d, eta, k, aux) {
+    rate <- exp(eta)
+    size <- d$n_agd_patients[k] * exp(-2 * aux) * mean(rate)^2 / mean(rate^2)
+    stats::dnbinom(d$r_agd[k], size = size, mu = d$E_agd[k] * mean(rate),
+                   log = TRUE)
+  },
+  # Every term of the negative binomial involves phi or sits in one function
+  # call with terms that do, so the sampling statements drop nothing.
+  dropped = function(d) 0
+))
 
 # Terms of the log density at unconstrained point u (`beta_tilde`, then the
 # family's other parameters): the priors, then one entry per patient and per
@@ -191,7 +224,7 @@ ref_terms <- function(fam, d, u) {
     fam$ipd(d, eta, i, aux)
   }, numeric(1))
   agd <- vapply(seq_len(d$n_agd_rows), function(k) {
-    fam$agd(d, eta_under(d, co, d$mu_agd[k], slice(d$X_int, k)), k)
+    fam$agd(d, eta_under(d, co, d$mu_agd[k], slice(d$X_int, k)), k, aux)
   }, numeric(1))
   list(prior = prior, ipd = ipd, agd = agd)
 }

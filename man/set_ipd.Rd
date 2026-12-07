@@ -9,7 +9,7 @@ set_ipd(
   treatment,
   outcome = NULL,
   covariates,
-  family = c("binomial", "normal", "poisson", "survival"),
+  family = c("binomial", "normal", "poisson", "negbinomial", "survival"),
   exposure = NULL,
   study = NULL,
   Surv = NULL,
@@ -25,16 +25,18 @@ set_ipd(
 
 \item{outcome}{Column name for outcome variable. For \code{family = "binomial"},
 must be binary (0/1). For \code{family = "normal"}, any numeric. For
-\code{family = "poisson"}, non-negative integer counts. Not used (leave \code{NULL})
-for \code{family = "survival"}, which uses \code{Surv}/\code{time}/\code{status} instead.}
+\code{family = "poisson"} and \code{family = "negbinomial"}, non-negative integer
+counts. Not used (leave \code{NULL}) for \code{family = "survival"}, which uses
+\code{Surv}/\code{time}/\code{status} instead.}
 
 \item{covariates}{Character vector of covariate column names}
 
-\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
-\code{"survival"} (time-to-event)}
+\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"},
+\code{"negbinomial"} (counts with more variation than the Poisson allows; see
+the details of \code{\link[=set_agd]{set_agd()}}), or \code{"survival"} (time-to-event)}
 
 \item{exposure}{Column name for exposure/time-at-risk (required when
-\code{family = "poisson"})}
+\code{family} is \code{"poisson"} or \code{"negbinomial"})}
 
 \item{study}{Column name for study identifier (optional)}
 

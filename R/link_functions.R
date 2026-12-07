@@ -2,8 +2,9 @@
 #'
 #' Checks that `link` is valid for `family` and returns the resolved link name
 #' plus an integer code for Stan. `family` is the canonical name the data
-#' setup records: `"binomial"`, `"normal"` or `"poisson"` from [set_ipd()] and
-#' [set_agd()], or `"survival"` from [set_ipd()] with [set_agd_surv()].
+#' setup records: `"binomial"`, `"normal"`, `"poisson"` or `"negbinomial"`
+#' from [set_ipd()] and [set_agd()], or `"survival"` from [set_ipd()] with
+#' [set_agd_surv()].
 #'
 #' The likelihood/link matrix is:
 #'
@@ -11,12 +12,13 @@
 #'   \strong{Family} \tab \strong{Likelihoods} \tab \strong{Link functions} \cr
 #'   binomial \tab bernoulli (IPD), binomial (AgD) \tab logit, probit, cloglog \cr
 #'   poisson  \tab poisson                         \tab log                    \cr
+#'   negbinomial \tab negative binomial (NB2)      \tab log                    \cr
 #'   normal   \tab normal                          \tab identity, log          \cr
 #'   survival \tab parametric or M-spline hazard   \tab log (the only one)     \cr
 #' }
 #'
-#' @param family Character: `"binomial"`, `"normal"`, `"poisson"` or
-#'   `"survival"`.
+#' @param family Character: `"binomial"`, `"normal"`, `"poisson"`,
+#'   `"negbinomial"` or `"survival"`.
 #' @param link Character or `NULL`. If `NULL`, uses default for family.
 #' @return List with components:
 #' \describe{

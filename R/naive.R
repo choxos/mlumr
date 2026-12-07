@@ -24,7 +24,7 @@
 #'
 #' @param data An `mlumr_data` object from [combine_data()]
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
-#'   or `"cloglog"`. For normal/poisson: ignored (identity/log always used).
+#'   or `"cloglog"`. For normal and count outcomes: ignored (identity/log always used).
 #'   For survival: ignored (an unadjusted Cox proportional-hazards log hazard
 #'   ratio is returned). The naive Cox benchmark accepts only right-censored /
 #'   event data (optionally with delayed entry); left- or interval-censored data
@@ -39,6 +39,32 @@
 #' than one row; a single row has weight one. The comparator-mean variance
 #' combines independent, mutually exclusive strata as `sum(w^2 * se^2)` using
 #' normalized population weights. The same weighting applies to [stc()].
+#'
+#' @section Negative binomial counts:
+#' For `family = "negbinomial"` the crude rates and their contrasts are those
+#' of the Poisson family; the standard errors allow for the extra variation.
+#' A comparator row reports one total count, which says little about the
+#' dispersion of the counts it sums, so the dispersion `phi` is estimated
+#' from the index patients (the negative binomial model with an intercept
+#' and the exposure offset, fitted by maximum likelihood) and taken to hold
+#' in the comparator study, with a row's exposure divided equally
+#' among its `outcome_n` patients. That model has no covariates, so variation
+#' in rate that covariates would explain counts as extra variation, and its
+#' `phi` is typically smaller than the one [stc()] estimates. The variance of
+#' a log rate is then
+#' `1 / events + sum(e^2) / (phi * sum(e)^2)` over the arm's patient
+#' exposures `e`. `phi` is used as if known, so the intervals are somewhat
+#' narrow in a small index study. Where the patients' counts are no more
+#' variable than a Poisson model allows, the estimate of `1 / phi` is zero
+#' and the result is the Poisson one. With no events in the index IPD, or
+#' where no maximum of the likelihood over the dispersion is found, the
+#' dispersion is not estimated: `phi` is `NA`, a warning says so, and the
+#' standard errors are the Poisson ones. The result holds `phi`; each limit
+#' of an arm interval is the wider of the exact Poisson limit and the Wald
+#' limit on the log scale, since the exact Poisson interval does not allow
+#' for the extra variation. The comparator rows are taken to share one
+#' baseline rate. [stc()] treats the family the same way, with the
+#' dispersion of its covariate model.
 #'
 #' @return An object of class `mlumr_naive`
 #' @export
@@ -61,7 +87,8 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     family,
     binomial = .naive_binomial(data, ipd, agd, link, conf_level, z),
     normal = .naive_normal(data, ipd, agd, conf_level, z),
-    poisson = .naive_poisson(data, ipd, agd, conf_level, z),
+    poisson = ,
+    negbinomial = .naive_count(data, ipd, agd, conf_level, z, family),
     survival = .naive_survival(data, conf_level, z),
     stop("Unsupported outcome family.", call. = FALSE)
   )
@@ -199,9 +226,46 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 }
 
 
-#' Naive comparison for Poisson outcomes
+#' Naive comparison for count outcomes
+#'
+#' The crude rates and their contrasts are the same for both count families.
+#' The negative binomial family adds, to the variance of each arm's log rate,
+#' the variation of its patients beyond the Poisson: `sum(m^2) / phi` over
+#' the patients' means `m`, which are proportional to their exposures when
+#' the arm has one rate. `1 / phi` comes from the index patients and is zero
+#' for the Poisson family.
 #' @noRd
-.naive_poisson <- function(data, ipd, agd, conf_level, z) {
+.naive_count <- function(data, ipd, agd, conf_level, z, family) {
+  inv_phi <- 0
+  if (family == "negbinomial") {
+    count_fit <- .fit_count_glm(.outcome ~ 1 + offset(log(.exposure)), ipd,
+                                family)
+    inv_phi <- count_fit$inv_phi
+    if (count_fit$dispersion == "not_estimated") {
+      # Nothing to estimate it from: say so, and do not call it Poisson.
+      inv_phi <- NA_real_
+      warning("The dispersion of the negative binomial model could not be ",
+              "estimated from the index IPD (",
+              if (all(ipd$.outcome == 0)) {
+                "it has no events"
+              } else {
+                count_fit$reason %||% "its intercept-only fit did not converge"
+              },
+              "), so the standard errors and intervals are the Poisson ",
+              "ones, which are too narrow for overdispersed counts.",
+              call. = FALSE)
+    }
+  }
+  extra_index <- extra_comparator <- 0
+  if (isTRUE(inv_phi > 0)) {
+    # Shares of the exposure: its square need not be representable.
+    share_index <- ipd$.exposure / sum(ipd$.exposure)
+    share_comparator <- agd$.E / sum(agd$.E)
+    extra_index <- inv_phi * sum(share_index^2)
+    # A row's exposure divided equally among its patients.
+    extra_comparator <- inv_phi * sum(share_comparator^2 / agd$.n)
+  }
+
   n_index <- nrow(ipd)
   events_index <- sum(ipd$.outcome)
   exposure_index <- sum(ipd$.exposure)
@@ -217,25 +281,44 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
   log_rate_comparator <- log(events_comparator_adjusted / exposure_comparator)
 
   estimate <- log_rate_index - log_rate_comparator
-  se <- sqrt(1 / events_index_adjusted + 1 / events_comparator_adjusted)
+  var_log_index <- 1 / events_index_adjusted + extra_index
+  var_log_comparator <- 1 / events_comparator_adjusted + extra_comparator
+  se <- sqrt(var_log_index + var_log_comparator)
   # Continuity-corrected on the absolute scale too.
-  rate_index_se <- sqrt(events_index_adjusted) / exposure_index
-  rate_comparator_se <- sqrt(events_comparator_adjusted) / exposure_comparator
+  rate_index_se <- sqrt(events_index_adjusted +
+                          events_index_adjusted^2 * extra_index) /
+    exposure_index
+  rate_comparator_se <- sqrt(events_comparator_adjusted +
+                               events_comparator_adjusted^2 *
+                                 extra_comparator) / exposure_comparator
   # Rate difference per unit exposure; the arms are independent.
   rd <- rate_index - rate_comparator
   rd_se <- sqrt(rate_index_se^2 + rate_comparator_se^2)
-  # The arms are observed directly, so their intervals are exact (Garwood).
+  # The arms are observed directly, so their Poisson intervals are exact
+  # (Garwood).
   rate_index_ci <- .garwood_interval(events_index, exposure_index, conf_level)
   rate_comparator_ci <- .garwood_interval(events_comparator,
                                           exposure_comparator, conf_level)
+  if (isTRUE(inv_phi > 0)) {
+    # The exact Poisson interval does not allow for the extra variation, and
+    # extra variation does not narrow it: each limit is the wider of the two.
+    rate_index_ci <- .widen_interval(rate_index_ci, .log_wald_rate_interval(
+      events_index, events_index_adjusted, exposure_index, var_log_index, z
+    ))
+    rate_comparator_ci <- .widen_interval(
+      rate_comparator_ci,
+      .log_wald_rate_interval(events_comparator, events_comparator_adjusted,
+                              exposure_comparator, var_log_comparator, z)
+    )
+  }
 
-  list(
+  out <- list(
     estimate = estimate,
     se = se,
     ci_lower = estimate - z * se,
     ci_upper = estimate + z * se,
     conf_level = conf_level,
-    family = "poisson",
+    family = family,
     rd = rd,
     rd_se = rd_se,
     rd_lower = rd - z * rd_se,
@@ -255,6 +338,27 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     exposure_comparator = exposure_comparator,
     data = data
   )
+  if (family == "negbinomial") out$phi <- 1 / inv_phi
+  out
+}
+
+#' The interval that covers two intervals for one quantity
+#' @noRd
+.widen_interval <- function(a, b) {
+  list(lower = min(a$lower, b$lower), upper = max(a$upper, b$upper))
+}
+
+#' Wald interval for a rate on the log scale
+#'
+#' From the continuity-corrected count, with a lower limit of zero when no
+#' event was seen.
+#' @noRd
+.log_wald_rate_interval <- function(events, events_adjusted, exposure,
+                                    var_log, z) {
+  half <- z * sqrt(var_log)
+  rate <- events_adjusted / exposure
+  list(lower = if (events > 0) rate * exp(-half) else 0,
+       upper = rate * exp(half))
 }
 
 

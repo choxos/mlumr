@@ -11,7 +11,7 @@
 #'   covariates used in fitting. If `NULL` (default), uses the covariate means
 #'   from the IPD as a single reference profile.
 #' @param effect Which effect measure. For binomial: `"all"`, `"link_effect"`,
-#'   `"rd"`, or `"rr"`. For normal: `"all"` or `"md"`. For Poisson: `"all"`
+#'   `"rd"`, or `"rr"`. For normal: `"all"` or `"md"`. For a count: `"all"`
 #'   or `"rr"`. The legacy value `"lor"` is accepted as an alias for
 #'   `"link_effect"` when the fitted link is logit.
 #'
@@ -41,7 +41,7 @@
 #' covariate values because the index and comparator treatments have different
 #' regression coefficients.
 #'
-#' For binomial, normal and Poisson the conditional link-scale effect is
+#' For binomial, normal and count fits the conditional link-scale effect is
 #' `eta_index - eta_comparator`; for survival the contrast is exponentiated
 #' (null 1) and labeled `"EXP_ETA_CONTRAST"` when the baseline shapes
 #' differ. A conditional effect is evaluated at one profile, so unlike
@@ -186,7 +186,7 @@ conditional_effects <- function(object,
           md = .exp_difference_logs(eta_idx, eta_cmp)
         )
       }
-    } else if (family == "poisson") {
+    } else if (.is_count_family(family)) {
       profile_draws <- data.frame(
         rr = exp(eta_idx - eta_cmp)
       )
@@ -205,7 +205,7 @@ conditional_effects <- function(object,
     keep_cols <- if (effect == "all") c("link_effect", "rd", "rr") else effect
   } else if (family == "normal") {
     keep_cols <- "md"
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     keep_cols <- "rr"
   } else {
     keep_cols <- .surv_contrast_name(object)
@@ -398,7 +398,7 @@ conditional_effects <- function(object,
     c("all", "link_effect", "rd", "rr")
   } else if (family == "normal") {
     c("all", "md")
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     c("all", "rr")
   } else {
     c("all", "hr", "tr")
@@ -415,7 +415,7 @@ conditional_effects <- function(object,
 #'   means.
 #' @param type `"response"` for probabilities, means, or rates; `"link"` for
 #'   the fitted linear-predictor scale. `NULL`, the default, resolves to
-#'   `"response"` for binomial, normal and Poisson fits. Ignored for survival
+#'   `"response"` for binomial, normal and count fits. Ignored for survival
 #'   fits, which return the conditional survival probability S(t | x) at each
 #'   fitted prediction time.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
@@ -742,7 +742,7 @@ conditional_predict <- function(object,
     }
     if (any(tail)) {
       out[tail] <- -log_t - mapply(.r_log_gamma_q_cf_factor,
-                                    a[tail], z[tail])
+                                   a[tail], z[tail])
     }
     out[infinite] <- -eta[infinite]
     return(out)

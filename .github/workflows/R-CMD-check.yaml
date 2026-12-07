@@ -230,10 +230,11 @@ jobs:
           "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
           --mutations --exe-dir "${{ runner.temp }}/parity/exe"
 
-      # The binary, normal and Poisson programs against the 0.2.2 programs,
+      # The binary, normal and count programs against the 0.2.2 programs,
       # frozen in tests/parity, on the data a two-treatment call sends, and
       # against the models written in R on layouts with three or more
-      # treatments and study intercepts, plus mutation controls. Two
+      # treatments and study intercepts and under the negative binomial
+      # likelihood, which 0.2.2 did not have, plus mutation controls. Two
       # processes, as above.
       - name: Build the layout parity fixtures
         run: Rscript tests/parity/build-layout-cases.R "${{ runner.temp }}/layout/cases.rds"

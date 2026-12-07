@@ -72,8 +72,8 @@
 #'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"`.
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
-#'   poisson and survival: `"log"` (default, only option). If `NULL`, uses the
-#'   canonical default for the family.
+#'   poisson, negbinomial and survival: `"log"` (default, only option). If
+#'   `NULL`, uses the canonical default for the family.
 #' @param prior_intercept Prior for treatment intercepts. Default from
 #'   [default_prior_intercept()] (`prior_normal(0, 10)`), on the
 #'   linear-predictor scale; for `family = "normal"` with the identity link,
@@ -114,7 +114,12 @@
 #'   for the shape or scale parameter(s), half-normal, half-t or exponential
 #'   through the `<lower=0>` constraint. Default [default_prior_aux()]. The
 #'   Gompertz shape has units of 1 / time, so set this explicitly for a
-#'   Gompertz baseline and check it against the time unit.
+#'   Gompertz baseline and check it against the time unit. For
+#'   `family = "negbinomial"`: prior for the dispersion `1 / sqrt(phi)`, the
+#'   standard deviation of the gamma multiplier on each patient's rate, with
+#'   the same three forms. Default [default_prior_dispersion()], a
+#'   half-normal(0, 1). The Poisson model is the value 0, so the prior says
+#'   how far from the Poisson the counts are expected to be.
 #' @param prior_aux2 For `distribution = "gengamma"` only: prior for the
 #'   second auxiliary parameter. `NULL` (the default) reuses `prior_aux`.
 #'   Supplying it for any other distribution warns and has no effect.
@@ -238,7 +243,8 @@
 #' **The comparator population is the size-weighted mixture of its aggregate
 #' rows.** Comparator-population predictions weight each row by the
 #' population it represents: `n_agd` for binomial, `outcome_n` for normal
-#' (required for more than one row) and `E_agd` for poisson. These are
+#' (required for more than one row) and `E_agd` for poisson and
+#' negbinomial. These are
 #' mixing weights, separate from the likelihood's precision weights, so
 #' splitting a comparator population into subgroup rows leaves the estimand
 #' unchanged.
@@ -246,9 +252,25 @@
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
 #' row per stratum, are what can separate it from the comparator intercept;
-#' a single aggregate summary constrains one combination of them. Use
+#' a single aggregate summary constrains one combination of them through
+#' its mean, and a negative binomial row's size can constrain another. Use
 #' [check_identification()] before fitting and [prior_sensitivity()] after;
 #' the subgroup-identification vignette works through the geometry.
+#'
+#' **Negative binomial counts.** `family = "negbinomial"` fits the count
+#' model of `family = "poisson"` with one more parameter, `inv_sqrt_phi`: a
+#' patient's count has variance `mean + mean^2 / phi` (NB2) and
+#' `inv_sqrt_phi = 1 / sqrt(phi)` is the standard deviation of the gamma
+#' multiplier on the patient's rate. Its prior is `prior_aux`; the Poisson
+#' model is `inv_sqrt_phi = 0`. `phi` is stored next to it; read it by its
+#' quantiles, because its posterior has no mean while the Poisson model is
+#' not ruled out. An aggregate row's total count is given the negative
+#' binomial distribution with the mean and the variance that the sum over
+#' its `outcome_n` patients has given their covariates, with the row's
+#' exposure divided equally among them and with the `phi` of the individual
+#' patient data; see the details of [set_agd()] for what those choices
+#' assume. Fit both families and compare them with [calculate_loo()] to see
+#' whether the extra parameter is needed.
 #'
 #' **Normal outcomes.** A normal fit whose IPD covariates reproduce the
 #' outcome exactly has an improper posterior for the residual SD, so
@@ -465,9 +487,21 @@ mlumr <- function(data,
            " a survival baseline hazard or its prediction grid, which ",
            "family = '", family, "' does not have.", call. = FALSE)
     }
-    if (!is.null(prior_aux) || !is.null(prior_aux2) || !is.null(prior_smooth)) {
+    if (family == "negbinomial") {
+      # The one auxiliary parameter is the dispersion, 1 / sqrt(phi).
+      prior_aux <- prior_aux %||% default_prior_dispersion()
+      validate_prior(prior_aux, "prior_aux")
+      if (!is.null(prior_aux2) || !is.null(prior_smooth)) {
+        warning("`prior_aux2` / `prior_smooth` are ignored for family = ",
+                "'negbinomial', whose one auxiliary parameter, the ",
+                "dispersion, takes `prior_aux`.", call. = FALSE)
+      }
+    } else if (!is.null(prior_aux) || !is.null(prior_aux2) ||
+                 !is.null(prior_smooth)) {
       warning("`prior_aux` / `prior_aux2` / `prior_smooth` are ignored for ",
               "non-survival families.", call. = FALSE)
+      # Ignored, so nothing downstream may read or validate them.
+      prior_aux <- prior_aux2 <- prior_smooth <- NULL
     }
   }
 
@@ -550,7 +584,8 @@ mlumr <- function(data,
           paste0("Relaxed model with %d AgD row(s), %d of them distinct, and ",
                  "%d covariate(s): the comparator side has %d parameters but ",
                  "only %d distinct aggregate summaries, so its coefficients ",
-                 "cannot all be separated without prior information. %s"),
+                 "cannot all be separated", .row_count_means_only(family),
+                 " without prior information. %s"),
           n_agd_rows_check, n_distinct_check, n_cov_check, n_cov_check + 1L,
           n_distinct_check, remedy
         ), call. = FALSE)
@@ -637,7 +672,7 @@ mlumr <- function(data,
   dots <- list(...)
   selection <- NULL
   if (general_layout && engine == "rstan" &&
-      .is_pars_selection(dots$pars, dots$include)) {
+        .is_pars_selection(dots$pars, dots$include)) {
     selection <- list(pars = dots$pars, include = !isFALSE(dots$include))
     dots <- .two_treatment_pars(dots, family)
   }
@@ -898,11 +933,24 @@ mlumr <- function(data,
     stan_data$prior_sigma_scale <- sigma_fields$sd
     stan_data$prior_sigma_dist <- sigma_fields$dist
     stan_data$prior_sigma_df <- sigma_fields$df
-  } else if (family == "poisson") {
+  } else if (.is_count_family(family)) {
     stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
     stan_data$E_ipd <- as.numeric(ipd_data$.exposure)
     stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
     stan_data$E_agd <- array(as.numeric(agd_data$.E))
+    # One program fits both count families. The negative binomial adds the
+    # patients behind each aggregate row and the dispersion prior; the Poisson
+    # sends neither a patient count nor a prior that is read.
+    overdispersed <- family == "negbinomial"
+    stan_data$overdispersed <- as.integer(overdispersed)
+    stan_data$n_agd_patients <- as.array(
+      if (overdispersed) as.numeric(agd_data$.n) else numeric(0)
+    )
+    aux_fields <- stan_prior_fields(prior_aux %||% default_prior_dispersion())
+    stan_data$prior_aux_location <- aux_fields$mean
+    stan_data$prior_aux_scale <- aux_fields$sd
+    stan_data$prior_aux_dist <- aux_fields$dist
+    stan_data$prior_aux_df <- aux_fields$df
   } else {
     stan_data <- .build_stan_data_survival(
       stan_data = stan_data, data = data, surv_info = surv_info,
@@ -1249,6 +1297,9 @@ mlumr <- function(data,
   }
   x <- swap(x, "^delta_beta\\[1,([0-9]+)\\]$",
             function(m) sprintf("delta_beta[%s]", m[2]))
+  # The negative binomial dispersion and size: one value each, declared as
+  # vectors only so that the Poisson model can leave them empty.
+  x <- swap(x, "^(inv_sqrt_phi|phi)\\[1\\]$", function(m) m[2])
   # Estimand [intercept, population] becomes <stem>_<treatment>_<population>.
   stems <- get_family_config(family)$program_estimands
   for (stem in names(stems)) {
@@ -1361,10 +1412,11 @@ mlumr <- function(data,
   cell <- c("index_index", "comparator_index", "index_comparator",
             "comparator_comparator")
   known <- c(
-    "beta_tilde", "sigma", "allbeta", "mu_index", "mu_comparator", "beta",
-    "beta_index", "beta_comparator",
-    # The IPD linear predictor, as each family's program calls it.
-    "eta_ipd", "theta_ipd", "log_lambda_ipd",
+    "beta_tilde", "sigma", "inv_sqrt_phi", "allbeta", "mu_index",
+    "mu_comparator", "beta", "beta_index", "beta_comparator",
+    # The IPD linear predictor, as each family's program calls it, and the
+    # negative binomial size after it.
+    "eta_ipd", "theta_ipd", "log_lambda_ipd", "phi",
     paste0(rep(.two_treatment_effects(family), each = 2L),
            c("_index", "_comparator")),
     paste0(stems[1L], "_", cell),
@@ -1555,7 +1607,7 @@ mlumr <- function(data,
         spec_cmp <- specs$comparator
       } else {
         if (!is.list(knots) ||
-            !all(c("index", "comparator") %in% names(knots))) {
+              !all(c("index", "comparator") %in% names(knots))) {
           stop("With `aux_by = \".study\"`, `knots` must be a named list ",
                "with `index` and `comparator` knot specifications.",
                call. = FALSE)
@@ -1593,16 +1645,16 @@ mlumr <- function(data,
                               pseudo$.time[pseudo$.status == 1]))
       # Support per column is not enough with one shared simplex: the two
       # studies must overlap on some column.
-      .assert_shared_basis_identified(
-        spec_idx,
-        list(index = list(observed_max = max(ipd$.time),
-                          entry = ipd$.delay_time,
-                          exit = ipd$.time,
-                          event = ipd$.time[ipd$.status == 1]),
-             comparator = list(observed_max = max(pseudo$.time),
-                               entry = pseudo$.delay_time,
-                               exit = pseudo$.time,
-                               event = pseudo$.time[pseudo$.status == 1])))
+      .assert_shared_basis_identified(spec_idx, list(
+        index = list(observed_max = max(ipd$.time),
+                     entry = ipd$.delay_time,
+                     exit = ipd$.time,
+                     event = ipd$.time[ipd$.status == 1]),
+        comparator = list(observed_max = max(pseudo$.time),
+                          entry = pseudo$.delay_time,
+                          exit = pseudo$.time,
+                          event = pseudo$.time[pseudo$.status == 1])
+      ))
     }
     spec <- spec_idx
     if (spec$n_scoef < 2L) {
@@ -1671,7 +1723,7 @@ mlumr <- function(data,
 #' @noRd
 .validate_user_knots <- function(knots, max_time, label) {
   if (!is.list(knots) ||
-      !all(c("internal", "boundary") %in% names(knots))) {
+        !all(c("internal", "boundary") %in% names(knots))) {
     stop("The ", label, " knot specification must contain `internal` and ",
          "`boundary`.", call. = FALSE)
   }
@@ -1682,7 +1734,7 @@ mlumr <- function(data,
   valid_boundary <- is.numeric(boundary) && length(boundary) == 2L &&
     all(is.finite(boundary)) && boundary[1] == 0 && boundary[2] >= max_time
   if (!valid_internal || !valid_boundary ||
-      any(internal <= boundary[1] | internal >= boundary[2])) {
+        any(internal <= boundary[1] | internal >= boundary[2])) {
     stop("The ", label, " knots must have strictly increasing finite internal ",
          "knots inside `boundary = c(0, upper)`, with `upper` covering all ",
          "observed times for that baseline.", call. = FALSE)
@@ -1938,6 +1990,8 @@ mlumr <- function(data,
     priors$sigma_resolved <- sigma_resolved %||% prior_sigma
     priors$outcome_sd <- sd_y
   }
+
+  if (family == "negbinomial") priors$aux <- prior_aux
 
   if (family == "survival") {
     if (!is.null(surv_info) && surv_info$n_aux > 0) {

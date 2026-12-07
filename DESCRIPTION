@@ -60,6 +60,7 @@ Suggests:
     cmdstanr,
     withr,
     flexsurv,
+    MASS,
     detectseparation,
     xfun,
     R.rsp

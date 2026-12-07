@@ -1,5 +1,39 @@
 # mlumr (development version)
 
+* New: `family = "negbinomial"` fits an overdispersed count with the negative
+  binomial (NB2) model, next to the Poisson model and with the same data plus
+  one column. A patient's count has mean `exposure * rate` and variance
+  `mean + mean^2 / phi`, with the logarithm of the exposure as an offset, and
+  the Poisson model is the limit `phi` to infinity. `set_ipd()` takes the
+  counts and `exposure` as for `family = "poisson"`; `set_agd()` takes
+  `outcome_r` and `outcome_E` and also needs `outcome_n`, the number of
+  patients behind each row, because the dispersion of a total depends on how
+  many counts it sums. The total of an aggregate row is given the negative
+  binomial with the mean and the variance that sum has given its patients'
+  covariates, with the moments of the row's covariate distribution in place
+  of theirs. That is its exact distribution when the patients share a rate,
+  and the Poisson total in the limit. The patients of a row are taken to have equal exposures; if
+  they do not, the total can be more dispersed than the model says. One `phi` is
+  shared by both studies and is learned from the individual patient data: a
+  single total says almost nothing about it, so a comparator study that is
+  more dispersed than the index study has intervals that are too narrow.
+  The sampled parameter is `inv_sqrt_phi`, `1 / sqrt(phi)`, with prior
+  `prior_aux` (default `default_prior_dispersion()`, a half-normal(0, 1));
+  a fit stores it and `phi`, and `summary()` reports `phi` by quantiles,
+  since it has no posterior mean while the Poisson model is not ruled out. The estimands, links, predictions and effect
+  measures are those of the Poisson family, and `compare_models()` scores a
+  negative binomial fit against a Poisson fit of the same data. `naive()`
+  and `stc()` take the family too. `naive()` keeps the crude rates and
+  `stc()` fits the negative binomial regression by maximum likelihood, the
+  dispersion found on the likelihood profiled over the coefficients (it
+  uses `MASS::negative.binomial()`, so MASS is now suggested); both
+  estimate the dispersion from the index patients and use it for the
+  variance of the comparator's total, and both give the Poisson result
+  where the counts are no more variable than Poisson. `stc()` now refuses
+  a count model, Poisson or negative binomial, with a covariate stratum
+  that has no events, where the likelihood has no finite maximum, and one
+  where that cannot be ruled out because detectseparation is not installed.
+
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
   for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope

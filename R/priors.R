@@ -208,6 +208,18 @@ default_prior_aux <- function() {
 
 #' @rdname default_priors
 #' @export
+#' @details
+#' `default_prior_dispersion()` applies to the negative binomial family only:
+#' a half-normal(0, 1) on `1 / sqrt(phi)`, the standard deviation of the gamma
+#' multiplier on a patient's rate, passed to [mlumr()] as `prior_aux`. At 0
+#' the model is the Poisson; at 1 a patient's rate varies around its mean
+#' with a coefficient of variation of 1.
+default_prior_dispersion <- function() {
+  .tag_default(prior_normal(mean = 0, sd = 1))
+}
+
+#' @rdname default_priors
+#' @export
 default_prior_smooth <- function() {
   .tag_default(prior_normal(mean = 0, sd = 1))
 }

@@ -111,6 +111,7 @@ marginal_effects(fit, effect = "lor")
 | Binomial | Binary (0/1) | logit (default), probit, cloglog |
 | Normal | Continuous | identity (default), log |
 | Poisson | Count + exposure | log (default) |
+| Negative binomial | Overdispersed count + exposure | log (default) |
 | Survival | Time-to-event | log (proportional hazards, or accelerated failure time) |
 
 For survival outcomes the comparator arm is reconstructed pseudo-IPD
@@ -241,7 +242,7 @@ arms as separate sources, only to illustrate the method.
 | `marginal_effects()` | Posterior treatment effect summaries |
 | `conditional_effects()` | Covariate-conditional treatment effects |
 | `conditional_predict()` | Predictions at specific covariate values |
-| `check_identification()` | Screen whether the aggregate rows can inform the relaxed model's comparator coefficients (binomial, normal, poisson) |
+| `check_identification()` | Screen whether the aggregate rows can inform the relaxed model's comparator coefficients (binomial, normal, poisson, negbinomial) |
 | `check_integration()` | Check that the integration points reproduce the declared AgD moments |
 | `prior_sensitivity()` | Refit across a grid of prior scales, varying only the prior |
 | `calculate_loo()`, `calculate_waic()`, `compare_models()` | Bayesian model comparison (LOO-CV, WAIC); `survival_unit` sets the pointwise unit for survival fits |

@@ -1,5 +1,6 @@
 #!/usr/bin/env Rscript
-# Layout parity gate: the binary, normal and Poisson programs.
+# Layout parity gate: the binary, normal and count programs, the last under
+# its Poisson and its negative binomial likelihood.
 #
 # Usage:
 #   Rscript tests/parity/layout-parity-gate.R CASES.rds OUTPUT_DIR
@@ -12,7 +13,8 @@
 # Two comparisons, both on cmdstanr's model methods at the same unconstrained
 # points (the origin and six seeded draws):
 #
-# * "public" cases: the data of a two-treatment call. The program in
+# * "public" cases of a family 0.2.2 fitted: the data of a two-treatment
+#   call. The program in
 #   inst/stan is compared with the 0.2.2 program for the same model, frozen in
 #   two-treatment-baseline-0.2.2/, on the same data list. Both have the same
 #   parameter vector, and must give the same log density and gradient and the
@@ -20,8 +22,10 @@
 #   0.2.2 program reports, each matched by name to the current program's
 #   output (`mu_index` to `mu[1]`, `p_index_comparator` to `p_pop[1, 2]`,
 #   `delta_comparator` to `delta[2]`, ...).
-# * "layout" cases: three or more treatments, patients on several treatments,
-#   study intercepts, populations of several aggregate rows. No 0.2.2 program
+# * "layout" cases, and the "public" cases of the negative binomial family:
+#   three or more treatments, patients on several treatments, study
+#   intercepts, populations of several aggregate rows, or a likelihood 0.2.2
+#   did not have. No 0.2.2 program
 #   accepts them, so the program is compared with the model written in R from
 #   its definition (layout-reference.R): the log density, the pointwise terms
 #   and every estimand. The gradient is compared with Richardson central
@@ -260,8 +264,11 @@ compare_layout <- function(case, candidate = NULL) {
   ok
 }
 
+# Against the 0.2.2 program where the case names one, and against the model
+# written in R otherwise.
+against_reference <- function(case) is.null(case$frozen)
 compare <- function(case, ...) {
-  if (case$type == "public") compare_public(case, ...) else compare_layout(case, ...)
+  if (against_reference(case)) compare_layout(case, ...) else compare_public(case, ...)
 }
 
 for (case in cases) {
@@ -276,7 +283,10 @@ for (case in cases) {
 mutations <- list()
 # A copy of a family's program with one line changed. The line must be the
 # only one holding `pattern`, unless `occurrence` picks one of several (the
-# model block comes before the generated quantities).
+# model block comes before the generated quantities). Two families of one
+# program may name the same change, and then share the copy; one name for two
+# different changes is refused, because the compiled copy is kept by name.
+mutant_sources <- list()
 mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
   source_text <- readLines(file.path(stan_dir, paste0(fam$program, ".stan")))
   hit <- grep(pattern, source_text, fixed = TRUE)
@@ -287,6 +297,11 @@ mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
   if (is.na(hit)) stop("Mutation ", name, " of ", fam$program, " matched nothing.")
   source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
   dir <- file.path(exe_dir, "mutants", fam$program, name)
+  earlier <- mutant_sources[[dir]]
+  if (!is.null(earlier) && !identical(earlier, source_text)) {
+    stop("Two different mutations of ", fam$program, " are named ", name, ".")
+  }
+  mutant_sources[[dir]] <<- source_text
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   file <- file.path(dir, paste0(fam$program, ".stan"))
   # Rewritten only when it changes, so that a compiled mutant is reused.
@@ -320,8 +335,9 @@ mutate <- function(family, name, pattern, replacement, reject,
   }
 }
 if (do_mutations) {
-  # In all three programs.
-  first_link <- c(binomial = "logit", normal = "identity", poisson = "log")
+  # In every program, and under both likelihoods of the count program.
+  first_link <- c(binomial = "logit", normal = "identity", poisson = "log",
+                  negbinomial = "log")
   for (f in names(families)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
@@ -466,6 +482,54 @@ if (do_mutations) {
          "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
          "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",
          reject = c(three_treatments_spfa_log = "estimands"))
+
+  # ---- negative binomial ----
+  # The Poisson statements under the negative binomial switch.
+  mutate("negbinomial", "poisson_statements",
+         "if (overdispersed) {", "if (0) {", occurrence = 1L,
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  # The size as the reciprocal of the dispersion, not of its square.
+  mutate("negbinomial", "size_not_squared",
+         "vector<lower=0>[overdispersed] phi = inv_square(inv_sqrt_phi);",
+         "vector<lower=0>[overdispersed] phi = inv(inv_sqrt_phi);",
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  # The patients' exposures left out of the predictor.
+  mutate("negbinomial", "predictor_no_offset",
+         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         reject = c(log_spfa = "log_prob",
+                    three_treatments_relaxed_log = "log_prob"))
+  # A row's total given the size of one patient's count.
+  mutate("negbinomial", "total_patient_size",
+         "real size = n * phi * exp(2 * log_mean_rate - log_mean_square);",
+         "real size = phi * exp(2 * log_mean_rate - log_mean_square);",
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob",
+                    aggregate_only_spfa_log = "pointwise_log_lik"))
+  # A row's total given the size it has when its patients share a rate.
+  mutate("negbinomial", "total_equal_rates",
+         "real size = n * phi * exp(2 * log_mean_rate - log_mean_square);",
+         "real size = n * phi;",
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  # A row's total without its exposure.
+  mutate("negbinomial", "total_no_exposure",
+         "return neg_binomial_2_log_lupmf(r | log_exposure + log_mean_rate, size);",
+         "return neg_binomial_2_log_lupmf(r | log_mean_rate, size);",
+         reject = c(log_spfa = "log_prob", aggregate_only_spfa_log = "log_prob"))
+  # The rate at the average predictor.
+  mutate("negbinomial", "total_average_predictor",
+         "real log_mean_rate = log_sum_exp(log_rate) - log(n_int);",
+         "real log_mean_rate = mean(log_rate);",
+         reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  # The dispersion prior centered at zero.
+  mutate("negbinomial", "dispersion_prior_location",
+         "target += log_prior_sigma(inv_sqrt_phi[1], prior_aux_location,",
+         "target += log_prior_sigma(inv_sqrt_phi[1], 0,",
+         reject = c(three_treatments_spfa_log = "log_prob",
+                    three_treatments_spfa_log_student_t = "log_prob"))
+  mutate("negbinomial", "patient_pointwise_only",
+         "log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]);",
+         "log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]) + 1e-6;",
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
 }
 
 # ---- outputs -----------------------------------------------------------------
@@ -479,12 +543,11 @@ if (!is.null(mutation_table)) {
 }
 writeLines(capture.output(utils::sessionInfo()), file.path(out, "sessionInfo.txt"))
 
-# The gradient of a "layout" case is compared with finite differences, so its
-# difference is reported apart from the other comparisons.
-case_field <- function(field) {
-  vapply(cases[parity$case], function(c) c[[field]], character(1))
-}
-against_fd <- parity$quantity == "gradient" & case_field("type") == "layout"
+# The gradient of a case compared with the R model is compared with finite
+# differences, so its difference is reported apart from the other
+# comparisons.
+against_fd <- parity$quantity == "gradient" &
+  vapply(cases[parity$case], against_reference, logical(1))
 largest <- function(rows) {
   if (any(rows)) max(parity$max_abs_err[rows], na.rm = TRUE) else 0
 }
@@ -492,7 +555,9 @@ summary_lines <- character()
 for (f in unique(parity$family)) {
   rows <- parity$family == f
   line <- sprintf(
-    "%-8s %d cases, %d comparisons, %d failures; largest absolute difference %.3g (gradient against finite differences: %.3g)",
+    paste("%-11s %d cases, %d comparisons, %d failures;",
+          "largest absolute difference %.3g",
+          "(gradient against finite differences: %.3g)"),
     f, length(unique(parity$case[rows])), sum(rows), sum(rows & !parity$pass),
     largest(rows & !against_fd), largest(rows & against_fd))
   if (!is.null(mutation_table)) {

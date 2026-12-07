@@ -21,7 +21,7 @@ covariates used in fitting. If \code{NULL} (default), uses the covariate means
 from the IPD as a single reference profile.}
 
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"link_effect"},
-\code{"rd"}, or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For Poisson: \code{"all"}
+\code{"rd"}, or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For a count: \code{"all"}
 or \code{"rr"}. The legacy value \code{"lor"} is accepted as an alias for
 \code{"link_effect"} when the fitted link is logit.
 
@@ -66,7 +66,7 @@ probability levels. For relaxed models, all conditional effects vary with
 covariate values because the index and comparator treatments have different
 regression coefficients.
 
-For binomial, normal and Poisson the conditional link-scale effect is
+For binomial, normal and count fits the conditional link-scale effect is
 \code{eta_index - eta_comparator}; for survival the contrast is exponentiated
 (null 1) and labeled \code{"EXP_ETA_CONTRAST"} when the baseline shapes
 differ. A conditional effect is evaluated at one profile, so unlike

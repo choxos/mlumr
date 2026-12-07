@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
-# The binary, normal and Poisson programs as the package compiles them,
-# through rstan.
+# The binary, normal and count programs as the package compiles them, through
+# rstan.
 #
 # Usage:
 #   Rscript tests/parity/layout-rstan-check.R CASES.rds
@@ -64,7 +64,8 @@ for (f in names(families)) {
       if (!probit) worst["gradient"] <- max(worst["gradient"], gap_grad)
     }
   }
-  cat(sprintf("%-8s %d fixtures; largest log density difference %.3g; largest gradient difference outside probit %.3g\n",
+  cat(sprintf(paste("%-11s %d fixtures; largest log density difference %.3g;",
+                    "largest gradient difference outside probit %.3g\n"),
               f, length(mine), worst["log_prob"], worst["gradient"]))
 }
 if (length(failures)) {
@@ -74,7 +75,8 @@ if (length(failures)) {
 
 sampled <- c(binomial = "binomial_three_treatments_relaxed_logit",
              normal = "normal_three_treatments_relaxed_identity",
-             poisson = "poisson_three_treatments_relaxed_log")
+             poisson = "poisson_three_treatments_relaxed_log",
+             negbinomial = "negbinomial_three_treatments_relaxed_log")
 for (f in names(sampled)) {
   fam <- families[[f]]
   case <- cases[[sampled[[f]]]]
@@ -87,10 +89,14 @@ for (f in names(sampled)) {
                     warmup = 150, seed = 2026, refresh = 0))
   got <- rstan::extract(draws)
   # Unconstrained parameters of a draw: `beta_tilde`, then the logarithm of
-  # the residual SD where the family has one.
+  # the family's other parameter (the residual SD, or the negative binomial
+  # dispersion) where it has one.
   point <- function(i) {
-    c(got$beta_tilde[i, ], if (fam$n_aux) log(got$sigma[i]))
+    c(got$beta_tilde[i, ], if (fam$n_aux) log(got[[fam$aux_name]][i]))
   }
+  # Relative to the size of the estimand where that is above 1: a rate of a
+  # treatment only an aggregate row informs can be large in a short chain.
+  gap <- function(want, mine) max(abs(want - mine) / pmax(1, abs(want)))
   worst_estimand <- 0
   n_draws <- nrow(got$beta_tilde)
   for (i in seq_len(n_draws)) {
@@ -98,16 +104,16 @@ for (f in names(sampled)) {
     for (name in setdiff(names(want), "delta_beta")) {
       mine <- array(got[[name]], dim(got[[name]]))
       mine <- if (length(dim(mine)) == 3L) mine[i, , ] else mine[i, ]
-      worst_estimand <- max(worst_estimand, abs(want[[name]] - mine))
+      worst_estimand <- max(worst_estimand, gap(want[[name]], mine))
     }
     # One vector per slope contrast.
     for (e in seq_along(want$delta_beta)) {
       mine <- array(got$delta_beta, dim(got$delta_beta))[i, e, ]
-      worst_estimand <- max(worst_estimand, abs(want$delta_beta[[e]] - mine))
+      worst_estimand <- max(worst_estimand, gap(want$delta_beta[[e]], mine))
     }
   }
   stopifnot(all(is.finite(got$log_lik_ipd)), all(is.finite(got$log_lik_agd)),
             is.finite(worst_estimand), worst_estimand <= 1e-8)
-  cat(sprintf("%-8s rstan sampled the three-treatment fixture: %d draws, estimands within %.3g of the reference\n",
+  cat(sprintf("%-11s rstan sampled the three-treatment fixture: %d draws, estimands within %.3g of the reference\n",
               f, n_draws, worst_estimand))
 }
