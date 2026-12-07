@@ -406,3 +406,137 @@ qlogitnorm <- function(p, mu = 0, sigma = 1, ..., mean, sd) {
   }
   list(mu = mu, sigma = sigma)
 }
+
+
+#' The generalized Student t and log Student t distributions
+#'
+#' Quantile functions for a covariate with heavier tails than the normal, for
+#' use in [distr()] with [add_integration()]. `qgent()` is the quantile
+#' function of the generalized (location-scale) Student t distribution,
+#' `location + scale * qt(p, df)`. `qlogt()` is the quantile function of the
+#' log Student t distribution, the distribution of `exp(X)` when `X` has that
+#' generalized t distribution: `exp(location + scale * qt(p, df))`, for a
+#' positive, right-skewed covariate. `location` and `scale` of `qlogt()` are
+#' on the log scale; `exp(location)` is the median.
+#'
+#' `qgent()` may instead be given the `mean` and `sd` of the distribution, as
+#' a baseline table reports them, which override `location` and `scale`: the
+#' mean is the location and `scale = sd * sqrt((df - 2) / df)`, so `df` must be
+#' above 2; with `df = Inf` the scale is `sd`, the normal distribution. The log
+#' Student t distribution has no finite mean, so `qlogt()` takes `location` and
+#' `scale` only.
+#'
+#' The argument order follows [stats::qt()], with `df` second.
+#'
+#' @param p Vector of probabilities.
+#' @param df Degrees of freedom, positive; `Inf` gives the normal
+#'   distribution (the log-normal for `qlogt()`).
+#' @param location,scale Location and scale; for `qlogt()` on the log scale.
+#'   `scale` must be positive.
+#' @param lower.tail,log.p See [stats::qt()].
+#' @param ... Must be empty; it keeps `mean` and `sd` out of positional and
+#'   partial matching.
+#' @param mean,sd For `qgent()`: the mean and standard deviation of the
+#'   distribution, overriding `location` and `scale` when both are supplied.
+#'   Both must be named in full.
+#'
+#' @return A numeric vector of quantiles.
+#' @seealso [distr()], [add_integration()], [GammaDist], [logitNormal]
+#' @name StudentT
+#' @examples
+#' qgent(c(0.1, 0.5, 0.9), df = 5, location = 60, scale = 8)
+#' qgent(0.5, df = 5, mean = 65, sd = 8)
+#' qlogt(c(0.1, 0.5, 0.9), df = 5, location = log(6), scale = 0.5)
+#' \dontrun{
+#' dat <- add_integration(
+#'   dat,
+#'   age = distr(qgent, df = 5, mean = age_mean, sd = age_sd),
+#'   crp = distr(qlogt, df = 5, location = log(crp_median), scale = 0.5)
+#' )
+#' }
+NULL
+
+#' @rdname StudentT
+#' @export
+qgent <- function(p, df, location = 0, scale = 1, lower.tail = TRUE,
+                  log.p = FALSE, ..., mean, sd) {
+  .reject_gamma_dots(...)
+  if (missing(df)) {
+    stop("`df` is required: the degrees of freedom of the t distribution.",
+         call. = FALSE)
+  }
+  .validate_t_df(df)
+  if (!missing(mean) || !missing(sd)) {
+    if (missing(mean) || missing(sd)) {
+      stop("The Student t moment parameterization needs both `mean` and ",
+           "`sd`. Supply the other one, or give `location` and `scale`.",
+           call. = FALSE)
+    }
+    # Checked as given, before `sd` and `df` recycle into one scale.
+    .validate_t_location_scale(mean, sd, df, c("mean", "sd"))
+    if (any(df <= 2)) {
+      stop("A Student t `sd` needs `df` above 2; the variance is infinite ",
+           "otherwise. Give `location` and `scale` instead.", call. = FALSE)
+    }
+    # (df - 2) / df keeps full precision near df = 2, where 1 - 2 / df
+    # cancels; at df = Inf it is NaN, and the normal limit has ratio 1.
+    ratio <- (df - 2) / df
+    ratio[is.infinite(df)] <- 1
+    location <- mean
+    scale <- sd * sqrt(ratio)
+  }
+  .validate_t_location_scale(location, scale, df)
+  location + scale * stats::qt(p, df, lower.tail = lower.tail, log.p = log.p)
+}
+
+#' @rdname StudentT
+#' @export
+qlogt <- function(p, df, location = 0, scale = 1, lower.tail = TRUE,
+                  log.p = FALSE) {
+  if (missing(df)) {
+    stop("`df` is required: the degrees of freedom of the t distribution.",
+         call. = FALSE)
+  }
+  .validate_t_df(df)
+  .validate_t_location_scale(location, scale, df)
+  exp(location + scale * stats::qt(p, df, lower.tail = lower.tail,
+                                   log.p = log.p))
+}
+
+#' Validate Student t degrees of freedom
+#' @noRd
+.validate_t_df <- function(df) {
+  if (!is.numeric(df) || !length(df) || anyNA(df) || any(df <= 0)) {
+    stop("Student t `df` must be positive numbers (`Inf` allowed).",
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Validate Student t location and scale
+#'
+#' Partial recycling would pair values with the wrong row, so parameters of
+#' different lengths above one are refused.
+#' @param names How the errors name `location` and `scale`; `qgent()` passes
+#'   `c("mean", "sd")` for its moment parameterization.
+#' @noRd
+.validate_t_location_scale <- function(location, scale, df,
+                                       names = c("location", "scale")) {
+  if (!is.numeric(location) || !length(location) ||
+        any(!is.finite(location))) {
+    stop(sprintf("Student t `%s` must be finite numbers.", names[[1L]]),
+         call. = FALSE)
+  }
+  if (!is.numeric(scale) || !length(scale) ||
+        any(!is.finite(scale) | scale <= 0)) {
+    stop(sprintf("Student t `%s` must be finite and strictly positive.",
+                 names[[2L]]), call. = FALSE)
+  }
+  lens <- c(length(location), length(scale), length(df))
+  if (length(unique(lens[lens > 1L])) > 1L) {
+    stop(sprintf(paste0("Student t `%s`, `%s` and `df` must be the same ",
+                        "length, or single values."), names[[1L]],
+                 names[[2L]]), call. = FALSE)
+  }
+  invisible(TRUE)
+}

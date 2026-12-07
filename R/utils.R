@@ -326,6 +326,7 @@ get_distribution_type <- function(..., data = list()) {
   # A concentrated logit-normal evaluates to 1 on the probe grid below, so it
   # has to be listed rather than probed.
   known_continuous <- c("qbeta", "qcauchy", "qchisq", "qexp", "qf", "qgamma",
+                        "qgent", "qlogt",
                         "qlnorm", "qlogitnorm", "qnorm", "qt", "qunif",
                         "qweibull")
   known_discrete <- c("qgeom", "qnbinom", "qpois")
