@@ -55,7 +55,7 @@ test_that("the design of two-treatment data is the one the QR step builds", {
   for (model in c("spfa", "relaxed")) {
     lay <- mlumr:::.build_layout(dat, model = model)
     design <- mlumr:::.layout_design(lay, X_ipd, dat$integration_points)
-    built <- mlumr:::.mlumr_qr_design(sd0, model = model, qr = FALSE)
+    built <- mlumr:::.mlumr_qr_design(sd0, lay, qr = FALSE)
     # The QR step's matrix carries the covariate names of `cbind()`; the
     # values and the layout of the columns are the same.
     expect_identical(design$ipd, unname(built$Xq_ipd))

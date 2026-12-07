@@ -148,7 +148,8 @@ test_that(".mlumr_qr_design builds the combined design with the right shape", {
   sd0 <- list(n_cov = 2L,
               X_ipd = matrix(rnorm(20), 10, 2),
               X_int = array(rnorm(2 * 5 * 2), dim = c(2, 5, 2)))
-  out <- mlumr:::.mlumr_qr_design(sd0, model = "spfa", qr = FALSE)
+  spfa <- .classic_qr_layout(sd0, "spfa")
+  out <- mlumr:::.mlumr_qr_design(sd0, spfa, qr = FALSE)
   expect_equal(out$nB, 4L)
   expect_equal(dim(out$Xq_ipd), c(10L, 4L))
   expect_equal(dim(out$Xq_int), c(2L, 5L, 4L))
@@ -158,12 +159,13 @@ test_that(".mlumr_qr_design builds the combined design with the right shape", {
   expect_equal(unname(out$Xq_ipd[, 1:2]), cbind(rep(1, 10), rep(0, 10)))
 
   # Relaxed: nB = 2 + 2 * n_cov.
-  outr <- mlumr:::.mlumr_qr_design(sd0, model = "relaxed", qr = FALSE)
+  outr <- mlumr:::.mlumr_qr_design(sd0, .classic_qr_layout(sd0, "relaxed"),
+                                   qr = FALSE)
   expect_equal(outr$nB, 6L)
   expect_equal(dim(outr$Xq_ipd), c(10L, 6L))
 
   # QR on: R_inv is no longer the identity, dimensions preserved.
-  outq <- mlumr:::.mlumr_qr_design(sd0, model = "spfa", qr = TRUE)
+  outq <- mlumr:::.mlumr_qr_design(sd0, spfa, qr = TRUE)
   expect_equal(outq$qr, 1L)
   expect_equal(dim(outq$R_inv), c(4L, 4L))
   expect_false(isTRUE(all.equal(outq$R_inv, diag(4L))))

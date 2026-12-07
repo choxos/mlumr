@@ -58,6 +58,20 @@
           c(list(dat, n_int = n_int, verbose = FALSE), list(...)))
 }
 
+# The fields of a two-treatment layout that the QR step reads, for Stan data
+# built by hand: every patient has intercept 1, every aggregate row
+# intercept 2; one slope group under SPFA, one per treatment when relaxed.
+.classic_qr_layout <- function(sd, model = "spfa") {
+  n_cov <- ncol(as.matrix(sd$X_ipd))
+  n_slope <- if (identical(model, "relaxed")) 2L else 1L
+  list(n_mu = 2L, n_cov = n_cov, n_slope_par = n_slope * n_cov,
+       slope_of_mu = c(1L, n_slope),
+       slope_map = matrix(seq_len(n_slope * n_cov), n_slope, n_cov,
+                          byrow = TRUE),
+       mu_ipd = rep(1L, nrow(as.matrix(sd$X_ipd))),
+       mu_agd = rep(2L, dim(sd$X_int)[1]), hierarchical = FALSE)
+}
+
 # Two-treatment data of the classic shape with the same covariates.
 .net_classic <- function() {
   combine_data(.net_ipd("A", "S1", 30),
