@@ -126,7 +126,10 @@ test_that("survival IPD drops rows with missing values (with a warning)", {
   expect_equal(ipd$n, 3L)
 })
 
-test_that("set_agd_surv rejects multi-arm comparator evidence", {
+test_that("several reconstructed arms are not fitted as one comparator", {
+  # Two curves are two arms. Without `study` each arm is its own study, and
+  # the combined data are of the second shape, which mlumr() refuses until it
+  # can fit them, rather than averaging the arms with weights nobody chose.
   set.seed(2026)
   agd <- data.frame(
     arm = rep(c("X", "Y"), each = 10),
@@ -135,12 +138,18 @@ test_that("set_agd_surv rejects multi-arm comparator evidence", {
     status = rbinom(20, 1, 0.6),
     age_mean = 60
   )
-  expect_error(
-    set_agd_surv(agd, treatment = "trt", arm = "arm", time = "time",
-                 status = "status", cov_means = "age_mean",
-                 cov_types = "continuous", cov_sds = "age_mean"),
-    "Multi-arm|single comparator arm"
-  )
+  agd_surv <- set_agd_surv(agd, treatment = "trt", arm = "arm", time = "time",
+                           status = "status", cov_means = "age_mean",
+                           cov_types = "continuous", cov_sds = "age_mean")
+  expect_identical(agd_surv$n_arms, 2L)
+  ipd <- set_ipd(data.frame(trt = "A", time = c(2, 4, 6), status = c(1, 0, 1),
+                            age = c(50, 60, 70)),
+                 "trt", covariates = "age", family = "survival",
+                 time = "time", status = "status")
+  dat <- combine_data(ipd, agd_surv)
+  expect_identical(dat$arms$study, c("IPD_Study", "X", "Y"))
+  expect_error(mlumr(dat, distribution = "weibull"),
+               "^mlumr\\(\\) does not yet support")
 })
 
 test_that("set_agd_surv builds pseudo-IPD and per-arm covariate summary", {
@@ -330,11 +339,11 @@ test_that("one arm label cannot cover two studies", {
   d <- data.frame(trt = "B", t = c(4, 6), s = c(1, 0), age_mean = 60,
                   st = c("S1", "S2"), a = c("control", "control"))
   expect_error(mk(d), "spans more than one study")
-  # Two treatments were already refused, by the whole-frame check.
+  # Nor can one arm label cover two treatments.
   d2 <- d
   d2$st <- "S1"
   d2$trt <- c("B", "C")
-  expect_error(mk(d2), "single treatment")
+  expect_error(mk(d2), "spans more than one treatment")
   # One study, one treatment, one arm still works.
   d3 <- d
   d3$st <- "S1"

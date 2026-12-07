@@ -37,6 +37,7 @@
 #' @seealso [mlumr()] with `distribution = "mspline"`.
 #' @export
 make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
+  .require_classic_shape(data, "make_knots")
   type <- match.arg(type)
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be created with combine_data()", call. = FALSE)

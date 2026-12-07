@@ -1,0 +1,441 @@
+# Data with several treatments, studies or sources: the treatments, studies
+# and arms tables, the stacked rows, the checks at the door, and the refusal
+# used by every function that does not take such data yet.
+
+# Columns that combine_data() adds to the stacked rows of the second shape;
+# reserved in every set_*() function so that no user column is overwritten.
+.network_columns <- c(".arm", ".source", ".table")
+
+#' Normalize one source object, a list of them, or NULL to a list
+#' @noRd
+.as_source_list <- function(x, cls, msg) {
+  if (is.null(x)) return(list())
+  if (inherits(x, cls)) return(list(x))
+  if (is.list(x) && !is.object(x) &&
+        all(vapply(x, inherits, logical(1), what = cls))) {
+    return(unname(x))
+  }
+  stop(msg, ", or be a list of such objects.", call. = FALSE)
+}
+
+#' Is the input the two-treatment shape?
+#'
+#' One patient-level source with one treatment, one aggregate source with
+#' another treatment, and one reconstructed arm when the aggregate data are
+#' survival data. Everything else is the second shape.
+#' @noRd
+.is_two_treatment_input <- function(ipd_list, agd_list) {
+  if (length(ipd_list) != 1L || length(agd_list) != 1L) return(FALSE)
+  ipd_trt <- unique(as.character(ipd_list[[1L]]$treatment))
+  agd_trt <- unique(as.character(agd_list[[1L]]$treatment))
+  length(ipd_trt) == 1L && length(agd_trt) == 1L && ipd_trt != agd_trt &&
+    (agd_list[[1L]]$n_arms %||% 1L) == 1L
+}
+
+#' Does an mlumr_data object have the second shape?
+#' @noRd
+.is_network_data <- function(x) {
+  !is.null(x[["arms"]])
+}
+
+#' Refuse the second shape in a function that does not take it yet
+#'
+#' @param x Any object; only an `mlumr_data` of the second shape is refused.
+#' @param what Name of the calling function, for the message.
+#' @noRd
+.require_classic_shape <- function(x, what) {
+  if (!inherits(x, "mlumr_data") || !.is_network_data(x)) {
+    return(invisible(TRUE))
+  }
+  msg <- paste0(
+    "%s() does not yet support data with more than two treatments or more ",
+    "than two sources, or any layout other than one patient-level source ",
+    "with one treatment and one aggregate source with another. The data ",
+    "functions accept such data; fitting them follows in a later version. ",
+    "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
+  )
+  stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),
+               nrow(x$studies), nrow(x$arms)), call. = FALSE)
+}
+
+#' Number of sources behind a studies table
+#' @noRd
+.n_sources <- function(studies) {
+  length(unique(paste(studies$type, studies$source)))
+}
+
+#' Key of an arm within one source: its study and its treatment
+#' @noRd
+.arm_key <- function(study, trt) {
+  paste(as.character(study), as.character(trt), sep = "\r")
+}
+
+#' The rows of a source that enter the likelihood
+#' @noRd
+.likelihood_rows <- function(src) {
+  if (inherits(src, "mlumr_agd_surv")) src$pseudo_ipd else src$data
+}
+
+#' Arms of one source, in the order they first appear
+#' @noRd
+.source_arms <- function(src, type, position) {
+  rows <- .likelihood_rows(src)
+  key <- .arm_key(rows$.study, rows$.trt)
+  keys <- unique(key)
+  id <- match(key, keys)
+  first <- match(keys, key)
+  n_rows <- tabulate(id, length(keys))
+  n <- if (type == "ipd" || inherits(src, "mlumr_agd_surv")) {
+    as.numeric(n_rows)
+  } else if (".n" %in% names(rows)) {
+    vapply(seq_along(keys), function(i) sum(as.numeric(rows$.n[id == i])),
+           numeric(1))
+  } else {
+    rep(NA_real_, length(keys))
+  }
+  list(
+    keys = keys,
+    arms = data.frame(
+      study = as.character(rows$.study[first]),
+      treatment = as.character(rows$.trt[first]),
+      type = type,
+      source = position,
+      n = n,
+      n_rows = n_rows,
+      stringsAsFactors = FALSE
+    )
+  )
+}
+
+#' Treatments, studies and arms tables of a list of sources
+#'
+#' Everything is in input order: sources in the order given, arms in the
+#' order they first appear in a source, treatments and studies in the order
+#' they first appear among the arms. Nothing is sorted.
+#' @noRd
+.network_tables <- function(sources, type, position) {
+  per_source <- lapply(seq_along(sources), function(i) {
+    .source_arms(sources[[i]], type[[i]], position[[i]])
+  })
+  arms <- do.call(rbind, lapply(per_source, `[[`, "arms"))
+  rownames(arms) <- NULL
+  treatment <- unique(arms$treatment)
+  arms$arm <- seq_len(nrow(arms))
+  arms$trt <- match(arms$treatment, treatment)
+  arms <- arms[c("arm", "study", "treatment", "trt", "type", "source", "n",
+                 "n_rows")]
+
+  treatments <- data.frame(
+    trt = seq_along(treatment),
+    treatment = treatment,
+    n_studies = vapply(treatment, function(t) {
+      length(unique(paste(arms$study, arms$type, arms$source)[arms$treatment == t]))
+    }, integer(1), USE.NAMES = FALSE),
+    n_arms = vapply(treatment, function(t) sum(arms$treatment == t),
+                    integer(1), USE.NAMES = FALSE),
+    n = vapply(treatment, function(t) sum(arms$n[arms$treatment == t]),
+               numeric(1), USE.NAMES = FALSE),
+    stringsAsFactors = FALSE
+  )
+
+  study_key <- paste(arms$study, arms$type, arms$source, sep = "\r")
+  keys <- unique(study_key)
+  first <- match(keys, study_key)
+  studies <- data.frame(
+    study = arms$study[first],
+    type = arms$type[first],
+    source = arms$source[first],
+    n_arms = tabulate(match(study_key, keys), length(keys)),
+    n = vapply(keys, function(k) sum(arms$n[study_key == k]), numeric(1),
+               USE.NAMES = FALSE),
+    stringsAsFactors = FALSE
+  )
+
+  list(treatments = treatments, studies = studies, arms = arms,
+       keys = lapply(per_source, `[[`, "keys"))
+}
+
+#' Check that the sources can be combined: one family, one covariate set,
+#' and one covariate specification across the aggregate sources
+#' @noRd
+.check_network_sources <- function(sources, type, label) {
+  families <- vapply(sources, function(s) s$family, character(1))
+  if (length(unique(families)) > 1L) {
+    stop(sprintf("Sources differ in outcome family: %s. All sources must have the same family.",
+                 paste(sprintf("%s '%s'", label, families), collapse = ", ")),
+         call. = FALSE)
+  }
+  ref <- sources[[1L]]$covariates
+  for (i in seq_along(sources)[-1L]) {
+    covs <- sources[[i]]$covariates
+    if (!identical(sort(covs), sort(ref))) {
+      stop(sprintf("%s has covariates %s but %s has covariates %s. All sources must have the same covariates.",
+                   label[[i]], paste(covs, collapse = ", "), label[[1L]],
+                   paste(ref, collapse = ", ")), call. = FALSE)
+    }
+  }
+  agd <- which(type == "agd")
+  describe <- function(info) {
+    sprintf("%s (%s)", info$type, if (is.na(info$sd_col)) "no SD" else "with SD")
+  }
+  for (i in agd[-1L]) {
+    for (cov in ref) {
+      a <- sources[[agd[[1L]]]]$cov_info[[cov]]
+      b <- sources[[i]]$cov_info[[cov]]
+      if (!identical(a, b)) {
+        stop(sprintf(paste0("Covariate '%s' is %s in %s but %s in %s. Aggregate ",
+                            "sources must describe each covariate the same way."),
+                     cov, describe(b), label[[i]], describe(a),
+                     label[[agd[[1L]]]]), call. = FALSE)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
+#' Stack data frames whose optional columns differ, filling with NA
+#' @noRd
+.stack_rows <- function(frames) {
+  cols <- unique(unlist(lapply(frames, names)))
+  frames <- lapply(frames, function(d) {
+    for (col in setdiff(cols, names(d))) d[[col]] <- NA
+    d[cols]
+  })
+  out <- do.call(rbind, frames)
+  rownames(out) <- NULL
+  out
+}
+
+#' Rows of one source with labels as character and the arm and source codes
+#' @noRd
+.label_rows <- function(d, keys, offset, position) {
+  d$.study <- as.character(d$.study)
+  d$.trt <- as.character(d$.trt)
+  d$.arm <- offset + match(.arm_key(d$.study, d$.trt), keys)
+  d$.source <- position
+  d
+}
+
+#' Build the second shape
+#' @noRd
+.combine_network <- function(ipd_list, agd_list) {
+  sources <- c(ipd_list, agd_list)
+  if (length(sources) == 0L) {
+    stop("Supply at least one source: `ipd`, `agd` or both.", call. = FALSE)
+  }
+  type <- rep(c("ipd", "agd"), c(length(ipd_list), length(agd_list)))
+  position <- c(seq_along(ipd_list), seq_along(agd_list))
+  label <- sprintf("%s[[%d]]", type, position)
+  .check_network_sources(sources, type, label)
+
+  tabs <- .network_tables(sources, type, position)
+  arms <- tabs$arms
+  .check_network_studies(tabs$studies, label, type, position)
+  .check_unused_treatments(sources, tabs$treatments$treatment)
+  .inform_multi_arm_studies(tabs$studies)
+
+  offsets <- cumsum(c(0L, lengths(tabs$keys)))
+  labeled <- lapply(seq_along(sources), function(i) {
+    src <- sources[[i]]
+    d <- .label_rows(src$data, tabs$keys[[i]], offsets[[i]], position[[i]])
+    if (type[[i]] == "agd" && !inherits(src, "mlumr_agd_surv")) d$.table <- 1L
+    pseudo <- if (inherits(src, "mlumr_agd_surv")) {
+      .label_rows(src$pseudo_ipd, tabs$keys[[i]], offsets[[i]], position[[i]])
+    }
+    list(data = d, pseudo = pseudo)
+  })
+
+  family <- sources[[1L]]$family
+  ipd <- if (length(ipd_list)) {
+    .network_ipd(ipd_list[[1L]], .stack_rows(lapply(labeled[type == "ipd"], `[[`, "data")))
+  }
+  agd <- if (length(agd_list)) {
+    .network_agd(agd_list[[1L]], labeled[type == "agd"])
+  }
+  covariates <- sources[[1L]]$covariates
+
+  out <- list(
+    ipd = ipd,
+    agd = agd,
+    family = family,
+    covariates = covariates,
+    n_covariates = length(covariates),
+    treatments = tabs$treatments,
+    studies = tabs$studies,
+    arms = arms,
+    has_integration = FALSE
+  )
+  class(out) <- c("mlumr_data", "list")
+  out
+}
+
+#' A study label may belong to one source only
+#' @noRd
+.check_network_studies <- function(studies, label, type, position) {
+  dup <- unique(studies$study[duplicated(studies$study)])
+  if (length(dup)) {
+    in_dup <- studies$study %in% dup
+    where <- label[match(paste(studies$type, studies$source)[in_dup],
+                         paste(type, position))]
+    stop(sprintf(paste0("Study label(s) %s used by more than one source (%s). ",
+                        "A study's arms come from one source: label each ",
+                        "source's studies with `study` so that no label is ",
+                        "shared."),
+                 paste(sQuote(dup), collapse = ", "),
+                 paste(unique(where), collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Every declared treatment must have an arm
+#'
+#' Treatment labels come from the rows, so a treatment without an arm can
+#' only be a level of a treatment factor that no row has.
+#' @noRd
+.check_unused_treatments <- function(sources, treatments) {
+  declared <- unlist(lapply(sources, function(s) {
+    trt <- .likelihood_rows(s)$.trt
+    if (is.factor(trt)) levels(trt) else character(0)
+  }))
+  unused <- setdiff(unique(declared), treatments)
+  if (length(unused)) {
+    stop(sprintf(paste0("Treatment(s) %s appear in no arm: they are levels of ",
+                        "a treatment factor that no row has. Drop the unused ",
+                        "levels with droplevels()."),
+                 paste(sQuote(unused), collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Say once per call that the arms of a study enter as single-arm evidence
+#' @noRd
+.inform_multi_arm_studies <- function(studies) {
+  multi <- studies$study[studies$n_arms > 1L]
+  if (length(multi)) {
+    message(sprintf(paste0(
+      "Studies with more than one arm: %s. Each arm enters as separate ",
+      "single-arm evidence, which ignores the randomization and the ",
+      "dependence between the arms of a study. For randomized comparisons ",
+      "the method is multilevel network meta-regression (ML-NMR), with ",
+      "bridging (ML-NMR-B) when single-arm studies are also present."
+    ), paste(multi, collapse = ", ")))
+  }
+  invisible(TRUE)
+}
+
+#' Stacked patient-level data of the second shape
+#' @noRd
+.network_ipd <- function(first, data) {
+  out <- list(
+    data = data,
+    n = nrow(data),
+    treatment = unique(data$.trt),
+    covariates = first$covariates,
+    family = first$family,
+    type = "ipd"
+  )
+  out <- c(out, if (first$family == "survival") {
+    list(n_events = sum(data$.status != 0L))
+  } else {
+    .ipd_outcome_summary(data, first$family)
+  })
+  class(out) <- c("mlumr_ipd", "list")
+  out
+}
+
+#' Stacked aggregate data of the second shape
+#' @noRd
+.network_agd <- function(first, labeled) {
+  data <- .stack_rows(lapply(labeled, `[[`, "data"))
+  out <- list(
+    data = data,
+    treatment = unique(data$.trt),
+    covariates = first$covariates,
+    cov_info = first$cov_info,
+    family = first$family,
+    type = "agd"
+  )
+  if (!inherits(first, "mlumr_agd_surv")) {
+    class(out) <- c("mlumr_agd", "list")
+    return(out)
+  }
+  pseudo <- .stack_rows(lapply(labeled, `[[`, "pseudo"))
+  out$pseudo_ipd <- pseudo
+  out$n_arms <- nrow(data)
+  out$n_pseudo <- nrow(pseudo)
+  out$n_events <- sum(pseudo$.status != 0L)
+  class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
+  out
+}
+
+#' "1 study", "2 studies"
+#' @noRd
+.n_of <- function(n, one, many) {
+  sprintf("%d %s", n, if (n == 1L) one else many)
+}
+
+#' Print the second shape (called from print.mlumr_data())
+#' @noRd
+.print_network_data <- function(x) {
+  n_ipd <- length(unique(x$studies$source[x$studies$type == "ipd"]))
+  n_agd <- length(unique(x$studies$source[x$studies$type == "agd"]))
+  cat(sprintf("%s, %s, %s (%s: %d patient-level, %d aggregate)\n\n",
+              .n_of(nrow(x$treatments), "treatment", "treatments"),
+              .n_of(nrow(x$studies), "study", "studies"),
+              .n_of(nrow(x$arms), "arm", "arms"),
+              .n_of(n_ipd + n_agd, "source", "sources"), n_ipd, n_agd))
+  cat("Treatments:\n")
+  print(x$treatments, row.names = FALSE)
+  cat("\nArms:\n")
+  print(x$arms[c("arm", "study", "treatment", "type", "n", "n_rows")],
+        row.names = FALSE)
+  cat("\n")
+  .print_covariates_and_integration(x)
+  cat("\nmlumr(), naive() and stc() fit one patient-level source with one",
+      "treatment and one aggregate\nsource with another; fitting data of",
+      "this shape follows in a later version.\n")
+  invisible(x)
+}
+
+#' Summarize combined data
+#'
+#' The treatments, studies and arms of an `mlumr_data` object, for either
+#' shape. For two-treatment data the tables are built on the fly; the object
+#' itself does not change.
+#'
+#' @param object An `mlumr_data` object from [combine_data()].
+#' @param x A `summary.mlumr_data` object.
+#' @param ... Unused.
+#' @return An object of class `summary.mlumr_data`: a list with `family`,
+#'   `covariates`, `has_integration`, and the `treatments`, `studies` and
+#'   `arms` tables described in [combine_data()].
+#' @export
+summary.mlumr_data <- function(object, ...) {
+  tabs <- if (.is_network_data(object)) {
+    object[c("treatments", "studies", "arms")]
+  } else {
+    .network_tables(list(object$ipd, object$agd), c("ipd", "agd"),
+                    c(1L, 1L))[c("treatments", "studies", "arms")]
+  }
+  out <- c(list(family = object$family, covariates = object$covariates,
+                has_integration = object$has_integration), tabs)
+  class(out) <- "summary.mlumr_data"
+  out
+}
+
+#' @rdname summary.mlumr_data
+#' @export
+print.summary.mlumr_data <- function(x, ...) {
+  cat(sprintf("Combined data (%s): %s, %s, %s\n\n", .family_label(x$family),
+              .n_of(nrow(x$treatments), "treatment", "treatments"),
+              .n_of(nrow(x$studies), "study", "studies"),
+              .n_of(nrow(x$arms), "arm", "arms")))
+  cat("Treatments:\n")
+  print(x$treatments, row.names = FALSE)
+  cat("\nStudies:\n")
+  print(x$studies, row.names = FALSE)
+  cat("\nArms:\n")
+  print(x$arms, row.names = FALSE)
+  cat("\nCovariates:", paste(x$covariates, collapse = ", "), "\n")
+  invisible(x)
+}

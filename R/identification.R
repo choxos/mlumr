@@ -50,6 +50,7 @@
 #' check_identification(dat)
 #' }
 check_identification <- function(x, verbose = TRUE, link = NULL) {
+  .require_classic_shape(x, "check_identification")
   is_fit <- inherits(x, "mlumr_fit")
   if (is_fit && !is.null(link)) {
     stop("`link` is determined by the fitted object and cannot be overridden.",

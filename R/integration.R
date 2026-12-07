@@ -47,6 +47,7 @@
 #' }
 add_integration <- function(data, n_int = 64, cor = NULL,
                             cor_adjust = NULL, verbose = TRUE, ...) {
+  .require_classic_shape(data, "add_integration")
   ds <- list(...)
   .validate_integration_args(data, n_int, cor_adjust, verbose, ds)
   .validate_integration_distributions(ds, data)
@@ -466,7 +467,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' @return A data frame with columns for each covariate plus `.int_id` and `.agd_row`
 #' @export
 unnest_integration <- function(data) {
-
+  .require_classic_shape(data, "unnest_integration")
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
@@ -533,7 +534,7 @@ unnest_integration <- function(data) {
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE) {
-
+  .require_classic_shape(data, "check_integration")
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }

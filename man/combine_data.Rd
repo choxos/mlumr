@@ -4,21 +4,72 @@
 \alias{combine_data}
 \title{Combine IPD and AgD for unanchored comparison}
 \usage{
-combine_data(ipd, agd)
+combine_data(ipd = NULL, agd = NULL)
 }
 \arguments{
-\item{ipd}{An \code{mlumr_ipd} object from \code{\link[=set_ipd]{set_ipd()}}}
+\item{ipd}{An \code{mlumr_ipd} object from \code{\link[=set_ipd]{set_ipd()}}, a list of such objects,
+or \code{NULL} when every arm is aggregate.}
 
-\item{agd}{An \code{mlumr_agd} object from \code{\link[=set_agd]{set_agd()}}}
+\item{agd}{An \code{mlumr_agd} object from \code{\link[=set_agd]{set_agd()}} or \code{\link[=set_agd_surv]{set_agd_surv()}}, a
+list of such objects, or \code{NULL} when every arm is patient-level.}
 }
 \value{
-An object of class \code{mlumr_data}
+An object of class \code{mlumr_data}. For the two-treatment shape:
+\code{ipd}, \code{agd}, \code{family}, \code{covariates}, \code{n_covariates}, \code{treatments} (the
+two labels), \code{index_treatment}, \code{comparator_treatment} and
+\code{has_integration}. For the second shape, \code{treatments} is a table instead,
+there is no \code{index_treatment} or \code{comparator_treatment}, and there are
+three tables, all in input order:
+\describe{
+\item{\code{treatments}}{\code{trt} (integer code), \code{treatment} (label),
+\code{n_studies}, \code{n_arms}, \code{n} (patients over its arms).}
+\item{\code{studies}}{\code{study} (label), \code{type} (\code{"ipd"} or \code{"agd"}),
+\code{source} (position of the source within its type), \code{n_arms}, \code{n}.}
+\item{\code{arms}}{\code{arm} (integer code), \code{study}, \code{treatment}, \code{trt},
+\code{type}, \code{source}, \code{n} (patients: individual rows, the sum of the
+aggregate rows' sample sizes, or the reconstructed rows; \code{NA} for
+aggregate rows without a sample size), \code{n_rows} (rows of the
+likelihood).}
+}
+\code{ipd$data} and \code{agd$data} (and \code{agd$pseudo_ipd} for survival) are then the
+sources' rows stacked, with labels as character and three more columns:
+\code{.arm} (the arm code; for reconstructed survival data it replaces the
+arm label), \code{.source} (the source position) and, on rows from
+\code{\link[=set_agd]{set_agd()}}, \code{.table} (the table a row belongs to; one table per arm for
+now). The survival arm table \code{agd$data} gets \code{.arm} and \code{.source} only.
 }
 \description{
 Combine IPD and AgD for unanchored comparison
 }
+\details{
+\strong{Two shapes.} One patient-level source with one treatment and one
+aggregate source with another treatment give the two-treatment object that
+\code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} fit. Any other data give the second shape:
+several sources (pass lists), several treatments in one source (with a
+\code{study} column), one treatment in studies of both kinds, several
+reconstructed arms, or aggregate data alone. The data functions accept it;
+fitting it follows in a later version, and until then the fitting
+functions refuse it by name.
+
+\strong{Arms and studies.} An arm is one treatment in one study within one
+source. Treatments are numbered in the order they first appear, sources
+with patient-level data first and then the aggregate sources, each in the
+order given; labels are never sorted. A study label may appear in one
+source only. A study with several arms (the arms of a randomized trial)
+enters as separate single-arm evidence: this ignores the randomization and
+the dependence between the arms, and a message says so once per call.
+Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
+single-arm studies are also present, is the method for randomized
+comparisons. All sources must have the same family and the same
+covariates, and aggregate sources the same covariate types. The link is
+chosen once per fit, in \code{\link[=mlumr]{mlumr()}}.
+}
 \examples{
 \dontrun{
 dat <- combine_data(ipd, agd)
+
+# Several sources
+dat <- combine_data(ipd = list(ipd_a, ipd_b), agd = list(agd_c, agd_d))
+summary(dat)
 }
 }

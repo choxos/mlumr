@@ -46,13 +46,21 @@ test_that("counting-type Surv plus entry_time is rejected as double-specified (H
   )
 })
 
-test_that("combine_data rejects a shared treatment label (H4)", {
+test_that("a shared treatment label is never fitted as two treatments (H4)", {
+  # One treatment in two studies is data with one treatment, not a comparison:
+  # combine_data() builds the treatment, study and arm tables, and the fitting
+  # functions refuse it rather than reading a baseline difference between the
+  # studies as a treatment effect.
   ipd <- set_ipd(data.frame(trt = "A", outcome = c(1, 0, 1, 1), x1 = c(0.1, 0.2, -0.1, 0)),
                  "trt", "outcome", "x1")
   agd <- set_agd(data.frame(trt = "A", n_total = 100, n_events = 40, x1_mean = 0.3),
                  "trt", outcome_n = "n_total", outcome_r = "n_events",
                  cov_means = "x1_mean")
-  expect_error(combine_data(ipd, agd), "distinct treatments")
+  dat <- combine_data(ipd, agd)
+  expect_identical(dat$treatments$treatment, "A")
+  expect_identical(dat$arms$study, c("IPD_Study", "AgD_Study"))
+  expect_error(mlumr(dat), "^mlumr\\(\\) does not yet support")
+  expect_error(naive(dat), "^naive\\(\\) does not yet support")
 })
 
 test_that("an all-NA treatment column is rejected (M10)", {

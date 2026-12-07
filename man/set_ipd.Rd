@@ -21,7 +21,8 @@ set_ipd(
 \arguments{
 \item{data}{Data frame containing IPD}
 
-\item{treatment}{Column name for treatment variable}
+\item{treatment}{Column name for treatment variable. With more than one
+treatment, \code{study} is required: an arm is one treatment in one study.}
 
 \item{outcome}{Column name for outcome variable. For \code{family = "binomial"},
 must be binary (0/1). For \code{family = "normal"}, any numeric. For
@@ -38,7 +39,8 @@ the details of \code{\link[=set_agd]{set_agd()}}), or \code{"survival"} (time-to
 \item{exposure}{Column name for exposure/time-at-risk (required when
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
 
-\item{study}{Column name for study identifier (optional)}
+\item{study}{Column name for study identifier (optional; required when
+\code{data} holds more than one treatment)}
 
 \item{Surv}{For \code{family = "survival"}, an optional \code{\link[survival:Surv]{survival::Surv()}} object
 describing the outcome (use for left/interval censoring or delayed entry).}
@@ -54,6 +56,8 @@ be used as column names in \code{data}.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.
+One data frame may also hold several treatments, as arms of one or more
+studies; \code{\link[=combine_data]{combine_data()}} then builds the treatment, study and arm tables.
 }
 \examples{
 \dontrun{

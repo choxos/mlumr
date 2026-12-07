@@ -326,7 +326,7 @@ mlumr <- function(data,
                   prior_aux2 = NULL,
                   optimization = "all",
                   ...) {
-
+  .require_classic_shape(data, "mlumr")
   model <- match.arg(model)
 
   .validate_flag(verbose, "verbose")
