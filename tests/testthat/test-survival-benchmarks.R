@@ -247,7 +247,10 @@ test_that("the origin and unit of a covariate do not change the fit", {
     mspline = .surv_model_spline(.build_mspline_basis(knots, 3L))
   )
   # The restricted mean at the parameters `theta`, and its standard error
-  # by the delta method.
+  # by the delta method. A spline coefficient estimated as zero is held fixed,
+  # and its rows of the covariance are `NA`, so the delta method runs in the
+  # other parameters. Nothing is lost: the restricted mean moves with the log
+  # of a coefficient in proportion to the coefficient, which is zero.
   rmst_at <- function(fit, X, theta = c(fit$base, fit$beta)) {
     n_base <- length(fit$base)
     fit$base <- theta[seq_len(n_base)]
@@ -256,21 +259,22 @@ test_that("the origin and unit of a covariate do not change the fit", {
   }
   rmst_se <- function(fit, X) {
     theta <- c(fit$base, fit$beta)
-    slope <- vapply(seq_along(theta), function(j) {
+    free <- which(!fit$at_bound)
+    slope <- vapply(free, function(j) {
       step <- replace(numeric(length(theta)), j, 1e-4)
       (rmst_at(fit, X, theta + step) - rmst_at(fit, X, theta - step)) / 2e-4
     }, numeric(1))
-    sqrt(drop(slope %*% .surv_ml_covariance(fit, "one") %*% slope))
+    covariance <- .surv_ml_covariance(fit, "one")[free, free]
+    sqrt(drop(slope %*% covariance %*% slope))
   }
   # The optimizer stops on the change in the log likelihood, which places
   # the parameters only to within a few ten-thousandths of a standard error
   # of the maximum. So the two fits agree on the log likelihood to many
   # digits, and on the slope and the restricted mean to a thousandth of
   # their standard errors.
-  for (name in names(models)) {
-    model <- models[[name]]
-    here <- .surv_ml_fit(sim$obs, cbind(x = sim$x), model)
-    there <- .surv_ml_fit(sim$obs, cbind(x = moved(sim$x)), model)
+  agree <- function(obs, x, model, name) {
+    here <- .surv_ml_fit(obs, cbind(x = x), model)
+    there <- .surv_ml_fit(obs, cbind(x = moved(x)), model)
     expect_equal(there$loglik, here$loglik, tolerance = 1e-9,
                  label = paste(name, "log likelihood"))
     last <- length(here$par)
@@ -284,7 +288,21 @@ test_that("the origin and unit of a covariate do not change the fit", {
     # So do the standard errors, on the scale of the covariate.
     expect_equal(sqrt(.surv_ml_covariance(there, "one")[last, last]) * 50, se,
                  tolerance = 1e-3, label = paste(name, "standard error"))
+    here
   }
+  for (name in names(models)) agree(sim$obs, sim$x, models[[name]], name)
+
+  # Fewer patients over fewer knots leave no events expected under the first
+  # two cubic coefficients, which are estimated as zero.
+  set.seed(2026)
+  few <- sim_coarsened(150L)
+  knots <- .knots_from_times(few$obs$.time,
+                             few$obs$.time[few$obs$.status == 1L], 4L)
+  here <- agree(few$obs, few$x,
+                .surv_model_spline(.build_mspline_basis(knots, 3L)),
+                "mspline at its bound")
+  expect_true(any(here$at_bound))
+  expect_gt(rmst_se(here, cbind(grid)), 0)
 })
 
 test_that("the likelihood keeps its digits and its starting values", {
