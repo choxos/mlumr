@@ -65,6 +65,37 @@ sim_survival_data <- function(seed = 2026, n_ipd = 150, n_agd = 180,
   ))
 }
 
+# Weibull times with a covariate, seen through delayed entry and visits every
+# `gap` after entry. An event is exact, or known only to lie between two
+# visits; before the first visit that is left censoring. Follow-up ends at a
+# visit, so an interval never reaches past it.
+sim_coarsened <- function(n, shape = 1.3, slope = 0.3, gap = 0.25,
+                          entry = TRUE, exact = 0.4) {
+  x <- stats::rnorm(n)
+  t0 <- stats::rweibull(n, shape, exp(slope * x))
+  delay <- if (entry) stats::runif(n, 0, 0.6) else numeric(n)
+  end <- delay + gap * sample(2:10, n, replace = TRUE)
+  keep <- t0 > delay
+  x <- x[keep]
+  t0 <- t0[keep]
+  delay <- delay[keep]
+  end <- end[keep]
+  event <- t0 <= end
+  visit_before <- delay + floor((t0 - delay) / gap) * gap
+  seen_exactly <- stats::runif(length(x)) < exact
+  status <- ifelse(!event, 0L,
+                   ifelse(seen_exactly, 1L,
+                          ifelse(visit_before == delay, 2L, 3L)))
+  obs <- data.frame(
+    .time = ifelse(status == 0L, end,
+                   ifelse(status == 1L, t0, visit_before + gap)),
+    .start_time = ifelse(status == 3L, visit_before, 0),
+    .delay_time = delay,
+    .status = status
+  )
+  list(obs = obs, x = x)
+}
+
 # Fit a short survival chain for tests.
 fit_survival_test <- function(dat, model = "spfa", distribution = "weibull",
                               chains = 2, iter = 600, warmup = 300, seed = 2026,

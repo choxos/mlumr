@@ -501,7 +501,11 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 #' likelihood exists: [.surv_ml_fit()] maximizes it over events, right, left
 #' and interval censoring, and delayed entry. On exact times it approaches
 #' the Cox model as its knots multiply. The baseline is not smoothed: the
-#' knots follow the events, so each piece has events to estimate its hazard.
+#' knots follow the events, so most pieces have events to estimate their
+#' hazard. A piece can still have a hazard estimated as zero, and where events
+#' are known only to visit intervals, the hazards of pieces between the same
+#' two visits are not told apart. Neither moves the hazard ratio, the one
+#' number the comparison reports, so neither is a reason to refuse it.
 #' @param n_knots The most internal knots of the baseline, at quantiles of
 #'   where the pooled events are.
 #' @noRd
@@ -541,7 +545,9 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
   .validate_surv_ml_fit(fit, "pooled")
   estimate <- unname(fit$beta)
   last <- length(fit$par)
-  se <- sqrt(.surv_ml_covariance(fit, "pooled")[last, last])
+  # Only the hazard ratio is reported, so a baseline the censoring does not
+  # identify in every direction is no reason to refuse it.
+  se <- sqrt(.surv_ml_covariance(fit, "pooled", reported = last)[last, last])
   # The coefficient runs away, or its standard error does, where the data
   # do not compare the arms: separated in time, or every event known only
   # to have happened before one time.
