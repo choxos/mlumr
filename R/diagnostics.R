@@ -487,6 +487,234 @@ calculate_waic <- function(object,
 }
 
 
+#' Bayesian and leave-one-out R squared of the index patients
+#'
+#' How much of the variation in the index patients' outcomes the fitted model
+#' explains, from the posterior draws (`bayes_R2()`) or from leave-one-out
+#' predictions (`loo_R2()`).
+#'
+#' `bayes_R2()` is, per posterior draw, `var(mu) / (var(mu) + var_res)`, where
+#' `mu` holds the fitted means of the index patients on the outcome scale and
+#' `var_res` is the residual variance the model implies, averaged over the
+#' patients: `sigma^2` for a normal outcome, `mu * (1 - mu)` for a binary one,
+#' `mu` for a Poisson count and `mu + mu^2 / phi` for a negative binomial
+#' count. A count's mean includes the patient's exposure. The value lies in
+#' \[0, 1\] (Gelman, Goodrich, Gabry and Vehtari 2019).
+#'
+#' `loo_R2()` replaces the fitted means by their Pareto smoothed importance
+#' sampling leave-one-out expectations, computed from the stored pointwise log
+#' likelihood of the index patients as [calculate_loo()] computes it, and the
+#' posterior draws by a Bayesian bootstrap: for each draw, Dirichlet weights
+#' `w` (summing to one) over the `n` patients give
+#' `var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)` and the weighted mean
+#' squared leave-one-out error `mse = sum(w * e^2) * n / (n - 1)`, with
+#' `e = mu_loo - y`, and the value `1 - mse / var_y`, truncated to \[-1, 1\].
+#' `loo_R2()` refuses a fit whose index patients all have the same outcome,
+#' since the outcomes then have no variance to explain; `bayes_R2()` does not
+#' use the observed outcomes and is still defined there.
+#' The numerator is a mean squared error rather than a variance of the
+#' errors, so predictions that are biased as a whole lower the value.
+#' Implementations that subtract the sum of the squared weighted errors in
+#' the numerator, as `loo_R2()` in rstanarm does, give a value that differs
+#' from this one by a term of order `1 / n`.
+#'
+#' Only the index patients enter: the aggregate rows have no patient-level
+#' outcomes, so both functions say so in a message. Survival fits are refused:
+#' compare the predicted survival curves with the observed Kaplan-Meier curves
+#' instead, `plot(predict(fit, type = "survival")) + geom_km(data)`.
+#'
+#' @param object An `mlumr_fit` object of the binomial, normal, Poisson or
+#'   negative binomial family.
+#' @param ... Not used.
+#' @param summary Return a one-row summary (`TRUE`, default) or the vector of
+#'   draws (`FALSE`).
+#' @param probs Quantiles for the summary.
+#' @param seed For `loo_R2()`: integer seed of the Dirichlet weights (default
+#'   2026). The weights are drawn with this seed and the global random number
+#'   stream is restored afterward, so a call does not change it.
+#' @return With `summary = TRUE`, a data frame with a `statistic` column
+#'   (`"bayes_R2"` or `"loo_R2"`), the posterior mean and SD and the requested
+#'   quantiles. With `summary = FALSE`, a numeric vector with one value per
+#'   posterior draw.
+#' @references
+#' Gelman A, Goodrich B, Gabry J, Vehtari A (2019). R-squared for Bayesian
+#' regression models. *The American Statistician*, 73(3), 307-312.
+#'
+#' Vehtari A, Gelman A, Gabry J (2017). Practical Bayesian model evaluation
+#' using leave-one-out cross-validation and WAIC. *Statistics and Computing*,
+#' 27(5), 1413-1432.
+#' @seealso [calculate_loo()]
+#' @name r_squared
+#' @examples
+#' \dontrun{
+#' bayes_R2(fit)
+#' loo_R2(fit)
+#' loo_R2(fit, summary = FALSE, seed = 1)
+#' }
+NULL
+
+#' @rdname r_squared
+#' @importFrom rstantools bayes_R2
+#' @export
+bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
+                               probs = c(0.025, 0.5, 0.975)) {
+  summary <- .validate_flag(summary, "summary")
+  .validate_probs(probs)
+  fitted <- .ipd_fitted_means(object)
+  mu <- fitted$mu
+  var_res <- switch(object$family,
+    normal = object$draws$sigma^2,
+    binomial = rowMeans(mu * (1 - mu)),
+    poisson = rowMeans(mu),
+    negbinomial = rowMeans(mu + sweep(mu^2, 1, object$draws$phi, "/"))
+  )
+  centered <- mu - rowMeans(mu)
+  var_mu <- rowSums(centered^2) / (ncol(mu) - 1L)
+  .r_squared_result(var_mu / (var_mu + var_res), "bayes_R2", summary, probs)
+}
+
+#' @rdname r_squared
+#' @importFrom rstantools loo_R2
+#' @export
+loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
+                             probs = c(0.025, 0.5, 0.975), seed = 2026) {
+  if (!requireNamespace("loo", quietly = TRUE)) {
+    stop("The 'loo' package is required for loo_R2(). ",
+         "Install with install.packages('loo').", call. = FALSE)
+  }
+  summary <- .validate_flag(summary, "summary")
+  .validate_probs(probs)
+  .validate_mlumr_integer(seed, "seed", lower = 0L)
+  fitted <- .ipd_fitted_means(object)
+  n <- ncol(fitted$mu)
+  if (all(fitted$y == fitted$y[1L])) {
+    stop("`loo_R2()` is not defined when every index patient has the same ",
+         "outcome (", format(fitted$y[1L]), "): the outcomes have no ",
+         "variance to explain. `bayes_R2()` does not use the observed ",
+         "outcomes and is still defined.", call. = FALSE)
+  }
+  if (length(.ordered_log_lik_columns(object$draws, "ipd")) != n) {
+    stop("`loo_R2()` needs the pointwise log likelihood of every index ",
+         "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
+  }
+  # The patients' columns of the per-observation log likelihood, through the
+  # same expanded view calculate_loo() scores.
+  log_lik <- .log_lik_units(object, "observation")$log_lik
+  log_lik <- log_lik[, seq_len(n), drop = FALSE]
+  r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
+  psis <- loo::psis(-log_lik, r_eff = r_eff)
+  mu_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)$value
+
+  w <- .with_local_seed(seed, matrix(stats::rexp(nrow(fitted$mu) * n),
+                                     nrow(fitted$mu), n))
+  w <- w / rowSums(w)
+  .r_squared_result(.loo_r2_from_weights(fitted$y, mu_loo, w), "loo_R2",
+                    summary, probs)
+}
+
+#' @importFrom rstantools bayes_R2
+#' @export
+rstantools::bayes_R2
+
+#' @importFrom rstantools loo_R2
+#' @export
+rstantools::loo_R2
+
+
+#' Fitted means of the index patients on the outcome scale
+#'
+#' `mu[d, i]` is the inverse link of `mu_index + x_i' beta` in draw `d` (the
+#' index slopes of a relaxed fit), times the exposure for a count. Refuses a
+#' survival fit and any family without a patient-level mean, and says once per
+#' call that the aggregate rows are left out.
+#' @return A list with `mu` (draws by patients) and `y` (the outcomes).
+#' @noRd
+.ipd_fitted_means <- function(object) {
+  .validate_mlumr_fit_object(object)
+  family <- object$family %||% "binomial"
+  if (identical(family, "survival")) {
+    stop("R squared is not defined for survival fits. Compare the predicted ",
+         "survival curves with the observed Kaplan-Meier curves instead: ",
+         "`plot(predict(fit, type = \"survival\")) + geom_km(data)`.",
+         call. = FALSE)
+  }
+  if (!family %in% c("binomial", "normal", "poisson", "negbinomial")) {
+    stop("R squared is defined for the binomial, normal, poisson and ",
+         "negbinomial families, not \"", family, "\".", call. = FALSE)
+  }
+  sd <- object$stan_data
+  y <- sd$y_ipd
+  x <- as.matrix(sd$X_ipd)
+  if (is.null(y) || length(y) < 2L || nrow(x) != length(y)) {
+    stop("R squared needs the outcomes and covariates of at least two index ",
+         "patients (`stan_data$y_ipd` and `stan_data$X_ipd`).", call. = FALSE)
+  }
+  aux <- switch(family, normal = "sigma", negbinomial = "phi", NULL)
+  .require_draw_columns(object$draws, aux, "R squared")
+  message("R squared uses the index patients only; the aggregate rows have no ",
+          "patient-level outcomes and are not part of it.")
+  params <- .conditional_parameters(object, object$data$covariates)
+  slopes <- if (params$is_relaxed) params$beta_index else params$beta
+  eta <- params$mu_index + slopes %*% t(x)
+  link <- object$link %||% get_family_config(family)$link_default
+  mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
+  if (family %in% c("poisson", "negbinomial")) {
+    mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
+  }
+  list(mu = unname(mu), y = y)
+}
+
+
+#' Leave-one-out R squared for given Bayesian bootstrap weights
+#'
+#' One value per row of `w`: `1 - mse / var_y`, both with the `n / (n - 1)`
+#' factor, truncated to \[-1, 1\]. The weighted variance is a weighted sum of
+#' squared deviations from the row's weighted mean, so it is never negative
+#' and an offset in `y` costs no digits. A row whose variance is not positive
+#' and finite, or whose ratio is not finite, gives `NA`; constant `y` gives
+#' `NA` in every row.
+#' @param y Observed outcomes.
+#' @param mu_loo Leave-one-out expected means.
+#' @param w Weights, one row per value, each row summing to one.
+#' @noRd
+.loo_r2_from_weights <- function(y, mu_loo, w) {
+  n <- length(y)
+  if (all(y == y[1L])) return(rep(NA_real_, nrow(w)))
+  e <- mu_loo - y
+  yc <- y - mean(y)
+  dev <- matrix(yc, nrow(w), n, byrow = TRUE) - as.vector(w %*% yc)
+  var_y <- rowSums(w * dev^2) * n / (n - 1)
+  mse <- as.vector(w %*% e^2) * n / (n - 1)
+  r2 <- 1 - mse / var_y
+  r2[!(is.finite(var_y) & var_y > 0 & is.finite(r2))] <- NA_real_
+  pmin(pmax(r2, -1), 1)
+}
+
+
+#' Evaluate an expression under a seed, restoring the global stream
+#' @noRd
+.with_local_seed <- function(seed, expr) {
+  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    saved <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+    on.exit(assign(".Random.seed", saved, envir = globalenv())) # nolint: object_name_linter.
+  } else {
+    on.exit(suppressWarnings(rm(".Random.seed", envir = globalenv())))
+  }
+  set.seed(seed)
+  expr
+}
+
+
+#' Summary or draws of an R squared vector
+#' @noRd
+.r_squared_result <- function(r2, label, summary, probs) {
+  if (!summary) return(r2)
+  s <- .summarize_draw_matrix(matrix(r2, ncol = 1L), probs)
+  cbind(data.frame(statistic = label, stringsAsFactors = FALSE), s,
+        row.names = NULL)
+}
+
+
 #' Compare fitted ML-UMR models
 #'
 #' Compare two or more `mlumr_fit` objects by DIC (default), LOO, or WAIC.

@@ -58,6 +58,18 @@
   an error. A binary, continuous or count fit given `survival_unit = "arm"` or
   `"aggregate"` used to ignore it and is now grouped.
 
+* New: `bayes_R2()` and `loo_R2()` report how much of the variation in the
+  index patients' outcomes a binary, continuous or count fit explains. The
+  Bayesian R squared is, per draw, the variance of the patients' fitted means
+  over that variance plus the residual variance the model implies (`sigma^2`,
+  `mu * (1 - mu)`, `mu`, or `mu + mu^2 / phi` for the negative binomial). The
+  leave-one-out R squared uses the PSIS leave-one-out means and a Bayesian
+  bootstrap over the patients, with the mean squared error as the numerator,
+  so a biased prediction lowers it; `seed` (default 2026) fixes the bootstrap
+  without changing the global random number stream. Both leave out the
+  aggregate rows and say so; survival fits are refused, and `loo_R2()` refuses
+  index outcomes that are all equal, which leave nothing to explain.
+
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
   for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope
