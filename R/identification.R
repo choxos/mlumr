@@ -267,6 +267,19 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
 }
 
 
+#' The qualification a row count needs for negative binomial data
+#'
+#' The count of `K + 1` rows is what the row means need. A negative binomial
+#' row's size also depends on the comparator coefficients, so for that
+#' family a message built on the count says it describes the means alone.
+#' @return A clause to follow "separate(d)", empty for the other families.
+#' @noRd
+.row_count_means_only <- function(family) {
+  if (!identical(family, "negbinomial")) return("")
+  paste(" by the row means alone (a negative binomial row's size also",
+        "depends on the comparator coefficients)")
+}
+
 #' Print the identification report
 #' @noRd
 .print_identification <- function(x, covs, family = NULL) {
@@ -280,17 +293,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
   verdict <- if (x$n_distinct < x$n_rows_needed) {
-    # The count is what the row means need; a negative binomial row's size
-    # carries the coefficients too.
-    means_only <- if (identical(family, "negbinomial")) {
-      paste0(" through their means alone (a negative binomial row's size",
-             " also depends on them)")
-    } else {
-      ""
-    }
     sprintf(paste0("WEAK: %d distinct aggregate row(s) cannot separate the %d ",
-                   "comparator parameters", means_only, "; supply jointly ",
-                   "defined subgroup rows or use model = \"spfa\"."),
+                   "comparator parameters", .row_count_means_only(family),
+                   "; supply jointly defined subgroup rows or use ",
+                   "model = \"spfa\"."),
             x$n_distinct, x$n_rows_needed)
   } else if (x$diagnostic_scope == "descriptive") {
     paste("DESCRIPTIVE ONLY: under a nonlinear link the subgroup means do not",

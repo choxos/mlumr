@@ -63,15 +63,19 @@ test_that("check_identification reports both failure modes and the pass", {
                   cov_means = c("x1_mean", "x2_prop", "x3_prop"),
                   cov_sds = c("x1_sd", NA, NA),
                   cov_types = c("continuous", "binary", "binary"))
-    suppressWarnings(add_integration(
-      combine_data(io, ao), n_int = 32,
-      x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
-      x2 = distr(qbern, prob = x2_mean),
-      x3 = distr(qbern, prob = x3_mean), verbose = FALSE))
+    suppressWarnings(
+      add_integration(
+        combine_data(io, ao), n_int = 32,
+        x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+        x2 = distr(qbern, prob = x2_mean),
+        x3 = distr(qbern, prob = x3_mean), verbose = FALSE
+      )
+    )
   }
-  row <- function(x1, p2, p3) data.frame(trt = "B", x1_mean = x1, x1_sd = 1,
-                                         x2_prop = p2, x3_prop = p3,
-                                         r = 40, n = 100)
+  row <- function(x1, p2, p3) {
+    data.frame(trt = "B", x1_mean = x1, x1_sd = 1, x2_prop = p2,
+               x3_prop = p3, r = 40, n = 100)
+  }
 
   # (a) Too few rows.
   one <- suppressMessages(check_identification(mk(row(0, 0.5, 0.5)),
@@ -82,9 +86,10 @@ test_that("check_identification reports both failure modes and the pass", {
 
   # (b) Enough rows, collapsed geometry: subgroups by the continuous covariate
   # only, so both proportions are identical in every row.
-  coll <- suppressMessages(check_identification(
-    mk(do.call(rbind, lapply(c(-1.5, -0.5, 0.5, 1.5, 2.5),
-                             function(v) row(v, 0.5, 0.4)))), verbose = FALSE))
+  collapsed <- do.call(rbind, lapply(c(-1.5, -0.5, 0.5, 1.5, 2.5),
+                                     function(v) row(v, 0.5, 0.4)))
+  coll <- suppressMessages(check_identification(mk(collapsed),
+                                                verbose = FALSE))
   expect_gte(coll$n_rows, coll$n_rows_needed)   # count is satisfied
   expect_lt(coll$cond_inv, 0.2)                 # geometry is not
   expect_true(is.na(coll$flagged))
@@ -95,9 +100,10 @@ test_that("check_identification reports both failure modes and the pass", {
   # ALONE scores about 0.05 here, because all four cells share nearly the same
   # continuous mean; that is failure mode (b) wearing a respectable-looking
   # four-row table.)
-  good <- suppressMessages(check_identification(
-    mk(rbind(row(-1, 0, 0), row(-1, 1, 0), row(-1, 0, 1), row(-1, 1, 1),
-             row(1, 0, 0), row(1, 1, 1))), verbose = FALSE))
+  crossed <- rbind(row(-1, 0, 0), row(-1, 1, 0), row(-1, 0, 1),
+                   row(-1, 1, 1), row(1, 0, 0), row(1, 1, 1))
+  good <- suppressMessages(check_identification(mk(crossed),
+                                                verbose = FALSE))
   expect_gte(good$n_rows, good$n_rows_needed)
   expect_gt(good$cond_inv, 0.2)
   expect_true(is.na(good$flagged))
@@ -271,7 +277,7 @@ test_that("the row-count verdict for negative binomial data is about the means",
   }
   # A row's size also depends on the comparator coefficients.
   expect_match(verdict("negbinomial"),
-               "through their means alone \\(a negative binomial row's size")
+               "by the row means alone \\(a negative binomial row's size")
   # The other families keep their message.
   expect_match(verdict("poisson"), paste(
     "WEAK: 1 distinct aggregate row\\(s\\) cannot separate the 2 comparator",

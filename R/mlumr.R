@@ -584,7 +584,8 @@ mlumr <- function(data,
           paste0("Relaxed model with %d AgD row(s), %d of them distinct, and ",
                  "%d covariate(s): the comparator side has %d parameters but ",
                  "only %d distinct aggregate summaries, so its coefficients ",
-                 "cannot all be separated without prior information. %s"),
+                 "cannot all be separated", .row_count_means_only(family),
+                 " without prior information. %s"),
           n_agd_rows_check, n_distinct_check, n_cov_check, n_cov_check + 1L,
           n_distinct_check, remedy
         ), call. = FALSE)

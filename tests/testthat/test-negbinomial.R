@@ -152,6 +152,37 @@ test_that("a prior_aux that a Poisson fit ignores does not stop it", {
   }
 })
 
+test_that("the relaxed row-count warning is about the means alone", {
+  # The warnings of a relaxed fit that count aggregate summaries.
+  row_count <- function(family) {
+    seen <- character()
+    withCallingHandlers(
+      nb_capture(nb_data(family), model = "relaxed"),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    seen[grepl("distinct aggregate summaries", seen)]
+  }
+  # A negative binomial row's size also depends on the comparator
+  # coefficients.
+  expect_match(row_count("negbinomial"), paste(
+    "cannot all be separated by the row means alone \\(a negative binomial",
+    "row's size also depends on the comparator coefficients\\) without",
+    "prior information"
+  ))
+  # The other families keep their message.
+  expect_identical(row_count("poisson"), paste0(
+    "Relaxed model with 1 AgD row(s), 1 of them distinct, and 1 ",
+    "covariate(s): the comparator side has 2 parameters but only 1 ",
+    "distinct aggregate summaries, so its coefficients cannot all be ",
+    "separated without prior information. Add jointly defined subgroup ",
+    "rows, set an informative `prior_beta_comparator`, or use ",
+    "model = \"spfa\"."
+  ))
+})
+
 test_that("the dispersion and the size are stored as scalars, in place", {
   program <- c("lp__", "beta_tilde[1]", "beta_tilde[2]", "beta_tilde[3]",
                "inv_sqrt_phi[1]", "allbeta[1]", "mu[1]", "mu[2]", "beta[1,1]",
