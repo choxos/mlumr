@@ -283,15 +283,22 @@ test_that("a zero-event poisson arm keeps its uncertainty", {
   expect_error(suppressWarnings(suppressMessages(stc(dat))), "no events")
 })
 
-test_that("naive() rejects left/interval-censored survival data", {
+test_that("naive() takes left/interval-censored survival data", {
   dat <- sim_survival_data(seed = 2026, n_ipd = 40, n_agd = 40, n_int = 8)
   res <- naive(dat)
   expect_s3_class(res, "mlumr_naive")
   expect_true(is.finite(res$estimate))
+  expect_identical(res$method, "cox")
   dat_left <- dat
   dat_left$ipd$data$.status[1] <- 2L
-  expect_error(naive(dat_left), "left- or interval-censored")
+  res_left <- naive(dat_left)
+  expect_identical(res_left$method, "pexp")
+  expect_true(is.finite(res_left$estimate) && is.finite(res_left$se))
   dat_interval <- dat
   dat_interval$agd$pseudo_ipd$.status[1] <- 3L
-  expect_error(naive(dat_interval), "left- or interval-censored")
+  dat_interval$agd$pseudo_ipd$.start_time[1] <-
+    dat_interval$agd$pseudo_ipd$.time[1] / 2
+  res_interval <- naive(dat_interval)
+  expect_identical(res_interval$method, "pexp")
+  expect_true(is.finite(res_interval$estimate) && is.finite(res_interval$se))
 })

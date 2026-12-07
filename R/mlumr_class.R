@@ -377,13 +377,26 @@ print.mlumr_naive <- function(x, ...) {
     .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
-    fmt_med <- function(m) if (is.na(m)) "not reached" else sprintf("%.3f", m)
+    fmt_med <- function(m, arm) {
+      if (!is.na(m)) return(sprintf("%.3f", m))
+      if (isFALSE(x$median_estimated[[arm]])) {
+        return("not estimated under delayed entry")
+      }
+      "not reached"
+    }
     cat("Median survival:\n")
     cat(sprintf("  Index (IPD):      %s (%d events / %d)\n",
-                fmt_med(x$median_index), x$events_index, x$n_index))
+                fmt_med(x$median_index, "index"), x$events_index, x$n_index))
     cat(sprintf("  Comparator (AgD): %s (%d events / %d)\n",
-                fmt_med(x$median_comparator), x$events_comparator, x$n_comparator))
-    cat(sprintf("\nLog Hazard Ratio (Cox): %.4f (SE: %.4f)\n", x$estimate, x$se))
+                fmt_med(x$median_comparator, "comparator"),
+                x$events_comparator, x$n_comparator))
+    model <- if (identical(x$method, "pexp")) {
+      "piecewise-exponential baseline"
+    } else {
+      "Cox"
+    }
+    cat(sprintf("\nLog Hazard Ratio (%s): %.4f (SE: %.4f)\n", model,
+                x$estimate, x$se))
   }
 
   cat(sprintf("%.0f%% CI: [%.4f, %.4f]\n",
@@ -459,7 +472,13 @@ print.mlumr_stc <- function(x, ...) {
     .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
-    cat("Method note: package-specific parametric survival extension.\n")
+    cat(sprintf("Method note: package-specific %s survival extension.\n",
+                if (x$distribution %in% c("mspline", "pexp") &&
+                      !isTRUE(x$approximated)) {
+                  "flexible-baseline"
+                } else {
+                  "parametric"
+                }))
     if (!is.null(x$out_of_family)) {
       # The fitted shape or Q left the Bayesian model's parameter space.
       cat(sprintf(paste0("Distribution: %s (%s = %s is outside mlumr()'s '%s' ",
@@ -468,12 +487,28 @@ print.mlumr_stc <- function(x, ...) {
                   paste(sprintf("%.4g", x$family_par), collapse = " / "),
                   x$distribution, x$horizon))
     } else if (isTRUE(x$approximated)) {
-      cat(sprintf(paste0("Distribution: %s (Weibull approximation; '%s' has no",
-                         " parametric STC analogue) | RMST horizon: %.3f\n"),
+      # A result from a version that fitted a Weibull in place of a flexible
+      # baseline.
+      cat(sprintf(paste0("Distribution: %s (Weibull approximation of '%s') | ",
+                         "RMST horizon: %.3f\n"),
                   x$distribution_fit %||% "weibull", x$distribution, x$horizon))
     } else {
       cat(sprintf("Distribution: %s | RMST horizon: %.3f\n",
                   x$distribution, x$horizon))
+    }
+    shared <- identical(x$aux_by, "none")
+    if (shared) {
+      cat("Baseline shape: shared by both arms (aux_by = \"none\"); ",
+          "comparator covariate effects are the index ones (SPFA)\n", sep = "")
+    }
+    if (!is.null(x$smoothing_sd)) {
+      if (shared) {
+        cat(sprintf("Smoothing SD: %.3g (shared baseline)\n",
+                    x$smoothing_sd[["shared"]]))
+      } else {
+        cat(sprintf("Smoothing SD: %.3g (index), %.3g (comparator)\n",
+                    x$smoothing_sd[["index"]], x$smoothing_sd[["comparator"]]))
+      }
     }
     # The comparator RMST is a parametric fit too, not a Kaplan-Meier area.
     cat(sprintf("Marginalized RMST (index trt, comp pop): %.4f\n", x$rmst_index))

@@ -11,7 +11,11 @@ stc(
   distribution = "weibull",
   n_boot = 200L,
   seed = NULL,
-  rmst_horizon = NULL
+  rmst_horizon = NULL,
+  n_knots = 7L,
+  knots = NULL,
+  aux_by = ".study",
+  mspline_degree = NULL
 )
 }
 \arguments{
@@ -27,12 +31,31 @@ canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
-\item{distribution}{For \code{family = "survival"}: the parametric distribution
-of the survival G-computation (default \code{"weibull"}), fitted with
-\pkg{flexsurv}; the estimand is the restricted mean survival time
-difference. \code{"mspline"} and \code{"pexp"} have no parametric analogue and fall
-back to a Weibull fit with a warning, recorded as \code{approximated = TRUE}.
-Survival STC supports right-censored data without delayed entry.}
+\item{distribution}{For \code{family = "survival"}: the distribution of the
+survival G-computation (default \code{"weibull"}), any of those \code{\link[=mlumr]{mlumr()}}
+fits; the estimand is the restricted mean survival time difference.
+Each arm is fitted by maximum likelihood, with the contributions
+\code{\link[=mlumr]{mlumr()}} gives events, right, left and interval censoring, and delayed
+entry. Fitted per arm (the default), the index arm has the covariates
+and the comparator arm has none, so its curve is the marginal one of its
+own population; see \code{aux_by} for one fit of both. The parametric
+distributions are in \pkg{flexsurv}'s parameterization and, per arm on
+right-censored data without delayed entry, fitted by
+\code{\link[flexsurv:flexsurvreg]{flexsurv::flexsurvreg()}}; its Gompertz shape and generalized gamma \code{Q}
+may be negative, which \code{\link[=mlumr]{mlumr()}} does not allow, and a fit there warns.
+\code{"mspline"} and \code{"pexp"} use the M-spline and piecewise-constant
+baseline hazards of \code{\link[=mlumr]{mlumr()}}, each arm with the knots \code{\link[=mlumr]{mlumr()}} places
+for a study-specific baseline, and with its random-walk smoothing as a
+penalty on the likelihood. The smoothing standard deviation of each arm
+is the value between 0.01 and 10 where its posterior under the default
+\code{\link[=default_prior_smooth]{default_prior_smooth()}} is largest, with the spline coefficients
+integrated out by Laplace's approximation; the result holds it as
+\code{smoothing_sd}. The bootstrap keeps the knots and chooses the smoothing
+again in every resample, so the standard errors carry that choice; this
+takes a few tenths of a second per resample. By default each arm
+is fitted on its own, the counterpart of the study-specific baselines
+that are the default of \code{\link[=mlumr]{mlumr()}}; \code{aux_by = "none"} fits one baseline
+shape shared by both arms. Survival STC needs an event in each arm.}
 
 \item{n_boot}{For \code{family = "survival"} only: number of bootstrap resamples
 for the RMST-difference standard error (default \code{200}; 0 gives a point
@@ -44,8 +67,48 @@ number stream is restored on exit. Ignored for other families.}
 
 \item{rmst_horizon}{For \code{family = "survival"} only: the restriction time of
 the RMST difference. Defaults to the largest observed time across both
-arms; set it explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default can
-differ. A horizon beyond the observed range extrapolates and warns.}
+arms, or for \code{"mspline"} and \code{"pexp"} fitted per arm to the follow-up
+both arms observed, since those baselines are a constant hazard past
+their arm's upper boundary knot, by default its last time; set it
+explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default can differ. A
+horizon beyond the observed range extrapolates and warns.}
+
+\item{n_knots}{For \code{distribution = "mspline"} or \code{"pexp"}: the number of
+internal knots of each arm's baseline (default \code{7}, as in \code{\link[=mlumr]{mlumr()}}),
+placed at quantiles of the arm's exact event times, or of all its
+times when it has none. Tied times can leave an arm fewer distinct
+knots; both arms then take the count they can share, with a message.
+With \code{aux_by = "none"} the one baseline has the knots \code{\link[=make_knots]{make_knots()}}
+places over both arms' times, as in \code{\link[=mlumr]{mlumr()}}. The result holds the
+knots as \code{knots}.}
+
+\item{knots}{For \code{distribution = "mspline"} or \code{"pexp"}: optional knots
+in place of \code{n_knots}, as \code{list(index = ..., comparator = ...)} with
+the structure \code{\link[=mlumr]{mlumr()}} takes for its study-specific baselines (each
+element has \code{internal} and \code{boundary}), or with \code{aux_by = "none"} one
+\code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline.}
+
+\item{aux_by}{For \code{family = "survival"} only: how the baseline hazard is
+shared, as in \code{\link[=mlumr]{mlumr()}}. \code{".study"} (the default, and what \code{NULL}
+means) fits each arm on its own, with its own baseline; it requires one
+study in the index data and one in the comparator data, as \code{\link[=mlumr]{mlumr()}}
+does, since one baseline per source cannot represent several studies
+within a source. \code{"none"} fits one baseline shape for both arms by
+maximum likelihood, the counterpart of \code{\link[=mlumr]{mlumr()}} with
+\verb{model = "spfa", aux_by = "none"}: the index patients enter with their
+own covariates, the comparator differs from them only in a shift of
+the linear predictor, and each comparator pseudo-patient's likelihood
+is the mean over the comparator integration points, each conditioned
+on surviving to entry at that point's covariates, as the Stan models
+read delayed entry. Its comparator covariate effects are therefore the
+index ones. Every bootstrap resample is fitted again, starting from the
+fit to the data, and a spline baseline's smoothing is chosen again in
+each. \code{".trt"} is refused, as in \code{\link[=mlumr]{mlumr()}}.}
+
+\item{mspline_degree}{For \code{family = "survival"} only: the spline degree,
+as \code{\link[=mlumr]{mlumr()}} takes it. It names the distribution (3 for \code{"mspline"}, 0
+for \code{"pexp"}), so it confirms the degree and cannot change it: any
+other value, or a value for a parametric distribution, is refused.}
 }
 \value{
 An object of class \code{mlumr_stc}. Its \code{separation} component records
@@ -114,8 +177,10 @@ conditional on the integration grid and the reported comparator summaries.
 The estimand is \code{E_B[m_A(X)] - E_B[Y_B]} in the comparator population
 (\verb{$rd} for binomial, \verb{$md} for normal); \verb{$estimate} is the link-scale
 contrast of the two standardized quantities. Survival STC contrasts the
-index RMST standardized to the comparator covariates with the RMST of an
-intercept-only \code{\link[flexsurv:flexsurvreg]{flexsurv::flexsurvreg()}} fit to the pseudo-IPD. The effect
+index RMST standardized to the comparator covariates with the RMST of a
+fit to the pseudo-IPD: with no covariates when each arm is fitted on its
+own, and at the comparator's integration points with the index
+covariate effects when the baseline shape is shared. The effect
 is not transported to the index population; \code{mlumr(model = "relaxed")}
 estimates comparator-specific covariate effects for any other target.
 }

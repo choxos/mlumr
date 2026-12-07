@@ -31,13 +31,15 @@ test_that("the simplex pins H0(T) = 1, which is what identifies the intercepts",
   # simplex scoef, H0(T) = ibasis(T) . scoef = sum(scoef) = 1. Both studies are
   # therefore anchored at the same cumulative hazard even when their shapes are
   # free, which is why mu_index - mu_comparator stays identified.
-  bk <- c(0, 60); ik <- c(10, 20, 35)
+  bk <- c(0, 60)
+  ik <- c(10, 20, 35)
   ib <- as.numeric(splines2::iSpline(bk[2], knots = ik, degree = 3,
                                      Boundary.knots = bk, intercept = TRUE))
   expect_true(all(abs(ib - 1) < 1e-12))
   set.seed(2026)
   for (i in 1:5) {
-    w <- stats::rexp(length(ib)); simplex <- w / sum(w)
+    w <- stats::rexp(length(ib))
+    simplex <- w / sum(w)
     expect_equal(sum(ib * simplex), 1, tolerance = 1e-12)
   }
 })
@@ -139,4 +141,75 @@ test_that("a stratified conditional hazard ratio warns instead of misreporting",
   # the test would pass with the stratified-baseline warning absent.
   expect_warning(conditional_effects(fit, newdata = nd),
                  "baseline ratio h0_index")
+})
+
+test_that("the shared-shape likelihood of stc() is the Stan program's, term by term", {
+  skip_on_cran()
+  skip_if_not_installed("flexsurv")
+  dat <- sim_survival_data(seed = 2026, n_ipd = 60, n_agd = 60, n_int = 8)
+  # Entry late enough that survival to it differs across the integration
+  # points, and events seen only at visits every quarter after time zero:
+  # left-censored before the first visit after entry, else interval-censored.
+  coarsen <- function(obs) {
+    obs$.delay_time <- pmin(stats::runif(nrow(obs), 0, 0.6), obs$.time / 2)
+    seen <- which(obs$.status == 1L & stats::runif(nrow(obs)) < 0.6)
+    visit <- floor(obs$.time[seen] * 4) / 4
+    obs$.status[seen] <- ifelse(visit <= obs$.delay_time[seen], 2L, 3L)
+    obs$.start_time[seen] <- ifelse(obs$.status[seen] == 3L, visit, 0)
+    obs$.time[seen] <- visit + 0.25
+    obs
+  }
+  dat$ipd$data <- coarsen(dat$ipd$data)
+  dat$agd$pseudo_ipd <- coarsen(dat$agd$pseudo_ipd)
+  ipd <- dat$ipd$data
+  pseudo <- dat$agd$pseudo_ipd
+  # Every kind of observation, each after a late entry, in both arms.
+  for (obs in list(ipd, pseudo)) {
+    expect_setequal(obs$.status[obs$.delay_time > 0], 0:3)
+  }
+  X_a <- as.matrix(ipd[, c("age", "male")])
+  X_int <- dat$integration_points[1, , c("age", "male")]
+  for (distribution in c("weibull", "mspline")) {
+    # Any draws will do: the comparison holds at every parameter value.
+    fit <- suppressWarnings(fit_survival_test(
+      dat, distribution = distribution, n_knots = 4, aux_by = "none",
+      optimization = "none", chains = 1, iter = 30, warmup = 20
+    ))
+    draws <- fit$draws[c(1, 4, 7, 10), ]
+    # The Stan programs center the covariates.
+    center <- (X_a - fit$stan_data$X_ipd)[1, ]
+    slopes <- as.matrix(draws[, c("beta[1]", "beta[2]")])
+    ml <- if (distribution == "weibull") {
+      .surv_joint_fit_parametric(ipd, X_a, pseudo, X_int,
+                                 .surv_model_parametric("weibull"))
+    } else {
+      spec <- .shared_basis(dat, ipd, pseudo, NULL, 4L, 3L)
+      .surv_joint_fit_spline(ipd, X_a, pseudo, X_int,
+                             .surv_model_spline(spec, 1))
+    }
+    for (k in seq_len(nrow(draws))) {
+      b <- slopes[k, ]
+      mu <- c(draws$mu_index[k], draws$mu_comparator[k])
+      level <- mu[1] - sum(center * b)
+      if (distribution == "weibull") {
+        # Stan's log survival is -exp(shape log t + eta), flexsurv's
+        # -(t / scale)^shape: the log scale is -eta / shape.
+        shape <- draws$aux_val[k]
+        base <- c(log(shape), -level / shape)
+        beta <- -c(mu[2] - mu[1], b) / shape
+      } else {
+        scoef <- unlist(draws[k, grep("^scoef\\[", names(draws))])
+        base <- log(scoef) + level
+        beta <- c(mu[2] - mu[1], b)
+      }
+      terms <- ml$terms(ml$to_par(base, beta))
+      # CmdStan's draws keep six to eight digits.
+      expect_equal(terms$index,
+                   unname(unlist(draws[k, grep("^log_lik_ipd\\[", names(draws))])),
+                   tolerance = 1e-5, info = distribution)
+      expect_equal(terms$comparator,
+                   unname(unlist(draws[k, grep("^log_lik_agd\\[", names(draws))])),
+                   tolerance = 1e-5, info = distribution)
+    }
+  }
 })
