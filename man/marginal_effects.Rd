@@ -11,7 +11,8 @@ marginal_effects(
   summary = TRUE,
   probs = c(0.025, 0.5, 0.975),
   newdata = NULL,
-  at_time = NULL
+  at_time = NULL,
+  standardize_by = c("pooled", "residual")
 )
 }
 \arguments{
@@ -26,7 +27,8 @@ Ignored when \code{newdata} is supplied (the effect is standardized to the
 \code{newdata} target population instead).}
 
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"lor"}, \code{"rd"},
-or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For a count: \code{"all"} or
+or \code{"rr"}. For normal: \code{"all"}, \code{"md"}, or \code{"smd"} (the standardized
+mean difference, which \code{"all"} does not include). For a count: \code{"all"} or
 \code{"rr"}. For survival: \code{"all"}, \code{"rmstd"}, \code{"rmstr"}, and the one scalar
 name the fit's contrast is, \code{"hr"} for a proportional-hazards fit, \code{"tr"}
 for a shared-shape SPFA accelerated-failure-time fit and
@@ -49,19 +51,28 @@ shapes. Snapped to the nearest fitted prediction time, with a message.
 \code{NULL} uses the first prediction time. Under a shared baseline the
 scalar is the \code{t -> 0} limit, so only \code{at_time = 0} is accepted; an
 error for AFT fits.}
+
+\item{standardize_by}{The standard deviation that divides the mean
+difference when \code{effect = "smd"}: \code{"pooled"} (default), the outcome SD the
+model implies in the population pooled over the two treatments, or
+\code{"residual"}, the residual SD \code{sigma}. See Details. Supplying it with any
+other \code{effect} is an error.}
 }
 \value{
 A data frame. With \code{summary = FALSE} the raw posterior draws are
 returned as a plain data frame whose column names carry the effect scale
-(\verb{lor_*}, \verb{rr_*}, \verb{delta_*}, \verb{hr_*} / \verb{tr_*} / \verb{exp_delta_eta_*},
-\verb{rmst*}); with \code{summary = TRUE} the \code{effect} column names the measure.
+(\verb{lor_*}, \verb{rr_*}, \verb{delta_*}, \verb{smd_*}, \verb{hr_*} / \verb{tr_*} /
+\verb{exp_delta_eta_*}, \verb{rmst*}); with \code{summary = TRUE} the \code{effect} column
+names the measure. An SMD result carries the standardizer in a
+\code{standardize_by} attribute.
 For survival, RMST rows carry a \code{horizon} column and the scalar rows an
 \code{at_time} column (attributes of the same names on the raw-draw frame).
 }
 \description{
 Extract marginal treatment effects from a fitted ML-UMR model. For
 binomial: log odds ratio, risk difference, risk ratio. For normal:
-mean difference. For a count: rate ratio. For survival: the hazard ratio
+mean difference, and on request the standardized mean difference. For a
+count: rate ratio. For survival: the hazard ratio
 (proportional-hazards distributions, labeled \code{HR}), the time ratio
 (accelerated-failure-time distributions with one shared shape and one shared
 coefficient vector, labeled \code{TR}), or the exponentiated linear-predictor
@@ -94,6 +105,25 @@ For binomial fits \code{"lor"} is always a logit-scale marginal odds ratio,
 whatever the fitted link, so for a probit or cloglog fit it is on a
 different scale than \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} \verb{$estimate}.
 
+\strong{Standardized mean difference.} For a normal fit, \code{effect = "smd"} divides
+the mean difference the same call reports (\code{"md"}, same sign and direction)
+by an outcome standard deviation, draw by draw. With
+\code{standardize_by = "pooled"} (default) that is the SD the model implies in
+the population: for treatment k,
+\code{sd_k = sqrt(sigma^2 + Var_X[g^{-1}(eta_k(X))])}, where the variance of the
+conditional mean is taken over the population's covariate distribution with
+the same rows or integration points, and the same weights, that give the
+marginal mean, and the two treatments are pooled as
+\code{sqrt((sd_index^2 + sd_comparator^2) / 2)}. It is a marginal SMD: the
+spread the outcome would have in that population under each treatment.
+With \code{standardize_by = "residual"} the divisor is the residual SD \code{sigma}
+alone, the SD of the outcome among patients with the same covariates (a
+conditional SMD); it is never smaller in magnitude than the pooled one.
+Under the log link the means and the variance are on the outcome scale.
+The SMD is computed in R from the posterior draws, for the fit's own
+populations and for \code{newdata} alike; \code{effect = "all"} does not include it,
+and \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} do not report it.
+
 \strong{Relaxed-model index-population estimands} average \code{beta_comparator}
 over the IPD covariate distribution, outside the support it was identified
 on, so they are wider and more prior-sensitive than the comparator-population
@@ -113,6 +143,10 @@ marginal_effects(fit, newdata = target_population_covariates)
 
 # Full posterior draws rather than summary statistics
 marginal_effects(fit, summary = FALSE)
+
+# Standardized mean difference of a normal fit, marginal and conditional
+marginal_effects(fit_normal, effect = "smd")
+marginal_effects(fit_normal, effect = "smd", standardize_by = "residual")
 }
 }
 \seealso{

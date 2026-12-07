@@ -157,6 +157,18 @@
   aggregate rows and say so; survival fits are refused, and `loo_R2()` refuses
   index outcomes that are all equal, which leave nothing to explain.
 
+* New: `marginal_effects(effect = "smd")` gives the standardized mean
+  difference of a normal fit, for the fit's own populations and for
+  `newdata`. Each draw of the mean difference is divided by the outcome SD
+  the model implies in the population: for each treatment,
+  `sqrt(sigma^2 + Var_X[mean outcome given X])` over the covariate
+  distribution that gives the marginal mean, pooled over the two treatments
+  as `sqrt((sd_index^2 + sd_comparator^2) / 2)`. The new argument
+  `standardize_by = "residual"` divides by `sigma` alone instead, the
+  conditional SMD. Both links are supported; under the log link the SD is on
+  the outcome scale. `effect = "all"` does not include the SMD, and
+  `naive()` and `stc()` do not report it.
+
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
   for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope
