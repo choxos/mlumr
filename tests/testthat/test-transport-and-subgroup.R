@@ -11,6 +11,118 @@ expect_summary_equal <- function(target, reference, info = NULL) {
   }
 }
 
+# The comparator population of a fit is the integration points of its
+# aggregate rows, read here on the original covariate scale. Stacking them is
+# the same population only when the rows carry equal weight, as the single
+# aggregate row of every fit below does.
+comparator_points <- function(dat) {
+  pts <- dat$integration_points
+  covs <- dat$covariates
+  do.call(rbind, lapply(seq_len(dim(pts)[1]), function(k) {
+    as.data.frame(matrix(pts[k, , ], ncol = length(covs),
+                         dimnames = list(NULL, covs)))
+  }))
+}
+
+# The two routes list their rows in the same order once sorted by the keys a
+# frame has, so a row cannot be compared with its neighbor.
+route_order <- function(d) {
+  keys <- intersect(c("effect", "treatment", "time"), names(d))
+  d[do.call(order, unname(as.list(d[keys]))), , drop = FALSE]
+}
+
+# A fit's own population fed back as `newdata` must give that population's
+# values. The built-in values are the Stan program's generated quantities and
+# the `newdata` values are recomputed in R from the parameter draws, so a
+# covariate centered twice or a coefficient taken from the wrong treatment
+# shows up here as a disagreement.
+#
+# The built-in means are required to be finite first: `expect_equal()` passes
+# on NA against NA, so two routes that both stopped producing numbers would
+# otherwise agree.
+expect_population_reproduced <- function(fit, newdata, population, types,
+                                         label = "") {
+  for (ty in types) {
+    info <- paste(label, population, ty)
+    built <- suppressMessages(predict(fit, population = population, type = ty))
+    moved <- suppressMessages(predict(fit, newdata = newdata, type = ty))
+    expect_true(all(is.finite(built$mean)), info = info)
+    expect_equal(nrow(moved), nrow(built), info = info)
+    expect_summary_equal(route_order(moved), route_order(built), info = info)
+  }
+  info <- paste(label, population, "effects")
+  built <- suppressMessages(marginal_effects(fit, population = population))
+  moved <- suppressMessages(marginal_effects(fit, newdata = newdata))
+  expect_true(all(is.finite(built$mean)), info = info)
+  expect_identical(sort(moved$effect), sort(built$effect), info = info)
+  expect_summary_equal(route_order(moved), route_order(built), info = info)
+}
+
+surv_types <- c("survival", "cumhaz", "hazard", "loghr", "rmst", "median")
+
+# Two covariates whose means sit away from zero, so the centering applied at
+# fit time is far from a no-op, and one aggregate row.
+population_data <- function(family) {
+  set.seed(2026)
+  n <- 200
+  x <- data.frame(age = stats::rnorm(n, 1), bmi = stats::rnorm(n, -0.5))
+  lp <- -0.3 + 0.5 * (x$age - 1) - 0.3 * (x$bmi + 0.5)
+  ipd <- cbind(trt = "A", x)
+  agd <- data.frame(trt = "B", age_mean = 1.4, age_sd = 1.2,
+                    bmi_mean = -0.8, bmi_sd = 0.8, n = 300)
+  covs <- c("age_mean", "bmi_mean")
+  sds <- c("age_sd", "bmi_sd")
+  if (family == "binomial") {
+    ipd$y <- stats::rbinom(n, 1, stats::plogis(lp))
+    agd$r <- 140
+    i <- set_ipd(ipd, "trt", "y", c("age", "bmi"))
+    a <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = covs, cov_sds = sds)
+  } else if (family == "normal") {
+    ipd$y <- stats::rnorm(n, 2 + lp)
+    agd$m <- 2.2
+    agd$se <- 0.07
+    i <- set_ipd(ipd, "trt", "y", c("age", "bmi"), family = "normal")
+    a <- set_agd(agd, "trt", family = "normal", outcome_mean = "m",
+                 outcome_se = "se", outcome_n = "n", cov_means = covs,
+                 cov_sds = sds)
+  } else {
+    ipd$E <- stats::runif(n, 0.5, 2)
+    ipd$y <- stats::rnbinom(n, size = 2, mu = ipd$E * exp(lp))
+    agd$r <- 280
+    agd$E <- 380
+    i <- set_ipd(ipd, "trt", "y", c("age", "bmi"), family = family,
+                 exposure = "E")
+    a <- set_agd(agd, "trt", family = family, outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E", cov_means = covs,
+                 cov_sds = sds)
+  }
+  # Fewer points than the package heuristic asks for: the two routes average
+  # over the same points, so the accuracy of the integral does not matter.
+  suppressWarnings(add_integration(
+    combine_data(i, a), n_int = 32, verbose = FALSE,
+    age = distr(qnorm, mean = age_mean, sd = age_sd),
+    bmi = distr(qnorm, mean = bmi_mean, sd = bmi_sd)
+  ))
+}
+
+# The two routes agree draw by draw, so the chain need not converge: one short
+# chain is enough, and the checks on finite built-in values guard against a
+# chain too short to give numbers. Short chains raise convergence warnings,
+# and a relaxed fit to one aggregate row warns that its comparator slopes rest
+# on the prior. Neither bears on whether the two routes agree for the draws
+# there are, so only the fit is silenced; a warning from the prediction routes
+# still shows.
+short_fit <- function(fit_fun, ...) {
+  suppressWarnings(suppressMessages(
+    fit_fun(..., chains = 1, iter = 60, warmup = 40, seed = 2026)
+  ))
+}
+
+fit_population_data <- function(dat, model, link) {
+  short_fit(mlumr, dat, model = model, link = link, refresh = 0)
+}
+
 # Tests for ML-UMR paper-compliance features:
 #  - arbitrary target-population transport via newdata (g-computation)
 #  - subgroup-AgD identification of the relaxed model's beta_comparator
@@ -70,6 +182,11 @@ test_that("transport to newdata = index covariates reproduces the index populati
   # outside [-1, 1] would be a broken calculation rather than a shifted one.
   expect_gte(me_shift$mean, -1)
   expect_lte(me_shift$mean, 1)
+
+  # Both populations, on both prediction scales, reusing the fit above.
+  expect_population_reproduced(fit, ipd_cov, "index", c("response", "link"))
+  expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                               c("response", "link"))
 })
 
 test_that("survival transport (RMST) to newdata = index covariates matches index", {
@@ -105,6 +222,13 @@ test_that("survival transport (RMST) to newdata = index covariates matches index
   )
   expect_equal(hr_tgt$mean[1], hr_idx$mean[1], tolerance = 1e-6)
   expect_equal(hr_tgt$at_time[1], hr_idx$at_time[1])
+
+  # Every prediction type and effect, in both populations, from the same fit.
+  # Each study keeps its own baseline here, so the comparator population also
+  # checks that each treatment carries its own study's shape.
+  expect_population_reproduced(fit, ipd_cov, "index", surv_types)
+  expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                               surv_types)
 })
 
 test_that("shared baseline shapes: the target HR is the same estimand as index", {
@@ -164,6 +288,71 @@ test_that("shared baseline shapes: the target HR is the same estimand as index",
     ),
     "proportional-hazards"
   )
+
+  # With the shared baseline, every prediction type and effect in both
+  # populations, from the same fit.
+  expect_population_reproduced(fit, ipd_cov, "index", surv_types)
+  expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                               surv_types)
+})
+
+test_that("newdata reproduces both populations: relaxed probit binomial", {
+  skip_on_cran()
+
+  dat <- population_data("binomial")
+  fit <- fit_population_data(dat, "relaxed", "probit")
+  ipd_cov <- dat$ipd$data[, dat$covariates]
+  expect_population_reproduced(fit, ipd_cov, "index", c("response", "link"))
+  expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                               c("response", "link"))
+})
+
+test_that("newdata reproduces both populations: normal, both links", {
+  skip_on_cran()
+
+  dat <- population_data("normal")
+  ipd_cov <- dat$ipd$data[, dat$covariates]
+  # The identity link under SPFA and the log link under the relaxed model.
+  for (spec in list(c("spfa", "identity"), c("relaxed", "log"))) {
+    fit <- fit_population_data(dat, spec[1], spec[2])
+    label <- paste(spec, collapse = " ")
+    expect_population_reproduced(fit, ipd_cov, "index",
+                                 c("response", "link"), label)
+    expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                                 c("response", "link"), label)
+  }
+})
+
+test_that("newdata reproduces both populations: Poisson and negative binomial", {
+  skip_on_cran()
+
+  # The same overdispersed counts under both families (the seed is reset).
+  for (spec in list(c("poisson", "spfa"), c("negbinomial", "relaxed"))) {
+    dat <- population_data(spec[1])
+    ipd_cov <- dat$ipd$data[, dat$covariates]
+    fit <- fit_population_data(dat, spec[2], "log")
+    label <- paste(spec, collapse = " ")
+    expect_population_reproduced(fit, ipd_cov, "index",
+                                 c("response", "link"), label)
+    expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                                 c("response", "link"), label)
+  }
+})
+
+test_that("newdata reproduces both populations: relaxed M-spline baseline", {
+  skip_on_cran()
+
+  # Smaller than the parametric data above: agreement between the routes does
+  # not depend on the sample size, and the spline likelihood is the costly one.
+  dat <- sim_survival_data(seed = 2026, n_ipd = 60, n_agd = 60, n_int = 16)
+  ipd_cov <- dat$ipd$data[, dat$covariates]
+  # A baseline per study. The shared baseline is covered by the Weibull
+  # `aux_by = "none"` test above.
+  fit <- short_fit(fit_survival_test, dat, model = "relaxed",
+                   distribution = "mspline", aux_by = ".study")
+  expect_population_reproduced(fit, ipd_cov, "index", surv_types, "mspline")
+  expect_population_reproduced(fit, comparator_points(dat), "comparator",
+                               surv_types, "mspline")
 })
 
 test_that("transported frames have the same shape as their built-in twins", {
