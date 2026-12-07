@@ -206,7 +206,8 @@ test_that("diagnostics refuse a collapsed AgD log-likelihood", {
     d <- as.data.frame(
       setNames(as.list(rep(0, n_agd_cols)),
                paste0("log_lik_agd[", seq_len(n_agd_cols), "]")),
-      check.names = FALSE)
+      check.names = FALSE
+    )
     d[["log_lik_ipd[1]"]] <- 0
     structure(list(family = "survival",
                    stan_data = list(agd_count = cnt),
@@ -216,7 +217,7 @@ test_that("diagnostics refuse a collapsed AgD log-likelihood", {
 
   # Un-expanded: one column per unique row while a multiplicity exceeds one.
   expect_error(extract_log_lik(mk(c(2L, 1L, 3L), 3L)), "one value per")
-  expect_error(mlumr:::.survival_log_lik_by_unit(mk(c(2L, 1L, 3L), 3L), "arm"),
+  expect_error(mlumr:::.log_lik_by_unit(mk(c(2L, 1L, 3L), 3L), "arm"),
                "one value per")
 
   # No-ops in every case that is not a collapse: v0.2.0 fits carry no

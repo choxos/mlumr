@@ -119,16 +119,17 @@ test_that("compare_models rejects mixed mlumr_fit + mlumr_dic for LOO/WAIC", {
 
 
 test_that("survival LOO/WAIC can group the comparator pseudo-IPD by arm/aggregate", {
-  glb <- mlumr:::.survival_log_lik_by_unit
+  glb <- mlumr:::.log_lik_by_unit
   draws <- data.frame(
     `log_lik_ipd[1]` = c(-1, -2), `log_lik_ipd[2]` = c(-1.5, -2.5),
     `log_lik_agd[1]` = c(-0.1, -0.2), `log_lik_agd[2]` = c(-0.3, -0.4),
     `log_lik_agd[3]` = c(-0.5, -0.6), `log_lik_agd[4]` = c(-0.7, -0.8),
     check.names = FALSE
   )
-  obj <- list(family = "survival", draws = draws,
-              stan_data = list(n_ipd = 2L, n_agd = 4L,
-                               agd_arm = c(1L, 1L, 2L, 2L)))
+  obj <- structure(list(family = "survival", draws = draws,
+                        stan_data = list(n_ipd = 2L, n_agd = 4L,
+                                         agd_arm = c(1L, 1L, 2L, 2L))),
+                   class = c("mlumr_fit", "list"))
   arm <- glb(obj, "arm")
   expect_equal(ncol(arm), 4L)
   expect_equal(unname(arm[, 3]), c(-0.1 - 0.3, -0.2 - 0.4))
@@ -175,7 +176,7 @@ test_that("a score with likelihood terms not saved is refused", {
   surv$family <- "survival"
   surv$stan_data <- list(n_ipd = 3L, n_agd = 4L, agd_arm = c(1L, 1L, 2L, 2L))
   surv$draws[grep("^log_lik_ipd", names(surv$draws))] <- NULL
-  expect_error(mlumr:::.survival_log_lik_by_unit(surv, "arm"),
+  expect_error(mlumr:::.log_lik_by_unit(surv, "arm"),
                "Refit with the generated quantities")
 })
 
@@ -209,4 +210,200 @@ test_that("calculate_loo refuses moment matching it cannot perform", {
   res <- calculate_loo(fit, cores = 1, save_psis = TRUE)
   expect_s3_class(res, "psis_loo")
   expect_false(is.null(res$psis_object))
+})
+
+
+# ---- The pointwise unit, for every family ---------------------------------
+
+# A fit of `family` whose Stan data carries the arm map the fitted programs
+# store: `agd_arm` per pseudo-individual for survival, `mu_agd` (the intercept
+# of each aggregate row) for the other families.
+make_unit_fit <- function(family, n_ipd = 5L, n_agd = 4L, arm = NULL,
+                          seed = 2026) {
+  fit <- make_ll_fit(n_ipd = n_ipd, n_agd = n_agd, seed = seed)
+  fit$family <- family
+  fit$stan_data <- if (identical(family, "survival")) {
+    list(n_ipd = n_ipd, n_agd = n_agd,
+         agd_arm = if (is.null(arm)) rep(1L, n_agd) else arm)
+  } else {
+    list(n_ipd = n_ipd, n_agd_rows = n_agd,
+         mu_agd = if (is.null(arm)) rep(2L, n_agd) else arm)
+  }
+  fit
+}
+
+unit_families <- c("binomial", "normal", "poisson", "negbinomial", "survival")
+units <- c("observation", "arm", "aggregate")
+
+# Lets only the deprecation warning through, so a test sees exactly that one.
+only_deprecation <- function(expr) {
+  withCallingHandlers(expr, warning = function(w) {
+    if (!inherits(w, "mlumr_deprecated")) invokeRestart("muffleWarning")
+  })
+}
+
+
+test_that("grouping keeps the total log likelihood of each draw", {
+  withr::local_options(mlumr.quiet_survival_loo = TRUE)
+  for (family in unit_families) {
+    fit <- make_unit_fit(family, arm = if (family == "survival") {
+      c(1L, 1L, 2L, 2L)
+    })
+    total <- rowSums(extract_log_lik(fit))
+    for (unit in units) {
+      expect_equal(rowSums(.log_lik_by_unit(fit, unit)), total,
+                   info = paste(family, unit))
+    }
+  }
+})
+
+
+test_that("the unit map partitions the per-observation columns", {
+  withr::local_options(mlumr.quiet_survival_loo = TRUE)
+  for (family in unit_families) {
+    fit <- make_unit_fit(family, arm = if (family == "survival") {
+      c(1L, 2L, 2L, 1L)
+    } else {
+      c(2L, 3L, 3L, 2L)
+    })
+    for (unit in units) {
+      u <- .log_lik_units(fit, unit)
+      info <- paste(family, unit)
+      expect_identical(u$log_lik, extract_log_lik(fit), info = info)
+      expect_identical(sort(unlist(u$groups)), seq_len(ncol(u$log_lik)),
+                       info = info)
+      sums <- vapply(u$groups, function(g) {
+        rowSums(u$log_lik[, g, drop = FALSE])
+      }, numeric(nrow(u$log_lik)))
+      expect_equal(unname(.log_lik_by_unit(fit, unit)), unname(sums),
+                   info = info)
+    }
+  }
+})
+
+
+test_that("unit = \"observation\" is the per-observation score in every family", {
+  skip_if_not_installed("loo")
+  withr::local_options(mlumr.quiet_survival_loo = TRUE)
+  for (family in unit_families) {
+    fit <- make_unit_fit(family)
+    ll <- extract_log_lik(fit)
+    expect_identical(.log_lik_by_unit(fit, "observation"), ll, info = family)
+    expected <- suppressWarnings(
+      loo::loo(ll, r_eff = .relative_eff_from_log_lik(ll, .chain_id(fit)))
+    )
+    attr(expected, "yhash") <- .scoring_identity(fit)
+    expect_identical(suppressWarnings(calculate_loo(fit)), expected,
+                     info = family)
+    expect_identical(
+      suppressWarnings(calculate_loo(fit, unit = "observation")), expected,
+      info = family
+    )
+    expected_waic <- suppressWarnings(loo::waic(ll))
+    attr(expected_waic, "yhash") <- .scoring_identity(fit)
+    expect_identical(suppressWarnings(calculate_waic(fit)), expected_waic,
+                     info = family)
+  }
+})
+
+
+test_that("arm and aggregate group the rows of every non-survival family", {
+  for (family in setdiff(unit_families, "survival")) {
+    fit <- make_unit_fit(family, n_ipd = 3L, n_agd = 4L)
+    ll <- extract_log_lik(fit)
+    agd <- ll[, 3L + seq_len(4L), drop = FALSE]
+    # One comparator intercept: one arm, the same unit as "aggregate".
+    for (unit in c("arm", "aggregate")) {
+      grouped <- .log_lik_by_unit(fit, unit)
+      expect_identical(ncol(grouped), 4L, info = paste(family, unit))
+      expect_equal(unname(grouped[, 1:3]), unname(ll[, 1:3]),
+                   info = paste(family, unit))
+      expect_equal(unname(grouped[, 4]), unname(rowSums(agd)),
+                   info = paste(family, unit))
+    }
+    # Two intercepts among the rows: two arms.
+    two <- make_unit_fit(family, n_ipd = 3L, n_agd = 4L,
+                         arm = c(2L, 2L, 3L, 3L))
+    arm <- .log_lik_by_unit(two, "arm")
+    expect_identical(ncol(arm), 5L, info = family)
+    expect_equal(unname(arm[, 4]), unname(rowSums(agd[, 1:2])), info = family)
+    expect_equal(unname(arm[, 5]), unname(rowSums(agd[, 3:4])), info = family)
+    expect_identical(ncol(.log_lik_by_unit(two, "aggregate")), 4L,
+                     info = family)
+    # A fit made before the arm map was stored has one comparator intercept.
+    old <- fit
+    old$stan_data$mu_agd <- NULL
+    expect_identical(.log_lik_by_unit(old, "arm"),
+                     .log_lik_by_unit(fit, "arm"), info = family)
+    bad <- fit
+    bad$stan_data$mu_agd <- c(2L, 2L, 2L)
+    expect_error(.log_lik_by_unit(bad, "arm"), "arm map", info = family)
+  }
+})
+
+
+test_that("survival_unit is a deprecated alias that returns the same object", {
+  skip_if_not_installed("loo")
+  withr::local_options(mlumr.quiet_survival_loo = TRUE)
+  fit <- make_unit_fit("survival", arm = c(1L, 1L, 2L, 2L))
+  for (unit in units) {
+    expect_warning(
+      old <- only_deprecation(calculate_loo(fit, survival_unit = unit)),
+      class = "mlumr_deprecated"
+    )
+    expect_identical(old, suppressWarnings(calculate_loo(fit, unit = unit)),
+                     info = unit)
+    expect_warning(
+      old <- only_deprecation(calculate_waic(fit, survival_unit = unit)),
+      class = "mlumr_deprecated"
+    )
+    expect_identical(old, suppressWarnings(calculate_waic(fit, unit = unit)),
+                     info = unit)
+  }
+  # The old name still matches partially within its own choices.
+  expect_identical(
+    suppressWarnings(calculate_loo(fit, survival_unit = "agg")),
+    suppressWarnings(calculate_loo(fit, unit = "aggregate"))
+  )
+  # A positional unit is the new argument and is not deprecated.
+  expect_no_warning(only_deprecation(calculate_loo(fit, "arm")))
+  expect_error(calculate_loo(fit, unit = "arm", survival_unit = "arm"),
+               "`survival_unit` is the old name of `unit`; supply `unit` only.",
+               fixed = TRUE)
+  expect_error(calculate_waic(fit, unit = "arm", survival_unit = "aggregate"),
+               "supply `unit` only", fixed = TRUE)
+
+  other <- make_unit_fit("survival", arm = c(1L, 1L, 2L, 2L), seed = 1)
+  expect_warning(
+    utils::capture.output(old <- only_deprecation(
+      compare_models(fit, other, criterion = "loo", survival_unit = "arm")
+    )),
+    class = "mlumr_deprecated"
+  )
+  utils::capture.output(new <- suppressWarnings(
+    compare_models(fit, other, criterion = "loo", unit = "arm")
+  ))
+  expect_identical(old, new)
+})
+
+
+test_that("compare_models forwards the unit to LOO and WAIC", {
+  skip_if_not_installed("loo")
+  for (family in c("normal", "negbinomial")) {
+    a <- make_unit_fit(family, arm = c(2L, 2L, 3L, 3L), seed = 1)
+    b <- make_unit_fit(family, arm = c(2L, 2L, 3L, 3L), seed = 2)
+    for (criterion in c("loo", "waic")) {
+      calc <- if (criterion == "loo") calculate_loo else calculate_waic
+      for (unit in c("arm", "aggregate")) {
+        utils::capture.output(cmp <- suppressWarnings(
+          compare_models(A = a, B = b, criterion = criterion, unit = unit)
+        ))
+        expected <- suppressWarnings(loo::loo_compare(list(
+          A = calc(a, unit = unit), B = calc(b, unit = unit)
+        )))
+        expect_identical(cmp, expected,
+                         info = paste(family, criterion, unit))
+      }
+    }
+  }
 })
