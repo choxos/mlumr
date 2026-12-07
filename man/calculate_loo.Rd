@@ -6,22 +6,28 @@
 \usage{
 calculate_loo(
   object,
-  survival_unit = c("observation", "arm", "aggregate"),
-  ...
+  unit = c("observation", "arm", "aggregate"),
+  ...,
+  survival_unit = NULL
 )
 }
 \arguments{
 \item{object}{An \code{mlumr_fit} object.}
 
-\item{survival_unit}{For survival fits, the LOO/WAIC pointwise unit:
-\code{"observation"} (default; per reconstructed comparator pseudo-individual,
-optimistic), \code{"arm"} (group the comparator pseudo-IPD by comparator arm, so
-each external arm is one held-out unit), or \code{"aggregate"} (all comparator
-pseudo-IPD as a single external-evidence unit). The index IPD always stays
-per-individual. Ignored for non-survival families.}
+\item{unit}{The pointwise unit, for every family: \code{"observation"} (default;
+one index patient or one aggregate row, or for a survival fit one
+reconstructed comparator pseudo-individual), \code{"arm"} (the aggregate terms
+summed within each comparator arm, so each arm is one held-out unit), or
+\code{"aggregate"} (all aggregate terms summed into one unit). The index
+patients always stay one unit each. Every fit has one comparator arm, so
+\code{"arm"} and \code{"aggregate"} give the same result. A grouped aggregate unit
+usually has a Pareto k above 0.7, because leaving out the comparator
+evidence moves the posterior far; read the criterion as a rough check.}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}
+
+\item{survival_unit}{Deprecated; use \code{unit}.}
 }
 \value{
 An object of class \code{psis_loo} (see \code{\link[loo:loo]{loo::loo()}}).
@@ -40,20 +46,25 @@ sensitivity. Moment matching (\code{\link[loo:loo_moment_match]{loo::loo_moment_
 model rather than a log-likelihood matrix, so \code{moment_match} is refused.
 }
 \note{
-\strong{AgD rows are treated as independent observations.} Subgroup rows from
-one study share no clustering term, so their effective sample sizes are
-inflated and Pareto-k warnings understated; corroborate with
-\code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting without suspect rows.
+\strong{The pointwise unit.} By default every index patient and every aggregate
+row is one held-out unit, so the criterion mixes leaving out one patient
+with leaving out one aggregate row. Aggregate rows from one study share no
+clustering term, so their effective sample sizes are inflated and Pareto-k
+warnings understated; corroborate with \code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting
+without suspect rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
+comparator arm or all of the aggregate evidence instead, while the index
+patients stay one unit each.
 
 \strong{Survival fits.} The comparator enters as reconstructed pseudo-IPD, so
-the default pointwise unit is one pseudo-individual and the criteria are
-optimistic relative to leaving out the comparator arm. Set
-\code{survival_unit = "arm"} or \code{"aggregate"} to hold out whole comparator
-arms or all of the external evidence instead.
+under \code{unit = "observation"} each comparator unit is one pseudo-individual
+and the criteria are optimistic relative to leaving out the comparator arm.
 }
 \examples{
 \dontrun{
 loo_spfa <- calculate_loo(fit_spfa)
 print(loo_spfa)
+
+# Hold out all of the aggregate evidence as one unit
+calculate_loo(fit_spfa, unit = "aggregate")
 }
 }

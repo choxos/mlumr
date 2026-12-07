@@ -34,6 +34,21 @@
   that has no events, where the likelihood has no finite maximum, and one
   where that cannot be ruled out because detectseparation is not installed.
 
+* New: `calculate_loo()`, `calculate_waic()` and `compare_models()` take
+  `unit` in place of `survival_unit`, for every family. `unit` chooses what
+  one held-out unit is: `"observation"` (the default, as before: one index
+  patient or one aggregate row, or one reconstructed comparator
+  pseudo-individual for a survival fit), `"arm"` (the aggregate terms of each
+  comparator arm summed into one unit) or `"aggregate"` (all of them summed
+  into one unit). The index patients stay one unit each. By default the
+  criterion mixes leaving out one patient with leaving out one aggregate row;
+  `"arm"` and `"aggregate"` hold out the comparator evidence as a whole
+  instead. Each fit has one comparator arm, so the two give the same result,
+  and that unit usually has a high Pareto k. `survival_unit` still works with
+  a deprecation warning and gives the same result as `unit`; passing both is
+  an error. A binary, continuous or count fit given `survival_unit = "arm"` or
+  `"aggregate"` used to ignore it and is now grouped.
+
 * Breaking: For a binary, continuous or count outcome, `fit$stanfit`, the
   engine's own object, names its variables by position: `mu[1]` and `mu[2]`
   for `mu_index` and `mu_comparator`, `beta[g, j]` for covariate `j` in slope

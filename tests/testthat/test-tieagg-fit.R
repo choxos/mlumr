@@ -134,7 +134,8 @@ test_that("data without ties are sent unchanged apart from the counts", {
   suppressWarnings(add_integration(
     combine_data(ipd_obj, agd_obj), n_int = 8,
     age = distr(qnorm, mean = age_mean, sd = age_sd),
-    male = distr(qbern, prob = male_mean), verbose = FALSE))
+    male = distr(qbern, prob = male_mean), verbose = FALSE
+  ))
 }
 
 test_that("one retained row is sent as arrays of length one", {
@@ -158,7 +159,8 @@ test_that("other families get no counts", {
                  cov_means = "x_mean", cov_sds = "x_sd", family = "binomial")
   dat <- suppressWarnings(add_integration(
     combine_data(ipd, agd), n_int = 8,
-    x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE))
+    x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
+  ))
   sd <- .captured_fit_data(dat)
   expect_false("agd_count" %in% names(sd))
 })
@@ -174,7 +176,8 @@ test_that("both settings give one log density through the package's models", {
         suppressWarnings(fit_survival_test(
           dat, model = model, distribution = distribution, chains = 1,
           iter = 40, warmup = 20, engine = "rstan", verbose = FALSE,
-          optimization = optimization))
+          optimization = optimization
+        ))
       }
       on <- fit_with("all")
       off <- fit_with("reuse")
@@ -225,16 +228,17 @@ test_that("diagnostics count every pseudo-individual of a tie-aggregated fit", {
   expect_identical(unname(agd), unname(agd[, first, drop = FALSE]))
   expect_true(any(duplicated(map)))
   for (unit in c("observation", "arm", "aggregate")) {
-    expect_s3_class(suppressWarnings(calculate_loo(tied, survival_unit = unit)),
+    expect_s3_class(suppressWarnings(calculate_loo(tied, unit = unit)),
                     "psis_loo")
-    expect_s3_class(suppressWarnings(calculate_waic(tied, survival_unit = unit)),
+    expect_s3_class(suppressWarnings(calculate_waic(tied, unit = unit)),
                     "waic")
   }
   expect_true(is.finite(calculate_dic(tied)$DIC))
   # The two fits are of the same data in the same row order, so they pair.
   expect_identical(.scoring_identity(tied), .scoring_identity(full))
   expect_no_error(suppressWarnings(utils::capture.output(
-    compare_models(full, tied, criterion = "loo"))))
+    compare_models(full, tied, criterion = "loo")
+  )))
 
   # Exact agreement, free of Monte Carlo error: the plain fit computes tied
   # rows identically, so its columns at each first occurrence are what a
@@ -246,17 +250,19 @@ test_that("diagnostics count every pseudo-individual of a tie-aggregated fit", {
   compact$draws <- cbind(
     full$draws[, setdiff(names(full$draws), agd_cols), drop = FALSE],
     stats::setNames(full$draws[, agd_cols[keep], drop = FALSE],
-                    paste0("log_lik_agd[", seq_len(n_retained), "]")))
+                    paste0("log_lik_agd[", seq_len(n_retained), "]"))
+  )
   expect_identical(unname(extract_log_lik(compact)),
                    unname(extract_log_lik(full)))
   expect_equal(calculate_dic(compact)$DIC, calculate_dic(full)$DIC)
   for (unit in c("observation", "arm", "aggregate")) {
-    expect_identical(unname(.survival_log_lik_by_unit(compact, unit)),
-                     unname(.survival_log_lik_by_unit(full, unit)), info = unit)
+    expect_identical(unname(.log_lik_by_unit(compact, unit)),
+                     unname(.log_lik_by_unit(full, unit)), info = unit)
     expect_equal(
-      suppressWarnings(calculate_loo(compact, survival_unit = unit))$estimates,
-      suppressWarnings(calculate_loo(full, survival_unit = unit))$estimates,
-      info = unit)
+      suppressWarnings(calculate_loo(compact, unit = unit))$estimates,
+      suppressWarnings(calculate_loo(full, unit = unit))$estimates,
+      info = unit
+    )
   }
 
   # The row map travels with a saved fit; without it the fit is refused.
@@ -276,7 +282,8 @@ test_that("both engines fit data that collapse to one row", {
   for (engine in engines) {
     fit <- suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 60, warmup = 30, engine = engine,
-      verbose = FALSE))
+      verbose = FALSE
+    ))
     expect_identical(fit$stan_data$n_agd, 1L, info = engine)
     expect_identical(fit$stan_data$agd_count, 40L, info = engine)
     ll <- extract_log_lik(fit)
@@ -294,7 +301,8 @@ test_that("CmdStan samples the collapsed data", {
   fits <- lapply(c("tieagg", "none"), function(optimization) {
     suppressWarnings(fit_survival_test(
       dat, chains = 1, iter = 200, warmup = 100, engine = "cmdstanr",
-      verbose = FALSE, optimization = optimization))
+      verbose = FALSE, optimization = optimization
+    ))
   })
   expect_identical(ncol(extract_log_lik(fits[[1L]])), 140L)
   # The sampler itself saw the distinct rows: CmdStan wrote one `log_lik_agd`

@@ -246,26 +246,32 @@ print.mlumr_dic <- function(x, ...) {
 #' model rather than a log-likelihood matrix, so `moment_match` is refused.
 #'
 #' @note
-#' **AgD rows are treated as independent observations.** Subgroup rows from
-#' one study share no clustering term, so their effective sample sizes are
-#' inflated and Pareto-k warnings understated; corroborate with
-#' [prior_sensitivity()] or by refitting without suspect rows.
+#' **The pointwise unit.** By default every index patient and every aggregate
+#' row is one held-out unit, so the criterion mixes leaving out one patient
+#' with leaving out one aggregate row. Aggregate rows from one study share no
+#' clustering term, so their effective sample sizes are inflated and Pareto-k
+#' warnings understated; corroborate with [prior_sensitivity()] or by refitting
+#' without suspect rows. `unit = "arm"` or `"aggregate"` holds out a whole
+#' comparator arm or all of the aggregate evidence instead, while the index
+#' patients stay one unit each.
 #'
 #' **Survival fits.** The comparator enters as reconstructed pseudo-IPD, so
-#' the default pointwise unit is one pseudo-individual and the criteria are
-#' optimistic relative to leaving out the comparator arm. Set
-#' `survival_unit = "arm"` or `"aggregate"` to hold out whole comparator
-#' arms or all of the external evidence instead.
+#' under `unit = "observation"` each comparator unit is one pseudo-individual
+#' and the criteria are optimistic relative to leaving out the comparator arm.
 #'
 #' @param object An `mlumr_fit` object.
-#' @param survival_unit For survival fits, the LOO/WAIC pointwise unit:
-#'   `"observation"` (default; per reconstructed comparator pseudo-individual,
-#'   optimistic), `"arm"` (group the comparator pseudo-IPD by comparator arm, so
-#'   each external arm is one held-out unit), or `"aggregate"` (all comparator
-#'   pseudo-IPD as a single external-evidence unit). The index IPD always stays
-#'   per-individual. Ignored for non-survival families.
+#' @param unit The pointwise unit, for every family: `"observation"` (default;
+#'   one index patient or one aggregate row, or for a survival fit one
+#'   reconstructed comparator pseudo-individual), `"arm"` (the aggregate terms
+#'   summed within each comparator arm, so each arm is one held-out unit), or
+#'   `"aggregate"` (all aggregate terms summed into one unit). The index
+#'   patients always stay one unit each. Every fit has one comparator arm, so
+#'   `"arm"` and `"aggregate"` give the same result. A grouped aggregate unit
+#'   usually has a Pareto k above 0.7, because leaving out the comparator
+#'   evidence moves the posterior far; read the criterion as a rough check.
 #' @param ... Further arguments passed to [loo::loo()]; `r_eff` is computed
 #'   from the fit's chains.
+#' @param survival_unit Deprecated; use `unit`.
 #'
 #' @return An object of class `psis_loo` (see [loo::loo()]).
 #' @export
@@ -273,10 +279,14 @@ print.mlumr_dic <- function(x, ...) {
 #' \dontrun{
 #' loo_spfa <- calculate_loo(fit_spfa)
 #' print(loo_spfa)
+#'
+#' # Hold out all of the aggregate evidence as one unit
+#' calculate_loo(fit_spfa, unit = "aggregate")
 #' }
 calculate_loo <- function(object,
-                          survival_unit = c("observation", "arm", "aggregate"),
-                          ...) {
+                          unit = c("observation", "arm", "aggregate"),
+                          ...,
+                          survival_unit = NULL) {
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_loo(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -286,8 +296,8 @@ calculate_loo <- function(object,
          "log-likelihood matrix, and moment matching needs the fitted model.",
          call. = FALSE)
   }
-  survival_unit <- match.arg(survival_unit)
-  log_lik <- .survival_log_lik_by_unit(object, survival_unit)
+  unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   out <- loo::loo(log_lik, r_eff = r_eff, ...)
   # `loo::loo_compare()` warns when these differ between the objects.
@@ -316,60 +326,120 @@ calculate_loo <- function(object,
 }
 
 
-#' Pointwise log-likelihood for LOO/WAIC, optionally grouped for survival
+#' Resolve the pointwise unit from `unit` and its deprecated alias
 #'
-#' `"observation"` is `extract_log_lik()`. For survival fits `"arm"` sums the
-#' comparator pseudo-IPD columns within each arm and `"aggregate"` sums them
-#' all, so leaving out a unit leaves out that arm or all external evidence.
-#' The index IPD stays per individual.
+#' `survival_unit` is the old name of `unit`. Alone it is used, with a
+#' deprecation warning on every call; together with `unit` it is refused, since
+#' the two could disagree. Partial matching is kept, as `match.arg()` allowed it
+#' for the old name.
+#' @param unit The `unit` argument as the caller's function received it.
+#' @param survival_unit The deprecated alias, or `NULL`.
+#' @param unit_missing Whether the caller omitted `unit`.
+#' @return One of `"observation"`, `"arm"` or `"aggregate"`.
 #' @noRd
-.survival_log_lik_by_unit <- function(object, survival_unit = "observation") {
-  object <- .tieagg_diagnostic_view(object)
-  .assert_agd_loglik_per_observation(object)
-  if (!identical(object$family, "survival") ||
-        identical(survival_unit, "observation")) {
-    .warn_survival_loo_unit(object)
-    return(extract_log_lik(object))
+.resolve_loo_unit <- function(unit, survival_unit = NULL, unit_missing = TRUE) {
+  if (!is.null(survival_unit)) {
+    if (!unit_missing) {
+      stop("`survival_unit` is the old name of `unit`; supply `unit` only.",
+           call. = FALSE)
+    }
+    warning(warningCondition(
+      paste0("`survival_unit` is deprecated and will be removed in a later ",
+             "version. Use `unit`, which applies to every family."),
+      class = c("mlumr_deprecated", "deprecatedWarning")
+    ))
+    unit <- survival_unit
   }
+  match.arg(unit, c("observation", "arm", "aggregate"))
+}
 
-  draws <- object$draws
-  if (is.null(draws) || is.null(colnames(draws))) {
-    stop("`object$draws` must contain named posterior draw columns.",
-         call. = FALSE)
-  }
-  ipd_cols <- .ordered_log_lik_columns(draws, "ipd")
-  agd_cols <- .ordered_log_lik_columns(draws, "agd")
-  if (length(agd_cols) == 0L) {
-    stop("Grouped survival LOO/WAIC needs AgD pointwise log-likelihood ",
-         "columns (`log_lik_agd`).", call. = FALSE)
-  }
-  .assert_log_lik_complete(object, ipd_cols, agd_cols)
-  agd_mat <- as.matrix(draws[, agd_cols, drop = FALSE])
 
-  groups <- if (identical(survival_unit, "aggregate")) {
-    rep(1L, ncol(agd_mat))
-  } else {
-    g <- object$stan_data$agd_arm
-    if (is.null(g) || length(g) != ncol(agd_mat)) {
+#' Pointwise log-likelihood columns and the units they belong to
+#'
+#' The one place that maps the columns of the stored log-likelihood matrix to
+#' LOO/WAIC units, for every family. `log_lik` is `extract_log_lik()` on the
+#' expanded view of a tie-aggregated fit: the index patients first, then the
+#' aggregate terms, one column per observation. `groups` lists, per unit, the
+#' indexes of its columns in `log_lik`: every index patient is a unit of its
+#' own, followed by the aggregate units in increasing order of their arm (or
+#' row) label. The groups partition the columns, so a function that evaluates
+#' the pointwise log-likelihood elsewhere can sum the same columns per unit.
+#' @param object An `mlumr_fit` object.
+#' @param unit `"observation"`, `"arm"` or `"aggregate"`.
+#' @return A list with `log_lik` and `groups`.
+#' @noRd
+.log_lik_units <- function(object, unit = "observation") {
+  view <- .tieagg_diagnostic_view(object)
+  log_lik <- extract_log_lik(view)
+  n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
+  n_agd <- ncol(log_lik) - n_ipd
+  if (identical(unit, "observation")) {
+    .warn_survival_loo_unit(view)
+  } else if (n_agd == 0L) {
+    stop("Grouping by `unit = \"", unit, "\"` needs the aggregate pointwise ",
+         "log-likelihood columns (`log_lik_agd`).", call. = FALSE)
+  }
+  agd_unit <- switch(unit,
+    observation = seq_len(n_agd),
+    arm = .agd_arm_map(view, n_agd),
+    aggregate = rep(1L, n_agd),
+    stop("Unknown pointwise unit \"", unit, "\".", call. = FALSE)
+  )
+  agd_groups <- lapply(sort(unique(agd_unit)), function(g) {
+    n_ipd + which(agd_unit == g)
+  })
+  list(log_lik = log_lik, groups = c(as.list(seq_len(n_ipd)), agd_groups))
+}
+
+
+#' The comparator arm of each aggregate log-likelihood column
+#'
+#' Survival fits record the arm of each pseudo-individual (`agd_arm`); the
+#' other families record the intercept of each aggregate row (`mu_agd`), and an
+#' intercept belongs to one treatment in one study, which is an arm. A
+#' non-survival fit made before `mu_agd` was stored had one comparator
+#' intercept, so all its rows are one arm.
+#' @param view The expanded diagnostic view of the fit.
+#' @param n_agd Number of aggregate log-likelihood columns.
+#' @return An integer label per aggregate column.
+#' @noRd
+.agd_arm_map <- function(view, n_agd) {
+  sd <- view$stan_data
+  if (identical(view$family, "survival")) {
+    arm <- sd$agd_arm
+    if (is.null(arm) || length(arm) != n_agd) {
       stop("Cannot group survival AgD by arm: the per-pseudo-individual arm ",
            "map (`stan_data$agd_arm`) is missing or the wrong length.",
            call. = FALSE)
     }
-    as.integer(g)
+    return(as.integer(arm))
   }
-
-  # One column per group: the log predictive density of the whole unit.
-  grouped <- vapply(sort(unique(groups)), function(gg) {
-    rowSums(agd_mat[, groups == gg, drop = FALSE])
-  }, numeric(nrow(agd_mat)))
-  grouped <- matrix(grouped, nrow = nrow(agd_mat))
-
-  ipd_mat <- if (length(ipd_cols) > 0L) {
-    as.matrix(draws[, ipd_cols, drop = FALSE])
-  } else {
-    NULL
+  arm <- sd$mu_agd
+  if (is.null(arm)) return(rep(1L, n_agd))
+  if (length(arm) != n_agd) {
+    stop(sprintf(paste0("Cannot group the aggregate rows by arm: the arm map ",
+                        "(`stan_data$mu_agd`) has %d entries for %d ",
+                        "`log_lik_agd` columns."), length(arm), n_agd),
+         call. = FALSE)
   }
-  out <- if (is.null(ipd_mat)) grouped else cbind(ipd_mat, grouped)
+  as.integer(arm)
+}
+
+
+#' Pointwise log-likelihood with one column per LOO/WAIC unit
+#'
+#' `"observation"` is `extract_log_lik()`. Otherwise each unit's columns from
+#' `.log_lik_units()` are summed, so a unit's column is the log predictive
+#' density of everything it holds out.
+#' @noRd
+.log_lik_by_unit <- function(object, unit = "observation") {
+  u <- .log_lik_units(object, unit)
+  if (identical(unit, "observation")) return(u$log_lik)
+  ll <- u$log_lik
+  out <- vapply(u$groups, function(g) {
+    if (length(g) == 1L) ll[, g] else rowSums(ll[, g, drop = FALSE])
+  }, numeric(nrow(ll)))
+  out <- matrix(out, nrow = nrow(ll))
   .validate_log_lik_matrix(out)
   out
 }
@@ -382,18 +452,18 @@ calculate_loo <- function(object,
 #' LOO-CV; prefer [calculate_loo()] when Pareto-k is well-behaved.
 #'
 #' @note
-#' As with [calculate_loo()], each AgD row is treated as an
-#' independent observation. WAIC will be optimistic for AgD rows
-#' that share a study (see the note on `calculate_loo()`). For
-#' **survival** fits the AgD pointwise unit is a reconstructed
-#' pseudo-individual, so WAIC is at the pseudo-individual level
-#' (see the survival note on [calculate_loo()]).
+#' As with [calculate_loo()], under the default unit each aggregate row is
+#' treated as an independent observation, so WAIC will be optimistic for
+#' aggregate rows that share a study (see the note on `calculate_loo()`). For
+#' **survival** fits each aggregate unit is then a reconstructed
+#' pseudo-individual, so WAIC is at the pseudo-individual level (see the
+#' survival note on [calculate_loo()]).
 #'
 #' @param object An `mlumr_fit` object.
-#' @param survival_unit For survival fits, the WAIC pointwise unit:
-#'   `"observation"` (default), `"arm"`, or `"aggregate"` (see [calculate_loo()]
-#'   for details). Ignored for non-survival families.
+#' @param unit The pointwise unit, for every family: `"observation"`
+#'   (default), `"arm"`, or `"aggregate"` (see [calculate_loo()] for details).
 #' @param ... Further arguments passed to [loo::waic()].
+#' @param survival_unit Deprecated; use `unit`.
 #'
 #' @return An object of class `waic` (see [loo::waic()]).
 #' @export
@@ -402,14 +472,15 @@ calculate_loo <- function(object,
 #' waic_spfa <- calculate_waic(fit_spfa)
 #' }
 calculate_waic <- function(object,
-                           survival_unit = c("observation", "arm", "aggregate"),
-                           ...) {
+                           unit = c("observation", "arm", "aggregate"),
+                           ...,
+                           survival_unit = NULL) {
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_waic(). ",
          "Install with install.packages('loo').", call. = FALSE)
   }
-  survival_unit <- match.arg(survival_unit)
-  log_lik <- .survival_log_lik_by_unit(object, survival_unit)
+  unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  log_lik <- .log_lik_by_unit(object, unit)
   out <- loo::waic(log_lik, ...)
   attr(out, "yhash") <- .scoring_identity(object)
   out
@@ -434,23 +505,26 @@ calculate_waic <- function(object,
 #'   objects are also accepted.
 #' @param criterion One of `"dic"` (default), `"loo"`, or `"waic"`.
 #'   LOO and WAIC require the optional `loo` package.
-#' @param survival_unit For survival fits compared by `"loo"`/`"waic"`, the
-#'   pointwise unit forwarded to [calculate_loo()] / [calculate_waic()]:
-#'   `"observation"` (default; per reconstructed comparator pseudo-individual,
-#'   optimistic), `"arm"`, or `"aggregate"`. Choose `"arm"` or `"aggregate"` to
-#'   select on whole-external-arm predictive fit. Ignored for non-survival
-#'   families and for `criterion = "dic"`.
+#' @param unit For `"loo"`/`"waic"`, the pointwise unit forwarded to
+#'   [calculate_loo()] / [calculate_waic()], for every family: `"observation"`
+#'   (default; one index patient or one aggregate row, or one reconstructed
+#'   comparator pseudo-individual for a survival fit), `"arm"`, or
+#'   `"aggregate"`. Choose `"arm"` or `"aggregate"` to select on how well the
+#'   models predict a whole comparator arm or all of the aggregate evidence.
+#'   Ignored for `criterion = "dic"`.
+#' @param survival_unit Deprecated; use `unit`.
 #'
 #' @return For `"loo"` / `"waic"`: a `compare.loo` table from
 #'   [loo::loo_compare()]. For `"dic"`: a data frame (invisibly) with
 #'   columns `Model`, `DIC`, `pD`, `Delta_DIC`.
 #' @export
 compare_models <- function(..., criterion = c("dic", "loo", "waic"),
-                           survival_unit = c("observation", "arm", "aggregate")) {
+                           unit = c("observation", "arm", "aggregate"),
+                           survival_unit = NULL) {
 
   criterion <- .validate_choice(criterion, c("dic", "loo", "waic"),
                                 "criterion")
-  survival_unit <- match.arg(survival_unit)
+  unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   models <- list(...)
   if (length(models) < 2L) {
     stop("compare_models() requires at least two models.", call. = FALSE)
@@ -528,7 +602,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   }
 
   calc_fn <- if (criterion == "loo") calculate_loo else calculate_waic
-  ic_list <- lapply(models, function(m) calc_fn(m, survival_unit = survival_unit))
+  ic_list <- lapply(models, function(m) calc_fn(m, unit = unit))
   names(ic_list) <- model_names
 
   cat(sprintf("\nModel Comparison (%s)\n", toupper(criterion)))
