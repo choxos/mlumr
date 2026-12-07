@@ -185,9 +185,13 @@ test_that("the smoothing of a spline runs from a constant hazard to none", {
     expect_equal(fit$gradient(theta), numeric_gradient, tolerance = 1e-5)
 
     # The level of the hazard is not smoothed: the same fit at any origin.
+    # The penalized likelihood the optimizer maximizes is flat there, so it
+    # agrees to many digits; the penalty alone moves with the parameters,
+    # which the optimizer places to about a millionth of a standard error.
     moved <- .surv_ml_fit(obs, cbind(x = x + 200), .surv_model_spline(spec, 0.5))
-    expect_equal(moved$loglik, fit$loglik, tolerance = 1e-8)
-    expect_equal(moved$penalty, fit$penalty, tolerance = 1e-6)
+    expect_equal(moved$loglik - moved$penalty, fit$loglik - fit$penalty,
+                 tolerance = 1e-8)
+    expect_equal(moved$penalty, fit$penalty, tolerance = 1e-5)
 
     # The chosen value is inside the range searched, for data whose hazard
     # rises: neither the constant hazard nor the unpenalized fit.
@@ -235,30 +239,51 @@ test_that("the origin and unit of a covariate do not change the fit", {
   sim <- sim_coarsened(400L)
   grid <- stats::rnorm(40)
   moved <- function(v) 200 + 50 * v
+  knots <- .knots_from_times(sim$obs$.time,
+                             sim$obs$.time[sim$obs$.status == 1L], 5L)
   models <- list(
-    .surv_model_parametric("weibull"),
-    .surv_model_spline(.build_mspline_basis(
-      .knots_from_times(sim$obs$.time, sim$obs$.time[sim$obs$.status == 1L],
-                        5L), 0L
-    )),
-    .surv_model_spline(.build_mspline_basis(
-      .knots_from_times(sim$obs$.time, sim$obs$.time[sim$obs$.status == 1L],
-                        5L), 3L
-    ))
+    weibull = .surv_model_parametric("weibull"),
+    piecewise = .surv_model_spline(.build_mspline_basis(knots, 0L)),
+    mspline = .surv_model_spline(.build_mspline_basis(knots, 3L))
   )
-  for (model in models) {
+  # The restricted mean at the parameters `theta`, and its standard error
+  # by the delta method.
+  rmst_at <- function(fit, X, theta = c(fit$base, fit$beta)) {
+    n_base <- length(fit$base)
+    fit$base <- theta[seq_len(n_base)]
+    fit$beta <- theta[-seq_len(n_base)]
+    .surv_ml_standardize(fit, X, 2)$rmst
+  }
+  rmst_se <- function(fit, X) {
+    theta <- c(fit$base, fit$beta)
+    slope <- vapply(seq_along(theta), function(j) {
+      step <- replace(numeric(length(theta)), j, 1e-4)
+      (rmst_at(fit, X, theta + step) - rmst_at(fit, X, theta - step)) / 2e-4
+    }, numeric(1))
+    sqrt(drop(slope %*% .surv_ml_covariance(fit, "one") %*% slope))
+  }
+  # The optimizer stops on the change in the log likelihood, which places
+  # the parameters only to within a few ten-thousandths of a standard error
+  # of the maximum. So the two fits agree on the log likelihood to many
+  # digits, and on the slope and the restricted mean to a thousandth of
+  # their standard errors.
+  for (name in names(models)) {
+    model <- models[[name]]
     here <- .surv_ml_fit(sim$obs, cbind(x = sim$x), model)
     there <- .surv_ml_fit(sim$obs, cbind(x = moved(sim$x)), model)
-    expect_equal(there$loglik, here$loglik, tolerance = 1e-9)
-    expect_equal(unname(there$beta) * 50, unname(here$beta), tolerance = 1e-5)
-    expect_equal(.surv_ml_standardize(there, cbind(moved(grid)), 2)$rmst,
-                 .surv_ml_standardize(here, cbind(grid), 2)$rmst,
-                 tolerance = 1e-5)
-    # So do the standard errors, on the scale of the covariate.
+    expect_equal(there$loglik, here$loglik, tolerance = 1e-9,
+                 label = paste(name, "log likelihood"))
     last <- length(here$par)
-    expect_equal(sqrt(.surv_ml_covariance(there, "one")[last, last]) * 50,
-                 sqrt(.surv_ml_covariance(here, "one")[last, last]),
-                 tolerance = 1e-3)
+    se <- sqrt(.surv_ml_covariance(here, "one")[last, last])
+    expect_lt(abs(unname(there$beta) * 50 - unname(here$beta)) / se, 1e-3,
+              label = paste(name, "slope difference in standard errors"))
+    expect_lt(abs(rmst_at(there, cbind(moved(grid))) -
+                    rmst_at(here, cbind(grid))) / rmst_se(here, cbind(grid)),
+              1e-3,
+              label = paste(name, "restricted mean difference in standard errors"))
+    # So do the standard errors, on the scale of the covariate.
+    expect_equal(sqrt(.surv_ml_covariance(there, "one")[last, last]) * 50, se,
+                 tolerance = 1e-3, label = paste(name, "standard error"))
   }
 })
 
@@ -494,7 +519,10 @@ test_that("with no covariates the shared-shape fit is a pooled fit with a treatm
   shared <- .surv_joint_fit_spline(s$obs_a, none(nrow(s$obs_a)), s$obs_b,
                                    none(4L), model)
   pooled <- .surv_ml_fit(stacked, cbind(comparator = stacked$comparator), model)
-  expect_equal(shared$loglik, pooled$loglik, tolerance = 1e-8)
+  # The penalized likelihood, which is flat at the maximum; the likelihood
+  # alone moves with the parameters.
+  expect_equal(shared$loglik - shared$penalty, pooled$loglik - pooled$penalty,
+               tolerance = 1e-8)
   expect_equal(shared$penalty, pooled$penalty, tolerance = 1e-6)
   expect_equal(c(shared$base, shared$beta), c(pooled$base, pooled$beta),
                tolerance = 1e-5)
@@ -561,7 +589,10 @@ test_that("a fit from a nearby one reaches the maximum of a fit from its own sta
     near <- refit(fit, fit)
     own <- refit(fit, NULL)
     expect_identical(near$convergence, 0L)
-    expect_equal(near$loglik, own$loglik, tolerance = 1e-9)
+    # The penalized likelihood, which is flat at the maximum; the likelihood
+    # alone moves with the parameters.
+    expect_equal(near$loglik - near$penalty, own$loglik - own$penalty,
+                 tolerance = 1e-9)
     expect_equal(c(near$base, near$beta), c(own$base, own$beta),
                  tolerance = 1e-4)
   }
