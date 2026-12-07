@@ -415,25 +415,9 @@ mlumr <- function(data,
            "or `distribution = \"pexp\"`.", call. = FALSE)
     }
     if (!is.null(mspline_degree)) {
-      # The degree defines the distribution ("pexp" is 0, "mspline" is 3), so
-      # a contradicting override is refused.
-      requested <- as.integer(mspline_degree)
-      canonical <- surv_info$mspline_degree
-      if (is.na(canonical)) {
-        stop("`mspline_degree` applies only to the flexible baselines, ",
-             "`distribution = \"mspline\"` (degree 3) or \"pexp\" ",
-             "(degree 0). Got distribution = \"", distribution, "\".",
-             call. = FALSE)
-      }
-      if (!identical(requested, canonical)) {
-        stop("`mspline_degree = ", requested, "` contradicts `distribution = \"",
-             distribution, "\"`, which is degree ", canonical, ". Use ",
-             "`distribution = \"pexp\"` for a degree-0 piecewise-exponential ",
-             "baseline or `distribution = \"mspline\"` for the degree-3 ",
-             "M-spline; the fit would otherwise be reported under the wrong ",
-             "name.", call. = FALSE)
-      }
-      surv_info$mspline_degree <- requested
+      surv_info$mspline_degree <- .resolve_mspline_degree(
+        mspline_degree, surv_info$mspline_degree, distribution
+      )
     }
     prior_aux <- prior_aux %||% default_prior_aux()
     # Only the generalized gamma has a second auxiliary parameter.
@@ -1629,32 +1613,8 @@ mlumr <- function(data,
                               pseudo$.time[pseudo$.status == 1])
       }
     } else {
-      observed_max <- max(c(ipd$.time, pseudo$.time))
-      knots_i <- if (is.null(knots)) {
-        make_knots(data, n_knots = n_knots)
-      } else {
-        .validate_user_knots(knots, observed_max, "shared")
-      }
-      spec_idx <- spec_cmp <- .build_mspline_basis(knots_i, degree)
-      # The shared basis needs the same support check: a boundary far past
-      # the data leaves unsupported columns.
-      .assert_basis_support(spec_idx, observed_max, "shared",
-                            c(ipd$.delay_time, pseudo$.delay_time),
-                            c(ipd$.time, pseudo$.time),
-                            c(ipd$.time[ipd$.status == 1],
-                              pseudo$.time[pseudo$.status == 1]))
-      # Support per column is not enough with one shared simplex: the two
-      # studies must overlap on some column.
-      .assert_shared_basis_identified(spec_idx, list(
-        index = list(observed_max = max(ipd$.time),
-                     entry = ipd$.delay_time,
-                     exit = ipd$.time,
-                     event = ipd$.time[ipd$.status == 1]),
-        comparator = list(observed_max = max(pseudo$.time),
-                          entry = pseudo$.delay_time,
-                          exit = pseudo$.time,
-                          event = pseudo$.time[pseudo$.status == 1])
-      ))
+      spec_idx <- spec_cmp <- .shared_basis(data, ipd, pseudo, knots,
+                                            n_knots, degree)
     }
     spec <- spec_idx
     if (spec$n_scoef < 2L) {

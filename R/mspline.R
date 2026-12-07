@@ -223,6 +223,76 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 
 
 
+#' The degree of a flexible baseline, confirmed against the distribution
+#'
+#' The degree defines the distribution ("pexp" is 0, "mspline" is 3), so a
+#' contradicting override is refused.
+#' @param mspline_degree The degree the caller asked for.
+#' @param canonical The distribution's own degree, `NA` for a parametric one.
+#' @param distribution The distribution name, for the messages.
+#' @return The requested degree as an integer.
+#' @noRd
+.resolve_mspline_degree <- function(mspline_degree, canonical, distribution) {
+  requested <- as.integer(mspline_degree)
+  if (is.na(canonical)) {
+    stop("`mspline_degree` applies only to the flexible baselines, ",
+         "`distribution = \"mspline\"` (degree 3) or \"pexp\" ",
+         "(degree 0). Got distribution = \"", distribution, "\".",
+         call. = FALSE)
+  }
+  if (!identical(requested, canonical)) {
+    stop("`mspline_degree = ", requested, "` contradicts `distribution = \"",
+         distribution, "\"`, which is degree ", canonical, ". Use ",
+         "`distribution = \"pexp\"` for a degree-0 piecewise-exponential ",
+         "baseline or `distribution = \"mspline\"` for the degree-3 ",
+         "M-spline; the fit would otherwise be reported under the wrong ",
+         "name.", call. = FALSE)
+  }
+  requested
+}
+
+#' One M-spline basis shared by the index and comparator studies
+#'
+#' Pooled knots (or the knots given), checked for support on the pooled data
+#' and for an overlap between the two studies.
+#' @param data The combined data, for [make_knots()].
+#' @param ipd The index study's individual data.
+#' @param pseudo The comparator study's reconstructed pseudo-IPD.
+#' @param knots Knots given by hand, or `NULL`.
+#' @param n_knots Requested number of internal knots.
+#' @param degree Spline degree.
+#' @return The basis spec.
+#' @noRd
+.shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree) {
+  observed_max <- max(c(ipd$.time, pseudo$.time))
+  knots_i <- if (is.null(knots)) {
+    make_knots(data, n_knots = n_knots)
+  } else {
+    .validate_user_knots(knots, observed_max, "shared")
+  }
+  spec <- .build_mspline_basis(knots_i, degree)
+  # The shared basis needs the same support check: a boundary far past
+  # the data leaves unsupported columns.
+  .assert_basis_support(spec, observed_max, "shared",
+                        c(ipd$.delay_time, pseudo$.delay_time),
+                        c(ipd$.time, pseudo$.time),
+                        c(ipd$.time[ipd$.status == 1],
+                          pseudo$.time[pseudo$.status == 1]))
+  # Support per column is not enough with one shared simplex: the two
+  # studies must overlap on some column.
+  .assert_shared_basis_identified(spec, list(
+    index = list(observed_max = max(ipd$.time),
+                 entry = ipd$.delay_time,
+                 exit = ipd$.time,
+                 event = ipd$.time[ipd$.status == 1]),
+    comparator = list(observed_max = max(pseudo$.time),
+                      entry = pseudo$.delay_time,
+                      exit = pseudo$.time,
+                      event = pseudo$.time[pseudo$.status == 1])
+  ))
+  spec
+}
+
 #' Per-study M-spline bases of matching dimension
 #'
 #' One basis per stratum from that study's own observed times, which is what
