@@ -340,6 +340,39 @@ test_that("the restricted mean is found however far the horizon", {
   )
 })
 
+test_that("the restricted mean of a flexsurv fit holds at any horizon", {
+  skip_if_not_installed("flexsurv")
+  dat <- sim_survival_data(seed = 2026)
+  ipd <- dat$ipd$data
+  pseudo <- dat$agd$pseudo_ipd
+  ipd$event <- as.integer(ipd$.status == 1L)
+  pseudo$event <- as.integer(pseudo$.status == 1L)
+  grid <- .stc_comparator_data(dat, dat$covariates, "survival")$newdata
+  fit_a <- flexsurv::flexsurvreg(survival::Surv(.time, event) ~ age + male,
+                                 data = ipd, dist = "weibull")
+  fit_b <- flexsurv::flexsurvreg(survival::Surv(.time, event) ~ 1,
+                                 data = pseudo, dist = "weibull")
+  # The Weibull restricted mean in closed form, averaged over the grid.
+  closed <- function(fit, newdata, horizon) {
+    est <- fit$res[, "est"]
+    scale <- est[["scale"]] * exp(drop(
+      as.matrix(newdata[, names(est)[-(1:2)], drop = FALSE]) %*% est[-(1:2)]
+    ))
+    shape <- est[["shape"]]
+    mean(scale * gamma(1 + 1 / shape) *
+           stats::pgamma((horizon / scale)^shape, 1 / shape))
+  }
+  for (horizon in c(2, 1e4)) {
+    res <- suppressWarnings(
+      stc(dat, distribution = "weibull", n_boot = 0, rmst_horizon = horizon)
+    )
+    expect_equal(res$rmst_index, closed(fit_a, grid, horizon),
+                 tolerance = 1e-6)
+    expect_equal(res$rmst_comparator, closed(fit_b, pseudo[1L, ], horizon),
+                 tolerance = 1e-6)
+  }
+})
+
 test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")

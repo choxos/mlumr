@@ -1426,16 +1426,24 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     )
     fit_a <- flexsurv::flexsurvreg(form_a, data = ipd, dist = dist_fs)
     .validate_flexsurv_fit(fit_a, "index")
-    rmst_a_rows <- summary(fit_a, newdata = comp_cov, type = "rmst",
-                           t = horizon, ci = FALSE, tidy = TRUE)
-    # Survival AgD carries one arm, so the grid points are equally weighted.
-    rmst_index <- mean(rmst_a_rows$est)
-
     fit_b <- flexsurv::flexsurvreg(survival::Surv(.time, .stc_event) ~ 1,
                                    data = pseudo, dist = dist_fs)
     .validate_flexsurv_fit(fit_b, "comparator")
-    rmst_b <- summary(fit_b, type = "rmst", t = horizon, ci = FALSE,
-                      tidy = TRUE)$est[1]
+    # flexsurv's own restricted mean falls toward zero at long horizons, so
+    # the integral is taken as for the likelihood fits, over the flexsurv
+    # estimates. Survival AgD carries one arm, so the grid points are equally
+    # weighted.
+    rmst_of <- function(fit, frame, X_new) {
+      est <- unname(fit$res.t[, "est"])
+      n_base <- length(flexsurv::flexsurv.dists[[dist_fs]]$pars)
+      as_ml <- list(base = est[seq_len(n_base)], beta = est[-seq_len(n_base)],
+                    model = .surv_model_parametric(dist_fs),
+                    time_scale = max(frame$.time))
+      .surv_ml_standardize(as_ml, X_new, horizon)$rmst
+    }
+    rmst_index <- rmst_of(fit_a, ipd,
+                          .stc_survival_design(comp_cov, cov_names))
+    rmst_b <- rmst_of(fit_b, pseudo, matrix(numeric(0), nrow = 1L, ncol = 0L))
 
     cumhaz_a_rows <- summary(fit_a, newdata = comp_cov, type = "cumhaz",
                              t = horizon, ci = FALSE, tidy = TRUE)$est
