@@ -1275,12 +1275,14 @@ mlumr <- function(data,
   }
   fields <- .layout_stan_fields(layout)
   rows <- c("n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd")
-  c(stan_data, fields[rows], list(
+  priors <- list(
     prior_slope_mean = by_group("mean"),
     prior_slope_sd = by_group("sd"),
     prior_slope_dist = as.array(as.integer(unlist(slope_field("dist")))),
     prior_slope_df = as.array(as.numeric(unlist(slope_field("df"))))
-  ), fields[setdiff(names(fields), rows)])
+  )
+  .check_shared_slope_priors(layout, priors)
+  c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)])
 }
 
 #' Index/comparator names for the output of a general-layout program

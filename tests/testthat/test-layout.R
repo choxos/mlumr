@@ -26,7 +26,10 @@ test_that("two-treatment data give the layout mlumr() sends today", {
       effect_pop = 1:2,
       n_delta = as.integer(relaxed),
       delta_slope = as.array(if (relaxed) 1L else integer(0)),
-      delta_ref = as.array(if (relaxed) 2L else integer(0))
+      delta_ref = as.array(if (relaxed) 2L else integer(0)),
+      n_slope_par = if (relaxed) 4L else 2L,
+      slope_map = matrix(seq_len(if (relaxed) 4L else 2L),
+                         nrow = if (relaxed) 2L else 1L, byrow = TRUE)
     ))
     expect_identical(lay$slope_map, matrix(
       seq_len(if (relaxed) 4L else 2L), nrow = if (relaxed) 2L else 1L,
@@ -140,9 +143,31 @@ test_that("one covariate relaxed and one shared give a slope map matrix", {
     dimnames = list(c("A", "B", "C"), c("x1", "x2"))
   ))
   expect_identical(lay$n_slope_par, 4L)
-  # The Stan programs take a slope group per intercept, with every covariate
-  # in it, so this layout has no Stan fields yet.
-  expect_error(mlumr:::.layout_stan_fields(lay), "shared and relaxed")
+  # The Stan programs read the slopes through the map.
+  fields <- mlumr:::.layout_stan_fields(lay)
+  expect_identical(fields$n_slope_par, 4L)
+  expect_identical(fields$slope_map, unname(lay$slope_map))
+})
+
+test_that("groups that share a slope must share its prior", {
+  lay <- mlumr:::.build_layout(.net_data(), model = "relaxed", relax = "x1")
+  same <- list(prior_slope_mean = matrix(c(0, 0.1, 0.2, 0.1, 0.3, 0.1), 3L,
+                                         byrow = TRUE),
+               prior_slope_sd = matrix(2, 3L, 2L),
+               prior_slope_dist = c(0L, 0L, 0L), prior_slope_df = c(3, 5, 7))
+  # Different degrees of freedom are not read by a normal prior.
+  expect_invisible(mlumr:::.check_shared_slope_priors(lay, same))
+  apart <- same
+  apart$prior_slope_mean[3L, 2L] <- 0.5
+  expect_error(mlumr:::.check_shared_slope_priors(lay, apart),
+               "The slope groups A, B, C share the slope of `x2`")
+  t_prior <- same
+  t_prior$prior_slope_dist[2L] <- 1L
+  expect_error(mlumr:::.check_shared_slope_priors(lay, t_prior), "`x2`")
+  # The relaxed covariate's priors may differ between groups.
+  free <- same
+  free$prior_slope_mean[, 1L] <- c(-1, 0, 1)
+  expect_invisible(mlumr:::.check_shared_slope_priors(lay, free))
 })
 
 test_that("the design and the indexes describe the same linear predictor", {

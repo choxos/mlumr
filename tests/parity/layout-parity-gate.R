@@ -281,20 +281,28 @@ for (case in cases) {
 # ---- mutation controls -------------------------------------------------------
 
 mutations <- list()
-# A copy of a family's program with one line changed. The line must be the
-# only one holding `pattern`, unless `occurrence` picks one of several (the
-# model block comes before the generated quantities). Two families of one
-# program may name the same change, and then share the copy; one name for two
-# different changes is refused, because the compiled copy is kept by name.
+# A copy of a family's program with one line changed, in the program or, with
+# `include`, in that file of inst/stan/include (the copy then compiles with
+# its own include directory). The line must be the only one holding
+# `pattern`, unless `occurrence` picks one of several (the model block comes
+# before the generated quantities). Two families of one program may name the
+# same change, and then share the copy; one name for two different changes is
+# refused, because the compiled copy is kept by name.
 mutant_sources <- list()
-mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
-  source_text <- readLines(file.path(stan_dir, paste0(fam$program, ".stan")))
+mutant <- function(fam, name, pattern, replacement, occurrence = NULL,
+                   include = NULL) {
+  edited <- if (is.null(include)) {
+    file.path(stan_dir, paste0(fam$program, ".stan"))
+  } else {
+    file.path(stan_dir, "include", include)
+  }
+  source_text <- readLines(edited)
   hit <- grep(pattern, source_text, fixed = TRUE)
   if (is.null(occurrence) && length(hit) != 1L) {
-    stop("Mutation ", name, " of ", fam$program, " must match one line.")
+    stop("Mutation ", name, " of ", basename(edited), " must match one line.")
   }
   hit <- hit[occurrence %||% 1L]
-  if (is.na(hit)) stop("Mutation ", name, " of ", fam$program, " matched nothing.")
+  if (is.na(hit)) stop("Mutation ", name, " of ", basename(edited), " matched nothing.")
   source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
   dir <- file.path(exe_dir, "mutants", fam$program, name)
   earlier <- mutant_sources[[dir]]
@@ -303,18 +311,32 @@ mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
   }
   mutant_sources[[dir]] <<- source_text
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  file <- file.path(dir, paste0(fam$program, ".stan"))
   # Rewritten only when it changes, so that a compiled mutant is reused.
-  if (!file.exists(file) || !identical(readLines(file), source_text)) {
-    writeLines(source_text, file)
+  put <- function(text, file) {
+    if (!file.exists(file) || !identical(readLines(file), text)) {
+      writeLines(text, file)
+    }
   }
-  model(paste("mutant", fam$program, name), stan_dir, dir, file)
+  file <- file.path(dir, paste0(fam$program, ".stan"))
+  include_dir <- stan_dir
+  if (is.null(include)) {
+    put(source_text, file)
+  } else {
+    put(readLines(file.path(stan_dir, paste0(fam$program, ".stan"))), file)
+    include_dir <- dir
+    dir.create(file.path(dir, "include"), showWarnings = FALSE)
+    for (f in list.files(file.path(stan_dir, "include"), pattern = "[.]stan$")) {
+      put(if (f == include) source_text
+          else readLines(file.path(stan_dir, "include", f)),
+          file.path(dir, "include", f))
+    }
+  }
+  model(paste("mutant", fam$program, name), include_dir, dir, file)
 }
 # `reject` names, for each case the mutant must fail, the comparison that
 # must fail there. Under --only a control runs on the cases the pattern kept,
 # and not at all when it kept none of them.
-mutate <- function(family, name, pattern, replacement, reject,
-                   occurrence = NULL) {
+record_control <- function(family, name, reject, run) {
   absent <- !paste0(family, "_", names(reject)) %in% names(cases)
   if (any(absent) && is.null(only)) {
     stop("Mutation case missing: ",
@@ -322,16 +344,43 @@ mutate <- function(family, name, pattern, replacement, reject,
   }
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
-  mod <- mutant(families[[family]], name, pattern, replacement, occurrence)
   for (id in names(reject)) {
     case_id <- paste0(family, "_", id)
     keep <- length(records)
-    ok <- compare(cases[[case_id]], mod)
+    ok <- run(cases[[case_id]])
     records <<- records[seq_len(keep)]
     mutations[[length(mutations) + 1L]] <<- data.frame(
       family = family, mutation = name, case = case_id,
       must_fail = reject[[id]], rejected = !ok[[reject[[id]]]],
       stringsAsFactors = FALSE)
+  }
+}
+mutate <- function(family, name, pattern, replacement, reject,
+                   occurrence = NULL, include = NULL) {
+  mod <- NULL
+  record_control(family, name, reject, function(case) {
+    if (is.null(mod)) {
+      mod <<- mutant(families[[family]], name, pattern, replacement,
+                     occurrence, include)
+    }
+    compare(case, mod)
+  })
+}
+# A data control: the case with one change to its data, which the current
+# program must then disagree with the reference on.
+mutate_data <- function(family, name, change, reject) {
+  record_control(family, name, reject, function(case) {
+    case$data <- change(case$data)
+    compare(case)
+  })
+}
+# Two columns of the design swapped, in the patients' rows and at every
+# integration point: the design no longer matches the slope map.
+swap_design_columns <- function(i, j) {
+  function(d) {
+    d$Xq_ipd[, c(i, j)] <- d$Xq_ipd[, c(j, i)]
+    d$Xq_int[, , c(i, j)] <- d$Xq_int[, , c(j, i)]
+    d
   }
 }
 if (do_mutations) {
@@ -341,14 +390,35 @@ if (do_mutations) {
   for (f in names(families)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
-    # Every slope group given the first group's prior.
+    # Every slope group given the first group's prior means.
     mutate(f, "first_slope_prior",
-           "target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],",
-           "target += log_prior_vector(beta[s], prior_slope_mean[1], prior_slope_sd[1],",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[1][own],",
+           reject = stats::setNames(
+             c("log_prob", "log_prob", "log_prob"),
+             c(paste0("three_treatments_relaxed_", l),
+               paste0(relaxed_public, "_comparator_prior"),
+               paste0("net_class_partial_", l))))
+    # Every group reads the first group's slope parameters.
+    mutate(f, "slope_map_first_group",
+           "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
+           "coef_of_slope[s, c] = n_mu + slope_map[1, c];",
+           include = "layout_transformed_data.stan",
+           reject = stats::setNames(
+             c("estimands", "estimands"),
+             paste0(c("net_partial_relax_", "net_class_partial_"), l)))
+    # A shared slope given its prior once for every group that uses it.
+    mutate(f, "slope_prior_every_group",
+           "if (used[slope_map[s, c]] == 0) {", "if (1) {",
+           include = "layout_transformed_data.stan",
            reject = stats::setNames(
              c("log_prob", "log_prob"),
-             c(paste0("three_treatments_relaxed_", l),
-               paste0(relaxed_public, "_comparator_prior"))))
+             paste0(c("net_partial_relax_", "net_class_partial_"), l)))
+    # The design of the second group's x1 slope and of the shared x2 slope
+    # swapped: the design R builds no longer matches the slope map.
+    mutate_data(f, "design_columns_swapped", function(d) {
+      swap_design_columns(d$n_mu + 2L, d$n_mu + 3L)(d)
+    }, reject = stats::setNames("log_prob", paste0("net_partial_relax_", l)))
     # Every intercept standardized with the first slope group.
     mutate(f, "first_slope_estimand",
            "vector[n_cov] b = beta[slope_of_mu[a]];",

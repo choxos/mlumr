@@ -93,7 +93,7 @@ transformed data {
 
 parameters {
   // Combined coefficients on the (QR) sampling scale: the intercepts, then
-  // the slope groups.
+  // the slope parameters.
   vector[nB] beta_tilde;
   // Standard deviation of the patient-level gamma multiplier, 1 / sqrt(phi).
   vector<lower=0>[overdispersed] inv_sqrt_phi;
@@ -103,7 +103,7 @@ transformed parameters {
   // Recover original-scale coefficients (affine map, no Jacobian needed).
   vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
   vector[n_mu] mu = head(allbeta, n_mu);
-  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
+  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, coef_of_slope);
   // IPD log expected count via the (possibly QR-rotated) design.
   vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);
   // NB2 size: the variance of a count is mean + mean^2 / phi.
@@ -115,9 +115,13 @@ model {
   for (a in 1:n_mu)
     target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
                                prior_intercept_dist, prior_intercept_df);
-  for (s in 1:n_slope)
-    target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],
-                               prior_slope_dist[s], prior_slope_df[s]);
+  // One prior per slope parameter, from the first group that uses it.
+  for (s in 1:n_slope) {
+    array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
+    target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],
+                               prior_slope_sd[s][own], prior_slope_dist[s],
+                               prior_slope_df[s]);
+  }
 
   if (overdispersed) {
     target += log_prior_sigma(inv_sqrt_phi[1], prior_aux_location,

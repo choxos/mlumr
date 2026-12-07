@@ -60,7 +60,7 @@ transformed data {
 
 parameters {
   // Combined coefficients on the (QR) sampling scale: the intercepts, then
-  // the slope groups.
+  // the slope parameters.
   vector[nB] beta_tilde;
   real<lower=0> sigma;                   // residual SD, common to all patients
 }
@@ -69,7 +69,7 @@ transformed parameters {
   // Recover original-scale coefficients (affine map, no Jacobian needed).
   vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
   vector[n_mu] mu = head(allbeta, n_mu);
-  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, n_mu, n_slope, n_cov);
+  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, coef_of_slope);
   // IPD linear predictor via the (possibly QR-rotated) design.
   vector[n_ipd] theta_ipd = Xq_ipd * beta_tilde;
 }
@@ -79,9 +79,13 @@ model {
   for (a in 1:n_mu)
     target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
                                prior_intercept_dist, prior_intercept_df);
-  for (s in 1:n_slope)
-    target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],
-                               prior_slope_dist[s], prior_slope_df[s]);
+  // One prior per slope parameter, from the first group that uses it.
+  for (s in 1:n_slope) {
+    array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
+    target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],
+                               prior_slope_sd[s][own], prior_slope_dist[s],
+                               prior_slope_df[s]);
+  }
   // sigma has <lower=0> so normal / student_t become half-*
   target += log_prior_sigma(sigma, prior_sigma_location, prior_sigma_scale,
                             prior_sigma_dist, prior_sigma_df);

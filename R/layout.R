@@ -389,24 +389,18 @@
 #'   1-d arrays), `n_pop` (integer), `pop_ipd`, `pop_agd` (integer 1-d
 #'   arrays), `n_effect` (integer), `effect_mu`, `effect_ref`, `effect_pop`
 #'   (integer vectors), `n_delta` (integer), `delta_slope`, `delta_ref`
-#'   (integer 1-d arrays). The programs take every covariate of a slope group
-#'   from one block, so a layout with some covariates shared and some relaxed
-#'   is refused until they take the slope map; and they have no hierarchical
-#'   intercept prior, so a hierarchical layout is refused too (sent as it is,
-#'   it would fit fixed intercepts per arm).
+#'   (integer 1-d arrays), `n_slope_par` (integer) and `slope_map` (integer
+#'   matrix, slope group by covariate, no dimnames). The programs have no
+#'   hierarchical intercept prior yet, so a hierarchical layout is refused
+#'   (sent as it is, it would fit fixed intercepts per arm).
 #' @noRd
 .layout_stan_fields <- function(layout) {
   if (isTRUE(layout$hierarchical)) {
     stop("Hierarchical intercepts need a prior the Stan programs do not have ",
          "yet, so this layout cannot be sent to them.", call. = FALSE)
   }
-  block <- matrix(seq_len(layout$n_slope * layout$n_cov), layout$n_slope,
-                  layout$n_cov, byrow = TRUE)
-  if (!identical(unname(layout$slope_map), block)) {
-    stop("This layout has shared and relaxed slopes in one group (`relax`). ",
-         "The Stan programs take every covariate of a slope group from one ",
-         "block, so it cannot be sent to them yet.", call. = FALSE)
-  }
+  slope_map <- unname(layout$slope_map)
+  storage.mode(slope_map) <- "integer"
   list(
     n_mu = layout$n_mu,
     n_slope = layout$n_slope,
@@ -422,8 +416,47 @@
     effect_pop = layout$effects$pop,
     n_delta = layout$n_delta,
     delta_slope = as.array(layout$deltas$slope),
-    delta_ref = as.array(layout$deltas$ref)
+    delta_ref = as.array(layout$deltas$ref),
+    n_slope_par = as.integer(layout$n_slope_par),
+    slope_map = slope_map
   )
+}
+
+#' Refuse slope priors that differ between groups sharing a slope
+#'
+#' The Stan programs give a slope parameter one prior, read from the first
+#' slope group that uses it. Groups that share a covariate's slope must
+#' therefore be given the same prior for it: the same mean and SD for that
+#' covariate, and the same distribution and degrees of freedom.
+#' @param layout An `mlumr_layout`.
+#' @param fields The slope prior fields: `prior_slope_mean` and
+#'   `prior_slope_sd` (slope group by covariate), `prior_slope_dist` and
+#'   `prior_slope_df` (one per group).
+#' @return `invisible(TRUE)`, or an error naming the covariate and the groups.
+#' @noRd
+.check_shared_slope_priors <- function(layout, fields) {
+  map <- layout$slope_map
+  labels <- layout$groups$label
+  covs <- colnames(map) %||% paste0("covariate ", seq_len(ncol(map)))
+  for (j in seq_len(ncol(map))) {
+    for (p in unique(map[, j])) {
+      g <- which(map[, j] == p)
+      if (length(g) < 2L) next
+      dist <- fields$prior_slope_dist[g]
+      # The degrees of freedom are read only by the Student t.
+      df <- ifelse(dist == 1L, fields$prior_slope_df[g], 0)
+      prior <- cbind(fields$prior_slope_mean[g, j], fields$prior_slope_sd[g, j],
+                     dist, df)
+      if (any(apply(prior, 2L, function(v) any(v != v[1L])))) {
+        stop(sprintf(paste0("The slope groups %s share the slope of `%s`, ",
+                            "so they need the same prior for it, but their ",
+                            "priors for it differ."),
+                     paste(labels[g], collapse = ", "), covs[j]),
+             call. = FALSE)
+      }
+    }
+  }
+  invisible(TRUE)
 }
 
 #' The combined design of a layout
