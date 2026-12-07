@@ -1,5 +1,14 @@
 # mlumr (development version)
 
+* New: `qgent()` and `qlogt()`, quantile functions for covariates with
+  heavier tails than the normal, for use in `distr()` with
+  `add_integration()`. `qgent(p, df, location, scale)` is the generalized
+  (location-scale) Student t, `location + scale * qt(p, df)`, and also takes
+  the `mean` and `sd` a baseline table reports (for `df` above 2).
+  `qlogt(p, df, location, scale)` is the log Student t,
+  `exp(location + scale * qt(p, df))`, for a positive, right-skewed
+  covariate. Both take `lower.tail` and `log.p`. See `?StudentT`.
+
 * New: `family = "negbinomial"` fits an overdispersed count with the negative
   binomial (NB2) model, next to the Poisson model and with the same data plus
   one column. A patient's count has mean `exposure * rate` and variance

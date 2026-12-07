@@ -104,6 +104,7 @@ reference:
   - dbern
   - GammaDist
   - logitNormal
+  - StudentT
 - title: Model fitting
   desc: Fit the Bayesian ML-UMR model (SPFA / relaxed) and select the Stan backend.
   contents:

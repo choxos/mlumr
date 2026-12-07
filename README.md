@@ -272,7 +272,7 @@ Some exported functions intentionally use names familiar from multinma
 counterparts (`set_ipd()`, `set_agd()`, `add_integration()`,
 `unnest_integration()`, `distr()`, `marginal_effects()`, `make_knots()`,
 `geom_km()`, `qbern()/pbern()/dbern()`, `qgamma()/pgamma()/dgamma()`,
-`qlogitnorm()/plogitnorm()/dlogitnorm()`).
+`qlogitnorm()/plogitnorm()/dlogitnorm()`, `qgent()`, `qlogt()`).
 
 Shared names signal related concepts, not drop-in compatibility. The data
 objects, argument sets, supported evidence structures, and fitted models differ,
