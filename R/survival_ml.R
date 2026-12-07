@@ -276,7 +276,11 @@
 #'   it, the optimizer's convergence code, the model, and what
 #'   [.surv_ml_covariance()] needs: the optimizer's own parameters `par` with
 #'   their objective, gradient and, for a spline, `hessian`, and
-#'   `to_original`, the matrix that takes them to `c(base, beta)`.
+#'   `to_original`, the matrix that takes them to `c(base, beta)`. For an
+#'   unsmoothed spline, `at_bound` marks the coefficients estimated as zero,
+#'   whose logarithm in `base` and `par` is `-Inf`, and `flat` holds the
+#'   directions of `par` the likelihood does not change along, as
+#'   [.surv_settle_bounds()] returns them.
 #' @noRd
 .surv_ml_fit <- function(obs, X, model,
                          prepared = .surv_ml_data(obs, X, model)) {
@@ -292,10 +296,13 @@
   certain <- prepared$certain
   interval <- prepared$interval
 
-  # A spline's log coefficients are a linear map of its parameters.
+  # A smoothed spline's log coefficients are a linear map of its parameters.
+  # Otherwise they are the parameters themselves, which may be -Inf: a
+  # coefficient of exactly zero.
   to_base <- function(theta) {
     own <- theta[seq_len(n_base)]
-    if (is.null(model$map)) own else model$offset + drop(model$map %*% own)
+    if (is.null(model$smoothing_sd)) return(own)
+    model$offset + drop(model$map %*% own)
   }
   parts <- function(theta) {
     base <- to_base(theta)
@@ -429,6 +436,19 @@
     error = function(e) list(par = start, convergence = 99L)
   )
   par <- opt$par
+  convergence <- opt$convergence
+  at_zero <- rep(FALSE, n_base + n_beta)
+  flat <- NULL
+  # A single coefficient is positive wherever there is an event, and the
+  # likelihood is not flat along it.
+  if (is_spline && !smoothed && n_base > 1L) {
+    settled <- .surv_settle_bounds(par, n_base, prepared, negloglik, gradient,
+                                   hessian)
+    par <- settled$par
+    convergence <- settled$convergence
+    at_zero[seq_len(n_base)] <- settled$zero
+    flat <- settled$flat
+  }
   base <- to_base(par)
   beta <- par[n_base + seq_len(n_beta)] / spread
   base[model$lp_base] <- base[model$lp_base] - sum(center * beta)
@@ -442,24 +462,198 @@
     to_original[model$lp_base, columns] <- rep(-center / spread,
                                                each = length(model$lp_base))
   }
-  # A coefficient that accounts for no events in any stretch of time at risk
-  # is estimated as zero, wherever above its bound the optimizer left it.
-  at_zero <- rep(FALSE, n_base + n_beta)
-  if (is_spline && !smoothed) {
-    p <- parts(par)
-    expected <- exp(p$base) * (
-      drop(crossprod(certain$increment, exp(p$lp))) +
-        drop(crossprod(interval$increment, exp(p$lp[inside])))
-    )
-    at_zero[seq_len(n_base)] <- expected < 1e-8
-  }
   list(base = base, beta = beta, par = par, loglik = loglik(par),
-       penalty = penalty(par), convergence = opt$convergence,
-       at_bound = at_zero,
+       penalty = penalty(par), convergence = convergence,
+       at_bound = at_zero, flat = flat,
        negloglik = negloglik, gradient = if (is_spline) gradient,
        hessian = if (is_spline) hessian,
        to_original = to_original, time_scale = max(obs$.time),
        model = model)
+}
+
+#' Take an unsmoothed spline fit to its maximum, zero coefficients included
+#'
+#' Without smoothing, a coefficient `c = exp(base)` of the baseline can be
+#' estimated as zero. Its logarithm then has no maximum, its derivative is
+#' `c` times the derivative in `c`, and the optimizer stops wherever that
+#' becomes too small to count. Whether a coefficient is zero is decided at
+#' zero instead. For given covariate effects the log likelihood is concave in
+#' the coefficients: each term is linear in them, the log of a linear
+#' function, or `log(1 - exp(-w))` of one. So `c_j` is zero at the maximum
+#' when its derivative in `c_j`, taken with `c_j` at zero, is not positive,
+#' and zero at every maximum when it is negative. A coefficient with a
+#' negative derivative there is held at exactly zero; one held there whose
+#' derivative turns positive is let go. The others, with the covariate
+#' effects, are taken to their maximum by Newton steps, and the test is
+#' repeated until no coefficient changes side. A derivative within a
+#' millionth of the exposure under its basis function is zero to the
+#' precision of the fit, and the coefficient stays on the side it is on.
+#'
+#' The likelihood sees the coefficients only through the cumulative hazard
+#' over each stretch of time and the hazard at each exact time, which are
+#' linear in them. Where that map has a null space, as when every event is
+#' known only to a visit interval and two pieces of the baseline lie between
+#' the same two visits, the likelihood is unchanged along it, for any
+#' covariate effects. The maxima then form a set over which those
+#' coefficients move and the covariate effects do not. Such a coefficient has
+#' a derivative of zero at the maximum and is not taken to zero. The Newton
+#' steps are taken across those directions, and the directions are returned.
+#' @param par The parameters of [.surv_ml_fit()] where a first optimizer
+#'   stopped.
+#' @param n_base The number of spline coefficients, which lead `par`.
+#' @param prepared The data as [.surv_ml_data()] prepares them.
+#' @param negloglik,gradient,hessian The objective of [.surv_ml_fit()] and
+#'   its derivatives, which take `-Inf` for a coefficient of zero.
+#' @return A list of `par`, with `-Inf` for a coefficient of zero; `zero`,
+#'   which coefficients those are; `flat`, a matrix whose columns span the
+#'   directions of `par` the likelihood does not change along at `par` (no
+#'   columns if there are none); and `convergence`, zero once no coefficient
+#'   changes side and the Newton steps have converged.
+#' @noRd
+.surv_settle_bounds <- function(par, n_base, prepared, negloglik, gradient,
+                                hessian) {
+  n_par <- length(par)
+  coef <- seq_len(n_base)
+  inside <- prepared$inside
+  event <- prepared$event
+  certain <- prepared$certain$increment
+  interval <- prepared$interval$increment
+  at_event <- prepared$at_event$basis
+  risk_at <- function(theta) {
+    exp(drop(prepared$Z %*% theta[-coef]))
+  }
+  # The derivative of the log likelihood in c_j, with c_j at `value` and
+  # the other coefficients at `cc`. Only the rows that c_j enters are
+  # summed: a row whose other coefficients are all zero has an infinite
+  # derivative in c_j and none in them.
+  score <- function(j, value, cc, risk) {
+    cc[j] <- value
+    out <- -sum(certain[, j] * risk)
+    if (any(inside)) {
+      rows <- interval[, j] > 0
+      r <- risk[inside][rows]
+      w <- r * drop(interval[rows, , drop = FALSE] %*% cc)
+      out <- out + sum(interval[rows, j] * r / expm1(w))
+    }
+    if (any(event)) {
+      rows <- at_event[, j] > 0
+      out <- out + sum(at_event[rows, j] /
+                         drop(at_event[rows, , drop = FALSE] %*% cc))
+    }
+    out
+  }
+  # Each coefficient's derivative at zero, the others where they are, over
+  # the exposure under its basis function: free of the time scale.
+  at_zero <- function(theta) {
+    cc <- exp(theta[coef])
+    risk <- risk_at(theta)
+    exposure <- drop(crossprod(certain, risk))
+    if (any(inside)) {
+      exposure <- exposure + drop(crossprod(interval, risk[inside]))
+    }
+    out <- vapply(coef, function(j) score(j, 0, cc, risk), numeric(1)) /
+      exposure
+    # A coefficient nothing is at risk under changes nothing.
+    out[exposure == 0] <- -Inf
+    out
+  }
+  # The null space of the map from the coefficients to what the likelihood
+  # sees of them, in the coefficients `free`. Rows and columns are scaled
+  # to a largest entry of one, and a singular value is zero when it is zero
+  # to working precision.
+  null_space <- function(free) {
+    seen <- rbind(certain, interval, at_event)[, free, drop = FALSE]
+    seen <- seen[rowSums(seen) > 0, , drop = FALSE]
+    seen <- seen / apply(seen, 1L, max)
+    scale <- apply(seen, 2L, max)
+    seen <- sweep(seen, 2L, scale, `/`)
+    decomposition <- svd(seen, nu = 0L, nv = ncol(seen))
+    d <- decomposition$d
+    rank <- sum(d > max(dim(seen)) * .Machine$double.eps * d[1])
+    decomposition$v[, -seq_len(rank), drop = FALSE] / scale
+  }
+  # The directions of `theta` along which the likelihood does not change:
+  # in the logarithm of a coefficient, its step in the null space over its
+  # value.
+  flat_at <- function(theta, zero) {
+    free <- which(!zero)
+    null <- null_space(free)
+    out <- matrix(0, n_par, ncol(null))
+    out[free, ] <- null / exp(theta[free])
+    out
+  }
+  tol <- 1e-6
+  zero <- rep(FALSE, n_base)
+  theta <- par
+  polished <- FALSE
+  for (round in seq_len(2L * n_base + 2L)) {
+    ratio <- at_zero(theta)
+    # A coefficient held at zero is let go when its derivative there is
+    # positive. One coefficient at a time is taken to zero, the one whose
+    # derivative there is most negative, so that no interval is left with no
+    # hazard to fall in.
+    release <- zero & ratio > tol
+    candidates <- which(!zero & ratio < -tol)
+    if (polished && !any(release) && length(candidates) == 0L) {
+      return(list(par = theta, zero = zero, flat = flat_at(theta, zero),
+                  convergence = 0L))
+    }
+    zero[release] <- FALSE
+    if (length(candidates) > 0L) {
+      zero[candidates[ratio[candidates] == min(ratio[candidates])]] <- TRUE
+    }
+    theta[coef][zero] <- -Inf
+    # Each free coefficient to its maximum with the rest held: the
+    # derivative in c_j falls as c_j grows, and the logarithm of a
+    # coefficient far below its maximum is where Newton steps fail.
+    risk <- risk_at(theta)
+    for (j in which(!zero)) {
+      cc <- exp(theta[coef])
+      start <- if (cc[j] > 0) theta[j] else log(mean(cc[cc > 0]))
+      root <- tryCatch(stats::uniroot(
+        function(log_c) score(j, exp(log_c), cc, risk),
+        start + c(-1, 1), extendInt = "downX", tol = 1e-10
+      )$root, error = function(e) NULL)
+      if (!is.null(root)) theta[j] <- root
+    }
+    # Newton steps in the free parameters, across the flat directions.
+    keep <- c(!zero, rep(TRUE, n_par - n_base))
+    flat <- flat_at(theta, zero)[keep, , drop = FALSE]
+    across <- if (ncol(flat) > 0L) {
+      qr.Q(qr(flat), complete = TRUE)[, -seq_len(ncol(flat)), drop = FALSE]
+    } else {
+      diag(sum(keep))
+    }
+    from <- theta
+    at <- function(step) {
+      out <- from
+      out[keep] <- from[keep] + drop(across %*% step)
+      out
+    }
+    objective <- function(step) negloglik(at(step))
+    slope <- function(step) drop(crossprod(across, gradient(at(step))[keep]))
+    newton <- .surv_newton(
+      numeric(ncol(across)), objective,
+      function(step) {
+        list(gradient = slope(step),
+             hessian = crossprod(across,
+                                 hessian(at(step))[keep, keep] %*% across))
+      }
+    )
+    # The Newton steps stall where the curvature in a free coefficient
+    # vanishes, as it does when the coefficient is on its way to zero.
+    # Quasi-Newton steps then go on, and the next round tests every
+    # coefficient again.
+    polished <- !is.null(newton)
+    theta <- at(if (polished) {
+      newton$par
+    } else {
+      stats::optim(numeric(ncol(across)), objective, slope, method = "BFGS",
+                   control = list(maxit = 2000L, reltol = 1e-12))$par
+    })
+  }
+  list(par = theta, zero = zero, flat = flat_at(theta, zero),
+       convergence = 1L)
 }
 
 #' Require a likelihood fit that converged
@@ -473,7 +667,8 @@
     stop("The survival fit for ", .surv_fit_label(arm), " did not converge ",
          "(optimizer code ", as.integer(fit$convergence), ").", call. = FALSE)
   }
-  if (!is.finite(fit$loglik) || any(!is.finite(fit$par))) {
+  # A spline coefficient estimated as zero has the logarithm -Inf.
+  if (!is.finite(fit$loglik) || any(!is.finite(fit$par[!fit$at_bound]))) {
     stop("The survival fit for ", .surv_fit_label(arm), " returned ",
          "non-finite parameter estimates.", call. = FALSE)
   }
@@ -541,8 +736,18 @@
 #' spline. A spline coefficient estimated as zero is a maximum of the
 #' unpenalized likelihood, so the curvature is taken in the others; its rows
 #' are `NA`.
+#'
+#' A direction of the baseline the likelihood does not change along, which
+#' [.surv_settle_bounds()] finds, leaves the matrix singular, and the fit is
+#' refused. Unless `reported` is given: the covariate effects do not move
+#' along such a direction, so their maximum and its curvature, the
+#' information left once the baseline is maximized out, exist without it.
+#' The curvature is then taken across those directions, and only the rows
+#' and columns in `reported` are returned.
+#' @param reported Indices of `c(base, beta)` the caller reports, which must
+#'   not move along a flat direction; the covariate effects do not.
 #' @noRd
-.surv_ml_covariance <- function(fit, arm) {
+.surv_ml_covariance <- function(fit, arm, reported = NULL) {
   free <- !fit$at_bound
   hessian <- if (is.null(fit$hessian)) {
     stats::optimHess(fit$par, fit$negloglik, fit$gradient)
@@ -550,18 +755,40 @@
     fit$hessian(fit$par)
   }
   hessian <- (hessian + t(hessian))[free, free, drop = FALSE] / 2
+  across <- diag(sum(free))
+  flat <- if (!is.null(fit$flat)) fit$flat[free, , drop = FALSE]
+  identified <- is.null(flat) || ncol(flat) == 0L
+  if (!identified && !is.null(reported)) {
+    # The flat directions are in `par`; `to_original` takes them to
+    # `c(base, beta)`, the space `reported` indexes. An entry below a
+    # millionth of its direction's largest is rounding in the null space.
+    moved <- abs(fit$to_original %*% fit$flat)
+    largest <- rep(apply(moved, 2L, max), each = length(reported))
+    if (any(moved[reported, ] > 1e-6 * largest)) {
+      stop("Internal error: a reported parameter moves along a direction ",
+           "the likelihood does not change along.", call. = FALSE)
+    }
+    across <- qr.Q(qr(flat), complete = TRUE)[, -seq_len(ncol(flat)),
+                                              drop = FALSE]
+    hessian <- crossprod(across, hessian %*% across)
+  }
   ev <- tryCatch(eigen(hessian, symmetric = TRUE, only.values = TRUE)$values,
                  error = function(e) NA_real_)
   # Singular to working precision is not positive definite.
-  if (anyNA(ev) || min(ev) <= max(ev) * 1e-12) {
+  if ((!identified && is.null(reported)) || anyNA(ev) ||
+        min(ev) <= max(ev) * 1e-12) {
     stop("The survival fit for ", .surv_fit_label(arm), " has no positive ",
          "definite information matrix, so the optimizer did not stop at a ",
          "maximum or a parameter is not identified.", call. = FALSE)
   }
-  take <- fit$to_original[, free, drop = FALSE]
+  take <- fit$to_original[, free, drop = FALSE] %*% across
   covariance <- take %*% solve(hessian) %*% t(take)
   covariance[!free, ] <- NA_real_
   covariance[, !free] <- NA_real_
+  if (!is.null(reported)) {
+    covariance[-reported, ] <- NA_real_
+    covariance[, -reported] <- NA_real_
+  }
   covariance
 }
 

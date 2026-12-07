@@ -2,36 +2,6 @@
 # likelihood behind them, against flexsurv where flexsurv can fit the data
 # and against the truth where it cannot.
 
-# Weibull times with a covariate, seen through delayed entry and visits every
-# `gap` after entry. An event is exact, or known only to lie between two
-# visits; before the first visit that is left censoring. Follow-up ends at a
-# visit, so an interval never reaches past it.
-sim_coarsened <- function(n, shape = 1.3, slope = 0.3, gap = 0.25,
-                          entry = TRUE, exact = 0.4) {
-  x <- stats::rnorm(n)
-  t0 <- stats::rweibull(n, shape, exp(slope * x))
-  delay <- if (entry) stats::runif(n, 0, 0.6) else numeric(n)
-  end <- delay + gap * sample(2:10, n, replace = TRUE)
-  keep <- t0 > delay
-  x <- x[keep]
-  t0 <- t0[keep]
-  delay <- delay[keep]
-  end <- end[keep]
-  event <- t0 <= end
-  visit_before <- delay + floor((t0 - delay) / gap) * gap
-  seen_exactly <- stats::runif(length(x)) < exact
-  status <- ifelse(!event, 0L,
-                   ifelse(seen_exactly, 1L,
-                          ifelse(visit_before == delay, 2L, 3L)))
-  obs <- data.frame(
-    .time = ifelse(status == 0L, end,
-                   ifelse(status == 1L, t0, visit_before + gap)),
-    .start_time = ifelse(status == 3L, visit_before, 0),
-    .delay_time = delay,
-    .status = status
-  )
-  list(obs = obs, x = x)
-}
 no_covariates <- function(n) matrix(numeric(0), nrow = n, ncol = 0L)
 
 test_that("the likelihood is flexsurv's on the data flexsurv fits", {
@@ -292,8 +262,9 @@ test_that("the origin and unit of a covariate do not change the fit", {
   }
   for (name in names(models)) agree(sim$obs, sim$x, models[[name]], name)
 
-  # Fewer patients over fewer knots leave no events expected under the first
-  # two cubic coefficients, which are estimated as zero.
+  # Fewer patients over fewer knots: the likelihood falls as the first two
+  # cubic coefficients or the last leave zero, and they are estimated as
+  # zero.
   set.seed(2026)
   few <- sim_coarsened(150L)
   knots <- .knots_from_times(few$obs$.time,
@@ -301,7 +272,7 @@ test_that("the origin and unit of a covariate do not change the fit", {
   here <- agree(few$obs, few$x,
                 .surv_model_spline(.build_mspline_basis(knots, 3L)),
                 "mspline at its bound")
-  expect_true(any(here$at_bound))
+  expect_identical(which(here$at_bound), c(1L, 2L, 8L))
   expect_gt(rmst_se(here, cbind(grid)), 0)
 })
 
@@ -369,16 +340,31 @@ test_that("the restricted mean is found however far the horizon", {
   }
   # A spline baseline is a constant hazard past its last knot.
   knots <- .knots_from_times(obs$.time, obs$.time[obs$.status == 1L], 3L)
-  spline <- .surv_ml_fit(obs, cbind(x = x),
-                         .surv_model_spline(.build_mspline_basis(knots, 3L)))
+  spec <- .build_mspline_basis(knots, 3L)
   one <- grid[1, , drop = FALSE]
   last <- knots$boundary[2]
-  to_last <- .surv_ml_standardize(spline, one, last)
-  rate <- exp(spline$model$hazard(last)$logh(spline$base,
-                                             drop(one %*% spline$beta)))
+  span <- 1e6 - last
+  past_last <- function(spline) {
+    rate <- exp(spline$model$hazard(last)$logh(spline$base,
+                                               drop(one %*% spline$beta)))
+    list(rate = rate, to_last = .surv_ml_standardize(spline, one, last),
+         to_horizon = .surv_ml_standardize(spline, one, 1e6)$rmst)
+  }
+  # Unsmoothed, the last coefficient is estimated as zero: no hazard past
+  # the last knot, so the whole span is survived.
+  zero <- past_last(.surv_ml_fit(obs, cbind(x = x), .surv_model_spline(spec)))
+  expect_identical(zero$rate, 0)
+  expect_equal(zero$to_horizon,
+               zero$to_last$rmst + exp(-zero$to_last$cumhaz) * span,
+               tolerance = 1e-6)
+  # Smoothed, every coefficient is positive and so is the rate there.
+  positive <- past_last(.surv_ml_fit(obs, cbind(x = x),
+                                     .surv_model_spline(spec, 1)))
+  expect_gt(positive$rate, 0)
   expect_equal(
-    .surv_ml_standardize(spline, one, 1e6)$rmst,
-    to_last$rmst + exp(-to_last$cumhaz) * -expm1(-rate * (1e6 - last)) / rate,
+    positive$to_horizon,
+    positive$to_last$rmst + exp(-positive$to_last$cumhaz) *
+      -expm1(-positive$rate * span) / positive$rate,
     tolerance = 1e-6
   )
 })
