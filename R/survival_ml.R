@@ -55,6 +55,13 @@
           do.call(cumhaz, c(list(from), pars))
       })
     },
+    # The cumulative hazard from time zero alone, which the shared-shape fit
+    # takes for the many rows that entered at zero.
+    from_zero = function(times) {
+      list(H = function(base, lp) {
+        do.call(cumhaz, c(list(times), natural(base, lp)))
+      })
+    },
     # flexsurvreg() on the nearest data it can fit: a left- or
     # interval-censored time becomes an event at the middle of its interval.
     # Without that fit, the fit with no covariates and no covariate effects.
@@ -586,4 +593,615 @@
                      subdivisions = 500L)$value
   }, numeric(1))
   list(rmst = sum(pieces), cumhaz = -log_surv(horizon))
+}
+
+# One baseline shape for both arms
+#
+# With `aux_by = "none"` the two arms share the baseline shape and the index
+# covariate effects, as the shared-shape model of mlumr() does. The index
+# patients enter the likelihood with their own covariates. A comparator
+# pseudo-patient's likelihood is the mean over the comparator's integration
+# points, each conditioned on surviving to entry at that point's covariates,
+# which is how the Stan programs read delayed entry. The comparator differs
+# from the index arm only in a shift of the linear predictor.
+
+#' The design of a shared-shape fit, centered and scaled
+#'
+#' The first column marks the comparator; the covariates follow. The center
+#' and scale are taken over the index patients and the integration points.
+#' @param X_a The index covariate matrix.
+#' @param X_int The comparator integration points, with the same columns.
+#' @noRd
+.surv_joint_design <- function(X_a, X_int) {
+  X_a <- cbind(comparator = 0, X_a)
+  X_int <- cbind(comparator = 1, X_int)
+  both <- rbind(X_a, X_int)
+  center <- colMeans(both)
+  spread <- vapply(seq_len(ncol(both)), function(j) stats::sd(both[, j]),
+                   numeric(1))
+  spread[!is.finite(spread) | spread == 0] <- 1
+  scaled <- function(X) sweep(sweep(X, 2L, center), 2L, spread, `/`)
+  list(center = center, spread = spread, Za = scaled(X_a), Zm = scaled(X_int))
+}
+
+#' The matrix that takes a shared-shape fit's parameters to `c(base, beta)`
+#' @noRd
+.surv_joint_to_original <- function(model, center, spread) {
+  n_base <- model$n_base
+  n_beta <- length(center)
+  out <- diag(n_base + n_beta)
+  if (!is.null(model$map)) out[seq_len(n_base), seq_len(n_base)] <- model$map
+  columns <- n_base + seq_len(n_beta)
+  out[cbind(columns, columns)] <- 1 / spread
+  out[model$lp_base, columns] <- rep(-center / spread,
+                                     each = length(model$lp_base))
+  out
+}
+
+#' Newton's method from a start near the maximum
+#'
+#' A bootstrap resample's maximum lies near the full data's, where a few
+#' Newton steps find it. Where the curvature is not positive definite the
+#' step is damped toward the gradient, and a step that does not lower the
+#' objective is halved.
+#' @param theta The start.
+#' @param negloglik The objective.
+#' @param gradient_hessian A function returning the objective's `gradient`
+#'   and `hessian` at a point.
+#' @return The minimum's `par` and `value`, or `NULL` if the steps stall.
+#' @noRd
+.surv_newton <- function(theta, negloglik, gradient_hessian, maxit = 50L,
+                         tol = 1e-9) {
+  value <- negloglik(theta)
+  for (iteration in seq_len(maxit)) {
+    at <- gradient_hessian(theta)
+    curvature <- (at$hessian + t(at$hessian)) / 2
+    if (!all(is.finite(at$gradient)) || !all(is.finite(curvature))) {
+      return(NULL)
+    }
+    root <- tryCatch(chol(curvature), error = function(e) NULL)
+    shift <- 0
+    while (is.null(root)) {
+      shift <- max(2 * shift, 1e-3 * max(abs(diag(curvature))), 1e-8)
+      if (shift > 1e8) return(NULL)
+      root <- tryCatch(chol(curvature + diag(shift, nrow(curvature))),
+                       error = function(e) NULL)
+    }
+    step <- -backsolve(root, forwardsolve(t(root), at$gradient))
+    slope <- sum(at$gradient * step)
+    if (shift == 0 && -slope < tol) {
+      return(list(par = theta, value = value, iterations = iteration))
+    }
+    length_of_step <- 1
+    repeat {
+      candidate <- theta + length_of_step * step
+      candidate_value <- negloglik(candidate)
+      if (candidate_value <= value + 1e-4 * length_of_step * slope) break
+      length_of_step <- length_of_step / 2
+      if (length_of_step < 1e-8) return(NULL)
+    }
+    theta <- candidate
+    value <- candidate_value
+  }
+  NULL
+}
+
+#' Maximize a shared-shape likelihood
+#'
+#' From a start of its own, by quasi-Newton steps. From a nearby fit, by
+#' [.surv_newton()]; should that stall, by at most 100 quasi-Newton steps, so
+#' a resample that cannot be fitted soon is reported as not converged.
+#' @noRd
+.surv_joint_optimize <- function(start, negloglik, gradient, gradient_hessian,
+                                 warm, unit) {
+  tryCatch({
+    if (warm) {
+      newton <- .surv_newton(start, negloglik, gradient_hessian)
+      if (!is.null(newton)) return(list(par = newton$par, convergence = 0L))
+    }
+    stats::optim(start, negloglik, gradient, method = "BFGS",
+                 control = list(maxit = if (warm) 100L else 2000L,
+                                reltol = 1e-12, parscale = unit))
+  }, error = function(e) list(par = start, convergence = 99L))
+}
+
+#' The rows of a shared-shape fit, the comparator ones once per point
+#' @noRd
+.surv_joint_rows <- function(obs_a, obs_b, n_int) {
+  columns <- c(".time", ".start_time", ".delay_time", ".status")
+  rbind(obs_a[, columns],
+        obs_b[rep(seq_len(nrow(obs_b)), each = n_int), columns])
+}
+
+#' Fit a parametric baseline shared by both arms by maximum likelihood
+#'
+#' Each comparator pseudo-patient is a block of rows, one per integration
+#' point. A row's log likelihood depends on the parameters only through the
+#' distribution's own parameters with the linear predictor added to its
+#' location, so its derivatives in those few numbers are differenced for all
+#' rows at once, and the chain rule through the weight of each point in its
+#' block gives the rest. The second derivatives are differenced on a central
+#' stencil for the information matrix; the Newton steps from a nearby fit use
+#' a cheaper one.
+#' @param obs_a,obs_b The index rows and the comparator pseudo-patients, as
+#'   [.surv_ml_fit()] takes them.
+#' @param X_a The index covariates.
+#' @param X_int The comparator integration points.
+#' @param model A baseline model from [.surv_model_parametric()].
+#' @param warm A fit of the same model to nearby data, such as the full data
+#'   when `obs_a` and `obs_b` are a resample of it, to start from.
+#' @return As [.surv_ml_fit()] returns, with `beta` led by the comparator's
+#'   shift, and `terms`, the log likelihood of each index patient and each
+#'   comparator pseudo-patient at the optimizer's parameters, and `to_par`,
+#'   which takes `base` and `beta` to those parameters.
+#' @noRd
+.surv_joint_fit_parametric <- function(obs_a, X_a, obs_b, X_int, model,
+                                       warm = NULL) {
+  design <- .surv_joint_design(X_a, X_int)
+  n_a <- nrow(obs_a)
+  n_b <- nrow(obs_b)
+  n_int <- nrow(X_int)
+  n_base <- model$n_base
+  n_beta <- length(design$center)
+  location <- model$lp_base
+  obs <- .surv_joint_rows(obs_a, obs_b, n_int)
+  Z <- rbind(design$Za,
+             design$Zm[rep(seq_len(n_int), times = n_b), , drop = FALSE])
+  n <- nrow(obs)
+  prepared <- .surv_ml_data(obs, matrix(numeric(0), n, 0L), model)
+  event <- prepared$event
+  inside <- prepared$inside
+  certain_to <- obs$.time
+  certain_to[obs$.status == 2L] <- obs$.delay_time[obs$.status == 2L]
+  certain_to[obs$.status == 3L] <- obs$.start_time[obs$.status == 3L]
+  # The cumulative hazard at entry is zero where entry is at zero.
+  later <- obs$.delay_time > 0
+  to_end <- model$from_zero(certain_to)
+  to_entry <- model$from_zero(obs$.delay_time[later])
+  cmp <- n_a + seq_len(n_b * n_int)
+  block <- c(seq_len(n_a), n_a + rep(seq_len(n_b), each = n_int))
+
+  row_ll <- function(base, lp) {
+    H <- to_end$H(base, lp)
+    if (any(later)) H[later] <- H[later] - to_entry$H(base, lp[later])
+    ll <- -H
+    if (any(event)) {
+      ll[event] <- ll[event] + prepared$at_event$logh(base, lp[event])
+    }
+    if (any(inside)) {
+      w <- prepared$interval$H(base, lp[inside])
+      ll[inside] <- ll[inside] +
+        ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
+    }
+    ll
+  }
+  # Each comparator block's log mean, shifted by its largest term, and the
+  # weight of each row in its block (one for an index row).
+  combine <- function(ll) {
+    L <- matrix(ll[cmp], nrow = n_int)
+    top <- L[cbind(max.col(t(L), ties.method = "first"), seq_len(n_b))]
+    top[!is.finite(top)] <- 0
+    E <- exp(L - rep(top, each = n_int))
+    total <- colSums(E)
+    list(index = ll[seq_len(n_a)], comparator = top + log(total / n_int),
+         w = c(rep(1, n_a), as.vector(E / rep(total, each = n_int))))
+  }
+  split_par <- function(theta) {
+    list(base = theta[seq_len(n_base)],
+         lp = drop(Z %*% theta[n_base + seq_len(n_beta)]))
+  }
+  terms <- function(theta) {
+    s <- split_par(theta)
+    combine(row_ll(s$base, s$lp))[c("index", "comparator")]
+  }
+  undefined <- .Machine$double.xmax^0.5
+  negloglik <- function(theta) {
+    parts <- terms(theta)
+    total <- sum(parts$index) + sum(parts$comparator)
+    if (is.finite(total)) -total else undefined
+  }
+  # Each row's first and second derivatives in its own parameters.
+  row_derivatives <- function(theta, second, central = TRUE) {
+    s <- split_par(theta)
+    shifted <- function(k, by, l = NULL, by_l = 0) {
+      base <- s$base
+      lp <- s$lp
+      for (j in list(c(k, by), c(l, by_l))) {
+        if (length(j) < 2L) next
+        if (j[1] == location) lp <- lp + j[2] else base[j[1]] <- base[j[1]] + j[2]
+      }
+      row_ll(base, lp)
+    }
+    f0 <- row_ll(s$base, s$lp)
+    h <- if (second) 1e-4 else 1e-5
+    plus <- lapply(seq_len(n_base), shifted, by = h)
+    minus <- lapply(seq_len(n_base), shifted, by = -h)
+    D <- matrix(0, n, n_base)
+    for (k in seq_len(n_base)) D[, k] <- (plus[[k]] - minus[[k]]) / (2 * h)
+    if (!second) return(list(f0 = f0, D = D))
+    D2 <- array(0, c(n, n_base, n_base))
+    for (k in seq_len(n_base)) {
+      D2[, k, k] <- (plus[[k]] - 2 * f0 + minus[[k]]) / h^2
+    }
+    for (k in seq_len(n_base - 1L)) {
+      for (l in (k + 1L):n_base) {
+        D2[, k, l] <- D2[, l, k] <- if (central) {
+          (shifted(k, h, l, h) - shifted(k, h, l, -h) -
+             shifted(k, -h, l, h) + shifted(k, -h, l, -h)) / (4 * h^2)
+        } else {
+          (shifted(k, h, l, h) - plus[[k]] - plus[[l]] + f0) / h^2
+        }
+      }
+    }
+    list(f0 = f0, D = D, D2 = D2)
+  }
+  # A row whose weight is zero adds nothing, even where its derivative is
+  # not finite.
+  gradient_from <- function(rows, w) {
+    D <- rows$D
+    D[w == 0, ] <- 0
+    -unname(c(colSums(w * D), drop(crossprod(Z, w * D[, location]))))
+  }
+  gradient <- function(theta) {
+    rows <- row_derivatives(theta, FALSE)
+    out <- gradient_from(rows, combine(rows$f0)$w)
+    if (all(is.finite(out))) out else numeric(length(out))
+  }
+  # The weighted curvature of each row, plus the spread of the row
+  # gradients within each block.
+  hessian_from <- function(rows) {
+    w <- combine(rows$f0)$w
+    keep <- w > 0
+    w <- w[keep]
+    D <- rows$D[keep, , drop = FALSE]
+    D2 <- rows$D2[keep, , , drop = FALSE]
+    Zk <- Z[keep, , drop = FALSE]
+    h_bb <- apply(D2, c(2L, 3L), function(v) sum(w * v))
+    h_bt <- t(vapply(seq_len(n_base), function(k) {
+      drop(crossprod(Zk, w * D2[, k, location]))
+    }, numeric(n_beta)))
+    h_bt <- matrix(h_bt, n_base, n_beta)
+    h_tt <- crossprod(Zk, w * D2[, location, location] * Zk)
+    G <- cbind(D, D[, location] * Zk)
+    WG <- w * G
+    out <- rbind(cbind(h_bb, h_bt), cbind(t(h_bt), h_tt)) +
+      crossprod(G, WG) - crossprod(rowsum(WG, block[keep]))
+    -unname(out)
+  }
+  hessian <- function(theta) hessian_from(row_derivatives(theta, TRUE))
+  gradient_hessian <- function(theta) {
+    rows <- row_derivatives(theta, TRUE, central = FALSE)
+    list(gradient = gradient_from(rows, combine(rows$f0)$w),
+         hessian = hessian_from(rows))
+  }
+  to_par <- function(base, beta) {
+    base[location] <- base[location] + sum(design$center * beta)
+    c(base, beta * design$spread)
+  }
+
+  start <- if (is.null(warm)) {
+    model$init(.surv_joint_rows(obs_a, obs_b, 1L),
+               rbind(design$Za, matrix(colMeans(design$Zm), n_b, n_beta,
+                                       byrow = TRUE)))
+  } else {
+    to_par(warm$base, warm$beta)
+  }
+  opt <- .surv_joint_optimize(start, negloglik, gradient, gradient_hessian,
+                              warm = !is.null(warm),
+                              unit = rep(1, n_base + n_beta))
+  par <- opt$par
+  beta <- par[n_base + seq_len(n_beta)] / design$spread
+  base <- par[seq_len(n_base)]
+  base[location] <- base[location] - sum(design$center * beta)
+  at_par <- terms(par)
+  list(base = base, beta = beta, par = par,
+       loglik = sum(at_par$index) + sum(at_par$comparator),
+       penalty = 0, convergence = opt$convergence,
+       at_bound = rep(FALSE, n_base + n_beta),
+       negloglik = negloglik, gradient = gradient, hessian = hessian,
+       terms = terms, to_par = to_par,
+       to_original = .surv_joint_to_original(model, design$center,
+                                             design$spread),
+       time_scale = max(c(obs_a$.time, obs_b$.time)), model = model)
+}
+
+#' Fit a spline baseline shared by both arms by maximum likelihood
+#'
+#' The hazard is proportional, so a comparator pseudo-patient's cumulative
+#' hazards and hazard are its baseline ones times `exp(lp)` at each
+#' integration point: the baseline is evaluated once per pseudo-patient, and
+#' the log likelihood at every point follows from it. The gradient and the
+#' information are exact.
+#' @inheritParams .surv_joint_fit_parametric
+#' @param model A baseline model from [.surv_model_spline()], smoothed or of
+#'   one coefficient.
+#' @noRd
+.surv_joint_fit_spline <- function(obs_a, X_a, obs_b, X_int, model,
+                                   warm = NULL) {
+  n_base <- model$n_base
+  smoothed <- !is.null(model$smoothing_sd)
+  if (!smoothed && n_base > 1L) {
+    stop("A shared spline baseline is fitted with its smoothing.",
+         call. = FALSE)
+  }
+  design <- .surv_joint_design(X_a, X_int)
+  Za <- design$Za
+  Zm <- design$Zm
+  n_beta <- ncol(Za)
+  n_a <- nrow(obs_a)
+  n_b <- nrow(obs_b)
+  n_int <- nrow(Zm)
+  none <- function(rows) matrix(numeric(0), rows, 0L)
+  pa <- .surv_ml_data(obs_a, none(n_a), model)
+  pb <- .surv_ml_data(obs_b, none(n_b), model)
+  steps <- function(theta) {
+    if (smoothed) c(0, theta[2:n_base]) else numeric(n_base)
+  }
+  penalty <- function(theta) sum(steps(theta)^2) / 2
+  to_base <- function(theta) {
+    model$offset + drop(model$map %*% theta[seq_len(n_base)])
+  }
+  log1mexp <- function(w) ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
+  shares_of <- function(rows, weight) {
+    weighted <- rows * rep(weight, each = nrow(rows))
+    weighted / rowSums(weighted)
+  }
+
+  # What the value and its derivatives share at one point, kept for the
+  # next call at the same point.
+  last <- new.env()
+  state <- function(theta) {
+    if (!identical(theta, last$theta)) {
+      last$theta <- theta
+      last$value <- state_at(theta)
+    }
+    last$value
+  }
+  state_at <- function(theta) {
+    base <- to_base(theta)
+    e <- exp(base)
+    coef <- theta[n_base + seq_len(n_beta)]
+    lp_a <- drop(Za %*% coef)
+    lp_m <- drop(Zm %*% coef)
+    r <- exp(lp_m)
+    H_a <- exp(lp_a) * drop(pa$certain$increment %*% e)
+    ll_a <- -H_a
+    if (any(pa$event)) {
+      ll_a[pa$event] <- ll_a[pa$event] +
+        pa$at_event$logh(base, lp_a[pa$event])
+    }
+    H_ia <- NULL
+    if (any(pa$inside)) {
+      H_ia <- exp(lp_a[pa$inside]) * drop(pa$interval$increment %*% e)
+      ll_a[pa$inside] <- ll_a[pa$inside] + log1mexp(H_ia)
+    }
+    # The comparator: a pseudo-patient's baseline quantities, then its log
+    # likelihood at every point.
+    A <- drop(pb$certain$increment %*% e)
+    LL <- -outer(A, r)
+    if (any(pb$event)) {
+      LL[pb$event, ] <- LL[pb$event, ] +
+        outer(pb$at_event$logh(base, 0), lp_m, `+`)
+    }
+    BR <- NULL
+    if (any(pb$inside)) {
+      BR <- outer(drop(pb$interval$increment %*% e), r)
+      LL[pb$inside, ] <- LL[pb$inside, ] + log1mexp(BR)
+    }
+    top <- LL[cbind(seq_len(n_b), max.col(LL, ties.method = "first"))]
+    top[!is.finite(top)] <- 0
+    E <- exp(LL - top)
+    total <- rowSums(E)
+    list(base = base, e = e, lp_a = lp_a, H_a = H_a, H_ia = H_ia, r = r,
+         A = A, BR = BR, W = E / total, ll_a = ll_a,
+         ll_b = top + log(total / n_int))
+  }
+  terms <- function(theta) {
+    s <- state(theta)
+    list(index = s$ll_a, comparator = s$ll_b)
+  }
+  undefined <- .Machine$double.xmax^0.5
+  negloglik <- function(theta) {
+    s <- state(theta)
+    total <- sum(s$ll_a) + sum(s$ll_b) - penalty(theta)
+    if (is.finite(total)) -total else undefined
+  }
+  # Comparator pseudo-patient j at point m: the derivative of its log
+  # likelihood in the log coefficients is ev s_j - r_m a_j + in g_jm c_j and
+  # in the linear predictor ev - A_j r_m + in g_jm, where s and c are the
+  # shares of the hazard and of the interval's cumulative hazard, a the
+  # coefficients' parts of A, and g the interval weight.
+  derivatives <- function(theta, second = FALSE) {
+    st <- state(theta)
+    e <- st$e
+    weight <- exp(st$base - max(st$base))
+    # The index rows, as .surv_ml_fit() has them.
+    d_base <- -e * drop(crossprod(pa$certain$increment, exp(st$lp_a)))
+    d_lp_a <- pa$event - st$H_a
+    if (any(pa$inside)) {
+      g_a <- .surv_interval_weight(st$H_ia)
+      d_base <- d_base + colSums(g_a * shares_of(pa$interval$increment, weight))
+      d_lp_a[pa$inside] <- d_lp_a[pa$inside] + g_a
+    }
+    if (any(pa$event)) {
+      d_base <- d_base + colSums(shares_of(pa$at_event$basis, weight))
+    }
+    # The comparator, through the weight of each point.
+    W <- st$W
+    r <- st$r
+    R1 <- drop(W %*% r)
+    S <- -outer(st$A, r)
+    S[pb$event, ] <- S[pb$event, ] + 1
+    a <- pb$certain$increment * rep(e, each = n_b)
+    d_base <- d_base - colSums(R1 * a)
+    if (any(pb$event)) {
+      d_base <- d_base + colSums(shares_of(pb$at_event$basis, weight))
+    }
+    if (any(pb$inside)) {
+      W_in <- W[pb$inside, , drop = FALSE]
+      G <- .surv_interval_weight(st$BR)
+      G[W_in == 0] <- 0
+      S[pb$inside, ] <- S[pb$inside, ] + G
+      G1 <- rowSums(W_in * G)
+      C <- shares_of(pb$interval$increment, weight)
+      d_base <- d_base + colSums(G1 * C)
+    }
+    S[W == 0] <- 0
+    WS <- W * S
+    d_lp <- drop(crossprod(Za, d_lp_a)) + drop(crossprod(Zm, colSums(WS)))
+    grad <- -unname(c(drop(crossprod(model$map, d_base)) - steps(theta), d_lp))
+    if (!second) {
+      return(if (all(is.finite(grad))) grad else numeric(length(grad)))
+    }
+
+    # The index rows' curvature, as .surv_ml_fit() has it.
+    at_risk <- pa$certain$increment * rep(e, each = n_a) * exp(st$lp_a)
+    h_bb <- -diag(colSums(at_risk), n_base)
+    h_bl <- crossprod(-at_risk, Za)
+    h_ll <- -st$H_a
+    if (any(pa$event)) {
+      s <- shares_of(pa$at_event$basis, weight)
+      h_bb <- h_bb + diag(colSums(s), n_base) - crossprod(s)
+    }
+    if (any(pa$inside)) {
+      s <- shares_of(pa$interval$increment, weight)
+      w <- st$H_ia
+      g <- .surv_interval_weight(w)
+      curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
+      curve[g == 0] <- 0
+      h_bb <- h_bb + diag(colSums(g * s), n_base) +
+        crossprod(s, (curve - g) * s)
+      h_bl <- h_bl + crossprod(curve * s, Za[pa$inside, , drop = FALSE])
+      h_ll[pa$inside] <- h_ll[pa$inside] + curve
+    }
+    h_tt <- crossprod(Za, h_ll * Za)
+    # The comparator's weighted curvature at each point ...
+    h_bb <- h_bb - diag(colSums(R1 * a), n_base)
+    Wr <- W * rep(r, each = n_b)
+    h_bl <- h_bl - crossprod(a, Wr %*% Zm)
+    L <- -W * outer(st$A, r)
+    if (any(pb$event)) {
+      s <- shares_of(pb$at_event$basis, weight)
+      h_bb <- h_bb + diag(colSums(s), n_base) - crossprod(s)
+    }
+    # ... plus the spread of its gradients over the points.
+    h_bb <- h_bb + crossprod(a, (drop(W %*% r^2) - R1^2) * a)
+    h_bl <- h_bl - crossprod(a, ((Wr - W * R1) * S) %*% Zm)
+    if (any(pb$inside)) {
+      BR <- st$BR
+      curve <- ifelse(BR < 1e-4, -BR / 2 + BR^2 / 6, G * (1 - G - BR))
+      curve[G == 0] <- 0
+      C1 <- rowSums(W_in * curve)
+      h_bb <- h_bb + diag(colSums(G1 * C), n_base) + crossprod(C, (C1 - G1) * C)
+      h_bl <- h_bl + crossprod(C, (W_in * curve) %*% Zm)
+      L[pb$inside, ] <- L[pb$inside, ] + W_in * curve
+      a_in <- a[pb$inside, , drop = FALSE]
+      v_rg <- rowSums(W_in * G * rep(r, each = nrow(W_in))) -
+        R1[pb$inside] * G1
+      v_gg <- rowSums(W_in * G^2) - G1^2
+      h_bb <- h_bb - crossprod(a_in, v_rg * C) - crossprod(C, v_rg * a_in) +
+        crossprod(C, v_gg * C)
+      h_bl <- h_bl + crossprod(
+        C, (W_in * (G - G1) * S[pb$inside, , drop = FALSE]) %*% Zm
+      )
+    }
+    h_tt <- h_tt + crossprod(Zm, colSums(L) * Zm) +
+      crossprod(Zm, colSums(W * S^2) * Zm) - crossprod(WS %*% Zm)
+    h_oo <- crossprod(model$map, h_bb %*% model$map) -
+      diag(steps(rep(1, n_base)), n_base)
+    h_ot <- crossprod(model$map, h_bl)
+    -unname(rbind(cbind(h_oo, h_ot), cbind(t(h_ot), h_tt)))
+  }
+  gradient <- function(theta) derivatives(theta)
+  hessian <- function(theta) derivatives(theta, second = TRUE)
+  gradient_hessian <- function(theta) {
+    list(gradient = gradient(theta), hessian = hessian(theta))
+  }
+  to_par <- function(base, beta) {
+    shifted <- base + sum(design$center * beta) - model$offset
+    c(solve(model$map, shifted), beta * design$spread)
+  }
+
+  start <- if (is.null(warm)) {
+    # A constant hazard at the crude event rate of the two arms together.
+    rate <- max(sum(obs_a$.status >= 1L) + sum(obs_b$.status >= 1L), 0.5) /
+      sum(c(obs_a$.time - obs_a$.delay_time, obs_b$.time - obs_b$.delay_time))
+    at_middle <- drop(.eval_basis(model$spec, mean(model$spec$boundary)) %*%
+                        exp(model$offset))
+    c(log(rate / at_middle), numeric(n_base - 1L + n_beta))
+  } else {
+    to_par(warm$base, warm$beta)
+  }
+  unit <- rep(1, n_base + n_beta)
+  if (smoothed) unit[2:n_base] <- 1 / max(model$smoothing_sd, 1)
+  opt <- .surv_joint_optimize(start, negloglik, gradient, gradient_hessian,
+                              warm = !is.null(warm), unit = unit)
+  par <- opt$par
+  beta <- par[n_base + seq_len(n_beta)] / design$spread
+  base <- to_base(par) - sum(design$center * beta)
+  at_par <- terms(par)
+  list(base = base, beta = beta, par = par,
+       loglik = sum(at_par$index) + sum(at_par$comparator),
+       penalty = penalty(par), convergence = opt$convergence,
+       at_bound = rep(FALSE, n_base + n_beta),
+       negloglik = negloglik, gradient = gradient, hessian = hessian,
+       terms = terms, to_par = to_par,
+       to_original = .surv_joint_to_original(model, design$center,
+                                             design$spread),
+       time_scale = max(c(obs_a$.time, obs_b$.time)), model = model)
+}
+
+#' Choose the smoothing of a spline baseline shared by both arms
+#'
+#' As [.surv_smoothing_sd()] chooses it for one arm, over the shared-shape
+#' likelihood. From a nearby fit, each fit starts from the fit already made
+#' at the nearest smoothing, or from `warm`.
+#' @inheritParams .surv_joint_fit_parametric
+#' @param spec A basis from [.build_mspline_basis()].
+#' @return The standard deviation, or `NULL` for a basis of one coefficient.
+#' @noRd
+.surv_joint_smoothing_sd <- function(obs_a, X_a, obs_b, X_int, spec,
+                                     warm = NULL) {
+  if (spec$n_scoef < 2L) return(NULL)
+  no_fit <- -.Machine$double.xmax^0.5
+  # The fits made so far, to start the next from.
+  made <- new.env()
+  made$fits <- list()
+  log_posterior <- function(log_sd) {
+    nearest <- warm
+    if (!is.null(warm)) {
+      candidates <- c(made$fits, list(warm))
+      at <- vapply(candidates, function(f) log(f$model$smoothing_sd),
+                   numeric(1))
+      nearest <- candidates[[which.min(abs(at - log_sd))]]
+    }
+    fit <- .surv_joint_fit_spline(obs_a, X_a, obs_b, X_int,
+                                  .surv_model_spline(spec, exp(log_sd)),
+                                  warm = nearest)
+    if (!identical(as.integer(fit$convergence), 0L) ||
+          !is.finite(fit$loglik)) {
+      return(no_fit)
+    }
+    made$fits[[length(made$fits) + 1L]] <- fit
+    information <- fit$hessian(fit$par)
+    root <- tryCatch(chol((information + t(information)) / 2),
+                     error = function(e) NULL)
+    if (is.null(root)) return(no_fit)
+    fit$loglik - fit$penalty - sum(log(diag(root))) - exp(2 * log_sd) / 2
+  }
+  grid <- log(10^seq(-2, 1, by = 0.5))
+  on_grid <- vapply(grid, log_posterior, numeric(1))
+  best <- which.max(on_grid)
+  if (on_grid[best] <= no_fit) {
+    stop("The smoothed spline baseline shared by both arms could not be ",
+         "fitted at any smoothing standard deviation: the likelihood has no ",
+         "maximum, or a covariate is constant or repeats another.",
+         call. = FALSE)
+  }
+  refined <- stats::optimize(
+    log_posterior,
+    interval = grid[c(max(best - 1L, 1L), min(best + 1L, length(grid)))],
+    maximum = TRUE, tol = 0.01
+  )
+  exp(if (refined$objective >= on_grid[best]) refined$maximum else grid[best])
 }

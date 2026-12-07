@@ -373,6 +373,222 @@ test_that("the restricted mean of a flexsurv fit holds at any horizon", {
   }
 })
 
+# Two arms that share a baseline shape: index patients with a covariate, and
+# comparator pseudo-patients whose covariate is known only through its
+# integration points. Delayed entry and left and interval censoring in both.
+sim_shared <- function(n_a = 80L, n_b = 60L, n_int = 8L, ...) {
+  a <- sim_coarsened(n_a, ...)
+  b <- sim_coarsened(n_b, ...)
+  list(obs_a = a$obs, X_a = cbind(x = a$x), obs_b = b$obs,
+       X_int = cbind(x = stats::qnorm(stats::ppoints(n_int), 0.3)))
+}
+
+test_that("the shared-shape likelihood averages over the comparator covariates", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  s <- sim_shared()
+  # Every kind of observation, each after a late entry, in both arms.
+  for (obs in list(s$obs_a, s$obs_b)) {
+    expect_setequal(obs$.status[obs$.delay_time > 0], 0:3)
+  }
+  # Each patient's likelihood, conditioned on surviving to entry, from the
+  # survival function and the density alone.
+  one <- function(o, surv, dens) {
+    entry <- surv(o$.delay_time)
+    switch(o$.status + 1L,
+           surv(o$.time), dens(o$.time), entry - surv(o$.time),
+           surv(o$.start_time) - surv(o$.time)) / entry
+  }
+  direct <- function(fit, surv_at, dens_at) {
+    lp <- function(X) drop(X %*% fit$beta)
+    index <- vapply(seq_len(nrow(s$obs_a)), function(i) {
+      at <- lp(cbind(0, s$X_a))[i]
+      log(one(s$obs_a[i, ], surv_at(at), dens_at(at)))
+    }, numeric(1))
+    points <- lp(cbind(1, s$X_int))
+    comparator <- vapply(seq_len(nrow(s$obs_b)), function(j) {
+      log(mean(vapply(points, function(at) {
+        one(s$obs_b[j, ], surv_at(at), dens_at(at))
+      }, numeric(1))))
+    }, numeric(1))
+    list(index = index, comparator = comparator)
+  }
+  for (dist in c("weibull", "gengamma")) {
+    fit <- .surv_joint_fit_parametric(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                                      .surv_model_parametric(dist))
+    expect_identical(fit$convergence, 0L)
+    def <- flexsurv::flexsurv.dists[[dist]]
+    pars <- function(at) {
+      lapply(seq_along(def$pars), function(j) {
+        def$inv.transforms[[j]](fit$base[j] +
+                                  if (def$pars[j] == def$location) at else 0)
+      })
+    }
+    # flexsurv takes the Weibull functions from stats.
+    p_fun <- get(paste0("p", dist), envir = asNamespace("flexsurv"))
+    d_fun <- get(paste0("d", dist), envir = asNamespace("flexsurv"))
+    want <- direct(
+      fit,
+      function(at) {
+        function(t) do.call(p_fun, c(list(t), pars(at), lower.tail = FALSE))
+      },
+      function(at) {
+        function(t) do.call(d_fun, c(list(t), pars(at)))
+      }
+    )
+    got <- fit$terms(fit$par)
+    expect_equal(got$index, want$index, tolerance = 1e-8)
+    expect_equal(got$comparator, want$comparator, tolerance = 1e-8)
+    expect_equal(fit$loglik, sum(want$index) + sum(want$comparator),
+                 tolerance = 1e-10)
+  }
+  # A spline baseline, from the M-spline basis and its integral.
+  times <- c(s$obs_a$.time, s$obs_b$.time)
+  knots <- .knots_from_times(times, times, 3L)
+  spec <- .build_mspline_basis(knots, 3L)
+  fit <- .surv_joint_fit_spline(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                                .surv_model_spline(spec, 1))
+  expect_identical(fit$convergence, 0L)
+  basis <- function(t, integral) {
+    drop(splines2::mSpline(t, knots = knots$internal, degree = 3L,
+                           Boundary.knots = knots$boundary,
+                           intercept = TRUE, integral = integral))
+  }
+  coef <- exp(fit$base)
+  cumulative <- function(at, t) exp(at) * sum(coef * basis(t, TRUE))
+  want <- direct(
+    fit,
+    function(at) {
+      function(t) if (t <= 0) 1 else exp(-cumulative(at, t))
+    },
+    function(at) {
+      function(t) exp(at) * sum(coef * basis(t, FALSE)) * exp(-cumulative(at, t))
+    }
+  )
+  got <- fit$terms(fit$par)
+  expect_equal(got$index, want$index, tolerance = 1e-8)
+  expect_equal(got$comparator, want$comparator, tolerance = 1e-8)
+})
+
+test_that("with no covariates the shared-shape fit is a pooled fit with a treatment term", {
+  skip_if_not_installed("flexsurv")
+  set.seed(2026)
+  s <- sim_shared(entry = FALSE, exact = 1)
+  none <- function(n) matrix(numeric(0), n, 0L)
+  stacked <- rbind(s$obs_a, s$obs_b)
+  stacked$comparator <- rep(0:1, c(nrow(s$obs_a), nrow(s$obs_b)))
+  fit <- .surv_joint_fit_parametric(s$obs_a, none(nrow(s$obs_a)), s$obs_b,
+                                    none(4L), .surv_model_parametric("weibull"))
+  reference <- flexsurv::flexsurvreg(
+    survival::Surv(.time, .status) ~ comparator, data = stacked,
+    dist = "weibull"
+  )
+  expect_equal(fit$loglik, reference$loglik, tolerance = 1e-8)
+  expect_equal(c(fit$base, fit$beta), unname(reference$res.t[, "est"]),
+               tolerance = 1e-4)
+  # The spline fit is the one-arm fit of the stacked data with the
+  # comparator as a covariate.
+  times <- stacked$.time
+  spec <- .build_mspline_basis(.knots_from_times(times, times, 3L), 3L)
+  model <- .surv_model_spline(spec, 0.5)
+  shared <- .surv_joint_fit_spline(s$obs_a, none(nrow(s$obs_a)), s$obs_b,
+                                   none(4L), model)
+  pooled <- .surv_ml_fit(stacked, cbind(comparator = stacked$comparator), model)
+  expect_equal(shared$loglik, pooled$loglik, tolerance = 1e-8)
+  expect_equal(shared$penalty, pooled$penalty, tolerance = 1e-6)
+  expect_equal(c(shared$base, shared$beta), c(pooled$base, pooled$beta),
+               tolerance = 1e-5)
+})
+
+test_that("the shared-shape gradient and information are the derivatives", {
+  set.seed(2026)
+  s <- sim_shared()
+  # One integration point far out, where its hazard overflows and its
+  # weight is zero.
+  s$X_int <- rbind(s$X_int, x = 40)
+  times <- c(s$obs_a$.time, s$obs_b$.time)
+  spec <- .build_mspline_basis(.knots_from_times(times, times, 3L), 3L)
+  fits <- list(
+    .surv_joint_fit_parametric(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                               .surv_model_parametric("weibull")),
+    .surv_joint_fit_spline(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                           .surv_model_spline(spec, 0.5))
+  )
+  for (fit in fits) {
+    expect_identical(fit$convergence, 0L)
+    # Away from the maximum, where the gradient is not zero.
+    at <- unname(fit$par) + 0.05
+    h <- 1e-5
+    moved <- function(f, j) {
+      step <- replace(numeric(length(at)), j, h)
+      (f(at + step) - f(at - step)) / (2 * h)
+    }
+    numeric_gradient <- vapply(seq_along(at), moved, numeric(1),
+                               f = fit$negloglik)
+    expect_true(all(is.finite(fit$gradient(at))))
+    expect_equal(fit$gradient(at), numeric_gradient, tolerance = 1e-5)
+    numeric_hessian <- vapply(seq_along(at), moved, numeric(length(at)),
+                              f = fit$gradient)
+    expect_equal(fit$hessian(at), numeric_hessian, tolerance = 1e-5)
+  }
+})
+
+test_that("a fit from a nearby one reaches the maximum of a fit from its own start", {
+  set.seed(2026)
+  s <- sim_shared()
+  times <- c(s$obs_a$.time, s$obs_b$.time)
+  spec <- .build_mspline_basis(.knots_from_times(times, times, 3L), 3L)
+  full <- list(
+    parametric = .surv_joint_fit_parametric(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                                            .surv_model_parametric("weibull")),
+    spline = .surv_joint_fit_spline(s$obs_a, s$X_a, s$obs_b, s$X_int,
+                                    .surv_model_spline(spec, 0.5))
+  )
+  a <- sample(nrow(s$obs_a), replace = TRUE)
+  b <- sample(nrow(s$obs_b), replace = TRUE)
+  refit <- function(fit, warm) {
+    fitter <- if (is.null(fit$model$map)) {
+      .surv_joint_fit_parametric
+    } else {
+      .surv_joint_fit_spline
+    }
+    fitter(s$obs_a[a, ], s$X_a[a, , drop = FALSE], s$obs_b[b, ], s$X_int,
+           fit$model, warm = warm)
+  }
+  for (fit in full) {
+    near <- refit(fit, fit)
+    own <- refit(fit, NULL)
+    expect_identical(near$convergence, 0L)
+    expect_equal(near$loglik, own$loglik, tolerance = 1e-9)
+    expect_equal(c(near$base, near$beta), c(own$base, own$beta),
+                 tolerance = 1e-4)
+  }
+  # The smoothing chosen from the full fit is the one chosen afresh.
+  expect_equal(
+    .surv_joint_smoothing_sd(s$obs_a[a, ], s$X_a[a, , drop = FALSE],
+                             s$obs_b[b, ], s$X_int, spec,
+                             warm = full$spline),
+    .surv_joint_smoothing_sd(s$obs_a[a, ], s$X_a[a, , drop = FALSE],
+                             s$obs_b[b, ], s$X_int, spec),
+    tolerance = 0.02
+  )
+  # Newton's steps are damped where the curvature is not positive definite.
+  objective <- function(p) p[1]^4 - p[1]^2 + p[2]^2
+  newton <- .surv_newton(c(0.1, 1), objective, function(p) {
+    list(gradient = c(4 * p[1]^3 - 2 * p[1], 2 * p[2]),
+         hessian = diag(c(12 * p[1]^2 - 2, 2)))
+  })
+  expect_equal(abs(newton$par), c(sqrt(0.5), 0), tolerance = 1e-4)
+  # Where they stall, at most 100 quasi-Newton steps follow, and a maximum
+  # not reached in them is reported as not converged.
+  unbounded <- .surv_joint_optimize(
+    0, function(p) -p, function(p) -1,
+    function(p) list(gradient = NaN, hessian = matrix(0)),
+    warm = TRUE, unit = 1
+  )
+  expect_false(identical(unbounded$convergence, 0L))
+})
+
 test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
