@@ -1271,6 +1271,12 @@ marginal_effects <- function(object,
   params <- .conditional_parameters(object, object$data$covariates)
   sds <- .smd_outcome_sd(params, x, w, object$link %||% "identity",
                          list(index = sigma, comparator = sigma))
+  # Under the log link the SDs are in units of exp(log_scale); `md` is brought
+  # to the same units by two half factors, so neither product overflows.
+  if (!is.null(sds$log_scale)) {
+    half <- exp(-sds$log_scale / 2)
+    md <- md * half * half
+  }
   # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring; each `sds`
   # term already carries its 1 / sqrt(2).
   md / .smd_hypot(sds$index, sds$comparator)
@@ -1306,11 +1312,31 @@ marginal_effects <- function(object,
 #' @return List of SD draws divided by `sqrt(2)`, `index` and `comparator`.
 #'   Pooling the two as `sqrt(a^2 + b^2)` then gives the pooled SD, and the
 #'   undivided SD of one treatment, which can overflow when the pooled SD
-#'   does not, is never formed.
+#'   does not, is never formed. Under the log link the SDs are in units of
+#'   `exp(log_scale)`, and the list also holds the per draw `log_scale`.
 #' @noRd
 .smd_outcome_sd <- function(params, x, w, link, sigma) {
   w <- w / sum(w)
-  inv <- if (identical(link, "log")) exp else identity
+  inv <- identity
+  log_scale <- NULL
+  if (identical(link, "log")) {
+    # A conditional mean exp(eta) can overflow while the marginal mean and the
+    # pooled SD are representable. In a draw where one does, every mean and
+    # sigma is divided by exp(c), c the largest of the linear predictors and
+    # log(sigma), so each scaled term is at most 1; sigma is scaled by two
+    # half factors. Every other draw keeps c = 0 and its exact values, since
+    # dividing by exp(c) there would only move a sigma far below the largest
+    # mean into the subnormal range.
+    log_scale <- pmax(log(sigma$index), log(sigma$comparator))
+    for (i in seq_len(nrow(x))) {
+      eta <- .conditional_eta(params, x[i, , drop = FALSE])
+      log_scale <- pmax(log_scale, eta$index, eta$comparator)
+    }
+    log_scale[log_scale <= log(.Machine$double.xmax)] <- 0
+    half <- exp(-log_scale / 2)
+    sigma <- lapply(sigma, function(s) s * half * half)
+    inv <- function(eta) exp(eta - log_scale)
+  }
   means <- function(i) {
     lapply(.conditional_eta(params, x[i, , drop = FALSE]), inv)
   }
@@ -1338,7 +1364,8 @@ marginal_effects <- function(object,
   }
   list(index = .smd_hypot(sigma$index, 2 * r$index, halve = TRUE),
        comparator = .smd_hypot(sigma$comparator, 2 * r$comparator,
-                               halve = TRUE))
+                               halve = TRUE),
+       log_scale = log_scale)
 }
 
 

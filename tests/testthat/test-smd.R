@@ -403,6 +403,78 @@ test_that("the SMD survives SDs and means near the largest double", {
                sqrt(2) / (sqrt(3) / 4 * 3), tolerance = 1e-12)
 })
 
+# Under the log link a conditional mean can overflow while the marginal mean
+# and the pooled SD are representable. Equally weighted rows put the index
+# linear predictors at 710 and 0 and the comparator ones at 709 and -1, with
+# sigma = 1, so exp(710) overflows. The oracle is written in units of
+# exp(709), where every term is an ordinary double.
+test_that("a log-link SMD survives a conditional mean that overflows", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- smd_mock_fit("log", "relaxed", n_draws = 1L)
+  fit$draws$mu_index <- 355
+  fit$draws$mu_comparator <- 354
+  fit$draws[["beta_index[1]"]] <- fit$draws[["beta_comparator[1]"]] <- 355
+  fit$draws[["beta_index[2]"]] <- fit$draws[["beta_comparator[2]"]] <- 0
+  fit$draws$sigma <- 1
+  m_i <- c(exp(1), exp(-709))
+  m_c <- c(1, exp(-710))
+  s <- exp(-709)
+  md_unit <- mean(m_i) - mean(m_c)
+  v_i <- mean((m_i - mean(m_i))^2)
+  v_c <- mean((m_c - mean(m_c))^2)
+  oracle <- md_unit / sqrt((s^2 + v_i + s^2 + v_c) / 2)
+  # Age is centered at 61 and bmi at 27.5, so the covariate is +-1; both row
+  # orders.
+  for (age in list(c(62, 60), c(60, 62))) {
+    nd <- data.frame(age = age, bmi = 27.5)
+    md <- suppressMessages(marginal_effects(fit, newdata = nd, effect = "md",
+                                            summary = FALSE))
+    expect_equal(md[[1]], exp(709) * md_unit, tolerance = 1e-12,
+                 info = paste("first age", age[1]))
+    expect_equal(smd_draws(fit, newdata = nd)[[1]], oracle,
+                 tolerance = 1e-12, info = paste("first age", age[1]))
+  }
+})
+
+# A draw is rescaled only when one of its conditional means overflows, so
+# every other draw keeps the values it had without the rescaling. The
+# constants are this function's output before the rescaling existed; one
+# covariate and dyadic draws keep the identity link free of
+# platform-dependent sums, so it is held bit for bit, and the log link, whose
+# `exp()` may differ in the last bit across platforms, to 1e-12.
+test_that("the SMD of a draw with no overflowing mean is unchanged", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  hand_fit <- function(link, shift = 0) {
+    structure(list(
+      family = "normal", link = link, model = "relaxed",
+      data = list(covariates = "z"),
+      draws = data.frame(mu_index = c(4.5, 4.25, 4.75) + shift,
+                         mu_comparator = c(4.625, 4.5, 4.375) + shift,
+                         "beta_index[1]" = c(0.25, -0.125, 0.5),
+                         "beta_comparator[1]" = c(0.375, 0.25, -0.25),
+                         sigma = c(12.5, 20, 9.75), check.names = FALSE)
+    ), class = "mlumr_fit")
+  }
+  x <- matrix(c(-1, 0.5, 2), ncol = 1)
+  w <- c(1, 2, 1)
+  md <- c(-7.5, 3.25, 12)
+  expect_equal(mlumr:::.smd_from_md(hand_fit("log"), md, x, w, "pooled"),
+               c(-0x1.5e10b2aeaab22p-3, 0x1.ce7689519e6a1p-4,
+                 0x1.79569a0f71c71p-3),
+               tolerance = 1e-12)
+  expect_identical(mlumr:::.smd_from_md(hand_fit("identity"), md, x, w,
+                                        "pooled"),
+                   c(-0x1.3316763b27869p-1, 0x1.4cc81ed196f5bp-3,
+                     0x1.3ac9389d5edf9p+0))
+  # On the rescaled path a zero, missing or undefined mean difference keeps
+  # its meaning.
+  out <- mlumr:::.smd_from_md(hand_fit("log", 710), c(0, NA, NaN), x, w,
+                              "pooled")
+  expect_identical(out[1], 0)
+  expect_true(is.na(out[2]))
+  expect_true(is.nan(out[3]))
+})
+
 # ---- Output -----------------------------------------------------------------
 
 test_that("effect = \"smd\" returns only the SMD and \"all\" does not gain it", {
