@@ -1,12 +1,19 @@
 // The slopes of each group, read from a coefficient vector of `n_mu`
 // intercepts followed by the slope parameters: group s takes its slope for
-// covariate c from position `coef_of_slope[s, c]`.
-array[] vector slope_groups(vector allbeta, array[,] int coef_of_slope) {
+// covariate c from position `coef_of_slope[s, c]`. A group whose slopes are
+// consecutive, `slope_start[s] > 0`, is read as one segment, which costs less
+// per evaluation than the general gather.
+array[] vector slope_groups(vector allbeta, array[,] int coef_of_slope,
+                            array[] int slope_start) {
   int n_slope = dims(coef_of_slope)[1];
   int n_cov = dims(coef_of_slope)[2];
   array[n_slope] vector[n_cov] beta;
-  for (s in 1:n_slope)
-    beta[s] = allbeta[coef_of_slope[s]];
+  for (s in 1:n_slope) {
+    if (slope_start[s] > 0)
+      beta[s] = segment(allbeta, slope_start[s], n_cov);
+    else
+      beta[s] = allbeta[coef_of_slope[s]];
+  }
   return beta;
 }
 

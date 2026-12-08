@@ -126,7 +126,7 @@ transformed parameters {
     log_lambda_ipd = Xq_ipd * coef + log(E_ipd);
   }
   mu = head(allbeta, n_mu);
-  beta = slope_groups(allbeta, coef_of_slope);
+  beta = slope_groups(allbeta, coef_of_slope, slope_start);
 }
 
 model {
@@ -149,12 +149,20 @@ model {
       target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
                                  prior_intercept_dist, prior_intercept_df);
   }
-  // One prior per slope parameter, from the first group that uses it.
+  // One prior per slope parameter, from the first group that uses it. A
+  // group that is first to use all its slopes takes them whole, the cheaper
+  // form, which is every group of a block map.
   for (s in 1:n_slope) {
-    array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
-    target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],
-                               prior_slope_sd[s][own], prior_slope_dist[s],
-                               prior_slope_df[s]);
+    if (n_own[s] == n_cov) {
+      target += log_prior_vector(beta[s], prior_slope_mean[s],
+                                 prior_slope_sd[s], prior_slope_dist[s],
+                                 prior_slope_df[s]);
+    } else {
+      array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
+      target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],
+                                 prior_slope_sd[s][own], prior_slope_dist[s],
+                                 prior_slope_df[s]);
+    }
   }
 
   if (overdispersed) {

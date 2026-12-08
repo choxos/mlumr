@@ -10,6 +10,9 @@
   array[n_slope, n_cov] int coef_of_slope;
   array[n_slope] int n_own = rep_array(0, n_slope);
   array[n_slope, n_cov] int own_cov = rep_array(0, n_slope, n_cov);
+  // Where each group's slopes start when they are consecutive in the
+  // coefficient vector, as they are for every block map (0 otherwise).
+  array[n_slope] int slope_start = rep_array(0, n_slope);
   // Patients and AgD rows listed by population, for the generated quantities.
   array[n_pop] int n_ipd_pop = rep_array(0, n_pop);
   array[n_pop] int n_agd_pop = rep_array(0, n_pop);
@@ -32,6 +35,13 @@
     }
     if (sum(used) != n_slope_par)
       reject("Every slope parameter must be used by a slope group.");
+    for (s in 1:n_slope) {
+      slope_start[s] = coef_of_slope[s, 1];
+      for (c in 2:n_cov) {
+        if (coef_of_slope[s, c] != coef_of_slope[s, 1] + c - 1)
+          slope_start[s] = 0;
+      }
+    }
   }
   // Hierarchical intercepts are left out of the rotation, so that their
   // prior applies to them as they are.

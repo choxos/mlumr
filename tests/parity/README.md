@@ -158,7 +158,10 @@ program per family and model.
   dropped, the total of a row given one patient's size, the size it has
   under equal rates or no exposure, and a dispersion prior moved to zero.
   In every program, the slope map read from the first group, a shared slope
-  given its prior once per group, and for hierarchical intercepts: no
+  given its prior once per group, every group given the prior of all its
+  slopes, one prior for every group that takes only the slopes it is first
+  to use, consecutive slopes read from the first group's start and the
+  others from the first group's positions, and for hierarchical intercepts: no
   treatment effect in their mean, deviations not scaled by the between-study
   SD, the treatment of an intercept read as its slope group (in the
   transformed parameters and in the model block), no prior on the

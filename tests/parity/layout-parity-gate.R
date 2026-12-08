@@ -405,14 +405,39 @@ if (do_mutations) {
   for (f in names(families)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
-    # Every slope group given the first group's prior means.
+    # Every slope group given the first group's prior means, where a group
+    # takes all its slopes whole and where it takes only those it is first to
+    # use.
     mutate(f, "first_slope_prior",
-           "target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],",
-           "target += log_prior_vector(beta[s][own], prior_slope_mean[1][own],",
+           "target += log_prior_vector(beta[s], prior_slope_mean[s],",
+           "target += log_prior_vector(beta[s], prior_slope_mean[1],",
            reject = all_fail("log_prob",
                              c(paste0("three_treatments_relaxed_", l),
-                               paste0(relaxed_public, "_comparator_prior"),
-                               paste0("net_class_partial_", l))))
+                               paste0(relaxed_public, "_comparator_prior"))))
+    mutate(f, "first_slope_prior_owned",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[1][own],",
+           reject = all_fail("log_prob", paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
+    # Every group given the prior of all its slopes, shared ones included.
+    mutate(f, "slope_prior_always_whole", "if (n_own[s] == n_cov) {",
+           "if (1) {", reject = all_fail("log_prob",
+                                         paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
+    # Consecutive slopes read from the first group's start, and slopes that
+    # are not consecutive read from the first group's positions.
+    mutate(f, "slope_segment_first_group",
+           "beta[s] = segment(allbeta, slope_start[s], n_cov);",
+           "beta[s] = segment(allbeta, slope_start[1], n_cov);",
+           include = "layout_functions.stan",
+           reject = all_fail("estimands",
+                             c(paste0("three_treatments_relaxed_", l),
+                               relaxed_public)))
+    mutate(f, "slope_gather_first_group",
+           "beta[s] = allbeta[coef_of_slope[s]];",
+           "beta[s] = allbeta[coef_of_slope[1]];",
+           include = "layout_functions.stan",
+           reject = all_fail("estimands", paste0("net_partial_relax_", l)))
     # Every group reads the first group's slope parameters.
     mutate(f, "slope_map_first_group",
            "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
