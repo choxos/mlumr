@@ -59,6 +59,23 @@
                nrow(x$studies), nrow(x$arms)), call. = FALSE)
 }
 
+#' Refuse a fit of the second shape in a function that does not take it yet
+#'
+#' @param x Any object; only an `mlumr_fit` whose data have the second shape
+#'   is refused.
+#' @param what Name of the calling function, for the message.
+#' @noRd
+.require_classic_fit <- function(x, what) {
+  if (!inherits(x, "mlumr_fit") || !.is_network_data(x$data)) {
+    return(invisible(TRUE))
+  }
+  stop(sprintf(paste0(
+    "%s() is not available yet for fits to data with more than two ",
+    "treatments or studies; it follows in a later version. print(), ",
+    "summary(), prior_summary() and check_diagnostics() take this fit."
+  ), what), call. = FALSE)
+}
+
 #' Number of sources behind a studies table
 #' @noRd
 .n_sources <- function(studies) {

@@ -81,6 +81,7 @@ prior_sensitivity <- function(fit,
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
   }
+  .require_classic_fit(fit, "prior_sensitivity")
   is_relaxed <- identical(fit$model, "relaxed")
   # `any()` of an empty vector is FALSE, so the length check is needed.
   invalid_prior_scales <- !is.numeric(prior_beta_scales) ||

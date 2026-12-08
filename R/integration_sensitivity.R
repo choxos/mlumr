@@ -84,6 +84,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
   }
+  .require_classic_fit(fit, "integration_sensitivity")
   .validate_probs(probs)
   .validate_flag(verbose, "verbose")
   data <- fit$data
