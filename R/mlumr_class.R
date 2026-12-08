@@ -556,7 +556,18 @@ print.mlumr_stc <- function(x, ...) {
     cat(sprintf("Fitted RMST (comp trt, comp pop):        %.4f\n",
                 x$rmst_comparator))
     req <- x$n_boot_requested %||% x$n_boot %||% 0L
-    okn <- x$n_boot_ok %||% x$n_boot %||% 0L
+    # Pooling averages counts that differ between imputations, so read each
+    # imputation's own counts and print their range.
+    each <- function(get) {
+      rs <- if (is.null(x$mi)) list(x) else x$imputations
+      vapply(rs, function(r) as.integer(get(r)), integer(1))
+    }
+    span <- function(v) {
+      if (min(v) == max(v)) sprintf("%d", min(v)) else
+        sprintf("%d to %d", min(v), max(v))
+    }
+    oks <- each(function(r) r$n_boot_ok %||% r$n_boot %||% 0L)
+    okn <- min(oks)
     if (is.na(x$se)) {
       # Branch on the success count: one surviving resample is not a failure.
       if (req == 0L) {
@@ -578,28 +589,27 @@ print.mlumr_stc <- function(x, ...) {
                     x$estimate, okn, req))
       }
     } else if (okn < req) {
-      cat(sprintf(paste0("\nRMST Difference: %.4f (bootstrap SE: %.4f, %d of %d ",
-                         "reps succeeded, %d failed)\n"),
-                  x$estimate, x$se, okn, req, req - okn))
+      cat(sprintf(paste0("\nRMST Difference: %.4f (bootstrap SE: %.4f, %s of %d ",
+                         "reps succeeded, %s failed)\n"),
+                  x$estimate, x$se, span(oks), req, span(req - oks)))
     } else {
       cat(sprintf("\nRMST Difference: %.4f (bootstrap SE: %.4f, %d reps)\n",
                   x$estimate, x$se, okn))
     }
     # The cumulative-hazard ratio can rest on fewer resamples than the RMST.
-    okc <- x$n_boot_ok_log_chr
-    if (req > 0L && !is.null(okc) &&
-          !identical(as.integer(okc), as.integer(okn))) {
-      cat(sprintf(paste0("Log cumulative-hazard-ratio SE based on %d of %d ",
-                         "resample(s)\n"), as.integer(okc), req))
+    okc <- each(function(r) r$n_boot_ok_log_chr %||% NA_integer_)
+    if (req > 0L && !anyNA(okc) && !identical(okc, oks)) {
+      cat(sprintf(paste0("Log cumulative-hazard-ratio SE based on %s of %d ",
+                         "resample(s)\n"), span(okc), req))
     }
     # Resamples can leave the parameter space while the point estimate stays
     # inside; they still enter the standard error.
-    oof <- x$n_boot_out_of_family
-    if (!is.null(oof) && !is.na(oof) && oof > 0L) {
-      cat(sprintf(paste0("Bootstrap: %d of %d resample(s) fitted %s < 0, ",
+    oof <- each(function(r) r$n_boot_out_of_family %||% NA_integer_)
+    if (!anyNA(oof) && max(oof) > 0L) {
+      cat(sprintf(paste0("Bootstrap: %s of %d resample(s) fitted %s < 0, ",
                          "outside mlumr()'s '%s' parameter space, and are ",
                          "included in the SE\n"),
-                  as.integer(oof), req, x$family_par_name %||% "the shape",
+                  span(oof), req, x$family_par_name %||% "the shape",
                   x$distribution))
     }
   }

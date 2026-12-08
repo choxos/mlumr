@@ -855,3 +855,43 @@ test_that("one imputation without a standard error leaves only the estimate", {
   expect_identical(pooled$rmst_diff, NA_real_)
   expect_false(is.na(pooled$log_chr))
 })
+
+test_that("the between share weighs imputations by their nonmissing draws", {
+  # One median reached once in imputation 1, always in imputation 2.
+  a <- matrix(c(1, rep(NA, 99)), ncol = 1, dimnames = list(NULL, "x"))
+  b <- matrix(rep(3, 100), ncol = 1, dimnames = list(NULL, "x"))
+  mix <- mlumr:::.mi_mix_draws(list(a, b), c(0.025, 0.975), warn = FALSE)
+  # Neither imputation spreads its own draws, so all spread is between them.
+  expect_equal(mix$between_share, 1, tolerance = 1e-12)
+
+  # Against the law of total variance of the nonmissing draws.
+  a <- matrix(c(1 + sin(1:30), rep(NA, 70)), ncol = 1,
+              dimnames = list(NULL, "x"))
+  b <- matrix(2 + 0.5 * cos(1:100), ncol = 1, dimnames = list(NULL, "x"))
+  mix <- mlumr:::.mi_mix_draws(list(a, b), c(0.025, 0.975), warn = FALSE)
+  v <- c(a[!is.na(a)], b[, 1])
+  w <- c(30, 100) / 130
+  mj <- c(mean(a, na.rm = TRUE), mean(b))
+  spread <- sum(w * (mj - sum(w * mj))^2)
+  expect_equal(mix$between_share, spread / mean((v - mean(v))^2),
+               tolerance = 1e-12)
+  expect_true(mix$between_share > 0 && mix$between_share < 1)
+})
+
+test_that("bootstrap counts that differ between imputations print as a range", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  results <- stc(dat, n_boot = 20)$imputations
+  expect_identical(results[[1]]$n_boot_ok, 20L)
+  # Imputation 2 as if one RMST resample and two ratio resamples had failed.
+  results[[2]][c("n_boot", "n_boot_ok")] <- list(19L, 19L)
+  results[[2]]$n_boot_ok_log_chr <- 18L
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  pooled$data <- dat
+  expect_false(is.na(pooled$se))
+  printed <- utils::capture.output(summary(pooled))
+  expect_true(any(grepl("19 to 20 of 20 reps succeeded, 0 to 1 failed",
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl("SE based on 18 to 20 of 20 resample(s)", printed,
+                        fixed = TRUE)))
+})

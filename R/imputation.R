@@ -488,9 +488,18 @@ print.mlumr_mi_data <- function(x, ...) {
   between <- apply(means, 1L, stats::var)
   n <- colSums(!is.na(mixed))
   total <- apply(mixed, 2L, stats::var, na.rm = TRUE) * (n - 1) / n
+  # The law of total variance for the mixed draws: each imputation weighs by
+  # its share of the nonmissing draws, which differ when medians go missing.
+  w <- vapply(mats, function(a) colSums(!is.na(a)), numeric(ncol(mixed)))
+  w <- matrix(w, nrow = ncol(mixed))
+  w <- w / n
+  grand <- rowSums(w * means, na.rm = TRUE)
+  spread <- rowSums(w * (means - grand)^2, na.rm = TRUE)
+  share <- spread / total
+  # Equal means spread nothing, whatever the rounding of `grand`.
+  share[which((between == 0 | spread == 0) & !is.na(total))] <- 0
   out$between_var <- between
-  out$between_share <- ifelse(between == 0, 0,
-                              (m - 1) / m * between / total)
+  out$between_share <- share
   out
 }
 
