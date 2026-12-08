@@ -14,6 +14,8 @@
 // slope group s, one group under the shared prognostic factor assumption
 // (SPFA) and one per treatment under the relaxed model. With two treatments,
 // mu[1] is the index and mu[2] the comparator intercept.
+// Hierarchical intercepts (layout_data.stan) are mu_0 + d_trt + tau * z for
+// the arms of a treatment, and are not rotated by the QR step.
 //
 // The (intercepts + covariates) design is supplied as `Xq_*` (raw centered
 // design when qr = 0, scaled thin-QR factor Q when qr = 1); coefficients are
@@ -93,28 +95,60 @@ transformed data {
 
 parameters {
   // Combined coefficients on the (QR) sampling scale: the intercepts, then
-  // the slope parameters.
-  vector[nB] beta_tilde;
+  // the slope parameters; the slope parameters alone with hierarchical
+  // intercepts.
+  vector[hierarchical ? nB - n_mu : nB] beta_tilde;
   // Standard deviation of the patient-level gamma multiplier, 1 / sqrt(phi).
   vector<lower=0>[overdispersed] inv_sqrt_phi;
+  // Hierarchical intercepts (sizes zero otherwise): the mean intercept of
+  // treatment 1, the differences of the other treatments from it, the
+  // between-study SD and the standardized deviation of each intercept.
+  vector[hierarchical] mu_0;
+  vector[hierarchical ? n_trt - 1 : 0] d_trt;
+  vector<lower=0>[hierarchical] tau;
+  vector[hierarchical ? n_mu : 0] z_mu;
 }
 
 transformed parameters {
-  // Recover original-scale coefficients (affine map, no Jacobian needed).
-  vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
-  vector[n_mu] mu = head(allbeta, n_mu);
-  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, coef_of_slope);
+  // Recover original-scale coefficients. allbeta = R_inv * coef is affine
+  // in data, so no Jacobian is needed for priors placed on the originals.
+  vector[nB] allbeta;
+  vector[n_mu] mu;
+  array[n_slope] vector[n_cov] beta;
   // IPD log expected count via the (possibly QR-rotated) design.
-  vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);
+  vector[n_ipd] log_lambda_ipd;
   // NB2 size: the variance of a count is mean + mean^2 / phi.
   vector<lower=0>[overdispersed] phi = inv_square(inv_sqrt_phi);
+  {
+    vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0,
+                                          d_trt, tau, z_mu, trt_of_mu);
+    allbeta = qr ? R_inv * coef : coef;
+    log_lambda_ipd = Xq_ipd * coef + log(E_ipd);
+  }
+  mu = head(allbeta, n_mu);
+  beta = slope_groups(allbeta, coef_of_slope);
 }
 
 model {
+  // The coefficients the design multiplies.
+  vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0, d_trt,
+                                        tau, z_mu, trt_of_mu);
   // Priors on the original-scale parameters.
-  for (a in 1:n_mu)
-    target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
-                               prior_intercept_dist, prior_intercept_df);
+  if (hierarchical) {
+    target += log_prior_scalar(mu_0[1], prior_intercept_mean,
+                               prior_intercept_sd, prior_intercept_dist,
+                               prior_intercept_df);
+    target += log_prior_vector(d_trt, rep_vector(prior_trt_mean, n_trt - 1),
+                               rep_vector(prior_trt_sd, n_trt - 1),
+                               prior_trt_dist, prior_trt_df);
+    target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,
+                              prior_het_dist, prior_het_df);
+    target += std_normal_lpdf(z_mu);
+  } else {
+    for (a in 1:n_mu)
+      target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
+                                 prior_intercept_dist, prior_intercept_df);
+  }
   // One prior per slope parameter, from the first group that uses it.
   for (s in 1:n_slope) {
     array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
@@ -134,7 +168,7 @@ model {
     y_ipd ~ neg_binomial_2_log(log_lambda_ipd, phi[1]);
 
     for (k in 1:n_agd_rows)
-      r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * beta_tilde,
+      r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * coef,
                                n_agd_patients[k], phi[1]);
   } else {
     // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
@@ -147,7 +181,7 @@ model {
 
     // The AgD likelihood uses the average rate, not the average log rate.
     for (k in 1:n_agd_rows) {
-      vector[n_int] log_lambda_agd_int = Xq_int[k] * beta_tilde;
+      vector[n_int] log_lambda_agd_int = Xq_int[k] * coef;
       real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
       r_agd[k] ~ poisson_log(log_lambda_agd_bar);
     }

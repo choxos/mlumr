@@ -38,3 +38,23 @@
   // the blocks `(s - 1) * n_cov + c`.
   int<lower=1> n_slope_par;
   array[n_slope, n_cov] int<lower=1,upper=n_slope_par> slope_map;
+
+  // Hierarchical intercepts: with `hierarchical = 1` the intercept of an
+  // arm of treatment t is mu_0 + d_trt[t - 1] + tau * z (no d_trt for
+  // treatment 1, the reference), z standard normal: a normal prior around
+  // the treatment mean with one between-study SD tau. The intercepts are
+  // then not rotated by the QR step. `trt_of_mu` is the treatment of each
+  // intercept. mu_0 takes the intercept prior, every d_trt the `prior_trt`
+  // prior and tau the `prior_het` prior; the `prior_trt` and `prior_het`
+  // fields are not read otherwise.
+  int<lower=0,upper=1> hierarchical;
+  int<lower=1> n_trt;
+  array[n_mu] int<lower=1,upper=n_trt> trt_of_mu;
+  real prior_trt_mean;
+  real<lower=0> prior_trt_sd;
+  int<lower=0,upper=1> prior_trt_dist;
+  real<lower=0> prior_trt_df;
+  real prior_het_location;
+  real<lower=0> prior_het_scale;
+  int<lower=0,upper=2> prior_het_dist;
+  real<lower=0> prior_het_df;

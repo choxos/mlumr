@@ -167,7 +167,7 @@
   )
   groups$table$n_mu <- tabulate(slope_of_mu, nrow(groups$table))
 
-  if (intercepts == "hierarchical") .warn_few_studies(arms, treatments)
+  if (intercepts == "hierarchical") .stop_unreplicated(arms, treatments)
 
   mu_ipd <- mu_of_arm[rows$arm_ipd]
   mu_agd <- mu_of_arm[rows$arm_agd]
@@ -365,7 +365,27 @@
   )
 }
 
+#' Refuse hierarchical intercepts when no treatment has two studies
+#'
+#' The between-study SD is informed only by treatments with arms in several
+#' studies; with none, it is informed by its prior alone.
+#' @noRd
+.stop_unreplicated <- function(arms, treatments) {
+  n_studies <- vapply(treatments, function(t) {
+    length(unique(arms$study[arms$treatment == t]))
+  }, integer(1))
+  if (all(n_studies < 2L)) {
+    stop("Hierarchical intercepts need a treatment with two or more studies: ",
+         "the between-study SD is estimated from the studies of a treatment, ",
+         "and every treatment here has one.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' Warn when a hierarchical prior rests on few studies per treatment
+#'
+#' Not called by the layout builder, so that a fit warns once: [mlumr()]
+#' calls it when it fits hierarchical intercepts.
 #' @noRd
 .warn_few_studies <- function(arms, treatments) {
   n_studies <- vapply(treatments, function(t) {
@@ -390,15 +410,12 @@
 #'   arrays), `n_effect` (integer), `effect_mu`, `effect_ref`, `effect_pop`
 #'   (integer vectors), `n_delta` (integer), `delta_slope`, `delta_ref`
 #'   (integer 1-d arrays), `n_slope_par` (integer) and `slope_map` (integer
-#'   matrix, slope group by covariate, no dimnames). The programs have no
-#'   hierarchical intercept prior yet, so a hierarchical layout is refused
-#'   (sent as it is, it would fit fixed intercepts per arm).
+#'   matrix, slope group by covariate, no dimnames), `hierarchical` (0 or
+#'   1), `n_trt` (integer) and `trt_of_mu` (integer 1-d array, the treatment
+#'   code of each intercept). The priors of hierarchical intercepts come from
+#'   `.hierarchical_prior_fields()`.
 #' @noRd
 .layout_stan_fields <- function(layout) {
-  if (isTRUE(layout$hierarchical)) {
-    stop("Hierarchical intercepts need a prior the Stan programs do not have ",
-         "yet, so this layout cannot be sent to them.", call. = FALSE)
-  }
   slope_map <- unname(layout$slope_map)
   storage.mode(slope_map) <- "integer"
   list(
@@ -418,7 +435,10 @@
     delta_slope = as.array(layout$deltas$slope),
     delta_ref = as.array(layout$deltas$ref),
     n_slope_par = as.integer(layout$n_slope_par),
-    slope_map = slope_map
+    slope_map = slope_map,
+    hierarchical = as.integer(isTRUE(layout$hierarchical)),
+    n_trt = as.integer(max(layout$mu$trt)),
+    trt_of_mu = as.array(as.integer(layout$mu$trt))
   )
 }
 

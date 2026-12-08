@@ -33,6 +33,17 @@
     if (sum(used) != n_slope_par)
       reject("Every slope parameter must be used by a slope group.");
   }
+  // Hierarchical intercepts are left out of the rotation, so that their
+  // prior applies to them as they are.
+  if (hierarchical && qr) {
+    for (i in 1:nB) {
+      for (j in 1:n_mu) {
+        if (R_inv[i, j] != (i == j) || R_inv[j, i] != (i == j))
+          reject("With hierarchical intercepts the intercept block of R_inv ",
+                 "must be the identity: the intercepts are not rotated.");
+      }
+    }
+  }
   for (i in 1:n_ipd) {
     if (slope_of_mu[mu_ipd[i]] != ipd_slope) ipd_slope = 0;
     if (mu_ipd[i] != ipd_mu) ipd_mu = 0;

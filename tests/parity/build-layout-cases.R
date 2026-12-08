@@ -21,8 +21,9 @@
 #   treatments, several studies of a treatment with their own intercepts,
 #   populations of several aggregate rows. The "net_" ones are built by the
 #   package's layout, design and QR code from data of nine studies: slopes
-#   relaxed for some covariates only, slope classes, and treatment intercepts
-#   under QR. The gate compares the program with the model written in R.
+#   relaxed for some covariates only, slope classes, treatment intercepts
+#   under QR, and hierarchical intercepts with and without QR. The gate
+#   compares the program with the model written in R.
 #
 # The gate (layout-parity-gate.R) reads the result in a process that does not
 # load mlumr, because cmdstanr's model methods cannot be loaded next to the
@@ -315,9 +316,26 @@ build_layout <- function(id, spec) {
       n_effect = nrow(effects), effect_mu = as.array(effects[, 1L]),
       effect_ref = as.array(effects[, 2L]), effect_pop = as.array(effects[, 3L]),
       n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
-      delta_ref = as.array(rep(1L, n_slope - 1L))))
+      delta_ref = as.array(rep(1L, n_slope - 1L))),
+    hierarchical_fields(spec$K, spec$trt_of_mu))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
+}
+
+# The hierarchical intercept fields: placeholders that are not read, unless
+# `het_dist` is given. The treatment differences get a prior away from zero,
+# and the between-study SD a prior with location 0.2 of family `het_dist`.
+hierarchical_fields <- function(n_trt, trt_of_mu, het_dist = NULL,
+                                student = FALSE) {
+  on <- !is.null(het_dist)
+  list(hierarchical = as.integer(on), n_trt = as.integer(n_trt),
+       trt_of_mu = as.array(as.integer(trt_of_mu)),
+       prior_trt_mean = if (on) 0.4 else 0, prior_trt_sd = if (on) 1.5 else 1,
+       prior_trt_dist = as.integer(on && student), prior_trt_df = 4,
+       prior_het_location = if (on) 0.2 else 0,
+       prior_het_scale = if (on) 0.8 else 1,
+       prior_het_dist = if (on) as.integer(het_dist) else 0L,
+       prior_het_df = 3)
 }
 
 # The nine layouts, each built once per family under the link named for it.
@@ -372,10 +390,10 @@ layout_cases <- function(link) {
 #   A  S1 patient-level 60, S2 patient-level 40, S3 aggregate 2 rows
 #   B  S4 patient-level 50, S5 aggregate 1 row,  S6 aggregate 2 rows
 #   C  S7 aggregate 3 rows, S8 aggregate 2 rows, S9 aggregate 1 row
-network_data <- local({
-  made <- NULL
-  function() {
-    if (!is.null(made)) return(made)
+network_cache <- new.env()
+network_data <- function() {
+  if (!is.null(network_cache$made)) return(network_cache$made)
+  local({
     set.seed(2026)
     ipd_of <- function(trt, study, n, shift) {
       df <- data.frame(trt = trt, study = study,
@@ -393,22 +411,23 @@ network_data <- local({
               cov_means = c("x1_mean", "x2_mean"),
               cov_sds = c("x1_sd", "x2_sd"), study = "study")
     }
-    dat <- combine_data(
-      ipd = list(ipd_of("A", "S1", 60L, 0.2), ipd_of("A", "S2", 40L, -0.3),
-                 ipd_of("B", "S4", 50L, 0.5)),
-      agd = list(agd_of("A", "S3", c(-0.4, 0.6), c(0.3, -0.2)),
-                 agd_of("B", "S5", 0.1, 0.4),
-                 agd_of("B", "S6", c(0.8, -0.5), c(-0.6, 0.2)),
-                 agd_of("C", "S7", c(-0.9, 0.2, 1.1), c(0.5, -0.4, 0.1)),
-                 agd_of("C", "S8", c(0.7, -0.6), c(0.2, 0.9)),
-                 agd_of("C", "S9", 0.3, -0.3)))
-    made <<- suppressWarnings(add_integration(
-      dat, n_int = 16L, verbose = FALSE,
-      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
-      x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)))
-    made
-  }
-})
+    ipd <- list(ipd_of("A", "S1", 60L, 0.2), ipd_of("A", "S2", 40L, -0.3),
+                ipd_of("B", "S4", 50L, 0.5))
+    agd <- list(agd_of("A", "S3", c(-0.4, 0.6), c(0.3, -0.2)),
+                agd_of("B", "S5", 0.1, 0.4),
+                agd_of("B", "S6", c(0.8, -0.5), c(-0.6, 0.2)),
+                agd_of("C", "S7", c(-0.9, 0.2, 1.1), c(0.5, -0.4, 0.1)),
+                agd_of("C", "S8", c(0.7, -0.6), c(0.2, 0.9)),
+                agd_of("C", "S9", 0.3, -0.3))
+    dat <- combine_data(ipd = ipd, agd = agd)
+    x1 <- distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
+    x2 <- distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+    integrated <- suppressWarnings(add_integration(dat, n_int = 16L, x1 = x1,
+                                                   x2 = x2, verbose = FALSE))
+    network_cache$made <- integrated
+    integrated
+  })
+}
 slope_class_k <- c(A = "k1", B = "k2", C = "k2")
 
 # A case from the network data: the layout from .build_layout(), the design
@@ -419,7 +438,8 @@ slope_class_k <- c(A = "k1", B = "k2", C = "k2")
 # treatment 1) and deltas (every slope group against group 1), which the
 # layout of this shape does not report.
 build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
-                          intercepts = "study", qr = FALSE, student = FALSE) {
+                          intercepts = "study", qr = FALSE, student = FALSE,
+                          het_dist = NULL) {
   dat <- network_data()
   set.seed(2026 + length(cases))
   layout <- ns$.build_layout(dat, model = model, intercepts = intercepts,
@@ -433,11 +453,10 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
   map <- unname(layout$slope_map)
   par_mean <- seq(-0.3, 0.3, length.out = layout$n_slope_par)
   par_sd <- seq(1, 2.5, length.out = layout$n_slope_par)
-  priors <- list(
-    prior_slope_mean = matrix(par_mean[map], n_slope, n_cov),
-    prior_slope_sd = matrix(par_sd[map], n_slope, n_cov),
-    prior_slope_dist = as.array(rep(as.integer(student), n_slope)),
-    prior_slope_df = as.array(rep(5, n_slope)))
+  priors <- list(prior_slope_mean = matrix(par_mean[map], n_slope, n_cov),
+                 prior_slope_sd = matrix(par_sd[map], n_slope, n_cov),
+                 prior_slope_dist = as.array(rep(as.integer(student), n_slope)),
+                 prior_slope_df = as.array(rep(5, n_slope)))
   ns$.check_shared_slope_priors(layout, priors)
 
   mu <- layout$mu
@@ -446,25 +465,27 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
   effects <- cbind(rep(first[2:3], n_pop), first[1L],
                    rep(seq_len(n_pop), each = 2L))
   n_agd_rows <- length(layout$mu_agd)
-  data <- c(
-    list(n_ipd = nrow(X_ipd), n_cov = n_cov, X_ipd = X_ipd,
-         n_agd_rows = n_agd_rows),
-    outcome_fields(nrow(X_ipd), n_agd_rows, student),
-    list(n_int = dim(dat$integration_points)[2L],
-         X_int = dat$integration_points),
-    sd[c("qr", "nB", "Xq_ipd", "Xq_int", "R_inv")],
-    fields[setdiff(names(fields), c("n_effect", "effect_mu", "effect_ref",
-                                    "effect_pop", "n_delta", "delta_slope",
-                                    "delta_ref"))],
-    priors,
-    list(prior_intercept_mean = 0.1, prior_intercept_sd = 4,
-         prior_intercept_dist = as.integer(student), prior_intercept_df = 4,
-         link = match(link, links[[family]]),
-         n_effect = nrow(effects), effect_mu = as.array(as.integer(effects[, 1L])),
-         effect_ref = as.array(as.integer(effects[, 2L])),
-         effect_pop = as.array(as.integer(effects[, 3L])),
-         n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
-         delta_ref = as.array(rep(1L, n_slope - 1L))))
+  added <- c("n_effect", "effect_mu", "effect_ref", "effect_pop", "n_delta",
+             "delta_slope", "delta_ref", "hierarchical", "n_trt", "trt_of_mu")
+  hier <- hierarchical_fields(fields$n_trt, fields$trt_of_mu,
+                              if (fields$hierarchical == 1L) het_dist, student)
+  data <- c(list(n_ipd = nrow(X_ipd), n_cov = n_cov, X_ipd = X_ipd,
+                 n_agd_rows = n_agd_rows),
+            outcome_fields(nrow(X_ipd), n_agd_rows, student),
+            list(n_int = dim(dat$integration_points)[2L],
+                 X_int = dat$integration_points),
+            sd[c("qr", "nB", "Xq_ipd", "Xq_int", "R_inv")],
+            fields[setdiff(names(fields), added)], hier, priors,
+            list(prior_intercept_mean = 0.1, prior_intercept_sd = 4,
+                 prior_intercept_dist = as.integer(student),
+                 prior_intercept_df = 4, link = match(link, links[[family]]),
+                 n_effect = nrow(effects),
+                 effect_mu = as.array(as.integer(effects[, 1L])),
+                 effect_ref = as.array(as.integer(effects[, 2L])),
+                 effect_pop = as.array(as.integer(effects[, 3L])),
+                 n_delta = n_slope - 1L,
+                 delta_slope = as.array(seq_len(n_slope)[-1L]),
+                 delta_ref = as.array(rep(1L, n_slope - 1L))))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
@@ -478,6 +499,16 @@ network_cases <- function(link) {
                 intercepts = "treatment", qr = TRUE)
   build_network(paste0("net_class_partial_", link[[3L]]), link[[3L]],
                 "relaxed", relax = "x1", slope_class = slope_class_k)
+  # Hierarchical intercepts. The between-study SD prior is a half Student t,
+  # a half normal and an exponential in turn.
+  build_network(paste0("net_hier_spfa_", link[[4L]]), link[[4L]], "spfa",
+                intercepts = "hierarchical", student = TRUE, het_dist = 1L)
+  build_network(paste0("net_hier_partial_relax_qr_", link[[5L]]), link[[5L]],
+                "relaxed", relax = "x1", intercepts = "hierarchical",
+                qr = TRUE, het_dist = 0L)
+  build_network(paste0("net_hier_class_", link[[6L]]), link[[6L]], "relaxed",
+                slope_class = slope_class_k, intercepts = "hierarchical",
+                het_dist = 2L)
 }
 
 # ---- The families ------------------------------------------------------------
@@ -486,7 +517,7 @@ start_family("binomial")
 public_cases()
 layout_cases(c("logit", "logit", "probit", "cloglog", "cloglog", "logit",
                "probit", "logit", "logit"))
-network_cases(c("logit", "cloglog", "logit"))
+network_cases(c("logit", "cloglog", "logit", "logit", "logit", "logit"))
 end_family()
 
 start_family("normal")
@@ -500,13 +531,13 @@ add_public("log_relaxed_exponential_sigma", "relaxed",
 # mean under the identity link and its logarithmic form under the log link.
 layout_cases(c("identity", "identity", "log", "log", "identity", "identity",
                "log", "identity", "log"))
-network_cases(c("identity", "log", "identity"))
+network_cases(c("identity", "log", "identity", "identity", "identity", "log"))
 end_family()
 
 start_family("poisson")
 public_cases()
 layout_cases(rep("log", 9L))
-network_cases(rep("log", 3L))
+network_cases(rep("log", 6L))
 end_family()
 
 start_family("negbinomial")
@@ -517,7 +548,7 @@ add_public("log_spfa_student_t_dispersion", "spfa",
 add_public("log_relaxed_exponential_dispersion", "relaxed",
            fit = list(prior_aux = prior_exponential(2)))
 layout_cases(rep("log", 9L))
-network_cases(rep("log", 3L))
+network_cases(rep("log", 6L))
 end_family()
 
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)

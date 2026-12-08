@@ -29,7 +29,10 @@ test_that("two-treatment data give the layout mlumr() sends today", {
       delta_ref = as.array(if (relaxed) 2L else integer(0)),
       n_slope_par = if (relaxed) 4L else 2L,
       slope_map = matrix(seq_len(if (relaxed) 4L else 2L),
-                         nrow = if (relaxed) 2L else 1L, byrow = TRUE)
+                         nrow = if (relaxed) 2L else 1L, byrow = TRUE),
+      hierarchical = 0L,
+      n_trt = 2L,
+      trt_of_mu = as.array(1:2)
     ))
     expect_identical(lay$slope_map, matrix(
       seq_len(if (relaxed) 4L else 2L), nrow = if (relaxed) 2L else 1L,
@@ -109,12 +112,24 @@ test_that("treatment intercepts pool the studies of a treatment", {
   expect_identical(lay$pop_agd, c(3L, 3L, 3L, 4L))
 })
 
-test_that("hierarchical intercepts are per arm and warn below three studies", {
-  expect_warning(
+test_that("hierarchical intercepts are per arm and need a replicated treatment", {
+  # The warning below three studies per treatment is not the builder's: a
+  # fit raises it once.
+  expect_no_warning(
     lay <- mlumr:::.build_layout(.net_data(), model = "spfa",
-                                 intercepts = "hierarchical"),
-    "fewer than three studies.*A, B, C"
+                                 intercepts = "hierarchical")
   )
+  rows <- mlumr:::.layout_rows(.net_data())
+  expect_warning(mlumr:::.warn_few_studies(rows$arms, rows$treatments$treatment),
+                 "fewer than three studies.*A, B, C")
+  # Every treatment in one study: nothing informs the between-study SD.
+  single <- combine_data(
+    ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20)),
+    agd = list(.net_agd(.net_c_rows(3L)))
+  )
+  expect_error(mlumr:::.build_layout(single, model = "spfa",
+                                     intercepts = "hierarchical"),
+               "a treatment with two or more studies")
   expect_true(lay$hierarchical)
   expect_identical(lay$intercepts, "hierarchical")
   expect_identical(lay$mu_agd, c(3L, 3L, 3L, 4L))
@@ -224,11 +239,34 @@ test_that("an unidentified slope group is an error naming group and covariate", 
   expect_true(all(lay$identification$identified))
 })
 
-test_that("hierarchical layouts are not sent to the Stan programs yet", {
-  lay <- suppressWarnings(mlumr:::.build_layout(
-    .net_data(), model = "spfa", intercepts = "hierarchical"
+test_that("hierarchical layouts send the treatment of each intercept", {
+  lay <- mlumr:::.build_layout(.net_data(), model = "spfa",
+                               intercepts = "hierarchical")
+  fields <- mlumr:::.layout_stan_fields(lay)
+  expect_identical(fields$hierarchical, 1L)
+  expect_identical(fields$n_trt, 3L)
+  expect_identical(fields$trt_of_mu, as.array(c(1L, 2L, 3L, 2L)))
+})
+
+test_that("hierarchical priors are required with hierarchical intercepts only", {
+  lay <- mlumr:::.build_layout(.net_data(), model = "spfa",
+                               intercepts = "hierarchical")
+  expect_error(mlumr:::.hierarchical_prior_fields(lay, prior_normal(0, 2)),
+               "`prior_het`")
+  fields <- mlumr:::.hierarchical_prior_fields(
+    lay, prior_student_t(4, 0.5, 2), prior_exponential(2)
+  )
+  expect_identical(fields, list(
+    prior_trt_mean = 0.5, prior_trt_sd = 2, prior_trt_dist = 1L,
+    prior_trt_df = 4, prior_het_location = 0, prior_het_scale = 0.5,
+    prior_het_dist = 2L, prior_het_df = 3
   ))
-  expect_error(mlumr:::.layout_stan_fields(lay), "Hierarchical intercepts")
+  expect_error(mlumr:::.hierarchical_prior_fields(lay, prior_exponential(1),
+                                                  prior_normal(0, 1)),
+               "normal or Student t")
+  # Without hierarchical intercepts the fields are placeholders.
+  plain <- mlumr:::.build_layout(.net_data(), model = "spfa")
+  expect_identical(mlumr:::.hierarchical_prior_fields(plain)$prior_het_dist, 0L)
 })
 
 test_that("every likelihood row has an arm, for survival data too", {

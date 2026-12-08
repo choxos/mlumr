@@ -1282,7 +1282,8 @@ mlumr <- function(data,
     prior_slope_df = as.array(as.numeric(unlist(slope_field("df"))))
   )
   .check_shared_slope_priors(layout, priors)
-  c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)])
+  c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)],
+    .hierarchical_prior_fields(layout))
 }
 
 #' Index/comparator names for the output of a general-layout program

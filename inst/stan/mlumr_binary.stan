@@ -8,6 +8,8 @@
 // treatment, and a slope group s, one group under the shared prognostic
 // factor assumption (SPFA) and one per treatment under the relaxed model.
 // With two treatments, mu[1] is the index and mu[2] the comparator intercept.
+// Hierarchical intercepts (layout_data.stan) are mu_0 + d_trt + tau * z for
+// the arms of a treatment, and are not rotated by the QR step.
 //
 // The (intercepts + covariates) design is supplied as `Xq_*`, which is either
 // the raw centered design (qr = 0) or its scaled thin-QR factor Q (qr = 1).
@@ -54,25 +56,56 @@ transformed data {
 
 parameters {
   // Combined coefficients on the (QR) sampling scale: the intercepts, then
-  // the slope parameters.
-  vector[nB] beta_tilde;
+  // the slope parameters; the slope parameters alone with hierarchical
+  // intercepts.
+  vector[hierarchical ? nB - n_mu : nB] beta_tilde;
+  // Hierarchical intercepts (sizes zero otherwise): the mean intercept of
+  // treatment 1, the differences of the other treatments from it, the
+  // between-study SD and the standardized deviation of each intercept.
+  vector[hierarchical] mu_0;
+  vector[hierarchical ? n_trt - 1 : 0] d_trt;
+  vector<lower=0>[hierarchical] tau;
+  vector[hierarchical ? n_mu : 0] z_mu;
 }
 
 transformed parameters {
-  // Recover original-scale coefficients. allbeta = R_inv * beta_tilde is affine
+  // Recover original-scale coefficients. allbeta = R_inv * coef is affine
   // in data, so no Jacobian is needed for priors placed on the originals.
-  vector[nB] allbeta = qr ? R_inv * beta_tilde : beta_tilde;
-  vector[n_mu] mu = head(allbeta, n_mu);
-  array[n_slope] vector[n_cov] beta = slope_groups(allbeta, coef_of_slope);
+  vector[nB] allbeta;
+  vector[n_mu] mu;
+  array[n_slope] vector[n_cov] beta;
   // IPD linear predictor via the (possibly QR-rotated) design.
-  vector[n_ipd] eta_ipd = Xq_ipd * beta_tilde;
+  vector[n_ipd] eta_ipd;
+  {
+    vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0,
+                                          d_trt, tau, z_mu, trt_of_mu);
+    allbeta = qr ? R_inv * coef : coef;
+    eta_ipd = Xq_ipd * coef;
+  }
+  mu = head(allbeta, n_mu);
+  beta = slope_groups(allbeta, coef_of_slope);
 }
 
 model {
+  // The coefficients the design multiplies.
+  vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0, d_trt,
+                                        tau, z_mu, trt_of_mu);
   // Priors are placed on the original-scale parameters (intercepts + slopes).
-  for (a in 1:n_mu)
-    target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
-                               prior_intercept_dist, prior_intercept_df);
+  if (hierarchical) {
+    target += log_prior_scalar(mu_0[1], prior_intercept_mean,
+                               prior_intercept_sd, prior_intercept_dist,
+                               prior_intercept_df);
+    target += log_prior_vector(d_trt, rep_vector(prior_trt_mean, n_trt - 1),
+                               rep_vector(prior_trt_sd, n_trt - 1),
+                               prior_trt_dist, prior_trt_df);
+    target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,
+                              prior_het_dist, prior_het_df);
+    target += std_normal_lpdf(z_mu);
+  } else {
+    for (a in 1:n_mu)
+      target += log_prior_scalar(mu[a], prior_intercept_mean, prior_intercept_sd,
+                                 prior_intercept_dist, prior_intercept_df);
+  }
   // One prior per slope parameter, from the first group that uses it.
   for (s in 1:n_slope) {
     array[n_own[s]] int own = own_cov[s, 1:n_own[s]];
@@ -98,7 +131,7 @@ model {
   // The binomial AgD likelihood uses average probability, not average linear predictor.
   for (k in 1:n_agd_rows) {
     // Integrate the event probability over the row's covariate distribution.
-    vector[n_int] eta_int = Xq_int[k] * beta_tilde;
+    vector[n_int] eta_int = Xq_int[k] * coef;
     target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
   }
 }

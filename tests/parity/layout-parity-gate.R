@@ -198,7 +198,7 @@ compare_public <- function(case, candidate = NULL) {
     }
     "estimands"
   }
-  pts <- points_for(case$data$nB + fam$n_aux)
+  pts <- points_for(n_unconstrained(fam, case$data))
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     ok["log_prob"] <- ok["log_prob"] & record(case$id, "log_prob", k, near(
@@ -234,7 +234,7 @@ compare_layout <- function(case, candidate = NULL) {
   cand <- skeleton(candidate %||% current(fam), d)
   ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
           pointwise_log_lik = TRUE)
-  pts <- points_for(d$nB + fam$n_aux)
+  pts <- points_for(n_unconstrained(fam, d))
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     terms <- ref_terms(fam, d, u)
@@ -387,6 +387,21 @@ if (do_mutations) {
   # In every program, and under both likelihoods of the count program.
   first_link <- c(binomial = "logit", normal = "identity", poisson = "log",
                   negbinomial = "log")
+  # The three hierarchical cases of each family: SPFA with Student t priors,
+  # relaxed for x1 under QR, and slope classes.
+  hier_stems <- c("net_hier_spfa_", "net_hier_partial_relax_qr_",
+                  "net_hier_class_")
+  hier_cases <- list(binomial = paste0(hier_stems, "logit"),
+                     normal = paste0(hier_stems, c("identity", "identity", "log")),
+                     poisson = paste0(hier_stems, "log"),
+                     negbinomial = paste0(hier_stems, "log"))
+  # `reject` for cases that must all fail the same comparison.
+  all_fail <- function(what, ids) stats::setNames(rep(what, length(ids)), ids)
+  # The patients' estimand line of each program.
+  patient_line <- c(binomial = "vector[n_ipd] eta_a = mu[a] + X_ipd * b;",
+                    normal = "vector[n_ipd] theta_a = mu[a] + X_ipd * b;",
+                    poisson = "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;")
+  patient_line[["negbinomial"]] <- patient_line[["poisson"]]
   for (f in names(families)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
@@ -394,31 +409,80 @@ if (do_mutations) {
     mutate(f, "first_slope_prior",
            "target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],",
            "target += log_prior_vector(beta[s][own], prior_slope_mean[1][own],",
-           reject = stats::setNames(
-             c("log_prob", "log_prob", "log_prob"),
-             c(paste0("three_treatments_relaxed_", l),
-               paste0(relaxed_public, "_comparator_prior"),
-               paste0("net_class_partial_", l))))
+           reject = all_fail("log_prob",
+                             c(paste0("three_treatments_relaxed_", l),
+                               paste0(relaxed_public, "_comparator_prior"),
+                               paste0("net_class_partial_", l))))
     # Every group reads the first group's slope parameters.
     mutate(f, "slope_map_first_group",
            "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
            "coef_of_slope[s, c] = n_mu + slope_map[1, c];",
            include = "layout_transformed_data.stan",
-           reject = stats::setNames(
-             c("estimands", "estimands"),
-             paste0(c("net_partial_relax_", "net_class_partial_"), l)))
+           reject = all_fail("estimands", paste0(c("net_partial_relax_",
+                                                   "net_class_partial_"), l)))
     # A shared slope given its prior once for every group that uses it.
     mutate(f, "slope_prior_every_group",
            "if (used[slope_map[s, c]] == 0) {", "if (1) {",
            include = "layout_transformed_data.stan",
-           reject = stats::setNames(
-             c("log_prob", "log_prob"),
-             paste0(c("net_partial_relax_", "net_class_partial_"), l)))
+           reject = all_fail("log_prob", paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
     # The design of the second group's x1 slope and of the shared x2 slope
     # swapped: the design R builds no longer matches the slope map.
     mutate_data(f, "design_columns_swapped", function(d) {
       swap_design_columns(d$n_mu + 2L, d$n_mu + 3L)(d)
     }, reject = stats::setNames("log_prob", paste0("net_partial_relax_", l)))
+
+    # ---- hierarchical intercepts ----
+    h <- hier_cases[[f]]
+    three <- function(what) all_fail(what, h)
+    # Every intercept around the mean of treatment 1.
+    mutate(f, "hier_no_trt_effect",
+           "return append_row(mean_trt[trt_of_mu] + tau[1] * z_mu, beta_tilde);",
+           "return append_row(mu_0[1] + tau[1] * z_mu, beta_tilde);",
+           include = "layout_functions.stan", reject = three("log_prob"))
+    # The deviations not scaled by the between-study SD.
+    mutate(f, "hier_no_scale",
+           "return append_row(mean_trt[trt_of_mu] + tau[1] * z_mu, beta_tilde);",
+           "return append_row(mean_trt[trt_of_mu] + z_mu, beta_tilde);",
+           include = "layout_functions.stan", reject = three("log_prob"))
+    # The treatment of an intercept read as its slope group, in the
+    # coefficients of the transformed parameters and then of the model block.
+    # Invisible where every treatment is its own slope group, which is why the
+    # class case exists. In the class case the arms whose treatment differs
+    # from their slope group are aggregate arms, whose likelihood reads the
+    # model block's coefficients, so there the first shows in the estimands.
+    mutate(f, "hier_trt_by_slope_group", "z_mu, trt_of_mu);",
+           "z_mu, slope_of_mu);", occurrence = 1L,
+           reject = stats::setNames(c("log_prob", "estimands"), h[c(1L, 3L)]))
+    mutate(f, "hier_trt_by_slope_group_model", "z_mu, trt_of_mu);",
+           "z_mu, slope_of_mu);", occurrence = 2L,
+           reject = all_fail("log_prob", h[c(1L, 3L)]))
+    mutate(f, "hier_no_z_prior", "target += std_normal_lpdf(z_mu);",
+           "target += 0;", reject = three("log_prob"))
+    # The between-study SD prior centered at zero. An exponential prior has
+    # no location, so the third case cannot tell.
+    mutate(f, "het_prior_location",
+           "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+           "target += log_prior_sigma(tau[1], 0, prior_het_scale,",
+           reject = all_fail("log_prob", h[1:2]))
+    mutate(f, "trt_prior_as_intercept",
+           "target += log_prior_vector(d_trt, rep_vector(prior_trt_mean, n_trt - 1),",
+           "target += log_prior_vector(d_trt, rep_vector(prior_intercept_mean, n_trt - 1),",
+           reject = three("log_prob"))
+    # The fixed intercept prior on every intercept in place of the
+    # hierarchical priors.
+    mutate(f, "intercept_prior_per_arm", "if (hierarchical) {", "if (0) {",
+           reject = three("log_prob"))
+    # The slopes not mapped back from the QR scale.
+    mutate(f, "hier_qr_unrotated", "allbeta = qr ? R_inv * coef : coef;",
+           "allbeta = coef;",
+           reject = stats::setNames("log_prob", h[2L]))
+    # The estimands of an intercept standardized with the mean of
+    # treatment 1 in place of the intercept itself.
+    mutate(f, "estimand_treatment_mean", patient_line[[f]],
+           sub("mu[a]", "mu_0[1]", patient_line[[f]], fixed = TRUE),
+           reject = all_fail("estimands",
+                             if (f == "normal") h[2:3] else h[2L]))
     # Every intercept standardized with the first slope group.
     mutate(f, "first_slope_estimand",
            "vector[n_cov] b = beta[slope_of_mu[a]];",
@@ -458,7 +522,8 @@ if (do_mutations) {
   # Every effect read in the first population.
   mutate("binomial", "effect_wrong_population",
          "int p = effect_pop[e];", "int p = 1;",
-         reject = c(three_treatments_spfa_logit = "estimands"))
+         reject = c(three_treatments_spfa_logit = "estimands",
+                    net_hier_partial_relax_qr_logit = "estimands"))
 
   # ---- normal ----
   mutate("normal", "glm_one_intercept",
@@ -505,7 +570,9 @@ if (do_mutations) {
   mutate("normal", "effect_wrong_population",
          "int p = effect_pop[e];", "int p = 1;",
          reject = c(three_treatments_relaxed_identity = "estimands",
-                    three_treatments_spfa_log_student_t = "estimands"))
+                    three_treatments_spfa_log_student_t = "estimands",
+                    net_hier_partial_relax_qr_identity = "estimands",
+                    net_hier_class_log = "estimands"))
 
   # ---- Poisson ----
   mutate("poisson", "glm_one_intercept",
@@ -523,8 +590,8 @@ if (do_mutations) {
          "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu], beta[ipd_slope]);",
          reject = c(log_spfa = "log_prob"))
   mutate("poisson", "predictor_no_offset",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
          reject = c(log_spfa_qr = "log_prob",
                     three_treatments_relaxed_log = "log_prob",
                     three_treatments_spfa_log = "pointwise_log_lik"))
@@ -551,7 +618,8 @@ if (do_mutations) {
   mutate("poisson", "effect_wrong_population",
          "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
          "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",
-         reject = c(three_treatments_spfa_log = "estimands"))
+         reject = c(three_treatments_spfa_log = "estimands",
+                    net_hier_partial_relax_qr_log = "estimands"))
 
   # ---- negative binomial ----
   # The Poisson statements under the negative binomial switch.
@@ -565,8 +633,8 @@ if (do_mutations) {
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
   # The patients' exposures left out of the predictor.
   mutate("negbinomial", "predictor_no_offset",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
          reject = c(log_spfa = "log_prob",
                     three_treatments_relaxed_log = "log_prob"))
   # A row's total given the size of one patient's count.
