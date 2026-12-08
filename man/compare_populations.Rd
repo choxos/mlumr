@@ -8,7 +8,7 @@
 \usage{
 compare_populations(
   data,
-  method = c("propensity", "euclidean"),
+  method = c("propensity", "euclidean", "mahalanobis", "energy", "smd"),
   covariates = NULL
 )
 
@@ -22,8 +22,11 @@ aggregate study is present it needs integration points from
 \code{\link[=add_integration]{add_integration()}}.}
 
 \item{method}{\code{"propensity"} (the default) for the overlap effective
-sample size, or \code{"euclidean"} for the standardized Euclidean distance
-between the covariate means.}
+sample size, \code{"euclidean"} for the standardized Euclidean distance
+between the covariate means, \code{"mahalanobis"} for the Mahalanobis
+distance between them, \code{"energy"} for the normalized energy distance
+between the covariate distributions, or \code{"smd"} for the standardized
+mean difference of every covariate.}
 
 \item{covariates}{Character vector of covariates to compare on, a subset
 of the covariates of \code{data}. \code{NULL} (the default) uses all of them.}
@@ -38,18 +41,26 @@ of the covariates of \code{data}. \code{NULL} (the default) uses all of them.}
 A data frame of class \code{mlumr_population_comparison} with one row
 per pair of studies, in the order of the studies table: \code{study1},
 \code{type1} (\code{"ipd"} or \code{"agd"}), \code{study2}, \code{type2}, the measure
-(\code{ess_percent} or \code{distance}), and \code{rows1} and \code{rows2}, the case-weight
-totals. Attributes \code{method} and \code{covariates}, and for the Euclidean
-distance \code{pooled_sd}, the standardizing SD of each covariate. Its
-\code{plot()} method draws the pairs as a heat map.
+(\code{ess_percent} and \code{c_statistic}, \code{distance} for both distances, or
+\code{energy} for \code{H}), and
+\code{rows1} and \code{rows2}, the case-weight totals. For \code{"smd"} there is one row
+per pair and covariate, with the columns \code{covariate} and \code{smd} in place
+of the measure. Attributes \code{method} and \code{covariates}; for every method
+but \code{"propensity"}, \code{pooled_sd}, the standardizing SD of each covariate;
+for \code{"smd"}, \code{max_abs_smd}, a data frame with \code{study1}, \code{study2},
+\code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and
+the covariate it belongs to. Its \code{plot()} method draws the pairs as a
+heat map, or for \code{"smd"} the absolute SMDs by covariate, one point per
+pair (a Love plot).
 }
 \description{
 Measures, for every pair of studies in combined data, how similar their
 covariate distributions are, before any model is fitted: by the overlap
-effective sample size of a propensity score, or by the standardized
-Euclidean distance between the covariate means. Little overlap means that
-the comparison of the two populations rests on extrapolation by the
-outcome model.
+effective sample size of a propensity score, by a distance between the
+covariate means (standardized Euclidean or Mahalanobis), by the energy
+distance between the whole distributions, or covariate by covariate by
+standardized mean differences. Little overlap means that the comparison
+of the two populations rests on extrapolation by the outcome model.
 }
 \details{
 \strong{Rows and case weights.} A patient-level study contributes its rows,
@@ -79,12 +90,23 @@ percentage \code{ess_percent = 100 * ESS / (n1 + n2)}: 100 for identical
 populations, near 0 for populations that hardly overlap. The swap of the
 two studies gives the same percentage.
 
+The column \code{c_statistic} is the c-statistic of the same fitted model: the
+probability, with the case weights of each study normalized to sum to 1,
+that a row of \code{study1} has a higher fitted linear predictor than a row of
+\code{study2}, ties counting one half. It measures how well the covariates
+tell the two studies apart: 0.5 means they cannot, 1 means complete
+separation. Swapping the pair gives the same value. It is an in-sample
+value of the same fitted model, so it is optimistic with many covariates
+or few patients, and it rises above 0.5 by chance even for identical
+populations sampled separately. For aggregate studies it depends on the
+assumed correlation, like the overlap. It is reported as computed, also
+below 0.5.
+
 The row count of an aggregate study is its number of integration points,
 a number the analyst chose, so the ESS is not a number of patients and
-only the percentage is reported. The measure compares the joint
-distributions of the covariates; for an aggregate study that joint
-distribution is the one built by \code{\link[=add_integration]{add_integration()}}, so the result
-depends on the correlation assumed there.
+only the percentage is reported. The propensity model has main effects
+only, so it is blind to differences in spread and correlation at equal
+means. Energy distance is the measure that sees the whole distribution.
 
 \strong{Separation.} When the fitted logistic regression puts every row on the
 side of its own study (a linear predictor above 0 for every row of the
@@ -109,8 +131,74 @@ size from the studies table of \code{\link[=summary.mlumr_data]{summary.mlumr_da
 total where the sample size is not known. The distance is
 \code{sqrt(sum(((mean_1 - mean_2) / sd)^2))} over the covariates. The SD of a
 binary covariate is the SD of the proportion, used as it is. A covariate
-whose pooled SD is zero is an error. The distance compares locations only,
-not spread or joint structure.
+whose pooled SD is zero is an error; so is one whose pooled SD is at most
+\code{sqrt(.Machine$double.eps)} times its largest absolute study mean, the
+rounding noise of a covariate that does not vary, a rule that does not
+depend on units. The distance compares locations only, not spread or
+joint structure.
+
+\strong{Mahalanobis distance} (\code{method = "mahalanobis"}; Mahalanobis 1936).
+\code{sqrt(t(d) \%*\% solve(S) \%*\% d)}, where \code{d} is the difference of the two
+studies' case-weighted covariate means and \code{S} is the within-study
+covariance matrix pooled over all studies in \code{data} with the weights of
+the Euclidean standardizing SD: \code{S = sum((n_j - 1) * S_j) / sum(n_j - 1)},
+where \code{S_j} is the case-weighted covariance matrix of study \code{j} (dividing
+by its case-weight total minus 1) and \code{n_j} is as above. The diagonal of
+\code{S} holds the squares of the Euclidean standardizing SDs, so with one
+covariate the two distances are equal. The Mahalanobis distance does not
+change when the covariates of every study are replaced by the same
+invertible linear transformation of them; the Euclidean distance is
+unchanged only by rescaling each covariate on its own. \code{S} is checked on
+its correlation form \code{R} (\code{S} divided by the product of the SDs), so the
+check does not depend on units: when the smallest eigenvalue of \code{R} is at
+most \code{sqrt(.Machine$double.eps)} (about 1.5e-8) times the largest, \code{S} is
+treated as singular. Some covariates are then, within the studies, a
+linear combination of others (for example a binary covariate and its
+complement), and the error names those with a loading above 0.001 in
+absolute value in the eigenvectors of the small eigenvalues. Leave one of
+them out with \code{covariates}.
+
+\strong{Energy distance} (\code{method = "energy"}). Each covariate is divided by its
+Euclidean standardizing SD, and the distance between two rows is the
+Euclidean norm of the difference of their standardized covariates. With
+the case weights normalized to sum to 1 within each study, \code{p_i} for the
+rows \code{x_i} of the first study and \code{q_j} for the rows \code{y_j} of the second,
+\verb{E|X-Y| = sum_i sum_j p_i q_j |x_i - y_j|}, and \verb{E|X-X'|} and \verb{E|Y-Y'|}
+are the same sums within one study, every pair of rows included: the
+V-statistic of Székely and Rizzo (2013), here with case
+weights. The normalization makes splitting a row change nothing; the
+U-statistic, which leaves out the pair of a row with itself, would not.
+The reported value is the coefficient
+\verb{H = (2 E|X-Y| - E|X-X'| - E|Y-Y'|) / (2 E|X-Y|)} of Rizzo and Székely
+(2016). Its numerator is the energy distance, which is 0 if and only if
+the two distributions are identical (Székely and Rizzo 2013), so \code{H} lies
+between 0 and 1 and is 0 only for identical distributions; it reads next
+to the overlap percentage. Two samples drawn from one population have a
+small positive \code{H}, which shrinks as the samples grow, so compare a value
+with those of other pairs rather than with 0. The distances are summed in
+blocks of about a million at a time, so memory stays bounded; time grows
+with the product of the row counts.
+
+\strong{Standardized mean differences} (\code{method = "smd"}). For each pair and
+covariate, \code{smd = (mean_1 - mean_2) / sd}, with the case-weighted means
+of \code{study1} and \code{study2} and the pooled SD over all studies that
+standardizes the Euclidean distance (not the SD of the two groups alone).
+The sign is that of \code{study1} minus \code{study2}, so swapping the pair flips
+it. The SMDs of a pair form a vector whose Euclidean (L2) norm
+\code{sqrt(sum(smd^2))} is the Euclidean distance; the sum of the absolute
+SMDs (L1, Manhattan) or any other norm follows from the returned table in
+one line, so they are not separate methods. The largest absolute SMD of
+each pair (the Chebyshev, L-infinity, norm, and the usual balance
+criterion) is printed and returned as the attribute \code{max_abs_smd}. For
+the SMD as a balance diagnostic see Austin (2009); the line at 0.1 in the
+plot marks a conventional threshold, not a test.
+
+\strong{What each measure depends on.} The Euclidean distance and the SMDs use
+the means and SDs of the integration points, so for an aggregate study
+they depend on the declared margins, not on the correlation assumed in
+\code{\link[=add_integration]{add_integration()}}. The Mahalanobis distance depends on the assumed
+correlation through \code{S_j}. The energy distance and the propensity overlap
+depend on the whole point set, so on margins and correlation.
 
 \strong{Data of the second shape.} \code{\link[=add_integration]{add_integration()}} does not yet take data
 other than one patient-level source with one treatment and one aggregate
@@ -128,15 +216,33 @@ dat <- add_integration(
 )
 compare_populations(dat)
 compare_populations(dat, method = "euclidean", covariates = "x1")
+compare_populations(dat, method = "energy")
 plot(compare_populations(dat))
+plot(compare_populations(dat, method = "smd"))
 }
 }
 \references{
+Austin PC (2009). Balance diagnostics for comparing the distribution of
+baseline covariates between treatment groups in propensity-score matched
+samples. \emph{Statistics in Medicine}, 28(25), 3083-3107.
+\doi{10.1002/sim.3697}
+
 Kish L (1965). \emph{Survey Sampling}. Wiley, New York.
 
 Li F, Morgan KL, Zaslavsky AM (2018). Balancing covariates via propensity
 score weighting. \emph{Journal of the American Statistical Association},
 113(521), 390-400. \doi{10.1080/01621459.2016.1260466}
+
+Mahalanobis PC (1936). On the generalised distance in statistics.
+Reprinted in \emph{Sankhya A}, 80(S1), 1-7 (2018).
+\doi{10.1007/s13171-019-00164-5}
+
+Rizzo ML, Székely GJ (2016). Energy distance. \emph{WIREs Computational
+Statistics}, 8(1), 27-38. \doi{10.1002/wics.1375}
+
+Székely GJ, Rizzo ML (2013). Energy statistics: a class of statistics
+based on distances. \emph{Journal of Statistical Planning and Inference},
+143(8), 1249-1272. \doi{10.1016/j.jspi.2013.03.018}
 }
 \seealso{
 \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}},

@@ -11,20 +11,34 @@
 
 * New: `compare_populations()` measures, before any fit, how similar the
   covariate distributions of every pair of studies are. With
-  `method = "propensity"` it fits a logistic regression of the study on the
-  covariates, shifts the score to two samples of equal size, and reports the
-  overlap effective sample size as a percentage of the pair's rows (100 for
-  identical populations); with `method = "euclidean"` it reports the distance
-  between the covariate means standardized by an SD pooled over all studies.
-  An aggregate study enters through its integration points, each row's
-  points weighted by the row's share of the study's sample size (of its
-  exposure for counts), so its rows total `n_int`; the percentage is
-  therefore relative to a count chosen in `add_integration()`, not to a
-  number of patients, and depends on the correlation assumed there.
-  Completely separated samples are reported as 0 with a warning naming the
-  pair. `covariates` restricts the comparison to a subset, and `plot()`
-  draws the pairs as a heat map. Aggregate studies of data of the second
-  shape are refused until `add_integration()` takes such data.
+  `method = "propensity"` (the default) it fits a logistic regression of the
+  study on the covariates, shifts the score to two samples of equal size,
+  and reports the overlap effective sample size as a percentage of the
+  pair's rows (100 for identical populations) together with the
+  c-statistic of the fitted model (0.5 when the covariates cannot tell the
+  studies apart, 1 under complete separation). `method = "euclidean"`
+  reports the distance between the covariate means standardized by an SD
+  pooled over all studies; `method = "mahalanobis"` the distance between
+  the means in the metric of the within-study covariance pooled the same
+  way, which a singular covariance refuses with the covariates involved;
+  `method = "energy"` the normalized energy distance `H` between the whole
+  standardized distributions (0 only for identical distributions, at most
+  1), the one measure that sees differences in spread and correlation at
+  equal means; and `method = "smd"` the standardized mean difference of
+  every covariate for every pair, whose L2 norm is the Euclidean distance,
+  with the largest absolute SMD of each pair printed and returned. An
+  aggregate study enters through its integration points, each row's points
+  weighted by the row's share of the study's sample size (of its exposure
+  for counts), so its rows total `n_int`; the percentage is therefore
+  relative to a count chosen in `add_integration()`, not to a number of
+  patients. The Euclidean distance and the SMDs depend only on the declared
+  margins of an aggregate study; the Mahalanobis distance, the energy
+  distance, the overlap and the c-statistic also depend on the correlation
+  assumed in `add_integration()`. Completely separated samples are reported
+  as 0 percent with a warning naming the pair. `covariates` restricts the
+  comparison to a subset, and `plot()` draws the pairs as a heat map, or the
+  SMDs as a Love plot. Aggregate studies of data of the second shape are
+  refused until `add_integration()` takes such data.
 
 * New: the data functions accept more than two treatments, more than one
   study, and more than two sources; fitting such data follows in a later

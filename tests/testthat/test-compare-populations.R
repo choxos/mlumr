@@ -1,5 +1,6 @@
-# compare_populations(): overlap effective sample size and standardized
-# Euclidean distance between the covariate distributions of pairs of studies.
+# compare_populations(): overlap effective sample size, c-statistic,
+# standardized Euclidean and Mahalanobis distances, energy distance and
+# standardized mean differences between the covariates of pairs of studies.
 
 .pop_ipd <- function(trt, x, x2 = NULL, study = NULL) {
   df <- data.frame(trt = trt, y = rep(c(0, 1), length.out = length(x)), x = x)
@@ -36,6 +37,31 @@
   ps <- plogis(predict(fit, type = "link") - log(sum(c1)) + log(sum(c2)))
   w <- ifelse(y == 1, 1 - ps, ps)
   100 * sum(cw * w)^2 / sum(cw * w^2) / sum(cw)
+}
+
+# Linear predictors of the same logistic regression, split by study.
+.pop_hand_eta <- function(x1, x2, c1 = rep(1, NROW(x1)), c2 = rep(1, NROW(x2))) {
+  x <- rbind(as.matrix(x1), as.matrix(x2))
+  y <- rep(c(1, 0), c(NROW(x1), NROW(x2)))
+  fit <- suppressWarnings(glm(y ~ x, family = quasibinomial(),
+                              weights = c(c1, c2),
+                              control = glm.control(epsilon = 1e-12,
+                                                    maxit = 100)))
+  eta <- unname(predict(fit, type = "link"))
+  list(eta1 = eta[y == 1], eta2 = eta[y == 0])
+}
+
+# c-statistic by a double loop over every pair of rows with their weights.
+.pop_hand_c <- function(e, c1 = rep(1, length(e$eta1)),
+                        c2 = rep(1, length(e$eta2))) {
+  total <- 0
+  for (i in seq_along(e$eta1)) {
+    for (j in seq_along(e$eta2)) {
+      total <- total + c1[i] * c2[j] *
+        ((e$eta1[i] > e$eta2[j]) + 0.5 * (e$eta1[i] == e$eta2[j]))
+    }
+  }
+  total / (sum(c1) * sum(c2))
 }
 
 test_that("both measures match a hand computation for two IPD studies", {
@@ -93,8 +119,14 @@ test_that("identical populations give 100 percent and distance 0", {
   x <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4)
   dat <- combine_data(ipd = list(.pop_ipd("A", x, study = "S1"),
                                  .pop_ipd("B", x, study = "S2")))
-  expect_equal(compare_populations(dat)$ess_percent, 100, tolerance = 1e-8)
+  res <- compare_populations(dat)
+  expect_equal(res$ess_percent, 100, tolerance = 1e-8)
+  # Every predictor of a row of S1 has its tie in S2: exactly one half.
+  expect_identical(res$c_statistic, 0.5)
   expect_equal(compare_populations(dat, method = "euclidean")$distance, 0)
+  expect_equal(compare_populations(dat, method = "mahalanobis")$distance, 0)
+  expect_identical(compare_populations(dat, method = "energy")$energy, 0)
+  expect_equal(compare_populations(dat, method = "smd")$smd, 0)
 })
 
 test_that("the order of the pair does not matter", {
@@ -180,6 +212,7 @@ test_that("complete separation gives 0 with one warning naming the pair", {
     }
   )
   expect_identical(res$ess_percent, 0)
+  expect_identical(res$c_statistic, 1)
   expect_length(seen, 1L)
   expect_match(seen, "S1", fixed = TRUE)
   expect_match(seen, "S2", fixed = TRUE)
@@ -284,7 +317,18 @@ test_that("refusals: no integration points, zero pooled SD, method, object", {
   expect_silent(compare_populations(constant, method = "euclidean",
                                     covariates = "x"))
 
-  expect_error(compare_populations(classic, method = "mahalanobis"))
+  # The zero-SD rule is relative, so a covariate on a tiny scale is kept and
+  # gives the distance it has in larger units.
+  units <- function(k) {
+    combine_data(ipd = list(.pop_ipd("A", k * (0:3), study = "S1"),
+                            .pop_ipd("B", k * (1:4), study = "S2")))
+  }
+  expect_equal(compare_populations(units(1e-9), method = "euclidean")$distance,
+               compare_populations(units(1), method = "euclidean")$distance,
+               tolerance = 1e-12)
+
+  expect_error(compare_populations(classic, method = "manhattan"),
+               "should be one of")
   expect_error(compare_populations(list(ipd = 1)), "combine_data")
 })
 
@@ -337,4 +381,260 @@ test_that("count rows are weighted by exposure and pooled by their row total", {
   pooled <- sqrt((7 * var(x1) + 31 * v) / 38)
   expect_equal(compare_populations(dat, method = "euclidean")$distance,
                abs(mean(x1) - m) / pooled, tolerance = 1e-12)
+})
+
+# Three patient-level studies with two covariates, means centered exactly at
+# 0, and the correlation r within each.
+.pop_correlated <- function(r, n = 300) {
+  set.seed(2026)
+  studies <- lapply(seq_along(r), function(k) {
+    x <- rnorm(n)
+    x2 <- r[k] * x + sqrt(1 - r[k]^2) * rnorm(n)
+    .pop_ipd(LETTERS[k], x - mean(x), x2 = x2 - mean(x2),
+             study = paste0("S", k))
+  })
+  combine_data(ipd = studies)
+}
+
+test_that("equal means, different correlation: only the energy distance sees it", {
+  # S1 and S3 share the correlation 0.8, S2 has -0.8; all means are 0.
+  dat <- .pop_correlated(c(0.8, -0.8, 0.8))
+  eu <- compare_populations(dat, method = "euclidean")
+  ma <- compare_populations(dat, method = "mahalanobis")
+  ps <- compare_populations(dat)
+  en <- compare_populations(dat, method = "energy")
+  expect_lt(max(eu$distance), 1e-10)
+  expect_lt(max(ma$distance), 1e-10)
+  # Main effects only: at equal means the fitted slopes are 0.
+  expect_equal(ps$ess_percent, rep(100, 3), tolerance = 1e-6)
+  # S1 against S2 stands out against the control pair S1 against S3, which
+  # differ by sampling alone.
+  expect_identical(paste(en$study1, en$study2), c("S1 S2", "S1 S3", "S2 S3"))
+  expect_gt(en$energy[1], 0.03)
+  expect_gt(en$energy[1], 5 * en$energy[2])
+  expect_gt(en$energy[3], 5 * en$energy[2])
+})
+
+test_that("Mahalanobis: hand computation, one covariate, invariance", {
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4)
+  z1 <- c(1.2, 0.4, 0.9, -0.3, 0.8, 0.1)
+  x2 <- c(0.4, 1.1, 0.8, -0.1)
+  z2 <- c(0.2, 1.6, 0.3, 0.9)
+  dat <- combine_data(ipd = list(.pop_ipd("A", x1, x2 = z1, study = "S1"),
+                                 .pop_ipd("B", x2, x2 = z2, study = "S2")))
+  S <- (5 * cov(cbind(x1, z1)) + 3 * cov(cbind(x2, z2))) / 8
+  hand <- sqrt(mahalanobis(c(mean(x1), mean(z1)), c(mean(x2), mean(z2)), S))
+  res <- compare_populations(dat, method = "mahalanobis")
+  expect_equal(res$distance, hand, tolerance = 1e-12)
+  expect_equal(attr(res, "pooled_sd"), c(x = sqrt(S[1, 1]), x2 = sqrt(S[2, 2])),
+               tolerance = 1e-12)
+
+  # One covariate: the Euclidean distance.
+  expect_equal(
+    compare_populations(dat, method = "mahalanobis", covariates = "x")$distance,
+    compare_populations(dat, method = "euclidean", covariates = "x")$distance,
+    tolerance = 1e-14
+  )
+
+  # The same invertible linear map of the covariates in every study leaves
+  # the Mahalanobis distance unchanged and moves the Euclidean one.
+  A <- matrix(c(2, 1, 0.5, 3), 2)
+  map <- function(x, z) cbind(x, z) %*% t(A) + rep(c(1, -2), each = length(x))
+  m1 <- map(x1, z1)
+  m2 <- map(x2, z2)
+  mapped <- combine_data(ipd = list(
+    .pop_ipd("A", m1[, 1], x2 = m1[, 2], study = "S1"),
+    .pop_ipd("B", m2[, 1], x2 = m2[, 2], study = "S2")
+  ))
+  expect_equal(compare_populations(mapped, method = "mahalanobis")$distance,
+               res$distance, tolerance = 1e-10)
+  expect_false(isTRUE(all.equal(
+    compare_populations(mapped, method = "euclidean")$distance,
+    compare_populations(dat, method = "euclidean")$distance
+  )))
+})
+
+test_that("Mahalanobis: a singular covariance names the covariates involved", {
+  set.seed(2026)
+  make <- function(trt, n, study) {
+    a <- rnorm(n)
+    set_ipd(data.frame(trt = trt, y = rep(0:1, length.out = n), a = a,
+                       b = rnorm(n), c = 2 * a - 1, study = study),
+            "trt", "y", c("a", "b", "c"), study = "study")
+  }
+  # set_ipd() warns that the covariates are collinear.
+  dat <- suppressWarnings(combine_data(ipd = list(make("A", 20, "S1"),
+                                                  make("B", 15, "S2"))))
+  err <- expect_error(compare_populations(dat, method = "mahalanobis"),
+                      "singular")
+  expect_match(conditionMessage(err), "'a'", fixed = TRUE)
+  expect_match(conditionMessage(err), "'c'", fixed = TRUE)
+  expect_match(conditionMessage(err), "`covariates`", fixed = TRUE)
+  expect_no_match(conditionMessage(err), "'b'", fixed = TRUE)
+  expect_silent(compare_populations(dat, method = "mahalanobis",
+                                    covariates = c("a", "b")))
+})
+
+test_that("energy distance: hand computation with unequal case weights", {
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
+  z1 <- c(1, 0, 2, 1, -1, 0.5, 0, 1)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 4), x = x1, x2 = z1),
+                 "trt", "y", c("x", "x2"))
+  agd <- set_agd(data.frame(trt = "B", n = c(30, 70), r = c(10, 30),
+                            x_mean = c(-0.2, 0.9), x_sd = 1,
+                            x2_mean = c(0.5, 0), x2_sd = c(1, 2)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "x2_mean"),
+                 cov_sds = c("x_sd", "x2_sd"))
+  dat <- add_integration(combine_data(ipd, agd), n_int = 64, verbose = FALSE,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd),
+                         x2 = distr(qnorm, mean = x2_mean, sd = x2_sd))
+  long <- unnest_integration(dat)
+  cw <- ifelse(long$.agd_row == 1, 0.3, 0.7)
+  pts <- cbind(long$x, long$x2)
+  m <- colSums(pts * cw) / 64
+  v <- colSums(cw * sweep(pts, 2, m)^2) / 63
+  sd <- unname(sqrt((7 * apply(cbind(x1, z1), 2, var) + 99 * v) / 106))
+
+  z <- rbind(sweep(cbind(x1, z1), 2, sd, "/"), sweep(pts, 2, sd, "/"))
+  D <- as.matrix(dist(z))
+  p <- rep(1 / 8, 8)
+  q <- cw / 64
+  i1 <- 1:8
+  i2 <- 8 + seq_along(cw)
+  between <- sum(outer(p, q) * D[i1, i2])
+  within1 <- sum(outer(p, p) * D[i1, i1])
+  within2 <- sum(outer(q, q) * D[i2, i2])
+  hand <- (2 * between - within1 - within2) / (2 * between)
+
+  res <- compare_populations(dat, method = "energy")
+  expect_equal(res$energy, hand, tolerance = 1e-12)
+  expect_equal(unname(attr(res, "pooled_sd")), sd, tolerance = 1e-12)
+})
+
+test_that("energy distance: symmetric, between 0 and 1, invariant to splitting", {
+  a <- .pop_ipd("A", c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4), study = "S1")
+  b <- .pop_ipd("B", c(0.4, 1.1, 0.8, -0.1, 1.5), study = "S2")
+  ab <- compare_populations(combine_data(ipd = list(a, b)), method = "energy")
+  ba <- compare_populations(combine_data(ipd = list(b, a)), method = "energy")
+  expect_equal(ab$energy, ba$energy, tolerance = 1e-12)
+
+  h <- c(ab$energy,
+         compare_populations(.pop_correlated(c(0.8, -0.8, 0.3)),
+                             method = "energy")$energy)
+  far <- combine_data(ipd = list(a, .pop_ipd("B", c(10, 10.3, 10.6, 11),
+                                             study = "S2")))
+  h <- c(h, compare_populations(far, method = "energy")$energy)
+  expect_true(all(h > 0 & h < 1))
+  # Far apart samples come close to 1.
+  expect_gt(h[length(h)], 0.9)
+
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
+  one <- .pop_integrate(combine_data(.pop_ipd("A", x1), .pop_agd(100, 0.4)))
+  split <- .pop_integrate(combine_data(.pop_ipd("A", x1),
+                                       .pop_agd(c(50, 50), c(0.4, 0.4))))
+  expect_equal(compare_populations(split, method = "energy")$energy,
+               compare_populations(one, method = "energy")$energy,
+               tolerance = 1e-12)
+})
+
+test_that("SMD: one row per pair and covariate, the L2 norm is the Euclidean distance", {
+  set.seed(2026)
+  x <- list(rnorm(12), rnorm(9, 0.5), rnorm(10, -0.3, 2))
+  z <- list(rbinom(12, 1, 0.3), rbinom(9, 1, 0.6), rbinom(10, 1, 0.5))
+  dat <- combine_data(ipd = lapply(1:3, function(k) {
+    .pop_ipd(LETTERS[k], x[[k]], x2 = z[[k]], study = paste0("S", k))
+  }))
+  res <- compare_populations(dat, method = "smd")
+  expect_s3_class(res, "mlumr_population_comparison")
+  expect_identical(names(res), c("study1", "type1", "study2", "type2",
+                                 "covariate", "smd", "rows1", "rows2"))
+  expect_identical(nrow(res), 6L)
+  expect_identical(res$covariate, rep(c("x", "x2"), 3))
+  expect_identical(res$study1, rep(c("S1", "S1", "S2"), each = 2))
+  expect_equal(res$rows2, rep(c(9, 10, 10), each = 2))
+
+  # By hand: study1 minus study2 over the SD pooled over all three studies.
+  sd_z <- sqrt((11 * var(z[[1]]) + 8 * var(z[[2]]) + 9 * var(z[[3]])) / 28)
+  expect_equal(res$smd[res$study1 == "S2" & res$covariate == "x2"],
+               (mean(z[[2]]) - mean(z[[3]])) / sd_z, tolerance = 1e-12)
+
+  eu <- compare_populations(dat, method = "euclidean")
+  l2 <- tapply(res$smd^2, paste(res$study1, res$study2), function(s) sqrt(sum(s)))
+  expect_equal(as.vector(l2[paste(eu$study1, eu$study2)]), eu$distance,
+               tolerance = 1e-14)
+
+  top <- attr(res, "max_abs_smd")
+  expect_identical(names(top), c("study1", "study2", "covariate",
+                                 "max_abs_smd"))
+  pair <- paste(res$study1, res$study2)
+  expect_equal(top$max_abs_smd,
+               as.vector(tapply(abs(res$smd), pair, max)[paste(top$study1,
+                                                               top$study2)]),
+               tolerance = 1e-14)
+  expect_identical(top$covariate, vapply(split(res, pair), function(d) {
+    d$covariate[which.max(abs(d$smd))]
+  }, "")[paste(top$study1, top$study2)], ignore_attr = TRUE)
+
+  # Swapping the pair flips the sign.
+  swapped <- combine_data(ipd = lapply(c(2, 1), function(k) {
+    .pop_ipd(LETTERS[k], x[[k]], x2 = z[[k]], study = paste0("S", k))
+  }))
+  first <- combine_data(ipd = lapply(1:2, function(k) {
+    .pop_ipd(LETTERS[k], x[[k]], x2 = z[[k]], study = paste0("S", k))
+  }))
+  expect_equal(compare_populations(swapped, method = "smd")$smd,
+               -compare_populations(first, method = "smd")$smd,
+               tolerance = 1e-14)
+
+  expect_output(print(res), "Largest absolute SMD")
+  expect_output(print(res), "study1 minus study2")
+  expect_s3_class(plot(res), "ggplot")
+  for (m in c("mahalanobis", "energy")) {
+    expect_output(print(compare_populations(dat, method = m)), "Standardizing")
+    expect_s3_class(plot(compare_populations(dat, method = m)), "ggplot")
+  }
+})
+
+test_that("c-statistic matches a double loop over the pairs of rows", {
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4)
+  x2 <- c(0.4, 1.1, 0.8, -0.1)
+  a <- .pop_ipd("A", x1, study = "S1")
+  b <- .pop_ipd("B", x2, study = "S2")
+  res <- compare_populations(combine_data(ipd = list(a, b)))
+  expect_equal(res$c_statistic, .pop_hand_c(.pop_hand_eta(x1, x2)),
+               tolerance = 1e-12)
+  expect_gt(res$c_statistic, 0.5)
+  expect_lt(res$c_statistic, 1)
+  # Swapping the pair gives the same value.
+  expect_equal(compare_populations(combine_data(ipd = list(b, a)))$c_statistic,
+               res$c_statistic, tolerance = 1e-12)
+  # Doubling every weight of one study changes nothing.
+  dup <- compare_populations(combine_data(ipd = list(
+    .pop_ipd("A", rep(x1, 2), study = "S1"), b
+  )))
+  expect_equal(dup$c_statistic, res$c_statistic, tolerance = 1e-12)
+
+  # An aggregate study of two rows of unequal weight.
+  x0 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
+  sub <- .pop_integrate(combine_data(.pop_ipd("A", x0),
+                                     .pop_agd(c(30, 70), c(-0.2, 0.9))))
+  long <- unnest_integration(sub)
+  cw <- ifelse(long$.agd_row == 1, 0.3, 0.7)
+  expect_equal(compare_populations(sub)$c_statistic,
+               .pop_hand_c(.pop_hand_eta(x0, long$x, c2 = cw), c2 = cw),
+               tolerance = 1e-12)
+
+  # A binary covariate only: the predictors take two values, with ties
+  # across the studies.
+  b1 <- c(0, 1, 1, 0, 1, 0, 0, 1)
+  b2 <- c(1, 1, 0, 1, 1, 1, 0, 1, 1)
+  ties <- combine_data(ipd = list(
+    .pop_ipd("A", seq_along(b1), x2 = b1, study = "S1"),
+    .pop_ipd("B", seq_along(b2), x2 = b2, study = "S2")
+  ))
+  e <- .pop_hand_eta(b1, b2)
+  expect_length(unique(c(e$eta1, e$eta2)), 2L)
+  expect_equal(compare_populations(ties, covariates = "x2")$c_statistic,
+               .pop_hand_c(e), tolerance = 1e-12)
 })
