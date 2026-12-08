@@ -327,8 +327,10 @@ test_that("print() and summary() show the second shape", {
   )
 }
 
-test_that("mlumr() refuses the second shape", {
-  .expect_shape_refusal(mlumr(.tables_three_treatments()), "mlumr")
+test_that("mlumr() takes the second shape with two or more treatments", {
+  # Past the shape check, the data still need integration points.
+  expect_error(mlumr(.tables_three_treatments(), model = "spfa"),
+               "^Integration points not found")
 })
 
 test_that("naive() refuses the second shape", {

@@ -13,10 +13,12 @@
 #' @param link The resolved link, `"identity"` or `"log"`.
 #' @param center The centers the model subtracts from the covariates, or a
 #'   logical for the raw design.
+#' @param design The patients' rows of the design the model fits, intercept
+#'   columns included, or `NULL` for one intercept and the covariates.
 #' @return `TRUE` invisibly if the data were warned about.
 #' @noRd
 .check_normal_residual_variation <- function(data, link = "identity",
-                                             center = TRUE) {
+                                             center = TRUE, design = NULL) {
   ipd <- data$ipd$data
   y <- suppressWarnings(as.numeric(ipd$.outcome))
   X <- as.matrix(ipd[, data$covariates, drop = FALSE])
@@ -28,7 +30,7 @@
     if (any(y <= 0)) return(invisible(FALSE))
     y <- log(y)
   }
-  X <- cbind(1, X)
+  X <- if (is.null(design)) cbind(1, X) else design
   n <- length(y)
   rank <- qr(X)$rank
   if (n <= rank) {
@@ -67,14 +69,22 @@
 #' count, and time-to-event outcomes.
 #'
 #' @param data An `mlumr_data` object with integration points (from
-#'   [add_integration()])
+#'   [add_integration()]): one patient-level source with one treatment and
+#'   one aggregate source with another, or, for the binomial, normal,
+#'   poisson and negbinomial families, data with more than two treatments or
+#'   studies (see "Several treatments or studies" below).
 #' @param model Model type: `"spfa"` (shared prognostic factor assumption) or
-#'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"`.
+#'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"` for
+#'   two-treatment data; data with more than two treatments or studies have
+#'   no default, so the slope rule is always stated.
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
 #'   poisson, negbinomial and survival: `"log"` (default, only option). If
 #'   `NULL`, uses the canonical default for the family.
-#' @param prior_intercept Prior for treatment intercepts. Default from
+#' @param prior_intercept Prior for treatment intercepts (for data with more
+#'   than two treatments or studies: every intercept, or under
+#'   `intercepts = "hierarchical"` the mean intercept `mu_0` of the first
+#'   treatment). Default from
 #'   [default_prior_intercept()] (`prior_normal(0, 10)`), on the
 #'   linear-predictor scale; for `family = "normal"` with the identity link,
 #'   where the intercepts are in outcome units, `normal(0, 10 * sd(y))` with
@@ -88,14 +98,16 @@
 #'   for the normal identity link, multiply it by `sd(y)`). For
 #'   `model = "spfa"` this is the prior on the shared `beta`; for
 #'   `model = "relaxed"` on `beta_index`, with `beta_comparator` taking
-#'   `prior_beta_comparator`.
+#'   `prior_beta_comparator`. For data with more than two treatments or
+#'   studies it is the prior of the slopes of every slope group.
 #' @param prior_beta_comparator Relaxed model only: prior for the
 #'   comparator-arm coefficients `beta_comparator`, with the same
 #'   specification rules as `prior_beta` and any supported family. `NULL`
 #'   (the default) reuses `prior_beta`. `beta_comparator` is informed only by
 #'   the aggregate likelihood, so a tighter prior here regularizes the
 #'   index-population estimand; see [check_identification()] and
-#'   [prior_sensitivity()]. Ignored for `model = "spfa"`.
+#'   [prior_sensitivity()]. Ignored for `model = "spfa"`. Refused for data
+#'   with more than two treatments or studies, which have no comparator.
 #' @param prior_sigma Prior for residual SD (normal family only). Default
 #'   from [default_prior_sigma()], a half-normal (through the Stan
 #'   `<lower=0>` constraint) with scale `2.5 * sd(y)`, the residual SD being
@@ -212,6 +224,62 @@
 #'   the argument was logical: `"reuse"` and `"none"`. See
 #'   `vignette("survival-optimization", package = "mlumr")` for a simulation
 #'   study of the computation time `"reuse"` saves.
+#' @param intercepts For data with more than two treatments or studies: how
+#'   the intercepts, the outcome at the covariate values 0 (or at the
+#'   covariate center), are shared between studies. Each study holds one
+#'   treatment.
+#'
+#'   * `"study"` (what `NULL` means): one intercept per study, with no
+#'     pooling. The paper's primary specification (Chandler and Ishak,
+#'     Section 3.2 and Appendix B): baseline outcomes may differ between
+#'     studies of a treatment, so a treatment comparison is a comparison of
+#'     studies.
+#'   * `"treatment"`: one intercept per treatment, shared by all of its
+#'     studies. Complete pooling assumes no residual heterogeneity between
+#'     studies of a treatment once the covariates are accounted for, a strong
+#'     assumption that the paper finds plausible only when those studies are
+#'     close replications.
+#'   * `"hierarchical"`: study intercepts drawn around a mean for each
+#'     treatment, `mu = mu_0 + d_trt + tau * z`, with `mu_0` the mean
+#'     intercept of the first treatment, `d_trt` each other treatment's
+#'     difference from it and `tau` the between-study SD, common to all
+#'     treatments. The paper recommends it as a sensitivity analysis when
+#'     there is enough replication: `tau` is estimated from the studies of
+#'     each treatment, ideally three or four of them, and is otherwise
+#'     informed mostly by `prior_het`. Refused when no treatment has two
+#'     studies; warns once when some treatment has fewer than three.
+#'
+#'   For two-treatment data only `NULL` or `"treatment"` is accepted, which
+#'   is the model those data have always been given.
+#' @param relax For `model = "relaxed"` on data with more than two treatments
+#'   or studies: the covariates whose slopes differ between slope groups;
+#'   the others are shared by every group. `NULL` relaxes all of them.
+#' @param slope_class For `model = "relaxed"` on data with more than two
+#'   treatments or studies: a named character vector giving each treatment
+#'   label a class label; treatments of one class share their slopes. `NULL`
+#'   gives every treatment its own.
+#'
+#'   With more than two treatments or studies, every slope the layout leaves
+#'   free must be identified by the data. A slope group whose aggregate rows
+#'   cannot separate its slopes from its intercepts stops the fit with an
+#'   error that names the group, the covariate, the reason and the remedies:
+#'   share the slopes (`model = "spfa"`), share them within classes
+#'   (`slope_class`), relax fewer covariates (`relax`), pool the intercepts
+#'   of a treatment, or add subgroup rows.
+#' @param prior_trt For `intercepts = "hierarchical"`: the prior of each
+#'   treatment difference `d_trt` on the linear predictor scale, a normal,
+#'   Student t or Cauchy prior. Default from [default_prior_trt()],
+#'   `prior_normal(0, 10)`, times `sd(y)` for `family = "normal"` with the
+#'   identity link.
+#' @param prior_het For `intercepts = "hierarchical"`: the prior of the
+#'   between-study SD `tau` on the linear predictor scale, a half-normal,
+#'   half Student t or half Cauchy prior (through its `<lower=0>` constraint)
+#'   or [prior_exponential()]. Required there, with no default: with each
+#'   study on one treatment, what separates the treatment differences from
+#'   the variation between studies is this prior, and the paper warns that
+#'   inference can be highly sensitive to it. Refit with others to see how
+#'   far the results move. `prior_trt` and `prior_het` warn and are ignored
+#'   for other intercepts.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)
 #' @param warmup Number of warmup iterations (default 1000)
@@ -231,10 +299,28 @@
 #'   them; pass `sig_figs` to write fewer digits.
 #'
 #' @details
-#' The model assumes that all AgD rows come from the same comparator treatment
-#' and that, conditional on covariates, there is no between-study
-#' heterogeneity. No random effects for study-level heterogeneity are
-#' included.
+#' For two-treatment data, the model assumes that all AgD rows come from the
+#' same comparator treatment and that, conditional on covariates, there is no
+#' between-study heterogeneity. No random effects for study-level
+#' heterogeneity are included.
+#'
+#' **Several treatments or studies.** Data with more than two treatments or
+#' studies (built by [combine_data()] from several sources) are fitted for
+#' the binomial, normal, poisson and negbinomial families; survival data of
+#' that shape, data with one treatment and aggregate data with no
+#' patient-level data are refused. `intercepts` sets how the intercepts are
+#' shared between studies, and `model`, `relax` and `slope_class` how the
+#' slopes are shared between treatments. The fit keeps the Stan program's
+#' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
+#' in slope group `s`, with `mu_0`, `d_trt` and `tau` under hierarchical
+#' intercepts, and `p_pop[a,p]` (and the other estimands of the family) the
+#' mean outcome of intercept `a` standardized to study population `p`.
+#' `fit$layout` maps them to arms, studies, treatments, slope groups and
+#' populations, and holds the identification table. `print()`, `summary()`,
+#' [prior_summary()] and [check_diagnostics()] take such a fit; the other
+#' functions that read a fit refuse it for now, and the marginal effects
+#' (each study pair, or pooled over the studies of each treatment with stated
+#' weights, as the paper defines them) follow in a later version.
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and
@@ -284,6 +370,11 @@
 #' @seealso [prior_sensitivity()], [check_identification()], [set_agd()],
 #'   [prior_summary()].
 #'
+#' @references
+#' Chandler, C. and Ishak, K. J. (2026). Anchors Away: Navigating Single-Arm
+#' Indirect Comparisons with Multilevel Unanchored Meta-Regression
+#' (ML-UMR-SA). arXiv:2606.20341.
+#'
 #' @return An object of class `mlumr_fit`
 #' @export
 #'
@@ -294,6 +385,12 @@
 #'
 #' # Relaxed SPFA (allows effect modification)
 #' fit_relaxed <- mlumr(dat, model = "relaxed")
+#'
+#' # Three treatments in several studies: one intercept per study, then
+#' # hierarchical intercepts as a sensitivity analysis
+#' fit_study <- mlumr(network_dat, model = "spfa")
+#' fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",
+#'                   prior_het = prior_normal(0, 0.5))
 #' }
 mlumr <- function(data,
                   model = c("spfa", "relaxed"),
@@ -325,12 +422,19 @@ mlumr <- function(data,
                   prior_beta_comparator = NULL,
                   prior_aux2 = NULL,
                   optimization = "all",
+                  intercepts = NULL,
+                  relax = NULL,
+                  slope_class = NULL,
+                  prior_trt = NULL,
+                  prior_het = NULL,
                   ...) {
   if (inherits(data, "mlumr_mi_data")) {
     return(.mlumr_imputations(match.call(), parent.frame()))
   }
   .require_classic_shape(data, "mlumr")
-  model <- match.arg(model)
+  # Data of the second shape have no default model: the slope rule is stated.
+  network <- inherits(data, "mlumr_data") && .is_network_data(data)
+  model <- if (network && missing(model)) NULL else match.arg(model)
 
   .validate_flag(verbose, "verbose")
   .validate_flag(center, "center")
@@ -356,6 +460,33 @@ mlumr <- function(data,
   }
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
+  }
+  if (network && is.null(data$ipd)) {
+    stop("mlumr() does not yet fit aggregate data alone: the covariate ",
+         "center, the scale of the default priors and the slopes rest on ",
+         "patient-level data, which these data do not have.", call. = FALSE)
+  }
+  if (network && identical(intercepts, "hierarchical")) {
+    prior_trt <- .validate_hierarchical_priors(prior_trt, prior_het)
+  }
+  # The layout, built once: intercepts, slope groups and slope map, and for
+  # the second shape the identification table, which stops on a slope the
+  # data do not identify.
+  layout <- .build_layout(data, model = model, intercepts = intercepts,
+                          slope_class = slope_class, relax = relax)
+  model <- layout$model
+  if (layout$hierarchical) {
+    .warn_few_studies(data$arms, data$treatments$treatment)
+  } else if (!is.null(prior_trt) || !is.null(prior_het)) {
+    warning("`prior_trt` and `prior_het` are the priors of hierarchical ",
+            "intercepts (intercepts = \"hierarchical\"), which this fit does ",
+            "not have, so they are ignored.", call. = FALSE)
+    prior_trt <- prior_het <- NULL
+  }
+  if (network && !is.null(prior_beta_comparator)) {
+    stop("`prior_beta_comparator` is the prior of the comparator slopes of ",
+         "two-treatment data. With more treatments or studies, `prior_beta` ",
+         "is the prior of the slopes of every group.", call. = FALSE)
   }
 
   validate_prior(prior_intercept, "intercept")
@@ -508,8 +639,8 @@ mlumr <- function(data,
 
   # Weak identifiability of `beta_comparator` in relaxed models. It is informed
   # only by the aggregate likelihood, so the note differs by what that
-  # likelihood actually is.
-  if (model == "relaxed") {
+  # likelihood actually is. The second shape has the identification table.
+  if (model == "relaxed" && !network) {
     n_cov_check <- data$n_covariates
     # The remedy depends on whether a comparator prior is already set.
     remedy <- if (is.null(prior_beta_comparator)) {
@@ -603,13 +734,21 @@ mlumr <- function(data,
     model = model,
     center = center,
     qr = qr,
-    optimization = reuse_arm_eta
+    optimization = reuse_arm_eta,
+    layout = layout,
+    prior_trt = prior_trt,
+    prior_het = prior_het
   )
   stan_data <- prepared$stan_data
-  # Judged on the design the model fits, before any backend is chosen.
+  # Judged on the design the model fits, before any backend is chosen: the
+  # patients' rows of the layout's design, whose intercept columns are the
+  # arms (or treatments) of the second shape.
   if (family == "normal") {
-    .check_normal_residual_variation(data, link_info$link,
-                                     center = stan_data$cov_center)
+    .check_normal_residual_variation(
+      data, link_info$link, center = stan_data$cov_center,
+      design = if (network) .layout_design(layout, stan_data$X_ipd,
+                                           stan_data$X_int)$ipd
+    )
   }
 
   # Select Stan model. family_config gives the default prefix; the survival
@@ -657,10 +796,11 @@ mlumr <- function(data,
   # names them as a fit does (`mu_index`, `p_index_comparator`). Under the
   # general layout the sampler is asked for the program's variables that hold
   # them, and the selection is applied to the stored names below. cmdstanr
-  # has no such arguments and refuses them itself.
+  # has no such arguments and refuses them itself. A fit of the second shape
+  # stores the program's own names, so its selection needs no translation.
   dots <- list(...)
   selection <- NULL
-  if (general_layout && engine == "rstan" &&
+  if (general_layout && !network && engine == "rstan" &&
         .is_pars_selection(dots$pars, dots$include)) {
     selection <- list(pars = dots$pars, include = !isFALSE(dots$include))
     dots <- .two_treatment_pars(dots, family)
@@ -690,7 +830,7 @@ mlumr <- function(data,
   draws <- result$draws
   chain_ids <- result$chain_ids
   summary_df <- result$summary_df
-  if (general_layout) {
+  if (general_layout && !network) {
     # The program indexes its output by intercept, slope group and
     # population; a two-treatment fit is stored under the index/comparator
     # names, in the order it has always had. The native fit keeps the
@@ -737,6 +877,17 @@ mlumr <- function(data,
     sigma_resolved = prepared$prior_sigma,
     sd_y = prepared$sd_y
   )
+  if (network) {
+    # Every slope group takes `prior_beta`; there is no comparator. The
+    # priors of hierarchical intercepts are recorded only where they apply.
+    priors$beta_comparator <- priors$beta_comparator_resolved <- NULL
+    if (layout$hierarchical) {
+      priors$trt <- prior_trt
+      priors$trt_resolved <- prepared$prior_trt
+      priors$het <- prior_het
+      priors$het_resolved <- prior_het
+    }
+  }
 
   out <- list(
     stanfit = fit,
@@ -782,10 +933,13 @@ mlumr <- function(data,
     stan_data = stan_data,
     # Design controls travel with the fit so a refit reproduces the same
     # parameterization.
-    model_controls = list(
-      center = center,
-      qr = qr,
-      optimization = optimization
+    model_controls = c(
+      list(center = center, qr = qr, optimization = optimization),
+      # The arguments that set the layout of the second shape.
+      if (network) {
+        list(intercepts = layout$intercepts, relax = relax,
+             slope_class = slope_class)
+      }
     ),
     engine = engine,
     priors = priors,
@@ -810,6 +964,9 @@ mlumr <- function(data,
     )
   )
 
+  # The second shape keeps the program's variable names; the layout maps them
+  # to arms, studies, treatments, slope groups and populations.
+  if (network) out$layout <- layout
   class(out) <- c("mlumr_fit", "list")
 
   check_diagnostics(out)
@@ -830,7 +987,9 @@ mlumr <- function(data,
                                    pred_times = NULL, rmst_horizon = NULL,
                                    n_rmst_grid = 100L, aux_by = NULL,
                                    model = "spfa", center = TRUE, qr = FALSE,
-                                   optimization = TRUE) {
+                                   optimization = TRUE,
+                                   layout = .build_layout(data, model = model),
+                                   prior_trt = NULL, prior_het = NULL) {
   ipd_data <- data$ipd$data
   agd_data <- data$agd$data
   X_ipd <- as.matrix(ipd_data[, data$covariates])
@@ -842,6 +1001,9 @@ mlumr <- function(data,
   sd_y_eta <- if (identical(link_info$link, "identity")) sd_y else 1
   prior_intercept <- .outcome_scaled_prior(prior_intercept, sd_y_eta)
   prior_sigma <- .outcome_scaled_prior(prior_sigma, sd_y)
+  if (!is.null(prior_trt)) {
+    prior_trt <- .outcome_scaled_prior(prior_trt, sd_y_eta)
+  }
 
   # Both coefficient blocks use the IPD SD as the autoscaling reference. A
   # single IPD row leaves sd() undefined; treat it as no empirical scale.
@@ -965,19 +1127,20 @@ mlumr <- function(data,
   # a different reason.
   .check_grid_nodes_kept(data$integration_points, stan_data$X_int,
                          covariates = data$covariates)
-  layout <- .build_layout(data, model = model)
   stan_data <- .mlumr_qr_design(stan_data, layout, qr = qr)
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
-    stan_data <- .mlumr_general_layout(stan_data, layout)
+    stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
   }
 
   list(stan_data = stan_data,
        beta_fields = beta_fields,
        beta_comparator_fields = beta_comparator_fields,
        sd_x = sd_x,
-       # The intercept and sigma priors as the model used them.
+       # The intercept, sigma and treatment difference priors as the model
+       # used them.
        prior_intercept = prior_intercept,
        prior_sigma = prior_sigma,
+       prior_trt = prior_trt,
        sd_y = sd_y)
 }
 
@@ -1235,39 +1398,48 @@ mlumr <- function(data,
   stan_data
 }
 
-#' Coefficient layout of a two-treatment fit, as the Stan program reads it
+#' Coefficient layout of a fit, as the Stan program reads it
 #'
 #' A program with `general_layout` takes any number of intercepts and slope
 #' groups, and reports its generated quantities by intercept and population.
-#' This writes the two-treatment case in those terms, next to the fields
-#' `.mlumr_qr_design()` built, from the layout `.build_layout()` returns for
-#' two-treatment data: intercept 1 is the index treatment's and every
-#' patient has it, intercept 2 is the comparator's and every AgD row has it;
-#' SPFA has one slope group and the relaxed model one per treatment;
-#' population 1 is the patients and population 2 the AgD rows; the two
-#' reported effects are index against comparator in each population, and the
-#' relaxed model reports the index slopes minus the comparator slopes. The
-#' slope priors come from the index and comparator prior fields.
+#' This writes the layout `.build_layout()` returned in those terms, next to
+#' the fields `.mlumr_qr_design()` built. For two-treatment data: intercept 1
+#' is the index treatment's and every patient has it, intercept 2 is the
+#' comparator's and every AgD row has it; SPFA has one slope group and the
+#' relaxed model one per treatment; population 1 is the patients and
+#' population 2 the AgD rows; the two reported effects are index against
+#' comparator in each population, and the relaxed model reports the index
+#' slopes minus the comparator slopes. Their slope priors come from the index
+#' and comparator prior fields. For the second shape every slope group takes
+#' the `prior_beta` fields, and no effect or slope difference is reported.
 #'
 #' Length-one fields carry a dimension, because rstan reads a bare length-one
 #' vector as a scalar and refuses it for a declared array.
 #' @param stan_data The Stan data so far.
-#' @param layout An `mlumr_layout` of two-treatment data, whose row maps have
-#'   `stan_data$n_ipd` and `stan_data$n_agd_rows` entries.
+#' @param layout An `mlumr_layout` whose row maps have `stan_data$n_ipd` and
+#'   `stan_data$n_agd_rows` entries.
+#' @param prior_trt,prior_het The priors of hierarchical intercepts, as the
+#'   model uses them; not read for other layouts.
 #' @noRd
-.mlumr_general_layout <- function(stan_data, layout) {
+.mlumr_general_layout <- function(stan_data, layout, prior_trt = NULL,
+                                  prior_het = NULL) {
   if (length(layout$mu_ipd) != stan_data$n_ipd ||
         length(layout$mu_agd) != stan_data$n_agd_rows) {
     stop("Internal error: the layout and the Stan data have different rows.",
          call. = FALSE)
   }
-  relaxed <- identical(layout$model, "relaxed")
+  # Only the relaxed model of two-treatment data has a comparator prior.
+  comparator <- identical(layout$shape, "classic") &&
+    identical(layout$model, "relaxed")
   n_cov <- stan_data$n_cov
-  n_slope <- if (relaxed) 2L else 1L
+  n_slope <- layout$n_slope
   slope_field <- function(suffix) {
     index <- stan_data[[paste0("prior_beta_", suffix)]]
-    if (relaxed) list(index, stan_data[[paste0("prior_beta_comparator_", suffix)]])
-    else list(index)
+    if (comparator) {
+      list(index, stan_data[[paste0("prior_beta_comparator_", suffix)]])
+    } else {
+      rep(list(index), n_slope)
+    }
   }
   by_group <- function(suffix) {
     matrix(unlist(slope_field(suffix)), nrow = n_slope, ncol = n_cov,
@@ -1283,7 +1455,7 @@ mlumr <- function(data,
   )
   .check_shared_slope_priors(layout, priors)
   c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)],
-    .hierarchical_prior_fields(layout))
+    .hierarchical_prior_fields(layout, prior_trt, prior_het))
 }
 
 #' Index/comparator names for the output of a general-layout program

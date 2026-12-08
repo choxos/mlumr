@@ -38,9 +38,20 @@
   !is.null(x[["arms"]])
 }
 
+#' Functions that take the second shape, and the families they take it for
+#'
+#' They take it only with two or more treatments: one treatment in several
+#' studies is not a comparison.
+#' @noRd
+.second_shape_families <- list(
+  mlumr = c("binomial", "normal", "poisson", "negbinomial")
+)
+
 #' Refuse the second shape in a function that does not take it yet
 #'
-#' @param x Any object; only an `mlumr_data` of the second shape is refused.
+#' @param x Any object; only an `mlumr_data` of the second shape is refused,
+#'   unless `.second_shape_families` lists `what` with the data's family and
+#'   the data have two or more treatments.
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_shape <- function(x, what) {
@@ -48,11 +59,16 @@
   if (!inherits(x, "mlumr_data") || !.is_network_data(x)) {
     return(invisible(TRUE))
   }
+  if ((x$family %||% "binomial") %in% .second_shape_families[[what]] &&
+        nrow(x$treatments) >= 2L) {
+    return(invisible(TRUE))
+  }
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
-    "functions accept such data; fitting them follows in a later version. ",
+    "functions accept such data, and mlumr() fits those with two or more ",
+    "treatments in the binomial, normal, poisson and negbinomial families. ",
     "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),

@@ -173,6 +173,7 @@ prior_exponential <- function(rate = 1) {
 #' default_prior_intercept()
 #' default_prior_beta()
 #' default_prior_sigma()
+#' default_prior_trt()
 NULL
 
 #' @rdname default_priors
@@ -185,6 +186,19 @@ default_prior_intercept <- function() {
 #' @export
 default_prior_beta <- function() {
   .tag_default(prior_normal(mean = 0, sd = 2.5))
+}
+
+#' @rdname default_priors
+#' @export
+#' @details
+#' `default_prior_trt()` applies to `intercepts = "hierarchical"` only: the
+#' prior of each `d_trt`, the difference between a treatment's mean intercept
+#' and treatment 1's on the linear predictor scale, normal(0, 10) like the
+#' intercepts (times `sd(y)` for `family = "normal"` with the identity link).
+#' The between-study SD of those intercepts has no default prior: `mlumr()`
+#' requires `prior_het`.
+default_prior_trt <- function() {
+  .tag_default(prior_normal(mean = 0, sd = 10))
 }
 
 #' @rdname default_priors
@@ -505,6 +519,44 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
     autoscale = autos,
     sd_y = y_scale
   )
+}
+
+#' Check the priors of hierarchical intercepts
+#'
+#' `prior_het` has no default: with each study on one treatment, what
+#' separates the treatment differences from the variation between studies is
+#' the assumed distribution of the study intercepts, so its scale is the
+#' analyst's to state.
+#' @param prior_trt The prior of the treatment differences, or `NULL` for
+#'   [default_prior_trt()].
+#' @param prior_het The prior of the between-study SD.
+#' @return `prior_trt`, resolved.
+#' @noRd
+.validate_hierarchical_priors <- function(prior_trt, prior_het) {
+  if (is.null(prior_het)) {
+    stop("intercepts = \"hierarchical\" needs `prior_het`, the prior of ",
+         "`tau`, the SD of the intercepts of a treatment's studies around ",
+         "their mean. It has no default: with each study on one treatment, ",
+         "the separation of the treatment differences from the variation ",
+         "between studies rests on it. Give a half-normal, half Student t, ",
+         "half Cauchy or exponential prior on the linear predictor scale, ",
+         "for example prior_het = prior_normal(0, 0.5), and refit with ",
+         "others to see how far the results move.", call. = FALSE)
+  }
+  prior_trt <- prior_trt %||% default_prior_trt()
+  validate_prior(prior_trt, "trt")
+  if (prior_trt$distribution == "exponential") {
+    stop("prior_trt does not support exponential priors (the treatment ",
+         "differences are unconstrained on the link scale). Use ",
+         "prior_normal(), prior_student_t(), or prior_cauchy().",
+         call. = FALSE)
+  }
+  validate_prior(prior_het, "het")
+  if (isTRUE(prior_trt$autoscale) || isTRUE(prior_het$autoscale)) {
+    warning("`autoscale = TRUE` on prior_trt or prior_het is ignored; ",
+            "autoscaling is only applied to prior_beta.", call. = FALSE)
+  }
+  prior_trt
 }
 
 #' Stan data fields of the hierarchical intercept priors

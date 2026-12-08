@@ -35,22 +35,35 @@ mlumr(
   prior_beta_comparator = NULL,
   prior_aux2 = NULL,
   optimization = "all",
+  intercepts = NULL,
+  relax = NULL,
+  slope_class = NULL,
+  prior_trt = NULL,
+  prior_het = NULL,
   ...
 )
 }
 \arguments{
 \item{data}{An \code{mlumr_data} object with integration points (from
-\code{\link[=add_integration]{add_integration()}})}
+\code{\link[=add_integration]{add_integration()}}): one patient-level source with one treatment and
+one aggregate source with another, or, for the binomial, normal,
+poisson and negbinomial families, data with more than two treatments or
+studies (see "Several treatments or studies" below).}
 
 \item{model}{Model type: \code{"spfa"} (shared prognostic factor assumption) or
-\code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"}.}
+\code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"} for
+two-treatment data; data with more than two treatments or studies have
+no default, so the slope rule is always stated.}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
 poisson, negbinomial and survival: \code{"log"} (default, only option). If
 \code{NULL}, uses the canonical default for the family.}
 
-\item{prior_intercept}{Prior for treatment intercepts. Default from
+\item{prior_intercept}{Prior for treatment intercepts (for data with more
+than two treatments or studies: every intercept, or under
+\code{intercepts = "hierarchical"} the mean intercept \code{mu_0} of the first
+treatment). Default from
 \code{\link[=default_prior_intercept]{default_prior_intercept()}} (\code{prior_normal(0, 10)}), on the
 linear-predictor scale; for \code{family = "normal"} with the identity link,
 where the intercepts are in outcome units, \code{normal(0, 10 * sd(y))} with
@@ -65,7 +78,8 @@ on the prior to divide the scale by each covariate's empirical SD (and,
 for the normal identity link, multiply it by \code{sd(y)}). For
 \code{model = "spfa"} this is the prior on the shared \code{beta}; for
 \code{model = "relaxed"} on \code{beta_index}, with \code{beta_comparator} taking
-\code{prior_beta_comparator}.}
+\code{prior_beta_comparator}. For data with more than two treatments or
+studies it is the prior of the slopes of every slope group.}
 
 \item{prior_sigma}{Prior for residual SD (normal family only). Default
 from \code{\link[=default_prior_sigma]{default_prior_sigma()}}, a half-normal (through the Stan
@@ -179,7 +193,8 @@ specification rules as \code{prior_beta} and any supported family. \code{NULL}
 (the default) reuses \code{prior_beta}. \code{beta_comparator} is informed only by
 the aggregate likelihood, so a tighter prior here regularizes the
 index-population estimand; see \code{\link[=check_identification]{check_identification()}} and
-\code{\link[=prior_sensitivity]{prior_sensitivity()}}. Ignored for \code{model = "spfa"}.}
+\code{\link[=prior_sensitivity]{prior_sensitivity()}}. Ignored for \code{model = "spfa"}. Refused for data
+with more than two treatments or studies, which have no comparator.}
 
 \item{prior_aux2}{For \code{distribution = "gengamma"} only: prior for the
 second auxiliary parameter. \code{NULL} (the default) reuses \code{prior_aux}.
@@ -229,6 +244,68 @@ the argument was logical: \code{"reuse"} and \code{"none"}. See
 \code{vignette("survival-optimization", package = "mlumr")} for a simulation
 study of the computation time \code{"reuse"} saves.}
 
+\item{intercepts}{For data with more than two treatments or studies: how
+the intercepts, the outcome at the covariate values 0 (or at the
+covariate center), are shared between studies. Each study holds one
+treatment.
+\itemize{
+\item \code{"study"} (what \code{NULL} means): one intercept per study, with no
+pooling. The paper's primary specification (Chandler and Ishak,
+Section 3.2 and Appendix B): baseline outcomes may differ between
+studies of a treatment, so a treatment comparison is a comparison of
+studies.
+\item \code{"treatment"}: one intercept per treatment, shared by all of its
+studies. Complete pooling assumes no residual heterogeneity between
+studies of a treatment once the covariates are accounted for, a strong
+assumption that the paper finds plausible only when those studies are
+close replications.
+\item \code{"hierarchical"}: study intercepts drawn around a mean for each
+treatment, \code{mu = mu_0 + d_trt + tau * z}, with \code{mu_0} the mean
+intercept of the first treatment, \code{d_trt} each other treatment's
+difference from it and \code{tau} the between-study SD, common to all
+treatments. The paper recommends it as a sensitivity analysis when
+there is enough replication: \code{tau} is estimated from the studies of
+each treatment, ideally three or four of them, and is otherwise
+informed mostly by \code{prior_het}. Refused when no treatment has two
+studies; warns once when some treatment has fewer than three.
+}
+
+For two-treatment data only \code{NULL} or \code{"treatment"} is accepted, which
+is the model those data have always been given.}
+
+\item{relax}{For \code{model = "relaxed"} on data with more than two treatments
+or studies: the covariates whose slopes differ between slope groups;
+the others are shared by every group. \code{NULL} relaxes all of them.}
+
+\item{slope_class}{For \code{model = "relaxed"} on data with more than two
+treatments or studies: a named character vector giving each treatment
+label a class label; treatments of one class share their slopes. \code{NULL}
+gives every treatment its own.
+
+With more than two treatments or studies, every slope the layout leaves
+free must be identified by the data. A slope group whose aggregate rows
+cannot separate its slopes from its intercepts stops the fit with an
+error that names the group, the covariate, the reason and the remedies:
+share the slopes (\code{model = "spfa"}), share them within classes
+(\code{slope_class}), relax fewer covariates (\code{relax}), pool the intercepts
+of a treatment, or add subgroup rows.}
+
+\item{prior_trt}{For \code{intercepts = "hierarchical"}: the prior of each
+treatment difference \code{d_trt} on the linear predictor scale, a normal,
+Student t or Cauchy prior. Default from \code{\link[=default_prior_trt]{default_prior_trt()}},
+\code{prior_normal(0, 10)}, times \code{sd(y)} for \code{family = "normal"} with the
+identity link.}
+
+\item{prior_het}{For \code{intercepts = "hierarchical"}: the prior of the
+between-study SD \code{tau} on the linear predictor scale, a half-normal,
+half Student t or half Cauchy prior (through its \verb{<lower=0>} constraint)
+or \code{\link[=prior_exponential]{prior_exponential()}}. Required there, with no default: with each
+study on one treatment, what separates the treatment differences from
+the variation between studies is this prior, and the paper warns that
+inference can be highly sensitive to it. Refit with others to see how
+far the results move. \code{prior_trt} and \code{prior_het} warn and are ignored
+for other intercepts.}
+
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,
 \code{sig_figs} defaults to 18, so the draws keep the precision rstan gives
@@ -243,10 +320,28 @@ patient data (IPD) and aggregate data (AgD). Supports binary, continuous,
 count, and time-to-event outcomes.
 }
 \details{
-The model assumes that all AgD rows come from the same comparator treatment
-and that, conditional on covariates, there is no between-study
-heterogeneity. No random effects for study-level heterogeneity are
-included.
+For two-treatment data, the model assumes that all AgD rows come from the
+same comparator treatment and that, conditional on covariates, there is no
+between-study heterogeneity. No random effects for study-level
+heterogeneity are included.
+
+\strong{Several treatments or studies.} Data with more than two treatments or
+studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
+the binomial, normal, poisson and negbinomial families; survival data of
+that shape, data with one treatment and aggregate data with no
+patient-level data are refused. \code{intercepts} sets how the intercepts are
+shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
+slopes are shared between treatments. The fit keeps the Stan program's
+names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
+in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under hierarchical
+intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
+mean outcome of intercept \code{a} standardized to study population \code{p}.
+\code{fit$layout} maps them to arms, studies, treatments, slope groups and
+populations, and holds the identification table. \code{print()}, \code{summary()},
+\code{\link[=prior_summary]{prior_summary()}} and \code{\link[=check_diagnostics]{check_diagnostics()}} take such a fit; the other
+functions that read a fit refuse it for now, and the marginal effects
+(each study pair, or pooled over the studies of each treatment with stated
+weights, as the paper defines them) follow in a later version.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and
@@ -300,7 +395,18 @@ fit_spfa <- mlumr(dat, model = "spfa")
 
 # Relaxed SPFA (allows effect modification)
 fit_relaxed <- mlumr(dat, model = "relaxed")
+
+# Three treatments in several studies: one intercept per study, then
+# hierarchical intercepts as a sensitivity analysis
+fit_study <- mlumr(network_dat, model = "spfa")
+fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",
+                  prior_het = prior_normal(0, 0.5))
 }
+}
+\references{
+Chandler, C. and Ishak, K. J. (2026). Anchors Away: Navigating Single-Arm
+Indirect Comparisons with Multilevel Unanchored Meta-Regression
+(ML-UMR-SA). arXiv:2606.20341.
 }
 \seealso{
 \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=check_identification]{check_identification()}}, \code{\link[=set_agd]{set_agd()}},

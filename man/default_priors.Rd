@@ -4,6 +4,7 @@
 \alias{default_priors}
 \alias{default_prior_intercept}
 \alias{default_prior_beta}
+\alias{default_prior_trt}
 \alias{default_prior_sigma}
 \alias{default_prior_aux}
 \alias{default_prior_dispersion}
@@ -13,6 +14,8 @@
 default_prior_intercept()
 
 default_prior_beta()
+
+default_prior_trt()
 
 default_prior_sigma()
 
@@ -35,6 +38,13 @@ later release changes a default, fits produced with an older version
 will still carry the correct \verb{$version} tag.
 }
 \details{
+\code{default_prior_trt()} applies to \code{intercepts = "hierarchical"} only: the
+prior of each \code{d_trt}, the difference between a treatment's mean intercept
+and treatment 1's on the linear predictor scale, normal(0, 10) like the
+intercepts (times \code{sd(y)} for \code{family = "normal"} with the identity link).
+The between-study SD of those intercepts has no default prior: \code{mlumr()}
+requires \code{prior_het}.
+
 \code{default_prior_aux()} and \code{default_prior_smooth()} apply to the survival
 family only. \code{prior_aux} is a half-normal(0, 2) on the shape/scale
 parameter(s) of parametric survival distributions (Weibull/Gompertz/gamma
@@ -52,4 +62,5 @@ with a coefficient of variation of 1.
 default_prior_intercept()
 default_prior_beta()
 default_prior_sigma()
+default_prior_trt()
 }
