@@ -474,14 +474,15 @@ print.mlumr_mi_data <- function(x, ...) {
 #' Summaries of the mixed draws with the between-imputation spread
 #'
 #' @param draws A list of `m` draw frames or matrices with the same columns.
+#' @param warn Whether to report draws that are missing.
 #' @return `.summarize_draw_matrix()` of the concatenated draws, one row per
 #'   column, with `between_var` and `between_share`.
 #' @noRd
-.mi_mix_draws <- function(draws, probs) {
+.mi_mix_draws <- function(draws, probs, warn = TRUE) {
   m <- length(draws)
   mats <- lapply(draws, as.matrix)
   mixed <- do.call(rbind, mats)
-  out <- .summarize_draw_matrix(mixed, probs)
+  out <- .summarize_draw_matrix(mixed, probs, warn = warn)
   means <- vapply(mats, colMeans, numeric(ncol(mixed)), na.rm = TRUE)
   means <- matrix(means, nrow = ncol(mixed))
   between <- apply(means, 1L, stats::var)
@@ -538,6 +539,14 @@ print.mlumr_mi_data <- function(x, ...) {
   # recomputed from the mixed draws.
   out <- suppressMessages(suppressWarnings(run(object$fits[[1L]], TRUE)))
   cols <- c("mean", "sd", .quantile_names(probs))
+  # A median not reached is an expected outcome with its own diagnostic, the
+  # share of the mixed draws that have none, not a dropped draw.
+  not_reached <- "p_not_reached" %in% names(out)
+  mix_draws <- function(d) {
+    s <- .mi_mix_draws(d, probs, warn = !not_reached)
+    s$missing <- colMeans(is.na(do.call(rbind, lapply(d, as.matrix))))
+    s
+  }
   # Draws stacked by group (a covariate profile; a treatment and population
   # of survival curves) are summarized one row per group and column. A
   # column the summary carries unchanged is a label or a setting, such as a
@@ -562,16 +571,16 @@ print.mlumr_mi_data <- function(x, ...) {
       Reduce(`&`, lapply(keys, function(k) d[[k]] %in% groups[[k]][g]))
     }
     mix <- do.call(rbind, lapply(seq_len(nrow(groups)), function(g) {
-      .mi_mix_draws(lapply(draws, function(d) {
+      mix_draws(lapply(draws, function(d) {
         d[in_group(d, g), vars, drop = FALSE]
-      }), probs)
+      }))
     }))
     keyed <- all(keys %in% names(out)) && all(vapply(keys, function(k) {
       identical(as.character(out[[k]]),
                 as.character(rep(groups[[k]], each = length(vars))))
     }, logical(1)))
   } else {
-    mix <- .mi_mix_draws(draws, probs)
+    mix <- mix_draws(draws)
     keyed <- !"variable" %in% names(out) ||
       identical(out$variable, names(first))
   }
@@ -583,6 +592,12 @@ print.mlumr_mi_data <- function(x, ...) {
   out[cols] <- mix[cols]
   out$between_var <- mix$between_var
   out$between_share <- mix$between_share
+  if (not_reached) {
+    out$p_not_reached <- mix$missing
+    if (any(out$p_not_reached > 0)) {
+      .median_not_reached_note(max(out$p_not_reached))
+    }
+  }
   out
 }
 

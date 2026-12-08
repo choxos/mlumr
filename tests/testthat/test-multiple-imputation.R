@@ -759,3 +759,43 @@ test_that("numeric treatment labels group mixed survival rows", {
   v <- .mi_cell(cp_draws, row, c("profile", "treatment"), "t_1.02")
   expect_equal(row$mean, mean(v), tolerance = 1e-12)
 })
+
+test_that("the share of medians not reached comes from the mixed draws", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),
+                                           .mi_surv_frame(2))))
+  rev <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(2),
+                                           .mi_surv_frame(1))))
+  target <- data.frame(age = c(-0.5, 0.4, 1.1), male = c(0, 1, 1))
+  median <- function(object, nd, summary = TRUE) {
+    seen <- list(warning = character(), message = character())
+    keep <- function(type) {
+      function(c) {
+        seen[[type]] <<- c(seen[[type]], conditionMessage(c))
+        invokeRestart(paste0("muffle", tools::toTitleCase(type)))
+      }
+    }
+    out <- withCallingHandlers(
+      predict(object, type = "median", newdata = nd, summary = summary),
+      warning = keep("warning"), message = keep("message")
+    )
+    c(list(out = out), seen)
+  }
+  for (nd in list(NULL, target)) {
+    draws <- median(fit, nd, summary = FALSE)$out
+    got <- median(fit, nd)
+    med <- got$out
+    for (i in seq_len(nrow(med))) {
+      v <- .mi_cell(draws, med[i, ], c("treatment", "population"), "value")
+      expect_equal(med$p_not_reached[i], mean(is.na(v)), tolerance = 1e-12)
+    }
+    expect_identical(median(rev, nd)$out$p_not_reached, med$p_not_reached)
+    # A median not reached has its own note, not a warning of dropped draws.
+    expect_false(any(grepl("were dropped", got$warning, fixed = TRUE)))
+    expect_identical(any(grepl("median not reached", got$message,
+                               fixed = TRUE)),
+                     any(med$p_not_reached > 0))
+  }
+  # Imputation 1 never reaches the median and imputation 2 always does.
+  expect_identical(median(fit, NULL)$out$p_not_reached, rep(0.5, 4))
+})
