@@ -50,6 +50,10 @@ test_that("each intercept mode and slope rule reaches the backend with its layou
   expect_identical(unname(sd$slope_map), matrix(1:4, 2L, byrow = TRUE))
   expect_identical(c(sd$prior_het_location, sd$prior_het_scale,
                      sd$prior_het_dist), c(0, 0.5, 0))
+  # Every slope group takes the `prior_beta` fields, normal(0, 2.5).
+  expect_identical(sd$prior_slope_mean, matrix(0, 2L, 2L))
+  expect_identical(sd$prior_slope_sd, matrix(2.5, 2L, 2L))
+  expect_identical(as.integer(sd$prior_slope_dist), c(0L, 0L))
   # The default treatment difference prior, normal(0, 10).
   expect_identical(c(sd$prior_trt_mean, sd$prior_trt_sd, sd$prior_trt_dist),
                    c(0, 10, 0))
