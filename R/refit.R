@@ -1,0 +1,203 @@
+# Refitting a fit with one thing changed: the arguments that replay it, the
+# controls a caller may add through `...`, and the call. Used by
+# prior_sensitivity() and integration_sensitivity().
+
+#' Arguments of mlumr() that define what a refit fits
+#'
+#' A sensitivity refit varies one thing; `...` may carry sampler and backend
+#' controls only.
+#' @noRd
+.refit_protected <- c("data", "model", "link", "distribution", "prior_beta",
+                      "prior_beta_comparator", "prior_intercept", "prior_sigma",
+                      "prior_aux", "prior_aux2", "prior_smooth", "center", "qr",
+                      "optimization", "n_knots", "knots", "mspline_degree",
+                      "pred_times",
+                      "rmst_horizon", "n_rmst_grid", "aux_by")
+
+
+#' Check the `...` a caller passes to every refit
+#'
+#' @param dots `list(...)` of the caller.
+#' @param caller Name of the calling function, for the message.
+#' @return `dots`.
+#' @noRd
+.refit_dots <- function(dots, caller) {
+  if (!length(dots)) return(dots)
+  if (is.null(names(dots)) || any(!nzchar(names(dots)))) {
+    stop(sprintf("All `...` arguments to %s() must be named.", caller),
+         call. = FALSE)
+  }
+  clash <- intersect(names(dots), .refit_protected)
+  if (length(clash)) {
+    stop(sprintf(paste0("`...` cannot override the scenario-defining ",
+                        "argument(s): %s. Pass sampler or backend controls ",
+                        "only."), paste(clash, collapse = ", ")),
+         call. = FALSE)
+  }
+  dots
+}
+
+
+#' The comparator prior a relaxed fit was given, or `NULL`
+#'
+#' A relaxed fit records `prior_beta` as its comparator prior when none was
+#' given, and passing it would mark it as given.
+#' @noRd
+.refit_comparator_prior <- function(fit) {
+  given <- identical(fit$model, "relaxed") &&
+    isTRUE(fit$priors$beta_comparator_resolved$user_specified)
+  if (given) fit$priors$beta_comparator else NULL
+}
+
+
+#' Arguments that replay a fit
+#'
+#' Everything a refit does not vary comes from the original fit, or the
+#' refit varies more than one factor. The caller replaces what it varies
+#' (`data`, or the coefficient priors through the two prior arguments). Split
+#' out from the refits so the replay can be checked without sampling.
+#' @noRd
+.refit_args <- function(fit, verbose, prior_beta = fit$priors$beta,
+                        prior_beta_comparator = .refit_comparator_prior(fit)) {
+  sa <- fit$sampling_args %||% list()
+  # Design-matrix controls; fits from earlier versions used the old defaults.
+  mc <- fit$model_controls %||% list()
+  # Survival controls; a control that does not apply is recorded as NA, which
+  # mlumr() rejects where it accepts NULL.
+  sc <- fit$surv_controls %||% list()
+  .na_to_null <- function(x) if (length(x) == 1L && is.na(x)) NULL else x
+
+  args <- list(
+    data = fit$data,
+    model = fit$model,
+    link = fit$link,
+    prior_intercept = fit$priors$intercept,
+    prior_beta = prior_beta,
+    prior_sigma = fit$priors$sigma %||% default_prior_sigma(),
+    center       = mc$center       %||% FALSE,
+    qr           = mc$qr           %||% FALSE,
+    # Fits from before 0.2.1 record no setting and were computed with no
+    # optimization; 0.2.1 fits record a logical. The computations can give
+    # different draws under one seed, so the replay repeats the one used.
+    optimization = .resolve_optimization(mc$optimization %||% "none"),
+    chains       = sa$chains       %||% 4,
+    iter         = sa$iter         %||% 2000,
+    warmup       = sa$warmup       %||% 1000,
+    seed         = sa$seed,
+    adapt_delta  = sa$adapt_delta  %||% 0.95,
+    max_treedepth = sa$max_treedepth %||% 15,
+    refresh = 0,
+    engine = fit$engine,
+    verbose = verbose
+  )
+
+  # Recorded by the rstan backend only.
+  if (!is.null(sa$control)) {
+    args$control <- sa$control
+  }
+
+  if (!is.null(prior_beta_comparator)) {
+    args$prior_beta_comparator <- prior_beta_comparator
+  }
+
+  # The dispersion prior of a negative binomial fit is held at its fitted
+  # value, like the intercept prior.
+  if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+
+  # mlumr() tests these with missing(), so the whole group is omitted rather
+  # than passed as NULL for the other families.
+  if (identical(fit$family, "survival")) {
+    args <- c(args, list(
+      distribution = fit$distribution,
+      prior_aux    = fit$priors$aux,
+      prior_aux2   = fit$priors$aux2,
+      prior_smooth = fit$priors$smooth,
+      n_knots      = sc$n_knots      %||% 7L,
+      knots        = sc$knots,
+      mspline_degree = .na_to_null(sc$mspline_degree),
+      aux_by       = sc$aux_by       %||% ".study",
+      pred_times   = sc$pred_times,
+      rmst_horizon = sc$rmst_horizon,
+      n_rmst_grid  = sc$n_rmst_grid  %||% 100L
+    ))
+  }
+  args
+}
+
+
+#' Refit: the replayed arguments with the caller's `...` merged in
+#' @noRd
+.refit <- function(args, dots) {
+  do.call(mlumr, .refit_merge_dots(args, dots))
+}
+
+
+#' Name the backend settings a refit is not reproducing
+#'
+#' @param recorded Names the original fit passed through `...`.
+#' @param supplied Names the caller has re-supplied for these refits.
+#' @noRd
+.warn_unreplayed_backend_args <- function(recorded, supplied) {
+  if (!length(recorded)) {
+    return(invisible(NULL))
+  }
+  absent <- setdiff(recorded[nzchar(recorded)], supplied)
+  if (!length(absent)) {
+    return(invisible(NULL))
+  }
+  warning("The original fit passed ", paste(sQuote(absent), collapse = ", "),
+          " through to the backend, and only their names were recorded, so ",
+          "these refits use the defaults for them. Pass them again through ",
+          "`...` to hold them fixed.", call. = FALSE)
+  invisible(NULL)
+}
+
+
+#' A caller's `...` merged into the arguments that replay a fit
+#'
+#' A caller's settings refine the recorded `control` rather than replace it,
+#' and the engine is resolved the way `mlumr()` resolves it.
+#' @noRd
+.refit_merge_dots <- function(call_args, dots) {
+  if (!length(dots)) return(call_args)
+  # A caller's scalar beats the recorded entry; their `control` beats their
+  # scalar.
+  ctl <- call_args$control
+  if (!is.null(ctl)) {
+    for (nm in intersect(names(dots), c("adapt_delta", "max_treedepth"))) {
+      ctl[[nm]] <- dots[[nm]]
+    }
+  }
+  if (!is.null(dots$control)) {
+    ctl <- if (is.null(ctl)) dots$control else
+      utils::modifyList(ctl, dots$control)
+  }
+  fit_engine <- call_args$engine
+  call_args[names(dots)] <- dots
+  # `control` is rstan's argument, so it is kept only when the engine that
+  # will run is rstan; `engine = NULL` means the configured default.
+  engine_used <- .validate_engine_name(
+    (if ("engine" %in% names(dots)) dots$engine else fit_engine) %||%
+      get_engine()
+  )
+  if (identical(engine_used, "rstan")) {
+    if (!is.null(ctl)) {
+      call_args$control <- ctl
+    }
+  } else {
+    # An inherited control is dropped; a control the caller passed is refused
+    # rather than silently dropped. `control = NULL` means nothing was asked.
+    if (!is.null(dots$control)) {
+      stop(
+        sprintf(paste(
+          "`control` is an rstan setting and these refits run on %s, which",
+          "has no such argument. Pass `adapt_delta` and `max_treedepth`",
+          "directly, or drop `engine`."
+        ), engine_used),
+        call. = FALSE
+      )
+    }
+    call_args$control <- NULL
+  }
+  call_args
+}

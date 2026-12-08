@@ -77,6 +77,23 @@
   each study's own rows. Every study's specification is stored in
   `integration_specs`. Integration of two-treatment data is unchanged.
 
+* New: `integration_sensitivity()` refits an `mlumr()` fit with the
+  integration points rebuilt under other correlations of the covariates, and
+  tabulates the marginal treatment effects per scenario in the columns of
+  `prior_sensitivity()`, the original correlation first. A scenario is one
+  matrix for every aggregate study or a list of matrices named by study
+  (`cor`), or a multiplier of the off-diagonal elements of each study's own
+  correlation (`cor_scale`, by default 0 and 0.5). Each study keeps its
+  `distr()` calls, so the margins do not change, and every refit uses the
+  original fit's priors, settings and seed. A matrix that is not a valid
+  correlation matrix is refused, naming the scenario and the study; a
+  Gaussian-copula matrix that needs the nearPD repair `add_integration()`
+  applies is repaired and reported in the table. The points are rebuilt from
+  the specification `add_integration()` now stores in `integration_specs` for
+  two-treatment data too; the points and every other field of such data are
+  unchanged. A fit whose data were integrated before this version is refused
+  with a message to rerun `add_integration()` and `mlumr()`.
+
 * New: `family = "negbinomial"` fits an overdispersed count with the negative
   binomial (NB2) model, next to the Poisson model and with the same data plus
   one column. A patient's count has mean `exposure * rate` and variance

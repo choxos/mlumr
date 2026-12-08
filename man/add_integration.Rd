@@ -76,14 +76,20 @@ patient-level data the covariates are taken as independent, and a message
 says so. The default \code{cor_adjust} follows each study's correlation as
 above: \code{"spearman"} for one computed from the patients, \code{"pearson"} for
 one supplied, \code{"none"} for independence. All studies use the same
-\code{n_int}. The specification of every
-study is stored in \code{integration_specs}: a list with \code{n_int} and
-\code{studies}, a list named by study label whose elements hold \code{study},
-\code{rows} (the rows of the aggregate data), \code{ds} (the \code{\link[=distr]{distr()}} calls, by
-covariate), \code{cor_source} (\code{"ipd_within_study"}, \code{"user"}, \code{"identity"} or
-\code{"single_covariate"}), \code{cor_adjust}, \code{cor} (covariate scale) and
-\code{copula_cor}. These data are not fitted yet, and \code{\link[=check_integration]{check_integration()}}
+\code{n_int}. These data are not fitted yet, and \code{\link[=check_integration]{check_integration()}}
 and \code{\link[=unnest_integration]{unnest_integration()}} do not take them yet.
+
+\strong{The stored specification.} For data of either shape the specification
+of every aggregate study is stored in \code{integration_specs}, so the points
+can be rebuilt (as \code{\link[=integration_sensitivity]{integration_sensitivity()}} does): a list with \code{n_int}
+and \code{studies}, a list named by study label whose elements hold \code{study},
+\code{rows} (the rows of the aggregate data), \code{ds} (the \code{\link[=distr]{distr()}} calls, by
+covariate), \code{cor_source} (\code{"ipd"}, the correlation of the patient-level
+rows of two-treatment data; \code{"ipd_within_study"}; \code{"user"}; \code{"identity"}
+or \code{"single_covariate"}), \code{cor_adjust}, \code{cor} (covariate scale) and
+\code{copula_cor}. For two-treatment data every study has the one
+specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
+\code{int_cor_adjust}.
 }
 \examples{
 \dontrun{
