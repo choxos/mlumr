@@ -26,7 +26,7 @@
 # The additive counterparts (null 0). A label outside both lists is unknown,
 # not a difference.
 #' @noRd
-.difference_measures <- c("RMSTD", "RD", "MD", "LINK_EFFECT", "LOR",
+.difference_measures <- c("RMSTD", "RD", "MD", "SMD", "LINK_EFFECT", "LOR",
                           "LOG_HR", "LOG_TR", "DELTA_ETA", "ETA_CONTRAST")
 
 #' Is this a label whose null the package can state?

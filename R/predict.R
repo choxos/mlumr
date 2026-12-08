@@ -621,7 +621,8 @@ predict.mlumr_fit <- function(object,
 #'
 #' Extract marginal treatment effects from a fitted ML-UMR model. For
 #' binomial: log odds ratio, risk difference, risk ratio. For normal:
-#' mean difference. For a count: rate ratio. For survival: the hazard ratio
+#' mean difference, and on request the standardized mean difference. For a
+#' count: rate ratio. For survival: the hazard ratio
 #' (proportional-hazards distributions, labeled `HR`), the time ratio
 #' (accelerated-failure-time distributions with one shared shape and one shared
 #' coefficient vector, labeled `TR`), or the exponentiated linear-predictor
@@ -653,6 +654,25 @@ predict.mlumr_fit <- function(object,
 #' whatever the fitted link, so for a probit or cloglog fit it is on a
 #' different scale than [naive()] and [stc()] `$estimate`.
 #'
+#' **Standardized mean difference.** For a normal fit, `effect = "smd"` divides
+#' the mean difference the same call reports (`"md"`, same sign and direction)
+#' by an outcome standard deviation, draw by draw. With
+#' `standardize_by = "pooled"` (default) that is the SD the model implies in
+#' the population: for treatment k,
+#' `sd_k = sqrt(sigma^2 + Var_X[g^{-1}(eta_k(X))])`, where the variance of the
+#' conditional mean is taken over the population's covariate distribution with
+#' the same rows or integration points, and the same weights, that give the
+#' marginal mean, and the two treatments are pooled as
+#' `sqrt((sd_index^2 + sd_comparator^2) / 2)`. It is a marginal SMD: the
+#' spread the outcome would have in that population under each treatment.
+#' With `standardize_by = "residual"` the divisor is the residual SD `sigma`
+#' alone, the SD of the outcome among patients with the same covariates (a
+#' conditional SMD); it is never smaller in magnitude than the pooled one.
+#' Under the log link the means and the variance are on the outcome scale.
+#' The SMD is computed in R from the posterior draws, for the fit's own
+#' populations and for `newdata` alike; `effect = "all"` does not include it,
+#' and [naive()] and [stc()] do not report it.
+#'
 #' **Relaxed-model index-population estimands** average `beta_comparator`
 #' over the IPD covariate distribution, outside the support it was identified
 #' on, so they are wider and more prior-sensitive than the comparator-population
@@ -668,7 +688,8 @@ predict.mlumr_fit <- function(object,
 #'   Ignored when `newdata` is supplied (the effect is standardized to the
 #'   `newdata` target population instead).
 #' @param effect Which effect measure. For binomial: `"all"`, `"lor"`, `"rd"`,
-#'   or `"rr"`. For normal: `"all"` or `"md"`. For a count: `"all"` or
+#'   or `"rr"`. For normal: `"all"`, `"md"`, or `"smd"` (the standardized
+#'   mean difference, which `"all"` does not include). For a count: `"all"` or
 #'   `"rr"`. For survival: `"all"`, `"rmstd"`, `"rmstr"`, and the one scalar
 #'   name the fit's contrast is, `"hr"` for a proportional-hazards fit, `"tr"`
 #'   for a shared-shape SPFA accelerated-failure-time fit and
@@ -687,11 +708,18 @@ predict.mlumr_fit <- function(object,
 #'   Ishak, Eq 9 and 10); `population` is then ignored. Column names must
 #'   match the model covariates. The same survival scalar selector applies as
 #'   without `newdata`.
+#' @param standardize_by The standard deviation that divides the mean
+#'   difference when `effect = "smd"`: `"pooled"` (default), the outcome SD the
+#'   model implies in the population pooled over the two treatments, or
+#'   `"residual"`, the residual SD `sigma`. See Details. Supplying it with any
+#'   other `effect` is an error.
 #'
 #' @return A data frame. With `summary = FALSE` the raw posterior draws are
 #'   returned as a plain data frame whose column names carry the effect scale
-#'   (`lor_*`, `rr_*`, `delta_*`, `hr_*` / `tr_*` / `exp_delta_eta_*`,
-#'   `rmst*`); with `summary = TRUE` the `effect` column names the measure.
+#'   (`lor_*`, `rr_*`, `delta_*`, `smd_*`, `hr_*` / `tr_*` /
+#'   `exp_delta_eta_*`, `rmst*`); with `summary = TRUE` the `effect` column
+#'   names the measure. An SMD result carries the standardizer in a
+#'   `standardize_by` attribute.
 #'   For survival, RMST rows carry a `horizon` column and the scalar rows an
 #'   `at_time` column (attributes of the same names on the raw-draw frame).
 #' @seealso [predict.mlumr_fit()] for absolute predictions;
@@ -712,6 +740,10 @@ predict.mlumr_fit <- function(object,
 #'
 #' # Full posterior draws rather than summary statistics
 #' marginal_effects(fit, summary = FALSE)
+#'
+#' # Standardized mean difference of a normal fit, marginal and conditional
+#' marginal_effects(fit_normal, effect = "smd")
+#' marginal_effects(fit_normal, effect = "smd", standardize_by = "residual")
 #' }
 marginal_effects <- function(object,
                              population = c("both", "index", "comparator"),
@@ -719,12 +751,26 @@ marginal_effects <- function(object,
                              summary = TRUE,
                              probs = c(0.025, 0.5, 0.975),
                              newdata = NULL,
-                             at_time = NULL) {
+                             at_time = NULL,
+                             standardize_by = c("pooled", "residual")) {
 
   .validate_mlumr_fit_object(object)
   effect <- .validate_effect_choice(effect)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
+
+  # The standardized mean difference, before the `newdata` and survival
+  # dispatch so every route refuses it in the same words.
+  if (!missing(standardize_by) && !identical(effect, "smd")) {
+    stop("`standardize_by` applies to `effect = \"smd\"` only.", call. = FALSE)
+  }
+  standardize_by <- .validate_choice(standardize_by, c("pooled", "residual"),
+                                     "standardize_by")
+  if (identical(effect, "smd") &&
+        !identical(object$family %||% "binomial", "normal")) {
+    stop("`effect = \"smd\"` is defined for the normal family only; this fit's ",
+         "family is \"", object$family %||% "binomial", "\".", call. = FALSE)
+  }
 
   # `at_time` means nothing without a time axis or for an integral to a horizon.
   if (!is.null(at_time)) {
@@ -743,7 +789,7 @@ marginal_effects <- function(object,
   # Transport to a target population, after the `at_time` guards above.
   if (!is.null(newdata)) {
     return(.marginal_effects_target(object, newdata, effect, summary, probs,
-                                    at_time))
+                                    at_time, standardize_by))
   }
 
   population <- .validate_choice(population,
@@ -765,6 +811,10 @@ marginal_effects <- function(object,
   if (!effect %in% valid_effects) {
     stop(sprintf("For %s family, `effect` must be one of: %s",
                  family, paste(valid_effects, collapse = ", ")), call. = FALSE)
+  }
+  if (effect == "smd") {
+    return(.marginal_effects_smd(object, population, summary, probs,
+                                 standardize_by))
   }
   if (effect == "all") {
     vars <- unlist(cfg$marginal_effect_vars, use.names = FALSE)
@@ -1069,7 +1119,8 @@ marginal_effects <- function(object,
 #' `RD`/`RR` are natural; normal `MD`; count `RR` natural.
 #' @noRd
 .marginal_effects_target <- function(object, newdata, effect, summary, probs,
-                                     at_time = NULL) {
+                                     at_time = NULL,
+                                     standardize_by = "pooled") {
   family <- object$family %||% "binomial"
   # A relaxed fit extrapolates beta_comparator to any target, as to the index.
   .relaxed_index_note(object, "index")
@@ -1112,11 +1163,19 @@ marginal_effects <- function(object,
       spec <- push(spec, "rr", exp(std$log_index - std$log_comparator))
     }
   } else if (family == "normal") {
-    spec <- push(spec, "md", if (identical(object$link, "log")) {
+    md <- if (identical(object$link, "log")) {
       .exp_difference_logs(std$log_index, std$log_comparator)
     } else {
       mu_i - mu_c
-    })
+    }
+    if (effect %in% c("all", "md")) spec <- push(spec, "md", md)
+    if (effect == "smd") {
+      x <- .conditional_profiles(object, newdata)$X
+      spec <- c(spec, list(list(
+        variable = "smd_target", effect = "SMD",
+        draws = .smd_from_md(object, md, x, rep(1, nrow(x)), standardize_by)
+      )))
+    }
   } else {
     spec <- push(spec, "rr", exp(std$log_index - std$log_comparator))
   }
@@ -1126,7 +1185,11 @@ marginal_effects <- function(object,
     check.names = FALSE
   )
 
-  if (!summary) return(effect_draws)
+  smd_by <- if (effect == "smd") standardize_by
+  if (!summary) {
+    attr(effect_draws, "standardize_by") <- smd_by
+    return(effect_draws)
+  }
 
   summary_df <- .summarize_draw_matrix(effect_draws, probs)
   labels <- data.frame(
@@ -1136,7 +1199,173 @@ marginal_effects <- function(object,
     stringsAsFactors = FALSE
   )
   out <- cbind(labels, summary_df, row.names = NULL)
-  .mlumr_result(out, "mlumr_marginal_effects", family = family)
+  .mlumr_result(out, "mlumr_marginal_effects", family = family,
+                standardize_by = smd_by)
+}
+
+
+#' Standardized mean difference over the fit's own populations
+#'
+#' The numerator is the `delta_*` draw column the `"md"` row of the same call
+#' reports. The population rows are the centered IPD covariates (equal
+#' weights) for the index population, and every integration point of every
+#' AgD row for the comparator population, each weighted by its row's
+#' `agd_weight` as the Stan program weights the comparator marginal mean.
+#' @noRd
+.marginal_effects_smd <- function(object, population, summary, probs,
+                                  standardize_by) {
+  pops <- if (population == "both") c("index", "comparator") else population
+  .require_draw_columns(object$draws, paste0("delta_", pops),
+                        "marginal effect")
+  sd <- object$stan_data
+  n_cov <- length(object$data$covariates)
+  effect_draws <- list()
+  for (p in pops) {
+    if (p == "index") {
+      x <- matrix(as.numeric(sd$X_ipd), ncol = n_cov)
+      w <- rep(1, nrow(x))
+    } else {
+      # `X_int` is [n_agd_rows, n_int, n_cov]; flattening runs over the AgD
+      # row fastest, so each row's weight repeats once per integration point.
+      n_int <- dim(sd$X_int)[2]
+      x <- matrix(as.numeric(sd$X_int), ncol = n_cov)
+      w_row <- sd[[get_family_config("normal")$comp_weight_field]] %||%
+        rep(1, dim(sd$X_int)[1])
+      w <- rep(as.numeric(w_row), times = n_int)
+    }
+    effect_draws[[paste0("smd_", p)]] <- .smd_from_md(
+      object, object$draws[[paste0("delta_", p)]], x, w, standardize_by
+    )
+  }
+  effect_draws <- as.data.frame(effect_draws)
+  if (!summary) {
+    attr(effect_draws, "standardize_by") <- standardize_by
+    return(effect_draws)
+  }
+  summary_df <- .summarize_draw_matrix(effect_draws, probs)
+  labels <- data.frame(
+    variable = names(effect_draws),
+    effect = "SMD",
+    population = paste0(toupper(substring(pops, 1, 1)), substring(pops, 2)),
+    stringsAsFactors = FALSE
+  )
+  .mlumr_result(cbind(labels, summary_df, row.names = NULL),
+                "mlumr_marginal_effects", family = "normal",
+                standardize_by = standardize_by)
+}
+
+
+#' Divide mean difference draws by the chosen outcome SD
+#'
+#' One path for the fit's own populations and for `newdata`. Both treatments
+#' share the fit's one `sigma`, so the residual SMD is `md / sigma` exactly;
+#' `.smd_outcome_sd()` still takes the residual SD per treatment.
+#' @param md Mean difference draws (index minus comparator treatment).
+#' @param x Centered covariate rows of the population.
+#' @param w Row weights of the population.
+#' @noRd
+.smd_from_md <- function(object, md, x, w, standardize_by) {
+  .require_draw_columns(object$draws, "sigma", "standardized mean difference")
+  sigma <- object$draws$sigma
+  if (identical(standardize_by, "residual")) return(md / sigma)
+  params <- .conditional_parameters(object, object$data$covariates)
+  sds <- .smd_outcome_sd(params, x, w, object$link %||% "identity",
+                         list(index = sigma, comparator = sigma))
+  # Under the log link the SDs are in units of exp(log_scale); `md` is brought
+  # to the same units by two half factors, so neither product overflows.
+  if (!is.null(sds$log_scale)) {
+    half <- exp(-sds$log_scale / 2)
+    md <- md * half * half
+  }
+  # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring; each `sds`
+  # term already carries its 1 / sqrt(2).
+  md / .smd_hypot(sds$index, sds$comparator)
+}
+
+
+#' `sqrt(a^2 + b^2)` per element without forming the squares
+#'
+#' The squares of a representable SD can overflow or underflow, so both terms
+#' are divided by the larger magnitude first. With `halve = TRUE` it is
+#' `sqrt((a^2 + b^2) / 2)`, which never exceeds `max(|a|, |b|)`, and the
+#' halving happens inside the root so no intermediate exceeds the result.
+#' @noRd
+.smd_hypot <- function(a, b, halve = FALSE) {
+  scale <- pmax(abs(a), abs(b))
+  out <- scale * sqrt(((a / scale)^2 + (b / scale)^2) / if (halve) 2 else 1)
+  out[scale == 0] <- 0
+  out[is.infinite(a) | is.infinite(b)] <- Inf
+  out
+}
+
+
+#' Outcome SD of each treatment in a population, per draw
+#'
+#' `sd_k = sqrt(sigma_k^2 + Var_x(g^{-1}(eta_k(x))))`, the variance taken over
+#' the rows of `x` with weights `w` as a weighted centered second moment, on
+#' the outcome scale.
+#' @param params `.conditional_parameters()` output.
+#' @param x Centered covariate rows, one per profile.
+#' @param w Nonnegative row weights; normalized here.
+#' @param link `"identity"` or `"log"`.
+#' @param sigma List of residual SD draws, `index` and `comparator`.
+#' @return List of SD draws divided by `sqrt(2)`, `index` and `comparator`.
+#'   Pooling the two as `sqrt(a^2 + b^2)` then gives the pooled SD, and the
+#'   undivided SD of one treatment, which can overflow when the pooled SD
+#'   does not, is never formed. Under the log link the SDs are in units of
+#'   `exp(log_scale)`, and the list also holds the per draw `log_scale`.
+#' @noRd
+.smd_outcome_sd <- function(params, x, w, link, sigma) {
+  w <- w / sum(w)
+  inv <- identity
+  log_scale <- NULL
+  if (identical(link, "log")) {
+    # A conditional mean exp(eta) can overflow while the marginal mean and the
+    # pooled SD are representable. In a draw where one does, every mean and
+    # sigma is divided by exp(c), c the largest of the linear predictors and
+    # log(sigma), so each scaled term is at most 1; sigma is scaled by two
+    # half factors. Every other draw keeps c = 0 and its exact values, since
+    # dividing by exp(c) there would only move a sigma far below the largest
+    # mean into the subnormal range.
+    log_scale <- pmax(log(sigma$index), log(sigma$comparator))
+    for (i in seq_len(nrow(x))) {
+      eta <- .conditional_eta(params, x[i, , drop = FALSE])
+      log_scale <- pmax(log_scale, eta$index, eta$comparator)
+    }
+    log_scale[log_scale <= log(.Machine$double.xmax)] <- 0
+    half <- exp(-log_scale / 2)
+    sigma <- lapply(sigma, function(s) s * half * half)
+    inv <- function(eta) exp(eta - log_scale)
+  }
+  means <- function(i) {
+    lapply(.conditional_eta(params, x[i, , drop = FALSE]), inv)
+  }
+  # Two passes over the rows keep one draw vector per treatment in memory.
+  mbar <- list(index = 0, comparator = 0)
+  for (i in seq_len(nrow(x))) {
+    m <- means(i)
+    mbar$index <- mbar$index + w[i] * m$index
+    mbar$comparator <- mbar$comparator + w[i] * m$comparator
+  }
+  # The SD of the conditional means is accumulated as a root,
+  # `r_i = sqrt(r_{i-1}^2 + w_i d_i^2)`, so no square of a log-link mean
+  # overflows or underflows when the SD itself is representable. The
+  # deviations are taken on halves: under the identity link two means of
+  # opposite sign near the largest double differ by more than it, while their
+  # SD is at most the largest mean. Halving is exact above the subnormal range.
+  r <- list(index = 0, comparator = 0)
+  for (i in seq_len(nrow(x))) {
+    m <- means(i)
+    r$index <- .smd_hypot(r$index,
+                          sqrt(w[i]) * (m$index / 2 - mbar$index / 2))
+    r$comparator <- .smd_hypot(
+      r$comparator, sqrt(w[i]) * (m$comparator / 2 - mbar$comparator / 2)
+    )
+  }
+  list(index = .smd_hypot(sigma$index, 2 * r$index, halve = TRUE),
+       comparator = .smd_hypot(sigma$comparator, 2 * r$comparator,
+                               halve = TRUE),
+       log_scale = log_scale)
 }
 
 

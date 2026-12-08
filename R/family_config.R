@@ -59,7 +59,9 @@ family_config <- list(
     predict_prefix       = "y",
     link_default         = "identity",
     links                = c("identity", "log"),
-    effect_measures      = c("md"),
+    # `smd` is formed in marginal_effects() from the `md` draws and an outcome
+    # SD computed in R, so it has no draw column and no entry below.
+    effect_measures      = c("md", "smd"),
     marginal_effect_vars = list(
       md = c("delta_index", "delta_comparator")
     ),
