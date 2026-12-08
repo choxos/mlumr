@@ -93,6 +93,7 @@ reference:
   - summary.mlumr_data
   - add_integration
   - check_integration
+  - compare_populations
   - check_identification
   - unnest_integration
   - make_knots
