@@ -48,6 +48,31 @@ functions {
     real size = n * phi * exp(2 * log_mean_rate - log_mean_square);
     return neg_binomial_2_log_lupmf(r | log_exposure + log_mean_rate, size);
   }
+
+  // One body for the aggregate rows whatever the coefficients are; the
+  // model block passes `beta_tilde` itself, or with hierarchical intercepts
+  // `mu` followed by `beta_tilde` (transformed data checks that R_inv is the
+  // identity on them, so they are `mu`). Each row is added to target in
+  // turn, in the order of the rows.
+  void nb2_agd_lp(vector coef, data array[] matrix Xq_int,
+                  data array[] int r_agd, data array[] real E_agd,
+                  data vector n_agd_patients, real phi) {
+    for (k in 1:size(r_agd))
+      r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * coef,
+                               n_agd_patients[k], phi);
+  }
+
+  // The same for the Poisson rows, which use the average rate, not the
+  // average log rate.
+  void poisson_agd_lp(vector coef, data array[] matrix Xq_int,
+                      data array[] int r_agd, data array[] real E_agd,
+                      data int n_int) {
+    for (k in 1:size(r_agd)) {
+      vector[n_int] log_lambda_agd_int = Xq_int[k] * coef;
+      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+      r_agd[k] ~ poisson_log(log_lambda_agd_bar);
+    }
+  }
 }
 
 data {
@@ -137,11 +162,6 @@ transformed parameters {
 }
 
 model {
-  // The coefficients the design multiplies, read from transformed
-  // parameters rather than assembled again: hierarchical intercepts are not
-  // rotated (transformed data checks that R_inv is the identity on them), so
-  // they are `mu`.
-  vector[nB] coef = hierarchical ? append_row(mu, beta_tilde) : beta_tilde;
   // Priors on the original-scale parameters.
   if (hierarchical) {
     target += log_prior_scalar(mu_0[1], prior_intercept_mean,
@@ -184,9 +204,11 @@ model {
     // Poisson model is the limit this parameter must be able to approach.
     y_ipd ~ neg_binomial_2_log(log_lambda_ipd, phi[1]);
 
-    for (k in 1:n_agd_rows)
-      r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * coef,
-                               n_agd_patients[k], phi[1]);
+    if (hierarchical)
+      nb2_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd,
+                 n_agd_patients, phi[1]);
+    else
+      nb2_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_agd_patients, phi[1]);
   } else {
     // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
     if (qr || ipd_slope == 0)
@@ -197,11 +219,10 @@ model {
       y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
 
     // The AgD likelihood uses the average rate, not the average log rate.
-    for (k in 1:n_agd_rows) {
-      vector[n_int] log_lambda_agd_int = Xq_int[k] * coef;
-      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
-      r_agd[k] ~ poisson_log(log_lambda_agd_bar);
-    }
+    if (hierarchical)
+      poisson_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd, n_int);
+    else
+      poisson_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_int);
   }
 }
 

@@ -489,11 +489,14 @@ if (do_mutations) {
     mutate(f, "hier_trt_by_slope_group", "z_mu, trt_of_mu);",
            "z_mu, slope_of_mu);",
            reject = all_fail("log_prob", h[c(1L, 3L)]))
-    # The model block's coefficients with the first intercept in place of
-    # every intercept the transformed parameters give it.
-    mutate(f, "hier_model_first_intercept",
-           "hierarchical ? append_row(mu, beta_tilde) : beta_tilde;",
-           "hierarchical ? append_row(rep_vector(mu[1], n_mu), beta_tilde) : beta_tilde;",
+    # The aggregate likelihood given the first intercept in place of every
+    # intercept the transformed parameters give it.
+    agd_lp <- c(binomial = "binary", normal = "normal", poisson = "poisson",
+                negbinomial = "nb2")[[f]]
+    # The two count families share a program, so each needs its own name.
+    mutate(f, paste0("hier_", agd_lp, "_first_intercept"),
+           paste0(agd_lp, "_agd_lp(append_row(mu, beta_tilde),"),
+           paste0(agd_lp, "_agd_lp(append_row(rep_vector(mu[1], n_mu), beta_tilde),"),
            reject = three("log_prob"))
     mutate(f, "hier_no_z_prior", "target += std_normal_lpdf(z_mu);",
            "target += 0;", reject = three("log_prob"))
@@ -584,9 +587,14 @@ if (do_mutations) {
          reject = c(log_spfa = "log_prob",
                     four_treatments_relaxed_log = "log_prob"))
   # The aggregate mean given the residual SD in place of its standard error.
+  # The residual SD is not in scope of normal_agd_lp(), so the mutant spells
+  # out the rows in place of the call without hierarchical intercepts.
   mutate("normal", "agd_residual_sd",
-         "y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);",
-         "y_agd[k] ~ normal(theta_agd_bar, sigma);",
+         "normal_agd_lp(beta_tilde, Xq_int, y_agd, se_agd, link, n_int);",
+         paste0("for (k in 1:n_agd_rows) { ",
+                "vector[n_int] t = Xq_int[k] * beta_tilde; ",
+                "if (link == 1) y_agd[k] ~ normal(mean(t), sigma); ",
+                "else y_agd[k] ~ normal(exp(log_mean_exp_vec(t)), se_agd[k]); }"),
          reject = c(identity_spfa = "log_prob",
                     three_treatments_spfa_identity = "log_prob"))
   # The residual SD prior centered at zero.

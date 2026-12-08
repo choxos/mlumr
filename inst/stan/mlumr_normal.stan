@@ -20,6 +20,26 @@ functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
 #include include/layout_functions.stan
+
+  // One body for the aggregate rows whatever the coefficients are; the
+  // model block passes `beta_tilde` itself, or with hierarchical intercepts
+  // `mu` followed by `beta_tilde` (transformed data checks that R_inv is the
+  // identity on them, so they are `mu`). Each row is added to target in
+  // turn, in the order of the rows.
+  void normal_agd_lp(vector coef, data array[] matrix Xq_int,
+                     data array[] real y_agd, data array[] real se_agd,
+                     data int link, data int n_int) {
+    for (k in 1:size(y_agd)) {
+      vector[n_int] theta_agd_int = Xq_int[k] * coef;
+      if (link == 1) {
+        real theta_agd_bar = mean(theta_agd_int);
+        y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);
+      } else {
+        real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));
+        y_agd[k] ~ normal(mu_agd_bar, se_agd[k]);
+      }
+    }
+  }
 }
 
 data {
@@ -101,11 +121,6 @@ transformed parameters {
 }
 
 model {
-  // The coefficients the design multiplies, read from transformed
-  // parameters rather than assembled again: hierarchical intercepts are not
-  // rotated (transformed data checks that R_inv is the identity on them), so
-  // they are `mu`.
-  vector[nB] coef = hierarchical ? append_row(mu, beta_tilde) : beta_tilde;
   // Priors on the original-scale parameters.
   if (hierarchical) {
     target += log_prior_scalar(mu_0[1], prior_intercept_mean,
@@ -156,16 +171,11 @@ model {
 
   // AgD likelihood matches the reported mean and standard error on the
   // original outcome scale after marginalizing over the row's covariates.
-  for (k in 1:n_agd_rows) {
-    vector[n_int] theta_agd_int = Xq_int[k] * coef;
-    if (link == 1) {
-      real theta_agd_bar = mean(theta_agd_int);
-      y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);
-    } else {
-      real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));
-      y_agd[k] ~ normal(mu_agd_bar, se_agd[k]);
-    }
-  }
+  if (hierarchical)
+    normal_agd_lp(append_row(mu, beta_tilde), Xq_int, y_agd, se_agd, link,
+                  n_int);
+  else
+    normal_agd_lp(beta_tilde, Xq_int, y_agd, se_agd, link, n_int);
 }
 
 generated quantities {

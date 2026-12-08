@@ -24,6 +24,22 @@ functions {
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
 #include include/layout_functions.stan
+
+  // One body for the aggregate rows whatever the coefficients are; the
+  // model block passes `beta_tilde` itself, or with hierarchical intercepts
+  // `mu` followed by `beta_tilde` (transformed data checks that R_inv is the
+  // identity on them, so they are `mu`). Each row is added to target in
+  // turn, in the order of the rows.
+  void binary_agd_lp(vector coef, data array[] matrix Xq_int,
+                     data array[] int r_agd, data array[] int n_agd,
+                     data int link, data int n_int) {
+    for (k in 1:size(r_agd)) {
+      // Integrate the event probability over the row's covariate
+      // distribution.
+      vector[n_int] eta_int = Xq_int[k] * coef;
+      target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+    }
+  }
 }
 
 data {
@@ -94,11 +110,6 @@ transformed parameters {
 }
 
 model {
-  // The coefficients the design multiplies, read from transformed
-  // parameters rather than assembled again: hierarchical intercepts are not
-  // rotated (transformed data checks that R_inv is the identity on them), so
-  // they are `mu`.
-  vector[nB] coef = hierarchical ? append_row(mu, beta_tilde) : beta_tilde;
   // Priors are placed on the original-scale parameters (intercepts + slopes).
   if (hierarchical) {
     target += log_prior_scalar(mu_0[1], prior_intercept_mean,
@@ -146,11 +157,11 @@ model {
   }
 
   // The binomial AgD likelihood uses average probability, not average linear predictor.
-  for (k in 1:n_agd_rows) {
-    // Integrate the event probability over the row's covariate distribution.
-    vector[n_int] eta_int = Xq_int[k] * coef;
-    target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
-  }
+  if (hierarchical)
+    binary_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, n_agd, link,
+                  n_int);
+  else
+    binary_agd_lp(beta_tilde, Xq_int, r_agd, n_agd, link, n_int);
 }
 
 generated quantities {
