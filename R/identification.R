@@ -367,3 +367,143 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
   }
   all(sqrt(rowSums(gap^2)) <= max_location_gap)
 }
+
+
+#' Which slope parameters of a layout do the data identify?
+#'
+#' Every row is a covariate profile: a patient's values, or an aggregate
+#' row's declared means. Profiles are centered within their intercept, which
+#' removes what the intercept absorbs, and scaled by each covariate's SD over
+#' all rows. Column `p` of the resulting design holds the centered covariate
+#' of every row whose slope group uses parameter `p`. A parameter is
+#' identified when dropping its column lowers the numerical rank of the
+#' design (tolerance `max(dim) * eps * largest singular value`, as
+#' `.profile_numeric_rank()` uses). This is the geometry of the linear
+#' predictor at the row means: under a nonlinear link an aggregate row's
+#' likelihood also depends on its covariate spread, which this does not
+#' credit, so the verdict is the one the row means support. Hierarchical
+#' intercepts are treated as one fixed intercept per arm.
+#'
+#' @param data An `mlumr_data` object.
+#' @param layout An `mlumr_layout` (from `.layout_skeleton()` or
+#'   `.build_layout()`).
+#' @return A data frame, one row per slope parameter, in parameter order:
+#'   \describe{
+#'     \item{`parameter`}{Integer: the slope parameter (1 to `n_slope_par`).}
+#'     \item{`group`, `label`}{The slope group using it and its label; `NA`
+#'       for a parameter every group shares when there are several groups.}
+#'     \item{`covariate`}{Character.}
+#'     \item{`shared`}{Logical: every slope group uses it.}
+#'     \item{`n_ipd`, `n_agd`}{Integer: patients and aggregate rows whose
+#'       slope group uses it.}
+#'     \item{`identified`}{Logical.}
+#'     \item{`reason`}{Character, `NA` when identified: the intercepts each
+#'       hold a single row; the covariate does not vary within any
+#'       intercept; or the informing rows span fewer directions than the
+#'       group has slopes.}
+#'   }
+#' @noRd
+.identification_table <- function(data, layout) {
+  covs <- data$covariates
+  n_ipd <- length(layout$mu_ipd)
+  ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
+  agd_x <- if (length(layout$mu_agd)) {
+    as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
+  }
+  x <- rbind(ipd_x, agd_x)
+  storage.mode(x) <- "double"
+  colnames(x) <- covs
+  is_ipd <- seq_len(nrow(x)) <= n_ipd
+  mu <- c(layout$mu_ipd, layout$mu_agd)
+  for (a in unique(mu)) {
+    in_a <- mu == a
+    x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
+                       colMeans(x[in_a, , drop = FALSE]))
+  }
+  scale_sd <- apply(rbind(ipd_x, agd_x), 2L, stats::sd)
+  scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
+  x <- sweep(x, 2L, scale_sd, "/")
+
+  group <- layout$slope_of_mu[mu]
+  map <- layout$slope_map
+  n_par <- layout$n_slope_par
+  z <- matrix(0, nrow(x), n_par)
+  for (j in seq_along(covs)) {
+    z[cbind(seq_len(nrow(x)), map[group, j])] <- x[, j]
+  }
+  d <- svd(z, nu = 0L, nv = 0L)$d
+  tol <- max(dim(z)) * .Machine$double.eps * max(c(d, 0))
+  rank_of <- function(m) {
+    if (!length(m)) return(0L)
+    sum(svd(m, nu = 0L, nv = 0L)$d > tol)
+  }
+  full <- rank_of(z)
+
+  rows <- lapply(seq_len(n_par), function(p) {
+    groups <- which(apply(map == p, 1L, any))
+    j <- which(apply(map == p, 2L, any))
+    shared <- length(groups) == nrow(map)
+    informing <- group %in% groups
+    identified <- full - rank_of(z[, -p, drop = FALSE]) == 1L
+    reason <- NA_character_
+    if (!identified) {
+      reason <- .unidentified_reason(z, p, informing, mu, map, groups, tol,
+                                     rank_of)
+    }
+    one_label <- !shared || nrow(map) == 1L
+    data.frame(
+      parameter = p,
+      group = if (one_label) groups[[1L]] else NA_integer_,
+      label = if (one_label) rownames(map)[groups[[1L]]] else NA_character_,
+      covariate = covs[[j]],
+      shared = shared,
+      n_ipd = sum(informing & is_ipd),
+      n_agd = sum(informing & !is_ipd),
+      identified = identified,
+      reason = reason,
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+#' Why a slope parameter is not identified
+#' @noRd
+.unidentified_reason <- function(z, p, informing, mu, map, groups, tol,
+                                 rank_of) {
+  if (max(abs(z[informing, p])) <= tol) {
+    per_mu <- tabulate(match(mu[informing], unique(mu[informing])))
+    if (all(per_mu == 1L)) {
+      return("each intercept of the group holds a single row, which the intercept absorbs")
+    }
+    return("the covariate does not vary within any intercept of the group")
+  }
+  block <- sort(unique(as.vector(map[groups, ])))
+  if (length(groups) < nrow(map)) {
+    shared <- which(apply(map, 2L, function(col) length(unique(col)) == 1L))
+    block <- setdiff(block, map[1L, shared])
+  }
+  sprintf("the rows that inform the group span %d of %d directions",
+          rank_of(z[informing, block, drop = FALSE]), length(block))
+}
+
+#' Stop when the identification table has an unidentified parameter
+#' @noRd
+.stop_unidentified <- function(table) {
+  bad <- table[!table$identified, , drop = FALSE]
+  if (!nrow(bad)) return(invisible(TRUE))
+  what <- ifelse(is.na(bad$label),
+                 sprintf("shared slope of %s", bad$covariate),
+                 sprintf("group '%s', covariate %s", bad$label, bad$covariate))
+  fmt <- paste0(
+    "The data do not identify these slopes: %s. Share them (model = ",
+    "\"spfa\"), share them within classes (`slope_class`), relax fewer ",
+    "covariates (`relax`), pool the intercepts of a treatment ",
+    "(intercepts = \"treatment\"), or add subgroup rows to the aggregate ",
+    "studies."
+  )
+  stop(sprintf(fmt, paste(sprintf("%s (%s)", what, bad$reason),
+                          collapse = "; ")), call. = FALSE)
+}

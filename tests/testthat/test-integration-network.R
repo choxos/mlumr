@@ -1,0 +1,117 @@
+# Integration points for data of the second shape: one set per aggregate
+# study, each from its own specification, stored in `integration_specs`.
+
+.net_pooled_cor <- function(dat) {
+  ipd <- dat$ipd$data
+  by_study <- lapply(c("S1", "S2"), function(s) {
+    stats::cor(ipd[ipd$.study == s, c("x1", "x2")], method = "spearman")
+  })
+  (30 * by_study[[1]] + 20 * by_study[[2]]) / 50
+}
+
+test_that("one specification for every study gives one set per study", {
+  dat <- .net_integrate(.net_data(), x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                        x2 = distr(qbern, prob = x2_mean))
+  expect_true(dat$has_integration)
+  expect_identical(dim(dat$integration_points), c(4L, 64L, 2L))
+  specs <- dat$integration_specs
+  expect_named(specs, c("n_int", "studies"))
+  expect_identical(specs$n_int, 64L)
+  expect_named(specs$studies, c("S3", "S4"))
+  s3 <- specs$studies$S3
+  expect_named(s3, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
+                     "copula_cor"))
+  expect_identical(s3$cor_adjust, "spearman")
+  expect_identical(s3$rows, 1:3)
+  expect_identical(specs$studies$S4$rows, 4L)
+  expect_identical(s3$cor_source, "ipd_within_study")
+  expect_equal(s3$cor, .net_pooled_cor(dat), tolerance = 1e-12,
+               ignore_attr = TRUE)
+  expect_s3_class(s3$ds$x1, "mlumr_distr")
+  # Each row's points are its own specification at the study's correlation.
+  u <- mlumr:::.generate_copula_uniforms(64L, 2L, s3$copula_cor)
+  row2 <- as.list(dat$agd$data[2, , drop = FALSE])
+  expect_identical(dat$integration_points[2, , "x1"],
+                   mlumr:::eval_distr(s3$ds$x1, u[, 1], row2))
+  # With several studies the correlations are per study only.
+  expect_null(dat$int_cor)
+  expect_null(dat$int_copula_cor)
+  expect_null(dat$int_cor_adjust)
+})
+
+test_that("a study can have its own correlation and its own margins", {
+  user_cor <- matrix(c(1, 0.3, 0.3, 1), 2, dimnames = list(c("x1", "x2"),
+                                                           c("x1", "x2")))
+  # The gamma margin ignores the declared mean of S4, and the moment check
+  # sees each study's rows.
+  expect_warning(
+    dat <- .net_integrate(
+      .net_data(), x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+      x2 = distr(qbern, prob = x2_mean),
+      cor = list(S4 = user_cor), cor_adjust = "spearman",
+      by_study = list(S4 = list(x1 = distr(qgamma, shape = 4, rate = 4)))
+    ),
+    "x1 \\(AgD row 4\\)"
+  )
+  s4 <- dat$integration_specs$studies$S4
+  expect_identical(s4$cor_source, "user")
+  expect_identical(s4$cor, user_cor)
+  expect_identical(s4$cor_adjust, "spearman")
+  expect_identical(s4$ds$x1$qfun_name, "qgamma")
+  expect_identical(s4$ds$x2$qfun_name, "qbern")
+  expect_true(all(dat$integration_points[4, , "x1"] > 0))
+  expect_identical(dat$integration_specs$studies$S3$cor_source,
+                   "ipd_within_study")
+})
+
+test_that("aggregate data alone use the identity correlation and say so", {
+  dat <- combine_data(agd = list(.net_agd(.net_c_rows(3L)),
+                                 .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5))))
+  suppressMessages(expect_message(
+    out <- add_integration(dat, n_int = 64L,
+                           x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                           x2 = distr(qbern, prob = x2_mean)),
+    "no patient-level data.*independent"
+  ))
+  expect_identical(out$integration_specs$studies$S3$cor_source, "identity")
+  expect_identical(unname(out$integration_specs$studies$S3$cor), diag(2))
+})
+
+test_that("specifications are checked against the studies and covariates", {
+  dat <- .net_data()
+  d <- .net_distr()
+  expect_error(
+    add_integration(dat, n_int = 64L, x1 = d$x1, x2 = d$x2,
+                    by_study = list(S9 = list(x1 = d$x1)), verbose = FALSE),
+    "S9"
+  )
+  expect_error(
+    add_integration(dat, n_int = 64L, x1 = d$x1, x2 = d$x2,
+                    cor = list(S1 = diag(2)), verbose = FALSE),
+    "S1"
+  )
+  expect_error(
+    add_integration(dat, n_int = 64L, x1 = d$x1, verbose = FALSE,
+                    by_study = list(S3 = list(x2 = d$x2))),
+    "S4.*x2"
+  )
+  expect_error(
+    add_integration(.net_classic(), n_int = 64L, x1 = d$x1, x2 = d$x2,
+                    by_study = list(S4 = list(x1 = d$x1)), verbose = FALSE),
+    "`by_study`"
+  )
+})
+
+test_that("two-treatment integration is unchanged and stores no specifications", {
+  d <- .net_distr()
+  dat <- .net_integrate(.net_classic(), x1 = d$x1, x2 = d$x2)
+  expect_null(dat$integration_specs)
+  expect_false(is.null(dat$int_cor))
+})
+
+test_that("networks with integration points are still not fitted", {
+  d <- .net_distr()
+  dat <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
+  expect_error(mlumr(dat), "^mlumr\\(\\) does not yet support")
+  expect_error(check_integration(dat), "^check_integration\\(\\) does not yet support")
+})

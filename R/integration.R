@@ -16,6 +16,11 @@
 #' @param cor_adjust Adjustment method: `"spearman"`, `"pearson"`, or `"none"`
 #' @param verbose Logical; if `FALSE`, suppresses progress messages.
 #' @param ... Distribution specifications for each covariate using [distr()]
+#' @param by_study For data with more treatments, studies or sources (see
+#'   [combine_data()]): a list named by aggregate study label, each element a
+#'   named list of [distr()] specifications that replace those in `...` for
+#'   that study. Covariates it does not name keep the specification in
+#'   `...`. Not used for two-treatment data.
 #'
 #' @return An `mlumr_data` object with integration points added
 #' @export
@@ -36,6 +41,28 @@
 #' need not match the target; `add_integration()` warns when it sees one.
 #' `"none"` passes a latent Gaussian-copula matrix through unchanged.
 #'
+#' **Data with more treatments, studies or sources.** Each aggregate study
+#' gets its own integration points, from its own specification: the
+#' [distr()] calls in `...`, with any replaced through `by_study`, and its
+#' own correlation. `cor` may then be one matrix for every study or a list
+#' named by aggregate study label; a study it does not name gets the default.
+#' With `cor = NULL` the default is the within-study correlation of the
+#' patient-level studies, each computed as above and averaged with weights
+#' equal to the study sizes (a study whose correlation cannot be computed,
+#' for example because a covariate is constant in it, is left out); without
+#' patient-level data the covariates are taken as independent, and a message
+#' says so. The default `cor_adjust` follows each study's correlation as
+#' above: `"spearman"` for one computed from the patients, `"pearson"` for
+#' one supplied, `"none"` for independence. All studies use the same
+#' `n_int`. The specification of every
+#' study is stored in `integration_specs`: a list with `n_int` and
+#' `studies`, a list named by study label whose elements hold `study`,
+#' `rows` (the rows of the aggregate data), `ds` (the [distr()] calls, by
+#' covariate), `cor_source` (`"ipd_within_study"`, `"user"`, `"identity"` or
+#' `"single_covariate"`), `cor_adjust`, `cor` (covariate scale) and
+#' `copula_cor`. These data are not fitted yet, and [check_integration()]
+#' and [unnest_integration()] do not take them yet.
+#'
 #' @examples
 #' \dontrun{
 #' dat <- add_integration(
@@ -46,8 +73,17 @@
 #' )
 #' }
 add_integration <- function(data, n_int = 64, cor = NULL,
-                            cor_adjust = NULL, verbose = TRUE, ...) {
-  .require_classic_shape(data, "add_integration")
+                            cor_adjust = NULL, verbose = TRUE, ...,
+                            by_study = NULL) {
+  if (inherits(data, "mlumr_data") && .is_network_data(data)) {
+    return(.add_integration_network(data, n_int, cor, cor_adjust, verbose,
+                                    list(...), by_study))
+  }
+  if (!is.null(by_study)) {
+    stop("`by_study` applies to data with more treatments, studies or ",
+         "sources; two-treatment data take one specification in `...`.",
+         call. = FALSE)
+  }
   ds <- list(...)
   .validate_integration_args(data, n_int, cor_adjust, verbose, ds)
   .validate_integration_distributions(ds, data)
@@ -99,8 +135,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 
 #' Validate top-level integration arguments
 #' @noRd
-.validate_integration_args <- function(data, n_int, cor_adjust, verbose, ds) {
-  if (!inherits(data, "mlumr_data")) {
+.validate_integration_args <- function(data, n_int, cor_adjust, verbose, ds,
+                                       require_ds = TRUE, check_data = TRUE) {
+  if (check_data && !inherits(data, "mlumr_data")) {
     stop("`data` must be created with combine_data()", call. = FALSE)
   }
   .validate_flag(verbose, "verbose")
@@ -119,10 +156,11 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   if (invalid_n_int) {
     stop("`n_int` should be a positive integer", call. = FALSE)
   }
-  if (length(ds) == 0) {
+  if (require_ds && length(ds) == 0) {
     stop("No covariate distributions specified. Use distr() to specify distributions.",
          call. = FALSE)
   }
+  if (length(ds) == 0) return(invisible(TRUE))
   invalid_ds <- any(vapply(ds, function(x) !inherits(x, "mlumr_distr"), logical(1))) ||
     is.null(names(ds)) || any(!nzchar(names(ds)))
   if (invalid_ds) {
@@ -256,35 +294,44 @@ add_integration <- function(data, n_int = 64, cor = NULL,
       cor <- .validate_integration_cor(cor, n_cov, cov_names = cov_names)
       if (is.null(cor_adjust)) cor_adjust <- "pearson"
     }
-
-    dtypes <- do.call(
-      get_distribution_type,
-      c(ds, list(data = utils::head(data$agd$data)))
-    )
-    if (identical(cor_adjust, "pearson")) {
-      non_gaussian <- dtypes == "continuous" &
-        vapply(ds, function(d) !identical(d$qfun_name, "qnorm"), logical(1))
-      off_diagonal <- cor
-      diag(off_diagonal) <- 0
-      affected <- non_gaussian &
-        apply(abs(off_diagonal) > sqrt(.Machine$double.eps), 1, any)
-      if (any(affected)) {
-        stop("`cor_adjust = \"pearson\"` cannot be used with non-Gaussian ",
-             "continuous margins: a covariate-scale Pearson correlation is ",
-             "not the Gaussian-copula correlation for ",
-             paste(cov_names[affected], collapse = ", "), ". Supply a ",
-             "Spearman correlation matrix with `cor_adjust = \"spearman\"`, ",
-             "use Gaussian margins for an observed Pearson matrix, or supply ",
-             "a latent Gaussian-copula matrix with `cor_adjust = \"none\"`.",
-             call. = FALSE)
-      }
-    }
-    .warn_discrete_copula(dtypes, cov_names, cor_adjust)
-    copula_cor <- .adjust_integration_cor(cor, cor_adjust, dtypes)
-    copula_cor <- .ensure_positive_definite_cor(copula_cor)
-
+    copula_cor <- .integration_copula(cor, cor_adjust, ds, cov_names,
+                                      utils::head(data$agd$data))
     list(cor = cor, copula_cor = copula_cor, cor_adjust = cor_adjust)
   }
+}
+
+
+#' Gaussian-copula correlation for a covariate-scale correlation
+#'
+#' Reads the distribution types from `agd_rows`, refuses a Pearson
+#' correlation with non-Gaussian continuous margins, warns about nonbinary
+#' discrete margins, maps `cor` to the copula scale and repairs a matrix that
+#' is not positive definite.
+#' @return The copula correlation matrix.
+#' @noRd
+.integration_copula <- function(cor, cor_adjust, ds, cov_names, agd_rows) {
+  dtypes <- do.call(get_distribution_type, c(ds, list(data = agd_rows)))
+  if (identical(cor_adjust, "pearson")) {
+    non_gaussian <- dtypes == "continuous" &
+      vapply(ds, function(d) !identical(d$qfun_name, "qnorm"), logical(1))
+    off_diagonal <- cor
+    diag(off_diagonal) <- 0
+    affected <- non_gaussian &
+      apply(abs(off_diagonal) > sqrt(.Machine$double.eps), 1, any)
+    if (any(affected)) {
+      stop("`cor_adjust = \"pearson\"` cannot be used with non-Gaussian ",
+           "continuous margins: a covariate-scale Pearson correlation is ",
+           "not the Gaussian-copula correlation for ",
+           paste(cov_names[affected], collapse = ", "), ". Supply a ",
+           "Spearman correlation matrix with `cor_adjust = \"spearman\"`, ",
+           "use Gaussian margins for an observed Pearson matrix, or supply ",
+           "a latent Gaussian-copula matrix with `cor_adjust = \"none\"`.",
+           call. = FALSE)
+    }
+  }
+  .warn_discrete_copula(dtypes, cov_names, cor_adjust)
+  copula_cor <- .adjust_integration_cor(cor, cor_adjust, dtypes)
+  .ensure_positive_definite_cor(copula_cor)
 }
 
 
@@ -881,4 +928,209 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   } else {
     "review"
   }
+}
+
+
+#' Integration points for data with more treatments, studies or sources
+#'
+#' One set of points per aggregate study, each from that study's
+#' specification (see the details of [add_integration()]). The arguments are
+#' those of [add_integration()], with `ds` the list of `...`.
+#' @return `data` with:
+#'   \describe{
+#'     \item{`integration_points`}{Numeric array `[n_agd_rows, n_int, n_cov]`,
+#'       rows in the order of `data$agd$data`, third dimension named by
+#'       covariate in `data$covariates` order.}
+#'     \item{`n_int`}{Integer.}
+#'     \item{`has_integration`}{`TRUE`.}
+#'     \item{`int_cor`, `int_copula_cor`, `int_cor_adjust`}{`NULL`: with
+#'       several studies these are per study, in `integration_specs`.}
+#'     \item{`integration_specs`}{A list: `n_int` (integer) and `studies`, a
+#'       list named by aggregate study label, in the order of the `studies`
+#'       table, whose elements are lists with `study` (label), `rows`
+#'       (integer rows of `data$agd$data`), `ds` (named list of `distr()`
+#'       objects, in covariate order), `cor_source` (`"ipd_within_study"`:
+#'       the size-weighted average of the within-study correlations of the
+#'       patient-level studies; `"user"`; `"identity"`: no patient-level data;
+#'       `"single_covariate"`), `cor_adjust` (`"spearman"`, `"pearson"` or
+#'       `"none"`), `cor` (covariate-scale matrix with dimnames) and
+#'       `copula_cor` (the Gaussian-copula matrix the points were drawn
+#'       with).}
+#'   }
+#' @noRd
+.add_integration_network <- function(data, n_int, cor, cor_adjust, verbose,
+                                     ds, by_study) {
+  .validate_integration_args(data, n_int, cor_adjust, verbose, ds,
+                             require_ds = FALSE)
+  covs <- data$covariates
+  n_cov <- length(covs)
+  n_int <- as.integer(n_int)
+  agd <- data$agd$data
+  if (is.null(agd) || !nrow(agd)) {
+    stop("These data have no aggregate rows to integrate over.", call. = FALSE)
+  }
+  agd_studies <- data$studies$study[data$studies$type == "agd"]
+  unknown_ds <- setdiff(names(ds), covs)
+  if (length(unknown_ds)) {
+    stop(sprintf("Unknown covariates: %s", paste(unknown_ds, collapse = ", ")),
+         call. = FALSE)
+  }
+  by_study <- .check_by_study(by_study, agd_studies, covs, verbose)
+  cor_by_study <- .check_cor_by_study(cor, agd_studies)
+
+  .warn_integration_size(n_int, n_cov)
+  pooled <- NULL
+  studies <- list()
+  for (s in agd_studies) {
+    rows <- which(agd$.study == s)
+    ds_s <- ds
+    ds_s[names(by_study[[s]])] <- by_study[[s]]
+    missing <- setdiff(covs, names(ds_s))
+    if (length(missing)) {
+      stop(sprintf(paste0("Missing distribution specifications for study ",
+                          "%s: %s. Give them in `...` or in `by_study`."),
+                   s, paste(missing, collapse = ", ")), call. = FALSE)
+    }
+    ds_s <- ds_s[covs]
+    cor_s <- cor_by_study[[s]]
+    if (n_cov == 1L) {
+      source <- "single_covariate"
+      cor_s <- matrix(1, dimnames = list(covs, covs))
+      adjust <- "none"
+    } else if (!is.null(cor_s)) {
+      source <- "user"
+      cor_s <- .validate_integration_cor(cor_s, n_cov, cov_names = covs)
+      adjust <- cor_adjust %||% "pearson"
+    } else if (is.null(data$ipd$data) || !nrow(data$ipd$data)) {
+      source <- "identity"
+      cor_s <- diag(n_cov)
+      adjust <- "none"
+    } else {
+      source <- "ipd_within_study"
+      adjust <- cor_adjust %||% "spearman"
+      pooled <- pooled %||% .pooled_within_study_cor(
+        data$ipd$data, covs, if (adjust == "none") "pearson" else adjust,
+        verbose
+      )
+      cor_s <- pooled
+    }
+    dimnames(cor_s) <- list(covs, covs)
+    copula_cor <- if (n_cov == 1L) {
+      matrix(1)
+    } else {
+      .integration_copula(cor_s, adjust, ds_s, covs, agd[rows, , drop = FALSE])
+    }
+    studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
+                         cor_adjust = adjust, cor = cor_s,
+                         copula_cor = copula_cor)
+  }
+  if (any(vapply(studies, function(x) x$cor_source == "identity", logical(1)))) {
+    mlumr_message(
+      "There are no patient-level data to estimate the correlation of the ",
+      "covariates from, so they are taken as independent in each aggregate ",
+      "study. Give `cor` to change this.", verbose = verbose
+    )
+  }
+
+  points <- array(NA_real_, dim = c(nrow(agd), n_int, n_cov),
+                  dimnames = list(NULL, NULL, covs))
+  for (st in studies) {
+    u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor)
+    one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
+    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
+                                                         n_int, n_cov)
+  }
+  .warn_integration_vs_agd_moments(points, agd, covs)
+
+  data <- .attach_integration_points(data, points, n_int, cor = NULL,
+                                     copula_cor = NULL, cor_adjust = NULL)
+  data$integration_specs <- list(n_int = n_int, studies = studies)
+  mlumr_message(sprintf("Added %d integration points for each of %d aggregate studies",
+                        n_int, length(studies)), verbose = verbose)
+  data
+}
+
+
+#' Check `by_study`: a list named by aggregate study of `distr()` lists
+#' @return `by_study`, or an empty list.
+#' @noRd
+.check_by_study <- function(by_study, agd_studies, covs, verbose) {
+  if (is.null(by_study)) return(list())
+  if (!is.list(by_study) || is.null(names(by_study)) ||
+        any(!nzchar(names(by_study))) || anyDuplicated(names(by_study))) {
+    stop("`by_study` must be a list named by aggregate study label.",
+         call. = FALSE)
+  }
+  unknown <- setdiff(names(by_study), agd_studies)
+  if (length(unknown)) {
+    stop(sprintf(paste0("`by_study` names studies that are not aggregate ",
+                        "studies of these data: %s. Aggregate studies: %s."),
+                 paste(unknown, collapse = ", "),
+                 paste(agd_studies, collapse = ", ")), call. = FALSE)
+  }
+  for (s in names(by_study)) {
+    one <- by_study[[s]]
+    if (!is.list(one) || !length(one)) {
+      stop(sprintf("`by_study$%s` must be a named list of distr() calls.", s),
+           call. = FALSE)
+    }
+    .validate_integration_args(list(), 1L, NULL, verbose, one,
+                               require_ds = FALSE, check_data = FALSE)
+    unknown_cov <- setdiff(names(one), covs)
+    if (length(unknown_cov)) {
+      stop(sprintf("`by_study$%s` names unknown covariates: %s.", s,
+                   paste(unknown_cov, collapse = ", ")), call. = FALSE)
+    }
+  }
+  by_study
+}
+
+
+#' Check `cor` for data of the second shape
+#' @return A list named by aggregate study, `NULL` where the default applies.
+#' @noRd
+.check_cor_by_study <- function(cor, agd_studies) {
+  out <- stats::setNames(vector("list", length(agd_studies)), agd_studies)
+  if (is.null(cor)) return(out)
+  if (!is.list(cor) || is.data.frame(cor)) {
+    for (s in agd_studies) out[[s]] <- cor
+    return(out)
+  }
+  if (is.null(names(cor)) || any(!nzchar(names(cor))) || anyDuplicated(names(cor))) {
+    stop("A list `cor` must be named by aggregate study label.", call. = FALSE)
+  }
+  unknown <- setdiff(names(cor), agd_studies)
+  if (length(unknown)) {
+    stop(sprintf(paste0("`cor` names studies that are not aggregate studies ",
+                        "of these data: %s. Aggregate studies: %s."),
+                 paste(unknown, collapse = ", "),
+                 paste(agd_studies, collapse = ", ")), call. = FALSE)
+  }
+  out[names(cor)] <- cor
+  out
+}
+
+
+#' Size-weighted average of within-study correlations
+#'
+#' A study whose correlation is not finite (a constant covariate, too few
+#' complete rows) is left out; if none is left, the error of the
+#' two-treatment path is raised.
+#' @noRd
+.pooled_within_study_cor <- function(ipd, covs, method, verbose) {
+  mlumr_message("Computing the within-study correlation of the patient-level studies...",
+                verbose = verbose)
+  per_study <- lapply(split(ipd[, covs, drop = FALSE], ipd$.study), function(d) {
+    list(cor = suppressWarnings(stats::cor(d, method = method,
+                                           use = "complete.obs")),
+         n = sum(stats::complete.cases(d)))
+  })
+  ok <- Filter(function(x) all(is.finite(x$cor)), per_study)
+  if (!length(ok)) {
+    .validate_computed_integration_cor(per_study[[1L]]$cor)
+  }
+  w <- vapply(ok, function(x) x$n, numeric(1))
+  pooled <- Reduce(`+`, Map(function(x, wi) x$cor * wi, ok, w)) / sum(w)
+  .validate_computed_integration_cor(pooled)
+  pooled
 }

@@ -964,7 +964,8 @@ mlumr <- function(data,
                          covariates = data$covariates)
   stan_data <- .mlumr_qr_design(stan_data, model = model, qr = qr)
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
-    stan_data <- .mlumr_general_layout(stan_data, model = model)
+    stan_data <- .mlumr_general_layout(stan_data,
+                                       .build_layout(data, model = model))
   }
 
   list(stan_data = stan_data,
@@ -1209,18 +1210,28 @@ mlumr <- function(data,
 #' A program with `general_layout` takes any number of intercepts and slope
 #' groups, and reports its generated quantities by intercept and population.
 #' This writes the two-treatment case in those terms, next to the fields
-#' `.mlumr_qr_design()` built: intercept 1 is the index treatment's and every
+#' `.mlumr_qr_design()` built, from the layout `.build_layout()` returns for
+#' two-treatment data: intercept 1 is the index treatment's and every
 #' patient has it, intercept 2 is the comparator's and every AgD row has it;
 #' SPFA has one slope group and the relaxed model one per treatment;
 #' population 1 is the patients and population 2 the AgD rows; the two
 #' reported effects are index against comparator in each population, and the
-#' relaxed model reports the index slopes minus the comparator slopes.
+#' relaxed model reports the index slopes minus the comparator slopes. The
+#' slope priors come from the index and comparator prior fields.
 #'
 #' Length-one fields carry a dimension, because rstan reads a bare length-one
 #' vector as a scalar and refuses it for a declared array.
+#' @param stan_data The Stan data so far.
+#' @param layout An `mlumr_layout` of two-treatment data, whose row maps have
+#'   `stan_data$n_ipd` and `stan_data$n_agd_rows` entries.
 #' @noRd
-.mlumr_general_layout <- function(stan_data, model = "spfa") {
-  relaxed <- identical(model, "relaxed")
+.mlumr_general_layout <- function(stan_data, layout) {
+  if (length(layout$mu_ipd) != stan_data$n_ipd ||
+        length(layout$mu_agd) != stan_data$n_agd_rows) {
+    stop("Internal error: the layout and the Stan data have different rows.",
+         call. = FALSE)
+  }
+  relaxed <- identical(layout$model, "relaxed")
   n_cov <- stan_data$n_cov
   n_slope <- if (relaxed) 2L else 1L
   slope_field <- function(suffix) {
@@ -1232,29 +1243,14 @@ mlumr <- function(data,
     matrix(unlist(slope_field(suffix)), nrow = n_slope, ncol = n_cov,
            byrow = TRUE)
   }
-  n_ipd <- stan_data$n_ipd
-  n_agd_rows <- stan_data$n_agd_rows
-  c(stan_data, list(
-    n_mu = 2L,
-    n_slope = n_slope,
-    slope_of_mu = if (relaxed) 1:2 else c(1L, 1L),
-    mu_ipd = as.array(rep(1L, n_ipd)),
-    mu_agd = as.array(rep(2L, n_agd_rows)),
+  fields <- .layout_stan_fields(layout)
+  rows <- c("n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd")
+  c(stan_data, fields[rows], list(
     prior_slope_mean = by_group("mean"),
     prior_slope_sd = by_group("sd"),
     prior_slope_dist = as.array(as.integer(unlist(slope_field("dist")))),
-    prior_slope_df = as.array(as.numeric(unlist(slope_field("df")))),
-    n_pop = 2L,
-    pop_ipd = as.array(rep(1L, n_ipd)),
-    pop_agd = as.array(rep(2L, n_agd_rows)),
-    n_effect = 2L,
-    effect_mu = c(1L, 1L),
-    effect_ref = c(2L, 2L),
-    effect_pop = 1:2,
-    n_delta = as.integer(relaxed),
-    delta_slope = as.array(if (relaxed) 1L else integer(0)),
-    delta_ref = as.array(if (relaxed) 2L else integer(0))
-  ))
+    prior_slope_df = as.array(as.numeric(unlist(slope_field("df"))))
+  ), fields[setdiff(names(fields), rows)])
 }
 
 #' Index/comparator names for the output of a general-layout program
