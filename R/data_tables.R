@@ -35,7 +35,8 @@
 #' Does an mlumr_data object have the second shape?
 #' @noRd
 .is_network_data <- function(x) {
-  !is.null(x[["arms"]])
+  # A fit built by hand can carry data that are not a list.
+  is.list(x) && !is.null(x[["arms"]])
 }
 
 #' Functions that take the second shape, and the families they take it for
