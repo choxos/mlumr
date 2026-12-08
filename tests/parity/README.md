@@ -71,6 +71,23 @@ TBB, which cannot share a process with the package's. CI runs the gate without
 in the "Mutation controls" jobs: weekly, on dispatch, and on a pull request
 that touches `inst/stan`, `tests/parity`, `src` or the workflow.
 
+## Survival consolidation baseline
+
+The four survival programs are to be replaced by two that take the layout of
+the other families (`mlumr_survival.stan` for the nine parametric
+distributions, `mlumr_survival_mspline.stan` for the M-spline and piecewise
+exponential baselines). The programs they replace are frozen here so that the
+new ones are compared with what the package fitted before.
+
+* `survival-consolidation-baseline-f3a3942/`: the four programs
+  (`mlumr_survival_{spfa,relaxed}.stan` and
+  `mlumr_survival_mspline_{spfa,relaxed}.stan`) and the five includes they
+  read, copied from commit `f3a3942`, with a `MANIFEST.txt` of git blob hashes.
+  The programs and includes did not change between `f3a3942` and the commit
+  that froze them, so the copies are also the production files at that
+  commit. They are frozen: an include may only be refreshed deliberately, with
+  its hash, in the same change as the production include.
+
 ## Layout parity gate
 
 `inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
