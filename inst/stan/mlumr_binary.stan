@@ -83,7 +83,7 @@ transformed parameters {
     eta_ipd = Xq_ipd * coef;
   }
   mu = head(allbeta, n_mu);
-  beta = slope_groups(allbeta, coef_of_slope, slope_start);
+  beta = slope_groups(allbeta, coef_of_slope, slope_start, n_cov);
 }
 
 model {

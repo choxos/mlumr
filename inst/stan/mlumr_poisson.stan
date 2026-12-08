@@ -126,7 +126,7 @@ transformed parameters {
     log_lambda_ipd = Xq_ipd * coef + log(E_ipd);
   }
   mu = head(allbeta, n_mu);
-  beta = slope_groups(allbeta, coef_of_slope, slope_start);
+  beta = slope_groups(allbeta, coef_of_slope, slope_start, n_cov);
 }
 
 model {

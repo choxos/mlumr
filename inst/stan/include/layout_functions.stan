@@ -2,11 +2,11 @@
 // intercepts followed by the slope parameters: group s takes its slope for
 // covariate c from position `coef_of_slope[s, c]`. A group whose slopes are
 // consecutive, `slope_start[s] > 0`, is read as one segment, which costs less
-// per evaluation than the general gather.
+// per evaluation than the general gather. The sizes are passed in, since
+// dims() would build a new array on every evaluation.
 array[] vector slope_groups(vector allbeta, array[,] int coef_of_slope,
-                            array[] int slope_start) {
-  int n_slope = dims(coef_of_slope)[1];
-  int n_cov = dims(coef_of_slope)[2];
+                            array[] int slope_start, int n_cov) {
+  int n_slope = size(slope_start);
   array[n_slope] vector[n_cov] beta;
   for (s in 1:n_slope) {
     if (slope_start[s] > 0)

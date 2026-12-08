@@ -13,7 +13,7 @@ namespace model_mlumr_binary_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 400> locations_array__ =
+static constexpr std::array<const char*, 399> locations_array__ =
   {" (found before start of program)",
   " (in 'mlumr_binary', line 378, column 2 to column 51)",
   " (in 'mlumr_binary', line 382, column 2 to column 28)",
@@ -39,7 +39,7 @@ static constexpr std::array<const char*, 400> locations_array__ =
   " (in 'mlumr_binary', line 399, column 4 to column 28)",
   " (in 'mlumr_binary', line 395, column 2 to line 400, column 3)",
   " (in 'mlumr_binary', line 401, column 2 to column 27)",
-  " (in 'mlumr_binary', line 402, column 2 to column 59)",
+  " (in 'mlumr_binary', line 402, column 2 to column 66)",
   " (in 'mlumr_binary', line 474, column 11 to column 16)",
   " (in 'mlumr_binary', line 474, column 4 to column 43)",
   " (in 'mlumr_binary', line 476, column 11 to column 16)",
@@ -396,8 +396,7 @@ static constexpr std::array<const char*, 400> locations_array__ =
   " (in 'mlumr_binary', line 165, column 2 to column 70)",
   " (in 'mlumr_binary', line 166, column 2 to column 12)",
   " (in 'mlumr_binary', line 162, column 71 to line 167, column 1)",
-  " (in 'mlumr_binary', line 176, column 2 to column 39)",
-  " (in 'mlumr_binary', line 177, column 2 to column 37)",
+  " (in 'mlumr_binary', line 177, column 2 to column 34)",
   " (in 'mlumr_binary', line 178, column 8 to column 15)",
   " (in 'mlumr_binary', line 178, column 24 to column 29)",
   " (in 'mlumr_binary', line 178, column 2 to column 36)",
@@ -407,7 +406,7 @@ static constexpr std::array<const char*, 400> locations_array__ =
   " (in 'mlumr_binary', line 179, column 23 to line 184, column 3)",
   " (in 'mlumr_binary', line 179, column 2 to line 184, column 3)",
   " (in 'mlumr_binary', line 185, column 2 to column 14)",
-  " (in 'mlumr_binary', line 175, column 53 to line 186, column 1)",
+  " (in 'mlumr_binary', line 176, column 64 to line 186, column 1)",
   " (in 'mlumr_binary', line 194, column 21 to column 39)",
   " (in 'mlumr_binary', line 194, column 2 to column 39)",
   " (in 'mlumr_binary', line 195, column 9 to column 32)",
@@ -561,17 +560,19 @@ template <bool propto__, typename T0__, typename T1__, typename T2__,
 stan::return_type_t<stan::base_type_t<T2__>>
 integrated_binomial_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
                          const T3__& link_code, std::ostream* pstream__);
-template <typename T0__, typename T1__, typename T2__,
+template <typename T0__, typename T1__, typename T2__, typename T3__,
           stan::require_all_t<stan::is_col_vector<T0__>,
                               stan::is_vt_not_complex<T0__>,
                               stan::is_std_vector<T1__>,
                               stan::is_std_vector<stan::value_type_t<T1__>>,
                               stan::is_integral<stan::value_type_t<stan::value_type_t<T1__>>>,
                               stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>>* = nullptr>
+                              stan::is_integral<stan::value_type_t<T2__>>,
+                              stan::is_integral<T3__>>* = nullptr>
 std::vector<Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>>
 slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
-             const T2__& slope_start, std::ostream* pstream__);
+             const T2__& slope_start, const T3__& n_cov, std::ostream*
+             pstream__);
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__, typename T5__, typename T6__,
           stan::require_all_t<stan::is_col_vector<T0__>,
@@ -1231,18 +1232,20 @@ integrated_binomial_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
-// array[] vector slope_groups(vector, array[,] int, array[] int)
-template <typename T0__, typename T1__, typename T2__,
+// array[] vector slope_groups(vector, array[,] int, array[] int, int)
+template <typename T0__, typename T1__, typename T2__, typename T3__,
           stan::require_all_t<stan::is_col_vector<T0__>,
                               stan::is_vt_not_complex<T0__>,
                               stan::is_std_vector<T1__>,
                               stan::is_std_vector<stan::value_type_t<T1__>>,
                               stan::is_integral<stan::value_type_t<stan::value_type_t<T1__>>>,
                               stan::is_std_vector<T2__>,
-                              stan::is_integral<stan::value_type_t<T2__>>>*>
+                              stan::is_integral<stan::value_type_t<T2__>>,
+                              stan::is_integral<T3__>>*>
 std::vector<Eigen::Matrix<stan::return_type_t<stan::base_type_t<T0__>>,-1,1>>
 slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
-             const T2__& slope_start, std::ostream* pstream__) {
+             const T2__& slope_start, const T3__& n_cov, std::ostream*
+             pstream__) {
   using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>>;
   int current_statement__ = 0;
   // suppress unused var warning
@@ -1257,33 +1260,28 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
   try {
     int n_slope = std::numeric_limits<int>::min();
     current_statement__ = 382;
-    n_slope = stan::model::rvalue(stan::math::dims(coef_of_slope),
-                "dims(coef_of_slope)", stan::model::index_uni(1));
-    int n_cov = std::numeric_limits<int>::min();
+    n_slope = stan::math::size(slope_start);
     current_statement__ = 383;
-    n_cov = stan::model::rvalue(stan::math::dims(coef_of_slope),
-              "dims(coef_of_slope)", stan::model::index_uni(2));
-    current_statement__ = 384;
     stan::math::validate_non_negative_index("beta", "n_slope", n_slope);
-    current_statement__ = 385;
+    current_statement__ = 384;
     stan::math::validate_non_negative_index("beta", "n_cov", n_cov);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> beta =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_slope,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_cov, DUMMY_VAR__));
-    current_statement__ = 391;
+    current_statement__ = 390;
     for (int s = 1; s <= n_slope; ++s) {
-      current_statement__ = 389;
+      current_statement__ = 388;
       if (stan::math::logical_gt(
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), 0)) {
-        current_statement__ = 388;
+        current_statement__ = 387;
         stan::model::assign(beta,
           stan::math::segment(allbeta,
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), n_cov), "assigning variable beta",
           stan::model::index_uni(s));
       } else {
-        current_statement__ = 387;
+        current_statement__ = 386;
         stan::model::assign(beta,
           stan::model::rvalue(allbeta, "allbeta",
             stan::model::index_multi(
@@ -1292,7 +1290,7 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
           stan::model::index_uni(s));
       }
     }
-    current_statement__ = 392;
+    current_statement__ = 391;
     return beta;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1344,25 +1342,25 @@ design_coefficients(const T0__& beta_tilde_arg__, const T1__& hierarchical,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 395;
+    current_statement__ = 394;
     if (stan::math::logical_negation(hierarchical)) {
-      current_statement__ = 394;
+      current_statement__ = 393;
       return beta_tilde;
     }
-    current_statement__ = 396;
+    current_statement__ = 395;
     stan::math::validate_non_negative_index("mean_trt",
       "num_elements(d_trt) + 1", (stan::math::num_elements(d_trt) + 1));
     Eigen::Matrix<local_scalar_t__,-1,1> mean_trt =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant((stan::math::num_elements(
                                                         d_trt) + 1),
         DUMMY_VAR__);
-    current_statement__ = 397;
+    current_statement__ = 396;
     stan::model::assign(mean_trt,
       stan::math::add(
         stan::model::rvalue(mu_0, "mu_0", stan::model::index_uni(1)),
         stan::math::append_row(static_cast<double>(0), d_trt)),
       "assigning variable mean_trt");
-    current_statement__ = 398;
+    current_statement__ = 397;
     return stan::math::append_row(
              stan::math::add(
                stan::model::rvalue(mean_trt, "mean_trt",
@@ -2609,7 +2607,7 @@ public:
         "assigning variable mu");
       current_statement__ = 25;
       stan::model::assign(beta,
-        slope_groups(allbeta, coef_of_slope, slope_start, pstream__),
+        slope_groups(allbeta, coef_of_slope, slope_start, n_cov, pstream__),
         "assigning variable beta");
       {
         current_statement__ = 79;
@@ -2853,7 +2851,7 @@ public:
         "assigning variable mu");
       current_statement__ = 25;
       stan::model::assign(beta,
-        slope_groups(allbeta, coef_of_slope, slope_start, pstream__),
+        slope_groups(allbeta, coef_of_slope, slope_start, n_cov, pstream__),
         "assigning variable beta");
       {
         current_statement__ = 79;
@@ -3123,7 +3121,7 @@ public:
         "assigning variable mu");
       current_statement__ = 25;
       stan::model::assign(beta,
-        slope_groups(allbeta, coef_of_slope, slope_start, pstream__),
+        slope_groups(allbeta, coef_of_slope, slope_start, n_cov, pstream__),
         "assigning variable beta");
       if (emit_transformed_parameters__) {
         out__.write(allbeta);
