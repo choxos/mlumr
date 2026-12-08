@@ -37,8 +37,10 @@
   assumed in `add_integration()`. Completely separated samples are reported
   as 0 percent with a warning naming the pair. `covariates` restricts the
   comparison to a subset, and `plot()` draws the pairs as a heat map, or the
-  SMDs as a Love plot. Aggregate studies of data of the second shape are
-  refused until `add_integration()` takes such data.
+  SMDs as a Love plot. In data of the second shape an aggregate study enters
+  through its own integration points, the rows of all its arms weighted by
+  their shares of the study, so arms that report the same summaries count
+  as one population.
 
 * New: the data functions accept more than two treatments, more than one
   study, and more than two sources; fitting such data follows in a later

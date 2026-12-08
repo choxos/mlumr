@@ -69,7 +69,8 @@ points of its rows from \code{\link[=add_integration]{add_integration()}}. The p
 \code{r} each get the case weight \code{w_r / sum(w)}, where \code{w} is the weight the
 model gives the row in the comparator population: the sample size
 (\code{outcome_n}) for binomial and normal data, and the exposure
-(\code{outcome_E}) for counts; a reconstructed survival arm is a single row.
+(\code{outcome_E}) for counts; a reconstructed survival arm is a single row,
+weighted by its number of pseudo-patients when a study has several arms.
 The case weights of an aggregate study
 therefore sum to \code{n_int}, the number of integration points of one row,
 however many rows the study has: a study of one row has unit weights, and
@@ -200,11 +201,20 @@ they depend on the declared margins, not on the correlation assumed in
 correlation through \code{S_j}. The energy distance and the propensity overlap
 depend on the whole point set, so on margins and correlation.
 
-\strong{Data of the second shape.} \code{\link[=add_integration]{add_integration()}} does not yet take data
-other than one patient-level source with one treatment and one aggregate
-source with another (see \code{\link[=combine_data]{combine_data()}}), so an aggregate study of such
-data is refused. To compare the patient-level studies, combine them alone
-with \code{combine_data(ipd = list(...))}.
+\strong{Data of the second shape} (see \code{\link[=combine_data]{combine_data()}}). \code{\link[=add_integration]{add_integration()}}
+gives each aggregate study its own points, from its own \code{\link[=distr]{distr()}} calls
+and correlation, stored per aggregate row; every study has the same
+\code{n_int}. An aggregate study enters through the points of all its rows,
+whatever their treatment, each row weighted by its share of the study as
+above. Rows of one arm that are subgroups mix in proportion to their
+sizes. The arms of a randomized study share its population: arms that
+report the same covariate summaries carry identical points, so the study
+enters as that one population however many arms it has and whatever
+their sizes, and arms that report their own summaries enter as their
+size-weighted mixture, the population of the whole study. Splitting a
+row into rows with the same summaries, within one arm or across arms,
+changes nothing when the sizes add up to the original. The study's
+\code{n_j} above is its total over all its arms in the studies table.
 }
 \examples{
 \dontrun{

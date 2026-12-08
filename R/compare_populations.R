@@ -27,7 +27,8 @@
 #' `r` each get the case weight `w_r / sum(w)`, where `w` is the weight the
 #' model gives the row in the comparator population: the sample size
 #' (`outcome_n`) for binomial and normal data, and the exposure
-#' (`outcome_E`) for counts; a reconstructed survival arm is a single row.
+#' (`outcome_E`) for counts; a reconstructed survival arm is a single row,
+#' weighted by its number of pseudo-patients when a study has several arms.
 #' The case weights of an aggregate study
 #' therefore sum to `n_int`, the number of integration points of one row,
 #' however many rows the study has: a study of one row has unit weights, and
@@ -158,11 +159,20 @@
 #' correlation through `S_j`. The energy distance and the propensity overlap
 #' depend on the whole point set, so on margins and correlation.
 #'
-#' **Data of the second shape.** [add_integration()] does not yet take data
-#' other than one patient-level source with one treatment and one aggregate
-#' source with another (see [combine_data()]), so an aggregate study of such
-#' data is refused. To compare the patient-level studies, combine them alone
-#' with `combine_data(ipd = list(...))`.
+#' **Data of the second shape** (see [combine_data()]). [add_integration()]
+#' gives each aggregate study its own points, from its own [distr()] calls
+#' and correlation, stored per aggregate row; every study has the same
+#' `n_int`. An aggregate study enters through the points of all its rows,
+#' whatever their treatment, each row weighted by its share of the study as
+#' above. Rows of one arm that are subgroups mix in proportion to their
+#' sizes. The arms of a randomized study share its population: arms that
+#' report the same covariate summaries carry identical points, so the study
+#' enters as that one population however many arms it has and whatever
+#' their sizes, and arms that report their own summaries enter as their
+#' size-weighted mixture, the population of the whole study. Splitting a
+#' row into rows with the same summaries, within one arm or across arms,
+#' changes nothing when the sizes add up to the original. The study's
+#' `n_j` above is its total over all its arms in the studies table.
 #'
 #' @return A data frame of class `mlumr_population_comparison` with one row
 #'   per pair of studies, in the order of the studies table: `study1`,
@@ -338,16 +348,6 @@ compare_populations <- function(data,
 
 #' @noRd
 .agd_population_rows <- function(data, study, covariates) {
-  if (.is_network_data(data)) {
-    msg <- paste0(
-      "Aggregate study '%s' has no integration points: add_integration() ",
-      "does not yet take data other than one patient-level source with one ",
-      "treatment and one aggregate source with another. To compare the ",
-      "patient-level studies, combine them alone with ",
-      "combine_data(ipd = list(...))."
-    )
-    stop(sprintf(msg, study), call. = FALSE)
-  }
   if (!isTRUE(data$has_integration)) {
     msg <- paste0(
       "Aggregate study '%s' has no integration points. Run add_integration() ",
@@ -359,7 +359,7 @@ compare_populations <- function(data,
   idx <- which(agd$.study == study)
   X <- data$integration_points
   n_int <- dim(X)[2L]
-  share <- .agd_row_shares(agd[idx, , drop = FALSE], data$family)
+  share <- .agd_row_shares(agd[idx, , drop = FALSE], data$family, data$arms)
   x <- do.call(rbind, lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
@@ -370,13 +370,19 @@ compare_populations <- function(data,
 #' Shares of the comparator population of the rows of one aggregate study
 #'
 #' The weight a fitted model gives each row in the comparator population:
-#' the sample size, or the exposure for counts. One row needs none; set_agd()
-#' already requires the weight of several rows.
+#' the sample size, the exposure for counts, or the number of pseudo-patients
+#' of a reconstructed survival arm (from the arms table, one row per arm).
+#' One row needs none; set_agd() already requires the weight of several rows.
+#' Every row of the study enters, whatever its arm.
 #' @noRd
-.agd_row_shares <- function(rows, family) {
+.agd_row_shares <- function(rows, family, arms = NULL) {
   if (nrow(rows) == 1L) return(1)
   field <- get_family_config(family)$comp_weight_field
-  w <- as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+  w <- if (is.null(field)) {
+    arms$n[match(rows$.arm, arms$arm)]
+  } else {
+    as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+  }
   w / sum(w)
 }
 

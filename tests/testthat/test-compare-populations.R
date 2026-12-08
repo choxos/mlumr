@@ -306,7 +306,10 @@ test_that("refusals: no integration points, zero pooled SD, method, object", {
   network <- combine_data(ipd = list(.pop_ipd("A", x1, study = "S1"),
                                      .pop_ipd("C", x1, study = "S3")),
                           agd = .pop_agd(100, 0.4))
-  expect_error(compare_populations(network), "add_integration")
+  # Data of the second shape without integration points are still refused.
+  expect_error(compare_populations(network), "Run add_integration\\(\\) first")
+  expect_error(compare_populations(network, method = "energy"),
+               "Run add_integration\\(\\) first")
 
   constant <- suppressWarnings(combine_data(ipd = list(
     .pop_ipd("A", c(0.1, 0.5, -0.2), x2 = c(1, 1, 1), study = "S1"),
@@ -637,4 +640,174 @@ test_that("c-statistic matches a double loop over the pairs of rows", {
   expect_length(unique(c(e$eta1, e$eta2)), 2L)
   expect_equal(compare_populations(ties, covariates = "x2")$c_statistic,
                .pop_hand_c(e), tolerance = 1e-12)
+})
+
+# Data of the second shape (helper-network-fixtures.R): S1 and S2
+# patient-level, S3 aggregate with three subgroups of unequal size, S4
+# aggregate with one row. `s3` and `s4` are the aggregate rows, so that a test
+# can split them across rows and arms; `...` goes to add_integration().
+.pop_net <- function(s3 = .net_agd_frame("C", "S3", c(-0.6, 0.4, 0.9),
+                                         c(0.2, 0.7, 0.4), n = c(20, 30, 70),
+                                         r = c(10, 15, 35)),
+                     s4 = .net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30),
+                     ...) {
+  # combine_data() says that the arms of a study enter as single-arm evidence.
+  dat <- suppressMessages(combine_data(
+    ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3)),
+    agd = list(.net_agd(s3), .net_agd(s4))
+  ))
+  .net_integrate(dat, x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                 x2 = distr(qbern, prob = x2_mean), ...)
+}
+
+# An aggregate study by hand from its stored points: the points of each of
+# its rows weighted by the row's share of the study's sample size, so they
+# total n_int; mean, and covariance dividing by n_int - 1.
+.pop_net_study <- function(dat, study) {
+  agd <- dat$agd$data
+  rows <- which(agd$.study == study)
+  n_int <- dim(dat$integration_points)[2]
+  x <- do.call(rbind, lapply(rows, function(r) dat$integration_points[r, , ]))
+  w <- rep(agd$.n[rows] / sum(agd$.n[rows]), each = n_int)
+  m <- colSums(x * w) / n_int
+  dev <- sweep(x, 2, m)
+  list(x = x, w = w, mean = m, cov = crossprod(dev * w, dev) / (n_int - 1))
+}
+
+test_that("second shape: each aggregate study enters through its own points", {
+  dat <- .pop_net()
+  ipd <- dat$ipd$data
+  s1 <- as.matrix(ipd[ipd$.study == "S1", c("x1", "x2")])
+  s2 <- as.matrix(ipd[ipd$.study == "S2", c("x1", "x2")])
+  s3 <- .pop_net_study(dat, "S3")
+  s4 <- .pop_net_study(dat, "S4")
+  # Pooled with n - 1 from the studies table: 30, 20, 120 and 80 patients.
+  S <- (29 * cov(s1) + 19 * cov(s2) + 119 * s3$cov + 79 * s4$cov) / 246
+  sd <- sqrt(diag(S))
+
+  eu <- compare_populations(dat, method = "euclidean")
+  expect_identical(paste(eu$study1, eu$study2),
+                   c("S1 S2", "S1 S3", "S1 S4", "S2 S3", "S2 S4", "S3 S4"))
+  expect_identical(eu$type1, c("ipd", "ipd", "ipd", "ipd", "ipd", "agd"))
+  expect_identical(eu$type2, c("ipd", "agd", "agd", "agd", "agd", "agd"))
+  expect_equal(eu$rows1, c(30, 30, 30, 20, 20, 64))
+  expect_equal(eu$rows2, c(20, 64, 64, 64, 64, 64))
+  expect_equal(unname(attr(eu, "pooled_sd")), unname(sd), tolerance = 1e-12)
+  expect_equal(eu$distance[6], sqrt(sum(((s3$mean - s4$mean) / sd)^2)),
+               tolerance = 1e-12)
+
+  smd <- compare_populations(dat, method = "smd")
+  expect_equal(smd$smd[smd$study1 == "S1" & smd$study2 == "S3"],
+               unname((colMeans(s1) - s3$mean) / sd), tolerance = 1e-12)
+  expect_equal(smd$smd[smd$study1 == "S2" & smd$study2 == "S4"],
+               unname((colMeans(s2) - s4$mean) / sd), tolerance = 1e-12)
+
+  ma <- compare_populations(dat, method = "mahalanobis")
+  expect_equal(ma$distance[6], sqrt(mahalanobis(s3$mean, s4$mean, S)),
+               tolerance = 1e-10)
+  ps <- compare_populations(dat)
+  expect_equal(ps$ess_percent[6],
+               .pop_hand_ess(s3$x, s4$x, c1 = s3$w, c2 = s4$w),
+               tolerance = 1e-7)
+
+  en <- compare_populations(dat, method = "energy")
+  expect_true(all(en$energy > 0 & en$energy < 1))
+  for (res in list(eu, smd, ma, ps, en)) {
+    expect_output(print(res), "S3")
+    expect_s3_class(plot(res), "ggplot")
+  }
+  expect_output(print(ps), "integration points")
+})
+
+test_that("second shape: a study's own specification moves only that study", {
+  base <- .pop_net()
+  # S4's own x1 margin, shifted by 2: its points move and keep their spread,
+  # so the pooled SD and covariance stay as they are. The moment check
+  # rightly sees that the points no longer match the declared mean.
+  expect_warning(
+    shifted <- .pop_net(by_study = list(
+      S4 = list(x1 = distr(qnorm, mean = x1_mean + 2, sd = x1_sd))
+    )),
+    "x1 \\(AgD row 4\\)"
+  )
+  expect_identical(shifted$integration_points[1:3, , ],
+                   base$integration_points[1:3, , ])
+  expect_equal(shifted$integration_points[4, , "x1"],
+               base$integration_points[4, , "x1"] + 2, tolerance = 1e-12)
+
+  measure <- c(propensity = "ess_percent", euclidean = "distance",
+               mahalanobis = "distance", energy = "energy")
+  for (m in names(measure)) {
+    a <- compare_populations(base, method = m)[[measure[[m]]]]
+    b <- compare_populations(shifted, method = m)[[measure[[m]]]]
+    # Pairs S1-S4, S2-S4 and S3-S4 are the last of each group of the order.
+    touched <- c(FALSE, FALSE, TRUE, FALSE, TRUE, TRUE)
+    expect_equal(b[!touched], a[!touched], tolerance = 1e-10, info = m)
+    expect_true(all(abs(b[touched] - a[touched]) > 1e-3), info = m)
+  }
+
+  # The SMD of x1 against S4 moves by exactly 2 / pooled SD, x2 not at all.
+  a <- compare_populations(base, method = "smd")
+  b <- compare_populations(shifted, method = "smd")
+  sd_x1 <- attr(a, "pooled_sd")[["x1"]]
+  x1 <- a$covariate == "x1" & a$study2 == "S4"
+  expect_equal(b$smd[x1], a$smd[x1] - 2 / sd_x1, tolerance = 1e-10)
+  expect_equal(b$smd[!x1], a$smd[!x1], tolerance = 1e-10)
+})
+
+test_that("second shape: splitting a study across rows or arms changes nothing", {
+  base <- .pop_net()
+  # S3's subgroups (20, 30 and 70 patients) split across arms C and A,
+  # unevenly, with the second subgroup in arm C only; S4 split into arms B
+  # and C of 60 and 20 patients with the same summaries. Every row's points
+  # depend only on its summaries, so the study's points are the same mixture.
+  s3 <- .net_agd_frame(c("C", "C", "C", "A", "A"), "S3",
+                       c(-0.6, 0.4, 0.9, -0.6, 0.9),
+                       c(0.2, 0.7, 0.4, 0.2, 0.4),
+                       n = c(5, 30, 60, 15, 10), r = c(2, 15, 30, 8, 5))
+  s4 <- .net_agd_frame(c("B", "C"), "S4", 0.1, 0.5, n = c(60, 20),
+                       r = c(20, 10))
+  split <- .pop_net(s3, s4)
+  expect_identical(split$studies$n_arms, c(1L, 1L, 2L, 2L))
+  expect_identical(split$studies$n, base$studies$n)
+
+  measure <- c(propensity = "ess_percent", euclidean = "distance",
+               mahalanobis = "distance", energy = "energy", smd = "smd")
+  for (m in names(measure)) {
+    a <- compare_populations(base, method = m)
+    b <- compare_populations(split, method = m)
+    expect_equal(b[[measure[[m]]]], a[[measure[[m]]]], tolerance = 1e-10,
+                 info = m)
+    expect_equal(b$rows2, a$rows2, info = m)
+  }
+})
+
+test_that("second shape: reconstructed survival arms weigh their pseudo-patients", {
+  ipd_df <- data.frame(trt = "A", time = c(2, 3, 5, 7, 8, 11),
+                       status = c(1, 0, 1, 1, 0, 1),
+                       x = c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4), study = "S9")
+  # Study S1: arm a1 of three pseudo-patients and arm a2 of one.
+  agd_df <- data.frame(trt = c("B", "B", "B", "C"), time = c(3, 6, 4, 9),
+                       status = c(1, 0, 1, 1), x_mean = c(0.2, 0.2, 0.2, 0.6),
+                       x_sd = 1, study = "S1",
+                       arm = c("a1", "a1", "a1", "a2"))
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd_df, "trt", covariates = "x", family = "survival",
+            time = "time", status = "status", study = "study"),
+    set_agd_surv(agd_df, "trt", time = "time", status = "status",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "study",
+                 arm = "arm")
+  ))
+  dat <- add_integration(dat, n_int = 32, verbose = FALSE,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd))
+  pts <- c(dat$integration_points[1, , "x"], dat$integration_points[2, , "x"])
+  w <- rep(c(0.75, 0.25), each = 32)
+  m <- sum(w * pts) / 32
+  v <- sum(w * (pts - m)^2) / 31
+  # Pooled with the studies table's 6 patients and 4 pseudo-patients.
+  pooled <- sqrt((5 * var(ipd_df$x) + 3 * v) / 8)
+  res <- compare_populations(dat, method = "euclidean")
+  expect_equal(res$rows2, 32)
+  expect_equal(res$distance, abs(mean(ipd_df$x) - m) / pooled,
+               tolerance = 1e-12)
 })
