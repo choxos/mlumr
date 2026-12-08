@@ -510,11 +510,15 @@ if (do_mutations) {
     # The fixed intercept prior on every intercept in place of the
     # hierarchical priors.
     mutate(f, "intercept_prior_per_arm", "if (hierarchical) {", "if (0) {",
-           reject = three("log_prob"))
+           occurrence = 2L, reject = three("log_prob"))
     # The slopes not mapped back from the QR scale.
     mutate(f, "hier_qr_unrotated", "allbeta = qr ? R_inv * coef : coef;",
            "allbeta = coef;",
            reject = stats::setNames("log_prob", h[2L]))
+    # The same without hierarchical intercepts.
+    mutate(f, "qr_unrotated", "allbeta = R_inv * beta_tilde;",
+           "allbeta = beta_tilde;",
+           reject = stats::setNames("log_prob", paste0(l, "_relaxed_qr")))
     # The estimands of an intercept standardized with the mean of
     # treatment 1 in place of the intercept itself.
     mutate(f, "estimand_treatment_mean", patient_line[[f]],
@@ -628,11 +632,21 @@ if (do_mutations) {
          "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu], beta[ipd_slope]);",
          reject = c(log_spfa = "log_prob"))
   mutate("poisson", "predictor_no_offset",
-         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
-         "log_lambda_ipd = Xq_ipd * coef;",
+         "log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * beta_tilde;",
          reject = c(log_spfa_qr = "log_prob",
                     three_treatments_relaxed_log = "log_prob",
                     three_treatments_spfa_log = "pointwise_log_lik"))
+  # The same in the predictor with hierarchical intercepts. The Poisson
+  # SPFA case without QR fits its patients with the fused GLM instead.
+  mutate("poisson", "hier_predictor_no_offset",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
+         reject = all_fail("log_prob", hier_cases[["poisson"]][2:3]))
+  mutate("negbinomial", "hier_predictor_no_offset",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
+         reject = all_fail("log_prob", hier_cases[["negbinomial"]]))
   # The rate at the average predictor.
   mutate("poisson", "average_predictor",
          "real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);",
@@ -671,8 +685,8 @@ if (do_mutations) {
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
   # The patients' exposures left out of the predictor.
   mutate("negbinomial", "predictor_no_offset",
-         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
-         "log_lambda_ipd = Xq_ipd * coef;",
+         "log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * beta_tilde;",
          reject = c(log_spfa = "log_prob",
                     three_treatments_relaxed_log = "log_prob"))
   # A row's total given the size of one patient's count.

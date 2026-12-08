@@ -119,11 +119,18 @@ transformed parameters {
   vector[n_ipd] log_lambda_ipd;
   // NB2 size: the variance of a count is mean + mean^2 / phi.
   vector<lower=0>[overdispersed] phi = inv_square(inv_sqrt_phi);
-  {
+  if (hierarchical) {
     vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0,
                                           d_trt, tau, z_mu, trt_of_mu);
     allbeta = qr ? R_inv * coef : coef;
     log_lambda_ipd = Xq_ipd * coef + log(E_ipd);
+  } else {
+    // The coefficients are `beta_tilde` itself, read without a copy.
+    if (qr)
+      allbeta = R_inv * beta_tilde;
+    else
+      allbeta = beta_tilde;
+    log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);
   }
   mu = head(allbeta, n_mu);
   beta = slope_groups(allbeta, coef_of_slope, slope_start, n_cov);

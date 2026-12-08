@@ -152,10 +152,11 @@ program per family and model.
   effect read in the wrong population; for the normal family also the
   residual SD in place of an aggregate standard error and a residual SD prior
   moved to zero; for the Poisson family also the patients' exposures dropped
-  from either form of the likelihood and patients weighted by exposure in a
+  from either form of the likelihood, with and without hierarchical
+  intercepts, and patients weighted by exposure in a
   population; for the negative binomial family the Poisson statements under
   its switch, the size taken as `1 / inv_sqrt_phi`, the patients' exposures
-  dropped, the total of a row given one patient's size, the size it has
+  dropped with and without hierarchical intercepts, the total of a row given one patient's size, the size it has
   under equal rates or no exposure, and a dispersion prior moved to zero.
   In every program, the slope map read from the first group, a shared slope
   given its prior once per group, every group given the prior of all its
@@ -168,7 +169,8 @@ program per family and model.
   block reading the first intercept for every intercept, no prior on the
   deviations, the between-study SD prior moved to zero, the intercept prior
   on the treatment differences, the fixed intercept prior in place of the
-  hierarchical ones, slopes not mapped back from the QR scale, and estimands
+  hierarchical ones, coefficients not mapped back from the QR scale with and
+  without hierarchical intercepts, and estimands
   standardized with the treatment mean. Mutations of an include are compiled
   with an edited copy of `inst/stan/include`. A mutant that throws on a
   case counts as rejected there (the program would refuse the fit), and

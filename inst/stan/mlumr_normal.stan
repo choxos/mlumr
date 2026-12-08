@@ -83,11 +83,18 @@ transformed parameters {
   array[n_slope] vector[n_cov] beta;
   // IPD linear predictor via the (possibly QR-rotated) design.
   vector[n_ipd] theta_ipd;
-  {
+  if (hierarchical) {
     vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0,
                                           d_trt, tau, z_mu, trt_of_mu);
     allbeta = qr ? R_inv * coef : coef;
     theta_ipd = Xq_ipd * coef;
+  } else {
+    // The coefficients are `beta_tilde` itself, read without a copy.
+    if (qr)
+      allbeta = R_inv * beta_tilde;
+    else
+      allbeta = beta_tilde;
+    theta_ipd = Xq_ipd * beta_tilde;
   }
   mu = head(allbeta, n_mu);
   beta = slope_groups(allbeta, coef_of_slope, slope_start, n_cov);
