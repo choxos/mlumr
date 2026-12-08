@@ -1055,9 +1055,11 @@ set_agd <- function(data, treatment,
 #' [mlumr()], [naive()] and [stc()] fit. Any other data give the second shape:
 #' several sources (pass lists), several treatments in one source (with a
 #' `study` column), one treatment in studies of both kinds, several
-#' reconstructed arms, or aggregate data alone. The data functions accept it;
-#' fitting it follows in a later version, and until then the fitting
-#' functions refuse it by name.
+#' reconstructed arms, or aggregate data alone. The data functions accept it.
+#' [mlumr()] fits it for the binomial, normal, poisson and negbinomial
+#' families when it has two or more treatments and patient-level data; the
+#' other fitting functions, and [mlumr()] for survival data, one treatment or
+#' aggregate data alone, refuse it by name.
 #'
 #' **Arms and studies.** An arm is one treatment in one study within one
 #' source. Treatments are numbered in the order they first appear, sources

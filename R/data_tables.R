@@ -426,9 +426,10 @@
         row.names = FALSE)
   cat("\n")
   .print_covariates_and_integration(x)
-  cat("\nmlumr(), naive() and stc() fit one patient-level source with one",
-      "treatment and one aggregate\nsource with another; fitting data of",
-      "this shape follows in a later version.\n")
+  cat("\nmlumr() fits data of this shape for the binomial, normal, poisson",
+      "and negbinomial families\n(see `intercepts` in ?mlumr); naive() and",
+      "stc() fit one patient-level source with one\ntreatment and one",
+      "aggregate source with another.\n")
   invisible(x)
 }
 
