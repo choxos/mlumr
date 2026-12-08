@@ -175,6 +175,10 @@ eval_distr <- function(d, p, data = list()) {
 #' Validate an mlumr_data object
 #' @noRd
 .validate_mlumr_data_object <- function(data) {
+  if (inherits(data, c("mlumr_mi_data", "mlumr_mi_ipd"))) {
+    what <- .caller_name()
+    .refuse_imputed(data, what)
+  }
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be created with combine_data().", call. = FALSE)
   }

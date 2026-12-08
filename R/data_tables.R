@@ -44,6 +44,7 @@
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_shape <- function(x, what) {
+  .refuse_imputed(x, what)
   if (!inherits(x, "mlumr_data") || !.is_network_data(x)) {
     return(invisible(TRUE))
   }

@@ -19,7 +19,10 @@ set_ipd(
 )
 }
 \arguments{
-\item{data}{Data frame containing IPD}
+\item{data}{Data frame containing IPD; or multiply imputed IPD, as
+\code{\link[=imputations]{imputations()}} or a \code{mids} object from mice, which every later step
+(and \code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}) handles imputation by imputation.
+One imputation gives exactly the result for that data frame.}
 
 \item{treatment}{Column name for treatment variable. With more than one
 treatment, \code{study} is required: an arm is one treatment in one study.}

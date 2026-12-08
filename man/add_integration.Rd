@@ -90,6 +90,11 @@ or \code{"single_covariate"}), \code{cor_adjust}, \code{cor} (covariate scale) a
 \code{copula_cor}. For two-treatment data every study has the one
 specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
 \code{int_cor_adjust}.
+
+\strong{Multiply imputed data.} Each imputation gets its own points, built as
+above from its own data: with \code{cor = NULL} from the correlation of its own
+completed IPD, and with a supplied \code{cor} from that matrix, the same for
+every imputation. See \code{\link[=imputations]{imputations()}}.
 }
 \examples{
 \dontrun{

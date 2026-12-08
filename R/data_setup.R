@@ -4,7 +4,10 @@
 #' One data frame may also hold several treatments, as arms of one or more
 #' studies; [combine_data()] then builds the treatment, study and arm tables.
 #'
-#' @param data Data frame containing IPD
+#' @param data Data frame containing IPD; or multiply imputed IPD, as
+#'   [imputations()] or a `mids` object from mice, which every later step
+#'   (and [mlumr()], [naive()] and [stc()]) handles imputation by imputation.
+#'   One imputation gives exactly the result for that data frame.
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
@@ -68,8 +71,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 
   family <- match.arg(family)
 
+  if (inherits(data, c("mids", "mlumr_imputations"))) {
+    return(.set_ipd_imputations(imputations(data), treatment, outcome,
+                                covariates, family, exposure, study, Surv,
+                                time, status, entry_time))
+  }
   if (!is.data.frame(data)) {
-    stop("`data` must be a data frame", call. = FALSE)
+    stop("`data` must be a data frame, or imputed data from imputations() ",
+         "or a `mids` object from mice", call. = FALSE)
   }
 
   if (family == "survival") {
@@ -1033,7 +1042,10 @@ set_agd <- function(data, treatment,
 #' Combine IPD and AgD for unanchored comparison
 #'
 #' @param ipd An `mlumr_ipd` object from [set_ipd()], a list of such objects,
-#'   or `NULL` when every arm is aggregate.
+#'   or `NULL` when every arm is aggregate. Imputed IPD from [set_ipd()]
+#'   gives multiply imputed data: one combination per imputation, in which a
+#'   source without imputations enters every imputation as it is (see
+#'   [imputations()]).
 #' @param agd An `mlumr_agd` object from [set_agd()] or [set_agd_surv()], a
 #'   list of such objects, or `NULL` when every arm is patient-level.
 #'
@@ -1094,6 +1106,7 @@ set_agd <- function(data, treatment,
 #' summary(dat)
 #' }
 combine_data <- function(ipd = NULL, agd = NULL) {
+  if (.has_imputations(ipd)) return(.combine_imputations(ipd, agd))
   ipd_list <- .as_source_list(ipd, "mlumr_ipd", "`ipd` must be created with set_ipd()")
   agd_list <- .as_source_list(agd, "mlumr_agd", "`agd` must be created with set_agd() or set_agd_surv()")
   if (!.is_two_treatment_input(ipd_list, agd_list)) {

@@ -77,6 +77,7 @@ prior_sensitivity <- function(fit,
                               verbose = TRUE,
                               ...) {
 
+  .refuse_imputed(fit, "prior_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
   }
