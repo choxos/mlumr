@@ -35,8 +35,9 @@
 #' imputations, the usual advice for multiple imputation, are generally not
 #' enough for Bayesian inference, and that the number should be large. They
 #' studied no number between 20 and 100, so [mlumr()] warns when it fits
-#' fewer than 100 imputations. Rubin's rules, which [naive()] and [stc()] use,
-#' need far fewer.
+#' fewer than 100 imputations. Five to ten is, as the paper notes, the
+#' standard recommendation for multiple imputation; [naive()] and [stc()],
+#' which pool by Rubin's rules, do not warn.
 #'
 #' **The fit.** [mlumr()] returns an `mlumr_mi_fit`: `fits`, the `m` ordinary
 #' fits, one per imputation, with `m`, `family`, `model`, `link`, `engine` and
@@ -72,6 +73,11 @@
 #' are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 #' reported per imputation ([check_diagnostics()]): they describe each
 #' chain, not the mixture.
+#'
+#' **naive() and stc().** Each is computed in every imputation and pooled by
+#' Rubin's rules: the mean of the estimates, the total variance
+#' `W + (1 + 1/m) B`, and a t interval on Rubin's (1987) degrees of freedom.
+#' See the sections on multiple imputation in [naive()] and [stc()].
 #'
 #' **Refused.** [calculate_dic()], [calculate_loo()], [calculate_waic()] and
 #' [compare_models()] (the information criteria are not defined for mixed
@@ -718,4 +724,136 @@ bayes_R2.mlumr_mi_fit <- function(object, ...) {
 #' @export
 loo_R2.mlumr_mi_fit <- function(object, ...) {
   .refuse_imputed(object, "loo_R2")
+}
+
+
+#' naive() or stc() for imputed data: one result per imputation, pooled
+#'
+#' The call is replayed with only `data` changed, as for mlumr().
+#' @noRd
+.mi_benchmark <- function(fun, call, env) {
+  args <- lapply(as.list(call)[-1L], eval, envir = env)
+  data <- args$data
+  conf_level <- args$conf_level %||% 0.95
+  .z_from_conf_level(conf_level)
+  results <- .mi_lapply(seq_len(data$m), function(k) {
+    args$data <- data$imputations[[k]]
+    do.call(fun, args)
+  })
+  out <- .rubin_pool(results, conf_level)
+  out$data <- data
+  out
+}
+
+
+#' Rubin's rules for one scalar estimate
+#'
+#' The package's intervals are Wald intervals with normal quantiles, so the
+#' complete-data degrees of freedom are infinite, and the Barnard and Rubin
+#' (1999) degrees of freedom reduce to Rubin's (1987),
+#' `(m - 1) * (1 + 1 / r)^2` with `r = (1 + 1 / m) * B / W`; infinite when
+#' `B = 0`, which gives the normal interval.
+#' @param q,u The `m` estimates and their squared standard errors.
+#' @noRd
+.rubin_rules <- function(q, u, conf_level) {
+  m <- length(q)
+  if (anyNA(q) || anyNA(u)) {
+    return(data.frame(estimate = NA_real_, within = NA_real_,
+                      between = NA_real_, total = NA_real_, df = NA_real_,
+                      lambda = NA_real_, lower = NA_real_, upper = NA_real_))
+  }
+  qbar <- mean(q)
+  w <- mean(u)
+  b <- stats::var(q)
+  total <- w + (1 + 1 / m) * b
+  df <- if (b == 0) Inf else (m - 1) * (1 + w / ((1 + 1 / m) * b))^2
+  half <- stats::qt(1 - (1 - conf_level) / 2, df) * sqrt(total)
+  data.frame(estimate = qbar, within = w, between = b, total = total,
+             df = df, lambda = if (total > 0) (1 + 1 / m) * b / total else 0,
+             lower = qbar - half, upper = qbar + half)
+}
+
+
+#' Pool m naive() or stc() results by Rubin's rules
+#'
+#' Every scalar with a standard error (`estimate` with `se`, and each `x`
+#' with `x_se`) is pooled; its interval is replaced by the pooled one where
+#' it is the Wald interval `x -/+ z se` in every imputation. A field that is
+#' the same in every imputation is kept; a number equal to a pooled estimate
+#' in every imputation takes the pooled value; an interval limit that
+#' differs is `NA`; another number that differs is averaged and named in
+#' `mi$averaged`; anything else that differs is set to `NULL`. Limits and
+#' other values not pooled are named in `mi$unpooled`.
+#' @noRd
+.rubin_pool <- function(results, conf_level) {
+  m <- length(results)
+  first <- results[[1L]]
+  z <- stats::qnorm(1 - (1 - conf_level) / 2)
+  scalar <- function(v) is.numeric(v) && length(v) == 1L
+  field <- function(nm) lapply(results, `[[`, nm)
+  pairs <- list(c("estimate", "se", "ci_lower", "ci_upper"))
+  for (nm in setdiff(names(first), "estimate")) {
+    se <- paste0(nm, "_se")
+    if (scalar(first[[nm]]) && scalar(first[[se]])) {
+      pairs <- c(pairs, list(c(nm, se, paste0(nm, "_lower"),
+                               paste0(nm, "_upper"))))
+    }
+  }
+  out <- first
+  done <- character()
+  pooled <- list()
+  for (p in pairs) {
+    q <- vapply(field(p[1L]), as.numeric, numeric(1))
+    se <- vapply(field(p[2L]), as.numeric, numeric(1))
+    rr <- .rubin_rules(q, se^2, conf_level)
+    pooled[[p[1L]]] <- cbind(quantity = p[1L], rr)
+    out[[p[1L]]] <- rr$estimate
+    out[[p[2L]]] <- sqrt(rr$total)
+    done <- c(done, p[1:2])
+    wald <- all(vapply(results, function(r) {
+      lim <- c(r[[p[3L]]], r[[p[4L]]])
+      at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
+      length(lim) == 2L &&
+        (all(is.na(lim) & is.na(at)) ||
+           isTRUE(all.equal(lim, at, tolerance = 1e-10)))
+    }, logical(1)))
+    if (wald) {
+      out[[p[3L]]] <- rr$lower
+      out[[p[4L]]] <- rr$upper
+      done <- c(done, p[3:4])
+    }
+  }
+  unpooled <- averaged <- character()
+  # The caller sets `data`.
+  for (nm in setdiff(names(first), c(done, "data"))) {
+    vals <- field(nm)
+    if (all(vapply(vals, identical, logical(1), vals[[1L]]))) next
+    alias <- Filter(function(p) {
+      scalar(first[[nm]]) && all(vapply(results, function(r) {
+        identical(r[[nm]], r[[p]])
+      }, logical(1)))
+    }, names(pooled))
+    if (length(alias)) {
+      out[[nm]] <- out[[alias[[1L]]]]
+    } else if (grepl("_(lower|upper)$", nm)) {
+      # An interval limit that is not a Wald limit: averaging limits is not
+      # an interval for the pooled estimate.
+      out[nm] <- list(NA_real_)
+      unpooled <- c(unpooled, nm)
+    } else if (all(vapply(vals, scalar, logical(1)))) {
+      # A point estimate without a standard error, such as a dispersion:
+      # Rubin's point estimate, the mean.
+      out[[nm]] <- mean(vapply(vals, as.numeric, numeric(1)))
+      averaged <- c(averaged, nm)
+    } else {
+      out[nm] <- list(NULL)
+      unpooled <- c(unpooled, nm)
+    }
+  }
+  table <- do.call(rbind, pooled)
+  rownames(table) <- NULL
+  out$mi <- list(m = m, pooled = table, averaged = averaged,
+                 unpooled = unpooled)
+  out$imputations <- results
+  out
 }

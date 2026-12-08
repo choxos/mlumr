@@ -344,6 +344,25 @@ summary.mlumr_fit <- function(object, ...) {
 
 
 
+#' Say that a naive() or stc() result is pooled over imputations
+#' @noRd
+.print_mi_pooled <- function(x) {
+  if (is.null(x$mi)) return(invisible(FALSE))
+  cat(sprintf(paste0("Pooled over %d imputations by Rubin's rules; ",
+                     "`$mi$pooled` has the pooling table.\n"), x$mi$m))
+  if (length(x$mi$averaged)) {
+    cat("Averaged over imputations (no standard error):",
+        paste(x$mi$averaged, collapse = ", "), "\n")
+  }
+  if (length(x$mi$unpooled)) {
+    cat("Not pooled (differ between imputations):",
+        paste(x$mi$unpooled, collapse = ", "), "\n")
+  }
+  cat("\n")
+  invisible(TRUE)
+}
+
+
 #' @method print mlumr_naive
 #' @export
 print.mlumr_naive <- function(x, ...) {
@@ -351,6 +370,7 @@ print.mlumr_naive <- function(x, ...) {
   cat("Naive Unadjusted Indirect Comparison\n")
   cat("=====================================\n\n")
   cat("Treatments:", x$data$index_treatment, "vs", x$data$comparator_treatment, "\n\n")
+  .print_mi_pooled(x)
   cat("Population basis: index-study outcome versus comparator-population outcome; no common standardized target.\n\n")
 
   if (family == "binomial") {
@@ -434,6 +454,7 @@ print.mlumr_stc <- function(x, ...) {
   cat("Simulated Treatment Comparison (G-computation)\n")
   cat("===============================================\n\n")
   cat("Treatments:", x$data$index_treatment, "vs", x$data$comparator_treatment, "\n\n")
+  .print_mi_pooled(x)
   cat("Estimand population: comparator\n")
   cat("Treating this as the index-population effect requires a separate ",
       "effect-equality assumption; this calculation does not transport to ",

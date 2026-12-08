@@ -119,8 +119,9 @@ warranted; with 100 the problem disappeared. They conclude that five to ten
 imputations, the usual advice for multiple imputation, are generally not
 enough for Bayesian inference, and that the number should be large. They
 studied no number between 20 and 100, so \code{\link[=mlumr]{mlumr()}} warns when it fits
-fewer than 100 imputations. Rubin's rules, which \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} use,
-need far fewer.
+fewer than 100 imputations. Five to ten is, as the paper notes, the
+standard recommendation for multiple imputation; \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}},
+which pool by Rubin's rules, do not warn.
 
 \strong{The fit.} \code{\link[=mlumr]{mlumr()}} returns an \code{mlumr_mi_fit}: \code{fits}, the \code{m} ordinary
 fits, one per imputation, with \code{m}, \code{family}, \code{model}, \code{link}, \code{engine} and
@@ -156,6 +157,11 @@ survival shapes and the marginal effects mean the same in every fit and
 are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 reported per imputation (\code{\link[=check_diagnostics]{check_diagnostics()}}): they describe each
 chain, not the mixture.
+
+\strong{naive() and stc().} Each is computed in every imputation and pooled by
+Rubin's rules: the mean of the estimates, the total variance
+\verb{W + (1 + 1/m) B}, and a t interval on Rubin's (1987) degrees of freedom.
+See the sections on multiple imputation in \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}.
 
 \strong{Refused.} \code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
 \code{\link[=compare_models]{compare_models()}} (the information criteria are not defined for mixed

@@ -1,5 +1,17 @@
 # mlumr (development version)
 
+* `naive()` and `stc()` take multiply imputed data: each is computed in
+  every imputation, with the same arguments, and pooled by Rubin's rules.
+  Every estimate with a standard error is the mean of the imputations'
+  estimates with the total variance `W + (1 + 1/m) B`, and its Wald interval
+  is replaced by a t interval on Rubin's (1987) degrees of freedom, which
+  are the Barnard and Rubin ones here because the complete-data intervals
+  use normal quantiles. An interval that is not a Wald interval and differs
+  between imputations is `NA`; a number without a standard error, such as a
+  dispersion, is averaged. `$mi$pooled` holds the pooling table (`within`,
+  `between`, `total`, `df`, `lambda`) and `$imputations` the results of the
+  imputations. `naive()` reads no covariates, so its imputations agree.
+
 * New: multiply imputed patient-level covariates. `imputations()` collects
   the completed data sets (data frames, a list of them, or a `mids` object
   from mice, which `set_ipd()` also takes directly). Every step then runs

@@ -418,3 +418,62 @@ test_that("two imputations fit under Stan and mix", {
   expect_true(all(me$between_share >= 0 & me$between_share <= 1))
   expect_identical(nrow(suppressWarnings(check_diagnostics(fit))), 2L)
 })
+
+test_that("stc() pools the imputations by Rubin's rules", {
+  # Each imputation's STC on ordinary data, and Rubin's rules by hand.
+  each <- lapply(1:3, function(k) stc(.mi_data(.mi_frame(k))))
+  q <- vapply(each, `[[`, numeric(1), "estimate")
+  u <- vapply(each, `[[`, numeric(1), "se")^2
+  qbar <- mean(q)
+  w <- mean(u)
+  b <- sum((q - qbar)^2) / 2
+  total <- w + (1 + 1 / 3) * b
+  df <- 2 * (1 + w / ((1 + 1 / 3) * b))^2
+  half <- stats::qt(0.975, df) * sqrt(total)
+
+  pooled <- stc(.mi_data(.mi_three()))
+  expect_s3_class(pooled, "mlumr_stc")
+  expect_equal(pooled$estimate, qbar, tolerance = 1e-12)
+  expect_equal(pooled$se, sqrt(total), tolerance = 1e-12)
+  expect_equal(c(pooled$ci_lower, pooled$ci_upper), qbar + c(-1, 1) * half,
+               tolerance = 1e-12)
+  row <- pooled$mi$pooled[pooled$mi$pooled$quantity == "estimate", ]
+  expect_equal(c(row$within, row$between, row$total, row$df),
+               c(w, b, total, df), tolerance = 1e-12)
+  expect_equal(row$lambda, (1 + 1 / 3) * b / total, tolerance = 1e-12)
+  expect_gt(b, 0)
+  # The risk difference, pooled the same way.
+  rd <- vapply(each, `[[`, numeric(1), "rd")
+  expect_equal(pooled$rd, mean(rd), tolerance = 1e-12)
+  expect_equal(pooled$rd_se^2,
+               mean(vapply(each, `[[`, numeric(1), "rd_se")^2) +
+                 (4 / 3) * stats::var(rd), tolerance = 1e-12)
+  expect_identical(pooled$mi$unpooled, "glm_fit")
+  expect_null(pooled$glm_fit)
+  for (k in 1:3) {
+    one <- each[[k]]
+    one$glm_fit <- one$data <- NULL
+    got <- pooled$imputations[[k]]
+    got$glm_fit <- got$data <- NULL
+    expect_identical(got, one)
+  }
+  expect_output(print(pooled), "Pooled over 3 imputations by Rubin's rules")
+
+  skip_if_not_installed("mice")
+  ref <- mice::pool.scalar(q, u, n = Inf)
+  expect_equal(c(pooled$estimate, pooled$se^2, row$df),
+               c(ref$qbar, ref$t, ref$df), tolerance = 1e-12)
+})
+
+test_that("naive() reads no covariates, so its imputations agree", {
+  single <- naive(.mi_data(.mi_frame(1)))
+  pooled <- naive(.mi_data(.mi_three()))
+  expect_identical(pooled$mi$pooled$between,
+                   rep(0, nrow(pooled$mi$pooled)))
+  expect_identical(pooled$mi$pooled$df, rep(Inf, nrow(pooled$mi$pooled)))
+  for (nm in c("estimate", "se", "ci_lower", "ci_upper", "rd", "rd_lower",
+               "rd_upper", "p_index_lower", "p_index_upper")) {
+    expect_equal(pooled[[nm]], single[[nm]], tolerance = 1e-12, info = nm)
+  }
+  expect_length(pooled$mi$unpooled, 0L)
+})

@@ -22,7 +22,9 @@
 #' or rate ratio from [marginal_effects()] (where the null is 1), exponentiate
 #' it (e.g. `exp(result$estimate)`).
 #'
-#' @param data An `mlumr_data` object from [combine_data()]
+#' @param data An `mlumr_data` object from [combine_data()], or multiply
+#'   imputed data, whose per-imputation results are pooled by Rubin's rules
+#'   (see the section on multiple imputation)
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal and count outcomes: ignored (identity/log always used).
 #'   For survival: ignored (an unadjusted proportional-hazards log hazard
@@ -83,6 +85,30 @@
 #' baseline rate. [stc()] treats the family the same way, with the
 #' dispersion of its covariate model.
 #'
+#' @section Multiple imputation:
+#' With multiply imputed data (see [imputations()]) the comparison is
+#' computed in each imputation and pooled by Rubin's rules: the estimate is
+#' the mean of the `m` estimates, its variance the total
+#' `T = W + (1 + 1/m) B` of the mean within-imputation variance `W` and the
+#' between-imputation variance `B`, and its interval uses the t distribution
+#' with Rubin's (1987) degrees of freedom `(m - 1) (1 + 1/r)^2`,
+#' `r = (1 + 1/m) B / W`. The intervals here use normal quantiles, so the
+#' complete-data degrees of freedom are infinite and the Barnard and Rubin
+#' (1999) degrees of freedom are Rubin's. Every estimate with a standard
+#' error is pooled this way, and its interval is replaced where it is a Wald
+#' interval; an interval that is not a Wald interval and differs between
+#' imputations is `NA`, since averaging interval limits does not give an
+#' interval. A number that differs between imputations and has no standard
+#' error is averaged (Rubin's point estimate) and named in `$mi$averaged`;
+#' anything else that differs is `NULL`. The limits and values not pooled are
+#' named in `$mi$unpooled`.
+#' `$mi$pooled` holds, per
+#' pooled quantity, `estimate`, `within` (`W`), `between` (`B`), `total`
+#' (`T`), `df`, `lambda` (`(1 + 1/m) B / T`, the share of the total variance
+#' due to the missing data), `lower` and `upper`; `$imputations` holds the
+#' `m` results. `naive()` reads no covariates, so its estimates are the same
+#' in every imputation and `B` is 0.
+#'
 #' @return An object of class `mlumr_naive`
 #' @export
 #'
@@ -93,6 +119,9 @@
 #' }
 naive <- function(data, link = NULL, conf_level = 0.95) {
 
+  if (inherits(data, "mlumr_mi_data")) {
+    return(.mi_benchmark(naive, match.call(), parent.frame()))
+  }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")
 
