@@ -138,6 +138,12 @@
   accept `intercepts = "treatment"`, which is the model they have always
   been given, and their fits are unchanged.
 
+* `mlumr()` now notes, in a message, when a source of two-treatment data
+  holds several studies (a `study` column with several labels): such a fit
+  gives those studies one intercept. The same studies supplied as separate
+  sources are data with more than two studies and take one intercept per
+  study; `?mlumr` and `?combine_data` say how the packaging decides which.
+
 * New: `add_integration()` takes data of the second shape and gives each
   aggregate study its own integration points, from its own specification:
   the `distr()` calls in `...`, any of which the new `by_study` argument

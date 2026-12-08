@@ -56,6 +56,13 @@ families when it has two or more treatments and patient-level data; the
 other fitting functions, and \code{\link[=mlumr]{mlumr()}} for survival data, one treatment or
 aggregate data alone, refuse it by name.
 
+The packaging decides the shape. Several studies of one treatment inside
+one source (a \code{study} column with several labels) still give two-treatment
+data, and \code{\link[=mlumr]{mlumr()}} gives those studies one intercept. Passed as separate
+sources, the same studies give the second shape, and \code{\link[=mlumr]{mlumr()}} gives each
+study its own intercept by default (see its \code{intercepts} argument). To get
+study-specific intercepts, supply each study as its own source.
+
 \strong{Arms and studies.} An arm is one treatment in one study within one
 source. Treatments are numbered in the order they first appear, sources
 with patient-level data first and then the aggregate sources, each in the

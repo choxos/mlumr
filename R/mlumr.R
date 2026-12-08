@@ -251,6 +251,16 @@
 #'
 #'   For two-treatment data only `NULL` or `"treatment"` is accepted, which
 #'   is the model those data have always been given.
+#'
+#'   How the studies are packaged decides which of the two applies. One
+#'   patient-level source holding studies A1 and A2 of treatment A, with an
+#'   aggregate source for B, is two-treatment data: A1 and A2 share A's
+#'   intercept, and `mlumr()` says so in a message (unless `verbose =
+#'   FALSE`). Supplied as two sources
+#'   (`combine_data(ipd = list(a1, a2), agd = list(b))`), the same patients
+#'   are data of the second shape and take one intercept per study under the
+#'   default `"study"`. For study-specific intercepts, supply each study as
+#'   its own source.
 #' @param relax For `model = "relaxed"` on data with more than two treatments
 #'   or studies: the covariates whose slopes differ between slope groups;
 #'   the others are shared by every group. `NULL` relaxes all of them.
@@ -291,7 +301,8 @@
 #' @param refresh How often to print progress (0 = silent, default 200)
 #' @param engine Stan backend: `"rstan"` (default) or `"cmdstanr"`. If `NULL`,
 #'   uses the engine set by [mlumr_engine()]. See [mlumr_engine()] for setup.
-#' @param verbose Logical; if `FALSE`, suppresses mlumr progress messages.
+#' @param verbose Logical; if `FALSE`, suppresses mlumr progress messages
+#'   and notes.
 #'   Stan sampler progress is still controlled by `refresh`.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
@@ -488,6 +499,7 @@ mlumr <- function(data,
          "two-treatment data. With more treatments or studies, `prior_beta` ",
          "is the prior of the slopes of every group.", call. = FALSE)
   }
+  if (!network) .note_pooled_studies(data, verbose)
 
   validate_prior(prior_intercept, "intercept")
   if (prior_intercept$distribution == "exponential") {

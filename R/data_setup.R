@@ -1061,6 +1061,13 @@ set_agd <- function(data, treatment,
 #' other fitting functions, and [mlumr()] for survival data, one treatment or
 #' aggregate data alone, refuse it by name.
 #'
+#' The packaging decides the shape. Several studies of one treatment inside
+#' one source (a `study` column with several labels) still give two-treatment
+#' data, and [mlumr()] gives those studies one intercept. Passed as separate
+#' sources, the same studies give the second shape, and [mlumr()] gives each
+#' study its own intercept by default (see its `intercepts` argument). To get
+#' study-specific intercepts, supply each study as its own source.
+#'
 #' **Arms and studies.** An arm is one treatment in one study within one
 #' source. Treatments are numbered in the order they first appear, sources
 #' with patient-level data first and then the aggregate sources, each in the

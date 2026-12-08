@@ -184,7 +184,8 @@ fitting messages.}
 \item{engine}{Stan backend: \code{"rstan"} (default) or \code{"cmdstanr"}. If \code{NULL},
 uses the engine set by \code{\link[=mlumr_engine]{mlumr_engine()}}. See \code{\link[=mlumr_engine]{mlumr_engine()}} for setup.}
 
-\item{verbose}{Logical; if \code{FALSE}, suppresses mlumr progress messages.
+\item{verbose}{Logical; if \code{FALSE}, suppresses mlumr progress messages
+and notes.
 Stan sampler progress is still controlled by \code{refresh}.}
 
 \item{prior_beta_comparator}{Relaxed model only: prior for the
@@ -271,7 +272,16 @@ studies; warns once when some treatment has fewer than three.
 }
 
 For two-treatment data only \code{NULL} or \code{"treatment"} is accepted, which
-is the model those data have always been given.}
+is the model those data have always been given.
+
+How the studies are packaged decides which of the two applies. One
+patient-level source holding studies A1 and A2 of treatment A, with an
+aggregate source for B, is two-treatment data: A1 and A2 share A's
+intercept, and \code{mlumr()} says so in a message (unless \code{verbose = FALSE}). Supplied as two sources
+(\code{combine_data(ipd = list(a1, a2), agd = list(b))}), the same patients
+are data of the second shape and take one intercept per study under the
+default \code{"study"}. For study-specific intercepts, supply each study as
+its own source.}
 
 \item{relax}{For \code{model = "relaxed"} on data with more than two treatments
 or studies: the covariates whose slopes differ between slope groups;

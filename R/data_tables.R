@@ -76,6 +76,33 @@
                nrow(x$studies), nrow(x$arms)), call. = FALSE)
 }
 
+#' Say that a two-treatment fit gives the studies of a source one intercept
+#'
+#' Two-treatment data take one intercept per treatment, so the studies inside
+#' a source share it. Supplied as separate sources, the same studies take the
+#' study intercepts of the second shape instead. Called once per fit.
+#' @param data Two-treatment `mlumr_data`.
+#' @param verbose Passed to `mlumr_message()`.
+#' @noRd
+.note_pooled_studies <- function(data, verbose = TRUE) {
+  for (part in c("ipd", "agd")) {
+    studies <- unique(as.character(data[[part]]$data$.study))
+    if (length(studies) < 2L) next
+    treatment <- unique(as.character(data[[part]]$data$.trt))
+    msg <- paste0(
+      "The %s source holds %d studies of %s (%s); a two-treatment fit gives ",
+      "them one intercept. Supply each study as its own source in ",
+      "combine_data() for one intercept per study."
+    )
+    kind <- if (part == "ipd") "patient-level" else "aggregate"
+    mlumr_message(sprintf(msg, kind, length(studies),
+                          paste(treatment, collapse = ", "),
+                          paste(studies, collapse = ", ")),
+                  verbose = verbose)
+  }
+  invisible(TRUE)
+}
+
 #' Refuse a fit of the second shape in a function that does not take it yet
 #'
 #' @param x Any object; only an `mlumr_fit` whose data have the second shape
