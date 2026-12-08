@@ -298,9 +298,10 @@ print.mlumr_mi_data <- function(x, ...) {
 
 #' Apply a function to each imputation, reporting its conditions once
 #'
-#' A warning (and, with `messages = TRUE`, a message) raised by every
-#' imputation is reported once; one raised by some is reported with the
-#' imputations that raised it. An error names the imputation.
+#' Each distinct warning (and, with `messages = TRUE`, message) is reported
+#' once. A warning raised by only some imputations names them; a message is
+#' reported without imputations, as a note on the call. An error names the
+#' imputation.
 #' @param fail Format of the error prefix, given the imputation and `m`.
 #' @noRd
 .mi_lapply <- function(x, fun, messages = TRUE,
@@ -337,7 +338,10 @@ print.mlumr_mi_data <- function(x, ...) {
     texts <- vapply(seen[[type]], `[[`, character(1), "text")
     for (text in unique(texts)) {
       ks <- unique(vapply(seen[[type]][texts == text], `[[`, numeric(1), "k"))
-      if (length(ks) < m) {
+      # A message is a note on the call: mlumr shows some notes once per
+      # session, so the imputations that raised one need not be the ones it
+      # concerns. A warning names its imputations.
+      if (type == "warning" && length(ks) < m) {
         text <- sprintf("Imputation%s %s: %s", if (length(ks) > 1L) "s" else "",
                         paste(ks, collapse = ", "), text)
       }

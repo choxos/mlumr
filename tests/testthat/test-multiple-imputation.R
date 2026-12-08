@@ -584,3 +584,118 @@ test_that("a survival stc() bootstraps every imputation with one seed", {
   # The ratio next to its pooled logarithm is the exponential of the pool.
   expect_equal(pooled$chr, exp(pooled$log_chr), tolerance = 1e-12)
 })
+
+# Normal and count data: the same patients, a continuous outcome and a count
+# with its exposure.
+.mi_family_frame <- function(k) {
+  i <- seq_len(40)
+  cbind(.mi_frame(k), ycont = round(cos(i) * 3 + 10, 2),
+        cnt = rep(c(0, 2, 1, 4, 3), 8), ex = 1 + i %% 3)
+}
+
+.mi_family_data <- function(data, family) {
+  ipd <- if (family == "normal") {
+    set_ipd(data, "trt", "ycont", c("x1", "x2"), family = "normal")
+  } else {
+    set_ipd(data, "trt", "cnt", c("x1", "x2"), family = family,
+            exposure = "ex")
+  }
+  covs <- data.frame(trt = "B", n = 80, x1_mean = 0.1, x1_sd = 1,
+                     x2_mean = 0.5)
+  agd <- if (family == "normal") {
+    set_agd(cbind(covs, ym = 9, yse = 0.3), "trt", family = "normal",
+            outcome_mean = "ym", outcome_se = "yse", outcome_n = "n",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA))
+  } else {
+    set_agd(cbind(covs, r = 120, E = 160), "trt", family = family,
+            outcome_n = "n", outcome_r = "r", outcome_E = "E",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA))
+  }
+  add_integration(combine_data(ipd, agd), n_int = 64, verbose = FALSE,
+                  x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                  x2 = distr(qbern, prob = x2_mean))
+}
+
+test_that("normal and count fits follow the binomial rules", {
+  for (family in c("normal", "poisson", "negbinomial")) {
+    sent <- .mi_mock()
+    info <- family
+    # One imputation is the ordinary fit.
+    plain <- do.call(mlumr, c(list(.mi_family_data(.mi_family_frame(1),
+                                                   family)), .mi_args))
+    single <- .mi_family_data(imputations(.mi_family_frame(1)), family)
+    one <- do.call(mlumr, c(list(single), .mi_args))
+    expect_identical(sent$calls[[2L]], sent$calls[[1L]], info = info)
+    expect_identical(one$draws, plain$draws, info = info)
+
+    # Each fit gets its own imputation's data and the same seed.
+    fit <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(1),
+                                               .mi_family_frame(2),
+                                               .mi_family_frame(3)), family))
+    expect_identical(fit$family, family, info = info)
+    expect_identical(vapply(sent$calls[3:5], function(cl) {
+      as.numeric(cl$seed)
+    }, numeric(1)), rep(77, 3), info = info)
+    for (k in 1:3) {
+      do.call(mlumr, c(list(.mi_family_data(.mi_family_frame(k), family)),
+                       .mi_args))
+      expect_identical(sent$calls[[2L + k]], sent$calls[[5L + k]],
+                       info = paste(family, "imputation", k))
+    }
+
+    # The mixed draws are the per-imputation draws, stacked.
+    hand <- do.call(rbind, lapply(fit$fits, marginal_effects,
+                                  summary = FALSE))
+    mixed <- marginal_effects(fit, summary = FALSE)
+    expect_equal(unname(as.matrix(mixed)), unname(as.matrix(hand)),
+                 tolerance = 0, info = info)
+    me <- marginal_effects(fit)
+    expect_equal(me$mean, unname(colMeans(hand)), tolerance = 1e-12,
+                 info = info)
+    expect_gt(min(me$between_var), 0)
+
+    # Identical imputations have no spread.
+    same <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(2),
+                                                .mi_family_frame(2)), family))
+    expect_identical(marginal_effects(same)$between_var, rep(0, nrow(me)),
+                     info = info)
+  }
+})
+
+test_that("standardized mean differences are mixed for either divisor", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(1),
+                                             .mi_family_frame(2),
+                                             .mi_family_frame(3)), "normal"))
+  for (by in c("pooled", "residual")) {
+    hand <- do.call(rbind, lapply(fit$fits, marginal_effects, effect = "smd",
+                                  standardize_by = by, summary = FALSE))
+    mixed <- marginal_effects(fit, effect = "smd", standardize_by = by,
+                              summary = FALSE)
+    expect_equal(unname(as.matrix(mixed)), unname(as.matrix(hand)),
+                 tolerance = 0, info = by)
+    expect_identical(attr(mixed, "standardize_by"), by)
+    me <- marginal_effects(fit, effect = "smd", standardize_by = by)
+    expect_identical(me$effect, rep("SMD", 2L), info = by)
+    expect_equal(me$mean, unname(colMeans(hand)), tolerance = 1e-12,
+                 info = by)
+  }
+  # The default divisor is the pooled SD.
+  expect_identical(marginal_effects(fit, effect = "smd"),
+                   marginal_effects(fit, effect = "smd",
+                                    standardize_by = "pooled"))
+})
+
+test_that("a note is reported for the call, a warning for its imputations", {
+  # A note shown once per session comes from the first imputation only, so
+  # it carries no imputation; a warning names the imputations that raised it.
+  run <- function() {
+    .mi_lapply(1:3, function(k) {
+      if (k == 1L) message("a note shown once per session")
+      if (k > 1L) warning("a warning from two imputations")
+      k
+    })
+  }
+  expect_message(expect_warning(run(), "^Imputations 2, 3: a warning"),
+                 "^a note shown once per session\n?$")
+})
