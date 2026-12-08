@@ -523,10 +523,10 @@ test_that("naive() reads no covariates, so its imputations agree", {
              male = as.numeric(sin(1.3 * i + k) > 0))
 }
 
-.mi_surv_data <- function(data) {
+.mi_surv_data <- function(data, trt = "B") {
   j <- seq_len(70)
   agd <- set_agd_surv(
-    data.frame(trt = "B", time = 0.3 + (j %% 13) / 4,
+    data.frame(trt = trt, time = 0.3 + (j %% 13) / 4,
                status = as.integer(j %% 3 != 0), age_mean = 0.2, age_sd = 1,
                male_prop = 0.45),
     "trt", time = "time", status = "status",
@@ -698,4 +698,64 @@ test_that("a note is reported for the call, a warning for its imputations", {
   }
   expect_message(expect_warning(run(), "^Imputations 2, 3: a warning"),
                  "^a note shown once per session\n?$")
+})
+
+# The mixed draws of the rows of `draws` whose columns `keys` equal `row`'s.
+.mi_cell <- function(draws, row, keys, column) {
+  hit <- Reduce(`&`, lapply(keys, function(k) draws[[k]] == row[[k]]))
+  draws[hit, column]
+}
+
+test_that("an RMST horizon labels the mixed rows and is not mixed", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),
+                                           .mi_surv_frame(2))))
+  target <- data.frame(age = c(-0.5, 0.4, 1.1), male = c(0, 1, 1))
+  for (nd in list(NULL, target)) {
+    draws <- suppressMessages(predict(fit, type = "rmst", newdata = nd,
+                                      summary = FALSE))
+    rmst <- suppressMessages(predict(fit, type = "rmst", newdata = nd))
+    one <- suppressMessages(predict(fit$fits[[1]], type = "rmst",
+                                    newdata = nd))
+    labels <- c("treatment", "population", "horizon")
+    expect_identical(rmst[labels], one[labels])
+    for (i in seq_len(nrow(rmst))) {
+      v <- .mi_cell(draws, rmst[i, ], c("treatment", "population"), "value")
+      expect_length(v, 2L * nrow(fit$fits[[1]]$draws))
+      expect_equal(rmst$mean[i], mean(v), tolerance = 1e-12)
+      expect_equal(rmst$q97.5[i], unname(stats::quantile(v, 0.975)),
+                   tolerance = 1e-12)
+    }
+  }
+  # RMST to two horizons is two estimands.
+  g <- fit$fits[[2]]$stan_data$rmst_grid_times
+  fit$fits[[2]]$stan_data$rmst_grid_times <- g / 2
+  expect_error(suppressMessages(predict(fit, type = "rmst")),
+               "different labels or settings", fixed = TRUE)
+})
+
+test_that("numeric treatment labels group mixed survival rows", {
+  sent <- .mi_mock()
+  frame <- function(k) transform(.mi_surv_frame(k), trt = 1)
+  fit <- .mi_fit(.mi_surv_data(imputations(frame(1), frame(2)), trt = 0))
+  draws <- suppressMessages(predict(fit, summary = FALSE))
+  curves <- suppressMessages(predict(fit))
+  one <- suppressMessages(predict(fit$fits[[1]]))
+  labels <- c("treatment", "population", "time")
+  expect_identical(curves[labels], one[labels])
+  row <- curves[curves$treatment == 0 & curves$population == "Comparator" &
+                  abs(curves$time - 1.02) < 1e-9, ]
+  v <- .mi_cell(draws, row, c("treatment", "population"), "t_1.02")
+  expect_equal(row$mean, mean(v), tolerance = 1e-12)
+
+  target <- data.frame(age = c(-0.5, 1.1), male = c(0, 1))
+  cp_draws <- conditional_predict(fit, newdata = target, summary = FALSE)
+  cp <- conditional_predict(fit, newdata = target)
+  labels <- c("profile", "treatment", "time")
+  expect_identical(cp[labels], conditional_predict(fit$fits[[1]],
+                                                   newdata = target)[labels])
+  row <- cp[cp$profile == 2 & cp$treatment == 1 &
+              abs(cp$time - 1.02) < 1e-9, ]
+  v <- .mi_cell(cp_draws, row, c("profile", "treatment"), "t_1.02")
+  expect_equal(row$mean, mean(v), tolerance = 1e-12)
 })

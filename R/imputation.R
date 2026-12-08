@@ -539,14 +539,27 @@ print.mlumr_mi_data <- function(x, ...) {
   out <- suppressMessages(suppressWarnings(run(object$fits[[1L]], TRUE)))
   cols <- c("mean", "sd", .quantile_names(probs))
   # Draws stacked by group (a covariate profile; a treatment and population
-  # of survival curves) are summarized one row per group and column.
+  # of survival curves) are summarized one row per group and column. A
+  # column the summary carries unchanged is a label or a setting, such as a
+  # numeric treatment or an RMST horizon, whatever its type; only the others
+  # are draws.
   keys <- names(first)[vapply(first, function(v) !is.numeric(v), logical(1))]
-  keys <- union(intersect("profile", names(first)), keys)
+  keys <- union(intersect(names(first), names(out)), keys)
   if (length(keys)) {
-    groups <- unique(first[keys])
+    labels <- function(d) {
+      u <- unique(d[keys])
+      rownames(u) <- NULL
+      u
+    }
+    groups <- labels(first)
+    if (!all(vapply(draws, function(d) identical(labels(d), groups),
+                    logical(1)))) {
+      stop("The imputations' fits give this estimand different labels or ",
+           "settings, so their draws cannot be mixed.", call. = FALSE)
+    }
     vars <- setdiff(names(first), keys)
     in_group <- function(d, g) {
-      Reduce(`&`, lapply(keys, function(k) d[[k]] == groups[[k]][g]))
+      Reduce(`&`, lapply(keys, function(k) d[[k]] %in% groups[[k]][g]))
     }
     mix <- do.call(rbind, lapply(seq_len(nrow(groups)), function(g) {
       .mi_mix_draws(lapply(draws, function(d) {
