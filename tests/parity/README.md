@@ -87,6 +87,69 @@ new ones are compared with what the package fitted before.
   that froze them, so the copies are also the production files at that
   commit. They are frozen: an include may only be refreshed deliberately, with
   its hash, in the same change as the production include.
+* `survival-reference.R` writes the survival models in R from their
+  definitions, in the layout's terms (intercepts, slope groups, shape groups,
+  populations with arm weights, effects); for two-treatment data it derives
+  those fields from the two-treatment list. Its parametric kernels are the
+  package's R mirrors of the Stan dispatch (`.r_log_surv()`, `.r_log_haz()`,
+  `.r_log_density()`), read from `R/conditional_effects.R` without loading
+  the package; from them it composes the four censoring statuses and delayed
+  entry. Its flexible kernel is the cumulative hazard and hazard on the bases
+  R sends. Intercepts, slopes and their priors come from
+  `layout-reference.R`, so the reference never reads the design.
+* `build-consolidation-cases.R` builds 88 two-treatment fixtures from the
+  data the public route sends to the sampler, captured with the sampler
+  replaced by a capture. Six are then given three comparator arms by
+  `make_multi_arm()` and four have their times scaled, so those ten are data
+  no public call made. There are 44 core cases (eleven
+  distributions, both models, a shape per study and one shared), 36 path
+  cases over the Weibull, lognormal, gamma, generalized gamma, M-spline and
+  piecewise exponential baselines (tied comparator times collapsed and kept,
+  QR with and without centering, all four censoring statuses with delayed
+  entry, one and three covariates, three comparator arms of unequal size
+  assembled with `make_multi_arm()`), and 8 extremes (gamma and generalized
+  gamma shapes either side of 500, a lognormal far tail, a Gompertz with
+  long follow up). Each case carries its evaluation points: the origin,
+  three draws from N(0, 1), two from N(0, 4), and every shape coordinate at
+  plus and minus 4. A point at which the model is not finite is halved until
+  it is, and the case records the factor.
+* `survival-consolidation-gate.R` compares, at every point of every case,
+  within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
+  reference (the log density with and without the Jacobian and every
+  parameter, transformed parameter and generated quantity the program
+  reports, each with a reference value), and the frozen program against the
+  program in `inst/stan` that fits the same model (the log density and its
+  gradient with and without the Jacobian, and every output by name). It
+  counts the log density and gradient comparisons that are exactly equal.
+  Gradients are not compared with the reference: the shipped lognormal,
+  gamma and generalized gamma gradients carry known errors. `--mutations`
+  compiles deliberately wrong copies of the frozen programs and requires
+  each to be rejected by both comparisons: the comparator arm or its
+  predictions under the index study's shape, the integration average over
+  one point too few, tie multiplicities dropped, the comparator's delayed
+  entry ignored, an interval's lower bound read from its upper bound, the
+  index treatment's predictions on the comparator's knots, the closed-form
+  effect kept under different shapes, an effect with its treatments
+  swapped, the comparator population read from the first arm only, the
+  first shape given the second shape's prior, and under the relaxed model
+  the comparator slopes and their prior read from the index group. Until the
+  two new programs exist, the `inst/stan` side is the four programs the
+  baseline froze, so the program comparison must be exact.
+* `survival-rstan-check.R` loads the source tree and repeats the log density
+  comparison with the package's rstan builds of the four programs, then
+  samples a parametric and a flexible fixture briefly and compares their
+  stored draws with the reference. It folds into `layout-rstan-check.R` when
+  the two new programs replace the four.
+
+```sh
+Rscript tests/parity/build-consolidation-cases.R /tmp/survival/cases.rds
+Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
+  /tmp/survival/out --mutations
+Rscript tests/parity/survival-rstan-check.R /tmp/survival/cases.rds
+```
+
+`--only PATTERN` keeps the cases whose name matches; a mutation control then
+runs only on the cases the pattern kept.
 
 ## Layout parity gate
 
