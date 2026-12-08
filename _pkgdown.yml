@@ -83,8 +83,9 @@ articles:
 reference:
 - title: Data setup
   desc: >
-    Assemble the index IPD and comparator AgD into one `mlumr_data` object and
-    build the quasi-Monte Carlo integration points for population adjustment.
+    Assemble the index IPD and comparator AgD into one `mlumr_data` object,
+    build the quasi-Monte Carlo integration points for population adjustment,
+    and refit under other correlations of the covariates.
   contents:
   - set_ipd
   - set_agd
@@ -93,6 +94,7 @@ reference:
   - summary.mlumr_data
   - add_integration
   - check_integration
+  - integration_sensitivity
   - compare_populations
   - check_identification
   - unnest_integration

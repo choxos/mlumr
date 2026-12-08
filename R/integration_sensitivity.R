@@ -1,0 +1,243 @@
+#' Sensitivity of an ML-UMR fit to the correlation of the covariates
+#'
+#' Rebuild the integration points of every aggregate study under alternative
+#' correlations of the covariates, refit the [mlumr()] model under each, and
+#' summarize how the posterior of the marginal treatment effects moves.
+#'
+#' Aggregate data report marginal summaries only, so the correlation used to
+#' build the integration points is taken from the patient-level data (or
+#' supplied to [add_integration()]) and assumed to hold in each aggregate
+#' study's population. That assumption cannot be checked from the data; this
+#' function shows how much the estimates depend on it.
+#'
+#' @param fit A fitted `mlumr_fit` object whose data were integrated by this
+#'   version of [add_integration()], which stores the specification the
+#'   points are rebuilt from.
+#' @param cor A list of correlation scenarios, named or labeled
+#'   automatically (`cor[[1]]`, `cor[[2]]`, ...). Each scenario is one
+#'   correlation matrix for every aggregate study, or a list of matrices
+#'   named by aggregate study label, as [add_integration()] takes `cor` for
+#'   data of the second shape, in which a study not named keeps its own
+#'   correlation. A single matrix is taken as one scenario.
+#' @param cor_scale Numeric multipliers of the off-diagonal elements of each
+#'   study's own correlation; each multiplier is one scenario. `0` gives
+#'   independent covariates and `1` the fit's own correlation. The default
+#'   `c(0, 0.5)` gives independence and half the correlation. `NULL` for
+#'   none.
+#' @param probs Quantiles for summarizing each posterior
+#'   (default `c(0.025, 0.5, 0.975)`).
+#' @param verbose Logical; if `FALSE`, suppresses progress messages and the
+#'   printed summary table.
+#' @param ... Sampler and backend controls forwarded to [mlumr()] on each
+#'   refit (e.g. `chains`, `iter`, `refresh`). Everything else, the seed
+#'   included, comes from the original fit.
+#'
+#' @details
+#' Each matrix is a correlation on the covariate scale, read the way the
+#' study's own correlation was read: under the `cor_adjust` stored for the
+#' study (`"spearman"` for a correlation estimated from the patient-level
+#' data, `"pearson"` for one supplied to [add_integration()] without
+#' `cor_adjust`). Only the correlation changes: each study keeps its
+#' [distr()] calls, so every covariate keeps its marginal distribution in
+#' every row, and its number of integration points.
+#'
+#' Every matrix, supplied or scaled, must be a valid correlation matrix for
+#' the fit's covariates: square with one row per covariate, with dimnames
+#' (if any) naming them, symmetric, with a unit diagonal and positive
+#' definite. A matrix that is not is refused, naming the scenario and the
+#' study, as [add_integration()] refuses such a `cor`; scaling up a strong
+#' correlation can produce one. When the map to the Gaussian copula leaves a
+#' valid matrix that is not positive definite, which binary margins can do,
+#' the copula matrix is repaired with `Matrix::nearPD()`, as
+#' [add_integration()] does, and the `copula_repaired` column says so.
+#'
+#' Every scenario, the original included, is refitted with the original
+#' fit's data, priors, model, design controls, seed and sampler settings,
+#' so the rows differ only in the correlation. The points of the original
+#' scenario are rebuilt first and must equal the fit's own.
+#'
+#' @return A data frame with one row per (scenario, summarized parameter)
+#'   pair, the original correlation first, and columns `scenario`
+#'   (`"original"`, the scenario's name, or `cor_scale` with its
+#'   multiplier), `description`, `copula_repaired` (`TRUE` when the
+#'   copula-scale matrix of some study was repaired), `parameter`, `effect`,
+#'   `at_time` (present only when the summarized effect has an evaluation
+#'   time), `mean`, `sd`, and one column per requested quantile, named as in
+#'   [prior_sensitivity()]. Side effect: prints the table when
+#'   `verbose = TRUE`.
+#' @seealso [prior_sensitivity()] for the same analysis of the coefficient
+#'   prior; [add_integration()] for the integration points and their
+#'   correlation; [check_integration()] for the correlation the points
+#'   realize.
+#' @export
+#' @examples
+#' \dontrun{
+#' strong <- matrix(c(1, 0.6, 0.6, 1), 2,
+#'                  dimnames = list(c("age", "sex"), c("age", "sex")))
+#' sens <- integration_sensitivity(fit_spfa, cor = list(strong = strong),
+#'                                 cor_scale = c(0, 0.5, 1.5))
+#' }
+integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
+                                    probs = c(0.025, 0.5, 0.975),
+                                    verbose = TRUE, ...) {
+  if (!inherits(fit, "mlumr_fit")) {
+    stop("`fit` must be an mlumr_fit object", call. = FALSE)
+  }
+  .validate_probs(probs)
+  .validate_flag(verbose, "verbose")
+  data <- fit$data
+  if (is.null(data$integration_specs)) {
+    stop("This fit's data store no integration specification to rebuild the ",
+         "points from; they were integrated by an earlier version of mlumr. ",
+         "Rerun add_integration() on the data and mlumr() on the result, then ",
+         "call integration_sensitivity() on the new fit.", call. = FALSE)
+  }
+  if (length(data$covariates) < 2L) {
+    stop("This fit has one covariate, so there is no correlation to vary.",
+         call. = FALSE)
+  }
+  dots <- .refit_dots(list(...), "integration_sensitivity")
+  scenarios <- .integration_scenarios(data$integration_specs, cor, cor_scale)
+
+  # Every scenario is rebuilt before any refit, so a bad one stops the call
+  # at once.
+  rebuilt <- lapply(names(scenarios), function(nm) {
+    .regenerate_integration(data, scenarios[[nm]]$cor,
+                            sprintf("Scenario `%s`", nm))
+  })
+  names(rebuilt) <- names(scenarios)
+  if (!identical(rebuilt$original$data$integration_points,
+                 data$integration_points)) {
+    stop("The stored integration specification no longer reproduces this ",
+         "fit's integration points. Rerun add_integration() and mlumr().",
+         call. = FALSE)
+  }
+  repaired <- vapply(rebuilt, function(r) paste(r$repaired, collapse = ", "),
+                     character(1))
+  new_repair <- nzchar(repaired) & names(rebuilt) != "original"
+  if (any(new_repair)) {
+    warning(sprintf(paste0(
+      "The Gaussian-copula correlation was not positive definite and was ",
+      "repaired with nearPD, as add_integration() does, in %s. See the ",
+      "`copula_repaired` column."
+    ), paste(sprintf("scenario `%s` (study %s)", names(rebuilt)[new_repair],
+                     repaired[new_repair]), collapse = "; ")), call. = FALSE)
+  }
+
+  .warn_unreplayed_backend_args(
+    (fit$sampling_args %||% list())$extra_backend_args, names(dots)
+  )
+  base <- .refit_args(fit, verbose)
+  results <- vector("list", length(scenarios))
+  for (i in seq_along(scenarios)) {
+    nm <- names(scenarios)[[i]]
+    mlumr_message(sprintf("Integration sensitivity: refit %d/%d, scenario %s",
+                          i, length(scenarios), nm), verbose = verbose)
+    args <- base
+    args$data <- rebuilt[[nm]]$data
+    fit_i <- .refit(args, dots)
+    rows <- .summarize_sensitivity(fit_i, scale = NA_real_, probs = probs,
+                                   what = sprintf("for scenario `%s`", nm))
+    rows$scale <- rows$scale_comparator <- NULL
+    results[[i]] <- data.frame(scenario = nm,
+                               description = scenarios[[nm]]$description,
+                               copula_repaired = nzchar(repaired[[nm]]),
+                               rows, stringsAsFactors = FALSE,
+                               check.names = FALSE)
+  }
+
+  out <- do.call(rbind, results)
+  rownames(out) <- NULL
+  if (!is.null(out$at_time) && all(is.na(out$at_time))) out$at_time <- NULL
+
+  if (verbose) {
+    cat("\nIntegration sensitivity: posterior of marginal treatment effects\n")
+    cat("================================================================\n\n")
+    print(out, row.names = FALSE)
+    cat("",
+        "Each scenario rebuilds the integration points of every aggregate",
+        "study at its correlation, with the margins unchanged, and refits.",
+        "Summaries that move little show that these estimates depend little",
+        "on the correlation assumed for the aggregate populations, which the",
+        "data cannot check.", "", sep = "\n")
+  }
+
+  invisible(out)
+}
+
+
+#' The scenarios of integration_sensitivity(), the original first
+#'
+#' @param specs The `integration_specs` of the fit's data.
+#' @return A list named by scenario label; each element holds `description`
+#'   and `cor` (`NULL`, one matrix, or a list of matrices named by study)
+#'   for `.regenerate_integration()`.
+#' @noRd
+.integration_scenarios <- function(specs, cor, cor_scale) {
+  studies <- names(specs$studies)
+  sources <- unique(vapply(specs$studies, `[[`, character(1), "cor_source"))
+  out <- list(original = list(
+    description = sprintf("the fit's own correlation (%s)",
+                          paste(sources, collapse = ", ")),
+    cor = NULL
+  ))
+
+  if (!is.null(cor)) {
+    if (is.matrix(cor) || is.data.frame(cor)) cor <- list(cor)
+    if (!is.list(cor) || !length(cor)) {
+      stop("`cor` must be a list of correlation scenarios, each one matrix ",
+           "for every aggregate study or a list of matrices named by study.",
+           call. = FALSE)
+    }
+    labels <- names(cor) %||% character(length(cor))
+    auto <- is.na(labels) | !nzchar(labels)
+    labels[auto] <- sprintf("cor[[%d]]", which(auto))
+    for (i in seq_along(cor)) {
+      one <- cor[[i]]
+      named <- is.list(one) && !is.data.frame(one)
+      description <- if (!named) {
+        "one matrix for every aggregate study"
+      } else {
+        rest <- setdiff(studies, names(one))
+        paste0("matrices for ", paste(names(one), collapse = ", "),
+               if (length(rest)) {
+                 paste0("; ", paste(rest, collapse = ", "), " keep their own")
+               })
+      }
+      out[[length(out) + 1L]] <- list(description = description, cor = one)
+      names(out)[length(out)] <- labels[[i]]
+    }
+  }
+
+  if (!is.null(cor_scale)) {
+    if (!is.numeric(cor_scale) || !length(cor_scale) ||
+          any(!is.finite(cor_scale))) {
+      stop("`cor_scale` must be one or more finite numbers.", call. = FALSE)
+    }
+    for (s in cor_scale) {
+      scaled <- lapply(specs$studies, function(st) {
+        m <- st$cor * s
+        diag(m) <- diag(st$cor)
+        m
+      })
+      out[[length(out) + 1L]] <- list(
+        description = sprintf(
+          "each study's own off-diagonal correlations times %g", s
+        ),
+        cor = scaled
+      )
+      names(out)[length(out)] <- sprintf("cor_scale %g", s)
+    }
+  }
+
+  if (length(out) == 1L) {
+    stop("Give at least one scenario in `cor` or `cor_scale`.", call. = FALSE)
+  }
+  if (anyDuplicated(names(out))) {
+    stop(sprintf(paste0("Scenario labels must be unique, and `original` is ",
+                        "the fit's own: %s."),
+                 paste(unique(names(out)[duplicated(names(out))]),
+                       collapse = ", ")), call. = FALSE)
+  }
+  out
+}

@@ -1,0 +1,339 @@
+# integration_sensitivity(): the integration points rebuilt from the stored
+# specification under other correlations, and the refits. The refits run
+# against a replaced backend, except one marked skip_on_cran(). The data come
+# from helper-network-fixtures.R.
+
+.sens_cor <- function(r) {
+  matrix(c(1, r, r, 1), 2, dimnames = list(c("x1", "x2"), c("x1", "x2")))
+}
+
+# Two-treatment data integrated quietly; `...` goes to add_integration().
+.sens_classic <- function(...) {
+  d <- .net_distr()
+  .net_integrate(.net_classic(), x1 = d$x1, x2 = d$x2, ...)
+}
+
+# Replace the backend for the calling test. Every call is recorded; the draws
+# depend on the points sent, so each row of a table can be traced to them.
+.sens_mock <- function(env = parent.frame()) {
+  sent <- new.env(parent = emptyenv())
+  sent$calls <- list()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      sent$calls[[length(sent$calls) + 1L]] <- c(
+        list(engine = engine, stan_data = stan_data), list(...)
+      )
+      result <- .capture_backend_result(
+        .program_variable_names(model_name, stan_data)
+      )
+      result$draws[] <- sum(stan_data$X_int)
+      result$draws <- result$draws[c(1L, 1L, 1L), , drop = FALSE] +
+        c(0, 0.1, 0.3)
+      result
+    },
+    .package = "mlumr", .env = env
+  )
+  sent
+}
+
+.sens_fit <- function(dat, ...) {
+  suppressWarnings(mlumr(dat, engine = "rstan", chains = 2, iter = 40,
+                         warmup = 20, seed = 77, refresh = 0,
+                         verbose = FALSE, ...))
+}
+
+.sampler_settings <- c("chains", "iter", "warmup", "seed", "adapt_delta",
+                       "max_treedepth")
+
+test_that("the stored correlations rebuild the stored points in both shapes", {
+  d <- .net_distr()
+  shapes <- list(
+    ipd = .sens_classic(),
+    user = .sens_classic(cor = .sens_cor(0.6)),
+    network = .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2),
+    network_own = suppressWarnings(.net_integrate(
+      .net_data(), x1 = d$x1, x2 = d$x2, cor = list(S4 = .sens_cor(0.3)),
+      cor_adjust = "spearman",
+      by_study = list(S4 = list(x1 = distr(qgamma, shape = 4, rate = 4)))
+    ))
+  )
+  for (nm in names(shapes)) {
+    dat <- shapes[[nm]]
+    expect_identical(mlumr:::.regenerate_integration(dat)$data, dat, info = nm)
+    # From the specification alone: the stored points play no part.
+    wiped <- dat
+    wiped$integration_points[] <- NA_real_
+    expect_identical(
+      mlumr:::.regenerate_integration(wiped)$data$integration_points,
+      dat$integration_points, info = nm
+    )
+  }
+})
+
+test_that("a correlation for one study changes its points and no others", {
+  d <- .net_distr()
+  net <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
+  new <- mlumr:::.regenerate_integration(net, list(S4 = .sens_cor(0.6)))$data
+  old_pts <- net$integration_points
+  new_pts <- new$integration_points
+  expect_identical(new_pts[1:3, , ], old_pts[1:3, , ])
+  expect_false(identical(new_pts[4, , ], old_pts[4, , ]))
+  # The points add_integration() draws when given the correlation, under the
+  # study's own Spearman reading.
+  direct <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2,
+                           cor = list(S4 = .sens_cor(0.6)),
+                           cor_adjust = "spearman")
+  expect_identical(new_pts, direct$integration_points)
+  expect_identical(new$integration_specs$studies$S4$cor, .sens_cor(0.6))
+  expect_identical(new$integration_specs$studies$S3,
+                   net$integration_specs$studies$S3)
+  # The margins are unchanged: the first copula coordinate does not depend on
+  # the correlation, and the binary covariate keeps its prevalence.
+  expect_identical(new_pts[4, , "x1"], old_pts[4, , "x1"])
+  expect_true(all(new_pts[4, , "x2"] %in% c(0, 1)))
+  expect_lt(abs(mean(new_pts[4, , "x2"]) - mean(old_pts[4, , "x2"])), 0.05)
+  expect_lt(abs(stats::sd(new_pts[4, , "x2"]) - stats::sd(old_pts[4, , "x2"])),
+            0.05)
+  # The association moved toward the new target.
+  rho <- function(p) stats::cor(p[4, , "x1"], p[4, , "x2"], method = "spearman")
+  expect_lt(rho(old_pts), 0.2)
+  expect_gt(rho(new_pts), 0.4)
+
+  # Two-treatment data: the one specification, also at the top level.
+  dat <- .sens_classic()
+  one <- mlumr:::.regenerate_integration(dat, .sens_cor(0.6))$data
+  direct <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman")
+  expect_identical(one$integration_points, direct$integration_points)
+  expect_identical(one$int_cor, .sens_cor(0.6))
+  expect_identical(one$int_copula_cor, direct$int_copula_cor)
+  expect_identical(one$int_cor_adjust, "spearman")
+})
+
+test_that("cor_scale 1 is the fit's correlation and 0 is independence", {
+  dat <- .sens_classic()
+  specs <- dat$integration_specs
+  scen <- mlumr:::.integration_scenarios(specs, NULL, c(1, 0))
+  expect_named(scen, c("original", "cor_scale 1", "cor_scale 0"))
+  at <- function(nm) {
+    mlumr:::.regenerate_integration(dat, scen[[nm]]$cor)$data$integration_points
+  }
+  expect_identical(at("cor_scale 1"), dat$integration_points)
+  zero <- at("cor_scale 0")
+  expect_identical(
+    zero, .sens_classic(cor = diag(2), cor_adjust = "spearman")$integration_points
+  )
+  # Independence: each margin's quantile function at its own Sobol column.
+  u <- randtoolbox::sobol(64L, 2L)
+  agd <- dat$agd$data
+  expect_equal(zero[1, , "x1"], stats::qnorm(u[, 1], agd$x1_mean, agd$x1_sd),
+               tolerance = 1e-12)
+  expect_identical(zero[1, , "x2"], stats::qbinom(u[, 2], 1, agd$x2_mean))
+})
+
+test_that("a multiplier that leaves a matrix not positive definite is refused", {
+  sent <- .sens_mock()
+  fit <- .sens_fit(.sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman"))
+  expect_length(sent$calls, 1L)
+  expect_error(
+    integration_sensitivity(fit, cor_scale = c(0.5, 2), verbose = FALSE),
+    "Scenario `cor_scale 2`, study S4: `cor` must be a valid correlation",
+    fixed = TRUE
+  )
+  expect_length(sent$calls, 1L)
+})
+
+test_that("a copula matrix the binary map breaks is repaired and reported", {
+  # A valid covariate-scale matrix whose binary pairs the Spearman map raises
+  # to 0.999 while the continuous pair stays at 0.67: not positive definite
+  # on the copula scale, which add_integration() repairs with nearPD.
+  i <- seq_len(40)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 20), b = rep(0:1, 20), x = sin(i),
+                    z = cos(i))
+  agd <- data.frame(trt = "B", n = 80, r = 30, b_mean = 0.4, x_mean = 0.1,
+                    x_sd = 1, z_mean = 0, z_sd = 1)
+  covs <- c("b", "x", "z")
+  margins <- list(b = distr(qbern, b_mean), x = distr(qnorm, x_mean, x_sd),
+                  z = distr(qnorm, z_mean, z_sd))
+  combined <- combine_data(
+    set_ipd(ipd, "trt", "y", covs),
+    set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = paste0(covs, "_mean"), cov_sds = c(NA, "x_sd", "z_sd"))
+  )
+  integrate <- function(...) {
+    do.call(add_integration, c(list(combined, n_int = 128L, verbose = FALSE),
+                               margins, list(...)))
+  }
+  dat <- integrate()
+  bent <- matrix(c(1, 0.9, 0.9, 0.9, 1, 0.65, 0.9, 0.65, 1), 3,
+                 dimnames = list(covs, covs))
+  expect_true(all(eigen(bent)$values > 0))
+
+  sent <- .sens_mock()
+  fit <- .sens_fit(dat)
+  expect_warning(
+    out <- integration_sensitivity(fit, cor = list(bent = bent),
+                                   cor_scale = NULL, verbose = FALSE),
+    "repaired with nearPD, as add_integration() does, in scenario `bent` (study AgD_Study)",
+    fixed = TRUE
+  )
+  expect_identical(out$copula_repaired, c(FALSE, FALSE, TRUE, TRUE))
+  expect_warning(direct <- integrate(cor = bent, cor_adjust = "spearman"),
+                 "nearPD")
+  expect_identical(sent$calls[[3L]]$stan_data$X_int,
+                   .sens_fit(direct)$stan_data$X_int)
+})
+
+test_that("each refit replays the original fit with the scenario's points", {
+  sent <- .sens_mock()
+  priors <- list(prior_intercept = prior_normal(0.3, 4),
+                 prior_beta = prior_student_t(df = 5, mean = 0.1, sd = 1.5),
+                 prior_beta_comparator = prior_normal(0.2, 0.7))
+  fit <- do.call(.sens_fit, c(list(.sens_classic(), model = "relaxed",
+                                   adapt_delta = 0.9, max_treedepth = 11),
+                              priors))
+  original <- sent$calls[[1L]]
+  # The points reach the program as the design of the integration points
+  # and its copy under the general layout.
+  points_fields <- c("X_int", "Xq_int")
+  without_points <- function(call) {
+    call$stan_data[points_fields] <- NULL
+    call
+  }
+
+  out <- suppressWarnings(integration_sensitivity(
+    fit, cor = list(strong = .sens_cor(0.6)), cor_scale = 0, verbose = FALSE
+  ))
+  expect_length(sent$calls, 4L)
+  refits <- sent$calls[2:4]
+  # The original scenario sends exactly what the original fit sent; the
+  # others differ in the points only.
+  expect_identical(refits[[1L]], original)
+  for (call in refits[2:3]) {
+    expect_identical(without_points(call), without_points(original))
+    expect_false(identical(call$stan_data$X_int, original$stan_data$X_int))
+    expect_true(all(points_fields %in% names(call$stan_data)))
+  }
+  # The strong scenario sends the points of data integrated at that
+  # correlation, under the same priors and settings.
+  direct <- do.call(.sens_fit, c(list(
+    .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman"),
+    model = "relaxed", adapt_delta = 0.9, max_treedepth = 11
+  ), priors))
+  expect_identical(refits[[2L]], sent$calls[[5L]])
+
+  expect_identical(unique(out$scenario), c("original", "strong", "cor_scale 0"))
+  expect_named(out, c("scenario", "description", "copula_repaired",
+                      "parameter", "effect", "mean", "sd", "q2.5", "q50",
+                      "q97.5"))
+  expect_false(any(out$copula_repaired))
+  row <- out$scenario == "original" & out$parameter == "lor_index"
+  expect_identical(out$mean[row], mean(fit$draws$lor_index))
+  expect_identical(out$sd[row], stats::sd(fit$draws$lor_index))
+  row <- out$scenario == "strong" & out$parameter == "lor_comparator"
+  expect_identical(out$mean[row], mean(direct$draws$lor_comparator))
+
+  # `...` changes the sampler control it names and nothing else.
+  n <- length(sent$calls)
+  suppressWarnings(integration_sensitivity(fit, cor_scale = 0, verbose = FALSE,
+                                           chains = 1))
+  fewer <- sent$calls[[n + 1L]]
+  expect_identical(fewer$chains, 1)
+  fewer$chains <- original$chains
+  expect_identical(fewer, original)
+
+  expect_output(
+    suppressMessages(suppressWarnings(integration_sensitivity(fit,
+                                                              cor_scale = 0))),
+    "Integration sensitivity: posterior of marginal treatment effects"
+  )
+})
+
+test_that("prior_sensitivity() replays the original fit through the same helper", {
+  sent <- .sens_mock()
+  fit <- .sens_fit(.sens_classic(), model = "relaxed",
+                   prior_intercept = prior_normal(0.3, 4),
+                   prior_beta = prior_student_t(df = 5, mean = 0.1, sd = 1.5),
+                   prior_beta_comparator = prior_normal(0.2, 0.7),
+                   adapt_delta = 0.9, max_treedepth = 11)
+  original <- sent$calls[[1L]]
+  # At the fit's own scales the refit sends what the fit sent.
+  suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 1.5,
+                                     prior_beta_comparator_scales = 0.7,
+                                     verbose = FALSE))
+  expect_identical(sent$calls[[2L]], original)
+  suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 3,
+                                     prior_beta_comparator_scales = 0.7,
+                                     verbose = FALSE))
+  rescaled <- sent$calls[[3L]]
+  expect_identical(rescaled[.sampler_settings], original[.sampler_settings])
+  expect_identical(as.vector(rescaled$stan_data$prior_beta_sd), c(3, 3))
+  expect_identical(rescaled$stan_data$prior_intercept_sd,
+                   original$stan_data$prior_intercept_sd)
+  expect_identical(rescaled$stan_data$X_int, original$stan_data$X_int)
+})
+
+test_that("integration_sensitivity() refuses what it cannot rebuild or read", {
+  sent <- .sens_mock()
+  fit <- .sens_fit(.sens_classic())
+  calls <- length(sent$calls)
+  refuse <- function(pattern, ..., fixed = TRUE, x = fit) {
+    expect_error(integration_sensitivity(x, ..., verbose = FALSE), pattern,
+                 fixed = fixed)
+  }
+
+  old <- fit
+  old$data$integration_specs <- NULL
+  refuse("Rerun add_integration() on the data and mlumr() on the result",
+         x = old)
+  refuse("`fit` must be an mlumr_fit object", x = list())
+  stale <- fit
+  stale$data$integration_points[1L, 1L, 1L] <- 0
+  refuse("no longer reproduces this fit's integration points", x = stale)
+  one_cov <- structure(list(data = list(integration_specs = list(),
+                                        covariates = "x1")),
+                       class = c("mlumr_fit", "list"))
+  refuse("one covariate", x = one_cov)
+
+  refuse("Scenario `cor[[1]]`, study S4: Correlation matrix dimensions",
+         cor = list(diag(3)), cor_scale = NULL)
+  refuse("Scenario `skew`, study S4: `cor` must be a valid correlation matrix",
+         cor = list(skew = matrix(c(1, 0.2, 0.5, 1), 2)), cor_scale = NULL)
+  refuse("Scenario `diag`, study S4: `cor` must be a valid correlation matrix",
+         cor = list(diag = matrix(c(2, 0.2, 0.2, 1), 2)), cor_scale = NULL)
+  renamed <- .sens_cor(0.3)
+  dimnames(renamed) <- list(c("a", "x2"), c("a", "x2"))
+  refuse("Scenario `cor[[1]]`, study S4: `cor` dimnames must match covariate",
+         cor = list(renamed), cor_scale = NULL)
+  refuse(paste0("Scenario `bad`: `cor` names studies that are not aggregate ",
+                "studies of these data: S9."),
+         cor = list(bad = list(S9 = .sens_cor(0.3))), cor_scale = NULL)
+  refuse("`cor_scale` must be one or more finite numbers", cor_scale = "0.5")
+  refuse("`cor_scale` must be one or more finite numbers", cor_scale = NA_real_)
+  refuse("`cor` must be a list of correlation scenarios", cor = "high")
+  refuse("at least one scenario", cor_scale = NULL)
+  refuse("Scenario labels must be unique", cor = list(original = diag(2)))
+  refuse("scenario-defining argument(s): prior_beta", cor_scale = 0,
+         prior_beta = prior_normal(0, 1))
+  expect_identical(length(sent$calls), calls)
+})
+
+test_that("a refit with the original correlation reproduces the fit", {
+  skip_on_cran()
+  dat <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman")
+  fit <- suppressWarnings(mlumr(dat, engine = "rstan", chains = 1, iter = 300,
+                                warmup = 150, seed = 2026, refresh = 0,
+                                verbose = FALSE))
+  out <- suppressWarnings(integration_sensitivity(fit, cor_scale = 1,
+                                                  verbose = FALSE))
+  for (scenario in c("original", "cor_scale 1")) {
+    for (p in c("lor_index", "lor_comparator")) {
+      row <- out[out$scenario == scenario & out$parameter == p, ]
+      x <- fit$draws[[p]]
+      expect_identical(row$mean, mean(x), info = paste(scenario, p))
+      expect_identical(row$sd, stats::sd(x), info = paste(scenario, p))
+      expect_identical(unname(unlist(row[c("q2.5", "q50", "q97.5")])),
+                       stats::quantile(x, c(0.025, 0.5, 0.975), names = FALSE),
+                       info = paste(scenario, p))
+    }
+  }
+})

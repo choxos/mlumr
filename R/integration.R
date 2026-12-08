@@ -54,14 +54,20 @@
 #' says so. The default `cor_adjust` follows each study's correlation as
 #' above: `"spearman"` for one computed from the patients, `"pearson"` for
 #' one supplied, `"none"` for independence. All studies use the same
-#' `n_int`. The specification of every
-#' study is stored in `integration_specs`: a list with `n_int` and
-#' `studies`, a list named by study label whose elements hold `study`,
-#' `rows` (the rows of the aggregate data), `ds` (the [distr()] calls, by
-#' covariate), `cor_source` (`"ipd_within_study"`, `"user"`, `"identity"` or
-#' `"single_covariate"`), `cor_adjust`, `cor` (covariate scale) and
-#' `copula_cor`. These data are not fitted yet, and [check_integration()]
+#' `n_int`. These data are not fitted yet, and [check_integration()]
 #' and [unnest_integration()] do not take them yet.
+#'
+#' **The stored specification.** For data of either shape the specification
+#' of every aggregate study is stored in `integration_specs`, so the points
+#' can be rebuilt (as [integration_sensitivity()] does): a list with `n_int`
+#' and `studies`, a list named by study label whose elements hold `study`,
+#' `rows` (the rows of the aggregate data), `ds` (the [distr()] calls, by
+#' covariate), `cor_source` (`"ipd"`, the correlation of the patient-level
+#' rows of two-treatment data; `"ipd_within_study"`; `"user"`; `"identity"`
+#' or `"single_covariate"`), `cor_adjust`, `cor` (covariate scale) and
+#' `copula_cor`. For two-treatment data every study has the one
+#' specification, which is also kept in `int_cor`, `int_copula_cor` and
+#' `int_cor_adjust`.
 #'
 #' @examples
 #' \dontrun{
@@ -126,10 +132,43 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     copula_cor = cor_info$copula_cor,
     cor_adjust = cor_info$cor_adjust
   )
+  source <- if (n_cov == 1L) {
+    "single_covariate"
+  } else if (is.null(cor)) {
+    "ipd"
+  } else {
+    "user"
+  }
+  data$integration_specs <- .two_treatment_integration_specs(
+    data$agd$data, ds, n_int, cor_info, source
+  )
 
   mlumr_message(sprintf("Added %d integration points for AgD", n_int),
                 verbose = verbose)
   data
+}
+
+
+#' The integration specification of two-treatment data
+#'
+#' The structure `.add_integration_network()` stores, with one entry per
+#' aggregate study label in row order. Every entry holds the one specification
+#' the points of all rows were drawn from, so the points can be rebuilt.
+#' @noRd
+.two_treatment_integration_specs <- function(agd, ds, n_int, cor_info,
+                                             source) {
+  covs <- names(ds)
+  cor <- cor_info$cor
+  dimnames(cor) <- list(covs, covs)
+  labels <- as.character(agd$.study)
+  rows <- split(seq_len(nrow(agd)), factor(labels, levels = unique(labels)))
+  studies <- lapply(names(rows), function(s) {
+    list(study = s, rows = rows[[s]], ds = ds, cor_source = source,
+         cor_adjust = cor_info$cor_adjust, cor = cor,
+         copula_cor = cor_info$copula_cor)
+  })
+  names(studies) <- names(rows)
+  list(n_int = n_int, studies = studies)
 }
 
 
@@ -1133,4 +1172,104 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   pooled <- Reduce(`+`, Map(function(x, wi) x$cor * wi, ok, w)) / sum(w)
   .validate_computed_integration_cor(pooled)
   pooled
+}
+
+
+#' Rebuild the integration points from the stored specifications
+#'
+#' Each aggregate study's points are drawn again from its stored `distr()`
+#' calls and `cor_adjust`, at the correlation `cor` gives it or, where `cor`
+#' gives none, at its own. The machinery is that of [add_integration()]: the
+#' copula map with its repair of a copula-scale matrix that is not positive
+#' definite, the Sobol points and the quantile functions. With the stored
+#' correlations the points are those stored.
+#'
+#' @param data An `mlumr_data` object with `integration_specs`.
+#' @param cor `NULL`, one covariate-scale matrix for every aggregate study, or
+#'   a list of them named by study, as [add_integration()] takes `cor` for
+#'   data of the second shape; a study not named keeps its own. Each matrix
+#'   is read under the study's own `cor_adjust`.
+#' @param label Name of the scenario, for messages.
+#' @return A list: `data`, with the points replaced and the specifications of
+#'   the studies given a correlation updated, and `repaired`, the studies
+#'   whose copula-scale matrix needed the repair.
+#' @noRd
+.regenerate_integration <- function(data, cor = NULL, label = "`cor`") {
+  specs <- data$integration_specs
+  if (is.null(specs)) {
+    stop("These data store no integration specification. Rerun ",
+         "add_integration() and mlumr().", call. = FALSE)
+  }
+  covs <- data$covariates
+  n_cov <- length(covs)
+  agd <- data$agd$data
+  network <- .is_network_data(data)
+  given <- .in_scenario(.check_cor_by_study(cor, names(specs$studies)), label)
+  points <- data$integration_points
+  repaired <- character()
+  # Raised when the data were integrated; a repair is reported by the caller.
+  muffle <- function(w) {
+    msg <- conditionMessage(w)
+    if (grepl("nearPD correction", msg, fixed = TRUE)) {
+      repaired <<- c(repaired, st$study)
+    }
+    if (grepl("nearPD correction|nonbinary discrete marginal", msg)) {
+      invokeRestart("muffleWarning")
+    }
+  }
+  for (s in names(specs$studies)) {
+    st <- specs$studies[[s]]
+    changed <- !is.null(given[[s]])
+    if (changed) {
+      st$cor <- .in_scenario(
+        .validate_integration_cor(given[[s]], n_cov, cov_names = covs),
+        label, s
+      )
+      dimnames(st$cor) <- list(covs, covs)
+      st$cor_source <- "user"
+    }
+    # The distribution types are read from the rows add_integration() read.
+    type_rows <- if (network) agd[st$rows, , drop = FALSE] else utils::head(agd)
+    copula <- if (n_cov == 1L) {
+      matrix(1)
+    } else {
+      withCallingHandlers(
+        .in_scenario(.integration_copula(st$cor, st$cor_adjust, st$ds, covs,
+                                         type_rows), label, s),
+        warning = muffle
+      )
+    }
+    u <- .generate_copula_uniforms(specs$n_int, n_cov, copula)
+    one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
+    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
+                                                         specs$n_int, n_cov)
+    if (changed) {
+      st$copula_cor <- copula
+      specs$studies[[s]] <- st
+    }
+  }
+  data$integration_points <- points
+  if (any(!vapply(given, is.null, logical(1)))) {
+    data$integration_specs <- specs
+    if (!network) {
+      # Two-treatment data also keep the one specification at the top level.
+      cors <- lapply(specs$studies, `[[`, "cor")
+      shared <- all(vapply(cors, identical, logical(1), cors[[1L]]))
+      data["int_cor"] <- list(if (shared) cors[[1L]])
+      data["int_copula_cor"] <- list(if (shared) {
+        specs$studies[[1L]]$copula_cor
+      })
+    }
+  }
+  list(data = data, repaired = unique(repaired))
+}
+
+
+#' Evaluate `expr`, prefixing any error with the scenario and study
+#' @noRd
+.in_scenario <- function(expr, label, study = NULL) {
+  where <- if (is.null(study)) label else sprintf("%s, study %s", label, study)
+  tryCatch(expr, error = function(e) {
+    stop(sprintf("%s: %s", where, conditionMessage(e)), call. = FALSE)
+  })
 }

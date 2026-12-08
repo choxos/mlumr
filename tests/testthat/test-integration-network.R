@@ -102,11 +102,47 @@ test_that("specifications are checked against the studies and covariates", {
   )
 })
 
-test_that("two-treatment integration is unchanged and stores no specifications", {
+test_that("two-treatment integration is unchanged and stores its specification", {
   d <- .net_distr()
   dat <- .net_integrate(.net_classic(), x1 = d$x1, x2 = d$x2)
-  expect_null(dat$integration_specs)
-  expect_false(is.null(dat$int_cor))
+  # Every field there was before, in its place, and the specification after.
+  expect_named(dat, c("ipd", "agd", "family", "covariates", "n_covariates",
+                      "treatments", "index_treatment", "comparator_treatment",
+                      "has_integration", "integration_points", "n_int",
+                      "int_cor", "int_copula_cor", "int_cor_adjust",
+                      "integration_specs"))
+  # The points the two-treatment path has always drawn: the IPD Spearman
+  # correlation through the copula, then each margin's quantile function.
+  ipd <- dat$ipd$data[, c("x1", "x2")]
+  expect_identical(dat$int_cor, stats::cor(ipd, method = "spearman"))
+  expect_identical(dat$int_cor_adjust, "spearman")
+  expect_identical(dat$int_copula_cor,
+                   mlumr:::cor_adjust_spearman(dat$int_cor,
+                                               c("continuous", "binary")))
+  u <- stats::pnorm(stats::qnorm(randtoolbox::sobol(64L, 2L)) %*%
+                      chol(dat$int_copula_cor))
+  agd <- dat$agd$data
+  expect_identical(dat$integration_points,
+                   array(c(stats::qnorm(u[, 1], agd$x1_mean, agd$x1_sd),
+                           stats::qbinom(u[, 2], 1, agd$x2_mean)),
+                         c(1L, 64L, 2L), list(NULL, NULL, c("x1", "x2"))))
+  # The specification, in the structure of the second shape, is the one
+  # the points were drawn from and is enough to draw them again.
+  specs <- dat$integration_specs
+  expect_identical(specs$n_int, 64L)
+  expect_named(specs$studies, "S4")
+  s4 <- specs$studies$S4
+  expect_named(s4, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
+                     "copula_cor"))
+  expect_identical(s4$rows, 1L)
+  expect_identical(s4$ds, d)
+  expect_identical(s4$cor_source, "ipd")
+  expect_identical(s4$cor_adjust, dat$int_cor_adjust)
+  expect_identical(s4$cor, dat$int_cor)
+  expect_identical(s4$copula_cor, dat$int_copula_cor)
+  wiped <- dat
+  wiped$integration_points[] <- NA_real_
+  expect_identical(mlumr:::.regenerate_integration(wiped)$data, dat)
 })
 
 test_that("networks with integration points are still not fitted", {
