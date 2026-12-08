@@ -132,7 +132,9 @@
   fit refuses it by name until it can take it, and the marginal effects
   follow in a later version. `prior_beta` is the prior of every slope
   group's slopes and `prior_beta_comparator` is refused for these data.
-  Aggregate data with no patient-level data are refused. Two-treatment data
+  Aggregate data with no patient-level data are refused. The refits of
+  `prior_sensitivity()` and `integration_sensitivity()` replay the five new
+  arguments, which their `...` cannot override. Two-treatment data
   accept `intercepts = "treatment"`, which is the model they have always
   been given, and their fits are unchanged.
 

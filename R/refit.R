@@ -12,7 +12,9 @@
                       "prior_aux", "prior_aux2", "prior_smooth", "center", "qr",
                       "optimization", "n_knots", "knots", "mspline_degree",
                       "pred_times",
-                      "rmst_horizon", "n_rmst_grid", "aux_by")
+                      "rmst_horizon", "n_rmst_grid", "aux_by",
+                      "intercepts", "relax", "slope_class", "prior_trt",
+                      "prior_het")
 
 
 #' Check the `...` a caller passes to every refit
@@ -103,6 +105,15 @@
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+
+  # The layout of data with more than two treatments or studies, and the
+  # priors of hierarchical intercepts. Only such fits record them, so the
+  # replay of a two-treatment fit is unchanged.
+  for (nm in c("intercepts", "relax", "slope_class")) {
+    if (!is.null(mc[[nm]])) args[[nm]] <- mc[[nm]]
+  }
+  if (!is.null(fit$priors$trt)) args$prior_trt <- fit$priors$trt
+  if (!is.null(fit$priors$het)) args$prior_het <- fit$priors$het
 
   # mlumr() tests these with missing(), so the whole group is omitted rather
   # than passed as NULL for the other families.
