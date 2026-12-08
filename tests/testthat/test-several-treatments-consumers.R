@@ -96,3 +96,50 @@ test_that("the consumers not converted yet refuse a second-shape fit by name", {
     .expect_not_available(.consumers_refusing[[name]](fit), what)
   }
 })
+
+test_that("print, summary, prior_summary and check_diagnostics take a second-shape fit", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (family in c("binomial", "normal", "negbinomial")) {
+    sim <- .sim_several(family, "hierarchical")
+    fit <- suppressWarnings(.several_fit(
+      sim$data, model = "relaxed", relax = "x1",
+      slope_class = c(A = "k1", B = "k2", C = "k2"),
+      intercepts = "hierarchical", prior_het = prior_normal(0, 0.5)
+    ))
+    for (name in names(.consumers_working)) {
+      expect_no_error(utils::capture.output(.consumers_working[[name]](fit)),
+                      message = paste(family, name))
+    }
+    printed <- utils::capture.output(print(fit))
+    expect_true(any(grepl("hierarchical", printed)))
+    expect_true(any(grepl("S1 \\(A\\)", printed)))
+    expect_true(any(grepl("B vs A", printed)))
+    expect_true(any(grepl("between-study SD", printed)))
+    expect_false(any(grepl("Index|Comparator", printed)))
+    summ <- utils::capture.output(summary(fit))
+    expect_true(any(grepl("x2: k1, k2", summ, fixed = TRUE)))
+    expect_true(any(grepl("x1: k2", summ, fixed = TRUE)))
+    expect_true(any(grepl("Identification:", summ, fixed = TRUE)))
+    if (family == "normal") expect_true(any(grepl("Residual SD", summ)))
+    if (family == "negbinomial") expect_true(any(grepl("Dispersion", summ)))
+    priors <- utils::capture.output(prior_summary(fit))
+    expect_true(any(grepl("Mean intercept of the first treatment (mu_0)",
+                          priors, fixed = TRUE)))
+    expect_true(any(grepl("Treatment differences (d_trt)", priors,
+                          fixed = TRUE)))
+    expect_true(any(grepl("Between-study SD (tau, half-normal", priors,
+                          fixed = TRUE)))
+    expect_false(any(grepl("mu_index|comparator", priors)))
+  }
+  sim <- .sim_several("binomial", "treatment")
+  fit <- .several_fit(sim$data, model = "spfa", intercepts = "treatment")
+  printed <- utils::capture.output(print(fit))
+  expect_true(any(grepl("one per treatment", printed)))
+  expect_false(any(grepl("tau|d_trt", printed)))
+  priors <- utils::capture.output(prior_summary(fit))
+  expect_true(any(grepl("Intercepts (mu, one per treatment)", priors,
+                        fixed = TRUE)))
+  expect_false(any(grepl("d_trt|tau", priors)))
+})
