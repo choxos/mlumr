@@ -164,8 +164,8 @@ program per family and model.
   others from the first group's positions, slopes that are not consecutive
   read as if they were, and for hierarchical intercepts: no
   treatment effect in their mean, deviations not scaled by the between-study
-  SD, the treatment of an intercept read as its slope group (in the
-  transformed parameters and in the model block), no prior on the
+  SD, the treatment of an intercept read as its slope group, the model
+  block reading the first intercept for every intercept, no prior on the
   deviations, the between-study SD prior moved to zero, the intercept prior
   on the treatment differences, the fixed intercept prior in place of the
   hierarchical ones, slopes not mapped back from the QR scale, and estimands

@@ -483,18 +483,18 @@ if (do_mutations) {
            "return append_row(mean_trt[trt_of_mu] + tau[1] * z_mu, beta_tilde);",
            "return append_row(mean_trt[trt_of_mu] + z_mu, beta_tilde);",
            include = "layout_functions.stan", reject = three("log_prob"))
-    # The treatment of an intercept read as its slope group, in the
-    # coefficients of the transformed parameters and then of the model block.
-    # Invisible where every treatment is its own slope group, which is why the
-    # class case exists. In the class case the arms whose treatment differs
-    # from their slope group are aggregate arms, whose likelihood reads the
-    # model block's coefficients, so there the first shows in the estimands.
+    # The treatment of an intercept read as its slope group. Invisible where
+    # every treatment is its own slope group, which is why the class case
+    # exists.
     mutate(f, "hier_trt_by_slope_group", "z_mu, trt_of_mu);",
-           "z_mu, slope_of_mu);", occurrence = 1L,
-           reject = stats::setNames(c("log_prob", "estimands"), h[c(1L, 3L)]))
-    mutate(f, "hier_trt_by_slope_group_model", "z_mu, trt_of_mu);",
-           "z_mu, slope_of_mu);", occurrence = 2L,
+           "z_mu, slope_of_mu);",
            reject = all_fail("log_prob", h[c(1L, 3L)]))
+    # The model block's coefficients with the first intercept in place of
+    # every intercept the transformed parameters give it.
+    mutate(f, "hier_model_first_intercept",
+           "hierarchical ? append_row(mu, beta_tilde) : beta_tilde;",
+           "hierarchical ? append_row(rep_vector(mu[1], n_mu), beta_tilde) : beta_tilde;",
+           reject = three("log_prob"))
     mutate(f, "hier_no_z_prior", "target += std_normal_lpdf(z_mu);",
            "target += 0;", reject = three("log_prob"))
     # The between-study SD prior centered at zero. An exponential prior has

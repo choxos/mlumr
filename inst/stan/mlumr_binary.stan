@@ -87,9 +87,11 @@ transformed parameters {
 }
 
 model {
-  // The coefficients the design multiplies.
-  vector[nB] coef = design_coefficients(beta_tilde, hierarchical, mu_0, d_trt,
-                                        tau, z_mu, trt_of_mu);
+  // The coefficients the design multiplies, read from transformed
+  // parameters rather than assembled again: hierarchical intercepts are not
+  // rotated (transformed data checks that R_inv is the identity on them), so
+  // they are `mu`.
+  vector[nB] coef = hierarchical ? append_row(mu, beta_tilde) : beta_tilde;
   // Priors are placed on the original-scale parameters (intercepts + slopes).
   if (hierarchical) {
     target += log_prior_scalar(mu_0[1], prior_intercept_mean,
