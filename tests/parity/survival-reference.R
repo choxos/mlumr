@@ -223,35 +223,45 @@ survival_terms <- function(d, u) {
       prior <- prior + sum(log_prior_positive(parts$aux2, d, "aux2"))
     }
   }
-  group_of <- function(a) d$aux_group_of_mu[a]
   # Row i of source `src` ("ipd" or "agd") at linear predictors `eta`.
-  row_ll <- function(i, eta, g, src) {
+  row_ll <- function(row) {
+    i <- row$i
+    src <- row$src
     status <- d[[paste0(src, "_status")]][i]
     if (is_mspline(d)) {
       basis <- function(stem, suffix = "") {
         d[[paste0(stem, "_", src, suffix)]][i, ]
       }
       mspline_ll(basis("b"), basis("ib"), basis("ib", "_start"),
-                 basis("ib", "_delay"), status, eta, parts$scoef[, g])
+                 basis("ib", "_delay"), status, row$eta, parts$scoef[, row$g])
     } else {
       time <- function(field) d[[paste0(src, "_", field)]][i]
       parametric_ll(d$dist, time("time"), time("start_time"),
-                    time("delay_time"), status, eta, parts$aux[g],
-                    parts$aux2[g])
+                    time("delay_time"), status, row$eta, parts$aux[row$g],
+                    parts$aux2[row$g])
     }
   }
-  ipd <- vapply(seq_len(d$n_ipd), function(i) {
-    a <- d$mu_ipd[i]
-    row_ll(i, eta_under(d, co, a, d$X_ipd[i, , drop = FALSE]), group_of(a),
-           "ipd")
-  }, numeric(1))
-  agd <- vapply(seq_len(d$n_agd), function(j) {
-    k <- d$agd_arm[j]
-    a <- d$mu_agd[k]
-    ll <- row_ll(j, eta_under(d, co, a, slice(d$X_int, k)), group_of(a), "agd")
-    log_sum_exp(ll) - log(d$n_int)
+  rows <- survival_rows(d, co)
+  ipd <- vapply(rows$ipd, row_ll, numeric(1))
+  agd <- vapply(rows$agd, function(row) {
+    log_sum_exp(row_ll(row)) - log(d$n_int)
   }, numeric(1))
   list(prior = prior, ipd = ipd, agd = agd)
+}
+
+# Each likelihood row's linear predictors (one per integration point for an
+# aggregate row) and shape group, given the coefficients `co`.
+survival_rows <- function(d, co) {
+  row <- function(src, i, a, X) {
+    list(src = src, i = i, eta = eta_under(d, co, a, X),
+         g = d$aux_group_of_mu[a])
+  }
+  list(ipd = lapply(seq_len(d$n_ipd), function(i) {
+    row("ipd", i, d$mu_ipd[i], d$X_ipd[i, , drop = FALSE])
+  }), agd = lapply(seq_len(d$n_agd), function(j) {
+    k <- d$agd_arm[j]
+    row("agd", j, d$mu_agd[k], slice(d$X_int, k))
+  }))
 }
 
 # `to_vector(u_lscoef) ~ std_normal()` is the one sampling statement of the

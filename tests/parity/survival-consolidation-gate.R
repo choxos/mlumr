@@ -24,26 +24,46 @@
 #   and without the Jacobian, and every output, matched by name. The gate
 #   counts how many of the log density and gradient comparisons are exactly
 #   equal.
+# * finite difference: the frozen program's gradient, without the Jacobian,
+#   against central differences of the reference log density. Coordinate j
+#   takes the step 1e-4 * max(1, |u_j|), halved five times, and Richardson
+#   extrapolation from the first four steps and from all six. A coordinate
+#   passes when |g - d6| <= 1e-7 + 1e-6 * max(|g|, |d6|) + 2 * |d6 - d4|
+#   + 64 * eps * max(1, |f|) / h_j, f the log density; the last two terms
+#   keep the truncation and rounding error of the differences from being
+#   read as an error of the program, and the summary counts the coordinates
+#   where d6 and d4 differ by more than the first two terms. Points whose
+#   log density exceeds `fd_bound` in size are left out and counted.
+#   Distributions in `gradient_slack` are allowed a further share of their
+#   largest component.
+# * flexsurv: for the parametric distributions, the reference's kernels (log
+#   density, log survival, log CDF, and log hazard plus log survival against
+#   the log density) at every row's time and integration point, and its row
+#   log likelihood under each censoring status and entry, against the same
+#   quantities built from flexsurv's d and p functions on the log scale.
+#   Values flexsurv cannot represent (nonfinite, or a gamma or generalized
+#   gamma whose incomplete gamma argument is below the smallest normal
+#   double) are skipped and counted.
 #
-# The gradient is compared only between programs: the shipped lognormal,
-# gamma and generalized gamma gradients carry known errors, so a comparison
-# with finite differences would test those and not the programs' agreement.
+# Acceptance is componentwise, |x - y| <= 1e-8 + 1e-10 * max(|x|, |y|),
+# except for the finite differences. A missing input, a nonfinite value or a
+# mismatch fails the run; nothing is skipped but the flexsurv values above.
+# A nonfinite value passes only where `nonfinite_allowed` names its case,
+# point and quantity, and between programs it must be identical there; an
+# entry that passes no nonfinite value fails the run. The largest absolute and
+# relative difference of every comparison (the latter relative to
+# max(1, |x|, |y|)) is written to OUTPUT_DIR/parity.csv. The frozen directory
+# is checked against its MANIFEST.txt first, so an edit to the baseline fails
+# the run instead of moving the target.
 #
-# Acceptance is componentwise, |x - y| <= 1e-8 + 1e-10 * max(|x|, |y|). A
-# missing input, a nonfinite value or a mismatch fails the run; nothing is
-# skipped. The one exception is between programs: a nonfinite value the two
-# programs return identically passes there, and the summary counts such
-# comparisons (the shipped generalized gamma gradient is NaN in its second
-# shape above 500, which the frozen and inst/stan programs share). The
-# largest absolute and relative difference of every comparison (the latter
-# relative to max(1, |x|, |y|)) is written to OUTPUT_DIR/parity.csv. The frozen directory is checked against its
-# MANIFEST.txt first, so an edit to the baseline fails the run instead of
-# moving the target.
-#
-# --mutations also compiles deliberately wrong copies of the frozen programs,
-# puts each in the frozen program's seat and requires the comparison it
-# targets to fail against the reference and against the inst/stan program.
-# A mutant that throws on a case counts as rejected there.
+# --mutations also compiles deliberately wrong copies of the frozen programs
+# or of their survival includes, puts each in the frozen program's seat and
+# requires the comparison it targets to fail against the reference and
+# against the inst/stan program. A mutant that throws on a case counts as
+# rejected there; one whose targeted comparison fails on finite values counts
+# as rejected by value. Each mutation names the rows of the coverage table it
+# serves, and every row of `coverage_rows` must hold a mutation rejected by
+# value; the table is written to OUTPUT_DIR/coverage.csv.
 #
 # Before each compilation the script waits while the one-minute load average
 # is above 6.
@@ -72,8 +92,10 @@ frozen_dir <- file.path(parity_dir, "survival-consolidation-baseline-f3a3942")
 
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 unlink(file.path(out, c("SUCCESS.txt", "parity.csv", "mutations.csv",
-                        "sessionInfo.txt")))
-if (!requireNamespace("cmdstanr", quietly = TRUE)) stop("cmdstanr is required.")
+                        "coverage.csv", "sessionInfo.txt")))
+for (pkg in c("cmdstanr", "flexsurv")) {
+  if (!requireNamespace(pkg, quietly = TRUE)) stop(pkg, " is required.")
+}
 if ("mlumr" %in% loadedNamespaces()) stop("mlumr must not be loaded here.")
 if (is.null(exe_dir)) {
   exe_dir <- file.path(tools::R_user_dir("mlumr", "cache"), "survival-gate",
@@ -140,7 +162,26 @@ candidate <- function(stem) {
 
 # ---- comparison rule ---------------------------------------------------------
 
-near <- function(a, b, atol = 1e-8, rtol = 1e-10, same_nonfinite = FALSE) {
+# The nonfinite values the gate accepts, each for one case, point and
+# quantity, with the reason. Between programs the value must also be
+# identical.
+gamma_q_reason <- paste(
+  "At a second shape of 520 the shipped incomplete gamma survival leaves",
+  "its own series (capped at a shape of 500) for Stan's gamma_q(), whose",
+  "shape derivative is NaN; the log density stays finite."
+)
+nonfinite_allowed <- data.frame(case = c("gengamma_spfa_shape_500",
+                                         "gengamma_relaxed_shape_500"),
+                                point = "extreme_2", quantity = "gradient",
+                                reason = gamma_q_reason,
+                                stringsAsFactors = FALSE)
+state <- new.env()
+nonfinite_ok <- function(case, point, quantity) {
+  any(nonfinite_allowed$case == case & nonfinite_allowed$point == point &
+        nonfinite_allowed$quantity == quantity)
+}
+
+near <- function(a, b, atol = 1e-8, rtol = 1e-10, allow_nonfinite = FALSE) {
   bad <- function(reason) {
     list(pass = FALSE, reason = reason, n = length(a), max_abs = NA_real_,
          max_rel = NA_real_, exact = FALSE)
@@ -150,8 +191,8 @@ near <- function(a, b, atol = 1e-8, rtol = 1e-10, same_nonfinite = FALSE) {
   b <- as.numeric(b)
   if (length(a) != length(b)) return(bad("length"))
   if (!all(is.finite(a)) || !all(is.finite(b))) {
-    if (same_nonfinite && identical(a, b)) {
-      return(list(pass = TRUE, reason = "identical nonfinite", n = length(a),
+    if (allow_nonfinite && identical(a, b)) {
+      return(list(pass = TRUE, reason = "allowed nonfinite", n = length(a),
                   max_abs = 0, max_rel = 0, exact = TRUE))
     }
     return(bad("nonfinite"))
@@ -166,9 +207,12 @@ near <- function(a, b, atol = 1e-8, rtol = 1e-10, same_nonfinite = FALSE) {
        max_abs = max(gap), max_rel = max(gap / pmax(1, size)),
        exact = identical(a, b))
 }
-state <- new.env()
 state$records <- list()
 state$mutations <- list()
+state$unsettled <- 0L
+state$fd_share <- c()
+state$flexsurv_skipped <- 0L
+state$flexsurv_compared <- 0L
 record <- function(case, side, quantity, variable, point, jacobian, res) {
   row <- data.frame(case = case, side = side, quantity = quantity,
                     variable = variable, point = point, jacobian = jacobian,
@@ -177,7 +221,7 @@ record <- function(case, side, quantity, variable, point, jacobian, res) {
                     pass = res$pass, reason = res$reason,
                     stringsAsFactors = FALSE)
   state$records[[length(state$records) + 1L]] <- row
-  stats::setNames(res$pass, quantity)
+  stats::setNames(res$pass, paste(side, quantity))
 }
 
 # The comparison a program variable belongs to.
@@ -193,6 +237,196 @@ group_of <- function(name) {
   "estimands"
 }
 
+# ---- finite differences ------------------------------------------------------
+
+# Further gradient error allowed per distribution, as a share of the largest
+# gradient component, with the reason. Stan's std_normal_lcdf() carries a
+# relative derivative error of 3e-6 to 3.5e-5, which the lognormal survival
+# inherits (noted with mlumr 0.2.1); the layout gate allows the probit link,
+# which uses the same function, the same 5e-5.
+gradient_slack <- c(lognormal = 5e-5)
+
+# Central differences resolve a gradient only where the log density is not
+# much larger than its changes: points beyond this size (the extremes group's)
+# are left out and counted.
+fd_bound <- 1e6
+
+# Richardson extrapolation of central differences of `f` in coordinate j,
+# from the first four of six halving steps and from all six.
+richardson <- function(f, u, j) {
+  h <- 1e-4 * max(1, abs(u[[j]]))
+  diffs <- vapply(0:5, function(m) {
+    up <- replace(u, j, u[[j]] + h / 2^m)
+    down <- replace(u, j, u[[j]] - h / 2^m)
+    (f(up) - f(down)) / (up[[j]] - down[[j]])
+  }, numeric(1))
+  extrapolate <- function(a) {
+    for (m in seq_len(length(a) - 1L)) {
+      a <- (4^m * a[-1L] - a[-length(a)]) / (4^m - 1)
+    }
+    a
+  }
+  c(extrapolate(diffs[1:4]), extrapolate(diffs))
+}
+
+against_differences <- function(case, u, g, allow) {
+  f <- function(x) survival_lp(case$data, x)
+  fd <- vapply(seq_along(u), function(j) richardson(f, u, j), numeric(2))
+  # Rounding in the log density, divided by the smallest step and carried
+  # through the extrapolation.
+  h <- 1e-4 * pmax(1, abs(u))
+  rounding <- 64 * .Machine$double.eps * max(1, abs(f(u))) / h
+  d4 <- fd[1L, ]
+  d6 <- fd[2L, ]
+  if (!all(is.finite(fd))) return(near(g, NA_real_))
+  if (!all(is.finite(g))) {
+    res <- near(g, d6)
+    if (allow) res[c("pass", "reason")] <- list(TRUE, "allowed nonfinite")
+    return(res)
+  }
+  size <- pmax(abs(g), abs(d6))
+  tol <- 1e-7 + 1e-6 * size
+  state$unsettled <- state$unsettled + sum(abs(d6 - d4) > tol)
+  slack <- gradient_slack[case$distribution]
+  if (!is.na(slack)) tol <- tol + slack * max(size)
+  tol <- tol + rounding
+  gap <- abs(g - d6)
+  # The largest error as a share of the largest component, by distribution.
+  share <- max(gap) / max(1, size)
+  state$fd_share[case$distribution] <- max(state$fd_share[case$distribution],
+                                           share, na.rm = TRUE)
+  list(pass = all(gap <= tol + 2 * abs(d6 - d4)), reason = "", n = length(g),
+       max_abs = max(gap), max_rel = max(gap / pmax(1, size)), exact = FALSE)
+}
+
+# ---- flexsurv ----------------------------------------------------------------
+
+# Each parametric distribution as flexsurv names it, with its arguments.
+flexsurv_of <- list()
+flexsurv_of[[1L]] <- function(e, a, b) list("exp", list(rate = exp(e)))
+flexsurv_of[[2L]] <- function(e, a, b) {
+  list("weibullPH", list(shape = a, scale = exp(e)))
+}
+flexsurv_of[[3L]] <- function(e, a, b) {
+  list("gompertz", list(shape = a, rate = exp(e)))
+}
+flexsurv_of[[4L]] <- function(e, a, b) list("exp", list(rate = exp(-e)))
+flexsurv_of[[5L]] <- function(e, a, b) {
+  list("weibull", list(shape = a, scale = exp(e)))
+}
+flexsurv_of[[6L]] <- function(e, a, b) {
+  list("lnorm", list(meanlog = e, sdlog = a))
+}
+flexsurv_of[[7L]] <- function(e, a, b) {
+  list("llogis", list(shape = a, scale = exp(e)))
+}
+flexsurv_of[[8L]] <- function(e, a, b) {
+  list("gamma", list(shape = a, rate = exp(-e)))
+}
+flexsurv_of[[9L]] <- function(e, a, b) {
+  list("gengamma", list(mu = e, sigma = a, Q = 1 / sqrt(b)))
+}
+flexsurv_kernels <- function(dist, t, eta, aux, aux2) {
+  spec <- flexsurv_of[[dist]](eta, aux, aux2)
+  call <- function(prefix, ...) {
+    base <- spec[[1L]] %in% c("exp", "lnorm", "weibull", "gamma")
+    f <- getExportedValue(if (base) "stats" else "flexsurv",
+                          paste0(prefix, spec[[1L]]))
+    suppressWarnings(do.call(f, c(list(t), spec[[2L]], list(...))))
+  }
+  out <- list(log_density = call("d", log = TRUE),
+              log_surv = ifelse(t == 0, 0, call("p", lower.tail = FALSE,
+                                                log.p = TRUE)),
+              log_cdf = ifelse(t == 0, -Inf, call("p", log.p = TRUE)))
+  # flexsurv forms the incomplete gamma argument on the natural scale, where
+  # it underflows: below the smallest normal double its survival is exactly
+  # one and its CDF loses digits.
+  if (dist >= 8L) {
+    log_x <- if (dist == 8L) {
+      log(t) - eta
+    } else {
+      log(aux2) + (log(t) - eta) / (aux * sqrt(aux2))
+    }
+    out <- lapply(out, function(v) {
+      replace(v, t > 0 & log_x < log(.Machine$double.xmin), NA_real_)
+    })
+  }
+  out
+}
+
+# The reference's kernels and row log likelihoods at every row of a
+# parametric case, at each point, against flexsurv.
+against_flexsurv <- function(case) {
+  d <- survival_layout(case$data)
+  if (is_mspline(d)) return(logical(0))
+  passed <- logical(0)
+  for (k in names(case$points)) {
+    parts <- split_survival(d, case$points[[k]])
+    rows <- unlist(survival_rows(d, coefficients_of(d, parts)),
+                   recursive = FALSE)
+    field <- function(row, name) d[[paste0(row$src, "_", name)]][row$i]
+    n <- vapply(rows, function(row) length(row$eta), 1L)
+    long <- function(name) rep(vapply(rows, field, 1, name = name), n)
+    time <- long("time")
+    start <- long("start_time")
+    delay <- long("delay_time")
+    status <- long("status")
+    g <- rep(vapply(rows, function(row) row$g, 1L), n)
+    eta <- unlist(lapply(rows, function(row) row$eta))
+    aux <- if (nonexp(d)) parts$aux[g] else rep(1, length(g))
+    aux2 <- if (is_gengamma(d)) parts$aux2[g] else rep(1, length(g))
+    at <- function(t) flexsurv_kernels(d$dist, t, eta, aux, aux2)
+    o_time <- at(time)
+    o_start <- at(start)
+    o_delay <- at(delay)
+    interval <- function(lower, o_lower) {
+      ifelse(lower == 0, o_time$log_cdf,
+             ifelse(o_time$log_cdf < -log(2),
+                    log_diff_exp(o_time$log_cdf, o_lower$log_cdf),
+                    log_diff_exp(o_lower$log_surv, o_time$log_surv)))
+    }
+    oracle_row <- o_time$log_surv
+    oracle_row[status == 1] <- o_time$log_density[status == 1]
+    left <- interval(delay, o_delay)
+    oracle_row[status == 2] <- left[status == 2]
+    inside <- interval(start, o_start)
+    oracle_row[status == 3] <- inside[status == 3]
+    oracle_row <- oracle_row - o_delay$log_surv
+    # A bound flexsurv cannot represent leaves the row out, used or not.
+    oracle_row[is.na(o_start$log_surv) | is.na(o_delay$log_surv)] <- NA_real_
+    # The reference's kernels take one time and a vector of predictors.
+    by_row <- function(f) {
+      unlist(lapply(rows, function(row) {
+        f(d$dist, field(row, "time"), row$eta, parts$aux[row$g],
+          parts$aux2[row$g])
+      }))
+    }
+    # The log hazard is checked as log h + log S against log f: flexsurv's
+    # own hazards divide on the natural scale and lose digits in the tails,
+    # and log f - log S cancels where both are large.
+    row_ll <- function(row) {
+      parametric_ll(d$dist, field(row, "time"), field(row, "start_time"),
+                    field(row, "delay_time"), field(row, "status"), row$eta,
+                    parts$aux[row$g], parts$aux2[row$g])
+    }
+    mine <- list(log_density = by_row(.r_log_density),
+                 log_surv = by_row(.r_log_surv),
+                 log_cdf = by_row(log_cdf),
+                 log_haz = by_row(.r_log_haz) + o_time$log_surv,
+                 row_log_lik = unlist(lapply(rows, row_ll)))
+    theirs <- c(o_time, list(log_haz = o_time$log_density,
+                             row_log_lik = oracle_row))
+    for (q in names(mine)) {
+      keep <- is.finite(theirs[[q]])
+      state$flexsurv_skipped <- state$flexsurv_skipped + sum(!keep)
+      state$flexsurv_compared <- state$flexsurv_compared + sum(keep)
+      passed <- c(passed, record(case$id, "flexsurv", q, "", k, NA,
+                                 near(mine[[q]][keep], theirs[[q]][keep])))
+    }
+  }
+  passed
+}
+
 # Returns a named logical vector: did each comparison pass at every point?
 compare <- function(case, seat = NULL) {
   d <- case$data
@@ -201,6 +435,7 @@ compare <- function(case, seat = NULL) {
   passed <- logical(0)
   for (k in names(case$points)) {
     u <- case$points[[k]]
+    allow <- nonfinite_ok(case$id, k, "gradient")
     for (jac in c(FALSE, TRUE)) {
       lp_old <- old$log_prob(u, jacobian = jac)
       lp_new <- new$log_prob(u, jacobian = jac)
@@ -210,9 +445,15 @@ compare <- function(case, seat = NULL) {
                   record(case$id, "reference", "log_prob", "", k, jac,
                          near(survival_lp(d, u, jac), lp_old)),
                   record(case$id, "candidate", "log_prob", "", k, jac,
-                         near(lp_old, lp_new, same_nonfinite = TRUE)),
+                         near(lp_old, lp_new)),
                   record(case$id, "candidate", "gradient", "", k, jac,
-                         near(grad_old, grad_new, same_nonfinite = TRUE)))
+                         near(grad_old, grad_new, allow_nonfinite = allow)))
+      if (!jac && is.null(seat) && abs(lp_old) <= fd_bound) {
+        passed <- c(passed, record(case$id, "finite_difference", "gradient",
+                                   "", k, FALSE,
+                                   against_differences(case, u, grad_old,
+                                                       allow)))
+      }
     }
     v_old <- old$constrain_variables(u, transformed_parameters = TRUE,
                                      generated_quantities = TRUE)
@@ -230,8 +471,7 @@ compare <- function(case, seat = NULL) {
       if (is.null(expected) && !length(v_old[[name]])) expected <- numeric(0)
       passed <- c(passed,
                   record(case$id, "candidate", g, name, k, NA,
-                         near(v_old[[name]], v_new[[name]],
-                              same_nonfinite = TRUE)))
+                         near(v_old[[name]], v_new[[name]])))
       if (name != "beta_tilde") {
         passed <- c(passed, record(case$id, "reference", g, name, k, NA,
                                    near(expected, v_old[[name]])))
@@ -245,7 +485,8 @@ cat(sprintf("Frozen baseline pin %s; %d cases\n", pin, length(cases)))
 started <- Sys.time()
 for (case in cases) {
   t0 <- Sys.time()
-  ok <- compare(case)
+  ok <- c(compare(case), against_flexsurv(case))
+  ok <- vapply(split(ok, names(ok)), all, logical(1))
   verdict <- "pass"
   if (!all(ok)) verdict <- paste("FAIL:", paste(names(ok)[!ok], collapse = ", "))
   seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
@@ -254,38 +495,76 @@ for (case in cases) {
 
 # ---- mutation controls -------------------------------------------------------
 
-# A copy of a frozen program with one line changed. The line must be the only
+# A copy of a frozen program with one line changed, of the program itself or,
+# with `file`, of one of its includes (the frozen include directory is copied
+# next to the mutant and only that file edited). The line must be the only
 # one holding `pattern`, unless `occurrence` picks one of several (the model
-# block comes before the generated quantities). It compiles against the
-# frozen includes.
-mutant <- function(stem, name, pattern, replacement, occurrence = NULL) {
-  source_text <- readLines(file.path(frozen_dir, paste0(stem, ".stan")))
+# block comes before the generated quantities).
+mutant <- function(stem, name, pattern, replacement, occurrence = NULL,
+                   file = NULL) {
+  dir <- file.path(exe_dir, "mutants", stem, name)
+  dir.create(file.path(dir, "include"), recursive = TRUE, showWarnings = FALSE)
+  program <- file.path(dir, paste0(stem, ".stan"))
+  texts <- list()
+  for (f in list.files(file.path(frozen_dir, "include"))) {
+    texts[[file.path("include", f)]] <- readLines(file.path(frozen_dir, "include", f))
+  }
+  texts[[basename(program)]] <- readLines(file.path(frozen_dir, basename(program)))
+  edited <- file %||% basename(program)
+  source_text <- texts[[edited]]
   hit <- grep(pattern, source_text, fixed = TRUE)
   if (is.null(occurrence) && length(hit) != 1L) {
-    stop("Mutation ", name, " of ", stem, " must match one line.")
+    stop("Mutation ", name, " of ", edited, " must match one line.")
   }
   hit <- hit[occurrence %||% 1L]
-  if (is.na(hit)) stop("Mutation ", name, " of ", stem, " matched nothing.")
+  if (is.na(hit)) stop("Mutation ", name, " of ", edited, " matched nothing.")
   source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
-  dir <- file.path(exe_dir, "mutants", stem, name)
-  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  file <- file.path(dir, paste0(stem, ".stan"))
-  # Rewritten only when it changes, so that a compiled mutant is reused.
-  if (!file.exists(file) || !identical(readLines(file), source_text)) {
-    writeLines(source_text, file)
+  texts[[edited]] <- source_text
+  # Rewritten only when they change, so that a compiled mutant is reused.
+  for (f in names(texts)) {
+    path <- file.path(dir, f)
+    if (!file.exists(path) || !identical(readLines(path), texts[[f]])) {
+      writeLines(texts[[f]], path)
+    }
   }
-  model(file, frozen_dir, dir)
+  model(program, dir, dir)
 }
+
+# The rows of the coverage table. Every one must hold a mutation rejected by
+# value; each program's row is filled by the mutations of that program.
+coverage_rows <- c(
+  "kernel: exponential PH", "kernel: Weibull PH", "kernel: Gompertz",
+  "kernel: exponential AFT", "kernel: Weibull AFT", "kernel: lognormal",
+  "kernel: log-logistic", "kernel: gamma", "kernel: generalized gamma",
+  "kernel: M-spline",
+  "status: right censored", "status: event", "status: left censored",
+  "status: interval censored",
+  "status (M-spline): right censored", "status (M-spline): event",
+  "status (M-spline): left censored", "status (M-spline): interval censored",
+  "delayed entry: individual data", "delayed entry: aggregate data",
+  "delayed entry (M-spline): individual data",
+  "delayed entry (M-spline): aggregate data",
+  "shape: shared by the studies", "shape: one per study",
+  "shape: second shape (generalized gamma)",
+  "shape: spline random walk", "shape: spline one per study",
+  "program: mlumr_survival_spfa", "program: mlumr_survival_relaxed",
+  "program: mlumr_survival_mspline_spfa",
+  "program: mlumr_survival_mspline_relaxed"
+)
+
 # `reject` names, for each case the mutant must fail, the comparison that
 # must fail there, against the reference and against the inst/stan program.
-mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL) {
+# `covers` names the coverage rows the mutation serves.
+mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
+                   file = NULL, covers = character(0)) {
+  stopifnot(all(covers %in% coverage_rows))
   absent <- !names(reject) %in% names(cases)
   if (any(absent) && is.null(only)) {
     stop("Mutation case missing: ", paste(names(reject)[absent], collapse = ", "))
   }
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
-  mod <- mutant(stem, name, pattern, replacement, occurrence)
+  mod <- mutant(stem, name, pattern, replacement, occurrence, file)
   for (id in names(reject)) {
     keep <- length(state$records)
     threw <- tryCatch({
@@ -302,15 +581,23 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL) 
     # A mutant's comparisons are its own evidence, not the gate's.
     state$records <- state$records[seq_len(keep)]
     target <- reject[[id]]
-    failed_on <- function(side) {
-      hit <- mine$side == side & mine$quantity %in% c(target, "names")
-      threw || any(!mine$pass[hit])
+    failed <- function(side, finite = FALSE) {
+      if (is.null(mine)) return(FALSE)
+      hit <- mine$side == side & mine$quantity %in% c(target, "names") &
+        !mine$pass
+      if (finite) hit <- hit & mine$reason == ""
+      any(hit)
     }
-    row <- data.frame(mutation = name, program = stem, case = id,
-                      must_fail = target,
-                      rejected_by_reference = failed_on("reference"),
-                      rejected_by_candidate = failed_on("candidate"),
-                      threw = threw, stringsAsFactors = FALSE)
+    row <- data.frame(
+      mutation = name, program = stem, file = file %||% "", case = id,
+      must_fail = target,
+      rejected_by_reference = threw || failed("reference"),
+      rejected_by_candidate = threw || failed("candidate"),
+      rejected_by_value = failed("reference", TRUE) && failed("candidate", TRUE),
+      threw = threw, covers = paste(c(covers, paste("program:", stem)),
+                                    collapse = "; "),
+      stringsAsFactors = FALSE
+    )
     state$mutations[[length(state$mutations) + 1L]] <- row
   }
 }
@@ -319,63 +606,213 @@ if (do_mutations) {
   par_spfa <- "mlumr_survival_spfa"
   par_relaxed <- "mlumr_survival_relaxed"
   spl <- "mlumr_survival_mspline_spfa"
+  spl_relaxed <- "mlumr_survival_mspline_relaxed"
+  surv_inc <- "include/survival_functions.stan"
+  spline_inc <- "include/survival_mspline_functions.stan"
+
+  # Kernels: each distribution's log survival with one term wrong, on a case
+  # whose right-censored rows read it.
+  kernel <- function(stem, label, pattern, replacement, case) {
+    mutate(stem, paste0("kernel_", gsub("[^a-z]+", "_", tolower(label))),
+           pattern, replacement, file = surv_inc,
+           reject = stats::setNames("log_prob", case),
+           covers = paste("kernel:", label))
+  }
+  kernel(par_spfa, "exponential PH", "return neg_exp_cumhaz(log(t) + eta);",
+         "return neg_exp_cumhaz(log(t) + eta + 0.05);", "exponential_spfa_none")
+  kernel(par_relaxed, "Weibull PH", "return neg_exp_cumhaz(aux * log(t) + eta);",
+         "return neg_exp_cumhaz(log(t) + eta);", "weibull_relaxed_none")
+  kernel(par_spfa, "Gompertz",
+         "return neg_exp_cumhaz(eta - log(aux) + aux * t + log1m_exp(-aux * t));",
+         "return neg_exp_cumhaz(eta + aux * t + log1m_exp(-aux * t));",
+         "gompertz_spfa_none")
+  kernel(par_relaxed, "exponential AFT", "return neg_exp_cumhaz(log(t) - eta);",
+         "return neg_exp_cumhaz(log(t) + eta);", "exponential-aft_relaxed_study")
+  kernel(par_spfa, "Weibull AFT", "return neg_exp_cumhaz(aux * (log(t) - eta));",
+         "return neg_exp_cumhaz(aux * log(t) - eta);", "weibull-aft_spfa_none")
+  kernel(par_relaxed, "lognormal", "return log_std_normal_surv((log(t) - eta) / aux);",
+         "return log_std_normal_surv((log(t) - eta) * aux);", "lognormal_relaxed_none")
+  kernel(par_spfa, "log-logistic", "return -log1p_exp(aux * (log(t) - eta));",
+         "return -log1p_exp(aux * log(t) - eta);", "loglogistic_spfa_none")
+  kernel(par_relaxed, "gamma",
+         "return log_gamma_surv_from_log_x(aux, log(t) - eta); // Gamma",
+         "return log_gamma_surv_from_log_x(aux, log(t) + eta); // Gamma",
+         "gamma_relaxed_none")
+  kernel(par_spfa, "generalized gamma",
+         "real log_w = Q * (log(t) - eta) / aux + log(aux2);",
+         "real log_w = Q * (log(t) - eta) * aux + log(aux2);", "gengamma_spfa_none")
+  for (s in c(spl, spl_relaxed)) {
+    mutate(s, "kernel_mspline", ": log(dH_entry_time) + eta;",
+           ": log(dH_entry_time) + eta + 0.05;", file = spline_inc,
+           reject = stats::setNames("log_prob", if (s == spl) {
+             "mspline_spfa_none"
+           } else {
+             "pexp_relaxed_none"
+           }), covers = "kernel: M-spline")
+  }
+
+  # Censoring statuses and delayed entry in the shared row likelihoods, on
+  # the cases that hold all four statuses with and without entry.
+  status <- function(name, pattern, replacement, covers) {
+    mutate(par_spfa, name, pattern, replacement, file = surv_inc,
+           reject = c(weibull_spfa_mixed_entry = "log_prob"), covers = covers)
+  }
+  status("right_censored_scaled", "l = log_surv_scalar(dist, time, eta, aux, aux2);",
+         "l = 0.9 * log_surv_scalar(dist, time, eta, aux, aux2);",
+         "status: right censored")
+  status("event_survival_dropped", "l = log_density_scalar(dist, time, eta, aux, aux2);",
+         "l = log_haz_full(dist, time, eta, aux, aux2);", "status: event")
+  status("left_censored_early", "l = log_cdf_scalar(dist, time, eta, aux, aux2);",
+         "l = log_cdf_scalar(dist, 0.9 * time, eta, aux, aux2);",
+         "status: left censored")
+  status("interval_lower_midpoint",
+         "l = log_interval_prob_scalar(dist, time, start_time, eta, aux, aux2);",
+         "l = log_interval_prob_scalar(dist, time, 0.5 * (start_time + time), eta, aux, aux2);",
+         "status: interval censored")
+  status("entry_right_censored_ignored",
+         "l = log_surv_increment(dist, time, delay_time, eta, aux, aux2);",
+         "l = log_surv_scalar(dist, time, eta, aux, aux2);",
+         c("status: right censored", "delayed entry: individual data",
+           "delayed entry: aggregate data"))
+  status("entry_left_censored_late",
+         "l = log_cond_interval_prob(dist, time, delay_time, delay_time, eta, aux,",
+         "l = log_cond_interval_prob(dist, time, 0.5 * (delay_time + time), delay_time, eta, aux,",
+         c("status: left censored", "delayed entry: individual data",
+           "delayed entry: aggregate data"))
+  spline_status <- function(name, pattern, replacement, covers) {
+    for (s in c(spl, spl_relaxed)) {
+      mutate(s, name, pattern, replacement, file = spline_inc,
+             reject = stats::setNames("log_prob", if (s == spl) {
+               "mspline_spfa_mixed_entry"
+             } else {
+               "pexp_relaxed_mixed_entry"
+             }), covers = covers)
+    }
+  }
+  spline_status("right_censored_scaled",
+                "if (status == 0) return neg_exp_cumhaz(log_ch_entry_time);",
+                "if (status == 0) return 0.9 * neg_exp_cumhaz(log_ch_entry_time);",
+                "status (M-spline): right censored")
+  spline_status("event_predictor_dropped",
+                "return log(h0haz) + eta + neg_exp_cumhaz(log_ch_entry_time);",
+                "return log(h0haz) + neg_exp_cumhaz(log_ch_entry_time);",
+                "status (M-spline): event")
+  spline_status("left_censored_shifted",
+                "if (status == 2) return log1m_exp_neg_exp(log_ch_entry_time);",
+                "if (status == 2) return log1m_exp_neg_exp(log_ch_entry_time + 0.05);",
+                "status (M-spline): left censored")
+  spline_status("interval_reach_scaled", "return neg_exp_cumhaz(log_ch_entry_start)",
+                "return 0.9 * neg_exp_cumhaz(log_ch_entry_start)",
+                "status (M-spline): interval censored")
+
   # The comparator arm's likelihood under the index study's shape.
   mutate(par_spfa, "comparator_index_shape",
          "eta_agd_arm[a][m], aux_val_cmp, aux2_val_cmp);",
          "eta_agd_arm[a][m], aux_val, aux2_val);", occurrence = 1L,
-         reject = c(weibull_spfa_study = "log_prob"))
-  mutate(spl, "comparator_index_shape",
-         "real h0  = dot_product(b_agd[j], scoef_cmp);",
-         "real h0  = dot_product(b_agd[j], scoef_idx);", occurrence = 1L,
-         reject = c(mspline_spfa_study = "log_prob"))
-  # The integration average divided by one point too few.
-  for (s in c(par_spfa, spl)) {
-    mutate(s, "integration_points_minus_one",
-           "agd_ll[j] = log_sum_exp(ll) - log(n_int);",
-           "agd_ll[j] = log_sum_exp(ll) - log(n_int - 1);",
+         reject = c(weibull_spfa_study = "log_prob"),
+         covers = "shape: one per study")
+  mutate(par_relaxed, "comparator_index_second_shape",
+         "eta_agd_arm[a][m], aux_val_cmp, aux2_val_cmp);",
+         "eta_agd_arm[a][m], aux_val_cmp, aux2_val);", occurrence = 1L,
+         reject = c(gengamma_relaxed_study = "log_prob"),
+         covers = "shape: second shape (generalized gamma)")
+  for (s in c(spl, spl_relaxed)) {
+    mutate(s, "comparator_index_shape",
+           "real h0  = dot_product(b_agd[j], scoef_cmp);",
+           "real h0  = dot_product(b_agd[j], scoef_idx);", occurrence = 1L,
+           reject = stats::setNames("log_prob", if (s == spl) {
+             "mspline_spfa_study"
+           } else {
+             "pexp_relaxed_study"
+           }), covers = "shape: spline one per study")
+  }
+  # The index study's shape fixed at one where the studies share a shape.
+  mutate(par_spfa, "index_shape_ignored",
+         "real aux_val      = nonexp ? aux_raw[1, 1] : 1.0;",
+         "real aux_val      = 1.0;",
+         reject = c(weibull_spfa_none = "log_prob"),
+         covers = "shape: shared by the studies")
+  # The spline coefficients as independent innovations, not a random walk.
+  for (s in c(spl, spl_relaxed)) {
+    mutate(s, "random_walk_dropped",
+           "lscoef[, s] = cumulative_sum(col(u_lscoef, s) .* col(lscoef_weights, s))",
+           "lscoef[, s] = (col(u_lscoef, s) .* col(lscoef_weights, s))",
            reject = stats::setNames("log_prob", if (s == spl) {
              "mspline_spfa_none"
            } else {
-             "weibull_spfa_none"
-           }))
+             "pexp_relaxed_none"
+           }), covers = "shape: spline random walk")
+  }
+  # The integration average divided by one point too few.
+  for (s in c(par_spfa, spl, spl_relaxed)) {
+    mutate(s, "integration_points_minus_one",
+           "agd_ll[j] = log_sum_exp(ll) - log(n_int);",
+           "agd_ll[j] = log_sum_exp(ll) - log(n_int - 1);",
+           reject = stats::setNames("log_prob", switch(
+             s,
+             mlumr_survival_spfa = "weibull_spfa_none",
+             mlumr_survival_mspline_spfa = "mspline_spfa_none",
+             "pexp_relaxed_none"
+           )))
   }
   # Tied pseudo-individuals counted once.
-  for (s in c(par_spfa, spl)) {
+  for (s in c(par_spfa, spl, spl_relaxed)) {
     mutate(s, "multiplicities_dropped",
            "target += dot_product(to_vector(agd_count), agd_ll);",
            "target += sum(agd_ll);",
-           reject = stats::setNames("log_prob", if (s == spl) {
-             "mspline_spfa_tied"
-           } else {
-             "weibull_spfa_tied"
-           }))
+           reject = stats::setNames("log_prob", switch(
+             s,
+             mlumr_survival_spfa = "weibull_spfa_tied",
+             mlumr_survival_mspline_spfa = "mspline_spfa_tied",
+             "pexp_relaxed_tied"
+           )))
   }
-  # The comparator's delayed entry ignored.
+  # Delayed entry ignored, for the comparator and for the index patients.
   mutate(par_spfa, "comparator_entry_ignored",
          "agd_delay_time[j], agd_status[j],", "0, agd_status[j],",
-         occurrence = 1L, reject = c(weibull_spfa_mixed_entry = "log_prob"))
+         occurrence = 1L, reject = c(weibull_spfa_mixed_entry = "log_prob"),
+         covers = "delayed entry: aggregate data")
+  mutate(par_spfa, "index_entry_ignored",
+         "ipd_delay_time[i], ipd_status[i],", "0, ipd_status[i],",
+         occurrence = 1L, reject = c(weibull_spfa_mixed_entry = "log_prob"),
+         covers = "delayed entry: individual data")
   mutate(spl, "comparator_entry_ignored",
          "real dH_et = fmax(dot_product(ib_agd[j] - ib_agd_delay[j], scoef_cmp), 0);",
          "real dH_et = fmax(dot_product(ib_agd[j], scoef_cmp), 0);",
-         occurrence = 1L, reject = c(mspline_spfa_mixed_entry = "log_prob"))
-  # The lower bound of a comparator interval read from its upper bound.
+         occurrence = 1L, reject = c(mspline_spfa_mixed_entry = "log_prob"),
+         covers = "delayed entry (M-spline): aggregate data")
+  mutate(spl_relaxed, "index_entry_ignored",
+         "real dH_et = fmax(dot_product(ib_ipd[i] - ib_ipd_delay[i], scoef_idx), 0);",
+         "real dH_et = fmax(dot_product(ib_ipd[i], scoef_idx), 0);",
+         occurrence = 1L, reject = c(pexp_relaxed_mixed_entry = "log_prob"),
+         covers = "delayed entry (M-spline): individual data")
+  # The lower bound of a comparator interval read from its upper bound (an
+  # empty interval, rejected by throwing) and moved to the interval's middle.
   mutate(par_spfa, "interval_lower_from_time",
          "ll[m] = surv_ll_status(dist, agd_time[j], agd_start_time[j],",
          "ll[m] = surv_ll_status(dist, agd_time[j], agd_time[j],",
          occurrence = 1L, reject = c(weibull_spfa_mixed_entry = "log_prob"))
+  mutate(par_spfa, "interval_lower_from_middle",
+         "ll[m] = surv_ll_status(dist, agd_time[j], agd_start_time[j],",
+         "ll[m] = surv_ll_status(dist, agd_time[j], 0.5 * (agd_start_time[j] + agd_time[j]),",
+         occurrence = 1L, reject = c(weibull_spfa_mixed_entry = "log_prob"),
+         covers = "status: interval censored")
   mutate(spl, "interval_lower_from_time",
          "real dH_es = fmax(dot_product(ib_agd_start[j] - ib_agd_delay[j], scoef_cmp), 0);",
          "real dH_es = fmax(dot_product(ib_agd[j] - ib_agd_delay[j], scoef_cmp), 0);",
-         occurrence = 1L, reject = c(mspline_spfa_mixed_entry = "log_prob"))
+         occurrence = 1L, reject = c(mspline_spfa_mixed_entry = "log_prob"),
+         covers = "status (M-spline): interval censored")
   # The comparator's predictions under the index study's shape.
   mutate(par_spfa, "comparator_cells_index_shape",
          "surv_comparator_comparator[p] = mean_surv(dist, t, eta_cmp_cp, aux_val_cmp, aux2_val_cmp);",
          "surv_comparator_comparator[p] = mean_surv(dist, t, eta_cmp_cp, aux_val, aux2_val);",
-         reject = c(weibull_spfa_study = "estimands"))
+         reject = c(weibull_spfa_study = "estimands"),
+         covers = "shape: one per study")
   mutate(spl, "comparator_cells_index_shape",
          "real H0c = dot_product(pred_ibasis_cmp[p], scoef_cmp);",
          "real H0c = dot_product(pred_ibasis_cmp[p], scoef_idx);",
-         reject = c(mspline_spfa_study = "estimands"))
+         reject = c(mspline_spfa_study = "estimands"),
+         covers = "shape: spline one per study")
   # The index treatment's predictions on the comparator study's knots.
   mutate(spl, "index_cells_comparator_bases",
          "real H0i = dot_product(pred_ibasis[p], scoef_idx);",
@@ -412,31 +849,75 @@ if (do_mutations) {
   mutate(par_spfa, "aux2_prior_for_aux",
          "target += log_prior_sigma(aux_raw[1, s], prior_aux_location, prior_aux_scale,",
          "target += log_prior_sigma(aux_raw[1, s], prior_aux2_location, prior_aux2_scale,",
-         reject = c(gengamma_spfa_study = "log_prob"))
+         reject = c(gengamma_spfa_study = "log_prob"),
+         covers = "shape: second shape (generalized gamma)")
   # Relaxed: the comparator's slopes read from the index group, and given the
   # index group's prior.
-  mutate(par_relaxed, "comparator_slopes_from_index",
-         "vector[n_cov] beta_comparator = segment(allbeta, 3 + n_cov, n_cov);",
-         "vector[n_cov] beta_comparator = segment(allbeta, 3, n_cov);",
-         reject = c(lognormal_relaxed_study = "coefficients"))
-  mutate(par_relaxed, "comparator_slope_prior_from_index",
-         "target += log_prior_vector(beta_comparator, prior_beta_comparator_mean,",
-         "target += log_prior_vector(beta_comparator, prior_beta_mean,",
-         reject = c(weibull_relaxed_study = "log_prob"))
+  for (s in c(par_relaxed, spl_relaxed)) {
+    mutate(s, "comparator_slopes_from_index",
+           "vector[n_cov] beta_comparator = segment(allbeta, 3 + n_cov, n_cov);",
+           "vector[n_cov] beta_comparator = segment(allbeta, 3, n_cov);",
+           reject = stats::setNames("coefficients", if (s == spl_relaxed) {
+             "pexp_relaxed_study"
+           } else {
+             "lognormal_relaxed_study"
+           }))
+    mutate(s, "comparator_slope_prior_from_index",
+           "target += log_prior_vector(beta_comparator, prior_beta_comparator_mean,",
+           "target += log_prior_vector(beta_comparator, prior_beta_mean,",
+           reject = stats::setNames("log_prob", if (s == spl_relaxed) {
+             "pexp_relaxed_study"
+           } else {
+             "weibull_relaxed_study"
+           }))
+  }
 }
 
 # ---- outputs -----------------------------------------------------------------
 
 parity <- do.call(rbind, state$records)
+# An allowance that passed no nonfinite value is a stale entry, not a pass.
+# With --only it may name a case that did not run.
+used <- vapply(seq_len(nrow(nonfinite_allowed)), function(i) {
+  any(parity$case == nonfinite_allowed$case[i] &
+        parity$point == nonfinite_allowed$point[i] &
+        parity$quantity == nonfinite_allowed$quantity[i] &
+        parity$reason == "allowed nonfinite")
+}, logical(1))
+unused <- !used & nonfinite_allowed$case %in% names(cases)
+for (i in which(unused)) {
+  parity <- rbind(parity, data.frame(
+    case = nonfinite_allowed$case[i], side = "allowance",
+    quantity = nonfinite_allowed$quantity[i], variable = "",
+    point = nonfinite_allowed$point[i], jacobian = NA, n = 0L,
+    max_abs_err = NA, max_rel_err = NA, exact = FALSE, pass = FALSE,
+    reason = "unused allowance", stringsAsFactors = FALSE
+  ))
+}
 write.csv(parity, file.path(out, "parity.csv"), row.names = FALSE)
 failed <- parity[!parity$pass, , drop = FALSE]
 mutation_table <- NULL
 if (length(state$mutations)) mutation_table <- do.call(rbind, state$mutations)
+coverage <- NULL
 if (!is.null(mutation_table)) {
   write.csv(mutation_table, file.path(out, "mutations.csv"), row.names = FALSE)
+  serves <- strsplit(mutation_table$covers, "; ", fixed = TRUE)
+  coverage <- do.call(rbind, lapply(coverage_rows, function(r) {
+    mine <- vapply(serves, function(x) r %in% x, logical(1))
+    by_value <- mine & mutation_table$rejected_by_value
+    example <- ""
+    if (any(by_value)) {
+      example <- paste(mutation_table$mutation[by_value][1L], "on",
+                       mutation_table$case[by_value][1L])
+    }
+    data.frame(row = r, mutations = sum(mine), rejected_by_value = sum(by_value),
+               example = example, stringsAsFactors = FALSE)
+  }))
+  write.csv(coverage, file.path(out, "coverage.csv"), row.names = FALSE)
 }
 writeLines(c(paste("Frozen baseline pin:", pin),
              paste("CmdStan:", cmdstanr::cmdstan_version()),
+             paste("flexsurv:", utils::packageVersion("flexsurv")),
              capture.output(utils::sessionInfo())),
            file.path(out, "sessionInfo.txt"))
 
@@ -446,35 +927,50 @@ largest <- function(rows, column) {
 n_points <- sum(vapply(cases, function(x) length(x$points), 1L))
 exact_rows <- parity$side == "candidate" &
   parity$quantity %in% c("log_prob", "gradient")
+fd_rows <- parity$side == "finite_difference"
 summary_lines <- c(
   sprintf("%d cases, %d points, %d comparisons, %d failures",
           length(cases), n_points, nrow(parity), nrow(failed)),
   sprintf(paste("frozen and inst/stan programs: %d of %d log density and",
-                "gradient comparisons exactly equal, %d of them identically",
-                "nonfinite"),
-          sum(parity$exact[exact_rows]), sum(exact_rows),
-          sum(parity$reason[exact_rows] == "identical nonfinite")),
+                "gradient comparisons exactly equal"),
+          sum(parity$exact[exact_rows]), sum(exact_rows)),
+  sprintf("nonfinite values passed by name: %d comparisons",
+          sum(parity$reason == "allowed nonfinite")),
+  sprintf(paste("finite differences: %d points (%d with a log density above",
+                "%g left out), %d coordinates where the four and six step",
+                "extrapolations differ by more than the tolerance"),
+          sum(fd_rows), n_points - sum(fd_rows), fd_bound, state$unsettled),
+  paste("finite differences, largest error as a share of the largest",
+        "component:", paste(sprintf("%s %.2g", names(state$fd_share),
+                                    state$fd_share), collapse = ", ")),
+  sprintf("flexsurv: %d values compared, %d skipped as not representable",
+          state$flexsurv_compared, state$flexsurv_skipped),
   "largest differences (relative to max(1, |x|, |y|)):"
 )
-for (side in c("reference", "candidate")) {
-  for (q in c("log_prob", "gradient", "coefficients", "estimands",
-              "pointwise_log_lik")) {
+for (side in c("reference", "candidate", "finite_difference", "flexsurv")) {
+  for (q in unique(parity$quantity[parity$side == side])) {
     rows <- parity$side == side & parity$quantity == q
-    if (any(rows)) {
-      line <- sprintf("  %-9s %-17s %6d comparisons, %.3g absolute, %.3g relative",
-                      side, q, sum(rows), largest(rows, "max_abs_err"),
-                      largest(rows, "max_rel_err"))
-      summary_lines <- c(summary_lines, line)
-    }
+    line <- sprintf("  %-17s %-17s %6d comparisons, %.3g absolute, %.3g relative",
+                    side, q, sum(rows), largest(rows, "max_abs_err"),
+                    largest(rows, "max_rel_err"))
+    summary_lines <- c(summary_lines, line)
   }
 }
 rejected <- TRUE
+covered <- TRUE
 if (!is.null(mutation_table)) {
   rejected <- mutation_table$rejected_by_reference &
     mutation_table$rejected_by_candidate
-  line <- sprintf("%d of %d mutation controls rejected by both comparisons (%d threw)",
-                  sum(rejected), length(rejected), sum(mutation_table$threw))
-  summary_lines <- c(summary_lines, line)
+  line <- sprintf(paste("%d of %d mutation controls rejected by both",
+                        "comparisons (%d threw, %d by value)"),
+                  sum(rejected), length(rejected), sum(mutation_table$threw),
+                  sum(mutation_table$rejected_by_value))
+  # With --only a row may lack its cases; the full run must fill every row.
+  covered <- coverage$rejected_by_value > 0 |
+    (!is.null(only) & coverage$mutations == 0)
+  summary_lines <- c(summary_lines, line,
+                     sprintf("%d of %d coverage rows hold a mutation rejected by value",
+                             sum(coverage$rejected_by_value > 0), nrow(coverage)))
 } else if (do_mutations) {
   summary_lines <- c(summary_lines,
                      "no mutation control applies to the selected cases")
@@ -482,7 +978,8 @@ if (!is.null(mutation_table)) {
 seconds <- as.numeric(difftime(Sys.time(), started, units = "secs"))
 summary_lines <- c(summary_lines, sprintf("%.0f s", seconds))
 cat("\n", paste(summary_lines, collapse = "\n"), "\n", sep = "")
-if (nrow(failed) || !all(rejected)) {
+if (!is.null(coverage)) print(coverage, row.names = FALSE)
+if (nrow(failed) || !all(rejected) || !all(covered)) {
   print(utils::head(failed, 20L))
   if (!is.null(mutation_table)) print(mutation_table)
   stop("Survival consolidation gate failed.")

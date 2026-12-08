@@ -97,44 +97,73 @@ new ones are compared with what the package fitted before.
   entry. Its flexible kernel is the cumulative hazard and hazard on the bases
   R sends. Intercepts, slopes and their priors come from
   `layout-reference.R`, so the reference never reads the design.
-* `build-consolidation-cases.R` builds 88 two-treatment fixtures from the
+* `build-consolidation-cases.R` builds 93 two-treatment fixtures from the
   data the public route sends to the sampler, captured with the sampler
   replaced by a capture. Six are then given three comparator arms by
   `make_multi_arm()` and four have their times scaled, so those ten are data
   no public call made. There are 44 core cases (eleven
-  distributions, both models, a shape per study and one shared), 36 path
-  cases over the Weibull, lognormal, gamma, generalized gamma, M-spline and
-  piecewise exponential baselines (tied comparator times collapsed and kept,
+  distributions, both models, a shape per study and one shared), 41 path
+  cases (over the Weibull, lognormal, gamma, generalized gamma, M-spline and
+  piecewise exponential baselines: tied comparator times collapsed and kept,
   QR with and without centering, all four censoring statuses with delayed
   entry, one and three covariates, three comparator arms of unequal size
-  assembled with `make_multi_arm()`), and 8 extremes (gamma and generalized
-  gamma shapes either side of 500, a lognormal far tail, a Gompertz with
-  long follow up). Each case carries its evaluation points: the origin,
-  three draws from N(0, 1), two from N(0, 4), and every shape coordinate at
-  plus and minus 4. A point at which the model is not finite is halved until
-  it is, and the case records the factor.
+  assembled with `make_multi_arm()`; and all four statuses with delayed entry
+  for the exponential, Gompertz, exponential AFT, Weibull AFT and
+  log-logistic distributions), and 8 extremes (gamma and generalized gamma
+  shapes either side of 500, a lognormal far tail, a Gompertz with long
+  follow up). Each case carries its evaluation points: the origin, three
+  draws from N(0, 1), two from N(0, 4), and every shape coordinate at plus
+  and minus 4. Outside the extremes, a point at which the model is not finite
+  or its log density exceeds 1e6 in size is halved until it is not, and the
+  case records the factor.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
   parameter, transformed parameter and generated quantity the program
-  reports, each with a reference value), and the frozen program against the
-  program in `inst/stan` that fits the same model (the log density and its
-  gradient with and without the Jacobian, and every output by name). It
-  counts the log density and gradient comparisons that are exactly equal.
-  Gradients are not compared with the reference: the shipped lognormal,
-  gamma and generalized gamma gradients carry known errors. `--mutations`
-  compiles deliberately wrong copies of the frozen programs and requires
-  each to be rejected by both comparisons: the comparator arm or its
-  predictions under the index study's shape, the integration average over
-  one point too few, tie multiplicities dropped, the comparator's delayed
-  entry ignored, an interval's lower bound read from its upper bound, the
-  index treatment's predictions on the comparator's knots, the closed-form
-  effect kept under different shapes, an effect with its treatments
-  swapped, the comparator population read from the first arm only, the
-  first shape given the second shape's prior, and under the relaxed model
-  the comparator slopes and their prior read from the index group. Until the
-  two new programs exist, the `inst/stan` side is the four programs the
-  baseline froze, so the program comparison must be exact.
+  reports, each with a reference value, the per-row log likelihoods among
+  them), and the frozen program against the program in `inst/stan` that fits
+  the same model (the log density and its gradient with and without the
+  Jacobian, and every output by name). It counts the log density and
+  gradient comparisons that are exactly equal. Two further comparisons judge
+  the reference itself and the gradient:
+  * the frozen program's gradient against Richardson extrapolated central
+    differences of the reference log density (step `1e-4 * max(1, |u_j|)`
+    halved five times), within `1e-7 + 1e-6 * max(|g|, |d|)` plus twice the
+    gap between the four and six step extrapolations plus the rounding of
+    the log density over the smallest step (`64 * eps * |f| / h`), at every
+    point whose log density is at most 1e6 in size. The lognormal is allowed a further
+    `5e-5` of its largest component for the known error of Stan's
+    `std_normal_lcdf()` derivative;
+  * for the parametric distributions, the reference's log density, log
+    survival, log CDF and log hazard at every row and integration point, and
+    each row's log likelihood under its censoring status and entry, against
+    the same quantities built from flexsurv's `d` and `p` functions. Values
+    flexsurv cannot represent are skipped and counted.
+
+  A nonfinite value passes only where `nonfinite_allowed` in the script
+  names its case, point and quantity (the generalized gamma gradient at a
+  second shape of 520, where the shipped programs reach Stan's `gamma_q()`),
+  and an entry no comparison uses fails the run. `--mutations` compiles
+  deliberately wrong copies of the frozen programs and of their survival
+  includes and requires each to be rejected by both program comparisons:
+  each distribution's log survival, each censoring status of the parametric
+  and the flexible row likelihoods, delayed entry of the index patients and
+  of the comparator, the comparator arm or its predictions under the index
+  study's shape or second shape, the index shape dropped where the studies
+  share one, the spline coefficients without their random walk, the
+  integration average over one point too few, tie multiplicities dropped, an
+  interval's lower bound read from its upper bound or moved to its middle,
+  the index treatment's predictions on the comparator's knots, the
+  closed-form effect kept under different shapes, an effect with its
+  treatments swapped, the comparator population read from the first arm
+  only, the first shape given the second shape's prior, and under both
+  relaxed programs the comparator slopes and their prior read from the index
+  group. Every row of the coverage table (each kernel, each status, delayed
+  entry, the shape structures, each program) must hold a mutation rejected
+  by a wrong finite value, not only by a throw; the table is written to
+  `coverage.csv`. Until the two new programs exist, the `inst/stan` side is
+  the four programs the baseline froze, so the program comparison must be
+  exact.
 * `survival-rstan-check.R` loads the source tree and repeats the log density
   comparison with the package's rstan builds of the four programs, then
   samples a parametric and a flexible fixture briefly and compares their
