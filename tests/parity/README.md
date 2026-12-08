@@ -161,7 +161,8 @@ program per family and model.
   given its prior once per group, every group given the prior of all its
   slopes, one prior for every group that takes only the slopes it is first
   to use, consecutive slopes read from the first group's start and the
-  others from the first group's positions, and for hierarchical intercepts: no
+  others from the first group's positions, slopes that are not consecutive
+  read as if they were, and for hierarchical intercepts: no
   treatment effect in their mean, deviations not scaled by the between-study
   SD, the treatment of an intercept read as its slope group (in the
   transformed parameters and in the model block), no prior on the
@@ -169,8 +170,11 @@ program per family and model.
   on the treatment differences, the fixed intercept prior in place of the
   hierarchical ones, slopes not mapped back from the QR scale, and estimands
   standardized with the treatment mean. Mutations of an include are compiled
-  with an edited copy of `inst/stan/include`. A data control swaps two
-  design columns of a fixture, which the comparison must also reject.
+  with an edited copy of `inst/stan/include`. A mutant that throws on a
+  case counts as rejected there (the program would refuse the fit), and
+  `mutations.csv` marks it in `threw`; one that fails to compile stops the
+  gate. A data control swaps two design columns of a fixture, which the
+  comparison must also reject.
 
 * `layout-rstan-check.R` loads the source tree and repeats the log density
   and gradient comparison against the R density on every fixture with the

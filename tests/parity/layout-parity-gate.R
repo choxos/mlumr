@@ -352,7 +352,7 @@ record_control <- function(family, name, reject, run) {
     mutations[[length(mutations) + 1L]] <<- data.frame(
       family = family, mutation = name, case = case_id,
       must_fail = reject[[id]], rejected = !ok[[reject[[id]]]],
-      stringsAsFactors = FALSE)
+      threw = isTRUE(attr(ok, "threw")), stringsAsFactors = FALSE)
   }
 }
 mutate <- function(family, name, pattern, replacement, reject,
@@ -363,7 +363,14 @@ mutate <- function(family, name, pattern, replacement, reject,
       mod <<- mutant(families[[family]], name, pattern, replacement,
                      occurrence, include)
     }
-    compare(case, mod)
+    # A mutant that throws on a case is rejected there: the program it stands
+    # for would refuse the fit. A mutant that fails to compile still stops
+    # the gate.
+    tryCatch(compare(case, mod), error = function(e) {
+      message("  ", name, " threw on ", case$id, ": ", conditionMessage(e))
+      structure(c(log_prob = FALSE, gradient = FALSE, coefficients = FALSE,
+                  estimands = FALSE, pointwise_log_lik = FALSE), threw = TRUE)
+    })
   })
 }
 # A data control: the case with one change to its data, which the current
@@ -437,6 +444,12 @@ if (do_mutations) {
            "beta[s] = allbeta[coef_of_slope[s]];",
            "beta[s] = allbeta[coef_of_slope[1]];",
            include = "layout_functions.stan",
+           reject = all_fail("estimands", paste0("net_partial_relax_", l)))
+    # Slopes that are not consecutive read as if they were; here that reads
+    # past the coefficient vector, and the mutant throws.
+    mutate(f, "slope_start_always",
+           "          slope_start[s] = 0;", "          slope_start[s] += 0;",
+           include = "layout_transformed_data.stan",
            reject = all_fail("estimands", paste0("net_partial_relax_", l)))
     # Every group reads the first group's slope parameters.
     mutate(f, "slope_map_first_group",
