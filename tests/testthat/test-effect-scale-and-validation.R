@@ -247,7 +247,8 @@ test_that("an ignored prior_aux2 is not validated", {
     warning = function(w) {
       if (grepl("prior_aux2", conditionMessage(w), fixed = TRUE)) warned <<- TRUE
       invokeRestart("muffleWarning")
-    })
+    }
+  )
   # The value really was in the ignored position ...
   expect_true(warned)
   # ... and its contents did not decide whether the fit ran.
@@ -351,7 +352,8 @@ test_that("the raw-draw layout carries the requested-time mapping", {
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = FALSE,
     probs = c(0.025, 0.5, 0.975),
-    times_out = c(2, 2), requested_times = c(2.1, 2.2))
+    times_out = c(2, 2), requested_times = c(2.1, 2.2)
+  )
 
   time_cols <- setdiff(names(out), "population")
   expect_length(time_cols, 2L)
@@ -366,7 +368,8 @@ test_that("the raw layout carries no mapping when times were not requested", {
   cells <- data.frame(population = "Index", stringsAsFactors = FALSE)
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = FALSE,
-    probs = c(0.025, 0.5, 0.975), times_out = c(1, 2))
+    probs = c(0.025, 0.5, 0.975), times_out = c(1, 2)
+  )
   expect_null(attr(out, "requested_time"))
 })
 
@@ -383,7 +386,8 @@ test_that("the origin row does not claim a requested time", {
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = TRUE,
     probs = c(0.025, 0.5, 0.975),
-    times_out = c(2, 5), origin = 1, requested_times = c(2.1, 5))
+    times_out = c(2, 5), origin = 1, requested_times = c(2.1, 5)
+  )
 
   expect_equal(out$time, c(0, 2, 5))
   expect_true(is.na(out$requested_time[1]))
