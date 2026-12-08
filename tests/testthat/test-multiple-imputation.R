@@ -799,3 +799,59 @@ test_that("the share of medians not reached comes from the mixed draws", {
   # Imputation 1 never reaches the median and imputation 2 always does.
   expect_identical(median(fit, NULL)$out$p_not_reached, rep(0.5, 4))
 })
+
+test_that("an estimate without standard errors is still pooled", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  pooled <- stc(dat, n_boot = 0)
+  q <- vapply(pooled$imputations, `[[`, numeric(1), "estimate")
+  log_chr <- vapply(pooled$imputations, `[[`, numeric(1), "log_chr")
+  expect_false(anyNA(c(q, log_chr)))
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$rmst_diff, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$log_chr, mean(log_chr), tolerance = 1e-12)
+  expect_equal(pooled$chr, exp(mean(log_chr)), tolerance = 1e-12)
+  for (nm in c("se", "ci_lower", "ci_upper", "log_chr_se", "log_chr_lower",
+               "log_chr_upper")) {
+    expect_identical(pooled[[nm]], NA_real_, info = nm)
+  }
+  tab <- pooled$mi$pooled
+  expect_equal(tab$estimate, c(mean(q), mean(log_chr)), tolerance = 1e-12)
+  expect_equal(tab$between, c(stats::var(q), stats::var(log_chr)),
+               tolerance = 1e-12)
+  expect_true(all(is.na(as.matrix(tab[c("within", "total", "df", "lambda",
+                                        "lower", "upper")]))))
+  printed <- utils::capture.output(print(pooled))
+  expect_true(any(grepl(sprintf("RMST Difference: %.4f", mean(q)), printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl("Point estimate only for estimate, log_chr: no",
+                        printed, fixed = TRUE)))
+})
+
+test_that("one imputation without a standard error leaves only the estimate", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  results <- stc(dat, n_boot = 20)$imputations
+  # Imputation 2 as if one of its 20 resamples had succeeded.
+  results[[2]][c("se", "ci_lower", "ci_upper")] <- list(NA_real_)
+  results[[2]]$n_boot_ok <- 1L
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  pooled$data <- dat
+  q <- vapply(results, `[[`, numeric(1), "estimate")
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_identical(c(pooled$se, pooled$ci_lower, pooled$ci_upper),
+                   rep(NA_real_, 3))
+  # The cumulative hazard ratio has both standard errors and is pooled.
+  expect_false(is.na(pooled$log_chr_se))
+  printed <- utils::capture.output(summary(pooled))
+  expect_true(any(grepl(sprintf("RMST Difference: %.4f", mean(q)), printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl("Point estimate only for estimate: no standard error in imputation 2",
+                        printed, fixed = TRUE)))
+
+  # A missing estimate in one imputation leaves nothing to pool.
+  results[[2]][c("estimate", "rmst_diff")] <- list(NA_real_)
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  expect_identical(pooled$estimate, NA_real_)
+  expect_identical(pooled$rmst_diff, NA_real_)
+  expect_false(is.na(pooled$log_chr))
+})

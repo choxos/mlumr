@@ -807,18 +807,23 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' (1999) degrees of freedom reduce to Rubin's (1987),
 #' `(m - 1) * (1 + 1 / r)^2` with `r = (1 + 1 / m) * B / W`; infinite when
 #' `B = 0`, which gives the normal interval.
+#' A missing estimate leaves nothing to pool. A missing standard error, as
+#' with the bootstrap off, leaves the estimate and its spread between
+#' imputations, and only the variance, interval and degrees of freedom are
+#' `NA`.
 #' @param q,u The `m` estimates and their squared standard errors.
 #' @noRd
 .rubin_rules <- function(q, u, conf_level) {
   m <- length(q)
-  if (anyNA(q) || anyNA(u)) {
-    return(data.frame(estimate = NA_real_, within = NA_real_,
-                      between = NA_real_, total = NA_real_, df = NA_real_,
-                      lambda = NA_real_, lower = NA_real_, upper = NA_real_))
-  }
   qbar <- mean(q)
-  w <- mean(u)
   b <- stats::var(q)
+  if (anyNA(q) || anyNA(u)) {
+    if (anyNA(q)) qbar <- b <- NA_real_
+    return(data.frame(estimate = qbar, within = NA_real_, between = b,
+                      total = NA_real_, df = NA_real_, lambda = NA_real_,
+                      lower = NA_real_, upper = NA_real_))
+  }
+  w <- mean(u)
   total <- w + (1 + 1 / m) * b
   df <- if (b == 0) Inf else (m - 1) * (1 + w / ((1 + 1 / m) * b))^2
   half <- stats::qt(1 - (1 - conf_level) / 2, df) * sqrt(total)

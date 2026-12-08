@@ -358,6 +358,26 @@ summary.mlumr_fit <- function(object, ...) {
     cat("Not pooled (differ between imputations):",
         paste(x$mi$unpooled, collapse = ", "), "\n")
   }
+  # An estimate pooled without its uncertainty says which imputations lack
+  # a standard error.
+  tab <- x$mi$pooled
+  bare <- tab$quantity[!is.na(tab$estimate) & is.na(tab$total)]
+  if (length(bare) && length(x$imputations)) {
+    lacking <- vapply(bare, function(q) {
+      se <- if (q == "estimate") "se" else paste0(q, "_se")
+      ks <- which(vapply(x$imputations, function(r) is.na(r[[se]]),
+                         logical(1)))
+      sprintf("imputation%s %s", if (length(ks) > 1L) "s" else "",
+              paste(ks, collapse = ", "))
+    }, character(1))
+    for (where in unique(lacking)) {
+      cat(sprintf(paste0("Point estimate only for %s: no standard error in ",
+                         "%s, and Rubin's rules need one from every ",
+                         "imputation, so the standard error and interval ",
+                         "are NA.\n"),
+                  paste(bare[lacking == where], collapse = ", "), where))
+    }
+  }
   cat("\n")
   invisible(TRUE)
 }
@@ -542,6 +562,11 @@ print.mlumr_stc <- function(x, ...) {
       if (req == 0L) {
         cat(sprintf(paste0("\nRMST Difference: %.4f (point estimate only; ",
                            "bootstrap disabled, n_boot = 0)\n"), x$estimate))
+      } else if (!is.null(x$mi)) {
+        # Pooled counts can be averages; the note above names the imputations.
+        cat(sprintf(paste0("\nRMST Difference: %.4f (point estimate only; too ",
+                           "few bootstrap resamples succeeded in some ",
+                           "imputations)\n"), x$estimate))
       } else if (okn == 0L) {
         cat(sprintf(paste0("\nRMST Difference: %.4f (point estimate only; all ",
                            "%d bootstrap resample(s) failed)\n"),
