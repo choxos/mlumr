@@ -1,12 +1,32 @@
 # Recovery fits on data with more than two treatments or studies: binomial
 # logit, normal identity and Poisson log, each under study, treatment and
 # hierarchical intercepts, with data simulated (seed 2026) from the model each
-# mode fits (helper-several-treatments.R). The 95% intervals of the treatment
-# effects each mode identifies and of the slopes must cover the truth, and
-# every parameter must have Rhat below 1.01. Four chains of 1000 draws after
+# mode fits (helper-several-treatments.R). Four chains of 1000 draws after
 # 1000 of warmup, the defaults of mlumr().
+#
+# Every Rhat must be below 1.01, and the intervals of the treatment effects
+# each mode identifies and of the slopes must cover the truth. The intervals
+# are family-wise: the file checks m intervals, and m intervals at 95% each
+# would together miss at least once for most correct fits (1 - 0.95^45 is
+# about 0.90). Each interval is therefore at level 1 - 0.05 / m (Bonferroni),
+# so that a correct model passes the whole file with probability at least
+# 0.95.
 
 .recovery_links <- c(binomial = "logit", normal = "identity", poisson = "log")
+.recovery_modes <- c("study", "treatment", "hierarchical")
+
+# The number of intervals the file checks: the effects each mode identifies
+# and the slopes, over every fit.
+.recovery_n_intervals <- function() {
+  n <- 0L
+  for (family in names(.recovery_links)) {
+    for (intercepts in .recovery_modes) {
+      truth <- .sim_several(family, intercepts)$truth
+      n <- n + length(truth$effects) + length(truth$slopes)
+    }
+  }
+  n
+}
 
 .recovery_fit <- function(family, intercepts) {
   sim <- .sim_several(family, intercepts)
@@ -26,9 +46,9 @@
   list(fit = fit, sim = sim, warnings = warnings)
 }
 
-# One row per checked quantity: the truth, the posterior mean, SD and 95%
-# interval, and whether it covers the truth.
-.recovery_table <- function(fit, sim) {
+# One row per checked quantity: the truth, the posterior mean and SD, the
+# central interval at `level`, and whether it covers the truth.
+.recovery_table <- function(fit, sim, level) {
   draws <- as.data.frame(fit$draws)
   mu <- fit$layout$mu
   intercepts <- fit$layout$intercepts
@@ -52,13 +72,14 @@
   names(slopes) <- sprintf("beta[1,%d]", seq_along(sim$truth$slopes))
   quantity <- c(eff, slopes)
   truth <- c(unname(effects), unname(sim$truth$slopes))
+  tail <- (1 - level) / 2
   out <- data.frame(
     quantity = names(quantity),
     truth = truth,
     mean = vapply(quantity, mean, numeric(1)),
     sd = vapply(quantity, stats::sd, numeric(1)),
-    lower = vapply(quantity, stats::quantile, numeric(1), probs = 0.025),
-    upper = vapply(quantity, stats::quantile, numeric(1), probs = 0.975),
+    lower = vapply(quantity, stats::quantile, numeric(1), probs = tail),
+    upper = vapply(quantity, stats::quantile, numeric(1), probs = 1 - tail),
     row.names = NULL, stringsAsFactors = FALSE
   )
   out$covered <- out$lower <= out$truth & out$truth <= out$upper
@@ -67,7 +88,7 @@
 }
 
 for (family in names(.recovery_links)) {
-  for (intercepts in c("study", "treatment", "hierarchical")) {
+  for (intercepts in .recovery_modes) {
     local({
       family <- family
       intercepts <- intercepts
@@ -76,17 +97,18 @@ for (family in names(.recovery_links)) {
       test_that(what, {
         skip_on_cran()
         skip_if_not_installed("rstan")
+        level <- 1 - 0.05 / .recovery_n_intervals()
         res <- .recovery_fit(family, intercepts)
         # Hierarchical intercepts warn once about few studies per treatment;
         # the sampler's own warnings are judged through Rhat below.
         few <- grepl("fewer than three studies of a treatment", res$warnings)
         expect_identical(sum(few), as.integer(intercepts == "hierarchical"))
-        tab <- .recovery_table(res$fit, res$sim)
+        tab <- .recovery_table(res$fit, res$sim, level)
         for (i in seq_len(nrow(tab))) {
           expect_true(tab$covered[[i]], label = sprintf(
-            "%s %s: %s, truth %.3f, interval [%.3f, %.3f]", family,
-            intercepts, tab$quantity[[i]], tab$truth[[i]], tab$lower[[i]],
-            tab$upper[[i]]
+            "%s %s: %s, truth %.3f, %.4f interval [%.3f, %.3f]", family,
+            intercepts, tab$quantity[[i]], tab$truth[[i]], level,
+            tab$lower[[i]], tab$upper[[i]]
           ))
         }
         rhat <- res$fit$summary$Rhat
