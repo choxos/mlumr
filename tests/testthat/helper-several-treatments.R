@@ -5,6 +5,11 @@
 #   B  S3 patient-level 150, S4 aggregate 200
 #   C  S5 aggregate 200,     S6 aggregate 200
 #
+# `per_trt = 3` adds an aggregate study of 200 to each treatment (S7 for A, S8
+# for B, S9 for C), for hierarchical intercepts, whose between-study SD needs
+# replication. S1 to S6 keep their sizes and their study intercept draws;
+# their patients and rows are drawn afresh.
+#
 # Two continuous covariates; their means move between studies. The intercepts
 # are set at x = 0, so the fits use `center = FALSE`:
 #   "study"         one intercept per study;
@@ -18,9 +23,10 @@
 .sim_several <- function(family = c("binomial", "normal", "poisson",
                                     "negbinomial"),
                          intercepts = c("study", "treatment", "hierarchical"),
-                         seed = 2026, n_int = 64L) {
+                         seed = 2026, n_int = 64L, per_trt = 2L) {
   family <- match.arg(family)
   intercepts <- match.arg(intercepts)
+  stopifnot(per_trt %in% 2:3, per_trt == 2L || intercepts != "study")
   withr::local_seed(seed)
   studies <- data.frame(
     study = paste0("S", 1:6), trt = rep(c("A", "B", "C"), each = 2L),
@@ -28,6 +34,12 @@
     n = c(150L, 200L, 150L, 200L, 200L, 200L),
     shift = c(0, 0.4, -0.3, 0.2, 0.5, -0.4), stringsAsFactors = FALSE
   )
+  if (per_trt == 3L) {
+    studies <- rbind(studies, data.frame(
+      study = paste0("S", 7:9), trt = c("A", "B", "C"), ipd = FALSE,
+      n = 200L, shift = c(0.1, -0.2, 0.3), stringsAsFactors = FALSE
+    ))
+  }
   trt_mu <- c(A = -0.3, B = 0.4, C = 0.1)
   d_trt <- c(B = 0.7, C = 0.4)
   mu_study <- switch(
@@ -35,7 +47,8 @@
     study = c(S1 = -0.4, S2 = 0.1, S3 = 0.3, S4 = 0.6, S5 = -0.2, S6 = 0.2),
     treatment = stats::setNames(trt_mu[studies$trt], studies$study),
     hierarchical = stats::setNames(
-      -0.3 + c(A = 0, d_trt)[studies$trt] + 0.25 * stats::rnorm(6L),
+      -0.3 + c(A = 0, d_trt)[studies$trt] +
+        0.25 * stats::rnorm(nrow(studies)),
       studies$study
     )
   )
