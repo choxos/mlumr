@@ -132,7 +132,7 @@
 #' @section Multiple imputation:
 #' With multiply imputed data (see [imputations()]) each imputation gets its
 #' own STC, with its own outcome model and integration points and the same
-#' arguments (the bootstrap `seed` included), and the results are pooled by
+#' arguments, and the results are pooled by
 #' Rubin's rules as [naive()] describes: every estimate with a standard error
 #' is the mean over imputations with the total variance
 #' `W + (1 + 1/m) B` and a t interval on Rubin's (1987) degrees of freedom,
@@ -143,6 +143,8 @@
 #' averaged and named in `$mi$averaged`; anything else that differs (the
 #' outcome model `glm_fit`) is `NULL` and named in `$mi$unpooled`.
 #' `$mi$pooled` has the pooling table and `$imputations` the `m` results.
+#' For survival every imputation's bootstrap uses the same `seed`; when `seed`
+#' is `NULL`, one is drawn from the session's random number stream.
 #'
 #' @return An object of class `mlumr_stc`. Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is

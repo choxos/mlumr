@@ -10,7 +10,9 @@
   between imputations is `NA`; a number without a standard error, such as a
   dispersion, is averaged. `$mi$pooled` holds the pooling table (`within`,
   `between`, `total`, `df`, `lambda`) and `$imputations` the results of the
-  imputations. `naive()` reads no covariates, so its imputations agree.
+  imputations. A survival `stc()` bootstraps every imputation with one seed,
+  drawn from the session's stream when `seed` is `NULL`. `naive()` reads no
+  covariates, so its imputations agree.
 
 * New: multiply imputed patient-level covariates. `imputations()` collects
   the completed data sets (data frames, a list of them, or a `mids` object

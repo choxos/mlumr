@@ -91,7 +91,9 @@
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are
 #'   taken with `mice::complete(x, "all")`.
-#' @param x,object An `mlumr_mi_fit` from [mlumr()].
+#' @param x,object An `mlumr_mi_fit` from [mlumr()]; for `summary()`, also
+#'   multiply imputed data from [combine_data()], whose treatment, study and
+#'   arm tables are those of any one imputation.
 #' @param probs Quantiles for the summaries (default `c(0.025, 0.5, 0.975)`).
 #' @param digits Number of significant digits, as in [prior_summary()].
 #' @inheritParams predict.mlumr_fit
@@ -272,6 +274,14 @@ print.mlumr_mi_ipd <- function(x, ...) {
   })
   data$has_integration <- TRUE
   data
+}
+
+
+#' @rdname imputations
+#' @export
+summary.mlumr_mi_data <- function(object, ...) {
+  # The treatments, studies and arms are the same in every imputation.
+  summary(object$imputations[[1L]], ...)
 }
 
 
@@ -524,18 +534,25 @@ print.mlumr_mi_data <- function(x, ...) {
   # recomputed from the mixed draws.
   out <- suppressMessages(suppressWarnings(run(object$fits[[1L]], TRUE)))
   cols <- c("mean", "sd", .quantile_names(probs))
-  # Draws at covariate profiles are stacked by profile, and summarized one
-  # row per profile and column.
-  if ("profile" %in% names(first)) {
-    profiles <- unique(first$profile)
-    vars <- setdiff(names(first), "profile")
-    mix <- do.call(rbind, lapply(profiles, function(p) {
+  # Draws stacked by group (a covariate profile; a treatment and population
+  # of survival curves) are summarized one row per group and column.
+  keys <- names(first)[vapply(first, function(v) !is.numeric(v), logical(1))]
+  keys <- union(intersect("profile", names(first)), keys)
+  if (length(keys)) {
+    groups <- unique(first[keys])
+    vars <- setdiff(names(first), keys)
+    in_group <- function(d, g) {
+      Reduce(`&`, lapply(keys, function(k) d[[k]] == groups[[k]][g]))
+    }
+    mix <- do.call(rbind, lapply(seq_len(nrow(groups)), function(g) {
       .mi_mix_draws(lapply(draws, function(d) {
-        d[d$profile == p, vars, drop = FALSE]
+        d[in_group(d, g), vars, drop = FALSE]
       }), probs)
     }))
-    keyed <- identical(as.numeric(out$profile),
-                       as.numeric(rep(profiles, each = length(vars))))
+    keyed <- all(keys %in% names(out)) && all(vapply(keys, function(k) {
+      identical(as.character(out[[k]]),
+                as.character(rep(groups[[k]], each = length(vars))))
+    }, logical(1)))
   } else {
     mix <- .mi_mix_draws(draws, probs)
     keyed <- !"variable" %in% names(out) ||
@@ -736,6 +753,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   data <- args$data
   conf_level <- args$conf_level %||% 0.95
   .z_from_conf_level(conf_level)
+  if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {
+    # One bootstrap seed for every imputation, drawn from the session's
+    # stream so that set.seed() still makes the result reproducible.
+    args$seed <- sample.int(.Machine$integer.max, 1L)
+  }
   results <- .mi_lapply(seq_len(data$m), function(k) {
     args$data <- data$imputations[[k]]
     do.call(fun, args)
@@ -780,7 +802,8 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' with `x_se`) is pooled; its interval is replaced by the pooled one where
 #' it is the Wald interval `x -/+ z se` in every imputation. A field that is
 #' the same in every imputation is kept; a number equal to a pooled estimate
-#' in every imputation takes the pooled value; an interval limit that
+#' in every imputation takes the pooled value; `x` next to a pooled `log_x`
+#' is its exponential; an interval limit that
 #' differs is `NA`; another number that differs is averaged and named in
 #' `mi$averaged`; anything else that differs is set to `NULL`. Limits and
 #' other values not pooled are named in `mi$unpooled`.
@@ -835,6 +858,9 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     }, names(pooled))
     if (length(alias)) {
       out[[nm]] <- out[[alias[[1L]]]]
+    } else if (paste0("log_", nm) %in% names(pooled)) {
+      # A ratio reported next to its pooled logarithm.
+      out[[nm]] <- exp(out[[paste0("log_", nm)]])
     } else if (grepl("_(lower|upper)$", nm)) {
       # An interval limit that is not a Wald limit: averaging limits is not
       # an interval for the pooled estimate.

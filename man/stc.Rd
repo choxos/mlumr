@@ -190,7 +190,7 @@ estimates comparator-specific covariate effects for any other target.
 
 With multiply imputed data (see \code{\link[=imputations]{imputations()}}) each imputation gets its
 own STC, with its own outcome model and integration points and the same
-arguments (the bootstrap \code{seed} included), and the results are pooled by
+arguments, and the results are pooled by
 Rubin's rules as \code{\link[=naive]{naive()}} describes: every estimate with a standard error
 is the mean over imputations with the total variance
 \verb{W + (1 + 1/m) B} and a t interval on Rubin's (1987) degrees of freedom,
@@ -201,6 +201,8 @@ between imputations and has no standard error (a dispersion \code{phi}) is
 averaged and named in \verb{$mi$averaged}; anything else that differs (the
 outcome model \code{glm_fit}) is \code{NULL} and named in \verb{$mi$unpooled}.
 \verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
+For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
+is \code{NULL}, one is drawn from the session's random number stream.
 }
 
 \examples{

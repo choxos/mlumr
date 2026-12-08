@@ -2,6 +2,7 @@
 % Please edit documentation in R/imputation.R
 \name{imputations}
 \alias{imputations}
+\alias{summary.mlumr_mi_data}
 \alias{print.mlumr_mi_fit}
 \alias{summary.mlumr_mi_fit}
 \alias{predict.mlumr_mi_fit}
@@ -9,6 +10,8 @@
 \title{Multiply imputed patient-level data}
 \usage{
 imputations(...)
+
+\method{summary}{mlumr_mi_data}(object, ...)
 
 \method{print}{mlumr_mi_fit}(x, ...)
 
@@ -32,7 +35,9 @@ imputations(...)
 or one \code{mids} object from the mice package, whose completed data sets are
 taken with \code{mice::complete(x, "all")}.}
 
-\item{x, object}{An \code{mlumr_mi_fit} from \code{\link[=mlumr]{mlumr()}}.}
+\item{x, object}{An \code{mlumr_mi_fit} from \code{\link[=mlumr]{mlumr()}}; for \code{summary()}, also
+multiply imputed data from \code{\link[=combine_data]{combine_data()}}, whose treatment, study and
+arm tables are those of any one imputation.}
 
 \item{probs}{Quantiles for the summaries (default \code{c(0.025, 0.5, 0.975)}).}
 

@@ -310,9 +310,45 @@ test_that("imputations that differ outside the covariates are refused", {
   left$x2[c(4, 9)] <- NA
   expect_error(.mi_ipd(imputations(base, left)),
                "Covariate 'x2' still has 2 missing value\\(s\\) in imputation 2")
+  # The study, the exposure and the survival times and status, when set_ipd()
+  # reads them.
+  two <- function(col, value) {
+    one <- base
+    one$st <- "S1"
+    one$ex <- 1 + seq_len(40) %% 3
+    one$time <- seq_len(40) / 10
+    one$status <- seq_len(40) %% 2
+    other <- one
+    other[[col]][5] <- value
+    list(one, other)
+  }
+  d <- two("st", "S2")
+  expect_error(set_ipd(imputations(d), "trt", "y", c("x1", "x2"), study = "st"),
+               "Column 'st' differs between imputation 1 and imputation 2")
+  d <- two("ex", 9)
+  expect_error(set_ipd(imputations(d), "trt", "y", c("x1", "x2"),
+                       family = "poisson", exposure = "ex"),
+               "Column 'ex' differs between imputation 1 and imputation 2")
+  for (col in c("time", "status")) {
+    d <- two(col, if (col == "time") 9 else 1 - d[[1]]$status[5])
+    expect_error(set_ipd(imputations(d), "trt", covariates = c("x1", "x2"),
+                         family = "survival", time = "time",
+                         status = "status"),
+                 sprintf("Column '%s' differs between imputation 1", col),
+                 info = col)
+  }
   # A column set_ipd() does not read may differ.
   expect_s3_class(.mi_ipd(imputations(base, .mi_frame(2))), "mlumr_mi_ipd")
   expect_error(imputations(base, list(1)), "takes data frames")
+  # Sources with different numbers of imputations, and a fit before the
+  # integration points.
+  expect_error(combine_data(list(.mi_ipd(imputations(base, .mi_frame(2))),
+                                 .mi_ipd(.mi_three())), .mi_agd()),
+               "same number")
+  sent <- .mi_mock()
+  bare <- combine_data(.mi_ipd(.mi_three()), .mi_agd())
+  expect_error(do.call(mlumr, c(list(bare), .mi_args)), "add_integration")
+  expect_length(sent$calls, 0L)
 })
 
 test_that("functions written for one fit or one data set refuse imputations", {
@@ -476,4 +512,75 @@ test_that("naive() reads no covariates, so its imputations agree", {
     expect_equal(pooled[[nm]], single[[nm]], tolerance = 1e-12, info = nm)
   }
   expect_length(pooled$mi$unpooled, 0L)
+})
+
+# Survival: 60 patients with fixed times, the covariates moving with `k`.
+.mi_surv_frame <- function(k) {
+  i <- seq_len(60)
+  data.frame(trt = "A", time = 0.2 + (i %% 17) / 5,
+             status = as.integer(i %% 4 != 0),
+             age = round(sin(1.3 * i) + 0.1 * k, 3),
+             male = as.numeric(sin(1.3 * i + k) > 0))
+}
+
+.mi_surv_data <- function(data) {
+  j <- seq_len(70)
+  agd <- set_agd_surv(
+    data.frame(trt = "B", time = 0.3 + (j %% 13) / 4,
+               status = as.integer(j %% 3 != 0), age_mean = 0.2, age_sd = 1,
+               male_prop = 0.45),
+    "trt", time = "time", status = "status",
+    cov_means = c("age_mean", "male_prop"), cov_sds = c("age_sd", NA),
+    cov_types = c("continuous", "binary")
+  )
+  ipd <- set_ipd(data, "trt", covariates = c("age", "male"),
+                 family = "survival", time = "time", status = "status")
+  suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = 32, verbose = FALSE,
+    age = distr(qnorm, mean = age_mean, sd = age_sd),
+    male = distr(qbern, prob = male_mean)
+  ))
+}
+
+test_that("survival curves are mixed per treatment, population and time", {
+  sent <- .mi_mock()
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2),
+                                   .mi_surv_frame(3)))
+  fit <- .mi_fit(dat)
+  # Once per session, a note on transporting a study's baseline shape.
+  draws <- suppressMessages(predict(fit, summary = FALSE))
+  expect_identical(
+    draws,
+    structure(do.call(rbind, lapply(fit$fits, predict, summary = FALSE)),
+              imputation = rep(1:3, each = nrow(draws) / 3))
+  )
+  curves <- predict(fit)
+  one <- draws[draws$treatment == "B" & draws$population == "Comparator",
+               "t_1.02"]
+  row <- curves[curves$treatment == "B" & curves$population == "Comparator" &
+                  abs(curves$time - 1.02) < 1e-9, ]
+  expect_equal(row$mean, mean(one), tolerance = 1e-12)
+  expect_equal(row$q2.5, unname(stats::quantile(one, 0.025)),
+               tolerance = 1e-12)
+  expect_identical(nrow(curves), nrow(predict(fit$fits[[1]])))
+  # The data's treatment, study and arm tables are any one imputation's.
+  expect_identical(summary(dat), summary(dat$imputations[[2]]))
+})
+
+test_that("a survival stc() bootstraps every imputation with one seed", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  pooled <- stc(dat, n_boot = 20)
+  set.seed(2026)
+  seed <- sample.int(.Machine$integer.max, 1L)
+  for (k in 1:2) {
+    one <- stc(dat$imputations[[k]], n_boot = 20, seed = seed)
+    got <- pooled$imputations[[k]]
+    expect_equal(got$se, one$se, tolerance = 1e-12,
+                 info = paste("imputation", k))
+    expect_equal(got$log_chr_se, one$log_chr_se, tolerance = 1e-12,
+                 info = paste("imputation", k))
+  }
+  # The ratio next to its pooled logarithm is the exponential of the pool.
+  expect_equal(pooled$chr, exp(pooled$log_chr), tolerance = 1e-12)
 })
