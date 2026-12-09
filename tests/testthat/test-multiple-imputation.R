@@ -662,6 +662,27 @@ test_that("normal and count fits follow the binomial rules", {
   }
 })
 
+test_that("a log-link normal stc() with a zero outcome is pooled", {
+  frame <- function(k) {
+    d <- .mi_family_frame(k)
+    d$ycont[1] <- 0
+    d
+  }
+  each <- lapply(1:3, function(k) {
+    stc(.mi_family_data(frame(k), "normal"), link = "log")
+  })
+  q <- vapply(each, `[[`, numeric(1), "estimate")
+  u <- vapply(each, `[[`, numeric(1), "se")^2
+  pooled <- stc(.mi_family_data(imputations(frame(1), frame(2), frame(3)),
+                                "normal"), link = "log")
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$se^2, mean(u) + (4 / 3) * stats::var(q),
+               tolerance = 1e-12)
+  md <- vapply(each, `[[`, numeric(1), "md")
+  expect_equal(pooled$md, mean(md), tolerance = 1e-12)
+  expect_gt(stats::var(q), 0)
+})
+
 test_that("a negative binomial dispersion off the decade grid is pooled", {
   skip_if_not_installed("MASS")
   # The profile improves on the Poisson fit only between two decades of

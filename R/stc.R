@@ -286,8 +286,22 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     } else {
       gaussian(link = link_resolved)
     }
-    fit <- glm(.stc_formula(cov_names, family), family = glm_family,
-               data = ipd)
+    formula <- .stc_formula(cov_names, family)
+    start <- NULL
+    if (family == "normal" && link_resolved == "log") {
+      # glm() would start a log link at the outcomes themselves, which a
+      # zero outcome rules out; it starts at their mean instead.
+      mean_outcome <- mean(ipd$.outcome)
+      if (!is.finite(mean_outcome) || mean_outcome <= 0) {
+        stop("A log link models a positive mean, and the mean outcome of ",
+             "the index IPD is ", format(mean_outcome, digits = 4),
+             ", so it has no starting value. Use link = \"identity\".",
+             call. = FALSE)
+      }
+      start <- c(log(mean_outcome),
+                 rep(0, ncol(stats::model.matrix(formula, ipd)) - 1L))
+    }
+    fit <- glm(formula, family = glm_family, data = ipd, start = start)
   }
   glm_params <- .stc_glm_parameters(fit, family)
 

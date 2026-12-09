@@ -221,6 +221,31 @@ test_that("a log-link normal STC is reported on the scale of each field", {
   expect_equal(dfb$SE[dfb$Measure == "Mean difference"], 100 * sqrt(7 / 3), tolerance = 1e-6)
 })
 
+test_that("a log-link normal STC starts from the mean when an outcome is zero", {
+  # One zero among positive outcomes. The design is saturated, so the fitted
+  # means are the group means, 22 / 3 and 20, and with every comparator
+  # patient at x = 1 the log mean ratio is log(20 / 10).
+  ag <- set_agd(data.frame(trt = "B", y = 10, se = 1, n = 40, x_mean = 1),
+                treatment = "trt", family = "normal", outcome_mean = "y",
+                outcome_se = "se", outcome_n = "n", cov_means = "x_mean",
+                cov_types = "binary")
+  data_with <- function(y) {
+    ip <- set_ipd(data.frame(trt = "A", x = c(0, 0, 0, 1, 1, 1), y = y),
+                  treatment = "trt", outcome = "y", covariates = "x",
+                  family = "normal")
+    add_integration(combine_data(ip, ag), n_int = 64, verbose = FALSE,
+                    x = distr(qbern, prob = x_mean))
+  }
+  res <- stc(data_with(c(0, 10, 12, 18, 20, 22)), link = "log")
+  expect_equal(unname(exp(coef(res$glm_fit))), c(22 / 3, 60 / 22),
+               tolerance = 1e-6)
+  expect_equal(res$estimate, log(2), tolerance = 1e-6)
+  expect_equal(res$md, 10, tolerance = 1e-6)
+  # A mean that is not positive has no logarithm to start from.
+  expect_error(stc(data_with(c(0, -1, 0, 1, 0, 0)), link = "log"),
+               "mean outcome of the index IPD is 0")
+})
+
 test_that("an identity-link STC and naive() keep the mean difference", {
   d <- .normal_log_stc_data()
   id <- stc(d, link = "identity")
