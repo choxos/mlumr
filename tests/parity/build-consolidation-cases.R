@@ -26,7 +26,8 @@
 #   cases. Five more give the exponential, Gompertz, exponential AFT, Weibull
 #   AFT and log-logistic distributions all four statuses with delayed entry.
 # * extremes: gamma and generalized gamma shapes on both sides of 500, where
-#   the programs move from their own incomplete gamma series to Stan's; a
+#   the programs move to their functions for large shapes, and generalized
+#   gamma second shapes of 1e3, 1e4 and 1e5; a
 #   lognormal far tail (times multiplied by 1e4); a Gompertz with long follow
 #   up (times multiplied by 10) at shapes whose cumulative hazard reaches
 #   exp(690): 8 cases.
@@ -120,8 +121,12 @@ for (m in c("spfa", "relaxed")) {
   around_500 <- log(c(480, 520))
   add(paste0("gamma_", m, "_shape_500"), "extremes", m, "gamma",
       shape_points = list(aux = around_500))
+  # The generalized gamma also at second shapes of 1e3, 1e4 and 1e5, where
+  # its incomplete gamma argument sits near the shape.
   add(paste0("gengamma_", m, "_shape_500"), "extremes", m, "gengamma",
-      fit = own_aux2_prior, shape_points = list(aux = c(0, 0), aux2 = around_500))
+      fit = own_aux2_prior,
+      shape_points = list(aux = numeric(5),
+                          aux2 = c(around_500, log(c(1e3, 1e4, 1e5)))))
   add(paste0("lognormal_", m, "_far_tail"), "extremes", m, "lognormal",
       time_scale = 1e4, shape_points = list(aux = log(c(0.2, 0.5))))
   # The Gompertz shapes are set from the largest time once it is known.

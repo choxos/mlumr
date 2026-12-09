@@ -113,7 +113,8 @@ new ones are compared with what the package fitted before.
   shapes either side of 500, a lognormal far tail, a Gompertz with long
   follow up). Each case carries its evaluation points: the origin, three
   draws from N(0, 1), two from N(0, 4), and every shape coordinate at plus
-  and minus 4. Outside the extremes, a point at which the model is not finite
+  and minus 4; the generalized gamma extremes add second shapes of 1e3, 1e4
+  and 1e5. Outside the extremes, a point at which the model is not finite
   or its log density exceeds 1e6 in size is halved until it is not, and the
   case records the factor.
 * `survival-consolidation-gate.R` compares, at every point of every case,
@@ -145,9 +146,15 @@ new ones are compared with what the package fitted before.
     flexsurv cannot represent are skipped and counted.
 
   A nonfinite value passes only where `nonfinite_allowed` in the script
-  names its case, point and quantity (the generalized gamma gradient at a
-  second shape of 520, where the shipped programs reach Stan's `gamma_q()`),
-  and an entry no comparison uses fails the run. `--mutations` compiles
+  names its case, point and quantity, and an entry no comparison uses fails
+  the run; the list is empty. At a point whose gamma shape or generalized
+  gamma second shape exceeds 500, the frozen programs' gradient is not
+  finite (they reach Stan's `gamma_p()` and `gamma_q()`), so there the
+  `inst/stan` program's gradient is judged against the same finite
+  differences of its own log density instead of against the frozen program
+  (the reference reaches R's `pgamma()` through x, whose differences in the
+  shape drift by up to 4e-4 at a shape of 1e5); the summary counts those
+  points. `--mutations` compiles
   deliberately wrong copies of the frozen programs and of their survival
   includes and requires each to be rejected by both program comparisons:
   each distribution's log survival, each censoring status of the parametric
@@ -167,18 +174,34 @@ new ones are compared with what the package fitted before.
   by a wrong finite value, not only by a throw; the table is written to
   `coverage.csv`. Until the two new programs exist, the `inst/stan` side is
   the four programs the baseline froze, so the program comparison must be
-  exact.
+  exact, except above a shape of 500, where the values agree within the
+  tolerance and the gradient is judged as above.
 * `survival-rstan-check.R` loads the source tree and repeats the log density
   comparison with the package's rstan builds of the four programs, then
   samples a parametric and a flexible fixture briefly and compares their
   stored draws with the reference. It folds into `layout-rstan-check.R` when
   the two new programs replace the four.
+* `build-incomplete-gamma-reference.R` writes
+  `tests/testthat/incomplete-gamma-reference.rds`: both log tails of the
+  regularized incomplete gamma function and the gamma and generalized gamma
+  row likelihoods and log hazards, with their derivatives, in 256-bit
+  arithmetic with Rmpfr, over shapes from 1e-12 to 1e8 (see its header).
+  The shipped test `test-survival-gamma-large-shape.R` reads the file, so
+  the tests need no Rmpfr. `incomplete-gamma-check.R` compiles a probe of
+  `survival_functions.stan` with cmdstanr and compares every reference row,
+  values and gradients, with the rows' tolerances; `--stan-dir` points it at
+  another include directory, such as the frozen baseline. The log Q rows at
+  a shape of 1e-12, whose shape derivative is inaccurate on the unchanged
+  routes (up to 1e-2 relative, as in the frozen programs), are reported as
+  known rather than failed.
 
 ```sh
 Rscript tests/parity/build-consolidation-cases.R /tmp/survival/cases.rds
 Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
   /tmp/survival/out --mutations
 Rscript tests/parity/survival-rstan-check.R /tmp/survival/cases.rds
+Rscript tests/parity/build-incomplete-gamma-reference.R
+Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
 ```
 
 `--only PATTERN` keeps the cases whose name matches; a mutation control then

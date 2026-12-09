@@ -52,9 +52,8 @@ real neg_exp_cumhaz(real log_ch) {
 // underflows, not the continued fraction, so keeping the prefactor as a log
 // leaves the result finite wherever log Q(k, x) is itself representable.
 //
-// Used only beyond k + max(1, sqrt(k)), where the fraction is safely in its
-// tail regime. Closer to a large k, the native incomplete-gamma function is
-// more reliable.
+// Used only beyond k + max(1, sqrt(k)) at shapes up to 500, and beyond 1.2 k
+// above that, where the fraction is safely in its tail regime.
 //
 // The loop must not stop on the value alone. At a whole-number shape k the
 // partial numerator a_k = -k (k - k) is exactly zero, so the fraction's value
@@ -191,6 +190,241 @@ real log_std_normal_hazard(real z) {
   return std_normal_lpdf(z) - log_std_normal_surv(z);
 }
 
+// ---- Incomplete gamma at shapes above 500 ----------------------------------
+//
+// Above a shape of 500 the two log tails, log P(k, x) and log Q(k, x), come
+// from the functions below, whose derivatives in k and x are those of their
+// own formulas. Stan's gamma_p() and gamma_q() have no usable shape
+// derivative there: NaN from about k = 400 in the central region x near k,
+// which is where a generalized gamma with a small Q = 1 / sqrt(k) puts every
+// observation. Below 500 nothing here is called, and every shape at or below
+// 500 keeps the routes further down.
+//
+// Each function takes u = log(x / k) and z = sqrt(k) u. The generalized
+// gamma reaches its tails through its standardized log time z = (log t -
+// eta) / sigma, with u = z / sqrt(k), so passing z itself keeps the leading
+// term a function of z alone and its derivative in k at fixed z free of the
+// cancellation between the two partial derivatives that a route through x
+// would form. The gamma passes z = sqrt(k) u.
+//
+// Three regions of lambda = x / k:
+//   * lambda < 0.8: the lower series, stopped on a bound of what it omits;
+//   * lambda > 1.2: the upper continued fraction;
+//   * otherwise: Temme's uniform expansion.
+// Both log prefactors are written through Stirling's remainder and
+// k (e^u - 1 - u) = z^2 sc(u) / 2, so no difference of two quantities of size
+// k log k is formed. At the two band edges the expansion and its neighbors
+// agree in value and in both partial derivatives to rounding (checked
+// against 256-bit references over shapes from 500 to 1e8), so the routes are
+// joined without a blend.
+
+// lgamma(k) - (k - 1/2) log(k) + k - log(2 pi) / 2 for k above 500, where the
+// next term of the series, 1 / (1188 k^9), is below 1e-27.
+real stirling_remainder(real k) {
+  real ik2 = inv_square(k);
+  return (1.0 / 12 - ik2 * (1.0 / 360 - ik2 * (1.0 / 1260 - ik2 / 1680))) / k;
+}
+
+// sc(u) = 2 (e^u - 1 - u) / u^2, which is 1 at u = 0. Below |u| = 0.5 by its
+// Taylor series, sum 2 u^n / (n + 2)! to n = 16, whose remainder is below
+// 1e-21 there; the difference expm1(u) - u loses digits as u shrinks.
+real expm1mx_scaled(real u) {
+  if (abs(u) < 0.5) {
+    real s = 0;
+    real a = 2 / 6402373705728000.0;     // 2 / 18!
+    for (i in 0:16) {
+      s = s * u + a;
+      a *= 18 - i;
+    }
+    return s;
+  }
+  return 2 * (expm1(u) - u) / square(u);
+}
+
+// erfcx(y) = exp(y^2) erfc(y) for y >= 20 by its asymptotic series; the
+// eleventh term is below 1e-23 of the first there.
+real erfcx_large(real y) {
+  real iy2 = inv(2 * square(y));
+  real term = 1;
+  real s = 1;
+  for (n in 1:10) {
+    term *= -(2 * n - 1) * iy2;
+    s += term;
+  }
+  return s / (y * sqrt(pi()));
+}
+
+// Temme's expansion (DLMF 8.12.3, 8.12.4):
+//   Q(k, x) = erfc(zeta / sqrt(2)) / 2 + R,  P(k, x) = erfc(-zeta / sqrt(2)) / 2 - R,
+//   R = exp(-zeta^2 / 2) / sqrt(2 pi k) * sum_{n = 0..4} c_n(eta) k^(-n),
+// with eta = u sqrt(sc(u)), signed as u, and zeta = sqrt(k) eta = z sqrt(sc(u)).
+// The c_n are their Taylor series in eta (the recursion of DLMF 8.12.9),
+// summed to 16, 14, 12, 10 and 8 terms; for |eta| up to 0.22, the band's
+// edge, the first omitted term of each is below 1e-17 of c_0. The smaller
+// tail is formed directly, scaled by exp(-zeta^2 / 2) once that underflows,
+// and the larger as log1m_exp() of it.
+real log_gamma_tail_temme(real k, real u, real z, int upper_tail) {
+  array[16] real c0 = {-0.33333333333333331, 0.083333333333333329,
+                       -0.014814814814814821, 0.0011574074074074071,
+                       0.00035273368606701942, -0.00017875514403292183,
+                       3.919263178522439e-05, -2.185448510679992e-06,
+                       -1.85406221071516e-06, 8.2967113409530886e-07,
+                       -1.7665952736826081e-07, 6.7078535434014992e-09,
+                       1.0261809784240309e-08, -4.3820360184533529e-09,
+                       9.1476995822367912e-10, -2.5514193994946255e-11};
+  array[14] real c1 = {-0.0018518518518518526, -0.0034722222222222238,
+                       0.0026455026455026462, -0.00099022633744855963,
+                       0.00020576131687242803, -4.018775720164609e-07,
+                       -1.809855033448998e-05, 7.6491609160811132e-06,
+                       -1.6120900894563446e-06, 4.6471278028074348e-09,
+                       1.3786334469157209e-07, -5.752545603517706e-08,
+                       1.1951628599778149e-08, -1.7543241719747653e-11};
+  array[12] real c2 = {0.0041335978835978842, -0.0026813271604938273,
+                       0.00077160493827160533, 2.0093878600823043e-06,
+                       -0.00010736653226365161, 5.2923448829120152e-05,
+                       -1.2760635188618733e-05, 3.4235787340961378e-08,
+                       1.372195730906293e-06, -6.2989921383800569e-07,
+                       1.4280614206064242e-07, -2.0477098421990861e-10};
+  array[10] real c3 = {0.00064943415637860099, 0.00022947209362139919,
+                       -0.0004691894943952557, 0.00026772063206283885,
+                       -7.5618016718839766e-05, -2.3965051138672968e-07,
+                       1.1082654115347304e-05, -5.6749528269915974e-06,
+                       1.4230900732435887e-06, -2.7861080291528153e-11};
+  array[8] real c4 = {-0.00086188829091671183, 0.00078403922172006683,
+                      -0.00029907248030319018, -1.463845257884342e-06,
+                      6.6414982154651246e-05, -3.9683650471794347e-05,
+                      1.1375726970678419e-05, 2.5074972262375329e-10};
+  real sc = sqrt(expm1mx_scaled(u));
+  real eta = u * sc;
+  real zeta = z * sc;
+  real ik = inv(k);
+  real p0 = 0;
+  real p1 = 0;
+  real p2 = 0;
+  real p3 = 0;
+  real p4 = 0;
+  real pre;
+  // The sign is a constant on the tape: abs() would have a zero derivative
+  // at zeta = 0 exactly, which is x = k, and drop the leading term's slope.
+  real sgn = zeta >= 0 ? 1 : -1;
+  real y = sgn * zeta / sqrt(2);
+  real log_small;
+  for (i in 1:16) p0 = p0 * eta + c0[17 - i];
+  for (i in 1:14) p1 = p1 * eta + c1[15 - i];
+  for (i in 1:12) p2 = p2 * eta + c2[13 - i];
+  for (i in 1:10) p3 = p3 * eta + c3[11 - i];
+  for (i in 1:8) p4 = p4 * eta + c4[9 - i];
+  pre = (p0 + ik * (p1 + ik * (p2 + ik * (p3 + ik * p4)))) / sqrt(2 * pi() * k);
+  // The smaller tail is Q where zeta >= 0 and P otherwise.
+  if (y < 20) {
+    log_small = log(0.5 * erfc(y) + sgn * exp(-0.5 * square(zeta)) * pre);
+  } else {
+    log_small = -0.5 * square(zeta) + log(0.5 * erfcx_large(y) + sgn * pre);
+  }
+  if ((upper_tail == 1) == (zeta >= 0)) return log_small;
+  return log1m_exp(log_small);
+}
+
+// log P(k, x) by its series sum_j t_j, t_0 = 1, t_j = t_{j-1} x / (k + j),
+// for lambda below 0.8, where every ratio is below 0.8. It stops once the
+// omitted terms are bounded by 1e-17 of the sum: with r = x / (k + n + 1),
+// they sum to at most t_n r / (1 - r). The shape derivative of t_j is
+// -t_j W_j with W_j = sum_{i <= j} 1 / (k + i), and its omitted part is at
+// most t_n (W_n r / (1 - r) + r / ((1 - r)^2 (k + n + 1))), held to 1e-17 of
+// sum_j t_j W_j.
+real log_gamma_p_series_large(real k, real u, real z) {
+  real x = exp(log(k) + u);
+  real term = 1;
+  real total = 1;
+  real w = 0;
+  real dtotal = 0;
+  for (n in 1:1000) {
+    real r;
+    term *= x / (k + n);
+    w += inv(k + n);
+    total += term;
+    dtotal += term * w;
+    r = x / (k + n + 1);
+    if (term * r / (1 - r) <= 1e-17 * total
+        && term * (w * r / (1 - r) + r / (square(1 - r) * (k + n + 1)))
+             <= 1e-17 * dtotal)
+      break;
+  }
+  return -0.5 * square(z) * expm1mx_scaled(u) - 0.5 * log(2 * pi() * k)
+         - stirling_remainder(k) + log(total);
+}
+
+// log Q(k, x) by the continued fraction for lambda above 1.2, where it
+// converges in at most 19 steps for any shape above 500. The prefactor
+// -x + k log(x) - lgamma(k) is written as above.
+real log_gamma_q_cf_large(real k, real u, real z) {
+  return -0.5 * square(z) * expm1mx_scaled(u) + 0.5 * log(k / (2 * pi()))
+         - stirling_remainder(k) + log_gamma_q_cf_factor(k, exp(log(k) + u));
+}
+
+// log Q(k, x) when upper_tail is 1 and log P(k, x) when it is 0, for k above
+// 500, from u = log(x / k) and z = sqrt(k) u. At x = 0 (t = 0) and where x
+// overflows the answers are those of the routes for smaller shapes: survival
+// 1 and 0.
+real log_gamma_tail_large(real k, real u, real z, int upper_tail) {
+  if (is_inf(u) && u < 0) return upper_tail ? 0 : negative_infinity();
+  if (log(k) + u > log_double_max()) return upper_tail ? negative_infinity() : 0;
+  if (u < -0.2231435513142097) {         // log(0.8)
+    real log_p = log_gamma_p_series_large(k, u, z);
+    return upper_tail ? log1m_exp(log_p) : log_p;
+  }
+  if (u > 0.1823215567939546) {          // log(1.2)
+    real log_q = log_gamma_q_cf_large(k, u, z);
+    return upper_tail ? log_q : log1m_exp(log_q);
+  }
+  return log_gamma_tail_temme(k, u, z, upper_tail);
+}
+
+// The gamma and generalized gamma kernels above a shape of 500. The gamma
+// passes its shape and log x = log t - eta; the generalized gamma its second
+// shape and z = (log t - eta) / sigma. The densities are the same Stirling
+// forms: for the gamma, (k - 1) log x - x - lgamma(k) - eta, and for the
+// generalized gamma, -log(sigma) - log(t) - log(2 pi) / 2 - stirling(k)
+// - z^2 sc(u) / 2.
+real log_gamma_shape_tail_large(real k, real log_x, int upper_tail) {
+  real u = log_x - log(k);
+  return log_gamma_tail_large(k, u, sqrt(k) * u, upper_tail);
+}
+
+real log_gamma_density_large(real k, real log_x, real eta) {
+  real u = log_x - log(k);
+  return -0.5 * k * square(u) * expm1mx_scaled(u) + 0.5 * log(k / (2 * pi()))
+         - stirling_remainder(k) - log_x - eta;
+}
+
+real log_gengamma_density_large(real log_t, real z, real sigma, real k) {
+  return -log(sigma) - log_t - 0.5 * log(2 * pi()) - stirling_remainder(k)
+         - 0.5 * square(z) * expm1mx_scaled(z / sqrt(k));
+}
+
+real log_gengamma_tail_large(real z, real k, int upper_tail) {
+  return log_gamma_tail_large(k, z / sqrt(k), z, upper_tail);
+}
+
+// Log hazards: the continued fraction's own form where it applies, the
+// density over the survival otherwise.
+real log_gamma_haz_large(real t, real eta, real k) {
+  real log_x = log(t) - eta;
+  if (log_x - log(k) > 0.1823215567939546)
+    return -log(t) - log_gamma_q_cf_factor(k, exp(log_x));
+  return log_gamma_density_large(k, log_x, eta)
+         - log_gamma_shape_tail_large(k, log_x, 1);
+}
+
+real log_gengamma_haz_large(real t, real eta, real sigma, real k) {
+  real z = (log(t) - eta) / sigma;
+  if (z / sqrt(k) > 0.1823215567939546)
+    return -log(sigma) - log(t) - 0.5 * log(k)
+           - log_gamma_q_cf_factor(k, exp(log(k) + z / sqrt(k)));
+  return log_gengamma_density_large(log(t), z, sigma, k)
+         - log_gengamma_tail_large(z, k, 1);
+}
+
 // Below x = k + max(1, sqrt(k)) the lower incomplete gamma comes from the
 // package's own series rather than from Stan's gamma_p() and gamma_q(). The
 // values agree, but the shape derivatives Stan supplies for those two
@@ -199,25 +433,22 @@ real log_std_normal_hazard(real z) {
 // 20 at t = 3 by 0.4 percent, while the series differentiates term by term
 // and agrees to 1e-9. Its terms are x / (k + i) times the one before, so it
 // converges in this region; the 300 terms it allows suffice up to a shape of
-// about 500, and above that the native functions are kept.
+// about 500, and above that the functions for large shapes take over.
 int gamma_series_shape_ok(real k) {
   return k <= 500;
 }
 
 real log_gamma_cdf_from_log_x(real k, real log_x) {
   if (log_x > log_double_max()) return 0;
+  if (!gamma_series_shape_ok(k)) return log_gamma_shape_tail_large(k, log_x, 0);
   real x = exp(log_x);
-  if (x <= k + fmax(1, sqrt(k))) {
-    if (gamma_series_shape_ok(k)) return log_gamma_p_series(k, log_x);
-    real p = gamma_p(k, x);
-    if (p > 0) return log(p);
-    return log_gamma_p_series(k, log_x);
-  }
+  if (x <= k + fmax(1, sqrt(k))) return log_gamma_p_series(k, log_x);
   return log1m_exp(log_gamma_q_cf(k, x));
 }
 
 real log_gamma_surv_from_log_x(real k, real log_x) {
   if (log_x > log_double_max()) return negative_infinity();
+  if (!gamma_series_shape_ok(k)) return log_gamma_shape_tail_large(k, log_x, 1);
   real x = exp(log_x);
   // `exp(log_x)` underflows to zero below about -745, and `gamma_q(k, 0)` is
   // exactly 1, so the survival comes back as certain and a censored
@@ -238,7 +469,7 @@ real log_gamma_surv_from_log_x(real k, real log_x) {
   // gamma_q() forms the small survival directly, and the region where P
   // exceeds 0.999 below the tail threshold is that of shapes under about 0.01,
   // where its shape derivative agreed with a central difference to 1e-9.
-  if (gamma_series_shape_ok(k)) {
+  {
     real log_p = log_gamma_p_series(k, log_x);
     if (log_p < -1e-3) return log1m_exp(log_p);
   }
@@ -257,6 +488,8 @@ real log_surv_scalar(int dist, real t, real eta, real aux, real aux2) {
   else if (dist == 7) return -log1p_exp(aux * (log(t) - eta));     // Log-logistic
   else if (dist == 8) return log_gamma_surv_from_log_x(aux, log(t) - eta); // Gamma
   else {                                                            // Gen. Gamma
+    if (aux2 > 500)
+      return log_gengamma_tail_large((log(t) - eta) / aux, aux2, 1);
     real Q = inv(sqrt(aux2));
     // Form the incomplete-gamma argument in LOG space. Building `w` directly
     // overflows to +inf whenever Q * (log t - eta) / aux is large, which happens
@@ -293,6 +526,7 @@ real log_haz_full(int dist, real t, real eta, real aux, real aux2) {
   } else if (dist == 8) {
     real log_z = log(t) - eta;
     if (log_z > log_double_max()) return -eta;
+    if (aux > 500) return log_gamma_haz_large(t, eta, aux);
     real z = exp(log_z);
     if (z > aux + fmax(1, sqrt(aux)))
       return -log(t) - log_gamma_q_cf_factor(aux, z);
@@ -303,6 +537,7 @@ real log_haz_full(int dist, real t, real eta, real aux, real aux2) {
     real log_w = log(aux2) + z;
     if (log_w > log_double_max())
       return -log(aux) - log(t) + 0.5 * log(aux2) + z;
+    if (aux2 > 500) return log_gengamma_haz_large(t, eta, aux, aux2);
     real w = exp(log_w);
     if (w > aux2 + fmax(1, sqrt(aux2)))
       return -log(aux) - log(t) - 0.5 * log(aux2)
@@ -351,12 +586,15 @@ real log_density_offset(int dist, real log_t_base, real shift, real eta,
   } else if (dist == 8) {
     real log_z = centered;
     if (log_z > 700) return negative_infinity();
+    if (aux > 500) return log_gamma_density_large(aux, log_z, eta);
     return (aux - 1) * log_z - eta - exp(log_z) - lgamma(aux);
   } else {
     real Q = inv(sqrt(aux2));
     real z = Q * centered / aux;
     real log_w = log(aux2) + z;
     if (log_w > 700) return negative_infinity();
+    if (aux2 > 500)
+      return log_gengamma_density_large(log_t, centered / aux, aux, aux2);
     return -log(aux) - log_t - 0.5 * log(aux2) * (1 - 2 * aux2)
            + aux2 * z - exp(log_w) - lgamma(aux2);
   }
@@ -402,6 +640,8 @@ real log_cdf_scalar(int dist, real t, real eta, real aux, real aux2) {
   } else if (dist == 8) {
     return log_gamma_cdf_from_log_x(aux, log(t) - eta);
   } else {
+    if (aux2 > 500)
+      return log_gengamma_tail_large((log(t) - eta) / aux, aux2, 0);
     real log_w = log(aux2) + inv(sqrt(aux2)) * (log(t) - eta) / aux;
     return log_gamma_cdf_from_log_x(aux2, log_w);
   }
@@ -533,7 +773,10 @@ real log_surv_increment(int dist, real t_upper, real t_lower, real eta,
         log_x_lower = log(aux2) + Q * (log(t_lower) - eta) / aux;
         dlog_x = Q * log_ratio / aux;
       }
-      if (log_x_lower > log(shape + fmax(1, sqrt(shape)))) {
+      // Above a shape of 500 the continued fraction is used only beyond
+      // 1.2 shape, as in log_gamma_tail_large().
+      if (log_x_lower > (shape > 500 ? log(1.2 * shape)
+                                     : log(shape + fmax(1, sqrt(shape))))) {
         // `log(expm1(dlog_x))` is formed BEFORE the guard below, so the
         // guard cannot protect it: a generalized gamma with sigma 0.0009
         // over (1, 2] has dlog_x = log(2) / 0.0009, about 770, where
@@ -602,7 +845,8 @@ int surv_increment_is_analytic(int dist, real t_lower, real eta, real aux,
                          ? log(t_lower) - eta
                          : log(aux2) + inv(sqrt(aux2)) * (log(t_lower) - eta)
                                        / aux;
-    return log_x_lower > log(shape + fmax(1, sqrt(shape)));
+    return log_x_lower > (shape > 500 ? log(1.2 * shape)
+                                      : log(shape + fmax(1, sqrt(shape))));
   }
 }
 

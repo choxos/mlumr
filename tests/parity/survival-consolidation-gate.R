@@ -23,7 +23,12 @@
 #   the same model on the same data: the log density and its gradient, with
 #   and without the Jacobian, and every output, matched by name. The gate
 #   counts how many of the log density and gradient comparisons are exactly
-#   equal.
+#   equal. At a point that puts a gamma shape or a generalized gamma second
+#   shape above 500, where the include has evaluated the incomplete gamma
+#   with functions of its own since the frozen copy, the gradients are not
+#   compared between the programs: the candidate's is judged against finite
+#   differences of its own log density instead (see above_cap()), and such a
+#   point must be within their bound.
 # * finite difference: the frozen program's gradient, without the Jacobian,
 #   against central differences of the reference log density. Coordinate j
 #   takes the step 1e-4 * max(1, |u_j|), halved five times, and Richardson
@@ -167,16 +172,11 @@ candidate <- function(stem) {
 
 # The nonfinite values the gate accepts, each for one case, point and
 # quantity, with the reason. Between programs the value must also be
-# identical.
-gamma_q_reason <- paste(
-  "At a second shape of 520 the shipped incomplete gamma survival leaves",
-  "its own series (capped at a shape of 500) for Stan's gamma_q(), whose",
-  "shape derivative is NaN; the log density stays finite."
-)
-nonfinite_allowed <- data.frame(case = c("gengamma_spfa_shape_500",
-                                         "gengamma_relaxed_shape_500"),
-                                point = "extreme_2", quantity = "gradient",
-                                reason = gamma_q_reason,
+# identical. None at present: the generalized gamma gradients that were NaN
+# above a second shape of 500 in the frozen programs are no longer compared
+# with them (see above_cap()).
+nonfinite_allowed <- data.frame(case = character(0), point = character(0),
+                                quantity = character(0), reason = character(0),
                                 stringsAsFactors = FALSE)
 state <- new.env()
 nonfinite_ok <- function(case, point, quantity) {
@@ -214,6 +214,7 @@ state$records <- list()
 state$mutations <- list()
 state$unsettled <- 0L
 state$settled <- c()
+state$above_cap <- 0L
 state$fd_share <- c()
 state$flexsurv_skipped <- 0L
 state$flexsurv_compared <- 0L
@@ -277,8 +278,8 @@ richardson <- function(f, u, j, base = 1e-4) {
   c(extrapolate(diffs[1:4]), extrapolate(diffs))
 }
 
-against_differences <- function(case, u, g, allow) {
-  f <- function(x) survival_lp(case$data, x)
+against_differences <- function(case, u, g, allow,
+                                f = function(x) survival_lp(case$data, x)) {
   fd <- vapply(seq_along(u), function(j) richardson(f, u, j), numeric(2))
   # Rounding in the log density, divided by the smallest step and carried
   # through the extrapolation.
@@ -458,6 +459,25 @@ against_flexsurv <- function(case) {
   passed
 }
 
+# Whether point u puts a gamma shape or a generalized gamma second shape
+# above 500. Since the frozen copy, the include evaluates the incomplete gamma
+# there with functions of its own, whose values agree with the frozen
+# programs' to rounding but whose gradient is no longer theirs: the frozen
+# gradient is NaN in the central region, or does not converge. At such a
+# point the candidate's gradient is judged against finite differences of the
+# candidate's own log density, not of the reference: the reference reaches
+# R's pgamma() through x, whose rounding the shape derivative multiplies by
+# k, so its differences drift from 1e-6 at a shape of 1e3 to 4e-4 at 1e5.
+# The candidate's log density is compared with the reference's within the
+# usual tolerance at the same point, and its kernels with 256-bit references
+# by incomplete-gamma-check.R. The frozen gradient is not judged there.
+above_cap <- function(case, u) {
+  if (!case$distribution %in% c("gamma", "gengamma")) return(FALSE)
+  parts <- split_survival(survival_layout(case$data), u)
+  shape <- if (case$distribution == "gamma") parts$aux else parts$aux2
+  any(shape > 500)
+}
+
 # Returns a named logical vector: did each comparison pass at every point?
 compare <- function(case, seat = NULL) {
   d <- case$data
@@ -467,23 +487,44 @@ compare <- function(case, seat = NULL) {
   for (k in names(case$points)) {
     u <- case$points[[k]]
     allow <- nonfinite_ok(case$id, k, "gradient")
+    above <- above_cap(case, u)
+    if (above && is.null(seat)) state$above_cap <- state$above_cap + 1L
     for (jac in c(FALSE, TRUE)) {
       lp_old <- old$log_prob(u, jacobian = jac)
       lp_new <- new$log_prob(u, jacobian = jac)
-      grad_old <- old$grad_log_prob(u, jacobian = jac)
+      # Above the cap the frozen gradient is NaN or throws (Stan's incomplete
+      # gamma gradient does not converge), and it is not judged.
+      grad_old <- if (above) NULL else old$grad_log_prob(u, jacobian = jac)
       grad_new <- new$grad_log_prob(u, jacobian = jac)
       passed <- c(passed,
                   record(case$id, "reference", "log_prob", "", k, jac,
                          near(survival_lp(d, u, jac), lp_old)),
                   record(case$id, "candidate", "log_prob", "", k, jac,
-                         near(lp_old, lp_new)),
-                  record(case$id, "candidate", "gradient", "", k, jac,
-                         near(grad_old, grad_new, allow_nonfinite = allow)))
-      if (!jac && is.null(seat) && abs(lp_old) <= fd_bound) {
-        passed <- c(passed, record(case$id, "finite_difference", "gradient",
-                                   "", k, FALSE,
-                                   against_differences(case, u, grad_old,
-                                                       allow)))
+                         near(lp_old, lp_new)))
+      if (!above) {
+        passed <- c(passed,
+                    record(case$id, "candidate", "gradient", "", k, jac,
+                           near(grad_old, grad_new, allow_nonfinite = allow)))
+      }
+      if (!jac && is.null(seat)) {
+        if (above && abs(lp_new) > fd_bound) {
+          # A candidate gradient above the cap must be judged somewhere.
+          passed <- c(passed, record(case$id, "finite_difference", "gradient",
+                                     "inst/stan", k, FALSE,
+                                     near(NULL, NULL)))
+        } else if (abs(lp_old) <= fd_bound) {
+          judged <- if (above) grad_new else grad_old
+          own <- if (above) function(x) new$log_prob(x, jacobian = FALSE)
+          passed <- c(passed, record(case$id, "finite_difference", "gradient",
+                                     if (above) "inst/stan" else "", k, FALSE,
+                                     if (above) {
+                                       against_differences(case, u, judged,
+                                                           allow, own)
+                                     } else {
+                                       against_differences(case, u, judged,
+                                                           allow)
+                                     }))
+        }
       }
     }
     v_old <- old$constrain_variables(u, transformed_parameters = TRUE,
@@ -967,6 +1008,9 @@ summary_lines <- c(
           sum(parity$exact[exact_rows]), sum(exact_rows)),
   sprintf("nonfinite values passed by name: %d comparisons",
           sum(parity$reason == "allowed nonfinite")),
+  sprintf(paste("points above a gamma or second shape of 500: %d, their",
+                "inst/stan gradients judged against finite differences"),
+          state$above_cap),
   sprintf(paste("finite differences: %d points (%d with a log density above",
                 "%g left out), %d coordinates where the four and six step",
                 "extrapolations differ by more than the tolerance, %d of",
