@@ -109,3 +109,55 @@
     x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
   ))
 }
+
+# Data of the second shape with aggregate studies of several rows: S2 and S6
+# report two strata of one arm each, of unequal sizes and exposures, and S5
+# has an arm of B and an arm of C. A is in S1 and S2, B in S3, S4 and S5, C
+# in S5 and S6.
+.sim_strata <- function(family = "binomial", outcome_n = FALSE) {
+  withr::local_seed(2026)
+  ipd <- lapply(list(c("A", "S1", 0), c("B", "S3", -0.3)), function(s) {
+    n <- 150
+    x1 <- stats::rnorm(n, as.numeric(s[3]))
+    x2 <- stats::rnorm(n, -as.numeric(s[3]), 0.8)
+    eta <- -0.2 + 0.5 * x1 - 0.3 * x2
+    E <- stats::runif(n, 0.5, 2)
+    y <- switch(family, binomial = stats::rbinom(n, 1, stats::plogis(eta)),
+                normal = stats::rnorm(n, eta),
+                stats::rpois(n, E * exp(eta)))
+    set_ipd(data.frame(trt = s[1], study = s[2], y = y, x1 = x1, x2 = x2,
+                       E = E),
+            "trt", "y", c("x1", "x2"), family = family, study = "study",
+            exposure = if (family %in% c("poisson", "negbinomial")) "E")
+  })
+  df <- data.frame(
+    trt = c("A", "A", "B", "B", "C", "C", "C"),
+    study = c("S2", "S2", "S4", "S5", "S5", "S6", "S6"),
+    n = c(60, 180, 150, 120, 200, 90, 140),
+    r = c(20, 70, 60, 50, 90, 30, 60),
+    E = c(50, 260, 140, 100, 210, 60, 170),
+    y_mean = c(-0.1, 0.2, 0.3, 0.1, 0.4, -0.2, 0),
+    y_se = 0.1,
+    x1_mean = c(0.1, 0.5, -0.2, 0.3, 0.3, 0.6, -0.4), x1_sd = 1,
+    x2_mean = c(0, 0.2, 0.1, -0.3, -0.3, 0.2, 0), x2_sd = 0.9
+  )
+  args <- list(df, "trt", family = family, study = "study",
+               cov_means = c("x1_mean", "x2_mean"),
+               cov_sds = c("x1_sd", "x2_sd"))
+  args <- c(args, switch(
+    family,
+    binomial = list(outcome_n = "n", outcome_r = "r"),
+    normal = list(outcome_n = "n", outcome_mean = "y_mean",
+                  outcome_se = "y_se"),
+    poisson = c(list(outcome_r = "r", outcome_E = "E"),
+                if (outcome_n) list(outcome_n = "n")),
+    negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
+  ))
+  dat <- suppressMessages(combine_data(ipd = ipd,
+                                       agd = list(do.call(set_agd, args))))
+  list(data = add_integration(
+    dat, n_int = 64L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}

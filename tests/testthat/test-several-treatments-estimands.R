@@ -507,6 +507,10 @@ test_that("results of the second shape print and plot one row per arm or contras
   expect_s3_class(p, "ggplot")
   expect_identical(levels(p$data$contrast), c("A vs B", "A vs C", "B vs C"))
   expect_identical(nrow(ggplot2::ggplot_build(p)$data[[3]]), nrow(me))
+  # The forest of a data frame takes one effect of the result, row by row.
+  forest <- mlumr_forest(me[me$population == "S1", ])
+  expect_identical(as.character(forest$data$.label),
+                   me$variable[me$population == "S1"])
   printed <- utils::capture.output(print(me))
   expect_true(any(grepl("Pooling weights, normalized within each treatment",
                         printed, fixed = TRUE)))
@@ -545,6 +549,15 @@ test_that("a fit to imputed data mixes the estimands of its imputations", {
                          weights = if (pool == "treatment") "n", ...)
       }
     )
+    if (intercepts == "hierarchical") {
+      calls <- c(calls, lapply(c("mean", "new"), function(effect) {
+        function(f, ...) {
+          args <- list(f, population = "S1", study_effect = effect, ...)
+          if (effect == "new") args$seed <- 7
+          do.call(predict, args)
+        }
+      }))
+    }
     for (call in calls) {
       per <- lapply(mi$fits, call, summary = FALSE)
       mixed <- call(mi, summary = FALSE)
@@ -594,5 +607,173 @@ test_that("every pair of K treatments is compared once, for K = 2 to 6", {
       "rd[S1 (%s) vs S1 (%s), S1]", trt[pairs[1, ]], trt[pairs[2, ]]
     ))
     expect_equal(unname(unlist(out)), risk[pairs[1, ]] - risk[pairs[2, ]])
+  }
+})
+
+# The program's mean of each intercept in each study population against the
+# R mirror, for the cases a fixture builds.
+.expect_mirror <- function(fit, label) {
+  hier <- isTRUE(fit$layout$hierarchical)
+  units <- .network_units(fit, if (hier) "observed")
+  for (p in fit$layout$populations$pop) {
+    rows <- .target_rows(fit, p)
+    for (j in seq_len(nrow(units))) {
+      mirror <- .standardize_rows(fit, .unit_intercept(fit, units[j, ]),
+                                  .group_slopes(fit, units$group[j]), rows)
+      program <- .program_means(fit, units$mu[j], p)
+      for (f in names(program)) {
+        expect_equal(mirror[[f]], program[[f]], tolerance = 1e-12,
+                     label = paste(label, p, j, f))
+      }
+    }
+  }
+}
+
+.two_classes <- c(A = "k1", B = "k2", C = "k2")
+
+test_that("the R mirror holds with slope groups and aggregate strata", {
+  for (intercepts in c("study", "hierarchical")) {
+    fit <- .estimand_fit("binomial", intercepts, model = "relaxed",
+                         relax = "x1", slope_class = .two_classes)
+    expect_identical(sort(unique(fit$layout$mu$group)), 1:2)
+    .expect_mirror(fit, paste("relaxed", intercepts))
+  }
+  # S2 and S6 have two rows each, of unequal sizes and exposures, and S5 has
+  # the rows of two arms; the count families weight the rows by exposure.
+  for (family in c("binomial", "normal", "poisson", "negbinomial")) {
+    sim <- .sim_strata(family)
+    fit <- .estimand_fit(family, "study", sim = sim)
+    expect_identical(as.vector(table(fit$layout$pop_agd)), c(2L, 1L, 2L, 2L))
+    .expect_mirror(fit, family)
+  }
+  fit <- .estimand_fit("normal", "hierarchical", model = "relaxed",
+                       relax = "x1", slope_class = .two_classes,
+                       sim = .sim_strata("normal"))
+  .expect_mirror(fit, "normal hierarchical strata")
+})
+
+test_that("a typical study of a treatment uses its slope group", {
+  fit <- .estimand_fit("binomial", "hierarchical", model = "relaxed",
+                       relax = "x1", slope_class = .two_classes)
+  pred <- predict(fit, population = "S1", summary = FALSE)
+  x <- .pop_covariates(fit, "S1")
+  d <- fit$draws
+  for (k in 1:3) {
+    a <- d[["mu_0[1]"]] + if (k > 1L) d[[sprintf("d_trt[%d]", k - 1L)]] else 0
+    g <- if (k == 1L) 1L else 2L
+    expected <- rowMeans(stats::plogis(a + .slopes_of(fit, g) %*% t(x)))
+    expect_equal(pred[[k]], expected, tolerance = 1e-12)
+  }
+  # The two groups differ, so the check tells them apart.
+  expect_false(isTRUE(all.equal(.slopes_of(fit, 1L), .slopes_of(fit, 2L))))
+})
+
+test_that("an SMD under the identity link divides by each pair's own SDs", {
+  fit <- .estimand_fit("normal", "study", model = "relaxed", relax = "x1",
+                       slope_class = .two_classes)
+  x <- .pop_covariates(fit, "S1")
+  sd_of <- function(g) {
+    lp <- .slopes_of(fit, g) %*% t(x)
+    sqrt(fit$draws$sigma^2 + rowMeans(lp^2) - rowMeans(lp)^2)
+  }
+  sd_a <- sd_of(1L)
+  sd_b <- sd_of(2L)
+  expect_true(all(abs(sd_a - sd_b) > 1e-6))
+  divisor <- sqrt((sd_a^2 + sd_b^2) / 2)
+  md <- marginal_effects(fit, population = "S1", effect = "md",
+                         summary = FALSE)
+  smd <- marginal_effects(fit, population = "S1", effect = "smd",
+                          summary = FALSE)
+  ab <- "smd[S1 (A) vs S3 (B), S1]"
+  expect_equal(smd[[ab]], md[["md[S1 (A) vs S3 (B), S1]"]] / divisor,
+               tolerance = 1e-10)
+  # B and C share a group, so their SDs agree and pool to either one.
+  bc <- "[S3 (B) vs S5 (C), S1]"
+  expect_equal(smd[[paste0("smd", bc)]], md[[paste0("md", bc)]] / sd_b,
+               tolerance = 1e-10)
+  # Every A arm has sd_a and every B arm sd_b, so the pooled SMD has one
+  # divisor and is the pooled MD over it.
+  w <- c(S1 = 1, S2 = 2, S3 = 1, S4 = 3, S5 = 1, S6 = 1)
+  pooled_md <- marginal_effects(fit, population = "S1", effect = "md",
+                                pool = "treatment", weights = w,
+                                summary = FALSE)
+  pooled_smd <- marginal_effects(fit, population = "S1", effect = "smd",
+                                 pool = "treatment", weights = w,
+                                 summary = FALSE)
+  expect_equal(pooled_smd[["smd[A vs B, S1]"]],
+               pooled_md[["md[A vs B, S1]"]] / divisor, tolerance = 1e-10)
+})
+
+test_that("a study with arms of two treatments has one population and two arms", {
+  fit <- .estimand_fit("binomial", "study", sim = .sim_strata())
+  pops <- fit$layout$populations
+  expect_identical(sum(pops$label == "S5"), 1L)
+  pred <- predict(fit, population = "S5")
+  expect_identical(anyDuplicated(pred$variable), 0L)
+  expect_true(all(c("p[S5 (B), S5]", "p[S5 (C), S5]") %in% pred$variable))
+  p <- plot(pred)
+  expect_identical(nlevels(p$data$.arm), nrow(pred))
+  expect_identical(nrow(ggplot2::ggplot_build(p)$data[[1]]), nrow(pred))
+  # Both arms of S5 are standardized over the same rows: the rows of S5.
+  p5 <- pops$pop[pops$label == "S5"]
+  mu <- fit$layout$mu
+  for (a in mu$mu[mu$study == "S5"]) {
+    expect_equal(pred$mean[pred$variable == sprintf("p[S5 (%s), S5]",
+                                                    mu$treatment[a])],
+                 mean(.program_col(fit, "p_pop", a, "S5")))
+  }
+  expect_equal(.target_rows(fit, p5)$x,
+               do.call(rbind, lapply(which(fit$layout$pop_agd == p5),
+                                     function(k) fit$stan_data$X_int[k, , ])),
+               ignore_attr = TRUE)
+  me <- marginal_effects(fit, population = "S5", effect = "rd",
+                         summary = FALSE)
+  pb <- .program_col(fit, "p_pop", mu$mu[mu$study == "S5" &
+                                           mu$treatment == "B"], "S5")
+  pc <- .program_col(fit, "p_pop", mu$mu[mu$study == "S5" &
+                                           mu$treatment == "C"], "S5")
+  expect_equal(me[["rd[S5 (B) vs S5 (C), S5]"]], pb - pc, tolerance = 1e-12)
+  # A table of weights gives the two arms of S5 different weights; a weight
+  # named by study gives both the same one.
+  table <- data.frame(treatment = mu$treatment, study = mu$study,
+                      weight = c(1, 1, 1, 1, 1, 3, 1))
+  pooled <- marginal_effects(fit, population = "S5", effect = "rd",
+                             pool = "treatment", weights = table,
+                             summary = FALSE)
+  w <- attr(pooled, "weights")
+  expect_identical(w$weight, c(0.5, 1 / 3, 0.5, 1 / 3, 1 / 3, 0.75, 0.25))
+  score <- function(trt) {
+    Reduce(`+`, lapply(which(mu$treatment == trt), function(i) {
+      w$weight[i] * .program_col(fit, "p_pop", mu$mu[i], "S5")
+    }))
+  }
+  expect_equal(pooled[["rd[B vs C, S5]"]], score("B") - score("C"),
+               tolerance = 1e-12)
+  named <- marginal_effects(fit, population = "S5", effect = "rd",
+                            pool = "treatment",
+                            weights = c(S1 = 1, S2 = 1, S3 = 1, S4 = 1,
+                                        S5 = 2, S6 = 1))
+  expect_identical(attr(named, "weights")$weight[5:6], c(0.5, 2 / 3))
+})
+
+test_that("the mean over studies has the stated quadrature accuracy", {
+  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 3L)
+  # Relative error of the 40 point rule: rounding at tau = 1, about 1e-5 at
+  # tau = 3 and 6e-4 at tau = 5, where the logistic curve is a near step on
+  # the scale of the nodes.
+  fit$draws[["tau[1]"]] <- c(1, 3, 5)
+  tolerance <- c(1e-12, 5e-5, 2e-3)
+  pred <- predict(fit, population = "S1", study_effect = "mean",
+                  summary = FALSE)
+  x <- .pop_covariates(fit, "S1")
+  for (i in 1:3) {
+    a <- fit$draws[["mu_0[1]"]][i]
+    lp <- as.vector(x %*% .slopes_of(fit, 1L)[i, ])
+    tau <- fit$draws[["tau[1]"]][i]
+    exact <- stats::integrate(function(u) {
+      vapply(u, function(v) mean(stats::plogis(a + tau * v + lp)),
+             numeric(1)) * stats::dnorm(u)
+    }, -Inf, Inf, rel.tol = 1e-12)$value
+    expect_equal(pred[[1]][i], exact, tolerance = tolerance[i])
   }
 })

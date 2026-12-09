@@ -148,7 +148,10 @@
 #'
 #' Golub and Welsch: the nodes are the eigenvalues of the Jacobi matrix of
 #' the probabilists' Hermite polynomials and the weights the squared first
-#' components of its eigenvectors; the weights sum to one.
+#' components of its eigenvectors; the weights sum to one. Forty nodes
+#' integrate a smooth inverse link to rounding error for a between-study SD
+#' up to 1; for a wider one the logistic curve is a near step on the scale of
+#' the nodes and the relative error grows, to about 1e-5 at 3 and 6e-4 at 5.
 #' @noRd
 .normal_nodes <- function(n = 40L) {
   j <- matrix(0, n, n)
