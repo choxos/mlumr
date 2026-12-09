@@ -46,16 +46,13 @@ test_that("set_ipd requires non-empty unique covariates", {
 })
 
 
-test_that("set_ipd drops missing treatment rows before treatment validation", {
+test_that("set_ipd refuses missing treatment rows rather than dropping them", {
   df <- data.frame(trt = c("A", NA, "A"), outcome = c(0, 1, 1),
                    x1 = c(0, 1, 1))
-
-  expect_warning(
-    ipd <- set_ipd(df, "trt", "outcome", "x1"),
-    "missing values"
+  expect_error(
+    set_ipd(df, "trt", "outcome", "x1"),
+    "column 'trt' has no label in row(s) 2.", fixed = TRUE
   )
-  expect_equal(ipd$n, 2)
-  expect_equal(ipd$treatment, "A")
 })
 
 

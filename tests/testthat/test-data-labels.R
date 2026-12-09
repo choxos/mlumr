@@ -99,6 +99,41 @@ test_that("a missing or empty study label is refused, naming the rows", {
                pattern("st", "2"), fixed = TRUE)
 })
 
+test_that("a missing or empty treatment label is refused, naming the rows", {
+  pattern <- function(col, rows) {
+    sprintf(paste0("`treatment` must not contain missing values or empty ",
+                   "labels: column '%s' has no label in row(s) %s."),
+            col, rows)
+  }
+  # Patient rows without a treatment were dropped with the generic warning.
+  expect_error(.label_ipd(c("A", NA, "A", "A", " ", "A")),
+               pattern("trt", "2, 5"), fixed = TRUE)
+  expect_error(.label_ipd(factor(c("A", "A", NA, "A", "A", "A"))),
+               pattern("trt", "3"), fixed = TRUE)
+  expect_error(.label_agd(c("B", "")), pattern("trt", "2"), fixed = TRUE)
+  surv <- data.frame(trt = c("A", NA, "A"), time = c(2, 5, 7),
+                     status = c(1, 0, 1), x = c(1, 2, 4), x_mean = 2,
+                     x_sd = 1)
+  expect_error(set_ipd(surv, "trt", covariates = "x", family = "survival",
+                       time = "time", status = "status"),
+               pattern("trt", "2"), fixed = TRUE)
+  expect_error(set_agd_surv(surv, "trt", time = "time", status = "status",
+                            cov_means = "x_mean", cov_sds = "x_sd"),
+               pattern("trt", "2"), fixed = TRUE)
+  # Rows missing a covariate or an outcome are still dropped, with the same
+  # warning as before.
+  d <- data.frame(trt = "A", y = c(0, 1, NA, 0, 1, 0),
+                  x = c(1, 2, 3, NA, 5, 7))
+  expect_warning(ipd <- set_ipd(d, "trt", "y", "x"),
+                 "^2 rows with missing values will be excluded$")
+  expect_identical(ipd$n, 4L)
+  surv$trt <- "A"
+  surv$x[2] <- NA
+  expect_warning(set_ipd(surv, "trt", covariates = "x", family = "survival",
+                         time = "time", status = "status"),
+                 "^1 rows with missing values will be excluded$")
+})
+
 test_that("survival data store their labels as character", {
   ipd_df <- data.frame(trt = factor("A"), st = 3, time = c(2, 5, 7, 9),
                        status = c(1, 0, 1, 0), x = c(1, 2, 4, 3))

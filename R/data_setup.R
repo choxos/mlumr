@@ -10,6 +10,7 @@
 #'   One imputation gives exactly the result for that data frame.
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
+#'   Missing or empty labels are refused.
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
 #'   must be binary (0/1). For `family = "normal"`, any numeric. For
 #'   `family = "poisson"` and `family = "negbinomial"`, non-negative integer
@@ -102,6 +103,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 
   .check_required_columns(data, required_cols)
   # Before the complete-case filter, which would drop such rows unnamed.
+  .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
@@ -231,14 +233,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param has_study Whether the rows carry a study (or arm) identifier.
 #' @noRd
 .validate_treatment_labels <- function(data, treatment, label, has_study) {
-  raw <- data[[treatment]]
-  # Reject missing labels: an all-NA column collapses to a single unique value
-  # and would otherwise pass as "one treatment", fitting an unlabeled arm.
-  if (anyNA(raw)) {
-    stop(sprintf("%s treatment column '%s' contains missing (NA) values.",
-                 label, treatment), call. = FALSE)
-  }
-  trt_vals <- unique(as.character(raw))
+  # Missing labels were refused by .require_identity().
+  trt_vals <- unique(as.character(data[[treatment]]))
   if (length(trt_vals) < 1L) {
     stop(sprintf("%s treatment column '%s' has no values.", label, treatment),
          call. = FALSE)
@@ -448,6 +444,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param data Data frame containing AgD summary statistics
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
+#'   Missing or empty labels are refused.
 #' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
 #'   `"negbinomial"`. Time-to-event comparator data go to [set_agd_surv()] instead, which takes
 #'   reconstructed pseudo-IPD rather than a scalar outcome summary.
@@ -589,6 +586,7 @@ set_agd <- function(data, treatment,
   )
 
   .check_required_columns(data, required_cols)
+  .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(

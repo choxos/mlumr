@@ -23,7 +23,8 @@ set_agd(
 \item{data}{Data frame containing AgD summary statistics}
 
 \item{treatment}{Column name for treatment variable. With more than one
-treatment, \code{study} is required: an arm is one treatment in one study.}
+treatment, \code{study} is required: an arm is one treatment in one study.
+Missing or empty labels are refused.}
 
 \item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
 \code{"negbinomial"}. Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes

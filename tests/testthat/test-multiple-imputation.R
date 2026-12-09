@@ -451,16 +451,21 @@ test_that("imputed data store their labels as one data set does", {
   }
 })
 
-test_that("a missing study label in imputed data is refused as in one", {
-  frame <- function(k) transform(.mi_frame(k), st = c(NA, rep("S1", 39)))
-  one <- tryCatch(set_ipd(frame(1), "trt", "y", c("x1", "x2"), study = "st"),
-                  error = conditionMessage)
-  expect_match(one, "column 'st' has no label in row(s) 1.", fixed = TRUE)
-  for (imps in list(imputations(frame(1)),
-                    imputations(frame(1), frame(2), frame(3)))) {
-    msg <- tryCatch(set_ipd(imps, "trt", "y", c("x1", "x2"), study = "st"),
+test_that("a missing label in imputed data is refused as in one", {
+  study <- function(k) transform(.mi_frame(k), st = c(NA, rep("S1", 39)))
+  treatment <- function(k) {
+    transform(.mi_frame(k), trt = c("A", "", rep("A", 38)), st = "S1")
+  }
+  for (frame in list(study, treatment)) {
+    one <- tryCatch(set_ipd(frame(1), "trt", "y", c("x1", "x2"), study = "st"),
                     error = conditionMessage)
-    expect_identical(msg, one)
+    expect_match(one, "has no label in row(s)", fixed = TRUE)
+    for (imps in list(imputations(frame(1)),
+                      imputations(frame(1), frame(2), frame(3)))) {
+      msg <- tryCatch(set_ipd(imps, "trt", "y", c("x1", "x2"), study = "st"),
+                      error = conditionMessage)
+      expect_identical(msg, one)
+    }
   }
 })
 

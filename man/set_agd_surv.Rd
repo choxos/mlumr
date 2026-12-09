@@ -24,7 +24,7 @@ pseudo-individual).}
 
 \item{treatment}{Column name for the treatment. Several treatments are
 several arms, each identified by \code{arm} (or by \code{study} when \code{arm} is not
-given).}
+given). Missing or empty labels are refused.}
 
 \item{Surv}{Optional \code{\link[survival:Surv]{survival::Surv()}} object describing the outcome. Use
 this for left/interval censoring or delayed entry.}

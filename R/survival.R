@@ -194,7 +194,8 @@
     } else {
       "IPD_Study"
     },
-    .trt = as.character(data[[treatment]]),
+    # Before the complete-case filter below, which would drop such rows.
+    .trt = .require_identity(data[[treatment]], "treatment", treatment),
     stringsAsFactors = FALSE
   )
   ipd_data <- cbind(ipd_data, surv_df)
@@ -253,7 +254,7 @@
 #'   pseudo-individual).
 #' @param treatment Column name for the treatment. Several treatments are
 #'   several arms, each identified by `arm` (or by `study` when `arm` is not
-#'   given).
+#'   given). Missing or empty labels are refused.
 #' @param Surv Optional [survival::Surv()] object describing the outcome. Use
 #'   this for left/interval censoring or delayed entry.
 #' @param time,status,entry_time Character column names as an alternative to
@@ -322,6 +323,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   required_cols <- c(treatment, cov_means, cov_sds[!is.na(cov_sds)],
                      surv_cols, study, arm)
   .check_required_columns(data, required_cols)
+  trt_vec <- .require_identity(data[[treatment]], "treatment", treatment)
   # Several treatments are several arms; the arm check below names the fix.
   .validate_treatment_labels(data, treatment, "AgD survival", TRUE)
   .validate_reserved_internal_names(
@@ -353,7 +355,6 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   } else {
     arm_vec
   }
-  trt_vec <- as.character(data[[treatment]])
 
   pseudo_ipd <- data.frame(
     .study = study_vec, .trt = trt_vec, .arm = arm_vec,

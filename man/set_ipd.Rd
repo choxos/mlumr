@@ -25,7 +25,8 @@ set_ipd(
 One imputation gives exactly the result for that data frame.}
 
 \item{treatment}{Column name for treatment variable. With more than one
-treatment, \code{study} is required: an arm is one treatment in one study.}
+treatment, \code{study} is required: an arm is one treatment in one study.
+Missing or empty labels are refused.}
 
 \item{outcome}{Column name for outcome variable. For \code{family = "binomial"},
 must be binary (0/1). For \code{family = "normal"}, any numeric. For
