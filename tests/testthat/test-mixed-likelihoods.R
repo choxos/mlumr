@@ -134,3 +134,192 @@ test_that("imputed patient-level data carry the follow-up time", {
                        follow_up = "fu"),
                "Column 'fu' differs between imputation 1 and imputation 2")
 })
+
+test_that("each pair is fitted by the patient-level program on the shared rate", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L, follow_up = 2)
+  want <- list(
+    binomial_poisson = list(program = "mlumr_binary", agd_family = 3L,
+                            link = 3L),
+    poisson_binomial = list(program = "mlumr_poisson", agd_family = 1L,
+                            link = 1L, od = c(0L, 0L)),
+    negbinomial_poisson = list(program = "mlumr_poisson", agd_family = 3L,
+                               link = 1L, od = c(1L, 1L)),
+    poisson_negbinomial = list(program = "mlumr_poisson", agd_family = 4L,
+                               link = 1L, od = c(1L, 0L))
+  )
+  for (pair in names(want)) {
+    p <- strsplit(pair, "_", fixed = TRUE)[[1L]]
+    w <- want[[pair]]
+    cap <- .mixed_capture(.mixed_data(p[1L], p[2L], f))
+    expect_s3_class(cap, "captured_stan_data")
+    sd <- cap$stan_data
+    expect_identical(cap$model_name, w$program)
+    expect_identical(sd$agd_family, w$agd_family)
+    expect_identical(sd$link, w$link)
+    if (!is.null(w$od)) {
+      expect_identical(c(sd$overdispersed, sd$ipd_overdispersed), w$od)
+    }
+  }
+  # Binary patients: their follow-up times, and the rows' person-time.
+  sd <- .mixed_capture(.mixed_data("binomial", "poisson", f))$stan_data
+  expect_equal(as.numeric(sd$follow_up_ipd), f$ipd$fu)
+  expect_equal(as.numeric(sd$E_agd), f$agd$pyears)
+  expect_length(sd$n_agd, 0L)
+  # Binary rows: their sizes and follow-up times, and n * t as the exposure
+  # that weights them, in the estimands and in the covariate center.
+  sd <- .mixed_capture(.mixed_data("poisson", "binomial", f))$stan_data
+  expect_equal(as.numeric(sd$n_agd), f$agd$n)
+  expect_equal(as.numeric(sd$follow_up_agd), f$agd$fu)
+  expect_equal(as.numeric(sd$E_agd), f$agd$n * f$agd$fu)
+  expect_equal(sd$cov_center,
+               (sum(f$ipd$x1) + f$agd$n * f$agd$fu * f$agd$x1_mean) /
+                 (nrow(f$ipd) + f$agd$n * f$agd$fu))
+  expect_length(sd$n_agd_patients, 0L)
+  sd <- .mixed_capture(.mixed_data("poisson", "negbinomial", f))$stan_data
+  expect_equal(as.numeric(sd$n_agd_patients), f$agd$n)
+})
+
+test_that("a fit of one family sends the switches of its own likelihood", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  sd <- .mixed_capture(.mixed_data("binomial", "binomial", f))$stan_data
+  expect_identical(sd$agd_family, 1L)
+  expect_length(sd$E_agd, 0L)
+  expect_length(sd$follow_up_ipd, 0L)
+  sd <- .mixed_capture(.mixed_data("poisson", "poisson", f))$stan_data
+  expect_identical(c(sd$agd_family, sd$overdispersed, sd$ipd_overdispersed),
+                   c(3L, 0L, 0L))
+  expect_length(sd$n_agd, 0L)
+  expect_length(sd$follow_up_agd, 0L)
+  sd <- .mixed_capture(.mixed_data("negbinomial", "negbinomial", f))$stan_data
+  expect_identical(c(sd$agd_family, sd$overdispersed, sd$ipd_overdispersed),
+                   c(4L, 1L, 1L))
+})
+
+test_that("the link of a binary and count pair is the log rate or the cloglog", {
+  dat <- .mixed_data("binomial", "poisson",
+                     .sim_exponential(n_ipd = 40L, n_agd = 60L))
+  for (l in list(NULL, "log", "cloglog", "CLOGLOG")) {
+    expect_identical(.mixed_capture(dat, link = l)$stan_data$link, 3L)
+  }
+  for (l in c("logit", "probit", "identity")) {
+    expect_error(.mixed_capture(dat, link = l),
+                 "Use link = NULL, \"log\" or \"cloglog\"")
+  }
+  nb <- .mixed_data("negbinomial", "poisson",
+                    .sim_exponential(n_ipd = 40L, n_agd = 60L))
+  expect_error(.mixed_capture(nb, link = "cloglog"),
+               "Link 'cloglog' is not valid for family 'negbinomial'")
+})
+
+test_that("only aggregate negative binomial rows say the dispersion rests on its prior", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  testthat::local_mocked_bindings(
+    .mlumr_fit_backend = function(...) stop("captured"),
+    .package = "mlumr"
+  )
+  fit_messages <- function(ipd, agd) {
+    out <- character()
+    keep <- function(m) {
+      out <<- c(out, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+    dat <- .mixed_data(ipd, agd, f)
+    withCallingHandlers(
+      try(mlumr(dat, chains = 1, iter = 2, warmup = 1, seed = 2026,
+                refresh = 0), silent = TRUE),
+      message = keep
+    )
+    out
+  }
+  expect_true(any(grepl("rests almost entirely on its prior",
+                        fit_messages("poisson", "negbinomial"))))
+  expect_false(any(grepl("rests almost entirely",
+                         fit_messages("negbinomial", "poisson"))))
+})
+
+test_that("the two-parameter binomial is chosen for binary aggregate rows only", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  for (p in list(c("binomial", "binomial"), c("poisson", "binomial"))) {
+    cap <- .mixed_capture(.mixed_data(p[1L], p[2L], f),
+                          agd_likelihood = "binomial2")
+    expect_identical(cap$stan_data$agd_family, 2L)
+  }
+  expect_error(.mixed_capture(.mixed_data("binomial", "poisson", f),
+                              agd_likelihood = "binomial2"),
+               "these aggregate data are family = \"poisson\"")
+  expect_error(.mixed_capture(.mixed_data("binomial", "binomial", f),
+                              agd_likelihood = "binomial"),
+               "`agd_likelihood` must be NULL")
+  # A row whose every patient had the event is refused by name.
+  g <- f
+  g$agd <- rbind(g$agd, g$agd)
+  g$agd$trt <- "B"
+  g$agd$r[2L] <- g$agd$n[2L]
+  dat <- .mixed_data("binomial", "binomial", g)
+  expect_error(.mixed_capture(dat, agd_likelihood = "binomial2"),
+               "every patient had the event: row 2 \\(treatment B, study AgD_Study\\)")
+  expect_s3_class(.mixed_capture(dat), "captured_stan_data")
+})
+
+test_that("data of more treatments or studies take the pairs too", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  g <- f
+  g$ipd$trt <- "C"
+  g$ipd$study <- "S2"
+  a <- set_ipd(f$ipd, "trt", "event", "x1", follow_up = "fu")
+  c_src <- set_ipd(g$ipd, "trt", "event", "x1", study = "study",
+                   follow_up = "fu")
+  b <- set_agd(f$agd, "trt", family = "poisson", outcome_r = "r",
+               outcome_E = "pyears", cov_means = "x1_mean", cov_sds = "x1_sd")
+  dat <- add_integration(combine_data(list(a, c_src), b), n_int = 32L,
+                         x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+                         verbose = FALSE)
+  cap <- .mixed_capture(dat, model = "spfa")
+  expect_identical(cap$model_name, "mlumr_binary")
+  sd <- cap$stan_data
+  expect_identical(c(sd$agd_family, sd$link), c(3L, 3L))
+  expect_equal(as.numeric(sd$follow_up_ipd), c(f$ipd$fu, g$ipd$fu))
+  expect_identical(sd$n_mu, 3L)
+})
+
+test_that("a refit replays the two-parameter binomial", {
+  fit <- list(data = NULL, model = "spfa", link = "logit", family = "binomial",
+              priors = list(intercept = default_prior_intercept(),
+                            beta = default_prior_beta()),
+              likelihood = c(ipd = "binomial", agd = "binomial2"))
+  expect_identical(.refit_args(fit, verbose = FALSE)$agd_likelihood,
+                   "binomial2")
+  fit$likelihood <- c(ipd = "binomial", agd = "binomial")
+  expect_null(.refit_args(fit, verbose = FALSE)$agd_likelihood)
+  fit$likelihood <- NULL
+  expect_null(.refit_args(fit, verbose = FALSE)$agd_likelihood)
+})
+
+test_that("print() and prior_summary() say which likelihoods a fit used", {
+  label <- function(family, ipd, agd) {
+    .likelihood_label(list(family = family,
+                           likelihood = c(ipd = ipd, agd = agd)))
+  }
+  expect_null(label("binomial", "binomial", "binomial"))
+  expect_null(label("negbinomial", "negbinomial", "negbinomial"))
+  expect_null(.likelihood_label(list(family = "poisson")))
+  expect_identical(label("binomial", "binomial", "binomial2"),
+                   "Bernoulli (IPD); two-parameter binomial (AgD)")
+  offset <- "complementary log-log link with the follow-up time offset"
+  expect_identical(label("poisson", "binomial", "poisson"),
+                   paste0("Bernoulli, ", offset, " (IPD); Poisson (AgD)"))
+  expect_identical(label("poisson", "poisson", "binomial2"),
+                   paste0("Poisson (IPD); two-parameter binomial, ", offset,
+                          " (AgD)"))
+  expect_identical(label("negbinomial", "poisson", "negbinomial"),
+                   "Poisson (IPD); negative binomial (AgD)")
+})
+
+test_that("compare_populations() weighs binary rows of a pair by person-time", {
+  rows <- data.frame(.n = c(10, 30), .r = c(2L, 9L), .follow_up = c(2, 1))
+  expect_equal(.agd_row_shares(rows, "binomial"), c(20, 30) / 50)
+  rows$.follow_up <- NULL
+  expect_equal(.agd_row_shares(rows, "binomial"), c(10, 30) / 40)
+  expect_equal(.agd_row_shares(data.frame(.E = c(5, 15)), "poisson"),
+               c(0.25, 0.75))
+})

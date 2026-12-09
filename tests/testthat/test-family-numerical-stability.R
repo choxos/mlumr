@@ -79,3 +79,40 @@ test_that("R log-scale helpers preserve extreme marginal contrasts", {
   expect_equal(exp(low$event[1] - low$event[2]), exp(1), tolerance = 1e-12)
   expect_identical(mlumr:::.stc_hypot(Inf, 1), Inf)
 })
+
+test_that("the two-parameter binomial is the binomial when the probabilities do not spread", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  inv <- list(stats::plogis, stats::pnorm, function(e) -expm1(-exp(e)))
+  for (link in 1:3) {
+    for (eta in c(-2.5, -0.3, 0.8)) {
+      p <- inv[[link]](eta)
+      for (rn in list(c(0L, 40L), c(13L, 40L), c(39L, 40L), c(1L, 1L))) {
+        got <- env$integrated_binomial2_lpmf(rn[1L], rn[2L], rep(eta, 8L),
+                                             link)
+        expect_equal(got, stats::dbinom(rn[1L], rn[2L], p, log = TRUE),
+                     tolerance = 1e-10)
+      }
+    }
+  }
+
+  # With spread: the binomial of real size n * mean(p)^2 / mean(p^2) and
+  # probability mean(p^2) / mean(p), which has the mean and the variance of
+  # the events.
+  eta <- c(-2, -1.2, -0.4, 0.1, 0.9)
+  for (link in 1:3) {
+    p <- inv[[link]](eta)
+    n_star <- 50 * mean(p)^2 / mean(p^2)
+    p_star <- mean(p^2) / mean(p)
+    expect_equal(n_star * p_star, 50 * mean(p), tolerance = 1e-12)
+    expect_equal(n_star * p_star * (1 - p_star), 50 * mean(p * (1 - p)),
+                 tolerance = 1e-12)
+    r <- 12L
+    expect_equal(env$integrated_binomial2_lpmf(r, 50L, eta, link),
+                 lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1) +
+                   r * log(p_star) + (n_star - r) * log1p(-p_star),
+                 tolerance = 1e-10)
+    # More events than the size: no density.
+    expect_identical(env$integrated_binomial2_lpmf(50L, 50L, eta, link), -Inf)
+  }
+})

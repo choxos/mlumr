@@ -81,7 +81,10 @@
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
 #'   poisson, negbinomial and survival: `"log"` (default, only option). If
-#'   `NULL`, uses the canonical default for the family.
+#'   `NULL`, uses the canonical default for the family. For binary data
+#'   paired with count data (see "Binary and count data together" below):
+#'   `NULL`, `"log"` (the link of the shared rate) or `"cloglog"` (the link
+#'   of the binary side), which name the same model.
 #' @param prior_intercept Prior for treatment intercepts (for data with more
 #'   than two treatments or studies: every intercept, or under
 #'   `intercepts = "hierarchical"` the mean intercept `mu_0` of the first
@@ -356,6 +359,22 @@
 #' @param verbose Logical; if `FALSE`, suppresses mlumr progress messages
 #'   and notes.
 #'   Stan sampler progress is still controlled by `refresh`.
+#' @param agd_likelihood The likelihood of binary aggregate rows. `NULL`
+#'   (the default) is the binomial at the event probability averaged over
+#'   the row's covariate distribution. `"binomial2"` is the two-parameter
+#'   binomial of `multinma` (Phillippo et al., 2020): the binomial whose mean
+#'   and variance are those of the row's events when the patients' event
+#'   probabilities `p` differ with their covariates, of real size
+#'   `n * mean(p)^2 / mean(p^2)` and probability `mean(p^2) / mean(p)`, the
+#'   averages taken over the row's integration points. With no spread in `p`
+#'   it is the plain binomial. Its size can fall below the number of events,
+#'   where no binomial has that mean and variance; such a draw has log
+#'   density minus infinity and the sampler rejects it. A row whose every
+#'   patient had the event is refused, since its size is below `n` whenever
+#'   the probabilities differ; fit those data with the plain binomial. Only
+#'   for aggregate data of `family = "binomial"`. [print()] and
+#'   [prior_summary()] say which likelihood the fit used, and the pointwise
+#'   log likelihoods of [calculate_loo()] use it.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -426,6 +445,29 @@
 #' assume. Fit both families and compare them with [calculate_loo()] to see
 #' whether the extra parameter is needed.
 #'
+#' **Binary and count data together.** Patient-level and aggregate data of
+#' different families are fitted on the scale they share: binomial with
+#' poisson in either direction, and negbinomial with poisson in either
+#' direction (see [combine_data()]). A binary outcome by a follow-up time `t`
+#' (`follow_up` in [set_ipd()] and [set_agd()]) takes the complementary
+#' log-log link with the offset `log(t)`, which under a constant hazard makes
+#' its linear predictor the log hazard, the log rate of the counts:
+#' `cloglog(P(event by t)) = log(t) + log(hazard)`. When the hazard is not
+#' constant over the follow-up, the two kinds of data describe different
+#' quantities; fit the outcome as time to event instead (`family =
+#' "survival"`). The fit is then a count fit: `fit$family` is `"poisson"`
+#' for a binary and count pair and `"negbinomial"` for a negative binomial
+#' and Poisson pair, `fit$link` is `"log"`, and the predictions and
+#' contrasts of [predict()] and [marginal_effects()] are rates per unit time
+#' and rate (hazard) ratios, whichever side is binary. A binary aggregate row
+#' weighs in its population by `n * t`, its person-time under the
+#' follow-up. `fit$likelihood` records the likelihood of each side, and the
+#' pointwise log likelihoods of [calculate_loo()] and the fitted means of
+#' [bayes_R2()] use each row's own. The program is the one of the
+#' patient-level family. With Poisson patient-level data and negative
+#' binomial aggregate rows, the only data on the dispersion `phi` are the
+#' aggregate totals, so `phi` rests almost entirely on `prior_aux`.
+#'
 #' **Normal outcomes.** A normal fit whose IPD covariates reproduce the
 #' outcome exactly has an improper posterior for the residual SD, so
 #' `mlumr()` refuses a constant outcome and a least-squares fit that is exact
@@ -493,6 +535,7 @@ mlumr <- function(data,
                   slope_class = NULL,
                   prior_trt = NULL,
                   prior_het = NULL,
+                  agd_likelihood = NULL,
                   ...) {
   if (inherits(data, "mlumr_mi_data")) {
     return(.mlumr_imputations(match.call(), environment()))
@@ -591,8 +634,11 @@ mlumr <- function(data,
             "prior_beta_comparator.", call. = FALSE)
   }
 
-  family <- data$family %||% "binomial"
-  link_info <- check_link(family, link)
+  # The likelihood of each side, the family of the scale they share and the
+  # link on it.
+  likelihoods <- .resolve_likelihoods(data, link, agd_likelihood, verbose)
+  family <- likelihoods$family
+  link_info <- likelihoods$link_info
 
   if (!is.null(prior_beta_comparator)) {
     if (model == "spfa") {
@@ -838,7 +884,8 @@ mlumr <- function(data,
     optimization = reuse_arm_eta,
     layout = layout,
     prior_trt = prior_trt,
-    prior_het = prior_het
+    prior_het = prior_het,
+    likelihoods = likelihoods
   )
   stan_data <- prepared$stan_data
   # Judged on the design the model fits, before any backend is chosen: the
@@ -854,10 +901,11 @@ mlumr <- function(data,
 
   # Select Stan model. family_config gives the default prefix; the survival
   # family overrides it for the flexible-baseline distributions.
+  # The program is the patient-level family's.
   stan_prefix <- if (family == "survival") {
     surv_info$stan_prefix
   } else {
-    get_family_config(family)$stan_prefix
+    get_family_config(likelihoods$ipd)$stan_prefix
   }
   model_name <- paste0(stan_prefix, "_", model)
   # Under the general layout one Stan program fits both models.
@@ -1005,6 +1053,8 @@ mlumr <- function(data,
     family = family,
     link = link_info$link,
     link_code = link_info$code,
+    # The likelihood of the patients and of the aggregate rows.
+    likelihood = c(ipd = likelihoods$ipd, agd = likelihoods$agd),
     model = model,
     model_name = model_name,
     # What was fitted, kept on the fit: prior_sensitivity() and predict()
@@ -1080,6 +1130,82 @@ mlumr <- function(data,
   out
 }
 
+#' The likelihood of each side of a fit and the scale they share
+#'
+#' The patients take their family's likelihood and the aggregate rows theirs,
+#' or the two-parameter binomial when `agd_likelihood = "binomial2"`. Two
+#' families that differ share the scale of a rate (`combine_data()` admits
+#' only such pairs), and the fit is a count fit on it: the Poisson family for
+#' a binary and count pair, the negative binomial for a negative binomial and
+#' Poisson pair, under the log link. A binary side then takes the
+#' complementary log-log link with its follow-up offset, which the program
+#' sets.
+#' @return A list: `ipd` and `agd`, the likelihood of each side; `family`,
+#'   the family of the shared scale; `link_info`, from [check_link()] for that
+#'   family.
+#' @noRd
+.resolve_likelihoods <- function(data, link = NULL, agd_likelihood = NULL,
+                                 verbose = TRUE) {
+  ipd <- data$family %||% "binomial"
+  agd <- data$agd$family %||% ipd
+  if (!is.null(agd_likelihood)) {
+    if (!identical(agd_likelihood, "binomial2")) {
+      stop("`agd_likelihood` must be NULL (the binomial at the averaged ",
+           "event probability) or \"binomial2\" (the two-parameter ",
+           "binomial).", call. = FALSE)
+    }
+    if (agd != "binomial") {
+      stop("`agd_likelihood = \"binomial2\"` is a likelihood of binary ",
+           "aggregate rows, and these aggregate data are family = \"", agd,
+           "\".", call. = FALSE)
+    }
+    .check_binomial2_rows(data$agd$data)
+  }
+  family <- ipd
+  if (ipd != agd) {
+    family <- if ("negbinomial" %in% c(ipd, agd)) "negbinomial" else "poisson"
+    if ("binomial" %in% c(ipd, agd)) {
+      if (!is.null(link) &&
+            !(is.character(link) && length(link) == 1L &&
+                tolower(link) %in% c("log", "cloglog"))) {
+        stop("Binary data paired with count data are fitted on the log rate: ",
+             "the binary side takes the complementary log-log link with its ",
+             "follow-up offset. Use link = NULL, \"log\" or \"cloglog\".",
+             call. = FALSE)
+      }
+      link <- NULL
+    }
+    if (ipd == "poisson" && agd == "negbinomial") {
+      mlumr_message(paste0(
+        "The patient-level counts are Poisson and only the aggregate totals ",
+        "are negative binomial, so the dispersion `phi` rests almost entirely ",
+        "on its prior (`prior_aux`)."), verbose = verbose)
+    }
+  }
+  list(ipd = ipd, agd = agd_likelihood %||% agd, family = family,
+       link_info = check_link(family, link))
+}
+
+#' Refuse the two-parameter binomial for rows whose every patient had the
+#' event
+#'
+#' Its size n * mean(p)^2 / mean(p^2) is below n whenever the event
+#' probabilities differ, so such a row has no density there.
+#' @noRd
+.check_binomial2_rows <- function(agd_data) {
+  full <- which(agd_data$.r >= agd_data$.n)
+  if (!length(full)) return(invisible(TRUE))
+  where <- paste0("row ", full, " (treatment ", agd_data$.trt[full],
+                  if (!is.null(agd_data$.study)) {
+                    paste0(", study ", agd_data$.study[full])
+                  }, ")")
+  stop("`agd_likelihood = \"binomial2\"` cannot fit an aggregate row whose ",
+       "every patient had the event: ", paste(where, collapse = ", "),
+       ". Its size n * mean(p)^2 / mean(p^2) is below n whenever the event ",
+       "probabilities differ, which leaves no density for r = n. Fit these ",
+       "data with the plain binomial (agd_likelihood = NULL).", call. = FALSE)
+}
+
 #' Build the Stan data list for mlumr()
 #' @noRd
 .mlumr_build_stan_data <- function(data, family, link_info, prior_intercept,
@@ -1094,9 +1220,13 @@ mlumr <- function(data,
                                    model = "spfa", center = TRUE, qr = FALSE,
                                    optimization = TRUE,
                                    layout = .build_layout(data, model = model),
-                                   prior_trt = NULL, prior_het = NULL) {
+                                   prior_trt = NULL, prior_het = NULL,
+                                   likelihoods = NULL) {
   ipd_data <- data$ipd$data
   agd_data <- data$agd$data
+  # The likelihood of each side: the family's own unless the data pair two.
+  ipd_side <- likelihoods$ipd %||% family
+  agd_side <- likelihoods$agd %||% family
   X_ipd <- as.matrix(ipd_data[, data$covariates])
 
   # The normal family's intercepts and coefficients (identity link) and its
@@ -1158,13 +1288,25 @@ mlumr <- function(data,
     link = link_info$code
   )
 
-  if (family == "binomial") {
+  if (ipd_side == "binomial" && agd_side == "poisson") {
+    # Binary patients with Poisson AgD rows: the binary program on the log
+    # hazard, with each patient's follow-up time as an offset under the
+    # complementary log-log link.
+    stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
+    stan_data$n_agd <- array(integer(0))
+    stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
+    stan_data$agd_family <- 3L
+    stan_data$E_agd <- array(as.numeric(agd_data$.E))
+    stan_data$follow_up_ipd <- array(as.numeric(ipd_data$.follow_up))
+    stan_data$link <- 3L
+  } else if (family == "binomial") {
     stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
     stan_data$n_agd <- array(.as_count_integer(agd_data$.n))
     stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
-    # The binomial AgD likelihood at the averaged probability, with no
-    # Poisson AgD rows to read an exposure or patient follow-up times.
-    stan_data$agd_family <- 1L
+    # The binomial AgD likelihood at the averaged probability (or the
+    # two-parameter binomial), with no Poisson AgD rows to read an exposure
+    # or patient follow-up times.
+    stan_data$agd_family <- if (agd_side == "binomial2") 2L else 1L
     stan_data$E_agd <- array(numeric(0))
     stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
@@ -1177,23 +1319,40 @@ mlumr <- function(data,
     stan_data$prior_sigma_scale <- sigma_fields$sd
     stan_data$prior_sigma_dist <- sigma_fields$dist
     stan_data$prior_sigma_df <- sigma_fields$df
-  } else if (.is_count_family(family)) {
+  } else if (.is_count_family(ipd_side)) {
     stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
     stan_data$E_ipd <- as.numeric(ipd_data$.exposure)
     stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
-    stan_data$E_agd <- array(as.numeric(agd_data$.E))
-    # One program fits both count families. The negative binomial adds the
-    # patients behind each aggregate row and the dispersion prior; the Poisson
-    # sends neither a patient count nor a prior that is read.
-    overdispersed <- family == "negbinomial"
-    stan_data$overdispersed <- as.integer(overdispersed)
-    stan_data$ipd_overdispersed <- as.integer(overdispersed)
-    # Both sides take the family's likelihood: 4 negative binomial, 3 Poisson.
-    stan_data$agd_family <- if (overdispersed) 4L else 3L
-    stan_data$n_agd <- array(integer(0))
-    stan_data$follow_up_agd <- array(numeric(0))
+    # One program fits both count families, and binary AgD rows by a
+    # follow-up time with them. The negative binomial adds the patients
+    # behind each aggregate row and the dispersion prior; the Poisson sends
+    # neither a patient count nor a prior that is read.
+    agd_code <- c(binomial = 1L, binomial2 = 2L, poisson = 3L,
+                  negbinomial = 4L)[[agd_side]]
+    binary_rows <- agd_code <= 2L
+    # A binary row's exposure is its person-time n * t, the weight of the row
+    # in its population.
+    stan_data$E_agd <- array(as.numeric(if (binary_rows) {
+      agd_data$.n * agd_data$.follow_up
+    } else {
+      agd_data$.E
+    }))
+    ipd_overdispersed <- ipd_side == "negbinomial"
+    stan_data$overdispersed <- as.integer(ipd_overdispersed || agd_code == 4L)
+    stan_data$ipd_overdispersed <- as.integer(ipd_overdispersed)
+    stan_data$agd_family <- agd_code
+    stan_data$n_agd <- array(if (binary_rows) {
+      .as_count_integer(agd_data$.n)
+    } else {
+      integer(0)
+    })
+    stan_data$follow_up_agd <- array(as.numeric(if (binary_rows) {
+      agd_data$.follow_up
+    } else {
+      numeric(0)
+    }))
     stan_data$n_agd_patients <- as.array(
-      if (overdispersed) as.numeric(agd_data$.n) else numeric(0)
+      if (agd_code == 4L) as.numeric(agd_data$.n) else numeric(0)
     )
     aux_fields <- stan_prior_fields(prior_aux %||% default_prior_dispersion())
     stan_data$prior_aux_location <- aux_fields$mean

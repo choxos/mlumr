@@ -55,6 +55,8 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
 
   cat("Priors for ML-UMR Fit\n")
   cat("=====================\n\n")
+  # A fit whose sides take other likelihoods than the family's says so.
+  if (!is.null(.cat_likelihood(object))) cat("\n")
 
   # Intercepts; a fit of the second shape names them by its intercept mode.
   network <- .is_network_data(object$data)

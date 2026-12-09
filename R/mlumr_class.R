@@ -40,6 +40,7 @@ print.mlumr_fit <- function(x, ...) {
   cat("Model:", model_label, "\n")
   cat("Family:", family_label, "\n")
   cat("Link:", link_label, "\n")
+  .cat_likelihood(x)
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
   trt <- .treatment_labels(x$data)
   cat("Treatments:\n")
@@ -150,6 +151,7 @@ summary.mlumr_fit <- function(object, ...) {
   cat("Model:", model_label, "\n")
   cat("Family:", family_label, "\n")
   cat("Link:", link_label, "\n")
+  .cat_likelihood(object)
   if (!is.null(object$engine)) cat("Engine:", object$engine, "\n")
   trt <- .treatment_labels(object$data)
   cat("Treatments:", trt[1], "(IPD) vs", trt[2], "(AgD)\n\n")
@@ -447,6 +449,7 @@ summary.mlumr_fit <- function(object, ...) {
   cat("Model:", model_label, "\n")
   cat("Family:", family, "\n")
   cat("Link:", x$link, "\n")
+  .cat_likelihood(x)
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
   if (!is.null(mi)) .cat_mi_imputations(mi$fit)
   # Study and hierarchical intercepts belong to arms: a study with two arms
@@ -984,4 +987,40 @@ summary.mlumr_stc <- function(object, ...) {
                 se, ci))
   }
   invisible()
+}
+
+#' The likelihoods of a fit, in words, when they are not its family's own
+#'
+#' `NULL` for a fit whose patients and aggregate rows both take the family's
+#' likelihood, which is every fit made before `fit$likelihood` existed.
+#' @noRd
+.likelihood_label <- function(fit) {
+  lik <- fit$likelihood
+  if (is.null(lik) || (lik[["ipd"]] == lik[["agd"]] &&
+                         lik[["agd"]] == (fit$family %||% "binomial"))) {
+    return(NULL)
+  }
+  # A binary side paired with counts is on the log hazard.
+  offset <- if (fit$family != "binomial") {
+    ", complementary log-log link with the follow-up time offset"
+  }
+  describe <- function(side) {
+    switch(lik[[side]],
+      binomial = paste0(if (side == "ipd") "Bernoulli" else {
+        "binomial at the averaged event probability"
+      }, offset),
+      binomial2 = paste0("two-parameter binomial", offset),
+      poisson = "Poisson",
+      negbinomial = "negative binomial",
+      lik[[side]])
+  }
+  paste0(describe("ipd"), " (IPD); ", describe("agd"), " (AgD)")
+}
+
+#' Print the likelihood line of a fit, when it has one
+#' @noRd
+.cat_likelihood <- function(fit) {
+  label <- .likelihood_label(fit)
+  if (!is.null(label)) cat("Likelihood:", label, "\n")
+  invisible(label)
 }

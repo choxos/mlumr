@@ -473,7 +473,7 @@ print.mlumr_mi_data <- function(x, ...) {
   first <- fits[[1L]]
   structure(list(fits = fits, m = length(fits), family = first$family,
                  model = first$model, link = first$link,
-                 engine = first$engine,
+                 likelihood = first$likelihood, engine = first$engine,
                  seed = first$sampling_args$seed),
             class = "mlumr_mi_fit")
 }
@@ -753,6 +753,7 @@ print.mlumr_mi_fit <- function(x, ...) {
   cat("Model:", x$model, "\n")
   cat("Family:", x$family, "\n")
   cat("Link:", x$link, "\n")
+  .cat_likelihood(x)
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
   .cat_mi_imputations(x)
   vars <- .mi_variables(x)

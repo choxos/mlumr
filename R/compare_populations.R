@@ -416,13 +416,16 @@ compare_populations <- function(data,
   idx <- which(agd$.study == study)
   X <- data$integration_points
   n_int <- dim(X)[2L]
-  share <- .agd_row_shares(agd[idx, , drop = FALSE], data$family, data$arms)
+  # The aggregate rows' own family: binary rows paired with counts weigh by
+  # person-time in the model and by patients in the overlap.
+  agd_family <- data$agd$family %||% data$family
+  share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
   })
   if (!moments) {
-    share <- .agd_patient_shares(agd[idx, , drop = FALSE], data$family, share)
+    share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share)
     return(list(x = do.call(rbind, points),
                 q = rep(share / n_int, each = n_int)))
   }
@@ -625,6 +628,8 @@ compare_populations <- function(data,
 #' The weight a fitted model gives each row in the comparator population:
 #' the sample size, the exposure for counts, or the number of pseudo-patients
 #' of a reconstructed survival arm (from the arms table, one row per arm).
+#' Binary rows paired with counts weigh by their person-time, `n` times the
+#' follow-up time, as the fit weighs them. `family` is the aggregate data's.
 #' One row needs none; set_agd() already requires the weight of several rows.
 #' Every row of the study enters, whatever its arm.
 #' @noRd
@@ -633,6 +638,8 @@ compare_populations <- function(data,
   field <- get_family_config(family)$comp_weight_field
   w <- if (is.null(field)) {
     arms$n[match(rows$.arm, arms$arm)]
+  } else if (!is.null(rows$.follow_up)) {
+    rows$.n * rows$.follow_up
   } else {
     as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
   }
@@ -642,13 +649,15 @@ compare_populations <- function(data,
 #' Patient shares of the rows of one aggregate study
 #'
 #' The propensity overlap weights each row by its patients. For counts the
-#' model weights rows by exposure, so the shares are `outcome_n / sum(
-#' outcome_n)` instead, and `NA` when a row of a study with several rows has
-#' no `outcome_n`. Other families' model shares already count patients.
+#' model weights rows by exposure, and binary rows paired with counts by
+#' person-time, so the shares are `outcome_n / sum(outcome_n)` instead, and
+#' `NA` when a row of a study with several rows has no `outcome_n`. Other
+#' families' model shares already count patients.
 #' @noRd
 .agd_patient_shares <- function(rows, family, share) {
-  if (nrow(rows) == 1L ||
-        !identical(get_family_config(family)$comp_weight_field, "E_agd")) {
+  by_exposure <- identical(get_family_config(family)$comp_weight_field,
+                           "E_agd") || !is.null(rows$.follow_up)
+  if (nrow(rows) == 1L || !by_exposure) {
     return(share)
   }
   n <- if (".n" %in% names(rows)) as.numeric(rows$.n) else NA_real_

@@ -40,6 +40,7 @@ mlumr(
   slope_class = NULL,
   prior_trt = NULL,
   prior_het = NULL,
+  agd_likelihood = NULL,
   ...
 )
 }
@@ -59,7 +60,10 @@ no default, so the slope rule is always stated.}
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
 poisson, negbinomial and survival: \code{"log"} (default, only option). If
-\code{NULL}, uses the canonical default for the family.}
+\code{NULL}, uses the canonical default for the family. For binary data
+paired with count data (see "Binary and count data together" below):
+\code{NULL}, \code{"log"} (the link of the shared rate) or \code{"cloglog"} (the link
+of the binary side), which name the same model.}
 
 \item{prior_intercept}{Prior for treatment intercepts (for data with more
 than two treatments or studies: every intercept, or under
@@ -368,6 +372,23 @@ inference can be highly sensitive to it. Refit with others to see how
 far the results move. \code{prior_trt} and \code{prior_het} warn and are ignored
 for other intercepts.}
 
+\item{agd_likelihood}{The likelihood of binary aggregate rows. \code{NULL}
+(the default) is the binomial at the event probability averaged over
+the row's covariate distribution. \code{"binomial2"} is the two-parameter
+binomial of \code{multinma} (Phillippo et al., 2020): the binomial whose mean
+and variance are those of the row's events when the patients' event
+probabilities \code{p} differ with their covariates, of real size
+\code{n * mean(p)^2 / mean(p^2)} and probability \code{mean(p^2) / mean(p)}, the
+averages taken over the row's integration points. With no spread in \code{p}
+it is the plain binomial. Its size can fall below the number of events,
+where no binomial has that mean and variance; such a draw has log
+density minus infinity and the sampler rejects it. A row whose every
+patient had the event is refused, since its size is below \code{n} whenever
+the probabilities differ; fit those data with the plain binomial. Only
+for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
+\code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used, and the pointwise
+log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} use it.}
+
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,
 \code{sig_figs} defaults to 18, so the draws keep the precision rstan gives
@@ -445,6 +466,28 @@ exposure divided equally among them and with the \code{phi} of the individual
 patient data; see the details of \code{\link[=set_agd]{set_agd()}} for what those choices
 assume. Fit both families and compare them with \code{\link[=calculate_loo]{calculate_loo()}} to see
 whether the extra parameter is needed.
+
+\strong{Binary and count data together.} Patient-level and aggregate data of
+different families are fitted on the scale they share: binomial with
+poisson in either direction, and negbinomial with poisson in either
+direction (see \code{\link[=combine_data]{combine_data()}}). A binary outcome by a follow-up time \code{t}
+(\code{follow_up} in \code{\link[=set_ipd]{set_ipd()}} and \code{\link[=set_agd]{set_agd()}}) takes the complementary
+log-log link with the offset \code{log(t)}, which under a constant hazard makes
+its linear predictor the log hazard, the log rate of the counts:
+\verb{cloglog(P(event by t)) = log(t) + log(hazard)}. When the hazard is not
+constant over the follow-up, the two kinds of data describe different
+quantities; fit the outcome as time to event instead (\code{family = "survival"}). The fit is then a count fit: \code{fit$family} is \code{"poisson"}
+for a binary and count pair and \code{"negbinomial"} for a negative binomial
+and Poisson pair, \code{fit$link} is \code{"log"}, and the predictions and
+contrasts of \code{\link[=predict]{predict()}} and \code{\link[=marginal_effects]{marginal_effects()}} are rates per unit time
+and rate (hazard) ratios, whichever side is binary. A binary aggregate row
+weighs in its population by \code{n * t}, its person-time under the
+follow-up. \code{fit$likelihood} records the likelihood of each side, and the
+pointwise log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} and the fitted means of
+\code{\link[=bayes_R2]{bayes_R2()}} use each row's own. The program is the one of the
+patient-level family. With Poisson patient-level data and negative
+binomial aggregate rows, the only data on the dispersion \code{phi} are the
+aggregate totals, so \code{phi} rests almost entirely on \code{prior_aux}.
 
 \strong{Normal outcomes.} A normal fit whose IPD covariates reproduce the
 outcome exactly has an improper posterior for the residual SD, so

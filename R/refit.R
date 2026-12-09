@@ -122,6 +122,10 @@
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+  # The two-parameter binomial of aggregate rows.
+  if (identical(fit$likelihood[["agd"]], "binomial2")) {
+    args$agd_likelihood <- "binomial2"
+  }
 
   # The layout of data with more than two treatments or studies, and the
   # priors of hierarchical intercepts. Only such fits record them, so the
