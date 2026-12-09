@@ -13,7 +13,8 @@ conditional_predict(
 )
 }
 \arguments{
-\item{object}{An \code{mlumr_fit} object}
+\item{object}{An \code{mlumr_fit} object, or an \code{mlumr_mi_fit}, whose
+per-imputation draws are mixed (see \code{\link[=imputations]{imputations()}})}
 
 \item{newdata}{Data frame of covariate values. If \code{NULL}, uses IPD covariate
 means.}

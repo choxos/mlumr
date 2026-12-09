@@ -5,7 +5,8 @@
 #' which averages over a population's covariate distribution, conditional
 #' effects evaluate the treatment effect at a particular covariate profile.
 #'
-#' @param object An `mlumr_fit` object
+#' @param object An `mlumr_fit` object, or an `mlumr_mi_fit`, whose
+#'   per-imputation draws are mixed (see [imputations()])
 #' @param newdata Data frame of covariate values at which to compute effects.
 #'   Each row defines one covariate profile. Column names must match the
 #'   covariates used in fitting. If `NULL` (default), uses the covariate means
@@ -76,6 +77,9 @@ conditional_effects <- function(object,
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975)) {
 
+  if (inherits(object, "mlumr_mi_fit")) {
+    return(.mi_estimand(conditional_effects, match.call(), parent.frame()))
+  }
   .validate_mlumr_fit_object(object)
   effect <- .validate_effect_choice(effect)
   summary <- .validate_flag(summary, "summary")
@@ -410,7 +414,8 @@ conditional_effects <- function(object,
 #' Generate absolute predictions at specific covariate values for both
 #' treatments.
 #'
-#' @param object An `mlumr_fit` object
+#' @param object An `mlumr_fit` object, or an `mlumr_mi_fit`, whose
+#'   per-imputation draws are mixed (see [imputations()])
 #' @param newdata Data frame of covariate values. If `NULL`, uses IPD covariate
 #'   means.
 #' @param type `"response"` for probabilities, means, or rates; `"link"` for
@@ -440,6 +445,9 @@ conditional_predict <- function(object,
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975)) {
 
+  if (inherits(object, "mlumr_mi_fit")) {
+    return(.mi_estimand(conditional_predict, match.call(), parent.frame()))
+  }
   .validate_mlumr_fit_object(object)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)

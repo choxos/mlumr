@@ -1,0 +1,897 @@
+# Multiply imputed IPD covariates: the container, one data set, set of
+# integration points and fit per imputation, and the mixed posterior. The
+# fits run against a replaced backend, except one marked skip_on_cran().
+# Every value of the fixtures is a fixed sequence, so no random numbers are
+# drawn.
+
+# Completed data set `k`: the covariates move with `k` in their means and in
+# their correlation; the outcome and treatment do not. `aux` stands for a
+# column the imputation model filled in and set_ipd() never reads.
+.mi_frame <- function(k) {
+  i <- seq_len(40)
+  data.frame(trt = "A", y = rep(c(0, 1, 1, 0, 1), length.out = 40),
+             x1 = round(sin(1.3 * i) + 0.1 * k, 3),
+             x2 = as.numeric(sin(1.3 * i + k) > 0), aux = k)
+}
+
+.mi_agd <- function() {
+  set_agd(data.frame(trt = "B", n = 80, r = 30, x1_mean = 0.1, x1_sd = 1,
+                     x2_mean = 0.5),
+          "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA))
+}
+
+.mi_ipd <- function(data) set_ipd(data, "trt", "y", c("x1", "x2"))
+
+# Combined and integrated data, ordinary or imputed; `...` goes to
+# add_integration().
+.mi_data <- function(data, ...) {
+  add_integration(combine_data(.mi_ipd(data), .mi_agd()), n_int = 64,
+                  verbose = FALSE,
+                  x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                  x2 = distr(qbern, prob = x2_mean), ...)
+}
+
+# Replace the backend for the calling test and record every call. The draws
+# depend on the integration points and on the cross product of the centered
+# IPD covariates, so each fit's numbers trace back to its own data; each
+# variable gets its own value.
+.mi_mock <- function(env = parent.frame(), draws = function(call) 3L,
+                     fail = 0L) {
+  sent <- new.env(parent = emptyenv())
+  sent$calls <- list()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      k <- length(sent$calls) + 1L
+      sent$calls[[k]] <- c(list(engine = engine, model_name = model_name,
+                                stan_data = stan_data), list(...))
+      if (k == fail) stop("the sampler could not start")
+      result <- .capture_backend_result(
+        .program_variable_names(model_name, stan_data)
+      )
+      base <- sum(stan_data$X_int) +
+        sum(stan_data$X_ipd[, 1] * stan_data$X_ipd[, 2])
+      n <- draws(k)
+      result$draws <- result$draws[rep(1L, n), , drop = FALSE]
+      result$draws[] <- base + rep(seq_along(result$draws) / 100, each = n) +
+        c(0, 0.1, 0.3, 0.7)[seq_len(n)]
+      result$chain_ids <- rep(1L, n)
+      result
+    },
+    .package = "mlumr", .env = env
+  )
+  sent
+}
+
+.mi_args <- list(engine = "rstan", chains = 1, iter = 40, warmup = 20,
+                 seed = 77, refresh = 0, verbose = FALSE)
+
+# A fit to imputed data warns that it has fewer than 100 imputations.
+.mi_fit <- function(dat, ...) {
+  expect_warning(fit <- do.call(mlumr, c(list(dat), .mi_args, list(...))),
+                 "Zhou and Reiter (2010)", fixed = TRUE)
+  fit
+}
+
+# summary() of a fit prints; keep the tables.
+.mi_summary <- function(fit) {
+  out <- NULL
+  utils::capture.output(out <- summary(fit))
+  out
+}
+
+.mi_three <- function() imputations(.mi_frame(1), .mi_frame(2), .mi_frame(3))
+
+test_that("one imputation is exactly the ordinary data and fit", {
+  expect_identical(.mi_ipd(imputations(.mi_frame(1))), .mi_ipd(.mi_frame(1)))
+  # A plain list is not taken for imputations.
+  expect_error(.mi_ipd(list(.mi_frame(1))), "or imputed data from imputations()",
+               fixed = TRUE)
+  sent <- .mi_mock()
+  plain <- do.call(mlumr, c(list(.mi_data(.mi_frame(1))), .mi_args))
+  one <- do.call(mlumr, c(list(.mi_data(imputations(.mi_frame(1)))),
+                          .mi_args))
+  expect_length(sent$calls, 2L)
+  expect_identical(sent$calls[[2L]], sent$calls[[1L]])
+  expect_s3_class(one, "mlumr_fit")
+  expect_identical(one$draws, plain$draws)
+  expect_identical(marginal_effects(one), marginal_effects(plain))
+})
+
+test_that("each fit gets its own imputation's data and the same seed", {
+  dat <- .mi_data(.mi_three())
+  expect_s3_class(dat, "mlumr_mi_data")
+  expect_false(inherits(dat, "mlumr_data"))
+  # Each imputation's correlation is the Spearman correlation of its own
+  # completed IPD, computed here by hand.
+  cors <- vapply(1:3, function(k) dat$imputations[[k]]$int_cor[1, 2],
+                 numeric(1))
+  hand <- vapply(1:3, function(k) {
+    stats::cor(.mi_frame(k)$x1, .mi_frame(k)$x2, method = "spearman")
+  }, numeric(1))
+  expect_equal(cors, hand, tolerance = 1e-12)
+  expect_gt(max(abs(diff(cors))), 0.5)
+
+  sent <- .mi_mock()
+  fit <- .mi_fit(dat)
+  expect_s3_class(fit, "mlumr_mi_fit")
+  expect_false(inherits(fit, "mlumr_fit"))
+  expect_length(sent$calls, 3L)
+  expect_identical(vapply(sent$calls, function(cl) as.numeric(cl$seed), numeric(1)), rep(77, 3))
+  # Each call is the call an ordinary fit to that completed data set makes.
+  for (k in 1:3) {
+    do.call(mlumr, c(list(.mi_data(.mi_frame(k))), .mi_args))
+    expect_identical(sent$calls[[k]], sent$calls[[3L + k]],
+                     info = paste("imputation", k))
+  }
+  points <- lapply(sent$calls[1:3], function(cl) cl$stan_data$X_int)
+  expect_false(identical(points[[1L]], points[[2L]]))
+  expect_false(identical(points[[2L]], points[[3L]]))
+
+  # A correlation supplied to add_integration() is the same for all.
+  covs <- c("x1", "x2")
+  given <- matrix(c(1, 0.3, 0.3, 1), 2, dimnames = list(covs, covs))
+  fixed <- .mi_data(.mi_three(), cor = given, cor_adjust = "spearman")
+  for (k in 1:3) {
+    expect_identical(fixed$imputations[[k]]$int_cor, given)
+    expect_identical(fixed$imputations[[k]]$integration_points,
+                     fixed$imputations[[1L]]$integration_points)
+  }
+})
+
+test_that("a seed left out is resolved once for every fit", {
+  sent <- .mi_mock()
+  args <- .mi_args
+  args$seed <- NULL
+  expect_warning(
+    expect_warning(fit <- do.call(mlumr, c(list(.mi_data(.mi_three())), args)),
+                   "No `seed` supplied"),
+    "Zhou and Reiter"
+  )
+  expect_identical(vapply(sent$calls, function(cl) as.numeric(cl$seed), numeric(1)),
+                   rep(2026, 3))
+  expect_identical(fit$seed, 2026L)
+})
+
+test_that("mixed draws are the concatenated per-imputation draws", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()))
+  vars <- c("lor_index", "lor_comparator", "rd_index", "rd_comparator",
+            "rr_index", "rr_comparator")
+  hand <- do.call(rbind, lapply(fit$fits, function(f) f$draws[, vars]))
+  mixed <- marginal_effects(fit, summary = FALSE)
+  expect_equal(unname(as.matrix(mixed)), unname(as.matrix(hand)),
+               tolerance = 0)
+  expect_identical(attr(mixed, "imputation"), rep(1:3, each = 3))
+
+  me <- marginal_effects(fit)
+  expect_s3_class(me, "mlumr_marginal_effects")
+  for (j in seq_along(vars)) {
+    x <- hand[[vars[j]]]
+    means <- vapply(fit$fits, function(f) mean(f$draws[[vars[j]]]),
+                    numeric(1))
+    expect_equal(me$mean[j], mean(x), tolerance = 1e-12)
+    expect_equal(me$sd[j], stats::sd(x), tolerance = 1e-12)
+    expect_equal(c(me$q2.5[j], me$q50[j], me$q97.5[j]),
+                 unname(stats::quantile(x, c(0.025, 0.5, 0.975))),
+                 tolerance = 1e-12)
+    expect_equal(me$between_var[j], stats::var(means), tolerance = 1e-12)
+    # The law of total variance with every draw counted.
+    within <- mean(vapply(fit$fits, function(f) {
+      v <- f$draws[[vars[j]]]
+      mean((v - mean(v))^2)
+    }, numeric(1)))
+    between <- mean((means - mean(means))^2)
+    expect_equal(me$between_share[j], between / (within + between),
+                 tolerance = 1e-12)
+  }
+
+  # Transport to a target population: each fit's own g-computation.
+  target <- data.frame(x1 = c(-0.5, 0.2, 1), x2 = c(0, 1, 1))
+  by_fit <- lapply(fit$fits, marginal_effects, newdata = target,
+                   summary = FALSE)
+  mixed <- marginal_effects(fit, newdata = target, summary = FALSE)
+  expect_equal(unname(as.matrix(mixed)),
+               unname(as.matrix(do.call(rbind, by_fit))), tolerance = 0)
+  pred <- predict(fit, summary = FALSE)
+  expect_equal(unname(as.matrix(pred)),
+               unname(as.matrix(do.call(rbind, lapply(fit$fits, predict,
+                                                      summary = FALSE)))),
+               tolerance = 0)
+  ce <- conditional_effects(fit, newdata = target, summary = FALSE)
+  expect_equal(unname(as.matrix(ce)),
+               unname(as.matrix(do.call(rbind, lapply(
+                 fit$fits, conditional_effects, newdata = target,
+                 summary = FALSE
+               )))), tolerance = 0)
+  # Summaries at profiles: one row per profile and effect, from the mixed
+  # draws of that profile.
+  ce_sum <- conditional_effects(fit, newdata = target)
+  rd2 <- ce[ce$profile == 2, "rd"]
+  row <- ce_sum[ce_sum$profile == 2 & ce_sum$effect == "RD", ]
+  expect_equal(row$mean, mean(rd2), tolerance = 1e-12)
+  expect_equal(row$q97.5, unname(stats::quantile(rd2, 0.975)),
+               tolerance = 1e-12)
+  cp_sum <- conditional_predict(fit, newdata = target)
+  cp <- conditional_predict(fit, newdata = target, summary = FALSE)
+  row <- cp_sum[cp_sum$profile == 3 & cp_sum$treatment == "B", ]
+  expect_equal(row$mean, mean(cp[cp$profile == 3, "comparator"]),
+               tolerance = 1e-12)
+})
+
+test_that("identical imputations have no spread and the single fit's values", {
+  sent <- .mi_mock()
+  single <- do.call(mlumr, c(list(.mi_data(.mi_frame(2))), .mi_args))
+  fit <- .mi_fit(.mi_data(imputations(.mi_frame(2), .mi_frame(2),
+                                      .mi_frame(2))))
+  me <- marginal_effects(fit)
+  expect_identical(me$between_var, rep(0, nrow(me)))
+  expect_identical(me$between_share, rep(0, nrow(me)))
+  one <- marginal_effects(single)
+  expect_equal(me$mean, one$mean, tolerance = 1e-12)
+  expect_identical(me[c("variable", "effect", "population")],
+                   one[c("variable", "effect", "population")])
+  draws <- marginal_effects(single, summary = FALSE)
+  expect_equal(unname(as.matrix(marginal_effects(fit, summary = FALSE))),
+               unname(as.matrix(draws[rep(1:3, 3), ])), tolerance = 0)
+  s <- .mi_summary(fit)
+  expect_true(all(s$parameters$between_var == 0))
+})
+
+test_that("reordering the imputations changes nothing that is mixed", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()))
+  rev <- .mi_fit(.mi_data(imputations(.mi_frame(3), .mi_frame(1),
+                                      .mi_frame(2))))
+  a <- marginal_effects(fit)
+  b <- marginal_effects(rev)
+  expect_equal(as.data.frame(a), as.data.frame(b), tolerance = 1e-12)
+  expect_equal(.mi_summary(fit)$parameters, .mi_summary(rev)$parameters,
+               tolerance = 1e-12)
+})
+
+test_that("intercepts are mixed only when every fit has the same center", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()))
+  s <- .mi_summary(fit)
+  expect_false(any(grepl("^mu_", s$parameters$variable)))
+  expect_true(all(c("beta[1]", "beta[2]", "lor_index") %in%
+                    s$parameters$variable))
+  expect_identical(s$intercepts$imputation, rep(1:3, each = 2))
+  for (k in 1:3) {
+    own <- s$intercepts[s$intercepts$imputation == k, ]
+    expect_equal(own$mean, unname(colMeans(
+      fit$fits[[k]]$draws[, c("mu_index", "mu_comparator")]
+    )), tolerance = 1e-12)
+  }
+  # The centers really differ: the IPD means move between imputations.
+  centers <- lapply(fit$fits, function(f) f$stan_data$cov_center)
+  expect_false(identical(centers[[1L]], centers[[2L]]))
+
+  raw <- .mi_fit(.mi_data(.mi_three()), center = FALSE)
+  r <- .mi_summary(raw)
+  expect_null(r$intercepts)
+  mu <- r$parameters[r$parameters$variable == "mu_index", ]
+  hand <- unlist(lapply(raw$fits, function(f) f$draws$mu_index))
+  expect_equal(mu$mean, mean(hand), tolerance = 1e-12)
+})
+
+test_that("diagnostics, Rhat and priors are reported per imputation", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()))
+  tab <- check_diagnostics(fit)
+  expect_identical(tab$imputation, 1:3)
+  expect_equal(tab$divergent, rep(0, 3))
+  expect_identical(tab$max_rhat, rep(1, 3))
+  expect_identical(tab$min_ess_bulk, rep(1000, 3))
+  # A warning raised by one fit names it.
+  fit$fits[[2L]]$diagnostics$n_divergent <- 5L
+  expect_warning(check_diagnostics(fit),
+                 "^Imputation 2: 5 divergent transitions")
+  expect_output(prior_summary(fit), "share these priors")
+  expect_output(print(fit), "Imputations: 3")
+  expect_output(summary(fit), "Intercepts per imputation")
+})
+
+test_that("imputations that differ outside the covariates are refused", {
+  base <- .mi_frame(1)
+  rows <- .mi_frame(2)[-1, ]
+  expect_error(.mi_ipd(imputations(base, rows)),
+               "Imputation 2 has 39 rows and imputation 1 has 40")
+  outcome <- .mi_frame(2)
+  outcome$y[3] <- 1 - outcome$y[3]
+  expect_error(.mi_ipd(imputations(base, outcome)),
+               "Column 'y' differs between imputation 1 and imputation 2")
+  treatment <- .mi_frame(2)
+  treatment$trt <- "Z"
+  expect_error(.mi_ipd(imputations(base, base, treatment)),
+               "Column 'trt' differs between imputation 1 and imputation 3")
+  left <- .mi_frame(2)
+  left$x2[c(4, 9)] <- NA
+  expect_error(.mi_ipd(imputations(base, left)),
+               "Covariate 'x2' still has 2 missing value\\(s\\) in imputation 2")
+  # The study, the exposure and the survival times and status, when set_ipd()
+  # reads them.
+  two <- function(col, value) {
+    one <- base
+    one$st <- "S1"
+    one$ex <- 1 + seq_len(40) %% 3
+    one$time <- seq_len(40) / 10
+    one$status <- seq_len(40) %% 2
+    other <- one
+    other[[col]][5] <- value
+    list(one, other)
+  }
+  d <- two("st", "S2")
+  expect_error(set_ipd(imputations(d), "trt", "y", c("x1", "x2"), study = "st"),
+               "Column 'st' differs between imputation 1 and imputation 2")
+  d <- two("ex", 9)
+  expect_error(set_ipd(imputations(d), "trt", "y", c("x1", "x2"),
+                       family = "poisson", exposure = "ex"),
+               "Column 'ex' differs between imputation 1 and imputation 2")
+  for (col in c("time", "status")) {
+    d <- two(col, if (col == "time") 9 else 1 - d[[1]]$status[5])
+    expect_error(set_ipd(imputations(d), "trt", covariates = c("x1", "x2"),
+                         family = "survival", time = "time",
+                         status = "status"),
+                 sprintf("Column '%s' differs between imputation 1", col),
+                 info = col)
+  }
+  # A column set_ipd() does not read may differ.
+  expect_s3_class(.mi_ipd(imputations(base, .mi_frame(2))), "mlumr_mi_ipd")
+  expect_error(imputations(base, list(1)), "takes data frames")
+  # Sources with different numbers of imputations, and a fit before the
+  # integration points.
+  expect_error(combine_data(list(.mi_ipd(imputations(base, .mi_frame(2))),
+                                 .mi_ipd(.mi_three())), .mi_agd()),
+               "same number")
+  sent <- .mi_mock()
+  bare <- combine_data(.mi_ipd(.mi_three()), .mi_agd())
+  expect_error(do.call(mlumr, c(list(bare), .mi_args)), "add_integration")
+  expect_length(sent$calls, 0L)
+})
+
+test_that("functions written for one fit or one data set refuse imputations", {
+  sent <- .mi_mock()
+  dat <- .mi_data(.mi_three())
+  fit <- .mi_fit(dat)
+  refused_fit <- list(
+    calculate_dic = function() calculate_dic(fit),
+    calculate_loo = function() calculate_loo(fit),
+    calculate_waic = function() calculate_waic(fit),
+    compare_models = function() compare_models(fit, fit),
+    bayes_R2 = function() bayes_R2(fit),
+    loo_R2 = function() loo_R2(fit),
+    prior_sensitivity = function() prior_sensitivity(fit),
+    integration_sensitivity = function() integration_sensitivity(fit),
+    plot_prior_posterior = function() plot_prior_posterior(fit),
+    check_identification = function() check_identification(fit)
+  )
+  for (nm in names(refused_fit)) {
+    expect_error(refused_fit[[nm]](),
+                 paste0(nm, "() does not take a fit to multiply imputed data"),
+                 fixed = TRUE, info = nm)
+  }
+  refused_data <- list(
+    check_integration = function() check_integration(dat),
+    unnest_integration = function() unnest_integration(dat),
+    compare_populations = function() compare_populations(dat),
+    geom_km = function() geom_km(dat),
+    check_identification = function() check_identification(dat)
+  )
+  for (nm in names(refused_data)) {
+    expect_error(refused_data[[nm]](),
+                 paste0(nm, "() does not take multiply imputed data"),
+                 fixed = TRUE, info = nm)
+  }
+})
+
+test_that("a failed fit or unequal draws stop the call", {
+  sent <- .mi_mock(fail = 2L)
+  expect_warning(
+    expect_error(do.call(mlumr, c(list(.mi_data(.mi_three())), .mi_args)),
+                 "The fit to imputation 2 of 3 failed"),
+    "Zhou and Reiter"
+  )
+  expect_length(sent$calls, 2L)
+  sent <- .mi_mock(draws = function(k) if (k == 1L) 3L else 2L)
+  expect_warning(
+    expect_error(do.call(mlumr, c(list(.mi_data(.mi_three())), .mi_args)),
+                 "different numbers of posterior draws \\(3, 2, 2\\)"),
+    "Zhou and Reiter"
+  )
+})
+
+test_that("a mids object gives what its completed data sets give", {
+  skip_if_not_installed("mice")
+  incomplete <- .mi_frame(1)
+  incomplete$x1[c(3, 11, 25)] <- NA
+  incomplete$x2[c(7, 30)] <- NA
+  incomplete$aux <- NULL
+  pred <- mice::make.predictorMatrix(incomplete)
+  pred[, "trt"] <- 0
+  imp <- mice::mice(incomplete, m = 2, seed = 2026, printFlag = FALSE,
+                    predictorMatrix = pred)
+  completed <- mice::complete(imp, action = "all")
+  from_mids <- .mi_ipd(imp)
+  from_list <- .mi_ipd(imputations(completed[[1L]], completed[[2L]]))
+  expect_identical(from_mids, from_list)
+  expect_identical(from_mids$m, 2L)
+  expect_false(identical(from_mids$imputations[[1L]]$data$x1,
+                         from_mids$imputations[[2L]]$data$x1))
+  sent <- .mi_mock()
+  a <- .mi_fit(.mi_data(imp))
+  b <- .mi_fit(.mi_data(imputations(completed)))
+  expect_identical(sent$calls[1:2], sent$calls[3:4])
+  expect_identical(marginal_effects(a), marginal_effects(b))
+})
+
+test_that("two imputations fit under Stan and mix", {
+  skip_on_cran()
+  skip_if_not_installed("rstan")
+  dat <- .mi_data(imputations(.mi_frame(1), .mi_frame(3)))
+  # The sampler's own diagnostics on this small problem are not the subject.
+  said <- character()
+  fit <- withCallingHandlers(
+    mlumr(dat, engine = "rstan", chains = 2, iter = 600, warmup = 300,
+          seed = 2026, refresh = 0, verbose = FALSE),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(any(grepl("Zhou and Reiter", said, fixed = TRUE)))
+  expect_s3_class(fit, "mlumr_mi_fit")
+  expect_identical(vapply(fit$fits, function(f) {
+    as.numeric(f$sampling_args$seed)
+  }, numeric(1)), c(2026, 2026))
+  me <- marginal_effects(fit, effect = "lor")
+  hand <- c(fit$fits[[1L]]$draws$lor_comparator,
+            fit$fits[[2L]]$draws$lor_comparator)
+  row <- me[me$variable == "lor_comparator", ]
+  expect_equal(row$mean, mean(hand), tolerance = 1e-12)
+  expect_true(all(is.finite(c(me$between_var, me$between_share))))
+  expect_true(all(me$between_share >= 0 & me$between_share <= 1))
+  expect_identical(nrow(suppressWarnings(check_diagnostics(fit))), 2L)
+})
+
+test_that("stc() pools the imputations by Rubin's rules", {
+  # Each imputation's STC on ordinary data, and Rubin's rules by hand.
+  each <- lapply(1:3, function(k) stc(.mi_data(.mi_frame(k))))
+  q <- vapply(each, `[[`, numeric(1), "estimate")
+  u <- vapply(each, `[[`, numeric(1), "se")^2
+  qbar <- mean(q)
+  w <- mean(u)
+  b <- sum((q - qbar)^2) / 2
+  total <- w + (1 + 1 / 3) * b
+  df <- 2 * (1 + w / ((1 + 1 / 3) * b))^2
+  half <- stats::qt(0.975, df) * sqrt(total)
+
+  pooled <- stc(.mi_data(.mi_three()))
+  expect_s3_class(pooled, "mlumr_stc")
+  expect_equal(pooled$estimate, qbar, tolerance = 1e-12)
+  expect_equal(pooled$se, sqrt(total), tolerance = 1e-12)
+  expect_equal(c(pooled$ci_lower, pooled$ci_upper), qbar + c(-1, 1) * half,
+               tolerance = 1e-12)
+  row <- pooled$mi$pooled[pooled$mi$pooled$quantity == "estimate", ]
+  expect_equal(c(row$within, row$between, row$total, row$df),
+               c(w, b, total, df), tolerance = 1e-12)
+  expect_equal(row$lambda, (1 + 1 / 3) * b / total, tolerance = 1e-12)
+  expect_gt(b, 0)
+  # The risk difference, pooled the same way.
+  rd <- vapply(each, `[[`, numeric(1), "rd")
+  expect_equal(pooled$rd, mean(rd), tolerance = 1e-12)
+  expect_equal(pooled$rd_se^2,
+               mean(vapply(each, `[[`, numeric(1), "rd_se")^2) +
+                 (4 / 3) * stats::var(rd), tolerance = 1e-12)
+  expect_identical(pooled$mi$unpooled, "glm_fit")
+  expect_null(pooled$glm_fit)
+  for (k in 1:3) {
+    one <- each[[k]]
+    one$glm_fit <- one$data <- NULL
+    got <- pooled$imputations[[k]]
+    got$glm_fit <- got$data <- NULL
+    expect_identical(got, one)
+  }
+  expect_output(print(pooled), "Pooled over 3 imputations by Rubin's rules")
+
+  skip_if_not_installed("mice")
+  ref <- mice::pool.scalar(q, u, n = Inf)
+  expect_equal(c(pooled$estimate, pooled$se^2, row$df),
+               c(ref$qbar, ref$t, ref$df), tolerance = 1e-12)
+})
+
+test_that("naive() reads no covariates, so its imputations agree", {
+  single <- naive(.mi_data(.mi_frame(1)))
+  pooled <- naive(.mi_data(.mi_three()))
+  expect_identical(pooled$mi$pooled$between,
+                   rep(0, nrow(pooled$mi$pooled)))
+  expect_identical(pooled$mi$pooled$df, rep(Inf, nrow(pooled$mi$pooled)))
+  for (nm in c("estimate", "se", "ci_lower", "ci_upper", "rd", "rd_lower",
+               "rd_upper", "p_index_lower", "p_index_upper")) {
+    expect_equal(pooled[[nm]], single[[nm]], tolerance = 1e-12, info = nm)
+  }
+  expect_length(pooled$mi$unpooled, 0L)
+})
+
+# Survival: 60 patients with fixed times, the covariates moving with `k`.
+.mi_surv_frame <- function(k) {
+  i <- seq_len(60)
+  data.frame(trt = "A", time = 0.2 + (i %% 17) / 5,
+             status = as.integer(i %% 4 != 0),
+             age = round(sin(1.3 * i) + 0.1 * k, 3),
+             male = as.numeric(sin(1.3 * i + k) > 0))
+}
+
+.mi_surv_data <- function(data, trt = "B") {
+  j <- seq_len(70)
+  agd <- set_agd_surv(
+    data.frame(trt = trt, time = 0.3 + (j %% 13) / 4,
+               status = as.integer(j %% 3 != 0), age_mean = 0.2, age_sd = 1,
+               male_prop = 0.45),
+    "trt", time = "time", status = "status",
+    cov_means = c("age_mean", "male_prop"), cov_sds = c("age_sd", NA),
+    cov_types = c("continuous", "binary")
+  )
+  ipd <- set_ipd(data, "trt", covariates = c("age", "male"),
+                 family = "survival", time = "time", status = "status")
+  suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = 32, verbose = FALSE,
+    age = distr(qnorm, mean = age_mean, sd = age_sd),
+    male = distr(qbern, prob = male_mean)
+  ))
+}
+
+test_that("survival curves are mixed per treatment, population and time", {
+  sent <- .mi_mock()
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2),
+                                   .mi_surv_frame(3)))
+  fit <- .mi_fit(dat)
+  # Once per session, a note on transporting a study's baseline shape.
+  draws <- suppressMessages(predict(fit, summary = FALSE))
+  expect_identical(
+    draws,
+    structure(do.call(rbind, lapply(fit$fits, predict, summary = FALSE)),
+              imputation = rep(1:3, each = nrow(draws) / 3))
+  )
+  curves <- predict(fit)
+  one <- draws[draws$treatment == "B" & draws$population == "Comparator",
+               "t_1.02"]
+  row <- curves[curves$treatment == "B" & curves$population == "Comparator" &
+                  abs(curves$time - 1.02) < 1e-9, ]
+  expect_equal(row$mean, mean(one), tolerance = 1e-12)
+  expect_equal(row$q2.5, unname(stats::quantile(one, 0.025)),
+               tolerance = 1e-12)
+  expect_identical(nrow(curves), nrow(predict(fit$fits[[1]])))
+  # The data's treatment, study and arm tables are any one imputation's.
+  expect_identical(summary(dat), summary(dat$imputations[[2]]))
+})
+
+test_that("a survival stc() bootstraps every imputation with one seed", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  pooled <- stc(dat, n_boot = 20)
+  set.seed(2026)
+  seed <- sample.int(.Machine$integer.max, 1L)
+  for (k in 1:2) {
+    one <- stc(dat$imputations[[k]], n_boot = 20, seed = seed)
+    got <- pooled$imputations[[k]]
+    expect_equal(got$se, one$se, tolerance = 1e-12,
+                 info = paste("imputation", k))
+    expect_equal(got$log_chr_se, one$log_chr_se, tolerance = 1e-12,
+                 info = paste("imputation", k))
+  }
+  # The ratio next to its pooled logarithm is the exponential of the pool.
+  expect_equal(pooled$chr, exp(pooled$log_chr), tolerance = 1e-12)
+})
+
+# Normal and count data: the same patients, a continuous outcome and a count
+# with its exposure.
+.mi_family_frame <- function(k) {
+  i <- seq_len(40)
+  cbind(.mi_frame(k), ycont = round(cos(i) * 3 + 10, 2),
+        cnt = rep(c(0, 2, 1, 4, 3), 8), ex = 1 + i %% 3)
+}
+
+.mi_family_data <- function(data, family) {
+  ipd <- if (family == "normal") {
+    set_ipd(data, "trt", "ycont", c("x1", "x2"), family = "normal")
+  } else {
+    set_ipd(data, "trt", "cnt", c("x1", "x2"), family = family,
+            exposure = "ex")
+  }
+  covs <- data.frame(trt = "B", n = 80, x1_mean = 0.1, x1_sd = 1,
+                     x2_mean = 0.5)
+  agd <- if (family == "normal") {
+    set_agd(cbind(covs, ym = 9, yse = 0.3), "trt", family = "normal",
+            outcome_mean = "ym", outcome_se = "yse", outcome_n = "n",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA))
+  } else {
+    set_agd(cbind(covs, r = 120, E = 160), "trt", family = family,
+            outcome_n = "n", outcome_r = "r", outcome_E = "E",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA))
+  }
+  add_integration(combine_data(ipd, agd), n_int = 64, verbose = FALSE,
+                  x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                  x2 = distr(qbern, prob = x2_mean))
+}
+
+test_that("normal and count fits follow the binomial rules", {
+  for (family in c("normal", "poisson", "negbinomial")) {
+    sent <- .mi_mock()
+    info <- family
+    # One imputation is the ordinary fit.
+    plain <- do.call(mlumr, c(list(.mi_family_data(.mi_family_frame(1),
+                                                   family)), .mi_args))
+    single <- .mi_family_data(imputations(.mi_family_frame(1)), family)
+    one <- do.call(mlumr, c(list(single), .mi_args))
+    expect_identical(sent$calls[[2L]], sent$calls[[1L]], info = info)
+    expect_identical(one$draws, plain$draws, info = info)
+
+    # Each fit gets its own imputation's data and the same seed.
+    fit <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(1),
+                                               .mi_family_frame(2),
+                                               .mi_family_frame(3)), family))
+    expect_identical(fit$family, family, info = info)
+    expect_identical(vapply(sent$calls[3:5], function(cl) {
+      as.numeric(cl$seed)
+    }, numeric(1)), rep(77, 3), info = info)
+    for (k in 1:3) {
+      do.call(mlumr, c(list(.mi_family_data(.mi_family_frame(k), family)),
+                       .mi_args))
+      expect_identical(sent$calls[[2L + k]], sent$calls[[5L + k]],
+                       info = paste(family, "imputation", k))
+    }
+
+    # The mixed draws are the per-imputation draws, stacked.
+    hand <- do.call(rbind, lapply(fit$fits, marginal_effects,
+                                  summary = FALSE))
+    mixed <- marginal_effects(fit, summary = FALSE)
+    expect_equal(unname(as.matrix(mixed)), unname(as.matrix(hand)),
+                 tolerance = 0, info = info)
+    me <- marginal_effects(fit)
+    expect_equal(me$mean, unname(colMeans(hand)), tolerance = 1e-12,
+                 info = info)
+    expect_gt(min(me$between_var), 0)
+
+    # Identical imputations have no spread.
+    same <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(2),
+                                                .mi_family_frame(2)), family))
+    expect_identical(marginal_effects(same)$between_var, rep(0, nrow(me)),
+                     info = info)
+  }
+})
+
+test_that("standardized mean differences are mixed for either divisor", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(1),
+                                             .mi_family_frame(2),
+                                             .mi_family_frame(3)), "normal"))
+  for (by in c("pooled", "residual")) {
+    hand <- do.call(rbind, lapply(fit$fits, marginal_effects, effect = "smd",
+                                  standardize_by = by, summary = FALSE))
+    mixed <- marginal_effects(fit, effect = "smd", standardize_by = by,
+                              summary = FALSE)
+    expect_equal(unname(as.matrix(mixed)), unname(as.matrix(hand)),
+                 tolerance = 0, info = by)
+    expect_identical(attr(mixed, "standardize_by"), by)
+    me <- marginal_effects(fit, effect = "smd", standardize_by = by)
+    expect_identical(me$effect, rep("SMD", 2L), info = by)
+    expect_equal(me$mean, unname(colMeans(hand)), tolerance = 1e-12,
+                 info = by)
+  }
+  # The default divisor is the pooled SD.
+  expect_identical(marginal_effects(fit, effect = "smd"),
+                   marginal_effects(fit, effect = "smd",
+                                    standardize_by = "pooled"))
+})
+
+test_that("a note is reported for the call, a warning for its imputations", {
+  # A note shown once per session comes from the first imputation only, so
+  # it carries no imputation; a warning names the imputations that raised it.
+  run <- function() {
+    .mi_lapply(1:3, function(k) {
+      if (k == 1L) message("a note shown once per session")
+      if (k > 1L) warning("a warning from two imputations")
+      k
+    })
+  }
+  expect_message(expect_warning(run(), "^Imputations 2, 3: a warning"),
+                 "^a note shown once per session\n?$")
+})
+
+# The mixed draws of the rows of `draws` whose columns `keys` equal `row`'s.
+.mi_cell <- function(draws, row, keys, column) {
+  hit <- Reduce(`&`, lapply(keys, function(k) draws[[k]] == row[[k]]))
+  draws[hit, column]
+}
+
+test_that("an RMST horizon labels the mixed rows and is not mixed", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),
+                                           .mi_surv_frame(2))))
+  target <- data.frame(age = c(-0.5, 0.4, 1.1), male = c(0, 1, 1))
+  for (nd in list(NULL, target)) {
+    draws <- suppressMessages(predict(fit, type = "rmst", newdata = nd,
+                                      summary = FALSE))
+    rmst <- suppressMessages(predict(fit, type = "rmst", newdata = nd))
+    one <- suppressMessages(predict(fit$fits[[1]], type = "rmst",
+                                    newdata = nd))
+    labels <- c("treatment", "population", "horizon")
+    expect_identical(rmst[labels], one[labels])
+    for (i in seq_len(nrow(rmst))) {
+      v <- .mi_cell(draws, rmst[i, ], c("treatment", "population"), "value")
+      expect_length(v, 2L * nrow(fit$fits[[1]]$draws))
+      expect_equal(rmst$mean[i], mean(v), tolerance = 1e-12)
+      expect_equal(rmst$q97.5[i], unname(stats::quantile(v, 0.975)),
+                   tolerance = 1e-12)
+    }
+  }
+  # RMST to two horizons is two estimands.
+  g <- fit$fits[[2]]$stan_data$rmst_grid_times
+  fit$fits[[2]]$stan_data$rmst_grid_times <- g / 2
+  expect_error(suppressMessages(predict(fit, type = "rmst")),
+               "different labels or settings", fixed = TRUE)
+})
+
+test_that("numeric treatment labels group mixed survival rows", {
+  sent <- .mi_mock()
+  frame <- function(k) transform(.mi_surv_frame(k), trt = 1)
+  fit <- .mi_fit(.mi_surv_data(imputations(frame(1), frame(2)), trt = 0))
+  draws <- suppressMessages(predict(fit, summary = FALSE))
+  curves <- suppressMessages(predict(fit))
+  one <- suppressMessages(predict(fit$fits[[1]]))
+  labels <- c("treatment", "population", "time")
+  expect_identical(curves[labels], one[labels])
+  row <- curves[curves$treatment == 0 & curves$population == "Comparator" &
+                  abs(curves$time - 1.02) < 1e-9, ]
+  v <- .mi_cell(draws, row, c("treatment", "population"), "t_1.02")
+  expect_equal(row$mean, mean(v), tolerance = 1e-12)
+
+  target <- data.frame(age = c(-0.5, 1.1), male = c(0, 1))
+  cp_draws <- conditional_predict(fit, newdata = target, summary = FALSE)
+  cp <- conditional_predict(fit, newdata = target)
+  labels <- c("profile", "treatment", "time")
+  expect_identical(cp[labels], conditional_predict(fit$fits[[1]],
+                                                   newdata = target)[labels])
+  row <- cp[cp$profile == 2 & cp$treatment == 1 &
+              abs(cp$time - 1.02) < 1e-9, ]
+  v <- .mi_cell(cp_draws, row, c("profile", "treatment"), "t_1.02")
+  expect_equal(row$mean, mean(v), tolerance = 1e-12)
+})
+
+test_that("the share of medians not reached comes from the mixed draws", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),
+                                           .mi_surv_frame(2))))
+  rev <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(2),
+                                           .mi_surv_frame(1))))
+  target <- data.frame(age = c(-0.5, 0.4, 1.1), male = c(0, 1, 1))
+  median <- function(object, nd, summary = TRUE) {
+    seen <- list(warning = character(), message = character())
+    keep <- function(type) {
+      function(c) {
+        seen[[type]] <<- c(seen[[type]], conditionMessage(c))
+        invokeRestart(paste0("muffle", tools::toTitleCase(type)))
+      }
+    }
+    out <- withCallingHandlers(
+      predict(object, type = "median", newdata = nd, summary = summary),
+      warning = keep("warning"), message = keep("message")
+    )
+    c(list(out = out), seen)
+  }
+  for (nd in list(NULL, target)) {
+    draws <- median(fit, nd, summary = FALSE)$out
+    got <- median(fit, nd)
+    med <- got$out
+    for (i in seq_len(nrow(med))) {
+      v <- .mi_cell(draws, med[i, ], c("treatment", "population"), "value")
+      expect_equal(med$p_not_reached[i], mean(is.na(v)), tolerance = 1e-12)
+    }
+    expect_identical(median(rev, nd)$out$p_not_reached, med$p_not_reached)
+    # A median not reached has its own note, not a warning of dropped draws.
+    expect_false(any(grepl("were dropped", got$warning, fixed = TRUE)))
+    expect_identical(any(grepl("median not reached", got$message,
+                               fixed = TRUE)),
+                     any(med$p_not_reached > 0))
+  }
+  # Imputation 1 never reaches the median and imputation 2 always does.
+  expect_identical(median(fit, NULL)$out$p_not_reached, rep(0.5, 4))
+})
+
+test_that("an estimate without standard errors is still pooled", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  pooled <- stc(dat, n_boot = 0)
+  q <- vapply(pooled$imputations, `[[`, numeric(1), "estimate")
+  log_chr <- vapply(pooled$imputations, `[[`, numeric(1), "log_chr")
+  expect_false(anyNA(c(q, log_chr)))
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$rmst_diff, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$log_chr, mean(log_chr), tolerance = 1e-12)
+  expect_equal(pooled$chr, exp(mean(log_chr)), tolerance = 1e-12)
+  for (nm in c("se", "ci_lower", "ci_upper", "log_chr_se", "log_chr_lower",
+               "log_chr_upper")) {
+    expect_identical(pooled[[nm]], NA_real_, info = nm)
+  }
+  tab <- pooled$mi$pooled
+  expect_equal(tab$estimate, c(mean(q), mean(log_chr)), tolerance = 1e-12)
+  expect_equal(tab$between, c(stats::var(q), stats::var(log_chr)),
+               tolerance = 1e-12)
+  expect_true(all(is.na(as.matrix(tab[c("within", "total", "df", "lambda",
+                                        "lower", "upper")]))))
+  printed <- utils::capture.output(print(pooled))
+  expect_true(any(grepl(sprintf("RMST Difference: %.4f", mean(q)), printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl("Point estimate only for estimate, log_chr: no",
+                        printed, fixed = TRUE)))
+})
+
+test_that("one imputation without a standard error leaves only the estimate", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  results <- stc(dat, n_boot = 20)$imputations
+  # Imputation 2 as if one of its 20 resamples had succeeded.
+  results[[2]][c("se", "ci_lower", "ci_upper")] <- list(NA_real_)
+  results[[2]]$n_boot_ok <- 1L
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  pooled$data <- dat
+  q <- vapply(results, `[[`, numeric(1), "estimate")
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_identical(c(pooled$se, pooled$ci_lower, pooled$ci_upper),
+                   rep(NA_real_, 3))
+  # The cumulative hazard ratio has both standard errors and is pooled.
+  expect_false(is.na(pooled$log_chr_se))
+  printed <- utils::capture.output(summary(pooled))
+  expect_true(any(grepl(sprintf("RMST Difference: %.4f", mean(q)), printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl("Point estimate only for estimate: no standard error in imputation 2",
+                        printed, fixed = TRUE)))
+
+  # A missing estimate in one imputation leaves nothing to pool.
+  results[[2]][c("estimate", "rmst_diff")] <- list(NA_real_)
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  expect_identical(pooled$estimate, NA_real_)
+  expect_identical(pooled$rmst_diff, NA_real_)
+  expect_false(is.na(pooled$log_chr))
+})
+
+test_that("the between share weighs imputations by their nonmissing draws", {
+  # One median reached once in imputation 1, always in imputation 2.
+  a <- matrix(c(1, rep(NA, 99)), ncol = 1, dimnames = list(NULL, "x"))
+  b <- matrix(rep(3, 100), ncol = 1, dimnames = list(NULL, "x"))
+  mix <- mlumr:::.mi_mix_draws(list(a, b), c(0.025, 0.975), warn = FALSE)
+  # Neither imputation spreads its own draws, so all spread is between them.
+  expect_equal(mix$between_share, 1, tolerance = 1e-12)
+
+  # Against the law of total variance of the nonmissing draws.
+  a <- matrix(c(1 + sin(1:30), rep(NA, 70)), ncol = 1,
+              dimnames = list(NULL, "x"))
+  b <- matrix(2 + 0.5 * cos(1:100), ncol = 1, dimnames = list(NULL, "x"))
+  mix <- mlumr:::.mi_mix_draws(list(a, b), c(0.025, 0.975), warn = FALSE)
+  v <- c(a[!is.na(a)], b[, 1])
+  w <- c(30, 100) / 130
+  mj <- c(mean(a, na.rm = TRUE), mean(b))
+  spread <- sum(w * (mj - sum(w * mj))^2)
+  expect_equal(mix$between_share, spread / mean((v - mean(v))^2),
+               tolerance = 1e-12)
+  expect_true(mix$between_share > 0 && mix$between_share < 1)
+})
+
+test_that("bootstrap counts that differ between imputations print as a range", {
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  set.seed(2026)
+  results <- stc(dat, n_boot = 20)$imputations
+  expect_identical(results[[1]]$n_boot_ok, 20L)
+  # Imputation 2 as if one RMST resample and two ratio resamples had failed.
+  results[[2]][c("n_boot", "n_boot_ok")] <- list(19L, 19L)
+  results[[2]]$n_boot_ok_log_chr <- 18L
+  pooled <- mlumr:::.rubin_pool(results, 0.95)
+  pooled$data <- dat
+  expect_false(is.na(pooled$se))
+  printed <- utils::capture.output(summary(pooled))
+  expect_true(any(grepl("19 to 20 of 20 reps succeeded, 0 to 1 failed",
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl("SE based on 18 to 20 of 20 resample(s)", printed,
+                        fixed = TRUE)))
+})

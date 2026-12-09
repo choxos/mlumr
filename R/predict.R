@@ -679,7 +679,8 @@ predict.mlumr_fit <- function(object,
 #' ones. `marginal_effects()` says so once per call; suppress with
 #' `options(mlumr.quiet_relaxed_index = TRUE)`.
 #'
-#' @param object An `mlumr_fit` object
+#' @param object An `mlumr_fit` object, or an `mlumr_mi_fit`, whose
+#'   per-imputation draws are mixed (see [imputations()])
 #' @param population Which population: `"both"` (default), `"index"`, or
 #'   `"comparator"`. The **index** population is normally the decision-relevant
 #'   target for health technology assessment, since cost-effectiveness models are
@@ -754,6 +755,9 @@ marginal_effects <- function(object,
                              at_time = NULL,
                              standardize_by = c("pooled", "residual")) {
 
+  if (inherits(object, "mlumr_mi_fit")) {
+    return(.mi_estimand(marginal_effects, match.call(), parent.frame()))
+  }
   .validate_mlumr_fit_object(object)
   effect <- .validate_effect_choice(effect)
   summary <- .validate_flag(summary, "summary")
@@ -2305,6 +2309,10 @@ marginal_effects <- function(object,
 #' Validate an mlumr fit object
 #' @noRd
 .validate_mlumr_fit_object <- function(object) {
+  if (inherits(object, "mlumr_mi_fit")) {
+    what <- .caller_name()
+    .refuse_imputed(object, what)
+  }
   if (!inherits(object, "mlumr_fit")) {
     stop("`object` must be an mlumr_fit object.", call. = FALSE)
   }

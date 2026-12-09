@@ -69,6 +69,11 @@
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
 #' `int_cor_adjust`.
 #'
+#' **Multiply imputed data.** Each imputation gets its own points, built as
+#' above from its own data: with `cor = NULL` from the correlation of its own
+#' completed IPD, and with a supplied `cor` from that matrix, the same for
+#' every imputation. See [imputations()].
+#'
 #' @examples
 #' \dontrun{
 #' dat <- add_integration(
@@ -81,6 +86,10 @@
 add_integration <- function(data, n_int = 64, cor = NULL,
                             cor_adjust = NULL, verbose = TRUE, ...,
                             by_study = NULL) {
+  if (inherits(data, "mlumr_mi_data")) {
+    return(.add_integration_imputations(data, n_int, cor, cor_adjust,
+                                        verbose, list(...), by_study))
+  }
   if (inherits(data, "mlumr_data") && .is_network_data(data)) {
     return(.add_integration_network(data, n_int, cor, cor_adjust, verbose,
                                     list(...), by_study))

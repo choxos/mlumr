@@ -7,7 +7,9 @@
 naive(data, link = NULL, conf_level = 0.95)
 }
 \arguments{
-\item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}}
+\item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}, or multiply
+imputed data, whose per-imputation results are pooled by Rubin's rules
+(see the section on multiple imputation)}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal and count outcomes: ignored (identity/log always used).
@@ -101,6 +103,32 @@ limit on the log scale, since the exact Poisson interval does not allow
 for the extra variation. The comparator rows are taken to share one
 baseline rate. \code{\link[=stc]{stc()}} treats the family the same way, with the
 dispersion of its covariate model.
+}
+
+\section{Multiple imputation}{
+
+With multiply imputed data (see \code{\link[=imputations]{imputations()}}) the comparison is
+computed in each imputation and pooled by Rubin's rules: the estimate is
+the mean of the \code{m} estimates, its variance the total
+\verb{T = W + (1 + 1/m) B} of the mean within-imputation variance \code{W} and the
+between-imputation variance \code{B}, and its interval uses the t distribution
+with Rubin's (1987) degrees of freedom \code{(m - 1) (1 + 1/r)^2},
+\verb{r = (1 + 1/m) B / W}. The intervals here use normal quantiles, so the
+complete-data degrees of freedom are infinite and the Barnard and Rubin
+(1999) degrees of freedom are Rubin's. Every estimate with a standard
+error is pooled this way, and its interval is replaced where it is a Wald
+interval; an interval that is not a Wald interval and differs between
+imputations is \code{NA}, since averaging interval limits does not give an
+interval. A number that differs between imputations and has no standard
+error is averaged (Rubin's point estimate) and named in \verb{$mi$averaged};
+anything else that differs is \code{NULL}. The limits and values not pooled are
+named in \verb{$mi$unpooled}.
+\verb{$mi$pooled} holds, per
+pooled quantity, \code{estimate}, \code{within} (\code{W}), \code{between} (\code{B}), \code{total}
+(\code{T}), \code{df}, \code{lambda} (\verb{(1 + 1/m) B / T}, the share of the total variance
+due to the missing data), \code{lower} and \code{upper}; \verb{$imputations} holds the
+\code{m} results. \code{naive()} reads no covariates, so its estimates are the same
+in every imputation and \code{B} is 0.
 }
 
 \examples{

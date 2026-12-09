@@ -1,0 +1,931 @@
+# Multiple imputation of missing patient-level covariates: the container, the
+# data and integration points of each imputation, one fit per imputation, and
+# the posterior that mixes their draws.
+
+#' Multiply imputed patient-level data
+#'
+#' Collect the completed data sets of a multiple imputation of missing
+#' covariates in the individual patient data (IPD), for [set_ipd()].
+#'
+#' Complete-case analysis loses the patients with a missing covariate, and the
+#' covariate distribution and correlation of the IPD, which [add_integration()]
+#' carries to the integration points of the aggregate rows, become those of
+#' the complete cases. With imputed data every step runs once per imputation:
+#' [set_ipd()] checks and sets up each completed data set, [combine_data()]
+#' pairs each with the aggregate data, [add_integration()] builds each
+#' imputation's integration points from its own IPD correlation (a `cor`
+#' supplied to it is the same for all), and [mlumr()] fits each with the same
+#' arguments, the seed included. The posterior is the mixture of the
+#' imputations' posterior draws (Zhou and Reiter 2010).
+#'
+#' **What the imputations must share.** The imputations are completions of
+#' one data set, row for row. They must have the same number of rows, and the
+#' columns [set_ipd()] reads other than the covariates (treatment, outcome,
+#' exposure, study, and the survival time, status and entry columns) must be
+#' identical in all of them; columns it does not read may differ, such as an
+#' auxiliary variable the imputation model filled in. No covariate used may
+#' have a missing value left. One imputation is ordinary data: [set_ipd()]
+#' returns exactly what it returns for that data frame.
+#'
+#' **The number of imputations.** Zhou and Reiter (2010) compared posterior
+#' quantiles from mixed draws with those of the posterior given the observed
+#' data, with 5, 20 and 100 imputations. With 5, and to a lesser extent with
+#' 20, the posterior intervals from mixed draws tended to be narrower than
+#' warranted; with 100 the problem disappeared. They conclude that five to ten
+#' imputations, the usual advice for multiple imputation, are generally not
+#' enough for Bayesian inference, and that the number should be large. They
+#' studied no number between 20 and 100, so [mlumr()] warns when it fits
+#' fewer than 100 imputations. Five to ten is, as the paper notes, the
+#' standard recommendation for multiple imputation; [naive()] and [stc()],
+#' which pool by Rubin's rules, do not warn.
+#'
+#' **The fit.** [mlumr()] returns an `mlumr_mi_fit`: `fits`, the `m` ordinary
+#' fits, one per imputation, with `m`, `family`, `model`, `link`, `engine` and
+#' `seed`. It is not an `mlumr_fit`, because each imputation has its own
+#' patient rows and integration points, and an estimand averages over them;
+#' functions written for one fit refuse it by name. Every fit is kept, and a
+#' fit that fails stops the call, since leaving an imputation out would
+#' change the mixture. The fits must return the same number of draws, so that
+#' every imputation has the same weight in the mixture.
+#'
+#' **What is mixed.** [marginal_effects()], [conditional_effects()],
+#' [predict()] and [conditional_predict()] compute the estimand from each
+#' fit, on that fit's own rows and integration points, and summarize the
+#' concatenated draws (with `summary = FALSE` they return the concatenated
+#' draws, with an `imputation` attribute saying which fit each row came
+#' from). Next to each mixed estimate, `between_var` is the variance of the
+#' `m` per-imputation posterior means (denominator `m - 1`) and
+#' `between_share` the part of the variance of the mixed draws due to it,
+#' `((m - 1) / m) * between_var` over the variance of the mixed draws (both
+#' with denominators that count every draw), the law of total variance
+#' giving the rest to the average within-imputation variance. A share near 0
+#' says the missing covariates hardly move the estimate; a large share says
+#' they matter.
+#'
+#' **Intercepts.** With `center = TRUE` (the default of [mlumr()]) the
+#' covariates are centered at a mean that includes the IPD, which differs
+#' between imputations, so the treatment intercepts `mu_index` and
+#' `mu_comparator` (and `delta_conditional` of a relaxed fit) are on a
+#' different scale in each fit. They are then reported per imputation only,
+#' and mixed only when every fit has the same center (as with
+#' `center = FALSE`). The coefficients, the residual SD, the dispersion, the
+#' survival shapes and the marginal effects mean the same in every fit and
+#' are mixed. Sampler diagnostics, Rhat and effective sample sizes are
+#' reported per imputation ([check_diagnostics()]): they describe each
+#' chain, not the mixture.
+#'
+#' **naive() and stc().** Each is computed in every imputation and pooled by
+#' Rubin's rules: the mean of the estimates, the total variance
+#' `W + (1 + 1/m) B`, and a t interval on Rubin's (1987) degrees of freedom.
+#' See the sections on multiple imputation in [naive()] and [stc()].
+#'
+#' **Refused.** [calculate_dic()], [calculate_loo()], [calculate_waic()] and
+#' [compare_models()] (the information criteria are not defined for mixed
+#' draws), [bayes_R2()], [loo_R2()], [prior_sensitivity()],
+#' [integration_sensitivity()], [plot_prior_posterior()] and
+#' [check_identification()] refuse a multiply imputed fit; call them on
+#' `fit$fits[[k]]` to see one imputation. [check_integration()],
+#' [unnest_integration()], [compare_populations()] and [geom_km()] refuse
+#' multiply imputed data; call them on `data$imputations[[k]]`.
+#'
+#' @param ... Data frames, one per completed data set; or one list of them;
+#'   or one `mids` object from the mice package, whose completed data sets are
+#'   taken with `mice::complete(x, "all")`.
+#' @param x,object An `mlumr_mi_fit` from [mlumr()]; for `summary()`, also
+#'   multiply imputed data from [combine_data()], whose treatment, study and
+#'   arm tables are those of any one imputation.
+#' @param probs Quantiles for the summaries (default `c(0.025, 0.5, 0.975)`).
+#' @param digits Number of significant digits, as in [prior_summary()].
+#' @inheritParams predict.mlumr_fit
+#'
+#' @return `imputations()`: an object of class `mlumr_imputations`, a list of
+#'   data frames. `summary()` of a fit prints and returns invisibly a list
+#'   with `parameters` (the mixed table), `intercepts` (per imputation, or
+#'   `NULL` when they are mixed) and `diagnostics` (one row per imputation).
+#'   `predict()` returns what [predict.mlumr_fit()] returns, from the mixed
+#'   draws, with the two columns described above.
+#' @references Zhou X, Reiter JP (2010). A note on Bayesian inference after
+#'   multiple imputation. *The American Statistician* 64(2), 159 to 163.
+#'   \doi{10.1198/tast.2010.09109}
+#' @seealso [set_ipd()], [mlumr()], [naive()], [stc()]
+#' @export
+#' @examples
+#' \dontrun{
+#' imp <- mice::mice(trial_a, m = 100, seed = 2026)
+#' ipd <- set_ipd(imp, treatment = "trt", outcome = "response",
+#'                covariates = c("age", "sex"))
+#' dat <- add_integration(combine_data(ipd, agd),
+#'                        age = distr(qnorm, mean = age_mean, sd = age_sd),
+#'                        sex = distr(qbern, prob = sex_mean))
+#' fit <- mlumr(dat, seed = 2026)
+#' fit
+#' marginal_effects(fit)
+#' check_diagnostics(fit)
+#'
+#' # Data frames completed elsewhere
+#' ipd <- set_ipd(imputations(completed_1, completed_2, completed_3),
+#'                treatment = "trt", outcome = "response",
+#'                covariates = c("age", "sex"))
+#' }
+imputations <- function(...) {
+  x <- list(...)
+  if (length(x) == 1L) {
+    one <- x[[1L]]
+    if (inherits(one, "mlumr_imputations")) return(one)
+    if (inherits(one, "mids")) {
+      if (!requireNamespace("mice", quietly = TRUE)) {
+        stop("The 'mice' package is needed to read a `mids` object. ",
+             "Install it with install.packages('mice').", call. = FALSE)
+      }
+      x <- mice::complete(one, action = "all")
+    } else if (is.list(one) && !is.data.frame(one)) {
+      x <- one
+    }
+  }
+  if (!length(x) || !all(vapply(x, is.data.frame, logical(1)))) {
+    stop("imputations() takes data frames, one per imputation, a list of ",
+         "them, or a `mids` object from mice.", call. = FALSE)
+  }
+  structure(lapply(unname(x), as.data.frame), class = "mlumr_imputations")
+}
+
+
+#' @export
+print.mlumr_imputations <- function(x, ...) {
+  cat(sprintf("%d imputation(s) of %d row(s)\n", length(x), nrow(x[[1L]])))
+  invisible(x)
+}
+
+
+#' set_ipd() for imputed data: one set-up per imputation
+#'
+#' One imputation is ordinary data. Otherwise the raw frames are compared
+#' first, because set_ipd() drops rows with a missing value with a warning
+#' only.
+#' @noRd
+.set_ipd_imputations <- function(imps, treatment, outcome, covariates,
+                                 family, exposure, study, Surv, time, status,
+                                 entry_time) {
+  one <- function(d) {
+    set_ipd(d, treatment = treatment, outcome = outcome,
+            covariates = covariates, family = family, exposure = exposure,
+            study = study, Surv = Surv, time = time, status = status,
+            entry_time = entry_time)
+  }
+  m <- length(imps)
+  if (m == 1L) return(one(imps[[1L]]))
+  .validate_required_covariates(covariates, "covariates")
+  first <- imps[[1L]]
+  shared <- c(treatment, outcome, exposure, study, time, status, entry_time)
+  for (k in seq_len(m)) {
+    d <- imps[[k]]
+    if (nrow(d) != nrow(first)) {
+      stop(sprintf(paste0("Imputation %d has %d rows and imputation 1 has %d. ",
+                          "The imputations must complete one data set, row ",
+                          "for row."), k, nrow(d), nrow(first)), call. = FALSE)
+    }
+    .check_required_columns(d, c(shared, covariates))
+    for (col in shared) {
+      if (!identical(d[[col]], first[[col]])) {
+        stop(sprintf(paste0(
+          "Column '%s' differs between imputation 1 and imputation %d. Only ",
+          "the covariates may differ between imputations: the treatment, ",
+          "outcome, exposure, study and time columns must be the same in ",
+          "every imputation."
+        ), col, k), call. = FALSE)
+      }
+    }
+    for (cov in covariates) {
+      if (anyNA(d[[cov]])) {
+        stop(sprintf(paste0(
+          "Covariate '%s' still has %d missing value(s) in imputation %d. ",
+          "Every covariate used must be complete in every imputation."
+        ), cov, sum(is.na(d[[cov]])), k), call. = FALSE)
+      }
+    }
+  }
+  ipds <- .mi_lapply(imps, one)
+  structure(list(imputations = ipds, m = m, n = ipds[[1L]]$n,
+                 treatment = ipds[[1L]]$treatment, covariates = covariates,
+                 family = family, type = "ipd"),
+            class = "mlumr_mi_ipd")
+}
+
+
+#' @export
+print.mlumr_mi_ipd <- function(x, ...) {
+  cat(sprintf("Multiply imputed IPD: %d imputations of %d patients\n",
+              x$m, x$n))
+  cat("Covariates:", paste(x$covariates, collapse = ", "), "\n")
+  invisible(x)
+}
+
+
+#' Does the `ipd` argument of combine_data() hold imputations?
+#' @noRd
+.has_imputations <- function(ipd) {
+  inherits(ipd, "mlumr_mi_ipd") ||
+    (is.list(ipd) && !is.object(ipd) &&
+       any(vapply(ipd, inherits, logical(1), what = "mlumr_mi_ipd")))
+}
+
+
+#' combine_data() for imputed IPD: one combination per imputation
+#'
+#' A patient-level source without imputations enters every imputation as it
+#' is.
+#' @noRd
+.combine_imputations <- function(ipd, agd) {
+  srcs <- if (inherits(ipd, "mlumr_mi_ipd")) list(ipd) else unname(ipd)
+  imputed <- vapply(srcs, inherits, logical(1), what = "mlumr_mi_ipd")
+  ms <- unique(vapply(srcs[imputed], function(s) s$m, numeric(1)))
+  if (length(ms) > 1L) {
+    stop("Every patient-level source with imputations must have the same ",
+         "number of them; these have ", paste(ms, collapse = ", "), ".",
+         call. = FALSE)
+  }
+  dats <- .mi_lapply(seq_len(ms), function(k) {
+    combine_data(ipd = lapply(srcs, function(s) {
+      if (inherits(s, "mlumr_mi_ipd")) s$imputations[[k]] else s
+    }), agd = agd)
+  })
+  first <- dats[[1L]]
+  structure(list(imputations = dats, m = as.integer(ms),
+                 family = first$family, covariates = first$covariates,
+                 index_treatment = first$index_treatment,
+                 comparator_treatment = first$comparator_treatment,
+                 has_integration = FALSE),
+            class = "mlumr_mi_data")
+}
+
+
+#' add_integration() for imputed data: each imputation's own points
+#'
+#' Each imputation is integrated as ordinary data, so a correlation taken from
+#' the IPD is each imputation's own, and each stores its own specification.
+#' @noRd
+.add_integration_imputations <- function(data, n_int, cor, cor_adjust,
+                                         verbose, ds, by_study) {
+  data$imputations <- .mi_lapply(data$imputations, function(d) {
+    do.call(add_integration,
+            c(list(d, n_int = n_int, cor = cor, cor_adjust = cor_adjust,
+                   verbose = verbose),
+              ds, list(by_study = by_study)))
+  })
+  data$has_integration <- TRUE
+  data
+}
+
+
+#' @rdname imputations
+#' @export
+summary.mlumr_mi_data <- function(object, ...) {
+  # The treatments, studies and arms are the same in every imputation.
+  summary(object$imputations[[1L]], ...)
+}
+
+
+#' @export
+print.mlumr_mi_data <- function(x, ...) {
+  cat(sprintf("Multiply imputed data: %d imputations of the patient-level ",
+              x$m), "covariates\n", sep = "")
+  cat("The outcomes, treatments and aggregate data are the same in every",
+      "imputation;\nimputation 1 is shown.\n\n")
+  print(x$imputations[[1L]])
+  invisible(x)
+}
+
+
+#' Apply a function to each imputation, reporting its conditions once
+#'
+#' Each distinct warning (and, with `messages = TRUE`, message) is reported
+#' once. A warning raised by only some imputations names them; a message is
+#' reported without imputations, as a note on the call. An error names the
+#' imputation.
+#' @param fail Format of the error prefix, given the imputation and `m`.
+#' @noRd
+.mi_lapply <- function(x, fun, messages = TRUE,
+                       fail = "Imputation %d of %d: ") {
+  m <- length(x)
+  seen <- new.env(parent = emptyenv())
+  seen$warning <- seen$message <- list()
+  record <- function(type, k, text) {
+    seen[[type]][[length(seen[[type]]) + 1L]] <- list(k = k, text = text)
+  }
+  out <- vector("list", m)
+  for (k in seq_len(m)) {
+    handlers <- list(
+      warning = function(w) {
+        record("warning", k, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      },
+      error = function(e) {
+        stop(sprintf(fail, k, m), conditionMessage(e), call. = FALSE)
+      }
+    )
+    if (messages) {
+      handlers$message <- function(c) {
+        record("message", k, sub("\n$", "", conditionMessage(c)))
+        invokeRestart("muffleMessage")
+      }
+    }
+    out[[k]] <- withCallingHandlers(fun(x[[k]]), warning = handlers$warning,
+                                    message = handlers$message %||%
+                                      function(c) NULL,
+                                    error = handlers$error)
+  }
+  for (type in c("message", "warning")) {
+    texts <- vapply(seen[[type]], `[[`, character(1), "text")
+    for (text in unique(texts)) {
+      ks <- unique(vapply(seen[[type]][texts == text], `[[`, numeric(1), "k"))
+      # A message is a note on the call: mlumr shows some notes once per
+      # session, so the imputations that raised one need not be the ones it
+      # concerns. A warning names its imputations.
+      if (type == "warning" && length(ks) < m) {
+        text <- sprintf("Imputation%s %s: %s", if (length(ks) > 1L) "s" else "",
+                        paste(ks, collapse = ", "), text)
+      }
+      if (type == "warning") warning(text, call. = FALSE) else message(text)
+    }
+  }
+  out
+}
+
+
+#' Warn that mixed draws need many imputations
+#' @noRd
+.warn_few_imputations <- function(m) {
+  if (m >= 100L) return(invisible(FALSE))
+  warning(sprintf(paste0(
+    "%d imputations. Zhou and Reiter (2010) found that posterior intervals ",
+    "from mixed draws were narrower than warranted with 5 imputations and, ",
+    "to a lesser extent, with 20, and that the problem disappeared with 100; ",
+    "they conclude that five to ten imputations are generally not enough for ",
+    "Bayesian inference after multiple imputation. See ?imputations."
+  ), m), call. = FALSE)
+  invisible(TRUE)
+}
+
+
+#' mlumr() for imputed data: one fit per imputation
+#'
+#' The call is replayed with only `data` changed, so arguments that mlumr()
+#' tests with missing() stay missing. Every argument is evaluated once, and a
+#' seed left out is resolved once, so every fit gets the same one.
+#' @param call The matched call of mlumr().
+#' @param env The frame mlumr() was called from.
+#' @noRd
+.mlumr_imputations <- function(call, env) {
+  args <- lapply(as.list(call)[-1L], eval, envir = env)
+  data <- args$data
+  verbose <- args$verbose %||% TRUE
+  .validate_flag(verbose, "verbose")
+  if (is.null(args$seed)) args$seed <- .resolve_mlumr_seed(NULL)$value
+  if (!isTRUE(data$has_integration)) {
+    stop("Integration points not found. Use add_integration() first.",
+         call. = FALSE)
+  }
+  .warn_few_imputations(data$m)
+  fits <- .mi_lapply(seq_len(data$m), function(k) {
+    mlumr_message(sprintf("Imputation %d of %d", k, data$m), verbose = verbose)
+    args$data <- data$imputations[[k]]
+    do.call(mlumr, args)
+  }, messages = FALSE, fail = paste0(
+    "The fit to imputation %d of %d failed, so no result is returned: ",
+    "leaving an imputation out would change the mixture. "
+  ))
+  n_draws <- vapply(fits, function(f) nrow(f$draws), numeric(1))
+  if (length(unique(n_draws)) > 1L) {
+    stop("The fits returned different numbers of posterior draws (",
+         paste(n_draws, collapse = ", "), "), so mixing them would weight the ",
+         "imputations unequally. Refit; check_diagnostics() on each fit in ",
+         "`$fits` shows which chains did not return.", call. = FALSE)
+  }
+  first <- fits[[1L]]
+  structure(list(fits = fits, m = length(fits), family = first$family,
+                 model = first$model, link = first$link,
+                 engine = first$engine,
+                 seed = first$sampling_args$seed),
+            class = "mlumr_mi_fit")
+}
+
+
+#' Refuse imputed data or a fit to them, naming the function
+#' @noRd
+.refuse_imputed <- function(x, what) {
+  if (inherits(x, "mlumr_mi_fit")) {
+    stop(sprintf(paste0(
+      "%s() does not take a fit to multiply imputed data: each imputation's ",
+      "fit has its own patient rows and integration points, and this ",
+      "function reads one fit. Call it on one imputation's fit, ",
+      "`fit$fits[[k]]`. See ?imputations."
+    ), what), call. = FALSE)
+  }
+  if (inherits(x, c("mlumr_mi_data", "mlumr_mi_ipd"))) {
+    stop(sprintf(paste0(
+      "%s() does not take multiply imputed data. Call it on one imputation, ",
+      "`data$imputations[[k]]`. See ?imputations."
+    ), what), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+
+#' Name of the function that called the caller, for a refusal
+#' @noRd
+.caller_name <- function() {
+  fn <- sys.call(-2L)[[1L]]
+  if (is.symbol(fn) || is.call(fn)) sub("^.*:::?", "", deparse(fn)[[1L]])
+  else "This function"
+}
+
+
+#' Variables of a fit that are mixed, and those that move with the center
+#'
+#' An allowlist: a variable whose meaning depends on the data is not mixed.
+#' @noRd
+.mi_variables <- function(object) {
+  vars <- names(object$fits[[1L]]$draws)
+  fixed <- c("^beta\\[", "^beta_(index|comparator)\\[", "^sigma$",
+             "^inv_sqrt_phi$", "^phi$", "^aux2?_val(_cmp)?$",
+             "^sigma_smooth(\\[[0-9]+\\])?$",
+             "^(lor|rd|rr)_(index|comparator)$",
+             "^delta_(index|comparator)$", "^rmst_diff_(index|comparator)$")
+  centered <- "^mu_(index|comparator)$"
+  # With shared slopes the shift of the center cancels in the difference.
+  if (identical(object$model, "relaxed")) {
+    centered <- c(centered, "^delta_conditional$")
+  } else {
+    fixed <- c(fixed, "^delta_conditional$")
+  }
+  pick <- function(p) vars[Reduce(`|`, lapply(p, grepl, x = vars))]
+  list(fixed = pick(fixed), centered = pick(centered))
+}
+
+
+#' Do all fits center the covariates at the same point?
+#' @noRd
+.mi_centers_common <- function(object) {
+  centers <- lapply(object$fits, function(f) f$stan_data$cov_center)
+  all(vapply(centers, identical, logical(1), centers[[1L]]))
+}
+
+
+#' Summaries of the mixed draws with the between-imputation spread
+#'
+#' @param draws A list of `m` draw frames or matrices with the same columns.
+#' @param warn Whether to report draws that are missing.
+#' @return `.summarize_draw_matrix()` of the concatenated draws, one row per
+#'   column, with `between_var` and `between_share`.
+#' @noRd
+.mi_mix_draws <- function(draws, probs, warn = TRUE) {
+  m <- length(draws)
+  mats <- lapply(draws, as.matrix)
+  mixed <- do.call(rbind, mats)
+  out <- .summarize_draw_matrix(mixed, probs, warn = warn)
+  means <- vapply(mats, colMeans, numeric(ncol(mixed)), na.rm = TRUE)
+  means <- matrix(means, nrow = ncol(mixed))
+  between <- apply(means, 1L, stats::var)
+  n <- colSums(!is.na(mixed))
+  total <- apply(mixed, 2L, stats::var, na.rm = TRUE) * (n - 1) / n
+  # The law of total variance for the mixed draws: each imputation weighs by
+  # its share of the nonmissing draws, which differ when medians go missing.
+  w <- vapply(mats, function(a) colSums(!is.na(a)), numeric(ncol(mixed)))
+  w <- matrix(w, nrow = ncol(mixed))
+  w <- w / n
+  grand <- rowSums(w * means, na.rm = TRUE)
+  spread <- rowSums(w * (means - grand)^2, na.rm = TRUE)
+  share <- spread / total
+  # Equal means spread nothing, whatever the rounding of `grand`.
+  share[which((between == 0 | spread == 0) & !is.na(total))] <- 0
+  out$between_var <- between
+  out$between_share <- share
+  out
+}
+
+
+#' An estimand of an imputed fit: each fit's draws, mixed
+#'
+#' @param fun The function for one fit; its first argument is `object` and it
+#'   takes `summary` and `probs`.
+#' @param call,env The matched call and the caller's frame.
+#' @noRd
+.mi_estimand <- function(fun, call, env) {
+  args <- lapply(as.list(call)[-1L], eval, envir = env)
+  object <- args$object
+  summary <- .validate_flag(args$summary %||% TRUE, "summary")
+  probs <- args$probs %||% eval(formals(fun)$probs)
+  .validate_probs(probs)
+  run <- function(fit, summarize) {
+    a <- args
+    a$object <- fit
+    a$summary <- summarize
+    if (summarize) a$probs <- probs
+    do.call(fun, a)
+  }
+  draws <- .mi_lapply(object$fits, function(f) run(f, FALSE))
+  first <- draws[[1L]]
+  shape <- function(d) {
+    a <- attributes(d)
+    a[setdiff(names(a), "row.names")]
+  }
+  if (!all(vapply(draws, function(d) identical(shape(d), shape(first)),
+                  logical(1)))) {
+    stop("The imputations' fits give this estimand different columns or ",
+         "settings, so their draws cannot be mixed.", call. = FALSE)
+  }
+  mixed <- do.call(rbind, draws)
+  rownames(mixed) <- NULL
+  for (nm in setdiff(names(attributes(first)),
+                     c("names", "row.names", "class"))) {
+    attr(mixed, nm) <- attr(first, nm)
+  }
+  attr(mixed, "imputation") <- rep(seq_along(draws),
+                                   vapply(draws, nrow, numeric(1)))
+  if (!summary) return(mixed)
+
+  # The labels come from imputation 1's own summary; every number is
+  # recomputed from the mixed draws.
+  out <- suppressMessages(suppressWarnings(run(object$fits[[1L]], TRUE)))
+  cols <- c("mean", "sd", .quantile_names(probs))
+  # A median not reached is an expected outcome with its own diagnostic, the
+  # share of the mixed draws that have none, not a dropped draw.
+  not_reached <- "p_not_reached" %in% names(out)
+  mix_draws <- function(d) {
+    s <- .mi_mix_draws(d, probs, warn = !not_reached)
+    s$missing <- colMeans(is.na(do.call(rbind, lapply(d, as.matrix))))
+    s
+  }
+  # Draws stacked by group (a covariate profile; a treatment and population
+  # of survival curves) are summarized one row per group and column. A
+  # column the summary carries unchanged is a label or a setting, such as a
+  # numeric treatment or an RMST horizon, whatever its type; only the others
+  # are draws.
+  keys <- names(first)[vapply(first, function(v) !is.numeric(v), logical(1))]
+  keys <- union(intersect(names(first), names(out)), keys)
+  if (length(keys)) {
+    labels <- function(d) {
+      u <- unique(d[keys])
+      rownames(u) <- NULL
+      u
+    }
+    groups <- labels(first)
+    if (!all(vapply(draws, function(d) identical(labels(d), groups),
+                    logical(1)))) {
+      stop("The imputations' fits give this estimand different labels or ",
+           "settings, so their draws cannot be mixed.", call. = FALSE)
+    }
+    vars <- setdiff(names(first), keys)
+    in_group <- function(d, g) {
+      Reduce(`&`, lapply(keys, function(k) d[[k]] %in% groups[[k]][g]))
+    }
+    mix <- do.call(rbind, lapply(seq_len(nrow(groups)), function(g) {
+      mix_draws(lapply(draws, function(d) {
+        d[in_group(d, g), vars, drop = FALSE]
+      }))
+    }))
+    keyed <- all(keys %in% names(out)) && all(vapply(keys, function(k) {
+      identical(as.character(out[[k]]),
+                as.character(rep(groups[[k]], each = length(vars))))
+    }, logical(1)))
+  } else {
+    mix <- mix_draws(draws)
+    keyed <- !"variable" %in% names(out) ||
+      identical(out$variable, names(first))
+  }
+  if (nrow(out) != nrow(mix) || !all(cols %in% names(out)) || !keyed) {
+    stop("The summary of this estimand does not have one row per column ",
+         "of its draws, so it cannot be mixed. Use `summary = FALSE`.",
+         call. = FALSE)
+  }
+  out[cols] <- mix[cols]
+  out$between_var <- mix$between_var
+  out$between_share <- mix$between_share
+  if (not_reached) {
+    out$p_not_reached <- mix$missing
+    if (any(out$p_not_reached > 0)) {
+      .median_not_reached_note(max(out$p_not_reached))
+    }
+  }
+  out
+}
+
+
+#' Summary columns of a mixed table that print
+#' @noRd
+.mi_print_cols <- c("variable", "mean", "sd", "q2.5", "q97.5",
+                    "between_var", "between_share")
+
+
+#' One row of sampler diagnostics per imputation
+#' @noRd
+.mi_diagnostics_table <- function(object) {
+  extreme <- function(x, f) {
+    x <- suppressWarnings(as.numeric(x))
+    x <- x[is.finite(x)]
+    if (length(x)) f(x) else NA_real_
+  }
+  rows <- lapply(seq_along(object$fits), function(k) {
+    f <- object$fits[[k]]
+    d <- f$diagnostics %||% list()
+    s <- f$summary
+    data.frame(
+      imputation = k,
+      chains = .diagnostic_count(d$n_chains_returned),
+      chains_requested = .diagnostic_count(d$n_chains_requested),
+      divergent = .transition_count(d$n_divergent),
+      max_treedepth = .transition_count(d$n_max_treedepth),
+      max_rhat = extreme(s$Rhat, max),
+      min_ess_bulk = extreme(s$n_eff, min),
+      min_ess_tail = extreme(s$ess_tail, min)
+    )
+  })
+  do.call(rbind, rows)
+}
+
+
+#' check_diagnostics() for an imputed fit
+#'
+#' Each fit's check runs, with its warnings naming the imputation, and the
+#' table is returned.
+#' @noRd
+.mi_check_diagnostics <- function(fit) {
+  .mi_lapply(fit$fits, check_diagnostics)
+  .mi_diagnostics_table(fit)
+}
+
+
+#' @rdname imputations
+#' @export
+print.mlumr_mi_fit <- function(x, ...) {
+  n <- nrow(x$fits[[1L]]$draws)
+  cat("ML-UMR Fit to Multiply Imputed Data\n")
+  cat("===================================\n\n")
+  cat("Model:", x$model, "\n")
+  cat("Family:", x$family, "\n")
+  cat("Link:", x$link, "\n")
+  if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
+  cat(sprintf("Imputations: %d, one fit each with seed %s; %d draws each, %d mixed\n",
+              x$m, format(x$seed), n, n * x$m))
+  if (x$m < 100L) {
+    cat("  (fewer than the 100 imputations Zhou and Reiter (2010) found",
+        "reliable for mixed draws)\n")
+  }
+  vars <- .mi_variables(x)
+  effects <- grep("^(lor|rd|rr|delta|rmst_diff)_(index|comparator)$",
+                  vars$fixed, value = TRUE)
+  if (length(effects)) {
+    tab <- .mi_param_table(x, effects, c(0.025, 0.5, 0.975))
+    cat("\nMarginal treatment effects (mixed draws):\n")
+    print(.summary_columns(tab, .mi_print_cols), row.names = FALSE)
+  }
+  diag <- .mi_diagnostics_table(x)
+  cat(sprintf(paste0("\nDivergent transitions: %s in total; max Rhat over ",
+                     "imputations: %s\n"),
+              format(sum(diag$divergent)),
+              format(suppressWarnings(max(diag$max_rhat, na.rm = TRUE)),
+                     digits = 4L)))
+  cat("\nUse summary() for full results and check_diagnostics() for each",
+      "imputation.\n")
+  invisible(x)
+}
+
+
+#' Mixed summaries of named variables
+#' @noRd
+.mi_param_table <- function(object, vars, probs) {
+  draws <- lapply(object$fits, function(f) f$draws[, vars, drop = FALSE])
+  cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
+}
+
+
+#' @rdname imputations
+#' @export
+summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
+  .validate_probs(probs)
+  vars <- .mi_variables(object)
+  common <- .mi_centers_common(object)
+  mixed <- if (common) c(vars$centered, vars$fixed) else vars$fixed
+  params <- .mi_param_table(object, mixed, probs)
+  intercepts <- if (!common && length(vars$centered)) {
+    do.call(rbind, lapply(seq_along(object$fits), function(k) {
+      d <- object$fits[[k]]$draws[, vars$centered, drop = FALSE]
+      cbind(imputation = k, variable = vars$centered,
+            .summarize_draw_matrix(d, probs), row.names = NULL)
+    }))
+  }
+  diagnostics <- .mi_diagnostics_table(object)
+
+  cat("ML-UMR Model Summary, Multiply Imputed Data\n")
+  cat("===========================================\n\n")
+  cat(sprintf("%s model, %s family, %s link; %d imputations\n\n",
+              object$model, object$family, object$link, object$m))
+  cat("Sampler diagnostics per imputation:\n")
+  print(diagnostics, row.names = FALSE)
+  cat("\nMixed posterior (between_var: variance of the per-imputation",
+      "means;\nbetween_share: its part of the variance of the mixed draws):\n")
+  print(params, row.names = FALSE)
+  if (!is.null(intercepts)) {
+    cat("\nIntercepts per imputation (each fit centers the covariates at its",
+        "own mean,\nso these are not mixed):\n")
+    print(intercepts, row.names = FALSE)
+  }
+  cat("\n")
+  invisible(list(parameters = params, intercepts = intercepts,
+                 diagnostics = diagnostics))
+}
+
+
+#' @rdname imputations
+#' @export
+predict.mlumr_mi_fit <- function(object,
+                                 population = c("both", "index", "comparator"),
+                                 type = NULL,
+                                 summary = TRUE,
+                                 probs = c(0.025, 0.5, 0.975),
+                                 times = NULL,
+                                 newdata = NULL,
+                                 ...) {
+  .mi_estimand(predict.mlumr_fit, match.call(), parent.frame())
+}
+
+
+#' @rdname imputations
+#' @export
+prior_summary.mlumr_mi_fit <- function(object, digits = 3, ...) {
+  # Compared as printed: the stored metadata also holds each imputation's
+  # covariate spread, which an autoscaled prior follows.
+  shown <- lapply(object$fits, function(f) {
+    utils::capture.output(prior_summary(f, digits = digits))
+  })
+  if (all(vapply(shown, identical, logical(1), shown[[1L]]))) {
+    cat(sprintf("The fits to the %d imputations share these priors.\n\n",
+                object$m))
+    return(invisible(prior_summary(object$fits[[1L]], digits = digits)))
+  }
+  cat("The priors differ between imputations (an autoscaled prior follows",
+      "each\nimputation's covariates), so each is shown.\n\n")
+  out <- lapply(seq_along(object$fits), function(k) {
+    cat(sprintf("Imputation %d\n", k))
+    prior_summary(object$fits[[k]], digits = digits)
+  })
+  invisible(out)
+}
+
+
+#' @export
+bayes_R2.mlumr_mi_fit <- function(object, ...) {
+  .refuse_imputed(object, "bayes_R2")
+}
+
+
+#' @export
+loo_R2.mlumr_mi_fit <- function(object, ...) {
+  .refuse_imputed(object, "loo_R2")
+}
+
+
+#' naive() or stc() for imputed data: one result per imputation, pooled
+#'
+#' The call is replayed with only `data` changed, as for mlumr().
+#' @noRd
+.mi_benchmark <- function(fun, call, env) {
+  args <- lapply(as.list(call)[-1L], eval, envir = env)
+  data <- args$data
+  conf_level <- args$conf_level %||% 0.95
+  .z_from_conf_level(conf_level)
+  if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {
+    # One bootstrap seed for every imputation, drawn from the session's
+    # stream so that set.seed() still makes the result reproducible.
+    args$seed <- sample.int(.Machine$integer.max, 1L)
+  }
+  results <- .mi_lapply(seq_len(data$m), function(k) {
+    args$data <- data$imputations[[k]]
+    do.call(fun, args)
+  })
+  out <- .rubin_pool(results, conf_level)
+  out$data <- data
+  out
+}
+
+
+#' Rubin's rules for one scalar estimate
+#'
+#' The package's intervals are Wald intervals with normal quantiles, so the
+#' complete-data degrees of freedom are infinite, and the Barnard and Rubin
+#' (1999) degrees of freedom reduce to Rubin's (1987),
+#' `(m - 1) * (1 + 1 / r)^2` with `r = (1 + 1 / m) * B / W`; infinite when
+#' `B = 0`, which gives the normal interval.
+#' A missing estimate leaves nothing to pool. A missing standard error, as
+#' with the bootstrap off, leaves the estimate and its spread between
+#' imputations, and only the variance, interval and degrees of freedom are
+#' `NA`.
+#' @param q,u The `m` estimates and their squared standard errors.
+#' @noRd
+.rubin_rules <- function(q, u, conf_level) {
+  m <- length(q)
+  qbar <- mean(q)
+  b <- stats::var(q)
+  if (anyNA(q) || anyNA(u)) {
+    if (anyNA(q)) qbar <- b <- NA_real_
+    return(data.frame(estimate = qbar, within = NA_real_, between = b,
+                      total = NA_real_, df = NA_real_, lambda = NA_real_,
+                      lower = NA_real_, upper = NA_real_))
+  }
+  w <- mean(u)
+  total <- w + (1 + 1 / m) * b
+  df <- if (b == 0) Inf else (m - 1) * (1 + w / ((1 + 1 / m) * b))^2
+  half <- stats::qt(1 - (1 - conf_level) / 2, df) * sqrt(total)
+  data.frame(estimate = qbar, within = w, between = b, total = total,
+             df = df, lambda = if (total > 0) (1 + 1 / m) * b / total else 0,
+             lower = qbar - half, upper = qbar + half)
+}
+
+
+#' Pool m naive() or stc() results by Rubin's rules
+#'
+#' Every scalar with a standard error (`estimate` with `se`, and each `x`
+#' with `x_se`) is pooled; its interval is replaced by the pooled one where
+#' it is the Wald interval `x -/+ z se` in every imputation. A field that is
+#' the same in every imputation is kept; a number equal to a pooled estimate
+#' in every imputation takes the pooled value; `x` next to a pooled `log_x`
+#' is its exponential; an interval limit that
+#' differs is `NA`; another number that differs is averaged and named in
+#' `mi$averaged`; anything else that differs is set to `NULL`. Limits and
+#' other values not pooled are named in `mi$unpooled`.
+#' @noRd
+.rubin_pool <- function(results, conf_level) {
+  m <- length(results)
+  first <- results[[1L]]
+  z <- stats::qnorm(1 - (1 - conf_level) / 2)
+  scalar <- function(v) is.numeric(v) && length(v) == 1L
+  field <- function(nm) lapply(results, `[[`, nm)
+  pairs <- list(c("estimate", "se", "ci_lower", "ci_upper"))
+  for (nm in setdiff(names(first), "estimate")) {
+    se <- paste0(nm, "_se")
+    if (scalar(first[[nm]]) && scalar(first[[se]])) {
+      pairs <- c(pairs, list(c(nm, se, paste0(nm, "_lower"),
+                               paste0(nm, "_upper"))))
+    }
+  }
+  out <- first
+  done <- character()
+  pooled <- list()
+  for (p in pairs) {
+    q <- vapply(field(p[1L]), as.numeric, numeric(1))
+    se <- vapply(field(p[2L]), as.numeric, numeric(1))
+    rr <- .rubin_rules(q, se^2, conf_level)
+    pooled[[p[1L]]] <- cbind(quantity = p[1L], rr)
+    out[[p[1L]]] <- rr$estimate
+    out[[p[2L]]] <- sqrt(rr$total)
+    done <- c(done, p[1:2])
+    wald <- all(vapply(results, function(r) {
+      lim <- c(r[[p[3L]]], r[[p[4L]]])
+      at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
+      length(lim) == 2L &&
+        (all(is.na(lim) & is.na(at)) ||
+           isTRUE(all.equal(lim, at, tolerance = 1e-10)))
+    }, logical(1)))
+    if (wald) {
+      out[[p[3L]]] <- rr$lower
+      out[[p[4L]]] <- rr$upper
+      done <- c(done, p[3:4])
+    }
+  }
+  unpooled <- averaged <- character()
+  # The caller sets `data`.
+  for (nm in setdiff(names(first), c(done, "data"))) {
+    vals <- field(nm)
+    if (all(vapply(vals, identical, logical(1), vals[[1L]]))) next
+    alias <- Filter(function(p) {
+      scalar(first[[nm]]) && all(vapply(results, function(r) {
+        identical(r[[nm]], r[[p]])
+      }, logical(1)))
+    }, names(pooled))
+    if (length(alias)) {
+      out[[nm]] <- out[[alias[[1L]]]]
+    } else if (paste0("log_", nm) %in% names(pooled)) {
+      # A ratio reported next to its pooled logarithm.
+      out[[nm]] <- exp(out[[paste0("log_", nm)]])
+    } else if (grepl("_(lower|upper)$", nm)) {
+      # An interval limit that is not a Wald limit: averaging limits is not
+      # an interval for the pooled estimate.
+      out[nm] <- list(NA_real_)
+      unpooled <- c(unpooled, nm)
+    } else if (all(vapply(vals, scalar, logical(1)))) {
+      # A point estimate without a standard error, such as a dispersion:
+      # Rubin's point estimate, the mean.
+      out[[nm]] <- mean(vapply(vals, as.numeric, numeric(1)))
+      averaged <- c(averaged, nm)
+    } else {
+      out[nm] <- list(NULL)
+      unpooled <- c(unpooled, nm)
+    }
+  }
+  table <- do.call(rbind, pooled)
+  rownames(table) <- NULL
+  out$mi <- list(m = m, pooled = table, averaged = averaged,
+                 unpooled = unpooled)
+  out$imputations <- results
+  out
+}

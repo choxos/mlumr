@@ -16,7 +16,8 @@ marginal_effects(
 )
 }
 \arguments{
-\item{object}{An \code{mlumr_fit} object}
+\item{object}{An \code{mlumr_fit} object, or an \code{mlumr_mi_fit}, whose
+per-imputation draws are mixed (see \code{\link[=imputations]{imputations()}})}
 
 \item{population}{Which population: \code{"both"} (default), \code{"index"}, or
 \code{"comparator"}. The \strong{index} population is normally the decision-relevant

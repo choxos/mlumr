@@ -195,6 +195,7 @@ extract_log_lik <- function(object) {
 #' }
 calculate_dic <- function(object) {
 
+  .refuse_imputed(object, "calculate_dic")
   log_lik <- extract_log_lik(object)
   if (nrow(log_lik) < 2L) {
     stop("DIC requires at least two posterior draws.", call. = FALSE)
@@ -287,6 +288,7 @@ calculate_loo <- function(object,
                           unit = c("observation", "arm", "aggregate"),
                           ...,
                           survival_unit = NULL) {
+  .refuse_imputed(object, "calculate_loo")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_loo(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -475,6 +477,7 @@ calculate_waic <- function(object,
                            unit = c("observation", "arm", "aggregate"),
                            ...,
                            survival_unit = NULL) {
+  .refuse_imputed(object, "calculate_waic")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_waic(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -754,6 +757,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
                                 "criterion")
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   models <- list(...)
+  for (one in models) .refuse_imputed(one, "compare_models")
   if (length(models) < 2L) {
     stop("compare_models() requires at least two models.", call. = FALSE)
   }
@@ -926,12 +930,18 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
 #' see the same verdict.
 #'
-#' @param fit An `mlumr_fit` object.
-#' @return `NULL`, invisibly; called for its warnings and messages.
+#' @param fit An `mlumr_fit` object, or an `mlumr_mi_fit` (see
+#'   [imputations()]), whose fits are each checked, with every warning naming
+#'   its imputation.
+#' @return `NULL`, invisibly; called for its warnings and messages. For an
+#'   `mlumr_mi_fit`, a data frame with one row per imputation: `imputation`,
+#'   `chains` (returned), `chains_requested`, `divergent`, `max_treedepth`,
+#'   `max_rhat`, `min_ess_bulk` and `min_ess_tail`.
 #' @seealso [mlumr()], [prior_sensitivity()].
 #' @export
 check_diagnostics <- function(fit) {
 
+  if (inherits(fit, "mlumr_mi_fit")) return(.mi_check_diagnostics(fit))
   .validate_mlumr_fit_object(fit)
   diag <- fit$diagnostics %||% list()
   sampling_args <- fit$sampling_args %||% list()

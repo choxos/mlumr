@@ -326,6 +326,9 @@ mlumr <- function(data,
                   prior_aux2 = NULL,
                   optimization = "all",
                   ...) {
+  if (inherits(data, "mlumr_mi_data")) {
+    return(.mlumr_imputations(match.call(), parent.frame()))
+  }
   .require_classic_shape(data, "mlumr")
   model <- match.arg(model)
 

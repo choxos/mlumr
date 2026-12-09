@@ -50,6 +50,8 @@
 #'   from [add_integration()] are required whenever the outcome model uses a
 #'   nonlinear link (binomial, Poisson, normal-log, or survival). Substitution
 #'   of aggregate means is exact only for a normal identity-link model.
+#'   Multiply imputed data give one STC per imputation, pooled by Rubin's
+#'   rules (see the section on multiple imputation).
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
 #'   poisson and negbinomial: `"log"` (default). Ignored for survival. If `NULL`, uses the
@@ -127,6 +129,23 @@
 #'   for `"pexp"`), so it confirms the degree and cannot change it: any
 #'   other value, or a value for a parametric distribution, is refused.
 #'
+#' @section Multiple imputation:
+#' With multiply imputed data (see [imputations()]) each imputation gets its
+#' own STC, with its own outcome model and integration points and the same
+#' arguments, and the results are pooled by
+#' Rubin's rules as [naive()] describes: every estimate with a standard error
+#' is the mean over imputations with the total variance
+#' `W + (1 + 1/m) B` and a t interval on Rubin's (1987) degrees of freedom,
+#' which are the Barnard and Rubin (1999) ones here because the
+#' complete-data intervals use normal quantiles. An interval that is not a
+#' Wald interval and differs between imputations is `NA`. A number that differs
+#' between imputations and has no standard error (a dispersion `phi`) is
+#' averaged and named in `$mi$averaged`; anything else that differs (the
+#' outcome model `glm_fit`) is `NULL` and named in `$mi$unpooled`.
+#' `$mi$pooled` has the pooling table and `$imputations` the `m` results.
+#' For survival every imputation's bootstrap uses the same `seed`; when `seed`
+#' is `NULL`, one is drawn from the session's random number stream.
+#'
 #' @return An object of class `mlumr_stc`. Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is
 #'   `"not_separated"` when the exact check ran and found none, `"unknown"`
@@ -176,6 +195,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_knots = 7L, knots = NULL, aux_by = ".study",
                 mspline_degree = NULL) {
 
+  if (inherits(data, "mlumr_mi_data")) {
+    return(.mi_benchmark(stc, match.call(), parent.frame()))
+  }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
 

@@ -1,5 +1,45 @@
 # mlumr (development version)
 
+* `naive()` and `stc()` take multiply imputed data: each is computed in
+  every imputation, with the same arguments, and pooled by Rubin's rules.
+  Every estimate with a standard error is the mean of the imputations'
+  estimates with the total variance `W + (1 + 1/m) B`, and its Wald interval
+  is replaced by a t interval on Rubin's (1987) degrees of freedom, which
+  are the Barnard and Rubin ones here because the complete-data intervals
+  use normal quantiles. An interval that is not a Wald interval and differs
+  between imputations is `NA`; a number without a standard error, such as a
+  dispersion, is averaged. `$mi$pooled` holds the pooling table (`within`,
+  `between`, `total`, `df`, `lambda`) and `$imputations` the results of the
+  imputations. A survival `stc()` bootstraps every imputation with one seed,
+  drawn from the session's stream when `seed` is `NULL`. `naive()` reads no
+  covariates, so its imputations agree.
+
+* New: multiply imputed patient-level covariates. `imputations()` collects
+  the completed data sets (data frames, a list of them, or a `mids` object
+  from mice, which `set_ipd()` also takes directly). Every step then runs
+  once per imputation: `set_ipd()` refuses imputations that differ in their
+  number of rows or in any column it reads other than the covariates, or
+  that leave a covariate missing; `add_integration()` builds each
+  imputation's points from the correlation of its own completed IPD (a
+  supplied `cor` is the same for all); and `mlumr()` fits each with the
+  same arguments and seed and returns an `mlumr_mi_fit` holding the fits.
+  A fit that fails stops the call. `marginal_effects()`,
+  `conditional_effects()`, `predict()` and `conditional_predict()` compute
+  the estimand from each fit on its own rows and integration points and
+  summarize the mixed draws (Zhou and Reiter 2010), with the variance of
+  the per-imputation posterior means (`between_var`) and its share of the
+  variance of the mixed draws (`between_share`) next to each estimate.
+  `summary()` mixes the coefficients and the other parameters whose meaning
+  does not depend on the data, and reports the intercepts per imputation
+  when each fit centers the covariates at its own mean. Sampler diagnostics
+  and priors are reported per imputation (`check_diagnostics()`,
+  `prior_summary()`), and the functions written for one fit or one data
+  set, the information criteria among them, refuse imputed fits and data
+  by name. `mlumr()` warns with fewer than 100 imputations: Zhou and Reiter
+  found posterior intervals from mixed draws too narrow with 5 and, less
+  so, with 20 imputations, and reliable with 100. One imputation is
+  ordinary data. See `?imputations`.
+
 * New: `qgent()` and `qlogt()`, quantile functions for covariates with
   heavier tails than the normal, for use in `distr()` with
   `add_integration()`. `qgent(p, df, location, scale)` is the generalized

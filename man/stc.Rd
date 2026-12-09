@@ -22,7 +22,9 @@ stc(
 \item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}. Integration points
 from \code{\link[=add_integration]{add_integration()}} are required whenever the outcome model uses a
 nonlinear link (binomial, Poisson, normal-log, or survival). Substitution
-of aggregate means is exact only for a normal identity-link model.}
+of aggregate means is exact only for a normal identity-link model.
+Multiply imputed data give one STC per imputation, pooled by Rubin's
+rules (see the section on multiple imputation).}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
@@ -184,6 +186,25 @@ covariate effects when the baseline shape is shared. The effect
 is not transported to the index population; \code{mlumr(model = "relaxed")}
 estimates comparator-specific covariate effects for any other target.
 }
+\section{Multiple imputation}{
+
+With multiply imputed data (see \code{\link[=imputations]{imputations()}}) each imputation gets its
+own STC, with its own outcome model and integration points and the same
+arguments, and the results are pooled by
+Rubin's rules as \code{\link[=naive]{naive()}} describes: every estimate with a standard error
+is the mean over imputations with the total variance
+\verb{W + (1 + 1/m) B} and a t interval on Rubin's (1987) degrees of freedom,
+which are the Barnard and Rubin (1999) ones here because the
+complete-data intervals use normal quantiles. An interval that is not a
+Wald interval and differs between imputations is \code{NA}. A number that differs
+between imputations and has no standard error (a dispersion \code{phi}) is
+averaged and named in \verb{$mi$averaged}; anything else that differs (the
+outcome model \code{glm_fit}) is \code{NULL} and named in \verb{$mi$unpooled}.
+\verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
+For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
+is \code{NULL}, one is drawn from the session's random number stream.
+}
+
 \examples{
 \dontrun{
 result <- stc(dat)

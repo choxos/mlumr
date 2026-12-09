@@ -8,7 +8,10 @@ combine_data(ipd = NULL, agd = NULL)
 }
 \arguments{
 \item{ipd}{An \code{mlumr_ipd} object from \code{\link[=set_ipd]{set_ipd()}}, a list of such objects,
-or \code{NULL} when every arm is aggregate.}
+or \code{NULL} when every arm is aggregate. Imputed IPD from \code{\link[=set_ipd]{set_ipd()}}
+gives multiply imputed data: one combination per imputation, in which a
+source without imputations enters every imputation as it is (see
+\code{\link[=imputations]{imputations()}}).}
 
 \item{agd}{An \code{mlumr_agd} object from \code{\link[=set_agd]{set_agd()}} or \code{\link[=set_agd_surv]{set_agd_surv()}}, a
 list of such objects, or \code{NULL} when every arm is patient-level.}
