@@ -179,18 +179,19 @@ print.mlumr_imputations <- function(x, ...) {
 #' @noRd
 .set_ipd_imputations <- function(imps, treatment, outcome, covariates,
                                  family, exposure, study, Surv, time, status,
-                                 entry_time) {
+                                 entry_time, follow_up = NULL) {
   one <- function(d) {
     set_ipd(d, treatment = treatment, outcome = outcome,
             covariates = covariates, family = family, exposure = exposure,
             study = study, Surv = Surv, time = time, status = status,
-            entry_time = entry_time)
+            entry_time = entry_time, follow_up = follow_up)
   }
   m <- length(imps)
   if (m == 1L) return(one(imps[[1L]]))
   .validate_required_covariates(covariates, "covariates")
   first <- imps[[1L]]
-  shared <- c(treatment, outcome, exposure, study, time, status, entry_time)
+  shared <- c(treatment, outcome, exposure, study, time, status, entry_time,
+              follow_up)
   for (k in seq_len(m)) {
     d <- imps[[k]]
     if (nrow(d) != nrow(first)) {
@@ -204,7 +205,8 @@ print.mlumr_imputations <- function(x, ...) {
         stop(sprintf(paste0(
           "Column '%s' differs between imputation 1 and imputation %d. Only ",
           "the covariates may differ between imputations: the treatment, ",
-          "outcome, exposure, study and time columns must be the same in ",
+          "outcome, exposure, study, time and follow-up columns must be the ",
+          "same in ",
           "every imputation."
         ), col, k), call. = FALSE)
       }

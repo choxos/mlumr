@@ -30,6 +30,12 @@
 #' @param time,status,entry_time For `family = "survival"`, character column
 #'   names as an alternative to `Surv` (right-censoring with status `0`/`1`,
 #'   plus optional delayed entry).
+#' @param follow_up For `family = "binomial"` only: column name of each
+#'   patient's follow-up time, the time by which the outcome records whether
+#'   the event happened. Required when the aggregate data are counts over
+#'   person-time (`family = "poisson"` in [set_agd()]) and refused otherwise;
+#'   see "Binary and count data together" in [combine_data()]. Positive and
+#'   finite, in the time unit of the aggregate exposures.
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
 #'   study, outcome and covariate columns under internal names, which cannot
@@ -72,14 +78,16 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
                     family = c("binomial", "normal", "poisson", "negbinomial",
                                "survival"),
                     exposure = NULL, study = NULL,
-                    Surv = NULL, time = NULL, status = NULL, entry_time = NULL) {
+                    Surv = NULL, time = NULL, status = NULL, entry_time = NULL,
+                    follow_up = NULL) {
 
   family <- match.arg(family)
+  .validate_follow_up_family(follow_up, family)
 
   if (inherits(data, c("mids", "mlumr_imputations"))) {
     return(.set_ipd_imputations(imputations(data), treatment, outcome,
                                 covariates, family, exposure, study, Surv,
-                                time, status, entry_time))
+                                time, status, entry_time, follow_up))
   }
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame, or imputed data from imputations() ",
@@ -99,7 +107,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_required_covariates(covariates, "covariates")
 
   required_cols <- .ipd_required_columns(treatment, outcome, covariates,
-                                         exposure, study)
+                                         exposure, study, follow_up)
 
   .check_required_columns(data, required_cols)
   # Before the complete-case filter, which would drop such rows unnamed.
@@ -107,12 +115,16 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
-    c(covariates, treatment, outcome, exposure, study),
-    c(".study", ".trt", ".outcome", ".exposure", .network_columns),
+    c(covariates, treatment, outcome, exposure, study, follow_up),
+    c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
+      .network_columns),
     "Column name(s)"
   )
   .validate_ipd_covariates(data, covariates)
   .validate_ipd_finite_columns(data, outcome, exposure, family)
+  if (!is.null(follow_up)) {
+    .validate_follow_up(data[[follow_up]][!is.na(data[[follow_up]])])
+  }
 
   data <- .drop_missing_rows(data, required_cols)
   .validate_complete_rows_remain(data, "IPD")
@@ -121,6 +133,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_treatment_labels(data, treatment, "IPD", !is.null(study))
   ipd_data <- .standardize_ipd_data(data, treatment, outcome, covariates,
                                     family, exposure, study)
+  if (!is.null(follow_up)) ipd_data$.follow_up <- as.numeric(data[[follow_up]])
 
   out <- c(
     list(
@@ -141,11 +154,41 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' Required source columns for IPD setup
 #' @noRd
 .ipd_required_columns <- function(treatment, outcome, covariates,
-                                  exposure = NULL, study = NULL) {
+                                  exposure = NULL, study = NULL,
+                                  follow_up = NULL) {
   cols <- c(treatment, outcome, covariates)
   if (!is.null(exposure)) cols <- c(cols, exposure)
   if (!is.null(study)) cols <- c(cols, study)
-  cols
+  c(cols, follow_up)
+}
+
+#' `follow_up` is a column name, and only the binomial family reads one
+#' @noRd
+.validate_follow_up_family <- function(follow_up, family) {
+  if (is.null(follow_up)) return(invisible(TRUE))
+  if (!is.character(follow_up) || length(follow_up) != 1L || is.na(follow_up)) {
+    stop("`follow_up` must be one column name.", call. = FALSE)
+  }
+  if (family != "binomial") {
+    stop("`follow_up` is the follow-up time of binary outcomes and is read ",
+         "for family = \"binomial\" only; family = \"", family, "\" does ",
+         "not use it.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Follow-up times must be positive and finite
+#'
+#' They enter the binomial likelihood as `log(follow_up)`, and the Stan
+#' programs bound them below at 1e-12, as they do the exposures.
+#' @noRd
+.validate_follow_up <- function(vals) {
+  if (!is.numeric(vals) || anyNA(vals) || any(!is.finite(vals)) ||
+        any(vals < .mlumr_min_positive)) {
+    stop("`follow_up` must be positive finite numbers of at least 1e-12.",
+         call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 #' Validate that required columns are present
@@ -479,6 +522,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param study Column name for study identifier (optional; required when
 #'   `data` holds more than one treatment). Missing or empty labels are
 #'   refused.
+#' @param follow_up For `family = "binomial"` only: column name of each row's
+#'   follow-up time, the time by which `outcome_r` counts the events, common
+#'   to the row's patients. Required when the patient-level data are counts
+#'   over person-time (`family = "poisson"` in [set_ipd()]) and refused
+#'   otherwise; see "Binary and count data together" in [combine_data()].
+#'   Positive and finite, in the time unit of the patients' exposures.
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
@@ -563,9 +612,10 @@ set_agd <- function(data, treatment,
                     outcome_mean = NULL, outcome_se = NULL,
                     outcome_E = NULL,
                     cov_means, cov_sds = NULL, cov_types = NULL,
-                    study = NULL) {
+                    study = NULL, follow_up = NULL) {
 
   family <- match.arg(family)
+  .validate_follow_up_family(follow_up, family)
 
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame", call. = FALSE)
@@ -591,6 +641,7 @@ set_agd <- function(data, treatment,
     outcome_E = outcome_E,
     study = study
   )
+  required_cols <- c(required_cols, follow_up)
 
   .check_required_columns(data, required_cols)
   .require_identity(data[[treatment]], "treatment", treatment)
@@ -598,8 +649,9 @@ set_agd <- function(data, treatment,
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,
-      outcome_n, outcome_r, outcome_mean, outcome_se, outcome_E),
-    c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", .network_columns),
+      outcome_n, outcome_r, outcome_mean, outcome_se, outcome_E, follow_up),
+    c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
+      .network_columns),
     "Column name(s)"
   )
   .validate_agd_covariate_names(cov_means)
@@ -608,6 +660,7 @@ set_agd <- function(data, treatment,
   .validate_agd_covariates(data, cov_means, cov_sds)
   .validate_agd_cov_types(cov_types)
   .validate_agd_binary_covariates(data, cov_means, cov_sds, cov_types)
+  if (!is.null(follow_up)) .validate_follow_up(data[[follow_up]])
 
   agd_data <- .standardize_agd_data(
     data = data,
@@ -623,6 +676,7 @@ set_agd <- function(data, treatment,
     cov_names = cov_names,
     study = study
   )
+  if (!is.null(follow_up)) agd_data$.follow_up <- as.numeric(data[[follow_up]])
   cov_info <- .agd_cov_info(cov_names, cov_sds, cov_types)
 
   out <- c(
@@ -1114,9 +1168,32 @@ set_agd <- function(data, treatment,
 #' the dependence between the arms, and a message says so once per call.
 #' Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
 #' single-arm studies are also present, is the method for randomized
-#' comparisons. All sources must have the same family and the same
-#' covariates, and aggregate sources the same covariate types. The link is
-#' chosen once per fit, in [mlumr()].
+#' comparisons. All sources must have the same covariates, and aggregate
+#' sources the same covariate types. All patient-level sources must have one
+#' family and all aggregate sources one family, the same family or one of the
+#' pairs below. The link is chosen once per fit, in [mlumr()].
+#'
+#' **Binary and count data together.** The patient-level and the aggregate
+#' data may differ in family when both describe one rate:
+#'
+#' | Patient-level | Aggregate | Shared scale |
+#' |---|---|---|
+#' | `"binomial"` | `"poisson"` | log hazard |
+#' | `"poisson"` | `"binomial"` | log hazard |
+#' | `"negbinomial"` | `"poisson"` | log rate |
+#' | `"poisson"` | `"negbinomial"` | log rate |
+#'
+#' A binary outcome then records whether the event happened by a follow-up
+#' time `t`, given by `follow_up` in [set_ipd()] or [set_agd()], and is
+#' fitted with the complementary log-log link and `log(t)` as an offset.
+#' This rests on a constant hazard over the follow-up: then
+#' `P(event by t) = 1 - exp(-t * hazard)`, so
+#' `cloglog(P(event by t)) = log(t) + log(hazard)`, the linear predictor of
+#' the count's log rate. When the hazard changes over the follow-up, the two
+#' kinds of data describe different quantities, and a survival fit
+#' (`family = "survival"`, with reconstructed comparator data from
+#' [set_agd_surv()]) is the analysis to use. Any other pair of families is
+#' refused.
 #'
 #' @return An object of class `mlumr_data`. For the two-treatment shape:
 #'   `ipd`, `agd`, `family`, `covariates`, `n_covariates`, `treatments` (the
@@ -1161,10 +1238,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   ipd <- ipd_list[[1L]]
   agd <- agd_list[[1L]]
 
-  if (ipd$family != agd$family) {
-    stop(sprintf("Family mismatch: IPD uses '%s' but AgD uses '%s'",
-                 ipd$family, agd$family), call. = FALSE)
-  }
+  .check_source_families(list(ipd), list(agd))
 
   if (!identical(sort(ipd$covariates), sort(agd$covariates))) {
     stop("Covariates must match between IPD and AgD", call. = FALSE)
@@ -1201,11 +1275,99 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 }
 
 
+#' Pairs of patient-level and aggregate families fitted on one scale
+#'
+#' One row per pair, the patient-level family first. A binomial side has a
+#' complementary log-log link and a follow-up time, so that its linear
+#' predictor is a log hazard, the log rate of the count side.
+#' @noRd
+.likelihood_pairs <- rbind(
+  c("binomial", "poisson"),
+  c("poisson", "binomial"),
+  c("negbinomial", "poisson"),
+  c("poisson", "negbinomial")
+)
+
+#' Is this pair of families one of `.likelihood_pairs`?
+#' @noRd
+.is_likelihood_pair <- function(ipd_family, agd_family) {
+  any(.likelihood_pairs[, 1L] == ipd_family &
+        .likelihood_pairs[, 2L] == agd_family)
+}
+
+#' Check the families of the patient-level and the aggregate sources
+#'
+#' The sources of one kind share one family. The two kinds share it too, or
+#' form one of `.likelihood_pairs`, in which case every binomial source has a
+#' follow-up time; binomial data without a count side have none.
+#' @param ipd_list,agd_list Lists of sources, either possibly empty.
+#' @param ipd_labels,agd_labels Labels of the sources for the messages.
+#' @noRd
+.check_source_families <- function(ipd_list, agd_list,
+                                   ipd_labels = "IPD", agd_labels = "AgD") {
+  one_family <- function(srcs, labels) {
+    fams <- vapply(srcs, function(s) s$family, character(1))
+    if (length(unique(fams)) > 1L) {
+      stop(sprintf(paste0("Sources differ in outcome family: %s. All ",
+                          "patient-level sources must have one family, and ",
+                          "all aggregate sources one family."),
+                   paste(sprintf("%s '%s'", labels, fams), collapse = ", ")),
+           call. = FALSE)
+    }
+    fams[1L]
+  }
+  ipd_family <- if (length(ipd_list)) one_family(ipd_list, ipd_labels)
+  agd_family <- if (length(agd_list)) one_family(agd_list, agd_labels)
+  mixed <- !is.null(ipd_family) && !is.null(agd_family) &&
+    ipd_family != agd_family
+  if (mixed && !.is_likelihood_pair(ipd_family, agd_family)) {
+    msg <- paste0(
+      "Family mismatch: IPD uses '%s' but AgD uses '%s'. Patient-level and ",
+      "aggregate data may differ in family only in these pairs (IPD / AgD): ",
+      "%s."
+    )
+    allowed <- paste(.likelihood_pairs[, 1L], .likelihood_pairs[, 2L],
+                     sep = " / ", collapse = ", ")
+    stop(sprintf(msg, ipd_family, agd_family, allowed), call. = FALSE)
+  }
+  srcs <- c(ipd_list, agd_list)
+  labels <- c(ipd_labels, agd_labels)[seq_along(srcs)]
+  binomial <- vapply(srcs, function(s) identical(s$family, "binomial"),
+                     logical(1))
+  timed <- vapply(srcs, function(s) ".follow_up" %in% names(s$data),
+                  logical(1))
+  count_side <- mixed && "binomial" %in% c(ipd_family, agd_family)
+  if (count_side && any(binomial & !timed)) {
+    msg <- paste0(
+      "Binary data paired with count data need `follow_up`, the follow-up ",
+      "time of each patient (set_ipd()) or aggregate row (set_agd()): %s ",
+      "has none."
+    )
+    stop(sprintf(msg, paste(labels[binomial & !timed], collapse = ", ")),
+         call. = FALSE)
+  }
+  if (!count_side && any(timed)) {
+    msg <- paste0(
+      "`follow_up` (in %s) is read only when binary data are paired with ",
+      "count data, whose rate it puts on the scale of the binary outcome. ",
+      "Set up the binary data without it."
+    )
+    stop(sprintf(msg, paste(labels[timed], collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' @method print mlumr_data
 #' @export
 print.mlumr_data <- function(x, ...) {
   family <- x$family %||% "binomial"
-  cat(sprintf("Unanchored Comparison Data (%s)\n", .family_label(family)))
+  agd_family <- x$agd$family %||% family
+  label <- if (identical(agd_family, family)) {
+    .family_label(family)
+  } else {
+    sprintf("%s IPD, %s AgD", .family_label(family), .family_label(agd_family))
+  }
+  cat(sprintf("Unanchored Comparison Data (%s)\n", label))
   cat("====================================\n\n")
   if (.is_network_data(x)) {
     .print_network_data(x)
@@ -1231,6 +1393,7 @@ print.mlumr_data <- function(x, ...) {
   }
 
   cat("Comparator treatment (AgD):", trt[2], "\n")
+  family <- agd_family
   if (family == "binomial") {
     cat("  N =", x$agd[["n"]], "\n")
     cat("  Events =", x$agd$n_events,

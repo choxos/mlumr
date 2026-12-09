@@ -263,16 +263,13 @@
        keys = lapply(per_source, `[[`, "keys"))
 }
 
-#' Check that the sources can be combined: one family, one covariate set,
-#' and one covariate specification across the aggregate sources
+#' Check that the sources can be combined: one family, or one of the pairs of
+#' `.likelihood_pairs`, one covariate set, and one covariate specification
+#' across the aggregate sources
 #' @noRd
 .check_network_sources <- function(sources, type, label) {
-  families <- vapply(sources, function(s) s$family, character(1))
-  if (length(unique(families)) > 1L) {
-    stop(sprintf("Sources differ in outcome family: %s. All sources must have the same family.",
-                 paste(sprintf("%s '%s'", label, families), collapse = ", ")),
-         call. = FALSE)
-  }
+  .check_source_families(sources[type == "ipd"], sources[type == "agd"],
+                         label[type == "ipd"], label[type == "agd"])
   ref <- sources[[1L]]$covariates
   for (i in seq_along(sources)[-1L]) {
     covs <- sources[[i]]$covariates

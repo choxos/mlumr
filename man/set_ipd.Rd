@@ -15,7 +15,8 @@ set_ipd(
   Surv = NULL,
   time = NULL,
   status = NULL,
-  entry_time = NULL
+  entry_time = NULL,
+  follow_up = NULL
 )
 }
 \arguments{
@@ -53,6 +54,13 @@ describing the outcome (use for left/interval censoring or delayed entry).}
 \item{time, status, entry_time}{For \code{family = "survival"}, character column
 names as an alternative to \code{Surv} (right-censoring with status \code{0}/\code{1},
 plus optional delayed entry).}
+
+\item{follow_up}{For \code{family = "binomial"} only: column name of each
+patient's follow-up time, the time by which the outcome records whether
+the event happened. Required when the aggregate data are counts over
+person-time (\code{family = "poisson"} in \code{\link[=set_agd]{set_agd()}}) and refused otherwise;
+see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}. Positive and
+finite, in the time unit of the aggregate exposures.}
 }
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,

@@ -81,10 +81,10 @@ test_that("the data layer takes the Poisson data plus the patients per row", {
       "`outcome_n` must"
     )
   }
-  # The two sources must name the same family.
+  # The two sources name one family, or a pair on one scale; binary
+  # aggregate rows are not the pair of negative binomial counts.
   expect_error(
-    combine_data(ipd, set_agd(f$agd, "trt", family = "poisson",
-                              outcome_r = "n_events", outcome_E = "pyears",
+    combine_data(ipd, set_agd(f$agd, "trt", outcome_n = "n", outcome_r = "n",
                               cov_means = "x1_mean")),
     "Family mismatch"
   )

@@ -16,7 +16,8 @@ set_agd(
   cov_means,
   cov_sds = NULL,
   cov_types = NULL,
-  study = NULL
+  study = NULL,
+  follow_up = NULL
 )
 }
 \arguments{
@@ -69,6 +70,13 @@ each covariate. If \code{NULL}, inferred from presence of SD.}
 \item{study}{Column name for study identifier (optional; required when
 \code{data} holds more than one treatment). Missing or empty labels are
 refused.}
+
+\item{follow_up}{For \code{family = "binomial"} only: column name of each row's
+follow-up time, the time by which \code{outcome_r} counts the events, common
+to the row's patients. Required when the patient-level data are counts
+over person-time (\code{family = "poisson"} in \code{\link[=set_ipd]{set_ipd()}}) and refused
+otherwise; see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}.
+Positive and finite, in the time unit of the patients' exposures.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
