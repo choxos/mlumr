@@ -141,6 +141,7 @@ prior_sensitivity <- function(fit,
   )
 
   results <- vector("list", length(prior_beta_scales))
+  once <- new.env()
 
   for (i in seq_along(prior_beta_scales)) {
     s <- prior_beta_scales[[i]]
@@ -164,7 +165,7 @@ prior_sensitivity <- function(fit,
     args <- .prior_sensitivity_args(fit, prior_beta_i, verbose,
                                     prior_beta_cmp_i)
 
-    fit_i <- .refit(args, dots)
+    fit_i <- .refit(args, dots, once)
 
     results[[i]] <- .summarize_sensitivity(
       fit_i, scale = s, scale_comparator = s_cmp, probs = probs

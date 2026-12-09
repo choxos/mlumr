@@ -104,13 +104,16 @@
 #'   bootstrap, making the standard error reproducible. The global random
 #'   number stream is restored on exit. Ignored for other families.
 #' @param rmst_horizon For `family = "survival"` only: the restriction time of
-#'   the RMST difference. Defaults to the largest observed time across both
-#'   arms, or for `"mspline"` and `"pexp"` fitted per arm to the follow-up
-#'   both arms observed, since those baselines are a constant hazard past
-#'   their arm's upper boundary knot, by default its last time; set it
-#'   explicitly to match an [mlumr()] fit, whose default can differ. A
-#'   horizon given past the follow-up of an arm with its own baseline, or
-#'   past both where they share one, extrapolates and warns, naming the arm.
+#'   the RMST difference and of the cumulative-hazard ratio. Defaults to the
+#'   follow-up both arms observed: the smaller of the two arms' largest
+#'   observed times, censored or not, for every `distribution` and `aux_by`,
+#'   as in [mlumr()], since the horizon is part of the estimand. All
+#'   follow-up is still used for the fit, and every bootstrap resample
+#'   integrates to the same horizon. A horizon given past an arm's
+#'   follow-up warns and names the arm, as the RMST then extrapolates its
+#'   curve; with `aux_by = "none"` that arm's tail is borrowed from the
+#'   other through the shared baseline and the fitted relationship between
+#'   the arms.
 #' @param aux_by For `family = "survival"` only: how the baseline hazard is
 #'   shared, as in [mlumr()]. `".study"` (the default, and what `NULL`
 #'   means) fits each arm on its own, with its own baseline; it requires one
@@ -1204,23 +1207,18 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   dist_fit <- distribution
   dist_fs <- if (flexible) NULL else .stc_flexsurv_dist(distribution)
   # RMST at another horizon is another estimand, so the horizon is settable.
-  # A flexible baseline is a constant hazard past its arm's last time, so
-  # its default is the follow-up both arms observed, as in mlumr(). A shared
-  # one spans the follow-up of either arm.
-  per_arm_spline <- flexible && !shared
+  # Its default is the follow-up both arms observed, as in mlumr(), for
+  # every baseline. It is resolved once here, so every bootstrap resample
+  # integrates to the same time.
   followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
-  observed <- if (per_arm_spline) min(followup) else max(followup)
-  horizon <- if (is.null(rmst_horizon)) {
-    observed
-  } else {
-    if (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
-          !is.finite(rmst_horizon) || rmst_horizon <= 0) {
-      stop("`rmst_horizon` must be a single positive finite time.",
-           call. = FALSE)
-    }
-    .warn_rmst_extrapolation(rmst_horizon, followup, per_arm = !shared)
-    rmst_horizon
+  if (!is.null(rmst_horizon) &&
+        (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
+           !is.finite(rmst_horizon) || rmst_horizon <= 0)) {
+    stop("`rmst_horizon` must be a single positive finite time.",
+         call. = FALSE)
   }
+  horizon <- rmst_horizon %||% min(followup)
+  .warn_rmst_extrapolation(horizon, followup, shared = shared)
   comp_cov <- .stc_comparator_data(data, cov_names, "survival")$newdata
 
   .validate_stc_survival_events(ipd, pseudo)

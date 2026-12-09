@@ -144,12 +144,15 @@ hazard and cumulative-hazard predictions are produced. If \code{NULL}, a grid
 up to the maximum observed time is used.}
 
 \item{rmst_horizon}{For \code{family = "survival"}: the upper time limit for the
-restricted mean survival time. If \code{NULL}, the maximum observed time,
-except for a flexible baseline stratified by study, where it defaults to
-the follow-up both studies observed so the headline RMST does not
-extrapolate the shorter study. A horizon given past the follow-up of a
-study with its own baseline, or past both where they share one, warns
-and names the study.}
+restricted mean survival time. If \code{NULL}, the follow-up both studies
+observed: the smaller of the two studies' largest observed times,
+censored or not, for every \code{distribution} and \code{aux_by}, since the
+horizon is part of the estimand. All follow-up is still used for the
+fit. A horizon given past a study's follow-up warns and names the
+study, as the RMST then extrapolates its curve; with a shared baseline
+that study's tail is borrowed from the other through the baseline and
+the fitted relationship between them. Refits such as
+\code{\link[=prior_sensitivity]{prior_sensitivity()}} keep the horizon of the fit.}
 
 \item{n_rmst_grid}{For \code{family = "survival"}: number of equally spaced nodes
 (default \code{100}) on \verb{[0, rmst_horizon]} for the trapezoidal RMST integral.

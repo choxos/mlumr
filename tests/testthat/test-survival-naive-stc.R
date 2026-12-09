@@ -145,20 +145,20 @@ test_that("stc() integrates RMST to the requested horizon", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
   # RMST is an integral to a restriction time, so an STC result is comparable
-  # with an mlumr() fit only when both use the same one. stc() defaults to the
-  # pooled maximum while a stratified flexible baseline defaults to the common
-  # follow-up, so without this argument the two cannot be put on one axis.
+  # with an mlumr() fit only when both use the same one; the argument puts
+  # them on one axis whatever their defaults.
   dat <- sim_survival_data(seed = 2026, n_int = 16)
   obs_max <- max(c(dat$ipd$data$.time, dat$agd$pseudo_ipd$.time))
+  obs_min <- min(max(dat$ipd$data$.time), max(dat$agd$pseudo_ipd$.time))
   tau <- obs_max * 0.6
 
   d <- stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026,
            rmst_horizon = tau)
   expect_equal(d$horizon, tau)
 
-  # The default is unchanged.
+  # The default is the follow-up both arms observed.
   d0 <- stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026)
-  expect_equal(d0$horizon, obs_max)
+  expect_equal(d0$horizon, obs_min)
   # A shorter horizon integrates less survival time, so the two differ.
   expect_false(isTRUE(all.equal(d$rmst_diff, d0$rmst_diff)))
 
@@ -170,16 +170,17 @@ test_that("stc() integrates RMST to the requested horizon", {
                      rmst_horizon = obs_max * 1.5), "beyond the follow-up of")
 })
 
-# An index arm followed to 12 and a comparator arm followed to 24.
-.uneven_followup_data <- function() {
+# An index arm followed to 12 and a comparator arm followed to 24, unless
+# other follow-ups are given. Both arms have patients censored at the end.
+.uneven_followup_data <- function(index_end = 12, comparator_end = 24) {
   set.seed(2026)
   arm <- function(n, rate, followup, trt) {
     t <- stats::rexp(n, rate)
     data.frame(trt = trt, time = pmin(t, followup),
                status = as.integer(t <= followup), x = stats::rnorm(n))
   }
-  a <- arm(150, 0.06, 12, "A")
-  b <- arm(150, 0.05, 24, "B")
+  a <- arm(150, 0.06, index_end, "A")
+  b <- arm(150, 0.05, comparator_end, "B")
   ipd <- set_ipd(a, "trt", covariates = "x", family = "survival",
                  time = "time", status = "status")
   agd <- set_agd_surv(cbind(b[c("trt", "time", "status")], x_mean = 0,
@@ -207,34 +208,112 @@ test_that("stc() integrates RMST to the requested horizon", {
   seen
 }
 
-test_that("a horizon past an arm's follow-up warns and names the arm", {
+# The RMST horizon a call resolves to and the warnings it raises on the way,
+# from mlumr() before it samples or stc() before it fits.
+.resolved_horizon <- function(fun, dat, ...) {
+  horizon <- NULL
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      horizon <<- max(stan_data$rmst_grid_times)
+      stop("the sampler was reached")
+    },
+    .stc_survival_models = function(...) NULL,
+    .stc_survival_point = function(ipd, pseudo, cov_names, comp_cov, dist_fs,
+                                   horizon_used, models) {
+      horizon <<- horizon_used
+      stop("the fit was reached")
+    },
+    .package = "mlumr"
+  )
+  seen <- character()
+  withCallingHandlers(
+    try(if (identical(fun, "mlumr")) {
+      mlumr(dat, seed = 1, verbose = FALSE, ...)
+    } else {
+      stc(dat, n_boot = 0, ...)
+    }, silent = TRUE),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(horizon = horizon, warnings = grep("rmst_horizon", seen, value = TRUE))
+}
+
+test_that("the default RMST horizon is the shorter follow-up for every baseline", {
   skip_if_not_installed("flexsurv")
-  dat <- .uneven_followup_data()
-  index_only <- paste0("^`rmst_horizon` = 24 is beyond the follow-up of the ",
-                       "index arm \\(12\\), so the RMST extrapolates")
-  for (distribution in c("weibull", "pexp")) {
-    seen <- .warnings_before_sampling(dat, distribution = distribution,
-                                      rmst_horizon = 24)
-    expect_length(grep("rmst_horizon", seen), 1L)
-    expect_match(seen, index_only, all = FALSE, info = distribution)
-    within <- .warnings_before_sampling(dat, distribution = distribution,
-                                        rmst_horizon = 12)
-    expect_length(grep("rmst_horizon", within), 0L)
-    expect_warning(stc(dat, distribution = distribution, n_boot = 0,
-                       rmst_horizon = 24), index_only)
+  followups <- list(index_first = c(12, 24), comparator_first = c(24, 12),
+                    tie = c(18, 18))
+  for (case in names(followups)) {
+    ends <- followups[[case]]
+    dat <- .uneven_followup_data(ends[1], ends[2])
+    for (fun in c("mlumr", "stc")) {
+      for (distribution in c("weibull", "pexp")) {
+        for (aux_by in c(".study", "none")) {
+          got <- .resolved_horizon(fun, dat, distribution = distribution,
+                                   aux_by = aux_by)
+          info <- paste(case, fun, distribution, aux_by)
+          expect_identical(got$horizon, min(ends), info = info)
+          expect_length(got$warnings, 0L)
+        }
+      }
+    }
   }
-  expect_warning(stc(dat, distribution = "weibull", n_boot = 0,
-                     rmst_horizon = 36),
-                 "the index arm \\(12\\) and the comparator arm \\(24\\),")
-  # A baseline the arms share is extrapolated only past both follow-ups.
-  expect_no_warning(stc(dat, distribution = "weibull", n_boot = 0,
-                        rmst_horizon = 24, aux_by = "none"))
-  shared <- .warnings_before_sampling(dat, distribution = "weibull",
-                                      rmst_horizon = 24, aux_by = "none")
-  expect_length(grep("rmst_horizon", shared), 0L)
-  expect_warning(stc(dat, distribution = "weibull", n_boot = 0,
-                     rmst_horizon = 30, aux_by = "none"),
-                 "both arms \\(24\\), which share one baseline, so the RMST")
+})
+
+test_that("a horizon past a follow-up warns once and names the arm", {
+  skip_if_not_installed("flexsurv")
+  followups <- list(index_first = c(12, 24), comparator_first = c(24, 12),
+                    tie = c(18, 18))
+  for (case in names(followups)) {
+    ends <- stats::setNames(followups[[case]], c("index", "comparator"))
+    dat <- .uneven_followup_data(ends[[1]], ends[[2]])
+    short <- names(ends)[which.min(ends)]
+    long <- setdiff(names(ends), short)
+    for (fun in c("mlumr", "stc")) {
+      for (distribution in c("weibull", "pexp")) {
+        for (aux_by in c(".study", "none")) {
+          check <- function(horizon) {
+            got <- .resolved_horizon(fun, dat, distribution = distribution,
+                                     aux_by = aux_by, rmst_horizon = horizon)
+            info <- paste(case, fun, distribution, aux_by, horizon)
+            expect_identical(got$horizon, horizon, info = info)
+            got$warnings
+          }
+          # At the shorter follow-up no arm is extrapolated.
+          expect_length(check(min(ends)), 0L)
+          past_both <- check(max(ends) + 0.01)
+          expect_length(past_both, 1L)
+          both <- paste0("beyond the follow-up of both arms ",
+                         "\\(index %g, comparator %g\\), so both curves ",
+                         "extrapolate")
+          expect_match(past_both, sprintf(both, ends[["index"]],
+                                          ends[["comparator"]]))
+          if (case == "tie") next
+          one <- paste0("^`rmst_horizon` = %s is beyond the follow-up of the ",
+                        "%s arm \\(%g\\), so the RMST extrapolates the %s ",
+                        "curve past its data\\.")
+          borrow <- sprintf(paste0("Through the shared baseline and the ",
+                                   "fitted relationship between the arms, ",
+                                   "the %s arm borrows its tail from the %s ",
+                                   "arm"), short, long)
+          # Just past the shorter follow-up and at the longer one, only the
+          # shorter arm is extrapolated.
+          for (horizon in c(min(ends) + 0.01, max(ends))) {
+            seen <- check(horizon)
+            expect_length(seen, 1L)
+            expect_match(seen, sprintf(one, format(horizon), short, min(ends),
+                                       short))
+            if (aux_by == "none") {
+              expect_match(seen, borrow, fixed = TRUE)
+            } else {
+              expect_no_match(seen, "borrows")
+            }
+          }
+        }
+      }
+    }
+  }
 })
 
 test_that("a flexible baseline warns once for a horizon that covers its prediction times", {
@@ -280,7 +359,7 @@ test_that("the effect table sizes its label column to the longest label", {
   expect_identical(unique(estimate_ends(pexp)), 2L + longest + 1L + 8L + 1L)
 })
 
-test_that("a refit checks the horizon again only where one was given", {
+test_that("refits replay the stored horizon and warn once per call", {
   dat <- .uneven_followup_data()
   local_mocked_bindings(
     .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
@@ -292,10 +371,10 @@ test_that("a refit checks the horizon again only where one was given", {
                            iter = 40, warmup = 20, refresh = 0, seed = 1,
                            verbose = FALSE, ...))
   }
-  horizon_warnings_of_refit <- function(fit) {
+  horizon_warnings <- function(expr) {
     seen <- character()
     withCallingHandlers(
-      do.call(mlumr, .refit_args(fit, verbose = FALSE)),
+      expr,
       warning = function(w) {
         seen <<- c(seen, conditionMessage(w))
         invokeRestart("muffleWarning")
@@ -303,13 +382,27 @@ test_that("a refit checks the horizon again only where one was given", {
     )
     grep("rmst_horizon", seen, value = TRUE)
   }
-  # The default horizon, the longer follow-up, is replayed as the default.
+  replayed <- function(fit) .refit_args(fit, verbose = FALSE)$rmst_horizon
+  # The default, the shorter follow-up, is replayed as a number.
   default <- fit_with()
-  expect_identical(default$surv_controls$rmst_horizon, 24)
-  expect_length(horizon_warnings_of_refit(default), 0L)
+  expect_identical(default$surv_controls$rmst_horizon, 12)
+  expect_null(default$surv_controls$rmst_horizon_given)
+  expect_identical(replayed(default), 12)
+  expect_length(
+    horizon_warnings(do.call(mlumr, .refit_args(default, FALSE))), 0L
+  )
+  # A fit saved under the old default holds the longer follow-up and keeps it.
+  old <- default
+  old$surv_controls$rmst_horizon <- 24
+  expect_identical(replayed(old), 24)
+  # A horizon past a follow-up warns once for the whole sensitivity call.
   given <- fit_with(rmst_horizon = 24)
-  expect_match(horizon_warnings_of_refit(given),
-               "follow-up of the index arm \\(12\\)")
+  expect_identical(replayed(given), 24)
+  seen <- horizon_warnings(prior_sensitivity(
+    given, prior_beta_scales = c(0.5, 1, 2), verbose = FALSE
+  ))
+  expect_length(seen, 1L)
+  expect_match(seen, "follow-up of the index arm \\(12\\)")
 })
 
 test_that("stc() refuses the knots mlumr() refuses", {

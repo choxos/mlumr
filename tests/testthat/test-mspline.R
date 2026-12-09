@@ -178,13 +178,15 @@ test_that("M-spline build warns when prediction times extrapolate past boundary"
   dat <- make_survival_data()
   surv_info <- mlumr:::.survival_distribution_info("mspline")
   max_time <- max(c(dat$ipd$data$.time, dat$agd$pseudo_ipd$.time))
+  # The horizon both studies observed, so only the prediction times can warn.
+  common <- min(max(dat$ipd$data$.time), max(dat$agd$pseudo_ipd$.time))
 
   # pred_times within the observed range: no extrapolation warning
   expect_no_warning(
     mlumr:::.build_stan_data_survival(
       stan_data = list(), data = dat, surv_info = surv_info,
       pred_times = seq(max_time / 10, max_time, length.out = 5), n_knots = 4,
-      rmst_horizon = max_time, prior_aux = default_prior_aux(),
+      rmst_horizon = common, prior_aux = default_prior_aux(),
       prior_smooth = default_prior_smooth()
     )
   )
@@ -194,7 +196,7 @@ test_that("M-spline build warns when prediction times extrapolate past boundary"
     mlumr:::.build_stan_data_survival(
       stan_data = list(), data = dat, surv_info = surv_info,
       pred_times = c(max_time, max_time * 2), n_knots = 4,
-      rmst_horizon = max_time, prior_aux = default_prior_aux(),
+      rmst_horizon = common, prior_aux = default_prior_aux(),
       prior_smooth = default_prior_smooth()
     ),
     "beyond the .*largest observed time|extrapolated"

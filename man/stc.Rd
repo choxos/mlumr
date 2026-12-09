@@ -68,13 +68,16 @@ bootstrap, making the standard error reproducible. The global random
 number stream is restored on exit. Ignored for other families.}
 
 \item{rmst_horizon}{For \code{family = "survival"} only: the restriction time of
-the RMST difference. Defaults to the largest observed time across both
-arms, or for \code{"mspline"} and \code{"pexp"} fitted per arm to the follow-up
-both arms observed, since those baselines are a constant hazard past
-their arm's upper boundary knot, by default its last time; set it
-explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default can differ. A
-horizon given past the follow-up of an arm with its own baseline, or
-past both where they share one, extrapolates and warns, naming the arm.}
+the RMST difference and of the cumulative-hazard ratio. Defaults to the
+follow-up both arms observed: the smaller of the two arms' largest
+observed times, censored or not, for every \code{distribution} and \code{aux_by},
+as in \code{\link[=mlumr]{mlumr()}}, since the horizon is part of the estimand. All
+follow-up is still used for the fit, and every bootstrap resample
+integrates to the same horizon. A horizon given past an arm's
+follow-up warns and names the arm, as the RMST then extrapolates its
+curve; with \code{aux_by = "none"} that arm's tail is borrowed from the
+other through the shared baseline and the fitted relationship between
+the arms.}
 
 \item{n_knots}{For \code{distribution = "mspline"} or \code{"pexp"}: the number of
 internal knots of each arm's baseline (default \code{7}, as in \code{\link[=mlumr]{mlumr()}}),

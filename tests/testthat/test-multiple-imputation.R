@@ -573,7 +573,7 @@ test_that("a horizon past an arm's follow-up is reported once for the call", {
   dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
   expected <- paste0("`rmst_horizon` = 3.35 is beyond the follow-up of the ",
                      "comparator arm (3.3), so the RMST extrapolates the ",
-                     "fitted survival past the data.")
+                     "comparator curve past its data.")
   record <- function(expr) {
     seen <- character()
     value <- withCallingHandlers(expr, warning = function(w) {

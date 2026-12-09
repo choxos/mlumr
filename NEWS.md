@@ -238,7 +238,7 @@
   Stan models read delayed entry. The comparator arm is the index arm with
   its linear predictor shifted, so it takes the index covariate effects. A
   spline baseline then has the knots `make_knots()` places over both arms,
-  and the default `rmst_horizon` is the follow-up of either arm. Every
+  and the default `rmst_horizon` is the follow-up both arms observed. Every
   bootstrap resample is fitted again from the fit to the data. The default,
   `aux_by = ".study"`, fits each arm on its own as before, and
   `mspline_degree` confirms the degree of `"mspline"` (3) or `"pexp"` (0)

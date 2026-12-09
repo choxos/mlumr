@@ -131,13 +131,14 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   )
   base <- .refit_args(fit, verbose)
   results <- vector("list", length(scenarios))
+  once <- new.env()
   for (i in seq_along(scenarios)) {
     nm <- names(scenarios)[[i]]
     mlumr_message(sprintf("Integration sensitivity: refit %d/%d, scenario %s",
                           i, length(scenarios), nm), verbose = verbose)
     args <- base
     args$data <- rebuilt[[nm]]$data
-    fit_i <- .refit(args, dots)
+    fit_i <- .refit(args, dots, once)
     rows <- .summarize_sensitivity(fit_i, scale = NA_real_, probs = probs,
                                    what = sprintf("for scenario `%s`", nm))
     rows$scale <- rows$scale_comparator <- NULL
