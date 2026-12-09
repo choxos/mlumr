@@ -34,7 +34,10 @@ for negbinomial, where the variation of a row's total count depends on
 how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 comparator-population estimand is the size-weighted mixture of those rows
 and they cannot be combined without knowing how large each is; optional for
-a single row, where the weighting is irrelevant.}
+a single row, where the weighting is irrelevant. Optional for poisson,
+whose likelihood uses the exposure: when given, it is the study size of
+\code{\link[=summary.mlumr_data]{summary.mlumr_data()}} and of the pooled covariance in
+\code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it.}
 
 \item{outcome_r}{Column name for number of events (required for binomial,
 poisson and negbinomial)}

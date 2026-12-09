@@ -456,7 +456,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 #'   comparator-population estimand is the size-weighted mixture of those rows
 #'   and they cannot be combined without knowing how large each is; optional for
-#'   a single row, where the weighting is irrelevant.
+#'   a single row, where the weighting is irrelevant. Optional for poisson,
+#'   whose likelihood uses the exposure: when given, it is the study size of
+#'   [summary.mlumr_data()] and of the pooled covariance in
+#'   [compare_populations()], and `print()` shows it.
 #' @param outcome_r Column name for number of events (required for binomial,
 #'   poisson and negbinomial)
 #' @param outcome_mean Column name for mean outcome (required for normal)
@@ -742,7 +745,7 @@ set_agd <- function(data, treatment,
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
-    if (family == "negbinomial") .validate_agd_sample_size(data[[outcome_n]])
+    if (!is.null(outcome_n)) .validate_agd_sample_size(data[[outcome_n]])
   }
   invisible(TRUE)
 }
@@ -1007,7 +1010,9 @@ set_agd <- function(data, treatment,
   } else {
     agd_data$.r <- data[[outcome_r]]
     agd_data$.E <- data[[outcome_E]]
-    if (family == "negbinomial") agd_data$.n <- data[[outcome_n]]
+    # Required for the negative binomial; for the Poisson it is kept when
+    # given, as the patient count of the data tables.
+    if (!is.null(outcome_n)) agd_data$.n <- data[[outcome_n]]
   }
 
   for (i in seq_along(cov_means)) {
@@ -1043,7 +1048,8 @@ set_agd <- function(data, treatment,
     binomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]]),
     normal = list(y = data[[outcome_mean]], se = data[[outcome_se]],
                   n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL),
-    poisson = list(n_events = data[[outcome_r]],
+    poisson = list(n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL,
+                   n_events = data[[outcome_r]],
                    total_exposure = data[[outcome_E]]),
     negbinomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]],
                        total_exposure = data[[outcome_E]])
@@ -1206,11 +1212,11 @@ print.mlumr_data <- function(x, ...) {
 
   cat("Comparator treatment (AgD):", x$comparator_treatment, "\n")
   if (family == "binomial") {
-    cat("  N =", x$agd$n, "\n")
+    cat("  N =", x$agd[["n"]], "\n")
     cat("  Events =", x$agd$n_events,
-        sprintf("(%.1f%%)", 100 * x$agd$n_events / x$agd$n), "\n\n")
+        sprintf("(%.1f%%)", 100 * x$agd$n_events / x$agd[["n"]]), "\n\n")
   } else if (family == "normal") {
-    if (!is.null(x$agd$n)) cat("  N =", x$agd$n, "\n")
+    if (!is.null(x$agd[["n"]])) cat("  N =", x$agd[["n"]], "\n")
     cat(sprintf("  Mean outcome = %s, SE = %s\n\n",
                 paste(round(x$agd$y, 3), collapse = ", "),
                 paste(round(x$agd$se, 3), collapse = ", ")))
@@ -1220,7 +1226,8 @@ print.mlumr_data <- function(x, ...) {
                 x$agd$n_events, 100 * x$agd$n_events / x$agd$n_pseudo,
                 x$agd$n_pseudo - x$agd$n_events))
   } else {
-    if (!is.null(x$agd$n)) cat("  N =", sum(x$agd$n), "\n")
+    # `[[` matches exactly: `$n` would read `n_events` when no `n` is stored.
+    if (!is.null(x$agd[["n"]])) cat("  N =", sum(x$agd[["n"]]), "\n")
     cat(sprintf("  Total events = %d, Total exposure = %.1f\n\n",
                 sum(x$agd$n_events), sum(x$agd$total_exposure)))
   }

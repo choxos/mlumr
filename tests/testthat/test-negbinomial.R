@@ -92,6 +92,65 @@ test_that("the data layer takes the Poisson data plus the patients per row", {
   expect_output(print(combine_data(ipd, agd)), "N = 300")
 })
 
+test_that("a Poisson outcome_n is kept for the tables and read by no fit", {
+  f <- nb_frames(rows = 2L)
+  pois <- function(with_n) {
+    args <- list(f$agd, "trt", family = "poisson", outcome_r = "n_events",
+                 outcome_E = "pyears", cov_means = "x1_mean")
+    if (with_n) args$outcome_n <- "n"
+    dat <- combine_data(
+      set_ipd(f$ipd, "trt", "events", "x1", family = "poisson",
+              exposure = "pyears"),
+      do.call(set_agd, args)
+    )
+    add_integration(dat, n_int = 32L, x1 = distr(qbern, prob = x1_mean),
+                    verbose = FALSE)
+  }
+  with_n <- pois(TRUE)
+  without <- pois(FALSE)
+  expect_identical(with_n$agd$data$.n, f$agd$n)
+  expect_identical(with_n$agd$n, f$agd$n)
+  expect_null(without$agd[["n"]])
+  agd_n <- function(dat) {
+    st <- summary(dat)$studies
+    st$n[st$type == "agd"]
+  }
+  expect_identical(agd_n(with_n), 300)
+  expect_identical(agd_n(without), NA_real_)
+
+  # N is printed when it is known, and never the event count in its place.
+  comparator_lines <- function(dat) {
+    out <- capture.output(print(dat))
+    out[seq(grep("Comparator treatment", out), length(out))]
+  }
+  expect_true("  N = 300 " %in% comparator_lines(with_n))
+  expect_false(any(grepl("N =", comparator_lines(without), fixed = TRUE)))
+
+  bad <- f$agd
+  bad$n <- c(180.5, 120)
+  expect_error(set_agd(bad, "trt", family = "poisson", outcome_n = "n",
+                       outcome_r = "n_events", outcome_E = "pyears",
+                       cov_means = "x1_mean"),
+               "`outcome_n` must be integer sample sizes")
+
+  # The pooled covariance of the Euclidean distance weights by the study size.
+  distance <- function(dat) {
+    suppressWarnings(compare_populations(dat, method = "euclidean"))$distance
+  }
+  restored <- without
+  restored$agd$data$.n <- f$agd$n
+  expect_identical(distance(with_n), distance(restored))
+  expect_false(isTRUE(all.equal(distance(with_n), distance(without))))
+
+  # The likelihood and the benchmarks use the exposure only.
+  expect_identical(nb_capture(with_n)$stan_data,
+                   nb_capture(without)$stan_data)
+  # The data and the outcome model's formula environment differ by design.
+  drop_data <- function(x) unclass(x)[setdiff(names(x), c("data", "glm_fit"))]
+  expect_identical(drop_data(naive(with_n)), drop_data(naive(without)))
+  expect_identical(drop_data(stc(with_n)), drop_data(stc(without)))
+})
+
 test_that("mlumr() sends the count program its negative binomial switch", {
   cap <- nb_capture(nb_data(rows = 2L))
   expect_s3_class(cap, "captured_stan_data")
