@@ -83,10 +83,9 @@ fit_rstan <- function(model_name, stan_data, chains, iter, warmup,
   summary_df <- as.data.frame(summary_stats)
   summary_df$variable <- rownames(summary_stats)
   summary_df <- summary_df[, c("variable", setdiff(names(summary_df), "variable"))]
-  # rstan reports bulk n_eff only; add tail ESS, matched on variable name.
-  summary_df$ess_tail <- unname(
-    .rstan_ess_tail(draws, chain_ids)[summary_df$variable]
-  )
+  # rstan's summary has the classic split Rhat and ESS; replace them with the
+  # rank-normalized ones cmdstanr reports.
+  summary_df <- .add_convergence_columns(summary_df, draws, chain_ids)
 
   sp <- rstan::get_sampler_params(fit, inc_warmup = FALSE)
   n_divergent <- sum(vapply(sp, function(x) sum(x[, "divergent__"]), numeric(1)))
@@ -111,40 +110,52 @@ fit_rstan <- function(model_name, stan_data, chains, iter, warmup,
 }
 
 
-#' Chain-aware tail ESS for rstan draws
-#'
-#' rstan does not report tail ESS, so compute it from the post-warmup draws with
-#' `posterior`. Returns a named numeric vector over the columns of `draws`, all
-#' `NA_real_` when `posterior` is unavailable or the draws cannot be laid out as
-#' equal-length chains.
+#' Whether the posterior package is installed
 #' @noRd
-.rstan_ess_tail <- function(draws, chain_ids) {
-  var_names <- colnames(draws)
-  out <- stats::setNames(rep(NA_real_, length(var_names)), var_names)
-  if (length(var_names) == 0L || nrow(draws) == 0L ||
-        !requireNamespace("posterior", quietly = TRUE)) {
-    return(out)
+.posterior_available <- function() requireNamespace("posterior", quietly = TRUE)
+
+
+#' Rank-normalized Rhat and bulk and tail ESS from the draws
+#'
+#' Both engines report these under rstan's column names, so a fit's
+#' convergence diagnostics mean the same whichever engine ran it: `Rhat` is
+#' the rank-normalized split Rhat, `n_eff` the bulk effective sample size and
+#' `ess_tail` the tail effective sample size (Vehtari, Gelman, Simpson,
+#' Carpenter and Buerkner 2021), each computed from the post-warmup draws laid
+#' out as iterations by chains. `posterior` computes them when installed, and
+#' otherwise rstan's implementations of the same definitions, which agree with
+#' it to about four significant digits. Draws that cannot be laid out as
+#' chains of equal length get `NA` rather than a guess.
+#' @param summary_df The engine's summary, one row per `variable`.
+#' @param draws The post-warmup draws, one column per variable.
+#' @param chain_ids The chain of each draw.
+#' @return `summary_df` with the columns `n_eff`, `ess_tail` and `Rhat` set,
+#'   matched on the variable name; a column it already has keeps its place.
+#' @noRd
+.add_convergence_columns <- function(summary_df, draws, chain_ids) {
+  fns <- if (.posterior_available()) {
+    list(n_eff = posterior::ess_bulk, ess_tail = posterior::ess_tail,
+         Rhat = posterior::rhat)
+  } else {
+    list(n_eff = rstan::ess_bulk, ess_tail = rstan::ess_tail,
+         Rhat = rstan::Rhat)
   }
-  # Unlabeled draws are not one long chain.
-  if (is.null(chain_ids) || length(chain_ids) != nrow(draws)) {
-    return(out)
-  }
-  chains <- chain_ids
-  ids <- unique(chains)
-  per_chain <- tabulate(match(chains, ids))
-  # Unequal chain lengths cannot be reshaped into an iterations-by-chains
-  # matrix; report the diagnostic as unavailable rather than guessing.
-  if (length(unique(per_chain)) != 1L) {
-    return(out)
-  }
-  n_iter <- per_chain[1L]
-  mat <- as.matrix(draws)
-  for (k in seq_along(var_names)) {
-    col <- matrix(NA_real_, nrow = n_iter, ncol = length(ids))
-    for (j in seq_along(ids)) {
-      col[, j] <- mat[chains == ids[j], k]
+  vars <- colnames(draws)
+  out <- matrix(NA_real_, length(vars), length(fns),
+                dimnames = list(NULL, names(fns)))
+  chain <- match(chain_ids, unique(chain_ids))
+  per_chain <- tabulate(chain)
+  if (length(vars) && nrow(draws) && length(chain) == nrow(draws) &&
+        length(unique(per_chain)) == 1L) {
+    # Chain-major, each chain's draws in their stored order.
+    mat <- as.matrix(draws)[order(chain), , drop = FALSE]
+    for (k in seq_along(vars)) {
+      col <- matrix(mat[, k], ncol = length(per_chain))
+      out[k, ] <- vapply(fns, function(f) suppressWarnings(f(col)),
+                         numeric(1))
     }
-    out[k] <- suppressWarnings(posterior::ess_tail(col))
   }
-  out
+  row <- match(summary_df$variable, vars)
+  for (nm in names(fns)) summary_df[[nm]] <- out[row, nm]
+  summary_df
 }

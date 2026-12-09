@@ -478,12 +478,15 @@ test_that("rstan draws carry a chain-aware tail ESS", {
   set.seed(2026)
   draws <- data.frame(a = stats::rnorm(400), b = stats::rnorm(400))
   chain_ids <- rep(1:4, each = 100)
-  out <- mlumr:::.rstan_ess_tail(draws, chain_ids)
-  expect_named(out, c("a", "b"))
+  sdf <- data.frame(variable = c("a", "b"))
+  out <- mlumr:::.add_convergence_columns(sdf, draws, chain_ids)$ess_tail
   expect_true(all(is.finite(out)))
   # Unequal chain lengths cannot be reshaped, so the diagnostic is reported as
   # unavailable rather than computed from a wrong layout.
-  expect_true(all(is.na(mlumr:::.rstan_ess_tail(draws, c(rep(1L, 150), rep(2L, 250))))))
+  unequal <- c(rep(1L, 150), rep(2L, 250))
+  expect_true(all(is.na(
+    mlumr:::.add_convergence_columns(sdf, draws, unequal)$ess_tail
+  )))
 })
 
 
@@ -605,8 +608,11 @@ test_that("an unlabeled chain layout is reported as unknown, not as success", {
   # Tail ESS from unlabeled draws would describe a layout that is not the
   # fit's, so it is withheld.
   draws <- data.frame(a = rnorm(20), b = rnorm(20))
-  expect_true(all(is.na(.rstan_ess_tail(draws, NULL))))
-  expect_true(all(is.na(.rstan_ess_tail(draws, rep(1L, 19L)))))
+  sdf <- data.frame(variable = c("a", "b"))
+  expect_true(all(is.na(.add_convergence_columns(sdf, draws, NULL)$ess_tail)))
+  expect_true(all(is.na(
+    .add_convergence_columns(sdf, draws, rep(1L, 19L))$ess_tail
+  )))
 })
 
 test_that("R rejects the exposures and standard errors Stan rejects", {

@@ -152,46 +152,22 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
   meta_cols <- c(".chain", ".iteration", ".draw")
   draws_df <- draws_df[, !names(draws_df) %in% meta_cols, drop = FALSE]
 
-  # Summary with rstan's column names. `n_eff` is posterior::ess_bulk here and
-  # rstan's classic n_eff there, so the two engines' ESS columns differ slightly.
-  if (requireNamespace("posterior", quietly = TRUE)) {
-    cmdstan_summ <- fit$summary(
-      variables = NULL,
-      mean = mean,
-      # The Monte Carlo SE of the mean needs the ESS of the draws themselves;
-      # bulk ESS is computed on rank-normalized draws, a different quantity.
-      se_mean = posterior::mcse_mean,
-      sd = stats::sd,
-      `2.5%` = function(.x) stats::quantile(.x, 0.025),
-      `25%` = function(.x) stats::quantile(.x, 0.25),
-      `50%` = function(.x) stats::quantile(.x, 0.50),
-      `75%` = function(.x) stats::quantile(.x, 0.75),
-      `97.5%` = function(.x) stats::quantile(.x, 0.975),
-      n_eff = posterior::ess_bulk,
-      ess_tail = posterior::ess_tail,
-      Rhat = posterior::rhat
-    )
-    summary_df <- as.data.frame(cmdstan_summ)
-  } else {
-    warning("posterior package not installed. n_eff, ess_tail, and Rhat will be NA.",
-            call. = FALSE)
-    var_names <- colnames(draws_df)
-    summary_df <- data.frame(
-      variable = var_names,
-      mean = vapply(draws_df, mean, numeric(1)),
-      se_mean = rep(NA_real_, length(var_names)),
-      sd = vapply(draws_df, stats::sd, numeric(1)),
-      `2.5%` = vapply(draws_df, function(.x) stats::quantile(.x, 0.025), numeric(1)),
-      `25%` = vapply(draws_df, function(.x) stats::quantile(.x, 0.25), numeric(1)),
-      `50%` = vapply(draws_df, function(.x) stats::quantile(.x, 0.50), numeric(1)),
-      `75%` = vapply(draws_df, function(.x) stats::quantile(.x, 0.75), numeric(1)),
-      `97.5%` = vapply(draws_df, function(.x) stats::quantile(.x, 0.975), numeric(1)),
-      n_eff = rep(NA_real_, length(var_names)),
-      ess_tail = rep(NA_real_, length(var_names)),
-      Rhat = rep(NA_real_, length(var_names)),
-      check.names = FALSE, stringsAsFactors = FALSE
-    )
-  }
+  # Summary with rstan's column names; cmdstanr imports posterior.
+  summary_df <- as.data.frame(fit$summary(
+    variables = NULL,
+    mean = mean,
+    # The Monte Carlo SE of the mean needs the ESS of the draws themselves;
+    # bulk ESS is computed on rank-normalized draws, a different quantity.
+    se_mean = posterior::mcse_mean,
+    sd = stats::sd,
+    `2.5%` = function(.x) stats::quantile(.x, 0.025),
+    `25%` = function(.x) stats::quantile(.x, 0.25),
+    `50%` = function(.x) stats::quantile(.x, 0.50),
+    `75%` = function(.x) stats::quantile(.x, 0.75),
+    `97.5%` = function(.x) stats::quantile(.x, 0.975)
+  ))
+  # The same function the rstan engine uses, so the two report one definition.
+  summary_df <- .add_convergence_columns(summary_df, draws_df, chain_ids)
 
   # Diagnostics
   diag <- fit$diagnostic_summary(quiet = TRUE)

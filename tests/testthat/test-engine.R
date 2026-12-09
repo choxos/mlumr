@@ -98,6 +98,128 @@ test_that("a cmdstanr whose sampler has no sig_figs is not given one", {
 })
 
 
+# ---- One definition of Rhat and the effective sample sizes ----------------
+
+# Four chains of 100 draws, chain-major. The fourth chain of `a` is four times
+# as wide: the classic split Rhat does not see that, the rank-normalized one
+# does.
+convergence_draws <- function() {
+  withr::local_seed(2026)
+  n <- 400L
+  data.frame(a = stats::rnorm(n, 0, rep(c(1, 1, 1, 4), each = 100L)),
+             `b[1]` = stats::rnorm(n), lp__ = stats::rnorm(n),
+             check.names = FALSE)
+}
+
+# The stanfit rstan::sampling() would return for these draws.
+stanfit_from_draws <- function(draws, chains = 4L) {
+  n <- nrow(draws) %/% chains
+  pars <- c("a", "b", "lp__")
+  dims <- list(a = integer(0), b = 1L, lp__ = integer(0))
+  samples <- lapply(seq_len(chains), function(k) {
+    s <- as.list(draws[(k - 1L) * n + seq_len(n), , drop = FALSE])
+    attr(s, "sampler_params") <- list(
+      accept_stat__ = rep(0.9, n), treedepth__ = rep(3, n),
+      n_leapfrog__ = rep(7, n), divergent__ = rep(0, n), energy__ = rep(1, n)
+    )
+    s
+  })
+  sim <- list(samples = samples, iter = n, thin = 1L, warmup = 0L,
+              chains = chains, n_save = rep(n, chains),
+              warmup2 = rep(0L, chains),
+              permutation = rep(list(seq_len(n)), chains), pars_oi = pars,
+              dims_oi = dims, fnames_oi = names(draws),
+              n_flatnames = ncol(draws))
+  methods::new(methods::getClass("stanfit", where = asNamespace("rstan")),
+               model_name = "draws", model_pars = pars, par_dims = dims,
+               mode = 0L, sim = sim, inits = list(),
+               stan_args = lapply(seq_len(chains), function(k) {
+                 list(chain_id = k)
+               }),
+               date = "", .MISC = new.env())
+}
+
+# The CmdStan fit cmdstanr's `$sample()` would return for these draws.
+cmdstan_fit_from_draws <- function(draws, chains = 4L, file) {
+  n <- nrow(draws) %/% chains
+  df <- posterior::as_draws_df(cbind(
+    draws, .chain = rep(seq_len(chains), each = n),
+    .iteration = rep(seq_len(n), chains), .draw = seq_len(nrow(draws))
+  ))
+  list(
+    output_files = function(...) file,
+    return_codes = function() rep(0L, chains),
+    draws = function(...) df,
+    summary = function(variables = NULL, ...) {
+      posterior::summarise_draws(df, ...)
+    },
+    diagnostic_summary = function(...) {
+      list(num_divergent = rep(0L, chains),
+           num_max_treedepth = rep(0L, chains))
+    }
+  )
+}
+
+test_that("both engines report rank-normalized Rhat and bulk and tail ESS", {
+  skip_if_not_installed("posterior")
+  skip_if_not_installed("cmdstanr")
+  draws <- convergence_draws()
+  file <- withr::local_tempfile(lines = "")
+  local_mocked_bindings(sampling = function(...) stanfit_from_draws(draws),
+                        .package = "rstan")
+  local_mocked_bindings(
+    cmdstan_model = function(...) {
+      list(sample = function(...) cmdstan_fit_from_draws(draws, file = file))
+    },
+    .package = "cmdstanr"
+  )
+  local_mocked_bindings(.cmdstanr_compile_dir = function(...) tempdir())
+  args <- list("mlumr_binary", list(), chains = 4, iter = 200, warmup = 100,
+               seed = 2026, adapt_delta = 0.8, max_treedepth = 10,
+               refresh = 0)
+  rs <- do.call(fit_rstan, args)$summary_df
+  cs <- do.call(fit_cmdstanr, c(args, verbose = FALSE))$summary_df
+  cols <- c("Rhat", "n_eff", "ess_tail")
+  expect_identical(rs$variable, names(draws))
+  expect_identical(as.list(rs[cols]),
+                   as.list(cs[match(rs$variable, cs$variable), cols]))
+  a <- matrix(draws$a, ncol = 4L)
+  expect_identical(rs$Rhat[1], posterior::rhat(a))
+  expect_identical(rs$n_eff[1], posterior::ess_bulk(a))
+  expect_identical(rs$ess_tail[1], posterior::ess_tail(a))
+  # The wide chain fails a 1.01 rule, which rstan's classic split Rhat passed.
+  expect_gt(rs$Rhat[1], 1.05)
+})
+
+test_that("without posterior, rstan's own functions give the same diagnostics", {
+  skip_if_not_installed("posterior")
+  draws <- convergence_draws()
+  chains <- rep(1:4, each = 100L)
+  sdf <- data.frame(variable = c(names(draws), "not_drawn"))
+  with_posterior <- .add_convergence_columns(sdf, draws, chains)
+  local_mocked_bindings(.posterior_available = function() FALSE)
+  without <- .add_convergence_columns(sdf, draws, chains)
+  # Two implementations of one definition: they agree to about four digits.
+  expect_equal(without, with_posterior, tolerance = 1e-3)
+  expect_true(all(is.na(with_posterior[4L, c("n_eff", "ess_tail", "Rhat")])))
+})
+
+test_that("draws without an equal-chain layout have no diagnostics", {
+  skip_if_not_installed("posterior")
+  draws <- convergence_draws()
+  sdf <- data.frame(variable = names(draws))
+  for (ids in list(NULL, rep(1L, 19L), c(rep(1L, 150), rep(2L, 250)))) {
+    out <- .add_convergence_columns(sdf, draws, ids)
+    expect_true(all(is.na(out[c("n_eff", "ess_tail", "Rhat")])))
+  }
+  # Interleaved labels are put back in chain order before the layout.
+  ids <- rep(1:4, each = 100L)
+  shuffle <- c(matrix(seq_len(400L), 4L, byrow = TRUE))
+  expect_identical(.add_convergence_columns(sdf, draws[shuffle, ], ids[shuffle]),
+                   .add_convergence_columns(sdf, draws, ids))
+})
+
+
 test_that("two fits of one program after the same set.seed() keep their own output", {
   skip_on_cran()
   skip_if_not_installed("cmdstanr")
