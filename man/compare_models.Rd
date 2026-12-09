@@ -44,8 +44,11 @@ fits must score the same data in the same row order: the outcomes, the
 aggregate summaries and their sample sizes, exposures or standard errors,
 and for survival the times and event indicators are compared exactly, and
 for LOO and WAIC also the observations each pointwise unit holds. A
-difference stops the comparison and names the fields that differ. The
-outcome scale is part of the data: the same outcome in grams and in
+difference stops the comparison and names the fields that differ. An input
+only some likelihoods read, such as the patients behind each negative
+binomial aggregate row, is compared only when both fits read it, so a
+negative binomial fit still ranks against a Poisson fit of the same counts.
+The outcome scale is part of the data: the same outcome in grams and in
 milligrams shifts the mean deviance of every fit, so such fits are refused
 rather than ranked. The check reads the fits, so an \code{mlumr_dic} object,
 which does not record its data, is refused; saved fits suffice and nothing

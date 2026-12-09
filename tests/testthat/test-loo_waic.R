@@ -259,6 +259,39 @@ test_that("LOO and WAIC refuse units that hold different observations", {
   }
 })
 
+test_that("a field one family's likelihood reads is compared only between such fits", {
+  skip_if_not_installed("loo")
+  counts <- function(model, family, n_patients = c(40, 60)) {
+    fit <- make_ll_fit(model, n_ipd = 6L, n_agd = 2L)
+    fit$family <- family
+    nb <- family == "negbinomial"
+    fit$stan_data <- c(fit$stan_data, list(
+      y_ipd = c(0L, 2L, 1L, 4L, 0L, 3L), E_ipd = rep(1.5, 6),
+      r_agd = c(30L, 41L), E_agd = c(80, 95), overdispersed = as.integer(nb),
+      n_agd_patients = if (nb) n_patients else numeric(0)
+    ))
+    fit
+  }
+  nb <- counts("spfa", "negbinomial")
+  for (criterion in c("dic", "loo", "waic")) {
+    expect_error(
+      compare_quietly(nb, counts("relaxed", "negbinomial", c(40, 61)),
+                      criterion = criterion),
+      "SPFA and Relaxed SPFA differ in `stan_data\\$n_agd_patients`\\.",
+      info = criterion
+    )
+    # The Poisson likelihood does not read it, so the outcomes still pair.
+    expect_no_error(compare_quietly(nb, counts("relaxed", "poisson"),
+                                    criterion = criterion))
+  }
+  # Two fits that read it are compared even when the first fit does not.
+  expect_error(
+    compare_quietly(pois = counts("spfa", "poisson"), nb1 = nb,
+                    nb2 = counts("relaxed", "negbinomial", c(40, 61))),
+    "nb1 and nb2 differ in `stan_data\\$n_agd_patients`\\."
+  )
+})
+
 test_that("a DIC ranking needs the fits", {
   p <- scored_pair()
   expect_error(compare_models(calculate_dic(p$a), p$b),

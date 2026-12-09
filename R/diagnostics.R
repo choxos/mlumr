@@ -73,6 +73,12 @@
 #' left out on purpose: compared models legitimately differ in them. They hold
 #' patient outcomes, so they are compared in memory and never stored on a
 #' score.
+#'
+#' An input that only some families' likelihoods read is kept only for a fit
+#' whose likelihood reads it, and its name is recorded in the attribute
+#' `family_fields`: the patients behind each aggregate row, which the negative
+#' binomial reads and the Poisson does not. Such a field is compared only
+#' between two fits that both read it.
 #' @noRd
 .scoring_identity <- function(object) {
   keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
@@ -83,7 +89,11 @@
   # one of the same data without.
   sd <- .tieagg_expand_rows(object$stan_data)
   if (!is.null(sd$agd_count)) sd$n_agd <- sum(sd$agd_count)
-  sd[intersect(keep, names(sd))]
+  reads <- if (isTRUE(sd$overdispersed == 1L)) "n_agd_patients" else
+    character(0)
+  out <- sd[intersect(c(keep, reads), names(sd))]
+  attr(out, "family_fields") <- intersect(reads, names(sd))
+  out
 }
 
 
@@ -761,8 +771,11 @@ rstantools::loo_R2
 #' aggregate summaries and their sample sizes, exposures or standard errors,
 #' and for survival the times and event indicators are compared exactly, and
 #' for LOO and WAIC also the observations each pointwise unit holds. A
-#' difference stops the comparison and names the fields that differ. The
-#' outcome scale is part of the data: the same outcome in grams and in
+#' difference stops the comparison and names the fields that differ. An input
+#' only some likelihoods read, such as the patients behind each negative
+#' binomial aggregate row, is compared only when both fits read it, so a
+#' negative binomial fit still ranks against a Poisson fit of the same counts.
+#' The outcome scale is part of the data: the same outcome in grams and in
 #' milligrams shifts the mean deviance of every fit, so such fits are refused
 #' rather than ranked. The check reads the fits, so an `mlumr_dic` object,
 #' which does not record its data, is refused; saved fits suffice and nothing
@@ -866,6 +879,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #'
 #' Every field of `.scoring_identity()` must agree exactly, value by value in
 #' row order, whatever its storage type; a change of outcome units fails too.
+#' A field in `family_fields` that only one of two fits reads is skipped.
 #' With `unit`, the LOO and WAIC units must also hold the same columns, since
 #' `loo::loo_compare()` pairs them by position. The error names the fields and
 #' the models, never the values.
@@ -874,26 +888,35 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' @param unit The LOO and WAIC unit, or `NULL` for DIC.
 #' @noRd
 .assert_same_scoring_data <- function(models, model_names, unit = NULL) {
+  label <- function(f) sprintf("`stan_data$%s`", f)
   scored <- lapply(models, function(m) {
-    id <- lapply(.scoring_identity(m), as.numeric)
-    names(id) <- sprintf("`stan_data$%s`", names(id))
+    raw <- .scoring_identity(m)
+    id <- lapply(raw, as.numeric)
+    names(id) <- label(names(id))
+    attr(id, "family_fields") <- label(attr(raw, "family_fields"))
     if (!is.null(unit)) {
       id[[sprintf("the units of `unit = \"%s\"`", unit)]] <-
         .log_lik_units(m, unit)$groups
     }
     id
   })
-  fields <- unique(unlist(lapply(scored, names)))
-  for (k in seq_along(scored)[-1L]) {
-    same <- vapply(fields, function(f) {
-      identical(scored[[k]][[f]], scored[[1L]][[f]])
-    }, logical(1))
+  # Every pair, not each against the first: a field one fit skips against
+  # the first can still differ between two later fits that both read it.
+  for (pair in utils::combn(length(scored), 2L, simplify = FALSE)) {
+    a <- scored[[pair[[1L]]]]
+    b <- scored[[pair[[2L]]]]
+    # A field only one of the two likelihoods reads is not data both scored.
+    one_reads <- setdiff(union(attr(a, "family_fields"),
+                               attr(b, "family_fields")),
+                         intersect(names(a), names(b)))
+    fields <- setdiff(union(names(a), names(b)), one_reads)
+    same <- vapply(fields, function(f) identical(b[[f]], a[[f]]), logical(1))
     if (all(same)) next
     stop(sprintf(paste0(
       "compare_models() needs fits of the same data in the same row order, ",
       "on the same outcome scale, but %s and %s differ in %s. Refit the ",
       "models to one data set."
-    ), model_names[[1L]], model_names[[k]],
+    ), model_names[[pair[[1L]]]], model_names[[pair[[2L]]]],
     paste(fields[!same], collapse = ", ")), call. = FALSE)
   }
   invisible(TRUE)
