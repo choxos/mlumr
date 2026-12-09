@@ -1782,9 +1782,10 @@ mlumr <- function(data,
       max_time
     }
   }
-  .warn_rmst_extrapolation(rmst_horizon, c(index = max(ipd$.time),
-                                           comparator = max(pseudo$.time)),
-                           per_arm = n_strata > 1L)
+  horizon_warned <- .warn_rmst_extrapolation(
+    rmst_horizon, c(index = max(ipd$.time), comparator = max(pseudo$.time)),
+    per_arm = n_strata > 1L
+  )
   # RMST is the trapezoidal integral of the survival curve on this grid.
   rmst_grid <- seq(0, horizon, length.out = n_rmst_grid)
   stan_data$n_rmst_grid <- length(rmst_grid)
@@ -1838,10 +1839,14 @@ mlumr <- function(data,
            "constant hazard is what you want. Got n_scoef = ", spec$n_scoef,
            ".", call. = FALSE)
     }
-    # The baseline is a constant hazard past the upper boundary knot. An RMST
-    # horizon past the follow-up has had its warning.
+    # The baseline is a constant hazard past the upper boundary knot. Where
+    # the prediction times end within a given horizon whose warning already
+    # named every arm they extrapolate, that warning is the one statement.
     upper <- min(spec_idx$boundary[2], spec_cmp$boundary[2])
-    if (max(pred_times) > upper) {
+    past <- c(spec_idx$boundary[2], spec_cmp$boundary[2]) < max(pred_times)
+    covered <- !is.null(rmst_horizon) && max(pred_times) <= rmst_horizon &&
+      all(horizon_warned[past])
+    if (any(past) && !covered) {
       which_arm <- if (n_strata > 1L && spec_cmp$boundary[2] < spec_idx$boundary[2]) {
         "the comparator study's baseline (its follow-up is the shorter one)"
       } else if (n_strata > 1L && spec_idx$boundary[2] < spec_cmp$boundary[2]) {
@@ -1902,11 +1907,18 @@ mlumr <- function(data,
 #' @param followup The largest observed time of each arm, named `index` and
 #'   `comparator`.
 #' @param per_arm Whether each arm has a baseline of its own.
+#' @return Whether the warning named each arm, invisibly, as a logical vector
+#'   in the order of `followup`.
 #' @noRd
 .warn_rmst_extrapolation <- function(horizon, followup, per_arm) {
-  if (is.null(horizon)) return(invisible())
-  short <- if (per_arm) followup < horizon else rep(horizon > max(followup), 2L)
-  if (!any(short)) return(invisible())
+  short <- if (is.null(horizon)) {
+    rep(FALSE, 2L)
+  } else if (per_arm) {
+    followup < horizon
+  } else {
+    rep(horizon > max(followup), 2L)
+  }
+  if (!any(short)) return(invisible(short))
   arms <- if (per_arm) {
     paste(sprintf("the %s arm (%.4g)", names(followup)[short],
                   followup[short]), collapse = " and ")
@@ -1918,6 +1930,7 @@ mlumr <- function(data,
                          "past the data."), horizon,
                   if (per_arm) paste0(arms, ",") else arms),
           call. = FALSE)
+  invisible(short)
 }
 
 

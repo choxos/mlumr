@@ -237,6 +237,26 @@ test_that("a horizon past an arm's follow-up warns and names the arm", {
                  "both arms \\(24\\), which share one baseline, so the RMST")
 })
 
+test_that("a flexible baseline warns once for a horizon that covers its prediction times", {
+  dat <- .uneven_followup_data()
+  extrapolation <- "beyond the follow-up of|beyond the largest time"
+  # The default prediction times end at the longer follow-up, 24, so the
+  # horizon warning already names the index arm they extrapolate.
+  seen <- .warnings_before_sampling(dat, distribution = "pexp",
+                                    rmst_horizon = 24)
+  expect_length(grep(extrapolation, seen), 1L)
+  expect_match(seen, "follow-up of the index arm \\(12\\)", all = FALSE)
+  # Prediction times past the horizon are a cause of their own.
+  past <- .warnings_before_sampling(dat, distribution = "pexp",
+                                    rmst_horizon = 20, pred_times = c(6, 24))
+  expect_length(grep(extrapolation, past), 2L)
+  expect_length(grep("Reduce `pred_times`", past), 1L)
+  # Without a horizon given, the prediction times are the only cause.
+  none <- .warnings_before_sampling(dat, distribution = "pexp")
+  expect_length(grep(extrapolation, none), 1L)
+  expect_length(grep("Reduce `pred_times`", none), 1L)
+})
+
 test_that("a refit checks the horizon again only where one was given", {
   dat <- .uneven_followup_data()
   local_mocked_bindings(
