@@ -403,6 +403,29 @@ test_that("refits replay the stored horizon and warn once per call", {
   ))
   expect_length(seen, 1L)
   expect_match(seen, "follow-up of the index arm \\(12\\)")
+  # A follow-up that is not a round number survives the replay exactly.
+  sim <- sim_survival_data(seed = 2026)
+  shorter <- min(max(sim$ipd$data$.time), max(sim$agd$pseudo_ipd$.time))
+  odd <- suppressWarnings(mlumr(sim, distribution = "weibull", chains = 1,
+                                iter = 40, warmup = 20, refresh = 0,
+                                seed = 1, verbose = FALSE))
+  expect_identical(replayed(odd), shorter)
+  expect_length(
+    horizon_warnings(do.call(mlumr, .refit_args(odd, FALSE))), 0L
+  )
+})
+
+test_that("every stc() bootstrap resample integrates to the observed horizon", {
+  skip_if_not_installed("flexsurv")
+  dat <- .uneven_followup_data()
+  point <- .stc_survival_point
+  horizons <- numeric()
+  local_mocked_bindings(.stc_survival_point = function(...) {
+    horizons <<- c(horizons, list(...)[[6L]])
+    point(...)
+  })
+  stc(dat, distribution = "weibull", n_boot = 3, seed = 2026)
+  expect_identical(horizons, rep(12, 4L))
 })
 
 test_that("stc() refuses the knots mlumr() refuses", {
