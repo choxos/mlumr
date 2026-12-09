@@ -128,7 +128,9 @@
       mspline_degree = .na_to_null(sc$mspline_degree),
       aux_by       = sc$aux_by       %||% ".study",
       pred_times   = sc$pred_times,
-      rmst_horizon = sc$rmst_horizon,
+      # A fit from an earlier version does not say; its horizon is replayed.
+      rmst_horizon = if (isFALSE(sc$rmst_horizon_given)) NULL else
+        sc$rmst_horizon,
       n_rmst_grid  = sc$n_rmst_grid  %||% 100L
     ))
   }

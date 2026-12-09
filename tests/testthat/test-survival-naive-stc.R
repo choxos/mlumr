@@ -237,6 +237,38 @@ test_that("a horizon past an arm's follow-up warns and names the arm", {
                  "both arms \\(24\\), which share one baseline, so the RMST")
 })
 
+test_that("a refit checks the horizon again only where one was given", {
+  dat <- .uneven_followup_data()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    }
+  )
+  fit_with <- function(...) {
+    suppressWarnings(mlumr(dat, distribution = "weibull", chains = 1,
+                           iter = 40, warmup = 20, refresh = 0, seed = 1,
+                           verbose = FALSE, ...))
+  }
+  horizon_warnings_of_refit <- function(fit) {
+    seen <- character()
+    withCallingHandlers(
+      do.call(mlumr, .refit_args(fit, verbose = FALSE)),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    grep("rmst_horizon", seen, value = TRUE)
+  }
+  # The default horizon, the longer follow-up, is replayed as the default.
+  default <- fit_with()
+  expect_identical(default$surv_controls$rmst_horizon, 24)
+  expect_length(horizon_warnings_of_refit(default), 0L)
+  given <- fit_with(rmst_horizon = 24)
+  expect_match(horizon_warnings_of_refit(given),
+               "follow-up of the index arm \\(12\\)")
+})
+
 test_that("stc() refuses the knots mlumr() refuses", {
   dat <- .uneven_followup_data()
   # The index arm is followed to 12, so its piece (16, 24] has no data.

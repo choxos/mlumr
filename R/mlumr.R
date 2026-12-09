@@ -941,6 +941,11 @@ mlumr <- function(data,
       pred_times = stan_data$pred_times,
       rmst_horizon = if (family == "survival")
         max(stan_data$rmst_grid_times) else NULL,
+      # A refit leaves a default horizon to its default, which the same
+      # follow-up resolves to the same time, so that only a horizon given is
+      # checked against the follow-up again.
+      rmst_horizon_given = if (family == "survival")
+        !is.null(rmst_horizon) else NULL,
       n_rmst_grid = if (family == "survival")
         length(stan_data$rmst_grid_times) else NULL
     ),

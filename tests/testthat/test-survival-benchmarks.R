@@ -920,8 +920,12 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   delayed$ipd$data$.delay_time <- pmin(0.05, delayed$ipd$data$.time / 2)
   delayed$agd$pseudo_ipd$.delay_time <-
     pmin(0.05, delayed$agd$pseudo_ipd$.time / 2)
-  res <- stc(delayed, distribution = "weibull", n_boot = 0,
-             rmst_horizon = plain$horizon)
+  # The default horizon, the longer follow-up, given by hand is checked.
+  expect_warning(
+    res <- stc(delayed, distribution = "weibull", n_boot = 0,
+               rmst_horizon = plain$horizon),
+    "beyond the follow-up of the comparator arm"
+  )
   pseudo <- delayed$agd$pseudo_ipd
   reference <- flexsurv::flexsurvreg(
     survival::Surv(.delay_time, .time, .status) ~ 1, data = pseudo,
