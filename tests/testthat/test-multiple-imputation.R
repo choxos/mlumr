@@ -760,6 +760,30 @@ test_that("numeric treatment labels group mixed survival rows", {
   expect_equal(row$mean, mean(v), tolerance = 1e-12)
 })
 
+test_that("an imputed survival fit passes the conditional type to each fit", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),
+                                           .mi_surv_frame(2))))
+  target <- data.frame(age = c(-0.5, 1.1), male = c(0, 1))
+  # The planted draws give a negative Weibull shape, whose log hazard is NaN;
+  # only the routing of `type` is checked here.
+  curves <- function(object, type) {
+    suppressWarnings(conditional_predict(object, newdata = target, type = type,
+                                         summary = FALSE))
+  }
+  surv <- curves(fit, "survival")
+  for (type in c("hazard", "cumhaz")) {
+    draws <- curves(fit, type)
+    expect_identical(draws, structure(
+      do.call(rbind, lapply(fit$fits, curves, type = type)),
+      imputation = rep(1:2, each = nrow(draws) / 2)
+    ), info = type)
+    expect_false(isTRUE(all.equal(draws, surv)), info = type)
+  }
+  expect_error(conditional_predict(fit, type = "rmst"), "not \"rmst\"",
+               fixed = TRUE)
+})
+
 test_that("the share of medians not reached comes from the mixed draws", {
   sent <- .mi_mock()
   fit <- .mi_fit(.mi_surv_data(imputations(.mi_surv_frame(1),

@@ -21,9 +21,12 @@ means.}
 
 \item{type}{\code{"response"} for probabilities, means, or rates; \code{"link"} for
 the fitted linear-predictor scale. \code{NULL}, the default, resolves to
-\code{"response"} for binomial, normal and count fits. Ignored for survival
-fits, which return the conditional survival probability S(t | x) at each
-fitted prediction time.}
+\code{"response"} for binomial, normal and count fits. For survival fits,
+\code{"survival"} (the default) for the conditional survival probability
+S(t | x), \code{"hazard"} for the hazard h(t | x) or \code{"cumhaz"} for the
+cumulative hazard H(t | x), at each fitted prediction time; other types
+are refused. For RMST, the median or the log hazard ratio at one profile,
+use \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with the profile as a one-row \code{newdata}.}
 
 \item{summary}{Return summary (\code{TRUE}) or full draws (\code{FALSE})}
 

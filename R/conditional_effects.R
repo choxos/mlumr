@@ -420,9 +420,12 @@ conditional_effects <- function(object,
 #'   means.
 #' @param type `"response"` for probabilities, means, or rates; `"link"` for
 #'   the fitted linear-predictor scale. `NULL`, the default, resolves to
-#'   `"response"` for binomial, normal and count fits. Ignored for survival
-#'   fits, which return the conditional survival probability S(t | x) at each
-#'   fitted prediction time.
+#'   `"response"` for binomial, normal and count fits. For survival fits,
+#'   `"survival"` (the default) for the conditional survival probability
+#'   S(t | x), `"hazard"` for the hazard h(t | x) or `"cumhaz"` for the
+#'   cumulative hazard H(t | x), at each fitted prediction time; other types
+#'   are refused. For RMST, the median or the log hazard ratio at one profile,
+#'   use [predict.mlumr_fit()] with the profile as a one-row `newdata`.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
 #' @param probs Quantiles for summary
 #'
@@ -454,7 +457,16 @@ conditional_predict <- function(object,
 
   family <- object$family %||% "binomial"
   if (family == "survival") {
-    return(.conditional_predict_survival(object, newdata, summary, probs))
+    type <- type %||% "survival"
+    if (!(is.character(type) && length(type) == 1L &&
+            type %in% c("survival", "hazard", "cumhaz"))) {
+      stop("For survival fits, `type` must be \"survival\", \"hazard\" or ",
+           "\"cumhaz\", not ", deparse1(type), ". For RMST, the median or ",
+           "the log hazard ratio at a profile, use `predict()` with the ",
+           "profile as a one-row `newdata`.", call. = FALSE)
+    }
+    return(.conditional_predict_survival(object, newdata, type, summary,
+                                         probs))
   }
 
   type <- .validate_choice(type %||% "response", c("response", "link"),
@@ -517,15 +529,15 @@ conditional_predict <- function(object,
 }
 
 
-#' Conditional survival predictions S(t | x) at covariate profiles
+#' Conditional survival curves at covariate profiles
 #'
-#' Internal dispatch for [conditional_predict()] on survival fits. Returns the
-#' conditional survival probability for each treatment at each profile and
-#' fitted prediction time. Conditional hazard and RMST are well-defined, but
-#' this helper currently returns survival only; use [predict.mlumr_fit()] for
-#' population-standardized hazard and RMST summaries.
+#' Internal dispatch for [conditional_predict()] on survival fits: the
+#' survival probability, hazard or cumulative hazard named by `type`, for each
+#' treatment at each profile and fitted prediction time. Each treatment is
+#' evaluated against its own study's baseline.
 #' @noRd
-.conditional_predict_survival <- function(object, newdata, summary, probs) {
+.conditional_predict_survival <- function(object, newdata, type, summary,
+                                          probs) {
   profiles <- .conditional_profiles(object, newdata)
   X <- profiles$X
   n_profiles <- nrow(X)
@@ -533,15 +545,34 @@ conditional_predict <- function(object,
   pred_times <- object$pred_times
   idx_trt <- object$data$index_treatment
   cmp_trt <- object$data$comparator_treatment
+  sd <- object$stan_data
+  curve <- function(eta, treatment) {
+    # Each study has its own basis under `aux_by = ".study"`.
+    basis <- function(b) {
+      if (identical(treatment, "comparator")) {
+        sd[[paste0(b, "_cmp")]] %||% sd[[b]]
+      } else {
+        sd[[b]]
+      }
+    }
+    switch(type,
+      survival = .surv_s_at_times(object, eta, pred_times,
+                                  basis("pred_ibasis"), treatment),
+      cumhaz = -.surv_s_at_times(object, eta, pred_times,
+                                 basis("pred_ibasis"), treatment,
+                                 log_scale = TRUE),
+      hazard = exp(.surv_log_h_at_times(object, eta, pred_times,
+                                        basis("pred_basis"), treatment))
+    )
+  }
 
   drawn <- list()
   rows <- list()
   for (i in seq_len(n_profiles)) {
     eta <- .conditional_eta(params, X[i, , drop = FALSE])
     cells <- list(
-      list(trt = idx_trt, mat = .surv_eval_curve(object, eta$index, "index")),
-      list(trt = cmp_trt,
-           mat = .surv_eval_curve(object, eta$comparator, "comparator"))
+      list(trt = idx_trt, mat = curve(eta$index, "index")),
+      list(trt = cmp_trt, mat = curve(eta$comparator, "comparator"))
     )
     for (cell in cells) {
       if (!summary) {
@@ -581,46 +612,6 @@ conditional_predict <- function(object,
   if (.aux_shapes_differ(object)) return("exp_eta_contrast")
   if (isTRUE(object$surv_info$is_ph)) "hr" else "tr"
 }
-
-#' Evaluate the conditional survival curve S(t | profile) per posterior draw
-#'
-#' @param object An `mlumr_fit` (survival).
-#' @param eta Numeric vector (length n_draws) of the per-draw linear predictor
-#'   at one covariate profile for one treatment.
-#' @param treatment Which arm's baseline hazard to evaluate against. With
-#'   `aux_by = ".study"` (the default) each study has its own baseline, so the
-#'   curve depends on which arm is being predicted.
-#' @return A matrix of survival probabilities, draws (rows) by fitted
-#'   prediction times (columns).
-#' @noRd
-.surv_eval_curve <- function(object, eta,
-                             treatment = c("index", "comparator")) {
-  treatment <- match.arg(treatment)
-  pred_times <- object$pred_times
-
-  # The baseline belongs to the study, so it travels with the treatment.
-  if (object$surv_info$kind == "parametric") {
-    dist <- object$surv_info$dist_code
-    aux  <- .surv_aux_draws(object, "aux_val", treatment, length(eta))
-    aux2 <- .surv_aux_draws(object, "aux2_val", treatment, length(eta))
-    # Shaped explicitly: vapply collapses to a vector for a single draw.
-    matrix(vapply(pred_times,
-                  function(t) exp(.r_log_surv(dist, t, eta, aux, aux2)),
-                  numeric(length(eta))),
-           nrow = length(eta), ncol = length(pred_times))
-  } else {
-    scoef <- .surv_scoef_draws(object, treatment)
-    # Each study has its own basis under `aux_by = ".study"`.
-    pred_ib <- if (identical(treatment, "comparator")) {
-      object$stan_data$pred_ibasis_cmp %||% object$stan_data$pred_ibasis
-    } else {
-      object$stan_data$pred_ibasis
-    }
-    cum_haz <- scoef %*% t(pred_ib)            # [n_draws, n_times]
-    exp(-exp(log(cum_haz) + eta))              # eta recycled down columns
-  }
-}
-
 
 #' Log upper regularized gamma from the log of its argument, in R
 #'
