@@ -2,7 +2,8 @@
 # logit, normal identity and Poisson log, each under study, treatment and
 # hierarchical intercepts, with data simulated (seed 2026) from the model each
 # mode fits (helper-several-treatments.R). Four chains of 1000 draws after
-# 1000 of warmup, the defaults of mlumr().
+# 1000 of warmup, the defaults of mlumr(), except for the hierarchical fits
+# (below).
 #
 # Each fit must have no divergent transitions and every Rhat below 1.01, and
 # the intervals of the treatment effects each mode identifies and of the
@@ -14,8 +15,14 @@
 #
 # The hierarchical fits have three studies per treatment (`per_trt = 3`): the
 # between-study SD needs "ideally at least 3 to 4 studies per treatment"
-# (Chandler and Ishak, Appendix B) and is weakly identified with two. Their
-# sampler uses adapt_delta = 0.95.
+# (Chandler and Ishak, Appendix B) and is weakly identified with two. Even
+# with three its posterior is wide and curves the geometry the sampler sees:
+# the step size adapted at adapt_delta = 0.95 left an occasional divergent
+# transition, and 1000 draws per chain left the largest Rhat near 1.01, so
+# that a reordering of floating point operations in the gradient, with the
+# log density unchanged, moved the fits across the limits. The hierarchical
+# fits therefore use adapt_delta = 0.99 and 2000 warmup and 2000 kept draws
+# per chain; the criteria are unchanged.
 
 .recovery_links <- c(binomial = "logit", normal = "identity", poisson = "log")
 .recovery_modes <- c("study", "treatment", "hierarchical")
@@ -46,7 +53,9 @@
     mlumr(sim$data, model = "spfa", link = .recovery_links[[family]],
           intercepts = intercepts,
           prior_het = if (hier) prior_normal(0, 0.5), center = FALSE,
-          chains = 4, iter = 2000, warmup = 1000, adapt_delta = 0.95,
+          chains = 4, iter = if (hier) 4000 else 2000,
+          warmup = if (hier) 2000 else 1000,
+          adapt_delta = if (hier) 0.99 else 0.95,
           seed = 2026, refresh = 0, verbose = FALSE),
     warning = function(w) {
       warnings <<- c(warnings, conditionMessage(w))
