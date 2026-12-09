@@ -22,6 +22,10 @@ This is more stable than the plug-in alternative for multimodal posteriors.
 DIC is retained for backward compatibility and rough comparison. For
 principled Bayesian model comparison, prefer \code{\link[=calculate_loo]{calculate_loo()}} or
 \code{\link[=calculate_waic]{calculate_waic()}} (Vehtari, Gelman, Gabry 2017).
+
+The object does not record the data it scored, so it cannot be checked
+against another model's; rank models by passing their fits to
+\code{\link[=compare_models]{compare_models()}}, which checks that they score the same data.
 }
 \examples{
 \dontrun{

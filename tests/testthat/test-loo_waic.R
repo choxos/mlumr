@@ -113,7 +113,7 @@ test_that("compare_models rejects mixed mlumr_fit + mlumr_dic for LOO/WAIC", {
   dic <- calculate_dic(fit)
   expect_error(
     compare_models(fit, dic, criterion = "loo"),
-    "all arguments must be mlumr_fit"
+    "needs the fits, not `mlumr_dic` objects"
   )
 })
 
@@ -193,12 +193,84 @@ test_that("LOO/WAIC comparison pairs the same observations", {
   # The same data stored in another row order is not the same pairing.
   b$stan_data$y_ipd <- rev(b$stan_data$y_ipd)
   expect_error(capture.output(compare_models(a, b, criterion = "waic")),
-               "same row order")
-  expect_warning(
-    loo::loo_compare(suppressWarnings(calculate_waic(a)),
-                     suppressWarnings(calculate_waic(b))),
-    "yhash"
-  )
+               "same row order.*SPFA and SPFA #1 differ in `stan_data\\$y_ipd`")
+})
+
+# Two fits of one data set, the second free to be changed by a test.
+scored_pair <- function() {
+  a <- make_ll_fit(n_ipd = 6L, n_agd = 2L, seed = 1)
+  b <- make_ll_fit("relaxed", n_ipd = 6L, n_agd = 2L, seed = 2)
+  a$stan_data$y_ipd <- b$stan_data$y_ipd <- c(1.2, 3.4, 0.7, 2.2, 5.1, 3.3)
+  a$stan_data$y_agd <- b$stan_data$y_agd <- c(2.5, 2.9)
+  a$stan_data$se_agd <- b$stan_data$se_agd <- c(0.3, 0.4)
+  a$stan_data$mu_agd <- b$stan_data$mu_agd <- c(2L, 3L)
+  list(a = a, b = b)
+}
+
+compare_quietly <- function(...) {
+  utils::capture.output(out <- suppressWarnings(compare_models(...)))
+  out
+}
+
+test_that("every criterion refuses fits scored on different data", {
+  skip_if_not_installed("loo")
+  p <- scored_pair()
+  for (criterion in c("dic", "loo", "waic")) {
+    expect_no_error(compare_quietly(p$a, p$b, criterion = criterion))
+  }
+  # The same outcome in another unit shifts every mean deviance.
+  mg <- p$b
+  for (f in c("y_ipd", "y_agd", "se_agd")) mg$stan_data[[f]] <- 1000 * mg$stan_data[[f]]
+  for (criterion in c("dic", "loo", "waic")) {
+    expect_error(
+      compare_quietly(g = p$a, mg = mg, criterion = criterion),
+      paste0("g and mg differ in `stan_data\\$y_ipd`, `stan_data\\$y_agd`, ",
+             "`stan_data\\$se_agd`\\."),
+      info = criterion
+    )
+  }
+  # Exactly, and in row order: a reordering or a last-digit change is refused.
+  moved <- p$b
+  moved$stan_data$y_ipd <- rev(moved$stan_data$y_ipd)
+  expect_error(compare_quietly(p$a, moved), "same row order")
+  nudged <- p$b
+  nudged$stan_data$y_ipd[1] <- nudged$stan_data$y_ipd[1] * (1 + 1e-12)
+  expect_error(compare_quietly(p$a, nudged), "`stan_data\\$y_ipd`")
+  # The storage type is not part of the data.
+  p$a$stan_data$n_agd <- c(40L, 60L)
+  p$b$stan_data$n_agd <- c(40, 60)
+  expect_no_error(compare_quietly(p$a, p$b))
+})
+
+test_that("LOO and WAIC refuse units that hold different observations", {
+  skip_if_not_installed("loo")
+  p <- scored_pair()
+  regrouped <- p$b
+  # The two arms in the other order: as many units, paired the wrong way.
+  regrouped$stan_data$mu_agd <- c(3L, 2L)
+  expect_no_error(compare_quietly(p$a, regrouped, criterion = "loo"))
+  expect_no_error(compare_quietly(p$a, regrouped, criterion = "dic"))
+  for (criterion in c("loo", "waic")) {
+    expect_error(
+      compare_quietly(p$a, regrouped, criterion = criterion, unit = "arm"),
+      "SPFA and Relaxed SPFA differ in the units of `unit = \"arm\"`",
+      info = criterion
+    )
+  }
+})
+
+test_that("a DIC ranking needs the fits", {
+  p <- scored_pair()
+  expect_error(compare_models(calculate_dic(p$a), p$b),
+               "needs the fits, not `mlumr_dic` objects")
+  expect_error(compare_models(p$a, list()), "takes `mlumr_fit` objects")
+})
+
+test_that("LOO and WAIC objects carry no copy of the data", {
+  skip_if_not_installed("loo")
+  fit <- scored_pair()$a
+  expect_null(attr(suppressWarnings(calculate_loo(fit)), "yhash"))
+  expect_null(attr(suppressWarnings(calculate_waic(fit)), "yhash"))
 })
 
 test_that("calculate_loo refuses moment matching it cannot perform", {
@@ -292,7 +364,6 @@ test_that("unit = \"observation\" is the per-observation score in every family",
     expected <- suppressWarnings(
       loo::loo(ll, r_eff = .relative_eff_from_log_lik(ll, .chain_id(fit)))
     )
-    attr(expected, "yhash") <- .scoring_identity(fit)
     expect_identical(suppressWarnings(calculate_loo(fit)), expected,
                      info = family)
     expect_identical(
@@ -300,7 +371,6 @@ test_that("unit = \"observation\" is the per-observation score in every family",
       info = family
     )
     expected_waic <- suppressWarnings(loo::waic(ll))
-    attr(expected_waic, "yhash") <- .scoring_identity(fit)
     expect_identical(suppressWarnings(calculate_waic(fit)), expected_waic,
                      info = family)
   }

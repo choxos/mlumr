@@ -142,14 +142,13 @@ test_that("compare_models uses supplied names when present", {
   expect_setequal(result$Model, c("reference", "alternative"))
 })
 
-test_that("compare_models accepts mlumr_dic objects", {
+test_that("compare_models refuses mlumr_dic objects, which record no data", {
   fit1 <- make_mock_fit("spfa")
   dic1 <- calculate_dic(fit1)
 
   fit2 <- make_mock_fit("relaxed")
 
-  # Mix of fit and dic objects
-  expect_output(compare_models(dic1, fit2), "Model Comparison")
+  expect_error(compare_models(dic1, fit2), "Pass the `mlumr_fit` objects")
 })
 
 test_that(".chain_id falls back to one chain when metadata is invalid", {

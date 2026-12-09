@@ -36,6 +36,10 @@ aggregate rows that share a study (see the note on \code{calculate_loo()}). For
 \strong{survival} fits each aggregate unit is then a reconstructed
 pseudo-individual, so WAIC is at the pseudo-individual level (see the
 survival note on \code{\link[=calculate_loo]{calculate_loo()}}).
+
+The returned object holds the scores only; remove the \code{yhash} attribute
+from objects made with mlumr 0.2.2 before sharing them, and compare fits
+with \code{\link[=compare_models]{compare_models()}} (see the note on \code{\link[=calculate_loo]{calculate_loo()}}).
 }
 \examples{
 \dontrun{
