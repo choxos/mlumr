@@ -523,3 +523,44 @@ test_that("results of the second shape print and plot one row per arm or contras
   expect_s3_class(summary(marginal_effects(hier, population = "S1")),
                   "table")
 })
+
+test_that("a fit to imputed data mixes the estimands of its imputations", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (intercepts in c("study", "hierarchical")) {
+    mi <- suppressWarnings(.several_fit(
+      .several_imputed(), model = "spfa", intercepts = intercepts,
+      prior_het = if (intercepts == "hierarchical") prior_normal(0, 0.5)
+    ))
+    expect_s3_class(mi, "mlumr_mi_fit")
+    mi$fits <- lapply(seq_along(mi$fits), function(k) {
+      .estimand_draws(mi$fits[[k]], n_draws = 15L, seed = 2026 + k)
+    })
+    pool <- if (intercepts == "study") "treatment" else "none"
+    calls <- list(
+      function(f, ...) predict(f, population = c("S1", "S4"), ...),
+      function(f, ...) {
+        marginal_effects(f, population = "S2", pool = pool,
+                         weights = if (pool == "treatment") "n", ...)
+      }
+    )
+    for (call in calls) {
+      per <- lapply(mi$fits, call, summary = FALSE)
+      mixed <- call(mi, summary = FALSE)
+      expect_equal(mixed, do.call(rbind, per), ignore_attr = TRUE)
+      expect_identical(attr(mixed, "imputation"), rep(1:2, each = 15L))
+      expect_identical(attr(mixed, "weights"), attr(per[[1]], "weights"))
+      summ <- call(mi)
+      expect_identical(summ$variable, names(mixed))
+      expect_equal(summ$mean, unname(colMeans(mixed)))
+      means <- sapply(per, colMeans)
+      expect_equal(summ$between_var, unname(apply(means, 1, stats::var)))
+      if (pool == "treatment" && inherits(summ, "mlumr_marginal_effects")) {
+        expect_identical(attr(summ, "weights"), attr(per[[1]], "weights"))
+        expect_equal(sum(attr(summ, "weights")$weight),
+                     nrow(mi$fits[[1]]$data$treatments))
+      }
+    }
+  }
+})
