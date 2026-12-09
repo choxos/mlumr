@@ -4,14 +4,56 @@
   // and the GLM takes it as a scalar (0 otherwise).
   int ipd_slope = n_ipd > 0 ? slope_of_mu[mu_ipd[1]] : 0;
   int ipd_mu = n_ipd > 0 ? mu_ipd[1] : 0;
+  // Position of each group's slope for each covariate in the coefficient
+  // vector, and the covariates whose parameter each group is the first to
+  // use (it carries that parameter's prior).
+  array[n_slope, n_cov] int coef_of_slope;
+  array[n_slope] int n_own = rep_array(0, n_slope);
+  array[n_slope, n_cov] int own_cov = rep_array(0, n_slope, n_cov);
+  // Where each group's slopes start when they are consecutive in the
+  // coefficient vector, as they are for every block map (0 otherwise).
+  array[n_slope] int slope_start = rep_array(0, n_slope);
   // Patients and AgD rows listed by population, for the generated quantities.
   array[n_pop] int n_ipd_pop = rep_array(0, n_pop);
   array[n_pop] int n_agd_pop = rep_array(0, n_pop);
   array[n_pop, n_ipd] int ipd_of_pop = rep_array(0, n_pop, n_ipd);
   array[n_pop, n_agd_rows] int agd_of_pop = rep_array(0, n_pop, n_agd_rows);
 
-  if (nB != n_mu + n_slope * n_cov)
-    reject("nB must equal n_mu + n_slope * n_cov.");
+  if (nB != n_mu + n_slope_par)
+    reject("nB must equal n_mu + n_slope_par.");
+  {
+    array[n_slope_par] int used = rep_array(0, n_slope_par);
+    for (s in 1:n_slope) {
+      for (c in 1:n_cov) {
+        coef_of_slope[s, c] = n_mu + slope_map[s, c];
+        if (used[slope_map[s, c]] == 0) {
+          used[slope_map[s, c]] = 1;
+          n_own[s] += 1;
+          own_cov[s, n_own[s]] = c;
+        }
+      }
+    }
+    if (sum(used) != n_slope_par)
+      reject("Every slope parameter must be used by a slope group.");
+    for (s in 1:n_slope) {
+      slope_start[s] = coef_of_slope[s, 1];
+      for (c in 2:n_cov) {
+        if (coef_of_slope[s, c] != coef_of_slope[s, 1] + c - 1)
+          slope_start[s] = 0;
+      }
+    }
+  }
+  // Hierarchical intercepts are left out of the rotation, so that their
+  // prior applies to them as they are.
+  if (hierarchical && qr) {
+    for (i in 1:nB) {
+      for (j in 1:n_mu) {
+        if (R_inv[i, j] != (i == j) || R_inv[j, i] != (i == j))
+          reject("With hierarchical intercepts the intercept block of R_inv ",
+                 "must be the identity: the intercepts are not rotated.");
+      }
+    }
+  }
   for (i in 1:n_ipd) {
     if (slope_of_mu[mu_ipd[i]] != ipd_slope) ipd_slope = 0;
     if (mu_ipd[i] != ipd_mu) ipd_mu = 0;

@@ -76,17 +76,19 @@ test_that("qr = TRUE rejects a design it cannot invert", {
   X_int[1, , 2] <- c(0, 1, 1, 0)
   sd <- list(X_ipd = X_ipd, X_int = X_int)
 
+  lay <- .classic_qr_layout(sd, "relaxed")
   expect_error(
-    mlumr:::.mlumr_qr_design(sd, model = "relaxed", qr = TRUE),
+    mlumr:::.mlumr_qr_design(sd, lay, qr = TRUE),
     "full-rank design"
   )
-  expect_silent(mlumr:::.mlumr_qr_design(sd, model = "relaxed", qr = FALSE))
-  expect_equal(mlumr:::.mlumr_qr_design(sd, model = "relaxed", qr = FALSE)$nB, 6L)
+  expect_silent(mlumr:::.mlumr_qr_design(sd, lay, qr = FALSE))
+  expect_equal(mlumr:::.mlumr_qr_design(sd, lay, qr = FALSE)$nB, 6L)
 
   tiny <- list(X_ipd = matrix(c(1, 2), nrow = 1),
                X_int = array(c(1, 2), dim = c(1, 1, 2)))
   expect_error(
-    mlumr:::.mlumr_qr_design(tiny, model = "relaxed", qr = TRUE),
+    mlumr:::.mlumr_qr_design(tiny, .classic_qr_layout(tiny, "relaxed"),
+                             qr = TRUE),
     "at least as many rows"
   )
 })

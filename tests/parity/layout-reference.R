@@ -42,12 +42,83 @@ slice <- function(a, i) {
   d <- dim(a)
   matrix(a[i, , ], d[2L], d[3L])
 }
-coefficients_of <- function(d, beta_tilde) {
-  allbeta <- if (d$qr == 1L) drop(d$R_inv %*% beta_tilde) else beta_tilde
-  list(mu = allbeta[seq_len(d$n_mu)],
-       beta = lapply(seq_len(d$n_slope), function(s) {
-         allbeta[d$n_mu + (s - 1L) * d$n_cov + seq_len(d$n_cov)]
-       }))
+hierarchical <- function(d) isTRUE(d$hierarchical == 1L)
+# Length of the unconstrained parameter vector: `beta_tilde` (the slopes
+# alone with hierarchical intercepts), the family's other parameters, then
+# with hierarchical intercepts mu_0, d_trt, log(tau) and z_mu.
+n_unconstrained <- function(fam, d) {
+  if (!hierarchical(d)) return(d$nB + fam$n_aux)
+  d$n_slope_par + fam$n_aux + 1L + (d$n_trt - 1L) + 1L + d$n_mu
+}
+# The unconstrained point u split into its parameters.
+split_point <- function(fam, d, u) {
+  hier <- hierarchical(d)
+  sizes <- c(beta_tilde = if (hier) d$n_slope_par else d$nB, aux = fam$n_aux)
+  if (hier) {
+    sizes <- c(sizes, mu_0 = 1L, d_trt = d$n_trt - 1L, tau = 1L, z_mu = d$n_mu)
+  }
+  parts <- split(u, factor(rep(names(sizes), sizes), levels = names(sizes)))
+  if (hier) parts$tau <- exp(parts$tau)
+  parts
+}
+# The intercepts, the slope parameters, and the slopes of each group: group s
+# uses slope parameter `slope_map[s, c]` for covariate c. Hierarchical
+# intercepts are mu_0 + d_trt (none for treatment 1) + tau * z, and are not
+# rotated: under QR only the slopes are, by the slope block of R_inv.
+coefficients_of <- function(d, parts) {
+  bt <- parts$beta_tilde
+  if (hierarchical(d)) {
+    mu <- parts$mu_0 + c(0, parts$d_trt)[d$trt_of_mu] + parts$tau * parts$z_mu
+    slope <- d$n_mu + seq_len(d$n_slope_par)
+    slopes <- if (d$qr == 1L) {
+      drop(d$R_inv[slope, slope, drop = FALSE] %*% bt)
+    } else {
+      bt
+    }
+  } else {
+    allbeta <- if (d$qr == 1L) drop(d$R_inv %*% bt) else bt
+    mu <- allbeta[seq_len(d$n_mu)]
+    slopes <- allbeta[d$n_mu + seq_len(d$n_slope_par)]
+  }
+  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  list(mu = mu, slopes = slopes,
+       beta = lapply(seq_len(d$n_slope), function(s) slopes[map[s, ]]))
+}
+# Log prior of the intercepts: one prior each, or with hierarchical
+# intercepts the priors of mu_0, d_trt, tau and the standard normal z_mu.
+log_prior_intercepts <- function(d, parts, co) {
+  if (!hierarchical(d)) {
+    return(log_prior(co$mu, d$prior_intercept_mean, d$prior_intercept_sd,
+                     d$prior_intercept_dist, d$prior_intercept_df))
+  }
+  log_prior(parts$mu_0, d$prior_intercept_mean, d$prior_intercept_sd,
+            d$prior_intercept_dist, d$prior_intercept_df) +
+    log_prior(parts$d_trt, d$prior_trt_mean, d$prior_trt_sd,
+              d$prior_trt_dist, d$prior_trt_df) +
+    log_prior_positive(parts$tau, d, "het") +
+    sum(stats::dnorm(parts$z_mu, log = TRUE))
+}
+# Log prior of the slope parameters: one prior each. Every group that uses a
+# parameter is given the same prior for it, which is checked here, so the
+# prior does not depend on which group it is read from.
+log_prior_slopes <- function(d, co) {
+  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  mean_of <- matrix(d$prior_slope_mean, d$n_slope, d$n_cov)
+  sd_of <- matrix(d$prior_slope_sd, d$n_slope, d$n_cov)
+  total <- 0
+  for (p in seq_len(d$n_slope_par)) {
+    at <- which(map == p, arr.ind = TRUE)
+    g <- at[, 1L]
+    prior <- unique(cbind(mean_of[at], sd_of[at], d$prior_slope_dist[g],
+                          ifelse(d$prior_slope_dist[g] == 1L,
+                                 d$prior_slope_df[g], 0)))
+    if (nrow(prior) != 1L) {
+      stop("The groups that share slope parameter ", p, " differ in its prior.")
+    }
+    total <- total + log_prior(co$slopes[p], prior[1L], prior[2L], prior[3L],
+                               prior[4L])
+  }
+  total
 }
 # Linear predictor of covariate rows X under intercept a.
 eta_under <- function(d, co, a, X) {
@@ -205,20 +276,15 @@ families$negbinomial <- utils::modifyList(families$poisson, list(
   dropped = function(d) 0
 ))
 
-# Terms of the log density at unconstrained point u (`beta_tilde`, then the
-# family's other parameters): the priors, then one entry per patient and per
+# Terms of the log density at unconstrained point u (see `split_point()`):
+# the priors, then one entry per patient and per
 # aggregate row.
 ref_terms <- function(fam, d, u) {
-  co <- coefficients_of(d, u[seq_len(d$nB)])
-  aux <- u[d$nB + seq_len(fam$n_aux)]
-  prior <- log_prior(co$mu, d$prior_intercept_mean, d$prior_intercept_sd,
-                     d$prior_intercept_dist, d$prior_intercept_df) +
-    fam$aux_prior(d, aux)
-  for (s in seq_len(d$n_slope)) {
-    prior <- prior + log_prior(co$beta[[s]], d$prior_slope_mean[s, ],
-                               d$prior_slope_sd[s, ], d$prior_slope_dist[s],
-                               d$prior_slope_df[s])
-  }
+  parts <- split_point(fam, d, u)
+  co <- coefficients_of(d, parts)
+  aux <- parts$aux
+  prior <- log_prior_intercepts(d, parts, co) + fam$aux_prior(d, aux)
+  prior <- prior + log_prior_slopes(d, co)
   ipd <- vapply(seq_len(d$n_ipd), function(i) {
     eta <- eta_under(d, co, d$mu_ipd[i], d$X_ipd[i, , drop = FALSE])
     fam$ipd(d, eta, i, aux)
@@ -247,7 +313,7 @@ ref_grad <- function(fam, d, u, h = 1e-3) {
 # The generated quantities: every standardized prediction and reported
 # effect, and the reported differences between slope groups.
 ref_estimands <- function(fam, d, u) {
-  co <- coefficients_of(d, u[seq_len(d$nB)])
+  co <- coefficients_of(d, split_point(fam, d, u))
   c(fam$estimands(d, co),
     list(delta_beta = lapply(seq_len(d$n_delta), function(e) {
       co$beta[[d$delta_slope[e]]] - co$beta[[d$delta_ref[e]]]

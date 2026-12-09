@@ -14,9 +14,9 @@
 # is a scalar unless it carries a dimension, and empty arrays need their
 # extents), so this is also where a fixture with no patients, one aggregate
 # row, one slope group or no reported effect modification is shown to load.
-# It then samples one three-treatment fixture of each family for a few
-# iterations and compares its estimand draws with the R reference at the same
-# draws.
+# It then samples a three-treatment fixture and a hierarchical fixture under
+# QR of each family for a few iterations and compares their estimand draws
+# with the R reference at the same draws.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1L) stop("Usage: Rscript layout-rstan-check.R CASES.rds")
@@ -48,7 +48,7 @@ for (f in names(families)) {
     utils::capture.output(
       fit <- suppressWarnings(rstan::sampling(compiled(fam), data = d,
                                               chains = 0)))
-    for (u in points_for(d$nB + fam$n_aux)) {
+    for (u in points_for(n_unconstrained(fam, d))) {
       lp <- rstan::log_prob(fit, u, adjust_transform = FALSE, gradient = TRUE)
       grad <- attr(lp, "gradient")
       ref <- ref_lp(fam, d, u)
@@ -73,14 +73,19 @@ if (length(failures)) {
        paste(failures, collapse = ", "))
 }
 
-sampled <- c(binomial = "binomial_three_treatments_relaxed_logit",
-             normal = "normal_three_treatments_relaxed_identity",
-             poisson = "poisson_three_treatments_relaxed_log",
-             negbinomial = "negbinomial_three_treatments_relaxed_log")
-for (f in names(sampled)) {
+# A three-treatment fixture and a hierarchical one with QR, in every family.
+link_of <- c(binomial = "logit", normal = "identity", poisson = "log",
+             negbinomial = "log")
+sampled <- unlist(lapply(names(link_of), function(f) {
+  stats::setNames(paste0(f, c("_three_treatments_relaxed_",
+                              "_net_hier_partial_relax_qr_"), link_of[[f]]),
+                  c(f, f))
+}))
+for (k in seq_along(sampled)) {
+  f <- names(sampled)[k]
   fam <- families[[f]]
-  case <- cases[[sampled[[f]]]]
-  if (is.null(case)) stop("The sampling fixture is missing: ", sampled[[f]])
+  case <- cases[[sampled[[k]]]]
+  if (is.null(case)) stop("The sampling fixture is missing: ", sampled[[k]])
   d <- case$data
   # 150 draws only show that the sampler runs; rstan's low-ESS warnings say no
   # more than that.
@@ -90,9 +95,18 @@ for (f in names(sampled)) {
   got <- rstan::extract(draws)
   # Unconstrained parameters of a draw: `beta_tilde`, then the logarithm of
   # the family's other parameter (the residual SD, or the negative binomial
-  # dispersion) where it has one.
+  # dispersion) where it has one, then with hierarchical intercepts mu_0,
+  # d_trt, log(tau) and z_mu.
   point <- function(i) {
-    c(got$beta_tilde[i, ], if (fam$n_aux) log(got[[fam$aux_name]][i]))
+    row <- function(name) {
+      x <- got[[name]]
+      if (is.null(x)) return(numeric(0))
+      if (is.matrix(x)) x[i, ] else x[i]
+    }
+    c(row("beta_tilde"), if (fam$n_aux) log(got[[fam$aux_name]][i]),
+      if (d$hierarchical == 1L) {
+        c(row("mu_0"), row("d_trt"), log(row("tau")), row("z_mu"))
+      })
   }
   # Relative to the size of the estimand where that is above 1: a rate of a
   # treatment only an aggregate row informs can be large in a short chain.
@@ -114,6 +128,6 @@ for (f in names(sampled)) {
   }
   stopifnot(all(is.finite(got$log_lik_ipd)), all(is.finite(got$log_lik_agd)),
             is.finite(worst_estimand), worst_estimand <= 1e-8)
-  cat(sprintf("%-11s rstan sampled the three-treatment fixture: %d draws, estimands within %.3g of the reference\n",
-              f, n_draws, worst_estimand))
+  cat(sprintf("%-11s rstan sampled %s: %d draws, estimands within %.3g of the reference\n",
+              f, case$id, n_draws, worst_estimand))
 }

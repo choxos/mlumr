@@ -965,10 +965,10 @@ mlumr <- function(data,
   # a different reason.
   .check_grid_nodes_kept(data$integration_points, stan_data$X_int,
                          covariates = data$covariates)
-  stan_data <- .mlumr_qr_design(stan_data, model = model, qr = qr)
+  layout <- .build_layout(data, model = model)
+  stan_data <- .mlumr_qr_design(stan_data, layout, qr = qr)
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
-    stan_data <- .mlumr_general_layout(stan_data,
-                                       .build_layout(data, model = model))
+    stan_data <- .mlumr_general_layout(stan_data, layout)
   }
 
   list(stan_data = stan_data,
@@ -1124,44 +1124,58 @@ mlumr <- function(data,
 
 #' Build the combined (intercepts + covariates) design and optional thin-QR
 #'
-#' Mirrors QR machinery: the design matrix `D` stacks the IPD rows and
-#' all AgD integration rows, with leading dummy columns for the index and
-#' comparator intercepts followed by the (centered) covariate columns. SPFA uses
-#' one shared covariate block (`nB = 2 + n_cov`); the relaxed model uses
-#' treatment-specific blocks (`nB = 2 + 2 * n_cov`). When `qr = TRUE` the design
-#' is replaced by the scaled thin-QR factor `Q` (`Q = qr.Q(D) * sqrt(N - 1)`) and
+#' The design `D` stacks the IPD rows and all AgD integration rows of the
+#' layout's design (`.layout_design()`): leading indicator columns for the
+#' intercepts, then one column per slope parameter of the slope map. For
+#' two-treatment data that is `[index, comparator, shared slopes]` under SPFA
+#' and `[index, comparator, index slopes, comparator slopes]` under the
+#' relaxed model. When `qr = TRUE` the design is replaced by the scaled
+#' thin-QR factor `Q` (`Q = qr.Q(D) * sqrt(N - 1)`) and
 #' `R_inv = solve(qr.R(D) / sqrt(N - 1))` is returned so Stan can recover the
 #' original-scale coefficients via `allbeta = R_inv * beta_tilde`. When
 #' `qr = FALSE`, `Xq_*` is the raw design `D` and `R_inv` is the identity, so
 #' `allbeta = beta_tilde` and the linear predictor is unchanged. The original
 #' (centered) `X_ipd` / `X_int` are kept for the generated-quantities block.
+#' With hierarchical intercepts only the slopes are rotated: `R_inv` is the
+#' identity on the intercepts and the inverse of the slope block of `R` on
+#' the slopes, and `Xq_*` is the design times `R_inv`.
+#'
+#' A column of the design is named after the covariate it holds in the IPD
+#' rows and is `""` otherwise (the intercepts, and slopes no patient uses),
+#' which are the names `cbind(1, 0, X_ipd)` has always given it; without
+#' covariate names on `X_ipd` the design has none.
+#' @param stan_data The Stan data so far, with centered `X_ipd` and `X_int`.
+#' @param layout An `mlumr_layout` whose row maps match `X_ipd` and `X_int`.
+#' @param qr Logical: rotate the design.
 #' @noRd
-.mlumr_qr_design <- function(stan_data, model = "spfa", qr = FALSE) {
+.mlumr_qr_design <- function(stan_data, layout, qr = FALSE) {
   if (is.null(stan_data$X_ipd) || is.null(stan_data$X_int)) {
     return(stan_data)
   }
   X_ipd <- as.matrix(stan_data$X_ipd)              # [n_ipd, n_cov], centered
   X_int <- stan_data$X_int                         # [n_agd_rows, n_int, n_cov]
   n_ipd <- nrow(X_ipd)
-  n_cov <- ncol(X_ipd)
   n_agd <- dim(X_int)[1]
   n_int <- dim(X_int)[2]
-  # Arm-major flatten of the integration grid: row (k-1)*n_int + m = X_int[k, m, ].
-  X_int_flat <- matrix(aperm(X_int, c(2, 1, 3)), nrow = n_agd * n_int, ncol = n_cov)
-
-  zero_ipd <- matrix(0, n_ipd, n_cov)
-  zero_int <- matrix(0, n_agd * n_int, n_cov)
-  if (identical(model, "relaxed")) {
-    # [I_index, I_comparator, beta_index cols, beta_comparator cols]
-    nB <- 2L + 2L * n_cov
-    d_ipd <- cbind(1, 0, X_ipd, zero_ipd)
-    d_int <- cbind(0, 1, zero_int, X_int_flat)
-  } else {
-    # SPFA: [I_index, I_comparator, shared beta cols]
-    nB <- 2L + n_cov
-    d_ipd <- cbind(1, 0, X_ipd)
-    d_int <- cbind(0, 1, X_int_flat)
+  if (length(layout$mu_ipd) != n_ipd || length(layout$mu_agd) != n_agd) {
+    stop("Internal error: the layout and the covariates have different rows.",
+         call. = FALSE)
   }
+  n_mu <- layout$n_mu
+  nB <- as.integer(n_mu + layout$n_slope_par)
+  parts <- .layout_design(layout, X_ipd, X_int)
+  d_ipd <- parts$ipd
+  col_names <- NULL
+  if (!is.null(colnames(X_ipd))) {
+    col_names <- rep("", nB)
+    groups_ipd <- unique(layout$slope_of_mu[layout$mu_ipd])
+    for (j in seq_len(layout$n_cov)) {
+      col_names[n_mu + layout$slope_map[groups_ipd, j]] <- colnames(X_ipd)[j]
+    }
+  }
+  dimnames(d_ipd) <- list(rownames(X_ipd), col_names)
+  # Arm-major flatten of the integration grid: row (k-1)*n_int + m = int[k, m, ].
+  d_int <- matrix(aperm(parts$int, c(2, 1, 3)), nrow = n_agd * n_int, ncol = nB)
   design <- rbind(d_ipd, d_int)
   n_rows <- nrow(design)
 
@@ -1184,11 +1198,24 @@ mlumr <- function(data,
                           "`qr = FALSE`, which does not invert the design."),
                    design_rank, nB), call. = FALSE)
     }
+    # The thin QR factorization is unique only up to the signs of its
+    # columns; the model does not depend on them, because Stan maps the
+    # rotated coefficients back with R_inv.
     qr_decomp <- qr(design)
     scale_factor <- sqrt(n_rows - 1)
-    q_mat <- qr.Q(qr_decomp) * scale_factor
     r_mat <- qr.R(qr_decomp) / scale_factor
-    r_inv <- solve(r_mat)
+    if (isTRUE(layout$hierarchical)) {
+      # Hierarchical intercepts stay out of the rotation, so that their prior
+      # applies to them as they are: R_inv is the identity on the intercepts
+      # and the inverse of the slope block of R on the slopes.
+      slope <- seq.int(n_mu + 1L, length.out = layout$n_slope_par)
+      r_inv <- diag(nB)
+      r_inv[slope, slope] <- solve(r_mat[slope, slope, drop = FALSE])
+      q_mat <- unname(design %*% r_inv)
+    } else {
+      q_mat <- qr.Q(qr_decomp) * scale_factor
+      r_inv <- solve(r_mat)
+    }
     xq_ipd <- q_mat[seq_len(n_ipd), , drop = FALSE]
     xq_int_flat <- q_mat[(n_ipd + 1L):n_rows, , drop = FALSE]
   } else {
@@ -1248,12 +1275,15 @@ mlumr <- function(data,
   }
   fields <- .layout_stan_fields(layout)
   rows <- c("n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd")
-  c(stan_data, fields[rows], list(
+  priors <- list(
     prior_slope_mean = by_group("mean"),
     prior_slope_sd = by_group("sd"),
     prior_slope_dist = as.array(as.integer(unlist(slope_field("dist")))),
     prior_slope_df = as.array(as.numeric(unlist(slope_field("df"))))
-  ), fields[setdiff(names(fields), rows)])
+  )
+  .check_shared_slope_priors(layout, priors)
+  c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)],
+    .hierarchical_prior_fields(layout))
 }
 
 #' Index/comparator names for the output of a general-layout program

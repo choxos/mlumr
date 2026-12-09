@@ -77,9 +77,13 @@ fits a count under the Poisson or the negative binomial likelihood, chosen by
 its data. Every
 linear predictor is a row of one design times one coefficient vector: the
 leading columns select an intercept (one per treatment, or one per study when
-studies keep their own baselines) and the rest hold the covariates in the
-row's slope group (one group under the shared prognostic factor assumption,
-one per treatment under the relaxed model). Individual patient data and
+studies keep their own baselines, optionally with a hierarchical prior around
+a treatment mean) and the rest hold the slope parameters: slope group s uses
+parameter `slope_map[s, c]` for covariate c (one group under the shared
+prognostic factor assumption, one per treatment or per class of treatments
+under the relaxed model, where a covariate may keep one slope shared by every
+group). Hierarchical intercepts are `mu_0 + d_trt + tau * z`, non-centered,
+and are left out of the QR rotation. Individual patient data and
 aggregate arms may come from any treatment. The generated quantities are
 indexed by intercept and target population, and the reported effects are pairs
 of intercepts in a population, all read from the data. The three programs
@@ -107,7 +111,15 @@ program per family and model.
   exposures and aggregate rows unequal sample sizes and exposures, and the
   residual SD prior has a location away from zero. The negative binomial
   family has the same fixtures, with a half Student t and an exponential
-  prior on its dispersion, and no 0.2.2 program to read them.
+  prior on its dispersion, and no 0.2.2 program to read them. Six "net_"
+  fixtures per family are built by the package's own layout, design and QR
+  code (`.build_layout()`, `.mlumr_qr_design()`, `.layout_stan_fields()`)
+  from data of three treatments in nine studies: one covariate relaxed and
+  one shared, slope classes, treatment intercepts under QR, and hierarchical
+  intercepts under SPFA (Student t priors), with partial relaxation under QR
+  and with slope classes, the between-study SD prior a half Student t, a
+  half normal and an exponential in turn. The builder adds effects and slope
+  contrasts to them, which the layout of that shape does not report.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -123,9 +135,12 @@ program per family and model.
     log likelihoods, every estimand, and the gradient against Richardson
     central differences of the R density (within
     `1e-7 + 1e-6 * max(|x|, |y|)`). The reference forms each linear predictor
-    from the index vectors and never reads the design. A sampling statement
-    leaves the terms without a parameter out of the log density, so the
-    reference subtracts them there and keeps them in the pointwise terms.
+    from the index vectors and the slope map and never reads the design; it
+    gives each slope parameter one prior, and hierarchical intercepts their
+    own priors, and recovers their slopes from the slope block of `R_inv`. A
+    sampling statement leaves the terms without a parameter out of the log
+    density, so the reference subtracts them there and keeps them in the
+    pointwise terms.
 
   `--mutations` also compiles deliberately wrong copies of each program and
   requires each to be rejected, by the 0.2.2 comparison and by the R
@@ -137,19 +152,39 @@ program per family and model.
   effect read in the wrong population; for the normal family also the
   residual SD in place of an aggregate standard error and a residual SD prior
   moved to zero; for the Poisson family also the patients' exposures dropped
-  from either form of the likelihood and patients weighted by exposure in a
+  from either form of the likelihood, with and without hierarchical
+  intercepts, and patients weighted by exposure in a
   population; for the negative binomial family the Poisson statements under
   its switch, the size taken as `1 / inv_sqrt_phi`, the patients' exposures
-  dropped, the total of a row given one patient's size, the size it has
+  dropped with and without hierarchical intercepts, the total of a row given one patient's size, the size it has
   under equal rates or no exposure, and a dispersion prior moved to zero.
+  In every program, the slope map read from the first group, a shared slope
+  given its prior once per group, every group given the prior of all its
+  slopes, one prior for every group that takes only the slopes it is first
+  to use, consecutive slopes read from the first group's start and the
+  others from the first group's positions, slopes that are not consecutive
+  read as if they were, and for hierarchical intercepts: no
+  treatment effect in their mean, deviations not scaled by the between-study
+  SD, the treatment of an intercept read as its slope group, the aggregate
+  likelihood reading the first intercept for every intercept, no prior on the
+  deviations, the between-study SD prior moved to zero, the intercept prior
+  on the treatment differences, the fixed intercept prior in place of the
+  hierarchical ones, coefficients not mapped back from the QR scale with and
+  without hierarchical intercepts, and estimands
+  standardized with the treatment mean. Mutations of an include are compiled
+  with an edited copy of `inst/stan/include`. A mutant that throws on a
+  case counts as rejected there (the program would refuse the fit), and
+  `mutations.csv` marks it in `threw`; one that fails to compile stops the
+  gate. A data control swaps two design columns of a fixture, which the
+  comparison must also reject.
 
 * `layout-rstan-check.R` loads the source tree and repeats the log density
   and gradient comparison against the R density on every fixture with the
   programs as the package compiles them for rstan, then samples a
-  three-treatment fixture of each family briefly and compares its estimand
-  draws with the reference. rstan reads empty and length-one arrays
-  differently from CmdStan, and the gate above never loads the package's own
-  build.
+  three-treatment fixture and a hierarchical fixture under QR of each family
+  briefly and compares their estimand draws with the reference. rstan reads
+  empty and length-one arrays differently from CmdStan, and the gate above
+  never loads the package's own build.
 
 Under the probit link the gradient differs from finite differences of the
 program's own log density by up to 6.2e-6 of the largest component, because

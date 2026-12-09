@@ -198,7 +198,7 @@ compare_public <- function(case, candidate = NULL) {
     }
     "estimands"
   }
-  pts <- points_for(case$data$nB + fam$n_aux)
+  pts <- points_for(n_unconstrained(fam, case$data))
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     ok["log_prob"] <- ok["log_prob"] & record(case$id, "log_prob", k, near(
@@ -234,7 +234,7 @@ compare_layout <- function(case, candidate = NULL) {
   cand <- skeleton(candidate %||% current(fam), d)
   ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
           pointwise_log_lik = TRUE)
-  pts <- points_for(d$nB + fam$n_aux)
+  pts <- points_for(n_unconstrained(fam, d))
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     terms <- ref_terms(fam, d, u)
@@ -281,20 +281,28 @@ for (case in cases) {
 # ---- mutation controls -------------------------------------------------------
 
 mutations <- list()
-# A copy of a family's program with one line changed. The line must be the
-# only one holding `pattern`, unless `occurrence` picks one of several (the
-# model block comes before the generated quantities). Two families of one
-# program may name the same change, and then share the copy; one name for two
-# different changes is refused, because the compiled copy is kept by name.
+# A copy of a family's program with one line changed, in the program or, with
+# `include`, in that file of inst/stan/include (the copy then compiles with
+# its own include directory). The line must be the only one holding
+# `pattern`, unless `occurrence` picks one of several (the model block comes
+# before the generated quantities). Two families of one program may name the
+# same change, and then share the copy; one name for two different changes is
+# refused, because the compiled copy is kept by name.
 mutant_sources <- list()
-mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
-  source_text <- readLines(file.path(stan_dir, paste0(fam$program, ".stan")))
+mutant <- function(fam, name, pattern, replacement, occurrence = NULL,
+                   include = NULL) {
+  edited <- if (is.null(include)) {
+    file.path(stan_dir, paste0(fam$program, ".stan"))
+  } else {
+    file.path(stan_dir, "include", include)
+  }
+  source_text <- readLines(edited)
   hit <- grep(pattern, source_text, fixed = TRUE)
   if (is.null(occurrence) && length(hit) != 1L) {
-    stop("Mutation ", name, " of ", fam$program, " must match one line.")
+    stop("Mutation ", name, " of ", basename(edited), " must match one line.")
   }
   hit <- hit[occurrence %||% 1L]
-  if (is.na(hit)) stop("Mutation ", name, " of ", fam$program, " matched nothing.")
+  if (is.na(hit)) stop("Mutation ", name, " of ", basename(edited), " matched nothing.")
   source_text[hit] <- sub(pattern, replacement, source_text[hit], fixed = TRUE)
   dir <- file.path(exe_dir, "mutants", fam$program, name)
   earlier <- mutant_sources[[dir]]
@@ -303,18 +311,32 @@ mutant <- function(fam, name, pattern, replacement, occurrence = NULL) {
   }
   mutant_sources[[dir]] <<- source_text
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  file <- file.path(dir, paste0(fam$program, ".stan"))
   # Rewritten only when it changes, so that a compiled mutant is reused.
-  if (!file.exists(file) || !identical(readLines(file), source_text)) {
-    writeLines(source_text, file)
+  put <- function(text, file) {
+    if (!file.exists(file) || !identical(readLines(file), text)) {
+      writeLines(text, file)
+    }
   }
-  model(paste("mutant", fam$program, name), stan_dir, dir, file)
+  file <- file.path(dir, paste0(fam$program, ".stan"))
+  include_dir <- stan_dir
+  if (is.null(include)) {
+    put(source_text, file)
+  } else {
+    put(readLines(file.path(stan_dir, paste0(fam$program, ".stan"))), file)
+    include_dir <- dir
+    dir.create(file.path(dir, "include"), showWarnings = FALSE)
+    for (f in list.files(file.path(stan_dir, "include"), pattern = "[.]stan$")) {
+      put(if (f == include) source_text
+          else readLines(file.path(stan_dir, "include", f)),
+          file.path(dir, "include", f))
+    }
+  }
+  model(paste("mutant", fam$program, name), include_dir, dir, file)
 }
 # `reject` names, for each case the mutant must fail, the comparison that
 # must fail there. Under --only a control runs on the cases the pattern kept,
 # and not at all when it kept none of them.
-mutate <- function(family, name, pattern, replacement, reject,
-                   occurrence = NULL) {
+record_control <- function(family, name, reject, run) {
   absent <- !paste0(family, "_", names(reject)) %in% names(cases)
   if (any(absent) && is.null(only)) {
     stop("Mutation case missing: ",
@@ -322,33 +344,190 @@ mutate <- function(family, name, pattern, replacement, reject,
   }
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
-  mod <- mutant(families[[family]], name, pattern, replacement, occurrence)
   for (id in names(reject)) {
     case_id <- paste0(family, "_", id)
     keep <- length(records)
-    ok <- compare(cases[[case_id]], mod)
+    ok <- run(cases[[case_id]])
     records <<- records[seq_len(keep)]
     mutations[[length(mutations) + 1L]] <<- data.frame(
       family = family, mutation = name, case = case_id,
       must_fail = reject[[id]], rejected = !ok[[reject[[id]]]],
-      stringsAsFactors = FALSE)
+      threw = isTRUE(attr(ok, "threw")), stringsAsFactors = FALSE)
+  }
+}
+mutate <- function(family, name, pattern, replacement, reject,
+                   occurrence = NULL, include = NULL) {
+  mod <- NULL
+  record_control(family, name, reject, function(case) {
+    if (is.null(mod)) {
+      mod <<- mutant(families[[family]], name, pattern, replacement,
+                     occurrence, include)
+    }
+    # A mutant that throws on a case is rejected there: the program it stands
+    # for would refuse the fit. A mutant that fails to compile still stops
+    # the gate.
+    tryCatch(compare(case, mod), error = function(e) {
+      message("  ", name, " threw on ", case$id, ": ", conditionMessage(e))
+      structure(c(log_prob = FALSE, gradient = FALSE, coefficients = FALSE,
+                  estimands = FALSE, pointwise_log_lik = FALSE), threw = TRUE)
+    })
+  })
+}
+# A data control: the case with one change to its data, which the current
+# program must then disagree with the reference on.
+mutate_data <- function(family, name, change, reject) {
+  record_control(family, name, reject, function(case) {
+    case$data <- change(case$data)
+    compare(case)
+  })
+}
+# Two columns of the design swapped, in the patients' rows and at every
+# integration point: the design no longer matches the slope map.
+swap_design_columns <- function(i, j) {
+  function(d) {
+    d$Xq_ipd[, c(i, j)] <- d$Xq_ipd[, c(j, i)]
+    d$Xq_int[, , c(i, j)] <- d$Xq_int[, , c(j, i)]
+    d
   }
 }
 if (do_mutations) {
   # In every program, and under both likelihoods of the count program.
   first_link <- c(binomial = "logit", normal = "identity", poisson = "log",
                   negbinomial = "log")
+  # The three hierarchical cases of each family: SPFA with Student t priors,
+  # relaxed for x1 under QR, and slope classes.
+  hier_stems <- c("net_hier_spfa_", "net_hier_partial_relax_qr_",
+                  "net_hier_class_")
+  hier_cases <- list(binomial = paste0(hier_stems, "logit"),
+                     normal = paste0(hier_stems, c("identity", "identity", "log")),
+                     poisson = paste0(hier_stems, "log"),
+                     negbinomial = paste0(hier_stems, "log"))
+  # `reject` for cases that must all fail the same comparison.
+  all_fail <- function(what, ids) stats::setNames(rep(what, length(ids)), ids)
+  # The patients' estimand line of each program.
+  patient_line <- c(binomial = "vector[n_ipd] eta_a = mu[a] + X_ipd * b;",
+                    normal = "vector[n_ipd] theta_a = mu[a] + X_ipd * b;",
+                    poisson = "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;")
+  patient_line[["negbinomial"]] <- patient_line[["poisson"]]
   for (f in names(families)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
-    # Every slope group given the first group's prior.
+    # Every slope group given the first group's prior means, where a group
+    # takes all its slopes whole and where it takes only those it is first to
+    # use.
     mutate(f, "first_slope_prior",
-           "target += log_prior_vector(beta[s], prior_slope_mean[s], prior_slope_sd[s],",
-           "target += log_prior_vector(beta[s], prior_slope_mean[1], prior_slope_sd[1],",
-           reject = stats::setNames(
-             c("log_prob", "log_prob"),
-             c(paste0("three_treatments_relaxed_", l),
-               paste0(relaxed_public, "_comparator_prior"))))
+           "target += log_prior_vector(beta[s], prior_slope_mean[s],",
+           "target += log_prior_vector(beta[s], prior_slope_mean[1],",
+           reject = all_fail("log_prob",
+                             c(paste0("three_treatments_relaxed_", l),
+                               paste0(relaxed_public, "_comparator_prior"))))
+    mutate(f, "first_slope_prior_owned",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[s][own],",
+           "target += log_prior_vector(beta[s][own], prior_slope_mean[1][own],",
+           reject = all_fail("log_prob", paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
+    # Every group given the prior of all its slopes, shared ones included.
+    mutate(f, "slope_prior_always_whole", "if (n_own[s] == n_cov) {",
+           "if (1) {", reject = all_fail("log_prob",
+                                         paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
+    # Consecutive slopes read from the first group's start, and slopes that
+    # are not consecutive read from the first group's positions.
+    mutate(f, "slope_segment_first_group",
+           "beta[s] = segment(allbeta, slope_start[s], n_cov);",
+           "beta[s] = segment(allbeta, slope_start[1], n_cov);",
+           include = "layout_functions.stan",
+           reject = all_fail("estimands",
+                             c(paste0("three_treatments_relaxed_", l),
+                               relaxed_public)))
+    mutate(f, "slope_gather_first_group",
+           "beta[s] = allbeta[coef_of_slope[s]];",
+           "beta[s] = allbeta[coef_of_slope[1]];",
+           include = "layout_functions.stan",
+           reject = all_fail("estimands", paste0("net_partial_relax_", l)))
+    # Slopes that are not consecutive read as if they were; here that reads
+    # past the coefficient vector, and the mutant throws.
+    mutate(f, "slope_start_always",
+           "          slope_start[s] = 0;", "          slope_start[s] += 0;",
+           include = "layout_transformed_data.stan",
+           reject = all_fail("estimands", paste0("net_partial_relax_", l)))
+    # Every group reads the first group's slope parameters.
+    mutate(f, "slope_map_first_group",
+           "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
+           "coef_of_slope[s, c] = n_mu + slope_map[1, c];",
+           include = "layout_transformed_data.stan",
+           reject = all_fail("estimands", paste0(c("net_partial_relax_",
+                                                   "net_class_partial_"), l)))
+    # A shared slope given its prior once for every group that uses it.
+    mutate(f, "slope_prior_every_group",
+           "if (used[slope_map[s, c]] == 0) {", "if (1) {",
+           include = "layout_transformed_data.stan",
+           reject = all_fail("log_prob", paste0(c("net_partial_relax_",
+                                                  "net_class_partial_"), l)))
+    # The design of the second group's x1 slope and of the shared x2 slope
+    # swapped: the design R builds no longer matches the slope map.
+    mutate_data(f, "design_columns_swapped", function(d) {
+      swap_design_columns(d$n_mu + 2L, d$n_mu + 3L)(d)
+    }, reject = stats::setNames("log_prob", paste0("net_partial_relax_", l)))
+
+    # ---- hierarchical intercepts ----
+    h <- hier_cases[[f]]
+    three <- function(what) all_fail(what, h)
+    # Every intercept around the mean of treatment 1.
+    mutate(f, "hier_no_trt_effect",
+           "return append_row(mean_trt[trt_of_mu] + tau[1] * z_mu, beta_tilde);",
+           "return append_row(mu_0[1] + tau[1] * z_mu, beta_tilde);",
+           include = "layout_functions.stan", reject = three("log_prob"))
+    # The deviations not scaled by the between-study SD.
+    mutate(f, "hier_no_scale",
+           "return append_row(mean_trt[trt_of_mu] + tau[1] * z_mu, beta_tilde);",
+           "return append_row(mean_trt[trt_of_mu] + z_mu, beta_tilde);",
+           include = "layout_functions.stan", reject = three("log_prob"))
+    # The treatment of an intercept read as its slope group. Invisible where
+    # every treatment is its own slope group, which is why the class case
+    # exists.
+    mutate(f, "hier_trt_by_slope_group", "z_mu, trt_of_mu);",
+           "z_mu, slope_of_mu);",
+           reject = all_fail("log_prob", h[c(1L, 3L)]))
+    # The aggregate likelihood given the first intercept in place of every
+    # intercept the transformed parameters give it.
+    agd_lp <- c(binomial = "binary", normal = "normal", poisson = "poisson",
+                negbinomial = "nb2")[[f]]
+    # The two count families share a program, so each needs its own name.
+    mutate(f, paste0("hier_", agd_lp, "_first_intercept"),
+           paste0(agd_lp, "_agd_lp(append_row(mu, beta_tilde),"),
+           paste0(agd_lp, "_agd_lp(append_row(rep_vector(mu[1], n_mu), beta_tilde),"),
+           reject = three("log_prob"))
+    mutate(f, "hier_no_z_prior", "target += std_normal_lpdf(z_mu);",
+           "target += 0;", reject = three("log_prob"))
+    # The between-study SD prior centered at zero. An exponential prior has
+    # no location, so the third case cannot tell.
+    mutate(f, "het_prior_location",
+           "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+           "target += log_prior_sigma(tau[1], 0, prior_het_scale,",
+           reject = all_fail("log_prob", h[1:2]))
+    mutate(f, "trt_prior_as_intercept",
+           "target += log_prior_vector(d_trt, rep_vector(prior_trt_mean, n_trt - 1),",
+           "target += log_prior_vector(d_trt, rep_vector(prior_intercept_mean, n_trt - 1),",
+           reject = three("log_prob"))
+    # The fixed intercept prior on every intercept in place of the
+    # hierarchical priors.
+    mutate(f, "intercept_prior_per_arm", "if (hierarchical) {", "if (0) {",
+           occurrence = 2L, reject = three("log_prob"))
+    # The slopes not mapped back from the QR scale.
+    mutate(f, "hier_qr_unrotated", "allbeta = qr ? R_inv * coef : coef;",
+           "allbeta = coef;",
+           reject = stats::setNames("log_prob", h[2L]))
+    # The same without hierarchical intercepts.
+    mutate(f, "qr_unrotated", "allbeta = R_inv * beta_tilde;",
+           "allbeta = beta_tilde;",
+           reject = stats::setNames("log_prob", paste0(l, "_relaxed_qr")))
+    # The estimands of an intercept standardized with the mean of
+    # treatment 1 in place of the intercept itself.
+    mutate(f, "estimand_treatment_mean", patient_line[[f]],
+           sub("mu[a]", "mu_0[1]", patient_line[[f]], fixed = TRUE),
+           reject = all_fail("estimands",
+                             if (f == "normal") h[2:3] else h[2L]))
     # Every intercept standardized with the first slope group.
     mutate(f, "first_slope_estimand",
            "vector[n_cov] b = beta[slope_of_mu[a]];",
@@ -388,7 +567,8 @@ if (do_mutations) {
   # Every effect read in the first population.
   mutate("binomial", "effect_wrong_population",
          "int p = effect_pop[e];", "int p = 1;",
-         reject = c(three_treatments_spfa_logit = "estimands"))
+         reject = c(three_treatments_spfa_logit = "estimands",
+                    net_hier_partial_relax_qr_logit = "estimands"))
 
   # ---- normal ----
   mutate("normal", "glm_one_intercept",
@@ -407,9 +587,14 @@ if (do_mutations) {
          reject = c(log_spfa = "log_prob",
                     four_treatments_relaxed_log = "log_prob"))
   # The aggregate mean given the residual SD in place of its standard error.
+  # The residual SD is not in scope of normal_agd_lp(), so the mutant spells
+  # out the rows in place of the call without hierarchical intercepts.
   mutate("normal", "agd_residual_sd",
-         "y_agd[k] ~ normal(theta_agd_bar, se_agd[k]);",
-         "y_agd[k] ~ normal(theta_agd_bar, sigma);",
+         "normal_agd_lp(beta_tilde, Xq_int, y_agd, se_agd, link, n_int);",
+         paste0("for (k in 1:n_agd_rows) { ",
+                "vector[n_int] t = Xq_int[k] * beta_tilde; ",
+                "if (link == 1) y_agd[k] ~ normal(mean(t), sigma); ",
+                "else y_agd[k] ~ normal(exp(log_mean_exp_vec(t)), se_agd[k]); }"),
          reject = c(identity_spfa = "log_prob",
                     three_treatments_spfa_identity = "log_prob"))
   # The residual SD prior centered at zero.
@@ -435,7 +620,9 @@ if (do_mutations) {
   mutate("normal", "effect_wrong_population",
          "int p = effect_pop[e];", "int p = 1;",
          reject = c(three_treatments_relaxed_identity = "estimands",
-                    three_treatments_spfa_log_student_t = "estimands"))
+                    three_treatments_spfa_log_student_t = "estimands",
+                    net_hier_partial_relax_qr_identity = "estimands",
+                    net_hier_class_log = "estimands"))
 
   # ---- Poisson ----
   mutate("poisson", "glm_one_intercept",
@@ -453,11 +640,21 @@ if (do_mutations) {
          "y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu], beta[ipd_slope]);",
          reject = c(log_spfa = "log_prob"))
   mutate("poisson", "predictor_no_offset",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         "log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * beta_tilde;",
          reject = c(log_spfa_qr = "log_prob",
                     three_treatments_relaxed_log = "log_prob",
                     three_treatments_spfa_log = "pointwise_log_lik"))
+  # The same in the predictor with hierarchical intercepts. The Poisson
+  # SPFA case without QR fits its patients with the fused GLM instead.
+  mutate("poisson", "hier_predictor_no_offset",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
+         reject = all_fail("log_prob", hier_cases[["poisson"]][2:3]))
+  mutate("negbinomial", "hier_predictor_no_offset",
+         "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * coef;",
+         reject = all_fail("log_prob", hier_cases[["negbinomial"]]))
   # The rate at the average predictor.
   mutate("poisson", "average_predictor",
          "real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);",
@@ -481,7 +678,8 @@ if (do_mutations) {
   mutate("poisson", "effect_wrong_population",
          "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
          "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",
-         reject = c(three_treatments_spfa_log = "estimands"))
+         reject = c(three_treatments_spfa_log = "estimands",
+                    net_hier_partial_relax_qr_log = "estimands"))
 
   # ---- negative binomial ----
   # The Poisson statements under the negative binomial switch.
@@ -495,8 +693,8 @@ if (do_mutations) {
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
   # The patients' exposures left out of the predictor.
   mutate("negbinomial", "predictor_no_offset",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
-         "vector[n_ipd] log_lambda_ipd = Xq_ipd * beta_tilde;",
+         "log_lambda_ipd = Xq_ipd * beta_tilde + log(E_ipd);",
+         "log_lambda_ipd = Xq_ipd * beta_tilde;",
          reject = c(log_spfa = "log_prob",
                     three_treatments_relaxed_log = "log_prob"))
   # A row's total given the size of one patient's count.

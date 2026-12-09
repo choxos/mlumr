@@ -506,3 +506,37 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
     sd_y = y_scale
   )
 }
+
+#' Stan data fields of the hierarchical intercept priors
+#'
+#' The programs always read these fields and use them only with
+#' hierarchical intercepts: `prior_trt` for the difference of each
+#' treatment's mean intercept from treatment 1's, `prior_het` for the
+#' between-study SD (half normal, half Student t or exponential). Without
+#' hierarchical intercepts they are placeholders that are not read.
+#' @param layout An `mlumr_layout`.
+#' @param prior_trt,prior_het Prior lists; both are required with
+#'   hierarchical intercepts.
+#' @return A list: `prior_trt_mean`, `prior_trt_sd`, `prior_trt_dist`,
+#'   `prior_trt_df`, `prior_het_location`, `prior_het_scale`,
+#'   `prior_het_dist`, `prior_het_df`.
+#' @noRd
+.hierarchical_prior_fields <- function(layout, prior_trt = NULL,
+                                       prior_het = NULL) {
+  if (!isTRUE(layout$hierarchical)) {
+    prior_trt <- prior_normal(0, 1)
+    prior_het <- prior_normal(0, 1)
+  } else if (is.null(prior_trt) || is.null(prior_het)) {
+    stop("Hierarchical intercepts need `prior_trt` (the treatment ",
+         "differences) and `prior_het` (the between-study SD).", call. = FALSE)
+  }
+  trt <- stan_prior_fields(prior_trt)
+  het <- stan_prior_fields(prior_het)
+  if (trt$dist > 1L) {
+    stop("`prior_trt` must be a normal or Student t prior.", call. = FALSE)
+  }
+  list(prior_trt_mean = trt$mean, prior_trt_sd = trt$sd,
+       prior_trt_dist = trt$dist, prior_trt_df = trt$df,
+       prior_het_location = het$mean, prior_het_scale = het$sd,
+       prior_het_dist = het$dist, prior_het_df = het$df)
+}
