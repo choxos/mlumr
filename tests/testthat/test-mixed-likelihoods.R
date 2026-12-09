@@ -382,3 +382,24 @@ test_that("fits are compared on the inputs their likelihoods read", {
   expect_length(ids(c(nb[-5L], n_agd_patients = list(numeric(0)),
                       agd_family = 3L))$family, 0L)
 })
+
+test_that("naive() and stc() refuse data of two families by name", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  for (p in list(c("binomial", "poisson"), c("poisson", "negbinomial"))) {
+    dat <- .mixed_data(p[1L], p[2L], f)
+    msg <- sprintf("not available yet .* \\(IPD '%s', AgD '%s'\\)", p[1L], p[2L])
+    expect_error(naive(dat), paste0("naive\\(\\) is ", msg))
+    expect_error(stc(dat), paste0("stc\\(\\) is ", msg))
+  }
+  imps <- lapply(1:2, function(k) {
+    d <- f$ipd
+    d$x1 <- d$x1 + k / 10
+    d
+  })
+  ipd <- set_ipd(imputations(imps), "trt", "event", "x1", follow_up = "fu")
+  agd <- set_agd(f$agd, "trt", family = "poisson", outcome_r = "r",
+                 outcome_E = "pyears", cov_means = "x1_mean", cov_sds = "x1_sd")
+  dat <- combine_data(ipd, agd)
+  expect_error(naive(dat), "naive\\(\\) is not available yet")
+  expect_error(stc(dat), "stc\\(\\) is not available yet")
+})

@@ -1295,6 +1295,27 @@ combine_data <- function(ipd = NULL, agd = NULL) {
         .likelihood_pairs[, 2L] == agd_family)
 }
 
+#' Refuse data whose two sides differ in family, for a function that does not
+#' fit such pairs yet
+#'
+#' Imputed data are judged by their first imputation, whose families every
+#' imputation shares.
+#' @noRd
+.refuse_paired_likelihoods <- function(data, fun) {
+  first <- if (inherits(data, "mlumr_mi_data")) data$imputations[[1L]] else data
+  ipd <- first$family
+  agd <- first$agd$family
+  if (is.null(ipd) || is.null(agd) || identical(ipd, agd)) {
+    return(invisible(TRUE))
+  }
+  msg <- paste0(
+    "%s() is not available yet for patient-level and aggregate data of ",
+    "different families (IPD '%s', AgD '%s'). Fit them with mlumr(), which ",
+    "puts both on the rate they share."
+  )
+  stop(sprintf(msg, fun, ipd, agd), call. = FALSE)
+}
+
 #' Check the families of the patient-level and the aggregate sources
 #'
 #' The sources of one kind share one family. The two kinds share it too, or
