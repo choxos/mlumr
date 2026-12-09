@@ -126,6 +126,15 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
   df$population <- factor(df$population, levels = unique(df$population))
   df$.facet <- .effect_facet_labels(df)
   df$.facet <- factor(df$.facet, levels = unique(df$.facet))
+  # A fit of several treatments has one row per contrast and population: the
+  # contrasts go on the axis and several populations are told apart by color.
+  by_contrast <- "contrast" %in% names(df)
+  if (by_contrast) {
+    df$contrast <- factor(df$contrast, levels = unique(df$contrast))
+  }
+  colored <- by_contrast && nlevels(df$population) > 1L
+  fixed <- if (colored) list() else list(color = "#3B6B9A")
+  pos <- if (colored) ggplot2::position_dodge(width = 0.5) else "identity"
 
   # Per-facet null line: user override, else 1 for ratio measures, 0 otherwise.
   ref_df <- unique(df[, c("effect", ".facet"), drop = FALSE])
@@ -135,20 +144,26 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
     .null_ref_for(ref_df$effect)
   }
 
-  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$mean, y = .data$population)) +
+  base_aes <- if (colored) {
+    ggplot2::aes(x = .data$mean, y = .data$contrast, color = .data$population)
+  } else {
+    ggplot2::aes(x = .data$mean,
+                 y = .data[[if (by_contrast) "contrast" else "population"]])
+  }
+  p <- ggplot2::ggplot(df, base_aes) +
     ggplot2::geom_vline(
       data = ref_df,
       ggplot2::aes(xintercept = .data$ref),
       linetype = "dashed", color = "gray55"
     )
   if (!is.null(ci)) {
-    p <- p + ggplot2::geom_errorbar(
+    p <- p + do.call(ggplot2::geom_errorbar, c(list(
       ggplot2::aes(xmin = .data$.lo, xmax = .data$.hi),
-      orientation = "y", width = 0.16, color = "#3B6B9A"
-    )
+      orientation = "y", width = 0.16, position = pos
+    ), fixed))
   }
   p <- p +
-    ggplot2::geom_point(size = 2.6, color = "#3B6B9A") +
+    do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos), fixed)) +
     ggplot2::facet_wrap(~ .data$.facet, scales = "free_x") +
     ggplot2::labs(x = sprintf("Estimate (%s)",
                               if (is.null(ci)) "point estimate" else .ci_label(ci)),
@@ -392,7 +407,7 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 #' @noRd
 .reject_ambiguous_series <- function(x) {
   df <- as.data.frame(x)
-  key <- intersect(c("treatment", "population", "time"), names(df))
+  key <- intersect(c("treatment", "study", "population", "time"), names(df))
   if (!all(c("treatment", "population") %in% key)) return(invisible())
   # Repeated requests draw the same point twice and are not an ambiguity;
   # a key that still repeats after collapsing is two values under one label.
@@ -487,8 +502,15 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     return(p)
   }
 
-  # Scalar predictions: point-interval by treatment, populations dodged.
+  # Scalar predictions: point-interval by treatment, populations dodged. A
+  # fit of several treatments has one row per arm, labeled with its study.
   yvar <- if (has_trt) "treatment" else names(df)[1]
+  if ("study" %in% names(df)) {
+    df$.arm <- ifelse(is.na(df$study), df$treatment,
+                      sprintf("%s (%s)", df$study, df$treatment))
+    df$.arm <- factor(df$.arm, levels = unique(df$.arm))
+    yvar <- ".arm"
+  }
   xlab <- switch(ptype,
     response = "Predicted response",
     rmst = "Restricted mean survival time",

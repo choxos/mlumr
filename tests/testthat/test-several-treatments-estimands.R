@@ -491,3 +491,35 @@ test_that("hierarchical contrasts follow study_effect", {
                                    study_effect = "mean",
                                    standardize_by = "residual"))
 })
+
+test_that("results of the second shape print and plot one row per arm or contrast", {
+  fit <- .estimand_fit("binomial", "study")
+  pred <- predict(fit, population = c("S1", "S2"))
+  p <- plot(pred)
+  expect_s3_class(p, "ggplot")
+  built <- ggplot2::ggplot_build(p)
+  expect_identical(nrow(built$data[[1]]), nrow(pred))
+  expect_setequal(levels(p$data$.arm), sprintf("%s (%s)", fit$layout$mu$study,
+                                               fit$layout$mu$treatment))
+  me <- marginal_effects(fit, population = c("S1", "S2"), effect = "rr",
+                         pool = "treatment", weights = "n")
+  p <- plot(me)
+  expect_s3_class(p, "ggplot")
+  expect_identical(levels(p$data$contrast), c("A vs B", "A vs C", "B vs C"))
+  expect_identical(nrow(ggplot2::ggplot_build(p)$data[[3]]), nrow(me))
+  printed <- utils::capture.output(print(me))
+  expect_true(any(grepl("Pooling weights, normalized within each treatment",
+                        printed, fixed = TRUE)))
+  expect_identical(utils::tail(printed, 7),
+                   utils::capture.output(print(attr(me, "weights"),
+                                               row.names = FALSE)))
+  # Unpooled contrasts in one population are drawn on one axis.
+  one <- marginal_effects(fit, population = "S1", effect = "rd")
+  expect_identical(nrow(ggplot2::ggplot_build(plot(one))$data[[3]]),
+                   nrow(one))
+  expect_false(any(grepl("Pooling weights", utils::capture.output(print(one)))))
+  hier <- .estimand_fit("normal", "hierarchical")
+  expect_s3_class(plot(predict(hier, population = ".ipd")), "ggplot")
+  expect_s3_class(summary(marginal_effects(hier, population = "S1")),
+                  "table")
+})

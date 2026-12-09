@@ -589,3 +589,23 @@
                 "mlumr_marginal_effects", family = family,
                 standardize_by = smd_by, weights = weight_table)
 }
+
+#' Print marginal effects, with the pooling weights when there are any
+#'
+#' The table prints as a data frame; contrasts pooled over the arms of each
+#' treatment are followed by the normalized weights they used.
+#' @param x A `marginal_effects()` result.
+#' @param ... Passed to the data frame method.
+#' @return `x`, invisibly.
+#' @method print mlumr_marginal_effects
+#' @export
+#' @noRd
+print.mlumr_marginal_effects <- function(x, ...) {
+  NextMethod()
+  w <- attr(x, "weights")
+  if (!is.null(w)) {
+    cat("\nPooling weights, normalized within each treatment:\n")
+    print(w, row.names = FALSE)
+  }
+  invisible(x)
+}

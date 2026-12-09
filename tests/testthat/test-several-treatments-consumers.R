@@ -68,6 +68,7 @@
   "set_agd", "set_agd_surv", "set_ipd", "stc", "unnest_integration",
   "plot.mlumr_conditional_effects", "plot.mlumr_marginal_effects",
   "plot.mlumr_population_comparison", "plot.mlumr_prediction",
+  "print.mlumr_marginal_effects",
   "print.mlumr_agd_surv", "print.mlumr_data", "print.mlumr_dic",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_population_comparison", "print.mlumr_stc",

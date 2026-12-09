@@ -157,3 +157,10 @@ test_that("marginal_effects() of a two-treatment fit refuses pooling options", {
                  "apply to fits of data with more than two treatments")
   }
 })
+
+test_that("two-treatment marginal effects print as a data frame", {
+  me <- marginal_effects(make_predict_fit(), population = "both")
+  expect_identical(utils::capture.output(print(me)),
+                   utils::capture.output(print(as.data.frame(me))))
+  expect_identical(withVisible(print(me))$visible, FALSE)
+})
