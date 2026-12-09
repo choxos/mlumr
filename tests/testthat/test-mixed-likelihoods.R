@@ -323,3 +323,62 @@ test_that("compare_populations() weighs binary rows of a pair by person-time", {
   expect_equal(.agd_row_shares(data.frame(.E = c(5, 15)), "poisson"),
                c(0.25, 0.75))
 })
+
+test_that("R squared reads each patient by the patients' own likelihood", {
+  x <- c(-1, 0, 1, 2)
+  t <- c(1, 2, 3, 0.5)
+  draws <- data.frame(mu_index = c(-1, -0.5), check.names = FALSE)
+  draws[["beta[1]"]] <- c(0.2, 0.3)
+  fit <- list(family = "poisson", link = "log", model = "spfa",
+              likelihood = c(ipd = "binomial", agd = "poisson"),
+              stan_data = list(y_ipd = c(0L, 1L, 1L, 0L), X_ipd = matrix(x),
+                               follow_up_ipd = t),
+              draws = draws)
+  class(fit) <- c("mlumr_fit", "list")
+  rate <- exp(outer(draws$mu_index, rep(1, 4)) + outer(draws[["beta[1]"]], x))
+  p <- 1 - exp(-sweep(rate, 2L, t, "*"))
+  fitted <- suppressMessages(.ipd_fitted_means(fit))
+  expect_equal(fitted$mu, p, tolerance = 1e-14)
+  expect_identical(fitted$likelihood, "binomial")
+  var_mu <- apply(p, 1L, stats::var)
+  expect_equal(suppressMessages(bayes_R2(fit, summary = FALSE)),
+               var_mu / (var_mu + rowMeans(p * (1 - p))), tolerance = 1e-12)
+
+  # Poisson patients beside negative binomial rows: no dispersion is read.
+  fit$family <- "negbinomial"
+  fit$likelihood <- c(ipd = "poisson", agd = "negbinomial")
+  fit$stan_data <- list(y_ipd = c(0L, 2L, 1L, 3L), X_ipd = matrix(x),
+                        E_ipd = t)
+  mu <- sweep(rate, 2L, t, "*")
+  expect_equal(suppressMessages(.ipd_fitted_means(fit))$mu, mu,
+               tolerance = 1e-14)
+  var_mu <- apply(mu, 1L, stats::var)
+  expect_equal(suppressMessages(bayes_R2(fit, summary = FALSE)),
+               var_mu / (var_mu + rowMeans(mu)), tolerance = 1e-12)
+})
+
+test_that("fits are compared on the inputs their likelihoods read", {
+  ids <- function(sd) {
+    id <- .scoring_identity(list(stan_data = sd))
+    list(names = names(id), family = attr(id, "family_fields"))
+  }
+  # Empty inputs are left out, so an earlier fit without them compares.
+  id <- ids(list(y_ipd = c(0L, 1L), r_agd = 3L, E_agd = numeric(0),
+                 n_agd = 10L, follow_up_ipd = numeric(0), agd_family = 1L))
+  expect_identical(id$names, c("y_ipd", "r_agd", "n_agd"))
+  id <- ids(list(y_ipd = c(0L, 1L), r_agd = 3L, E_agd = 12, n_agd = integer(0),
+                 follow_up_ipd = c(1, 2), agd_family = 3L))
+  expect_identical(id$names, c("y_ipd", "r_agd", "E_agd", "follow_up_ipd"))
+  expect_identical(id$family, "follow_up_ipd")
+  id <- ids(list(y_ipd = 1L, E_ipd = 1, r_agd = 3L, E_agd = 20, n_agd = 10L,
+                 follow_up_agd = 2, agd_family = 1L, overdispersed = 0L))
+  expect_identical(id$family, "follow_up_agd")
+  # The patients behind each row only where the rows are negative binomial,
+  # also in a fit made before the switch existed.
+  nb <- list(y_ipd = 1L, E_ipd = 1, r_agd = 3L, E_agd = 20,
+             n_agd_patients = 10, overdispersed = 1L)
+  expect_identical(ids(nb)$family, "n_agd_patients")
+  expect_identical(ids(c(nb, agd_family = 4L))$family, "n_agd_patients")
+  expect_length(ids(c(nb[-5L], n_agd_patients = list(numeric(0)),
+                      agd_family = 3L))$family, 0L)
+})

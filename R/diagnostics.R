@@ -77,8 +77,10 @@
 #' An input that only some families' likelihoods read is kept only for a fit
 #' whose likelihood reads it, and its name is recorded in the attribute
 #' `family_fields`: the patients behind each aggregate row, which the negative
-#' binomial reads and the Poisson does not. Such a field is compared only
-#' between two fits that both read it.
+#' binomial reads and the Poisson does not, and the follow-up times of binary
+#' data paired with counts. Such a field is compared only between two fits
+#' that both read it. A field the fit sends empty is left out, so a fit is
+#' compared on the inputs it has.
 #' @noRd
 .scoring_identity <- function(object) {
   keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
@@ -89,9 +91,18 @@
   # one of the same data without.
   sd <- .tieagg_expand_rows(object$stan_data)
   if (!is.null(sd$agd_count)) sd$n_agd <- sum(sd$agd_count)
-  reads <- if (isTRUE(sd$overdispersed == 1L)) "n_agd_patients" else
-    character(0)
+  # Fits made before `agd_family` existed read the patients behind each row
+  # when they are negative binomial throughout.
+  nb_rows <- if (is.null(sd$agd_family)) {
+    isTRUE(sd$overdispersed == 1L)
+  } else {
+    isTRUE(sd$agd_family == 4L)
+  }
+  reads <- c(if (nb_rows) "n_agd_patients",
+             if (length(sd$follow_up_ipd)) "follow_up_ipd",
+             if (length(sd$follow_up_agd)) "follow_up_agd")
   out <- sd[intersect(c(keep, reads), names(sd))]
+  out <- out[lengths(out) > 0L]
   attr(out, "family_fields") <- intersect(reads, names(sd))
   out
 }
@@ -596,7 +607,9 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   .validate_probs(probs)
   fitted <- .ipd_fitted_means(object)
   mu <- fitted$mu
-  var_res <- switch(object$family,
+  # The variance of each patient's own likelihood: a binary outcome paired
+  # with counts is a Bernoulli outcome of the fit's rate.
+  var_res <- switch(fitted$likelihood,
     normal = object$draws$sigma^2,
     binomial = rowMeans(mu * (1 - mu)),
     poisson = rowMeans(mu),
@@ -670,10 +683,14 @@ rstantools::loo_R2
 #' Fitted means of the index patients on the outcome scale
 #'
 #' `mu[d, i]` is the inverse link of `mu_index + x_i' beta` in draw `d` (the
-#' index slopes of a relaxed fit), times the exposure for a count. Refuses a
-#' survival fit and any family without a patient-level mean, and says once per
-#' call that the aggregate rows are left out.
-#' @return A list with `mu` (draws by patients) and `y` (the outcomes).
+#' index slopes of a relaxed fit), times the exposure for a count. A binary
+#' outcome paired with counts is read by its own likelihood: the probability
+#' `1 - exp(-t_i * exp(eta))` of an event by the patient's follow-up time
+#' `t_i` at the rate `exp(eta)`. Refuses a survival fit and any family without
+#' a patient-level mean, and says once per call that the aggregate rows are
+#' left out.
+#' @return A list with `mu` (draws by patients), `y` (the outcomes) and
+#'   `likelihood`, the patients' likelihood.
 #' @noRd
 .ipd_fitted_means <- function(object) {
   .validate_mlumr_fit_object(object)
@@ -698,18 +715,27 @@ rstantools::loo_R2
   # The index arm's intercept and slopes only; the comparator's are not used.
   prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
   slopes <- paste0(prefix, seq_len(ncol(x)), "]")
-  aux <- switch(family, normal = "sigma", negbinomial = "phi", NULL)
+  # The patients' own likelihood, which differs from the family's when the
+  # data pair two.
+  likelihood <- object$likelihood[["ipd"]] %||% family
+  aux <- switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
   draws <- object$draws
   .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
   message("R squared uses the index patients only; the aggregate rows have no ",
           "patient-level outcomes and are not part of it.")
   eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
-  mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
-  if (family %in% c("poisson", "negbinomial")) {
+  if (likelihood == "binomial" && family != "binomial") {
+    # The log rate, offset by the log follow-up time on the cloglog scale.
+    t <- as.numeric(sd$follow_up_ipd)
+    mu <- -expm1(-sweep(exp(eta), 2L, t, "*"))
+  } else {
+    mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
+  }
+  if (likelihood %in% c("poisson", "negbinomial")) {
     mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
   }
-  list(mu = unname(mu), y = y)
+  list(mu = unname(mu), y = y, likelihood = likelihood)
 }
 
 
