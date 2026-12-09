@@ -62,7 +62,8 @@ jobs:
           set -euo pipefail
           WT=$(mktemp -d)
           cp -R DESCRIPTION NAMESPACE R inst src configure "$WT"/
-          (cd "$WT" && Rscript -e 'rstantools::rstan_config(".")')
+          # C collation, as R CMD INSTALL uses, so the tracked R/stanmodels.R order is the one every install writes.
+          (cd "$WT" && LC_ALL=C Rscript -e 'rstantools::rstan_config(".")')
           drift=0
           # Compare the file sets first, so a model whose export was never
           # committed is caught.
