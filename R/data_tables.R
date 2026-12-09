@@ -73,8 +73,9 @@
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
-    "functions accept such data, and mlumr() fits those with two or more ",
-    "treatments in the binomial, normal, poisson and negbinomial families. ",
+    "functions accept such data, and mlumr() and check_identification() ",
+    "take those with two or more treatments in the binomial, normal, ",
+    "poisson and negbinomial families. ",
     "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),

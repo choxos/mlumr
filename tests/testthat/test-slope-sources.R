@@ -170,9 +170,21 @@ test_that("the relaxed slopes are a prognostic slope plus interactions", {
   expect_equal(flip$mean[[2L]], -tab$mean[[2L]], tolerance = 1e-12)
 
   printed <- utils::capture.output(check_identification(fit))
+  expect_true(any(grepl(
+    "Prognostic slopes and interactions (reference treatment A, slope group k1)",
+    printed, fixed = TRUE
+  )))
   expect_true(any(grepl("an interaction is a group's slope minus the",
                         printed, fixed = TRUE)))
   expect_true(any(grepl("k2 minus k1", printed, fixed = TRUE)))
+  expect_false(any(grepl("the slopes of A", printed, fixed = TRUE)))
+  # A treatment in the reference's class has no rows, and the print says so.
+  printed <- utils::capture.output(check_identification(fit, reference = "C"))
+  expect_true(any(grepl("(reference treatment C, slope group k2)", printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl(paste("B shares the slopes of C (slope group k2), so",
+                              "it has no interaction rows."),
+                        paste(printed, collapse = " "), fixed = TRUE)))
 })
 
 test_that("an aggregate side makes the interaction aggregate", {
@@ -181,6 +193,10 @@ test_that("an aggregate side makes the interaction aggregate", {
   fit <- .sources_fit(dat, model = "relaxed")
   fit$draws <- .sources_draws(fit)
   tab <- .sources_quiet(fit)$interactions
+  printed <- utils::capture.output(check_identification(fit))
+  # Without classes the reference group is the reference treatment.
+  expect_true(any(grepl("(reference treatment A);", printed, fixed = TRUE)))
+  expect_false(any(grepl("shares the slopes", printed, fixed = TRUE)))
   c_rows <- tab$contrast == "C minus A"
   expect_identical(sum(c_rows), 2L)
   expect_identical(tab$basis[c_rows], rep("aggregate rows", 2L))

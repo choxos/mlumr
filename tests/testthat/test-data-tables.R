@@ -368,6 +368,10 @@ test_that("check_identification() takes the second shape but not survival", {
                "^Data with more than two treatments or more than two sources need `model`")
   .expect_shape_refusal(check_identification(.tables_survival_network()),
                         "check_identification")
+  # The refusal names the functions that take such data.
+  expect_error(geom_km(.tables_three_treatments()),
+               paste("mlumr() and check_identification() take those with two",
+                     "or more treatments"), fixed = TRUE)
 })
 
 test_that("geom_km() refuses the second shape", {

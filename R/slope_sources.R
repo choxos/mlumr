@@ -25,8 +25,11 @@
 
 #' Backquoted names joined as prose: `a`, `b` and `c`
 #' @noRd
-.name_list <- function(x) {
-  x <- sprintf("`%s`", x)
+.name_list <- function(x) .and_list(sprintf("`%s`", x))
+
+#' Words joined as prose: a, b and c
+#' @noRd
+.and_list <- function(x) {
   if (length(x) == 1L) return(x)
   paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
 }
@@ -348,6 +351,9 @@
                  "identified", "basis", "single_study", "geometry",
                  "studies")]
   attr(out, "reference_group") <- groups$label[[ref_g]]
+  attr(out, "reference_shared") <- setdiff(
+    unique(layout$mu$treatment[layout$mu$group == ref_g]), reference
+  )
   out
 }
 
@@ -425,10 +431,21 @@
   }
   if (!is.null(x$interactions)) {
     tab <- x$interactions
-    cat(sprintf(paste0("\nPrognostic slopes and interactions (reference %s);\n",
-                       "an interaction is a group's slope minus the ",
-                       "reference slope:\n"),
-                attr(tab, "reference_group")))
+    ref_group <- attr(tab, "reference_group")
+    shared <- attr(tab, "reference_shared")
+    cat(sprintf("\nPrognostic slopes and interactions (reference treatment %s%s);\n",
+                x$reference, if (identical(ref_group, x$reference)) "" else
+                  sprintf(", slope group %s", ref_group)))
+    cat("an interaction is a group's slope minus the reference slope.\n")
+    if (length(shared)) {
+      cat(strwrap(sprintf(paste("%s %s the slopes of %s (slope group %s), so",
+                                "%s no interaction rows."),
+                          .and_list(shared),
+                          if (length(shared) == 1L) "shares" else "share",
+                          x$reference, ref_group,
+                          if (length(shared) == 1L) "it has" else "they have"),
+                  width = 78), sep = "\n")
+    }
     show <- tab[, c("covariate", "contrast", "treatments", "mean", "sd",
                     "q2.5", "q97.5", "basis", "geometry")]
     show$geometry[is.na(show$geometry)] <- ""
