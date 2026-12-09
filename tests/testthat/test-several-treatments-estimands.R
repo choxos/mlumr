@@ -564,3 +564,35 @@ test_that("a fit to imputed data mixes the estimands of its imputations", {
     }
   }
 })
+
+test_that("every pair of K treatments is compared once, for K = 2 to 6", {
+  for (k in 2:6) {
+    trt <- LETTERS[seq_len(k)]
+    risk <- seq(0.2, 0.6, length.out = k)
+    draws <- as.data.frame(c(
+      stats::setNames(as.list(risk), sprintf("p_pop[%d,1]", seq_len(k))),
+      stats::setNames(as.list(log(risk)), sprintf("log_p_pop[%d,1]",
+                                                  seq_len(k))),
+      stats::setNames(as.list(log1p(-risk)), sprintf("log_q_pop[%d,1]",
+                                                     seq_len(k)))
+    ), check.names = FALSE)
+    fit <- structure(list(
+      draws = draws, family = "binomial", link = "logit",
+      data = list(arms = data.frame(arm = seq_len(k)),
+                  treatments = data.frame(trt = seq_len(k), treatment = trt)),
+      layout = list(
+        intercepts = "study", hierarchical = FALSE,
+        mu = data.frame(mu = seq_len(k), treatment = trt, trt = seq_len(k),
+                        study = "S1", group = 1L, n = 10),
+        populations = data.frame(pop = 1L, label = "S1", study = "S1",
+                                 type = "ipd", n = 10)
+      )
+    ), class = c("mlumr_fit", "list"))
+    out <- marginal_effects(fit, effect = "rd", summary = FALSE)
+    pairs <- utils::combn(seq_len(k), 2L)
+    expect_identical(names(out), sprintf(
+      "rd[S1 (%s) vs S1 (%s), S1]", trt[pairs[1, ]], trt[pairs[2, ]]
+    ))
+    expect_equal(unname(unlist(out)), risk[pairs[1, ]] - risk[pairs[2, ]])
+  }
+})
