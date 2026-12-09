@@ -451,6 +451,18 @@ test_that("imputed data store their labels as one data set does", {
   }
 })
 
+test_that("a missing study label in imputed data is refused as in one", {
+  frame <- function(k) transform(.mi_frame(k), st = c(NA, rep("S1", 39)))
+  one <- tryCatch(set_ipd(frame(1), "trt", "y", c("x1", "x2"), study = "st"),
+                  error = conditionMessage)
+  expect_match(one, "column 'st' has no label in row(s) 1.", fixed = TRUE)
+  for (imps in list(imputations(frame(1)),
+                    imputations(frame(1), frame(2), frame(3)))) {
+    expect_error(set_ipd(imps, "trt", "y", c("x1", "x2"), study = "st"),
+                 one, fixed = TRUE)
+  }
+})
+
 test_that("two imputations fit under Stan and mix", {
   skip_on_cran()
   skip_if_not_installed("rstan")

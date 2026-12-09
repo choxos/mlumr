@@ -43,7 +43,8 @@ the details of \code{\link[=set_agd]{set_agd()}}), or \code{"survival"} (time-to
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
 
 \item{study}{Column name for study identifier (optional; required when
-\code{data} holds more than one treatment)}
+\code{data} holds more than one treatment). Missing or empty labels are
+refused.}
 
 \item{Surv}{For \code{family = "survival"}, an optional \code{\link[survival:Surv]{survival::Surv()}} object
 describing the outcome (use for left/interval censoring or delayed entry).}

@@ -22,7 +22,8 @@
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional; required when
-#'   `data` holds more than one treatment)
+#'   `data` holds more than one treatment). Missing or empty labels are
+#'   refused.
 #' @param Surv For `family = "survival"`, an optional [survival::Surv()] object
 #'   describing the outcome (use for left/interval censoring or delayed entry).
 #' @param time,status,entry_time For `family = "survival"`, character column
@@ -100,6 +101,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
                                          exposure, study)
 
   .check_required_columns(data, required_cols)
+  # Before the complete-case filter, which would drop such rows unnamed.
+  if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
     c(covariates, treatment, outcome, exposure, study),
@@ -467,7 +470,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param cov_types Character vector specifying `"continuous"` or `"binary"` for
 #'   each covariate. If `NULL`, inferred from presence of SD.
 #' @param study Column name for study identifier (optional; required when
-#'   `data` holds more than one treatment)
+#'   `data` holds more than one treatment). Missing or empty labels are
+#'   refused.
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
@@ -582,6 +586,7 @@ set_agd <- function(data, treatment,
   )
 
   .check_required_columns(data, required_cols)
+  if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,

@@ -56,7 +56,8 @@ negbinomial)}
 each covariate. If \code{NULL}, inferred from presence of SD.}
 
 \item{study}{Column name for study identifier (optional; required when
-\code{data} holds more than one treatment)}
+\code{data} holds more than one treatment). Missing or empty labels are
+refused.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and

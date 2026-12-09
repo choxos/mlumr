@@ -42,7 +42,8 @@ covariates). \code{NULL} treats all covariates as binary.}
 \item{cov_types}{Character vector of \code{"continuous"}/\code{"binary"} per covariate.
 If \code{NULL}, inferred from the presence of an SD column.}
 
-\item{study}{Optional study identifier column.}
+\item{study}{Optional study identifier column. Missing or empty labels
+are refused, here and in \code{arm}.}
 
 \item{arm}{Optional arm identifier column. An arm is one reconstructed
 curve from one study on one treatment, so each arm label must have one

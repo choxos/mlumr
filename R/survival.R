@@ -189,7 +189,11 @@
                             entry_time = entry_time)
 
   ipd_data <- data.frame(
-    .study = if (!is.null(study)) as.character(data[[study]]) else "IPD_Study",
+    .study = if (!is.null(study)) {
+      .require_identity(data[[study]], "study", study)
+    } else {
+      "IPD_Study"
+    },
     .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
@@ -261,7 +265,8 @@
 #'   covariates). `NULL` treats all covariates as binary.
 #' @param cov_types Character vector of `"continuous"`/`"binary"` per covariate.
 #'   If `NULL`, inferred from the presence of an SD column.
-#' @param study Optional study identifier column.
+#' @param study Optional study identifier column. Missing or empty labels
+#'   are refused, here and in `arm`.
 #' @param arm Optional arm identifier column. An arm is one reconstructed
 #'   curve from one study on one treatment, so each arm label must have one
 #'   study and one treatment, and no two arm labels may share both. Without
@@ -337,14 +342,14 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                            surv_df$.delay_time, surv_df$.status, "AgD")
 
   arm_vec <- if (!is.null(arm)) {
-    .require_identity(data[[arm]], arm)
+    .require_identity(data[[arm]], "arm", arm)
   } else if (!is.null(study)) {
-    .require_identity(data[[study]], study)
+    .require_identity(data[[study]], "study", study)
   } else {
     rep("AgD_Arm", nrow(data))
   }
   study_vec <- if (!is.null(study)) {
-    .require_identity(data[[study]], study)
+    .require_identity(data[[study]], "study", study)
   } else {
     arm_vec
   }
@@ -385,17 +390,29 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 }
 
 
-#' Refuse a missing grouping identifier
+#' Refuse a missing or empty grouping identifier
 #'
-#' A missing identifier matches no rows, so the arm summary would be all NA.
+#' A missing identifier matches no rows, so the arm summary would be all NA,
+#' and an aggregate row without a study gets no integration specification.
+#' @param x The identifier column.
+#' @param arg Name of the argument that named the column, for the message.
+#' @param col Name of the column.
 #' @return `as.character(x)`.
 #' @noRd
-.require_identity <- function(x, nm) {
-  if (anyNA(x)) {
-    stop("`", nm, "` must not contain missing values: it identifies which ",
-         "rows belong together.", call. = FALSE)
+.require_identity <- function(x, arg, col) {
+  x <- as.character(x)
+  bad <- which(is.na(x) | !nzchar(trimws(x)))
+  if (length(bad)) {
+    shown <- paste(utils::head(bad, 10L), collapse = ", ")
+    if (length(bad) > 10L) {
+      shown <- sprintf("%s and %d more", shown, length(bad) - 10L)
+    }
+    stop(sprintf(paste0("`%s` must not contain missing values or empty ",
+                        "labels: column '%s' has no label in row(s) %s. It ",
+                        "identifies which rows belong together."),
+                 arg, col, shown), call. = FALSE)
   }
-  as.character(x)
+  x
 }
 
 

@@ -10,8 +10,7 @@
 }
 
 .label_agd <- function(trt, study = NULL) {
-  d <- data.frame(n = 80, r = 30, x_mean = 3, x_sd = 1)
-  d$trt <- trt
+  d <- data.frame(trt = trt, n = 80, r = 30, x_mean = 3, x_sd = 1)
   if (!is.null(study)) d$st <- study
   set_agd(d, "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
           cov_sds = "x_sd", study = if (!is.null(study)) "st")
@@ -63,6 +62,41 @@ test_that("a factor's level order decides no role and no order", {
                       .label_agd("B"))
   expect_identical(net$treatments$treatment, c("Z", "Y", "B"))
   expect_identical(net$arms$treatment, c("Z", "Y", "B"))
+})
+
+test_that("a missing or empty study label is refused, naming the rows", {
+  pattern <- function(col, rows) {
+    sprintf(paste0("`study` must not contain missing values or empty ",
+                   "labels: column '%s' has no label in row(s) %s."),
+            col, rows)
+  }
+  # Aggregate rows: the label decides which integration specification a row
+  # gets, so a row without one was silently left out of the replay.
+  expect_error(.label_agd(c("B", "B"), study = c("Trial B", NA)),
+               pattern("st", "2"), fixed = TRUE)
+  expect_error(.label_agd(c("B", "B", "B"), study = c("", "Trial B", " ")),
+               pattern("st", "1, 3"), fixed = TRUE)
+  expect_error(.label_agd(c("B", "C"), study = factor(c("Trial B", NA))),
+               pattern("st", "2"), fixed = TRUE)
+  # Patient rows were dropped with the generic missing-value warning.
+  study <- c("S1", NA, "S1", "S1", "", "S1")
+  expect_error(.label_ipd("A", study = study), pattern("st", "2, 5"),
+               fixed = TRUE)
+  many <- data.frame(trt = "A", y = rep(0:1, 15), x = 1:30, st = NA)
+  expect_error(set_ipd(many, "trt", "y", "x", study = "st"),
+               pattern("st", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 20 more"),
+               fixed = TRUE)
+  # The survival functions.
+  surv <- data.frame(trt = "A", st = c("S1", NA, "S1"), time = c(2, 5, 7),
+                     status = c(1, 0, 1), x = c(1, 2, 4), x_mean = 2,
+                     x_sd = 1)
+  expect_error(set_ipd(surv, "trt", covariates = "x", family = "survival",
+                       time = "time", status = "status", study = "st"),
+               pattern("st", "2"), fixed = TRUE)
+  expect_error(set_agd_surv(surv, "trt", time = "time", status = "status",
+                            cov_means = "x_mean", cov_sds = "x_sd",
+                            study = "st"),
+               pattern("st", "2"), fixed = TRUE)
 })
 
 test_that("survival data store their labels as character", {
