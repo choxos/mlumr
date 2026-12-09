@@ -70,6 +70,10 @@
 #' and mixed only when every fit has the same center (as with
 #' `center = FALSE`). The coefficients, the residual SD, the dispersion, the
 #' survival shapes and the marginal effects mean the same in every fit and
+#' are mixed. For data with more than two treatments or studies the same
+#' holds for the intercepts `mu` and their mean `mu_0` under hierarchical
+#' intercepts, and for the treatment differences `d_trt` of a relaxed fit;
+#' the slopes, the between-study SD `tau` and the `d_trt` of an SPFA fit
 #' are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 #' reported per imputation ([check_diagnostics()]): they describe each
 #' chain, not the mixture.
@@ -87,6 +91,12 @@
 #' `fit$fits[[k]]` to see one imputation. [check_integration()],
 #' [unnest_integration()], [compare_populations()] and [geom_km()] refuse
 #' multiply imputed data; call them on `data$imputations[[k]]`.
+#'
+#' **More than two treatments or studies.** A fit to imputed data of this
+#' shape takes what one fit of the shape takes: `print()`, `summary()`,
+#' [prior_summary()] and [check_diagnostics()]. Every function that refuses
+#' one such fit, or such data, refuses the imputed fit or data in the same
+#' words, before anything is computed; so do [naive()] and [stc()].
 #'
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are
@@ -378,6 +388,8 @@ print.mlumr_mi_data <- function(x, ...) {
 .mlumr_imputations <- function(call, env) {
   args <- lapply(as.list(call)[-1L], eval, envir = env)
   data <- args$data
+  # Data that one fit refuses are refused before any fit, in the same words.
+  .require_classic_shape(data$imputations[[1L]], "mlumr")
   verbose <- args$verbose %||% TRUE
   .validate_flag(verbose, "verbose")
   if (is.null(args$seed)) args$seed <- .resolve_mlumr_seed(NULL)$value
@@ -411,9 +423,14 @@ print.mlumr_mi_data <- function(x, ...) {
 
 
 #' Refuse imputed data or a fit to them, naming the function
+#'
+#' Every function that refuses a fit to imputed data also refuses one fit of
+#' the second shape, so a fit to imputed data of that shape is refused as one
+#' imputation's fit is: calling it on `fit$fits[[k]]` would not help.
 #' @noRd
 .refuse_imputed <- function(x, what) {
   if (inherits(x, "mlumr_mi_fit")) {
+    .require_classic_fit(x, what)
     stop(sprintf(paste0(
       "%s() does not take a fit to multiply imputed data: each imputation's ",
       "fit has its own patient rows and integration points, and this ",
@@ -443,20 +460,28 @@ print.mlumr_mi_data <- function(x, ...) {
 #' Variables of a fit that are mixed, and those that move with the center
 #'
 #' An allowlist: a variable whose meaning depends on the data is not mixed.
+#' For data of the second shape the slopes `beta[g,j]` and the between-study
+#' SD `tau` are mixed; the intercepts `mu[i]` and `mu_0` move with the center;
+#' a treatment difference `d_trt` is a difference of intercepts, as
+#' `delta_conditional` is. The parameters on the scale of the QR rotation,
+#' the standardized study effects and the population estimands are not
+#' mixed.
 #' @noRd
 .mi_variables <- function(object) {
   vars <- names(object$fits[[1L]]$draws)
   fixed <- c("^beta\\[", "^beta_(index|comparator)\\[", "^sigma$",
-             "^inv_sqrt_phi$", "^phi$", "^aux2?_val(_cmp)?$",
+             "^inv_sqrt_phi(\\[1\\])?$", "^phi$", "^aux2?_val(_cmp)?$",
              "^sigma_smooth(\\[[0-9]+\\])?$",
              "^(lor|rd|rr)_(index|comparator)$",
-             "^delta_(index|comparator)$", "^rmst_diff_(index|comparator)$")
-  centered <- "^mu_(index|comparator)$"
+             "^delta_(index|comparator)$", "^rmst_diff_(index|comparator)$",
+             "^tau\\[")
+  centered <- c("^mu_(index|comparator)$", "^mu(_0)?\\[")
+  differences <- c("^delta_conditional$", "^d_trt\\[")
   # With shared slopes the shift of the center cancels in the difference.
   if (identical(object$model, "relaxed")) {
-    centered <- c(centered, "^delta_conditional$")
+    centered <- c(centered, differences)
   } else {
-    fixed <- c(fixed, "^delta_conditional$")
+    fixed <- c(fixed, differences)
   }
   pick <- function(p) vars[Reduce(`|`, lapply(p, grepl, x = vars))]
   list(fixed = pick(fixed), centered = pick(centered))
@@ -658,19 +683,19 @@ print.mlumr_mi_data <- function(x, ...) {
 #' @rdname imputations
 #' @export
 print.mlumr_mi_fit <- function(x, ...) {
-  n <- nrow(x$fits[[1L]]$draws)
+  if (.is_network_data(x$fits[[1L]]$data)) {
+    .print_network_fit(x$fits[[1L]], full = FALSE,
+                       mi = c(list(fit = x),
+                              .mi_tables(x, c(0.025, 0.5, 0.975))))
+    return(invisible(x))
+  }
   cat("ML-UMR Fit to Multiply Imputed Data\n")
   cat("===================================\n\n")
   cat("Model:", x$model, "\n")
   cat("Family:", x$family, "\n")
   cat("Link:", x$link, "\n")
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
-  cat(sprintf("Imputations: %d, one fit each with seed %s; %d draws each, %d mixed\n",
-              x$m, format(x$seed), n, n * x$m))
-  if (x$m < 100L) {
-    cat("  (fewer than the 100 imputations Zhou and Reiter (2010) found",
-        "reliable for mixed draws)\n")
-  }
+  .cat_mi_imputations(x)
   vars <- .mi_variables(x)
   effects <- grep("^(lor|rd|rr|delta|rmst_diff)_(index|comparator)$",
                   vars$fixed, value = TRUE)
@@ -679,15 +704,36 @@ print.mlumr_mi_fit <- function(x, ...) {
     cat("\nMarginal treatment effects (mixed draws):\n")
     print(.summary_columns(tab, .mi_print_cols), row.names = FALSE)
   }
-  diag <- .mi_diagnostics_table(x)
-  cat(sprintf(paste0("\nDivergent transitions: %s in total; max Rhat over ",
+  cat("\n")
+  .cat_mi_divergences(.mi_diagnostics_table(x))
+  cat("\nUse summary() for full results and check_diagnostics() for each",
+      "imputation.\n")
+  invisible(x)
+}
+
+
+#' Print the number of imputations, the seed and the draws of an imputed fit
+#' @noRd
+.cat_mi_imputations <- function(x) {
+  n <- nrow(x$fits[[1L]]$draws)
+  cat(sprintf("Imputations: %d, one fit each with seed %s; %d draws each, %d mixed\n",
+              x$m, format(x$seed), n, n * x$m))
+  if (x$m < 100L) {
+    cat("  (fewer than the 100 imputations Zhou and Reiter (2010) found",
+        "reliable for mixed draws)\n")
+  }
+}
+
+
+#' Print the divergences and the largest Rhat over the imputations
+#' @param diag `.mi_diagnostics_table()` of the fit.
+#' @noRd
+.cat_mi_divergences <- function(diag) {
+  cat(sprintf(paste0("Divergent transitions: %s in total; max Rhat over ",
                      "imputations: %s\n"),
               format(sum(diag$divergent)),
               format(suppressWarnings(max(diag$max_rhat, na.rm = TRUE)),
                      digits = 4L)))
-  cat("\nUse summary() for full results and check_diagnostics() for each",
-      "imputation.\n")
-  invisible(x)
 }
 
 
@@ -703,18 +749,15 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' @export
 summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
   .validate_probs(probs)
-  vars <- .mi_variables(object)
-  common <- .mi_centers_common(object)
-  mixed <- if (common) c(vars$centered, vars$fixed) else vars$fixed
-  params <- .mi_param_table(object, mixed, probs)
-  intercepts <- if (!common && length(vars$centered)) {
-    do.call(rbind, lapply(seq_along(object$fits), function(k) {
-      d <- object$fits[[k]]$draws[, vars$centered, drop = FALSE]
-      cbind(imputation = k, variable = vars$centered,
-            .summarize_draw_matrix(d, probs), row.names = NULL)
-    }))
+  out <- .mi_tables(object, probs)
+  if (.is_network_data(object$fits[[1L]]$data)) {
+    .print_network_fit(object$fits[[1L]], full = TRUE,
+                       mi = c(list(fit = object), out))
+    return(invisible(out))
   }
-  diagnostics <- .mi_diagnostics_table(object)
+  params <- out$parameters
+  intercepts <- out$intercepts
+  diagnostics <- out$diagnostics
 
   cat("ML-UMR Model Summary, Multiply Imputed Data\n")
   cat("===========================================\n\n")
@@ -731,8 +774,30 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
     print(intercepts, row.names = FALSE)
   }
   cat("\n")
-  invisible(list(parameters = params, intercepts = intercepts,
-                 diagnostics = diagnostics))
+  invisible(out)
+}
+
+
+#' The tables of summary() for an imputed fit
+#'
+#' @return A list with `parameters` (the mixed table), `intercepts` (per
+#'   imputation, or `NULL` when they are mixed) and `diagnostics` (one row
+#'   per imputation).
+#' @noRd
+.mi_tables <- function(object, probs) {
+  vars <- .mi_variables(object)
+  common <- .mi_centers_common(object)
+  mixed <- if (common) c(vars$centered, vars$fixed) else vars$fixed
+  intercepts <- if (!common && length(vars$centered)) {
+    do.call(rbind, lapply(seq_along(object$fits), function(k) {
+      d <- object$fits[[k]]$draws[, vars$centered, drop = FALSE]
+      cbind(imputation = k, variable = vars$centered,
+            .summarize_draw_matrix(d, probs), row.names = NULL)
+    }))
+  }
+  list(parameters = .mi_param_table(object, mixed, probs),
+       intercepts = intercepts,
+       diagnostics = .mi_diagnostics_table(object))
 }
 
 
@@ -746,6 +811,7 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
+  .require_classic_fit(object, "predict")
   .mi_estimand(predict.mlumr_fit, match.call(), parent.frame())
 }
 
@@ -792,6 +858,8 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 .mi_benchmark <- function(fun, call, env) {
   args <- lapply(as.list(call)[-1L], eval, envir = env)
   data <- args$data
+  .require_classic_shape(data$imputations[[1L]],
+                         if (identical(fun, stc)) "stc" else "naive")
   conf_level <- args$conf_level %||% 0.95
   .z_from_conf_level(conf_level)
   if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {

@@ -919,3 +919,164 @@ test_that("bootstrap counts that differ between imputations print as a range", {
   expect_true(any(grepl("SE based on 18 to 20 of 20 resample(s)", printed,
                         fixed = TRUE)))
 })
+
+# Data with more than two treatments or studies: an imputed fit takes what
+# one fit of that shape takes and refuses what it refuses.
+.several_hier <- list(model = "spfa", intercepts = "hierarchical",
+                      prior_het = prior_normal(0, 0.5))
+.several_relaxed <- list(model = "relaxed", relax = "x1",
+                         slope_class = c(A = "k1", B = "k2", C = "k2"),
+                         intercepts = "hierarchical",
+                         prior_het = prior_normal(0, 0.5))
+
+test_that("imputed second-shape data fit once per imputation and mix", {
+  dat <- .several_imputed()
+  expect_s3_class(dat, "mlumr_mi_data")
+  # The stored specifications keep the environment they were written in.
+  same <- function(d) d[setdiff(names(d), "integration_specs")]
+  expect_identical(same(dat$imputations[[1L]]), same(.several_imputed(ks = 1)))
+  sent <- .mi_mock()
+  fit <- do.call(.mi_fit, c(list(dat), .several_hier))
+  expect_length(sent$calls, 2L)
+  # Each fit is the fit to its imputation alone, with the same seed.
+  one <- do.call(mlumr, c(list(dat$imputations[[2L]]), .mi_args,
+                          .several_hier))
+  expect_identical(sent$calls[[3L]], sent$calls[[2L]])
+  expect_identical(fit$fits[[2L]]$draws, one$draws)
+
+  s <- .mi_summary(fit)
+  # With shared slopes the treatment differences are mixed with the slopes
+  # and the between-study SD; the parameters of the QR rotation, the
+  # standardized study effects and the population estimands are not.
+  expect_setequal(s$parameters$variable,
+                  c("beta[1,1]", "beta[1,2]", "tau[1]", "d_trt[1]",
+                    "d_trt[2]"))
+  tau <- s$parameters[s$parameters$variable == "tau[1]", ]
+  hand <- unlist(lapply(fit$fits, function(f) f$draws[["tau[1]"]]))
+  expect_equal(tau$mean, mean(hand), tolerance = 1e-12)
+  expect_gt(tau$between_var, 0)
+  # Each fit centers the covariates at its own mean.
+  expect_setequal(s$intercepts$variable, c("mu_0[1]", sprintf("mu[%d]", 1:9)))
+  expect_identical(unique(s$intercepts$imputation), 1:2)
+  own <- s$intercepts[s$intercepts$imputation == 2L &
+                        s$intercepts$variable == "mu[3]", ]
+  expect_equal(own$mean, mean(fit$fits[[2L]]$draws[["mu[3]"]]),
+               tolerance = 1e-12)
+
+  printed <- utils::capture.output(print(fit))
+  expect_true(any(grepl("Imputations: 2, one fit each with seed 77", printed,
+                        fixed = TRUE)))
+  expect_true(any(grepl("B vs A", printed)))
+  expect_true(any(grepl("between-study SD", printed)))
+  expect_true(any(grepl("summary() gives them per imputation", printed,
+                        fixed = TRUE)))
+  expect_false(any(grepl("Index|Comparator", printed)))
+  summ <- utils::capture.output(summary(fit))
+  expect_true(any(grepl("Sampler diagnostics per imputation", summ)))
+  expect_true(any(grepl("Intercepts per imputation", summ)))
+  expect_true(any(grepl("S1 (A)", summ, fixed = TRUE)))
+  expect_true(any(grepl("x1: shared", summ, fixed = TRUE)))
+  expect_true(any(grepl("Identification:", summ, fixed = TRUE)))
+  expect_identical(check_diagnostics(fit)$imputation, 1:2)
+  priors <- utils::capture.output(prior_summary(fit))
+  expect_true(any(grepl("Between-study SD (tau, half-normal", priors,
+                        fixed = TRUE)))
+})
+
+test_that("second-shape intercepts and relaxed differences mix at a common center", {
+  sent <- .mi_mock()
+  fit <- do.call(.mi_fit, c(list(.several_imputed()), .several_relaxed))
+  s <- .mi_summary(fit)
+  # The slopes differ between groups, so a shift of the center moves d_trt.
+  expect_true(all(c("d_trt[1]", "d_trt[2]") %in% s$intercepts$variable))
+  expect_setequal(s$parameters$variable,
+                  c("beta[1,1]", "beta[2,1]", "beta[1,2]", "beta[2,2]",
+                    "tau[1]"))
+  summ <- utils::capture.output(summary(fit))
+  expect_true(any(grepl("x1: k2", summ, fixed = TRUE)))
+
+  raw <- do.call(.mi_fit, c(list(.several_imputed()), .several_relaxed,
+                            center = FALSE))
+  r <- .mi_summary(raw)
+  expect_null(r$intercepts)
+  expect_true(all(c("mu[3]", "mu_0[1]", "d_trt[1]") %in%
+                    r$parameters$variable))
+  mu <- r$parameters[r$parameters$variable == "mu[3]", ]
+  hand <- unlist(lapply(raw$fits, function(f) f$draws[["mu[3]"]]))
+  expect_equal(mu$mean, mean(hand), tolerance = 1e-12)
+  printed <- utils::capture.output(print(raw))
+  expect_false(any(grepl("per imputation", printed)))
+  expect_true(any(grepl("S6 (C)", printed, fixed = TRUE)))
+})
+
+test_that("imputed second-shape data are refused in the words of one imputation", {
+  dat <- .several_imputed()
+  one <- dat$imputations[[1L]]
+  message_of <- function(expr) {
+    tryCatch({
+      force(expr)
+      "no error"
+    }, error = conditionMessage)
+  }
+  refused <- list(naive = naive, stc = stc,
+                  check_integration = check_integration,
+                  unnest_integration = unnest_integration,
+                  geom_km = geom_km,
+                  check_identification = check_identification,
+                  make_knots = make_knots)
+  for (nm in names(refused)) {
+    msg <- message_of(refused[[nm]](dat))
+    expect_match(msg, paste0("^", nm, "\\(\\) does not yet support data ",
+                             "with more than two treatments"), info = nm)
+    expect_identical(msg, message_of(refused[[nm]](one)), info = nm)
+  }
+  # compare_populations() takes one imputation of either shape, and refuses
+  # imputed data of either shape.
+  expect_no_error(compare_populations(one))
+  expect_error(compare_populations(dat),
+               "compare_populations() does not take multiply imputed data",
+               fixed = TRUE)
+  # One treatment in several studies: mlumr() refuses before any fit.
+  sent <- .mi_mock()
+  single <- .several_imputed(ipd_trt = c(S1 = "A"), agd_trt = c(S2 = "A"))
+  msg <- message_of(do.call(mlumr, c(list(single), .mi_args)))
+  expect_match(msg, "^mlumr\\(\\) does not yet support data")
+  expect_identical(msg, message_of(do.call(
+    mlumr, c(list(single$imputations[[1L]]), .mi_args)
+  )))
+  expect_length(sent$calls, 0L)
+})
+
+test_that("two imputations of second-shape data fit under Stan and mix", {
+  skip_on_cran()
+  skip_if_not_installed("rstan")
+  said <- character()
+  fit <- withCallingHandlers(
+    do.call(mlumr, c(list(.several_imputed()), .several_hier,
+                     list(engine = "rstan", chains = 2, iter = 600,
+                          warmup = 300, seed = 2026, refresh = 0,
+                          verbose = FALSE))),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(any(grepl("Zhou and Reiter", said, fixed = TRUE)))
+  expect_s3_class(fit, "mlumr_mi_fit")
+  expect_identical(vapply(fit$fits, function(f) {
+    as.numeric(f$sampling_args$seed)
+  }, numeric(1)), c(2026, 2026))
+  s <- .mi_summary(fit)
+  row <- s$parameters[s$parameters$variable == "beta[1,1]", ]
+  hand <- c(fit$fits[[1L]]$draws[["beta[1,1]"]],
+            fit$fits[[2L]]$draws[["beta[1,1]"]])
+  expect_equal(row$mean, mean(hand), tolerance = 1e-12)
+  expect_true(all(is.finite(c(s$parameters$between_var,
+                              s$parameters$between_share))))
+  expect_true(all(s$parameters$between_share >= 0 &
+                    s$parameters$between_share <= 1))
+  expect_identical(unique(s$intercepts$imputation), 1:2)
+  expect_identical(nrow(suppressWarnings(check_diagnostics(fit))), 2L)
+  expect_error(marginal_effects(fit), "marginal_effects() is not available yet",
+               fixed = TRUE)
+})

@@ -52,10 +52,14 @@
 #'
 #' @param x Any object; only an `mlumr_data` of the second shape is refused,
 #'   unless `.second_shape_families` lists `what` with the data's family and
-#'   the data have two or more treatments.
+#'   the data have two or more treatments. Multiply imputed data are refused
+#'   as one imputation is first, so that data of the second shape hear why.
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_shape <- function(x, what) {
+  if (inherits(x, "mlumr_mi_data")) {
+    .require_classic_shape(x$imputations[[1L]], what)
+  }
   .refuse_imputed(x, what)
   if (!inherits(x, "mlumr_data") || !.is_network_data(x)) {
     return(invisible(TRUE))
@@ -105,11 +109,12 @@
 
 #' Refuse a fit of the second shape in a function that does not take it yet
 #'
-#' @param x Any object; only an `mlumr_fit` whose data have the second shape
-#'   is refused.
+#' @param x Any object; only an `mlumr_fit` whose data have the second shape,
+#'   or an `mlumr_mi_fit` of such fits, is refused.
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_fit <- function(x, what) {
+  if (inherits(x, "mlumr_mi_fit")) x <- x$fits[[1L]]
   if (!inherits(x, "mlumr_fit") || !.is_network_data(x$data)) {
     return(invisible(TRUE))
   }

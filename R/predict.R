@@ -756,11 +756,11 @@ marginal_effects <- function(object,
                              at_time = NULL,
                              standardize_by = c("pooled", "residual")) {
 
+  .require_classic_fit(object, "marginal_effects")
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(marginal_effects, match.call(), parent.frame()))
   }
   .validate_mlumr_fit_object(object)
-  .require_classic_fit(object, "marginal_effects")
   effect <- .validate_effect_choice(effect)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)

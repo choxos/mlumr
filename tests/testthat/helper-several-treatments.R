@@ -124,3 +124,36 @@
   mlumr(data, ..., chains = 1, iter = 2, warmup = 1, seed = 2026,
         refresh = 0, verbose = FALSE)
 }
+
+# Multiply imputed data of the second shape, without random numbers. The
+# patient-level studies (named in `ipd_trt`, 40 patients each) have
+# completed data sets `ks`, whose covariates move with the imputation; the
+# aggregate studies are named in `agd_trt`, three studies per treatment in
+# all by default. One imputation is ordinary data.
+.several_imputed <- function(ks = 1:2, ipd_trt = c(S1 = "A", S3 = "B"),
+                             agd_trt = c(S2 = "A", S4 = "B", S5 = "C",
+                                         S6 = "C", S7 = "A", S8 = "B",
+                                         S9 = "C")) {
+  frame <- function(k, study) {
+    i <- seq_len(40)
+    off <- match(study, names(ipd_trt)) / 2
+    data.frame(trt = ipd_trt[[study]], study = study,
+               y = rep(c(0, 1, 1, 0, 1), length.out = 40),
+               x1 = round(sin(1.3 * i + off) + 0.1 * k, 3),
+               x2 = as.numeric(sin(1.3 * i + k + off) > 0))
+  }
+  ipd <- lapply(names(ipd_trt), function(s) {
+    set_ipd(imputations(lapply(ks, frame, study = s)), "trt", "y",
+            c("x1", "x2"), study = "study")
+  })
+  j <- seq_along(agd_trt)
+  agd <- set_agd(data.frame(trt = unname(agd_trt), study = names(agd_trt),
+                            n = 80, r = 30 + 2 * j, x1_mean = 0.1 * j - 0.2,
+                            x1_sd = 1, x2_mean = 0.4 + 0.05 * j),
+                 "trt", outcome_n = "n", outcome_r = "r", study = "study",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", NA))
+  add_integration(combine_data(ipd, agd), n_int = 64, verbose = FALSE,
+                  x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+                  x2 = distr(qbern, prob = x2_mean))
+}
