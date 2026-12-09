@@ -278,7 +278,8 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
                         c(ipd$.delay_time, pseudo$.delay_time),
                         c(ipd$.time, pseudo$.time),
                         c(ipd$.time[ipd$.status == 1],
-                          pseudo$.time[pseudo$.status == 1]))
+                          pseudo$.time[pseudo$.status == 1]),
+                        user_knots = !is.null(knots))
   # Support per column is not enough with one shared simplex: the two
   # studies must overlap on some column.
   .assert_shared_basis_identified(spec, list(
@@ -377,7 +378,8 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
       .validate_user_knots(knots[[label]], max(arm$.time), label), degree
     )
     .assert_basis_support(spec, max(arm$.time), label, arm$.delay_time,
-                          arm$.time, arm$.time[arm$.status == 1])
+                          arm$.time, arm$.time[arm$.status == 1],
+                          user_knots = TRUE)
     spec
   }
   list(index = one(ipd, "index"), comparator = one(pseudo, "comparator"))
@@ -479,6 +481,33 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 }
 
 
+#' What to change when basis columns have no support
+#'
+#' Knots placed automatically are fixed by asking for fewer; knots given by
+#' hand are fixed by moving the one that bounds an empty column, so each
+#' column is named with the knot interval it spans.
+#' @param spec A basis spec from [.build_mspline_basis()].
+#' @param dead The unsupported column indices.
+#' @param label Study label.
+#' @param user_knots Whether the knots were given by hand.
+#' @return The sentence to end the refusal with.
+#' @noRd
+.basis_support_remedy <- function(spec, dead, label, user_knots) {
+  if (!user_knots) return("Reduce `n_knots`.")
+  # Column j of a degree-d basis spans knots j to j + d + 1 of the full
+  # sequence, with each boundary repeated d + 1 times.
+  full <- c(rep(spec$boundary[1], spec$degree + 1L), sort(spec$internal),
+            rep(spec$boundary[2], spec$degree + 1L))
+  spans <- vapply(dead, function(j) {
+    sprintf("(%s, %s] for column %d", format(full[j], digits = 4),
+            format(full[j + spec$degree + 1L], digits = 4), j)
+  }, character(1))
+  paste0("Move or remove the knot that leaves the ", label, " study without ",
+         "data in a column's knot interval: ", paste(spans, collapse = ", "),
+         ".")
+}
+
+
 #' Stop if any basis column has no support over a study's observed period
 #'
 #' An unsupported column is the nonidentification condition: simplex mass can
@@ -490,10 +519,13 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 #' @param entry,exit The study's per-subject entry and exit times; omit both
 #'   for data with no delayed entry.
 #' @param event The study's event times, or `NULL`.
+#' @param user_knots Whether the knots were given by hand, so the refusal
+#'   names the knot interval to change rather than asking for fewer knots.
 #' @return `TRUE`, invisibly.
 #' @noRd
 .assert_basis_support <- function(spec, observed_max, label,
-                                  entry = NULL, exit = NULL, event = NULL) {
+                                  entry = NULL, exit = NULL, event = NULL,
+                                  user_knots = FALSE) {
   risk <- .risk_intervals(entry, exit, observed_max)
   at_risk_start <- risk[[1L]][["lo"]]
   live <- .live_basis_columns(spec, observed_max, entry, exit, event)
@@ -519,7 +551,7 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
          } else {
            ""
          },
-         "Reduce `n_knots`.", call. = FALSE)
+         .basis_support_remedy(spec, dead, label, user_knots), call. = FALSE)
   }
   if (at_risk_start > 0) {
     # Below the earliest entry the hazard is extrapolated under the spline

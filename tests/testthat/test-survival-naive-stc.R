@@ -318,7 +318,9 @@ test_that("stc() refuses the knots mlumr() refuses", {
   knots <- list(index = list(internal = c(4, 8, 16), boundary = c(0, 24)),
                 comparator = list(internal = c(4, 8, 16), boundary = c(0, 24)))
   refusal <- paste0("The index study's M-spline basis has 1 column\\(s\\) ",
-                    "with no support .*\\(columns 4\\)")
+                    "with no support .*\\(columns 4\\).* Move or remove the ",
+                    "knot that leaves the index study without data in a ",
+                    "column's knot interval: \\(16, 24\\] for column 4\\.$")
   expect_error(stc(dat, distribution = "pexp", knots = knots, n_boot = 0),
                refusal)
   local_mocked_bindings(
@@ -326,6 +328,16 @@ test_that("stc() refuses the knots mlumr() refuses", {
   )
   expect_error(mlumr(dat, distribution = "pexp", knots = knots, seed = 1,
                      verbose = FALSE), refusal)
+  # A knot given for a shared baseline is named the same way.
+  shared <- list(internal = c(4, 8, 16, 30), boundary = c(0, 40))
+  expect_error(mlumr(dat, distribution = "pexp", knots = shared,
+                     aux_by = "none", seed = 1, verbose = FALSE),
+               "knot interval: \\(30, 40\\] for column 5\\.$")
+  # Knots placed automatically are fixed by asking for fewer.
+  spec <- .build_mspline_basis(list(internal = c(4, 8, 16),
+                                    boundary = c(0, 24)), 0L)
+  expect_error(.assert_basis_support(spec, 12, "index"),
+               "\\(columns 4\\).*Reduce `n_knots`\\.$")
   knots$index <- list(internal = c(3, 6, 9), boundary = c(0, 12))
   expect_true(is.finite(stc(dat, distribution = "pexp", knots = knots,
                             n_boot = 0)$estimate))
