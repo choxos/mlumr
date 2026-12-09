@@ -458,8 +458,9 @@ test_that("a missing study label in imputed data is refused as in one", {
   expect_match(one, "column 'st' has no label in row(s) 1.", fixed = TRUE)
   for (imps in list(imputations(frame(1)),
                     imputations(frame(1), frame(2), frame(3)))) {
-    expect_error(set_ipd(imps, "trt", "y", c("x1", "x2"), study = "st"),
-                 one, fixed = TRUE)
+    msg <- tryCatch(set_ipd(imps, "trt", "y", c("x1", "x2"), study = "st"),
+                    error = conditionMessage)
+    expect_identical(msg, one)
   }
 })
 

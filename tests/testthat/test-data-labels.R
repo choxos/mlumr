@@ -137,3 +137,30 @@ test_that("prediction plots and KM curves group numeric labels as two arms", {
   expect_type(km$steps$treatment, "character")
   expect_setequal(unique(km$steps$treatment), c("0", "1"))
 })
+
+test_that("a fit of factor-labeled data prints and predicts the labels", {
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      result <- .capture_backend_result(
+        .program_variable_names(model_name, stan_data)
+      )
+      result$draws <- result$draws[c(1L, 1L, 1L), , drop = FALSE]
+      result$draws[] <- rep(seq_along(result$draws[1, ]) / 100, each = 3) +
+        c(0, 0.1, 0.3)
+      result$chain_ids <- rep(1L, 3)
+      result
+    },
+    .package = "mlumr"
+  )
+  dat <- combine_data(.label_ipd(factor("Active")), .label_agd(2))
+  dat <- add_integration(dat, n_int = 32, verbose = FALSE,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd))
+  fit <- suppressWarnings(mlumr(dat, engine = "rstan", chains = 1,
+                                iter = 40, warmup = 20, seed = 2026,
+                                refresh = 0, verbose = FALSE))
+  out <- capture.output(print(fit))
+  expect_true(any(grepl("Index (IPD): Active", out, fixed = TRUE)))
+  expect_true(any(grepl("Comparator (AgD): 2", out, fixed = TRUE)))
+  pr <- suppressMessages(predict(fit))
+  expect_identical(unique(pr$treatment), c("Active", "2"))
+})
