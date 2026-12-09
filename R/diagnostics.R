@@ -512,6 +512,10 @@ calculate_waic <- function(object,
 #' `var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)` and the weighted mean
 #' squared leave-one-out error `mse = sum(w * e^2) * n / (n - 1)`, with
 #' `e = mu_loo - y`, and the value `1 - mse / var_y`, truncated to \[-1, 1\].
+#' `loo_R2()` warns when the Pareto k of a patient's leave-one-out mean
+#' exceeds `min(1 - 1 / log10(S), 0.7)` for `S` draws, the threshold of the
+#' `loo` package. That k reflects the tails of the fitted means as well as
+#' those of the importance ratios, which [loo::psis()] checks on its own.
 #' `loo_R2()` refuses a fit whose index patients all have the same outcome,
 #' since the outcomes then have no variance to explain; `bayes_R2()` does not
 #' use the observed outcomes and is still defined there.
@@ -522,7 +526,9 @@ calculate_waic <- function(object,
 #' from this one by a term of order `1 / n`.
 #'
 #' Only the index patients enter: the aggregate rows have no patient-level
-#' outcomes, so both functions say so in a message. Survival fits are refused:
+#' outcomes, so both functions say so in a message, and only the index
+#' intercept, the index slopes and the patients' pointwise log likelihood
+#' (`log_lik_ipd`) are read. Survival fits are refused:
 #' compare the predicted survival curves with the observed Kaplan-Meier curves
 #' instead, `plot(predict(fit, type = "survival")) + geom_km(data)`.
 #'
@@ -596,17 +602,28 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
          "variance to explain. `bayes_R2()` does not use the observed ",
          "outcomes and is still defined.", call. = FALSE)
   }
-  if (length(.ordered_log_lik_columns(object$draws, "ipd")) != n) {
+  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
+  if (length(ll_cols) != n) {
     stop("`loo_R2()` needs the pointwise log likelihood of every index ",
          "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
   }
-  # The patients' columns of the per-observation log likelihood, through the
-  # same expanded view calculate_loo() scores.
-  log_lik <- .log_lik_units(object, "observation")$log_lik
-  log_lik <- log_lik[, seq_len(n), drop = FALSE]
+  # Only the patients' own columns; the aggregate terms are not part of it.
+  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
+  .validate_log_lik_matrix(log_lik)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   psis <- loo::psis(-log_lik, r_eff = r_eff)
-  mu_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)$value
+  e_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)
+  # psis() warns on the k of the ratios alone; the k of each mean also
+  # reflects the tails of the fitted means. The threshold is loo's own.
+  k_max <- min(1 - 1 / log10(nrow(log_lik)), 0.7)
+  high <- sum(e_loo$pareto_k > k_max, na.rm = TRUE)
+  if (high > 0L) {
+    msg <- paste0("The Pareto k of the leave-one-out mean is above %.2f for ",
+                  "%d of %d index patients, so their PSIS estimates, and ",
+                  "`loo_R2()`, are unreliable.")
+    warning(sprintf(msg, k_max, high, n), call. = FALSE)
+  }
+  mu_loo <- e_loo$value
 
   w <- .with_local_seed(seed, matrix(stats::rexp(nrow(fitted$mu) * n),
                                      nrow(fitted$mu), n))
@@ -652,13 +669,15 @@ rstantools::loo_R2
     stop("R squared needs the outcomes and covariates of at least two index ",
          "patients (`stan_data$y_ipd` and `stan_data$X_ipd`).", call. = FALSE)
   }
+  # The index arm's intercept and slopes only; the comparator's are not used.
+  prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
+  slopes <- paste0(prefix, seq_len(ncol(x)), "]")
   aux <- switch(family, normal = "sigma", negbinomial = "phi", NULL)
-  .require_draw_columns(object$draws, aux, "R squared")
+  draws <- object$draws
+  .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
   message("R squared uses the index patients only; the aggregate rows have no ",
           "patient-level outcomes and are not part of it.")
-  params <- .conditional_parameters(object, object$data$covariates)
-  slopes <- if (params$is_relaxed) params$beta_index else params$beta
-  eta <- params$mu_index + slopes %*% t(x)
+  eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
   mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
   if (family %in% c("poisson", "negbinomial")) {

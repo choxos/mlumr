@@ -53,6 +53,10 @@ posterior draws by a Bayesian bootstrap: for each draw, Dirichlet weights
 \code{var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)} and the weighted mean
 squared leave-one-out error \code{mse = sum(w * e^2) * n / (n - 1)}, with
 \code{e = mu_loo - y}, and the value \code{1 - mse / var_y}, truncated to [-1, 1].
+\code{loo_R2()} warns when the Pareto k of a patient's leave-one-out mean
+exceeds \code{min(1 - 1 / log10(S), 0.7)} for \code{S} draws, the threshold of the
+\code{loo} package. That k reflects the tails of the fitted means as well as
+those of the importance ratios, which \code{\link[loo:psis]{loo::psis()}} checks on its own.
 \code{loo_R2()} refuses a fit whose index patients all have the same outcome,
 since the outcomes then have no variance to explain; \code{bayes_R2()} does not
 use the observed outcomes and is still defined there.
@@ -63,7 +67,9 @@ the numerator, as \code{loo_R2()} in rstanarm does, give a value that differs
 from this one by a term of order \code{1 / n}.
 
 Only the index patients enter: the aggregate rows have no patient-level
-outcomes, so both functions say so in a message. Survival fits are refused:
+outcomes, so both functions say so in a message, and only the index
+intercept, the index slopes and the patients' pointwise log likelihood
+(\code{log_lik_ipd}) are read. Survival fits are refused:
 compare the predicted survival curves with the observed Kaplan-Meier curves
 instead, \code{plot(predict(fit, type = "survival")) + geom_km(data)}.
 }

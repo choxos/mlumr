@@ -264,6 +264,44 @@ test_that("loo_R2 is PSIS leave-one-out means with seeded Dirichlet weights", {
   }
 })
 
+test_that("loo_R2 warns when only the Pareto k of the means is high", {
+  skip_if_not_installed("loo")
+  fit <- rsq_mock_fit()
+  n_draws <- nrow(fit$draws)
+  withr::local_seed(2026)
+  # Light-tailed log likelihoods give well-behaved ratios, while a Cauchy
+  # intercept gives fitted means with tails too heavy for PSIS.
+  for (i in 1:30) {
+    fit$draws[[paste0("log_lik_ipd[", i, "]")]] <- stats::rnorm(n_draws, -1, 0.1)
+  }
+  fit$draws$mu_index <- stats::rcauchy(n_draws, 3, 0.5)
+  ll <- as.matrix(fit$draws[, paste0("log_lik_ipd[", 1:30, "]")])
+  r_eff <- loo::relative_eff(exp(sweep(ll, 2, apply(ll, 2, max))),
+                             chain_id = rep(1:2, each = n_draws / 2))
+  psis <- loo::psis(-ll, r_eff = r_eff)
+  k_max <- min(1 - 1 / log10(n_draws), 0.7)
+  expect_true(all(loo::pareto_k_values(psis) < k_max))
+  mu <- suppressMessages(mlumr:::.ipd_fitted_means(fit))$mu
+  k_mean <- loo::E_loo(mu, psis, log_ratios = -ll)$pareto_k
+  expect_true(all(k_mean > k_max))
+  expect_warning(suppressMessages(loo_R2(fit)),
+                 "Pareto k of the leave-one-out mean is above 0.57 for 30 of 30")
+})
+
+test_that("R squared needs only the index patients' columns", {
+  skip_if_not_installed("loo")
+  for (model in c("spfa", "relaxed")) {
+    fit <- rsq_mock_fit("binomial", model = model)
+    lean <- fit
+    unused <- "^(mu_comparator|beta_comparator\\[|log_lik_agd\\[)"
+    lean$draws <- lean$draws[, !grepl(unused, names(lean$draws))]
+    expect_identical(quiet_r2(bayes_R2(lean, summary = FALSE)),
+                     quiet_r2(bayes_R2(fit, summary = FALSE)), info = model)
+    expect_identical(quiet_r2(loo_R2(lean, summary = FALSE)),
+                     quiet_r2(loo_R2(fit, summary = FALSE)), info = model)
+  }
+})
+
 test_that("the seed fixes the weights and the global stream is untouched", {
   skip_if_not_installed("loo")
   fit <- rsq_mock_fit()
