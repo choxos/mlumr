@@ -131,7 +131,11 @@ new ones are compared with what the package fitted before.
     halved five times), within `1e-7 + 1e-6 * max(|g|, |d|)` plus twice the
     gap between the four and six step extrapolations plus the rounding of
     the log density over the smallest step (`64 * eps * |f| / h`), at every
-    point whose log density is at most 1e6 in size. The lognormal is allowed a further
+    point whose log density is at most 1e6 in size. A coordinate whose two
+    extrapolations disagree by more than the first term is retried from base
+    steps `1e-5` and `1e-6`, and the first step at which they agree is used
+    in place of the gap, so that it is judged sharply; the summary counts
+    the coordinates retried and those that settled. The lognormal is allowed a further
     `5e-5` of its largest component for the known error of Stan's
     `std_normal_lcdf()` derivative;
   * for the parametric distributions, the reference's log density, log

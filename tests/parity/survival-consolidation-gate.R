@@ -31,8 +31,11 @@
 #   passes when |g - d6| <= 1e-7 + 1e-6 * max(|g|, |d6|) + 2 * |d6 - d4|
 #   + 64 * eps * max(1, |f|) / h_j, f the log density; the last two terms
 #   keep the truncation and rounding error of the differences from being
-#   read as an error of the program, and the summary counts the coordinates
-#   where d6 and d4 differ by more than the first two terms. Points whose
+#   read as an error of the program. A coordinate where d6 and d4 differ by
+#   more than the first two terms is retried from base steps 1e-5 and 1e-6,
+#   and the first at which they agree is used instead, so that it is judged
+#   without the widening; the summary counts the coordinates that needed a
+#   retry and those that settled. Points whose
 #   log density exceeds `fd_bound` in size are left out and counted.
 #   Distributions in `gradient_slack` are allowed a further share of their
 #   largest component.
@@ -210,6 +213,7 @@ near <- function(a, b, atol = 1e-8, rtol = 1e-10, allow_nonfinite = FALSE) {
 state$records <- list()
 state$mutations <- list()
 state$unsettled <- 0L
+state$settled <- c()
 state$fd_share <- c()
 state$flexsurv_skipped <- 0L
 state$flexsurv_compared <- 0L
@@ -251,10 +255,14 @@ gradient_slack <- c(lognormal = 5e-5)
 # are left out and counted.
 fd_bound <- 1e6
 
+# The smaller base steps an unsettled coordinate is retried from, in order.
+retry_steps <- c(1e-5, 1e-6)
+
 # Richardson extrapolation of central differences of `f` in coordinate j,
-# from the first four of six halving steps and from all six.
-richardson <- function(f, u, j) {
-  h <- 1e-4 * max(1, abs(u[[j]]))
+# from the first four of six halving steps and from all six, starting from
+# the step `base * max(1, |u_j|)`.
+richardson <- function(f, u, j, base = 1e-4) {
+  h <- base * max(1, abs(u[[j]]))
   diffs <- vapply(0:5, function(m) {
     up <- replace(u, j, u[[j]] + h / 2^m)
     down <- replace(u, j, u[[j]] - h / 2^m)
@@ -275,7 +283,7 @@ against_differences <- function(case, u, g, allow) {
   # Rounding in the log density, divided by the smallest step and carried
   # through the extrapolation.
   h <- 1e-4 * pmax(1, abs(u))
-  rounding <- 64 * .Machine$double.eps * max(1, abs(f(u))) / h
+  f_u <- f(u)
   d4 <- fd[1L, ]
   d6 <- fd[2L, ]
   if (!all(is.finite(fd))) return(near(g, NA_real_))
@@ -286,7 +294,30 @@ against_differences <- function(case, u, g, allow) {
   }
   size <- pmax(abs(g), abs(d6))
   tol <- 1e-7 + 1e-6 * size
-  state$unsettled <- state$unsettled + sum(abs(d6 - d4) > tol)
+  # A coordinate whose two extrapolations disagree is retried from smaller
+  # base steps, and the first step at which they agree replaces the
+  # differences there, so the coordinate is judged sharply rather than with
+  # a tolerance widened by the disagreement. One that settles at no step
+  # keeps the widened tolerance and is counted.
+  unsettled <- which(abs(d6 - d4) > tol)
+  state$unsettled <- state$unsettled + length(unsettled)
+  for (j in unsettled) {
+    for (base in retry_steps) {
+      r <- richardson(f, u, j, base)
+      agree <- 1e-7 + 1e-6 * max(abs(g[[j]]), abs(r[[2L]]))
+      if (all(is.finite(r)) && abs(r[[2L]] - r[[1L]]) <= agree) {
+        d4[[j]] <- r[[1L]]
+        d6[[j]] <- r[[2L]]
+        h[[j]] <- base * max(1, abs(u[[j]]))
+        state$settled[case$distribution] <-
+          sum(state$settled[case$distribution], 1, na.rm = TRUE)
+        break
+      }
+    }
+  }
+  rounding <- 64 * .Machine$double.eps * max(1, abs(f_u)) / h
+  size <- pmax(abs(g), abs(d6))
+  tol <- 1e-7 + 1e-6 * size
   slack <- gradient_slack[case$distribution]
   if (!is.na(slack)) tol <- tol + slack * max(size)
   tol <- tol + rounding
@@ -938,8 +969,12 @@ summary_lines <- c(
           sum(parity$reason == "allowed nonfinite")),
   sprintf(paste("finite differences: %d points (%d with a log density above",
                 "%g left out), %d coordinates where the four and six step",
-                "extrapolations differ by more than the tolerance"),
-          sum(fd_rows), n_points - sum(fd_rows), fd_bound, state$unsettled),
+                "extrapolations differ by more than the tolerance, %d of",
+                "them settled at a smaller step (%s)"),
+          sum(fd_rows), n_points - sum(fd_rows), fd_bound, state$unsettled,
+          sum(state$settled),
+          paste(sprintf("%s %d", names(state$settled), state$settled),
+                collapse = ", ")),
   paste("finite differences, largest error as a share of the largest",
         "component:", paste(sprintf("%s %.2g", names(state$fd_share),
                                     state$fd_share), collapse = ", ")),
