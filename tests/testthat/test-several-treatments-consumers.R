@@ -23,8 +23,7 @@
   loo_R2.mlumr_mi_fit = function(fit) loo_R2(fit),
   prior_sensitivity = function(fit) prior_sensitivity(fit),
   integration_sensitivity = function(fit) integration_sensitivity(fit),
-  plot_prior_posterior = function(fit) plot_prior_posterior(fit),
-  check_identification = function(fit) check_identification(fit)
+  plot_prior_posterior = function(fit) plot_prior_posterior(fit)
 )
 
 # The ones that take such a fit in this version.
@@ -36,7 +35,8 @@
   prior_summary = function(fit) prior_summary(fit),
   prior_summary.mlumr_fit = function(fit) prior_summary(fit),
   prior_summary.mlumr_mi_fit = function(fit) prior_summary(fit),
-  check_diagnostics = function(fit) check_diagnostics(fit)
+  check_diagnostics = function(fit) check_diagnostics(fit),
+  check_identification = function(fit) check_identification(fit)
 )
 
 # A fit object of the second shape: its data are what the refusals read.
@@ -120,7 +120,7 @@ test_that("the consumers not converted yet refuse a second-shape fit by name", {
   }
 })
 
-test_that("print, summary, prior_summary and check_diagnostics take a second-shape fit", {
+test_that("print, summary, prior_summary and the checks take a second-shape fit", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -141,7 +141,10 @@ test_that("print, summary, prior_summary and check_diagnostics take a second-sha
     expect_true(any(grepl("B vs A", printed)))
     expect_true(any(grepl("between-study SD", printed)))
     expect_false(any(grepl("Index|Comparator", printed)))
+    expect_true(any(grepl("check_identification()", printed, fixed = TRUE)))
     summ <- utils::capture.output(summary(fit))
+    expect_true(any(grepl("check_identification() names the studies", summ,
+                          fixed = TRUE)))
     expect_true(any(grepl("x2: k1, k2", summ, fixed = TRUE)))
     expect_true(any(grepl("x1: k2", summ, fixed = TRUE)))
     expect_true(any(grepl("Identification:", summ, fixed = TRUE)))

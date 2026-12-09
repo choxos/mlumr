@@ -87,17 +87,20 @@
 #' **Refused.** [calculate_dic()], [calculate_loo()], [calculate_waic()] and
 #' [compare_models()] (the information criteria are not defined for mixed
 #' draws), [bayes_R2()], [loo_R2()], [prior_sensitivity()],
-#' [integration_sensitivity()], [plot_prior_posterior()] and
-#' [check_identification()] refuse a multiply imputed fit; call them on
-#' `fit$fits[[k]]` to see one imputation. [check_integration()],
-#' [unnest_integration()], [compare_populations()] and [geom_km()] refuse
-#' multiply imputed data; call them on `data$imputations[[k]]`.
+#' [integration_sensitivity()], [plot_prior_posterior()] and, for
+#' two-treatment data, [check_identification()] refuse a multiply imputed
+#' fit; call them on `fit$fits[[k]]` to see one imputation.
+#' [check_integration()], [unnest_integration()], [compare_populations()],
+#' [geom_km()] and [check_identification()] refuse multiply imputed data;
+#' call them on `data$imputations[[k]]`.
 #'
 #' **More than two treatments or studies.** A fit to imputed data of this
 #' shape takes what one fit of the shape takes: `print()`, `summary()`,
-#' [prior_summary()] and [check_diagnostics()]. Every function that refuses
-#' one such fit, or such data, refuses the imputed fit or data in the same
-#' words, before anything is computed; so do [naive()] and [stc()].
+#' [prior_summary()], [check_diagnostics()] and [check_identification()],
+#' which mixes the draws of every imputation for the interactions of a
+#' relaxed fit. Every function that refuses one such fit, or such data,
+#' refuses the imputed fit or data in the same words, before anything is
+#' computed; so do [naive()] and [stc()].
 #'
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are

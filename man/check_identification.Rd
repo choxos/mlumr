@@ -4,15 +4,36 @@
 \alias{check_identification}
 \title{Can the aggregate data identify the comparator coefficients?}
 \usage{
-check_identification(x, verbose = TRUE, link = NULL)
+check_identification(
+  x,
+  verbose = TRUE,
+  link = NULL,
+  model = NULL,
+  intercepts = NULL,
+  slope_class = NULL,
+  relax = NULL,
+  reference = NULL
+)
 }
 \arguments{
-\item{x}{An \code{mlumr_data} object or a fitted relaxed \code{mlumr_fit}.}
+\item{x}{An \code{mlumr_data} object or a fitted relaxed \code{mlumr_fit}; for data
+with more than two treatments or studies, a fit of either model, or a
+fit to multiply imputed data.}
 
 \item{verbose}{Print a readable report (default \code{TRUE}).}
 
 \item{link}{Planned link for an unfitted data object. Defaults to the
 family default. A fitted object always uses its stored link.}
+
+\item{model, intercepts, slope_class, relax}{For data with more than two
+treatments or studies: the layout to check, as in \code{\link[=mlumr]{mlumr()}}. \code{model} is
+required there, as in \code{\link[=mlumr]{mlumr()}}. A fit uses its own layout, and
+two-treatment data and fits take none of them.}
+
+\item{reference}{For a relaxed fit to data with more than two treatments
+or studies: the treatment whose slope is the prognostic slope. \code{NULL}
+(the default) takes the first treatment, the one the treatment
+differences of hierarchical intercepts are measured from.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -21,6 +42,33 @@ the rows the means need),
 \code{cond_inv}, \code{eff_dim}, \code{spread}, \code{singular_values}, \code{means} (the scaled,
 centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
 \code{"descriptive"}) and \code{flagged}.
+
+For data with more than two treatments or studies, invisibly, a list
+with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
+\describe{
+\item{\code{parameters}}{One row per slope parameter: \code{parameter}, \code{group}
+and \code{label} (its slope group; \code{NA} for a slope every group shares),
+\code{covariate}, \code{shared}, \code{n_ipd} and \code{n_agd} (patients and aggregate
+rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
+(\code{"patient-level"}, \code{"aggregate rows"} or \code{"none"}), \code{n_studies} and
+\code{studies} (the studies that inform it), \code{between_study_only},
+\code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
+or \code{NA}).}
+\item{\code{sources}}{One row per slope parameter and study of the groups
+that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
+\code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
+\code{"between-study"} or \code{"borrows"}).}
+\item{\code{geometry}}{One row per slope group whose own slopes rest on
+aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
+\code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
+\code{spread}, \code{diagnostic_scope}, \code{flagged}, \code{verdict} and \code{parameters}.}
+}
+A relaxed fit adds \code{reference} and \code{interactions}, one row per
+prognostic slope and interaction: \code{covariate}, \code{term} (\code{"prognostic"} or
+\code{"interaction"}), \code{contrast} (the group, or \code{"<group> minus <reference group>"}), \code{treatments} (of the group), \code{mean}, \code{sd}, \code{q2.5}
+and \code{q97.5} (with \code{between_var} and \code{between_share} for imputed data),
+\code{identified}, \code{basis}, \code{single_study}, \code{geometry} and \code{studies}. A fit to
+imputed data adds \code{imputations_differing}.
 }
 \description{
 In the relaxed model the comparator coefficients \code{beta_comparator} are
@@ -54,6 +102,52 @@ so confirm any verdict with the coefficient posterior and
 \code{\link[=prior_sensitivity]{prior_sensitivity()}}. The subgroup-identification vignette works through
 the cases.
 }
+\section{Several treatments or studies}{
+
+For data with more than two treatments or studies, and fits to them, the
+check reports, for every slope parameter of the layout \code{\link[=mlumr]{mlumr()}} builds
+from \code{model}, \code{intercepts}, \code{slope_class} and \code{relax}, which studies inform
+it and which only borrow it. A study informs a slope within the study when
+its rows (its patients, or its aggregate rows' declared means) vary in
+that covariate around their own mean. Under \code{intercepts = "treatment"} the
+studies of a treatment share one intercept, so a study with one aggregate
+row informs the slope between studies, through its difference from the
+treatment's other studies; that assumes those studies differ in nothing
+else. Otherwise a study borrows the slope: its intercept absorbs its rows.
+Hierarchical intercepts are judged as one fixed intercept per study, so
+the information their prior shares between studies is not credited. A
+parameter is identified when the rows that inform it are not explained by
+the intercepts and the other slopes, the rule by which \code{\link[=mlumr]{mlumr()}} refuses a
+layout; the check reports such a layout instead of stopping.
+
+A slope of one group of a relaxed model (not shared by every group) that
+rests on a single study, or on aggregate rows alone, is marked with a
+caution. Shared slopes resting on one patient-level study are the design
+of the shared prognostic factor assumption and are not marked.
+
+Where aggregate rows alone inform a group's own slopes, the two-treatment
+geometry is computed on them: the rows' declared means centered within
+their intercept and divided by the IPD covariate SDs, leaving out
+intercepts with one row. With one aggregate intercept this is the
+two-treatment design, and the row count, distinct rows less one per
+intercept against the number of slopes, is the \code{K + 1} rule. The flags
+apply to the normal identity link only, as above.
+
+For a relaxed fit the slopes are also given as a prognostic slope plus
+interactions: the prognostic slope of a covariate is the slope of the
+reference treatment's group, and the interaction of another group is its
+slope minus the reference slope, computed per draw. This is the opposite
+sign of the two-treatment \code{delta_beta} (index minus comparator). Groups
+that share the reference's slope of a covariate (a shared covariate, or a
+treatment in the reference's \code{slope_class}) have no interaction for it.
+Each row carries the weaker of its two slopes' sources: aggregate rows if
+either rests on them, a single study if either does, and the worse
+geometry verdict. For a fit to multiply imputed data the interactions are
+summarized from the mixed draws of every imputation, and the sources come
+from the first imputation, with a note naming any imputation whose sources
+differ.
+}
+
 \examples{
 \dontrun{
 dat <- add_integration(combine_data(ipd, agd), n_int = 64, ...)

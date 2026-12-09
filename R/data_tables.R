@@ -45,7 +45,8 @@
 #' studies is not a comparison.
 #' @noRd
 .second_shape_families <- list(
-  mlumr = c("binomial", "normal", "poisson", "negbinomial")
+  mlumr = c("binomial", "normal", "poisson", "negbinomial"),
+  check_identification = c("binomial", "normal", "poisson", "negbinomial")
 )
 
 #' Refuse the second shape in a function that does not take it yet
@@ -121,7 +122,8 @@
   stop(sprintf(paste0(
     "%s() is not available yet for fits to data with more than two ",
     "treatments or studies; it follows in a later version. print(), ",
-    "summary(), prior_summary() and check_diagnostics() take this fit."
+    "summary(), prior_summary(), check_diagnostics() and ",
+    "check_identification() take this fit."
   ), what), call. = FALSE)
 }
 

@@ -176,17 +176,20 @@ See the sections on multiple imputation in \code{\link[=naive]{naive()}} and \co
 \strong{Refused.} \code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
 \code{\link[=compare_models]{compare_models()}} (the information criteria are not defined for mixed
 draws), \code{\link[=bayes_R2]{bayes_R2()}}, \code{\link[=loo_R2]{loo_R2()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}},
-\code{\link[=integration_sensitivity]{integration_sensitivity()}}, \code{\link[=plot_prior_posterior]{plot_prior_posterior()}} and
-\code{\link[=check_identification]{check_identification()}} refuse a multiply imputed fit; call them on
-\code{fit$fits[[k]]} to see one imputation. \code{\link[=check_integration]{check_integration()}},
-\code{\link[=unnest_integration]{unnest_integration()}}, \code{\link[=compare_populations]{compare_populations()}} and \code{\link[=geom_km]{geom_km()}} refuse
-multiply imputed data; call them on \code{data$imputations[[k]]}.
+\code{\link[=integration_sensitivity]{integration_sensitivity()}}, \code{\link[=plot_prior_posterior]{plot_prior_posterior()}} and, for
+two-treatment data, \code{\link[=check_identification]{check_identification()}} refuse a multiply imputed
+fit; call them on \code{fit$fits[[k]]} to see one imputation.
+\code{\link[=check_integration]{check_integration()}}, \code{\link[=unnest_integration]{unnest_integration()}}, \code{\link[=compare_populations]{compare_populations()}},
+\code{\link[=geom_km]{geom_km()}} and \code{\link[=check_identification]{check_identification()}} refuse multiply imputed data;
+call them on \code{data$imputations[[k]]}.
 
 \strong{More than two treatments or studies.} A fit to imputed data of this
 shape takes what one fit of the shape takes: \code{print()}, \code{summary()},
-\code{\link[=prior_summary]{prior_summary()}} and \code{\link[=check_diagnostics]{check_diagnostics()}}. Every function that refuses
-one such fit, or such data, refuses the imputed fit or data in the same
-words, before anything is computed; so do \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}.
+\code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}} and \code{\link[=check_identification]{check_identification()}},
+which mixes the draws of every imputation for the interactions of a
+relaxed fit. Every function that refuses one such fit, or such data,
+refuses the imputed fit or data in the same words, before anything is
+computed; so do \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}.
 }
 \examples{
 \dontrun{

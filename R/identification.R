@@ -30,10 +30,64 @@
 #' [prior_sensitivity()]. The subgroup-identification vignette works through
 #' the cases.
 #'
-#' @param x An `mlumr_data` object or a fitted relaxed `mlumr_fit`.
+#' @section Several treatments or studies:
+#' For data with more than two treatments or studies, and fits to them, the
+#' check reports, for every slope parameter of the layout [mlumr()] builds
+#' from `model`, `intercepts`, `slope_class` and `relax`, which studies inform
+#' it and which only borrow it. A study informs a slope within the study when
+#' its rows (its patients, or its aggregate rows' declared means) vary in
+#' that covariate around their own mean. Under `intercepts = "treatment"` the
+#' studies of a treatment share one intercept, so a study with one aggregate
+#' row informs the slope between studies, through its difference from the
+#' treatment's other studies; that assumes those studies differ in nothing
+#' else. Otherwise a study borrows the slope: its intercept absorbs its rows.
+#' Hierarchical intercepts are judged as one fixed intercept per study, so
+#' the information their prior shares between studies is not credited. A
+#' parameter is identified when the rows that inform it are not explained by
+#' the intercepts and the other slopes, the rule by which [mlumr()] refuses a
+#' layout; the check reports such a layout instead of stopping.
+#'
+#' A slope of one group of a relaxed model (not shared by every group) that
+#' rests on a single study, or on aggregate rows alone, is marked with a
+#' caution. Shared slopes resting on one patient-level study are the design
+#' of the shared prognostic factor assumption and are not marked.
+#'
+#' Where aggregate rows alone inform a group's own slopes, the two-treatment
+#' geometry is computed on them: the rows' declared means centered within
+#' their intercept and divided by the IPD covariate SDs, leaving out
+#' intercepts with one row. With one aggregate intercept this is the
+#' two-treatment design, and the row count, distinct rows less one per
+#' intercept against the number of slopes, is the `K + 1` rule. The flags
+#' apply to the normal identity link only, as above.
+#'
+#' For a relaxed fit the slopes are also given as a prognostic slope plus
+#' interactions: the prognostic slope of a covariate is the slope of the
+#' reference treatment's group, and the interaction of another group is its
+#' slope minus the reference slope, computed per draw. This is the opposite
+#' sign of the two-treatment `delta_beta` (index minus comparator). Groups
+#' that share the reference's slope of a covariate (a shared covariate, or a
+#' treatment in the reference's `slope_class`) have no interaction for it.
+#' Each row carries the weaker of its two slopes' sources: aggregate rows if
+#' either rests on them, a single study if either does, and the worse
+#' geometry verdict. For a fit to multiply imputed data the interactions are
+#' summarized from the mixed draws of every imputation, and the sources come
+#' from the first imputation, with a note naming any imputation whose sources
+#' differ.
+#'
+#' @param x An `mlumr_data` object or a fitted relaxed `mlumr_fit`; for data
+#'   with more than two treatments or studies, a fit of either model, or a
+#'   fit to multiply imputed data.
 #' @param verbose Print a readable report (default `TRUE`).
 #' @param link Planned link for an unfitted data object. Defaults to the
 #'   family default. A fitted object always uses its stored link.
+#' @param model,intercepts,slope_class,relax For data with more than two
+#'   treatments or studies: the layout to check, as in [mlumr()]. `model` is
+#'   required there, as in [mlumr()]. A fit uses its own layout, and
+#'   two-treatment data and fits take none of them.
+#' @param reference For a relaxed fit to data with more than two treatments
+#'   or studies: the treatment whose slope is the prognostic slope. `NULL`
+#'   (the default) takes the first treatment, the one the treatment
+#'   differences of hierarchical intercepts are measured from.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
 #'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
@@ -42,6 +96,34 @@
 #'   centered subgroup mean matrix), `diagnostic_scope` (`"identity"` or
 #'   `"descriptive"`) and `flagged`.
 #'
+#'   For data with more than two treatments or studies, invisibly, a list
+#'   with `shape` (`"network"`), `model`, `intercepts` and:
+#'   \describe{
+#'     \item{`parameters`}{One row per slope parameter: `parameter`, `group`
+#'       and `label` (its slope group; `NA` for a slope every group shares),
+#'       `covariate`, `shared`, `n_ipd` and `n_agd` (patients and aggregate
+#'       rows of the groups that use it), `identified` and `reason`; `basis`
+#'       (`"patient-level"`, `"aggregate rows"` or `"none"`), `n_studies` and
+#'       `studies` (the studies that inform it), `between_study_only`,
+#'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
+#'       or `NA`).}
+#'     \item{`sources`}{One row per slope parameter and study of the groups
+#'       that use it: `parameter`, `covariate`, `label`, `study`,
+#'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
+#'       `"between-study"` or `"borrows"`).}
+#'     \item{`geometry`}{One row per slope group whose own slopes rest on
+#'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
+#'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
+#'       `spread`, `diagnostic_scope`, `flagged`, `verdict` and `parameters`.}
+#'   }
+#'   A relaxed fit adds `reference` and `interactions`, one row per
+#'   prognostic slope and interaction: `covariate`, `term` (`"prognostic"` or
+#'   `"interaction"`), `contrast` (the group, or `"<group> minus
+#'   <reference group>"`), `treatments` (of the group), `mean`, `sd`, `q2.5`
+#'   and `q97.5` (with `between_var` and `between_share` for imputed data),
+#'   `identified`, `basis`, `single_study`, `geometry` and `studies`. A fit to
+#'   imputed data adds `imputations_differing`.
+#'
 #' @seealso [mlumr()] for `model = "relaxed"`; [prior_sensitivity()].
 #' @export
 #' @examples
@@ -49,8 +131,20 @@
 #' dat <- add_integration(combine_data(ipd, agd), n_int = 64, ...)
 #' check_identification(dat)
 #' }
-check_identification <- function(x, verbose = TRUE, link = NULL) {
+check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
+                                 intercepts = NULL, slope_class = NULL,
+                                 relax = NULL, reference = NULL) {
+  layout_args <- list(model = model, intercepts = intercepts,
+                      slope_class = slope_class, relax = relax)
+  if (.is_network_fit(x)) {
+    return(.slope_sources_fit(x, verbose, c(list(link = link), layout_args),
+                              reference))
+  }
   .require_classic_shape(x, "check_identification")
+  if (inherits(x, "mlumr_data") && .is_network_data(x)) {
+    return(.slope_sources_data(x, verbose, link, layout_args, reference))
+  }
+  .refuse_network_args(c(layout_args, list(reference = reference)))
   .require_classic_fit(x, "check_identification")
   is_fit <- inherits(x, "mlumr_fit")
   if (is_fit && !is.null(link)) {
@@ -404,36 +498,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
 #'       group has slopes.}
 #'   }
 #' @noRd
-.identification_table <- function(data, layout) {
+.identification_table <- function(data, layout,
+                                  design = .identification_design(data,
+                                                                  layout)) {
   covs <- data$covariates
-  n_ipd <- length(layout$mu_ipd)
-  ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
-  agd_x <- if (length(layout$mu_agd)) {
-    as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
-  }
-  x <- rbind(ipd_x, agd_x)
-  storage.mode(x) <- "double"
-  colnames(x) <- covs
-  is_ipd <- seq_len(nrow(x)) <= n_ipd
-  mu <- c(layout$mu_ipd, layout$mu_agd)
-  for (a in unique(mu)) {
-    in_a <- mu == a
-    x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
-                       colMeans(x[in_a, , drop = FALSE]))
-  }
-  scale_sd <- apply(rbind(ipd_x, agd_x), 2L, stats::sd)
-  scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
-  x <- sweep(x, 2L, scale_sd, "/")
-
-  group <- layout$slope_of_mu[mu]
+  z <- design$z
+  tol <- design$tol
+  is_ipd <- design$is_ipd
+  mu <- design$mu
+  group <- design$group
   map <- layout$slope_map
   n_par <- layout$n_slope_par
-  z <- matrix(0, nrow(x), n_par)
-  for (j in seq_along(covs)) {
-    z[cbind(seq_len(nrow(x)), map[group, j])] <- x[, j]
-  }
-  d <- svd(z, nu = 0L, nv = 0L)$d
-  tol <- max(dim(z)) * .Machine$double.eps * max(c(d, 0))
   rank_of <- function(m) {
     if (!length(m)) return(0L)
     sum(svd(m, nu = 0L, nv = 0L)$d > tol)
@@ -468,6 +543,56 @@ check_identification <- function(x, verbose = TRUE, link = NULL) {
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
   out
+}
+
+#' The design the identification of a layout is judged on
+#'
+#' Every row is a covariate profile: a patient's values, or an aggregate
+#' row's declared means, patients first. Profiles are centered within a set
+#' of rows (each intercept, or each arm), then scaled by each covariate's SD
+#' over all rows, and spread into one column per slope parameter.
+#' @return A list: `z` (centered within each intercept) and `z_arm`
+#'   (centered within each arm), matrices of one row per profile and one
+#'   column per slope parameter; `tol`, the numerical tolerance taken from
+#'   the largest singular value of `z`; and per row `mu` (intercept), `arm`,
+#'   `group` (slope group) and `is_ipd`.
+#' @noRd
+.identification_design <- function(data, layout) {
+  covs <- data$covariates
+  n_ipd <- length(layout$mu_ipd)
+  ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
+  agd_x <- if (length(layout$mu_agd)) {
+    as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
+  }
+  x <- rbind(ipd_x, agd_x)
+  storage.mode(x) <- "double"
+  colnames(x) <- covs
+  mu <- c(layout$mu_ipd, layout$mu_agd)
+  arm <- c(layout$arm_ipd, layout$arm_agd)
+  group <- layout$slope_of_mu[mu]
+  scale_sd <- apply(rbind(ipd_x, agd_x), 2L, stats::sd)
+  scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
+  map <- layout$slope_map
+  spread <- function(by) {
+    xc <- x
+    for (a in unique(by)) {
+      in_a <- by == a
+      xc[in_a, ] <- sweep(xc[in_a, , drop = FALSE], 2L,
+                          colMeans(xc[in_a, , drop = FALSE]))
+    }
+    xc <- sweep(xc, 2L, scale_sd, "/")
+    z <- matrix(0, nrow(xc), layout$n_slope_par)
+    for (j in seq_along(covs)) {
+      z[cbind(seq_len(nrow(xc)), map[group, j])] <- xc[, j]
+    }
+    z
+  }
+  z <- spread(mu)
+  d <- svd(z, nu = 0L, nv = 0L)$d
+  list(z = z, z_arm = spread(arm),
+       tol = max(dim(z)) * .Machine$double.eps * max(c(d, 0)),
+       mu = mu, arm = arm, group = group,
+       is_ipd = seq_len(nrow(x)) <= n_ipd)
 }
 
 #' Why a slope parameter is not identified

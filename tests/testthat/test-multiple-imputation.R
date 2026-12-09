@@ -1047,7 +1047,6 @@ test_that("imputed second-shape data are refused in the words of one imputation"
                   check_integration = check_integration,
                   unnest_integration = unnest_integration,
                   geom_km = geom_km,
-                  check_identification = check_identification,
                   make_knots = make_knots)
   for (nm in names(refused)) {
     msg <- message_of(refused[[nm]](dat))
@@ -1060,6 +1059,11 @@ test_that("imputed second-shape data are refused in the words of one imputation"
   expect_no_error(compare_populations(one))
   expect_error(compare_populations(dat),
                "compare_populations() does not take multiply imputed data",
+               fixed = TRUE)
+  # So does check_identification().
+  expect_no_error(check_identification(one, model = "spfa", verbose = FALSE))
+  expect_error(check_identification(dat, model = "spfa"),
+               "check_identification() does not take multiply imputed data",
                fixed = TRUE)
   # One treatment in several studies: mlumr() refuses before any fit.
   sent <- .mi_mock()

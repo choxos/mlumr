@@ -362,8 +362,11 @@ test_that("unnest_integration() refuses the second shape", {
                         "unnest_integration")
 })
 
-test_that("check_identification() refuses the second shape", {
-  .expect_shape_refusal(check_identification(.tables_three_treatments()),
+test_that("check_identification() takes the second shape but not survival", {
+  # Past the shape check, the data still need the slope rule.
+  expect_error(check_identification(.tables_three_treatments()),
+               "^Data with more than two treatments or more than two sources need `model`")
+  .expect_shape_refusal(check_identification(.tables_survival_network()),
                         "check_identification")
 })
 
