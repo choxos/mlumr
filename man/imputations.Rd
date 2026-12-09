@@ -159,7 +159,12 @@ different scale in each fit. They are then reported per imputation only,
 and mixed only when every fit has the same center (as with
 \code{center = FALSE}). The coefficients, the residual SD, the dispersion, the
 survival shapes and the marginal effects mean the same in every fit and
-are mixed. Sampler diagnostics, Rhat and effective sample sizes are
+are mixed. For data with more than two treatments or studies, the
+intercepts \code{mu}, their mean \code{mu_0} under hierarchical intercepts and the
+treatment differences \code{d_trt} of a relaxed fit move with the center too,
+so they are reported per imputation unless every fit has the same
+center; the slopes, the between-study SD \code{tau} and the \code{d_trt} of an SPFA
+fit are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 reported per imputation (\code{\link[=check_diagnostics]{check_diagnostics()}}): they describe each
 chain, not the mixture.
 
@@ -176,6 +181,12 @@ draws), \code{\link[=bayes_R2]{bayes_R2()}}, \code{\link[=loo_R2]{loo_R2()}}, \c
 \code{fit$fits[[k]]} to see one imputation. \code{\link[=check_integration]{check_integration()}},
 \code{\link[=unnest_integration]{unnest_integration()}}, \code{\link[=compare_populations]{compare_populations()}} and \code{\link[=geom_km]{geom_km()}} refuse
 multiply imputed data; call them on \code{data$imputations[[k]]}.
+
+\strong{More than two treatments or studies.} A fit to imputed data of this
+shape takes what one fit of the shape takes: \code{print()}, \code{summary()},
+\code{\link[=prior_summary]{prior_summary()}} and \code{\link[=check_diagnostics]{check_diagnostics()}}. Every function that refuses
+one such fit, or such data, refuses the imputed fit or data in the same
+words, before anything is computed; so do \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}.
 }
 \examples{
 \dontrun{

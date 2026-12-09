@@ -35,28 +35,94 @@
 #' Does an mlumr_data object have the second shape?
 #' @noRd
 .is_network_data <- function(x) {
-  !is.null(x[["arms"]])
+  # A fit built by hand can carry data that are not a list.
+  is.list(x) && !is.null(x[["arms"]])
 }
+
+#' Functions that take the second shape, and the families they take it for
+#'
+#' They take it only with two or more treatments: one treatment in several
+#' studies is not a comparison.
+#' @noRd
+.second_shape_families <- list(
+  mlumr = c("binomial", "normal", "poisson", "negbinomial")
+)
 
 #' Refuse the second shape in a function that does not take it yet
 #'
-#' @param x Any object; only an `mlumr_data` of the second shape is refused.
+#' @param x Any object; only an `mlumr_data` of the second shape is refused,
+#'   unless `.second_shape_families` lists `what` with the data's family and
+#'   the data have two or more treatments. Multiply imputed data are refused
+#'   as one imputation is first, so that data of the second shape hear why.
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_shape <- function(x, what) {
+  if (inherits(x, "mlumr_mi_data")) {
+    .require_classic_shape(x$imputations[[1L]], what)
+  }
   .refuse_imputed(x, what)
   if (!inherits(x, "mlumr_data") || !.is_network_data(x)) {
+    return(invisible(TRUE))
+  }
+  if ((x$family %||% "binomial") %in% .second_shape_families[[what]] &&
+        nrow(x$treatments) >= 2L) {
     return(invisible(TRUE))
   }
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
-    "functions accept such data; fitting them follows in a later version. ",
+    "functions accept such data, and mlumr() fits those with two or more ",
+    "treatments in the binomial, normal, poisson and negbinomial families. ",
     "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),
                nrow(x$studies), nrow(x$arms)), call. = FALSE)
+}
+
+#' Say that a two-treatment fit gives the studies of a source one intercept
+#'
+#' Two-treatment data take one intercept per treatment, so the studies inside
+#' a source share it. Supplied as separate sources, the same studies take the
+#' study intercepts of the second shape instead. Called once per fit.
+#' @param data Two-treatment `mlumr_data`.
+#' @param verbose Passed to `mlumr_message()`.
+#' @noRd
+.note_pooled_studies <- function(data, verbose = TRUE) {
+  for (part in c("ipd", "agd")) {
+    studies <- unique(as.character(data[[part]]$data$.study))
+    if (length(studies) < 2L) next
+    treatment <- unique(as.character(data[[part]]$data$.trt))
+    msg <- paste0(
+      "The %s source holds %d studies of %s (%s); a two-treatment fit gives ",
+      "them one intercept. Supply each study as its own source in ",
+      "combine_data() for one intercept per study."
+    )
+    kind <- if (part == "ipd") "patient-level" else "aggregate"
+    mlumr_message(sprintf(msg, kind, length(studies),
+                          paste(treatment, collapse = ", "),
+                          paste(studies, collapse = ", ")),
+                  verbose = verbose)
+  }
+  invisible(TRUE)
+}
+
+#' Refuse a fit of the second shape in a function that does not take it yet
+#'
+#' @param x Any object; only an `mlumr_fit` whose data have the second shape,
+#'   or an `mlumr_mi_fit` of such fits, is refused.
+#' @param what Name of the calling function, for the message.
+#' @noRd
+.require_classic_fit <- function(x, what) {
+  if (inherits(x, "mlumr_mi_fit")) x <- x$fits[[1L]]
+  if (!inherits(x, "mlumr_fit") || !.is_network_data(x$data)) {
+    return(invisible(TRUE))
+  }
+  stop(sprintf(paste0(
+    "%s() is not available yet for fits to data with more than two ",
+    "treatments or studies; it follows in a later version. print(), ",
+    "summary(), prior_summary() and check_diagnostics() take this fit."
+  ), what), call. = FALSE)
 }
 
 #' Number of sources behind a studies table
@@ -392,9 +458,10 @@
         row.names = FALSE)
   cat("\n")
   .print_covariates_and_integration(x)
-  cat("\nmlumr(), naive() and stc() fit one patient-level source with one",
-      "treatment and one aggregate\nsource with another; fitting data of",
-      "this shape follows in a later version.\n")
+  cat("\nmlumr() fits data of this shape for the binomial, normal, poisson",
+      "and negbinomial families\n(see `intercepts` in ?mlumr); naive() and",
+      "stc() fit one patient-level source with one\ntreatment and one",
+      "aggregate source with another.\n")
   invisible(x)
 }
 

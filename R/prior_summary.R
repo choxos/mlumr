@@ -56,17 +56,45 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   cat("Priors for ML-UMR Fit\n")
   cat("=====================\n\n")
 
-  # Intercepts
-  cat("Intercepts (mu_index, mu_comparator):\n")
+  # Intercepts; a fit of the second shape names them by its intercept mode.
+  network <- .is_network_data(object$data)
+  intercepts <- if (network) object$layout$intercepts
+  cat(switch(intercepts %||% "classic",
+    classic = "Intercepts (mu_index, mu_comparator):\n",
+    study = "Intercepts (mu, one per study):\n",
+    treatment = "Intercepts (mu, one per treatment):\n",
+    hierarchical = "Mean intercept of the first treatment (mu_0):\n"
+  ))
   cat("  ", .format_prior(priors$intercept, digits = digits), "\n", sep = "")
   .print_default_tag(priors$intercept)
   .print_outcome_scaled(priors$intercept, priors$intercept_resolved,
                         priors$outcome_sd, digits)
   cat("\n")
 
+  # The priors of hierarchical intercepts.
+  if (!is.null(priors$trt)) {
+    cat("Treatment differences (d_trt):\n")
+    cat("  ", .format_prior(priors$trt, digits = digits), "\n", sep = "")
+    .print_default_tag(priors$trt)
+    .print_outcome_scaled(priors$trt, priors$trt_resolved, priors$outcome_sd,
+                          digits)
+    cat("\n")
+  }
+  if (!is.null(priors$het)) {
+    cat("Between-study SD (tau, ", .constrained_prior_label(priors$het),
+        "):\n", sep = "")
+    cat("  ", .format_prior(priors$het, digits = digits), "\n\n", sep = "")
+  }
+
   # Beta (regression coefficients)
-  .print_beta_prior_block("Regression coefficients (beta):",
-                          priors$beta_resolved, priors$beta, digits)
+  .print_beta_prior_block(
+    if (network) {
+      "Regression coefficients (beta, every slope group):"
+    } else {
+      "Regression coefficients (beta):"
+    },
+    priors$beta_resolved, priors$beta, digits
+  )
 
   # The relaxed model's comparator coefficients can carry their own prior.
   if (!is.null(priors$beta_comparator_resolved)) {

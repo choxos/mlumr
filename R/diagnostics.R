@@ -210,8 +210,8 @@ extract_log_lik <- function(object) {
 #' dic_relaxed <- calculate_dic(fit_relaxed)
 #' }
 calculate_dic <- function(object) {
-
   .refuse_imputed(object, "calculate_dic")
+  .require_classic_fit(object, "calculate_dic")
   log_lik <- extract_log_lik(object)
   if (nrow(log_lik) < 2L) {
     stop("DIC requires at least two posterior draws.", call. = FALSE)
@@ -312,6 +312,7 @@ calculate_loo <- function(object,
                           ...,
                           survival_unit = NULL) {
   .refuse_imputed(object, "calculate_loo")
+  .require_classic_fit(object, "calculate_loo")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_loo(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -502,6 +503,7 @@ calculate_waic <- function(object,
                            ...,
                            survival_unit = NULL) {
   .refuse_imputed(object, "calculate_waic")
+  .require_classic_fit(object, "calculate_waic")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_waic(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -589,6 +591,7 @@ NULL
 #' @export
 bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
                                probs = c(0.025, 0.5, 0.975)) {
+  .require_classic_fit(object, "bayes_R2")
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
   fitted <- .ipd_fitted_means(object)
@@ -609,6 +612,7 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
 #' @export
 loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
                              probs = c(0.025, 0.5, 0.975), seed = 2026) {
+  .require_classic_fit(object, "loo_R2")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for loo_R2(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -811,6 +815,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   models <- list(...)
   for (one in models) .refuse_imputed(one, "compare_models")
+  for (m in models) .require_classic_fit(m, "compare_models")
   if (length(models) < 2L) {
     stop("compare_models() requires at least two models.", call. = FALSE)
   }

@@ -77,6 +77,7 @@ conditional_effects <- function(object,
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975)) {
 
+  .require_classic_fit(object, "conditional_effects")
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), parent.frame()))
   }
@@ -448,6 +449,7 @@ conditional_predict <- function(object,
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975)) {
 
+  .require_classic_fit(object, "conditional_predict")
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_predict, match.call(), parent.frame()))
   }

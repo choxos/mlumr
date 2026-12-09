@@ -1055,9 +1055,18 @@ set_agd <- function(data, treatment,
 #' [mlumr()], [naive()] and [stc()] fit. Any other data give the second shape:
 #' several sources (pass lists), several treatments in one source (with a
 #' `study` column), one treatment in studies of both kinds, several
-#' reconstructed arms, or aggregate data alone. The data functions accept it;
-#' fitting it follows in a later version, and until then the fitting
-#' functions refuse it by name.
+#' reconstructed arms, or aggregate data alone. The data functions accept it.
+#' [mlumr()] fits it for the binomial, normal, poisson and negbinomial
+#' families when it has two or more treatments and patient-level data; the
+#' other fitting functions, and [mlumr()] for survival data, one treatment or
+#' aggregate data alone, refuse it by name.
+#'
+#' The packaging decides the shape. Several studies of one treatment inside
+#' one source (a `study` column with several labels) still give two-treatment
+#' data, and [mlumr()] gives those studies one intercept. Passed as separate
+#' sources, the same studies give the second shape, and [mlumr()] gives each
+#' study its own intercept by default (see its `intercepts` argument). To get
+#' study-specific intercepts, supply each study as its own source.
 #'
 #' **Arms and studies.** An arm is one treatment in one study within one
 #' source. Treatments are numbered in the order they first appear, sources

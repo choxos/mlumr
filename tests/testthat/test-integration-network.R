@@ -145,9 +145,16 @@ test_that("two-treatment integration is unchanged and stores its specification",
   expect_identical(mlumr:::.regenerate_integration(wiped)$data, dat)
 })
 
-test_that("networks with integration points are still not fitted", {
+test_that("networks with integration points are fitted, not yet checked", {
   d <- .net_distr()
   dat <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
-  expect_error(mlumr(dat), "^mlumr\\(\\) does not yet support")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- .several_fit(dat, model = "spfa")
+  expect_s3_class(fit, "mlumr_fit")
+  expect_identical(env$stan_data$n_mu, 4L)
+  # check_integration() compares the points with one correlation; these data
+  # have a specification per aggregate study.
   expect_error(check_integration(dat), "^check_integration\\(\\) does not yet support")
 })

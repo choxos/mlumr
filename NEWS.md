@@ -83,8 +83,8 @@
   as one population.
 
 * New: the data functions accept more than two treatments, more than one
-  study, and more than two sources; fitting such data follows in a later
-  version. `combine_data()` takes a list of `set_ipd()` objects and a list of
+  study, and more than two sources, and `mlumr()` fits such data (next
+  entry). `combine_data()` takes a list of `set_ipd()` objects and a list of
   `set_agd()` or `set_agd_surv()` objects (or `NULL` for aggregate data
   alone), `set_ipd()` and `set_agd()` take several treatments in one data
   frame when `study` says which study each row comes from, and
@@ -98,13 +98,51 @@
   evidence, with a message that this ignores the randomization and that
   multilevel network meta-regression is the method for randomized
   comparisons. `print()` shows the tables, and the new `summary()` method
-  returns them for either shape. `mlumr()`, `naive()`, `stc()`,
-  `check_integration()`, `unnest_integration()`, `check_identification()`,
-  `geom_km()` and `make_knots()` refuse the second shape by name until they
-  can take it. Two inputs that were refused are now data of the second
+  returns them for either shape. `naive()`, `stc()`, `check_integration()`,
+  `unnest_integration()`, `check_identification()`, `geom_km()` and
+  `make_knots()` refuse the second shape by name until they can take it, and
+  so does `mlumr()` for survival data and for data with one treatment. Two
+  inputs that were refused are now data of the second
   shape, which those functions refuse in turn: one treatment in both
   sources, and several reconstructed survival arms. Data of the
   two-treatment shape are unchanged.
+
+* New: `mlumr()` fits data with more than two treatments or studies for the
+  binomial, normal, poisson and negbinomial families. Five new arguments
+  set the layout. `intercepts` shares the intercepts between studies:
+  `"study"` (the default) gives each study its own, the primary
+  specification of Chandler and Ishak; `"treatment"` pools the studies of a
+  treatment completely; `"hierarchical"` draws the study intercepts around a
+  mean for each treatment with a between-study SD `tau`, the paper's
+  sensitivity analysis when there is enough replication. Hierarchical
+  intercepts are refused when no treatment has two studies, warn once when
+  a treatment has fewer than three, and need `prior_het`, the prior of
+  `tau`, which has no default; `prior_trt` is the prior of the treatment
+  differences, by default the new `default_prior_trt()`, normal(0, 10).
+  `model` has no default for these data. Under `model = "relaxed"`, `relax`
+  names the covariates whose slopes differ between treatments and
+  `slope_class` lets treatments share their slopes. A slope the data do not
+  identify stops the fit with an error that names the group, the covariate
+  and the remedies. The fit keeps the Stan program's names (`mu[a]`,
+  `beta[s,c]`, `mu_0`, `d_trt`, `tau`, and the estimands of every intercept
+  in every study population, such as `p_pop[a,p]`) and stores the layout
+  that maps them to arms, studies, treatments, slope groups and populations
+  in `fit$layout`. `print()`, `summary()`, `prior_summary()` and
+  `check_diagnostics()` take such a fit; every other function that reads a
+  fit refuses it by name until it can take it, and the marginal effects
+  follow in a later version. `prior_beta` is the prior of every slope
+  group's slopes and `prior_beta_comparator` is refused for these data.
+  Aggregate data with no patient-level data are refused. The refits of
+  `prior_sensitivity()` and `integration_sensitivity()` replay the five new
+  arguments, which their `...` cannot override. Two-treatment data
+  accept `intercepts = "treatment"`, which is the model they have always
+  been given, and their fits are unchanged.
+
+* `mlumr()` now notes, in a message, when a source of two-treatment data
+  holds several studies (a `study` column with several labels): such a fit
+  gives those studies one intercept. The same studies supplied as separate
+  sources are data with more than two studies and take one intercept per
+  study; `?mlumr` and `?combine_data` say how the packaging decides which.
 
 * New: `add_integration()` takes data of the second shape and gives each
   aggregate study its own integration points, from its own specification:

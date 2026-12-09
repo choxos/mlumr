@@ -756,6 +756,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                                  ...) {
   .validate_mlumr_fit_object(object)
+  .require_classic_fit(object, "plot_prior_posterior")
   draws <- object$draws
   # Every name has to be in the draws.
   missing_pars <- setdiff(pars, colnames(draws))

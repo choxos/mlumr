@@ -167,8 +167,10 @@ test_that("new formals are appended, so positional calls keep their meaning", {
   released_prefix <- strsplit(released, " ")[[1]]
   expect_identical(f[seq_along(released_prefix)], released_prefix)
   # Arguments added after 0.1.0 live at the end, ahead of `...` only.
-  expect_identical(tail(f, 4), c("prior_beta_comparator", "prior_aux2",
-                                 "optimization", "..."))
+  expect_identical(tail(f, 9), c("prior_beta_comparator", "prior_aux2",
+                                 "optimization", "intercepts", "relax",
+                                 "slope_class", "prior_trt", "prior_het",
+                                 "..."))
 })
 
 # ---- prior_sensitivity() quantile column names ------------------------------
@@ -245,7 +247,8 @@ test_that("an ignored prior_aux2 is not validated", {
     warning = function(w) {
       if (grepl("prior_aux2", conditionMessage(w), fixed = TRUE)) warned <<- TRUE
       invokeRestart("muffleWarning")
-    })
+    }
+  )
   # The value really was in the ignored position ...
   expect_true(warned)
   # ... and its contents did not decide whether the fit ran.
@@ -349,7 +352,8 @@ test_that("the raw-draw layout carries the requested-time mapping", {
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = FALSE,
     probs = c(0.025, 0.5, 0.975),
-    times_out = c(2, 2), requested_times = c(2.1, 2.2))
+    times_out = c(2, 2), requested_times = c(2.1, 2.2)
+  )
 
   time_cols <- setdiff(names(out), "population")
   expect_length(time_cols, 2L)
@@ -364,7 +368,8 @@ test_that("the raw layout carries no mapping when times were not requested", {
   cells <- data.frame(population = "Index", stringsAsFactors = FALSE)
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = FALSE,
-    probs = c(0.025, 0.5, 0.975), times_out = c(1, 2))
+    probs = c(0.025, 0.5, 0.975), times_out = c(1, 2)
+  )
   expect_null(attr(out, "requested_time"))
 })
 
@@ -381,7 +386,8 @@ test_that("the origin row does not claim a requested time", {
   out <- mlumr:::.surv_result_frame(
     vals, cells, "survival", summary = TRUE,
     probs = c(0.025, 0.5, 0.975),
-    times_out = c(2, 5), origin = 1, requested_times = c(2.1, 5))
+    times_out = c(2, 5), origin = 1, requested_times = c(2.1, 5)
+  )
 
   expect_equal(out$time, c(0, 2, 5))
   expect_true(is.na(out$requested_time[1]))

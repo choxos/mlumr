@@ -11,6 +11,7 @@
 #' @method print mlumr_fit
 #' @export
 print.mlumr_fit <- function(x, ...) {
+  if (.is_network_data(x$data)) return(.print_network_fit(x, full = FALSE))
   cat("ML-UMR Fit\n")
   cat("==========\n\n")
 
@@ -117,6 +118,9 @@ print.mlumr_fit <- function(x, ...) {
 #' @method summary mlumr_fit
 #' @export
 summary.mlumr_fit <- function(object, ...) {
+  if (.is_network_data(object$data)) {
+    return(.print_network_fit(object, full = TRUE))
+  }
 
   cat("ML-UMR Model Summary\n")
   cat("====================\n\n")
@@ -380,6 +384,179 @@ summary.mlumr_fit <- function(object, ...) {
   }
   cat("\n")
   invisible(TRUE)
+}
+
+
+#' Print a fit to data with more than two treatments or studies
+#'
+#' The parameters keep the program's names and are labeled from the stored
+#' layout: each intercept with its study and treatment (or its treatment when
+#' the intercepts are pooled), each distinct slope parameter with its
+#' covariate and the slope groups that share it, and under hierarchical
+#' intercepts `mu_0`, each `d_trt` with the treatments it compares, and
+#' `tau`.
+#' @param x An `mlumr_fit` of the second shape.
+#' @param full `FALSE` for `print()`, `TRUE` for `summary()`, which adds the
+#'   sampler diagnostics, the slopes and the identification table.
+#' @param mi For a fit to multiply imputed data, a list with the
+#'   `mlumr_mi_fit` as `fit` and the tables of `.mi_tables()`; `x` is then its
+#'   first fit, whose layout, labels and data sizes every fit shares. The
+#'   numbers come from the mixed draws, the sampler diagnostics are given per
+#'   imputation, and so are the intercepts when the centers differ.
+#' @return `x`, invisibly.
+#' @noRd
+.print_network_fit <- function(x, full, mi = NULL) {
+  layout <- x$layout
+  family <- x$family %||% "binomial"
+  tab <- if (is.null(mi)) x$summary else mi$parameters
+  keep_cols <- if (is.null(mi)) {
+    c("variable", "label", "mean", "sd", "2.5%", "97.5%", "Rhat")
+  } else {
+    c("variable", "label", setdiff(names(tab), "variable"))
+  }
+  rows <- function(variables, labels) {
+    hit <- match(variables, tab$variable)
+    out <- tab[hit[!is.na(hit)], , drop = FALSE]
+    out$label <- unname(labels[!is.na(hit)])
+    .summary_columns(out, keep_cols)
+  }
+  show <- function(title, df) {
+    if (!nrow(df)) return(invisible())
+    cat(title, "\n", sep = "")
+    print(df, row.names = FALSE)
+    cat("\n")
+  }
+
+  title <- if (full) "ML-UMR Model Summary" else "ML-UMR Fit"
+  if (!is.null(mi)) {
+    title <- paste0(title, if (full) ", Multiply Imputed Data" else
+                      " to Multiply Imputed Data")
+  }
+  cat(title, "\n", strrep("=", nchar(title)), "\n\n", sep = "")
+  intercepts <- layout$intercepts
+  model_label <- if (identical(x$model, "spfa")) {
+    "SPFA (shared slopes)"
+  } else {
+    "Relaxed SPFA (slopes by group)"
+  }
+  cat("Model:", model_label, "\n")
+  cat("Family:", family, "\n")
+  cat("Link:", x$link, "\n")
+  if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
+  if (!is.null(mi)) .cat_mi_imputations(mi$fit)
+  intercept_label <- c(
+    study = "one per study (study)",
+    treatment = "one per treatment (treatment)",
+    hierarchical = "study intercepts around a mean per treatment (hierarchical)"
+  )
+  cat("Intercepts:", intercept_label[[intercepts]], "\n")
+  trt <- x$data$treatments
+  cat("Treatments:", paste(sprintf("%s (%d %s)", trt$treatment, trt$n_studies,
+                                   ifelse(trt$n_studies == 1L, "study",
+                                          "studies")),
+                           collapse = ", "), "\n")
+  cat("Slope groups:", paste(sprintf("%s [%s]", layout$groups$label,
+                                     layout$groups$treatments),
+                             collapse = "; "), "\n")
+  cat("Data:", x$stan_data$n_ipd, "patients,", x$stan_data$n_agd_rows,
+      "aggregate rows,", nrow(x$data$studies), "studies,",
+      x$stan_data$n_cov, "covariates,", x$stan_data$n_int,
+      "integration points\n\n")
+
+  if (!is.null(mi)) {
+    if (full) {
+      cat("Sampler diagnostics per imputation:\n")
+      print(mi$diagnostics, row.names = FALSE)
+      cat("\nMixed posterior (between_var: variance of the per-imputation",
+          "means;\nbetween_share: its part of the variance of the mixed",
+          "draws).\n\n")
+    } else {
+      .cat_mi_divergences(mi$diagnostics)
+      cat("\n")
+    }
+  } else if (full) {
+    d <- x$diagnostics
+    cat("MCMC Diagnostics:\n")
+    cat("  Divergent transitions:",
+        .diagnostic_display(.transition_count(d$n_divergent)), "\n")
+    cat("  Max treedepth hits:",
+        .diagnostic_display(.transition_count(d$n_max_treedepth)), "\n")
+    rhat <- .usable_diagnostic_values(x$summary$Rhat, nrow(x$summary))
+    cat("  Max Rhat:", if (length(rhat$values)) {
+      .format_diagnostic(max(rhat$values))
+    } else {
+      "unavailable"
+    }, .missing_suffix(rhat), "\n\n")
+  }
+
+  mu <- layout$mu
+  mu_label <- if (identical(intercepts, "treatment")) {
+    mu$treatment
+  } else {
+    sprintf("%s (%s)", mu$study, mu$treatment)
+  }
+  scale <- sprintf("%s scale", x$link)
+  labels <- stats::setNames(mu_label, sprintf("mu[%d]", mu$mu))
+  show(sprintf("Intercepts (%s):", scale), rows(names(labels), labels))
+  if (isTRUE(layout$hierarchical)) {
+    k <- seq_len(nrow(trt))[-1L]
+    hier <- stats::setNames(
+      c(sprintf("mean intercept of %s", trt$treatment[[1L]]),
+        sprintf("%s vs %s", trt$treatment[k], trt$treatment[[1L]]),
+        "between-study SD"),
+      c("mu_0[1]", sprintf("d_trt[%d]", k - 1L), "tau[1]")
+    )
+    show("Hierarchical intercepts:", rows(names(hier), hier))
+    labels <- c(labels, hier)
+  }
+  if (!is.null(mi$intercepts)) {
+    if (full) {
+      per <- mi$intercepts
+      per$label <- unname(labels[per$variable])
+      show(paste0("Intercepts per imputation (each fit centers the ",
+                  "covariates at its own mean,\nso these are not mixed):"),
+           .summary_columns(per, c("imputation", keep_cols)))
+    } else {
+      cat("Each fit centers the covariates at its own mean, so the",
+          "intercepts are not\nmixed; summary() gives them per imputation.\n\n")
+    }
+  }
+  if (family == "normal") show("Residual SD:", rows("sigma", "sigma"))
+  if (family == "negbinomial") {
+    show("Dispersion (count variance = mean + mean^2 / phi):",
+         rows("inv_sqrt_phi[1]", "1 / sqrt(phi)"))
+  }
+
+  if (full) {
+    # One row per slope parameter, at its first cell of the slope map.
+    map <- layout$slope_map
+    par <- seq_len(max(map))
+    cell <- vapply(par, function(p) which(map == p)[[1L]], integer(1))
+    g <- row(map)[cell]
+    j <- col(map)[cell]
+    groups <- vapply(par, function(p) {
+      paste(layout$groups$label[unique(row(map)[map == p])], collapse = ", ")
+    }, character(1))
+    show(sprintf("Slopes (%s, per unit of covariate):", scale),
+         rows(sprintf("beta[%d,%d]", g, j),
+              sprintf("%s: %s", colnames(map)[j], groups)))
+    cat("Identification:\n")
+    ident <- layout$identification[
+      , c("parameter", "label", "covariate", "n_ipd", "n_agd", "identified")
+    ]
+    ident$label[is.na(ident$label)] <- "all groups"
+    print(ident, row.names = FALSE)
+    cat("\n")
+  } else {
+    cat("Use summary() for the slopes and the identification table.\n")
+  }
+  estimand <- names(get_family_config(family)$program_estimands)[[1L]]
+  cat(sprintf(paste0(
+    "%s[a,p] holds the mean outcome of intercept a standardized to study ",
+    "population p.\nMarginal treatment effects for these data follow in a ",
+    "later version.\n"
+  ), estimand))
+  invisible(x)
 }
 
 
