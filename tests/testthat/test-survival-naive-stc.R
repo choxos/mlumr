@@ -257,6 +257,29 @@ test_that("a flexible baseline warns once for a horizon that covers its predicti
   expect_length(grep("Reduce `pred_times`", none), 1L)
 })
 
+test_that("the effect table sizes its label column to the longest label", {
+  skip_if_not_installed("flexsurv")
+  # The column where each row's estimate ends: one column for the table.
+  estimate_ends <- function(res) {
+    txt <- utils::capture.output(print(res))
+    first <- grep("^All effect measures", txt) + 1L
+    rows <- txt[seq(first, length.out = nrow(.effect_measures_df(res)))]
+    at <- regexpr("-?[0-9]+\\.[0-9]{4}", rows)
+    expect_true(all(at > 0))
+    at + attr(at, "match.length")
+  }
+  cox <- naive(sim_survival_data(seed = 2026))
+  pexp <- naive(.interval_naive_data())
+  weibull <- stc(.uneven_followup_data(), distribution = "weibull",
+                 n_boot = 0)
+  for (res in list(cox, pexp, weibull)) {
+    expect_length(unique(estimate_ends(res)), 1L)
+  }
+  # The longest label sets the width: no padding past it.
+  longest <- max(nchar(.effect_measures_df(pexp)$Measure))
+  expect_identical(unique(estimate_ends(pexp)), 2L + longest + 1L + 8L + 1L)
+})
+
 test_that("a refit checks the horizon again only where one was given", {
   dat <- .uneven_followup_data()
   local_mocked_bindings(

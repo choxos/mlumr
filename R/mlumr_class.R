@@ -961,11 +961,13 @@ summary.mlumr_stc <- function(object, ...) {
   cl <- x$conf_level %||% 0.95
   fmt <- function(v) if (is.na(v)) "" else formatC(v, format = "f", digits = 4)
   cat(sprintf("\nAll effect measures (%.0f%% CI):\n", cl * 100))
+  width <- max(nchar(df$Measure))
   for (i in seq_len(nrow(df))) {
     se <- if (is.na(df$SE[i])) "" else sprintf(" (SE %s)", fmt(df$SE[i]))
     ci <- if (is.na(df$CI_lower[i])) "" else
       sprintf(" [%s, %s]", fmt(df$CI_lower[i]), fmt(df$CI_upper[i]))
-    cat(sprintf("  %-28s %8s%s%s\n", df$Measure[i], fmt(df$Estimate[i]), se, ci))
+    cat(sprintf("  %-*s %8s%s%s\n", width, df$Measure[i], fmt(df$Estimate[i]),
+                se, ci))
   }
   invisible()
 }
