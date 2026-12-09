@@ -25,16 +25,19 @@
                   x = distr(qnorm, mean = x_mean, sd = x_sd))
 }
 
-# Overlap ESS percentage by hand, from a logistic regression fitted with glm()
-# on the stacked rows with case weights.
+# Overlap ESS percentage by hand. `c1` and `c2` are the patients each row
+# stands for, summing to the study sizes. The logistic regression is fitted
+# with glm() on the stacked rows, each study's weights scaled to sum to 1;
+# the percentage counts every row with its patients.
 .pop_hand_ess <- function(x1, x2, c1 = rep(1, NROW(x1)), c2 = rep(1, NROW(x2))) {
   x <- rbind(as.matrix(x1), as.matrix(x2))
   y <- rep(c(1, 0), c(NROW(x1), NROW(x2)))
   cw <- c(c1, c2)
-  fit <- suppressWarnings(glm(y ~ x, family = quasibinomial(), weights = cw,
+  fit <- suppressWarnings(glm(y ~ x, family = quasibinomial(),
+                              weights = c(c1 / sum(c1), c2 / sum(c2)),
                               control = glm.control(epsilon = 1e-12,
                                                     maxit = 100)))
-  ps <- plogis(predict(fit, type = "link") - log(sum(c1)) + log(sum(c2)))
+  ps <- plogis(predict(fit, type = "link"))
   w <- ifelse(y == 1, 1 - ps, ps)
   100 * sum(cw * w)^2 / sum(cw * w^2) / sum(cw)
 }
@@ -44,7 +47,7 @@
   x <- rbind(as.matrix(x1), as.matrix(x2))
   y <- rep(c(1, 0), c(NROW(x1), NROW(x2)))
   fit <- suppressWarnings(glm(y ~ x, family = quasibinomial(),
-                              weights = c(c1, c2),
+                              weights = c(c1 / sum(c1), c2 / sum(c2)),
                               control = glm.control(epsilon = 1e-12,
                                                     maxit = 100)))
   eta <- unname(predict(fit, type = "link"))
@@ -70,11 +73,12 @@ test_that("both measures match a hand computation for two IPD studies", {
   dat <- combine_data(ipd = list(.pop_ipd("A", x1, study = "S1"),
                                  .pop_ipd("B", x2, study = "S2")))
 
-  # The logistic fit computed with the binomial family directly.
+  # The logistic fit with each study's weights summing to 1, written out.
   y <- rep(c(1, 0), c(6, 4))
   xx <- c(x1, x2)
-  fit <- glm(y ~ xx, family = binomial())
-  ps <- plogis(predict(fit, type = "link") - log(6) + log(4))
+  fit <- suppressWarnings(glm(y ~ xx, family = binomial(),
+                              weights = rep(c(1 / 6, 1 / 4), c(6, 4))))
+  ps <- plogis(predict(fit, type = "link"))
   w <- ifelse(y == 1, 1 - ps, ps)
   ess <- sum(w)^2 / sum(w^2)
 
@@ -86,8 +90,8 @@ test_that("both measures match a hand computation for two IPD studies", {
   expect_identical(res$study2, "S2")
   expect_identical(res$type1, "ipd")
   expect_identical(res$type2, "ipd")
-  expect_equal(res$rows1, 6)
-  expect_equal(res$rows2, 4)
+  expect_equal(res$n1, 6)
+  expect_equal(res$n2, 4)
   expect_equal(res$ess_percent, 100 * ess / 10, tolerance = 1e-7)
 
   pooled <- sqrt((5 * var(x1) + 3 * var(x2)) / 8)
@@ -104,15 +108,17 @@ test_that("an aggregate study enters through its integration points", {
 
   res <- compare_populations(dat)
   expect_identical(res$type2, "agd")
-  # One aggregate row: every point weighs 1 and the total is n_int.
-  expect_equal(res$rows2, 32)
-  expect_equal(res$ess_percent, .pop_hand_ess(x1, pts), tolerance = 1e-7)
+  # One aggregate row of 100 patients: each of the 32 points stands for
+  # 100 / 32 of them.
+  expect_equal(res$n2, 100)
+  expect_equal(res$ess_percent, .pop_hand_ess(x1, pts, c2 = rep(100 / 32, 32)),
+               tolerance = 1e-7)
 
   eu <- compare_populations(dat, method = "euclidean")
-  # Pooled with the sample size of the studies table (100), not the 32 points.
-  pooled <- sqrt((7 * var(x1) + 99 * var(pts)) / 106)
-  expect_equal(eu$distance, abs(mean(x1) - mean(pts)) / pooled,
-               tolerance = 1e-12)
+  # The declared mean 0.4 and SD 1, pooled with the sample size of the
+  # studies table (100), not the 32 points.
+  pooled <- sqrt((7 * var(x1) + 99 * 1) / 106)
+  expect_equal(eu$distance, abs(mean(x1) - 0.4) / pooled, tolerance = 1e-9)
 })
 
 test_that("identical populations give 100 percent and distance 0", {
@@ -121,8 +127,9 @@ test_that("identical populations give 100 percent and distance 0", {
                                  .pop_ipd("B", x, study = "S2")))
   res <- compare_populations(dat)
   expect_equal(res$ess_percent, 100, tolerance = 1e-8)
-  # Every predictor of a row of S1 has its tie in S2: exactly one half.
-  expect_identical(res$c_statistic, 0.5)
+  # Every predictor of a row of S1 has its tie in S2: one half, up to the
+  # rounding of masses of 1 / 6 that sum to 1.
+  expect_equal(res$c_statistic, 0.5, tolerance = 1e-14)
   expect_equal(compare_populations(dat, method = "euclidean")$distance, 0)
   expect_equal(compare_populations(dat, method = "mahalanobis")$distance, 0)
   expect_identical(compare_populations(dat, method = "energy")$energy, 0)
@@ -142,30 +149,36 @@ test_that("the order of the pair does not matter", {
                tolerance = 1e-12)
 })
 
-test_that("the equal-size shift removes the dependence of the score on size", {
+test_that("the propensity model depends on the distributions, not the sizes", {
+  # Two covariates of unequal spread, so that the main-effects logistic model
+  # is not exactly true of the data and its slopes would move with the
+  # relative totals of the studies if the fit weighted each row by 1.
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4)
-  x2 <- c(0.4, 1.1, 0.8, -0.1)
-  pair <- function(a, b) {
-    combine_data(ipd = list(.pop_ipd("A", a, study = "S1"),
-                            .pop_ipd("B", b, study = "S2")))
+  z1 <- c(1, 3, -2, 0.5, 2, -1)
+  x2 <- c(0.4, 1.1, 0.8, -0.1, 1.5, 0.7)
+  z2 <- c(0.2, 0.3, 0.1, 0.25, 0.4, 0.15)
+  pair <- function(k1, k2) {
+    combine_data(ipd = list(
+      .pop_ipd("A", rep(x1, k1), x2 = rep(z1, k1), study = "S1"),
+      .pop_ipd("B", rep(x2, k2), x2 = rep(z2, k2), study = "S2")
+    ))
   }
-  base <- compare_populations(pair(x1, x2))$ess_percent
+  base <- compare_populations(pair(1, 1))
 
   # Duplicating every row of both studies changes nothing.
-  expect_equal(compare_populations(pair(rep(x1, 2), rep(x2, 2)))$ess_percent,
-               base, tolerance = 1e-8)
+  both <- compare_populations(pair(2, 2))
+  expect_equal(both$ess_percent, base$ess_percent, tolerance = 1e-8)
+  expect_equal(both$c_statistic, base$c_statistic, tolerance = 1e-12)
 
-  # Duplicating the rows of one study only is not an exact invariance. The
-  # shift by the row totals leaves every propensity score where it was (the
-  # fitted intercept moves by log 2 and the shift moves it back), but the ESS
-  # is a ratio of weighted sums in which that study now counts twice, so the
-  # percentage moves a little. What holds exactly is that the duplicated data
-  # give the percentage of the original scores with that study's rows counted
-  # twice, which is what the hand computation with case weight 2 gives.
-  dup <- compare_populations(pair(rep(x1, 2), x2))$ess_percent
-  expect_equal(dup, .pop_hand_ess(x1, x2, c1 = rep(2, 6)), tolerance = 1e-7)
-  expect_false(isTRUE(all.equal(dup, base, tolerance = 1e-10)))
-  expect_equal(dup, base, tolerance = 0.05)
+  # Duplicating the rows of one study gives the same distribution, so the
+  # same fitted model and c-statistic. The percentage is of a pair of 12 and
+  # 6 patients now: the original scores with that study's rows counted twice.
+  dup <- compare_populations(pair(2, 1))
+  expect_equal(dup$c_statistic, base$c_statistic, tolerance = 1e-12)
+  expect_equal(dup$ess_percent,
+               .pop_hand_ess(cbind(x1, z1), cbind(x2, z2), c1 = rep(2, 6)),
+               tolerance = 1e-7)
+  expect_equal(c(dup$n1, dup$n2), c(12, 6))
 })
 
 test_that("case weights: unit weights for IPD and one row, invariance to splitting", {
@@ -175,29 +188,30 @@ test_that("case weights: unit weights for IPD and one row, invariance to splitti
                                        .pop_agd(c(50, 50), c(0.4, 0.4))))
   r1 <- compare_populations(one)
   r2 <- compare_populations(split)
-  expect_equal(r1$rows1, 8)
-  # A study's points total n_int whatever the number of rows.
-  expect_equal(r2$rows2, 32)
+  expect_equal(r1$n1, 8)
+  expect_equal(r2$n2, 100)
   expect_equal(r2$ess_percent, r1$ess_percent, tolerance = 1e-8)
   expect_equal(compare_populations(split, method = "euclidean")$distance,
                compare_populations(one, method = "euclidean")$distance,
                tolerance = 1e-12)
 
-  # Two different subgroups: the points of each row weigh its share of the
-  # study's sample size, and multiplying every size by the same factor
-  # changes nothing.
+  # Two different subgroups: the points of each row stand for its patients.
+  # Multiplying every size by the same factor leaves the fitted model and
+  # the c-statistic as they are, and the percentage counts the new patients.
   sub <- .pop_integrate(combine_data(.pop_ipd("A", x1),
                                      .pop_agd(c(30, 70), c(-0.2, 0.9))))
   sub2 <- .pop_integrate(combine_data(.pop_ipd("A", x1),
                                       .pop_agd(c(60, 140), c(-0.2, 0.9))))
   long <- unnest_integration(sub)
-  cw <- ifelse(long$.agd_row == 1, 0.3, 0.7)
+  cw <- ifelse(long$.agd_row == 1, 30, 70) / 32
   res <- compare_populations(sub)
-  expect_equal(res$rows2, 32)
+  expect_equal(res$n2, 100)
   expect_equal(res$ess_percent, .pop_hand_ess(x1, long$x, c2 = cw),
                tolerance = 1e-7)
-  expect_equal(compare_populations(sub2)$ess_percent, res$ess_percent,
-               tolerance = 1e-8)
+  res2 <- compare_populations(sub2)
+  expect_equal(res2$c_statistic, res$c_statistic, tolerance = 1e-12)
+  expect_equal(res2$ess_percent, .pop_hand_ess(x1, long$x, c2 = 2 * cw),
+               tolerance = 1e-7)
 })
 
 test_that("complete separation gives 0 with one warning naming the pair", {
@@ -276,7 +290,7 @@ test_that("studies within one source are compared separately", {
   expect_identical(paste(res$study1, res$study2),
                    c("P1 P2", "P1 AgD_Study", "P2 AgD_Study"))
   expect_identical(res$type2, c("ipd", "agd", "agd"))
-  expect_equal(res$rows1, c(4, 4, 4))
+  expect_equal(res$n1, c(4, 4, 4))
 })
 
 test_that("covariates restricts the comparison to a subset", {
@@ -335,7 +349,7 @@ test_that("refusals: no integration points, zero pooled SD, method, object", {
   expect_error(compare_populations(list(ipd = 1)), "combine_data")
 })
 
-test_that("two covariates, one binary, are sliced from the integration grid", {
+test_that("two covariates, one binary: the grid for the overlap, the margins for the distance", {
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
   b1 <- c(0, 1, 1, 0, 1, 0, 0, 1)
   ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 4), x = x1, x2 = b1),
@@ -351,16 +365,18 @@ test_that("two covariates, one binary, are sliced from the integration grid", {
 
   res <- compare_populations(dat)
   expect_equal(res$ess_percent,
-               .pop_hand_ess(cbind(x1, b1), cbind(pts$x, pts$x2)),
+               .pop_hand_ess(cbind(x1, b1), cbind(pts$x, pts$x2),
+                             c2 = rep(100 / 64, 64)),
                tolerance = 1e-7)
 
+  # The declared prevalence 0.3 and its variance 0.3 * 0.7.
   only_b <- compare_populations(dat, method = "euclidean", covariates = "x2")
-  pooled <- sqrt((7 * var(b1) + 99 * var(pts$x2)) / 106)
-  expect_equal(only_b$distance, abs(mean(b1) - mean(pts$x2)) / pooled,
+  pooled <- sqrt((7 * var(b1) + 99 * 0.3 * 0.7) / 106)
+  expect_equal(only_b$distance, abs(mean(b1) - 0.3) / pooled,
                tolerance = 1e-12)
 })
 
-test_that("count rows are weighted by exposure and pooled by their row total", {
+test_that("count rows: weighted by exposure, no percentage without a size", {
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
   ipd <- set_ipd(data.frame(trt = "A", y = c(0, 2, 1, 0, 3, 1, 0, 2), x = x1,
                             t = 1),
@@ -373,17 +389,38 @@ test_that("count rows are weighted by exposure and pooled by their row total", {
   long <- unnest_integration(dat)
   cw <- ifelse(long$.agd_row == 1, 0.25, 0.75)
 
+  # No sample size for count rows: the c-statistic of the fitted model, and
+  # no percentage of patients, with a note that says why.
   res <- compare_populations(dat)
-  expect_equal(res$rows2, 32)
-  expect_equal(res$ess_percent, .pop_hand_ess(x1, long$x, c2 = cw),
-               tolerance = 1e-7)
+  expect_identical(res$n2, NA_real_)
+  expect_identical(res$ess_percent, NA_real_)
+  expect_equal(res$c_statistic,
+               .pop_hand_c(.pop_hand_eta(x1, long$x, c2 = cw), c2 = cw),
+               tolerance = 1e-12)
+  expect_output(print(res), "ess_percent is NA .* unknown size \\(AgD_Study\\)")
+  expect_s3_class(plot(res), "ggplot")
+  expect_silent(ggplot2::ggplot_build(plot(res)))
 
-  # No sample size for count rows: the study is pooled with its row total.
-  m <- sum(cw * long$x) / 32
-  v <- sum(cw * (long$x - m)^2) / 31
-  pooled <- sqrt((7 * var(x1) + 31 * v) / 38)
-  expect_equal(compare_populations(dat, method = "euclidean")$distance,
-               abs(mean(x1) - m) / pooled, tolerance = 1e-12)
+  # Pooled with equal study weights, said in the attribute and the print.
+  # The declared mixture of the two rows: mean 0.25 * -0.2 + 0.75 * 0.9, and
+  # variance 1 plus the spread of the row means.
+  m <- 0.25 * -0.2 + 0.75 * 0.9
+  v <- 1 + 0.25 * (-0.2 - m)^2 + 0.75 * (0.9 - m)^2
+  pooled <- sqrt((var(x1) + v) / 2)
+  eu <- compare_populations(dat, method = "euclidean")
+  expect_identical(attr(eu, "pooling"), "equal")
+  expect_equal(eu$distance, abs(mean(x1) - m) / pooled, tolerance = 1e-9)
+  expect_output(print(eu), "equal study weights; size unknown: AgD_Study")
+
+  # Separated samples have no overlap whatever their sizes: 0, not NA.
+  far <- set_agd(data.frame(trt = "B", r = 10, E = 20, x_mean = 50, x_sd = 1),
+                 "trt", family = "poisson", outcome_r = "r",
+                 outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+  expect_warning(
+    sep <- compare_populations(.pop_integrate(combine_data(ipd, far))),
+    "separated"
+  )
+  expect_identical(sep$ess_percent, 0)
 })
 
 # Three patient-level studies with two covariates, means centered exactly at
@@ -495,8 +532,11 @@ test_that("energy distance: hand computation with unequal case weights", {
   long <- unnest_integration(dat)
   cw <- ifelse(long$.agd_row == 1, 0.3, 0.7)
   pts <- cbind(long$x, long$x2)
-  m <- colSums(pts * cw) / 64
-  v <- colSums(cw * sweep(pts, 2, m)^2) / 63
+  # The declared mixture of the two rows standardizes the points.
+  mu <- rbind(c(-0.2, 0.5), c(0.9, 0))
+  s2 <- rbind(c(1, 1), c(1, 4))
+  m <- colSums(mu * c(0.3, 0.7))
+  v <- colSums((s2 + sweep(mu, 2, m)^2) * c(0.3, 0.7))
   sd <- unname(sqrt((7 * apply(cbind(x1, z1), 2, var) + 99 * v) / 106))
 
   z <- rbind(sweep(cbind(x1, z1), 2, sd, "/"), sweep(pts, 2, sd, "/"))
@@ -551,11 +591,11 @@ test_that("SMD: one row per pair and covariate, the L2 norm is the Euclidean dis
   res <- compare_populations(dat, method = "smd")
   expect_s3_class(res, "mlumr_population_comparison")
   expect_identical(names(res), c("study1", "type1", "study2", "type2",
-                                 "covariate", "smd", "rows1", "rows2"))
+                                 "covariate", "smd", "n1", "n2"))
   expect_identical(nrow(res), 6L)
   expect_identical(res$covariate, rep(c("x", "x2"), 3))
   expect_identical(res$study1, rep(c("S1", "S1", "S2"), each = 2))
-  expect_equal(res$rows2, rep(c(9, 10, 10), each = 2))
+  expect_equal(res$n2, rep(c(9, 10, 10), each = 2))
 
   # By hand: study1 minus study2 over the SD pooled over all three studies.
   sd_z <- sqrt((11 * var(z[[1]]) + 8 * var(z[[2]]) + 9 * var(z[[3]])) / 28)
@@ -623,7 +663,7 @@ test_that("c-statistic matches a double loop over the pairs of rows", {
   sub <- .pop_integrate(combine_data(.pop_ipd("A", x0),
                                      .pop_agd(c(30, 70), c(-0.2, 0.9))))
   long <- unnest_integration(sub)
-  cw <- ifelse(long$.agd_row == 1, 0.3, 0.7)
+  cw <- ifelse(long$.agd_row == 1, 30, 70) / 32
   expect_equal(compare_populations(sub)$c_statistic,
                .pop_hand_c(.pop_hand_eta(x0, long$x, c2 = cw), c2 = cw),
                tolerance = 1e-12)
@@ -660,18 +700,24 @@ test_that("c-statistic matches a double loop over the pairs of rows", {
                  x2 = distr(qbern, prob = x2_mean), ...)
 }
 
-# An aggregate study by hand from its stored points: the points of each of
-# its rows weighted by the row's share of the study's sample size, so they
-# total n_int; mean, and covariance dividing by n_int - 1.
+# An aggregate study by hand: its stored points, each standing for its row's
+# patients over n_int (`c`); and the moments of the mixture of its rows, each
+# row with its declared means (x1 normal, x2 Bernoulli), declared SDs and the
+# correlation of its own points.
 .pop_net_study <- function(dat, study) {
   agd <- dat$agd$data
   rows <- which(agd$.study == study)
   n_int <- dim(dat$integration_points)[2]
+  a <- agd$.n[rows] / sum(agd$.n[rows])
   x <- do.call(rbind, lapply(rows, function(r) dat$integration_points[r, , ]))
-  w <- rep(agd$.n[rows] / sum(agd$.n[rows]), each = n_int)
-  m <- colSums(x * w) / n_int
-  dev <- sweep(x, 2, m)
-  list(x = x, w = w, mean = m, cov = crossprod(dev * w, dev) / (n_int - 1))
+  mu <- cbind(agd$x1_mean[rows], agd$x2_mean[rows])
+  m <- colSums(mu * a)
+  S <- Reduce(`+`, lapply(seq_along(rows), function(k) {
+    s <- c(agd$x1_sd[rows[k]], sqrt(mu[k, 2] * (1 - mu[k, 2])))
+    r <- cor(dat$integration_points[rows[k], , ])
+    a[k] * (r * outer(s, s) + tcrossprod(mu[k, ] - m))
+  }))
+  list(x = x, c = rep(agd$.n[rows] / n_int, each = n_int), mean = m, cov = S)
 }
 
 test_that("second shape: each aggregate study enters through its own points", {
@@ -690,8 +736,8 @@ test_that("second shape: each aggregate study enters through its own points", {
                    c("S1 S2", "S1 S3", "S1 S4", "S2 S3", "S2 S4", "S3 S4"))
   expect_identical(eu$type1, c("ipd", "ipd", "ipd", "ipd", "ipd", "agd"))
   expect_identical(eu$type2, c("ipd", "agd", "agd", "agd", "agd", "agd"))
-  expect_equal(eu$rows1, c(30, 30, 30, 20, 20, 64))
-  expect_equal(eu$rows2, c(20, 64, 64, 64, 64, 64))
+  expect_equal(eu$n1, c(30, 30, 30, 20, 20, 120))
+  expect_equal(eu$n2, c(20, 120, 80, 120, 80, 80))
   expect_equal(unname(attr(eu, "pooled_sd")), unname(sd), tolerance = 1e-12)
   expect_equal(eu$distance[6], sqrt(sum(((s3$mean - s4$mean) / sd)^2)),
                tolerance = 1e-12)
@@ -707,7 +753,7 @@ test_that("second shape: each aggregate study enters through its own points", {
                tolerance = 1e-10)
   ps <- compare_populations(dat)
   expect_equal(ps$ess_percent[6],
-               .pop_hand_ess(s3$x, s4$x, c1 = s3$w, c2 = s4$w),
+               .pop_hand_ess(s3$x, s4$x, c1 = s3$c, c2 = s4$c),
                tolerance = 1e-7)
 
   en <- compare_populations(dat, method = "energy")
@@ -778,7 +824,7 @@ test_that("second shape: splitting a study across rows or arms changes nothing",
     b <- compare_populations(split, method = m)
     expect_equal(b[[measure[[m]]]], a[[measure[[m]]]], tolerance = 1e-10,
                  info = m)
-    expect_equal(b$rows2, a$rows2, info = m)
+    expect_equal(b$n2, a$n2, info = m)
   }
 })
 
@@ -800,14 +846,201 @@ test_that("second shape: reconstructed survival arms weigh their pseudo-patients
   ))
   dat <- add_integration(dat, n_int = 32, verbose = FALSE,
                          x = distr(qnorm, mean = x_mean, sd = x_sd))
-  pts <- c(dat$integration_points[1, , "x"], dat$integration_points[2, , "x"])
-  w <- rep(c(0.75, 0.25), each = 32)
-  m <- sum(w * pts) / 32
-  v <- sum(w * (pts - m)^2) / 31
+  # The declared mixture of arm a1 (3 pseudo-patients, mean 0.2) and arm a2
+  # (1, mean 0.6), both of SD 1.
+  m <- 0.75 * 0.2 + 0.25 * 0.6
+  v <- 1 + 0.75 * (0.2 - m)^2 + 0.25 * (0.6 - m)^2
   # Pooled with the studies table's 6 patients and 4 pseudo-patients.
   pooled <- sqrt((5 * var(ipd_df$x) + 3 * v) / 8)
   res <- compare_populations(dat, method = "euclidean")
-  expect_equal(res$rows2, 32)
+  expect_equal(res$n2, 4)
   expect_equal(res$distance, abs(mean(ipd_df$x) - m) / pooled,
+               tolerance = 1e-9)
+})
+
+# A patient-level study with marker prevalence exactly 0.5 and an aggregate
+# study that declares 0.5, with age N(60, 10) and correlation 0.4.
+.pop_marker <- function() {
+  set.seed(2026)
+  n <- 200
+  ipd_df <- data.frame(trt = "A", y = rbinom(n, 1, 0.4),
+                       age = rnorm(n, 60, 10), marker = rep(0:1, n / 2))
+  agd_df <- data.frame(trt = "B", n = 200, r = 80, age_mean = 60,
+                       age_sd = 10, marker_mean = 0.5)
+  list(ipd_df = ipd_df, agd_df = agd_df,
+       ipd = set_ipd(ipd_df, "trt", "y", c("age", "marker")),
+       agd = set_agd(agd_df, "trt", outcome_n = "n", outcome_r = "r",
+                     cov_means = c("age_mean", "marker_mean"),
+                     cov_sds = c("age_sd", NA)))
+}
+
+.pop_marker_integrate <- function(dat, n_int) {
+  # add_integration() warns that 16 points are few for two covariates.
+  suppressWarnings(add_integration(
+    dat, n_int = n_int, verbose = FALSE, cor = matrix(c(1, 0.4, 0.4, 1), 2),
+    cor_adjust = "pearson", age = distr(qnorm, mean = age_mean, sd = age_sd),
+    marker = distr(qbern, prob = marker_mean)
+  ))
+}
+
+test_that("SMDs and distances read the declared margins, not the grid", {
+  fx <- .pop_marker()
+  age <- fx$ipd_df$age
+  marker <- fx$ipd_df$marker
+  sd_age <- sqrt((199 * var(age) + 199 * 100) / 398)
+  sd_marker <- sqrt((199 * var(marker) + 199 * 0.25) / 398)
+  prev <- numeric(0)
+  for (k in c(16, 64, 256, 1024)) {
+    dat <- .pop_marker_integrate(combine_data(fx$ipd, fx$agd), k)
+    prev <- c(prev, mean(dat$integration_points[1, , "marker"]))
+    smd <- compare_populations(dat, method = "smd")
+    # Equal declared and observed prevalence: no difference at any n_int.
+    expect_lt(abs(smd$smd[smd$covariate == "marker"]), 1e-12)
+    expect_equal(smd$smd[smd$covariate == "age"], (mean(age) - 60) / sd_age,
+                 tolerance = 1e-9, info = paste("n_int", k))
+    expect_equal(attr(smd, "pooled_sd"), c(age = sd_age, marker = sd_marker),
+                 tolerance = 1e-9, info = paste("n_int", k))
+    expect_identical(attr(smd, "pooling"), "n - 1")
+    expect_equal(compare_populations(dat, method = "euclidean")$distance,
+                 abs(mean(age) - 60) / sd_age, tolerance = 1e-9,
+                 info = paste("n_int", k))
+    expect_output(print(smd), "declared distributions")
+  }
+  # The points themselves miss the declared prevalence on the coarse grids.
+  expect_gt(max(abs(prev - 0.5)), 0.05)
+
+  # The same on data of the second shape: patient-level S1 against the
+  # aggregate S3 that declares the same prevalence.
+  ipd1 <- set_ipd(cbind(fx$ipd_df, study = "S1"), "trt", "y",
+                  c("age", "marker"), study = "study")
+  ipd2 <- set_ipd(cbind(transform(fx$ipd_df, trt = "C"), study = "S2"),
+                  "trt", "y", c("age", "marker"), study = "study")
+  agd3 <- set_agd(cbind(fx$agd_df, study = "S3"), "trt", outcome_n = "n",
+                  outcome_r = "r", cov_means = c("age_mean", "marker_mean"),
+                  cov_sds = c("age_sd", NA), study = "study")
+  net <- suppressMessages(combine_data(ipd = list(ipd1, ipd2), agd = agd3))
+  smd <- compare_populations(.pop_marker_integrate(net, 64), method = "smd")
+  one <- smd$study1 == "S1" & smd$study2 == "S3" & smd$covariate == "marker"
+  expect_lt(abs(smd$smd[one]), 1e-12)
+})
+
+test_that("declared moments: closed forms, row arguments, and none at all", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  expect_equal(mom(distr(qnorm, mean = 60, sd = 10)), c(60, 10),
+               tolerance = 1e-9)
+  expect_equal(mom(distr(qbern, prob = 0.3)), c(0.3, sqrt(0.3 * 0.7)),
                tolerance = 1e-12)
+  expect_equal(mom(distr(qbern, prob = p), list(p = 0.05)),
+               c(0.05, sqrt(0.05 * 0.95)), tolerance = 1e-12)
+  expect_equal(mom(distr(qpois, lambda = 3)), c(3, sqrt(3)), tolerance = 1e-9)
+  expect_equal(mom(distr(qnbinom, size = 2, mu = 5)), c(5, sqrt(5 + 25 / 2)),
+               tolerance = 1e-9)
+  expect_equal(mom(distr(qgamma, mean = 4, sd = 1.5)), c(4, 1.5),
+               tolerance = 1e-8)
+  expect_equal(mom(distr(qlnorm, meanlog = 1, sdlog = 0.5)),
+               c(exp(1.125), sqrt((exp(0.25) - 1) * exp(2.25))),
+               tolerance = 1e-8)
+  # Heavy tails: a skewed lognormal, t on 3 degrees of freedom, and a
+  # quantile function without `lower.tail`.
+  expect_equal(mom(distr(qlnorm, meanlog = 0, sdlog = 2)),
+               c(exp(2), sqrt((exp(4) - 1) * exp(4))), tolerance = 1e-8)
+  expect_equal(mom(distr(qt, df = 3)), c(0, sqrt(3)), tolerance = 1e-8)
+  plain <- function(p, a) qnorm(p, a, 2)
+  expect_equal(mom(distr(plain, a = 1)), c(1, 2), tolerance = 1e-8)
+  expect_equal(mom(distr(qbern, prob = 0)), c(0, 0))
+  # No mean, or no variance.
+  expect_error(mom(distr(qcauchy, location = 0, scale = 1)),
+               "covariate 'x' in aggregate study 'S9'")
+  expect_error(mom(distr(qt, df = 2)), "no finite mean or variance")
+
+  # A margin without moments stops the one-dimensional measures only.
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
+  # A Cauchy margin has no mean, so the moment check of add_integration()
+  # warns.
+  expect_warning(
+    dat <- add_integration(
+      combine_data(.pop_ipd("A", x1), .pop_agd(100, 0.4)), n_int = 32,
+      verbose = FALSE, x = distr(qcauchy, location = x_mean, scale = x_sd)
+    ),
+    "contradicts"
+  )
+  expect_error(compare_populations(dat, method = "smd"), "no finite mean")
+  expect_true(is.finite(compare_populations(dat)$ess_percent))
+
+  # Data integrated before the specification was stored.
+  old <- dat
+  old$integration_specs <- NULL
+  expect_error(compare_populations(old, method = "euclidean"),
+               "Rerun add_integration\\(\\)")
+})
+
+test_that("the overlap percentage does not depend on n_int", {
+  # The comparator as two disjoint subgroups (marker 0, 50 patients; marker
+  # 1, 150), so its points have prevalence exactly 0.75 at every n_int, and
+  # the percentage is the same to rounding.
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 150),
+                            high = as.integer(seq_len(300) <= 20)),
+                 "trt", "y", "high")
+  agd <- set_agd(data.frame(trt = "B", n = c(50, 150), r = c(20, 60),
+                            high_mean = c(0, 1)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "high_mean")
+  ess <- vapply(c(64, 256, 1024), function(k) {
+    dat <- add_integration(combine_data(ipd, agd), n_int = k, verbose = FALSE,
+                           high = distr(qbern, prob = high_mean))
+    compare_populations(dat)$ess_percent
+  }, numeric(1))
+  # By hand: the saturated model gives each marker level the score of equal
+  # priors; 280 and 20 patients against 50 and 150.
+  e <- (c(280, 20) / 300) / (c(280, 20) / 300 + c(50, 150) / 200)
+  cm <- c(280, 20, 50, 150)
+  o <- c(1 - e, e)
+  hand <- 100 * sum(cm * o)^2 / (500 * sum(cm * o^2))
+  expect_equal(ess, rep(hand, 3), tolerance = 1e-10)
+
+  # Continuous margins of unequal spread: the percentage settles as the
+  # points approach the declared distributions (measured 92.88, 92.54 and
+  # 92.46 at 64, 256 and 1024 points).
+  set.seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 150),
+                            age = rnorm(300, 55, 8), bmi = rnorm(300, 27, 3)),
+                 "trt", "y", c("age", "bmi"))
+  agd <- set_agd(data.frame(trt = "B", n = 200, r = 80, age_mean = 62,
+                            age_sd = 14, bmi_mean = 28, bmi_sd = 5),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("age_mean", "bmi_mean"),
+                 cov_sds = c("age_sd", "bmi_sd"))
+  ess <- vapply(c(64, 256, 1024), function(k) {
+    dat <- add_integration(combine_data(ipd, agd), n_int = k, verbose = FALSE,
+                           age = distr(qnorm, mean = age_mean, sd = age_sd),
+                           bmi = distr(qnorm, mean = bmi_mean, sd = bmi_sd))
+    compare_populations(dat)$ess_percent
+  }, numeric(1))
+  expect_lt(abs(ess[[1]] - ess[[3]]), 0.6)
+  expect_lt(abs(ess[[2]] - ess[[3]]), 0.15)
+})
+
+test_that("an imputation is compared on its own points and declared margins", {
+  set.seed(2026)
+  y <- rbinom(40, 1, 0.4)
+  one_set <- function() data.frame(trt = "A", y = y, x = rnorm(40))
+  dat <- add_integration(
+    combine_data(set_ipd(imputations(one_set(), one_set()), "trt", "y", "x"),
+                 .pop_agd(100, 0.4)),
+    n_int = 32, verbose = FALSE, x = distr(qnorm, mean = x_mean, sd = x_sd)
+  )
+  expect_error(compare_populations(dat),
+               "compare_populations() does not take multiply imputed data",
+               fixed = TRUE)
+  for (k in 1:2) {
+    one <- dat$imputations[[k]]
+    x <- one$ipd$data$x
+    smd <- compare_populations(one, method = "smd")
+    expect_equal(smd$smd, (mean(x) - 0.4) / sqrt((39 * var(x) + 99) / 138),
+                 tolerance = 1e-9, info = paste("imputation", k))
+    pts <- one$integration_points[1, , "x"]
+    expect_equal(compare_populations(one)$ess_percent,
+                 .pop_hand_ess(x, pts, c2 = rep(100 / 32, 32)),
+                 tolerance = 1e-7, info = paste("imputation", k))
+  }
 })

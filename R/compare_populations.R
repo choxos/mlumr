@@ -21,38 +21,67 @@
 #'   of the covariates of `data`. `NULL` (the default) uses all of them.
 #'
 #' @details
-#' **Rows and case weights.** A patient-level study contributes its rows,
-#' each with case weight 1. An aggregate study contributes the integration
-#' points of its rows from [add_integration()]. The points of aggregate row
-#' `r` each get the case weight `w_r / sum(w)`, where `w` is the weight the
-#' model gives the row in the comparator population: the sample size
-#' (`outcome_n`) for binomial and normal data, and the exposure
-#' (`outcome_E`) for counts; a reconstructed survival arm is a single row,
-#' weighted by its number of pseudo-patients when a study has several arms.
-#' The case weights of an aggregate study
-#' therefore sum to `n_int`, the number of integration points of one row,
-#' however many rows the study has: a study of one row has unit weights, and
-#' splitting a row into two identical rows of half the size, or multiplying
-#' every size by the same factor, changes nothing. The columns `rows1` and
-#' `rows2` of the result are the totals of these case weights.
+#' **Where the numbers come from.** The SMDs, the Euclidean distance and the
+#' variances of the Mahalanobis distance use one covariate at a time, so
+#' they come from the moments of each margin: for a patient-level study the
+#' sample mean and SD of its patients, for an aggregate study the mean and
+#' SD of each declared distribution, the [distr()] calls of
+#' [add_integration()], evaluated in each aggregate row. A Bernoulli margin
+#' of prevalence `p` has variance `p (1 - p)`. The integration points enter
+#' only where the joint distribution is needed: the correlations of the
+#' Mahalanobis distance, the energy distance and the propensity overlap. So
+#' the one-dimensional measures do not depend on `n_int`; the others depend
+#' on it only as far as the points approximate the declared distributions.
+#'
+#' **Rows, masses and sizes.** A patient-level study of `n` patients
+#' contributes its rows, each with mass `1 / n`. An aggregate study
+#' contributes the integration points of its rows. Row `r` has the share
+#' `w_r / sum(w)` of its study, where `w` is the weight the model gives the
+#' row in the comparator population: the sample size (`outcome_n`) for
+#' binomial and normal data, and the exposure (`outcome_E`) for counts; a
+#' reconstructed survival arm is a single row, weighted by its number of
+#' pseudo-patients when a study has several arms. Each of its `n_int`
+#' points has mass `w_r / sum(w) / n_int`. The masses of every study sum to
+#' 1, and the moments of an aggregate study are those of the mixture of its
+#' rows: mean `sum_r a_r mu_r` and covariance
+#' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
+#' the spread between subgroups counts. Splitting a row into identical rows
+#' whose sizes add up to the original changes nothing. The columns `n1` and
+#' `n2` of the result are the study sizes from the studies table of
+#' [summary.mlumr_data()]: patients, pseudo-patients, or the total
+#' `outcome_n` of an aggregate study; `NA` when the data give no sample
+#' size, as for an aggregate study whose rows carry no `outcome_n`.
 #'
 #' **Overlap effective sample size** (`method = "propensity"`). The rows of
 #' the two studies are stacked and a logistic regression of the indicator of
-#' the first study on the covariates is fitted with the case weights `c`.
-#' The linear predictor is shifted by `-log(n1) + log(n2)`, where `n1` and
-#' `n2` are the two case-weight totals, so that the score is the one for two
-#' samples of equal size; `ps` is its inverse logit. The overlap weight
-#' (Li, Morgan and Zaslavsky 2018) is `1 - ps` for a row of the first study
-#' and `ps` for a row of the second, and the effective sample size (Kish
-#' 1965) is `ESS = sum(c * w)^2 / sum(c * w^2)`. The result is the
-#' percentage `ess_percent = 100 * ESS / (n1 + n2)`: 100 for identical
-#' populations, near 0 for populations that hardly overlap. The swap of the
-#' two studies gives the same percentage.
+#' the first study on the covariates is fitted with the masses above, which
+#' sum to 1 in each study. The fitted model, and so `ps`, its inverse
+#' logit, is then the propensity score of two populations of equal size,
+#' and depends on the two distributions only: not on the study sizes, nor
+#' on how many rows or points carry them. (Fitted with one weight per
+#' patient and one per point, the slopes of this main-effects model would
+#' move with the totals of the two studies, because the model is never
+#' exactly true of the data; a shift of the intercept afterwards does not
+#' undo that.) The overlap weight (Li, Morgan and Zaslavsky 2018) is
+#' `o = 1 - ps` for a row of the first study and `o = ps` for a row of the
+#' second. Each row stands for `c = n_j q` patients, its mass `q` times its
+#' study's size `n_j`, so a patient counts 1, and the effective sample size
+#' (Kish 1965) is `ESS = sum(c * o)^2 / sum(c * o^2)` over both studies. The
+#' result is the percentage `ess_percent = 100 * ESS / (n1 + n2)` of the
+#' patients of the pair: 100 for identical populations, near 0 for
+#' populations that hardly overlap. A row's patients enter its sums once, so
+#' dividing a point into identical smaller ones changes nothing, and the
+#' percentage does not depend on `n_int` beyond how well the points
+#' approximate the declared distributions. The swap of the two studies
+#' gives the same percentage. When either study's size is unknown the
+#' percentage is `NA`: it counts patients, and the data do not say how many
+#' the study has. It is a model-based diagnostic: the overlap of two
+#' populations as a main-effects logistic regression sees them.
 #'
 #' The column `c_statistic` is the c-statistic of the same fitted model: the
-#' probability, with the case weights of each study normalized to sum to 1,
-#' that a row of `study1` has a higher fitted linear predictor than a row of
-#' `study2`, ties counting one half. It measures how well the covariates
+#' probability, with the masses of each study, that a row of `study1` has a
+#' higher fitted linear predictor than a row of `study2`, ties counting one
+#' half. It measures how well the covariates
 #' tell the two studies apart: 0.5 means they cannot, 1 means complete
 #' separation. Swapping the pair gives the same value. It is an in-sample
 #' value of the same fitted model, so it is optimistic with many covariates
@@ -61,11 +90,9 @@
 #' assumed correlation, like the overlap. It is reported as computed, also
 #' below 0.5.
 #'
-#' The row count of an aggregate study is its number of integration points,
-#' a number the analyst chose, so the ESS is not a number of patients and
-#' only the percentage is reported. The propensity model has main effects
-#' only, so it is blind to differences in spread and correlation at equal
-#' means. Energy distance is the measure that sees the whole distribution.
+#' The propensity model has main effects only, so it is blind to
+#' differences in spread and correlation at equal means. Energy distance is
+#' the measure that sees the whole distribution.
 #'
 #' **Separation.** When the fitted logistic regression puts every row on the
 #' side of its own study (a linear predictor above 0 for every row of the
@@ -73,21 +100,23 @@
 #' completely separated: no combination of covariate values occurs in both,
 #' every overlap weight tends to 0 and the ratio above is numerically
 #' meaningless. The percentage is then reported as 0 with a warning that
-#' names the pair. Samples that are not separated can never meet this rule,
-#' however little they overlap. Quasi-complete separation, where only some
+#' names the pair, also when a study's size is unknown: the samples have no
+#' overlap whatever their sizes. Samples that are not separated can never
+#' meet this rule, however little they overlap. Quasi-complete separation, where only some
 #' rows have no counterpart in the other study (for example a binary
 #' covariate that is 0 throughout one study), is not set to 0: those rows
 #' get overlap weight 0 and the percentage measures the overlap of the rest.
 #' Warnings of the logistic regression itself are not passed on.
 #'
 #' **Standardized Euclidean distance** (`method = "euclidean"`). Each study's
-#' covariate means and SDs are the means and SDs of its rows with the case
-#' weights above (the variance divides by the case-weight total minus 1, so
-#' patient-level studies get the usual sample SD). For each covariate the
-#' standardizing SD is pooled over all studies in `data`, not only the pair:
-#' `sqrt(weighted.mean(sd_j^2, n_j - 1))`, where `n_j` is the study's sample
-#' size from the studies table of [summary.mlumr_data()], or its case-weight
-#' total where the sample size is not known. The distance is
+#' covariate means and SDs are those above: the sample mean and SD (dividing
+#' by `n - 1`) of a patient-level study, and the mean and SD of the declared
+#' mixture of an aggregate study. For each covariate the standardizing SD is
+#' pooled over all studies in `data`, not only the pair:
+#' `sqrt(weighted.mean(sd_j^2, n_j - 1))`, where `n_j` is the study's size
+#' `n1` or `n2`. When any study's size is unknown every study gets the same
+#' weight, `sqrt(mean(sd_j^2))`; the attribute `pooling` (`"n - 1"` or
+#' `"equal"`) and the printed result say which. The distance is
 #' `sqrt(sum(((mean_1 - mean_2) / sd)^2))` over the covariates. The SD of a
 #' binary covariate is the SD of the proportion, used as it is. A covariate
 #' whose pooled SD is zero is an error; so is one whose pooled SD is at most
@@ -98,12 +127,14 @@
 #'
 #' **Mahalanobis distance** (`method = "mahalanobis"`; Mahalanobis 1936).
 #' `sqrt(t(d) %*% solve(S) %*% d)`, where `d` is the difference of the two
-#' studies' case-weighted covariate means and `S` is the within-study
-#' covariance matrix pooled over all studies in `data` with the weights of
-#' the Euclidean standardizing SD: `S = sum((n_j - 1) * S_j) / sum(n_j - 1)`,
-#' where `S_j` is the case-weighted covariance matrix of study `j` (dividing
-#' by its case-weight total minus 1) and `n_j` is as above. The diagonal of
-#' `S` holds the squares of the Euclidean standardizing SDs, so with one
+#' studies' covariate means and `S` is the within-study covariance matrix
+#' pooled over all studies in `data` with the weights of the Euclidean
+#' standardizing SD: `S = sum((n_j - 1) * S_j) / sum(n_j - 1)`, or the
+#' plain mean of the `S_j` under equal pooling. `S_j` is the sample
+#' covariance matrix of a patient-level study; for an aggregate study each
+#' row's covariance has the declared SDs and the correlations of the row's
+#' integration points, the joint quantity the points supply, combined over
+#' the rows as above. The diagonal of `S` holds the squares of the Euclidean standardizing SDs, so with one
 #' covariate the two distances are equal. The Mahalanobis distance does not
 #' change when the covariates of every study are replaced by the same
 #' invertible linear transformation of them; the Euclidean distance is
@@ -120,14 +151,14 @@
 #' **Energy distance** (`method = "energy"`). Each covariate is divided by its
 #' Euclidean standardizing SD, and the distance between two rows is the
 #' Euclidean norm of the difference of their standardized covariates. With
-#' the case weights normalized to sum to 1 within each study, `p_i` for the
+#' the masses above, which sum to 1 within each study, `p_i` for the
 #' rows `x_i` of the first study and `q_j` for the rows `y_j` of the second,
 #' `E|X-Y| = sum_i sum_j p_i q_j |x_i - y_j|`, and `E|X-X'|` and `E|Y-Y'|`
 #' are the same sums within one study, every pair of rows included: the
-#' V-statistic of Székely and Rizzo (2013), here with case
-#' weights. The normalization makes splitting a row change nothing; the
-#' U-statistic, which leaves out the pair of a row with itself, would not.
-#' The reported value is the coefficient
+#' V-statistic of Székely and Rizzo (2013), here with masses. The
+#' normalization makes splitting a row change nothing; the U-statistic,
+#' which leaves out the pair of a row with itself, would not. The reported
+#' value is the coefficient
 #' `H = (2 E|X-Y| - E|X-X'| - E|Y-Y'|) / (2 E|X-Y|)` of Rizzo and Székely
 #' (2016). Its numerator is the energy distance, which is 0 if and only if
 #' the two distributions are identical (Székely and Rizzo 2013), so `H` lies
@@ -139,8 +170,8 @@
 #' with the product of the row counts.
 #'
 #' **Standardized mean differences** (`method = "smd"`). For each pair and
-#' covariate, `smd = (mean_1 - mean_2) / sd`, with the case-weighted means
-#' of `study1` and `study2` and the pooled SD over all studies that
+#' covariate, `smd = (mean_1 - mean_2) / sd`, with the means of `study1`
+#' and `study2` above and the pooled SD over all studies that
 #' standardizes the Euclidean distance (not the SD of the two groups alone).
 #' The sign is that of `study1` minus `study2`, so swapping the pair flips
 #' it. The SMDs of a pair form a vector whose Euclidean (L2) norm
@@ -152,17 +183,19 @@
 #' the SMD as a balance diagnostic see Austin (2009); the line at 0.1 in the
 #' plot marks a conventional threshold, not a test.
 #'
-#' **What each measure depends on.** The Euclidean distance and the SMDs use
-#' the means and SDs of the integration points, so for an aggregate study
-#' they depend on the declared margins, not on the correlation assumed in
-#' [add_integration()]. The Mahalanobis distance depends on the assumed
-#' correlation through `S_j`. The energy distance and the propensity overlap
-#' depend on the whole point set, so on margins and correlation.
+#' **What each measure depends on.** The Euclidean distance and the SMDs
+#' depend for an aggregate study on its declared margins only, not on the
+#' correlation assumed in [add_integration()] nor on `n_int`. The
+#' Mahalanobis distance depends on the assumed correlation through `S_j`.
+#' The energy distance and the propensity overlap depend on the whole point
+#' set, so on margins and correlation.
 #'
 #' **Data of the second shape** (see [combine_data()]). [add_integration()]
 #' gives each aggregate study its own points, from its own [distr()] calls
 #' and correlation, stored per aggregate row; every study has the same
-#' `n_int`. An aggregate study enters through the points of all its rows,
+#' `n_int`. The declared distributions are read from each study's own
+#' specification in `integration_specs`, so those replaced through
+#' `by_study` count. An aggregate study enters through all its rows,
 #' whatever their treatment, each row weighted by its share of the study as
 #' above. Rows of one arm that are subgroups mix in proportion to their
 #' sizes. The arms of a randomized study share its population: arms that
@@ -174,17 +207,21 @@
 #' changes nothing when the sizes add up to the original. The study's
 #' `n_j` above is its total over all its arms in the studies table.
 #'
+#' **Multiply imputed data.** `compare_populations()` takes one imputation
+#' at a time: call it on `data$imputations[[k]]`, whose integration points
+#' and specification are its own.
+#'
 #' @return A data frame of class `mlumr_population_comparison` with one row
 #'   per pair of studies, in the order of the studies table: `study1`,
 #'   `type1` (`"ipd"` or `"agd"`), `study2`, `type2`, the measure
 #'   (`ess_percent` and `c_statistic`, `distance` for both distances, or
-#'   `energy` for `H`), and
-#'   `rows1` and `rows2`, the case-weight totals. For `"smd"` there is one row
-#'   per pair and covariate, with the columns `covariate` and `smd` in place
-#'   of the measure. Attributes `method` and `covariates`; for every method
-#'   but `"propensity"`, `pooled_sd`, the standardizing SD of each covariate;
-#'   for `"smd"`, `max_abs_smd`, a data frame with `study1`, `study2`,
-#'   `covariate` and `max_abs_smd`, the largest absolute SMD of each pair and
+#'   `energy` for `H`), and `n1` and `n2`, the study sizes (`NA` when
+#'   unknown). For `"smd"` there is one row per pair and covariate, with the
+#'   columns `covariate` and `smd` in place of the measure. Attributes
+#'   `method` and `covariates`; for every method but `"propensity"`,
+#'   `pooled_sd`, the standardizing SD of each covariate, and `pooling`,
+#'   `"n - 1"` or `"equal"`; for `"smd"`, `max_abs_smd`, a data frame with
+#'   `study1`, `study2`, `covariate` and `max_abs_smd`, the largest absolute SMD of each pair and
 #'   the covariate it belongs to. Its `plot()` method draws the pairs as a
 #'   heat map, or for `"smd"` the absolute SMDs by covariate, one point per
 #'   pair (a Love plot).
@@ -237,7 +274,7 @@ compare_populations <- function(data,
   .validate_mlumr_data_object(data)
   method <- match.arg(method)
   covariates <- .resolve_comparison_covariates(covariates, data$covariates)
-  studies <- .population_rows(data, covariates)
+  studies <- .population_rows(data, covariates, method != "propensity")
 
   pairs <- utils::combn(length(studies), 2L)
   out <- data.frame(
@@ -247,9 +284,10 @@ compare_populations <- function(data,
     type2 = vapply(studies[pairs[2L, ]], `[[`, "", "type"),
     stringsAsFactors = FALSE
   )
-  rows1 <- vapply(studies[pairs[1L, ]], function(s) sum(s$w), numeric(1))
-  rows2 <- vapply(studies[pairs[2L, ]], function(s) sum(s$w), numeric(1))
+  n1 <- vapply(studies[pairs[1L, ]], `[[`, numeric(1), "n")
+  n2 <- vapply(studies[pairs[2L, ]], `[[`, numeric(1), "n")
   pooled_sd <- NULL
+  pooling <- NULL
   max_abs_smd <- NULL
   if (method == "propensity") {
     fits <- apply(pairs, 2L, function(p) {
@@ -258,12 +296,12 @@ compare_populations <- function(data,
     out$ess_percent <- fits[1L, ]
     out$c_statistic <- fits[2L, ]
   } else {
-    moments <- lapply(studies, .weighted_moments)
-    pooled_cov <- .pooled_cov(moments, studies)
-    pooled_sd <- .pooled_sd(pooled_cov, moments, covariates)
+    pooled_cov <- .pooled_cov(studies)
+    pooling <- attr(pooled_cov, "pooling")
+    pooled_sd <- .pooled_sd(pooled_cov, studies, covariates)
     # Standardized mean differences, study1 minus study2: one column per pair.
     z <- matrix(vapply(seq_len(ncol(pairs)), function(k) {
-      (moments[[pairs[1L, k]]]$mean - moments[[pairs[2L, k]]]$mean) / pooled_sd
+      (studies[[pairs[1L, k]]]$mean - studies[[pairs[2L, k]]]$mean) / pooled_sd
     }, numeric(length(covariates))), nrow = length(covariates))
     if (method == "euclidean") {
       out$distance <- sqrt(colSums(z^2))
@@ -277,8 +315,8 @@ compare_populations <- function(data,
       out$covariate <- rep(covariates, ncol(pairs))
       out$smd <- as.vector(z)
       rownames(out) <- NULL
-      rows1 <- rep(rows1, each = length(covariates))
-      rows2 <- rep(rows2, each = length(covariates))
+      n1 <- rep(n1, each = length(covariates))
+      n2 <- rep(n2, each = length(covariates))
       max_abs_smd <- data.frame(
         study1 = vapply(studies[pairs[1L, ]], `[[`, "", "study"),
         study2 = vapply(studies[pairs[2L, ]], `[[`, "", "study"),
@@ -288,11 +326,11 @@ compare_populations <- function(data,
       )
     }
   }
-  out$rows1 <- rows1
-  out$rows2 <- rows2
+  out$n1 <- n1
+  out$n2 <- n2
   .mlumr_result(out, "mlumr_population_comparison", method = method,
                 covariates = covariates, pooled_sd = pooled_sd,
-                max_abs_smd = max_abs_smd)
+                pooling = pooling, max_abs_smd = max_abs_smd)
 }
 
 #' Check the `covariates` argument of compare_populations()
@@ -313,15 +351,18 @@ compare_populations <- function(data,
   covariates
 }
 
-#' Covariate rows and case weights of every study
+#' Covariate rows, masses and moments of every study
 #'
 #' One element per row of the studies table: `study`, `type`, `n` (sample
-#' size, `NA` when unknown), `x` (a matrix with one column per covariate)
-#' and `w` (case weights). Patient-level rows weigh 1; the integration
-#' points of an aggregate study weigh their row's comparator-population
-#' weight divided by the study's total, so they sum to `n_int`.
+#' size, `NA` when unknown), `x` (a matrix with one column per covariate),
+#' `q` (the within-study probability mass of each row of `x`, summing to 1),
+#' and, when `moments` is `TRUE`, `mean` and `cov`, the study's covariate
+#' means and covariance matrix. Patient-level rows each have mass `1 / n`
+#' and sample moments; the integration points of an aggregate row share its
+#' comparator-population share equally, and its moments come from the
+#' declared distributions.
 #' @noRd
-.population_rows <- function(data, covariates) {
+.population_rows <- function(data, covariates, moments = TRUE) {
   studies <- summary(data)$studies
   if (nrow(studies) < 2L) {
     stop("compare_populations() needs at least two studies; the data have ",
@@ -332,7 +373,7 @@ compare_populations <- function(data,
     rows <- if (studies$type[[i]] == "ipd") {
       .ipd_population_rows(data, study, covariates)
     } else {
-      .agd_population_rows(data, study, covariates)
+      .agd_population_rows(data, study, covariates, moments)
     }
     c(list(study = study, type = studies$type[[i]], n = studies$n[[i]]),
       rows)
@@ -343,11 +384,14 @@ compare_populations <- function(data,
 .ipd_population_rows <- function(data, study, covariates) {
   d <- data$ipd$data
   x <- as.matrix(d[d$.study == study, covariates, drop = FALSE])
-  list(x = x, w = rep(1, nrow(x)))
+  m <- colMeans(x)
+  dev <- sweep(x, 2L, m)
+  list(x = x, q = rep(1 / nrow(x), nrow(x)), mean = m,
+       cov = crossprod(dev) / max(nrow(x) - 1, 1))
 }
 
 #' @noRd
-.agd_population_rows <- function(data, study, covariates) {
+.agd_population_rows <- function(data, study, covariates, moments = TRUE) {
   if (!isTRUE(data$has_integration)) {
     msg <- paste0(
       "Aggregate study '%s' has no integration points. Run add_integration() ",
@@ -360,11 +404,117 @@ compare_populations <- function(data,
   X <- data$integration_points
   n_int <- dim(X)[2L]
   share <- .agd_row_shares(agd[idx, , drop = FALSE], data$family, data$arms)
-  x <- do.call(rbind, lapply(idx, function(r) {
+  points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
-  }))
-  list(x = x, w = rep(share, each = n_int))
+  })
+  q <- rep(share / n_int, each = n_int)
+  if (!moments) return(list(x = do.call(rbind, points), q = q))
+  ds <- data$integration_specs$studies[[study]]$ds
+  if (is.null(ds)) {
+    stop("These data store no integration specification to read the ",
+         "declared distributions from; they were integrated by an earlier ",
+         "version of mlumr. Rerun add_integration() on the data, then call ",
+         "compare_populations() on the result.", call. = FALSE)
+  }
+  # Each row's means and SDs are those of its declared distributions; the
+  # points supply only the correlation, a joint quantity.
+  rows <- Map(function(r, x) {
+    row <- as.list(agd[r, , drop = FALSE])
+    m <- vapply(covariates, function(k) {
+      .distr_moments(ds[[k]], row, k, study)
+    }, numeric(2))
+    list(mean = m[1L, ], cov = .grid_correlation(x) * outer(m[2L, ], m[2L, ]))
+  }, idx, points)
+  # The study is the mixture of its rows: the spread between the row means
+  # adds to the covariance within them.
+  mean <- Reduce(`+`, Map(`*`, lapply(rows, `[[`, "mean"), share))
+  cov <- Reduce(`+`, Map(function(r, a) {
+    a * (r$cov + tcrossprod(r$mean - mean))
+  }, rows, share))
+  list(x = do.call(rbind, points), q = q, mean = mean, cov = cov)
+}
+
+#' Mean and SD of one declared distribution in one aggregate row
+#'
+#' A continuous margin by integrating its quantile function over (0, 1), on
+#' the normal score `z` of the probability, `|z| <= 37`, each half from its
+#' own tail; a variance that moves when the range shrinks to 30 is taken as
+#' infinite. An
+#' integer-valued one (binary or count) from `P(X > k)` at every level `k`
+#' of its support, each found by bisection on the quantile function: the
+#' mean is the lower end plus their sum, so a Bernoulli margin has its
+#' prevalence `p` and variance `p (1 - p)` exactly. The support is cut at
+#' the quantiles `1e-12` and `1 - 1e-12`.
+#' @noRd
+.distr_moments <- function(d, row, covariate, study) {
+  q <- function(u) eval_distr(d, u, row)
+  out <- tryCatch({
+    if (get_distribution_type(d, data = row) == "continuous") {
+      # The upper half from upper-tail probabilities, so that no quantile is
+      # lost to the rounding of u near 1.
+      up <- d
+      up$args$lower.tail <- FALSE
+      q_up <- if (any(c("lower.tail", "...") %in% names(formals(d$qfun)))) {
+        function(u) eval_distr(up, u, row)
+      } else {
+        # Without `lower.tail`, the upper tail ends where 1 - u rounds to 1.
+        function(u) q(1 - pmax(u, 1e-16))
+      }
+      whole <- function(f, lim) {
+        half <- function(qq, lo, hi) {
+          stats::integrate(function(z) {
+            f(qq(stats::pnorm(-abs(z)))) * stats::dnorm(z)
+          }, lo, hi, rel.tol = 1e-10, subdivisions = 1000L)$value
+        }
+        half(q, -lim, 0) + half(q_up, 0, lim)
+      }
+      m <- whole(identity, 37)
+      v <- whole(function(x) (x - m)^2, 37)
+      # A variance that still grows with the range is infinite.
+      if (abs(v - whole(function(x) (x - m)^2, 30)) > 1e-6 * v) v <- Inf
+      c(m, v)
+    } else {
+      lo <- q(1e-12)
+      hi <- q(1 - 1e-12)
+      if (hi <= lo) {
+        c(lo, 0)
+      } else {
+        k <- seq(lo, hi - 1)
+        a <- rep(0, length(k))
+        b <- rep(1, length(k))
+        for (i in 1:60) {
+          mid <- (a + b) / 2
+          below <- q(mid) <= k
+          a[below] <- mid[below]
+          b[!below] <- mid[!below]
+        }
+        s <- 1 - (a + b) / 2
+        c(lo + sum(s), sum((2 * (k - lo) + 1) * s) - sum(s)^2)
+      }
+    }
+  }, error = function(e) c(NA_real_, NA_real_))
+  if (!all(is.finite(out)) || out[[2L]] < 0) {
+    msg <- paste0(
+      "The mean and SD of the declared distribution of covariate '%s' in ",
+      "aggregate study '%s' cannot be computed: the distribution may have ",
+      "no finite mean or variance. Leave the covariate out with `covariates`."
+    )
+    stop(sprintf(msg, covariate, study), call. = FALSE)
+  }
+  c(out[[1L]], sqrt(out[[2L]]))
+}
+
+#' Correlation matrix of one aggregate row's integration points
+#'
+#' A covariate constant on the points (a prevalence of 0 or 1, or a rare
+#' level the points miss) gets correlation 0 with the others.
+#' @noRd
+.grid_correlation <- function(x) {
+  r <- suppressWarnings(stats::cor(x))
+  r[is.na(r)] <- 0
+  diag(r) <- 1
+  r
 }
 
 #' Shares of the comparator population of the rows of one aggregate study
@@ -387,19 +537,24 @@ compare_populations <- function(data,
 }
 
 #' Overlap ESS percentage and c-statistic of one pair of studies
+#'
+#' The logistic regression is fitted with each study's masses summing to 1,
+#' so its slopes depend on the two distributions only, not on how many rows
+#' or patients either has. The percentage counts patients: `NA` when either
+#' study's size is unknown.
 #' @noRd
 .propensity_overlap <- function(a, b) {
   y <- rep(c(1, 0), c(nrow(a$x), nrow(b$x)))
-  cw <- c(a$w, b$w)
+  q <- c(a$q, b$q)
   # quasibinomial gives the binomial estimates without the warning about
   # non-integer case weights; the fit's other warnings are not passed on.
   fit <- suppressWarnings(stats::glm.fit(
-    cbind(1, rbind(a$x, b$x)), y, weights = cw,
+    cbind(1, rbind(a$x, b$x)), y, weights = q,
     family = stats::quasibinomial(),
     control = stats::glm.control(epsilon = 1e-12, maxit = 100)
   ))
   eta <- fit$linear.predictors
-  c_statistic <- .c_statistic(eta, y, cw)
+  c_statistic <- .c_statistic(eta, y, q)
   # Every row on its own study's side: the fitted line separates the samples.
   if (all((eta > 0) == (y == 1))) {
     msg <- paste0(
@@ -410,9 +565,12 @@ compare_populations <- function(data,
     warning(sprintf(msg, a$study, b$study), call. = FALSE)
     return(c(0, c_statistic))
   }
-  ps <- stats::plogis(eta - log(sum(a$w)) + log(sum(b$w)))
-  w <- ifelse(y == 1, 1 - ps, ps)
-  c(100 * sum(cw * w)^2 / sum(cw * w^2) / sum(cw), c_statistic)
+  if (is.na(a$n) || is.na(b$n)) return(c(NA_real_, c_statistic))
+  ps <- stats::plogis(eta)
+  o <- ifelse(y == 1, 1 - ps, ps)
+  # Each row stands for its share of its study's patients.
+  cm <- c(a$n * a$q, b$n * b$q)
+  c(100 * sum(cm * o)^2 / ((a$n + b$n) * sum(cm * o^2)), c_statistic)
 }
 
 #' Case-weighted c-statistic of a fitted linear predictor
@@ -431,31 +589,26 @@ compare_populations <- function(data,
   sum(w1 * (below0 + 0.5 * w0)) / (sum(cw[y == 1]) * sum(cw[y == 0]))
 }
 
-#' Case-weighted means and covariance matrix of one study's rows
-#' @noRd
-.weighted_moments <- function(s) {
-  total <- sum(s$w)
-  m <- colSums(s$x * s$w) / total
-  dev <- sweep(s$x, 2L, m)
-  list(mean = m, cov = crossprod(dev * s$w, dev) / max(total - 1, 1))
-}
-
 #' Within-study covariance matrix pooled over all studies
 #'
-#' Weighted by `n_j - 1`, with `n_j` the sample size of the studies table or
-#' the case-weight total where that is unknown.
+#' Weighted by `n_j - 1`, with `n_j` the sample size of the studies table;
+#' with equal weights when any study's size is unknown. The attribute
+#' `pooling` says which: `"n - 1"` or `"equal"`.
 #' @noRd
-.pooled_cov <- function(moments, studies) {
-  n <- vapply(studies, function(s) if (is.finite(s$n)) s$n else sum(s$w),
-              numeric(1))
-  Reduce(`+`, Map(function(m, k) m$cov * (k - 1), moments, n)) / sum(n - 1)
+.pooled_cov <- function(studies) {
+  n <- vapply(studies, `[[`, numeric(1), "n")
+  equal <- anyNA(n)
+  k <- if (equal) rep(1, length(n)) else n - 1
+  out <- Reduce(`+`, Map(function(s, kj) s$cov * kj, studies, k)) / sum(k)
+  attr(out, "pooling") <- if (equal) "equal" else "n - 1"
+  out
 }
 
 #' Standardizing SD per covariate, pooled over all studies
 #' @noRd
-.pooled_sd <- function(pooled_cov, moments, covariates) {
+.pooled_sd <- function(pooled_cov, studies, covariates) {
   pooled <- sqrt(diag(pooled_cov))
-  scale <- apply(abs(do.call(rbind, lapply(moments, `[[`, "mean"))), 2L, max)
+  scale <- apply(abs(do.call(rbind, lapply(studies, `[[`, "mean"))), 2L, max)
   zero <- !is.finite(pooled) |
     pooled <= sqrt(.Machine$double.eps) * scale
   if (any(zero)) {
@@ -502,7 +655,7 @@ compare_populations <- function(data,
 #' @noRd
 .energy_coefficients <- function(studies, pairs, pooled_sd) {
   scaled <- lapply(studies, function(s) {
-    list(x = sweep(s$x, 2L, pooled_sd, "/"), p = s$w / sum(s$w))
+    list(x = sweep(s$x, 2L, pooled_sd, "/"), p = s$q)
   })
   within <- vapply(scaled, function(a) .mean_distance(a, a), numeric(1))
   apply(pairs, 2L, function(k) {
@@ -543,8 +696,8 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
   method <- attr(x, "method")
   cat(switch(
     method,
-    propensity = paste("Overlap effective sample size (percent of the rows",
-                       "of the pair) and c-statistic"),
+    propensity = paste("Overlap effective sample size (percent of the",
+                       "patients of the pair) and c-statistic"),
     euclidean = "Standardized Euclidean distance between covariate means",
     mahalanobis = paste("Mahalanobis distance between covariate means",
                         "(pooled within-study covariance)"),
@@ -554,11 +707,17 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
   ), "\n", sep = "")
   cat("Covariates:", paste(attr(x, "covariates"), collapse = ", "), "\n\n")
   .print_rounded(x, digits)
+  agd <- any(c(x$type1, x$type2) == "agd")
+  unknown <- unique(c(x$study1[is.na(x$n1)], x$study2[is.na(x$n2)]))
   if (method == "propensity") {
-    if (any(c(x$type1, x$type2) == "agd")) {
-      cat("\nAn aggregate study's rows are its integration points, so the",
-          "percentage is relative\nto a count chosen in add_integration(),",
-          "not to a number of patients.\n")
+    if (agd) {
+      cat("\nAn aggregate study enters through its integration points, each",
+          "standing for its share\nof the study's patients (n1, n2).\n")
+    }
+    if (length(unknown)) {
+      cat("ess_percent is NA for a pair with a study of unknown size (",
+          paste(unknown, collapse = ", "), "): the percentage counts ",
+          "patients.\n", sep = "")
     }
     return(invisible(x))
   }
@@ -566,10 +725,24 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
     cat("\nLargest absolute SMD of each pair:\n")
     .print_rounded(attr(x, "max_abs_smd"), digits)
   }
-  cat("\nStandardizing SD:",
+  if (agd) {
+    cat("\nAggregate studies: means and SDs of the declared distributions",
+        "(distr() in add_integration())")
+    cat(switch(method,
+               mahalanobis = ";\ncorrelations from the integration points.\n",
+               energy = ";\ndistributions from the integration points.\n",
+               ".\n"))
+  }
+  pooling <- if (identical(attr(x, "pooling"), "equal")) {
+    sprintf("equal study weights; size unknown: %s",
+            paste(unknown, collapse = ", "))
+  } else {
+    "study weights n - 1"
+  }
+  cat(if (!agd) "\n", "Standardizing SD (", pooling, "): ",
       paste(sprintf("%s %s", names(attr(x, "pooled_sd")),
                     format(attr(x, "pooled_sd"), digits = 3)),
-            collapse = ", "), "\n")
+            collapse = ", "), "\n", sep = "")
   invisible(x)
 }
 

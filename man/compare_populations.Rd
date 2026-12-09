@@ -42,13 +42,13 @@ A data frame of class \code{mlumr_population_comparison} with one row
 per pair of studies, in the order of the studies table: \code{study1},
 \code{type1} (\code{"ipd"} or \code{"agd"}), \code{study2}, \code{type2}, the measure
 (\code{ess_percent} and \code{c_statistic}, \code{distance} for both distances, or
-\code{energy} for \code{H}), and
-\code{rows1} and \code{rows2}, the case-weight totals. For \code{"smd"} there is one row
-per pair and covariate, with the columns \code{covariate} and \code{smd} in place
-of the measure. Attributes \code{method} and \code{covariates}; for every method
-but \code{"propensity"}, \code{pooled_sd}, the standardizing SD of each covariate;
-for \code{"smd"}, \code{max_abs_smd}, a data frame with \code{study1}, \code{study2},
-\code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and
+\code{energy} for \code{H}), and \code{n1} and \code{n2}, the study sizes (\code{NA} when
+unknown). For \code{"smd"} there is one row per pair and covariate, with the
+columns \code{covariate} and \code{smd} in place of the measure. Attributes
+\code{method} and \code{covariates}; for every method but \code{"propensity"},
+\code{pooled_sd}, the standardizing SD of each covariate, and \code{pooling},
+\code{"n - 1"} or \code{"equal"}; for \code{"smd"}, \code{max_abs_smd}, a data frame with
+\code{study1}, \code{study2}, \code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and
 the covariate it belongs to. Its \code{plot()} method draws the pairs as a
 heat map, or for \code{"smd"} the absolute SMDs by covariate, one point per
 pair (a Love plot).
@@ -63,38 +63,67 @@ standardized mean differences. Little overlap means that the comparison
 of the two populations rests on extrapolation by the outcome model.
 }
 \details{
-\strong{Rows and case weights.} A patient-level study contributes its rows,
-each with case weight 1. An aggregate study contributes the integration
-points of its rows from \code{\link[=add_integration]{add_integration()}}. The points of aggregate row
-\code{r} each get the case weight \code{w_r / sum(w)}, where \code{w} is the weight the
-model gives the row in the comparator population: the sample size
-(\code{outcome_n}) for binomial and normal data, and the exposure
-(\code{outcome_E}) for counts; a reconstructed survival arm is a single row,
-weighted by its number of pseudo-patients when a study has several arms.
-The case weights of an aggregate study
-therefore sum to \code{n_int}, the number of integration points of one row,
-however many rows the study has: a study of one row has unit weights, and
-splitting a row into two identical rows of half the size, or multiplying
-every size by the same factor, changes nothing. The columns \code{rows1} and
-\code{rows2} of the result are the totals of these case weights.
+\strong{Where the numbers come from.} The SMDs, the Euclidean distance and the
+variances of the Mahalanobis distance use one covariate at a time, so
+they come from the moments of each margin: for a patient-level study the
+sample mean and SD of its patients, for an aggregate study the mean and
+SD of each declared distribution, the \code{\link[=distr]{distr()}} calls of
+\code{\link[=add_integration]{add_integration()}}, evaluated in each aggregate row. A Bernoulli margin
+of prevalence \code{p} has variance \code{p (1 - p)}. The integration points enter
+only where the joint distribution is needed: the correlations of the
+Mahalanobis distance, the energy distance and the propensity overlap. So
+the one-dimensional measures do not depend on \code{n_int}; the others depend
+on it only as far as the points approximate the declared distributions.
+
+\strong{Rows, masses and sizes.} A patient-level study of \code{n} patients
+contributes its rows, each with mass \code{1 / n}. An aggregate study
+contributes the integration points of its rows. Row \code{r} has the share
+\code{w_r / sum(w)} of its study, where \code{w} is the weight the model gives the
+row in the comparator population: the sample size (\code{outcome_n}) for
+binomial and normal data, and the exposure (\code{outcome_E}) for counts; a
+reconstructed survival arm is a single row, weighted by its number of
+pseudo-patients when a study has several arms. Each of its \code{n_int}
+points has mass \code{w_r / sum(w) / n_int}. The masses of every study sum to
+1, and the moments of an aggregate study are those of the mixture of its
+rows: mean \verb{sum_r a_r mu_r} and covariance
+\verb{sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')}, with \code{a_r} the shares, so
+the spread between subgroups counts. Splitting a row into identical rows
+whose sizes add up to the original changes nothing. The columns \code{n1} and
+\code{n2} of the result are the study sizes from the studies table of
+\code{\link[=summary.mlumr_data]{summary.mlumr_data()}}: patients, pseudo-patients, or the total
+\code{outcome_n} of an aggregate study; \code{NA} when the data give no sample
+size, as for an aggregate study whose rows carry no \code{outcome_n}.
 
 \strong{Overlap effective sample size} (\code{method = "propensity"}). The rows of
 the two studies are stacked and a logistic regression of the indicator of
-the first study on the covariates is fitted with the case weights \code{c}.
-The linear predictor is shifted by \code{-log(n1) + log(n2)}, where \code{n1} and
-\code{n2} are the two case-weight totals, so that the score is the one for two
-samples of equal size; \code{ps} is its inverse logit. The overlap weight
-(Li, Morgan and Zaslavsky 2018) is \code{1 - ps} for a row of the first study
-and \code{ps} for a row of the second, and the effective sample size (Kish
-1965) is \code{ESS = sum(c * w)^2 / sum(c * w^2)}. The result is the
-percentage \code{ess_percent = 100 * ESS / (n1 + n2)}: 100 for identical
-populations, near 0 for populations that hardly overlap. The swap of the
-two studies gives the same percentage.
+the first study on the covariates is fitted with the masses above, which
+sum to 1 in each study. The fitted model, and so \code{ps}, its inverse
+logit, is then the propensity score of two populations of equal size,
+and depends on the two distributions only: not on the study sizes, nor
+on how many rows or points carry them. (Fitted with one weight per
+patient and one per point, the slopes of this main-effects model would
+move with the totals of the two studies, because the model is never
+exactly true of the data; a shift of the intercept afterwards does not
+undo that.) The overlap weight (Li, Morgan and Zaslavsky 2018) is
+\code{o = 1 - ps} for a row of the first study and \code{o = ps} for a row of the
+second. Each row stands for \verb{c = n_j q} patients, its mass \code{q} times its
+study's size \code{n_j}, so a patient counts 1, and the effective sample size
+(Kish 1965) is \code{ESS = sum(c * o)^2 / sum(c * o^2)} over both studies. The
+result is the percentage \code{ess_percent = 100 * ESS / (n1 + n2)} of the
+patients of the pair: 100 for identical populations, near 0 for
+populations that hardly overlap. A row's patients enter its sums once, so
+dividing a point into identical smaller ones changes nothing, and the
+percentage does not depend on \code{n_int} beyond how well the points
+approximate the declared distributions. The swap of the two studies
+gives the same percentage. When either study's size is unknown the
+percentage is \code{NA}: it counts patients, and the data do not say how many
+the study has. It is a model-based diagnostic: the overlap of two
+populations as a main-effects logistic regression sees them.
 
 The column \code{c_statistic} is the c-statistic of the same fitted model: the
-probability, with the case weights of each study normalized to sum to 1,
-that a row of \code{study1} has a higher fitted linear predictor than a row of
-\code{study2}, ties counting one half. It measures how well the covariates
+probability, with the masses of each study, that a row of \code{study1} has a
+higher fitted linear predictor than a row of \code{study2}, ties counting one
+half. It measures how well the covariates
 tell the two studies apart: 0.5 means they cannot, 1 means complete
 separation. Swapping the pair gives the same value. It is an in-sample
 value of the same fitted model, so it is optimistic with many covariates
@@ -103,11 +132,9 @@ populations sampled separately. For aggregate studies it depends on the
 assumed correlation, like the overlap. It is reported as computed, also
 below 0.5.
 
-The row count of an aggregate study is its number of integration points,
-a number the analyst chose, so the ESS is not a number of patients and
-only the percentage is reported. The propensity model has main effects
-only, so it is blind to differences in spread and correlation at equal
-means. Energy distance is the measure that sees the whole distribution.
+The propensity model has main effects only, so it is blind to
+differences in spread and correlation at equal means. Energy distance is
+the measure that sees the whole distribution.
 
 \strong{Separation.} When the fitted logistic regression puts every row on the
 side of its own study (a linear predictor above 0 for every row of the
@@ -115,21 +142,23 @@ first study and below 0 for every row of the second), the samples are
 completely separated: no combination of covariate values occurs in both,
 every overlap weight tends to 0 and the ratio above is numerically
 meaningless. The percentage is then reported as 0 with a warning that
-names the pair. Samples that are not separated can never meet this rule,
-however little they overlap. Quasi-complete separation, where only some
+names the pair, also when a study's size is unknown: the samples have no
+overlap whatever their sizes. Samples that are not separated can never
+meet this rule, however little they overlap. Quasi-complete separation, where only some
 rows have no counterpart in the other study (for example a binary
 covariate that is 0 throughout one study), is not set to 0: those rows
 get overlap weight 0 and the percentage measures the overlap of the rest.
 Warnings of the logistic regression itself are not passed on.
 
 \strong{Standardized Euclidean distance} (\code{method = "euclidean"}). Each study's
-covariate means and SDs are the means and SDs of its rows with the case
-weights above (the variance divides by the case-weight total minus 1, so
-patient-level studies get the usual sample SD). For each covariate the
-standardizing SD is pooled over all studies in \code{data}, not only the pair:
-\code{sqrt(weighted.mean(sd_j^2, n_j - 1))}, where \code{n_j} is the study's sample
-size from the studies table of \code{\link[=summary.mlumr_data]{summary.mlumr_data()}}, or its case-weight
-total where the sample size is not known. The distance is
+covariate means and SDs are those above: the sample mean and SD (dividing
+by \code{n - 1}) of a patient-level study, and the mean and SD of the declared
+mixture of an aggregate study. For each covariate the standardizing SD is
+pooled over all studies in \code{data}, not only the pair:
+\code{sqrt(weighted.mean(sd_j^2, n_j - 1))}, where \code{n_j} is the study's size
+\code{n1} or \code{n2}. When any study's size is unknown every study gets the same
+weight, \code{sqrt(mean(sd_j^2))}; the attribute \code{pooling} (\code{"n - 1"} or
+\code{"equal"}) and the printed result say which. The distance is
 \code{sqrt(sum(((mean_1 - mean_2) / sd)^2))} over the covariates. The SD of a
 binary covariate is the SD of the proportion, used as it is. A covariate
 whose pooled SD is zero is an error; so is one whose pooled SD is at most
@@ -140,12 +169,14 @@ joint structure.
 
 \strong{Mahalanobis distance} (\code{method = "mahalanobis"}; Mahalanobis 1936).
 \code{sqrt(t(d) \%*\% solve(S) \%*\% d)}, where \code{d} is the difference of the two
-studies' case-weighted covariate means and \code{S} is the within-study
-covariance matrix pooled over all studies in \code{data} with the weights of
-the Euclidean standardizing SD: \code{S = sum((n_j - 1) * S_j) / sum(n_j - 1)},
-where \code{S_j} is the case-weighted covariance matrix of study \code{j} (dividing
-by its case-weight total minus 1) and \code{n_j} is as above. The diagonal of
-\code{S} holds the squares of the Euclidean standardizing SDs, so with one
+studies' covariate means and \code{S} is the within-study covariance matrix
+pooled over all studies in \code{data} with the weights of the Euclidean
+standardizing SD: \code{S = sum((n_j - 1) * S_j) / sum(n_j - 1)}, or the
+plain mean of the \code{S_j} under equal pooling. \code{S_j} is the sample
+covariance matrix of a patient-level study; for an aggregate study each
+row's covariance has the declared SDs and the correlations of the row's
+integration points, the joint quantity the points supply, combined over
+the rows as above. The diagonal of \code{S} holds the squares of the Euclidean standardizing SDs, so with one
 covariate the two distances are equal. The Mahalanobis distance does not
 change when the covariates of every study are replaced by the same
 invertible linear transformation of them; the Euclidean distance is
@@ -162,14 +193,14 @@ them out with \code{covariates}.
 \strong{Energy distance} (\code{method = "energy"}). Each covariate is divided by its
 Euclidean standardizing SD, and the distance between two rows is the
 Euclidean norm of the difference of their standardized covariates. With
-the case weights normalized to sum to 1 within each study, \code{p_i} for the
+the masses above, which sum to 1 within each study, \code{p_i} for the
 rows \code{x_i} of the first study and \code{q_j} for the rows \code{y_j} of the second,
 \verb{E|X-Y| = sum_i sum_j p_i q_j |x_i - y_j|}, and \verb{E|X-X'|} and \verb{E|Y-Y'|}
 are the same sums within one study, every pair of rows included: the
-V-statistic of Székely and Rizzo (2013), here with case
-weights. The normalization makes splitting a row change nothing; the
-U-statistic, which leaves out the pair of a row with itself, would not.
-The reported value is the coefficient
+V-statistic of Székely and Rizzo (2013), here with masses. The
+normalization makes splitting a row change nothing; the U-statistic,
+which leaves out the pair of a row with itself, would not. The reported
+value is the coefficient
 \verb{H = (2 E|X-Y| - E|X-X'| - E|Y-Y'|) / (2 E|X-Y|)} of Rizzo and Székely
 (2016). Its numerator is the energy distance, which is 0 if and only if
 the two distributions are identical (Székely and Rizzo 2013), so \code{H} lies
@@ -181,8 +212,8 @@ blocks of about a million at a time, so memory stays bounded; time grows
 with the product of the row counts.
 
 \strong{Standardized mean differences} (\code{method = "smd"}). For each pair and
-covariate, \code{smd = (mean_1 - mean_2) / sd}, with the case-weighted means
-of \code{study1} and \code{study2} and the pooled SD over all studies that
+covariate, \code{smd = (mean_1 - mean_2) / sd}, with the means of \code{study1}
+and \code{study2} above and the pooled SD over all studies that
 standardizes the Euclidean distance (not the SD of the two groups alone).
 The sign is that of \code{study1} minus \code{study2}, so swapping the pair flips
 it. The SMDs of a pair form a vector whose Euclidean (L2) norm
@@ -194,17 +225,19 @@ criterion) is printed and returned as the attribute \code{max_abs_smd}. For
 the SMD as a balance diagnostic see Austin (2009); the line at 0.1 in the
 plot marks a conventional threshold, not a test.
 
-\strong{What each measure depends on.} The Euclidean distance and the SMDs use
-the means and SDs of the integration points, so for an aggregate study
-they depend on the declared margins, not on the correlation assumed in
-\code{\link[=add_integration]{add_integration()}}. The Mahalanobis distance depends on the assumed
-correlation through \code{S_j}. The energy distance and the propensity overlap
-depend on the whole point set, so on margins and correlation.
+\strong{What each measure depends on.} The Euclidean distance and the SMDs
+depend for an aggregate study on its declared margins only, not on the
+correlation assumed in \code{\link[=add_integration]{add_integration()}} nor on \code{n_int}. The
+Mahalanobis distance depends on the assumed correlation through \code{S_j}.
+The energy distance and the propensity overlap depend on the whole point
+set, so on margins and correlation.
 
 \strong{Data of the second shape} (see \code{\link[=combine_data]{combine_data()}}). \code{\link[=add_integration]{add_integration()}}
 gives each aggregate study its own points, from its own \code{\link[=distr]{distr()}} calls
 and correlation, stored per aggregate row; every study has the same
-\code{n_int}. An aggregate study enters through the points of all its rows,
+\code{n_int}. The declared distributions are read from each study's own
+specification in \code{integration_specs}, so those replaced through
+\code{by_study} count. An aggregate study enters through all its rows,
 whatever their treatment, each row weighted by its share of the study as
 above. Rows of one arm that are subgroups mix in proportion to their
 sizes. The arms of a randomized study share its population: arms that
@@ -215,6 +248,10 @@ size-weighted mixture, the population of the whole study. Splitting a
 row into rows with the same summaries, within one arm or across arms,
 changes nothing when the sizes add up to the original. The study's
 \code{n_j} above is its total over all its arms in the studies table.
+
+\strong{Multiply imputed data.} \code{compare_populations()} takes one imputation
+at a time: call it on \code{data$imputations[[k]]}, whose integration points
+and specification are its own.
 }
 \examples{
 \dontrun{
