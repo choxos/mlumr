@@ -607,6 +607,15 @@ print.mlumr_naive <- function(x, ...) {
     cat(sprintf("  Comparator (AgD): %s (%d events / %d)\n",
                 fmt_med(x$median_comparator, "comparator"),
                 x$events_comparator, x$n_comparator))
+    # An interval-censored median can be one point of an interval of them.
+    within <- x$median_interval
+    noted <- if (is.matrix(within)) rownames(within)[!is.na(within[, 1L])]
+    for (arm in noted) {
+      cat(sprintf(paste0("  The %s median is the midpoint of the Turnbull ",
+                         "interval (%.4g, %.4g]: every time in it is a ",
+                         "median.\n"),
+                  arm, within[arm, "lower"], within[arm, "upper"]))
+    }
     model <- if (identical(x$method, "pexp")) {
       "piecewise-exponential baseline"
     } else {
@@ -908,9 +917,13 @@ summary.mlumr_stc <- function(object, ...) {
         add("Cumulative-hazard ratio (at horizon)",
             eexp(x$log_chr), NA_real_, eexp(x$log_chr_lower), eexp(x$log_chr_upper))
       }
-    } else {                                           # naive Cox: conditional HR
-      add("Log hazard ratio (Cox)", x$estimate, x$se, x$ci_lower, x$ci_upper)
-      add("Hazard ratio (Cox)", eexp(x$estimate), NA_real_, eexp(x$ci_lower), eexp(x$ci_upper))
+    } else {                                           # naive: conditional HR
+      # A result without `method` is from a version that fitted only Cox.
+      model <- if (identical(x$method, "pexp")) "piecewise-exponential" else "Cox"
+      add(sprintf("Log hazard ratio (%s)", model), x$estimate, x$se,
+          x$ci_lower, x$ci_upper)
+      add(sprintf("Hazard ratio (%s)", model), eexp(x$estimate), NA_real_,
+          eexp(x$ci_lower), eexp(x$ci_upper))
     }
   }
   if (!length(acc$rows)) return(NULL)

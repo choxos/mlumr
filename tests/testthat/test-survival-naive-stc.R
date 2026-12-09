@@ -22,6 +22,56 @@ test_that("naive survival gives a Cox log hazard ratio", {
   expect_equal(res$estimate, unname(stats::coef(cox)[1]), tolerance = 1e-6)
 
   expect_output(print(res), "Hazard Ratio")
+  expect_identical(.effect_measures_df(res)$Measure,
+                   c("Log hazard ratio (Cox)", "Hazard ratio (Cox)"))
+})
+
+# Two arms of 100: 60 events known to lie in (4, 8], 40 censored at 8. With
+# `exact`, the index arm's events are known to the day instead.
+.interval_naive_data <- function(exact = FALSE) {
+  arm <- function(trt, exact) {
+    i <- seq_len(100)
+    event <- i <= 60
+    d <- data.frame(trt = trt, t1 = ifelse(event, 4, 8),
+                    t2 = ifelse(event, 8, NA), x = sin(i))
+    if (exact) d$t1[event] <- d$t2[event] <- 4 + i[event] / 15
+    d
+  }
+  a <- arm("A", exact)
+  b <- arm("B", FALSE)
+  combine_data(
+    set_ipd(a, "trt", covariates = "x", family = "survival",
+            Surv = survival::Surv(a$t1, a$t2, type = "interval2")),
+    set_agd_surv(cbind(b, x_mean = 0, x_sd = 1), "trt",
+                 Surv = survival::Surv(b$t1, b$t2, type = "interval2"),
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  )
+}
+
+test_that("an interval-censored naive() result is labeled by its model", {
+  res <- naive(.interval_naive_data())
+  expect_identical(res$method, "pexp")
+  expect_identical(.effect_measures_df(res)$Measure,
+                   c("Log hazard ratio (piecewise-exponential)",
+                     "Hazard ratio (piecewise-exponential)"))
+  txt <- utils::capture.output(print(res))
+  expect_no_match(txt, "Cox")
+  # survfit() puts the mass of (4, 8] at its midpoint, so both medians are
+  # 6, and every time in (4, 8] is a median.
+  expect_identical(c(res$median_index, res$median_comparator), c(6, 6))
+  expect_equal(unname(res$median_interval), cbind(c(4, 4), c(8, 8)))
+  for (arm in c("index", "comparator")) {
+    expect_match(txt, paste0("The ", arm, " median is the midpoint of the ",
+                             "Turnbull interval \\(4, 8\\]"), all = FALSE)
+  }
+  # A median at an exact time is the median, with no note.
+  exact <- naive(.interval_naive_data(exact = TRUE))
+  expect_identical(exact$method, "pexp")
+  expect_true(anyNA(exact$median_interval["index", ]))
+  expect_false(anyNA(exact$median_interval["comparator", ]))
+  txt <- utils::capture.output(print(exact))
+  expect_no_match(txt, "The index median")
+  expect_match(txt, "The comparator median", all = FALSE)
 })
 
 test_that("survival STC returns an RMST difference via flexsurv", {

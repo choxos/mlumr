@@ -662,6 +662,37 @@ test_that("normal and count fits follow the binomial rules", {
   }
 })
 
+test_that("a pooled interval-censored naive() keeps its model and medians", {
+  # 60 events known to lie in (4, 8] and 40 censored at 8 in each arm.
+  frame <- function(k) {
+    i <- seq_len(100)
+    data.frame(trt = "A", t1 = ifelse(i <= 60, 4, 8),
+               t2 = ifelse(i <= 60, 8, NA), x = sin(i) + 0.1 * k)
+  }
+  b <- frame(0)
+  b$trt <- "B"
+  agd <- set_agd_surv(cbind(b, x_mean = 0, x_sd = 1), "trt",
+                      Surv = survival::Surv(b$t1, b$t2, type = "interval2"),
+                      cov_means = "x_mean", cov_sds = "x_sd")
+  surv <- survival::Surv(b$t1, b$t2, type = "interval2")
+  ipd_of <- function(d) {
+    set_ipd(d, "trt", covariates = "x", family = "survival", Surv = surv)
+  }
+  single <- naive(combine_data(ipd_of(frame(1)), agd))
+  pooled <- naive(combine_data(ipd_of(imputations(frame(1), frame(2))), agd))
+  expect_identical(pooled$method, "pexp")
+  expect_identical(pooled$median_interval, single$median_interval)
+  expect_equal(unname(pooled$median_interval["index", ]), c(4, 8))
+  expect_equal(pooled$estimate, single$estimate, tolerance = 1e-12)
+  txt <- utils::capture.output(print(pooled))
+  expect_match(txt, "Pooled over 2 imputations", all = FALSE)
+  expect_match(txt, "Log hazard ratio \\(piecewise-exponential\\)",
+               all = FALSE)
+  expect_match(txt, "The index median is the midpoint of the Turnbull",
+               all = FALSE)
+  expect_no_match(txt, "Cox")
+})
+
 test_that("a log-link normal stc() with a zero outcome is pooled", {
   frame <- function(k) {
     d <- .mi_family_frame(k)
