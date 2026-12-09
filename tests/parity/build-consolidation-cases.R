@@ -43,6 +43,21 @@
 # bound does not apply, and the shape points that group adds keep their
 # designed values and need only be finite.
 #
+# The two-treatment fixtures are captured with the test option
+# `mlumr.survival_layout_data`, so each also carries the fields R sends
+# mlumr_survival.stan (the layout, the shape groups, the populations and
+# their arm weights); the builder checks that they are what
+# survival_layout() derives from the two-treatment fields.
+#
+# * networks: data with three or four treatments written directly in the
+#   layout's terms, since mlumr() does not yet fit survival networks: one
+#   intercept per arm, per treatment, or hierarchical; a shape per study, per
+#   treatment, or one; SPFA, relaxed, classes of treatments and a partly
+#   relaxed slope map; patients in two studies and none; an aggregate study
+#   with two arms whose population weights them by size; all four statuses
+#   with entry; tied rows. They are fitted by mlumr_survival.stan alone and
+#   checked against the reference only.
+#
 # The gate (survival-consolidation-gate.R) reads the result in a process that
 # does not load mlumr, because cmdstanr's model methods cannot be loaded next
 # to the package's own copy of TBB.
@@ -59,6 +74,7 @@ parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 source(file.path(parity_dir, "reuse-fixtures.R"))
 source(file.path(parity_dir, "layout-reference.R"))
 source(file.path(parity_dir, "survival-reference.R"))
+options(mlumr.survival_layout_data = TRUE)
 
 registry <- new.env()
 registry$specs <- list()
@@ -151,6 +167,14 @@ for (d in names(entry_models)) {
 
 # ---- building ----------------------------------------------------------------
 
+# The fields of the layout program that two-treatment data do not have.
+layout_fields <- c("n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd",
+                   "n_slope_par", "slope_map", "hierarchical", "n_trt",
+                   "trt_of_mu", "n_aux_group", "aux_group_of_mu", "n_pop",
+                   "pop_ipd", "pop_agd", "agd_row_weight", "n_effect",
+                   "effect_mu", "effect_ref", "effect_pop", "n_delta",
+                   "delta_slope", "delta_ref", "prior_slope_mean",
+                   "prior_slope_sd", "prior_slope_dist", "prior_slope_df")
 time_fields <- c("ipd_time", "ipd_start_time", "ipd_delay_time", "agd_time",
                  "agd_start_time", "agd_delay_time", "pred_times",
                  "rmst_grid_times")
@@ -161,7 +185,7 @@ scale_times <- function(sd, f) {
 
 shape_coordinates <- function(sd) {
   sd <- survival_layout(sd)
-  sd$nB + seq_len(sum(shape_sizes(sd)))
+  n_beta_tilde(sd) + seq_len(sum(shape_sizes(sd)))
 }
 finite_at <- function(sd, u, bound = Inf) {
   lp <- tryCatch(survival_lp(sd, u), error = function(e) NA_real_)
@@ -216,6 +240,228 @@ case_points <- function(sd, spec) {
   list(points = pts, scale = scale)
 }
 
+# ---- networks ----------------------------------------------------------------
+
+# K-treatment Stan data for mlumr_survival.stan, written directly. `arms` has
+# one row per arm: its study, the study's source ("ipd" or "agd"), the
+# treatment and the number of patients or pseudo-individuals. Times are drawn
+# from a Weibull model whatever `dist`; covariates of an arm are normal around
+# its own shift, and an aggregate arm's integration points are drawn from the
+# same distribution. Populations are the studies; each population holds the
+# effect of every other treatment against treatment 1, read from the first
+# intercept of each.
+network_data <- function(seed, dist, arms, model = "spfa",
+                         intercepts = "study", aux_by = "study",
+                         slope_class = NULL, relax = NULL, n_cov = 2L,
+                         n_int = 6L, mixed = FALSE, ties = FALSE,
+                         reuse = 1L) {
+  withr::local_seed(seed)
+  n_arm <- nrow(arms)
+  arms$shift <- 0.25 * (seq_len(n_arm) - 1L)
+  n_trt <- max(arms$trt)
+  per_arm <- intercepts != "treatment"
+  mu_of_arm <- if (per_arm) seq_len(n_arm) else arms$trt
+  n_mu <- max(mu_of_arm)
+  trt_of_mu <- if (per_arm) arms$trt else seq_len(n_trt)
+  # Slope groups by treatment: one, one per treatment, or the classes.
+  group_of_trt <- if (model == "spfa") {
+    rep(1L, n_trt)
+  } else {
+    slope_class %||% seq_len(n_trt)
+  }
+  n_slope <- max(group_of_trt)
+  slope_of_mu <- group_of_trt[trt_of_mu]
+  relaxed_cov <- if (model == "spfa") {
+    rep(FALSE, n_cov)
+  } else if (is.null(relax)) {
+    rep(TRUE, n_cov)
+  } else {
+    seq_len(n_cov) %in% relax
+  }
+  slope_map <- matrix(0L, n_slope, n_cov)
+  next_par <- 0L
+  for (c in seq_len(n_cov)) {
+    if (relaxed_cov[c]) {
+      slope_map[, c] <- next_par + seq_len(n_slope)
+      next_par <- next_par + n_slope
+    } else {
+      slope_map[, c] <- next_par + 1L
+      next_par <- next_par + 1L
+    }
+  }
+  study_ids <- unique(arms$study)
+  study_of_arm <- match(arms$study, study_ids)
+  group_of_mu <- switch(aux_by,
+                        none = rep(1L, n_mu),
+                        trt = trt_of_mu,
+                        study = study_of_arm[match(seq_len(n_mu), mu_of_arm)])
+  draw_rows <- function(n, shift) {
+    X <- matrix(stats::rnorm(n * n_cov, shift), n, n_cov)
+    t_event <- stats::rweibull(n, 1.3, exp(0.5 - 0.3 * X[, 1]))
+    cens <- stats::rexp(n, 0.15)
+    time <- pmin(t_event, cens)
+    status <- as.integer(t_event <= cens)
+    if (ties) time <- pmax(round(time * 2) / 2, 0.5)
+    start <- delay <- numeric(n)
+    if (mixed) {
+      status <- sample(0:3, n, replace = TRUE, prob = c(0.3, 0.4, 0.1, 0.2))
+      start[status == 3L] <- 0.6 * time[status == 3L]
+      enter <- stats::runif(n) < 0.4
+      lower <- ifelse(status == 3L, start, time)
+      delay[enter] <- 0.5 * lower[enter]
+    }
+    list(X = X, time = time, status = status, start = start, delay = delay)
+  }
+  ipd_arms <- which(arms$source == "ipd")
+  agd_arms <- which(arms$source == "agd")
+  ipd <- lapply(ipd_arms, function(a) draw_rows(arms$n[a], arms$shift[a]))
+  pick <- function(parts, field) unlist(lapply(parts, `[[`, field))
+  X_ipd <- do.call(rbind, c(lapply(ipd, `[[`, "X"),
+                            list(matrix(0, 0, n_cov))))
+  arm_ipd <- rep(ipd_arms, arms$n[ipd_arms])
+  agd <- lapply(agd_arms, function(a) draw_rows(arms$n[a], arms$shift[a]))
+  X_int <- array(0, c(length(agd_arms), n_int, n_cov))
+  for (k in seq_along(agd_arms)) {
+    X_int[k, , ] <- stats::rnorm(n_int * n_cov, arms$shift[agd_arms[k]])
+  }
+  rows <- data.frame(time = pick(agd, "time"), start = pick(agd, "start"),
+                     delay = pick(agd, "delay"), status = pick(agd, "status"),
+                     arm = rep(seq_along(agd_arms), arms$n[agd_arms]))
+  # Identical rows of an arm become one row with its multiplicity.
+  key <- do.call(paste, rows)
+  count <- as.integer(table(key)[unique(key)])
+  rows <- rows[!duplicated(key), , drop = FALSE]
+  mu_ipd <- mu_of_arm[arm_ipd]
+  mu_agd <- mu_of_arm[agd_arms]
+  # The design: intercept indicators, then each covariate in the column of
+  # its slope parameter for the row's slope group.
+  design <- function(X, mu) {
+    D <- matrix(0, nrow(X), n_mu + next_par)
+    D[cbind(seq_len(nrow(X)), mu)] <- 1
+    for (i in seq_len(nrow(X))) {
+      D[i, n_mu + slope_map[slope_of_mu[mu[i]], ]] <- X[i, ]
+    }
+    D
+  }
+  nB <- n_mu + next_par
+  Xq_int <- array(0, c(length(agd_arms), n_int, nB))
+  for (k in seq_along(agd_arms)) {
+    Xq_int[k, , ] <- design(matrix(X_int[k, , ], n_int, n_cov),
+                            rep(mu_agd[k], n_int))
+  }
+  pops <- study_of_arm
+  # Effects: in every population, each treatment's first intercept against
+  # treatment 1's.
+  first_mu <- vapply(seq_len(n_trt), function(t) min(which(trt_of_mu == t)),
+                     integer(1))
+  effects <- expand.grid(trt = seq_len(n_trt)[-1L], pop = seq_along(study_ids))
+  prior_rows <- function(v) matrix(v, n_slope, n_cov)
+  t_max <- max(c(pick(ipd, "time"), rows$time))
+  out <- list(
+    n_ipd = nrow(X_ipd), n_cov = n_cov, X_ipd = X_ipd,
+    ipd_time = pick(ipd, "time") %||% numeric(0),
+    ipd_start_time = pick(ipd, "start") %||% numeric(0),
+    ipd_delay_time = pick(ipd, "delay") %||% numeric(0),
+    ipd_status = pick(ipd, "status") %||% integer(0),
+    n_agd = nrow(rows), n_agd_rows = length(agd_arms),
+    agd_time = rows$time, agd_start_time = rows$start,
+    agd_delay_time = rows$delay, agd_status = rows$status,
+    agd_arm = rows$arm, agd_count = count, reuse_arm_eta = reuse,
+    n_int = n_int, X_int = X_int,
+    n_mu = n_mu, n_slope = n_slope, slope_of_mu = slope_of_mu,
+    mu_ipd = mu_ipd, mu_agd = mu_agd,
+    qr = 0L, nB = nB, Xq_ipd = design(X_ipd, mu_ipd), Xq_int = Xq_int,
+    R_inv = diag(nB),
+    prior_intercept_mean = 0, prior_intercept_sd = 10,
+    prior_intercept_dist = 0L, prior_intercept_df = 3,
+    prior_slope_mean = prior_rows(0.1), prior_slope_sd = prior_rows(2.5),
+    prior_slope_dist = rep(1L, n_slope), prior_slope_df = rep(5, n_slope),
+    n_slope_par = next_par, slope_map = slope_map,
+    hierarchical = as.integer(intercepts == "hierarchical"),
+    n_trt = n_trt, trt_of_mu = trt_of_mu,
+    prior_trt_mean = 0, prior_trt_sd = 3, prior_trt_dist = 0L,
+    prior_trt_df = 3,
+    prior_het_location = 0, prior_het_scale = 1, prior_het_dist = 0L,
+    prior_het_df = 3,
+    dist = dist, link = 1L,
+    n_aux_group = max(group_of_mu), aux_group_of_mu = group_of_mu,
+    n_pred_times = 4L, pred_times = t_max * c(0.1, 0.3, 0.6, 1),
+    n_rmst_grid = 12L, rmst_grid_times = seq(0, t_max, length.out = 12L),
+    prior_aux_location = 0, prior_aux_scale = 2, prior_aux_dist = 0L,
+    prior_aux_df = 3,
+    prior_aux2_location = 0.5, prior_aux2_scale = 1.5, prior_aux2_dist = 1L,
+    prior_aux2_df = 4,
+    n_pop = length(study_ids), pop_ipd = pops[arm_ipd],
+    pop_agd = pops[agd_arms],
+    n_effect = nrow(effects), effect_mu = first_mu[effects$trt],
+    effect_ref = rep(first_mu[1L], nrow(effects)), effect_pop = effects$pop,
+    n_delta = n_slope - 1L, delta_slope = seq_len(n_slope)[-1L],
+    delta_ref = rep(1L, n_slope - 1L),
+    # Each arm weighted by its pseudo-individuals, so that a population of
+    # several arms takes the weighted averages.
+    agd_row_weight = as.numeric(arms$n[agd_arms])
+  )
+  # Arrays keep their dimension, so that one of length one is not written
+  # as a scalar.
+  arrays <- c("ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
+              "agd_time", "agd_start_time", "agd_delay_time", "agd_status",
+              "agd_arm", "agd_count", "slope_of_mu", "mu_ipd", "mu_agd",
+              "prior_slope_dist", "prior_slope_df", "trt_of_mu",
+              "aux_group_of_mu", "pred_times", "rmst_grid_times", "pop_ipd",
+              "pop_agd", "effect_mu", "effect_ref", "effect_pop",
+              "delta_slope", "delta_ref", "agd_row_weight")
+  out[arrays] <- lapply(out[arrays], as.array)
+  out
+}
+
+net_arms <- function(study, source, trt, n) {
+  data.frame(study = study, source = source, trt = as.integer(trt),
+             n = as.integer(n), stringsAsFactors = FALSE)
+}
+# Three single-arm studies: patients on treatment 1, aggregate arms on 2 and 3.
+three <- net_arms(c("S1", "S2", "S3"), c("ipd", "agd", "agd"), 1:3,
+                  c(30, 40, 36))
+# Four treatments, one study each.
+four <- net_arms(c("S1", "S2", "S3", "S4"), c("ipd", "agd", "agd", "agd"),
+                 1:4, c(30, 30, 24, 28))
+# Two studies for each of three treatments.
+replicated <- net_arms(paste0("S", 1:6),
+                       c("ipd", "ipd", "agd", "agd", "agd", "agd"),
+                       c(1, 1, 2, 2, 3, 3), c(20, 18, 24, 26, 30, 22))
+# Patients on treatments 1 and 2, an aggregate study with arms on 2 and 3 of
+# unequal size (one population of two arms).
+two_arm <- net_arms(c("S1", "S2", "S3", "S3"), c("ipd", "ipd", "agd", "agd"),
+                    c(1, 2, 2, 3), c(24, 22, 40, 20))
+# No patients: three aggregate studies.
+no_ipd <- net_arms(c("S1", "S2", "S3"), rep("agd", 3), 1:3, c(30, 34, 26))
+
+network_specs <- list(
+  list(id = "net_weibull_spfa_study", dist = 2L, arms = three),
+  list(id = "net_gompertz_relaxed_trt", dist = 3L, arms = three,
+       model = "relaxed", aux_by = "trt"),
+  list(id = "net_lognormal_slope_class", dist = 6L, arms = four,
+       model = "relaxed", slope_class = c(1L, 2L, 2L, 2L), aux_by = "none"),
+  list(id = "net_weibull-aft_relax_one", dist = 5L, arms = three,
+       model = "relaxed", relax = 1L),
+  list(id = "net_gamma_hierarchical", dist = 8L, arms = replicated,
+       intercepts = "hierarchical", aux_by = "trt"),
+  list(id = "net_gengamma_treatment", dist = 9L, arms = replicated,
+       intercepts = "treatment", aux_by = "trt", model = "relaxed"),
+  list(id = "net_loglogistic_two_ipd_mixed_entry", dist = 7L, arms = two_arm,
+       mixed = TRUE),
+  list(id = "net_exponential_two_arm_population", dist = 1L, arms = two_arm,
+       model = "relaxed", aux_by = "none"),
+  list(id = "net_weibull_two_arm_population", dist = 2L, arms = two_arm,
+       aux_by = "study"),
+  list(id = "net_exponential-aft_no_ipd", dist = 4L, arms = no_ipd,
+       model = "relaxed"),
+  list(id = "net_gamma_tied_kept", dist = 8L, arms = three, ties = TRUE,
+       reuse = 0L, aux_by = "trt"),
+  list(id = "net_gengamma_hierarchical_relaxed", dist = 9L, arms = replicated,
+       intercepts = "hierarchical", model = "relaxed", aux_by = "study",
+       mixed = TRUE)
+)
+
 specs <- registry$specs
 cases <- list()
 for (i in seq_along(specs)) {
@@ -228,6 +474,15 @@ for (i in seq_along(specs)) {
   sd <- cond$stan_data
   if (s$arms > 1L) sd <- make_multi_arm(sd, s$arms)
   if (s$time_scale != 1) sd <- scale_times(sd, s$time_scale)
+  # The layout fields R sends are those the reference derives from the
+  # two-treatment fields, each sent once.
+  if (anyDuplicated(names(sd))) stop(s$id, ": a Stan data field is sent twice.")
+  derived <- survival_layout(sd[setdiff(names(sd), layout_fields)])
+  for (f in intersect(layout_fields, names(derived))) {
+    if (!identical(as.numeric(unlist(sd[[f]])), as.numeric(unlist(derived[[f]])))) {
+      stop(s$id, ": R sends ", f, " other than the two-treatment layout.")
+    }
+  }
   # What each path is for must hold in its data.
   opt <- s$fit$optimization %||% "all"
   strata <- if (identical(s$fit$aux_by, "none")) 1L else 2L
@@ -262,6 +517,32 @@ for (i in seq_along(specs)) {
   cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d strata=%d qr=%d%s\n",
               s$id, cond$model_name, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
               sd$n_strata, sd$qr, note))
+}
+
+for (s in network_specs) {
+  args <- s[setdiff(names(s), "id")]
+  sd <- do.call(network_data, c(list(seed = 2026L + length(cases)), args))
+  spec <- list(id = s$id, group = "networks", shape_points = NULL)
+  distribution <- parametric[[sd$dist]]
+  stopifnot(sd$nB == sd$n_mu + sd$n_slope_par)
+  if (isTRUE(s$ties)) stopifnot(any(sd$agd_count > 1L))
+  if (isTRUE(s$mixed)) {
+    stopifnot(all(0:3 %in% sd$agd_status), any(sd$agd_delay_time > 0))
+  }
+  pts <- case_points(sd, spec)
+  cases[[s$id]] <- list(id = s$id, group = "networks", stem = "mlumr_survival",
+                        model = s$model %||% "spfa",
+                        distribution = distribution, fixture = list(),
+                        fit = args, data = sd, points = pts$points,
+                        scale = pts$scale)
+  moved <- pts$scale[pts$scale != 1]
+  cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d%s\n",
+              s$id, "mlumr_survival", sd$n_ipd, sd$n_agd, sd$n_agd_rows,
+              sd$n_mu, sd$n_aux_group,
+              if (length(moved)) paste0(" scaled ", paste(names(moved), moved,
+                                                          sep = " x",
+                                                          collapse = ", "))
+              else ""))
 }
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))

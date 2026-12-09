@@ -37,10 +37,10 @@
 #   + 64 * eps * max(1, |f|) / h_j, f the log density; the last two terms
 #   keep the truncation and rounding error of the differences from being
 #   read as an error of the program. A coordinate where d6 and d4 differ by
-#   more than the first two terms is retried from base steps 1e-5 and 1e-6,
-#   and the first at which they agree is used instead, so that it is judged
-#   without the widening; the summary counts the coordinates that needed a
-#   retry and those that settled. Points whose
+#   more than the first two terms is retried from base steps 1e-5, 1e-6 and
+#   1e-7, and the first at which they agree is used instead, so that it is
+#   judged without the widening; the summary counts the coordinates that
+#   needed a retry and those that settled. Points whose
 #   log density exceeds `fd_bound` in size are left out and counted.
 #   Distributions in `gradient_slack` are allowed a further share of their
 #   largest component.
@@ -163,8 +163,16 @@ frozen <- function(stem) {
   model(file.path(frozen_dir, paste0(stem, ".stan")), frozen_dir,
         file.path(exe_dir, "frozen"))
 }
+# The program in inst/stan that fits a stem's model: mlumr_survival.stan for
+# the nine parametric distributions, SPFA and relaxed; the M-spline programs
+# are still their own.
+layout_program <- "mlumr_survival"
+parametric_stems <- c("mlumr_survival_spfa", "mlumr_survival_relaxed")
+candidate_of <- function(stem) {
+  if (stem %in% c(parametric_stems, layout_program)) layout_program else stem
+}
 candidate <- function(stem) {
-  model(file.path(stan_dir, paste0(stem, ".stan")), stan_dir,
+  model(file.path(stan_dir, paste0(candidate_of(stem), ".stan")), stan_dir,
         file.path(exe_dir, "candidate"))
 }
 
@@ -235,7 +243,8 @@ coefficient <- c("beta_tilde", "allbeta", "mu_index", "mu_comparator", "beta",
                  "beta_index", "beta_comparator", "eta_ipd", "aux_raw",
                  "aux2_raw", "aux_val", "aux_val_cmp", "aux2_val",
                  "aux2_val_cmp", "u_lscoef", "sigma_smooth", "lscoef",
-                 "scoef", "scoef_idx", "scoef_cmp")
+                 "scoef", "scoef_idx", "scoef_cmp", "mu", "aux_of_mu",
+                 "aux2_of_mu", "mu_0", "d_trt", "tau", "z_mu")
 group_of <- function(name) {
   if (name %in% pointwise) return("pointwise_log_lik")
   if (name %in% coefficient) return("coefficients")
@@ -257,7 +266,7 @@ gradient_slack <- c(lognormal = 5e-5)
 fd_bound <- 1e6
 
 # The smaller base steps an unsettled coordinate is retried from, in order.
-retry_steps <- c(1e-5, 1e-6)
+retry_steps <- c(1e-5, 1e-6, 1e-7)
 
 # Richardson extrapolation of central differences of `f` in coordinate j,
 # from the first four of six halving steps and from all six, starting from
@@ -478,11 +487,65 @@ above_cap <- function(case, u) {
   any(shape > 500)
 }
 
+# The outputs of mlumr_survival.stan for two-treatment data under the names
+# the frozen programs give them. Every variable must be used, except the
+# second effect's `delta_conditional` (the first again) and variables of size
+# zero; anything else comes back under its own name, which no frozen program
+# reports, so the name check fails.
+two_treatment_view <- function(v, d) {
+  arm <- c("index", "comparator")
+  out <- v[intersect(c("beta_tilde", "aux_raw", "aux2_raw", "allbeta",
+                       "eta_ipd", "log_lik_ipd", "log_lik_agd"), names(v))]
+  out$mu_index <- v$mu[[1L]]
+  out$mu_comparator <- v$mu[[2L]]
+  beta <- matrix(v$beta, nrow = dim(v$beta)[1L])
+  if (nrow(beta) == 1L) {
+    out$beta <- beta[1L, ]
+  } else {
+    out$beta_index <- beta[1L, ]
+    out$beta_comparator <- beta[2L, ]
+    out$delta_beta <- matrix(v$delta_beta, 1L)[1L, ]
+  }
+  out$aux_val <- v$aux_of_mu[[1L]]
+  out$aux_val_cmp <- v$aux_of_mu[[2L]]
+  out$aux2_val <- v$aux2_of_mu[[1L]]
+  out$aux2_val_cmp <- v$aux2_of_mu[[2L]]
+  out$delta_conditional <- v$delta_conditional[[1L]]
+  n_t <- d$n_pred_times
+  loghr <- matrix(v$loghr, 2L, n_t)
+  for (p in 1:2) {
+    out[[paste0("delta_", arm[p])]] <- v$delta[[p]]
+    out[[paste0("loghr_", arm[p])]] <- loghr[p, ]
+    out[[paste0("rmst_diff_", arm[p])]] <- v$rmst_diff[[p]]
+    for (a in 1:2) {
+      cell <- paste0("_", arm[a], "_", arm[p])
+      for (stem in c("surv", "haz", "cumhaz")) {
+        out[[paste0(stem, cell)]] <- array(v[[paste0(stem, "_pop")]],
+                                           c(2L, 2L, n_t))[a, p, ]
+      }
+      out[[paste0("rmst", cell)]] <- matrix(v$rmst_pop, 2L, 2L)[a, p]
+    }
+  }
+  used <- c(names(out), "mu", "beta", "delta_beta", "aux_of_mu", "aux2_of_mu",
+            "delta_conditional", "loghr", "delta", "rmst_diff", "surv_pop",
+            "haz_pop", "cumhaz_pop", "rmst_pop")
+  left <- setdiff(names(v), used)
+  c(out, v[left[lengths(v[left]) > 0L]])
+}
+
 # Returns a named logical vector: did each comparison pass at every point?
-compare <- function(case, seat = NULL) {
+# `seat` is a mutant in the place of the frozen program, or with `side =
+# "candidate"` in the place of the inst/stan program; the reference
+# comparison then judges the mutant.
+compare <- function(case, seat = NULL, side = "frozen") {
+  if (case$group == "networks") return(compare_network(case, seat))
   d <- case$data
-  old <- skeleton(seat %||% frozen(case$stem), d)
-  new <- skeleton(candidate(case$stem), d)
+  old_seat <- if (side == "frozen" && !is.null(seat)) seat else frozen(case$stem)
+  old <- skeleton(old_seat, d)
+  new <- skeleton(if (side == "candidate") seat else candidate(case$stem), d)
+  layout <- candidate_of(case$stem) == layout_program
+  view <- function(v) if (layout) two_treatment_view(v, d) else v
+  judged_new <- side == "candidate"
   passed <- logical(0)
   for (k in names(case$points)) {
     u <- case$points[[k]]
@@ -498,7 +561,8 @@ compare <- function(case, seat = NULL) {
       grad_new <- new$grad_log_prob(u, jacobian = jac)
       passed <- c(passed,
                   record(case$id, "reference", "log_prob", "", k, jac,
-                         near(survival_lp(d, u, jac), lp_old)),
+                         near(survival_lp(d, u, jac),
+                              if (judged_new) lp_new else lp_old)),
                   record(case$id, "candidate", "log_prob", "", k, jac,
                          near(lp_old, lp_new)))
       if (!above) {
@@ -529,10 +593,10 @@ compare <- function(case, seat = NULL) {
     }
     v_old <- old$constrain_variables(u, transformed_parameters = TRUE,
                                      generated_quantities = TRUE)
-    v_new <- new$constrain_variables(u, transformed_parameters = TRUE,
-                                     generated_quantities = TRUE)
+    v_new <- view(new$constrain_variables(u, transformed_parameters = TRUE,
+                                          generated_quantities = TRUE))
     want <- two_treatment_outputs(d, u)
-    if (!identical(names(v_old), names(v_new))) {
+    if (!setequal(names(v_old), names(v_new))) {
       passed <- c(passed, record(case$id, "candidate", "names", "", k, NA,
                                  near(NULL, NULL)))
     }
@@ -546,8 +610,44 @@ compare <- function(case, seat = NULL) {
                          near(v_old[[name]], v_new[[name]])))
       if (name != "beta_tilde") {
         passed <- c(passed, record(case$id, "reference", g, name, k, NA,
-                                   near(expected, v_old[[name]])))
+                                   near(expected, if (judged_new) {
+                                     v_new[[name]]
+                                   } else {
+                                     v_old[[name]]
+                                   })))
       }
+    }
+  }
+  vapply(split(passed, names(passed)), all, logical(1))
+}
+
+# A network case has no frozen program: mlumr_survival.stan (or a mutant of
+# it in `seat`) against the reference, its log density and every variable
+# under its own name, and its gradient against finite differences.
+compare_network <- function(case, seat = NULL) {
+  d <- case$data
+  new <- skeleton(seat %||% candidate(case$stem), d)
+  passed <- logical(0)
+  for (k in names(case$points)) {
+    u <- case$points[[k]]
+    for (jac in c(FALSE, TRUE)) {
+      lp_new <- new$log_prob(u, jacobian = jac)
+      passed <- c(passed, record(case$id, "reference", "log_prob", "", k, jac,
+                                 near(survival_lp(d, u, jac), lp_new)))
+      if (!jac && is.null(seat) && abs(lp_new) <= fd_bound) {
+        passed <- c(passed, record(
+          case$id, "finite_difference", "gradient", "inst/stan", k, FALSE,
+          against_differences(case, u, new$grad_log_prob(u, jacobian = FALSE),
+                              FALSE)
+        ))
+      }
+    }
+    v_new <- new$constrain_variables(u, transformed_parameters = TRUE,
+                                     generated_quantities = TRUE)
+    want <- layout_outputs(d, u)
+    for (name in union(names(v_new), names(want)[lengths(want) > 0L])) {
+      passed <- c(passed, record(case$id, "reference", group_of(name), name, k,
+                                 NA, near(want[[name]], v_new[[name]])))
     }
   }
   vapply(split(passed, names(passed)), all, logical(1))
@@ -571,17 +671,19 @@ for (case in cases) {
 # with `file`, of one of its includes (the frozen include directory is copied
 # next to the mutant and only that file edited). The line must be the only
 # one holding `pattern`, unless `occurrence` picks one of several (the model
-# block comes before the generated quantities).
+# block comes before the generated quantities). The layout program
+# (`layout_program`) is copied from inst/stan with its includes instead.
 mutant <- function(stem, name, pattern, replacement, occurrence = NULL,
                    file = NULL) {
   dir <- file.path(exe_dir, "mutants", stem, name)
   dir.create(file.path(dir, "include"), recursive = TRUE, showWarnings = FALSE)
   program <- file.path(dir, paste0(stem, ".stan"))
+  from <- if (stem == layout_program) stan_dir else frozen_dir
   texts <- list()
-  for (f in list.files(file.path(frozen_dir, "include"))) {
-    texts[[file.path("include", f)]] <- readLines(file.path(frozen_dir, "include", f))
+  for (f in list.files(file.path(from, "include"))) {
+    texts[[file.path("include", f)]] <- readLines(file.path(from, "include", f))
   }
-  texts[[basename(program)]] <- readLines(file.path(frozen_dir, basename(program)))
+  texts[[basename(program)]] <- readLines(file.path(from, basename(program)))
   edited <- file %||% basename(program)
   source_text <- texts[[edited]]
   hit <- grep(pattern, source_text, fixed = TRUE)
@@ -621,12 +723,19 @@ coverage_rows <- c(
   "shape: spline random walk", "shape: spline one per study",
   "program: mlumr_survival_spfa", "program: mlumr_survival_relaxed",
   "program: mlumr_survival_mspline_spfa",
-  "program: mlumr_survival_mspline_relaxed"
+  "program: mlumr_survival_mspline_relaxed",
+  "program: mlumr_survival",
+  "layout: shape groups", "layout: population weights",
+  "layout: weighted averages", "layout: hierarchical intercepts",
+  "layout: slope map", "layout: effects"
 )
 
 # `reject` names, for each case the mutant must fail, the comparison that
-# must fail there, against the reference and against the inst/stan program.
-# `covers` names the coverage rows the mutation serves.
+# must fail there, against the reference and against the other program (the
+# inst/stan program for a frozen mutant, the frozen program for a mutant of
+# the layout program). A network case has no other program, so there the
+# reference comparison is both. `covers` names the coverage rows the mutation
+# serves.
 mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
                    file = NULL, covers = character(0)) {
   stopifnot(all(covers %in% coverage_rows))
@@ -639,8 +748,9 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
   mod <- mutant(stem, name, pattern, replacement, occurrence, file)
   for (id in names(reject)) {
     keep <- length(state$records)
+    side <- if (stem == layout_program) "candidate" else "frozen"
     threw <- tryCatch({
-      compare(cases[[id]], mod)
+      compare(cases[[id]], mod, side)
       FALSE
     }, error = function(e) {
       message("  ", name, " threw on ", id, ": ", conditionMessage(e))
@@ -653,6 +763,7 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
     # A mutant's comparisons are its own evidence, not the gate's.
     state$records <- state$records[seq_len(keep)]
     target <- reject[[id]]
+    other <- if (cases[[id]]$group == "networks") "reference" else "candidate"
     failed <- function(side, finite = FALSE) {
       if (is.null(mine)) return(FALSE)
       hit <- mine$side == side & mine$quantity %in% c(target, "names") &
@@ -664,8 +775,8 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
       mutation = name, program = stem, file = file %||% "", case = id,
       must_fail = target,
       rejected_by_reference = threw || failed("reference"),
-      rejected_by_candidate = threw || failed("candidate"),
-      rejected_by_value = failed("reference", TRUE) && failed("candidate", TRUE),
+      rejected_by_candidate = threw || failed(other),
+      rejected_by_value = failed("reference", TRUE) && failed(other, TRUE),
       threw = threw, covers = paste(c(covers, paste("program:", stem)),
                                     collapse = "; "),
       stringsAsFactors = FALSE
@@ -943,6 +1054,79 @@ if (do_mutations) {
              "weibull_relaxed_study"
            }))
   }
+
+  # mlumr_survival.stan: rejected against the reference, and on
+  # two-treatment cases against the frozen programs.
+  lay <- layout_program
+  shape_inc <- "include/survival_shape_functions.stan"
+  pop_inc <- "include/survival_population_data.stan"
+  layout_inc <- "include/layout_transformed_data.stan"
+  # Every aggregate row under the first intercept's shapes.
+  mutate(lay, "agd_rows_first_shape", "eta_agd_arm[a][m], aux_of_mu[mu_agd[a]],",
+         "eta_agd_arm[a][m], aux_of_mu[1],",
+         reject = c(weibull_spfa_study = "log_prob",
+                    net_weibull_spfa_study = "log_prob"),
+         covers = c("shape: one per study", "layout: shape groups"))
+  # Every patient under the first intercept's shapes (patients in two
+  # studies with a shape each).
+  mutate(lay, "ipd_rows_first_shape", "eta_ipd[i], aux_of_mu[mu_ipd[i]],",
+         "eta_ipd[i], aux_of_mu[1],", occurrence = 1L,
+         reject = c(net_loglogistic_two_ipd_mixed_entry = "log_prob"),
+         covers = "layout: shape groups")
+  # The second shape of the first group for every intercept.
+  mutate(lay, "second_shape_first_group",
+         "aux2_of_mu[a] = is_gengamma ? aux2_raw[1, aux_group_of_mu[a]] : 1.0;",
+         "aux2_of_mu[a] = is_gengamma ? aux2_raw[1, 1] : 1.0;",
+         reject = c(gengamma_relaxed_study = "log_prob",
+                    net_gengamma_treatment = "log_prob"),
+         covers = c("shape: second shape (generalized gamma)",
+                    "layout: shape groups"))
+  # The between-study SD without its prior.
+  mutate(lay, "heterogeneity_prior_dropped",
+         "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+         "target += 0 * log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+         reject = c(net_gamma_hierarchical = "log_prob"),
+         covers = "layout: hierarchical intercepts")
+  # Tied rows counted once.
+  mutate(lay, "multiplicities_dropped",
+         "target += dot_product(to_vector(agd_count), agd_ll);",
+         "target += sum(agd_ll);",
+         reject = c(weibull_spfa_tied = "log_prob",
+                    net_gamma_tied_kept = "log_prob"))
+  # Every covariate of a group read from its first slope parameter.
+  mutate(lay, "slope_map_first_column",
+         "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
+         "coef_of_slope[s, c] = n_mu + slope_map[s, 1];", file = layout_inc,
+         reject = c(`net_weibull-aft_relax_one` = "coefficients",
+                    weibull_relaxed_none = "coefficients"),
+         covers = "layout: slope map")
+  # The arms of a population weighted equally, not by size.
+  mutate(lay, "population_arms_equal",
+         "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
+         "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
+         reject = c(net_weibull_two_arm_population = "estimands"),
+         covers = "layout: population weights")
+  # The weighted standardized hazard with an unweighted denominator.
+  mutate(lay, "weighted_hazard_denominator",
+         "return log_sum_exp(log_w + log_num) - log_sum_exp(log_w + log_s);",
+         "return log_sum_exp(log_w + log_num) - log_sum_exp(log_s);",
+         file = shape_inc,
+         reject = c(net_weibull_two_arm_population = "estimands"),
+         covers = "layout: weighted averages")
+  # An effect with its intercepts swapped.
+  mutate(lay, "effect_intercepts_swapped",
+         "loghr[e] = log_haz_pop[a, p] - log_haz_pop[r, p];",
+         "loghr[e] = log_haz_pop[r, p] - log_haz_pop[a, p];",
+         reject = c(weibull_spfa_none = "estimands",
+                    net_weibull_spfa_study = "estimands"),
+         covers = "layout: effects")
+  # The closed-form effect kept between intercepts of different shape groups.
+  mutate(lay, "closed_form_effect_kept",
+         "if (dist <= 3 && nonexp && aux_group_of_mu[a] != aux_group_of_mu[r]) {",
+         "if (0) {",
+         reject = c(weibull_spfa_study = "estimands",
+                    net_weibull_spfa_study = "estimands"),
+         covers = "layout: effects")
 }
 
 # ---- outputs -----------------------------------------------------------------

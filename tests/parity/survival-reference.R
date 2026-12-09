@@ -136,10 +136,13 @@ survival_layout <- function(d) {
                        byrow = TRUE),
     mu_ipd = rep(1L, d$n_ipd), mu_agd = rep(2L, d$n_agd_rows),
     n_aux_group = d$n_strata, aux_group_of_mu = c(1L, d$n_strata),
+    n_trt = 2L, trt_of_mu = 1:2,
     n_pop = 2L, pop_ipd = rep(1L, d$n_ipd), pop_agd = rep(2L, d$n_agd_rows),
     agd_row_weight = rep(1, d$n_agd_rows),
     n_effect = 2L, effect_mu = c(1L, 1L), effect_ref = c(2L, 2L),
     effect_pop = 1:2,
+    n_delta = if (relaxed) 1L else 0L, delta_slope = if (relaxed) 1L,
+    delta_ref = if (relaxed) 2L,
     prior_slope_mean = prior_rows(d$prior_beta_mean,
                                   d$prior_beta_comparator_mean),
     prior_slope_sd = prior_rows(d$prior_beta_sd, d$prior_beta_comparator_sd),
@@ -168,10 +171,12 @@ group_bases <- function(d) {
 
 # ---- parameters --------------------------------------------------------------
 
-# Unconstrained parameters in the programs' order: `beta_tilde`, then the
-# shapes of each group (parametric: the shape, then the generalized gamma's
-# second shape, each on the log scale; flexible: the random walk innovations
-# by group, then the log smoothing SD of each group).
+# Unconstrained parameters in the programs' order: `beta_tilde` (the slope
+# parameters alone with hierarchical intercepts), then the shapes of each
+# group (parametric: the shape, then the generalized gamma's second shape,
+# each on the log scale; flexible: the random walk innovations by group, then
+# the log smoothing SD of each group), then with hierarchical intercepts
+# mu_0, d_trt, log(tau) and z_mu.
 shape_sizes <- function(d) {
   g <- d$n_aux_group
   if (is_mspline(d)) {
@@ -180,10 +185,20 @@ shape_sizes <- function(d) {
     c(log_aux = nonexp(d) * g, log_aux2 = is_gengamma(d) * g)
   }
 }
-n_survival_unconstrained <- function(d) d$nB + sum(shape_sizes(survival_layout(d)))
+n_beta_tilde <- function(d) if (hierarchical(d)) d$n_slope_par else d$nB
+hierarchical_sizes <- function(d) {
+  if (!hierarchical(d)) return(integer(0))
+  c(mu_0 = 1L, d_trt = d$n_trt - 1L, log_tau = 1L, z_mu = d$n_mu)
+}
+n_survival_unconstrained <- function(d) {
+  d <- survival_layout(d)
+  n_beta_tilde(d) + sum(shape_sizes(d)) + sum(hierarchical_sizes(d))
+}
 split_survival <- function(d, u) {
-  sizes <- c(beta_tilde = d$nB, shape_sizes(d))
+  sizes <- c(beta_tilde = n_beta_tilde(d), shape_sizes(d),
+             hierarchical_sizes(d))
   parts <- split(u, factor(rep(names(sizes), sizes), levels = names(sizes)))
+  if (hierarchical(d)) parts$tau <- exp(parts$log_tau)
   g <- d$n_aux_group
   if (is_mspline(d)) {
     parts$u_lscoef <- matrix(parts$u_lscoef, d$n_scoef - 1L, g)
@@ -281,7 +296,8 @@ survival_lp <- function(d, u, jacobian = FALSE) {
     sum(as.numeric(d$agd_count) * terms$agd) - survival_dropped(d)
   if (jacobian) {
     shapes <- split_survival(d, u)
-    lp <- lp + sum(shapes$log_aux, shapes$log_aux2, shapes$log_sigma_smooth)
+    lp <- lp + sum(shapes$log_aux, shapes$log_aux2, shapes$log_sigma_smooth,
+                   shapes$log_tau)
   }
   lp
 }
@@ -478,6 +494,44 @@ two_treatment_outputs <- function(d, u) {
       out[[paste0("rmst", cell)]] <- est$rmst_pop[a, p]
     }
   }
+  out
+}
+
+# The same quantities under the layout program's own names
+# (mlumr_survival.stan): what each of its variables must hold, for any
+# number of treatments.
+layout_outputs <- function(d, u) {
+  d <- survival_layout(d)
+  est <- survival_estimands(d, u)
+  co <- est$co
+  parts <- est$parts
+  coef <- if (hierarchical(d)) c(co$mu, parts$beta_tilde) else parts$beta_tilde
+  g <- d$aux_group_of_mu
+  n_cov <- d$n_cov
+  rows <- function(x) if (length(x)) do.call(rbind, x) else matrix(0, 0, n_cov)
+  out <- list(
+    beta_tilde = parts$beta_tilde,
+    allbeta = if (d$qr == 1L) drop(d$R_inv %*% coef) else coef,
+    eta_ipd = vapply(seq_len(d$n_ipd), function(i) {
+      eta_under(d, co, d$mu_ipd[i], d$X_ipd[i, , drop = FALSE])
+    }, numeric(1)),
+    mu = co$mu, beta = rows(co$beta),
+    delta_conditional = est$delta_conditional, delta = est$delta,
+    delta_beta = rows(est$delta_beta),
+    surv_pop = est$surv_pop, haz_pop = est$haz_pop,
+    cumhaz_pop = est$cumhaz_pop, loghr = est$loghr, rmst_pop = est$rmst_pop,
+    rmst_diff = est$rmst_diff,
+    log_lik_ipd = est$log_lik_ipd, log_lik_agd = est$log_lik_agd
+  )
+  out$aux_raw <- if (nonexp(d)) parts$aux else numeric(0)
+  out$aux2_raw <- if (is_gengamma(d)) parts$aux2 else numeric(0)
+  out$aux_of_mu <- parts$aux[g]
+  out$aux2_of_mu <- parts$aux2[g]
+  hier <- hierarchical(d)
+  out$mu_0 <- if (hier) parts$mu_0 else numeric(0)
+  out$d_trt <- if (hier) parts$d_trt else numeric(0)
+  out$tau <- if (hier) parts$tau else numeric(0)
+  out$z_mu <- if (hier) parts$z_mu else numeric(0)
   out
 }
 

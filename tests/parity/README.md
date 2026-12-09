@@ -116,7 +116,16 @@ new ones are compared with what the package fitted before.
   and minus 4; the generalized gamma extremes add second shapes of 1e3, 1e4
   and 1e5. Outside the extremes, a point at which the model is not finite
   or its log density exceeds 1e6 in size is halved until it is not, and the
-  case records the factor.
+  case records the factor. The script sets the internal option
+  `mlumr.survival_layout_data`, so the captured data also carry the fields
+  `mlumr_survival.stan` reads (the layout, the shape groups and the AgD arm
+  weights), and it checks that R's layout fields are those the reference
+  derives from the two-treatment fields. It then builds 12 network cases
+  (group `networks`) directly in the layout's terms, since `mlumr()` cannot
+  yet build K-treatment survival data: three, four and six arms, replicated
+  treatments, slope classes, relaxed subsets, hierarchical intercepts,
+  shapes per treatment, tied comparator times and mixed entry, over every
+  parametric distribution; their AgD arms are weighted by arm size.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
@@ -134,7 +143,7 @@ new ones are compared with what the package fitted before.
     the log density over the smallest step (`64 * eps * |f| / h`), at every
     point whose log density is at most 1e6 in size. A coordinate whose two
     extrapolations disagree by more than the first term is retried from base
-    steps `1e-5` and `1e-6`, and the first step at which they agree is used
+    steps `1e-5`, `1e-6` and `1e-7`, and the first step at which they agree is used
     in place of the gap, so that it is judged sharply; the summary counts
     the coordinates retried and those that settled. The lognormal is allowed a further
     `5e-5` of its largest component for the known error of Stan's
@@ -172,15 +181,41 @@ new ones are compared with what the package fitted before.
   group. Every row of the coverage table (each kernel, each status, delayed
   entry, the shape structures, each program) must hold a mutation rejected
   by a wrong finite value, not only by a throw; the table is written to
-  `coverage.csv`. Until the two new programs exist, the `inst/stan` side is
-  the four programs the baseline froze, so the program comparison must be
-  exact, except above a shape of 500, where the values agree within the
-  tolerance and the gradient is judged as above.
+  `coverage.csv`. On the `inst/stan` side the parametric cases are fitted
+  by `mlumr_survival.stan` and the flexible cases by the M-spline programs,
+  which are still the frozen ones. The layout program's outputs are read
+  under the frozen programs' names (`mu[1]` as `mu_index`, `aux_of_mu[2]` as
+  `aux_val_cmp`, `surv_pop[1, 2]` as `surv_index_comparator`, and so on, with
+  the duplicate `delta_conditional[2]` dropped), and any other variable of
+  nonzero size fails the name check. The program comparison must be exact,
+  except above a shape of 500, where the values agree within the tolerance
+  and the gradient is judged as above. The mutations of the layout program
+  (the shape group of the AgD or the IPD rows, the second shape from the
+  first group, the heterogeneity prior dropped, tie multiplicities dropped,
+  the slope map's first column used throughout, the population arms weighted
+  equally, the weighted hazard's denominator, the effect intercepts swapped,
+  the closed form kept under different shapes) must each be rejected, on
+  two-treatment cases against the frozen programs and on network cases
+  against the reference. A network case has no frozen program: the layout
+  program is compared with the reference (the log density with and without
+  the Jacobian, every output under its layout name) and its gradient with
+  finite differences of the reference.
 * `survival-rstan-check.R` loads the source tree and repeats the log density
-  comparison with the package's rstan builds of the four programs, then
+  comparison with the package's rstan builds of the four programs (and of
+  `mlumr_survival.stan` on the network cases), then
   samples a parametric and a flexible fixture briefly and compares their
   stored draws with the reference. It folds into `layout-rstan-check.R` when
   the two new programs replace the four.
+* `survival-draw-identity.R` samples one chain of each core parametric case
+  with the frozen program and with `mlumr_survival.stan`, on the same data
+  with the same seed, and requires every draw, under the frozen names, and
+  every sampler diagnostic to be `identical()`. The layout program is built
+  with the frozen `survival_functions.stan`, so that the programs alone are
+  compared: an early warmup trajectory can reach a shape above 500, where
+  the production include's gradient differs from the frozen one.
+  `--production` compares the pairing that ships instead, the
+  two-treatment programs in `inst/stan` against `mlumr_survival.stan`, both
+  with the production include.
 * `build-incomplete-gamma-reference.R` writes
   `tests/testthat/incomplete-gamma-reference.rds`: both log tails of the
   regularized incomplete gamma function and the gamma and generalized gamma
@@ -200,6 +235,8 @@ Rscript tests/parity/build-consolidation-cases.R /tmp/survival/cases.rds
 Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
   /tmp/survival/out --mutations
 Rscript tests/parity/survival-rstan-check.R /tmp/survival/cases.rds
+Rscript tests/parity/survival-draw-identity.R /tmp/survival/cases.rds \
+  /tmp/survival/draws
 Rscript tests/parity/build-incomplete-gamma-reference.R
 Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
 ```
