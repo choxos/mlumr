@@ -662,6 +662,42 @@ test_that("normal and count fits follow the binomial rules", {
   }
 })
 
+test_that("a negative binomial dispersion off the decade grid is pooled", {
+  skip_if_not_installed("MASS")
+  # The profile improves on the Poisson fit only between two decades of
+  # 1 / phi; the covariate moves with `k`.
+  frame <- function(k) {
+    data.frame(trt = "A", y = rep(c(0, 0, 0, 0, 1, 1, 4, 4, 4, 22, 18), 5),
+               E = rep(c(rep(1, 9), 20, 20), 5),
+               x = as.numeric(sin(1.3 * seq_len(55) + k) > 0))
+  }
+  agd <- set_agd(data.frame(trt = "B", n = 100, r = 400, E = 400,
+                            x_mean = 0.5),
+                 "trt", family = "negbinomial", outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E", cov_means = "x_mean")
+  data_of <- function(d) {
+    add_integration(
+      combine_data(set_ipd(d, "trt", "y", "x", family = "negbinomial",
+                           exposure = "E"), agd),
+      n_int = 64, verbose = FALSE, x = distr(qbern, prob = x_mean)
+    )
+  }
+  dat <- data_of(imputations(frame(1), frame(2)))
+  each <- lapply(1:2, function(k) stc(data_of(frame(k))))
+  phi <- vapply(each, `[[`, numeric(1), "phi")
+  expect_true(all(is.finite(phi)))
+  pooled <- stc(dat)
+  expect_equal(pooled$phi, mean(phi), tolerance = 1e-12)
+  expect_true("phi" %in% pooled$mi$averaged)
+  expect_equal(pooled$estimate, mean(vapply(each, `[[`, numeric(1),
+                                            "estimate")), tolerance = 1e-12)
+  expect_output(print(pooled), "phi = [0-9]")
+  # naive() reads no covariates, so its imputations agree on phi.
+  single <- naive(data_of(frame(1)))
+  expect_true(is.finite(single$phi))
+  expect_identical(naive(dat)$phi, single$phi)
+})
+
 test_that("standardized mean differences are mixed for either divisor", {
   sent <- .mi_mock()
   fit <- .mi_fit(.mi_family_data(imputations(.mi_family_frame(1),
