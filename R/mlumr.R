@@ -1162,6 +1162,11 @@ mlumr <- function(data,
     stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
     stan_data$n_agd <- array(.as_count_integer(agd_data$.n))
     stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
+    # The binomial AgD likelihood at the averaged probability, with no
+    # Poisson AgD rows to read an exposure or patient follow-up times.
+    stan_data$agd_family <- 1L
+    stan_data$E_agd <- array(numeric(0))
+    stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
     sigma_fields <- stan_prior_fields(prior_sigma)
     stan_data$y_ipd <- as.numeric(ipd_data$.outcome)
@@ -1182,6 +1187,11 @@ mlumr <- function(data,
     # sends neither a patient count nor a prior that is read.
     overdispersed <- family == "negbinomial"
     stan_data$overdispersed <- as.integer(overdispersed)
+    stan_data$ipd_overdispersed <- as.integer(overdispersed)
+    # Both sides take the family's likelihood: 4 negative binomial, 3 Poisson.
+    stan_data$agd_family <- if (overdispersed) 4L else 3L
+    stan_data$n_agd <- array(integer(0))
+    stan_data$follow_up_agd <- array(numeric(0))
     stan_data$n_agd_patients <- as.array(
       if (overdispersed) as.numeric(agd_data$.n) else numeric(0)
     )

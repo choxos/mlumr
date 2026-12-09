@@ -1,7 +1,15 @@
 // ML-UMR: binary outcomes.
 // Bernoulli likelihood for individual patient data and binomial likelihood
 // for aggregate arms, each arm's event probability averaged over its
-// covariate distribution.
+// covariate distribution, or the two-parameter binomial with the mean and
+// variance of the arm's events (`agd_family = 2`).
+//
+// With `agd_family = 3` the aggregate arms are event counts over person-time
+// instead (Poisson). The link is then the complementary log-log, and each
+// patient's follow-up t enters as the offset log(t): under a constant hazard,
+// cloglog(P(event by t)) = log(t) + log(hazard), so the linear predictor is
+// the log hazard, the log rate of the counts. The estimands are then those of
+// the count program: rates per unit time and their ratios.
 //
 // The linear predictor of a patient or an integration point is
 // mu[a] + x' beta[s]: an intercept a, one per treatment or one per study of a
@@ -23,6 +31,7 @@ functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
+#include include/count_functions.stan
 #include include/layout_functions.stan
 
   // One body for the aggregate rows whatever the coefficients are; the
@@ -30,14 +39,18 @@ functions {
   // `mu` followed by `beta_tilde` (transformed data checks that R_inv is the
   // identity on them, so they are `mu`). Each row is added to target in
   // turn, in the order of the rows.
+  // `two_parameter` selects the two-parameter binomial.
   void binary_agd_lp(vector coef, data array[] matrix Xq_int,
                      data array[] int r_agd, data array[] int n_agd,
-                     data int link, data int n_int) {
+                     data int link, data int n_int, data int two_parameter) {
     for (k in 1:size(r_agd)) {
       // Integrate the event probability over the row's covariate
       // distribution.
       vector[n_int] eta_int = Xq_int[k] * coef;
-      target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+      if (two_parameter)
+        target += integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+      else
+        target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
     }
   }
 }
@@ -51,8 +64,14 @@ data {
 
   // AgD contributes binomial summaries, one row per arm or reported subgroup.
   int<lower=0> n_agd_rows;
-  array[n_agd_rows] int<lower=1> n_agd;
+  // Likelihood of the AgD rows. 1: binomial at the averaged probability.
+  // 2: two-parameter binomial. 3: Poisson count `r_agd` over the exposure
+  // `E_agd`, with each patient's follow-up time in `follow_up_ipd`.
+  int<lower=1,upper=3> agd_family;
+  array[agd_family == 3 ? 0 : n_agd_rows] int<lower=1> n_agd;
   array[n_agd_rows] int<lower=0> r_agd;
+  array[agd_family == 3 ? n_agd_rows : 0] real<lower=1e-12> E_agd;
+  vector<lower=1e-12>[agd_family == 3 ? n_ipd : 0] follow_up_ipd;
 
   // Row-specific integration points approximate each AgD covariate distribution.
   int<lower=1> n_int;
@@ -68,6 +87,14 @@ data {
 
 transformed data {
 #include include/layout_transformed_data.stan
+  // With Poisson AgD rows the estimands are rates, and the binary ones are
+  // empty; otherwise the reverse.
+  int rate = agd_family == 3;
+  int n_mu_binary = rate ? 0 : n_mu;
+  int n_effect_binary = rate ? 0 : n_effect;
+  vector[rate ? n_ipd : 0] log_follow_up_ipd = log(follow_up_ipd);
+  if (rate && link != 3)
+    reject("Poisson AgD rows pair with the complementary log-log link only.");
 }
 
 parameters {
@@ -105,6 +132,8 @@ transformed parameters {
       allbeta = beta_tilde;
     eta_ipd = Xq_ipd * beta_tilde;
   }
+  // The follow-up offset of a patient whose outcome is paired with counts.
+  if (rate) eta_ipd += log_follow_up_ipd;
   mu = head(allbeta, n_mu);
   beta = slope_groups(allbeta, coef_of_slope, slope_start, n_cov);
 }
@@ -156,24 +185,40 @@ model {
       target += bernoulli_link_lpmf(y_ipd[i] | eta_ipd[i], link);
   }
 
-  // The binomial AgD likelihood uses average probability, not average linear predictor.
-  if (hierarchical)
-    binary_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, n_agd, link,
-                  n_int);
-  else
-    binary_agd_lp(beta_tilde, Xq_int, r_agd, n_agd, link, n_int);
+  if (rate) {
+    // Poisson AgD rows: the average hazard over a row's covariates.
+    if (hierarchical)
+      poisson_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd, n_int);
+    else
+      poisson_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_int);
+  } else {
+    // The binomial AgD likelihood uses average probability, not average linear predictor.
+    if (hierarchical)
+      binary_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, n_agd, link,
+                    n_int, agd_family == 2);
+    else
+      binary_agd_lp(beta_tilde, Xq_int, r_agd, n_agd, link, n_int,
+                    agd_family == 2);
+  }
 }
 
 generated quantities {
   // Estimands are marginal, response-scale population averages:
   // `p_pop[a, p]` is the event probability under intercept a standardized to
   // population p, with its log and the log of its complement.
-  matrix[n_mu, n_pop] p_pop;
-  matrix[n_mu, n_pop] log_p_pop;
-  matrix[n_mu, n_pop] log_q_pop;
-  vector[n_effect] lor;
-  vector[n_effect] rd;
-  vector[n_effect] rr;
+  matrix[n_mu_binary, n_pop] p_pop;
+  matrix[n_mu_binary, n_pop] log_p_pop;
+  matrix[n_mu_binary, n_pop] log_q_pop;
+  vector[n_effect_binary] lor;
+  vector[n_effect_binary] rd;
+  vector[n_effect_binary] rr;
+  // With Poisson AgD rows: `rate_pop[a, p]` is the hazard under intercept a
+  // standardized to population p, with its log, as the count program gives
+  // it (patients equally weighted, AgD rows by their exposures), and
+  // `delta` the hazard ratios of the reported effects.
+  matrix[rate ? n_mu : 0, n_pop] rate_pop;
+  matrix[rate ? n_mu : 0, n_pop] log_rate_pop;
+  vector[rate ? n_effect : 0] delta;
   // Effect modification parameters (difference in regression coefficients)
   array[n_delta] vector[n_cov] delta_beta;
   vector[n_ipd] log_lik_ipd;
@@ -181,6 +226,24 @@ generated quantities {
 
   for (a in 1:n_mu) {
     vector[n_cov] b = beta[slope_of_mu[a]];
+    if (rate) {
+      vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;
+      for (p in 1:n_pop) {
+        if (n_ipd_pop[p] > 0) {
+          array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
+          log_rate_pop[a, p] = log_mean_exp_vec(log_rate_i[rows]);
+        } else {
+          array[n_agd_pop[p]] int rows = agd_of_pop[p, 1:n_agd_pop[p]];
+          vector[n_agd_pop[p]] log_rate_k;
+          for (j in 1:n_agd_pop[p])
+            log_rate_k[j] = log_mean_exp_vec(mu[a] + X_int[rows[j]] * b);
+          log_rate_pop[a, p] = log_weighted_mean_exp_vec(log_rate_k,
+                                                         to_vector(E_agd[rows]));
+        }
+        rate_pop[a, p] = exp(log_rate_pop[a, p]);
+      }
+      continue;
+    }
     // Patients: the intercept applied to every patient's covariates.
     vector[n_ipd] eta_a = mu[a] + X_ipd * b;
     vector[n_ipd] log_p_i = log_event_prob_binary_vec(eta_a, link);
@@ -211,7 +274,7 @@ generated quantities {
 
   // LOR is a marginal odds ratio computed from response-scale population
   // probabilities, not generally a conditional linear-predictor contrast.
-  for (e in 1:n_effect) {
+  for (e in 1:n_effect_binary) {
     int a = effect_mu[e];
     int r = effect_ref[e];
     int p = effect_pop[e];
@@ -220,6 +283,10 @@ generated quantities {
     rd[e] = exp_difference(log_p_pop[a, p], log_p_pop[r, p]);
     rr[e] = exp(log_p_pop[a, p] - log_p_pop[r, p]);
   }
+
+  for (e in 1:(rate ? n_effect : 0))
+    delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -
+                   log_rate_pop[effect_ref[e], effect_pop[e]]);
 
   for (d in 1:n_delta)
     delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
@@ -232,6 +299,12 @@ generated quantities {
   // AgD log-likelihood mirrors the model block for row-level diagnostics.
   for (k in 1:n_agd_rows) {
     vector[n_int] eta_int = mu[mu_agd[k]] + X_int[k] * beta[slope_of_mu[mu_agd[k]]];
-    log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+    if (rate)
+      log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log(E_agd[k]) +
+                                                   log_mean_exp_vec(eta_int));
+    else if (agd_family == 2)
+      log_lik_agd[k] = integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+    else
+      log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
   }
 }
