@@ -658,7 +658,9 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     ends <- c(opens, closes, arm$.time[status == 1L])
     below <- max(ends[ends < median], -Inf)
     above <- min(ends[ends > median], Inf)
-    if (median %in% ends || !below %in% opens || !above %in% closes) {
+    # Where the curve stays at one half survfit() averages two midpoints.
+    if (median %in% ends || !below %in% opens || !above %in% closes ||
+          !isTRUE(all.equal(median, (below + above) / 2))) {
       return(c(median, NA_real_, NA_real_))
     }
     c(median, below, above)
