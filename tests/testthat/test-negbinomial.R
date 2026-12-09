@@ -770,8 +770,13 @@ test_that("a negative binomial fit can be scored against a Poisson fit", {
   pois <- suppressWarnings(do.call(
     mlumr, c(list(nb_data("poisson", n = 200L)), args)
   ))
-  # The same observations, so the two scores pair row by row.
-  expect_identical(.scoring_identity(nb), .scoring_identity(pois))
+  # The same observations, so the two scores pair row by row. The patients
+  # behind each aggregate row are read by the negative binomial only.
+  nb_id <- .scoring_identity(nb)
+  pois_id <- .scoring_identity(pois)
+  expect_identical(attr(nb_id, "family_fields"), "n_agd_patients")
+  expect_identical(attr(pois_id, "family_fields"), character(0))
+  expect_identical(nb_id[names(pois_id)], pois_id[names(pois_id)])
   utils::capture.output(cmp <- suppressWarnings(
     compare_models(negbinomial = nb, poisson = pois, criterion = "loo")
   ))

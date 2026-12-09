@@ -1386,9 +1386,9 @@ marginal_effects <- function(object,
 
 #' Survival S(t | x) at arbitrary times for one linear-predictor draw vector
 #'
-#' Generalizes [.surv_eval_curve()] to an arbitrary `times` grid with matching
-#' I-spline integral basis `ibasis` (used for the M-spline/piecewise baseline;
-#' ignored for parametric distributions, which evaluate `S` analytically).
+#' `ibasis` is the I-spline integral basis at `times`, used for the
+#' M-spline/piecewise baseline and ignored for parametric distributions, which
+#' evaluate `S` analytically.
 #' @noRd
 .surv_s_at_times <- function(object, eta, times, ibasis,
                              treatment = c("index", "comparator"),

@@ -69,8 +69,16 @@
 
 #' The per-observation likelihood inputs, in the order the scores are stored
 #'
-#' Two fits can be paired pointwise only when these agree. Covariates and
-#' priors are left out on purpose: compared models legitimately differ in them.
+#' Two fits can be compared only when these agree. Covariates and priors are
+#' left out on purpose: compared models legitimately differ in them. They hold
+#' patient outcomes, so they are compared in memory and never stored on a
+#' score.
+#'
+#' An input that only some families' likelihoods read is kept only for a fit
+#' whose likelihood reads it, and its name is recorded in the attribute
+#' `family_fields`: the patients behind each aggregate row, which the negative
+#' binomial reads and the Poisson does not. Such a field is compared only
+#' between two fits that both read it.
 #' @noRd
 .scoring_identity <- function(object) {
   keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
@@ -81,7 +89,11 @@
   # one of the same data without.
   sd <- .tieagg_expand_rows(object$stan_data)
   if (!is.null(sd$agd_count)) sd$n_agd <- sum(sd$agd_count)
-  sd[intersect(keep, names(sd))]
+  reads <- if (isTRUE(sd$overdispersed == 1L)) "n_agd_patients" else
+    character(0)
+  out <- sd[intersect(c(keep, reads), names(sd))]
+  attr(out, "family_fields") <- intersect(reads, names(sd))
+  out
 }
 
 
@@ -182,6 +194,10 @@ extract_log_lik <- function(object) {
 #' principled Bayesian model comparison, prefer [calculate_loo()] or
 #' [calculate_waic()] (Vehtari, Gelman, Gabry 2017).
 #'
+#' The object does not record the data it scored, so it cannot be checked
+#' against another model's; rank models by passing their fits to
+#' [compare_models()], which checks that they score the same data.
+#'
 #' @param object An `mlumr_fit` object
 #'
 #' @return A list of class `mlumr_dic` with components `DIC`, `pD`, `D_bar`,
@@ -260,6 +276,13 @@ print.mlumr_dic <- function(x, ...) {
 #' under `unit = "observation"` each comparator unit is one pseudo-individual
 #' and the criteria are optimistic relative to leaving out the comparator arm.
 #'
+#' **Sharing and comparing scores.** The returned object holds the scores
+#' only. Objects from mlumr 0.2.2 also carry a `yhash` attribute holding the
+#' scored outcomes, or the survival times and event indicators; remove it with
+#' `attr(x, "yhash") <- NULL` before sharing such an object. Without it,
+#' [loo::loo_compare()] gets no check from mlumr that two objects score the
+#' same data; [compare_models()] checks that on the fits.
+#'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"` (default;
 #'   one index patient or one aggregate row, or for a survival fit one
@@ -301,10 +324,7 @@ calculate_loo <- function(object,
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
-  out <- loo::loo(log_lik, r_eff = r_eff, ...)
-  # `loo::loo_compare()` warns when these differ between the objects.
-  attr(out, "yhash") <- .scoring_identity(object)
-  out
+  loo::loo(log_lik, r_eff = r_eff, ...)
 }
 
 
@@ -461,6 +481,10 @@ calculate_loo <- function(object,
 #' pseudo-individual, so WAIC is at the pseudo-individual level (see the
 #' survival note on [calculate_loo()]).
 #'
+#' The returned object holds the scores only; remove the `yhash` attribute
+#' from objects made with mlumr 0.2.2 before sharing them, and compare fits
+#' with [compare_models()] (see the note on [calculate_loo()]).
+#'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
 #'   (default), `"arm"`, or `"aggregate"` (see [calculate_loo()] for details).
@@ -484,9 +508,7 @@ calculate_waic <- function(object,
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   log_lik <- .log_lik_by_unit(object, unit)
-  out <- loo::waic(log_lik, ...)
-  attr(out, "yhash") <- .scoring_identity(object)
-  out
+  loo::waic(log_lik, ...)
 }
 
 
@@ -512,6 +534,10 @@ calculate_waic <- function(object,
 #' `var_y = sum(w * (y - sum(w * y))^2) * n / (n - 1)` and the weighted mean
 #' squared leave-one-out error `mse = sum(w * e^2) * n / (n - 1)`, with
 #' `e = mu_loo - y`, and the value `1 - mse / var_y`, truncated to \[-1, 1\].
+#' `loo_R2()` warns when the Pareto k of a patient's leave-one-out mean
+#' exceeds `min(1 - 1 / log10(S), 0.7)` for `S` draws, the threshold of the
+#' `loo` package. That k reflects the tails of the fitted means as well as
+#' those of the importance ratios, which [loo::psis()] checks on its own.
 #' `loo_R2()` refuses a fit whose index patients all have the same outcome,
 #' since the outcomes then have no variance to explain; `bayes_R2()` does not
 #' use the observed outcomes and is still defined there.
@@ -522,7 +548,9 @@ calculate_waic <- function(object,
 #' from this one by a term of order `1 / n`.
 #'
 #' Only the index patients enter: the aggregate rows have no patient-level
-#' outcomes, so both functions say so in a message. Survival fits are refused:
+#' outcomes, so both functions say so in a message, and only the index
+#' intercept, the index slopes and the patients' pointwise log likelihood
+#' (`log_lik_ipd`) are read. Survival fits are refused:
 #' compare the predicted survival curves with the observed Kaplan-Meier curves
 #' instead, `plot(predict(fit, type = "survival")) + geom_km(data)`.
 #'
@@ -596,17 +624,28 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
          "variance to explain. `bayes_R2()` does not use the observed ",
          "outcomes and is still defined.", call. = FALSE)
   }
-  if (length(.ordered_log_lik_columns(object$draws, "ipd")) != n) {
+  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
+  if (length(ll_cols) != n) {
     stop("`loo_R2()` needs the pointwise log likelihood of every index ",
          "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
   }
-  # The patients' columns of the per-observation log likelihood, through the
-  # same expanded view calculate_loo() scores.
-  log_lik <- .log_lik_units(object, "observation")$log_lik
-  log_lik <- log_lik[, seq_len(n), drop = FALSE]
+  # Only the patients' own columns; the aggregate terms are not part of it.
+  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
+  .validate_log_lik_matrix(log_lik)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   psis <- loo::psis(-log_lik, r_eff = r_eff)
-  mu_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)$value
+  e_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)
+  # psis() warns on the k of the ratios alone; the k of each mean also
+  # reflects the tails of the fitted means. The threshold is loo's own.
+  k_max <- min(1 - 1 / log10(nrow(log_lik)), 0.7)
+  high <- sum(e_loo$pareto_k > k_max, na.rm = TRUE)
+  if (high > 0L) {
+    msg <- paste0("The Pareto k of the leave-one-out mean is above %.2f for ",
+                  "%d of %d index patients, so their PSIS estimates, and ",
+                  "`loo_R2()`, are unreliable.")
+    warning(sprintf(msg, k_max, high, n), call. = FALSE)
+  }
+  mu_loo <- e_loo$value
 
   w <- .with_local_seed(seed, matrix(stats::rexp(nrow(fitted$mu) * n),
                                      nrow(fitted$mu), n))
@@ -652,13 +691,15 @@ rstantools::loo_R2
     stop("R squared needs the outcomes and covariates of at least two index ",
          "patients (`stan_data$y_ipd` and `stan_data$X_ipd`).", call. = FALSE)
   }
+  # The index arm's intercept and slopes only; the comparator's are not used.
+  prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
+  slopes <- paste0(prefix, seq_len(ncol(x)), "]")
   aux <- switch(family, normal = "sigma", negbinomial = "phi", NULL)
-  .require_draw_columns(object$draws, aux, "R squared")
+  draws <- object$draws
+  .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
   message("R squared uses the index patients only; the aggregate rows have no ",
           "patient-level outcomes and are not part of it.")
-  params <- .conditional_parameters(object, object$data$covariates)
-  slopes <- if (params$is_relaxed) params$beta_index else params$beta
-  eta <- params$mu_index + slopes %*% t(x)
+  eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
   mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
   if (family %in% c("poisson", "negbinomial")) {
@@ -722,18 +763,30 @@ rstantools::loo_R2
 #'
 #' Compare two or more `mlumr_fit` objects by DIC (default), LOO, or WAIC.
 #' For LOO/WAIC, [loo::loo_compare()] is used under the hood; the output
-#' is the standard `loo_compare` table. The pointwise scores are paired
-#' observation by observation, so the fits must be of the same data in the
-#' same row order; fits whose stored outcomes differ are refused. For DIC the
-#' return is a data frame ordered by DIC.
+#' is the standard `loo_compare` table. For DIC the return is a data frame
+#' ordered by DIC.
+#'
+#' A criterion ranks models only on one data set, so for every criterion the
+#' fits must score the same data in the same row order: the outcomes, the
+#' aggregate summaries and their sample sizes, exposures or standard errors,
+#' and for survival the times and event indicators are compared exactly, and
+#' for LOO and WAIC also the observations each pointwise unit holds. A
+#' difference stops the comparison and names the fields that differ. An input
+#' only some likelihoods read, such as the patients behind each negative
+#' binomial aggregate row, is compared only when both fits read it, so a
+#' negative binomial fit still ranks against a Poisson fit of the same counts.
+#' The outcome scale is part of the data: the same outcome in grams and in
+#' milligrams shifts the mean deviance of every fit, so such fits are refused
+#' rather than ranked. The check reads the fits, so an `mlumr_dic` object,
+#' which does not record its data, is refused; saved fits suffice and nothing
+#' is sampled again.
 #'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model
 #' comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and
 #' requires the optional `loo` package.
 #'
-#' @param ... Two or more `mlumr_fit` objects. For DIC, `mlumr_dic`
-#'   objects are also accepted.
+#' @param ... Two or more `mlumr_fit` objects.
 #' @param criterion One of `"dic"` (default), `"loo"`, or `"waic"`.
 #'   LOO and WAIC require the optional `loo` package.
 #' @param unit For `"loo"`/`"waic"`, the pointwise unit forwarded to
@@ -761,32 +814,26 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   if (length(models) < 2L) {
     stop("compare_models() requires at least two models.", call. = FALSE)
   }
+  if (any(vapply(models, inherits, logical(1), what = "mlumr_dic"))) {
+    stop("compare_models() needs the fits, not `mlumr_dic` objects: a DIC ",
+         "object does not record the data it scored, so the models cannot ",
+         "be checked to score the same data. Pass the `mlumr_fit` objects; ",
+         "saved fits suffice, and nothing is sampled again.", call. = FALSE)
+  }
+  if (!all(vapply(models, inherits, logical(1), what = "mlumr_fit"))) {
+    stop("compare_models() takes `mlumr_fit` objects.", call. = FALSE)
+  }
+  model_names <- .comparison_names(
+    models,
+    vapply(models, .mlumr_model_label, character(1))
+  )
+  .assert_same_scoring_data(models, model_names,
+                            if (criterion != "dic") unit)
 
   if (criterion == "dic") {
-    dics <- lapply(models, function(m) {
-      if (inherits(m, "mlumr_fit")) {
-        calculate_dic(m)
-      } else if (inherits(m, "mlumr_dic")) {
-        m
-      } else {
-        stop("For criterion = 'dic', arguments must be mlumr_fit or mlumr_dic objects",
-             call. = FALSE)
-      }
-    })
-
-    model_names <- vapply(dics, function(d) d$model, character(1))
+    dics <- lapply(models, calculate_dic)
     dic_vals <- vapply(dics, function(d) d$DIC, numeric(1))
     pD_vals <- vapply(dics, function(d) d$pD, numeric(1))
-    # DIC is only comparable across fits of one observation set.
-    n_obs_vals <- vapply(dics, function(d) d$n_obs %||% NA_integer_, integer(1))
-    if (length(unique(stats::na.omit(n_obs_vals))) > 1L) {
-      msg <- paste0(
-        "Comparing DIC across fits with different observation counts (%s). DIC ",
-        "is only comparable on a common data set; this ranking is not meaningful."
-      )
-      warning(sprintf(msg, paste(n_obs_vals, collapse = ", ")), call. = FALSE)
-    }
-    model_names <- .comparison_names(models, model_names)
 
     out <- data.frame(
       Model = model_names,
@@ -813,25 +860,6 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     stop("The 'loo' package is required for LOO/WAIC comparison. ",
          "Install with install.packages('loo').", call. = FALSE)
   }
-  if (!all(vapply(models, inherits, logical(1), what = "mlumr_fit"))) {
-    stop("For criterion = 'loo' or 'waic', all arguments must be mlumr_fit objects",
-         call. = FALSE)
-  }
-
-  model_names <- .comparison_names(
-    models,
-    vapply(models, .mlumr_model_label, character(1))
-  )
-  # `loo_compare()` subtracts pointwise scores by position: a fit of the same
-  # data in another row order would give a wrong `se_diff` without notice.
-  ids <- lapply(models, .scoring_identity)
-  same <- vapply(ids, function(id) isTRUE(all.equal(id, ids[[1L]])), logical(1))
-  if (any(lengths(ids) > 0L) && !all(same)) {
-    stop("LOO and WAIC pair the models observation by observation, so the ",
-         "fits must be of the same data in the same row order. The outcomes ",
-         "stored by ", paste(model_names[!same], collapse = ", "), " differ ",
-         "from those of ", model_names[[1L]], ".", call. = FALSE)
-  }
 
   calc_fn <- if (criterion == "loo") calculate_loo else calculate_waic
   ic_list <- lapply(models, function(m) calc_fn(m, unit = unit))
@@ -844,6 +872,54 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   cat(.model_comparison_interpretation(), sep = "\n")
   cat("\n")
   invisible(cmp)
+}
+
+
+#' Stop unless the fits score the same data in the same row order
+#'
+#' Every field of `.scoring_identity()` must agree exactly, value by value in
+#' row order, whatever its storage type; a change of outcome units fails too.
+#' A field in `family_fields` that only one of two fits reads is skipped.
+#' With `unit`, the LOO and WAIC units must also hold the same columns, since
+#' `loo::loo_compare()` pairs them by position. The error names the fields and
+#' the models, never the values.
+#' @param models A list of `mlumr_fit` objects.
+#' @param model_names Their labels.
+#' @param unit The LOO and WAIC unit, or `NULL` for DIC.
+#' @noRd
+.assert_same_scoring_data <- function(models, model_names, unit = NULL) {
+  label <- function(f) sprintf("`stan_data$%s`", f)
+  scored <- lapply(models, function(m) {
+    raw <- .scoring_identity(m)
+    id <- lapply(raw, as.numeric)
+    names(id) <- label(names(id))
+    attr(id, "family_fields") <- label(attr(raw, "family_fields"))
+    if (!is.null(unit)) {
+      id[[sprintf("the units of `unit = \"%s\"`", unit)]] <-
+        .log_lik_units(m, unit)$groups
+    }
+    id
+  })
+  # Every pair, not each against the first: a field one fit skips against
+  # the first can still differ between two later fits that both read it.
+  for (pair in utils::combn(length(scored), 2L, simplify = FALSE)) {
+    a <- scored[[pair[[1L]]]]
+    b <- scored[[pair[[2L]]]]
+    # A field only one of the two likelihoods reads is not data both scored.
+    one_reads <- setdiff(union(attr(a, "family_fields"),
+                               attr(b, "family_fields")),
+                         intersect(names(a), names(b)))
+    fields <- setdiff(union(names(a), names(b)), one_reads)
+    same <- vapply(fields, function(f) identical(b[[f]], a[[f]]), logical(1))
+    if (all(same)) next
+    stop(sprintf(paste0(
+      "compare_models() needs fits of the same data in the same row order, ",
+      "on the same outcome scale, but %s and %s differ in %s. Refit the ",
+      "models to one data set."
+    ), model_names[[pair[[1L]]]], model_names[[pair[[2L]]]],
+    paste(fields[!same], collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
 }
 
 
@@ -924,9 +1000,11 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' Check the sampler diagnostics of a fit
 #'
 #' Warns about divergent transitions, iterations that hit the maximum tree
-#' depth, chains that did not come back, split-Rhat above 1.01 or 1.05, and
-#' bulk or tail effective sample sizes below 400. A diagnostic the backend did
-#' not supply is reported as unavailable rather than read as clean.
+#' depth, chains that did not come back, a rank-normalized split Rhat above
+#' 1.01 or 1.05, and bulk or tail effective sample sizes below 400. Both
+#' engines compute Rhat and the effective sample sizes from the draws with the
+#' same definitions. A diagnostic the backend did not supply is reported as
+#' unavailable rather than read as clean.
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
 #' see the same verdict.
 #'

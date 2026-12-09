@@ -12,8 +12,7 @@ compare_models(
 )
 }
 \arguments{
-\item{...}{Two or more \code{mlumr_fit} objects. For DIC, \code{mlumr_dic}
-objects are also accepted.}
+\item{...}{Two or more \code{mlumr_fit} objects.}
 
 \item{criterion}{One of \code{"dic"} (default), \code{"loo"}, or \code{"waic"}.
 LOO and WAIC require the optional \code{loo} package.}
@@ -36,12 +35,25 @@ columns \code{Model}, \code{DIC}, \code{pD}, \code{Delta_DIC}.
 \description{
 Compare two or more \code{mlumr_fit} objects by DIC (default), LOO, or WAIC.
 For LOO/WAIC, \code{\link[loo:loo_compare]{loo::loo_compare()}} is used under the hood; the output
-is the standard \code{loo_compare} table. The pointwise scores are paired
-observation by observation, so the fits must be of the same data in the
-same row order; fits whose stored outcomes differ are refused. For DIC the
-return is a data frame ordered by DIC.
+is the standard \code{loo_compare} table. For DIC the return is a data frame
+ordered by DIC.
 }
 \details{
+A criterion ranks models only on one data set, so for every criterion the
+fits must score the same data in the same row order: the outcomes, the
+aggregate summaries and their sample sizes, exposures or standard errors,
+and for survival the times and event indicators are compared exactly, and
+for LOO and WAIC also the observations each pointwise unit holds. A
+difference stops the comparison and names the fields that differ. An input
+only some likelihoods read, such as the patients behind each negative
+binomial aggregate row, is compared only when both fits read it, so a
+negative binomial fit still ranks against a Poisson fit of the same counts.
+The outcome scale is part of the data: the same outcome in grams and in
+milligrams shifts the mean deviance of every fit, so such fits are refused
+rather than ranked. The check reads the fits, so an \code{mlumr_dic} object,
+which does not record its data, is refused; saved fits suffice and nothing
+is sampled again.
+
 DIC is the default for backward compatibility and because it has no
 additional package dependencies. For principled Bayesian model
 comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and

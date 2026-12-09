@@ -202,3 +202,104 @@ test_that("a quantile whose name R would round is still reported", {
   expect_true(qname %in% names(m))
   expect_false(anyNA(m[[qname]]))
 })
+
+
+# ---- Survival conditional predictions by type -------------------------------
+
+# A survival fit from three stored draws with one covariate: a Weibull with a
+# shape per study, or an M-spline baseline with a basis per study.
+make_conditional_surv_fit <- function(kind = c("weibull", "mspline")) {
+  kind <- match.arg(kind)
+  draws <- data.frame(mu_index = c(-0.2, 0.1, 0.3),
+                      mu_comparator = c(-0.5, -0.4, 0.2),
+                      `beta[1]` = c(0.4, 0.5, 0.6), check.names = FALSE)
+  sd <- list(n_strata = 2L)
+  if (kind == "weibull") {
+    draws$aux_val <- c(1.2, 1.3, 1.4)
+    draws$aux_val_cmp <- c(0.8, 0.9, 1.1)
+    surv_info <- list(kind = "parametric", dist_code = 2L,
+                      distribution = "weibull", is_ph = TRUE)
+  } else {
+    draws[c("scoef_idx[1]", "scoef_idx[2]")] <- cbind(c(0.3, 0.4, 0.5),
+                                                      c(0.7, 0.6, 0.5))
+    draws[c("scoef_cmp[1]", "scoef_cmp[2]")] <- cbind(c(0.2, 0.6, 0.1),
+                                                      c(0.8, 0.4, 0.9))
+    surv_info <- list(kind = "mspline", is_ph = TRUE)
+    sd <- c(sd, list(
+      n_scoef = 2L,
+      pred_basis = cbind(c(0.9, 0.5, 0.1), c(0.1, 0.4, 0.8)),
+      pred_ibasis = cbind(c(0.4, 0.8, 0.95), c(0.05, 0.3, 0.7)),
+      pred_basis_cmp = cbind(c(0.7, 0.4, 0.2), c(0.3, 0.6, 0.6)),
+      pred_ibasis_cmp = cbind(c(0.3, 0.6, 0.9), c(0.1, 0.4, 0.8))
+    ))
+  }
+  structure(list(
+    family = "survival", model = "spfa", draws = draws, surv_info = surv_info,
+    pred_times = c(0.5, 1, 2), stan_data = sd,
+    data = list(covariates = "x", index_treatment = "A",
+                comparator_treatment = "B",
+                ipd = list(data = data.frame(x = c(0, 1))))
+  ), class = "mlumr_fit")
+}
+
+test_that("survival conditional_predict honors the survival types", {
+  nd <- data.frame(x = c(-1, 1.5))
+  times <- c(0.5, 1, 2)
+  for (kind in c("weibull", "mspline")) {
+    fit <- make_conditional_surv_fit(kind)
+    d <- fit$draws
+    curves <- function(type) {
+      conditional_predict(fit, newdata = nd, type = type, summary = FALSE)
+    }
+    surv <- curves("survival")
+    expect_identical(conditional_predict(fit, newdata = nd, summary = FALSE),
+                     surv, info = kind)
+    haz <- curves("hazard")
+    cumhaz <- curves("cumhaz")
+    tcols <- sprintf("t_%.15g", times)
+    for (p in 1:2) {
+      for (trt in c("A", "B")) {
+        rows <- surv$profile == p & surv$treatment == trt
+        cmp <- trt == "B"
+        eta <- (if (cmp) d$mu_comparator else d$mu_index) + d[["beta[1]"]] * nd$x[p]
+        if (kind == "weibull") {
+          a <- if (cmp) d$aux_val_cmp else d$aux_val
+          want_h <- outer(seq_along(eta), times, function(i, t) {
+            a[i] * t^(a[i] - 1) * exp(eta[i])
+          })
+          want_ch <- outer(seq_along(eta), times, function(i, t) {
+            t^a[i] * exp(eta[i])
+          })
+        } else {
+          sfx <- if (cmp) "_cmp" else ""
+          scoef <- as.matrix(d[, sprintf("scoef_%s[%d]", if (cmp) "cmp" else "idx", 1:2)])
+          want_h <- scoef %*% t(fit$stan_data[[paste0("pred_basis", sfx)]]) * exp(eta)
+          want_ch <- scoef %*% t(fit$stan_data[[paste0("pred_ibasis", sfx)]]) * exp(eta)
+        }
+        info <- paste(kind, p, trt)
+        expect_equal(unname(as.matrix(haz[rows, tcols])), unname(want_h),
+                     tolerance = 1e-12, info = info)
+        expect_equal(unname(as.matrix(cumhaz[rows, tcols])), unname(want_ch),
+                     tolerance = 1e-12, info = info)
+        expect_equal(unname(as.matrix(surv[rows, tcols])), unname(exp(-want_ch)),
+                     tolerance = 1e-12, info = info)
+      }
+    }
+    s <- conditional_predict(fit, newdata = nd, type = "hazard")
+    expect_identical(names(s)[1:3], c("profile", "treatment", "time"))
+    expect_equal(s$mean[s$profile == 1 & s$treatment == "A"],
+                 unname(colMeans(haz[haz$profile == 1 & haz$treatment == "A", tcols])),
+                 tolerance = 1e-12)
+  }
+})
+
+test_that("survival conditional_predict refuses the other types by name", {
+  fit <- make_conditional_surv_fit()
+  for (type in c("response", "link", "rmst", "median", "loghr", "banana")) {
+    expect_error(conditional_predict(fit, type = type),
+                 sprintf("must be \"survival\", \"hazard\" or \"cumhaz\", not \"%s\"", type),
+                 fixed = TRUE)
+  }
+  expect_error(conditional_predict(fit, type = c("hazard", "cumhaz")),
+               "must be \"survival\"", fixed = TRUE)
+})

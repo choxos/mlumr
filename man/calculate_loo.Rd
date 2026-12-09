@@ -58,6 +58,13 @@ patients stay one unit each.
 \strong{Survival fits.} The comparator enters as reconstructed pseudo-IPD, so
 under \code{unit = "observation"} each comparator unit is one pseudo-individual
 and the criteria are optimistic relative to leaving out the comparator arm.
+
+\strong{Sharing and comparing scores.} The returned object holds the scores
+only. Objects from mlumr 0.2.2 also carry a \code{yhash} attribute holding the
+scored outcomes, or the survival times and event indicators; remove it with
+\code{attr(x, "yhash") <- NULL} before sharing such an object. Without it,
+\code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
+same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
 }
 \examples{
 \dontrun{
