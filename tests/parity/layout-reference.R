@@ -1,6 +1,7 @@
 # Shared by layout-parity-gate.R and layout-rstan-check.R: the binary, normal
-# and Poisson models written in R from their definitions, and the
-# unconstrained points both scripts evaluate. Not a test file.
+# and Poisson models written in R from their definitions, with the aggregate
+# likelihoods and the pairs of likelihoods the binary and count programs also
+# fit, and the unconstrained points both scripts evaluate. Not a test file.
 #
 # The reference never reads the design `Xq_*`. It forms every linear predictor
 # from the intercept and slope-group indexes and the centered covariates, so
@@ -274,6 +275,71 @@ families$negbinomial <- utils::modifyList(families$poisson, list(
   # Every term of the negative binomial involves phi or sits in one function
   # call with terms that do, so the sampling statements drop nothing.
   dropped = function(d) 0
+))
+
+# Binary aggregate rows of the count program, and the two-parameter binomial.
+# A row of n patients with r events whose event probabilities p are spread as
+# its integration points: the binomial at the averaged probability, or the
+# binomial with the mean and variance of the events, of real size
+# n* = n * mean(p)^2 / mean(p^2) and probability p* = mean(p^2) / mean(p),
+# which has no density where n* < r.
+binomial_row <- function(r, n, log_p, log_q) {
+  lchoose(n, r) + r * log_mean_exp(log_p) + (n - r) * log_mean_exp(log_q)
+}
+binomial2_row <- function(r, n, log_p, log_q) {
+  p <- exp(log_p)
+  n_star <- n * mean(p)^2 / mean(p^2)
+  p_star <- mean(p^2) / mean(p)
+  if (n_star < r) return(-Inf)
+  lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1) +
+    r * log(p_star) + (n_star - r) * log1p(-p_star)
+}
+
+# The binary program with the two-parameter binomial for its aggregate rows
+# (`agd_family = 2`).
+families$binomial2 <- utils::modifyList(families$binomial, list(
+  agd = function(d, eta, k, aux) {
+    binomial2_row(d$r_agd[k], d$n_agd[k], log_event(eta, d$link),
+                  log_nonevent(eta, d$link))
+  }
+))
+# Pairs of likelihoods on one scale. A binary outcome by follow-up time t
+# under the complementary log-log link with the offset log(t) has the event
+# probability 1 - exp(-t * rate) of a constant rate, the rate of the counts.
+# The binary program with Poisson aggregate rows (`agd_family = 3`): its
+# estimands are the count program's rates and rate ratios.
+families$binomial_poisson <- utils::modifyList(families$poisson, list(
+  program = "mlumr_binary",
+  ipd = function(d, eta, i, aux) {
+    families$binomial$ipd(d, eta + log(d$follow_up_ipd[i]), i, aux)
+  },
+  # Only the aggregate rows are sampling statements.
+  dropped = function(d) -sum(lgamma(d$r_agd + 1))
+))
+# The count program with binary aggregate rows (`agd_family` 1 and 2), each
+# with its follow-up time. Their exposures, n times the follow-up time, weight
+# them in a population.
+binary_rows <- function(row) {
+  function(d, eta, k, aux) {
+    eta <- eta + log(d$follow_up_agd[k])
+    row(d$r_agd[k], d$n_agd[k], log_event(eta, 3L), log_nonevent(eta, 3L))
+  }
+}
+families$poisson_binomial <- utils::modifyList(families$poisson, list(
+  agd = binary_rows(binomial_row),
+  dropped = function(d) -sum(lgamma(d$y_ipd + 1))
+))
+families$poisson_binomial2 <- utils::modifyList(families$poisson_binomial, list(
+  agd = binary_rows(binomial2_row)
+))
+# The count program with the negative binomial on one side only.
+families$negbinomial_poisson <- utils::modifyList(families$negbinomial, list(
+  agd = families$poisson$agd,
+  dropped = function(d) -sum(lgamma(d$r_agd + 1))
+))
+families$poisson_negbinomial <- utils::modifyList(families$negbinomial, list(
+  ipd = families$poisson$ipd,
+  dropped = function(d) -sum(lgamma(d$y_ipd + 1))
 ))
 
 # Terms of the log density at unconstrained point u (see `split_point()`):

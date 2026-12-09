@@ -266,7 +266,12 @@ runs only on the cases the pattern kept.
 `inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
 each fit both models of their family with any number of treatments; the last
 fits a count under the Poisson or the negative binomial likelihood, chosen by
-its data. Every
+its data. The binary and count programs also take a second likelihood for
+their aggregate rows, chosen by `agd_family`: the two-parameter binomial,
+Poisson counts with patients' binary outcomes by a follow-up time (the
+complementary log-log link with the offset `log(t)`), binary rows by a
+follow-up time with patients' counts, and the negative binomial on one side
+only. Every
 linear predictor is a row of one design times one coefficient vector: the
 leading columns select an intercept (one per treatment, or one per study when
 studies keep their own baselines, optionally with a hierarchical prior around
@@ -311,7 +316,15 @@ program per family and model.
   intercepts under SPFA (Student t priors), with partial relaxation under QR
   and with slope classes, the between-study SD prior a half Student t, a
   half normal and an exponential in turn. The builder adds effects and slope
-  contrasts to them, which the layout of that shape does not report.
+  contrasts to them, which the layout of that shape does not report. The
+  same fifteen layout and network fixtures are built for each pair of
+  likelihoods, named `<IPD>_<AgD>`: `binomial2` (the binary program with the
+  two-parameter binomial, under every link), `binomial_poisson` (the binary
+  program with Poisson rows and the patients' follow-up times),
+  `poisson_binomial` and `poisson_binomial2` (the count program with binary
+  rows and their follow-up times, whose exposures `n * t` weight them in a
+  population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
+  0.2.2 program.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -349,7 +362,21 @@ program per family and model.
   population; for the negative binomial family the Poisson statements under
   its switch, the size taken as `1 / inv_sqrt_phi`, the patients' exposures
   dropped with and without hierarchical intercepts, the total of a row given one patient's size, the size it has
-  under equal rates or no exposure, and a dispersion prior moved to zero.
+  under equal rates or no exposure, and a dispersion prior moved to zero,
+  dropped, or the Poisson statements for the patients or for the rows.
+  For the two-parameter binomial: the plain binomial in its place in the
+  density and in the pointwise terms, the size `n` in place of
+  `n * mean(p)^2 / mean(p^2)`, the averaged probability in place of
+  `mean(p^2) / mean(p)`, and rows weighted equally; for binary data with
+  Poisson rows: the follow-up offsets dropped, the rows sent to the binomial
+  branch, the rows reading the first intercept, a pointwise term without its
+  exposure, a hazard estimand with the offset, rows weighted equally and an
+  effect read in the wrong population; for counts with binary rows: the
+  rows' follow-up offsets dropped in the density or the pointwise terms, the
+  first intercept for every row, equal weights, and the plain binomial in
+  place of the two-parameter one; for the negative binomial on one side:
+  each side under the other side's likelihood, in the density and in the
+  pointwise terms, and no dispersion prior.
   In every program, the slope map read from the first group, a shared slope
   given its prior once per group, every group given the prior of all its
   slopes, one prior for every group that takes only the slopes it is first

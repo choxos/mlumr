@@ -1,7 +1,11 @@
 #!/usr/bin/env Rscript
 # Build the Stan data fixtures for the layout parity gate: the binary, normal
 # and count programs, the last under its Poisson and its negative binomial
-# likelihood.
+# likelihood, and the aggregate likelihoods and pairs of likelihoods the
+# binary and count programs also fit: the two-parameter binomial for
+# aggregate rows (binomial2, poisson_binomial2), binary data with counts
+# (binomial_poisson, poisson_binomial) and the negative binomial on one side
+# only (negbinomial_poisson, poisson_negbinomial), named <IPD>_<AgD>.
 #
 # Usage:
 #   Rscript tests/parity/build-layout-cases.R OUTPUT.rds
@@ -66,12 +70,22 @@ family <- NULL
 cases <- list()
 all_cases <- list()
 programs <- c(binomial = "mlumr_binary", normal = "mlumr_normal",
-              poisson = "mlumr_poisson", negbinomial = "mlumr_poisson")
+              poisson = "mlumr_poisson", negbinomial = "mlumr_poisson",
+              binomial2 = "mlumr_binary", binomial_poisson = "mlumr_binary",
+              poisson_binomial = "mlumr_poisson",
+              poisson_binomial2 = "mlumr_poisson",
+              negbinomial_poisson = "mlumr_poisson",
+              poisson_negbinomial = "mlumr_poisson")
 links <- list(binomial = c("logit", "probit", "cloglog"),
               normal = c("identity", "log"), poisson = "log",
               negbinomial = "log")
+links <- c(links, list(binomial2 = links$binomial,
+                        binomial_poisson = links$binomial,
+                        poisson_binomial = "log", poisson_binomial2 = "log",
+                        negbinomial_poisson = "log",
+                        poisson_negbinomial = "log"))
 # The families a 0.2.2 program fits.
-has_frozen <- function() family != "negbinomial"
+has_frozen <- function() family %in% c("binomial", "normal", "poisson")
 start_family <- function(name) {
   family <<- name
   cases <<- list()
@@ -203,14 +217,32 @@ design <- function(mu_idx, slope_idx, X, n_mu, n_slope) {
 # dropped weight or offset changes the result. The priors of the residual SD
 # and of the negative binomial dispersion rotate through their three
 # distributions, with a location away from zero.
+#
+# The aggregate likelihood and the side of the negative binomial are the
+# switches of the program; a binary side paired with counts carries the
+# follow-up time of each patient or row. The two-parameter binomial is given
+# events below a third of each row, so that no row has more events than the
+# size of its binomial at the gate's points.
 outcome_fields <- function(n_ipd, n_agd_rows, student) {
   n_agd <- as.integer(60L + 15L * seq_len(n_agd_rows))
-  if (family == "binomial") {
+  if (family %in% c("binomial", "binomial2")) {
+    two <- family == "binomial2"
+    y_ipd <- stats::rbinom(n_ipd, 1, 0.45)
+    share <- stats::runif(n_agd_rows, 0.2, 0.7) / if (two) 3 else 1
+    return(list(y_ipd = as.array(y_ipd), n_agd = as.array(n_agd),
+                r_agd = as.array(as.integer(round(n_agd * share))),
+                agd_family = if (two) 2L else 1L,
+                E_agd = as.array(numeric(0)),
+                follow_up_ipd = as.array(numeric(0))))
+  }
+  if (family == "binomial_poisson") {
+    E_agd <- stats::runif(n_agd_rows, 40, 120)
     return(list(
       y_ipd = as.array(stats::rbinom(n_ipd, 1, 0.45)),
-      n_agd = as.array(n_agd),
-      r_agd = as.array(as.integer(round(n_agd *
-                                          stats::runif(n_agd_rows, 0.2, 0.7))))))
+      n_agd = as.array(integer(0)),
+      r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
+      agd_family = 3L, E_agd = as.array(E_agd),
+      follow_up_ipd = as.array(stats::runif(n_ipd, 0.3, 3))))
   }
   if (family == "normal") {
     return(list(
@@ -224,17 +256,40 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
   }
   E_ipd <- stats::runif(n_ipd, 0.5, 2.5)
   E_agd <- stats::runif(n_agd_rows, 40, 120)
-  overdispersed <- family == "negbinomial"
-  list(y_ipd = as.array(stats::rpois(n_ipd, 1.2 * E_ipd)),
-       E_ipd = as.array(E_ipd),
-       r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
-       E_agd = as.array(E_agd),
-       overdispersed = as.integer(overdispersed),
-       # Empty under the Poisson likelihood, which reads no patient count.
-       n_agd_patients = as.array(if (overdispersed) as.numeric(n_agd) else numeric(0)),
-       prior_aux_location = 0.3, prior_aux_scale = 0.8,
-       prior_aux_dist = if (student) 1L else c(0L, 2L)[length(cases) %% 2L + 1L],
-       prior_aux_df = 4)
+  ipd_overdispersed <- family %in% c("negbinomial", "negbinomial_poisson")
+  agd_family <- c(negbinomial = 4L, poisson_negbinomial = 4L, poisson = 3L,
+                  negbinomial_poisson = 3L, poisson_binomial = 1L,
+                  poisson_binomial2 = 2L)[[family]]
+  overdispersed <- ipd_overdispersed || agd_family == 4L
+  fields <- list(y_ipd = as.array(stats::rpois(n_ipd, 1.2 * E_ipd)),
+                 E_ipd = as.array(E_ipd),
+                 r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
+                 E_agd = as.array(E_agd),
+                 overdispersed = as.integer(overdispersed),
+                 ipd_overdispersed = as.integer(ipd_overdispersed),
+                 agd_family = agd_family,
+                 n_agd = as.array(integer(0)),
+                 follow_up_agd = as.array(numeric(0)),
+                 # Empty unless the aggregate rows are negative binomial.
+                 n_agd_patients = as.array(if (agd_family == 4L) {
+                   as.numeric(n_agd)
+                 } else {
+                   numeric(0)
+                 }),
+                 prior_aux_location = 0.3, prior_aux_scale = 0.8,
+                 prior_aux_dist = if (student) 1L else c(0L, 2L)[length(cases) %% 2L + 1L],
+                 prior_aux_df = 4)
+  if (agd_family <= 2L) {
+    # Binary rows: events among n_agd patients by each row's follow-up time,
+    # whose exposure n_agd * follow-up weights the row in its population.
+    follow_up <- stats::runif(n_agd_rows, 0.5, 3)
+    fields$n_agd <- as.array(n_agd)
+    share <- stats::runif(n_agd_rows, 0.2, 0.7) / if (agd_family == 2L) 3 else 1
+    fields$r_agd <- as.array(as.integer(round(n_agd * share)))
+    fields$follow_up_agd <- as.array(follow_up)
+    fields$E_agd <- as.array(n_agd * follow_up)
+  }
+  fields
 }
 
 # spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
@@ -551,6 +606,27 @@ layout_cases(rep("log", 9L))
 network_cases(rep("log", 6L))
 end_family()
 
+# The two-parameter binomial under every link.
+start_family("binomial2")
+layout_cases(c("logit", "logit", "probit", "cloglog", "cloglog", "logit",
+               "probit", "logit", "cloglog"))
+network_cases(c("logit", "cloglog", "probit", "logit", "cloglog", "logit"))
+end_family()
+
+# Binary data paired with counts: the complementary log-log link.
+start_family("binomial_poisson")
+layout_cases(rep("cloglog", 9L))
+network_cases(rep("cloglog", 6L))
+end_family()
+
+for (f in c("poisson_binomial", "poisson_binomial2", "negbinomial_poisson",
+            "poisson_negbinomial")) {
+  start_family(f)
+  layout_cases(rep("log", 9L))
+  network_cases(rep("log", 6L))
+  end_family()
+}
+
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(all_cases, out_file)
 for (f in names(programs)) {
@@ -558,6 +634,6 @@ for (f in names(programs)) {
     sum(vapply(all_cases, function(c) c$family == f && c$type == type,
                logical(1)))
   }
-  cat(sprintf("%-11s %d public, %d layout\n", f, of("public"), of("layout")))
+  cat(sprintf("%-19s %d public, %d layout\n", f, of("public"), of("layout")))
 }
 cat(sprintf("Wrote %d cases to %s\n", length(all_cases), out_file))
