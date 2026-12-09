@@ -725,6 +725,33 @@ predict.mlumr_fit <- function(object,
 #' ones. `marginal_effects()` says so once per call; suppress with
 #' `options(mlumr.quiet_relaxed_index = TRUE)`.
 #'
+#' **Several treatments or studies.** For a fit to data with more than two
+#' treatments or studies (see [mlumr()]) the effects compare the standardized
+#' means of [predict.mlumr_fit()] within each target population: for each
+#' pair of treatments, the earlier in the data (A) against the later (B), as
+#' `h(A) - h(B)` on the effect's scale `h` (a ratio is `exp` of a difference
+#' of logs). The targets are named as in [predict.mlumr_fit()], and
+#' `population` (or `newdata`) is required when the fit has several study
+#' populations. With `intercepts = "study"` and `pool = "none"` there is one
+#' contrast per pair of an A arm and a B arm, both study labels kept
+#' (`study_a`, `study_b`). With `pool = "treatment"` the arms of each
+#' treatment are pooled with one weight vector per treatment, normalized
+#' within the treatment: per draw, `sum_j a_j h(mu_j) - sum_l b_l h(mu_l)`,
+#' which is the pooled contrast of Chandler and Ishak (arXiv 2606.20341,
+#' Appendix B) with pair weights `a_j b_l`. The weights are applied on the
+#' effect's scale, so a pooled risk or rate ratio is a weighted geometric
+#' mean of the pairwise ratios and a pooled odds ratio is averaged on the log
+#' odds; the `averaged_on` column says which scale was averaged, and the
+#' normalized weights are returned in the `weights` attribute. A pooled SMD
+#' with `standardize_by = "pooled"` is refused when its divisor differs
+#' between the pairs it pools (the log link, where each arm's outcome SD
+#' depends on its intercept); the residual SD is common to all of them. With
+#' `intercepts = "treatment"` there is one contrast per pair of treatments.
+#' With `intercepts = "hierarchical"` the contrasts are those of
+#' `study_effect`: the typical study by default, the mean over studies, or
+#' the observed arms (which take `pool` and `weights` as study intercepts
+#' do).
+#'
 #' @param object An `mlumr_fit` object, or an `mlumr_mi_fit`, whose
 #'   per-imputation draws are mixed (see [imputations()])
 #' @param population Which population: `"both"` (default), `"index"`, or
@@ -733,7 +760,9 @@ predict.mlumr_fit <- function(object,
 #'   built for the population the decision is about; report it as the primary
 #'   estimand and the comparator population alongside.
 #'   Ignored when `newdata` is supplied (the effect is standardized to the
-#'   `newdata` target population instead).
+#'   `newdata` target population instead). For a fit to data with more than
+#'   two treatments or studies: one or more study labels, or the selectors
+#'   `".ipd"`, `".agd"` and `".all"`; see Details.
 #' @param effect Which effect measure. For binomial: `"all"`, `"lor"`, `"rd"`,
 #'   or `"rr"`. For normal: `"all"`, `"md"`, or `"smd"` (the standardized
 #'   mean difference, which `"all"` does not include). For a count: `"all"` or
@@ -760,6 +789,20 @@ predict.mlumr_fit <- function(object,
 #'   model implies in the population pooled over the two treatments, or
 #'   `"residual"`, the residual SD `sigma`. See Details. Supplying it with any
 #'   other `effect` is an error.
+#' @param pool For a fit to data with more than two treatments or studies:
+#'   `"none"` (default), one contrast per pair of arms, or `"treatment"`, the
+#'   arms of each treatment pooled with `weights`. See Details.
+#' @param weights With `pool = "treatment"`, required when a treatment has
+#'   several arms: `"n"`, the analyzed patients of each arm (patient rows, or
+#'   the aggregate `n` summed over the arm's rows); a numeric vector named by
+#'   study; or a data frame with columns `treatment`, `study` and `weight`,
+#'   for a study with arms of several treatments that need different
+#'   weights. A treatment with one arm takes weight one. Weights are
+#'   normalized within each treatment.
+#' @param study_effect For a fit with `intercepts = "hierarchical"` only:
+#'   `"typical"` (default), `"mean"` or `"observed"`, as in
+#'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by
+#'   `predict()` only.
 #'
 #' @return A data frame. With `summary = FALSE` the raw posterior draws are
 #'   returned as a plain data frame whose column names carry the effect scale
@@ -769,6 +812,11 @@ predict.mlumr_fit <- function(object,
 #'   `standardize_by` attribute.
 #'   For survival, RMST rows carry a `horizon` column and the scalar rows an
 #'   `at_time` column (attributes of the same names on the raw-draw frame).
+#'   For a fit to data with more than two treatments or studies the draw
+#'   columns are named `effect[contrast, population]`, and the summary has
+#'   one row per column with `treatment_a`, `study_a`, `treatment_b`,
+#'   `study_b`, `contrast` and `population`, plus `averaged_on` when pooled
+#'   and `study_effect` under hierarchical intercepts.
 #' @seealso [predict.mlumr_fit()] for absolute predictions;
 #'   [conditional_effects()] for covariate-conditional effects at specific
 #'   profiles; [prior_sensitivity()] to check how strongly the marginal
@@ -799,9 +847,11 @@ marginal_effects <- function(object,
                              probs = c(0.025, 0.5, 0.975),
                              newdata = NULL,
                              at_time = NULL,
-                             standardize_by = c("pooled", "residual")) {
+                             standardize_by = c("pooled", "residual"),
+                             pool = c("none", "treatment"),
+                             weights = NULL,
+                             study_effect = c("typical", "mean", "observed")) {
 
-  .require_classic_fit(object, "marginal_effects")
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(marginal_effects, match.call(), parent.frame()))
   }
@@ -835,6 +885,18 @@ marginal_effects <- function(object,
            "`effect = \"", effect, "\"`, which is an integral to the RMST ",
            "horizon rather than a value at one time.", call. = FALSE)
     }
+  }
+
+  if (.is_network_data(object$data)) {
+    return(.marginal_effects_network(
+      object, population, !missing(population), effect, summary, probs,
+      newdata, standardize_by, pool, weights,
+      if (!missing(study_effect)) study_effect
+    ))
+  }
+  if (!missing(pool) || !missing(weights) || !missing(study_effect)) {
+    stop("`pool`, `weights` and `study_effect` apply to fits of data with ",
+         "more than two treatments or studies.", call. = FALSE)
   }
 
   # Transport to a target population, after the `at_time` guards above.

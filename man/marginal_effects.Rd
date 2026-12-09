@@ -12,7 +12,10 @@ marginal_effects(
   probs = c(0.025, 0.5, 0.975),
   newdata = NULL,
   at_time = NULL,
-  standardize_by = c("pooled", "residual")
+  standardize_by = c("pooled", "residual"),
+  pool = c("none", "treatment"),
+  weights = NULL,
+  study_effect = c("typical", "mean", "observed")
 )
 }
 \arguments{
@@ -25,7 +28,9 @@ target for health technology assessment, since cost-effectiveness models are
 built for the population the decision is about; report it as the primary
 estimand and the comparator population alongside.
 Ignored when \code{newdata} is supplied (the effect is standardized to the
-\code{newdata} target population instead).}
+\code{newdata} target population instead). For a fit to data with more than
+two treatments or studies: one or more study labels, or the selectors
+\code{".ipd"}, \code{".agd"} and \code{".all"}; see Details.}
 
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"lor"}, \code{"rd"},
 or \code{"rr"}. For normal: \code{"all"}, \code{"md"}, or \code{"smd"} (the standardized
@@ -58,6 +63,23 @@ difference when \code{effect = "smd"}: \code{"pooled"} (default), the outcome SD
 model implies in the population pooled over the two treatments, or
 \code{"residual"}, the residual SD \code{sigma}. See Details. Supplying it with any
 other \code{effect} is an error.}
+
+\item{pool}{For a fit to data with more than two treatments or studies:
+\code{"none"} (default), one contrast per pair of arms, or \code{"treatment"}, the
+arms of each treatment pooled with \code{weights}. See Details.}
+
+\item{weights}{With \code{pool = "treatment"}, required when a treatment has
+several arms: \code{"n"}, the analyzed patients of each arm (patient rows, or
+the aggregate \code{n} summed over the arm's rows); a numeric vector named by
+study; or a data frame with columns \code{treatment}, \code{study} and \code{weight},
+for a study with arms of several treatments that need different
+weights. A treatment with one arm takes weight one. Weights are
+normalized within each treatment.}
+
+\item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
+\code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. A new study is a prediction, so it is offered by
+\code{predict()} only.}
 }
 \value{
 A data frame. With \code{summary = FALSE} the raw posterior draws are
@@ -68,6 +90,11 @@ names the measure. An SMD result carries the standardizer in a
 \code{standardize_by} attribute.
 For survival, RMST rows carry a \code{horizon} column and the scalar rows an
 \code{at_time} column (attributes of the same names on the raw-draw frame).
+For a fit to data with more than two treatments or studies the draw
+columns are named \code{effect[contrast, population]}, and the summary has
+one row per column with \code{treatment_a}, \code{study_a}, \code{treatment_b},
+\code{study_b}, \code{contrast} and \code{population}, plus \code{averaged_on} when pooled
+and \code{study_effect} under hierarchical intercepts.
 }
 \description{
 Extract marginal treatment effects from a fitted ML-UMR model. For
@@ -130,6 +157,33 @@ over the IPD covariate distribution, outside the support it was identified
 on, so they are wider and more prior-sensitive than the comparator-population
 ones. \code{marginal_effects()} says so once per call; suppress with
 \code{options(mlumr.quiet_relaxed_index = TRUE)}.
+
+\strong{Several treatments or studies.} For a fit to data with more than two
+treatments or studies (see \code{\link[=mlumr]{mlumr()}}) the effects compare the standardized
+means of \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} within each target population: for each
+pair of treatments, the earlier in the data (A) against the later (B), as
+\code{h(A) - h(B)} on the effect's scale \code{h} (a ratio is \code{exp} of a difference
+of logs). The targets are named as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}, and
+\code{population} (or \code{newdata}) is required when the fit has several study
+populations. With \code{intercepts = "study"} and \code{pool = "none"} there is one
+contrast per pair of an A arm and a B arm, both study labels kept
+(\code{study_a}, \code{study_b}). With \code{pool = "treatment"} the arms of each
+treatment are pooled with one weight vector per treatment, normalized
+within the treatment: per draw, \verb{sum_j a_j h(mu_j) - sum_l b_l h(mu_l)},
+which is the pooled contrast of Chandler and Ishak (arXiv 2606.20341,
+Appendix B) with pair weights \verb{a_j b_l}. The weights are applied on the
+effect's scale, so a pooled risk or rate ratio is a weighted geometric
+mean of the pairwise ratios and a pooled odds ratio is averaged on the log
+odds; the \code{averaged_on} column says which scale was averaged, and the
+normalized weights are returned in the \code{weights} attribute. A pooled SMD
+with \code{standardize_by = "pooled"} is refused when its divisor differs
+between the pairs it pools (the log link, where each arm's outcome SD
+depends on its intercept); the residual SD is common to all of them. With
+\code{intercepts = "treatment"} there is one contrast per pair of treatments.
+With \code{intercepts = "hierarchical"} the contrasts are those of
+\code{study_effect}: the typical study by default, the mean over studies, or
+the observed arms (which take \code{pool} and \code{weights} as study intercepts
+do).
 }
 \examples{
 \dontrun{

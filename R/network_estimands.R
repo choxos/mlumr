@@ -356,3 +356,236 @@
                       row.names = NULL),
                 "mlumr_prediction", ptype = type, family = family)
 }
+
+#' Pooling weights of the arms of each treatment, normalized within it
+#'
+#' A treatment with one arm gets weight one whatever is given; one with
+#' several needs a weight for each, finite, nonnegative and not all zero.
+#' @param units `.network_units()` of arms.
+#' @param weights `NULL`, `"n"` (the analyzed patients of each arm), a
+#'   numeric vector named by study, or a data frame with columns
+#'   `treatment`, `study` and `weight`.
+#' @return Numeric, one weight per unit, summing to one within each treatment.
+#' @noRd
+.pool_weights <- function(units, weights) {
+  several <- units$trt %in% units$trt[duplicated(units$trt)]
+  arms <- function(i) paste(units$label[i], collapse = ", ")
+  forms <- paste0("\"n\" (the patients of each arm), numbers named by study, ",
+                  "or a data frame with columns `treatment`, `study` and ",
+                  "`weight`")
+  if (is.null(weights)) {
+    if (any(several)) {
+      stop(sprintf(paste0("Pooling the arms of a treatment needs `weights`: ",
+                          "%s. No weights are chosen for you. Arms to pool: ",
+                          "%s."), forms, arms(several)), call. = FALSE)
+    }
+    return(rep(1, nrow(units)))
+  }
+  if (identical(weights, "n")) {
+    w <- units$n
+    if (anyNA(w[several])) {
+      stop(sprintf(paste0("The number of patients of %s is not known, so ",
+                          "`weights = \"n\"` cannot pool it; give the weights ",
+                          "as numbers."), arms(several & is.na(w))),
+           call. = FALSE)
+    }
+  } else if (is.data.frame(weights)) {
+    if (!all(c("treatment", "study", "weight") %in% names(weights))) {
+      stop("A data frame of `weights` needs the columns `treatment`, ",
+           "`study` and `weight`.", call. = FALSE)
+    }
+    key <- paste(weights$treatment, weights$study, sep = "\r")
+    unit_key <- paste(units$treatment, units$study, sep = "\r")
+    if (anyDuplicated(key)) {
+      stop("`weights` names an arm twice.", call. = FALSE)
+    }
+    if (!all(key %in% unit_key)) {
+      bad <- !key %in% unit_key
+      stop(sprintf("`weights` names arms this fit does not have: %s.",
+                   paste(sprintf("%s (%s)", weights$study[bad],
+                                 weights$treatment[bad]), collapse = ", ")),
+           call. = FALSE)
+    }
+    w <- as.numeric(weights$weight)[match(unit_key, key)]
+  } else if (is.numeric(weights) && !is.null(names(weights))) {
+    if (anyDuplicated(names(weights)) || any(!nzchar(names(weights)))) {
+      stop("`weights` must name each study once.", call. = FALSE)
+    }
+    unknown <- setdiff(names(weights), units$study)
+    if (length(unknown)) {
+      stop(sprintf("`weights` names studies this fit does not have: %s.",
+                   paste(unknown, collapse = ", ")), call. = FALSE)
+    }
+    w <- unname(as.numeric(weights)[match(units$study, names(weights))])
+  } else {
+    stop(sprintf("`weights` must be %s.", forms), call. = FALSE)
+  }
+  w[!several] <- 1
+  if (anyNA(w)) {
+    stop(sprintf("`weights` gives no weight for %s.", arms(is.na(w))),
+         call. = FALSE)
+  }
+  if (any(!is.finite(w) | w < 0)) {
+    stop("`weights` must be finite and nonnegative.", call. = FALSE)
+  }
+  total <- stats::ave(w, units$trt, FUN = sum)
+  if (any(total <= 0)) {
+    stop(sprintf("The weights of %s are all zero.",
+                 paste(unique(units$treatment[total <= 0]), collapse = ", ")),
+         call. = FALSE)
+  }
+  w / total
+}
+
+#' A standardized mean on the scale an effect is averaged on
+#' @noRd
+.effect_scale <- function(m, effect) {
+  switch(effect, lor = m$log - m$log_q, rr = m$log, m$mean)
+}
+
+#' Standardized mean difference of a pair of units in one target
+#'
+#' The mean difference over the residual SD, or over the outcome SD the
+#' model implies in the target pooled over the two units, as
+#' `.smd_from_md()` forms it for a two-treatment fit.
+#' @noRd
+.network_smd <- function(object, md, unit_a, unit_b, rows, standardize_by) {
+  .require_draw_columns(object$draws, "sigma", "standardized mean difference")
+  sigma <- object$draws$sigma
+  if (identical(standardize_by, "residual")) return(md / sigma)
+  params <- list(is_relaxed = TRUE,
+                 mu_index = .unit_intercept(object, unit_a),
+                 mu_comparator = .unit_intercept(object, unit_b),
+                 beta_index = .group_slopes(object, unit_a$group),
+                 beta_comparator = .group_slopes(object, unit_b$group))
+  sds <- .smd_outcome_sd(params, rows$x, rows$w, object$link,
+                         list(index = sigma, comparator = sigma))
+  if (!is.null(sds$log_scale)) {
+    half <- exp(-sds$log_scale / 2)
+    md <- md * half * half
+  }
+  md / .smd_hypot(sds$index, sds$comparator)
+}
+
+#' marginal_effects() for a fit of the second shape
+#'
+#' For each effect, target and pair of treatments (the earlier in the data
+#' against the later, `h(A) - h(B)` on the effect's scale `h`), one contrast
+#' per pair of their units, or with `pool = "treatment"` the contrast of the
+#' weighted scores `sum_j a_j h(mu_j) - sum_l b_l h(mu_l)`, which equals the
+#' pair-weighted average of the unit contrasts with weights `a_j b_l`.
+#' @noRd
+.marginal_effects_network <- function(object, population, chosen, effect,
+                                      summary, probs, newdata, standardize_by,
+                                      pool, weights, study_effect) {
+  family <- object$family
+  cfg <- get_family_config(family)
+  valid <- c("all", cfg$effect_measures)
+  if (!effect %in% valid) {
+    stop(sprintf("For %s family, `effect` must be one of: %s", family,
+                 paste(valid, collapse = ", ")), call. = FALSE)
+  }
+  if (isTRUE(study_effect %in% c("new", "new_shared"))) {
+    stop("A new study is a prediction: use predict(study_effect = \"",
+         study_effect, "\").", call. = FALSE)
+  }
+  study_effect <- .resolve_study_effect(object, study_effect,
+                                        c("typical", "mean", "observed"))
+  pool <- .validate_choice(pool, c("none", "treatment"), "pool")
+  pooled <- pool == "treatment"
+  if (!pooled && !is.null(weights)) {
+    stop("`weights` apply with pool = \"treatment\".", call. = FALSE)
+  }
+  smd_sd <- effect == "smd" && standardize_by == "pooled"
+  if (smd_sd && identical(study_effect, "mean")) {
+    stop("The outcome SD over the between-study distribution is not formed, ",
+         "so an SMD of the mean over studies takes ",
+         "standardize_by = \"residual\".", call. = FALSE)
+  }
+  targets <- .network_targets(object, population, chosen, newdata)
+  units <- .network_units(object, study_effect)
+  if (pooled && anyNA(units$study)) {
+    stop("`pool` pools the arms of each treatment's studies, but these ",
+         "estimands have one value per treatment already.", call. = FALSE)
+  }
+  w <- if (pooled) .pool_weights(units, weights)
+  means <- .network_means(object, units, targets, newdata, study_effect)
+  effects <- if (effect == "all") setdiff(cfg$effect_measures, "smd") else effect
+  pairs <- utils::combn(seq_len(nrow(object$data$treatments)), 2L)
+  averaged_on <- c(lor = "log odds", rd = "probability",
+                   rr = if (family == "binomial") "log probability" else
+                     "log rate",
+                   md = "mean", smd = "mean")
+
+  cells <- list()
+  for (eff in effects) {
+    for (t in seq_len(nrow(targets))) {
+      rows <- if (eff == "smd") .target_rows(object, targets$pop[[t]], newdata)
+      q <- function(j) .effect_scale(means[[t]][[j]], eff)
+      for (p in seq_len(ncol(pairs))) {
+        ia <- which(units$trt == pairs[1L, p])
+        ib <- which(units$trt == pairs[2L, p])
+        if (pooled) {
+          if (smd_sd && identical(object$link, "log") &&
+                (length(ia) > 1L || length(ib) > 1L)) {
+            stop("A pooled SMD needs one divisor for every pair of arms it ",
+                 "pools, but under the log link the outcome SD of an arm ",
+                 "depends on its intercept. Use standardize_by = ",
+                 "\"residual\", effect = \"md\", or pool = \"none\".",
+                 call. = FALSE)
+          }
+          score <- function(i) {
+            Reduce(`+`, Map(function(j, wj) wj * q(j), i, w[i]))
+          }
+          pair <- list(list(a = ia[[1L]], b = ib[[1L]],
+                            diff = score(ia) - score(ib)))
+        } else {
+          grid <- expand.grid(b = ib, a = ia)
+          pair <- Map(function(a, b) list(a = a, b = b, diff = q(a) - q(b)),
+                      grid$a, grid$b)
+        }
+        for (cell in pair) {
+          value <- switch(eff, rr = exp(cell$diff), smd = .network_smd(
+            object, cell$diff, units[cell$a, ], units[cell$b, ], rows,
+            standardize_by
+          ), cell$diff)
+          a <- if (pooled) units$treatment[[cell$a]] else units$label[[cell$a]]
+          b <- if (pooled) units$treatment[[cell$b]] else units$label[[cell$b]]
+          contrast <- sprintf("%s vs %s", a, b)
+          cells[[length(cells) + 1L]] <- list(
+            value = value,
+            label = data.frame(
+              variable = sprintf("%s[%s, %s]", eff, contrast,
+                                 targets$label[[t]]),
+              effect = toupper(eff),
+              treatment_a = units$treatment[[cell$a]],
+              study_a = if (pooled) NA_character_ else units$study[[cell$a]],
+              treatment_b = units$treatment[[cell$b]],
+              study_b = if (pooled) NA_character_ else units$study[[cell$b]],
+              contrast = contrast, population = targets$label[[t]],
+              stringsAsFactors = FALSE
+            )
+          )
+        }
+      }
+    }
+  }
+  labels <- do.call(rbind, lapply(cells, `[[`, "label"))
+  if (pooled) labels$averaged_on <- unname(averaged_on[tolower(labels$effect)])
+  if (!is.null(study_effect)) labels$study_effect <- study_effect
+  draws <- as.data.frame(stats::setNames(lapply(cells, `[[`, "value"),
+                                         labels$variable),
+                         check.names = FALSE)
+  smd_by <- if (effect == "smd") standardize_by
+  weight_table <- if (pooled) {
+    data.frame(treatment = units$treatment, study = units$study, weight = w,
+               stringsAsFactors = FALSE)
+  }
+  attr(draws, "standardize_by") <- smd_by
+  attr(draws, "weights") <- weight_table
+  if (!summary) return(draws)
+  .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
+                      row.names = NULL),
+                "mlumr_marginal_effects", family = family,
+                standardize_by = smd_by, weights = weight_table)
+}

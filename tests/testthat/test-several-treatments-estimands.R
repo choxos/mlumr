@@ -230,3 +230,264 @@ test_that("the mean over studies matches closed forms", {
                  tolerance = 1e-10)
   }
 })
+
+# The program's mean of intercept `a` in the population labeled `pop`.
+.program_col <- function(fit, stem, a, pop) {
+  p <- fit$layout$populations$pop[fit$layout$populations$label == pop]
+  fit$draws[[sprintf("%s[%d,%d]", stem, a, p)]]
+}
+
+test_that("unpooled contrasts compare every A arm with every B arm", {
+  fit <- .estimand_fit("binomial", "study")
+  mu <- fit$layout$mu
+  out <- marginal_effects(fit, population = "S2")
+  draws <- marginal_effects(fit, population = "S2", summary = FALSE)
+  expect_s3_class(out, "mlumr_marginal_effects")
+  expect_identical(names(draws), out$variable)
+  # 2 x 2 + 2 x 2 + 2 x 2 arm pairs for each of three effects.
+  expect_identical(nrow(out), 3L * 12L)
+  expect_identical(unique(out$effect), c("LOR", "RD", "RR"))
+  expect_identical(out$variable[1], "lor[S1 (A) vs S3 (B), S2]")
+  expect_null(attr(out, "weights"))
+  logit <- function(a) {
+    .program_col(fit, "log_p_pop", a, "S2") -
+      .program_col(fit, "log_q_pop", a, "S2")
+  }
+  for (i in seq_len(nrow(out))) {
+    a <- mu$mu[mu$study == out$study_a[i]]
+    b <- mu$mu[mu$study == out$study_b[i]]
+    pa <- .program_col(fit, "p_pop", a, "S2")
+    pb <- .program_col(fit, "p_pop", b, "S2")
+    expected <- switch(out$effect[i], LOR = logit(a) - logit(b),
+                       RD = pa - pb, RR = pa / pb)
+    expect_equal(draws[[i]], expected, tolerance = 1e-12)
+    expect_identical(out$contrast[i], sprintf("%s (%s) vs %s (%s)",
+                                              out$study_a[i],
+                                              out$treatment_a[i],
+                                              out$study_b[i],
+                                              out$treatment_b[i]))
+  }
+  # Every pair of treatments, earlier against later.
+  expect_identical(unique(paste(out$treatment_a, out$treatment_b)),
+                   c("A B", "A C", "B C"))
+})
+
+test_that("pooled contrasts are the product form of the pair-weighted average", {
+  fit <- .estimand_fit("binomial", "study")
+  mu <- fit$layout$mu
+  w <- c(S1 = 1, S2 = 3, S3 = 2, S4 = 2, S5 = 5, S6 = 1)
+  pooled <- marginal_effects(fit, population = c("S1", "S5"),
+                             pool = "treatment", weights = w,
+                             summary = FALSE)
+  each <- marginal_effects(fit, population = c("S1", "S5"), summary = FALSE)
+  summ <- marginal_effects(fit, population = c("S1", "S5"),
+                           pool = "treatment", weights = w)
+  expect_identical(names(pooled), summ$variable)
+  expect_identical(summ$averaged_on[summ$effect == "RR"],
+                   rep("log probability", 6))
+  expect_true(all(is.na(summ$study_a) & is.na(summ$study_b)))
+  norm <- w / stats::ave(w, mu$treatment[match(names(w), mu$study)],
+                         FUN = sum)
+  expect_equal(attr(summ, "weights"),
+               data.frame(treatment = mu$treatment, study = mu$study,
+                          weight = unname(norm[mu$study])))
+  log_scale <- c(LOR = identity, RD = identity, RR = log)
+  for (eff in c("lor", "rd", "rr")) {
+    for (pop in c("S1", "S5")) {
+      for (pair in list(c("A", "B"), c("A", "C"), c("B", "C"))) {
+        sa <- mu$study[mu$treatment == pair[1]]
+        sb <- mu$study[mu$treatment == pair[2]]
+        # Appendix B: sum over A arms j and B arms l of a_j b_l times the
+        # contrast of the pair, on the effect's scale, draw by draw.
+        double_sum <- 0
+        for (j in sa) {
+          for (l in sb) {
+            v <- each[[sprintf("%s[%s (%s) vs %s (%s), %s]", eff, j, pair[1],
+                               l, pair[2], pop)]]
+            double_sum <- double_sum + norm[[j]] * norm[[l]] *
+              log_scale[[toupper(eff)]](v)
+          }
+        }
+        got <- pooled[[sprintf("%s[%s vs %s, %s]", eff, pair[1], pair[2],
+                               pop)]]
+        expect_equal(log_scale[[toupper(eff)]](got), double_sum,
+                     tolerance = 1e-12)
+      }
+    }
+  }
+})
+
+test_that("a pooled ratio is a weighted geometric mean, labeled as such", {
+  fit <- .estimand_fit("binomial", "study", n_draws = 1L)
+  # A arms at risks 0.10 and 0.80, B arms at 0.40, in population S1.
+  risk <- c(`1` = 0.10, `3` = 0.80, `2` = 0.40, `4` = 0.40)
+  for (a in names(risk)) {
+    fit$draws[[sprintf("p_pop[%s,1]", a)]] <- risk[[a]]
+    fit$draws[[sprintf("log_p_pop[%s,1]", a)]] <- log(risk[[a]])
+    fit$draws[[sprintf("log_q_pop[%s,1]", a)]] <- log1p(-risk[[a]])
+  }
+  out <- marginal_effects(fit, population = "S1", pool = "treatment",
+                          weights = c(S1 = 1, S2 = 1, S3 = 1, S4 = 1, S5 = 1,
+                                      S6 = 1))
+  ab <- out[out$contrast == "A vs B", ]
+  expect_equal(ab$mean[ab$effect == "RD"], 0.05, tolerance = 1e-12)
+  expect_equal(ab$mean[ab$effect == "RR"], sqrt(0.10 * 0.80) / 0.40,
+               tolerance = 1e-12)
+  expect_equal(ab$mean[ab$effect == "LOR"],
+               mean(stats::qlogis(c(0.1, 0.8))) - stats::qlogis(0.4),
+               tolerance = 1e-12)
+  expect_identical(ab$averaged_on, c("log odds", "probability",
+                                     "log probability"))
+})
+
+test_that("pooling weights are checked and normalized within treatment", {
+  fit <- .estimand_fit("binomial", "study")
+  mu <- fit$layout$mu
+  me <- function(...) {
+    marginal_effects(fit, population = "S1", effect = "rd", ...)
+  }
+  by_n <- me(pool = "treatment", weights = "n")
+  expect_equal(attr(by_n, "weights")$weight,
+               mu$n / stats::ave(mu$n, mu$trt, FUN = sum))
+  named <- stats::setNames(mu$n, mu$study)
+  expect_equal(me(pool = "treatment", weights = named), by_n)
+  table <- data.frame(treatment = mu$treatment, study = mu$study,
+                      weight = mu$n * 7)
+  expect_equal(me(pool = "treatment", weights = table), by_n)
+  expect_error(me(pool = "treatment"),
+               "Pooling the arms of a treatment needs `weights`")
+  expect_error(me(weights = "n"), "apply with pool = \"treatment\"")
+  expect_error(me(pool = "treatment", weights = c(S1 = 1, S9 = 2)),
+               "names studies this fit does not have: S9")
+  expect_error(me(pool = "treatment", weights = named[-2]),
+               "gives no weight for S3 \\(B\\)")
+  expect_error(me(pool = "treatment", weights = replace(named, 1, -1)),
+               "finite and nonnegative")
+  expect_error(me(pool = "treatment", weights = replace(named, c("S1", "S2"), 0)),
+               "The weights of A are all zero")
+  expect_error(me(pool = "treatment", weights = c(named, S1 = 2)),
+               "name each study once")
+  expect_error(me(pool = "treatment", weights = table[c(1, 1:6), ]),
+               "names an arm twice")
+  expect_error(me(pool = "treatment", weights = list(1)), "must be \"n\"")
+  # A treatment with one arm takes weight one; "n" needs every pooled size.
+  units <- data.frame(treatment = c("A", "B", "B"), trt = c(1L, 2L, 2L),
+                      study = c("S1", "S2", "S3"), n = c(NA, 10, 30),
+                      label = c("S1 (A)", "S2 (B)", "S3 (B)"))
+  expect_identical(.pool_weights(units, "n"), c(1, 0.25, 0.75))
+  units$n[2] <- NA
+  expect_error(.pool_weights(units, "n"),
+               "number of patients of S2 \\(B\\) is not known")
+  # Aggregate count arms without a sample size cannot be pooled by "n".
+  counts <- .estimand_fit("poisson", "study")
+  expect_error(marginal_effects(counts, population = "S1", pool = "treatment",
+                                weights = "n"), "is not known")
+  # Treatment intercepts have nothing to pool.
+  trt <- .estimand_fit("binomial", "treatment")
+  expect_error(marginal_effects(trt, population = "S1", pool = "treatment",
+                                weights = "n"),
+               "one value per treatment already")
+})
+
+test_that("standardized mean differences pool only over a common divisor", {
+  fit <- .estimand_fit("normal", "study")
+  me <- function(...) {
+    marginal_effects(fit, population = "S1", summary = FALSE, ...)
+  }
+  md <- me(effect = "md")
+  smd <- me(effect = "smd")
+  expect_identical(attr(smd, "standardize_by"), "pooled")
+  # By hand: shared slopes and the identity link give every arm the outcome
+  # SD sqrt(sigma^2 + Var_x(x' beta)) in the population.
+  x <- .pop_covariates(fit, "S1")
+  lp <- .slopes_of(fit, 1L) %*% t(x)
+  v <- rowMeans(lp^2) - rowMeans(lp)^2
+  div <- sqrt(fit$draws$sigma^2 + v)
+  for (i in seq_along(md)) {
+    expect_equal(smd[[i]], md[[i]] / div, tolerance = 1e-10)
+  }
+  w <- c(S1 = 1, S2 = 2, S3 = 1, S4 = 1, S5 = 3, S6 = 1)
+  pooled_md <- me(effect = "md", pool = "treatment", weights = w)
+  pooled_smd <- me(effect = "smd", pool = "treatment", weights = w)
+  for (i in seq_along(pooled_md)) {
+    expect_equal(pooled_smd[[i]], pooled_md[[i]] / div, tolerance = 1e-10)
+  }
+  resid <- me(effect = "smd", pool = "treatment", weights = w,
+              standardize_by = "residual")
+  expect_equal(resid[[1]], pooled_md[[1]] / fit$draws$sigma)
+
+  # Under the log link each arm's SD depends on its intercept.
+  log_fit <- .estimand_fit("normal", "study", link = "log")
+  expect_error(marginal_effects(log_fit, population = "S1", effect = "smd",
+                                pool = "treatment", weights = w),
+               "A pooled SMD needs one divisor")
+  expect_no_error(marginal_effects(log_fit, population = "S1", effect = "smd",
+                                   pool = "treatment", weights = w,
+                                   standardize_by = "residual"))
+  unpooled <- marginal_effects(log_fit, population = "S1", effect = "smd")
+  expect_true(all(is.finite(unpooled$mean)))
+})
+
+test_that("treatment intercepts give one contrast per pair; counts a rate ratio", {
+  fit <- .estimand_fit("negbinomial", "treatment")
+  draws <- marginal_effects(fit, newdata = data.frame(x1 = c(0, 1), x2 = 0),
+                            summary = FALSE)
+  expect_identical(names(draws), c("rr[A vs B, Target]", "rr[A vs C, Target]",
+                                   "rr[B vs C, Target]"))
+  pred <- predict(fit, newdata = data.frame(x1 = c(0, 1), x2 = 0),
+                  summary = FALSE)
+  expect_equal(draws[[2]], pred[[1]] / pred[[3]], tolerance = 1e-12)
+  expect_error(marginal_effects(fit, effect = "lor", population = "S1"),
+               "For negbinomial family, `effect` must be one of: all, rr")
+})
+
+test_that("two treatments give one contrast, the first against the second", {
+  sim <- .sim_two_treatments()
+  for (intercepts in c("treatment", "study")) {
+    fit <- .estimand_fit("binomial", intercepts, sim = sim)
+    out <- marginal_effects(fit, population = "S3", effect = "lor",
+                            summary = FALSE)
+    mu <- fit$layout$mu
+    b <- mu$mu[mu$treatment == "B"]
+    logit <- function(a) {
+      .program_col(fit, "log_p_pop", a, "S3") -
+        .program_col(fit, "log_q_pop", a, "S3")
+    }
+    expect_identical(ncol(out), sum(mu$treatment == "A"))
+    for (k in seq_along(out)) {
+      a <- mu$mu[mu$treatment == "A"][k]
+      expect_equal(out[[k]], logit(a) - logit(b), tolerance = 1e-12)
+    }
+  }
+})
+
+test_that("hierarchical contrasts follow study_effect", {
+  fit <- .estimand_fit("binomial", "hierarchical")
+  pred <- predict(fit, population = "S2", summary = FALSE)
+  rd <- marginal_effects(fit, population = "S2", effect = "rd",
+                         summary = FALSE)
+  expect_identical(names(rd), c("rd[A vs B, S2]", "rd[A vs C, S2]",
+                                "rd[B vs C, S2]"))
+  expect_equal(rd[[3]], pred[[2]] - pred[[3]], tolerance = 1e-12)
+  pred <- predict(fit, population = "S2", study_effect = "mean",
+                  summary = FALSE)
+  rr <- marginal_effects(fit, population = "S2", effect = "rr",
+                         study_effect = "mean", summary = FALSE)
+  expect_equal(rr[[1]], pred[[1]] / pred[[2]], tolerance = 1e-12)
+  observed <- marginal_effects(fit, population = "S2", effect = "rd",
+                               study_effect = "observed", pool = "treatment",
+                               weights = "n")
+  expect_identical(observed$study_effect, rep("observed", 3))
+  expect_error(marginal_effects(fit, population = "S2", pool = "treatment",
+                                weights = "n"),
+               "one value per treatment already")
+  expect_error(marginal_effects(fit, population = "S2", study_effect = "new"),
+               "A new study is a prediction")
+  normal <- .estimand_fit("normal", "hierarchical")
+  expect_error(marginal_effects(normal, population = "S2", effect = "smd",
+                                study_effect = "mean"),
+               "takes standardize_by = \"residual\"")
+  expect_no_error(marginal_effects(normal, population = "S2", effect = "smd",
+                                   study_effect = "mean",
+                                   standardize_by = "residual"))
+})

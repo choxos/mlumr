@@ -84,3 +84,28 @@
   )))
   .estimand_draws(fit, n_draws)
 }
+
+# Data of the second shape with two treatments: A in a patient-level study S1
+# and an aggregate study S2, B in an aggregate study S3.
+.sim_two_treatments <- function() {
+  withr::local_seed(2026)
+  n <- 120
+  x1 <- stats::rnorm(n)
+  x2 <- stats::rnorm(n)
+  y <- stats::rbinom(n, 1, stats::plogis(-0.2 + 0.5 * x1 - 0.3 * x2))
+  ipd <- set_ipd(data.frame(trt = "A", study = "S1", y = y, x1 = x1, x2 = x2),
+                 "trt", "y", c("x1", "x2"), study = "study")
+  agd <- set_agd(data.frame(trt = c("A", "B"), study = c("S2", "S3"),
+                            n = c(150, 160), r = c(60, 80),
+                            x1_mean = c(0.3, -0.2), x1_sd = 1,
+                            x2_mean = c(0.1, 0), x2_sd = 0.9),
+                 "trt", outcome_n = "n", outcome_r = "r", study = "study",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"))
+  dat <- combine_data(ipd = list(ipd), agd = list(agd))
+  list(data = add_integration(
+    dat, n_int = 64L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}
