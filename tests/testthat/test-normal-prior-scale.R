@@ -67,6 +67,37 @@ test_that("autoscale includes the outcome SD under the normal identity link only
   expect_equal(as.numeric(logl$prior_beta_sd), 1 / d$sd_x)
 })
 
+test_that("an autoscaled nonzero mean is used per original covariate unit", {
+  d <- normal_prior_data()
+  auto <- prior_normal(0.5, 1, autoscale = TRUE)
+  prep <- build_normal(d$dat, "identity", prior_beta = auto)
+  expect_equal(as.numeric(prep$stan_data$prior_beta_mean), 0.5)
+  expect_equal(as.numeric(prep$stan_data$prior_beta_sd), d$sd_y / d$sd_x)
+  # prior_summary() shows the mean as given and the scale as rescaled.
+  priors <- .mlumr_prior_metadata(
+    d$dat, "normal",
+    prior_intercept = default_prior_intercept(),
+    prior_beta = auto,
+    prior_sigma = default_prior_sigma(),
+    beta_fields = prep$beta_fields,
+    sd_x = prep$sd_x,
+    intercept_resolved = prep$prior_intercept,
+    sigma_resolved = prep$prior_sigma,
+    sd_y = prep$sd_y
+  )
+  out <- NULL
+  printed <- capture.output(
+    out <- prior_summary(structure(list(priors = priors), class = "mlumr_fit"))
+  )
+  expect_equal(out$beta_resolved$mean, 0.5)
+  expect_equal(out$beta_resolved$sd, d$sd_y / d$sd_x)
+  row <- grep("^\\s+age\\s", printed, value = TRUE)
+  expect_match(row, "\\b0\\.5\\b")
+  expect_match(row, format(round(d$sd_y / d$sd_x, 3)), fixed = TRUE)
+  expect_true(any(grepl("the mean is as given, per original covariate unit",
+                        printed, fixed = TRUE)))
+})
+
 test_that("unit-free families keep their nominal default scales", {
   f <- stan_prior_fields_beta(default_prior_beta(), 2L, sd_x = c(3, 4))
   expect_equal(f$sd, c(2.5, 2.5))

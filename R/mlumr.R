@@ -95,7 +95,8 @@
 #'   [default_prior_beta()] (`prior_normal(0, 2.5)`, times `sd(y)` for
 #'   `family = "normal"` with the identity link). Set `autoscale = TRUE`
 #'   on the prior to divide the scale by each covariate's empirical SD (and,
-#'   for the normal identity link, multiply it by `sd(y)`). For
+#'   for the normal identity link, multiply it by `sd(y)`); the location is
+#'   not rescaled and stays the effect per original covariate unit. For
 #'   `model = "spfa"` this is the prior on the shared `beta`; for
 #'   `model = "relaxed"` on `beta_index`, with `beta_comparator` taking
 #'   `prior_beta_comparator`. For data with more than two treatments or

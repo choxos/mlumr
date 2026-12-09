@@ -76,13 +76,25 @@ test_that("per-coefficient priors still support heterogeneous means and scales",
   expect_equal(fields$df, 3)
 })
 
-test_that("autoscaling transforms prior locations and scales together", {
+test_that("autoscaling rescales the width and keeps the location", {
   fields <- stan_prior_fields_beta(
     list(prior_normal(2, 4, autoscale = TRUE), prior_normal(3, 5)),
     n_cov = 2,
     sd_x = c(2, 10)
   )
 
-  expect_equal(fields$mean, c(1, 3))
+  expect_equal(fields$mean, c(2, 3))
   expect_equal(fields$sd, c(2, 5))
+  # The location is the effect per original covariate unit, also when the
+  # normal identity link multiplies the width by the outcome SD.
+  one <- stan_prior_fields_beta(prior_normal(0.02, 0.1, autoscale = TRUE),
+                                n_cov = 1, sd_x = 10)
+  expect_equal(c(one$mean, one$sd), c(0.02, 0.01))
+  y <- stan_prior_fields_beta(prior_normal(2, 1, autoscale = TRUE),
+                              n_cov = 1, sd_x = 10, sd_y = 20)
+  expect_equal(c(y$mean, y$sd), c(2, 2))
+  student <- stan_prior_fields_beta(prior_student_t(5, -1, 3, autoscale = TRUE),
+                                    n_cov = 2, sd_x = c(3, 0.5))
+  expect_equal(student$mean, c(-1, -1))
+  expect_equal(student$sd, c(1, 6))
 })

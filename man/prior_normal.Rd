@@ -17,10 +17,13 @@ recommended for regression coefficients (see Details).}
 the scale is divided by each covariate's empirical SD so the prior
 is weakly-informative regardless of predictor scaling, and for
 \code{family = "normal"} with the identity link also multiplied by the IPD
-outcome SD, since the coefficients are then in outcome units. Default
-\code{FALSE} to preserve backward-compatible behavior; set to \code{TRUE}
-explicitly when passing unstandardized predictors. Ignored for
-\code{prior_intercept} and \code{prior_sigma}.}
+outcome SD, since the coefficients are then in outcome units. Only the
+width is rescaled: \code{mean} is the effect per original covariate unit on
+the link scale (in outcome units for the normal identity link) and is
+used as written, so an elicited log odds ratio per year of age keeps
+its meaning. Default \code{FALSE} to preserve backward-compatible behavior;
+set to \code{TRUE} explicitly when passing unstandardized predictors.
+Ignored for \code{prior_intercept} and \code{prior_sigma}.}
 }
 \value{
 A list with components \code{distribution}, \code{mean}, \code{sd}, \code{df},
@@ -48,8 +51,9 @@ under either link. There the package defaults are read in units of the IPD
 outcome SD, \code{sd(y)}: \code{normal(0, 10 * sd(y))} for the intercepts,
 \code{normal(0, 2.5 * sd(y))} for the coefficients (identity link) and a
 half-normal with scale \code{2.5 * sd(y)} for the residual SD (either link), and
-\code{autoscale = TRUE} gives a coefficient scale of \code{sd * sd(y) / sd(x)}. A
-prior written out by the user is used as given. \code{\link[=prior_summary]{prior_summary()}} prints
+\code{autoscale = TRUE} gives a coefficient scale of \code{sd * sd(y) / sd(x)}; its
+location stays the effect per original covariate unit. A prior written
+out by the user is used as given. \code{\link[=prior_summary]{prior_summary()}} prints
 the scales the model used. Run
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} for the relaxed model, whose \code{beta_comparator} is
 identified only by the aggregate likelihood.

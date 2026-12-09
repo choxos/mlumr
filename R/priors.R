@@ -20,8 +20,9 @@
 #' outcome SD, `sd(y)`: `normal(0, 10 * sd(y))` for the intercepts,
 #' `normal(0, 2.5 * sd(y))` for the coefficients (identity link) and a
 #' half-normal with scale `2.5 * sd(y)` for the residual SD (either link), and
-#' `autoscale = TRUE` gives a coefficient scale of `sd * sd(y) / sd(x)`. A
-#' prior written out by the user is used as given. [prior_summary()] prints
+#' `autoscale = TRUE` gives a coefficient scale of `sd * sd(y) / sd(x)`; its
+#' location stays the effect per original covariate unit. A prior written
+#' out by the user is used as given. [prior_summary()] prints
 #' the scales the model used. Run
 #' [prior_sensitivity()] for the relaxed model, whose `beta_comparator` is
 #' identified only by the aggregate likelihood.
@@ -34,10 +35,13 @@
 #'   the scale is divided by each covariate's empirical SD so the prior
 #'   is weakly-informative regardless of predictor scaling, and for
 #'   `family = "normal"` with the identity link also multiplied by the IPD
-#'   outcome SD, since the coefficients are then in outcome units. Default
-#'   `FALSE` to preserve backward-compatible behavior; set to `TRUE`
-#'   explicitly when passing unstandardized predictors. Ignored for
-#'   `prior_intercept` and `prior_sigma`.
+#'   outcome SD, since the coefficients are then in outcome units. Only the
+#'   width is rescaled: `mean` is the effect per original covariate unit on
+#'   the link scale (in outcome units for the normal identity link) and is
+#'   used as written, so an elicited log odds ratio per year of age keeps
+#'   its meaning. Default `FALSE` to preserve backward-compatible behavior;
+#'   set to `TRUE` explicitly when passing unstandardized predictors.
+#'   Ignored for `prior_intercept` and `prior_sigma`.
 #'
 #' @return A list with components `distribution`, `mean`, `sd`, `df`,
 #'   `autoscale`.
@@ -473,10 +477,11 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
   autos <- vapply(prior_list, function(p) isTRUE(p$autoscale),      logical(1))
 
   # Under the normal identity link a coefficient is in outcome units per
-  # covariate unit, so a default or autoscaled prior carries the outcome SD.
+  # covariate unit, so the scale of a default or autoscaled prior carries the
+  # outcome SD. The location is never rescaled: it is the effect per original
+  # covariate unit as the user wrote it.
   on_y <- vapply(prior_list, .on_outcome_scale, logical(1)) | autos
   y_scale <- ifelse(on_y, sd_y, 1)
-  means <- means * y_scale
   sds <- sds * y_scale
 
   if (any(autos)) {
@@ -504,7 +509,6 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
       ), call. = FALSE)
     }
     sd_x_safe <- ifelse(no_scale, 1, sd_x)
-    means <- ifelse(autos, means / sd_x_safe, means)
     sds <- ifelse(autos, sds / sd_x_safe, sds)
   }
 

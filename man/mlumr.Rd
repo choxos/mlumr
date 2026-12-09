@@ -75,7 +75,8 @@ sharing one family (and, for Student-t, one df). Default from
 \code{\link[=default_prior_beta]{default_prior_beta()}} (\code{prior_normal(0, 2.5)}, times \code{sd(y)} for
 \code{family = "normal"} with the identity link). Set \code{autoscale = TRUE}
 on the prior to divide the scale by each covariate's empirical SD (and,
-for the normal identity link, multiply it by \code{sd(y)}). For
+for the normal identity link, multiply it by \code{sd(y)}); the location is
+not rescaled and stays the effect per original covariate unit. For
 \code{model = "spfa"} this is the prior on the shared \code{beta}; for
 \code{model = "relaxed"} on \code{beta_index}, with \code{beta_comparator} taking
 \code{prior_beta_comparator}. For data with more than two treatments or
