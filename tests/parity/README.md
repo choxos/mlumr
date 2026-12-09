@@ -24,8 +24,11 @@ that keeps it that way. It is excluded from the package build
   `survival_mspline_functions.stan` were refreshed to the production copies
   when 0.2.1 fixed two gradient defects in them (an overflowing cumulative
   hazard and the gamma shape derivatives), so that the gate keeps comparing
-  the reuse alone. The models are therefore 0.2.0's models with 0.2.1's
-  survival helpers. These are frozen: the gate stops if one changes, and an
+  the reuse alone. `survival_functions.stan` was refreshed again, in the
+  same pull request, when the incomplete gamma tails above a shape of 500
+  gained routes of their own; the four frozen models were not changed. The
+  models are therefore 0.2.0's models with the current survival helpers.
+  These are frozen: the gate stops if one changes, and an
   include may only be refreshed deliberately, with its hash, in the same
   change as the production include. They live outside `inst/stan` so that `rstantools`
   does not register them as package models.
