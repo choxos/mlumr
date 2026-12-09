@@ -567,6 +567,45 @@ test_that("survival curves are mixed per treatment, population and time", {
   expect_identical(summary(dat), summary(dat$imputations[[2]]))
 })
 
+test_that("a horizon past an arm's follow-up is reported once for the call", {
+  skip_if_not_installed("flexsurv")
+  # The index arm is followed to 3.4 and the comparator arm to 3.3.
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  expected <- paste0("`rmst_horizon` = 3.35 is beyond the follow-up of the ",
+                     "comparator arm (3.3), so the RMST extrapolates the ",
+                     "fitted survival past the data.")
+  record <- function(expr) {
+    seen <- character()
+    value <- withCallingHandlers(expr, warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = seen)
+  }
+  pooled <- record(stc(dat, rmst_horizon = 3.35, n_boot = 0))
+  expect_identical(pooled$warnings, expected)
+  each <- lapply(1:2, function(k) {
+    suppressWarnings(stc(dat$imputations[[k]], rmst_horizon = 3.35,
+                         n_boot = 0))
+  })
+  expect_equal(pooled$value$estimate,
+               mean(vapply(each, `[[`, numeric(1), "estimate")),
+               tolerance = 1e-12)
+  expect_identical(pooled$value$horizon, 3.35)
+
+  sent <- .mi_mock()
+  fit <- record(do.call(mlumr, c(list(dat), .mi_args,
+                                 list(rmst_horizon = 3.35))))
+  expect_identical(grep("rmst_horizon", fit$warnings, value = TRUE), expected)
+
+  # Knots that leave a column of the index basis without data are refused,
+  # and the refusal names the imputation.
+  knots <- list(index = list(internal = c(1, 2, 3.6), boundary = c(0, 4)),
+                comparator = list(internal = c(1, 2, 3), boundary = c(0, 3.3)))
+  expect_error(stc(dat, distribution = "pexp", knots = knots, n_boot = 0),
+               "^Imputation 1 of 2: The index study's M-spline basis")
+})
+
 test_that("a survival stc() bootstraps every imputation with one seed", {
   dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
   set.seed(2026)

@@ -836,7 +836,7 @@ test_that("stc() fits the M-spline and piecewise-exponential baselines", {
   expect_warning(
     stc(dat, distribution = "mspline", n_boot = 0,
         rmst_horizon = 1.5 * followup),
-    "extrapolated as constant"
+    "beyond the follow-up of the (index|comparator) arm"
   )
   # Fewer knots is another baseline.
   coarse <- stc(dat, distribution = "pexp", n_boot = 0, n_knots = 1L)

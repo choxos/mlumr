@@ -73,7 +73,8 @@ arms, or for \code{"mspline"} and \code{"pexp"} fitted per arm to the follow-up
 both arms observed, since those baselines are a constant hazard past
 their arm's upper boundary knot, by default its last time; set it
 explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default can differ. A
-horizon beyond the observed range extrapolates and warns.}
+horizon given past the follow-up of an arm with its own baseline, or
+past both where they share one, extrapolates and warns, naming the arm.}
 
 \item{n_knots}{For \code{distribution = "mspline"} or \code{"pexp"}: the number of
 internal knots of each arm's baseline (default \code{7}, as in \code{\link[=mlumr]{mlumr()}}),
@@ -88,7 +89,9 @@ knots as \code{knots}.}
 in place of \code{n_knots}, as \code{list(index = ..., comparator = ...)} with
 the structure \code{\link[=mlumr]{mlumr()}} takes for its study-specific baselines (each
 element has \code{internal} and \code{boundary}), or with \code{aux_by = "none"} one
-\code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline.}
+\code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline. They
+get the checks \code{\link[=mlumr]{mlumr()}} gives them, so a basis with a column that no
+time observed in its arm supports is refused.}
 
 \item{aux_by}{For \code{family = "survival"} only: how the baseline hazard is
 shared, as in \code{\link[=mlumr]{mlumr()}}. \code{".study"} (the default, and what \code{NULL}

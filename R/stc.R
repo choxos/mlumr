@@ -94,7 +94,9 @@
 #'   in place of `n_knots`, as `list(index = ..., comparator = ...)` with
 #'   the structure [mlumr()] takes for its study-specific baselines (each
 #'   element has `internal` and `boundary`), or with `aux_by = "none"` one
-#'   [make_knots()] result, as [mlumr()] takes for its shared baseline.
+#'   [make_knots()] result, as [mlumr()] takes for its shared baseline. They
+#'   get the checks [mlumr()] gives them, so a basis with a column that no
+#'   time observed in its arm supports is refused.
 #' @param n_boot For `family = "survival"` only: number of bootstrap resamples
 #'   for the RMST-difference standard error (default `200`; 0 gives a point
 #'   estimate with no interval). Other families use the delta method.
@@ -107,7 +109,8 @@
 #'   both arms observed, since those baselines are a constant hazard past
 #'   their arm's upper boundary knot, by default its last time; set it
 #'   explicitly to match an [mlumr()] fit, whose default can differ. A
-#'   horizon beyond the observed range extrapolates and warns.
+#'   horizon given past the follow-up of an arm with its own baseline, or
+#'   past both where they share one, extrapolates and warns, naming the arm.
 #' @param aux_by For `family = "survival"` only: how the baseline hazard is
 #'   shared, as in [mlumr()]. `".study"` (the default, and what `NULL`
 #'   means) fits each arm on its own, with its own baseline; it requires one
@@ -1205,7 +1208,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # its default is the follow-up both arms observed, as in mlumr(). A shared
   # one spans the follow-up of either arm.
   per_arm_spline <- flexible && !shared
-  followup <- c(max(ipd$.time), max(pseudo$.time))
+  followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
   observed <- if (per_arm_spline) min(followup) else max(followup)
   horizon <- if (is.null(rmst_horizon)) {
     observed
@@ -1215,23 +1218,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       stop("`rmst_horizon` must be a single positive finite time.",
            call. = FALSE)
     }
-    if (rmst_horizon > observed) {
-      warning(sprintf(
-        if (per_arm_spline) {
-          paste0("`rmst_horizon` = %.4g is beyond the follow-up both arms ",
-                 "observed (%.4g); the baseline hazard of the arm with the ",
-                 "shorter follow-up is extrapolated as constant there.")
-        } else if (flexible) {
-          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
-                 "(%.4g); the shared baseline hazard is extrapolated as ",
-                 "constant there.")
-        } else {
-          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
-                 "(%.4g); the fitted parametric survival function is ",
-                 "extrapolated past the data there.")
-        }, rmst_horizon, observed
-      ), call. = FALSE)
-    }
+    .warn_rmst_extrapolation(rmst_horizon, followup, per_arm = !shared)
     rmst_horizon
   }
   comp_cov <- .stc_comparator_data(data, cov_names, "survival")$newdata
@@ -1455,24 +1442,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                                  ipd, pseudo, cov_names, comp_cov))
   }
   if (flexible) {
-    if (!is.null(knots) &&
-          (!is.list(knots) ||
-             !all(c("index", "comparator") %in% names(knots)))) {
-      stop("`knots` must be a named list with `index` and `comparator` ",
-           "knot specifications.", call. = FALSE)
-    }
     degree <- if (distribution == "mspline") 3L else 0L
+    # The bases, and the checks, mlumr() uses for study-specific baselines.
     specs <- if (is.null(knots)) {
-      # The bases mlumr() builds for its study-specific baselines.
       .matched_per_study_bases(ipd, pseudo, n_knots, degree)
     } else {
-      supplied <- function(arm, label) {
-        .build_mspline_basis(
-          .validate_user_knots(knots[[label]], max(arm$.time), label), degree
-        )
-      }
-      list(index = supplied(ipd, "index"),
-           comparator = supplied(pseudo, "comparator"))
+      .user_per_study_bases(knots, ipd, pseudo, degree)
     }
     return(.stc_smooth_baselines(
       list(index = .surv_model_spline(specs$index),

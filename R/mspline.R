@@ -358,6 +358,32 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 }
 
 
+#' Per-study M-spline bases from knots given by hand
+#'
+#' Each study's knots must cover its own follow-up, and its basis gets the
+#' support check [.matched_per_study_bases()] gives the knots it places.
+#' @param knots A named list with `index` and `comparator` knot
+#'   specifications.
+#' @inheritParams .matched_per_study_bases
+#' @return A list with `index` and `comparator` basis specs.
+#' @noRd
+.user_per_study_bases <- function(knots, ipd, pseudo, degree) {
+  if (!is.list(knots) || !all(c("index", "comparator") %in% names(knots))) {
+    stop("With `aux_by = \".study\"`, `knots` must be a named list with ",
+         "`index` and `comparator` knot specifications.", call. = FALSE)
+  }
+  one <- function(arm, label) {
+    spec <- .build_mspline_basis(
+      .validate_user_knots(knots[[label]], max(arm$.time), label), degree
+    )
+    .assert_basis_support(spec, max(arm$.time), label, arm$.delay_time,
+                          arm$.time, arm$.time[arm$.status == 1])
+    spec
+  }
+  list(index = one(ipd, "index"), comparator = one(pseudo, "comparator"))
+}
+
+
 #' Which basis columns carry likelihood over one study's observed risk set
 #'
 #' Shared by [.assert_basis_support()] and

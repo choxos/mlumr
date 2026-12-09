@@ -167,7 +167,93 @@ test_that("stc() integrates RMST to the requested horizon", {
   expect_error(stc(dat, distribution = "weibull", n_boot = 0L,
                    rmst_horizon = c(1, 2)), "single positive finite time")
   expect_warning(stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026,
-                     rmst_horizon = obs_max * 1.5), "beyond the largest")
+                     rmst_horizon = obs_max * 1.5), "beyond the follow-up of")
+})
+
+# An index arm followed to 12 and a comparator arm followed to 24.
+.uneven_followup_data <- function() {
+  set.seed(2026)
+  arm <- function(n, rate, followup, trt) {
+    t <- stats::rexp(n, rate)
+    data.frame(trt = trt, time = pmin(t, followup),
+               status = as.integer(t <= followup), x = stats::rnorm(n))
+  }
+  a <- arm(150, 0.06, 12, "A")
+  b <- arm(150, 0.05, 24, "B")
+  ipd <- set_ipd(a, "trt", covariates = "x", family = "survival",
+                 time = "time", status = "status")
+  agd <- set_agd_surv(cbind(b[c("trt", "time", "status")], x_mean = 0,
+                            x_sd = 1),
+                      "trt", time = "time", status = "status",
+                      cov_means = "x_mean", cov_sds = "x_sd")
+  add_integration(combine_data(ipd, agd), n_int = 32, verbose = FALSE,
+                  x = distr(qnorm, mean = x_mean, sd = x_sd))
+}
+
+# The warnings mlumr() raises before it reaches the sampler.
+.warnings_before_sampling <- function(dat, ...) {
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(...) stop("the sampler was reached"),
+    .package = "mlumr"
+  )
+  seen <- character()
+  withCallingHandlers(
+    try(mlumr(dat, seed = 1, verbose = FALSE, ...), silent = TRUE),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  seen
+}
+
+test_that("a horizon past an arm's follow-up warns and names the arm", {
+  skip_if_not_installed("flexsurv")
+  dat <- .uneven_followup_data()
+  index_only <- paste0("^`rmst_horizon` = 24 is beyond the follow-up of the ",
+                       "index arm \\(12\\), so the RMST extrapolates")
+  for (distribution in c("weibull", "pexp")) {
+    seen <- .warnings_before_sampling(dat, distribution = distribution,
+                                      rmst_horizon = 24)
+    expect_length(grep("rmst_horizon", seen), 1L)
+    expect_match(seen, index_only, all = FALSE, info = distribution)
+    within <- .warnings_before_sampling(dat, distribution = distribution,
+                                        rmst_horizon = 12)
+    expect_length(grep("rmst_horizon", within), 0L)
+    expect_warning(stc(dat, distribution = distribution, n_boot = 0,
+                       rmst_horizon = 24), index_only)
+  }
+  expect_warning(stc(dat, distribution = "weibull", n_boot = 0,
+                     rmst_horizon = 36),
+                 "the index arm \\(12\\) and the comparator arm \\(24\\),")
+  # A baseline the arms share is extrapolated only past both follow-ups.
+  expect_no_warning(stc(dat, distribution = "weibull", n_boot = 0,
+                        rmst_horizon = 24, aux_by = "none"))
+  shared <- .warnings_before_sampling(dat, distribution = "weibull",
+                                      rmst_horizon = 24, aux_by = "none")
+  expect_length(grep("rmst_horizon", shared), 0L)
+  expect_warning(stc(dat, distribution = "weibull", n_boot = 0,
+                     rmst_horizon = 30, aux_by = "none"),
+                 "both arms \\(24\\), which share one baseline, so the RMST")
+})
+
+test_that("stc() refuses the knots mlumr() refuses", {
+  dat <- .uneven_followup_data()
+  # The index arm is followed to 12, so its piece (16, 24] has no data.
+  knots <- list(index = list(internal = c(4, 8, 16), boundary = c(0, 24)),
+                comparator = list(internal = c(4, 8, 16), boundary = c(0, 24)))
+  refusal <- paste0("The index study's M-spline basis has 1 column\\(s\\) ",
+                    "with no support .*\\(columns 4\\)")
+  expect_error(stc(dat, distribution = "pexp", knots = knots, n_boot = 0),
+               refusal)
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(...) stop("the sampler was reached")
+  )
+  expect_error(mlumr(dat, distribution = "pexp", knots = knots, seed = 1,
+                     verbose = FALSE), refusal)
+  knots$index <- list(internal = c(3, 6, 9), boundary = c(0, 12))
+  expect_true(is.finite(stc(dat, distribution = "pexp", knots = knots,
+                            n_boot = 0)$estimate))
 })
 
 test_that("survival STC reports each bootstrap quantity's own replicate count", {

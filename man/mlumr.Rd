@@ -147,7 +147,9 @@ up to the maximum observed time is used.}
 restricted mean survival time. If \code{NULL}, the maximum observed time,
 except for a flexible baseline stratified by study, where it defaults to
 the follow-up both studies observed so the headline RMST does not
-extrapolate the shorter study. A longer horizon warns.}
+extrapolate the shorter study. A horizon given past the follow-up of a
+study with its own baseline, or past both where they share one, warns
+and names the study.}
 
 \item{n_rmst_grid}{For \code{family = "survival"}: number of equally spaced nodes
 (default \code{100}) on \verb{[0, rmst_horizon]} for the trapezoidal RMST integral.
