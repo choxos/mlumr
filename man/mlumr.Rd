@@ -71,7 +71,12 @@ where the intercepts are in outcome units, \code{normal(0, 10 * sd(y))} with
 
 \item{prior_beta}{Prior for regression coefficients. A single prior
 broadcast to all covariates, or a \code{list} of priors of length \code{n_cov}
-sharing one family (and, for Student-t, one df). Default from
+sharing one family (and, for Student-t, one df). An unnamed list is
+read in the order of the covariates. Names identify covariates: once
+any element is named, every covariate must be named exactly once, as
+in \code{list(age = prior_normal(0, 0.1), sex = prior_normal(0, 1))}, in
+any order. mlumr 0.2.2 read a named list by position; \code{unname()} keeps
+that reading. Default from
 \code{\link[=default_prior_beta]{default_prior_beta()}} (\code{prior_normal(0, 2.5)}, times \code{sd(y)} for
 \code{family = "normal"} with the identity link). Set \code{autoscale = TRUE}
 on the prior to divide the scale by each covariate's empirical SD (and,
@@ -191,7 +196,8 @@ Stan sampler progress is still controlled by \code{refresh}.}
 
 \item{prior_beta_comparator}{Relaxed model only: prior for the
 comparator-arm coefficients \code{beta_comparator}, with the same
-specification rules as \code{prior_beta} and any supported family. \code{NULL}
+specification rules as \code{prior_beta}, names included, and any supported
+family. \code{NULL}
 (the default) reuses \code{prior_beta}. \code{beta_comparator} is informed only by
 the aggregate likelihood, so a tighter prior here regularizes the
 index-population estimand; see \code{\link[=check_identification]{check_identification()}} and

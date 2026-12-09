@@ -91,7 +91,12 @@
 #'   `sd(y)` the IPD outcome SD. See [prior_normal()].
 #' @param prior_beta Prior for regression coefficients. A single prior
 #'   broadcast to all covariates, or a `list` of priors of length `n_cov`
-#'   sharing one family (and, for Student-t, one df). Default from
+#'   sharing one family (and, for Student-t, one df). An unnamed list is
+#'   read in the order of the covariates. Names identify covariates: once
+#'   any element is named, every covariate must be named exactly once, as
+#'   in `list(age = prior_normal(0, 0.1), sex = prior_normal(0, 1))`, in
+#'   any order. mlumr 0.2.2 read a named list by position; `unname()` keeps
+#'   that reading. Default from
 #'   [default_prior_beta()] (`prior_normal(0, 2.5)`, times `sd(y)` for
 #'   `family = "normal"` with the identity link). Set `autoscale = TRUE`
 #'   on the prior to divide the scale by each covariate's empirical SD (and,
@@ -103,7 +108,8 @@
 #'   studies it is the prior of the slopes of every slope group.
 #' @param prior_beta_comparator Relaxed model only: prior for the
 #'   comparator-arm coefficients `beta_comparator`, with the same
-#'   specification rules as `prior_beta` and any supported family. `NULL`
+#'   specification rules as `prior_beta`, names included, and any supported
+#'   family. `NULL`
 #'   (the default) reuses `prior_beta`. `beta_comparator` is informed only by
 #'   the aggregate likelihood, so a tighter prior here regularizes the
 #'   index-population estimand; see [check_identification()] and
@@ -554,6 +560,12 @@ mlumr <- function(data,
            call. = FALSE)
     }
   }
+  # Names identify covariates. The fit stores, and a refit replays, the lists
+  # in model order.
+  resolved <- .resolve_prior_names(prior_beta, prior_beta_comparator,
+                                   data$covariates)
+  prior_beta <- resolved$prior_beta
+  prior_beta_comparator <- resolved$prior_beta_comparator
 
   # Survival distribution + auxiliary/smoothing priors
   surv_info <- NULL

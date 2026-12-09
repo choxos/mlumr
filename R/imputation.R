@@ -399,6 +399,18 @@ print.mlumr_mi_data <- function(x, ...) {
          call. = FALSE)
   }
   .warn_few_imputations(data$m)
+  # Named coefficient priors are put in model order once, so the warning
+  # about a reordered list belongs to the call, not to imputation 1. The
+  # comparator prior is read only by the relaxed model.
+  relaxed <- identical(match.arg(args$model, c("spfa", "relaxed")), "relaxed")
+  resolved <- .resolve_prior_names(
+    args$prior_beta, if (relaxed) args$prior_beta_comparator,
+    data$imputations[[1L]]$covariates
+  )
+  if (!is.null(args$prior_beta)) args$prior_beta <- resolved$prior_beta
+  if (relaxed && !is.null(args$prior_beta_comparator)) {
+    args$prior_beta_comparator <- resolved$prior_beta_comparator
+  }
   fits <- .mi_lapply(seq_len(data$m), function(k) {
     mlumr_message(sprintf("Imputation %d of %d", k, data$m), verbose = verbose)
     args$data <- data$imputations[[k]]

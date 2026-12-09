@@ -326,7 +326,83 @@ validate_prior <- function(prior, param_name = "parameter") {
 #' Is this object a single prior (vs a list of priors)?
 #' @noRd
 is_single_prior <- function(x) {
-  is.list(x) && !is.null(x$distribution)
+  # Exact: a list named by covariates must not partially match `$distribution`.
+  is.list(x) && !is.null(x[["distribution"]])
+}
+
+#' Put named coefficient prior lists in the model's covariate order
+#'
+#' Names in a list of per-coefficient priors identify covariates. An unnamed
+#' list is read by position. Once any element is named, every covariate must
+#' appear exactly once by its model name. mlumr 0.2.2 read every list by
+#' position, so a list named in another order is reassigned, with a warning
+#' that shows the change. The warning is shown once per session.
+#' @param prior_beta,prior_beta_comparator The coefficient priors as passed;
+#'   `NULL` or a single prior are returned unchanged.
+#' @param covariates The covariate names in model order.
+#' @return A list with `prior_beta` and `prior_beta_comparator`, a named list
+#'   in model order where the input was named.
+#' @noRd
+.resolve_prior_names <- function(prior_beta, prior_beta_comparator,
+                                 covariates) {
+  moved <- character()
+  one <- function(prior, arg) {
+    nms <- names(prior)
+    named <- !is.na(nms) & nzchar(nms)
+    if (is.null(prior) || is_single_prior(prior) || !is.list(prior) ||
+          !any(named)) {
+      return(prior)
+    }
+    blank <- which(!named)
+    unknown <- setdiff(nms[named], covariates)
+    missing_cov <- setdiff(covariates, nms[named])
+    duplicated_cov <- unique(nms[named][duplicated(nms[named])])
+    listed <- function(label, x) {
+      if (length(x)) sprintf("%s: %s.", label, paste(x, collapse = ", "))
+    }
+    problems <- c(listed("Unnamed element(s)", blank),
+                  listed("Unknown", unknown),
+                  listed("Missing", missing_cov),
+                  listed("Duplicated", duplicated_cov))
+    if (length(problems)) {
+      stop(sprintf(paste0(
+        "Names in `%s` identify covariates, so once one element is named ",
+        "every covariate (%s) must be named exactly once. %s Name every ",
+        "element, or pass an unnamed list in model order."
+      ), arg, paste(covariates, collapse = ", "),
+      paste(problems, collapse = " ")), call. = FALSE)
+    }
+    for (nm in nms) {
+      validate_prior(prior[[nm]], sprintf("%s[%s]", arg, nm))
+    }
+    resolved <- prior[covariates]
+    if (!identical(nms, covariates)) {
+      pairs <- function(p) {
+        paste(sprintf("%s %s", covariates, vapply(p, .format_prior,
+                                                  character(1))),
+              collapse = ", ")
+      }
+      moved[[arg]] <<- sprintf(paste0(
+        "`%s` is named in an order other than the model's. This fit gives ",
+        "%s. mlumr 0.2.2 read the list by position and gave %s."
+      ), arg, pairs(resolved), pairs(unname(prior)))
+    }
+    resolved
+  }
+  out <- list(
+    prior_beta = one(prior_beta, "prior_beta"),
+    prior_beta_comparator = one(prior_beta_comparator,
+                                "prior_beta_comparator")
+  )
+  if (length(moved) && !isTRUE(getOption("mlumr.prior_names_note"))) {
+    warning(paste(moved, collapse = " "),
+            " Names in a coefficient prior list now identify covariates. ",
+            "To read a list by position, as 0.2.2 did, pass it through ",
+            "unname(). This warning is shown once per session; suppress it ",
+            "with options(mlumr.prior_names_note = TRUE).", call. = FALSE)
+    options(mlumr.prior_names_note = TRUE)
+  }
+  out
 }
 
 
