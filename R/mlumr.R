@@ -368,10 +368,12 @@
 #' mean outcome of intercept `a` standardized to study population `p`.
 #' `fit$layout` maps them to arms, studies, treatments, slope groups and
 #' populations, and holds the identification table. `print()`, `summary()`,
-#' [prior_summary()], [check_diagnostics()] and [check_identification()]
-#' take such a fit; the other functions that read a fit refuse it for now, and the marginal effects
-#' (each study pair, or pooled over the studies of each treatment with stated
-#' weights, as the paper defines them) follow in a later version.
+#' [prior_summary()], [check_diagnostics()], [check_identification()] and
+#' [predict()] (each arm's, or each treatment's, standardized mean in a named
+#' target population) take such a fit; the other functions that read a fit
+#' refuse it for now, and the marginal effects (each study pair, or pooled
+#' over the studies of each treatment with stated weights, as the paper
+#' defines them) follow in a later version.
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and

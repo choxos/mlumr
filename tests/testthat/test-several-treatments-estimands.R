@@ -78,3 +78,155 @@ test_that("an aggregate target weights its rows as the program does", {
   expect_equal(rows$x, sweep(as.matrix(nd), 2, sd$cov_center))
   expect_equal(rows$w, c(0.5, 0.5))
 })
+
+# The centered covariates of a study population, computed from the data.
+.pop_covariates <- function(fit, study) {
+  covs <- fit$data$covariates
+  ipd <- fit$data$ipd$data
+  x <- as.matrix(ipd[ipd$.study == study, covs, drop = FALSE])
+  sweep(x, 2, fit$stan_data$cov_center)
+}
+
+# beta[g, ] of a fit's draws, draws by covariates.
+.slopes_of <- function(fit, g) {
+  as.matrix(fit$draws[sprintf("beta[%d,%d]", g,
+                              seq_along(fit$data$covariates))])
+}
+
+test_that("predict() gives each arm's program mean in each named population", {
+  fit <- .estimand_fit("binomial", "study")
+  pops <- fit$layout$populations
+  mu <- fit$layout$mu
+  out <- predict(fit, population = c("S2", "S4"))
+  expect_s3_class(out, "mlumr_prediction")
+  expect_identical(nrow(out), 2L * nrow(mu))
+  expect_identical(out$study, rep(mu$study, 2))
+  expect_identical(out$treatment, rep(mu$treatment, 2))
+  expect_identical(out$population, rep(c("S2", "S4"), each = nrow(mu)))
+  draws <- predict(fit, population = c("S2", "S4"), summary = FALSE)
+  expect_identical(names(draws), out$variable)
+  for (i in seq_len(nrow(out))) {
+    a <- mu$mu[match(out$study[i], mu$study)]
+    p <- pops$pop[match(out$population[i], pops$label)]
+    expect_identical(draws[[i]], fit$draws[[sprintf("p_pop[%d,%d]", a, p)]])
+    expect_equal(out$mean[i], mean(draws[[i]]))
+  }
+  expect_identical(out$variable[1], "p[S1 (A), S2]")
+  link <- predict(fit, population = "S2", type = "link", summary = FALSE)
+  expect_equal(unname(as.matrix(link)),
+               unname(stats::qlogis(as.matrix(draws[seq_len(nrow(mu))]))),
+               tolerance = 1e-10)
+  # Selectors: every patient-level study, every study.
+  ipd <- predict(fit, population = ".ipd")
+  expect_identical(unique(ipd$population), pops$label[pops$type == "ipd"])
+  expect_identical(nrow(predict(fit, population = ".all")),
+                   nrow(mu) * nrow(pops))
+})
+
+test_that("predict() requires a named target when the fit has several", {
+  fit <- .estimand_fit("poisson", "study")
+  expect_error(predict(fit), "none is the target by default")
+  expect_error(predict(fit, population = "both"),
+               "names no population of this fit: \"both\"")
+  expect_error(predict(fit, population = "S1", study_effect = "mean"),
+               "applies to hierarchical intercepts; this fit has intercepts")
+  expect_error(predict(fit, population = "S1", seed = 1),
+               "`seed` sets the residuals of a new study")
+  # newdata needs no population.
+  expect_identical(unique(predict(fit, newdata = data.frame(x1 = 0, x2 = 0))
+                          $population), "Target")
+})
+
+test_that("predict() standardizes intercepts to newdata as a hand computation", {
+  for (family in c("binomial", "normal", "negbinomial")) {
+    fit <- .estimand_fit(family, "treatment")
+    nd <- data.frame(x1 = c(-1, 0.2, 1.5), x2 = c(0.3, -0.4, 0))
+    x <- sweep(as.matrix(nd), 2, fit$stan_data$cov_center)
+    draws <- predict(fit, newdata = nd, summary = FALSE)
+    mu <- fit$layout$mu
+    expect_identical(names(draws), sprintf(
+      "%s[%s, Target]", get_family_config(family)$predict_prefix, mu$treatment
+    ))
+    inv <- switch(family, binomial = stats::plogis, normal = identity, exp)
+    for (a in mu$mu) {
+      eta <- fit$draws[[sprintf("mu[%d]", a)]] +
+        .slopes_of(fit, mu$group[a]) %*% t(x)
+      expect_equal(draws[[a]], rowMeans(inv(eta)), tolerance = 1e-12)
+    }
+  }
+})
+
+test_that("hierarchical predictions: typical study, observed arms, a new study", {
+  fit <- .estimand_fit("binomial", "hierarchical")
+  trt <- fit$data$treatments
+  x <- .pop_covariates(fit, "S1")
+  typical <- predict(fit, population = "S1", summary = FALSE)
+  expect_identical(names(typical), sprintf("p[%s, S1]", trt$treatment))
+  d <- fit$draws
+  a <- d[["mu_0[1]"]] + cbind(0, d[["d_trt[1]"]], d[["d_trt[2]"]])
+  for (k in trt$trt) {
+    eta <- a[, k] + .slopes_of(fit, 1L) %*% t(x)
+    expect_equal(typical[[k]], rowMeans(stats::plogis(eta)), tolerance = 1e-12)
+  }
+  summ <- predict(fit, population = "S1")
+  expect_identical(summ$study_effect, rep("typical", 3))
+  expect_true(all(is.na(summ$study)))
+
+  observed <- predict(fit, population = "S1", study_effect = "observed",
+                      summary = FALSE)
+  expect_identical(ncol(observed), nrow(fit$layout$mu))
+  expect_identical(observed[[2]], d[["p_pop[2,1]"]])
+
+  # A new study: mu_0 + d_k + tau * u, with u drawn under the seed and the
+  # session's stream left alone.
+  set.seed(1)
+  before <- .Random.seed
+  new <- predict(fit, population = "S1", study_effect = "new", seed = 7,
+                 summary = FALSE)
+  expect_identical(.Random.seed, before)
+  u <- withr::with_seed(7, matrix(stats::rnorm(nrow(d) * 3), nrow(d)))
+  shared <- predict(fit, population = "S1", study_effect = "new_shared",
+                    seed = 7, summary = FALSE)
+  for (k in trt$trt) {
+    eta <- a[, k] + d[["tau[1]"]] * u[, k] + .slopes_of(fit, 1L) %*% t(x)
+    expect_equal(new[[k]], rowMeans(stats::plogis(eta)), tolerance = 1e-12)
+    eta <- a[, k] + d[["tau[1]"]] * u[, 1] + .slopes_of(fit, 1L) %*% t(x)
+    expect_equal(shared[[k]], rowMeans(stats::plogis(eta)), tolerance = 1e-12)
+  }
+  expect_identical(predict(fit, population = "S1", study_effect = "new"),
+                   predict(fit, population = "S1", study_effect = "new",
+                           seed = 2026))
+})
+
+test_that("the mean over studies matches closed forms", {
+  # Identity link: the mean over studies is the typical study.
+  fit <- .estimand_fit("normal", "hierarchical")
+  expect_equal(
+    predict(fit, population = c("S1", "S2"), study_effect = "mean",
+            summary = FALSE),
+    predict(fit, population = c("S1", "S2"), summary = FALSE),
+    tolerance = 1e-12, ignore_attr = TRUE
+  )
+  # Log link: the typical mean times exp(tau^2 / 2).
+  fit <- .estimand_fit("poisson", "hierarchical")
+  ratio <- predict(fit, population = "S2", study_effect = "mean",
+                   summary = FALSE) /
+    predict(fit, population = "S2", summary = FALSE)
+  for (k in seq_along(ratio)) {
+    expect_equal(ratio[[k]], exp(fit$draws[["tau[1]"]]^2 / 2),
+                 tolerance = 1e-10)
+  }
+  # Probit link: E_u[pnorm(e + tau u)] = pnorm(e / sqrt(1 + tau^2)) per row.
+  fit <- .estimand_fit("binomial", "hierarchical", link = "probit")
+  x <- .pop_covariates(fit, "S3")
+  d <- fit$draws
+  a <- d[["mu_0[1]"]] + cbind(0, d[["d_trt[1]"]], d[["d_trt[2]"]])
+  mean_over <- predict(fit, population = "S3", study_effect = "mean",
+                       summary = FALSE)
+  for (k in 1:3) {
+    eta <- a[, k] + .slopes_of(fit, 1L) %*% t(x)
+    expect_equal(mean_over[[k]],
+                 rowMeans(stats::pnorm(eta / sqrt(1 + d[["tau[1]"]]^2))),
+                 tolerance = 1e-10)
+  }
+})

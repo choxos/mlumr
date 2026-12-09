@@ -848,7 +848,6 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
-  .require_classic_fit(object, "predict")
   .mi_estimand(predict.mlumr_fit, match.call(), parent.frame())
 }
 

@@ -293,3 +293,66 @@
     })
   })
 }
+
+#' The hierarchical option of an estimand, or `NULL` without a hierarchy
+#' @param study_effect The caller's choice, or `NULL` when not given.
+#' @noRd
+.resolve_study_effect <- function(object, study_effect, choices) {
+  if (!isTRUE(object$layout$hierarchical)) {
+    if (!is.null(study_effect)) {
+      stop(sprintf(paste0("`study_effect` applies to hierarchical intercepts; ",
+                          "this fit has intercepts = \"%s\"."),
+                   object$layout$intercepts), call. = FALSE)
+    }
+    return(NULL)
+  }
+  if (is.null(study_effect)) return("typical")
+  .validate_choice(study_effect, choices, "study_effect")
+}
+
+#' predict() for a fit of the second shape
+#' @param chosen `FALSE` when the caller gave no `population`.
+#' @param study_effect,seed The caller's values, or `NULL` when not given.
+#' @noRd
+.predict_network <- function(object, population, chosen, type, summary, probs,
+                             newdata, study_effect, seed) {
+  family <- object$family
+  type <- .validate_choice(type %||% "response", c("response", "link"),
+                           "type")
+  study_effect <- .resolve_study_effect(
+    object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
+  )
+  new_study <- isTRUE(study_effect %in% c("new", "new_shared"))
+  if (!is.null(seed) && !new_study) {
+    stop("`seed` sets the residuals of a new study; it applies to ",
+         "study_effect = \"new\" or \"new_shared\".", call. = FALSE)
+  }
+  targets <- .network_targets(object, population, chosen, newdata)
+  units <- .network_units(object, study_effect)
+  means <- .network_means(object, units, targets, newdata, study_effect,
+                          seed %||% 2026)
+  value <- function(m) {
+    if (type == "response") return(m$mean)
+    if (family == "binomial") {
+      return(.binary_link_from_logs(m$log, m$log_q, object$link))
+    }
+    m$log %||% m$mean
+  }
+  j <- rep(seq_len(nrow(units)), nrow(targets))
+  t <- rep(seq_len(nrow(targets)), each = nrow(units))
+  variable <- sprintf("%s[%s, %s]", get_family_config(family)$predict_prefix,
+                      units$label[j], targets$label[t])
+  draws <- as.data.frame(
+    stats::setNames(Map(function(j, t) value(means[[t]][[j]]), j, t),
+                    variable),
+    check.names = FALSE
+  )
+  if (!summary) return(draws)
+  labels <- data.frame(variable = variable, study = units$study[j],
+                       treatment = units$treatment[j],
+                       population = targets$label[t], stringsAsFactors = FALSE)
+  if (!is.null(study_effect)) labels$study_effect <- study_effect
+  .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
+                      row.names = NULL),
+                "mlumr_prediction", ptype = type, family = family)
+}

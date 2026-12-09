@@ -388,10 +388,12 @@ intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
 mean outcome of intercept \code{a} standardized to study population \code{p}.
 \code{fit$layout} maps them to arms, studies, treatments, slope groups and
 populations, and holds the identification table. \code{print()}, \code{summary()},
-\code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}} and \code{\link[=check_identification]{check_identification()}}
-take such a fit; the other functions that read a fit refuse it for now, and the marginal effects
-(each study pair, or pooled over the studies of each treatment with stated
-weights, as the paper defines them) follow in a later version.
+\code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}}, \code{\link[=check_identification]{check_identification()}} and
+\code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
+target population) take such a fit; the other functions that read a fit
+refuse it for now, and the marginal effects (each study pair, or pooled
+over the studies of each treatment with stated weights, as the paper
+defines them) follow in a later version.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and

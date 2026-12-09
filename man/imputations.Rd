@@ -41,7 +41,10 @@ arm tables are those of any one imputation.}
 
 \item{probs}{Quantiles for the summaries (default \code{c(0.025, 0.5, 0.975)}).}
 
-\item{population}{Which population: \code{"both"}, \code{"index"}, or \code{"comparator"}}
+\item{population}{Which population: \code{"both"}, \code{"index"}, or \code{"comparator"}.
+For a fit to data with more than two treatments or studies: one or more
+study labels, or the selectors \code{".ipd"}, \code{".agd"} and \code{".all"}; see
+Details.}
 
 \item{type}{Prediction type. For binomial/normal/count: \code{"response"}
 (default) or \code{"link"}. For survival: \code{"survival"} (default), \code{"hazard"},

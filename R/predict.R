@@ -4,7 +4,10 @@
 #' comparator populations.
 #'
 #' @param object An `mlumr_fit` object
-#' @param population Which population: `"both"`, `"index"`, or `"comparator"`
+#' @param population Which population: `"both"`, `"index"`, or `"comparator"`.
+#'   For a fit to data with more than two treatments or studies: one or more
+#'   study labels, or the selectors `".ipd"`, `".agd"` and `".all"`; see
+#'   Details.
 #' @param type Prediction type. For binomial/normal/count: `"response"`
 #'   (default) or `"link"`. For survival: `"survival"` (default), `"hazard"`,
 #'   `"cumhaz"`, `"rmst"` (restricted mean survival time), `"median"` (median
@@ -40,9 +43,37 @@
 #'   `type = "survival"`/`"hazard"`/`"cumhaz"`/`"rmst"`/`"median"`/`"loghr"`
 #'   (survival). Rows outside the fitted covariate support are model-based
 #'   extrapolation; overlap is not checked.
+#' @param study_effect For a fit with `intercepts = "hierarchical"` only: what
+#'   is predicted for a treatment. `"typical"` (default): the typical study,
+#'   intercept `mu_0 + d_k` with the study's residual effect at zero.
+#'   `"mean"`: the mean over the between-study distribution, the prediction
+#'   averaged over `mu_0 + d_k + tau * u`, `u ~ N(0, 1)`, within each draw.
+#'   `"new"`: a new study of each treatment, with one residual drawn per draw
+#'   and treatment, independently between treatments. `"new_shared"`: one
+#'   new study in which every treatment is given, so the treatments share the
+#'   residual of each draw (this matters for joint draws, `summary = FALSE`).
+#'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
+#'   a like-for-like comparison with a fit of study intercepts.
+#' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
+#'   residuals of the new study. The session's random number stream is left
+#'   as it was.
 #' @param ... Additional arguments (unused)
 #'
 #' @details
+#' **Several treatments or studies.** For a fit to data with more than two
+#' treatments or studies (see [mlumr()]) `predict()` standardizes each
+#' intercept to the target population: each study arm's mean under
+#' `intercepts = "study"`, each treatment's under `"treatment"`, and under
+#' `"hierarchical"` each treatment's as `study_effect` says. A target is a
+#' study population (named by its study label), every patient-level study
+#' (`".ipd"`), every aggregate one (`".agd"`), every study (`".all"`), or
+#' `newdata`. With several study populations `population` (or `newdata`) is
+#' required. A patient-level population is its patients, equally weighted;
+#' an aggregate one is its integration points, each row weighted by its
+#' sample size (binomial and normal) or exposure (counts). The result has one
+#' row per arm (or treatment) and population, with `study`, `treatment` and
+#' `population` columns, and `study_effect` under hierarchical intercepts.
+#'
 #' **Marginalization on non-identity links.** For `type = "response"` the
 #' reported values are `E[g^{-1}(eta)]`, the population-average prediction
 #' for an individual drawn from that population, not `g^{-1}(E[eta])`; the
@@ -76,12 +107,26 @@ predict.mlumr_fit <- function(object,
                               probs = c(0.025, 0.5, 0.975),
                               times = NULL,
                               newdata = NULL,
+                              study_effect = c("typical", "mean", "new",
+                                               "new_shared", "observed"),
+                              seed = 2026,
                               ...) {
 
   .validate_mlumr_fit_object(object)
-  .require_classic_fit(object, "predict")
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
+
+  if (.is_network_data(object$data)) {
+    return(.predict_network(
+      object, population, !missing(population), type, summary, probs, newdata,
+      if (!missing(study_effect)) study_effect, if (!missing(seed)) seed
+    ))
+  }
+  if (!missing(study_effect) || !missing(seed)) {
+    stop("`study_effect` and `seed` apply to fits with hierarchical ",
+         "intercepts, of data with more than two treatments or studies.",
+         call. = FALSE)
+  }
 
   family <- object$family %||% "binomial"
 

@@ -6,8 +6,6 @@
 # of fits to imputed data, by what they do with one of the second shape. Each
 # entry calls the function on `fit`, which is either.
 .consumers_refusing <- list(
-  predict.mlumr_fit = function(fit) predict(fit),
-  predict.mlumr_mi_fit = function(fit) predict(fit),
   marginal_effects = function(fit) marginal_effects(fit),
   conditional_effects = function(fit) conditional_effects(fit),
   conditional_predict = function(fit) conditional_predict(fit),
@@ -26,8 +24,11 @@
   plot_prior_posterior = function(fit) plot_prior_posterior(fit)
 )
 
-# The ones that take such a fit in this version.
+# The ones that take such a fit in this version. An estimand needs its target
+# population named when the fit has several.
 .consumers_working <- list(
+  predict.mlumr_fit = function(fit) predict(fit, population = ".all"),
+  predict.mlumr_mi_fit = function(fit) predict(fit, population = ".all"),
   print.mlumr_fit = function(fit) print(fit),
   print.mlumr_mi_fit = function(fit) print(fit),
   summary.mlumr_fit = function(fit) summary(fit),
@@ -120,7 +121,7 @@ test_that("the consumers not converted yet refuse a second-shape fit by name", {
   }
 })
 
-test_that("print, summary, prior_summary and the checks take a second-shape fit", {
+test_that("print, summary, prior_summary, the checks and predict take a second-shape fit", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
