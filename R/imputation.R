@@ -70,11 +70,12 @@
 #' and mixed only when every fit has the same center (as with
 #' `center = FALSE`). The coefficients, the residual SD, the dispersion, the
 #' survival shapes and the marginal effects mean the same in every fit and
-#' are mixed. For data with more than two treatments or studies the same
-#' holds for the intercepts `mu` and their mean `mu_0` under hierarchical
-#' intercepts, and for the treatment differences `d_trt` of a relaxed fit;
-#' the slopes, the between-study SD `tau` and the `d_trt` of an SPFA fit
-#' are mixed. Sampler diagnostics, Rhat and effective sample sizes are
+#' are mixed. For data with more than two treatments or studies, the
+#' intercepts `mu`, their mean `mu_0` under hierarchical intercepts and the
+#' treatment differences `d_trt` of a relaxed fit move with the center too,
+#' so they are reported per imputation unless every fit has the same
+#' center; the slopes, the between-study SD `tau` and the `d_trt` of an SPFA
+#' fit are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 #' reported per imputation ([check_diagnostics()]): they describe each
 #' chain, not the mixture.
 #'
@@ -470,7 +471,7 @@ print.mlumr_mi_data <- function(x, ...) {
 .mi_variables <- function(object) {
   vars <- names(object$fits[[1L]]$draws)
   fixed <- c("^beta\\[", "^beta_(index|comparator)\\[", "^sigma$",
-             "^inv_sqrt_phi(\\[1\\])?$", "^phi$", "^aux2?_val(_cmp)?$",
+             "^(inv_sqrt_)?phi(\\[1\\])?$", "^aux2?_val(_cmp)?$",
              "^sigma_smooth(\\[[0-9]+\\])?$",
              "^(lor|rd|rr)_(index|comparator)$",
              "^delta_(index|comparator)$", "^rmst_diff_(index|comparator)$",

@@ -159,11 +159,12 @@ different scale in each fit. They are then reported per imputation only,
 and mixed only when every fit has the same center (as with
 \code{center = FALSE}). The coefficients, the residual SD, the dispersion, the
 survival shapes and the marginal effects mean the same in every fit and
-are mixed. For data with more than two treatments or studies the same
-holds for the intercepts \code{mu} and their mean \code{mu_0} under hierarchical
-intercepts, and for the treatment differences \code{d_trt} of a relaxed fit;
-the slopes, the between-study SD \code{tau} and the \code{d_trt} of an SPFA fit
-are mixed. Sampler diagnostics, Rhat and effective sample sizes are
+are mixed. For data with more than two treatments or studies, the
+intercepts \code{mu}, their mean \code{mu_0} under hierarchical intercepts and the
+treatment differences \code{d_trt} of a relaxed fit move with the center too,
+so they are reported per imputation unless every fit has the same
+center; the slopes, the between-study SD \code{tau} and the \code{d_trt} of an SPFA
+fit are mixed. Sampler diagnostics, Rhat and effective sample sizes are
 reported per imputation (\code{\link[=check_diagnostics]{check_diagnostics()}}): they describe each
 chain, not the mixture.
 

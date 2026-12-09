@@ -935,6 +935,13 @@ test_that("imputed second-shape data fit once per imputation and mix", {
   # The stored specifications keep the environment they were written in.
   same <- function(d) d[setdiff(names(d), "integration_specs")]
   expect_identical(same(dat$imputations[[1L]]), same(.several_imputed(ks = 1)))
+  expect_output(print(dat), "Multiply imputed data: 2 imputations")
+  expect_identical(utils::capture.output(summary(dat)),
+                   utils::capture.output(summary(dat$imputations[[1L]])))
+  in_study <- lapply(1:2, function(k) cbind(.mi_frame(k), study = "S1"))
+  expect_output(print(set_ipd(imputations(in_study), "trt", "y",
+                              c("x1", "x2"), study = "study")),
+                "2 imputations of 40 patients")
   sent <- .mi_mock()
   fit <- do.call(.mi_fit, c(list(dat), .several_hier))
   expect_length(sent$calls, 2L)
@@ -981,6 +988,24 @@ test_that("imputed second-shape data fit once per imputation and mix", {
   priors <- utils::capture.output(prior_summary(fit))
   expect_true(any(grepl("Between-study SD (tau, half-normal", priors,
                         fixed = TRUE)))
+})
+
+test_that("the residual SD and the dispersion of the second shape are mixed", {
+  names <- c("sigma", "inv_sqrt_phi[1]", "phi[1]", "beta[1,1]", "tau[1]",
+             "mu[1]", "mu_0[1]", "d_trt[1]", "z_mu[1]", "beta_tilde[1]",
+             "allbeta[1]", "p_pop[1,1]")
+  draws <- as.data.frame(matrix(0, 1, length(names),
+                                dimnames = list(NULL, names)),
+                         check.names = FALSE)
+  fit <- structure(list(fits = list(list(draws = draws)), model = "spfa"),
+                   class = "mlumr_mi_fit")
+  vars <- mlumr:::.mi_variables(fit)
+  expect_setequal(vars$fixed, c("sigma", "inv_sqrt_phi[1]", "phi[1]",
+                                "beta[1,1]", "tau[1]", "d_trt[1]"))
+  expect_setequal(vars$centered, c("mu[1]", "mu_0[1]"))
+  fit$model <- "relaxed"
+  expect_setequal(mlumr:::.mi_variables(fit)$centered,
+                  c("mu[1]", "mu_0[1]", "d_trt[1]"))
 })
 
 test_that("second-shape intercepts and relaxed differences mix at a common center", {
@@ -1077,6 +1102,6 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
                     s$parameters$between_share <= 1))
   expect_identical(unique(s$intercepts$imputation), 1:2)
   expect_identical(nrow(suppressWarnings(check_diagnostics(fit))), 2L)
-  expect_error(marginal_effects(fit), "marginal_effects() is not available yet",
-               fixed = TRUE)
+  expect_error(marginal_effects(fit),
+               "^marginal_effects\\(\\) is not available yet")
 })
