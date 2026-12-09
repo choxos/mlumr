@@ -298,7 +298,6 @@
   tabs <- .network_tables(sources, type, position)
   arms <- tabs$arms
   .check_network_studies(tabs$studies, label, type, position)
-  .check_unused_treatments(sources, tabs$treatments$treatment)
   .inform_multi_arm_studies(tabs$studies)
 
   offsets <- cumsum(c(0L, lengths(tabs$keys)))
@@ -350,26 +349,6 @@
                         "shared."),
                  paste(sQuote(dup), collapse = ", "),
                  paste(unique(where), collapse = ", ")), call. = FALSE)
-  }
-  invisible(TRUE)
-}
-
-#' Every declared treatment must have an arm
-#'
-#' Treatment labels come from the rows, so a treatment without an arm can
-#' only be a level of a treatment factor that no row has.
-#' @noRd
-.check_unused_treatments <- function(sources, treatments) {
-  declared <- unlist(lapply(sources, function(s) {
-    trt <- .likelihood_rows(s)$.trt
-    if (is.factor(trt)) levels(trt) else character(0)
-  }))
-  unused <- setdiff(unique(declared), treatments)
-  if (length(unused)) {
-    stop(sprintf(paste0("Treatment(s) %s appear in no arm: they are levels of ",
-                        "a treatment factor that no row has. Drop the unused ",
-                        "levels with droplevels()."),
-                 paste(sQuote(unused), collapse = ", ")), call. = FALSE)
   }
   invisible(TRUE)
 }

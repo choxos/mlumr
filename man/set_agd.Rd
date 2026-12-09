@@ -59,8 +59,9 @@ each covariate. If \code{NULL}, inferred from presence of SD.}
 \code{data} holds more than one treatment)}
 }
 \value{
-An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, the internal
-column names cannot be used as column names in \code{data}.
+An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
+study labels are stored as character, and the internal column names
+cannot be used as column names in \code{data}.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect

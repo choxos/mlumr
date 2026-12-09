@@ -55,7 +55,10 @@ plus optional delayed entry).}
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,
 study, outcome and covariate columns under internal names, which cannot
-be used as column names in \code{data}.
+be used as column names in \code{data}. Treatment and study labels are stored
+as character, whatever the class of their columns: a factor or numeric
+label enters as the text it prints as, and its level order plays no
+part.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.

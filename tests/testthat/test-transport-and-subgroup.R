@@ -479,9 +479,10 @@ test_that("a numeric treatment label survives the synthetic origin row", {
 
 test_that("survival predictions survive a numeric treatment label", {
   skip_on_cran()
-  # set_ipd()/set_agd() accept numeric and factor treatment identifiers. The
-  # shared-frame refactor built the label column with vapply(character(1)),
-  # which rejects those before any prediction is assembled.
+  # set_ipd()/set_agd() store labels as character, but a data object built
+  # elsewhere may carry numeric ones. The shared-frame refactor built the
+  # label column with vapply(character(1)), which rejects those before any
+  # prediction is assembled.
   dat <- sim_survival_data(seed = 2026, n_ipd = 120, n_agd = 120, n_int = 32)
   dat$index_treatment <- 1
   dat$comparator_treatment <- 0

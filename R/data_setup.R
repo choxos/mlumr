@@ -31,7 +31,10 @@
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
 #'   study, outcome and covariate columns under internal names, which cannot
-#'   be used as column names in `data`.
+#'   be used as column names in `data`. Treatment and study labels are stored
+#'   as character, whatever the class of their columns: a factor or numeric
+#'   label enters as the text it prints as, and its level order plays no
+#'   part.
 #' @export
 #'
 #' @examples
@@ -395,9 +398,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @noRd
 .standardize_ipd_data <- function(data, treatment, outcome, covariates,
                                   family, exposure = NULL, study = NULL) {
+  # Labels are stored as character, whatever the class of the column: a
+  # factor would print its code and a number would be a continuous scale.
   ipd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "IPD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) as.character(data[[study]]) else "IPD_Study",
+    .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
 
@@ -502,8 +507,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' so the dispersion of the comparator arm is the one learned from the
 #' individual patient data.
 #'
-#' @return An object of class `mlumr_agd`. As for [set_ipd()], the internal
-#'   column names cannot be used as column names in `data`.
+#' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
+#'   study labels are stored as character, and the internal column names
+#'   cannot be used as column names in `data`.
 #' @export
 #'
 #' @examples
@@ -979,9 +985,10 @@ set_agd <- function(data, treatment,
                                   outcome_r, outcome_mean, outcome_se,
                                   outcome_E, cov_means, cov_sds,
                                   cov_names, study = NULL) {
+  # Labels as character, as in .standardize_ipd_data().
   agd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "AgD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) as.character(data[[study]]) else "AgD_Study",
+    .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
 
@@ -1083,7 +1090,7 @@ set_agd <- function(data, treatment,
 #'
 #' @return An object of class `mlumr_data`. For the two-treatment shape:
 #'   `ipd`, `agd`, `family`, `covariates`, `n_covariates`, `treatments` (the
-#'   two labels), `index_treatment`, `comparator_treatment` and
+#'   two labels, as character), `index_treatment`, `comparator_treatment` and
 #'   `has_integration`. For the second shape, `treatments` is a table instead,
 #'   there is no `index_treatment` or `comparator_treatment`, and there are
 #'   three tables, all in input order:
@@ -1099,7 +1106,7 @@ set_agd <- function(data, treatment,
 #'       likelihood).}
 #'   }
 #'   `ipd$data` and `agd$data` (and `agd$pseudo_ipd` for survival) are then the
-#'   sources' rows stacked, with labels as character and three more columns:
+#'   sources' rows stacked, with three more columns:
 #'   `.arm` (the arm code; for reconstructed survival data it replaces the
 #'   arm label), `.source` (the source position) and, on rows from
 #'   [set_agd()], `.table` (the table a row belongs to; one table per arm for

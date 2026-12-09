@@ -426,6 +426,31 @@ test_that("a mids object gives what its completed data sets give", {
   expect_identical(marginal_effects(a), marginal_effects(b))
 })
 
+test_that("imputed data store their labels as one data set does", {
+  frame <- function(k) transform(.mi_frame(k), trt = factor("A"), st = 3)
+  ipd <- set_ipd(imputations(frame(1), frame(2)), "trt", "y", c("x1", "x2"),
+                 study = "st")
+  expect_identical(ipd$treatment, "A")
+  agd <- .mi_agd()
+  agd_numeric <- set_agd(data.frame(trt = 2, n = 80, r = 30, x1_mean = 0.1,
+                                    x1_sd = 1, x2_mean = 0.5),
+                         "trt", outcome_n = "n", outcome_r = "r",
+                         cov_means = c("x1_mean", "x2_mean"),
+                         cov_sds = c("x1_sd", NA))
+  for (comparator in list(agd, agd_numeric)) {
+    dat <- combine_data(ipd, comparator)
+    one <- combine_data(set_ipd(frame(1), "trt", "y", c("x1", "x2"),
+                                study = "st"), comparator)
+    expect_identical(dat$index_treatment, one$index_treatment)
+    expect_identical(dat$comparator_treatment, one$comparator_treatment)
+    expect_type(dat$comparator_treatment, "character")
+    for (d in dat$imputations) {
+      expect_identical(d$treatments, one$treatments)
+      expect_identical(d$ipd$data$.study, rep("3", 40))
+    }
+  }
+})
+
 test_that("two imputations fit under Stan and mix", {
   skip_on_cran()
   skip_if_not_installed("rstan")

@@ -189,8 +189,8 @@
                             entry_time = entry_time)
 
   ipd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "IPD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) as.character(data[[study]]) else "IPD_Study",
+    .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
   ipd_data <- cbind(ipd_data, surv_df)
@@ -348,7 +348,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   } else {
     arm_vec
   }
-  trt_vec <- .require_identity(data[[treatment]], treatment, as_char = FALSE)
+  trt_vec <- as.character(data[[treatment]])
 
   pseudo_ipd <- data.frame(
     .study = study_vec, .trt = trt_vec, .arm = arm_vec,
@@ -362,7 +362,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   # several arms the combined data are of the shape that mlumr() does not fit
   # yet, so no arm is ever averaged into another with weights nobody chose.
   .require_single_identity(study_vec, arm_vec, "study")
-  .require_single_identity(as.character(trt_vec), arm_vec, "treatment")
+  .require_single_identity(trt_vec, arm_vec, "treatment")
   .require_distinct_arms(arms, arm_vec, study_vec, trt_vec)
   arm_summary <- .build_arm_summary(data, arms, arm_vec, study_vec, trt_vec,
                                     cov_means, cov_sds, cov_names)
@@ -388,14 +388,14 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #' Refuse a missing grouping identifier
 #'
 #' A missing identifier matches no rows, so the arm summary would be all NA.
-#' @param as_char Return `as.character(x)` rather than `x`.
+#' @return `as.character(x)`.
 #' @noRd
-.require_identity <- function(x, nm, as_char = TRUE) {
+.require_identity <- function(x, nm) {
   if (anyNA(x)) {
     stop("`", nm, "` must not contain missing values: it identifies which ",
          "rows belong together.", call. = FALSE)
   }
-  if (as_char) as.character(x) else x
+  as.character(x)
 }
 
 
@@ -427,7 +427,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #' @noRd
 .require_distinct_arms <- function(arms, arm_vec, study_vec, trt_vec) {
   first <- match(arms, arm_vec)
-  key <- paste(study_vec[first], as.character(trt_vec[first]), sep = "\r")
+  key <- paste(study_vec[first], trt_vec[first], sep = "\r")
   dup <- key %in% key[duplicated(key)]
   if (any(dup)) {
     stop(sprintf(paste0("Arms %s are the same treatment in the same study. ",
