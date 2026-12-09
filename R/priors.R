@@ -336,7 +336,7 @@ is_single_prior <- function(x) {
 #' list is read by position. Once any element is named, every covariate must
 #' appear exactly once by its model name. mlumr 0.2.2 read every list by
 #' position, so a list named in another order is reassigned, with a warning
-#' that shows the change. The warning is shown once per session.
+#' that shows the change.
 #' @param prior_beta,prior_beta_comparator The coefficient priors as passed;
 #'   `NULL` or a single prior are returned unchanged.
 #' @param covariates The covariate names in model order.
@@ -394,13 +394,11 @@ is_single_prior <- function(x) {
     prior_beta_comparator = one(prior_beta_comparator,
                                 "prior_beta_comparator")
   )
-  if (length(moved) && !isTRUE(getOption("mlumr.prior_names_note"))) {
+  if (length(moved)) {
     warning(paste(moved, collapse = " "),
             " Names in a coefficient prior list now identify covariates. ",
             "To read a list by position, as 0.2.2 did, pass it through ",
-            "unname(). This warning is shown once per session; suppress it ",
-            "with options(mlumr.prior_names_note = TRUE).", call. = FALSE)
-    options(mlumr.prior_names_note = TRUE)
+            "unname().", call. = FALSE)
   }
   out
 }

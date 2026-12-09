@@ -102,6 +102,15 @@
     args$prior_beta_comparator <- prior_beta_comparator
   }
 
+  # A fit saved before names identified covariates read its lists by
+  # position, so the replay does too.
+  if (.positional_prior_fit(fit)) {
+    for (nm in intersect(c("prior_beta", "prior_beta_comparator"),
+                         names(args))) {
+      if (!is_single_prior(args[[nm]])) args[[nm]] <- unname(args[[nm]])
+    }
+  }
+
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
@@ -133,6 +142,46 @@
     ))
   }
   args
+}
+
+
+#' Was this fit saved before its coefficient prior lists were resolved?
+#'
+#' Such a fit stored the lists as written and read them by position.
+#' @noRd
+.positional_prior_fit <- function(fit) {
+  !identical(fit$priors$beta_order, "model")
+}
+
+
+#' Warn that replaying an older fit moves an autoscaled prior's location
+#'
+#' A fit saved before autoscaling rescaled only the width divided the
+#' location of an autoscaled coefficient prior by the covariate SD (and
+#' multiplied it by the outcome SD under the normal identity link). A replay
+#' applies the current rule, so a nonzero location differs from the saved
+#' fit's. Called once per sensitivity call.
+#' @noRd
+.warn_replayed_autoscale <- function(fit) {
+  if (!.positional_prior_fit(fit)) return(invisible(FALSE))
+  priors <- c(.prior_elements(fit$priors$beta),
+              .prior_elements(.refit_comparator_prior(fit)))
+  moved <- vapply(priors, function(p) {
+    isTRUE(p$autoscale) && isTRUE(p$mean != 0)
+  }, logical(1))
+  if (!any(moved)) return(invisible(FALSE))
+  warning("This fit was saved by an mlumr version that rescaled the location ",
+          "of an autoscaled coefficient prior along with its width. These ",
+          "refits apply the current rule, which rescales only the width, so ",
+          "a prior with a nonzero mean has a different location than in the ",
+          "saved fit and the refits differ from it there.", call. = FALSE)
+  invisible(TRUE)
+}
+
+#' The single priors of a coefficient prior or list of priors
+#' @noRd
+.prior_elements <- function(prior) {
+  if (is_single_prior(prior)) list(prior) else as.list(prior)
 }
 
 

@@ -2191,5 +2191,9 @@ mlumr <- function(data,
     }
   }
 
+  # The coefficient prior lists are stored in model order, names resolved.
+  # A fit without this mark stored them as written, and they were read by
+  # position.
+  priors$beta_order <- "model"
   priors
 }

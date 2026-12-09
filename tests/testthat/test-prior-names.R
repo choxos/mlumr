@@ -26,7 +26,6 @@
 }
 
 test_that("an unnamed list or a list named in model order is read quietly", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   cov <- c("age", "sex")
   plain <- list(.pn(1, 2), .pn(3, 4))
   expect_no_warning(r <- .resolve_prior_names(plain, NULL, cov))
@@ -41,7 +40,6 @@ test_that("an unnamed list or a list named in model order is read quietly", {
 })
 
 test_that("a permutation is honored with one warning showing the change", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   cov <- c("age", "sex")
   rev <- list(sex = .pn(-0.4, 0.1), age = .pn(0.02, 0.005))
   r <- .pn_run(.resolve_prior_names(rev, rev, cov))
@@ -58,10 +56,10 @@ test_that("a permutation is honored with one warning showing the change", {
   expect_match(w, "0.2.2 read the list by position and gave age normal(-0.4, 0.1), sex normal(0.02, 0.005)",
                fixed = TRUE)
   expect_match(w, "unname()", fixed = TRUE)
-  # Once per session.
-  expect_no_warning(.resolve_prior_names(rev, NULL, cov))
+  # Every call that reorders a list warns.
+  expect_warning(.resolve_prior_names(rev, NULL, cov), "named in an order",
+                 fixed = TRUE)
   # unname() keeps the positional reading.
-  options(mlumr.prior_names_note = NULL)
   expect_no_warning(r <- .resolve_prior_names(unname(rev), NULL, cov))
   expect_identical(r$prior_beta, unname(rev))
 })
@@ -93,7 +91,6 @@ test_that("unknown, missing, duplicated and blank names are refused together", {
 })
 
 test_that("a two-treatment fit applies named priors to their covariates", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -114,6 +111,9 @@ test_that("a two-treatment fit applies named priors to their covariates", {
   expect_identical(out$beta_resolved$mean, c(x1 = 0.02, x2 = -0.4))
   expect_identical(out$beta_comparator_resolved$sd, c(x1 = 0.005, x2 = 0.1))
   expect_identical(names(out$beta_resolved$sd_x), c("x1", "x2"))
+  # Every fit with a reordered list warns.
+  r <- .pn_run(.several_fit(dat, model = "spfa", prior_beta = rev))
+  expect_length(.pn_moved(r$warnings), 1L)
   # unname() is read by position, as 0.2.2 did.
   r <- .pn_run(.several_fit(dat, model = "spfa", prior_beta = unname(rev)))
   expect_length(.pn_moved(r$warnings), 0L)
@@ -124,7 +124,6 @@ test_that("a two-treatment fit applies named priors to their covariates", {
 })
 
 test_that("a survival fit applies named priors to their covariates", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -139,7 +138,6 @@ test_that("a survival fit applies named priors to their covariates", {
 })
 
 test_that("with more than two treatments every slope group takes the named prior", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -158,7 +156,6 @@ test_that("with more than two treatments every slope group takes the named prior
 })
 
 test_that("multiply imputed data resolve the names once, for the call", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   frame <- function(k) {
     i <- seq_len(40)
     data.frame(trt = "A", y = rep(c(0, 1, 1, 0, 1), length.out = 40),
@@ -195,7 +192,6 @@ test_that("multiply imputed data resolve the names once, for the call", {
 })
 
 test_that("refits replay the resolved priors in model order, quietly", {
-  withr::local_options(mlumr.prior_names_note = NULL)
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -205,7 +201,6 @@ test_that("refits replay the resolved priors in model order, quietly", {
                                        prior_beta = rev,
                                        prior_beta_comparator = rev))
   sent <- env$stan_data
-  options(mlumr.prior_names_note = NULL)
   args <- .refit_args(fit, verbose = FALSE)
   expect_identical(names(args$prior_beta), c("x1", "x2"))
   expect_identical(names(args$prior_beta_comparator), c("x1", "x2"))
@@ -225,8 +220,60 @@ test_that("refits replay the resolved priors in model order, quietly", {
   net <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
   fit <- suppressWarnings(.several_fit(net, model = "spfa", prior_beta = rev))
   sent <- env$stan_data
-  options(mlumr.prior_names_note = NULL)
   r <- .pn_run(.refit(.refit_args(fit, verbose = FALSE), list()))
   expect_length(.pn_moved(r$warnings), 0L)
   expect_identical(env$stan_data, sent)
+})
+
+test_that("a fit saved before names were resolved replays its lists by position", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .pn_classic()
+  rev <- list(x2 = .pn(-0.4, 0.1), x1 = .pn(0.02, 0.005))
+  # What such a fit sent to Stan, and the list as it stored it.
+  fit <- suppressWarnings(.several_fit(dat, model = "relaxed",
+                                       prior_beta = unname(rev),
+                                       prior_beta_comparator = unname(rev)))
+  sent <- env$stan_data
+  fit$priors$beta <- fit$priors$beta_comparator <- rev
+  fit$priors$beta_order <- NULL
+  args <- .refit_args(fit, verbose = FALSE)
+  expect_null(names(args$prior_beta))
+  expect_null(names(args$prior_beta_comparator))
+  r <- .pn_run(.refit(args, list()))
+  expect_length(.pn_moved(r$warnings), 0L)
+  expect_identical(env$stan_data, sent)
+  # A single prior keeps its fields.
+  fit$priors$beta <- .pn(0, 1)
+  expect_identical(.refit_args(fit, verbose = FALSE)$prior_beta, .pn(0, 1))
+  # A fit made now is replayed as stored.
+  marked <- suppressWarnings(.several_fit(dat, model = "relaxed",
+                                          prior_beta = rev))
+  expect_identical(marked$priors$beta_order, "model")
+  expect_identical(.refit_args(marked, verbose = FALSE)$prior_beta,
+                   marked$priors$beta)
+})
+
+test_that("replaying an older fit with an autoscaled nonzero mean warns once", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .pn_classic()
+  auto <- list(.pn(0, 1), prior_normal(0.5, 1, autoscale = TRUE))
+  fit <- .several_fit(dat, model = "spfa", prior_beta = auto)
+  sweep <- function(f) {
+    .pn_run(prior_sensitivity(f, prior_beta_scales = c(0.5, 1, 2),
+                              verbose = FALSE))$warnings
+  }
+  location <- function(w) {
+    grep("rescales only the width", w, fixed = TRUE, value = TRUE)
+  }
+  expect_length(location(sweep(fit)), 0L)
+  old <- fit
+  old$priors$beta_order <- NULL
+  expect_length(location(sweep(old)), 1L)
+  # A zero mean has nothing to move.
+  old$priors$beta <- list(.pn(0, 1), prior_normal(0, 1, autoscale = TRUE))
+  expect_length(location(sweep(old)), 0L)
 })
