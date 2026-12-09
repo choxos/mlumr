@@ -63,3 +63,26 @@ skeleton <- function(mod, sd) {
   fit$init_model_methods(verbose = FALSE)
   fit
 }
+
+# The one-minute load average: /proc/loadavg on Linux, sysctl on macOS; NA
+# where neither answers (sysctl prints nothing on Linux).
+load_average <- function() {
+  if (file.exists("/proc/loadavg")) {
+    return(as.numeric(strsplit(readLines("/proc/loadavg"), " ")[[1L]][1L]))
+  }
+  v <- tryCatch(system2("sysctl", c("-n", "vm.loadavg"), stdout = TRUE),
+                error = function(e) "")
+  v <- paste(v, collapse = " ")
+  suppressWarnings(as.numeric(strsplit(trimws(gsub("[{}]", "", v)),
+                                       " +")[[1L]][1L]))
+}
+
+# Wait while the load average is above `limit` (no wait when it is unknown).
+wait_for_load <- function(limit = 6) {
+  repeat {
+    load <- load_average()
+    if (is.na(load) || load <= limit) return(invisible(load))
+    message(sprintf("  load %.2f above %g; waiting", load, limit))
+    Sys.sleep(30)
+  }
+}

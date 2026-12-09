@@ -134,22 +134,6 @@ for (entry in strsplit(manifest[-1L], " ", fixed = TRUE)) {
 
 # ---- compilation -------------------------------------------------------------
 
-load_average <- function() {
-  if (file.exists("/proc/loadavg")) {
-    return(as.numeric(strsplit(readLines("/proc/loadavg"), " ")[[1L]][1L]))
-  }
-  v <- tryCatch(system2("sysctl", c("-n", "vm.loadavg"), stdout = TRUE),
-                error = function(e) "")
-  as.numeric(strsplit(gsub("[{}]", "", trimws(v)), " +")[[1L]][1L])
-}
-wait_for_load <- function(limit = 6) {
-  repeat {
-    load <- load_average()
-    if (is.na(load) || load <= limit) return(invisible(load))
-    message(sprintf("  load %.2f above %g; waiting", load, limit))
-    Sys.sleep(30)
-  }
-}
 models <- new.env()
 model <- function(file, include_dir, dir) {
   key <- paste(file, dir)

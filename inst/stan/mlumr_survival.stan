@@ -37,16 +37,17 @@ functions {
   // predictors `Xq_int[a] * coef` and the shapes of the arm's intercept. With
   // `reuse_arm_eta` each arm's predictors are computed once, otherwise once
   // per row. The model block passes `beta_tilde` itself, or with hierarchical
-  // intercepts `mu` followed by `beta_tilde`.
+  // intercepts `mu` followed by `beta_tilde`. The number of integration
+  // points is passed rather than read from `Xq_int[1]`, so that a layout
+  // without aggregate rows gives an empty vector.
   vector survival_agd_ll(int dist, vector coef, data array[] matrix Xq_int,
-                         data vector agd_time, data vector agd_start_time,
-                         data vector agd_delay_time,
+                         int n_int, data vector agd_time,
+                         data vector agd_start_time, data vector agd_delay_time,
                          data array[] int agd_status, data array[] int agd_arm,
                          data array[] int mu_agd, vector aux_of_mu,
                          vector aux2_of_mu, int reuse_arm_eta) {
     int n_agd = num_elements(agd_time);
     int n_agd_rows = size(Xq_int);
-    int n_int = rows(Xq_int[1]);
     array[n_agd_rows] vector[n_int] eta_agd_arm;
     vector[n_agd] agd_ll;
     if (reuse_arm_eta)
@@ -233,11 +234,11 @@ model {
     vector[n_agd] agd_ll;
     if (hierarchical)
       agd_ll = survival_agd_ll(dist, append_row(mu, beta_tilde), Xq_int,
-                               agd_time, agd_start_time, agd_delay_time,
+                               n_int, agd_time, agd_start_time, agd_delay_time,
                                agd_status, agd_arm, mu_agd, aux_of_mu,
                                aux2_of_mu, reuse_arm_eta);
     else
-      agd_ll = survival_agd_ll(dist, beta_tilde, Xq_int, agd_time,
+      agd_ll = survival_agd_ll(dist, beta_tilde, Xq_int, n_int, agd_time,
                                agd_start_time, agd_delay_time, agd_status,
                                agd_arm, mu_agd, aux_of_mu, aux2_of_mu,
                                reuse_arm_eta);
@@ -357,11 +358,11 @@ generated quantities {
                                     aux2_of_mu[mu_ipd[i]]);
   if (hierarchical)
     log_lik_agd = survival_agd_ll(dist, append_row(mu, beta_tilde), Xq_int,
-                                  agd_time, agd_start_time, agd_delay_time,
+                                  n_int, agd_time, agd_start_time, agd_delay_time,
                                   agd_status, agd_arm, mu_agd, aux_of_mu,
                                   aux2_of_mu, reuse_arm_eta);
   else
-    log_lik_agd = survival_agd_ll(dist, beta_tilde, Xq_int, agd_time,
+    log_lik_agd = survival_agd_ll(dist, beta_tilde, Xq_int, n_int, agd_time,
                                   agd_start_time, agd_delay_time, agd_status,
                                   agd_arm, mu_agd, aux_of_mu, aux2_of_mu,
                                   reuse_arm_eta);

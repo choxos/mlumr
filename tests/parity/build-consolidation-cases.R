@@ -324,8 +324,10 @@ network_data <- function(seed, dist, arms, model = "spfa",
   for (k in seq_along(agd_arms)) {
     X_int[k, , ] <- stats::rnorm(n_int * n_cov, arms$shift[agd_arms[k]])
   }
-  rows <- data.frame(time = pick(agd, "time"), start = pick(agd, "start"),
-                     delay = pick(agd, "delay"), status = pick(agd, "status"),
+  rows <- data.frame(time = pick(agd, "time") %||% numeric(0),
+                     start = pick(agd, "start") %||% numeric(0),
+                     delay = pick(agd, "delay") %||% numeric(0),
+                     status = pick(agd, "status") %||% integer(0),
                      arm = rep(seq_along(agd_arms), arms$n[agd_arms]))
   # Identical rows of an arm become one row with its multiplicity.
   key <- do.call(paste, rows)
@@ -434,6 +436,8 @@ two_arm <- net_arms(c("S1", "S2", "S3", "S3"), c("ipd", "ipd", "agd", "agd"),
                     c(1, 2, 2, 3), c(24, 22, 40, 20))
 # No patients: three aggregate studies.
 no_ipd <- net_arms(c("S1", "S2", "S3"), rep("agd", 3), 1:3, c(30, 34, 26))
+# No aggregate arms: three studies with patients.
+no_agd <- net_arms(c("S1", "S2", "S3"), rep("ipd", 3), 1:3, c(30, 34, 26))
 
 network_specs <- list(
   list(id = "net_weibull_spfa_study", dist = 2L, arms = three),
@@ -459,7 +463,8 @@ network_specs <- list(
        reuse = 0L, aux_by = "trt"),
   list(id = "net_gengamma_hierarchical_relaxed", dist = 9L, arms = replicated,
        intercepts = "hierarchical", model = "relaxed", aux_by = "study",
-       mixed = TRUE)
+       mixed = TRUE),
+  list(id = "net_weibull_no_agd", dist = 2L, arms = no_agd, aux_by = "trt")
 )
 
 specs <- registry$specs

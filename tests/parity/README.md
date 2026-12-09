@@ -120,12 +120,13 @@ new ones are compared with what the package fitted before.
   `mlumr.survival_layout_data`, so the captured data also carry the fields
   `mlumr_survival.stan` reads (the layout, the shape groups and the AgD arm
   weights), and it checks that R's layout fields are those the reference
-  derives from the two-treatment fields. It then builds 12 network cases
+  derives from the two-treatment fields. It then builds 13 network cases
   (group `networks`) directly in the layout's terms, since `mlumr()` cannot
   yet build K-treatment survival data: three, four and six arms, replicated
   treatments, slope classes, relaxed subsets, hierarchical intercepts,
-  shapes per treatment, tied comparator times and mixed entry, over every
-  parametric distribution; their AgD arms are weighted by arm size.
+  shapes per treatment, tied comparator times and mixed entry, a network
+  without patients and one without AgD arms, over every parametric
+  distribution; their AgD arms are weighted by arm size.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every

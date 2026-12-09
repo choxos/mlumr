@@ -83,15 +83,6 @@ cases <- cases[keep]
 if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
 if (!length(cases)) stop("No cases selected.")
 
-wait_for_load <- function(limit = 6) {
-  repeat {
-    v <- system2("sysctl", c("-n", "vm.loadavg"), stdout = TRUE)
-    load <- as.numeric(strsplit(gsub("[{}]", "", trimws(v)), " +")[[1L]][1L])
-    if (is.na(load) || load <= limit) return(invisible(load))
-    message(sprintf("  load %.2f above %g; waiting", load, limit))
-    Sys.sleep(30)
-  }
-}
 models <- new.env()
 model <- function(file, include_dir, dir) {
   key <- paste(file, dir)
