@@ -254,8 +254,17 @@ test_that("the two-parameter binomial is chosen for binary aggregate rows only",
   g$agd$r[2L] <- g$agd$n[2L]
   dat <- .mixed_data("binomial", "binomial", g)
   expect_error(.mixed_capture(dat, agd_likelihood = "binomial2"),
-               "every patient had the event: row 2 \\(treatment B, study AgD_Study\\)")
+               paste("every patient had the event and whose integration",
+                     "points differ: row 2 \\(treatment B, study AgD_Study\\)"))
   expect_s3_class(.mixed_capture(dat), "captured_stan_data")
+  # A row of one probability has size n: equal points, or a single point,
+  # are the plain binomial, which takes r = n.
+  dat$integration_points[2L, , ] <- 0.3
+  cap <- .mixed_capture(dat, agd_likelihood = "binomial2")
+  expect_identical(cap$stan_data$agd_family, 2L)
+  one <- .mixed_data("binomial", "binomial", g, n_int = 1L)
+  cap <- .mixed_capture(one, agd_likelihood = "binomial2")
+  expect_identical(cap$stan_data$agd_family, 2L)
 })
 
 test_that("data of more treatments or studies take the pairs too", {

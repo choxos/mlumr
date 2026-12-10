@@ -1167,7 +1167,7 @@ mlumr <- function(data,
            "aggregate rows, and these aggregate data are family = \"", agd,
            "\".", call. = FALSE)
     }
-    .check_binomial2_rows(data$agd$data)
+    .check_binomial2_rows(data$agd$data, data$integration_points)
   }
   family <- ipd
   if (ipd != agd) {
@@ -1197,23 +1197,34 @@ mlumr <- function(data,
 }
 
 #' Refuse the two-parameter binomial for rows whose every patient had the
-#' event
+#' event, where the event probabilities can differ
 #'
 #' Its size n * mean(p)^2 / mean(p^2) is below n whenever the event
-#' probabilities differ, so such a row has no density there.
+#' probabilities differ, so such a row has no density there. A row whose
+#' integration points are all equal, or which has one point, has one
+#' probability: its size is n, it is the plain binomial and it fits.
+#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
+#'   before integration, when every such row is refused.
 #' @noRd
-.check_binomial2_rows <- function(agd_data) {
+.check_binomial2_rows <- function(agd_data, x_int = NULL) {
   full <- which(agd_data$.r >= agd_data$.n)
+  if (length(full) && length(dim(x_int)) == 3L) {
+    spread <- vapply(full, function(i) {
+      any(apply(x_int[i, , , drop = FALSE], 3L, function(v) any(v != v[1L])))
+    }, logical(1))
+    full <- full[spread]
+  }
   if (!length(full)) return(invisible(TRUE))
   where <- paste0("row ", full, " (treatment ", agd_data$.trt[full],
                   if (!is.null(agd_data$.study)) {
                     paste0(", study ", agd_data$.study[full])
                   }, ")")
   stop("`agd_likelihood = \"binomial2\"` cannot fit an aggregate row whose ",
-       "every patient had the event: ", paste(where, collapse = ", "),
-       ". Its size n * mean(p)^2 / mean(p^2) is below n whenever the event ",
-       "probabilities differ, which leaves no density for r = n. Fit these ",
-       "data with the plain binomial (agd_likelihood = NULL).", call. = FALSE)
+       "every patient had the event and whose integration points differ: ",
+       paste(where, collapse = ", "), ". Its size n * mean(p)^2 / mean(p^2) ",
+       "is below n whenever the event probabilities differ, which leaves no ",
+       "density for r = n. Fit these data with the plain binomial ",
+       "(agd_likelihood = NULL).", call. = FALSE)
 }
 
 #' Build the Stan data list for mlumr()
