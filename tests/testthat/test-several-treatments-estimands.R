@@ -566,6 +566,13 @@ test_that("hierarchical contrasts follow study_effect", {
                                    standardize_by = "residual"))
 })
 
+test_that("print() of a fit of the second shape names the estimands it takes", {
+  printed <- utils::capture.output(print(.estimand_fit("binomial", "study")))
+  expect_true(any(grepl("predict() and marginal_effects() standardize",
+                        printed, fixed = TRUE)))
+  expect_false(any(grepl("later version", printed, fixed = TRUE)))
+})
+
 test_that("results of the second shape print and plot one row per arm or contrast", {
   fit <- .estimand_fit("binomial", "study")
   pred <- predict(fit, population = c("S1", "S2"))
@@ -612,6 +619,14 @@ test_that("a fit to imputed data mixes the estimands of its imputations", {
       prior_het = if (intercepts == "hierarchical") prior_normal(0, 0.5)
     ))
     expect_s3_class(mi, "mlumr_mi_fit")
+    # A missing target is refused as other arguments of an estimand of an
+    # imputed fit are, in the words of imputation 1.
+    for (estimand in list(predict, marginal_effects)) {
+      expect_error(estimand(mi), paste0(
+        "^Imputation 1 of 2: This fit has several study populations and ",
+        "none is the target by default"
+      ))
+    }
     mi$fits <- lapply(seq_along(mi$fits), function(k) {
       .estimand_draws(mi$fits[[k]], n_draws = 15L, seed = 2026 + k)
     })
