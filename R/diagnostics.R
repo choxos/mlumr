@@ -224,6 +224,7 @@ extract_log_lik <- function(object) {
 calculate_dic <- function(object) {
   .refuse_imputed(object, "calculate_dic")
   .require_classic_fit(object, "calculate_dic")
+  .note_binomial2_scores(list(object))
   log_lik <- extract_log_lik(object)
   if (nrow(log_lik) < 2L) {
     stop("DIC requires at least two posterior draws.", call. = FALSE)
@@ -335,6 +336,7 @@ calculate_loo <- function(object,
          call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   loo::loo(log_lik, r_eff = r_eff, ...)
@@ -360,6 +362,36 @@ calculate_loo <- function(object,
   invisible()
 }
 
+
+#' Note that two-parameter binomial rows score the approximation
+#'
+#' Once per session: the pointwise log likelihood of an aggregate row of
+#' `agd_likelihood = "binomial2"` is that of the published approximation,
+#' whose count probabilities can sum to less than one.
+#' @param models A list of fits.
+#' @noRd
+.note_binomial2_scores <- function(models) {
+  if (!any(vapply(models, .scores_binomial2, logical(1)))) {
+    return(invisible())
+  }
+  if (isTRUE(getOption("mlumr.binomial2_scores_noted", FALSE))) {
+    return(invisible())
+  }
+  message("The aggregate rows of agd_likelihood = \"binomial2\" are scored ",
+          "by the two-parameter binomial approximation, whose count ",
+          "probabilities can sum to less than one: their pointwise log ",
+          "likelihoods are scores of the approximation, not comparable with ",
+          "those of a fit whose rows are binomial.")
+  options(mlumr.binomial2_scores_noted = TRUE)
+  invisible()
+}
+
+#' Does a fit score its aggregate rows by the two-parameter binomial?
+#' @noRd
+.scores_binomial2 <- function(object) {
+  identical(object$likelihood[["agd"]], "binomial2") ||
+    isTRUE(object$stan_data$agd_family == 2L)
+}
 
 #' Resolve the pointwise unit from `unit` and its deprecated alias
 #'
@@ -521,6 +553,7 @@ calculate_waic <- function(object,
          "Install with install.packages('loo').", call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   loo::waic(log_lik, ...)
 }
@@ -818,6 +851,12 @@ rstantools::loo_R2
 #' which does not record its data, is refused; saved fits suffice and nothing
 #' is sampled again.
 #'
+#' The aggregate rows of a fit with `agd_likelihood = "binomial2"` are scored
+#' by the two-parameter binomial approximation, whose count probabilities can
+#' sum to less than one. Its scores are not on the footing of a fit whose
+#' rows are `binomial`, so a comparison of the two is refused; fits that all
+#' use the approximation are compared, with a note.
+#'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model
 #' comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and
@@ -867,6 +906,21 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   )
   .assert_same_scoring_data(models, model_names,
                             if (criterion != "dic") unit)
+  # Refused rather than warned: the approximation's scores are not log
+  # probabilities of a normalized distribution, so its difference from a
+  # binomial fit's mixes the fit with the missing probability, and the
+  # ranking it prints has no reading.
+  approx <- vapply(models, .scores_binomial2, logical(1))
+  if (any(approx) && !all(approx)) {
+    stop(sprintf(paste0(
+      "compare_models() cannot compare %s, whose aggregate rows are scored ",
+      "by the two-parameter binomial approximation (agd_likelihood = ",
+      "\"binomial2\"), with %s, whose rows are not: the approximation's ",
+      "count probabilities can sum to less than one, so the scores are not ",
+      "on one footing."
+    ), paste(model_names[approx], collapse = ", "),
+    paste(model_names[!approx], collapse = ", ")), call. = FALSE)
+  }
 
   if (criterion == "dic") {
     dics <- lapply(models, calculate_dic)

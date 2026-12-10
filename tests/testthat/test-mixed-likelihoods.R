@@ -773,3 +773,37 @@ test_that("the fixture's aggregate row agrees with its covariate summary", {
     }
   }
 })
+
+.binomial2_pair_fits <- function(frames) {
+  src <- .mixed_sources(frames, "binomial", "binomial")
+  dat <- add_integration(combine_data(src$ipd, src$agd), n_int = 32L,
+                         x1 = distr(stats::qnorm, mean = x1_mean,
+                                    sd = x1_sd),
+                         verbose = FALSE)
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(new.env()),
+                        .package = "mlumr")
+  fit <- function(...) {
+    suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
+                           seed = 2026, refresh = 0, verbose = FALSE))
+  }
+  list(data = dat, binomial = fit(),
+       binomial2 = fit(agd_likelihood = "binomial2"))
+}
+
+test_that("binomial2 scores are noted once and not ranked against binomial", {
+  fits <- .binomial2_pair_fits(.sim_exponential(n_ipd = 40L, n_agd = 40L))
+  expect_error(compare_models(fits$binomial, fits$binomial2),
+               "scored by the two-parameter binomial approximation",
+               fixed = TRUE)
+  expect_error(compare_models(fits$binomial2, fits$binomial,
+                              criterion = "loo"),
+               "not on one footing", fixed = TRUE)
+  withr::local_options(mlumr.binomial2_scores_noted = NULL)
+  expect_message(try(calculate_dic(fits$binomial2), silent = TRUE),
+                 "scores of the approximation", fixed = TRUE)
+  expect_no_message(try(calculate_dic(fits$binomial2), silent = TRUE),
+                    message = "scores of the approximation")
+  withr::local_options(mlumr.binomial2_scores_noted = NULL)
+  expect_no_message(try(calculate_dic(fits$binomial), silent = TRUE),
+                    message = "scores of the approximation")
+})
