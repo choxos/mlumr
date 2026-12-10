@@ -1315,6 +1315,9 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 #' Refuse data whose two sides differ in family, for a function that does not
 #' fit such pairs yet
 #'
+#' Only the pairs of `.likelihood_pairs`, which mlumr() fits, are refused
+#' here, so the message can point to mlumr().
+#'
 #' Imputed data are judged by their first imputation, whose families every
 #' imputation shares.
 #' @noRd
@@ -1322,7 +1325,9 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   first <- if (inherits(data, "mlumr_mi_data")) data$imputations[[1L]] else data
   ipd <- first$family %||% "binomial"
   agd <- .agd_row_likelihood(first)
-  if (identical(ipd, agd)) return(invisible(TRUE))
+  # Only the pairs mlumr() fits; any other difference is left to the
+  # function's own family checks.
+  if (!.is_likelihood_pair(ipd, agd)) return(invisible(TRUE))
   msg <- paste0(
     "%s() is not available yet for patient-level and aggregate data of ",
     "different families (IPD '%s', AgD '%s'). Fit them with mlumr(), which ",
