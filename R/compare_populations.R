@@ -40,12 +40,14 @@
 #' row in the comparator population: the sample size (`outcome_n`) for
 #' binomial and normal data, and the exposure (`outcome_E`) for counts; a
 #' reconstructed survival arm is a single row, weighted by its number of
-#' pseudo-patients when a study has several arms. The overlap counts
-#' patients, so there the share of a count row is its `outcome_n` over the
-#' study's total instead; it is unknown, and both overlap measures of the
-#' study's pairs are `NA`, when a study with several rows does not give
-#' `outcome_n` for every row. The moments and the energy distance keep the
-#' exposure shares of the model's comparator population. Each of a row's
+#' pseudo-patients when a study has several arms. For counts, the moments,
+#' the distances and the energy distance weight rows by exposure, because
+#' the model standardizes rates over person-time, while the propensity
+#' overlap and its effective sample size weight them by patients
+#' (`outcome_n` over the study's total), because the propensity model
+#' classifies patients. Those patient shares are unknown, and both overlap
+#' measures of the study's pairs are `NA`, when a study with several rows
+#' does not give `outcome_n` for every row. Each of a row's
 #' `n_int` points has mass `w_r / sum(w) / n_int`. The masses of every study sum to
 #' 1, and the moments of an aggregate study are those of the mixture of its
 #' rows: mean `sum_r a_r mu_r` and covariance
