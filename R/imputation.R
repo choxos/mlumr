@@ -215,6 +215,10 @@ print.mlumr_imputations <- function(x, ...) {
       }
     }
   }
+  # The treatment and study columns are the same in every imputation, so
+  # their refusals are raised once, as set_ipd() raises them for one data set.
+  .require_identity(first[[treatment]], "treatment", treatment)
+  if (!is.null(study)) .require_identity(first[[study]], "study", study)
   ipds <- .mi_lapply(imps, one)
   structure(list(imputations = ipds, m = m, n = ipds[[1L]]$n,
                  treatment = ipds[[1L]]$treatment, covariates = covariates,

@@ -10,6 +10,7 @@
 #'   One imputation gives exactly the result for that data frame.
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
+#'   Missing or empty labels are refused.
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
 #'   must be binary (0/1). For `family = "normal"`, any numeric. For
 #'   `family = "poisson"` and `family = "negbinomial"`, non-negative integer
@@ -22,7 +23,8 @@
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional; required when
-#'   `data` holds more than one treatment)
+#'   `data` holds more than one treatment). Missing or empty labels are
+#'   refused.
 #' @param Surv For `family = "survival"`, an optional [survival::Surv()] object
 #'   describing the outcome (use for left/interval censoring or delayed entry).
 #' @param time,status,entry_time For `family = "survival"`, character column
@@ -31,7 +33,10 @@
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
 #'   study, outcome and covariate columns under internal names, which cannot
-#'   be used as column names in `data`.
+#'   be used as column names in `data`. Treatment and study labels are stored
+#'   as character, whatever the class of their columns: a factor or numeric
+#'   label enters as the text it prints as, and its level order plays no
+#'   part.
 #' @export
 #'
 #' @examples
@@ -97,6 +102,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
                                          exposure, study)
 
   .check_required_columns(data, required_cols)
+  # Before the complete-case filter, which would drop such rows unnamed.
+  .require_identity(data[[treatment]], "treatment", treatment)
+  if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
     c(covariates, treatment, outcome, exposure, study),
@@ -225,14 +233,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param has_study Whether the rows carry a study (or arm) identifier.
 #' @noRd
 .validate_treatment_labels <- function(data, treatment, label, has_study) {
-  raw <- data[[treatment]]
-  # Reject missing labels: an all-NA column collapses to a single unique value
-  # and would otherwise pass as "one treatment", fitting an unlabeled arm.
-  if (anyNA(raw)) {
-    stop(sprintf("%s treatment column '%s' contains missing (NA) values.",
-                 label, treatment), call. = FALSE)
-  }
-  trt_vals <- unique(as.character(raw))
+  # Missing labels were refused by .require_identity().
+  trt_vals <- unique(as.character(data[[treatment]]))
   if (length(trt_vals) < 1L) {
     stop(sprintf("%s treatment column '%s' has no values.", label, treatment),
          call. = FALSE)
@@ -395,9 +397,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @noRd
 .standardize_ipd_data <- function(data, treatment, outcome, covariates,
                                   family, exposure = NULL, study = NULL) {
+  # Labels are stored as character, whatever the class of the column: a
+  # factor would print its code and a number would be a continuous scale.
   ipd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "IPD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) as.character(data[[study]]) else "IPD_Study",
+    .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
 
@@ -440,6 +444,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param data Data frame containing AgD summary statistics
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
+#'   Missing or empty labels are refused.
 #' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
 #'   `"negbinomial"`. Time-to-event comparator data go to [set_agd_surv()] instead, which takes
 #'   reconstructed pseudo-IPD rather than a scalar outcome summary.
@@ -448,7 +453,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 #'   comparator-population estimand is the size-weighted mixture of those rows
 #'   and they cannot be combined without knowing how large each is; optional for
-#'   a single row, where the weighting is irrelevant.
+#'   a single row, where the weighting is irrelevant. Optional for poisson,
+#'   whose likelihood uses the exposure: when given, it is the study size of
+#'   [summary.mlumr_data()] and of the pooled covariance in
+#'   [compare_populations()], and `print()` shows it.
 #' @param outcome_r Column name for number of events (required for binomial,
 #'   poisson and negbinomial)
 #' @param outcome_mean Column name for mean outcome (required for normal)
@@ -462,7 +470,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param cov_types Character vector specifying `"continuous"` or `"binary"` for
 #'   each covariate. If `NULL`, inferred from presence of SD.
 #' @param study Column name for study identifier (optional; required when
-#'   `data` holds more than one treatment)
+#'   `data` holds more than one treatment). Missing or empty labels are
+#'   refused.
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
@@ -502,8 +511,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' so the dispersion of the comparator arm is the one learned from the
 #' individual patient data.
 #'
-#' @return An object of class `mlumr_agd`. As for [set_ipd()], the internal
-#'   column names cannot be used as column names in `data`.
+#' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
+#'   study labels are stored as character, and the internal column names
+#'   cannot be used as column names in `data`.
 #' @export
 #'
 #' @examples
@@ -576,6 +586,8 @@ set_agd <- function(data, treatment,
   )
 
   .check_required_columns(data, required_cols)
+  .require_identity(data[[treatment]], "treatment", treatment)
+  if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,
@@ -731,7 +743,7 @@ set_agd <- function(data, treatment,
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
-    if (family == "negbinomial") .validate_agd_sample_size(data[[outcome_n]])
+    if (!is.null(outcome_n)) .validate_agd_sample_size(data[[outcome_n]])
   }
   invisible(TRUE)
 }
@@ -979,9 +991,10 @@ set_agd <- function(data, treatment,
                                   outcome_r, outcome_mean, outcome_se,
                                   outcome_E, cov_means, cov_sds,
                                   cov_names, study = NULL) {
+  # Labels as character, as in .standardize_ipd_data().
   agd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "AgD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) as.character(data[[study]]) else "AgD_Study",
+    .trt = as.character(data[[treatment]]),
     stringsAsFactors = FALSE
   )
 
@@ -995,7 +1008,9 @@ set_agd <- function(data, treatment,
   } else {
     agd_data$.r <- data[[outcome_r]]
     agd_data$.E <- data[[outcome_E]]
-    if (family == "negbinomial") agd_data$.n <- data[[outcome_n]]
+    # Required for the negative binomial; for the Poisson it is kept when
+    # given, as the patient count of the data tables.
+    if (!is.null(outcome_n)) agd_data$.n <- data[[outcome_n]]
   }
 
   for (i in seq_along(cov_means)) {
@@ -1031,7 +1046,8 @@ set_agd <- function(data, treatment,
     binomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]]),
     normal = list(y = data[[outcome_mean]], se = data[[outcome_se]],
                   n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL),
-    poisson = list(n_events = data[[outcome_r]],
+    poisson = list(n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL,
+                   n_events = data[[outcome_r]],
                    total_exposure = data[[outcome_E]]),
     negbinomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]],
                        total_exposure = data[[outcome_E]])
@@ -1083,7 +1099,7 @@ set_agd <- function(data, treatment,
 #'
 #' @return An object of class `mlumr_data`. For the two-treatment shape:
 #'   `ipd`, `agd`, `family`, `covariates`, `n_covariates`, `treatments` (the
-#'   two labels), `index_treatment`, `comparator_treatment` and
+#'   two labels, as character), `index_treatment`, `comparator_treatment` and
 #'   `has_integration`. For the second shape, `treatments` is a table instead,
 #'   there is no `index_treatment` or `comparator_treatment`, and there are
 #'   three tables, all in input order:
@@ -1099,7 +1115,7 @@ set_agd <- function(data, treatment,
 #'       likelihood).}
 #'   }
 #'   `ipd$data` and `agd$data` (and `agd$pseudo_ipd` for survival) are then the
-#'   sources' rows stacked, with labels as character and three more columns:
+#'   sources' rows stacked, with three more columns:
 #'   `.arm` (the arm code; for reconstructed survival data it replaces the
 #'   arm label), `.source` (the source position) and, on rows from
 #'   [set_agd()], `.table` (the table a row belongs to; one table per arm for
@@ -1194,11 +1210,11 @@ print.mlumr_data <- function(x, ...) {
 
   cat("Comparator treatment (AgD):", x$comparator_treatment, "\n")
   if (family == "binomial") {
-    cat("  N =", x$agd$n, "\n")
+    cat("  N =", x$agd[["n"]], "\n")
     cat("  Events =", x$agd$n_events,
-        sprintf("(%.1f%%)", 100 * x$agd$n_events / x$agd$n), "\n\n")
+        sprintf("(%.1f%%)", 100 * x$agd$n_events / x$agd[["n"]]), "\n\n")
   } else if (family == "normal") {
-    if (!is.null(x$agd$n)) cat("  N =", x$agd$n, "\n")
+    if (!is.null(x$agd[["n"]])) cat("  N =", x$agd[["n"]], "\n")
     cat(sprintf("  Mean outcome = %s, SE = %s\n\n",
                 paste(round(x$agd$y, 3), collapse = ", "),
                 paste(round(x$agd$se, 3), collapse = ", ")))
@@ -1208,7 +1224,8 @@ print.mlumr_data <- function(x, ...) {
                 x$agd$n_events, 100 * x$agd$n_events / x$agd$n_pseudo,
                 x$agd$n_pseudo - x$agd$n_events))
   } else {
-    if (!is.null(x$agd$n)) cat("  N =", sum(x$agd$n), "\n")
+    # `[[` matches exactly: `$n` would read `n_events` when no `n` is stored.
+    if (!is.null(x$agd[["n"]])) cat("  N =", sum(x$agd[["n"]]), "\n")
     cat(sprintf("  Total events = %d, Total exposure = %.1f\n\n",
                 sum(x$agd$n_events), sum(x$agd$total_exposure)))
   }

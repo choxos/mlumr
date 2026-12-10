@@ -189,8 +189,13 @@
                             entry_time = entry_time)
 
   ipd_data <- data.frame(
-    .study = if (!is.null(study)) data[[study]] else "IPD_Study",
-    .trt = data[[treatment]],
+    .study = if (!is.null(study)) {
+      .require_identity(data[[study]], "study", study)
+    } else {
+      "IPD_Study"
+    },
+    # Before the complete-case filter below, which would drop such rows.
+    .trt = .require_identity(data[[treatment]], "treatment", treatment),
     stringsAsFactors = FALSE
   )
   ipd_data <- cbind(ipd_data, surv_df)
@@ -249,7 +254,7 @@
 #'   pseudo-individual).
 #' @param treatment Column name for the treatment. Several treatments are
 #'   several arms, each identified by `arm` (or by `study` when `arm` is not
-#'   given).
+#'   given). Missing or empty labels are refused.
 #' @param Surv Optional [survival::Surv()] object describing the outcome. Use
 #'   this for left/interval censoring or delayed entry.
 #' @param time,status,entry_time Character column names as an alternative to
@@ -261,7 +266,8 @@
 #'   covariates). `NULL` treats all covariates as binary.
 #' @param cov_types Character vector of `"continuous"`/`"binary"` per covariate.
 #'   If `NULL`, inferred from the presence of an SD column.
-#' @param study Optional study identifier column.
+#' @param study Optional study identifier column. Missing or empty labels
+#'   are refused, here and in `arm`.
 #' @param arm Optional arm identifier column. An arm is one reconstructed
 #'   curve from one study on one treatment, so each arm label must have one
 #'   study and one treatment, and no two arm labels may share both. Without
@@ -317,6 +323,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   required_cols <- c(treatment, cov_means, cov_sds[!is.na(cov_sds)],
                      surv_cols, study, arm)
   .check_required_columns(data, required_cols)
+  trt_vec <- .require_identity(data[[treatment]], "treatment", treatment)
   # Several treatments are several arms; the arm check below names the fix.
   .validate_treatment_labels(data, treatment, "AgD survival", TRUE)
   .validate_reserved_internal_names(
@@ -337,18 +344,17 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
                            surv_df$.delay_time, surv_df$.status, "AgD")
 
   arm_vec <- if (!is.null(arm)) {
-    .require_identity(data[[arm]], arm)
+    .require_identity(data[[arm]], "arm", arm)
   } else if (!is.null(study)) {
-    .require_identity(data[[study]], study)
+    .require_identity(data[[study]], "study", study)
   } else {
     rep("AgD_Arm", nrow(data))
   }
   study_vec <- if (!is.null(study)) {
-    .require_identity(data[[study]], study)
+    .require_identity(data[[study]], "study", study)
   } else {
     arm_vec
   }
-  trt_vec <- .require_identity(data[[treatment]], treatment, as_char = FALSE)
 
   pseudo_ipd <- data.frame(
     .study = study_vec, .trt = trt_vec, .arm = arm_vec,
@@ -362,7 +368,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   # several arms the combined data are of the shape that mlumr() does not fit
   # yet, so no arm is ever averaged into another with weights nobody chose.
   .require_single_identity(study_vec, arm_vec, "study")
-  .require_single_identity(as.character(trt_vec), arm_vec, "treatment")
+  .require_single_identity(trt_vec, arm_vec, "treatment")
   .require_distinct_arms(arms, arm_vec, study_vec, trt_vec)
   arm_summary <- .build_arm_summary(data, arms, arm_vec, study_vec, trt_vec,
                                     cov_means, cov_sds, cov_names)
@@ -385,17 +391,29 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 }
 
 
-#' Refuse a missing grouping identifier
+#' Refuse a missing or empty grouping identifier
 #'
-#' A missing identifier matches no rows, so the arm summary would be all NA.
-#' @param as_char Return `as.character(x)` rather than `x`.
+#' A missing identifier matches no rows, so the arm summary would be all NA,
+#' and an aggregate row without a study gets no integration specification.
+#' @param x The identifier column.
+#' @param arg Name of the argument that named the column, for the message.
+#' @param col Name of the column.
+#' @return `as.character(x)`.
 #' @noRd
-.require_identity <- function(x, nm, as_char = TRUE) {
-  if (anyNA(x)) {
-    stop("`", nm, "` must not contain missing values: it identifies which ",
-         "rows belong together.", call. = FALSE)
+.require_identity <- function(x, arg, col) {
+  x <- as.character(x)
+  bad <- which(is.na(x) | !nzchar(trimws(x)))
+  if (length(bad)) {
+    shown <- paste(utils::head(bad, 10L), collapse = ", ")
+    if (length(bad) > 10L) {
+      shown <- sprintf("%s and %d more", shown, length(bad) - 10L)
+    }
+    stop(sprintf(paste0("`%s` must not contain missing values or empty ",
+                        "labels: column '%s' has no label in row(s) %s. It ",
+                        "identifies which rows belong together."),
+                 arg, col, shown), call. = FALSE)
   }
-  if (as_char) as.character(x) else x
+  x
 }
 
 
@@ -427,7 +445,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #' @noRd
 .require_distinct_arms <- function(arms, arm_vec, study_vec, trt_vec) {
   first <- match(arms, arm_vec)
-  key <- paste(study_vec[first], as.character(trt_vec[first]), sep = "\r")
+  key <- paste(study_vec[first], trt_vec[first], sep = "\r")
   dup <- key %in% key[duplicated(key)]
   if (any(dup)) {
     stop(sprintf(paste0("Arms %s are the same treatment in the same study. ",

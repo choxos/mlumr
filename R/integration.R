@@ -1212,6 +1212,17 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   covs <- data$covariates
   n_cov <- length(covs)
   agd <- data$agd$data
+  # A row outside every specification would keep its old points and be
+  # refitted under a scenario it was never given.
+  covered <- unlist(lapply(specs$studies, `[[`, "rows"), use.names = FALSE)
+  if (!identical(sort(as.integer(covered)), seq_len(nrow(agd)))) {
+    uncovered <- setdiff(seq_len(nrow(agd)), covered)
+    stop(sprintf(paste0("The stored integration specification does not ",
+                        "cover each aggregate row exactly once (rows not ",
+                        "covered: %s). Rerun add_integration() and mlumr()."),
+                 if (length(uncovered)) paste(uncovered, collapse = ", ") else
+                   "none; some are covered twice"), call. = FALSE)
+  }
   network <- .is_network_data(data)
   given <- .in_scenario(.check_cor_by_study(cor, names(specs$studies)), label)
   points <- data$integration_points

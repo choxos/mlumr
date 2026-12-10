@@ -317,6 +317,29 @@ test_that("integration_sensitivity() refuses what it cannot rebuild or read", {
   expect_identical(length(sent$calls), calls)
 })
 
+test_that("the rebuild covers every aggregate row exactly once", {
+  # A row outside every specification kept its old points, and each scenario
+  # was refitted with that row still at the original correlation.
+  d <- .net_distr()
+  net <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
+  gap <- net
+  gap$integration_specs$studies$S3$rows <- c(1L, 3L)
+  expect_error(mlumr:::.regenerate_integration(gap, diag(2)),
+               "rows not covered: 2", fixed = TRUE)
+  twice <- net
+  twice$integration_specs$studies$S4$rows <- c(3L, 4L)
+  expect_error(mlumr:::.regenerate_integration(twice),
+               "covered twice", fixed = TRUE)
+
+  sent <- .sens_mock()
+  fit <- .sens_fit(.sens_classic())
+  calls <- length(sent$calls)
+  fit$data$integration_specs$studies[[1L]]$rows <- integer(0)
+  expect_error(integration_sensitivity(fit, verbose = FALSE),
+               "rows not covered: 1", fixed = TRUE)
+  expect_identical(length(sent$calls), calls)
+})
+
 test_that("a refit with the original correlation reproduces the fit", {
   skip_on_cran()
   dat <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman")

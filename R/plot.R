@@ -332,7 +332,7 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   cohort <- function(df, treatment, label) {
     entry <- if (!is.null(df$.delay_time)) df$.delay_time else rep(0, nrow(df))
     data.frame(entry = entry, time = df$.time, status = df$.status,
-               treatment = treatment, population = label)
+               treatment = as.character(treatment), population = label)
   }
   frames <- list(
     Index = cohort(data$ipd$data, data$index_treatment, "Index"),
@@ -439,6 +439,9 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   has_time <- "time" %in% names(df)
   has_trt <- "treatment" %in% names(df)
   has_pop <- "population" %in% names(df)
+  # One discrete group per label: a numeric label would map to a continuous
+  # scale and join the arms into one line.
+  if (has_trt) df$treatment <- as.character(df$treatment)
   if (!is.null(ci)) {
     df$.lo <- df[[ci$lo]]
     df$.hi <- df[[ci$hi]]

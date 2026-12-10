@@ -23,7 +23,8 @@ set_agd(
 \item{data}{Data frame containing AgD summary statistics}
 
 \item{treatment}{Column name for treatment variable. With more than one
-treatment, \code{study} is required: an arm is one treatment in one study.}
+treatment, \code{study} is required: an arm is one treatment in one study.
+Missing or empty labels are refused.}
 
 \item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
 \code{"negbinomial"}. Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes
@@ -34,7 +35,10 @@ for negbinomial, where the variation of a row's total count depends on
 how many patients it sums over. For normal, required when there is more than one aggregate row, because the
 comparator-population estimand is the size-weighted mixture of those rows
 and they cannot be combined without knowing how large each is; optional for
-a single row, where the weighting is irrelevant.}
+a single row, where the weighting is irrelevant. Optional for poisson,
+whose likelihood uses the exposure: when given, it is the study size of
+\code{\link[=summary.mlumr_data]{summary.mlumr_data()}} and of the pooled covariance in
+\code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it.}
 
 \item{outcome_r}{Column name for number of events (required for binomial,
 poisson and negbinomial)}
@@ -56,11 +60,13 @@ negbinomial)}
 each covariate. If \code{NULL}, inferred from presence of SD.}
 
 \item{study}{Column name for study identifier (optional; required when
-\code{data} holds more than one treatment)}
+\code{data} holds more than one treatment). Missing or empty labels are
+refused.}
 }
 \value{
-An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, the internal
-column names cannot be used as column names in \code{data}.
+An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
+study labels are stored as character, and the internal column names
+cannot be used as column names in \code{data}.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect

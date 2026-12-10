@@ -25,7 +25,8 @@ set_ipd(
 One imputation gives exactly the result for that data frame.}
 
 \item{treatment}{Column name for treatment variable. With more than one
-treatment, \code{study} is required: an arm is one treatment in one study.}
+treatment, \code{study} is required: an arm is one treatment in one study.
+Missing or empty labels are refused.}
 
 \item{outcome}{Column name for outcome variable. For \code{family = "binomial"},
 must be binary (0/1). For \code{family = "normal"}, any numeric. For
@@ -43,7 +44,8 @@ the details of \code{\link[=set_agd]{set_agd()}}), or \code{"survival"} (time-to
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
 
 \item{study}{Column name for study identifier (optional; required when
-\code{data} holds more than one treatment)}
+\code{data} holds more than one treatment). Missing or empty labels are
+refused.}
 
 \item{Surv}{For \code{family = "survival"}, an optional \code{\link[survival:Surv]{survival::Surv()}} object
 describing the outcome (use for left/interval censoring or delayed entry).}
@@ -55,7 +57,10 @@ plus optional delayed entry).}
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,
 study, outcome and covariate columns under internal names, which cannot
-be used as column names in \code{data}.
+be used as column names in \code{data}. Treatment and study labels are stored
+as character, whatever the class of their columns: a factor or numeric
+label enters as the text it prints as, and its level order plays no
+part.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.

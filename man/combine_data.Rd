@@ -19,7 +19,7 @@ list of such objects, or \code{NULL} when every arm is patient-level.}
 \value{
 An object of class \code{mlumr_data}. For the two-treatment shape:
 \code{ipd}, \code{agd}, \code{family}, \code{covariates}, \code{n_covariates}, \code{treatments} (the
-two labels), \code{index_treatment}, \code{comparator_treatment} and
+two labels, as character), \code{index_treatment}, \code{comparator_treatment} and
 \code{has_integration}. For the second shape, \code{treatments} is a table instead,
 there is no \code{index_treatment} or \code{comparator_treatment}, and there are
 three tables, all in input order:
@@ -35,7 +35,7 @@ aggregate rows without a sample size), \code{n_rows} (rows of the
 likelihood).}
 }
 \code{ipd$data} and \code{agd$data} (and \code{agd$pseudo_ipd} for survival) are then the
-sources' rows stacked, with labels as character and three more columns:
+sources' rows stacked, with three more columns:
 \code{.arm} (the arm code; for reconstructed survival data it replaces the
 arm label), \code{.source} (the source position) and, on rows from
 \code{\link[=set_agd]{set_agd()}}, \code{.table} (the table a row belongs to; one table per arm for

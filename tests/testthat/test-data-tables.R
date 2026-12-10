@@ -191,15 +191,15 @@ test_that("aggregate data alone are allowed", {
   expect_identical(dat$covariates, "x")
 })
 
-test_that("a treatment that appears in no arm is refused", {
+test_that("a factor level that no row has is not a treatment", {
+  # Labels are stored as character, so only the rows name treatments.
   df <- .tables_agd_frame("B", "S2")
   df$trt <- factor(df$trt, levels = c("B", "Unused"))
   agd <- set_agd(df, "trt", outcome_n = "n", outcome_r = "r",
                  cov_means = "x_mean", cov_sds = "x_sd", study = "study")
-  expect_error(
-    combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("C", "S3")), agd),
-    "Unused.*no arm"
-  )
+  dat <- combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("C", "S3")),
+                      agd)
+  expect_identical(dat$treatments$treatment, c("A", "C", "B"))
 })
 
 test_that("a study label used by two sources is refused", {

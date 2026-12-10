@@ -110,11 +110,12 @@ test_that(".validate_survival_times catches invalid inputs", {
 })
 
 test_that("survival IPD drops rows with missing values (with a warning)", {
-  # Missingness across treatment, time, status, and a covariate; three complete
-  # rows (with varying age) survive, so only the missing-row warning is raised.
+  # Missingness across time, status, and a covariate; three complete rows
+  # (with varying age) survive, so only the missing-row warning is raised. A
+  # missing treatment is refused instead (test-data-labels.R).
   df <- data.frame(
-    trt = c("A", "A", "A", "A", NA, "A", "A"),
-    time = c(2, 5, 7, NA, 8, 9, 3),
+    trt = "A",
+    time = c(2, 5, 7, NA, NA, 9, 3),
     status = c(1, 0, 1, 1, 1, 0, NA),
     age = c(60, 55, 62, 64, 50, NA, 70)
   )
