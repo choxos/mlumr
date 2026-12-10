@@ -1321,7 +1321,8 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
 
 # A binary marker missing for one of 100 patients with 8 events, completed as
 # 0 or 1. A comparator prevalence of 2% puts the standardized risk near 0, so
-# its interval is bounded at 0 in the imputations that complete it as 1.
+# a Wald interval would reach below 0 in the imputations that complete it
+# as 1.
 .mi_rare_frame <- function(marker) {
   i <- seq_len(100)
   x <- as.numeric(i %% 5 == 0)
@@ -1350,58 +1351,93 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
              upper = vapply(upper, limit, numeric(1), USE.NAMES = FALSE))
 }
 
-test_that("a pooled standardized risk keeps its interval within 0 and 1", {
+# The interval ?stc describes for a standardized risk `p` with standard error
+# `se` and reference quantile `k`: on the logit, or from the Wald interval
+# bounded to [0, 1] at a risk of exactly 0 or 1.
+.mi_risk_limits <- function(p, se, k) {
+  if (!is.finite(se)) return(c(NA_real_, NA_real_))
+  if (p > 0 && p < 1) {
+    return(stats::plogis(stats::qlogis(p) +
+                           c(-1, 1) * k * se / (p * (1 - p))))
+  }
+  if (se == 0) return(c(NA_real_, NA_real_))
+  c(max(0, p - k * se), min(1, p + k * se))
+}
+
+# The same interval for risks pooled by Rubin's rules.
+.mi_rubin_risk <- function(p, se) {
+  m <- length(p)
+  w <- mean(se^2)
+  b <- stats::var(p)
+  df <- if (b == 0) Inf else (m - 1) * (1 + w / ((1 + 1 / m) * b))^2
+  .mi_risk_limits(mean(p), sqrt(w + (1 + 1 / m) * b), stats::qt(0.975, df))
+}
+
+test_that("a standardized risk's interval is formed on its logit", {
+  z <- stats::qnorm(0.975)
+  limits <- function(r) c(r$p_hat_index_lower, r$p_hat_index_upper)
+  one <- stc(.mi_data(.mi_frame(1)))
+  expect_equal(limits(one),
+               .mi_risk_limits(one$p_hat_index, one$p_hat_index_se, z),
+               tolerance = 1e-12)
+  rare <- stc(.mi_rare_data(.mi_rare_frame(1)))
+  expect_equal(limits(rare),
+               .mi_risk_limits(rare$p_hat_index, rare$p_hat_index_se, z),
+               tolerance = 1e-12)
+  expect_true(all(limits(rare) > 0 & limits(rare) < 1))
+  expect_identical(rare$rd, rare$p_hat_index - rare$p_comparator)
+
+  # Imputations that complete the marker as 0 or 1: the risk and its
+  # standard error are pooled on the risk scale.
   marker <- c(0, 1, 0, 1, 1)
   each <- lapply(marker, function(v) stc(.mi_rare_data(.mi_rare_frame(v))))
   pooled <- stc(.mi_rare_data(imputations(lapply(marker, .mi_rare_frame))))
   p <- vapply(each, `[[`, numeric(1), "p_hat_index")
-  w <- mean(vapply(each, `[[`, numeric(1), "p_hat_index_se")^2)
-  b <- stats::var(p)
-  df <- 4 * (1 + w / ((1 + 1 / 5) * b))^2
-  half <- stats::qt(0.975, df) * sqrt(w + (1 + 1 / 5) * b)
-  # Rubin's interval reaches below 0 and is bounded there, as each complete
-  # data interval is.
-  row <- pooled$mi$pooled$quantity == "p_hat_index"
-  expect_identical(c(pooled$p_hat_index_lower, pooled$mi$pooled$lower[row]),
-                   c(0, 0))
-  expect_equal(pooled$p_hat_index_upper, mean(p) + half, tolerance = 1e-12)
+  se <- vapply(each, `[[`, numeric(1), "p_hat_index_se")
+  expect_equal(pooled$p_hat_index, mean(p), tolerance = 1e-12)
+  expect_equal(limits(pooled), .mi_rubin_risk(p, se), tolerance = 1e-12)
+  expect_true(all(limits(pooled) > 0 & limits(pooled) < 1))
+  expect_equal(pooled$rd, pooled$p_hat_index - pooled$p_comparator,
+               tolerance = 1e-12)
   expect_identical(pooled$mi$pooled[c("lower", "upper")],
                    .mi_reported_limits(pooled))
+
+  # Identical imputations give the complete-data interval.
+  same <- stc(.mi_rare_data(imputations(rep(list(.mi_rare_frame(1)), 3))))
+  expect_equal(limits(same), limits(rare), tolerance = 1e-12)
 })
 
-test_that("a pooled risk at 0 or 1 or without spread is bounded the same way", {
+test_that("a pooled risk at 0 or 1 or without spread keeps the same interval", {
   z <- stats::qnorm(0.975)
   risk <- function(p, se) {
-    lim <- mlumr:::.bounded_wald_interval(p, se, z, lower = 0, upper = 1)
+    lim <- .mi_risk_limits(p, se, z)
     list(estimate = 0, se = 1, ci_lower = -z, ci_upper = z,
          p_hat_index = p, p_hat_index_se = se,
-         p_hat_index_lower = lim$lower, p_hat_index_upper = lim$upper)
+         p_hat_index_lower = lim[1L], p_hat_index_upper = lim[2L])
   }
-  limits <- function(results) {
-    out <- mlumr:::.rubin_pool(results, 0.95)
-    c(out$p_hat_index_lower, out$p_hat_index_upper)
-  }
-  rubin <- function(p, se) {
-    w <- mean(se^2)
-    b <- stats::var(p)
-    # Two imputations: (1 + 1/m) is 1.5.
-    df <- (1 + w / (1.5 * b))^2
-    mean(p) + c(-1, 1) * stats::qt(0.975, df) * sqrt(w + 1.5 * b)
-  }
-  # Neither imputation's interval reaches 0, but Rubin's does.
-  expect_equal(limits(list(risk(0.03, 0.015), risk(0.09, 0.02))),
-               c(0, rubin(c(0.03, 0.09), c(0.015, 0.02))[2]),
-               tolerance = 1e-12)
-  # A risk of 0, and of 1, in one imputation.
-  expect_equal(limits(list(risk(0, 0), risk(0.03, 0.02))),
-               c(0, rubin(c(0, 0.03), c(0, 0.02))[2]), tolerance = 1e-12)
-  expect_equal(limits(list(risk(1, 0), risk(0.97, 0.02))),
-               c(rubin(c(1, 0.97), c(0, 0.02))[1], 1), tolerance = 1e-12)
+  pool <- function(...) mlumr:::.rubin_pool(list(...), 0.95)
+  limits <- function(out) c(out$p_hat_index_lower, out$p_hat_index_upper)
   # The same risk with different standard errors: no spread between the
-  # imputations, so the interval is the normal one.
-  expect_equal(limits(list(risk(0.02, 0.015), risk(0.02, 0.02))),
-               c(0, 0.02 + z * sqrt((0.015^2 + 0.02^2) / 2)),
+  # imputations, so the normal quantile.
+  expect_equal(limits(pool(risk(0.02, 0.015), risk(0.02, 0.02))),
+               .mi_risk_limits(0.02, sqrt((0.015^2 + 0.02^2) / 2), z),
                tolerance = 1e-12)
+  # A risk of 0 in one imputation stays in the pool on the risk scale.
+  expect_equal(limits(pool(risk(0, 0), risk(0.03, 0.02))),
+               .mi_rubin_risk(c(0, 0.03), c(0, 0.02)), tolerance = 1e-12)
+  # A pooled risk of exactly 0 has no logit: the Wald interval from 0.
+  expect_equal(limits(pool(risk(0, 0.01), risk(0, 0.02))),
+               c(0, z * sqrt((0.01^2 + 0.02^2) / 2)), tolerance = 1e-12)
+  # With no variance at all, an interior risk is its own interval and a
+  # risk of 0 has none, which is still a pooled result.
+  expect_identical(limits(pool(risk(0.3, 0), risk(0.3, 0))), c(0.3, 0.3))
+  out <- pool(risk(0, 0), risk(0, 0))
+  expect_identical(limits(out), c(NA_real_, NA_real_))
+  expect_false(any(grepl("^p_hat_index", out$mi$unpooled)))
+  # A standard error missing in one imputation leaves the point estimate.
+  out <- pool(risk(0.03, NA_real_), risk(0.05, 0.02))
+  expect_equal(out$p_hat_index, 0.04, tolerance = 1e-12)
+  expect_identical(limits(out), c(NA_real_, NA_real_))
 })
 
 test_that("the pooling table reports the limits the result reports", {

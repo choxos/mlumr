@@ -222,29 +222,29 @@ eval_distr <- function(d, p, data = list()) {
 }
 
 
-#' Bound a Wald interval to a valid numerical range
+#' Interval for a standardized risk
+#'
+#' Formed on the logit of the risk `p`, whose delta-method standard error is
+#' `se / (p (1 - p))`, so the limits stay inside (0, 1); with no variance the
+#' interval is `p` itself. A risk of exactly 0 or 1 has no logit and gets the
+#' Wald interval bounded to [0, 1], or none with no variance. A missing or
+#' infinite `p`, `se` or `k` gives no interval.
+#' @param p The risk.
+#' @param se Its standard error on the risk scale.
+#' @param k The reference quantile: normal for one fit, t for a pooled one.
 #' @noRd
-.bounded_wald_interval <- function(center, se, z,
-                                   lower = -Inf, upper = Inf) {
-  .validate_numeric_vector(center, "center")
-  .validate_numeric_vector(se, "se")
-  .validate_numeric_vector(z, "z")
-  if (length(z) != 1L || !is.finite(z) || z < 0) {
-    stop("`z` must be a single non-negative finite value.", call. = FALSE)
+.risk_interval <- function(p, se, k) {
+  none <- list(lower = NA_real_, upper = NA_real_)
+  if (!all(is.finite(c(p, se, k)))) return(none)
+  if (p > 0 && p < 1) {
+    if (se == 0) return(list(lower = p, upper = p))
+    half <- k * se / (p * (1 - p))
+    eta <- stats::qlogis(p)
+    return(list(lower = stats::plogis(eta - half),
+                upper = stats::plogis(eta + half)))
   }
-  if (any(!is.finite(center)) || any(!is.finite(se)) || any(se < 0)) {
-    stop("`center` and `se` must be finite, with non-negative `se`.",
-         call. = FALSE)
-  }
-  if (!is.numeric(lower) || !is.numeric(upper) ||
-        length(lower) != 1L || length(upper) != 1L ||
-        is.na(lower) || is.na(upper) || lower > upper) {
-    stop("`lower` and `upper` must define a valid interval.", call. = FALSE)
-  }
-  list(
-    lower = pmax(lower, center - z * se),
-    upper = pmin(upper, center + z * se)
-  )
+  if (se == 0) return(none)
+  list(lower = max(0, p - k * se), upper = min(1, p + k * se))
 }
 
 

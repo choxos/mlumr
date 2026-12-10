@@ -17,10 +17,19 @@
 #' contrast, the log risk ratio and the risk difference get Wald intervals,
 #' whose coverage is approximate.
 #'
-#' Scale note: `$estimate` (and the binomial `$log_rr`) is on the link / log
-#' scale, where the null is 0. To compare against the natural-scale risk ratio
-#' or rate ratio from [marginal_effects()] (where the null is 1), exponentiate
-#' it (e.g. `exp(result$estimate)`).
+#' Scale note: `$estimate` is the contrast on the scale of the link, where
+#' the null is 0. For a binomial outcome it is the difference of the
+#' link-transformed proportions: under the default logit link
+#' `exp(result$estimate)` is the odds ratio, under the cloglog link it is the
+#' ratio of `-log(1 - p)`, and under the probit link it has no ratio scale.
+#' The binomial risk ratio is `exp(result$log_rr)`. For a count outcome
+#' `exp(result$estimate)` is the rate ratio, for a normal outcome
+#' `$estimate` is the mean difference, and for survival
+#' `exp(result$estimate)` is the hazard ratio. In [marginal_effects()] the
+#' binomial `lor` is a log odds ratio, comparable with `$estimate` under the
+#' logit link, while its risk, rate and hazard ratios are on the natural
+#' scale, where the null is 1: compare the risk ratio with
+#' `exp(result$log_rr)`.
 #'
 #' @param data An `mlumr_data` object from [combine_data()], or multiply
 #'   imputed data, whose per-imputation results are pooled by Rubin's rules

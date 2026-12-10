@@ -41,10 +41,19 @@ reported crude proportions and rates are unchanged. The link-scale
 contrast, the log risk ratio and the risk difference get Wald intervals,
 whose coverage is approximate.
 
-Scale note: \verb{$estimate} (and the binomial \verb{$log_rr}) is on the link / log
-scale, where the null is 0. To compare against the natural-scale risk ratio
-or rate ratio from \code{\link[=marginal_effects]{marginal_effects()}} (where the null is 1), exponentiate
-it (e.g. \code{exp(result$estimate)}).
+Scale note: \verb{$estimate} is the contrast on the scale of the link, where
+the null is 0. For a binomial outcome it is the difference of the
+link-transformed proportions: under the default logit link
+\code{exp(result$estimate)} is the odds ratio, under the cloglog link it is the
+ratio of \code{-log(1 - p)}, and under the probit link it has no ratio scale.
+The binomial risk ratio is \code{exp(result$log_rr)}. For a count outcome
+\code{exp(result$estimate)} is the rate ratio, for a normal outcome
+\verb{$estimate} is the mean difference, and for survival
+\code{exp(result$estimate)} is the hazard ratio. In \code{\link[=marginal_effects]{marginal_effects()}} the
+binomial \code{lor} is a log odds ratio, comparable with \verb{$estimate} under the
+logit link, while its risk, rate and hazard ratios are on the natural
+scale, where the null is 1: compare the risk ratio with
+\code{exp(result$log_rr)}.
 }
 \section{Normal-family weighting}{
 

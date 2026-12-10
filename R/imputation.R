@@ -970,11 +970,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #'
 #' Every scalar with a standard error (`estimate` with `se`, and each `x`
 #' with `x_se`) is pooled; its interval is replaced by the pooled one where
-#' it is the Wald interval `x -/+ z se` in every imputation. The Wald
-#' interval of the standardized risk `p_hat_index` of a binomial stc() is
-#' bounded to `[0, 1]`, and its pooled interval is bounded the same way, so
-#' identical imputations give the complete-data interval. The table's
-#' `lower` and `upper` are the limits the result reports. A field that is
+#' it is the Wald interval `x -/+ z se` in every imputation. The standardized
+#' risk `p_hat_index` of a binomial stc() gets the interval of one fit, from
+#' [.risk_interval()], on the pooled risk and standard error and the t
+#' quantile, so identical imputations give the complete-data interval. The
+#' table's `lower` and `upper` are the limits the result reports. A field that is
 #' the same in every imputation is kept; a number equal to a pooled estimate
 #' in every imputation takes the pooled value; `x` next to a pooled `log_x`
 #' is its exponential; an interval limit that
@@ -988,8 +988,6 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   z <- stats::qnorm(1 - (1 - conf_level) / 2)
   scalar <- function(v) is.numeric(v) && length(v) == 1L
   field <- function(nm) lapply(results, `[[`, nm)
-  # A risk's Wald interval is bounded as .bounded_wald_interval() bounds it.
-  bounds <- list(p_hat_index = c(0, 1))
   pairs <- list(c("estimate", "se", "ci_lower", "ci_upper"))
   for (nm in setdiff(names(first), "estimate")) {
     se <- paste0(nm, "_se")
@@ -1005,23 +1003,30 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     q <- vapply(field(p[1L]), as.numeric, numeric(1))
     se <- vapply(field(p[2L]), as.numeric, numeric(1))
     rr <- .rubin_rules(q, se^2, conf_level)
-    bound <- bounds[[p[1L]]] %||% c(-Inf, Inf)
-    clip <- function(lim) c(max(bound[1L], lim[1L]), min(bound[2L], lim[2L]))
     pooled[[p[1L]]] <- cbind(quantity = p[1L], rr)
     out[[p[1L]]] <- rr$estimate
     out[[p[2L]]] <- sqrt(rr$total)
     done <- c(done, p[1:2])
+    if (p[1L] == "p_hat_index") {
+      # The standardized risk of a binomial stc(): its interval from the
+      # pooled risk and standard error, as for one fit, on the t quantile.
+      lim <- .risk_interval(rr$estimate, sqrt(rr$total),
+                            stats::qt(1 - (1 - conf_level) / 2, rr$df))
+      out[[p[3L]]] <- lim$lower
+      out[[p[4L]]] <- lim$upper
+      done <- c(done, p[3:4])
+      next
+    }
     wald <- all(vapply(results, function(r) {
       lim <- c(r[[p[3L]]], r[[p[4L]]])
-      at <- clip(r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]])
+      at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
       length(lim) == 2L &&
         (all(is.na(lim) & is.na(at)) ||
            isTRUE(all.equal(lim, at, tolerance = 1e-10)))
     }, logical(1)))
     if (wald) {
-      lim <- clip(c(rr$lower, rr$upper))
-      out[[p[3L]]] <- lim[1L]
-      out[[p[4L]]] <- lim[2L]
+      out[[p[3L]]] <- rr$lower
+      out[[p[4L]]] <- rr$upper
       done <- c(done, p[3:4])
     }
   }
