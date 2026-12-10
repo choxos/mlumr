@@ -112,8 +112,8 @@
 #'   [check_identification()].
 #' @noRd
 .slope_sources <- function(data, layout, link) {
-  design <- .identification_design(data, layout)
-  params <- .identification_table(data, layout, design)
+  design <- .identification_design(data, layout, link)
+  params <- .identification_table(data, layout, link, design)
   sources <- .slope_source_rows(data, layout, design)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
@@ -215,6 +215,12 @@
   scope <- if (family == "normal" && link == "identity") "identity" else
     "descriptive"
   means <- .agd_mean_profiles(data)
+  # Rows on equal point sets count once; without points, every row counts.
+  keys <- if (is.null(data$integration_points)) {
+    seq_len(nrow(data$agd$data))
+  } else {
+    .agd_grid_keys(data$integration_points)
+  }
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)
   n_ipd <- sum(design$is_ipd)
@@ -232,7 +238,7 @@
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
     n_distinct <- sum(vapply(unique(mu), function(a) {
-      .agd_distinct_profiles(.agd_rows_subset(data, k[mu == a]))
+      length(unique(keys[k[mu == a]]))
     }, integer(1)))
     n_free <- n_distinct - length(unique(mu))
     verdict <- if (n_free < nrow(block)) {
@@ -266,14 +272,6 @@
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
   out
-}
-
-#' The aggregate rows `k` of a data object, with their integration points
-#' @noRd
-.agd_rows_subset <- function(data, k) {
-  x_int <- data$integration_points
-  list(agd = list(data = data$agd$data[k, , drop = FALSE]),
-       integration_points = if (!is.null(x_int)) x_int[k, , , drop = FALSE])
 }
 
 #' Prognostic slopes and interactions of a relaxed fit

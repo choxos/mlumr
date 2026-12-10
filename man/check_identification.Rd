@@ -108,8 +108,8 @@ For data with more than two treatments or studies, and fits to them, the
 check reports, for every slope parameter of the layout \code{\link[=mlumr]{mlumr()}} builds
 from \code{model}, \code{intercepts}, \code{slope_class} and \code{relax}, which studies inform
 it and which only borrow it. A study informs a slope within the study when
-its rows (its patients, or its aggregate rows' declared means) vary in
-that covariate around their own mean. Under \code{intercepts = "treatment"} the
+its rows (its patients, or its aggregate rows) vary in that covariate
+around their own mean. Under \code{intercepts = "treatment"} the
 studies of a treatment share one intercept, so a study with one aggregate
 row informs the slope between studies, through its difference from the
 treatment's other studies; that assumes those studies differ in nothing
@@ -119,6 +119,17 @@ the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
 the intercepts and the other slopes, the rule by which \code{\link[=mlumr]{mlumr()}} refuses a
 layout; the check reports such a layout instead of stopping.
+
+An aggregate row enters as the likelihood sees it once the data have
+integration points. Under the identity link of the normal family that is
+the mean of the row's integration points, which can differ from its
+declared means: two rows whose declared means differ by less than the
+spacing of the points can have equal means of their points, and then the
+likelihood cannot tell them apart. Under every other link it is the whole
+set of points, and rows of one intercept with exactly the same points
+count as one row. A slope lost this way is reported with the rows, their
+declared and realized means, and the remedies: more integration points
+(\code{n_int} in \code{\link[=add_integration]{add_integration()}}) or a shared slope.
 
 A slope of one group of a relaxed model (not shared by every group) that
 rests on a single study, or on aggregate rows alone, is marked with a

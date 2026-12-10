@@ -336,7 +336,12 @@ cannot separate its slopes from its intercepts stops the fit with an
 error that names the group, the covariate, the reason and the remedies:
 share the slopes (\code{model = "spfa"}), share them within classes
 (\code{slope_class}), relax fewer covariates (\code{relax}), pool the intercepts
-of a treatment, or add subgroup rows. \code{\link[=check_identification]{check_identification()}} with the
+of a treatment, or add subgroup rows. The rows are judged as the
+likelihood sees them, so rows that integration merges (equal means of
+their integration points under the normal identity link, or exactly
+the same points under any other link) count once; the error then names
+those rows and adds more integration points to the remedies.
+\code{\link[=check_identification]{check_identification()}} with the
 same arguments reports this before fitting, with the studies that inform
 each slope and those that only borrow it.}
 

@@ -35,8 +35,8 @@
 #' check reports, for every slope parameter of the layout [mlumr()] builds
 #' from `model`, `intercepts`, `slope_class` and `relax`, which studies inform
 #' it and which only borrow it. A study informs a slope within the study when
-#' its rows (its patients, or its aggregate rows' declared means) vary in
-#' that covariate around their own mean. Under `intercepts = "treatment"` the
+#' its rows (its patients, or its aggregate rows) vary in that covariate
+#' around their own mean. Under `intercepts = "treatment"` the
 #' studies of a treatment share one intercept, so a study with one aggregate
 #' row informs the slope between studies, through its difference from the
 #' treatment's other studies; that assumes those studies differ in nothing
@@ -46,6 +46,17 @@
 #' parameter is identified when the rows that inform it are not explained by
 #' the intercepts and the other slopes, the rule by which [mlumr()] refuses a
 #' layout; the check reports such a layout instead of stopping.
+#'
+#' An aggregate row enters as the likelihood sees it once the data have
+#' integration points. Under the identity link of the normal family that is
+#' the mean of the row's integration points, which can differ from its
+#' declared means: two rows whose declared means differ by less than the
+#' spacing of the points can have equal means of their points, and then the
+#' likelihood cannot tell them apart. Under every other link it is the whole
+#' set of points, and rows of one intercept with exactly the same points
+#' count as one row. A slope lost this way is reported with the rows, their
+#' declared and realized means, and the remedies: more integration points
+#' (`n_int` in [add_integration()]) or a shared slope.
 #'
 #' A slope of one group of a relaxed model (not shared by every group) that
 #' rests on a single study, or on aggregate rows alone, is marked with a
@@ -353,13 +364,31 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   if (is.null(x_int) || length(dim(x_int)) != 3L) return(n_rows)
   n <- dim(x_int)[[1L]]
   if (n < 2L) return(n)
-  keys <- vapply(seq_len(n), function(i) {
+  length(unique(.agd_grid_keys(x_int, merge_signed_zero = FALSE)))
+}
+
+#' One key per aggregate row: its integration points as a multiset
+#'
+#' Two rows have the same key exactly when their point sets are equal, value
+#' for value, once each is sorted into a canonical order: the likelihood sees
+#' the multiset of points and not their order. Equality is exact, as in the
+#' check that centering kept every integration point
+#' (`.check_grid_nodes_kept()`). Centering subtracts the same constants from
+#' every row, so rows equal before centering are equal after it, and rows
+#' that centering would merge are refused there.
+#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
+#' @param merge_signed_zero Count `-0` and `0` as one value, as `==` does.
+#'   The two-treatment count keeps them apart, as it always has.
+#' @return A character vector, one key per row.
+#' @noRd
+.agd_grid_keys <- function(x_int, merge_signed_zero = TRUE) {
+  vapply(seq_len(dim(x_int)[[1L]]), function(i) {
     grid <- x_int[i, , , drop = FALSE]
     dim(grid) <- dim(x_int)[2:3]
+    if (merge_signed_zero) grid <- grid + 0
     ord <- do.call(order, as.data.frame(grid))
     paste(sprintf("%.17g", grid[ord, , drop = FALSE]), collapse = "\r")
   }, character(1))
-  length(unique(keys))
 }
 
 
@@ -498,9 +527,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'       group has slopes.}
 #'   }
 #' @noRd
-.identification_table <- function(data, layout,
+.identification_table <- function(data, layout, link = NULL,
                                   design = .identification_design(data,
-                                                                  layout)) {
+                                                                  layout,
+                                                                  link)) {
   covs <- data$covariates
   z <- design$z
   tol <- design$tol
@@ -523,8 +553,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     identified <- full - rank_of(z[, -p, drop = FALSE]) == 1L
     reason <- NA_character_
     if (!identified) {
-      reason <- .unidentified_reason(z, p, informing, mu, map, groups, tol,
-                                     rank_of)
+      reason <- .merged_reason(design, p, j, covs, groups) %||%
+        .unidentified_reason(z, p, informing, mu, map, groups, tol, rank_of)
     }
     one_label <- !shared || nrow(map) == 1L
     data.frame(
@@ -547,52 +577,148 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' The design the identification of a layout is judged on
 #'
-#' Every row is a covariate profile: a patient's values, or an aggregate
-#' row's declared means, patients first. Profiles are centered within a set
-#' of rows (each intercept, or each arm), then scaled by each covariate's SD
-#' over all rows, and spread into one column per slope parameter.
+#' Every row is a covariate profile, patients first: a patient's values, or
+#' the profile the likelihood gives an aggregate row. Profiles are centered
+#' within a set of rows (each intercept, or each arm), then scaled by each
+#' covariate's SD over all rows, and spread into one column per slope
+#' parameter.
+#'
+#' An aggregate row's profile is what its likelihood term reads, once there
+#' are integration points. Under the identity link of the normal family the
+#' term reads the mean of the row's integration points, so that mean is the
+#' profile. Under every other link and family the term reads the whole point
+#' set; the declared means are kept as the profile, as before, except that
+#' rows of one intercept whose point sets are equal (`.agd_grid_keys()`)
+#' have one likelihood profile, so they take the declared means of the first
+#' of them. Without integration points the declared means are used.
+#' @param link The link of the fit; `NULL` takes the family default.
 #' @return A list: `z` (centered within each intercept) and `z_arm`
 #'   (centered within each arm), matrices of one row per profile and one
 #'   column per slope parameter; `tol`, the numerical tolerance taken from
-#'   the largest singular value of `z`; and per row `mu` (intercept), `arm`,
-#'   `group` (slope group) and `is_ipd`.
+#'   the largest singular value of `z`; per row `mu` (intercept), `arm`,
+#'   `group` (slope group) and `is_ipd`; and, when the profiles differ from
+#'   the declared means, `z_declared` and `tol_declared`, the same design on
+#'   the declared means, and `profiles` (`.agd_likelihood_profiles()`).
 #' @noRd
-.identification_design <- function(data, layout) {
+.identification_design <- function(data, layout, link = NULL) {
   covs <- data$covariates
   n_ipd <- length(layout$mu_ipd)
   ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
-  agd_x <- if (length(layout$mu_agd)) {
+  declared <- if (length(layout$mu_agd)) {
     as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
   }
-  x <- rbind(ipd_x, agd_x)
-  storage.mode(x) <- "double"
-  colnames(x) <- covs
   mu <- c(layout$mu_ipd, layout$mu_agd)
   arm <- c(layout$arm_ipd, layout$arm_agd)
   group <- layout$slope_of_mu[mu]
-  scale_sd <- apply(rbind(ipd_x, agd_x), 2L, stats::sd)
+  scale_sd <- apply(rbind(ipd_x, declared), 2L, stats::sd)
   scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
   map <- layout$slope_map
-  spread <- function(by) {
-    xc <- x
+  stack <- function(agd_x) {
+    x <- rbind(ipd_x, agd_x)
+    storage.mode(x) <- "double"
+    colnames(x) <- covs
+    x
+  }
+  spread <- function(x, by) {
     for (a in unique(by)) {
       in_a <- by == a
-      xc[in_a, ] <- sweep(xc[in_a, , drop = FALSE], 2L,
-                          colMeans(xc[in_a, , drop = FALSE]))
+      x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
+                         colMeans(x[in_a, , drop = FALSE]))
     }
-    xc <- sweep(xc, 2L, scale_sd, "/")
-    z <- matrix(0, nrow(xc), layout$n_slope_par)
+    x <- sweep(x, 2L, scale_sd, "/")
+    z <- matrix(0, nrow(x), layout$n_slope_par)
     for (j in seq_along(covs)) {
-      z[cbind(seq_len(nrow(xc)), map[group, j])] <- xc[, j]
+      z[cbind(seq_len(nrow(x)), map[group, j])] <- x[, j]
     }
     z
   }
-  z <- spread(mu)
-  d <- svd(z, nu = 0L, nv = 0L)$d
-  list(z = z, z_arm = spread(arm),
-       tol = max(dim(z)) * .Machine$double.eps * max(c(d, 0)),
-       mu = mu, arm = arm, group = group,
-       is_ipd = seq_len(nrow(x)) <= n_ipd)
+  tol_of <- function(z) {
+    d <- svd(z, nu = 0L, nv = 0L)$d
+    max(dim(z)) * .Machine$double.eps * max(c(d, 0))
+  }
+  profiles <- .agd_likelihood_profiles(data, layout, link, declared)
+  x <- stack(if (is.null(profiles)) declared else profiles$x)
+  z <- spread(x, mu)
+  out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
+              arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
+              study_agd = as.character(data$agd$data$.study))
+  if (!is.null(profiles) && !identical(profiles$x, declared)) {
+    out$z_declared <- spread(stack(declared), mu)
+    out$tol_declared <- tol_of(out$z_declared)
+    out$profiles <- profiles
+  }
+  out
+}
+
+#' The profile the likelihood gives each aggregate row
+#'
+#' See `.identification_design()`.
+#' @param declared The declared means, one row per aggregate row.
+#' @return `NULL` when there are no integration points, else a list: `x`,
+#'   the profiles; `declared` and `realized` (the means of each row's
+#'   integration points); `key`, one key per row of its point set
+#'   (`.agd_grid_keys()`); `linear`; and `n_int`.
+#' @noRd
+.agd_likelihood_profiles <- function(data, layout, link, declared) {
+  x_int <- data$integration_points
+  if (is.null(declared) || is.null(x_int) || length(dim(x_int)) != 3L) {
+    return(NULL)
+  }
+  family <- data$family %||% "binomial"
+  linear <- family == "normal" &&
+    identical(check_link(family, link)$link, "identity")
+  realized <- .agd_realized_profiles(data, data$covariates)
+  key <- .agd_grid_keys(x_int)
+  mu <- layout$mu_agd
+  first <- match(paste(mu, key, sep = "\n"), paste(mu, key, sep = "\n"))
+  x <- if (linear) realized else declared[first, , drop = FALSE]
+  dimnames(x) <- dimnames(declared)
+  list(x = x, declared = declared, realized = realized, key = key,
+       linear = linear, n_int = dim(x_int)[[2L]])
+}
+
+#' Why a slope parameter is not identified: integration merged its rows
+#'
+#' When the declared means identify parameter `p` and the likelihood
+#' profiles do not, integration merged rows that the declared means keep
+#' apart: rows of one intercept in the parameter's slope groups whose
+#' declared means of its covariate differ and whose realized means of it
+#' (identity link) or whole point sets (other links) are equal. Names those
+#' rows, their declared and realized means, and the remedies.
+#' @return A character reason, or `NULL` when this is not the cause.
+#' @noRd
+.merged_reason <- function(design, p, j, covs, groups) {
+  prof <- design$profiles
+  if (is.null(prof)) return(NULL)
+  tol <- design$tol_declared
+  rank_of <- function(m) sum(svd(m, nu = 0L, nv = 0L)$d > tol)
+  z <- design$z_declared
+  if (rank_of(z) - rank_of(z[, -p, drop = FALSE]) != 1L) return(NULL)
+  agd <- !design$is_ipd
+  rows <- which(design$group[agd] %in% groups)
+  same <- if (prof$linear) sprintf("%.17g", prof$realized[, j] + 0) else
+    prof$key
+  set <- paste(design$mu[agd], same, sep = "\n")
+  fmt <- function(v) .and_list(as.character(signif(v, 6L)))
+  what <- character(0)
+  for (s in unique(set[rows])) {
+    r <- rows[set[rows] == s]
+    if (length(unique(prof$declared[r, j])) < 2L) next
+    what <- c(what, sprintf(
+      "aggregate rows %s (study %s), declared `%s` means %s, realized %s on %s",
+      fmt(r), paste(unique(design$study_agd[r]), collapse = ", "), covs[[j]],
+      fmt(prof$declared[r, j]), fmt(prof$realized[r, j]),
+      if (prof$linear) {
+        sprintf("%d integration points", prof$n_int)
+      } else {
+        sprintf("the same %d integration points", prof$n_int)
+      }
+    ))
+  }
+  if (!length(what)) return(NULL)
+  paste0("integration merged ", paste(what, collapse = "; "),
+         ", so the likelihood cannot tell them apart; use more integration ",
+         "points (`n_int` in add_integration()) or share this slope")
 }
 
 #' Why a slope parameter is not identified

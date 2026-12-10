@@ -1,0 +1,186 @@
+# The identification of a layout is judged on the rows the likelihood reads:
+# the means of each aggregate row's integration points under the identity
+# link of the normal family, and the whole point set under every other link.
+# Aggregate rows whose declared means differ can still be merged by
+# integration; the fixtures merge them by construction, giving the second row
+# the first row's integration points.
+
+# Three treatments: A and B with patients, C with two aggregate rows that
+# declare different marker prevalences. `merge` gives the second C row the
+# first row's points. The declared prevalences are close enough that the
+# merged row's points still match its declared mean to a quarter of an SD.
+.merged_data <- function(family = c("normal", "binomial"), merge = TRUE,
+                         marker = c(0.3, 0.35)) {
+  family <- match.arg(family)
+  patients <- function(trt, x) {
+    i <- seq_along(x)
+    y <- if (family == "normal") {
+      46 + 4 * x + (i %% 7L) - 3
+    } else {
+      as.integer(((i * 37L) %% 101L) < 45L)
+    }
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, marker = x,
+                       age = 48 + i %% 25, y = y),
+            "trt", "y", c("age", "marker"), family = family, study = "study")
+  }
+  a <- patients("A", rep(c(rep(1L, 7), rep(0L, 3)), 10))
+  b <- patients("B", rep(0:1, 50))
+  k <- seq_along(marker) - 1
+  agd <- data.frame(study = "Trial C", trt = "C", n = 100, r = 35 + 4 * k,
+                    y = 49 + 2 * k, se = 1, age_mean = 60, age_sd = 10,
+                    marker_mean = marker)
+  args <- list(agd, "trt", family = family, outcome_n = "n",
+               cov_means = c("age_mean", "marker_mean"),
+               cov_sds = c("age_sd", NA), cov_types = c("continuous", "binary"),
+               study = "study")
+  args <- c(args, if (family == "normal") {
+    list(outcome_mean = "y", outcome_se = "se")
+  } else {
+    list(outcome_r = "r")
+  })
+  dat <- add_integration(combine_data(list(a, b), do.call(set_agd, args)),
+                         n_int = 64L, verbose = FALSE,
+                         age = distr(qnorm, mean = age_mean, sd = age_sd),
+                         marker = distr(qbern, prob = marker_mean))
+  if (merge) dat$integration_points[2L, , ] <- dat$integration_points[1L, , ]
+  dat
+}
+
+.c_marker <- function(tab) tab[tab$label %in% "C" & tab$covariate == "marker", ]
+
+test_that("normal identity rows merged by integration are not identified", {
+  dat <- .merged_data("normal")
+  # The declared means alone would identify the slope.
+  skeleton <- mlumr:::.layout_skeleton(dat, model = "relaxed",
+                                       relax = "marker")
+  declared <- dat
+  declared$integration_points <- NULL
+  expect_true(.c_marker(mlumr:::.identification_table(declared,
+                                                      skeleton))$identified)
+  tab <- mlumr:::.identification_table(dat, skeleton)
+  row <- .c_marker(tab)
+  expect_false(row$identified)
+  expect_match(row$reason, "integration merged aggregate rows 1 and 2",
+               fixed = TRUE)
+  expect_match(row$reason, "declared `marker` means 0.3 and 0.35",
+               fixed = TRUE)
+  expect_match(row$reason, "use more integration points", fixed = TRUE)
+  # The shared age slope is identified through the patient-level studies.
+  expect_true(tab$identified[tab$covariate == "age"])
+
+  # mlumr() refuses the layout before it reaches the sampler.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  expect_error(.several_fit(dat, model = "relaxed", relax = "marker"),
+               "group 'C', covariate marker (integration merged", fixed = TRUE)
+  expect_null(env$calls)
+
+  # check_identification() says the same.
+  out <- check_identification(dat, model = "relaxed", relax = "marker",
+                              verbose = FALSE)
+  expect_false(.c_marker(out$parameters)$identified)
+  expect_identical(.c_marker(out$parameters)$basis, "none")
+  printed <- utils::capture.output(
+    check_identification(dat, model = "relaxed", relax = "marker")
+  )
+  expect_true(any(grepl("NOT IDENTIFIED: integration merged", printed,
+                        fixed = TRUE)))
+})
+
+test_that("rows the integration keeps apart keep their verdict", {
+  for (family in c("normal", "binomial")) {
+    dat <- .merged_data(family, merge = FALSE, marker = c(0.2, 0.6))
+    expect_false(identical(dat$integration_points[1L, , ],
+                           dat$integration_points[2L, , ]))
+    lay <- mlumr:::.build_layout(dat, model = "relaxed", relax = "marker")
+    expect_true(all(lay$identification$identified), label = family)
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    fit <- .several_fit(dat, model = "relaxed", relax = "marker")
+    expect_identical(env$calls, 1L)
+    expect_true(all(fit$layout$identification$identified))
+  }
+})
+
+test_that("binary rows on the same integration points are not identified", {
+  dat <- .merged_data("binomial")
+  lay <- tryCatch(mlumr:::.build_layout(dat, model = "relaxed",
+                                        relax = "marker"),
+                  error = conditionMessage)
+  expect_match(lay, "group 'C', covariate marker (integration merged",
+               fixed = TRUE)
+  expect_match(lay, "on the same 64 integration points", fixed = TRUE)
+  skeleton <- mlumr:::.layout_skeleton(dat, model = "relaxed",
+                                       relax = "marker")
+  tab <- mlumr:::.identification_table(dat, skeleton)
+  expect_false(.c_marker(tab)$identified)
+  expect_true(tab$identified[tab$covariate == "age"])
+  # A zero stored as -0 on one row is the same point to the likelihood.
+  signed <- dat
+  g <- signed$integration_points[2L, , ]
+  g[g == 0] <- -0
+  signed$integration_points[2L, , ] <- g
+  expect_false(.c_marker(mlumr:::.identification_table(signed,
+                                                       skeleton))$identified)
+  # With a third row the slope is identified, and the merged rows count
+  # once where the report counts rows.
+  three <- .merged_data("binomial", marker = c(0.3, 0.35, 0.6))
+  out <- check_identification(three, model = "relaxed", relax = "marker",
+                              verbose = FALSE)
+  expect_true(.c_marker(out$parameters)$identified)
+  expect_identical(out$geometry$n_rows, 3L)
+  expect_identical(out$geometry$n_distinct, 2L)
+})
+
+test_that("a shared slope stays identified through other studies", {
+  for (family in c("normal", "binomial")) {
+    dat <- .merged_data(family)
+    lay <- mlumr:::.build_layout(dat, model = "spfa")
+    expect_true(all(lay$identification$identified), label = family)
+    out <- check_identification(dat, model = "spfa", verbose = FALSE)
+    s <- out$sources
+    expect_identical(unique(s$role[s$study == "Trial C"]), "borrows")
+    expect_identical(out$parameters$basis, rep("patient-level", 2L))
+  }
+})
+
+test_that("merged rows leave the slope out of the aggregate likelihood", {
+  # Normal identity: each row's mean is alpha + beta * (mean of its points).
+  dat <- .merged_data("normal")
+  m <- dat$integration_points[, , "marker"]
+  p <- rowMeans(m)
+  expect_identical(p[[1L]], p[[2L]])
+  loglik <- function(beta) {
+    alpha <- 50 - beta * p[[1L]]
+    c(ll = sum(stats::dnorm(c(49, 51), alpha + beta * p, 1, log = TRUE)),
+      target = alpha + beta * 0.7)
+  }
+  five <- loglik(5)
+  fifteen <- loglik(15)
+  expect_equal(five[["ll"]], fifteen[["ll"]], tolerance = 1e-12)
+  expect_gt(abs(five[["target"]] - fifteen[["target"]]), 3)
+
+  # Binary: with the same points the two rows have one probability, so two
+  # marker odds ratios with compensating intercepts fit them equally.
+  dat <- .merged_data("binomial")
+  g <- dat$integration_points
+  risk <- function(alpha, or, x) {
+    mean(stats::plogis(alpha + 0.03 * (x[, "age"] - 60) +
+                         log(or) * x[, "marker"]))
+  }
+  target <- cbind(age = 48 + seq_len(100) %% 25,
+                  marker = rep(c(rep(1, 7), rep(0, 3)), 10))
+  fit_or <- function(or) {
+    alpha <- stats::uniroot(function(a) risk(a, or, g[1L, , ]) - 0.37,
+                            c(-10, 10), tol = 1e-13)$root
+    probs <- c(risk(alpha, or, g[1L, , ]), risk(alpha, or, g[2L, , ]))
+    c(ll = sum(stats::dbinom(c(35, 39), 100, probs, log = TRUE)),
+      target = risk(alpha, or, target))
+  }
+  low <- fit_or(1.25)
+  high <- fit_or(3)
+  expect_equal(low[["ll"]], high[["ll"]], tolerance = 1e-10)
+  expect_gt(abs(low[["target"]] - high[["target"]]), 0.05)
+})

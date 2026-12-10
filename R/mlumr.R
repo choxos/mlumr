@@ -313,7 +313,12 @@
 #'   error that names the group, the covariate, the reason and the remedies:
 #'   share the slopes (`model = "spfa"`), share them within classes
 #'   (`slope_class`), relax fewer covariates (`relax`), pool the intercepts
-#'   of a treatment, or add subgroup rows. [check_identification()] with the
+#'   of a treatment, or add subgroup rows. The rows are judged as the
+#'   likelihood sees them, so rows that integration merges (equal means of
+#'   their integration points under the normal identity link, or exactly
+#'   the same points under any other link) count once; the error then names
+#'   those rows and adds more integration points to the remedies.
+#'   [check_identification()] with the
 #'   same arguments reports this before fitting, with the studies that inform
 #'   each slope and those that only borrow it.
 #' @param prior_trt For `intercepts = "hierarchical"`: the prior of each
@@ -529,7 +534,8 @@ mlumr <- function(data,
   # the second shape the identification table, which stops on a slope the
   # data do not identify.
   layout <- .build_layout(data, model = model, intercepts = intercepts,
-                          slope_class = slope_class, relax = relax)
+                          slope_class = slope_class, relax = relax,
+                          link = link)
   model <- layout$model
   if (layout$hierarchical) {
     .warn_few_studies(data$arms, data$treatments$treatment)
