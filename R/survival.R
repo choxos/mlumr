@@ -179,8 +179,6 @@
   .check_required_columns(data, required_cols)
   .validate_reserved_internal_names(
     c(covariates, treatment, study, time, status, entry_time),
-    c(".study", ".trt", ".time", ".start_time", ".delay_time", ".status",
-      .network_columns),
     "Column name(s)"
   )
   .validate_ipd_covariates(data, covariates)
@@ -329,8 +327,6 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study, arm,
       time, status, entry_time),
-    c(".study", ".trt", ".time", ".start_time", ".delay_time", ".status",
-      .network_columns),
     "Column name(s)"
   )
   .validate_agd_covariate_names(cov_means)

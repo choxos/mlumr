@@ -6,6 +6,13 @@
 # reserved in every set_*() function so that no user column is overwritten.
 .network_columns <- c(".arm", ".source", ".table")
 
+# Every column the set_*() functions and combine_data() write into the data:
+# no user column may have one of these names or begin with one, so that no
+# user column is overwritten or read in place of an internal one.
+.reserved_columns <- c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
+                       ".n", ".r", ".y", ".se", ".E", ".time", ".start_time",
+                       ".delay_time", ".status", .network_columns)
+
 #' Normalize one source object, a list of them, or NULL to a list
 #' @noRd
 .as_source_list <- function(x, cls, msg) {

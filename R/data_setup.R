@@ -116,8 +116,6 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(
     c(covariates, treatment, outcome, exposure, study, follow_up),
-    c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
-      .network_columns),
     "Column name(s)"
   )
   .validate_ipd_covariates(data, covariates)
@@ -291,16 +289,24 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   invisible(TRUE)
 }
 
-#' Reject user names that would overwrite standardized internal columns
+#' Reject user names that would overwrite or stand in for internal columns
+#'
+#' A name is refused when it is a reserved column or begins with one: `$`
+#' completes a name that is absent from the data to a unique longer one, so a
+#' covariate `.follow_up_rate` could be read as `.follow_up`.
 #' @noRd
-.validate_reserved_internal_names <- function(user_names, reserved, label) {
-  reserved_hit <- intersect(user_names, reserved)
-  if (length(reserved_hit) > 0L) {
-    msg <- sprintf(
-      "%s collide with reserved internal columns: %s. Please rename and retry.",
-      label,
-      paste(reserved_hit, collapse = ", ")
-    )
+.validate_reserved_internal_names <- function(user_names, label,
+                                              reserved = .reserved_columns) {
+  user_names <- unique(as.character(user_names))
+  hit <- vapply(user_names, function(u) any(startsWith(u, reserved)),
+                logical(1))
+  if (any(hit)) {
+    msg <- sprintf(paste(
+      "%s collide with reserved internal columns: %s. Names of the internal",
+      "columns (%s), and names that begin with one, are reserved. Please",
+      "rename and retry."
+    ), label, paste(user_names[hit], collapse = ", "),
+    paste(reserved, collapse = ", "))
     stop(msg, call. = FALSE)
   }
   invisible(TRUE)
@@ -650,8 +656,6 @@ set_agd <- function(data, treatment,
   .validate_reserved_internal_names(
     c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,
       outcome_n, outcome_r, outcome_mean, outcome_se, outcome_E, follow_up),
-    c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
-      .network_columns),
     "Column name(s)"
   )
   .validate_agd_covariate_names(cov_means)

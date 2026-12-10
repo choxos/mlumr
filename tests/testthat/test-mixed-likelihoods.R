@@ -44,6 +44,39 @@ test_that("set_ipd() and set_agd() take a follow-up time for binary data only", 
                "reserved internal columns: .follow_up")
 })
 
+test_that("every constructor refuses a name that is or begins with a reserved column", {
+  f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
+  msg <- "collide with reserved internal columns: %s\\."
+  # A covariate named as a reserved column, and one that `$` would complete
+  # a reserved name to.
+  for (nm in c(".follow_up", ".follow_up_rate", ".n_visits")) {
+    ipd <- f$ipd
+    ipd[[nm]] <- ipd$x1
+    expect_error(set_ipd(ipd, "trt", "event", nm), sprintf(msg, nm))
+    agd <- f$agd
+    agd[[paste0(nm, "_mean")]] <- 0.5
+    expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                         cov_means = paste0(nm, "_mean")),
+                 sprintf(msg, paste0(nm, "_mean")))
+  }
+  # The survival constructors take the same names.
+  s <- data.frame(trt = "A", time = c(1, 2, 3), status = c(1L, 0L, 1L),
+                  .follow_up = c(0.1, 0.2, 0.3), check.names = FALSE)
+  expect_error(set_ipd(s, "trt", covariates = ".follow_up",
+                       family = "survival", time = "time", status = "status"),
+               sprintf(msg, ".follow_up"))
+  a <- data.frame(trt = "B", time = c(1, 2, 3), status = c(1L, 0L, 1L),
+                  .follow_up_mean = 0.2, check.names = FALSE)
+  expect_error(set_agd_surv(a, "trt", time = "time", status = "status",
+                            cov_means = ".follow_up_mean",
+                            cov_types = "continuous"),
+               sprintf(msg, ".follow_up_mean"))
+  # A name that only contains a reserved one is free.
+  ipd <- f$ipd
+  ipd$x.n <- ipd$x1
+  expect_s3_class(set_ipd(ipd, "trt", "event", "x.n"), "mlumr_ipd")
+})
+
 test_that("combine_data() accepts the four pairs and refuses the others", {
   f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
   pairs <- list(c("binomial", "poisson"), c("poisson", "binomial"),
