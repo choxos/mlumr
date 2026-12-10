@@ -179,12 +179,35 @@
 #' @param n_rmst_grid For `family = "survival"`: number of equally spaced nodes
 #'   (default `100`) on `[0, rmst_horizon]` for the trapezoidal RMST integral.
 #'   Increase for sharp early hazards or long horizons.
-#' @param center Logical (default `TRUE`). Center the covariates about the
-#'   pooled IPD and population-weighted declared AgD means before fitting.
-#'   The likelihood is unchanged and sampling is usually easier, but
-#'   `prior_intercept` then applies to the intercept at the pooled covariate
-#'   mean. Set `FALSE` to fit on the raw covariate scale. A fit whose
-#'   centering rounds two integration points onto one is refused.
+#' @param center `TRUE` (default), `FALSE`, or a numeric vector with one
+#'   finite value per covariate. Centering subtracts one covariate profile
+#'   from every patient and every integration point before fitting. The
+#'   likelihood is unchanged and sampling is usually easier, but
+#'   `prior_intercept` then applies to the intercepts at that profile, the
+#'   reported intercepts (and the treatment differences of a relaxed model)
+#'   are those at that profile, and the marginal estimands move with the
+#'   profile only through that prior. The profile is stored as
+#'   `fit$stan_data$cov_center`.
+#'
+#'   With `TRUE` the profile is the pooled mean of the patients' covariates
+#'   and the declared aggregate means, each side weighted by the population
+#'   it represents: for the binomial family each patient counts once and each
+#'   aggregate row by its sample size; for the normal family each patient
+#'   once and each row by its `outcome_n` (a single row without one counts
+#'   once); for the survival family each patient once and each aggregate arm
+#'   by its reconstructed patients; for the poisson and negbinomial families
+#'   each patient by its exposure and each aggregate row by its total
+#'   exposure, so person-time on both sides and a center that does not
+#'   depend on the unit of time. These weights set the center only; the
+#'   population-standardized estimands keep their own weights.
+#'
+#'   A numeric vector is the profile itself. Unnamed, it is read in the order
+#'   of the model's covariates; named, every covariate must be named exactly
+#'   once and the values are matched by name. Refits replay it. Use it to fix
+#'   the profile at which `prior_intercept` applies, for example to keep the
+#'   same center across analyses. `FALSE` fits on the raw covariate scale
+#'   (a profile of zeros). A fit whose centering rounds two integration
+#'   points onto one is refused.
 #' @param qr Logical (default `FALSE`). Apply a thin-QR reparameterization to
 #'   the combined design matrix, which decorrelates its columns for HMC. The
 #'   priors still apply to the original coefficients. Useful with many
@@ -455,7 +478,7 @@ mlumr <- function(data,
   model <- if (network && missing(model)) NULL else match.arg(model)
 
   .validate_flag(verbose, "verbose")
-  .validate_flag(center, "center")
+  .resolve_center(center)
   .validate_flag(qr, "qr")
   optimization <- .resolve_optimization(optimization)
   reuse_arm_eta <- optimization %in% c("all", "reuse")
@@ -479,6 +502,9 @@ mlumr <- function(data,
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
   }
+  # The profile the covariates are centered at, when one is given; the fit
+  # records `center` as it was given.
+  center_used <- .resolve_center(center, data$covariates)
   if (network && is.null(data$ipd)) {
     stop("mlumr() does not yet fit aggregate data alone: the covariate ",
          "center, the scale of the default priors and the slopes rest on ",
@@ -757,7 +783,7 @@ mlumr <- function(data,
     n_rmst_grid = n_rmst_grid,
     aux_by = aux_by,
     model = model,
-    center = center,
+    center = center_used,
     qr = qr,
     optimization = reuse_arm_eta,
     layout = layout,
@@ -1169,25 +1195,54 @@ mlumr <- function(data,
        sd_y = sd_y)
 }
 
-#' Population weights for the AgD rows used in covariate centering
+#' Weights of the rows that set the covariate center
 #'
-#' Returns one weight per aggregate row, taken from the family's comparator
-#' weight field (`n_agd`, `agd_weight`, `E_agd`), or the pseudo-individual count
-#' for survival. Falls back to equal weights when no usable field is present.
-#' Weights must be positive and finite, and must sum over a split subgroup to
-#' the same total as the unsplit one, which is what makes the center invariant
-#' to how the aggregate evidence is tabulated.
+#' The automatic center (`center = TRUE`) is the weighted mean of the
+#' patients' covariates and the aggregate rows' declared means. These weights
+#' serve the center only. The comparator estimands have their own weights
+#' (`comp_weight_field` of the family registry), which are not read here and
+#' which the center does not change.
+#'
+#' * binomial: each patient 1; each aggregate row its `n_agd`.
+#' * normal: each patient 1; each row its `agd_weight` (`outcome_n`, or 1 for
+#'   a single row of unknown size).
+#' * poisson and negbinomial: each patient its exposure `E_ipd`; each row its
+#'   `E_agd`. Person-time on both sides, so the center does not depend on the
+#'   unit of time.
+#' * survival: each patient 1; each row its reconstructed pseudo-individuals.
 #'
 #' @param stan_data The assembled Stan data list.
 #' @param family Outcome family name.
 #' @param n_agd_rows Number of aggregate rows.
+#' @return A list: `ipd`, `NULL` for one per patient or one weight per
+#'   patient; `agd`, one weight per aggregate row.
+#' @noRd
+.center_weights <- function(stan_data, family, n_agd_rows) {
+  list(
+    ipd = if (.is_count_family(family) && !is.null(stan_data$E_ipd)) {
+      as.numeric(stan_data$E_ipd)
+    },
+    agd = .agd_center_weights(stan_data, family, n_agd_rows)
+  )
+}
+
+#' Weights of the aggregate rows in the covariate center
+#'
+#' The aggregate side of `.center_weights()`: one weight per aggregate row,
+#' the population or person-time it represents, or the pseudo-individual
+#' count for survival. Falls back to equal weights when no usable field is
+#' present. Weights must be positive and finite, and must sum over a split
+#' subgroup to the same total as the unsplit one, which is what makes the
+#' center invariant to how the aggregate evidence is tabulated.
+#'
+#' @inheritParams .center_weights
 #' @return Numeric vector of length `n_agd_rows`.
 #' @noRd
 .agd_center_weights <- function(stan_data, family, n_agd_rows) {
   fallback <- rep(1, n_agd_rows)
-  cfg <- tryCatch(get_family_config(family), error = function(e) NULL)
-  field <- if (is.null(cfg)) NULL else cfg$comp_weight_field
-  w <- if (!is.null(field)) stan_data[[field]] else NULL
+  field <- c(binomial = "n_agd", normal = "agd_weight", poisson = "E_agd",
+             negbinomial = "E_agd")[family]
+  w <- if (!is.na(field)) stan_data[[field]] else NULL
   # Survival has no comparator weight field; the pseudo-IPD count per arm,
   # expanded by the tie-aggregation multiplicities, is the population size.
   if (is.null(w) && identical(family, "survival")) {
@@ -1268,14 +1323,16 @@ mlumr <- function(data,
 }
 
 
-#' Center IPD and integration covariates about their pooled mean
+#' Center IPD and integration covariates
 #'
-#' The intercept then sits at the average covariate, which removes the
-#' intercept and slope collinearity that forces deep NUTS trajectories on
-#' raw-scale covariates. The likelihood is unchanged; the intercept prior is
-#' not. `cov_center` is stored whenever both covariate matrices are present
-#' (zeros when `center = FALSE`) so the prediction functions can map raw
-#' covariate values onto the model scale.
+#' The intercept then sits at the center, which removes the intercept and
+#' slope collinearity that forces deep NUTS trajectories on raw-scale
+#' covariates. The likelihood is unchanged; the intercept prior is not.
+#' `center = TRUE` centers at the pooled mean weighted by `.center_weights()`;
+#' a numeric `center`, one value per covariate in the model's order (see
+#' `.resolve_center()`), centers there. `cov_center` is stored whenever both
+#' covariate matrices are present (zeros when `center = FALSE`) so the
+#' prediction functions can map raw covariate values onto the model scale.
 #' @noRd
 .mlumr_center_covariates <- function(stan_data, center = TRUE,
                                      family = "binomial", agd_means = NULL) {
@@ -1285,7 +1342,10 @@ mlumr <- function(data,
   X_ipd <- as.matrix(stan_data$X_ipd)              # [n_ipd, n_cov]
   X_int <- stan_data$X_int                         # [n_agd_rows, n_int, n_cov]
   n_cov <- ncol(X_ipd)
-  if (center) {
+  if (is.numeric(center)) {
+    # Named as the automatic center is, so equal values give equal Stan data.
+    xbar <- stats::setNames(as.numeric(center), colnames(X_ipd))
+  } else if (center) {
     n_ipd_rows <- nrow(X_ipd)
     n_agd_rows <- dim(X_int)[1]
     # Declared AgD means when supplied, so the center does not move with the
@@ -1296,18 +1356,82 @@ mlumr <- function(data,
     agd_row_means <- matrix(as.numeric(agd_means), nrow = n_agd_rows,
                             ncol = n_cov)
     # Weight each AgD row by the population it represents, so the center does
-    # not depend on how the evidence was tabulated.
-    w_agd <- .agd_center_weights(stan_data, family, n_agd_rows)
-    xbar <- (n_ipd_rows * colMeans(X_ipd) +
-               colSums(agd_row_means * w_agd)) /
-      (n_ipd_rows + sum(w_agd))
-    stan_data$X_ipd <- sweep(X_ipd, 2, xbar)
-    stan_data$X_int <- sweep(X_int, 3, xbar)
-    stan_data$cov_center <- xbar
+    # not depend on how the evidence was tabulated, and count patients by
+    # person-time when the aggregate side is person-time.
+    w <- .center_weights(stan_data, family, n_agd_rows)
+    if (is.null(w$ipd)) {
+      ipd_total <- n_ipd_rows * colMeans(X_ipd)
+      ipd_weight <- n_ipd_rows
+    } else {
+      ipd_total <- colSums(X_ipd * w$ipd)
+      ipd_weight <- sum(w$ipd)
+    }
+    xbar <- (ipd_total + colSums(agd_row_means * w$agd)) /
+      (ipd_weight + sum(w$agd))
   } else {
     stan_data$cov_center <- rep(0, n_cov)
+    return(stan_data)
   }
+  stan_data$X_ipd <- sweep(X_ipd, 2, xbar)
+  stan_data$X_int <- sweep(X_int, 3, xbar)
+  stan_data$cov_center <- xbar
   stan_data
+}
+
+
+#' Check `center` and put a numeric one in the model's covariate order
+#'
+#' `TRUE` and `FALSE` are returned as given. A numeric `center` holds one
+#' finite value per covariate: unnamed, it is read in the order of
+#' `covariates`; named, every covariate is named exactly once and the values
+#' are matched by name. With `covariates = NULL` only the type is checked.
+#' @param center The `center` argument of mlumr().
+#' @param covariates The model's covariate names, in order, or `NULL`.
+#' @return `center`, or an unnamed numeric vector in the order of
+#'   `covariates`.
+#' @noRd
+.resolve_center <- function(center, covariates = NULL) {
+  if (!is.numeric(center)) {
+    if (!is.logical(center) || length(center) != 1L || is.na(center)) {
+      stop("`center` must be TRUE, FALSE or a numeric vector with one value ",
+           "per covariate.", call. = FALSE)
+    }
+    return(center)
+  }
+  if (is.null(covariates)) return(center)
+  n <- length(covariates)
+  listed <- paste0("`", covariates, "`", collapse = ", ")
+  if (length(center) != n) {
+    stop(sprintf(paste0("A numeric `center` needs one value per covariate ",
+                        "(%d: %s), not %d."), n, listed, length(center)),
+         call. = FALSE)
+  }
+  if (!all(is.finite(center))) {
+    stop("A numeric `center` must hold finite values.", call. = FALSE)
+  }
+  given <- names(center)
+  if (is.null(given)) return(unname(as.numeric(center)))
+  if (anyNA(given) || !all(nzchar(given))) {
+    stop("A named `center` must name every covariate: ", listed, ".",
+         call. = FALSE)
+  }
+  twice <- unique(given[duplicated(given)])
+  unknown <- setdiff(given, covariates)
+  missing_names <- setdiff(covariates, given)
+  if (length(twice) || length(unknown) || length(missing_names)) {
+    stop("A named `center` must name each covariate exactly once (",
+         listed, ")",
+         if (length(twice)) paste0("; named more than once: ",
+                                   paste0("`", twice, "`", collapse = ", ")),
+         if (length(unknown)) paste0("; not a covariate: ",
+                                     paste0("`", unknown, "`",
+                                            collapse = ", ")),
+         if (length(missing_names)) paste0("; not named: ",
+                                           paste0("`", missing_names, "`",
+                                                  collapse = ", ")),
+         ".", call. = FALSE)
+  }
+  unname(as.numeric(center[covariates]))
 }
 
 #' Build the combined (intercepts + covariates) design and optional thin-QR

@@ -135,9 +135,9 @@ test_that("check_diagnostics still warns on finite diagnostic problems", {
 
 
 test_that("mlumr validates center and qr flags", {
-  expect_error(mlumr(NULL, center = "yes"), "`center` must be TRUE or FALSE")
-  expect_error(mlumr(NULL, center = NA), "`center` must be TRUE or FALSE")
-  expect_error(mlumr(NULL, center = c(TRUE, FALSE)), "`center` must be TRUE or FALSE")
+  expect_error(mlumr(NULL, center = "yes"), "`center` must be TRUE, FALSE or")
+  expect_error(mlumr(NULL, center = NA), "`center` must be TRUE, FALSE or")
+  expect_error(mlumr(NULL, center = c(TRUE, FALSE)), "`center` must be TRUE, FALSE or")
   expect_error(mlumr(NULL, qr = 1), "`qr` must be TRUE or FALSE")
   expect_error(mlumr(NULL, qr = NA), "`qr` must be TRUE or FALSE")
 })

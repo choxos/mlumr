@@ -159,12 +159,35 @@ extrapolate the shorter study. A longer horizon warns.}
 (default \code{100}) on \verb{[0, rmst_horizon]} for the trapezoidal RMST integral.
 Increase for sharp early hazards or long horizons.}
 
-\item{center}{Logical (default \code{TRUE}). Center the covariates about the
-pooled IPD and population-weighted declared AgD means before fitting.
-The likelihood is unchanged and sampling is usually easier, but
-\code{prior_intercept} then applies to the intercept at the pooled covariate
-mean. Set \code{FALSE} to fit on the raw covariate scale. A fit whose
-centering rounds two integration points onto one is refused.}
+\item{center}{\code{TRUE} (default), \code{FALSE}, or a numeric vector with one
+finite value per covariate. Centering subtracts one covariate profile
+from every patient and every integration point before fitting. The
+likelihood is unchanged and sampling is usually easier, but
+\code{prior_intercept} then applies to the intercepts at that profile, the
+reported intercepts (and the treatment differences of a relaxed model)
+are those at that profile, and the marginal estimands move with the
+profile only through that prior. The profile is stored as
+\code{fit$stan_data$cov_center}.
+
+With \code{TRUE} the profile is the pooled mean of the patients' covariates
+and the declared aggregate means, each side weighted by the population
+it represents: for the binomial family each patient counts once and each
+aggregate row by its sample size; for the normal family each patient
+once and each row by its \code{outcome_n} (a single row without one counts
+once); for the survival family each patient once and each aggregate arm
+by its reconstructed patients; for the poisson and negbinomial families
+each patient by its exposure and each aggregate row by its total
+exposure, so person-time on both sides and a center that does not
+depend on the unit of time. These weights set the center only; the
+population-standardized estimands keep their own weights.
+
+A numeric vector is the profile itself. Unnamed, it is read in the order
+of the model's covariates; named, every covariate must be named exactly
+once and the values are matched by name. Refits replay it. Use it to fix
+the profile at which \code{prior_intercept} applies, for example to keep the
+same center across analyses. \code{FALSE} fits on the raw covariate scale
+(a profile of zeros). A fit whose centering rounds two integration
+points onto one is refused.}
 
 \item{qr}{Logical (default \code{FALSE}). Apply a thin-QR reparameterization to
 the combined design matrix, which decorrelates its columns for HMC. The

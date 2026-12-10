@@ -68,7 +68,7 @@
 #' `mu_comparator` (and `delta_conditional` of a relaxed fit) are on a
 #' different scale in each fit. They are then reported per imputation only,
 #' and mixed only when every fit has the same center (as with
-#' `center = FALSE`). The coefficients, the residual SD, the dispersion, the
+#' `center = FALSE` or a numeric `center`). The coefficients, the residual SD, the dispersion, the
 #' survival shapes and the marginal effects mean the same in every fit and
 #' are mixed. For data with more than two treatments or studies, the
 #' intercepts `mu`, their mean `mu_0` under hierarchical intercepts and the
