@@ -70,6 +70,7 @@
     rate <- stats::rlnorm(n, log(0.3), 0.2)
     for (t in 1:3) {
       draws[[sprintf("surv_%s[%d]", cell, t)]] <- exp(-rate * t)
+      draws[[sprintf("cumhaz_%s[%d]", cell, t)]] <- rate * t
     }
     draws[[sprintf("rmst_%s", cell)]] <- (1 - exp(-rate * 3)) / rate
   }
@@ -490,9 +491,12 @@ test_that("two-treatment survival ranks in a newdata population by the per-draw 
   withr::local_seed(2026)
   s_a <- exp(-outer(stats::rlnorm(50, log(0.3), 0.2), fit$pred_times))
   s_b <- exp(-outer(stats::rlnorm(50, log(0.3), 0.2), fit$pred_times))
-  local_mocked_bindings(.standardize_target_survival_s = function(...) {
-    list(index = s_a, comparator = s_b)
-  }, .package = "mlumr")
+  local_mocked_bindings(
+    .standardize_target_survival_s = function(..., log_scale = FALSE) {
+      if (log_scale) return(list(index = log(s_a), comparator = log(s_b)))
+      list(index = s_a, comparator = s_b)
+    }, .package = "mlumr"
+  )
   r <- posterior_ranks(fit, lower_better = FALSE, newdata = data.frame(x = 0),
                        type = "survival", times = 2, summary = FALSE)
   expect_identical(r[["rank[A, Target]"]] == 1L, s_a[, 2] > s_b[, 2])
@@ -586,4 +590,125 @@ test_that("plot() of rank probabilities is a rankogram, cumulative as lines", {
   bare <- probs
   for (k in 1:3) bare[[sprintf("p_rank[%d]", k)]] <- NULL
   expect_error(plot(bare), "no rank probabilities")
+})
+
+# A two-treatment fit with given marginal means in both populations, as the
+# program reports them: the means and their stable logs.
+.classic_extreme_fit <- function(family, log_a, log_b, log_q_a = NULL,
+                                 log_q_b = NULL) {
+  prefix <- get_family_config(family)$predict_prefix
+  draws <- list()
+  for (pop in c("index", "comparator")) {
+    for (arm in c("index", "comparator")) {
+      cell <- sprintf("%s_%s", arm, pop)
+      l <- if (arm == "index") log_a else log_b
+      draws[[sprintf("%s_%s", prefix, cell)]] <- exp(l)
+      if (family == "binomial") {
+        draws[[sprintf("log_p_%s", cell)]] <- l
+        draws[[sprintf("log_q_%s", cell)]] <- if (arm == "index") log_q_a else
+          log_q_b
+      } else {
+        draws[[sprintf("log_rate_%s", cell)]] <- l
+      }
+    }
+    if (family == "binomial") {
+      draws[[sprintf("lor_%s", pop)]] <- (log_a - log_q_a) - (log_b - log_q_b)
+    }
+    draws[[sprintf("delta_%s", pop)]] <- log_a - log_b
+  }
+  structure(list(draws = as.data.frame(draws), family = family,
+                 link = get_family_config(family)$link_default,
+                 model = "spfa",
+                 data = list(covariates = "x", index_treatment = "A",
+                             comparator_treatment = "B")),
+            class = c("mlumr_fit", "list"))
+}
+
+test_that("two-treatment means that round to the same value still rank by their logs", {
+  withr::local_seed(2026)
+  # Marginal log odds near 40 and 41: both probabilities round to one.
+  eta_a <- 40 + stats::rnorm(50, 0, 0.6)
+  eta_b <- 40.5 + stats::rnorm(50, 0, 0.6)
+  lp <- function(eta) .binary_log_probs(eta, "logit")
+  fit <- .classic_extreme_fit("binomial", lp(eta_a)$event, lp(eta_b)$event,
+                              lp(eta_a)$nonevent, lp(eta_b)$nonevent)
+  expect_true(all(fit$draws$p_index_index == 1))
+  lor <- marginal_effects(fit, population = "index", effect = "lor",
+                          summary = FALSE)$lor_index
+  for (lower in c(FALSE, TRUE)) {
+    r <- posterior_ranks(fit, lower, population = "index", summary = FALSE)
+    expect_identical(r[["rank[A, Index]"]] == 1L,
+                     if (lower) lor < 0 else lor > 0)
+    expect_false(any(r[["rank[A, Index]"]] == r[["rank[B, Index]"]]))
+  }
+  # Log rates of 800 and 801: both rates overflow.
+  log_a <- 800 + stats::rnorm(50, 0, 0.6)
+  log_b <- 800.5 + stats::rnorm(50, 0, 0.6)
+  counts <- .classic_extreme_fit("poisson", log_a, log_b)
+  expect_true(all(is.infinite(counts$draws$rate_index_comparator)))
+  delta <- marginal_effects(counts, population = "comparator",
+                            summary = FALSE)$delta_comparator
+  r <- posterior_ranks(counts, FALSE, population = "comparator",
+                       summary = FALSE)
+  expect_identical(r[["rank[A, Comparator]"]] == 1L, delta > 0)
+  expect_false(any(r[["rank[A, Comparator]"]] == r[["rank[B, Comparator]"]]))
+})
+
+test_that("two-treatment means that round to the same value rank by their logs in newdata", {
+  withr::local_seed(2026)
+  target <- data.frame(x = c(-1, 0, 1))
+  for (case in list(list("binomial", "logit", 40, "lor", 0),
+                    list("poisson", "log", 800, "rr", 1),
+                    list("normal", "log", 800, "md", 0))) {
+    fit <- .classic_newdata_fit(50L)
+    fit$family <- case[[1]]
+    fit$link <- case[[2]]
+    fit$draws$mu_index <- case[[3]] + stats::rnorm(50, 0, 0.6)
+    fit$draws$mu_comparator <- case[[3]] + 0.5 + stats::rnorm(50, 0, 0.6)
+    fit$draws[["beta_index[1]"]] <- stats::rnorm(50, 0, 0.1)
+    fit$draws[["beta_comparator[1]"]] <- stats::rnorm(50, 0, 0.1)
+    effect <- marginal_effects(fit, newdata = target, effect = case[[4]],
+                               summary = FALSE)[[1L]]
+    r <- posterior_ranks(fit, FALSE, newdata = target, summary = FALSE)
+    expect_identical(r[["rank[A, Target]"]] == 1L, effect > case[[5]],
+                     label = case[[1]])
+    expect_false(any(r[["rank[A, Target]"]] == r[["rank[B, Target]"]]),
+                 label = case[[1]])
+  }
+})
+
+test_that("survival that rounds to one still ranks by the cumulative hazard", {
+  fit <- .classic_surv_fit(40L)
+  withr::local_seed(2026)
+  h_a <- stats::rlnorm(40, log(1e-20), 0.3)
+  h_b <- stats::rlnorm(40, log(1e-20), 0.3)
+  fit$draws[["cumhaz_index_index[2]"]] <- h_a
+  fit$draws[["cumhaz_comparator_index[2]"]] <- h_b
+  fit$draws[["surv_index_index[2]"]] <- exp(-h_a)
+  fit$draws[["surv_comparator_index[2]"]] <- exp(-h_b)
+  expect_true(all(fit$draws[["surv_index_index[2]"]] == 1))
+  r <- posterior_ranks(fit, FALSE, population = "index", times = 2,
+                       summary = FALSE)
+  expect_identical(r[["rank[A, Index]"]] == 1L, h_a < h_b)
+})
+
+test_that("treatments of one arm each rank on the stable scale whatever `effect` names", {
+  fit <- .estimand_fit("binomial", "treatment", n_draws = 20L)
+  pop <- .pop_of(fit, "S1")
+  withr::local_seed(2026)
+  eta <- list(800 + stats::rnorm(20), 800.5 + stats::rnorm(20), 0)
+  for (j in 1:3) {
+    lp <- .binary_log_probs(rep_len(eta[[j]], 20), "logit")
+    fit$draws[[sprintf("p_pop[%d,%d]", j, pop)]] <- exp(lp$event)
+    fit$draws[[sprintf("log_p_pop[%d,%d]", j, pop)]] <- lp$event
+    fit$draws[[sprintf("log_q_pop[%d,%d]", j, pop)]] <- lp$nonevent
+  }
+  # The log probabilities of A and B are both zero.
+  expect_true(all(fit$draws[[sprintf("log_p_pop[1,%d]", pop)]] == 0))
+  for (eff in c("lor", "rd", "rr")) {
+    r <- posterior_ranks(fit, FALSE, population = "S1", effect = eff,
+                         summary = FALSE)
+    expect_identical(r[["rank[A, S1]"]] == 1L, eta[[1]] > eta[[2]],
+                     label = eff)
+  }
 })

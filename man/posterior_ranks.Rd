@@ -128,6 +128,16 @@ the treatments differently on the log odds and log ratio scales. With two
 treatments the probability of rank 1 is the posterior probability that
 the effect favors that treatment under the stated direction.
 
+\strong{Extreme means.} A treatment with one arm, and either treatment of a
+two-treatment fit, is scored on a scale that orders the treatments as the
+standardized mean does and is formed from the logs the program keeps: the
+log odds for the binomial family (the fitted link for a two-treatment
+fit), the log of the mean under a log link, the mean itself under the
+identity link. Two probabilities that both round to one, or two rates that
+both overflow, are then still ordered, as the contrasts of
+\code{\link[=marginal_effects]{marginal_effects()}} order them. Pooled arms are scored on the stated
+\code{effect}.
+
 \strong{Ties.} A treatment's rank in a draw is one plus the number of
 treatments strictly better in that draw, so tied treatments share the
 lowest rank they cover (\code{ties.method = "min"} of \code{\link[=rank]{rank()}}) and the next
@@ -147,9 +157,11 @@ uncertainty in the treatment's rank.
 \code{"observed"} the observed arms are pooled with \code{weights} and \code{effect}.
 
 \strong{Survival.} Survival fits are taken in the two-treatment shape. They
-are ranked on the per-draw values of \code{predict(type = "survival", times =)}
-at one time or \code{predict(type = "rmst")}; the median, whose draws can be
-missing, and the hazard are not offered.
+are ranked on the marginal survival at one time, read as minus the
+marginal cumulative hazard of \code{predict(type = "cumhaz", times =)} (minus
+the log of the marginal survival, kept as a log, so survival that rounds
+to one still orders the treatments), or on \code{predict(type = "rmst")}; the
+median, whose draws can be missing, and the hazard are not offered.
 
 \strong{Imputed data.} The draws of the fits to each imputation are ranked
 within each draw and stacked, as the other estimands of such a fit mix

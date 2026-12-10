@@ -64,6 +64,16 @@
 #' treatments the probability of rank 1 is the posterior probability that
 #' the effect favors that treatment under the stated direction.
 #'
+#' **Extreme means.** A treatment with one arm, and either treatment of a
+#' two-treatment fit, is scored on a scale that orders the treatments as the
+#' standardized mean does and is formed from the logs the program keeps: the
+#' log odds for the binomial family (the fitted link for a two-treatment
+#' fit), the log of the mean under a log link, the mean itself under the
+#' identity link. Two probabilities that both round to one, or two rates that
+#' both overflow, are then still ordered, as the contrasts of
+#' [marginal_effects()] order them. Pooled arms are scored on the stated
+#' `effect`.
+#'
 #' **Ties.** A treatment's rank in a draw is one plus the number of
 #' treatments strictly better in that draw, so tied treatments share the
 #' lowest rank they cover (`ties.method = "min"` of [rank()]) and the next
@@ -83,9 +93,11 @@
 #' `"observed"` the observed arms are pooled with `weights` and `effect`.
 #'
 #' **Survival.** Survival fits are taken in the two-treatment shape. They
-#' are ranked on the per-draw values of `predict(type = "survival", times =)`
-#' at one time or `predict(type = "rmst")`; the median, whose draws can be
-#' missing, and the hazard are not offered.
+#' are ranked on the marginal survival at one time, read as minus the
+#' marginal cumulative hazard of `predict(type = "cumhaz", times =)` (minus
+#' the log of the marginal survival, kept as a log, so survival that rounds
+#' to one still orders the treatments), or on `predict(type = "rmst")`; the
+#' median, whose draws can be missing, and the hazard are not offered.
 #'
 #' **Imputed data.** The draws of the fits to each imputation are ranked
 #' within each draw and stacked, as the other estimands of such a fit mix
@@ -371,10 +383,15 @@ print.mlumr_rank_probs <- print.mlumr_ranks
                           seed %||% 2026)
   trt <- object$data$treatments
   n <- nrow(object$draws)
+  # With one unit per treatment every increasing `h` gives the same order, so
+  # the units are scored on the family's first scale (log odds, the mean or
+  # its log, the log rate), formed from the kept logs, on which two means that
+  # round to the same probability or overflow to the same value still differ.
+  score_on <- if (pooled) effect else scales[[1L]]
   values <- lapply(means, function(m) {
     matrix(vapply(trt$trt, function(k) {
       i <- which(units$trt == k)
-      .network_score(m[i], w[i], effect)
+      .network_score(m[i], w[i], score_on)
     }, numeric(n)), nrow = n)
   })
   list(values = values, treatments = as.character(trt$treatment),
@@ -388,8 +405,12 @@ print.mlumr_rank_probs <- print.mlumr_ranks
 
 #' Treatment scores of a two-treatment fit, per draw and target
 #'
-#' The per-draw values of `predict()`: the standardized mean outcome, or for
-#' a survival fit the marginal survival at one time or the RMST.
+#' The per-draw values of `predict()`, on a scale that orders the treatments
+#' as the standardized mean does and is formed from the stable logs the
+#' program keeps: the marginal link (`type = "link"`), so two probabilities
+#' that round to one, or two rates that overflow, still differ. For a
+#' survival fit, minus the marginal cumulative hazard (`-log` of the marginal
+#' survival, kept as a log) at one time, or the RMST.
 #' @noRd
 .classic_rank_scores <- function(object, population, newdata, type, times) {
   survival <- identical(object$family %||% "binomial", "survival")
@@ -421,10 +442,12 @@ print.mlumr_rank_probs <- print.mlumr_ranks
       "read: expected %s. Nothing was ranked."
     ), what), call. = FALSE)
   }
+  ptype <- if (!survival) "link" else if (type == "survival") "cumhaz" else
+    type
   values <- lapply(pops, function(p) {
     d <- predict.mlumr_fit(object,
                            population = if (p == "target") "both" else p,
-                           newdata = newdata, type = type, times = times,
+                           newdata = newdata, type = ptype, times = times,
                            summary = FALSE)
     if (!survival) {
       if (ncol(d) != 2L) {
@@ -443,7 +466,8 @@ print.mlumr_rank_probs <- print.mlumr_ranks
           nrow(d) != 2L * n) {
       layout_error("the index treatment's draws, then the comparator's")
     }
-    matrix(d[[value]], ncol = 2L)
+    v <- d[[value]]
+    matrix(if (ptype == "cumhaz") -v else v, ncol = 2L)
   })
   label <- c(index = "Index", comparator = "Comparator", target = "Target")
   list(values = values, treatments = trt, targets = unname(label[pops]))
