@@ -562,6 +562,25 @@ test_that("mean differences under the log link cancel on the log scale", {
                tolerance = 1e-8)
 })
 
+test_that("a log-link SMD in a target survives an overflowing difference", {
+  # S1 (A) has log means near -711, S3 (B) log means 710 and 712, sigma 1:
+  # in units of exp(711) the SMD is -sqrt(2) (1 + exp(-2)) / (1 - exp(-2)).
+  fit <- .estimand_fit("normal", "study", link = "log", n_draws = 1)
+  fit$draws[["mu[1]"]] <- -711
+  fit$draws[["mu[2]"]] <- 711
+  fit$draws[["beta[1,1]"]] <- 1
+  fit$draws[["beta[1,2]"]] <- 0
+  fit$draws$sigma <- 1
+  nd <- data.frame(x1 = fit$stan_data$cov_center[["x1"]] + c(-1, 1), x2 = 0)
+  me <- function(...) {
+    marginal_effects(fit, newdata = nd, summary = FALSE, ...)
+  }
+  cell <- "S1 (A) vs S3 (B), Target]"
+  expect_identical(me(effect = "md")[[paste0("md[", cell)]], -Inf)
+  expect_equal(me(effect = "smd")[[paste0("smd[", cell)]],
+               -sqrt(2) * (1 + exp(-2)) / (1 - exp(-2)), tolerance = 1e-12)
+})
+
 test_that("a weighted log mean ignores the columns of weight zero", {
   # A column of weight zero sets neither the shift nor the result.
   l <- rbind(c(1000, 0), c(-5, 2), c(Inf, 0.5))

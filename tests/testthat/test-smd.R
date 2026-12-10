@@ -436,6 +436,26 @@ test_that("a log-link SMD survives a conditional mean that overflows", {
   }
 })
 
+# The marginal mean difference itself can overflow while the SMD is finite:
+# comparator log means 710 and 712 against an index mean near zero, sigma = 1.
+# In units of exp(711) the SMD is -sqrt(2) (1 + exp(-2)) / (1 - exp(-2)).
+test_that("a log-link SMD is finite where its mean difference overflows", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- smd_mock_fit("log", "relaxed", n_draws = 1L)
+  fit$draws$mu_index <- -711
+  fit$draws$mu_comparator <- 711
+  fit$draws[["beta_index[1]"]] <- fit$draws[["beta_index[2]"]] <- 0
+  fit$draws[["beta_comparator[1]"]] <- 1
+  fit$draws[["beta_comparator[2]"]] <- 0
+  fit$draws$sigma <- 1
+  nd <- data.frame(age = c(60, 62), bmi = 27.5)
+  md <- suppressMessages(marginal_effects(fit, newdata = nd, effect = "md",
+                                          summary = FALSE))
+  expect_identical(md[[1]], -Inf)
+  expect_equal(smd_draws(fit, newdata = nd)[[1]],
+               -sqrt(2) * (1 + exp(-2)) / (1 - exp(-2)), tolerance = 1e-12)
+})
+
 # A draw is rescaled only when one of its conditional means overflows, so
 # every other draw keeps the values it had without the rescaling. The
 # constants are this function's output before the rescaling existed; one

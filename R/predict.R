@@ -1295,7 +1295,10 @@ marginal_effects <- function(object,
       x <- .conditional_profiles(object, newdata)$X
       spec <- c(spec, list(list(
         variable = "smd_target", effect = "SMD",
-        draws = .smd_from_md(object, md, x, rep(1, nrow(x)), standardize_by)
+        draws = .smd_from_md(object, md, x, rep(1, nrow(x)), standardize_by,
+                             logs = if (identical(object$link, "log")) {
+                               list(std$log_index, std$log_comparator)
+                             })
       )))
     }
   } else {
@@ -1385,23 +1388,39 @@ marginal_effects <- function(object,
 #' @param md Mean difference draws (index minus comparator treatment).
 #' @param x Centered covariate rows of the population.
 #' @param w Row weights of the population.
+#' @param logs Under the log link, the log marginal means of the two
+#'   treatments, so the difference is formed in the SDs' units and stays
+#'   finite where the mean difference itself overflows; `NULL` to scale `md`.
 #' @noRd
-.smd_from_md <- function(object, md, x, w, standardize_by) {
+.smd_from_md <- function(object, md, x, w, standardize_by, logs = NULL) {
   .require_draw_columns(object$draws, "sigma", "standardized mean difference")
   sigma <- object$draws$sigma
   if (identical(standardize_by, "residual")) return(md / sigma)
   params <- .conditional_parameters(object, object$data$covariates)
   sds <- .smd_outcome_sd(params, x, w, object$link %||% "identity",
                          list(index = sigma, comparator = sigma))
-  # Under the log link the SDs are in units of exp(log_scale); `md` is brought
-  # to the same units by two half factors, so neither product overflows.
-  if (!is.null(sds$log_scale)) {
-    half <- exp(-sds$log_scale / 2)
-    md <- md * half * half
-  }
+  md <- .smd_scaled_md(md, sds$log_scale, logs)
   # sqrt((sd_index^2 + sd_comparator^2) / 2), without squaring; each `sds`
   # term already carries its 1 / sqrt(2).
   md / .smd_hypot(sds$index, sds$comparator)
+}
+
+
+#' A mean difference in the units of the outcome SDs, `exp(log_scale)`
+#'
+#' From the two log marginal means when they are known, so a difference whose
+#' natural-scale value overflows is still finite in those units; otherwise by
+#' two half factors, so neither product overflows. Unchanged when the SDs
+#' carry no scale (the identity link).
+#' @noRd
+.smd_scaled_md <- function(md, log_scale, logs = NULL) {
+  if (is.null(log_scale)) return(md)
+  if (!is.null(logs)) {
+    return(.exp_difference_logs(logs[[1L]] - log_scale,
+                                logs[[2L]] - log_scale))
+  }
+  half <- exp(-log_scale / 2)
+  md * half * half
 }
 
 
