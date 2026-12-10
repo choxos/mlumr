@@ -25,8 +25,9 @@ test_that("the package reads its internal columns by exact name", {
   reserved <- c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
                 ".n", ".r", ".y", ".se", ".E", ".time", ".start_time",
                 ".delay_time", ".status", ".arm", ".source", ".table")
-  pattern <- paste0("\\$(", paste(gsub(".", "\\.", reserved, fixed = TRUE),
-                                   collapse = "|"), ")(?![A-Za-z0-9_.])")
+  escaped <- gsub(".", "\\.", reserved, fixed = TRUE)
+  pattern <- paste0("\\$(", paste(escaped, collapse = "|"),
+                    ")(?![A-Za-z0-9_.])")
   hits <- character(0)
   for (f in list.files(file.path(.root, "R"), "\\.R$", full.names = TRUE)) {
     lines <- readLines(f, warn = FALSE)

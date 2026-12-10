@@ -2246,7 +2246,7 @@ mlumr <- function(data,
   stan_data$agd_delay_time <- as.numeric(pseudo[[".delay_time"]])
   stan_data$agd_status <- as.integer(pseudo[[".status"]])
   stan_data$agd_arm <- as.integer(match(pseudo[[".arm"]],
-                                       arm_summary[[".arm"]]))
+                                        arm_summary[[".arm"]]))
 
   # Prediction + RMST grids (avoid t = 0 for the hazard-bearing pred grid).
   # Sort + unique so curve/median interpolation sees an increasing grid.

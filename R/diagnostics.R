@@ -767,8 +767,8 @@ rstantools::loo_R2
     eta <- sweep(eta, 2L, log(as.numeric(sd$follow_up_ipd)), "+")
     mu <- -expm1(-exp(eta))
   } else if (count && identical(link, "log")) {
-    mu <- exp(sweep(eta, 2L, log(as.numeric(sd$E_ipd %||%
-                                                rep(1, length(y)))), "+"))
+    E <- as.numeric(sd$E_ipd %||% rep(1, length(y)))
+    mu <- exp(sweep(eta, 2L, log(E), "+"))
   } else {
     mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
     if (count) {
