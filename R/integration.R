@@ -59,7 +59,9 @@
 #' negbinomial families when they have two or more treatments;
 #' [check_integration()] and [unnest_integration()] do not take them yet.
 #' Data with no aggregate rows (patient-level data alone) are refused, as
-#' there is nothing to integrate over, so [mlumr()] cannot fit them either.
+#' there is nothing to integrate over; [mlumr()] refuses them too, and
+#' [naive()], [stc()], [check_identification()] and [compare_populations()]
+#' take them without integration points.
 #'
 #' **Each covariate is drawn from its own margin.** The copula correlates
 #' the covariates, but each column of the points comes from its own

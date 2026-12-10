@@ -38,7 +38,8 @@ correlation-transport note in Details.}
 \code{\link[=combine_data]{combine_data()}}): a list named by aggregate study label, each element a
 named list of \code{\link[=distr]{distr()}} specifications that replace those in \code{...} for
 that study. Covariates it does not name keep the specification in
-\code{...}. Not used for two-treatment data.}
+\code{...}. Refused for two-treatment data, which take one specification in
+\code{...}.}
 }
 \value{
 An \code{mlumr_data} object with integration points added
@@ -77,8 +78,28 @@ says so. The default \code{cor_adjust} follows each study's correlation as
 above: \code{"spearman"} for one computed from the patients, \code{"pearson"} for
 one supplied, \code{"none"} for independence. All studies use the same
 \code{n_int}. \code{\link[=mlumr]{mlumr()}} fits these data for the binomial, normal, poisson and
-negbinomial families; \code{\link[=check_integration]{check_integration()}} and \code{\link[=unnest_integration]{unnest_integration()}}
-do not take them yet.
+negbinomial families when they have two or more treatments;
+\code{\link[=check_integration]{check_integration()}} and \code{\link[=unnest_integration]{unnest_integration()}} do not take them yet.
+Data with no aggregate rows (patient-level data alone) are refused, as
+there is nothing to integrate over; \code{\link[=mlumr]{mlumr()}} refuses them too, and
+\code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}}, \code{\link[=check_identification]{check_identification()}} and \code{\link[=compare_populations]{compare_populations()}}
+take them without integration points.
+
+\strong{Each covariate is drawn from its own margin.} The copula correlates
+the covariates, but each column of the points comes from its own
+\code{\link[=distr]{distr()}} call, so margins declared separately carry no joint
+constraint. The indicator columns of one categorical variable (\code{g2} and
+\code{g3} for a variable with three levels, say) are drawn as two binary
+covariates, so a point can have both equal to 1, which no patient can,
+and the share of points with neither need not be the share of the third
+level that the declared proportions imply. A column that is a function
+of another, such as \code{x2} declared for \code{x^2}, is drawn from its own margin
+and does not equal that function at the points. The moments, the
+correlations and the verdicts of \code{\link[=check_integration]{check_integration()}} can look right
+while the points hold such profiles, and more points do not remove them.
+When the covariates include such columns, inspect the points: with
+\code{\link[=unnest_integration]{unnest_integration()}} for two-treatment data, or in
+\code{integration_points} (aggregate row by point by covariate).
 
 \strong{The stored specification.} For data of either shape the specification
 of every aggregate study is stored in \code{integration_specs}, so the points
@@ -90,7 +111,12 @@ rows of two-treatment data; \code{"ipd_within_study"}; \code{"user"}; \code{"ide
 or \code{"single_covariate"}), \code{cor_adjust}, \code{cor} (covariate scale) and
 \code{copula_cor}. For two-treatment data every study has the one
 specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
-\code{int_cor_adjust}.
+\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored as written, with the
+environment they were written in, and are evaluated again when the points
+are rebuilt and by \code{\link[=compare_populations]{compare_populations()}}. An argument that names an
+object outside the aggregate data needs that object then; a fit saved
+and loaded in a new session may have lost it. Keep such values as
+columns of the aggregate data.
 
 \strong{Multiply imputed data.} Each imputation gets its own points, built as
 above from its own data: with \code{cor = NULL} from the correlation of its own
