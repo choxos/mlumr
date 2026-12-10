@@ -49,8 +49,9 @@
          call. = FALSE)
   }
   layout <- do.call(.layout_skeleton, c(list(data), layout_args))
-  family <- data$family %||% "binomial"
-  out <- .slope_sources(data, layout, check_link(family, link)$link)
+  # `link` is resolved by check_identification() through
+  # .resolve_likelihoods(), as mlumr() resolves it.
+  out <- .slope_sources(data, layout, link)
   if (verbose) .print_slope_sources(out)
   invisible(out)
 }

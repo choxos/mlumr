@@ -177,8 +177,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     return(.slope_sources_fit(x, verbose, fixed, reference))
   }
   .require_classic_shape(x, "check_identification")
-  if (inherits(x, "mlumr_data") && !is.null(agd_likelihood)) {
-    .resolve_likelihoods(x, agd_likelihood = agd_likelihood, verbose = FALSE)
+  if (inherits(x, "mlumr_data")) {
+    # The link as mlumr() resolves it, on the shared scale of a pair of
+    # likelihoods, so that the check and the fit accept the same links.
+    link <- .resolve_likelihoods(x, link, agd_likelihood,
+                                 verbose = FALSE)$link_info$link
   }
   if (inherits(x, "mlumr_data") && .is_network_data(x)) {
     return(.slope_sources_data(x, verbose, link, c(layout_args, list(
@@ -228,7 +231,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   out <- c(list(n_rows = nrow(means), n_cov = n_cov,
                 n_rows_needed = n_cov + 1L,
                 n_distinct = .agd_distinct_profiles(data)), geom)
-  resolved_link <- if (is_fit) x$link else check_link(family, link)$link
+  resolved_link <- if (is_fit) x$link else link
   out$diagnostic_scope <- if (family == "normal" && resolved_link == "identity") {
     "identity"
   } else {

@@ -1174,7 +1174,9 @@ mlumr <- function(data,
     .check_binomial2_rows(data$agd$data, data$integration_points)
   }
   family <- ipd
-  if (ipd != agd) {
+  # Only the pairs combine_data() accepts; other differences are left to the
+  # family checks of the patient-level family.
+  if (.is_likelihood_pair(ipd, agd)) {
     family <- if ("negbinomial" %in% c(ipd, agd)) "negbinomial" else "poisson"
     if ("binomial" %in% c(ipd, agd)) {
       if (!is.null(link) &&

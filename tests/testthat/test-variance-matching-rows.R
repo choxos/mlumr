@@ -252,3 +252,29 @@ test_that("binary rows paired with counts weigh patients in the overlap", {
   rows <- .agd_population_rows(dat, study, "x1", moments = FALSE)
   expect_equal(unique(rows$q * n_int), c(100, 300) / 400)
 })
+
+test_that("check_identification() and mlumr() accept the same links for a pair", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  verdict <- function(expr) {
+    tryCatch({
+      suppressWarnings(suppressMessages(force(expr)))
+      "accepted"
+    }, captured_stan_data = function(e) "accepted",
+    error = function(e) "refused")
+  }
+  for (p in list(c("binomial", "poisson"), c("poisson", "binomial"))) {
+    two <- .mixed_data(p[1L], p[2L], f, n_int = 16L)
+    three <- .rows_data(p[1L], p[2L], merged = FALSE)
+    for (lk in c("log", "cloglog", "logit", "probit", "identity")) {
+      fit <- verdict(.mixed_capture(two, link = lk))
+      label <- paste(c(p, lk), collapse = " ")
+      expect_identical(verdict(check_identification(two, verbose = FALSE,
+                                                    link = lk)),
+                       fit, label = paste("two treatments", label))
+      expect_identical(verdict(check_identification(three, verbose = FALSE,
+                                                    link = lk,
+                                                    model = "relaxed")),
+                       fit, label = paste("three treatments", label))
+    }
+  }
+})
