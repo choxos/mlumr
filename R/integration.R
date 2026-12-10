@@ -20,7 +20,8 @@
 #'   [combine_data()]): a list named by aggregate study label, each element a
 #'   named list of [distr()] specifications that replace those in `...` for
 #'   that study. Covariates it does not name keep the specification in
-#'   `...`. Not used for two-treatment data.
+#'   `...`. Refused for two-treatment data, which take one specification in
+#'   `...`.
 #'
 #' @return An `mlumr_data` object with integration points added
 #' @export
@@ -55,8 +56,24 @@
 #' above: `"spearman"` for one computed from the patients, `"pearson"` for
 #' one supplied, `"none"` for independence. All studies use the same
 #' `n_int`. [mlumr()] fits these data for the binomial, normal, poisson and
-#' negbinomial families; [check_integration()] and [unnest_integration()]
-#' do not take them yet.
+#' negbinomial families when they have two or more treatments;
+#' [check_integration()] and [unnest_integration()] do not take them yet.
+#' Data with no aggregate rows (patient-level data alone) are refused, as
+#' there is nothing to integrate over, so [mlumr()] cannot fit them either.
+#'
+#' **Each covariate is drawn from its own margin.** The copula correlates
+#' the covariates, but each column of the points comes from its own
+#' [distr()] call, so margins declared separately carry no joint
+#' constraint. The indicator columns of one categorical variable (`g2` and
+#' `g3` for a variable with three levels, say) are drawn as two binary
+#' covariates, so a point can be in both categories or in neither, whatever
+#' the declared proportions. A column that is a function of another, such as
+#' `x2` declared for `x^2`, is drawn from its own margin and does not equal
+#' that function at the points. The moments, the correlations and the
+#' verdicts of [check_integration()] can look right while the points hold
+#' such impossible profiles, and more points do not remove them. Inspect the
+#' points with [unnest_integration()] when the covariates include such
+#' columns.
 #'
 #' **The stored specification.** For data of either shape the specification
 #' of every aggregate study is stored in `integration_specs`, so the points
@@ -68,7 +85,12 @@
 #' or `"single_covariate"`), `cor_adjust`, `cor` (covariate scale) and
 #' `copula_cor`. For two-treatment data every study has the one
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
-#' `int_cor_adjust`.
+#' `int_cor_adjust`. The [distr()] calls are stored as written, with the
+#' environment they were written in, and are evaluated again when the points
+#' are rebuilt and by [compare_populations()]. An argument that names an
+#' object outside the aggregate data needs that object then; a fit saved
+#' and loaded in a new session may have lost it. Keep such values as
+#' columns of the aggregate data.
 #'
 #' **Multiply imputed data.** Each imputation gets its own points, built as
 #' above from its own data: with `cor = NULL` from the correlation of its own

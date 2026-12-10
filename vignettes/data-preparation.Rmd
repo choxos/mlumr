@@ -28,7 +28,8 @@ examples, in the per-outcome vignettes (see the reference table below).
 1. `set_ipd()`, individual patient data (the index treatment)
 2. `set_agd()` (or `set_agd_surv()` for survival), aggregate data (comparator)
 3. `combine_data()`, join them into one `mlumr_data` object
-4. `add_integration()`, quasi-Monte Carlo integration points (ML-UMR only)
+4. `add_integration()`, quasi-Monte Carlo integration points (for ML-UMR, and
+   for `stc()` with a nonlinear link or a survival outcome)
 
 ## The pipeline (illustrated on a binary endpoint)
 
@@ -132,6 +133,16 @@ published baseline table without conversion. Both must be supplied together.
 A logit-normal additionally requires `sd^2 < mean * (1 - mean)`, the bound any
 variable on `(0, 1)` satisfies; a percentage must be rescaled to a proportion
 first.
+
+Each `distr()` call declares one covariate's margin, and every covariate is
+drawn from its own margin; the copula relates them only through their
+correlation. Margins declared separately therefore carry no joint constraint:
+the indicator columns of one categorical variable can be drawn as two
+categories at once or as none, and a covariate that is a function of another
+(`x^2` beside `x`) is not kept equal to it. `check_integration()` can report
+stable moments and correlations for such points, and more points do not remove
+them; inspect the points with `unnest_integration()` when the covariates
+include such columns.
 
 ```{r}
 add_integration(
