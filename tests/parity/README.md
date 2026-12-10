@@ -207,3 +207,21 @@ Rscript tests/parity/layout-rstan-check.R /tmp/layout/cases.rds
 cases the pattern kept, and not at all when it kept none of them. A run
 without `--only` must hold a case of every family and every case a control
 names.
+
+`--family NAME` keeps the cases of one family of `families` and, with
+`--mutations`, runs exactly that family's controls. It relaxes nothing: the
+run stops on an unknown family, on a cases file without a case of every
+family, and on a missing case that one of the family's controls names. CI
+runs the mutation controls as one job per family, and the four runs together
+compare every case and run every control of a run of everything. `--list`
+prints the cases and the controls a run would take, compiling nothing, which
+shows that:
+
+```sh
+for f in binomial normal poisson negbinomial; do
+  Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
+    --mutations --list --family "$f"
+done | sort > /tmp/layout/families.txt
+Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
+  --mutations --list | sort | diff - /tmp/layout/families.txt
+```
