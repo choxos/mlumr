@@ -68,6 +68,16 @@ test_that("normal identity rows merged by integration are not identified", {
   # The shared age slope is identified through the patient-level studies.
   expect_true(tab$identified[tab$covariate == "age"])
 
+  # Under the identity link only the means of the points matter: rows with
+  # equal marker means and different age points still lose the marker slope.
+  ages <- .merged_data("normal", merge = FALSE, marker = c(0.3, 0.35))
+  ages$integration_points[2L, , "marker"] <-
+    ages$integration_points[1L, , "marker"]
+  ages$integration_points[2L, , "age"] <-
+    ages$integration_points[2L, , "age"] + 1
+  expect_false(.c_marker(mlumr:::.identification_table(ages,
+                                                       skeleton))$identified)
+
   # mlumr() refuses the layout before it reaches the sampler.
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
@@ -75,6 +85,14 @@ test_that("normal identity rows merged by integration are not identified", {
   expect_error(.several_fit(dat, model = "relaxed", relax = "marker"),
                "group 'C', covariate marker (integration merged", fixed = TRUE)
   expect_null(env$calls)
+
+  # With a third row the slope is identified, and the merged rows count
+  # once in the geometry, as the likelihood reads them.
+  three <- .merged_data("normal", marker = c(0.3, 0.35, 0.6))
+  out <- check_identification(three, model = "relaxed", relax = "marker",
+                              verbose = FALSE)
+  expect_true(.c_marker(out$parameters)$identified)
+  expect_identical(out$geometry$n_distinct, 2L)
 
   # check_identification() says the same.
   out <- check_identification(dat, model = "relaxed", relax = "marker",
@@ -106,12 +124,10 @@ test_that("rows the integration keeps apart keep their verdict", {
 
 test_that("binary rows on the same integration points are not identified", {
   dat <- .merged_data("binomial")
-  lay <- tryCatch(mlumr:::.build_layout(dat, model = "relaxed",
-                                        relax = "marker"),
-                  error = conditionMessage)
-  expect_match(lay, "group 'C', covariate marker (integration merged",
-               fixed = TRUE)
-  expect_match(lay, "on the same 64 integration points", fixed = TRUE)
+  expect_error(mlumr:::.build_layout(dat, model = "relaxed", relax = "marker"),
+               "group 'C', covariate marker (integration merged", fixed = TRUE)
+  expect_error(mlumr:::.build_layout(dat, model = "relaxed", relax = "marker"),
+               "on the same 64 integration points", fixed = TRUE)
   skeleton <- mlumr:::.layout_skeleton(dat, model = "relaxed",
                                        relax = "marker")
   tab <- mlumr:::.identification_table(dat, skeleton)

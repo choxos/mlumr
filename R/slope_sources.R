@@ -191,12 +191,15 @@
 #' Geometry of the aggregate rows that alone inform a slope group
 #'
 #' For each group whose own slope parameters are informed by aggregate rows
-#' and no patients, the rows' declared means are centered within their
-#' intercept and divided by the IPD SDs, which with one intercept is the
-#' design the two-treatment check measures. Intercepts holding one row are
-#' left out: the intercept absorbs that row. The rows count as constraints
-#' beyond the intercepts: distinct integration grids less one per intercept,
-#' against the number of parameters.
+#' and no patients, the rows' means are centered within their intercept and
+#' divided by the IPD SDs, which with one intercept is the design the
+#' two-treatment check measures. Under the normal identity link the means
+#' are those of the integration points, which the likelihood reads;
+#' otherwise the declared means. Intercepts holding one row are left out:
+#' the intercept absorbs that row. The rows count as constraints beyond the
+#' intercepts: distinct rows less one per intercept, against the number of
+#' parameters, where rows are distinct as the likelihood reads them (their
+#' integration means under the identity link, their point sets otherwise).
 #' @noRd
 .slope_geometry <- function(data, layout, design, params, link) {
   empty <- data.frame(group = integer(0), label = character(0),
@@ -214,12 +217,23 @@
   family <- data$family %||% "binomial"
   scope <- if (family == "normal" && link == "identity") "identity" else
     "descriptive"
-  means <- .agd_mean_profiles(data)
-  # Rows on equal point sets count once; without points, every row counts.
-  keys <- if (is.null(data$integration_points)) {
-    seq_len(nrow(data$agd$data))
+  # The rows as the likelihood reads them (see .identification_design()):
+  # under the identity link the means of their integration points, rows with
+  # equal means counting once; otherwise rows on equal point sets count once.
+  # Without points, every row counts.
+  x_int <- data$integration_points
+  means <- if (scope == "identity" && !is.null(x_int)) {
+    .agd_realized_profiles(data, covs)
   } else {
-    .agd_grid_keys(data$integration_points)
+    .agd_mean_profiles(data)
+  }
+  keys <- if (is.null(x_int)) {
+    seq_len(nrow(data$agd$data))
+  } else if (scope == "identity") {
+    exact <- matrix(sprintf("%.17g", means + 0), nrow(means))
+    apply(exact, 1L, paste, collapse = "\r")
+  } else {
+    .agd_grid_keys(x_int)
   }
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)

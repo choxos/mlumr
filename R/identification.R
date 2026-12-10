@@ -496,9 +496,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' Which slope parameters of a layout do the data identify?
 #'
 #' Every row is a covariate profile: a patient's values, or an aggregate
-#' row's declared means. Profiles are centered within their intercept, which
-#' removes what the intercept absorbs, and scaled by each covariate's SD over
-#' all rows. Column `p` of the resulting design holds the centered covariate
+#' row's profile as its likelihood term reads it (see
+#' `.identification_design()`). Profiles are centered within their
+#' intercept, which removes what the intercept absorbs, and scaled by each
+#' covariate's SD over all rows. Column `p` of the resulting design holds the centered covariate
 #' of every row whose slope group uses parameter `p`. A parameter is
 #' identified when dropping its column lowers the numerical rank of the
 #' design (tolerance `max(dim) * eps * largest singular value`, as
@@ -511,6 +512,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @param data An `mlumr_data` object.
 #' @param layout An `mlumr_layout` (from `.layout_skeleton()` or
 #'   `.build_layout()`).
+#' @param link The link of the fit; `NULL` takes the family default.
+#' @param design The design, from `.identification_design()`.
 #' @return A data frame, one row per slope parameter, in parameter order:
 #'   \describe{
 #'     \item{`parameter`}{Integer: the slope parameter (1 to `n_slope_par`).}
