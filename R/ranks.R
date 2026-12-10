@@ -408,18 +408,38 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   } else {
     pops <- "target"
   }
+  trt <- as.character(c(object$data$index_treatment,
+                        object$data$comparator_treatment))
+  layout_error <- function(what) {
+    stop(sprintf(paste0(
+      "The draws of predict() for this fit are not in the layout ranks ",
+      "read: expected %s. Nothing was ranked."
+    ), what), call. = FALSE)
+  }
   values <- lapply(pops, function(p) {
-    d <- predict(object, population = if (p == "target") "both" else p,
-                 newdata = newdata, type = type, times = times,
-                 summary = FALSE)
-    if (!survival) return(unname(as.matrix(d)))
+    d <- predict.mlumr_fit(object,
+                           population = if (p == "target") "both" else p,
+                           newdata = newdata, type = type, times = times,
+                           summary = FALSE)
+    if (!survival) {
+      if (ncol(d) != 2L) {
+        layout_error(paste("two columns, the index treatment's then the",
+                           "comparator's"))
+      }
+      return(unname(as.matrix(d)))
+    }
     # One draw column, stacked by treatment in index, comparator order.
-    v <- d[[setdiff(names(d), c("treatment", "population", "horizon"))]]
-    matrix(v, ncol = 2L)
+    value <- setdiff(names(d), c("treatment", "population", "horizon"))
+    if (length(value) != 1L) {
+      layout_error("one value column besides the labels")
+    }
+    n <- nrow(d) %/% 2L
+    if (!identical(as.character(d$treatment), rep(trt, each = n)) ||
+          nrow(d) != 2L * n) {
+      layout_error("the index treatment's draws, then the comparator's")
+    }
+    matrix(d[[value]], ncol = 2L)
   })
   label <- c(index = "Index", comparator = "Comparator", target = "Target")
-  list(values = values,
-       treatments = as.character(c(object$data$index_treatment,
-                                   object$data$comparator_treatment)),
-       targets = unname(label[pops]))
+  list(values = values, treatments = trt, targets = unname(label[pops]))
 }

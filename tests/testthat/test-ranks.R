@@ -451,3 +451,65 @@ test_that("results print with their direction and pooling weights", {
   expect_true(any(grepl("cumulative", printed)))
   expect_s3_class(as.data.frame(out), "data.frame")
 })
+
+# A two-treatment binomial fit of the relaxed model with the parameter draws
+# that predict(newdata =) standardizes, one covariate `x`.
+.classic_newdata_fit <- function(n = 200L) {
+  withr::local_seed(2026)
+  draws <- data.frame(mu_index = stats::rnorm(n, 0, 0.3),
+                      mu_comparator = stats::rnorm(n, 0, 0.3),
+                      `beta_index[1]` = stats::rnorm(n, 0.5, 0.3),
+                      `beta_comparator[1]` = stats::rnorm(n, -0.5, 0.3),
+                      check.names = FALSE)
+  structure(list(draws = draws, family = "binomial", link = "logit",
+                 model = "relaxed",
+                 data = list(covariates = "x", index_treatment = "A",
+                             comparator_treatment = "B")),
+            class = c("mlumr_fit", "list"))
+}
+
+test_that("two treatments rank in a newdata population by the per-draw difference", {
+  fit <- .classic_newdata_fit()
+  target <- data.frame(x = c(-1, 0.5, 2))
+  pred <- predict(fit, newdata = target, summary = FALSE)
+  diff <- pred[[1L]] - pred[[2L]]
+  for (lower in c(FALSE, TRUE)) {
+    r <- posterior_ranks(fit, lower_better = lower, newdata = target,
+                         summary = FALSE)
+    expect_identical(names(r)[1:2], c("rank[A, Target]", "rank[B, Target]"))
+    expect_identical(r[["rank[A, Target]"]] == 1L,
+                     if (lower) diff < 0 else diff > 0)
+  }
+  # The relaxed model's slopes differ, so the target matters: the sign
+  # changes across the draws here.
+  expect_true(any(diff > 0) && any(diff < 0))
+})
+
+test_that("two-treatment survival ranks in a newdata population by the per-draw difference", {
+  fit <- .classic_surv_fit(50L)
+  withr::local_seed(2026)
+  s_a <- exp(-outer(stats::rlnorm(50, log(0.3), 0.2), fit$pred_times))
+  s_b <- exp(-outer(stats::rlnorm(50, log(0.3), 0.2), fit$pred_times))
+  local_mocked_bindings(.standardize_target_survival_s = function(...) {
+    list(index = s_a, comparator = s_b)
+  }, .package = "mlumr")
+  r <- posterior_ranks(fit, lower_better = FALSE, newdata = data.frame(x = 0),
+                       type = "survival", times = 2, summary = FALSE)
+  expect_identical(r[["rank[A, Target]"]] == 1L, s_a[, 2] > s_b[, 2])
+})
+
+test_that("draws of an unexpected layout are refused rather than recycled", {
+  fit <- .classic_rank_fit(20L)
+  local_mocked_bindings(predict.mlumr_fit = function(object, ...) {
+    data.frame(a = 1:20, b = 1:20, c = 1:20)
+  }, .package = "mlumr")
+  expect_error(posterior_ranks(fit, FALSE, population = "index"),
+               "expected two columns")
+  surv <- .classic_surv_fit(20L)
+  local_mocked_bindings(predict.mlumr_fit = function(object, ...) {
+    data.frame(treatment = rep(c("A", "B"), each = 20), t_1 = 1, t_2 = 2)
+  }, .package = "mlumr")
+  expect_error(posterior_ranks(surv, FALSE, population = "index",
+                               times = 1),
+               "expected one value column")
+})
