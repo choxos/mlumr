@@ -490,7 +490,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     if (family == "normal" && link_resolved == "log") {
       # glm() would start a log link at the outcomes themselves, which a
       # zero outcome rules out; it starts at their mean instead.
-      mean_outcome <- mean(ipd$.outcome)
+      mean_outcome <- mean(ipd[[".outcome"]])
       if (!is.finite(mean_outcome) || mean_outcome <= 0) {
         stop("A log link models a positive mean, and the mean outcome of ",
              "the index IPD is ", format(mean_outcome, digits = 4),
@@ -909,22 +909,26 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_binomial <- function(data, fit, ipd, agd, newdata, link_resolved,
                           conf_level, z, beta_hat, V, n_int) {
-  weights <- if (data$has_integration) rep(agd$.n, each = n_int) else agd$.n
+  weights <- if (data$has_integration) {
+    rep(agd[[".n"]], each = n_int)
+  } else {
+    agd[[".n"]]
+  }
   eta_comp <- as.numeric(predict(fit, newdata = newdata, type = "link"))
   lp_comp <- .binary_log_probs(eta_comp, link_resolved)
   log_p_A_comp <- .weighted_log_mean_exp(lp_comp$event, weights)
   log_q_A_comp <- .weighted_log_mean_exp(lp_comp$nonevent, weights)
   p_hat_A_comp <- exp(log_p_A_comp)
-  n_B <- sum(agd$.n)
-  p_B <- sum(agd$.r) / n_B
+  n_B <- sum(agd[[".n"]])
+  p_B <- sum(agd[[".r"]]) / n_B
   p_B_effect <- bound_probability(p_B, n_B)
-  row_p <- agd$.r / agd$.n
-  row_w <- .normalize_weights(agd$.n)
+  row_p <- agd[[".r"]] / agd[[".n"]]
+  row_w <- .normalize_weights(agd[[".n"]])
   # Boundary correction from the pooled n, as `.naive_binomial()` does, so
   # the answer does not depend on how the arm was tabulated.
   row_p_effect <- bound_probability(row_p, n_B)
   var_p_B_effect <- sum(
-    row_w^2 * row_p_effect * (1 - row_p_effect) / agd$.n
+    row_w^2 * row_p_effect * (1 - row_p_effect) / agd[[".n"]]
   )
 
   comp_delta <- .stc_binomial_comparator_delta(
@@ -944,7 +948,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # The standardized index probability is a prediction (delta-method
   # interval on its logit); the observed comparator arm gets an exact one.
   p_hat_A_comp_ci <- .risk_interval(p_hat_A_comp, p_hat_A_comp_se, z)
-  p_B_ci <- .clopper_pearson_interval(sum(agd$.r), n_B, conf_level)
+  p_B_ci <- .clopper_pearson_interval(sum(agd[[".r"]]), n_B, conf_level)
 
   rd <- p_hat_A_comp - p_B
   se_rd <- .sqrt_variance(comp_delta$var_p_A + var_p_B_effect,
@@ -1132,16 +1136,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_normal <- function(data, fit, ipd, agd, newdata, link_resolved,
                         conf_level, z, beta_hat, V, n_int) {
-  if (nrow(agd) > 1L && is.null(agd$.n)) {
+  if (nrow(agd) > 1L && is.null(agd[[".n"]])) {
     stop("`outcome_n` is required for multiple normal AgD rows.", call. = FALSE)
   }
-  agd_weights <- agd$.n %||% 1
+  agd_weights <- agd[[".n"]] %||% 1
   weights <- if (data$has_integration) {
     rep(agd_weights, each = n_int)
   } else {
     agd_weights
   }
-  y_B <- sum(.normalize_weights(agd_weights) * agd$.y)
+  y_B <- sum(.normalize_weights(agd_weights) * agd[[".y"]])
   X_comp_design <- .stc_model_matrix(fit, newdata)
   w_norm <- .normalize_weights(weights)
   eta_comp <- as.vector(X_comp_design %*% beta_hat)
@@ -1168,7 +1172,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       exp(log_y_hat_A + 0.5 * log(var_log_A))
   }
   w_B <- .normalize_weights(agd_weights)
-  var_B <- sum(w_B^2 * agd$.se^2)
+  var_B <- sum(w_B^2 * agd[[".se"]]^2)
   se_B <- sqrt(var_B)
   md <- if (link_resolved == "log" && y_B > 0) {
     .exp_difference_logs(log_y_hat_A, log(y_B))
@@ -1223,9 +1227,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_count <- function(data, fit, ipd, agd, newdata, link_resolved,
                        conf_level, z, beta_hat, V, n_int, family, inv_phi) {
-  weights <- if (data$has_integration) rep(agd$.E, each = n_int) else agd$.E
-  events_B <- sum(agd$.r)
-  exposure_B <- sum(agd$.E)
+  weights <- if (data$has_integration) {
+    rep(agd[[".E"]], each = n_int)
+  } else {
+    agd[[".E"]]
+  }
+  events_B <- sum(agd[[".r"]])
+  exposure_B <- sum(agd[[".E"]])
   rate_B <- events_B / exposure_B
   events_B_adjusted <- max(events_B, 0.5)
   rate_B_for_log <- events_B_adjusted / exposure_B
@@ -1249,9 +1257,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # row, scaled by the largest, which cancels. Exposure and rate are scaled
     # together: apart, the largest of each can sit in different rows and
     # leave every square below the smallest double.
-    log_mean <- eta_comp + rep(log(agd$.E), each = n_int)
+    log_mean <- eta_comp + rep(log(agd[[".E"]]), each = n_int)
     mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-    extra_B <- inv_phi * sum(colMeans(mean_rows^2) / agd$.n) /
+    extra_B <- inv_phi * sum(colMeans(mean_rows^2) / agd[[".n"]]) /
       sum(colMeans(mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
@@ -1331,7 +1339,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
 
   if (.is_count_family(family)) {
-    newdata$.exposure <- 1
+    newdata[[".exposure"]] <- 1
   }
 
   list(newdata = newdata, n_int = n_int)
@@ -1382,7 +1390,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # Its default is the follow-up both arms observed, as in mlumr(), for
   # every baseline. It is resolved once here, so every bootstrap resample
   # integrates to the same time.
-  followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
+  followup <- c(index = max(ipd[[".time"]]),
+                comparator = max(pseudo[[".time"]]))
   if (!is.null(rmst_horizon) &&
         (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
            !is.finite(rmst_horizon) || rmst_horizon <= 0)) {
@@ -1441,7 +1450,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       pb <- pseudo[sample(nrow(pseudo), replace = TRUE), , drop = FALSE]
       # A resample with no events in an arm is a failed fit, whatever
       # the optimizer returns.
-      if (!any(ib$.status >= 1L) || !any(pb$.status >= 1L)) {
+      if (!any(ib[[".status"]] >= 1L) || !any(pb[[".status"]] >= 1L)) {
         return(rep(NA_real_, 4L))
       }
       tryCatch({
@@ -1566,8 +1575,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .validate_stc_survival_events <- function(ipd, pseudo) {
   # A left- or interval-censored time is an event known to an interval.
-  n_idx <- sum(ipd$.status >= 1L)
-  n_cmp <- sum(pseudo$.status >= 1L)
+  n_idx <- sum(ipd[[".status"]] >= 1L)
+  n_cmp <- sum(pseudo[[".status"]] >= 1L)
   if (n_idx == 0L || n_cmp == 0L) {
     stop("Survival STC needs at least one event in each arm: observed ",
          n_idx, " in the index arm and ", n_cmp, " in the comparator arm.",
@@ -1625,8 +1634,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       ipd, pseudo, cov_names
     ))
   }
-  status <- c(ipd$.status, pseudo$.status)
-  delay <- c(ipd$.delay_time, pseudo$.delay_time)
+  status <- c(ipd[[".status"]], pseudo[[".status"]])
+  delay <- c(ipd[[".delay_time"]], pseudo[[".delay_time"]])
   if (all(status %in% c(0L, 1L)) && !any(delay > 0, na.rm = TRUE)) {
     return(NULL)
   }
@@ -1758,8 +1767,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     cumhaz_b <- std_b$cumhaz
     if (!is.null(par_name)) family_par <- c(shared = natural(fit))
   } else if (is.null(models)) {
-    ipd$.stc_event <- as.integer(ipd$.status == 1L)
-    pseudo$.stc_event <- as.integer(pseudo$.status == 1L)
+    ipd$.stc_event <- as.integer(ipd[[".status"]] == 1L)
+    pseudo$.stc_event <- as.integer(pseudo[[".status"]] == 1L)
     form_a <- stats::as.formula(
       call("~", quote(survival::Surv(.time, .stc_event)), rhs),
       env = parent.frame()
@@ -1778,7 +1787,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       n_base <- length(flexsurv::flexsurv.dists[[dist_fs]]$pars)
       as_ml <- list(base = est[seq_len(n_base)], beta = est[-seq_len(n_base)],
                     model = .surv_model_parametric(dist_fs),
-                    time_scale = max(frame$.time))
+                    time_scale = max(frame[[".time"]]))
       .surv_ml_standardize(as_ml, X_new, horizon)$rmst
     }
     rmst_index <- rmst_of(fit_a, ipd,

@@ -698,7 +698,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
               scale_sd = scale_sd,
-              study_agd = as.character(data$agd$data$.study))
+              study_agd = as.character(data$agd$data[[".study"]]))
   if (!is.null(profiles) && !identical(profiles$x, declared)) {
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)

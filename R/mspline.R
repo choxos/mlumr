@@ -52,8 +52,9 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
-  all_times <- c(ipd$.time, pseudo$.time)
-  event_times <- c(ipd$.time[ipd$.status == 1], pseudo$.time[pseudo$.status == 1])
+  all_times <- c(ipd[[".time"]], pseudo[[".time"]])
+  event_times <- c(ipd[[".time"]][ipd[[".status"]] == 1],
+                   pseudo[[".time"]][pseudo[[".status"]] == 1])
   .knots_from_times(all_times, event_times, n_knots, type)
 }
 
@@ -296,7 +297,7 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 #' @return The basis spec.
 #' @noRd
 .shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree) {
-  observed_max <- max(c(ipd$.time, pseudo$.time))
+  observed_max <- max(c(ipd[[".time"]], pseudo[[".time"]]))
   knots_i <- if (is.null(knots)) {
     make_knots(data, n_knots = n_knots)
   } else {
@@ -306,22 +307,22 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
   # The shared basis needs the same support check: a boundary far past
   # the data leaves unsupported columns.
   .assert_basis_support(spec, observed_max, "shared",
-                        c(ipd$.delay_time, pseudo$.delay_time),
-                        c(ipd$.time, pseudo$.time),
-                        c(ipd$.time[ipd$.status == 1],
-                          pseudo$.time[pseudo$.status == 1]),
+                        c(ipd[[".delay_time"]], pseudo[[".delay_time"]]),
+                        c(ipd[[".time"]], pseudo[[".time"]]),
+                        c(ipd[[".time"]][ipd[[".status"]] == 1],
+                          pseudo[[".time"]][pseudo[[".status"]] == 1]),
                         user_knots = !is.null(knots))
   # Support per column is not enough with one shared simplex: the two
   # studies must overlap on some column.
   .assert_shared_basis_identified(spec, list(
-    index = list(observed_max = max(ipd$.time),
-                 entry = ipd$.delay_time,
-                 exit = ipd$.time,
-                 event = ipd$.time[ipd$.status == 1]),
-    comparator = list(observed_max = max(pseudo$.time),
-                      entry = pseudo$.delay_time,
-                      exit = pseudo$.time,
-                      event = pseudo$.time[pseudo$.status == 1])
+    index = list(observed_max = max(ipd[[".time"]]),
+                 entry = ipd[[".delay_time"]],
+                 exit = ipd[[".time"]],
+                 event = ipd[[".time"]][ipd[[".status"]] == 1]),
+    comparator = list(observed_max = max(pseudo[[".time"]]),
+                      entry = pseudo[[".delay_time"]],
+                      exit = pseudo[[".time"]],
+                      event = pseudo[[".time"]][pseudo[[".status"]] == 1])
   ))
   spec
 }
@@ -344,8 +345,11 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 #' @noRd
 .matched_per_study_bases <- function(ipd, pseudo, n_knots, degree) {
   build <- function(nk) {
-    k_idx <- .knots_from_times(ipd$.time, ipd$.time[ipd$.status == 1], nk)
-    k_cmp <- .knots_from_times(pseudo$.time, pseudo$.time[pseudo$.status == 1], nk)
+    k_idx <- .knots_from_times(ipd[[".time"]],
+                               ipd[[".time"]][ipd[[".status"]] == 1], nk)
+    k_cmp <- .knots_from_times(pseudo[[".time"]],
+                               pseudo[[".time"]][pseudo[[".status"]] == 1],
+                               nk)
     list(index = .build_mspline_basis(k_idx, degree),
          comparator = .build_mspline_basis(k_cmp, degree))
   }
@@ -380,12 +384,12 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
   specs$n_knots <- nk
   # Support is judged over the period each study was at risk, so a column
   # living only before the earliest entry counts as unsupported.
-  .assert_basis_support(specs$index, max(ipd$.time), "index",
-                        ipd$.delay_time, ipd$.time,
-                        ipd$.time[ipd$.status == 1])
-  .assert_basis_support(specs$comparator, max(pseudo$.time), "comparator",
-                        pseudo$.delay_time, pseudo$.time,
-                        pseudo$.time[pseudo$.status == 1])
+  .assert_basis_support(specs$index, max(ipd[[".time"]]), "index",
+                        ipd[[".delay_time"]], ipd[[".time"]],
+                        ipd[[".time"]][ipd[[".status"]] == 1])
+  .assert_basis_support(specs$comparator, max(pseudo[[".time"]]), "comparator",
+                        pseudo[[".delay_time"]], pseudo[[".time"]],
+                        pseudo[[".time"]][pseudo[[".status"]] == 1])
   specs
 }
 
@@ -406,10 +410,11 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
   }
   one <- function(arm, label) {
     spec <- .build_mspline_basis(
-      .validate_user_knots(knots[[label]], max(arm$.time), label), degree
+      .validate_user_knots(knots[[label]], max(arm[[".time"]]), label), degree
     )
-    .assert_basis_support(spec, max(arm$.time), label, arm$.delay_time,
-                          arm$.time, arm$.time[arm$.status == 1],
+    .assert_basis_support(spec, max(arm[[".time"]]), label,
+                          arm[[".delay_time"]], arm[[".time"]],
+                          arm[[".time"]][arm[[".status"]] == 1],
                           user_knots = TRUE)
     spec
   }

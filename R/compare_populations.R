@@ -396,7 +396,7 @@ compare_populations <- function(data,
 #' @noRd
 .ipd_population_rows <- function(data, study, covariates) {
   d <- data$ipd$data
-  x <- as.matrix(d[d$.study == study, covariates, drop = FALSE])
+  x <- as.matrix(d[d[[".study"]] == study, covariates, drop = FALSE])
   m <- colMeans(x)
   dev <- sweep(x, 2L, m)
   list(x = x, q = rep(1 / nrow(x), nrow(x)), mean = m,
@@ -413,7 +413,7 @@ compare_populations <- function(data,
     stop(sprintf(msg, study), call. = FALSE)
   }
   agd <- data$agd$data
-  idx <- which(agd$.study == study)
+  idx <- which(agd[[".study"]] == study)
   X <- data$integration_points
   n_int <- dim(X)[2L]
   # The aggregate rows' own family: binary rows paired with counts weigh by

@@ -131,13 +131,15 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .validate_treatment_labels(data, treatment, "IPD", !is.null(study))
   ipd_data <- .standardize_ipd_data(data, treatment, outcome, covariates,
                                     family, exposure, study)
-  if (!is.null(follow_up)) ipd_data$.follow_up <- as.numeric(data[[follow_up]])
+  if (!is.null(follow_up)) {
+    ipd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
+  }
 
   out <- c(
     list(
       data = ipd_data,
       n = nrow(ipd_data),
-      treatment = unique(ipd_data$.trt),
+      treatment = unique(ipd_data[[".trt"]]),
       covariates = covariates,
       family = family,
       type = "ipd"
@@ -458,12 +460,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   )
 
   if (family == "normal") {
-    ipd_data$.outcome <- as.numeric(data[[outcome]])
+    ipd_data[[".outcome"]] <- as.numeric(data[[outcome]])
   } else {
-    ipd_data$.outcome <- .as_count_integer(data[[outcome]])
+    ipd_data[[".outcome"]] <- .as_count_integer(data[[outcome]])
   }
   if (.is_count_family(family)) {
-    ipd_data$.exposure <- as.numeric(data[[exposure]])
+    ipd_data[[".exposure"]] <- as.numeric(data[[exposure]])
   }
 
   for (cov in covariates) {
@@ -476,12 +478,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @noRd
 .ipd_outcome_summary <- function(ipd_data, family) {
   switch(family,
-    binomial = list(n_events = sum(ipd_data$.outcome)),
-    normal = list(mean_outcome = mean(ipd_data$.outcome),
-                  sd_outcome = sd(ipd_data$.outcome)),
+    binomial = list(n_events = sum(ipd_data[[".outcome"]])),
+    normal = list(mean_outcome = mean(ipd_data[[".outcome"]]),
+                  sd_outcome = sd(ipd_data[[".outcome"]])),
     poisson = ,
-    negbinomial = list(total_events = sum(ipd_data$.outcome),
-                       total_exposure = sum(ipd_data$.exposure))
+    negbinomial = list(total_events = sum(ipd_data[[".outcome"]]),
+                       total_exposure = sum(ipd_data[[".exposure"]]))
   )
 }
 
@@ -683,13 +685,15 @@ set_agd <- function(data, treatment,
     cov_names = cov_names,
     study = study
   )
-  if (!is.null(follow_up)) agd_data$.follow_up <- as.numeric(data[[follow_up]])
+  if (!is.null(follow_up)) {
+    agd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
+  }
   cov_info <- .agd_cov_info(cov_names, cov_sds, cov_types)
 
   out <- c(
     list(
       data = agd_data,
-      treatment = unique(agd_data$.trt),
+      treatment = unique(agd_data[[".trt"]]),
       covariates = cov_names,
       cov_info = cov_info,
       family = family,
@@ -1078,18 +1082,18 @@ set_agd <- function(data, treatment,
   )
 
   if (family == "binomial") {
-    agd_data$.n <- data[[outcome_n]]
-    agd_data$.r <- data[[outcome_r]]
+    agd_data[[".n"]] <- data[[outcome_n]]
+    agd_data[[".r"]] <- data[[outcome_r]]
   } else if (family == "normal") {
-    agd_data$.y <- data[[outcome_mean]]
-    agd_data$.se <- data[[outcome_se]]
-    if (!is.null(outcome_n)) agd_data$.n <- data[[outcome_n]]
+    agd_data[[".y"]] <- data[[outcome_mean]]
+    agd_data[[".se"]] <- data[[outcome_se]]
+    if (!is.null(outcome_n)) agd_data[[".n"]] <- data[[outcome_n]]
   } else {
-    agd_data$.r <- data[[outcome_r]]
-    agd_data$.E <- data[[outcome_E]]
+    agd_data[[".r"]] <- data[[outcome_r]]
+    agd_data[[".E"]] <- data[[outcome_E]]
     # Required for the negative binomial; for the Poisson it is kept when
     # given, as the patient count of the data tables.
-    if (!is.null(outcome_n)) agd_data$.n <- data[[outcome_n]]
+    if (!is.null(outcome_n)) agd_data[[".n"]] <- data[[outcome_n]]
   }
 
   for (i in seq_along(cov_means)) {
@@ -1257,7 +1261,8 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   # than read a baseline difference between the studies as a treatment effect.
 
   # A shared study label is likely a data-entry error.
-  shared_studies <- intersect(unique(ipd$data$.study), unique(agd$data$.study))
+  shared_studies <- intersect(unique(ipd$data[[".study"]]),
+                              unique(agd$data[[".study"]]))
   if (length(shared_studies) > 0) {
     msg <- paste0(
       "IPD and AgD share study label(s): %s. An unanchored comparison normally ",

@@ -48,22 +48,22 @@
       .delay_time = rep(0, n), .status = rep(NA_integer_, n)
     )
     if (type == "right") {
-      out$.time <- as.numeric(sm[, "time"])
-      out$.status <- ifelse(sm[, "status"] == 1, 1L, 0L)
+      out[[".time"]] <- as.numeric(sm[, "time"])
+      out[[".status"]] <- ifelse(sm[, "status"] == 1, 1L, 0L)
     } else if (type == "counting") {
-      out$.delay_time <- as.numeric(sm[, "start"])
-      out$.time <- as.numeric(sm[, "stop"])
-      out$.status <- ifelse(sm[, "status"] == 1, 1L, 0L)
+      out[[".delay_time"]] <- as.numeric(sm[, "start"])
+      out[[".time"]] <- as.numeric(sm[, "stop"])
+      out[[".status"]] <- ifelse(sm[, "status"] == 1, 1L, 0L)
     } else if (type == "left") {
-      out$.time <- as.numeric(sm[, "time"])
-      out$.status <- ifelse(sm[, "status"] == 1, 1L, 2L)
+      out[[".time"]] <- as.numeric(sm[, "time"])
+      out[[".status"]] <- ifelse(sm[, "status"] == 1, 1L, 2L)
     } else if (type %in% c("interval", "interval2")) {
       st <- as.integer(sm[, "status"])
       t1 <- as.numeric(sm[, "time1"])
       t2 <- as.numeric(sm[, "time2"])
-      out$.status <- st
-      out$.time <- ifelse(st == 3L, t2, t1)
-      out$.start_time <- ifelse(st == 3L, t1, 0)
+      out[[".status"]] <- st
+      out[[".time"]] <- ifelse(st == 3L, t2, t1)
+      out[[".start_time"]] <- ifelse(st == 3L, t1, 0)
     } else {
       stop(sprintf("Unsupported Surv type: '%s'", type), call. = FALSE)
     }
@@ -78,7 +78,8 @@
         stop(sprintf("`entry_time` column '%s' not found in `data`", entry_time),
              call. = FALSE)
       }
-      out$.delay_time <- .reject_factor_time(data[[entry_time]], entry_time)
+      out[[".delay_time"]] <- .reject_factor_time(data[[entry_time]],
+                                                  entry_time)
     }
     return(out)
   }
@@ -209,22 +210,23 @@
     ipd_data <- ipd_data[keep, , drop = FALSE]
   }
   .validate_complete_rows_remain(ipd_data, "IPD")
-  .validate_survival_times(ipd_data$.time, ipd_data$.start_time,
-                           ipd_data$.delay_time, ipd_data$.status, "IPD")
+  .validate_survival_times(ipd_data[[".time"]], ipd_data[[".start_time"]],
+                           ipd_data[[".delay_time"]], ipd_data[[".status"]],
+                           "IPD")
   .validate_treatment_labels(ipd_data, ".trt", "IPD", !is.null(study))
   .warn_constant_ipd_covariates(ipd_data, covariates)
 
   out <- list(
     data = ipd_data,
     n = nrow(ipd_data),
-    treatment = unique(ipd_data$.trt),
+    treatment = unique(ipd_data[[".trt"]]),
     covariates = covariates,
     family = "survival",
     type = "ipd",
     # Statuses 2 and 3 are left- and interval-censored failures: the event is
     # known to have occurred, only its time is not. Counting status 1 alone
     # reported n_events = 0 for a fully interval-censored arm.
-    n_events = sum(ipd_data$.status != 0L)
+    n_events = sum(ipd_data[[".status"]] != 0L)
   )
   class(out) <- c("mlumr_ipd", "list")
   out
@@ -336,8 +338,9 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 
   surv_df <- .get_surv_data(data, Surv = Surv, time = time, status = status,
                             entry_time = entry_time)
-  .validate_survival_times(surv_df$.time, surv_df$.start_time,
-                           surv_df$.delay_time, surv_df$.status, "AgD")
+  .validate_survival_times(surv_df[[".time"]], surv_df[[".start_time"]],
+                           surv_df[[".delay_time"]], surv_df[[".status"]],
+                           "AgD")
 
   arm_vec <- if (!is.null(arm)) {
     .require_identity(data[[arm]], "arm", arm)
@@ -354,8 +357,8 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 
   pseudo_ipd <- data.frame(
     .study = study_vec, .trt = trt_vec, .arm = arm_vec,
-    .time = surv_df$.time, .start_time = surv_df$.start_time,
-    .delay_time = surv_df$.delay_time, .status = surv_df$.status,
+    .time = surv_df[[".time"]], .start_time = surv_df[[".start_time"]],
+    .delay_time = surv_df[[".delay_time"]], .status = surv_df[[".status"]],
     stringsAsFactors = FALSE
   )
 
@@ -380,7 +383,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
     type = "agd",
     n_arms = length(arms),
     n_pseudo = nrow(pseudo_ipd),
-    n_events = sum(pseudo_ipd$.status != 0L)
+    n_events = sum(pseudo_ipd[[".status"]] != 0L)
   )
   class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
   out

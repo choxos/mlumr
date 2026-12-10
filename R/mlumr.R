@@ -20,7 +20,7 @@
 .check_normal_residual_variation <- function(data, link = "identity",
                                              center = TRUE, design = NULL) {
   ipd <- data$ipd$data
-  y <- suppressWarnings(as.numeric(ipd$.outcome))
+  y <- suppressWarnings(as.numeric(ipd[[".outcome"]]))
   X <- as.matrix(ipd[, data$covariates, drop = FALSE])
   if (!length(y) || !all(is.finite(y)) || !all(is.finite(X))) {
     return(invisible(FALSE))
@@ -1211,7 +1211,7 @@ mlumr <- function(data,
 #'   before integration, when every such row is refused.
 #' @noRd
 .check_binomial2_rows <- function(agd_data, x_int = NULL) {
-  full <- which(agd_data$.r >= agd_data$.n)
+  full <- which(agd_data[[".r"]] >= agd_data[[".n"]])
   if (length(full) && length(dim(x_int)) == 3L) {
     spread <- vapply(full, function(i) {
       any(apply(x_int[i, , , drop = FALSE], 3L, function(v) any(v != v[1L])))
@@ -1219,9 +1219,9 @@ mlumr <- function(data,
     full <- full[spread]
   }
   if (!length(full)) return(invisible(TRUE))
-  where <- paste0("row ", full, " (treatment ", agd_data$.trt[full],
-                  if (!is.null(agd_data$.study)) {
-                    paste0(", study ", agd_data$.study[full])
+  where <- paste0("row ", full, " (treatment ", agd_data[[".trt"]][full],
+                  if (!is.null(agd_data[[".study"]])) {
+                    paste0(", study ", agd_data[[".study"]][full])
                   }, ")")
   stop("`agd_likelihood = \"binomial2\"` cannot fit an aggregate row whose ",
        "every patient had the event and whose integration points differ: ",
@@ -1257,7 +1257,7 @@ mlumr <- function(data,
   # The normal family's intercepts and coefficients (identity link) and its
   # residual SD (either link) are in the outcome's units, so the package
   # defaults are read in units of the IPD outcome SD there.
-  sd_y <- if (family == "normal") .outcome_sd(ipd_data$.outcome) else 1
+  sd_y <- if (family == "normal") .outcome_sd(ipd_data[[".outcome"]]) else 1
   # Both coefficient blocks use the IPD SDs as the autoscaling reference.
   ref <- .prior_reference_sds(data, family, link_info$link)
   sd_y_eta <- ref$sd_y
@@ -1317,17 +1317,17 @@ mlumr <- function(data,
     # Binary patients with Poisson AgD rows: the binary program on the log
     # hazard, with each patient's follow-up time as an offset under the
     # complementary log-log link.
-    stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
+    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
     stan_data$n_agd <- array(integer(0))
-    stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
+    stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     stan_data$agd_family <- 3L
-    stan_data$E_agd <- array(as.numeric(agd_data$.E))
-    stan_data$follow_up_ipd <- array(as.numeric(ipd_data$.follow_up))
+    stan_data$E_agd <- array(as.numeric(agd_data[[".E"]]))
+    stan_data$follow_up_ipd <- array(as.numeric(ipd_data[[".follow_up"]]))
     stan_data$link <- 3L
   } else if (family == "binomial") {
-    stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
-    stan_data$n_agd <- array(.as_count_integer(agd_data$.n))
-    stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
+    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
+    stan_data$n_agd <- array(.as_count_integer(agd_data[[".n"]]))
+    stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     # The binomial AgD likelihood at the averaged probability (or the
     # two-parameter binomial), with no Poisson AgD rows to read an exposure
     # or patient follow-up times.
@@ -1336,18 +1336,18 @@ mlumr <- function(data,
     stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
     sigma_fields <- stan_prior_fields(prior_sigma)
-    stan_data$y_ipd <- as.numeric(ipd_data$.outcome)
-    stan_data$y_agd <- array(as.numeric(agd_data$.y))
-    stan_data$se_agd <- array(as.numeric(agd_data$.se))
+    stan_data$y_ipd <- as.numeric(ipd_data[[".outcome"]])
+    stan_data$y_agd <- array(as.numeric(agd_data[[".y"]]))
+    stan_data$se_agd <- array(as.numeric(agd_data[[".se"]]))
     stan_data$agd_weight <- .normal_agd_weights(agd_data, layout)
     stan_data$prior_sigma_location <- sigma_fields$mean
     stan_data$prior_sigma_scale <- sigma_fields$sd
     stan_data$prior_sigma_dist <- sigma_fields$dist
     stan_data$prior_sigma_df <- sigma_fields$df
   } else if (.is_count_family(ipd_side)) {
-    stan_data$y_ipd <- .as_count_integer(ipd_data$.outcome)
-    stan_data$E_ipd <- as.numeric(ipd_data$.exposure)
-    stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
+    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
+    stan_data$E_ipd <- as.numeric(ipd_data[[".exposure"]])
+    stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     # One program fits both count families, and binary AgD rows by a
     # follow-up time with them. The negative binomial adds the patients
     # behind each aggregate row and the dispersion prior; the Poisson sends
@@ -1358,26 +1358,26 @@ mlumr <- function(data,
     # A binary row's exposure is its person-time n * t, the weight of the row
     # in its population.
     stan_data$E_agd <- array(as.numeric(if (binary_rows) {
-      agd_data$.n * agd_data$.follow_up
+      agd_data[[".n"]] * agd_data[[".follow_up"]]
     } else {
-      agd_data$.E
+      agd_data[[".E"]]
     }))
     ipd_overdispersed <- ipd_side == "negbinomial"
     stan_data$overdispersed <- as.integer(ipd_overdispersed || agd_code == 4L)
     stan_data$ipd_overdispersed <- as.integer(ipd_overdispersed)
     stan_data$agd_family <- agd_code
     stan_data$n_agd <- array(if (binary_rows) {
-      .as_count_integer(agd_data$.n)
+      .as_count_integer(agd_data[[".n"]])
     } else {
       integer(0)
     })
     stan_data$follow_up_agd <- array(as.numeric(if (binary_rows) {
-      agd_data$.follow_up
+      agd_data[[".follow_up"]]
     } else {
       numeric(0)
     }))
     stan_data$n_agd_patients <- as.array(
-      if (agd_code == 4L) as.numeric(agd_data$.n) else numeric(0)
+      if (agd_code == 4L) as.numeric(agd_data[[".n"]]) else numeric(0)
     )
     aux_fields <- stan_prior_fields(prior_aux %||% default_prior_dispersion())
     stan_data$prior_aux_location <- aux_fields$mean
@@ -1444,7 +1444,7 @@ mlumr <- function(data,
 #' @return Numeric 1-d array, one weight per aggregate row.
 #' @noRd
 .normal_agd_weights <- function(agd_data, layout) {
-  n <- as.numeric(agd_data$.n %||% rep(NA_real_, nrow(agd_data)))
+  n <- as.numeric(agd_data[[".n"]] %||% rep(NA_real_, nrow(agd_data)))
   known <- is.finite(n) & n > 0
   pop <- layout$pop_agd
   missing <- !known & pop %in% pop[duplicated(pop)]
@@ -2144,8 +2144,8 @@ mlumr <- function(data,
 #' @noRd
 .validate_survival_studies <- function(data, aux_by) {
   if (identical(aux_by, "none")) return(invisible(TRUE))
-  ipd_studies <- unique(as.character(data$ipd$data$.study))
-  agd_studies <- unique(as.character(data$agd$pseudo_ipd$.study))
+  ipd_studies <- unique(as.character(data$ipd$data[[".study"]]))
+  agd_studies <- unique(as.character(data$agd$pseudo_ipd[[".study"]]))
   if (length(ipd_studies) != 1L || length(agd_studies) != 1L) {
     stop(
       "Survival fits with the default `aux_by = \".study\"` require exactly ",
@@ -2188,22 +2188,23 @@ mlumr <- function(data,
   stan_data$n_strata <- as.integer(n_strata)
 
   # IPD survival arrays (index treatment)
-  stan_data$ipd_time <- as.numeric(ipd$.time)
-  stan_data$ipd_start_time <- as.numeric(ipd$.start_time)
-  stan_data$ipd_delay_time <- as.numeric(ipd$.delay_time)
-  stan_data$ipd_status <- as.integer(ipd$.status)
+  stan_data$ipd_time <- as.numeric(ipd[[".time"]])
+  stan_data$ipd_start_time <- as.numeric(ipd[[".start_time"]])
+  stan_data$ipd_delay_time <- as.numeric(ipd[[".delay_time"]])
+  stan_data$ipd_status <- as.integer(ipd[[".status"]])
 
   # Comparator pseudo-IPD arrays + map each pseudo-individual to its arm
   stan_data$n_agd <- nrow(pseudo)
-  stan_data$agd_time <- as.numeric(pseudo$.time)
-  stan_data$agd_start_time <- as.numeric(pseudo$.start_time)
-  stan_data$agd_delay_time <- as.numeric(pseudo$.delay_time)
-  stan_data$agd_status <- as.integer(pseudo$.status)
-  stan_data$agd_arm <- as.integer(match(pseudo$.arm, arm_summary$.arm))
+  stan_data$agd_time <- as.numeric(pseudo[[".time"]])
+  stan_data$agd_start_time <- as.numeric(pseudo[[".start_time"]])
+  stan_data$agd_delay_time <- as.numeric(pseudo[[".delay_time"]])
+  stan_data$agd_status <- as.integer(pseudo[[".status"]])
+  stan_data$agd_arm <- as.integer(match(pseudo[[".arm"]],
+                                       arm_summary[[".arm"]]))
 
   # Prediction + RMST grids (avoid t = 0 for the hazard-bearing pred grid).
   # Sort + unique so curve/median interpolation sees an increasing grid.
-  max_time <- max(c(ipd$.time, pseudo$.time))
+  max_time <- max(c(ipd[[".time"]], pseudo[[".time"]]))
   if (is.null(pred_times)) {
     pred_times <- seq(max_time / 50, max_time, length.out = 50)
   }
@@ -2214,7 +2215,8 @@ mlumr <- function(data,
   # The horizon is part of the estimand, so one rule for every baseline: the
   # follow-up both studies observed, so the default never extrapolates
   # either one.
-  followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
+  followup <- c(index = max(ipd[[".time"]]),
+                comparator = max(pseudo[[".time"]]))
   horizon <- rmst_horizon %||% min(followup)
   horizon_warned <- .warn_rmst_extrapolation(horizon, followup,
                                              shared = n_strata == 1L)
@@ -2295,14 +2297,20 @@ mlumr <- function(data,
     stan_data$n_scoef <- spec$n_scoef
     # Each likelihood block uses its own stratum's basis; the prediction and
     # RMST grids are evaluated on both.
-    stan_data$b_ipd <- .eval_basis(spec_idx, ipd$.time, integral = FALSE)
-    stan_data$ib_ipd <- .eval_basis(spec_idx, ipd$.time, integral = TRUE)
-    stan_data$ib_ipd_start <- .eval_basis(spec_idx, ipd$.start_time, integral = TRUE)
-    stan_data$ib_ipd_delay <- .eval_basis(spec_idx, ipd$.delay_time, integral = TRUE)
-    stan_data$b_agd <- .eval_basis(spec_cmp, pseudo$.time, integral = FALSE)
-    stan_data$ib_agd <- .eval_basis(spec_cmp, pseudo$.time, integral = TRUE)
-    stan_data$ib_agd_start <- .eval_basis(spec_cmp, pseudo$.start_time, integral = TRUE)
-    stan_data$ib_agd_delay <- .eval_basis(spec_cmp, pseudo$.delay_time, integral = TRUE)
+    stan_data$b_ipd <- .eval_basis(spec_idx, ipd[[".time"]], integral = FALSE)
+    stan_data$ib_ipd <- .eval_basis(spec_idx, ipd[[".time"]], integral = TRUE)
+    stan_data$ib_ipd_start <- .eval_basis(spec_idx, ipd[[".start_time"]],
+                                          integral = TRUE)
+    stan_data$ib_ipd_delay <- .eval_basis(spec_idx, ipd[[".delay_time"]],
+                                          integral = TRUE)
+    stan_data$b_agd <- .eval_basis(spec_cmp, pseudo[[".time"]],
+                                   integral = FALSE)
+    stan_data$ib_agd <- .eval_basis(spec_cmp, pseudo[[".time"]],
+                                    integral = TRUE)
+    stan_data$ib_agd_start <- .eval_basis(spec_cmp, pseudo[[".start_time"]],
+                                          integral = TRUE)
+    stan_data$ib_agd_delay <- .eval_basis(spec_cmp, pseudo[[".delay_time"]],
+                                          integral = TRUE)
     stan_data$pred_basis <- .eval_basis(spec_idx, pred_times, integral = FALSE)
     stan_data$pred_ibasis <- .eval_basis(spec_idx, pred_times, integral = TRUE)
     stan_data$rmst_ibasis <- .eval_basis(spec_idx, rmst_grid, integral = TRUE)

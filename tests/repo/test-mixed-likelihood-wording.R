@@ -18,3 +18,20 @@ test_that("a binary and count fit reports rate ratios, not hazard ratios", {
   expect_true(grepl("the rate ratios of the reported effects, not marginal",
                     stan, fixed = TRUE))
 })
+
+test_that("the package reads its internal columns by exact name", {
+  # `$` completes an absent name to a unique longer one, so `rows$.n` could
+  # read a user column `.n_visits`. Internal columns are read with `[[`.
+  reserved <- c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
+                ".n", ".r", ".y", ".se", ".E", ".time", ".start_time",
+                ".delay_time", ".status", ".arm", ".source", ".table")
+  pattern <- paste0("\\$(", paste(gsub(".", "\\.", reserved, fixed = TRUE),
+                                   collapse = "|"), ")(?![A-Za-z0-9_.])")
+  hits <- character(0)
+  for (f in list.files(file.path(.root, "R"), "\\.R$", full.names = TRUE)) {
+    lines <- readLines(f, warn = FALSE)
+    at <- grep(pattern, lines, perl = TRUE)
+    hits <- c(hits, sprintf("%s:%d", basename(f), at))
+  }
+  expect_identical(hits, character(0))
+})

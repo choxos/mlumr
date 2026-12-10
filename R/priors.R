@@ -436,7 +436,7 @@ validate_prior <- function(prior, param_name = "parameter") {
   sd_x <- apply(as.matrix(ipd_data[, data$covariates]), 2, stats::sd)
   sd_x[!is.finite(sd_x)] <- 0
   sd_y <- if (family == "normal" && identical(link, "identity")) {
-    .outcome_sd(ipd_data$.outcome)
+    .outcome_sd(ipd_data[[".outcome"]])
   } else {
     1
   }

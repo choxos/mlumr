@@ -345,8 +345,8 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 .km_observed <- function(data, population = c("Index", "Comparator")) {
   .validate_km_data(data)
   cohort <- function(df, treatment, label) {
-    entry <- if (!is.null(df$.delay_time)) df$.delay_time else rep(0, nrow(df))
-    data.frame(entry = entry, time = df$.time, status = df$.status,
+    entry <- df[[".delay_time"]] %||% rep(0, nrow(df))
+    data.frame(entry = entry, time = df[[".time"]], status = df[[".status"]],
                treatment = as.character(treatment), population = label)
   }
   frames <- list(
@@ -506,9 +506,9 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   # fit of several treatments has one row per arm, labeled with its study.
   yvar <- if (has_trt) "treatment" else names(df)[1]
   if ("study" %in% names(df)) {
-    df$.arm <- ifelse(is.na(df$study), df$treatment,
+    df[[".arm"]] <- ifelse(is.na(df$study), df$treatment,
                       sprintf("%s (%s)", df$study, df$treatment))
-    df$.arm <- factor(df$.arm, levels = unique(df$.arm))
+    df[[".arm"]] <- factor(df[[".arm"]], levels = unique(df[[".arm"]]))
     yvar <- ".arm"
   }
   xlab <- switch(ptype,

@@ -246,14 +246,14 @@
   if (.is_network_data(data)) {
     return(list(
       treatments = data$treatments, studies = data$studies, arms = data$arms,
-      arm_ipd = as.integer(data$ipd$data$.arm %||% integer(0)),
-      arm_agd = as.integer(data$agd$data$.arm %||% integer(0)),
-      arm_agd_lik = as.integer(lik_agd$.arm %||% integer(0))
+      arm_ipd = as.integer(data$ipd$data[[".arm"]] %||% integer(0)),
+      arm_agd = as.integer(data$agd$data[[".arm"]] %||% integer(0)),
+      arm_agd_lik = as.integer(lik_agd[[".arm"]] %||% integer(0))
     ))
   }
   tabs <- .network_tables(list(data$ipd, data$agd), c("ipd", "agd"), c(1L, 1L))
   arm_of <- function(d, keys, offset) {
-    offset + match(.arm_key(d$.study, d$.trt), keys)
+    offset + match(.arm_key(d[[".study"]], d[[".trt"]]), keys)
   }
   n_ipd_arms <- length(tabs$keys[[1L]])
   c(tabs[c("treatments", "studies", "arms")],

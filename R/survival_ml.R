@@ -66,13 +66,14 @@
     # interval-censored time becomes an event at the middle of its interval.
     # Without that fit, the fit with no covariates and no covariate effects.
     init = function(obs, X) {
-      inside <- obs$.status >= 2L
-      lower <- ifelse(obs$.status == 3L, obs$.start_time, obs$.delay_time)
+      inside <- obs[[".status"]] >= 2L
+      lower <- ifelse(obs[[".status"]] == 3L, obs[[".start_time"]],
+                      obs[[".delay_time"]])
       # Names of this function's own, so no covariate name can collide.
       dat <- data.frame(
-        t0 = obs$.delay_time,
-        t1 = ifelse(inside, (lower + obs$.time) / 2, obs$.time),
-        ev = as.integer(obs$.status >= 1L)
+        t0 = obs[[".delay_time"]],
+        t1 = ifelse(inside, (lower + obs[[".time"]]) / 2, obs[[".time"]]),
+        ev = as.integer(obs[[".status"]] >= 1L)
       )
       terms <- "1"
       if (ncol(X) > 0L) {
@@ -172,8 +173,8 @@
     },
     # A constant hazard at the crude event rate.
     init = function(obs, X) {
-      rate <- max(sum(obs$.status >= 1L), 0.5) /
-        sum(obs$.time - obs$.delay_time)
+      rate <- max(sum(obs[[".status"]] >= 1L), 0.5) /
+        sum(obs[[".time"]] - obs[[".delay_time"]])
       at_middle <- drop(.eval_basis(spec, mean(spec$boundary)) %*%
                           exp(constant))
       level <- log(rate / at_middle)
@@ -195,9 +196,10 @@
 .surv_require_time_survived <- function(arms) {
   for (arm in names(arms)) {
     obs <- arms[[arm]]
-    until <- ifelse(obs$.status == 2L, obs$.delay_time,
-                    ifelse(obs$.status == 3L, obs$.start_time, obs$.time))
-    if (!any(until > obs$.delay_time)) {
+    until <- ifelse(obs[[".status"]] == 2L, obs[[".delay_time"]],
+                    ifelse(obs[[".status"]] == 3L, obs[[".start_time"]],
+                           obs[[".time"]]))
+    if (!any(until > obs[[".delay_time"]])) {
       stop("Every time in the ", arm, " arm is left-censored: each patient ",
            "is known to have had the event before a time and none to have ",
            "survived any stretch of time, so nothing bounds the hazard from ",
@@ -232,18 +234,20 @@
   spread <- vapply(seq_len(ncol(X)), function(j) stats::sd(X[, j]),
                    numeric(1))
   spread[!is.finite(spread) | spread == 0] <- 1
-  event <- obs$.status == 1L
-  inside <- obs$.status >= 2L
-  certain_to <- obs$.time
-  certain_to[obs$.status == 2L] <- obs$.delay_time[obs$.status == 2L]
-  certain_to[obs$.status == 3L] <- obs$.start_time[obs$.status == 3L]
+  event <- obs[[".status"]] == 1L
+  inside <- obs[[".status"]] >= 2L
+  certain_to <- obs[[".time"]]
+  sel <- obs[[".status"]] == 2L
+  certain_to[sel] <- obs[[".delay_time"]][sel]
+  sel <- obs[[".status"]] == 3L
+  certain_to[sel] <- obs[[".start_time"]][sel]
   list(
     center = center, spread = spread,
     Z = sweep(sweep(X, 2L, center), 2L, spread, `/`),
     event = event, inside = inside,
-    at_event = model$hazard(obs$.time[event]),
-    certain = model$between(obs$.delay_time, certain_to),
-    interval = model$between(certain_to[inside], obs$.time[inside])
+    at_event = model$hazard(obs[[".time"]][event]),
+    certain = model$between(obs[[".delay_time"]], certain_to),
+    interval = model$between(certain_to[inside], obs[[".time"]][inside])
   )
 }
 
@@ -467,7 +471,7 @@
        at_bound = at_zero, flat = flat,
        negloglik = negloglik, gradient = if (is_spline) gradient,
        hessian = if (is_spline) hessian,
-       to_original = to_original, time_scale = max(obs$.time),
+       to_original = to_original, time_scale = max(obs[[".time"]]),
        model = model)
 }
 
@@ -994,13 +998,15 @@
   prepared <- .surv_ml_data(obs, matrix(numeric(0), n, 0L), model)
   event <- prepared$event
   inside <- prepared$inside
-  certain_to <- obs$.time
-  certain_to[obs$.status == 2L] <- obs$.delay_time[obs$.status == 2L]
-  certain_to[obs$.status == 3L] <- obs$.start_time[obs$.status == 3L]
+  certain_to <- obs[[".time"]]
+  sel <- obs[[".status"]] == 2L
+  certain_to[sel] <- obs[[".delay_time"]][sel]
+  sel <- obs[[".status"]] == 3L
+  certain_to[sel] <- obs[[".start_time"]][sel]
   # The cumulative hazard at entry is zero where entry is at zero.
-  later <- obs$.delay_time > 0
+  later <- obs[[".delay_time"]] > 0
   to_end <- model$from_zero(certain_to)
-  to_entry <- model$from_zero(obs$.delay_time[later])
+  to_entry <- model$from_zero(obs[[".delay_time"]][later])
   cmp <- n_a + seq_len(n_b * n_int)
   block <- c(seq_len(n_a), n_a + rep(seq_len(n_b), each = n_int))
 
@@ -1145,7 +1151,7 @@
        terms = terms, to_par = to_par,
        to_original = .surv_joint_to_original(model, design$center,
                                              design$spread),
-       time_scale = max(c(obs_a$.time, obs_b$.time)), model = model)
+       time_scale = max(c(obs_a[[".time"]], obs_b[[".time"]])), model = model)
 }
 
 #' Fit a spline baseline shared by both arms by maximum likelihood
@@ -1367,8 +1373,10 @@
 
   start <- if (is.null(warm)) {
     # A constant hazard at the crude event rate of the two arms together.
-    rate <- max(sum(obs_a$.status >= 1L) + sum(obs_b$.status >= 1L), 0.5) /
-      sum(c(obs_a$.time - obs_a$.delay_time, obs_b$.time - obs_b$.delay_time))
+    rate <- max(sum(obs_a[[".status"]] >= 1L) + sum(obs_b[[".status"]] >= 1L),
+                0.5) /
+      sum(c(obs_a[[".time"]] - obs_a[[".delay_time"]],
+            obs_b[[".time"]] - obs_b[[".delay_time"]]))
     at_middle <- drop(.eval_basis(model$spec, mean(model$spec$boundary)) %*%
                         exp(model$offset))
     c(log(rate / at_middle), numeric(n_base - 1L + n_beta))
@@ -1391,7 +1399,7 @@
        terms = terms, to_par = to_par,
        to_original = .surv_joint_to_original(model, design$center,
                                              design$spread),
-       time_scale = max(c(obs_a$.time, obs_b$.time)), model = model)
+       time_scale = max(c(obs_a[[".time"]], obs_b[[".time"]])), model = model)
 }
 
 #' Choose the smoothing of a spline baseline shared by both arms

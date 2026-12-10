@@ -104,9 +104,9 @@
 #' @noRd
 .note_pooled_studies <- function(data, verbose = TRUE) {
   for (part in c("ipd", "agd")) {
-    studies <- unique(as.character(data[[part]]$data$.study))
+    studies <- unique(as.character(data[[part]]$data[[".study"]]))
     if (length(studies) < 2L) next
-    treatment <- unique(as.character(data[[part]]$data$.trt))
+    treatment <- unique(as.character(data[[part]]$data[[".trt"]]))
     msg <- paste0(
       "The %s source holds %d studies of %s (%s); a two-treatment fit gives ",
       "them one intercept. Supply each study as its own source in ",
@@ -195,7 +195,7 @@
 #' @noRd
 .source_arms <- function(src, type, position) {
   rows <- .likelihood_rows(src)
-  key <- .arm_key(rows$.study, rows$.trt)
+  key <- .arm_key(rows[[".study"]], rows[[".trt"]])
   keys <- unique(key)
   id <- match(key, keys)
   first <- match(keys, key)
@@ -203,7 +203,7 @@
   n <- if (type == "ipd" || inherits(src, "mlumr_agd_surv")) {
     as.numeric(n_rows)
   } else if (".n" %in% names(rows)) {
-    vapply(seq_along(keys), function(i) sum(as.numeric(rows$.n[id == i])),
+    vapply(seq_along(keys), function(i) sum(as.numeric(rows[[".n"]][id == i])),
            numeric(1))
   } else {
     rep(NA_real_, length(keys))
@@ -211,8 +211,8 @@
   list(
     keys = keys,
     arms = data.frame(
-      study = as.character(rows$.study[first]),
-      treatment = as.character(rows$.trt[first]),
+      study = as.character(rows[[".study"]][first]),
+      treatment = as.character(rows[[".trt"]][first]),
       type = type,
       source = position,
       n = n,
@@ -321,10 +321,10 @@
 #' Rows of one source with labels as character and the arm and source codes
 #' @noRd
 .label_rows <- function(d, keys, offset, position) {
-  d$.study <- as.character(d$.study)
-  d$.trt <- as.character(d$.trt)
-  d$.arm <- offset + match(.arm_key(d$.study, d$.trt), keys)
-  d$.source <- position
+  d[[".study"]] <- as.character(d[[".study"]])
+  d[[".trt"]] <- as.character(d[[".trt"]])
+  d[[".arm"]] <- offset + match(.arm_key(d[[".study"]], d[[".trt"]]), keys)
+  d[[".source"]] <- position
   d
 }
 
@@ -349,7 +349,9 @@
   labeled <- lapply(seq_along(sources), function(i) {
     src <- sources[[i]]
     d <- .label_rows(src$data, tabs$keys[[i]], offsets[[i]], position[[i]])
-    if (type[[i]] == "agd" && !inherits(src, "mlumr_agd_surv")) d$.table <- 1L
+    if (type[[i]] == "agd" && !inherits(src, "mlumr_agd_surv")) {
+      d[[".table"]] <- 1L
+    }
     pseudo <- if (inherits(src, "mlumr_agd_surv")) {
       .label_rows(src$pseudo_ipd, tabs$keys[[i]], offsets[[i]], position[[i]])
     }
@@ -420,13 +422,13 @@
   out <- list(
     data = data,
     n = nrow(data),
-    treatment = unique(data$.trt),
+    treatment = unique(data[[".trt"]]),
     covariates = first$covariates,
     family = first$family,
     type = "ipd"
   )
   out <- c(out, if (first$family == "survival") {
-    list(n_events = sum(data$.status != 0L))
+    list(n_events = sum(data[[".status"]] != 0L))
   } else {
     .ipd_outcome_summary(data, first$family)
   })
@@ -440,7 +442,7 @@
   data <- .stack_rows(lapply(labeled, `[[`, "data"))
   out <- list(
     data = data,
-    treatment = unique(data$.trt),
+    treatment = unique(data[[".trt"]]),
     covariates = first$covariates,
     cov_info = first$cov_info,
     family = first$family,
@@ -454,7 +456,7 @@
   out$pseudo_ipd <- pseudo
   out$n_arms <- nrow(data)
   out$n_pseudo <- nrow(pseudo)
-  out$n_events <- sum(pseudo$.status != 0L)
+  out$n_events <- sum(pseudo[[".status"]] != 0L)
   class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
   out
 }
