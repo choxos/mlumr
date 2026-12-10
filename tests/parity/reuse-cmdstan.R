@@ -3,24 +3,40 @@
 # data-bound fit skeleton without sampling. Not a test file; source it from a
 # script that does not load mlumr (see reuse-parity-gate.R for why).
 
-compile_model <- function(stan_file, include_path, dir) {
-  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  stem <- sub("[.]stan$", "", basename(stan_file))
-  exe <- file.path(dir, stem)
-  hpp <- file.path(dir, paste0(stem, ".hpp"))
-  key_file <- file.path(dir, paste0(stem, ".md5"))
-  # The executable is reused only when it was built from these sources, by
-  # content, and by this CmdStan: an include edit changes the model as surely
-  # as a model edit, and a cache directory may be shared by checkouts whose
-  # sources differ or outlive a CmdStan upgrade. The key is written last,
-  # after the generated C++ is saved, so a build that was interrupted is
-  # never reused.
+# The executable is reused only when it was built from these sources, by
+# content, and by this CmdStan: an include edit changes the model as surely as
+# a model edit, and a cache directory may be shared by checkouts whose sources
+# differ or outlive a CmdStan upgrade. The key is written last, after the
+# generated C++ is saved, so a build that was interrupted is never reused.
+model_key <- function(stan_file, include_path) {
   sources <- c(stan_file, list.files(file.path(include_path, "include"),
                                      pattern = "[.]stan$", full.names = TRUE))
-  key <- c(unname(tools::md5sum(sources)),
-           paste("cmdstan", cmdstanr::cmdstan_version()))
-  reuse <- file.exists(exe) && file.exists(hpp) && file.exists(key_file) &&
-    identical(readLines(key_file), key)
+  c(unname(tools::md5sum(sources)),
+    paste("cmdstan", cmdstanr::cmdstan_version()))
+}
+# Whether compile_model() would reuse the executable in `dir` rather than
+# compile it, so that a caller can wait for the load only before compiling a
+# program. cmdstanr also rebuilds an executable older than its program file,
+# whatever the key says (a checkout or a copied cache can leave it so), and
+# such an executable is not counted as cached here either. A reused
+# executable still has its model methods built in the session, a single
+# compiler process.
+compiled_already <- function(stan_file, include_path, dir) {
+  stem <- sub("[.]stan$", "", basename(stan_file))
+  exe <- file.path(dir, stem)
+  key_file <- file.path(dir, paste0(stem, ".md5"))
+  file.exists(exe) && file.exists(file.path(dir, paste0(stem, ".hpp"))) &&
+    file.exists(key_file) &&
+    identical(readLines(key_file), model_key(stan_file, include_path)) &&
+    file.mtime(exe) >= file.mtime(stan_file)
+}
+
+compile_model <- function(stan_file, include_path, dir) {
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  key_file <- file.path(dir, sub("[.]stan$", ".md5", basename(stan_file)))
+  hpp <- file.path(dir, sub("[.]stan$", ".hpp", basename(stan_file)))
+  key <- model_key(stan_file, include_path)
+  reuse <- compiled_already(stan_file, include_path, dir)
   if (!reuse) unlink(key_file)
   mod <- cmdstanr::cmdstan_model(stan_file, include_paths = include_path,
                                  dir = dir, compile_model_methods = !reuse,

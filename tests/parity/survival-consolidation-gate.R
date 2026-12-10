@@ -73,8 +73,9 @@
 # serves, and every row of `coverage_rows` must hold a mutation rejected by
 # value; the table is written to OUTPUT_DIR/coverage.csv.
 #
-# Before each compilation the script waits while the one-minute load average
-# is above 6.
+# Before compiling a program the script waits while the one-minute load
+# average is above 6; a program whose executable is cached is reused without
+# waiting.
 
 args <- commandArgs(trailingOnly = TRUE)
 do_mutations <- "--mutations" %in% args
@@ -138,7 +139,7 @@ models <- new.env()
 model <- function(file, include_dir, dir) {
   key <- paste(file, dir)
   if (is.null(models[[key]])) {
-    wait_for_load()
+    if (!compiled_already(file, include_dir, dir)) wait_for_load()
     models[[key]] <- compile_model(file, include_dir, dir)
   }
   models[[key]]

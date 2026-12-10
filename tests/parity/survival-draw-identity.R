@@ -32,7 +32,8 @@
 # the layout programs, both with the production include.
 #
 # Like the gate, this script must not load mlumr. It waits while the
-# one-minute load average is above 6 before each compilation and each chain.
+# one-minute load average is above 6 before compiling a program and before
+# each chain.
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 args <- commandArgs(trailingOnly = TRUE)
@@ -92,7 +93,7 @@ models <- new.env()
 model <- function(file, include_dir, dir) {
   key <- paste(file, dir)
   if (is.null(models[[key]])) {
-    wait_for_load()
+    if (!compiled_already(file, include_dir, dir)) wait_for_load()
     models[[key]] <- compile_model(file, include_dir, dir)
   }
   models[[key]]
