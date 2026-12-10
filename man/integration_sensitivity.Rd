@@ -17,8 +17,7 @@ integration_sensitivity(
 \item{fit}{A fitted \code{mlumr_fit} object whose data were integrated by this
 version of \code{\link[=add_integration]{add_integration()}}, which stores the specification the
 points are rebuilt from. A fit to data with more than two treatments or
-studies is refused for now, as its marginal effects are not available
-yet.}
+studies is refused for now.}
 
 \item{cor}{A list of correlation scenarios, named or labeled
 automatically (\code{cor[[1]]}, \code{cor[[2]]}, ...). Each scenario is one

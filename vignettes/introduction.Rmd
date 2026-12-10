@@ -44,10 +44,14 @@ families, when the data hold two or more treatments, patient-level data and
 aggregate rows; its `intercepts`, `model`, `relax` and `slope_class` arguments
 set what the studies and treatments share. Such a fit can be read with
 `print()`, `summary()`, `prior_summary()`, `check_diagnostics()` and
-`check_identification()`. Its marginal treatment effects, predictions, model
-comparison and sensitivity analyses are not available yet, `naive()` and
-`stc()` take only two-treatment data, and survival data with more than two
-treatments or studies are not fitted.
+`check_identification()`, and `predict()`, `marginal_effects()`,
+`posterior_ranks()` and `posterior_rank_probs()` give its estimands in a target
+population, by arm or pooled over the studies of each treatment with
+stated weights. `naive()` and `stc()` compare the arms of the same data, and
+`compare_populations()` compares the study populations. Model comparison,
+conditional effects and the sensitivity analyses do not take such a fit yet;
+`naive()` and `stc()` refuse multiply imputed data of that shape; and none of
+the three fits survival data with more than two treatments or studies.
 
 ML-UMR should only be used for fully unanchored, single-arm comparisons. The
 worked examples in these vignettes use data from randomized trials, and to

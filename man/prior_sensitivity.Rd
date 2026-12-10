@@ -16,7 +16,7 @@ prior_sensitivity(
 \arguments{
 \item{fit}{A fitted \code{mlumr_fit} object to re-fit under alternative priors.
 A fit to data with more than two treatments or studies is refused for
-now, as its marginal effects are not available yet.}
+now.}
 
 \item{prior_beta_scales}{Numeric vector of scales for \code{prior_beta}.
 Default \code{c(0.5, 1, 2.5, 5, 10)}. For a normal identity-link fit whose

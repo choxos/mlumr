@@ -23,7 +23,7 @@
 #'
 #' @param fit A fitted `mlumr_fit` object to re-fit under alternative priors.
 #'   A fit to data with more than two treatments or studies is refused for
-#'   now, as its marginal effects are not available yet.
+#'   now.
 #' @param prior_beta_scales Numeric vector of scales for `prior_beta`.
 #'   Default `c(0.5, 1, 2.5, 5, 10)`. For a normal identity-link fit whose
 #'   `prior_beta` is the package default or autoscaled, each scale is in

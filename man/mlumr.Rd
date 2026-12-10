@@ -404,7 +404,8 @@ populations, and holds the identification table. \code{print()}, \code{summary()
 \code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
 target population) and \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
 over the studies of each treatment with stated weights, as the paper
-defines them) take such a fit; the other functions that read a fit refuse
+defines them), \code{\link[=posterior_ranks]{posterior_ranks()}} and \code{\link[=posterior_rank_probs]{posterior_rank_probs()}} take such
+a fit; the other functions that read a fit refuse
 it for now.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
