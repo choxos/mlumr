@@ -138,6 +138,33 @@ test_that("very large pooling weights are normalized", {
   expect_true(all(is.finite(res$estimate)))
 })
 
+test_that("an arm of weight zero is read by no row and estimated not at all", {
+  # A normal arm of one patient has no variance to estimate; at weight zero
+  # the pooled rows are those of the data without it.
+  one <- .bench_four("normal", n1 = 1L)
+  without <- .bench_four("normal", n1 = 1L, drop = TRUE)
+  expect_error(naive(one), "at least two IPD observations")
+  res <- naive(one, pool = "treatment",
+               weights = c(S1 = 0, S2 = 1, S3 = 1, S4 = 1))
+  ref <- naive(without, pool = "treatment",
+               weights = c(S2 = 1, S3 = 1, S4 = 1))
+  expect_equal(.bench_pooled(res), .bench_pooled(ref), tolerance = 1e-12)
+  # A negative binomial arm at weight zero does not feed the dispersion.
+  skip_if_not_installed("MASS")
+  nb <- .bench_four("negbinomial")
+  without <- .bench_four("negbinomial", drop = TRUE)
+  res <- naive(nb, pool = "treatment",
+               weights = c(S1 = 0, S2 = 1, S3 = 1, S4 = 1))
+  ref <- naive(without, pool = "treatment",
+               weights = c(S2 = 1, S3 = 1, S4 = 1))
+  expect_equal(attr(res, "phi"), attr(ref, "phi"), tolerance = 1e-12)
+  expect_false(isTRUE(all.equal(attr(naive(nb), "phi"), attr(ref, "phi"))))
+  expect_equal(.bench_pooled(res), .bench_pooled(ref), tolerance = 1e-12)
+  arms <- attr(res, "arms")
+  expect_identical(arms$in_rows, c(FALSE, TRUE, TRUE, TRUE))
+  expect_true(all(is.na(arms$events[!arms$in_rows])))
+})
+
 test_that("arms that share an arm are correlated through it", {
   dat <- .sim_several("binomial")$data
   res <- naive(dat)

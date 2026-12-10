@@ -84,8 +84,12 @@
 #' `contrast`, `population` (`NA`: there is no target), `averaged_on` when
 #' pooled, `estimate`, `se`, `lower`, `upper`, `adjustment` and `note`, and
 #' attributes `vcov`, `weights` (when pooled), `arms` (each arm's crude
-#' outcome), `phi`, `family` and `conf_level`. Multiply imputed data of this
-#' shape are refused; call `naive()` on each imputation.
+#' outcome), `phi`, `family` and `conf_level`. With `pool = "treatment"`
+#' every row is pooled, so an arm of weight zero is read by no row and
+#' nothing of it is estimated: not its summary (`NA`, with `in_rows` false
+#' in `arms`) nor, for the negative binomial, its share of the dispersion.
+#' Multiply imputed data of this shape are refused; call `naive()` on each
+#' imputation.
 #'
 #' @section Normal-family weighting:
 #' Across multiple AgD rows the normal-family comparator mean here is

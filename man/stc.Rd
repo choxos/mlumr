@@ -272,7 +272,9 @@ be evaluated in the target; weight zero on them, or \code{pool = "none"},
 gives the rows that can be formed. When no arm of positive weight has
 patient-level data and they are not all of one study, the crude pooled
 contrast comes once as an \code{"unadjusted"} row without a target. Arms of
-weight zero enter no row and their models are not fitted.
+weight zero enter no row, so nothing of them is estimated: no model, no
+summary, and no share of the negative binomial dispersion or of the
+common slopes.
 
 Standard errors are the delta-method ones of the two-treatment STC. Every
 row is a difference of arm scores, each a function of that arm's own

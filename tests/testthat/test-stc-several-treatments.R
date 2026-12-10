@@ -323,6 +323,29 @@ test_that("an arm of weight zero is not fitted", {
                    "not available")
 })
 
+test_that("an arm of weight zero changes no row of stc()", {
+  one <- .bench_four("normal", n1 = 1L)
+  without <- .bench_four("normal", n1 = 1L, drop = TRUE)
+  res <- stc(one, population = "S3", pool = "treatment",
+             weights = c(S1 = 0, S2 = 1, S3 = 1, S4 = 1))
+  ref <- stc(without, population = "S3", pool = "treatment",
+             weights = c(S2 = 1, S3 = 1, S4 = 1))
+  expect_equal(.bench_pooled(res), .bench_pooled(ref), tolerance = 1e-12)
+  skip_if_not_installed("MASS")
+  nb <- .bench_four("negbinomial")
+  without <- .bench_four("negbinomial", drop = TRUE)
+  res <- stc(nb, population = "S3", pool = "treatment",
+             weights = c(S1 = 0, S2 = 1, S3 = 1, S4 = 1))
+  ref <- stc(without, population = "S3", pool = "treatment",
+             weights = c(S2 = 1, S3 = 1, S4 = 1))
+  # The shared dispersion is that of the arms in the rows.
+  expect_equal(attr(res, "phi"), attr(ref, "phi"), tolerance = 1e-12)
+  expect_false(isTRUE(all.equal(attr(stc(nb, population = "S3"), "phi"),
+                                attr(ref, "phi"))))
+  expect_equal(.bench_pooled(res), .bench_pooled(ref), tolerance = 1e-12)
+  expect_identical(attr(res, "arms")$in_rows, c(FALSE, TRUE, TRUE, TRUE))
+})
+
 test_that("the negative binomial models share one dispersion", {
   skip_if_not_installed("MASS")
   dat <- .bench_three()

@@ -133,3 +133,40 @@
                  cov_means = "x_mean", cov_sds = "x_sd", study = "study")
   suppressMessages(combine_data(NULL, agd))
 }
+
+# Four patient-level arms, A in S1 and S2, B in S3 and S4; S1 has `n1`
+# patients and, for counts, far more overdispersion. With `drop = TRUE`
+# S1 is left out (the other arms are the same draws).
+.bench_four <- function(family, n1 = 40L, drop = FALSE) {
+  withr::local_seed(2026)
+  count <- family == "negbinomial"
+  arm <- function(trt, study, n, size) {
+    x1 <- stats::rnorm(n)
+    x2 <- stats::rnorm(n, 0.2, 0.8)
+    E <- stats::runif(n, 0.5, 2)
+    eta <- -0.3 + 0.5 * x1 - 0.3 * x2
+    y <- if (count) {
+      stats::rnbinom(n, mu = E * exp(eta), size = size)
+    } else {
+      stats::rnorm(n, 2 + eta, 1)
+    }
+    # One patient has no covariate variation, which set_ipd() warns about.
+    quiet <- if (n == 1L) suppressWarnings else identity
+    quiet(set_ipd(data.frame(trt = trt, study = study, y = y, x1 = x1,
+                             x2 = x2, E = E),
+                  "trt", "y", c("x1", "x2"), family = family,
+                  study = "study", exposure = if (count) "E"))
+  }
+  arms <- list(arm("A", "S1", n1, 0.1), arm("A", "S2", 60L, 2),
+               arm("B", "S3", 60L, 2), arm("B", "S4", 60L, 2))
+  if (drop) arms <- arms[-1L]
+  suppressMessages(combine_data(arms))
+}
+
+# The pooled rows of a benchmark, without their variable names.
+.bench_pooled <- function(res) {
+  out <- as.data.frame(res)[c("effect", "contrast", "population", "estimate",
+                              "se", "adjustment")]
+  rownames(out) <- NULL
+  out
+}

@@ -57,10 +57,26 @@
     stop("`weights` apply with pool = \"treatment\".", call. = FALSE)
   }
   family <- data$family
+  w <- if (pool == "treatment") .pool_weights(units, weights)
+  # Every row is pooled or every row is per arm, so an arm of weight zero
+  # under pooling is read by no row: nothing of it is estimated.
   list(layout = layout, units = units, family = family,
-       pooled = pool == "treatment",
-       w = if (pool == "treatment") .pool_weights(units, weights),
+       pooled = pool == "treatment", w = w,
+       in_rows = if (is.null(w)) rep(TRUE, nrow(units)) else w > 0,
        effects = setdiff(get_family_config(family)$effect_measures, "smd"))
+}
+
+#' The arm table of a result: each arm, whether a row reads it, and its
+#' summary (`NA` for an arm no row reads, which is not estimated)
+#' @param summaries List of one-row data frames, `NULL` for an arm no row
+#'   reads.
+#' @noRd
+.bench_arm_table <- function(units, in_rows, summaries) {
+  template <- summaries[[which(in_rows)[[1L]]]]
+  template[] <- NA
+  rows <- lapply(summaries, function(x) x %||% template)
+  cbind(units[c("label", "study", "treatment", "type")], in_rows = in_rows,
+        do.call(rbind, rows))
 }
 
 #' Rows of one arm in the patient-level or the aggregate data
@@ -380,12 +396,14 @@
   units <- setup$units
   inv_phi <- if (family == "negbinomial") {
     .bench_naive_dispersion(data, setup$layout,
-                            which(units$type == "ipd"))
+                            which(units$type == "ipd" & setup$in_rows))
   } else {
     0
   }
   crude <- lapply(seq_len(nrow(units)), function(a) {
-    .bench_crude(data, setup$layout, a, family, inv_phi)
+    if (setup$in_rows[[a]]) {
+      .bench_crude(data, setup$layout, a, family, inv_phi)
+    }
   })
   n_comp <- nrow(units)
   term <- function(a, eff) {
@@ -401,8 +419,8 @@
   }
   tab <- .bench_table(setup, data.frame(label = NA_character_, pop = NA),
                       cell, diag(n_comp), conf_level)
-  arms <- cbind(units[c("label", "study", "treatment", "type")],
-                do.call(rbind, lapply(crude, `[[`, "summary")))
+  arms <- .bench_arm_table(units, setup$in_rows,
+                           lapply(crude, `[[`, "summary"))
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
@@ -594,8 +612,7 @@
   # components: its coefficients, or one standardized scalar per aggregate
   # arm for its observed summary.
   is_ipd <- units$type == "ipd"
-  enters <- if (setup$pooled) setup$w > 0 else TRUE
-  fitted <- which(is_ipd & enters)
+  fitted <- which(is_ipd & setup$in_rows)
   nb <- family == "negbinomial"
   fit_arm <- function(a, inv_phi = NULL) {
     tryCatch(
@@ -653,7 +670,9 @@
   # enters: for the negative binomial, the spread of its patients' rates
   # under the common slopes at the shared dispersion.
   observed <- lapply(seq_len(nrow(units)), function(a) {
-    if (!is_ipd[[a]]) .bench_crude(data, layout, a, family, 0)
+    if (!is_ipd[[a]] && setup$in_rows[[a]]) {
+      .bench_crude(data, layout, a, family, 0)
+    }
   })
   agg_term <- function(a, eff) {
     cr <- observed[[a]][[eff]]
@@ -744,15 +763,17 @@
   }
   tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude)
 
-  arms <- cbind(units[c("label", "study", "treatment", "type")],
-                do.call(rbind, lapply(seq_len(nrow(units)), function(a) {
-                  n <- if (is_ipd[[a]]) {
-                    nrow(.bench_arm_rows(data, layout, a, "ipd"))
-                  } else {
-                    observed[[a]]$summary$n
-                  }
-                  data.frame(model = a %in% fitted, n = n)
-                })))
+  arms <- .bench_arm_table(units, setup$in_rows, lapply(
+    seq_len(nrow(units)), function(a) {
+      if (!setup$in_rows[[a]]) return(NULL)
+      n <- if (is_ipd[[a]]) {
+        nrow(.bench_arm_rows(data, layout, a, "ipd"))
+      } else {
+        observed[[a]]$summary$n
+      }
+      data.frame(model = a %in% fitted, n = n)
+    }
+  ))
   .mlumr_result(tab$table, "mlumr_stc_network", family = family, link = link,
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,

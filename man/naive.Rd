@@ -108,8 +108,12 @@ The result has class \code{mlumr_naive_network}: a data frame with columns
 \code{contrast}, \code{population} (\code{NA}: there is no target), \code{averaged_on} when
 pooled, \code{estimate}, \code{se}, \code{lower}, \code{upper}, \code{adjustment} and \code{note}, and
 attributes \code{vcov}, \code{weights} (when pooled), \code{arms} (each arm's crude
-outcome), \code{phi}, \code{family} and \code{conf_level}. Multiply imputed data of this
-shape are refused; call \code{naive()} on each imputation.
+outcome), \code{phi}, \code{family} and \code{conf_level}. With \code{pool = "treatment"}
+every row is pooled, so an arm of weight zero is read by no row and
+nothing of it is estimated: not its summary (\code{NA}, with \code{in_rows} false
+in \code{arms}) nor, for the negative binomial, its share of the dispersion.
+Multiply imputed data of this shape are refused; call \code{naive()} on each
+imputation.
 }
 
 \section{Normal-family weighting}{
