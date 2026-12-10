@@ -66,8 +66,10 @@ Rscript tests/parity/reuse-parity-gate.R /tmp/parity/cases.rds /tmp/parity/out \
 ```
 
 The gate never loads mlumr: cmdstanr's model methods link their own copy of
-TBB, which cannot share a process with the package's. CI runs both steps in the
-full-test-suite job.
+TBB, which cannot share a process with the package's. CI runs the gate without
+`--mutations` on every pull request, in the "Parity gates" job, and with them
+in the "Mutation controls" jobs: weekly, on dispatch, and on a pull request
+that touches `inst/stan`, `tests/parity`, `src` or the workflow.
 
 ## Layout parity gate
 
