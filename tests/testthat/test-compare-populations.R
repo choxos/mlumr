@@ -1229,3 +1229,52 @@ test_that("count rows enter the overlap with their patients", {
   prop <- compare_populations(count_data("negbinomial", c(100, 300)))
   expect_equal(prop$ess_percent, res$ess_percent, tolerance = 1e-9)
 })
+
+test_that("an integer-valued margin declared on the upper tail keeps its moments", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  # add_integration() applies the quantile function to uniform
+  # probabilities, so the upper tail draws the same distribution.
+  pairs <- list(
+    list(distr(qbern, prob = 0.3), distr(qbern, prob = 0.3, lower.tail = FALSE)),
+    list(distr(qbinom, size = 10, prob = 0.3),
+         distr(qbinom, size = 10, prob = 0.3, lower.tail = FALSE)),
+    list(distr(qpois, lambda = 3), distr(qpois, lambda = 3, lower.tail = FALSE)),
+    list(distr(qnbinom, size = 2, mu = 5),
+         distr(qnbinom, size = 2, mu = 5, lower.tail = FALSE))
+  )
+  truth <- list(c(0.3, sqrt(0.21)), c(3, sqrt(2.1)), c(3, sqrt(3)),
+                c(5, sqrt(5 + 25 / 2)))
+  for (i in seq_along(pairs)) {
+    expect_equal(mom(pairs[[i]][[2L]]), mom(pairs[[i]][[1L]]),
+                 tolerance = 1e-12, info = paste("margin", i))
+    expect_equal(mom(pairs[[i]][[2L]]), truth[[i]], tolerance = 1e-9,
+                 info = paste("margin", i))
+  }
+  # Read from the aggregate row, like any other argument.
+  expect_equal(mom(distr(qbern, prob = 0.3, lower.tail = upper),
+                   list(upper = FALSE)), c(0.3, sqrt(0.21)), tolerance = 1e-12)
+
+  # Through compare_populations(): the same SMDs either way.
+  x1 <- c(0, 1, 0, 0, 1, 0, 1, 0)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 4), b = x1, k = 0:7),
+                 "trt", "y", c("b", "k"))
+  agd <- set_agd(data.frame(trt = "B", n = 100, r = 40, b_mean = 0.3,
+                            k_mean = 3, k_sd = sqrt(3)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("b_mean", "k_mean"), cov_sds = c(NA, "k_sd"))
+  smd_of <- function(upper) {
+    dat <- add_integration(
+      combine_data(ipd, agd), n_int = 64, verbose = FALSE,
+      b = distr(qbern, prob = b_mean, lower.tail = !upper),
+      k = distr(qpois, lambda = k_mean, lower.tail = !upper)
+    )
+    compare_populations(dat, method = "smd")$smd
+  }
+  expect_equal(smd_of(TRUE), smd_of(FALSE), tolerance = 1e-12)
+
+  # A continuous margin keeps its own reading of both tails.
+  d <- distr(stats::qgamma, 2, 0.5, lower.tail = FALSE)
+  m <- .continuous_moments(d, list(), function(u) eval_distr(d, u, list()))
+  expect_identical(mom(d), c(m[[1L]], sqrt(m[[2L]])))
+  expect_error(mom(distr(qlogt, 5, 0, 0.5, FALSE)), "has an infinite variance")
+})

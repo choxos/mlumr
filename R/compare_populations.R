@@ -458,9 +458,11 @@ compare_populations <- function(data,
 #' (binary or count) from `P(X > k)` at every level `k` of its support, each
 #' found by bisection on the quantile function: the mean is the lower end
 #' plus their sum, so a Bernoulli margin has its prevalence `p` and variance
-#' `p (1 - p)` exactly. The support is cut at the quantiles `1e-12` and
-#' `1 - 1e-12`. Stops, naming the covariate and the study, when the
-#' variance is shown to be infinite or cannot be established.
+#' `p (1 - p)` exactly. A margin declared with `lower.tail = FALSE` is read
+#' on the lower tail, which has the same distribution. The support is cut at
+#' the quantiles `1e-12` and `1 - 1e-12`. Stops, naming the covariate and
+#' the study, when the variance is shown to be infinite or cannot be
+#' established.
 #' @noRd
 .distr_moments <- function(d, row, covariate, study) {
   q <- function(u) eval_distr(d, u, row)
@@ -468,6 +470,14 @@ compare_populations <- function(data,
     if (get_distribution_type(d, data = row) == "continuous") {
       .continuous_moments(d, row, q)
     } else {
+      # The bisection below reads lower-tail probabilities. A margin declared
+      # on the upper tail has the same distribution: add_integration() draws
+      # it at uniform probabilities either way.
+      if ("lower.tail" %in% names(formals(d$qfun))) {
+        lower <- d
+        lower$args$lower.tail <- TRUE
+        q <- function(u) eval_distr(lower, u, row)
+      }
       lo <- q(1e-12)
       hi <- q(1 - 1e-12)
       if (hi <= lo) {
