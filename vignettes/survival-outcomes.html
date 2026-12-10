@@ -696,12 +696,14 @@ fits one baseline shape shared by both arms, the counterpart of
 <code>mlumr(aux_by = &quot;none&quot;)</code>.</p>
 <p>RMST is an integral to a restriction time, so two RMST differences
 computed to different horizons are different estimands and must not be
-placed side by side. The defaults do not agree by construction: a
-stratified flexible baseline defaults to the follow-up both studies
-observed, because each study’s baseline is extrapolated as a constant
-hazard past its own last event, whereas a parametric fit and
-<code>stc()</code> default to the pooled maximum. We therefore fix one
-horizon here and pass it to every estimator below.</p>
+placed side by side. Without <code>rmst_horizon</code>,
+<code>mlumr()</code> and <code>stc()</code> both integrate to the
+follow-up both studies observed, the smaller of the two studies’ largest
+observed times, for every baseline, so their defaults agree; a horizon
+past either study’s follow-up would extrapolate that study’s curve, and
+both functions warn about it. We compute that horizon once here and pass
+it to every estimator below, so each RMST estimate states its horizon
+rather than leaving it to a default.</p>
 <div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="co"># The follow-up both arms in THIS analysis actually observed, taken from the two</span></span>
 <span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a><span class="co"># subsets that were combined above rather than from the full bundled datasets.</span></span>
 <span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a><span class="co"># Every RMST estimate in this vignette is integrated to this time, so the forest</span></span>
