@@ -32,12 +32,22 @@ ML-UMR fits an outcome model to the IPD and **integrates it over the comparator
 study's covariate distribution**, transporting the comparison to a
 decision-relevant population while adjusting for cross-trial covariate
 imbalance. It extends multilevel network meta-regression (ML-NMR)
-[@Phillippo2020] to the unanchored, two-treatment case; the method and its
+[@Phillippo2020] to unanchored comparisons; the method and its
 assumptions are developed by Chandler and Ishak for binary [@ChandlerIshak2025]
 and survival [@ChandlerIshak2026] outcomes.
 
-The current package is two-treatment: one index treatment (IPD) versus one
-comparator (AgD). Multi-treatment unanchored networks are out of scope.
+The core case, and the one the worked examples use, is two treatments: one
+index treatment (IPD) versus one comparator (AgD). `mlumr()` also
+fits data with more than two treatments or studies, built by `combine_data()`
+from several sources, for the binomial, normal, Poisson and negative binomial
+families, when the data hold two or more treatments, patient-level data and
+aggregate rows; its `intercepts`, `model`, `relax` and `slope_class` arguments
+set what the studies and treatments share. Such a fit can be read with
+`print()`, `summary()`, `prior_summary()`, `check_diagnostics()` and
+`check_identification()`. Its marginal treatment effects, predictions, model
+comparison and sensitivity analyses are not available yet, `naive()` and
+`stc()` take only two-treatment data, and survival data with more than two
+treatments or studies are not fitted.
 
 ML-UMR should only be used for fully unanchored, single-arm comparisons. The
 worked examples in these vignettes use data from randomized trials, and to

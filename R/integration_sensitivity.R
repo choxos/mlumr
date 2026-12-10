@@ -12,7 +12,9 @@
 #'
 #' @param fit A fitted `mlumr_fit` object whose data were integrated by this
 #'   version of [add_integration()], which stores the specification the
-#'   points are rebuilt from.
+#'   points are rebuilt from. A fit to data with more than two treatments or
+#'   studies is refused for now, as its marginal effects are not available
+#'   yet.
 #' @param cor A list of correlation scenarios, named or labeled
 #'   automatically (`cor[[1]]`, `cor[[2]]`, ...). Each scenario is one
 #'   correlation matrix for every aggregate study, or a list of matrices
