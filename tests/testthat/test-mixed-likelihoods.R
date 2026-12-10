@@ -315,6 +315,34 @@ test_that("print() and prior_summary() say which likelihoods a fit used", {
                    "Poisson (IPD); negative binomial (AgD)")
 })
 
+test_that("the center of a pair weighs each patient 1 and each row its person-time", {
+  f <- .sim_exponential()
+  for (pair in list(c("binomial", "poisson"), c("poisson", "binomial"),
+                    c("negbinomial", "poisson"), c("poisson", "negbinomial"))) {
+    sd <- .mixed_capture(.mixed_data(pair[1L], pair[2L], f))$stan_data
+    w_agd <- if (pair[2L] == "binomial") f$agd$n * f$agd$fu else f$agd$pyears
+    expect_equal(sd$cov_center,
+                 (sum(f$ipd$x1) + w_agd * f$agd$x1_mean) /
+                   (nrow(f$ipd) + w_agd), tolerance = 1e-12)
+  }
+  expect_null(.paired_center_weights(f$ipd, f$agd, "binomial", "binomial2"))
+  # The center's weights are set in one place; the rate estimands keep the
+  # exposures whatever that place returns.
+  dat <- .mixed_data("poisson", "binomial", f)
+  before <- .mixed_capture(dat)$stan_data
+  testthat::local_mocked_bindings(
+    .paired_center_weights = function(ipd_data, agd_data, ...) {
+      list(ipd = rep(1, nrow(ipd_data)), agd = as.numeric(agd_data$.n))
+    },
+    .package = "mlumr"
+  )
+  after <- .mixed_capture(dat)$stan_data
+  expect_equal(after$cov_center,
+               (sum(f$ipd$x1) + f$agd$n * f$agd$x1_mean) /
+                 (nrow(f$ipd) + f$agd$n), tolerance = 1e-12)
+  expect_identical(after$E_agd, before$E_agd)
+})
+
 test_that("compare_populations() weighs binary rows of a pair by person-time", {
   rows <- data.frame(.n = c(10, 30), .r = c(2L, 9L), .follow_up = c(2, 1))
   expect_equal(.agd_row_shares(rows, "binomial"), c(20, 30) / 50)

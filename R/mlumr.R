@@ -1176,10 +1176,12 @@ mlumr <- function(data,
       link <- NULL
     }
     if (ipd == "poisson" && agd == "negbinomial") {
-      mlumr_message(paste0(
+      msg <- paste0(
         "The patient-level counts are Poisson and only the aggregate totals ",
         "are negative binomial, so the dispersion `phi` rests almost entirely ",
-        "on its prior (`prior_aux`)."), verbose = verbose)
+        "on its prior (`prior_aux`)."
+      )
+      mlumr_message(msg, verbose = verbose)
     }
   }
   list(ipd = ipd, agd = agd_likelihood %||% agd, family = family,
@@ -1378,7 +1380,8 @@ mlumr <- function(data,
   agd_means <- as.matrix(agd_data[, paste0(data$covariates, "_mean"),
                                   drop = FALSE])
   stan_data <- .mlumr_center_covariates(
-    stan_data, center = center, family = family, agd_means = agd_means
+    stan_data, center = center, family = family, agd_means = agd_means,
+    weights = .paired_center_weights(ipd_data, agd_data, ipd_side, agd_side)
   )
   # Asked before the QR rank check, which would refuse a collapsed grid for
   # a different reason.
@@ -1440,6 +1443,31 @@ mlumr <- function(data,
     ), paste(studies, collapse = ", ")), call. = FALSE)
   }
   as.array(ifelse(known, n, 1))
+}
+
+#' Covariate center weights of data of two families
+#'
+#' The one place that sets how the patients and the aggregate rows of a
+#' binary and count pair (or a negative binomial and Poisson pair) weigh in
+#' the covariate center. Each patient weighs 1. An aggregate row weighs its
+#' person-time: the exposure `.E` of count rows, and `n * follow_up` of
+#' binary rows, as the count family's own center weighs its rows. These are
+#' the center's weights only; the rate estimands weigh the rows by their
+#' exposure in the Stan data, whatever this returns.
+#' @param ipd_data,agd_data The IPD and AgD tables of the fit.
+#' @param ipd_side,agd_side The likelihood of each side.
+#' @return `NULL` for data of one family (the family's own center), otherwise
+#'   `list(ipd =, agd =)` with one weight per patient and per aggregate row.
+#' @noRd
+.paired_center_weights <- function(ipd_data, agd_data, ipd_side, agd_side) {
+  agd_family <- if (agd_side == "binomial2") "binomial" else agd_side
+  if (identical(ipd_side, agd_family)) return(NULL)
+  agd <- if (agd_family == "binomial") {
+    agd_data$.n * agd_data$.follow_up
+  } else {
+    agd_data$.E
+  }
+  list(ipd = rep(1, nrow(ipd_data)), agd = as.numeric(agd))
 }
 
 #' Weights of the rows that set the covariate center
@@ -1582,7 +1610,8 @@ mlumr <- function(data,
 #' prediction functions can map raw covariate values onto the model scale.
 #' @noRd
 .mlumr_center_covariates <- function(stan_data, center = TRUE,
-                                     family = "binomial", agd_means = NULL) {
+                                     family = "binomial", agd_means = NULL,
+                                     weights = NULL) {
   if (is.null(stan_data$X_ipd) || is.null(stan_data$X_int)) {
     return(stan_data)
   }
@@ -1604,8 +1633,9 @@ mlumr <- function(data,
                             ncol = n_cov)
     # Weight each AgD row by the population it represents, so the center does
     # not depend on how the evidence was tabulated, and count patients by
-    # person-time when the aggregate side is person-time.
-    w <- .center_weights(stan_data, family, n_agd_rows)
+    # person-time when the aggregate side is person-time. Data of two
+    # families take theirs from .paired_center_weights().
+    w <- weights %||% .center_weights(stan_data, family, n_agd_rows)
     if (is.null(w$ipd)) {
       ipd_total <- n_ipd_rows * colMeans(X_ipd)
       ipd_weight <- n_ipd_rows
