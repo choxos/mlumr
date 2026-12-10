@@ -445,9 +445,13 @@ Carlo error.</p>
 <p>The defaults, <code>prior_normal(0, 10)</code> for intercepts and
 <code>prior_normal(0, 2.5)</code> for regression coefficients, are
 generic starting values rather than calibrated choices for every family
-and outcome scale. <strong>Autoscaling</strong> divides a coefficient
-prior’s location and scale by each covariate’s SD so its intended
-contribution is preserved when predictors use different units. For
+and outcome scale. <strong>Autoscaling</strong> with
+<code>autoscale = TRUE</code>, the same as <code>&quot;standardized&quot;</code>,
+divides a coefficient prior’s location and scale by each covariate’s SD
+so its intended contribution per covariate SD is preserved when
+predictors use different units; <code>autoscale = &quot;scale&quot;</code>
+divides only the scale and keeps the location per original covariate
+unit. For
 <code>family = &quot;normal&quot;</code> the intercepts, the identity-link
 coefficients and the residual SD are in the outcome’s own units, so
 there the defaults and autoscaled scales are also multiplied by the IPD
