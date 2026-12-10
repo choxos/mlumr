@@ -200,3 +200,128 @@ test_that("merged rows leave the slope out of the aggregate likelihood", {
   expect_equal(low[["ll"]], high[["ll"]], tolerance = 1e-10)
   expect_gt(abs(low[["target"]] - high[["target"]]), 0.05)
 })
+
+test_that("the geometry counts rows by the group's own covariates", {
+  # Rows 1 and 2 share their marker points and differ in age, a shared
+  # slope: for the marker slope of C they are one row.
+  dat <- .merged_data("normal", merge = FALSE, marker = c(0.3, 0.35, 0.6))
+  pts <- dat$integration_points
+  pts[2L, , "marker"] <- pts[1L, , "marker"]
+  pts[2L, , "age"] <- pts[2L, , "age"] + 1
+  dat$integration_points <- pts
+  out <- check_identification(dat, model = "relaxed", relax = "marker",
+                              verbose = FALSE)
+  expect_true(.c_marker(out$parameters)$identified)
+  expect_identical(out$geometry$n_distinct, 2L)
+})
+
+# Two treatments: A with patients, C with two aggregate rows. `merge` gives
+# the second row the first row's points; "signed" also stores its zeros as
+# -0, as add_integration() can.
+.two_treatment_merged <- function(family = c("normal", "binomial"),
+                                  merge = c("copy", "signed", "none"),
+                                  marker = c(0.3, 0.35)) {
+  family <- match.arg(family)
+  merge <- match.arg(merge)
+  i <- seq_len(100)
+  x <- rep(c(rep(1L, 7), rep(0L, 3)), 10)
+  y <- if (family == "normal") {
+    46 + 4 * x + (i %% 7L) - 3
+  } else {
+    as.integer(((i * 37L) %% 101L) < 45L)
+  }
+  ipd <- set_ipd(data.frame(trt = "A", marker = x, y = y), "trt", "y",
+                 "marker", family = family)
+  agd <- data.frame(trt = "C", n = 100, r = c(35, 39), y = c(49, 51), se = 1,
+                    marker_mean = marker)
+  args <- list(agd, "trt", family = family, outcome_n = "n",
+               cov_means = "marker_mean", cov_types = "binary")
+  args <- c(args, if (family == "normal") {
+    list(outcome_mean = "y", outcome_se = "se")
+  } else {
+    list(outcome_r = "r")
+  })
+  dat <- add_integration(combine_data(ipd, do.call(set_agd, args)),
+                         n_int = 64L, verbose = FALSE,
+                         marker = distr(qbern, prob = marker_mean))
+  if (merge != "none") {
+    g <- dat$integration_points[1L, , ]
+    if (merge == "signed") g[g == 0] <- -0
+    dat$integration_points[2L, , ] <- g
+  }
+  dat
+}
+
+# The identification warnings mlumr() gives before it reaches the sampler.
+.relaxed_warnings <- function(dat) {
+  seen <- character()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(...) {
+      stop(structure(class = c("reached_backend", "condition"),
+                     list(message = "reached", call = NULL)))
+    },
+    .package = "mlumr"
+  )
+  withCallingHandlers(
+    tryCatch(
+      mlumr(dat, model = "relaxed", chains = 1, iter = 2, warmup = 1,
+            refresh = 0, verbose = FALSE, seed = 2026),
+      reached_backend = function(cond) NULL
+    ),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  seen[startsWith(seen, "Relaxed model")]
+}
+
+test_that("two-treatment rows on the same points warn, signed zeros or not", {
+  dat <- .two_treatment_merged("binomial", "signed")
+  expect_false(identical(sprintf("%.17g", dat$integration_points[1L, , ]),
+                         sprintf("%.17g", dat$integration_points[2L, , ])))
+  expect_identical(mlumr:::.agd_distinct_profiles(dat), 1L)
+  expect_identical(check_identification(dat, verbose = FALSE)$n_distinct, 1L)
+  seen <- .relaxed_warnings(dat)
+  expect_length(seen, 1L)
+  expect_match(seen, "Relaxed model with 2 AgD row(s), 1 of them distinct",
+               fixed = TRUE)
+})
+
+test_that("two-treatment normal identity rows merged by integration warn", {
+  dat <- .two_treatment_merged("normal")
+  seen <- .relaxed_warnings(dat)
+  expect_length(seen, 1L)
+  expect_false(grepl("span the 2 directions needed", seen, fixed = TRUE))
+  expect_match(seen, paste0(
+    "integration merged aggregate rows 1 and 2, declared `marker` means 0.3 ",
+    "and 0.35, realized 0.296875 and 0.296875 on 64 integration points"
+  ), fixed = TRUE)
+  expect_match(seen, "use more integration points", fixed = TRUE)
+
+  out <- check_identification(dat, verbose = FALSE)
+  expect_true(out$flagged)
+  expect_true(any(grepl("integration merged aggregate rows 1 and 2",
+                        out$merged, fixed = TRUE)))
+  printed <- utils::capture.output(check_identification(dat))
+  expect_true(any(grepl("NOT IDENTIFIED: integration merged", printed,
+                        fixed = TRUE)))
+
+  # Points that do not reproduce the declared means need their
+  # distributions fixed, not more points.
+  ignored <- dat
+  ignored$integration_points[, , "marker"] <- 1
+  out <- suppressWarnings(check_identification(ignored, verbose = FALSE))
+  expect_true(any(grepl("check that each `distr()` reads its row's",
+                        out$merged, fixed = TRUE)))
+})
+
+test_that("two-treatment rows the integration keeps apart do not warn", {
+  for (family in c("normal", "binomial")) {
+    dat <- .two_treatment_merged(family, "none", marker = c(0.2, 0.6))
+    expect_length(.relaxed_warnings(dat), 0L)
+    out <- check_identification(dat, verbose = FALSE)
+    expect_null(out$merged)
+    expect_identical(out$n_distinct, 2L)
+  }
+})

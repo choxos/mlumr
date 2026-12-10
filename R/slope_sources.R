@@ -199,7 +199,8 @@
 #' the intercept absorbs that row. The rows count as constraints beyond the
 #' intercepts: distinct rows less one per intercept, against the number of
 #' parameters, where rows are distinct as the likelihood reads them (their
-#' integration means under the identity link, their point sets otherwise).
+#' integration means of the group's own covariates under the identity link,
+#' their point sets otherwise).
 #' @noRd
 .slope_geometry <- function(data, layout, design, params, link) {
   empty <- data.frame(group = integer(0), label = character(0),
@@ -219,8 +220,10 @@
     "descriptive"
   # The rows as the likelihood reads them (see .identification_design()):
   # under the identity link the means of their integration points, rows with
-  # equal means counting once; otherwise rows on equal point sets count once.
-  # Without points, every row counts.
+  # equal means of the group's own covariates counting once (a row that
+  # differs only in a shared covariate adds nothing to the group's own
+  # slopes); otherwise rows on equal point sets count once. Without points,
+  # every row counts. The count feeds the "WEAK: too few rows" verdict.
   x_int <- data$integration_points
   means <- if (scope == "identity" && !is.null(x_int)) {
     .agd_realized_profiles(data, covs)
@@ -229,10 +232,7 @@
   }
   keys <- if (is.null(x_int)) {
     seq_len(nrow(data$agd$data))
-  } else if (scope == "identity") {
-    exact <- matrix(sprintf("%.17g", means + 0), nrow(means))
-    apply(exact, 1L, paste, collapse = "\r")
-  } else {
+  } else if (scope != "identity") {
     .agd_grid_keys(x_int)
   }
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
@@ -251,8 +251,15 @@
                          colMeans(m[in_a, , drop = FALSE]))
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
+    key <- if (is.null(keys)) {
+      own_means <- means[k, block$covariate, drop = FALSE] + 0
+      exact <- matrix(sprintf("%.17g", own_means), length(k))
+      apply(exact, 1L, paste, collapse = "\r")
+    } else {
+      keys[k]
+    }
     n_distinct <- sum(vapply(unique(mu), function(a) {
-      length(unique(keys[k[mu == a]]))
+      length(unique(key[mu == a]))
     }, integer(1)))
     n_free <- n_distinct - length(unique(mu))
     verdict <- if (n_free < nrow(block)) {

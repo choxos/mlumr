@@ -746,7 +746,20 @@ mlumr <- function(data,
       # The numerical rank counts directions that exist; `.profile_rank()`
       # counts those with practical spread.
       agd_numeric_rank <- .agd_covariate_numeric_rank(data)
-      if (agd_numeric_rank < n_cov_check + 1L) {
+      # The likelihood reads the means of the integration points, which
+      # can merge rows whose declared means differ.
+      merged <- .classic_merged_rows(data)
+      if (!is.null(merged)) {
+        warning(sprintf(
+          paste0("Relaxed model with %d AgD row(s) and %d covariate(s): %s. ",
+                 "The means of the integration points span only %d of the ",
+                 "%d independent directions the identity-link design needs, ",
+                 "so some comparator coefficients are not separated by the ",
+                 "likelihood. To separate them, %s. %s"),
+          n_agd_rows_check, n_cov_check, merged$text, merged$rank_realized,
+          n_cov_check + 1L, merged$remedy, remedy
+        ), call. = FALSE)
+      } else if (agd_numeric_rank < n_cov_check + 1L) {
         warning(sprintf(
           paste0("Relaxed model with %d AgD row(s) and %d covariate(s): the ",
                  "aggregate mean profiles span only %d of the %d independent ",

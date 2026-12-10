@@ -41,7 +41,9 @@ repeat another's integration grid), \code{n_cov}, \code{n_rows_needed} (\code{K 
 the rows the means need),
 \code{cond_inv}, \code{eff_dim}, \code{spread}, \code{singular_values}, \code{means} (the scaled,
 centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
-\code{"descriptive"}) and \code{flagged}.
+\code{"descriptive"}) and \code{flagged}; and \code{merged}, naming the rows
+integration merged, only when it lost a direction under the identity
+link.
 
 For data with more than two treatments or studies, invisibly, a list
 with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
@@ -95,7 +97,13 @@ aggregate design and the screen flags \code{cond_inv < 0.2} or \code{spread < 0.
 which are package heuristics. For other links the integrated response also
 depends on each row's covariate distribution, so the geometry is
 descriptive only and \code{flagged} is \code{NA} unless there are too few rows
-for the means.
+for the means. Rows on exactly the same integration points count once.
+Under the identity link a row's likelihood reads the mean of its
+integration points, so when those means span fewer directions than the
+declared means and fewer than \code{K + 1}, the check reports the slopes as
+not identified and names the rows that integration merged, with their
+declared and realized means; the geometry above stays on the declared
+means.
 Reconstructed survival curves are refused, since a curve is not one scalar
 summary per row. Neither measure sees subgroup sizes or outcome precision,
 so confirm any verdict with the coefficient posterior and

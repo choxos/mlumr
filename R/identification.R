@@ -23,7 +23,13 @@
 #' which are package heuristics. For other links the integrated response also
 #' depends on each row's covariate distribution, so the geometry is
 #' descriptive only and `flagged` is `NA` unless there are too few rows
-#' for the means.
+#' for the means. Rows on exactly the same integration points count once.
+#' Under the identity link a row's likelihood reads the mean of its
+#' integration points, so when those means span fewer directions than the
+#' declared means and fewer than `K + 1`, the check reports the slopes as
+#' not identified and names the rows that integration merged, with their
+#' declared and realized means; the geometry above stays on the declared
+#' means.
 #' Reconstructed survival curves are refused, since a curve is not one scalar
 #' summary per row. Neither measure sees subgroup sizes or outcome precision,
 #' so confirm any verdict with the coefficient posterior and
@@ -105,7 +111,9 @@
 #'   the rows the means need),
 #'   `cond_inv`, `eff_dim`, `spread`, `singular_values`, `means` (the scaled,
 #'   centered subgroup mean matrix), `diagnostic_scope` (`"identity"` or
-#'   `"descriptive"`) and `flagged`.
+#'   `"descriptive"`) and `flagged`; and `merged`, naming the rows
+#'   integration merged, only when it lost a direction under the identity
+#'   link.
 #'
 #'   For data with more than two treatments or studies, invisibly, a list
 #'   with `shape` (`"network"`), `model`, `intercepts` and:
@@ -200,7 +208,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   } else {
     "descriptive"
   }
-  out$flagged <- if (out$n_distinct < out$n_rows_needed) {
+  # Under the identity link the verdict reads the means of the integration
+  # points; `merged` is set only when integration lost a direction.
+  merged <- if (out$diagnostic_scope == "identity") .classic_merged_rows(data)
+  if (!is.null(merged)) out$merged <- paste0(merged$text, "; ", merged$remedy)
+  out$flagged <- if (out$n_distinct < out$n_rows_needed || !is.null(merged)) {
     TRUE
   } else if (out$diagnostic_scope == "identity") {
     out$cond_inv < 0.2 || !.at_least(out$spread, 0.05)
@@ -364,7 +376,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   if (is.null(x_int) || length(dim(x_int)) != 3L) return(n_rows)
   n <- dim(x_int)[[1L]]
   if (n < 2L) return(n)
-  length(unique(.agd_grid_keys(x_int, merge_signed_zero = FALSE)))
+  length(unique(.agd_grid_keys(x_int)))
 }
 
 #' One key per aggregate row: its integration points as a multiset
@@ -375,17 +387,16 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' check that centering kept every integration point
 #' (`.check_grid_nodes_kept()`). Centering subtracts the same constants from
 #' every row, so rows equal before centering are equal after it, and rows
-#' that centering would merge are refused there.
+#' that centering would merge are refused there. `-0` and `0` are one value,
+#' as `==` treats them: a signed zero is not a different covariate value.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
-#' @param merge_signed_zero Count `-0` and `0` as one value, as `==` does.
-#'   The two-treatment count keeps them apart, as it always has.
 #' @return A character vector, one key per row.
 #' @noRd
-.agd_grid_keys <- function(x_int, merge_signed_zero = TRUE) {
+.agd_grid_keys <- function(x_int) {
   vapply(seq_len(dim(x_int)[[1L]]), function(i) {
     grid <- x_int[i, , , drop = FALSE]
     dim(grid) <- dim(x_int)[2:3]
-    if (merge_signed_zero) grid <- grid + 0
+    grid <- grid + 0
     ord <- do.call(order, as.data.frame(grid))
     paste(sprintf("%.17g", grid[ord, , drop = FALSE]), collapse = "\r")
   }, character(1))
@@ -417,7 +428,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   cat(sprintf("Spectral dimension:  %.2f of %d (eff_dim)\n", x$eff_dim, x$n_cov))
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
-  verdict <- if (x$n_distinct < x$n_rows_needed) {
+  verdict <- if (!is.null(x$merged)) {
+    paste0("NOT IDENTIFIED: ", x$merged, ", supply jointly defined ",
+           "subgroup rows, or use model = \"spfa\".")
+  } else if (x$n_distinct < x$n_rows_needed) {
     sprintf(paste0("WEAK: %d distinct aggregate row(s) cannot separate the %d ",
                    "comparator parameters", .row_count_means_only(family),
                    "; supply jointly defined subgroup rows or use ",
@@ -660,7 +674,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @return `NULL` when there are no integration points, else a list: `x`,
 #'   the profiles; `declared` and `realized` (the means of each row's
 #'   integration points); `key`, one key per row of its point set
-#'   (`.agd_grid_keys()`); `linear`; and `n_int`.
+#'   (`.agd_grid_keys()`); `linear`; `n_int`; and `remedy`
+#'   (`.merged_remedy()`).
 #' @noRd
 .agd_likelihood_profiles <- function(data, layout, link, declared) {
   x_int <- data$integration_points
@@ -676,8 +691,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   first <- match(paste(mu, key, sep = "\n"), paste(mu, key, sep = "\n"))
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
+  ref_sd <- apply(as.matrix(data$ipd$data[, data$covariates, drop = FALSE]),
+                  2L, stats::sd)
   list(x = x, declared = declared, realized = realized, key = key,
-       linear = linear, n_int = dim(x_int)[[2L]])
+       linear = linear, n_int = dim(x_int)[[2L]],
+       remedy = .merged_remedy(declared, realized, ref_sd))
 }
 
 #' Why a slope parameter is not identified: integration merged its rows
@@ -702,26 +720,130 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   same <- if (prof$linear) sprintf("%.17g", prof$realized[, j] + 0) else
     prof$key
   set <- paste(design$mu[agd], same, sep = "\n")
-  fmt <- function(v) .and_list(as.character(signif(v, 6L)))
   what <- character(0)
   for (s in unique(set[rows])) {
     r <- rows[set[rows] == s]
     if (length(unique(prof$declared[r, j])) < 2L) next
-    what <- c(what, sprintf(
-      "aggregate rows %s (study %s), declared `%s` means %s, realized %s on %s",
-      fmt(r), paste(unique(design$study_agd[r]), collapse = ", "), covs[[j]],
-      fmt(prof$declared[r, j]), fmt(prof$realized[r, j]),
-      if (prof$linear) {
-        sprintf("%d integration points", prof$n_int)
-      } else {
-        sprintf("the same %d integration points", prof$n_int)
-      }
+    what <- c(what, .merged_rows_text(
+      r, paste(unique(design$study_agd[r]), collapse = ", "), covs[[j]],
+      prof$declared[r, j, drop = FALSE], prof$realized[r, j, drop = FALSE],
+      prof$n_int, same_points = !prof$linear
     ))
   }
   if (!length(what)) return(NULL)
   paste0("integration merged ", paste(what, collapse = "; "),
-         ", so the likelihood cannot tell them apart; use more integration ",
-         "points (`n_int` in add_integration()) or share this slope")
+         ", so the likelihood cannot tell them apart; ", prof$remedy,
+         ", or share this slope")
+}
+
+#' The remedy for rows that integration merged
+#'
+#' A grid too coarse for the declared means needs more points. A grid that
+#' does not reproduce the declared means at all (a `distr()` that ignores its
+#' row, as `.realized_matches_declared()` judges it) needs its distributions
+#' fixed; more points would not help.
+#' @return A clause.
+#' @noRd
+.merged_remedy <- function(declared, realized, ref_sd) {
+  if (suppressWarnings(.realized_matches_declared(declared, realized,
+                                                  ref_sd))) {
+    "use more integration points (`n_int` in add_integration())"
+  } else {
+    paste0("check that each `distr()` reads its row's summaries, since the ",
+           "integration points do not reproduce the declared means")
+  }
+}
+
+#' Name aggregate rows that integration merged
+#'
+#' Shared by the several-treatment reason and the two-treatment check, so
+#' both name merged rows the same way.
+#' @param rows Aggregate row numbers.
+#' @param study Their study, or `NULL` to leave it out.
+#' @param covs The covariates whose declared means differ between the rows.
+#' @param declared,realized Their declared means and the means of their
+#'   integration points, rows by `covs`.
+#' @param n_int Integration points per row.
+#' @param same_points The rows share their whole point set, rather than only
+#'   its means.
+#' @return A phrase such as "aggregate rows 1 and 2 (study S), declared
+#'   `x` means 0.3 and 0.35, realized 0.297 and 0.297 on 64 integration
+#'   points".
+#' @noRd
+.merged_rows_text <- function(rows, study, covs, declared, realized, n_int,
+                              same_points) {
+  fmt <- function(v) .and_list(as.character(signif(v, 6L)))
+  means <- vapply(seq_along(covs), function(j) {
+    sprintf("declared `%s` means %s, realized %s", covs[[j]],
+            fmt(declared[, j]), fmt(realized[, j]))
+  }, character(1))
+  sprintf("aggregate rows %s%s, %s on %s%d integration points", fmt(rows),
+          if (is.null(study)) "" else sprintf(" (study %s)", study),
+          paste(means, collapse = ", "), if (same_points) "the same " else "",
+          n_int)
+}
+
+#' Did integration merge two-treatment aggregate rows under the identity link?
+#'
+#' Under the identity link of the normal family an aggregate row's
+#' likelihood reads the mean of its integration points. When those means
+#' span fewer directions than the declared means do, and fewer than the
+#' `K + 1` the comparator needs, integration lost a direction the declared
+#' design has.
+#' @param data An `mlumr_data` object of two treatments.
+#' @return `NULL` when integration lost no needed direction, else a list:
+#'   `text`, naming the rows whose integration means are equal while their
+#'   declared means differ, with both, or saying the directions were lost
+#'   when no two rows are equal; `rank_realized` and `rank_declared`, the
+#'   numerical ranks including the intercept; and `remedy`
+#'   (`.merged_remedy()`).
+#' @noRd
+.classic_merged_rows <- function(data) {
+  x_int <- data$integration_points
+  covs <- data$covariates
+  agd <- data$agd$data
+  mean_cols <- paste0(covs, "_mean")
+  if (is.null(x_int) || length(dim(x_int)) != 3L ||
+        !all(mean_cols %in% names(agd))) {
+    return(NULL)
+  }
+  declared <- as.matrix(agd[, mean_cols, drop = FALSE])
+  storage.mode(declared) <- "double"
+  if (!all(is.finite(declared))) return(NULL)
+  colnames(declared) <- covs
+  realized <- .agd_realized_profiles(data, covs)
+  ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
+                  stats::sd)
+  rank_realized <- .profile_numeric_rank(realized, ref_sd)
+  rank_declared <- .profile_numeric_rank(declared, ref_sd)
+  if (rank_realized >= length(covs) + 1L || rank_realized >= rank_declared) {
+    return(NULL)
+  }
+  exact <- matrix(sprintf("%.17g", realized + 0), nrow(realized))
+  key <- apply(exact, 1L, paste, collapse = "\r")
+  what <- character(0)
+  for (k in unique(key[duplicated(key)])) {
+    r <- which(key == k)
+    differ <- apply(declared[r, , drop = FALSE], 2L,
+                    function(v) length(unique(v)) > 1L)
+    if (!any(differ)) next
+    what <- c(what, .merged_rows_text(
+      r, NULL, covs[differ], declared[r, differ, drop = FALSE],
+      realized[r, differ, drop = FALSE], dim(x_int)[[2L]],
+      same_points = FALSE
+    ))
+  }
+  text <- if (length(what)) {
+    paste0("integration merged ", paste(what, collapse = "; "),
+           ", so the likelihood cannot tell them apart")
+  } else {
+    sprintf(paste0("the means of the integration points span %d directions ",
+                   "where the declared means span %d"),
+            rank_realized, rank_declared)
+  }
+  list(text = text, rank_realized = rank_realized,
+       rank_declared = rank_declared,
+       remedy = .merged_remedy(declared, realized, ref_sd))
 }
 
 #' Why a slope parameter is not identified
