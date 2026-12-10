@@ -486,10 +486,15 @@
   .print_covariates_and_integration(x)
   cat("\nmlumr() fits data of this shape with two or more treatments and",
       "both patient-level and aggregate data,\nfor the binomial, normal,",
-      "poisson and negbinomial families (see `intercepts` in ?mlumr);\nnaive()",
-      "and stc() compare its arms for the same families with two or more",
-      "treatments\n(see the sections on several treatments in ?naive and",
-      "?stc).\n")
+      "poisson and negbinomial families (see `intercepts` in ?mlumr);\n")
+  if (.is_likelihood_pair(x$family %||% "binomial", .agd_row_likelihood(x))) {
+    cat("naive() and stc() do not take patient-level and aggregate data of",
+        "different families yet.\n")
+  } else {
+    cat("naive() and stc() compare its arms for the same families with two",
+        "or more treatments\n(see the sections on several treatments in",
+        "?naive and ?stc).\n")
+  }
   invisible(x)
 }
 
@@ -502,7 +507,8 @@
 #' @param object An `mlumr_data` object from [combine_data()].
 #' @param x A `summary.mlumr_data` object.
 #' @param ... Unused.
-#' @return An object of class `summary.mlumr_data`: a list with `family`,
+#' @return An object of class `summary.mlumr_data`: a list with `family`
+#'   (of the patient-level data), `agd_family` (of the aggregate data),
 #'   `covariates`, `has_integration`, and the `treatments`, `studies` and
 #'   `arms` tables described in [combine_data()].
 #' @export
@@ -513,7 +519,9 @@ summary.mlumr_data <- function(object, ...) {
     .network_tables(list(object$ipd, object$agd), c("ipd", "agd"),
                     c(1L, 1L))[c("treatments", "studies", "arms")]
   }
-  out <- c(list(family = object$family, covariates = object$covariates,
+  out <- c(list(family = object$family,
+                agd_family = .agd_row_likelihood(object),
+                covariates = object$covariates,
                 has_integration = object$has_integration), tabs)
   class(out) <- "summary.mlumr_data"
   out
@@ -522,7 +530,8 @@ summary.mlumr_data <- function(object, ...) {
 #' @rdname summary.mlumr_data
 #' @export
 print.summary.mlumr_data <- function(x, ...) {
-  cat(sprintf("Combined data (%s): %s, %s, %s\n\n", .family_label(x$family),
+  cat(sprintf("Combined data (%s): %s, %s, %s\n\n",
+              .data_family_label(x$family, x$agd_family %||% x$family),
               .n_of(nrow(x$treatments), "treatment", "treatments"),
               .n_of(nrow(x$studies), "study", "studies"),
               .n_of(nrow(x$arms), "arm", "arms")))

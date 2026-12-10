@@ -1363,6 +1363,15 @@ combine_data <- function(ipd = NULL, agd = NULL) {
     "different families (IPD '%s', AgD '%s'). Fit them with mlumr(), which ",
     "puts both on the rate they share."
   )
+  # mlumr() fits such data with two or more treatments only.
+  n_trt <- if (.is_network_data(first)) nrow(first$treatments) else 2L
+  if (n_trt < 2L) {
+    msg <- paste0(
+      "%s() is not available yet for patient-level and aggregate data of ",
+      "different families (IPD '%s', AgD '%s'), and mlumr(), which puts ",
+      "both on the rate they share, needs two or more treatments."
+    )
+  }
   stop(sprintf(msg, fun, ipd, agd), call. = FALSE)
 }
 
@@ -1434,11 +1443,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 print.mlumr_data <- function(x, ...) {
   family <- x$family %||% "binomial"
   agd_family <- .agd_row_likelihood(x)
-  label <- if (identical(agd_family, family)) {
-    .family_label(family)
-  } else {
-    sprintf("%s IPD, %s AgD", .family_label(family), .family_label(agd_family))
-  }
+  label <- .data_family_label(family, agd_family)
   cat(sprintf("Unanchored Comparison Data (%s)\n", label))
   cat("====================================\n\n")
   if (.is_network_data(x)) {
@@ -1504,6 +1509,14 @@ print.mlumr_data <- function(x, ...) {
     cat("Integration points: not yet added (use add_integration())\n")
   }
   invisible(x)
+}
+
+#' Display label of the families of combined data, one per side when they
+#' differ
+#' @noRd
+.data_family_label <- function(family, agd_family = family) {
+  if (identical(agd_family, family)) return(.family_label(family))
+  sprintf("%s IPD, %s AgD", .family_label(family), .family_label(agd_family))
 }
 
 #' Display label of an outcome family

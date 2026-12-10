@@ -17,7 +17,8 @@
 \item{x}{A \code{summary.mlumr_data} object.}
 }
 \value{
-An object of class \code{summary.mlumr_data}: a list with \code{family},
+An object of class \code{summary.mlumr_data}: a list with \code{family}
+(of the patient-level data), \code{agd_family} (of the aggregate data),
 \code{covariates}, \code{has_integration}, and the \code{treatments}, \code{studies} and
 \code{arms} tables described in \code{\link[=combine_data]{combine_data()}}.
 }

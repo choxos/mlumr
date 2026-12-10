@@ -700,3 +700,52 @@ test_that("every mlumr() argument is replayed by a refit or set by its caller", 
   expect_setequal(given, union(.refit_protected, overridable))
   expect_length(intersect(.refit_protected, overridable), 0L)
 })
+
+.mixed_count_patients <- function(trt) {
+  i <- seq_len(40)
+  set_ipd(data.frame(study = paste("S", trt), trt = trt, x = i %% 3,
+                     y = i %% 4, E = 1),
+          "trt", "y", "x", family = "poisson", exposure = "E",
+          study = "study")
+}
+
+.mixed_count_rows <- function(trt) {
+  set_agd(data.frame(study = paste("T", trt), trt = trt, n = 50, r = 30L,
+                     E = 100, x_mean = 1, x_sd = 0.8),
+          "trt", family = "negbinomial", outcome_n = "n", outcome_r = "r",
+          outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+          study = "study")
+}
+
+test_that("a one-treatment mixed dataset is not sent to mlumr()", {
+  # mlumr() refuses one treatment too, so the message does not send the
+  # user there.
+  one <- combine_data(.mixed_count_patients("A"), .mixed_count_rows("A"))
+  expect_error(naive(one), "needs two or more treatments", fixed = TRUE)
+})
+
+test_that("print and summary of mixed data name both likelihoods", {
+  patients <- .mixed_count_patients
+  rows <- .mixed_count_rows
+  # Three treatments: naive() and stc() refuse mixed data, so the print does
+  # not offer them, and the summary names both likelihoods.
+  three <- suppressMessages(combine_data(list(patients("A"), patients("B")),
+                                         rows("C")))
+  printed <- paste(utils::capture.output(print(three)), collapse = "\n")
+  expect_match(printed, "naive() and stc() do not take", fixed = TRUE)
+  expect_no_match(printed, "compare its arms", fixed = TRUE)
+  summ <- utils::capture.output(print(summary(three)))[[1L]]
+  expect_match(summ, "Count IPD, Count, negative binomial AgD", fixed = TRUE)
+  # Data of one family read as before.
+  same <- suppressMessages(combine_data(
+    list(patients("A"), patients("B")),
+    set_agd(data.frame(study = "T C", trt = "C", r = 30L, E = 100,
+                       x_mean = 1, x_sd = 0.8),
+            "trt", family = "poisson", outcome_r = "r", outcome_E = "E",
+            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  ))
+  expect_match(paste(utils::capture.output(print(same)), collapse = "\n"),
+               "compare its arms", fixed = TRUE)
+  expect_match(utils::capture.output(print(summary(same)))[[1L]],
+               "Combined data (Count):", fixed = TRUE)
+})
