@@ -66,8 +66,9 @@ family_config <- list(
       md = c("delta_index", "delta_comparator")
     ),
     # The normal Stan models weight the comparator-population marginal by
-    # `agd_weight` (required outcome_n for multiple rows, or one for a single
-    # row), so every marginal path must use the same target weights.
+    # `agd_weight` (outcome_n, required for a population of several rows, or
+    # one for a row that is a population of its own), so every marginal path
+    # must use the same target weights.
     comp_weight_field    = "agd_weight"
   ),
   poisson = list(

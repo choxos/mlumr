@@ -201,12 +201,12 @@
 #'   and the declared aggregate means, each side weighted by the population
 #'   it represents: for the binomial family each patient counts once and each
 #'   aggregate row by its sample size; for the normal family each patient
-#'   once and each row by its `outcome_n` (a single row without one counts
-#'   once); for the survival family each patient once and each aggregate arm
-#'   by its reconstructed patients; for the poisson and negbinomial families
-#'   each patient by its exposure and each aggregate row by its total
-#'   exposure, so person-time on both sides and a center that does not
-#'   depend on the unit of time. These weights set the center only; the
+#'   once and each row by its `outcome_n` (a row without one, which is then a
+#'   study population of its own, counts once); for the survival family each
+#'   patient once and each aggregate arm by its reconstructed patients; for
+#'   the poisson and negbinomial families each patient by its exposure and
+#'   each aggregate row by its total exposure, so person-time on both sides
+#'   and a center that does not depend on the unit of time. These weights set the center only; the
 #'   population-standardized estimands keep their own weights.
 #'
 #'   A numeric vector is the profile itself. Unnamed, it is read in the order
@@ -393,8 +393,8 @@
 #' **The comparator population is the size-weighted mixture of its aggregate
 #' rows.** Comparator-population predictions weight each row by the
 #' population it represents: `n_agd` for binomial, `outcome_n` for normal
-#' (required for more than one row) and `E_agd` for poisson and
-#' negbinomial. These are
+#' (required for a population of more than one row) and `E_agd` for poisson
+#' and negbinomial. These are
 #' mixing weights, separate from the likelihood's precision weights, so
 #' splitting a comparator population into subgroup rows leaves the estimand
 #' unchanged.
@@ -1157,27 +1157,11 @@ mlumr <- function(data,
     stan_data$n_agd <- array(.as_count_integer(agd_data$.n))
     stan_data$r_agd <- array(.as_count_integer(agd_data$.r))
   } else if (family == "normal") {
-    bad_n <- is.null(agd_data$.n) || any(!is.finite(agd_data$.n)) ||
-      any(agd_data$.n <= 0)
-    if (nrow(agd_data) > 1L && bad_n) {
-      stop("`outcome_n` is required when normal aggregate data contain ",
-           "multiple rows, because those rows are population strata and must ",
-           "be combined using their sample sizes.", call. = FALSE)
-    }
     sigma_fields <- stan_prior_fields(prior_sigma)
     stan_data$y_ipd <- as.numeric(ipd_data$.outcome)
     stan_data$y_agd <- array(as.numeric(agd_data$.y))
     stan_data$se_agd <- array(as.numeric(agd_data$.se))
-    # Mixing weights for the comparator estimand (sample sizes), not the
-    # likelihood's precision weights.
-    n_agd_rows <- length(stan_data$y_agd)
-    agd_n <- agd_data$.n
-    stan_data$agd_weight <- if (!is.null(agd_n) &&
-                                  all(is.finite(agd_n)) && all(agd_n > 0)) {
-      as.array(as.numeric(agd_n))
-    } else {
-      as.array(rep(1, n_agd_rows))
-    }
+    stan_data$agd_weight <- .normal_agd_weights(agd_data, layout)
     stan_data$prior_sigma_location <- sigma_fields$mean
     stan_data$prior_sigma_scale <- sigma_fields$sd
     stan_data$prior_sigma_dist <- sigma_fields$dist
@@ -1245,6 +1229,44 @@ mlumr <- function(data,
        sd_y = sd_y)
 }
 
+#' Population weights of the normal aggregate rows (`agd_weight`)
+#'
+#' The mean outcome of a population is the mixture of its aggregate rows
+#' weighted by their sample sizes (`outcome_n`), not by the likelihood's
+#' precisions. Only populations of two or more rows need the sizes: a study's
+#' strata, or for two-treatment data every aggregate row, which forms the one
+#' comparator population. A row that is a population of its own gets 1 when
+#' its size is unknown, since its weight cancels; the automatic covariate
+#' center then counts it once.
+#'
+#' @param agd_data `data$agd$data`.
+#' @param layout The fit's layout; `pop_agd` gives each row's population.
+#' @return Numeric 1-d array, one weight per aggregate row.
+#' @noRd
+.normal_agd_weights <- function(agd_data, layout) {
+  n <- as.numeric(agd_data$.n %||% rep(NA_real_, nrow(agd_data)))
+  known <- is.finite(n) & n > 0
+  pop <- layout$pop_agd
+  missing <- !known & pop %in% pop[duplicated(pop)]
+  if (any(missing)) {
+    if (identical(layout$shape, "classic")) {
+      stop("`outcome_n` is required when normal aggregate data contain ",
+           "multiple rows: a two-treatment fit takes every aggregate row as a ",
+           "stratum of one comparator population and combines them by their ",
+           "sample sizes. Studies supplied as separate sources in ",
+           "combine_data() are separate populations, and a study of one row ",
+           "needs none.", call. = FALSE)
+    }
+    studies <- unique(layout$populations$label[pop[missing]])
+    stop(sprintf(paste0(
+      "`outcome_n` is required for the aggregate rows of study %s: a study's ",
+      "rows are strata of its population and are combined by their sample ",
+      "sizes."
+    ), paste(studies, collapse = ", ")), call. = FALSE)
+  }
+  as.array(ifelse(known, n, 1))
+}
+
 #' Weights of the rows that set the covariate center
 #'
 #' The automatic center (`center = TRUE`) is the weighted mean of the
@@ -1255,7 +1277,7 @@ mlumr <- function(data,
 #'
 #' * binomial: each patient 1; each aggregate row its `n_agd`.
 #' * normal: each patient 1; each row its `agd_weight` (`outcome_n`, or 1 for
-#'   a single row of unknown size).
+#'   a row of unknown size that is a population of its own).
 #' * poisson and negbinomial: each patient its exposure `E_ipd`; each row its
 #'   `E_agd`. Person-time on both sides, so the center does not depend on the
 #'   unit of time.

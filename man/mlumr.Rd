@@ -181,12 +181,12 @@ With \code{TRUE} the profile is the pooled mean of the patients' covariates
 and the declared aggregate means, each side weighted by the population
 it represents: for the binomial family each patient counts once and each
 aggregate row by its sample size; for the normal family each patient
-once and each row by its \code{outcome_n} (a single row without one counts
-once); for the survival family each patient once and each aggregate arm
-by its reconstructed patients; for the poisson and negbinomial families
-each patient by its exposure and each aggregate row by its total
-exposure, so person-time on both sides and a center that does not
-depend on the unit of time. These weights set the center only; the
+once and each row by its \code{outcome_n} (a row without one, which is then a
+study population of its own, counts once); for the survival family each
+patient once and each aggregate arm by its reconstructed patients; for
+the poisson and negbinomial families each patient by its exposure and
+each aggregate row by its total exposure, so person-time on both sides
+and a center that does not depend on the unit of time. These weights set the center only; the
 population-standardized estimands keep their own weights.
 
 A numeric vector is the profile itself. Unnamed, it is read in the order
@@ -413,8 +413,8 @@ scale.
 \strong{The comparator population is the size-weighted mixture of its aggregate
 rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
-(required for more than one row) and \code{E_agd} for poisson and
-negbinomial. These are
+(required for a population of more than one row) and \code{E_agd} for poisson
+and negbinomial. These are
 mixing weights, separate from the likelihood's precision weights, so
 splitting a comparator population into subgroup rows leaves the estimand
 unchanged.
