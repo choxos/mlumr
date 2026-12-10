@@ -4,7 +4,15 @@
 #
 # Usage:
 #   Rscript tests/parity/layout-parity-gate.R CASES.rds OUTPUT_DIR
-#          [--mutations] [--exe-dir DIR] [--only PATTERN]
+#          [--mutations] [--exe-dir DIR] [--only PATTERN | --family NAME]
+#          [--list]
+#
+# --family NAME runs the cases of one family of `families` and, with
+# --mutations, exactly that family's mutation controls; the four runs together
+# do what a run of everything does. Unlike --only it relaxes no check: the
+# cases file must still hold every family, and every case the family's
+# controls name. --list prints the cases and the controls a run would compare,
+# then stops without compiling.
 #
 # CASES.rds comes from build-layout-cases.R. This script must not load mlumr:
 # cmdstanr's model methods link their own copy of TBB, which cannot share a
@@ -60,9 +68,14 @@ take_option <- function(name) {
 do_mutations <- take_flag("--mutations")
 exe_dir <- take_option("--exe-dir")
 only <- take_option("--only")
+only_family <- take_option("--family")
+list_only <- take_flag("--list")
 if (length(args) != 2L) {
   stop("Usage: Rscript layout-parity-gate.R CASES.rds OUTPUT_DIR ",
-       "[--mutations] [--exe-dir DIR] [--only PATTERN]")
+       "[--mutations] [--exe-dir DIR] [--only PATTERN | --family NAME] [--list]")
+}
+if (!is.null(only) && !is.null(only_family)) {
+  stop("--only and --family cannot be combined.")
 }
 cases_file <- args[[1L]]
 out <- args[[2L]]
@@ -91,13 +104,21 @@ source(file.path(parity_dir, "layout-reference.R"))
 
 if (!file.exists(cases_file)) stop("Missing cases file: ", cases_file)
 cases <- readRDS(cases_file)
+case_family <- vapply(cases, function(c) c$family, character(1))
 if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
+if (!is.null(only_family)) {
+  if (!only_family %in% names(families)) {
+    stop("Unknown family: ", only_family, "; one of ",
+         paste(names(families), collapse = ", "), ".")
+  }
+  cases <- cases[case_family == only_family]
+}
 if (!length(cases)) stop("No cases selected.")
-# A run of everything must hold every family: a cases file without one would
-# otherwise pass with that family's program never compared.
+# A run of everything, and a run of one family, must find every family in the
+# file: a cases file without one would otherwise pass with that family's
+# program never compared, in a run of everything or in every run of one family.
 if (is.null(only)) {
-  absent <- setdiff(names(families),
-                    vapply(cases, function(c) c$family, character(1)))
+  absent <- setdiff(names(families), case_family)
   if (length(absent)) {
     stop("The cases file has no case for: ", paste(absent, collapse = ", "))
   }
@@ -272,6 +293,11 @@ compare <- function(case, ...) {
 }
 
 for (case in cases) {
+  if (list_only) {
+    cat("case", case$family, case$id,
+        if (against_reference(case)) "reference" else case$frozen, "\n")
+    next
+  }
   cat(sprintf("%-50s", case$id))
   ok <- compare(case)
   cat(if (all(ok)) "pass" else paste("FAIL:", paste(names(ok)[!ok], collapse = ", ")),
@@ -335,8 +361,10 @@ mutant <- function(fam, name, pattern, replacement, occurrence = NULL,
 }
 # `reject` names, for each case the mutant must fail, the comparison that
 # must fail there. Under --only a control runs on the cases the pattern kept,
-# and not at all when it kept none of them.
+# and not at all when it kept none of them. Under --family only that family's
+# controls run, each on every case it names.
 record_control <- function(family, name, reject, run) {
+  if (!is.null(only_family) && family != only_family) return(invisible())
   absent <- !paste0(family, "_", names(reject)) %in% names(cases)
   if (any(absent) && is.null(only)) {
     stop("Mutation case missing: ",
@@ -344,6 +372,11 @@ record_control <- function(family, name, reject, run) {
   }
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
+  if (list_only) {
+    cat(sprintf("control %s %s %s_%s %s\n", family, name, family,
+                names(reject), reject), sep = "")
+    return(invisible())
+  }
   for (id in names(reject)) {
     case_id <- paste0(family, "_", id)
     keep <- length(records)
@@ -732,6 +765,8 @@ if (do_mutations) {
 
 # ---- outputs -----------------------------------------------------------------
 
+# A listing compares nothing, so it leaves no result and no success marker.
+if (list_only) quit(save = "no")
 parity <- do.call(rbind, records)
 write.csv(parity, file.path(out, "parity.csv"), row.names = FALSE)
 failed <- parity[!parity$pass, , drop = FALSE]

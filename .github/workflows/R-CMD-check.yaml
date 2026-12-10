@@ -1,5 +1,20 @@
 name: R-CMD-check
 
+# Two tiers of jobs.
+#
+# * Every pull request, every dispatch and the weekly run: the R CMD check
+#   matrix, Stan export parity, the full test suite with the Stan tests, and
+#   both parity gates on every comparison, without their mutation controls.
+#   These jobs run in parallel, the longest in about an hour.
+# * The mutation controls of both gates, which show that each gate can fail:
+#   the weekly run, every dispatch, and a pull request whose changes touch
+#   inst/stan, tests/parity, src or this file. They test the gates rather
+#   than the package, so their result can change only with those paths. The
+#   job "Mutation controls: decide" makes that call; on any other pull request
+#   the mutation jobs show as skipped.
+#
+# A push to main runs only Stan export parity and ubuntu R CMD check: the pull
+# request already ran the rest on the same tree.
 on:
   # push runs only on main; pull_request covers every branch with an open PR,
   # so listing both would run the matrix twice per commit. The pull_request
@@ -10,6 +25,10 @@ on:
   pull_request:
     branches: [main, 'pre-release/**', 'refactor/**']
   workflow_dispatch:
+  # Weekly, Monday 06:00 UTC. GitHub reads a schedule only from the default
+  # branch and runs it on that branch's tree.
+  schedule:
+    - cron: '0 6 * * 1'
 
 permissions:
   contents: read
@@ -125,13 +144,16 @@ jobs:
           args: 'c("--no-manual", "--as-cran")'
           error-on: '"warning"'
 
+  # ---- every pull request ----------------------------------------------------
+
   full-test-suite:
+    # Keep this name: other workflows and earlier runs refer to it.
     name: Full test suite (Stan tests enabled)
     runs-on: ubuntu-latest
     # The matrix skips every skip_on_cran() test, so this job runs the whole
     # suite through cmdstanr and finishes with an rstan smoke test, rstan
-    # being the default engine. Pull requests and dispatches only: the hour
-    # it takes is not spent again on the push that merges them.
+    # being the default engine. Not on push: the hour or so it takes is not
+    # spent again on the push that merges a pull request.
     if: github.event_name != 'push'
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -216,41 +238,6 @@ jobs:
           }
         shell: Rscript {0}
 
-      # The four survival models against their frozen pre-reuse copies in
-      # tests/parity: log density, gradient, parameter mapping and every
-      # generated quantity, plus mutation controls. The fixtures are built in
-      # one process and compared in another that never loads mlumr, because
-      # cmdstanr's model methods cannot share a process with the package's TBB.
-      - name: Build the survival parity fixtures
-        run: Rscript tests/parity/build-reuse-cases.R "${{ runner.temp }}/parity/cases.rds"
-
-      - name: Survival parity gate against the frozen baseline
-        run: >-
-          Rscript tests/parity/reuse-parity-gate.R
-          "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
-          --mutations --exe-dir "${{ runner.temp }}/parity/exe"
-
-      # The binary, normal and count programs against the 0.2.2 programs,
-      # frozen in tests/parity, on the data a two-treatment call sends, and
-      # against the models written in R on layouts with three or more
-      # treatments and study intercepts and under the negative binomial
-      # likelihood, which 0.2.2 did not have, plus mutation controls. Two
-      # processes, as above.
-      - name: Build the layout parity fixtures
-        run: Rscript tests/parity/build-layout-cases.R "${{ runner.temp }}/layout/cases.rds"
-
-      - name: Layout parity gate
-        run: >-
-          Rscript tests/parity/layout-parity-gate.R
-          "${{ runner.temp }}/layout/cases.rds" "${{ runner.temp }}/layout/out"
-          --mutations --exe-dir "${{ runner.temp }}/layout/exe"
-
-      # The same fixtures through the programs as the package compiles them
-      # for rstan, the default engine, which the CmdStan gate above never
-      # loads.
-      - name: Layout programs through rstan
-        run: Rscript tests/parity/layout-rstan-check.R "${{ runner.temp }}/layout/cases.rds"
-
       # Nothing else samples through rstan, so fit the models most likely to
       # break with it: parametric SPFA, flexible baseline and relaxed.
       - name: rstan survival sampling smoke test
@@ -281,3 +268,211 @@ jobs:
                                       distribution = "weibull"),
                     "relaxed (weibull)")
         shell: Rscript {0}
+
+  parity-gates:
+    # Every comparison of both parity gates, without the mutation controls,
+    # which run in the jobs further down. The fixture builders load mlumr,
+    # which compiles the package (about 6 minutes) in this fresh job.
+    name: Parity gates (survival and layout)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push'
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::testthat
+            any::pkgload
+            stan-dev/cmdstanr
+          needs: check
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      # The four survival models against their frozen pre-reuse copies in
+      # tests/parity: log density, gradient, parameter mapping and every
+      # generated quantity. The fixtures are built in one process and compared
+      # in another that never loads mlumr, because cmdstanr's model methods
+      # cannot share a process with the package's TBB.
+      - name: Build the survival parity fixtures
+        run: Rscript tests/parity/build-reuse-cases.R "${{ runner.temp }}/parity/cases.rds"
+
+      - name: Survival parity gate against the frozen baseline
+        run: >-
+          Rscript tests/parity/reuse-parity-gate.R
+          "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
+          --exe-dir "${{ runner.temp }}/parity/exe"
+
+      # The binary, normal and count programs against the 0.2.2 programs,
+      # frozen in tests/parity, on the data a two-treatment call sends, and
+      # against the models written in R on layouts with three or more
+      # treatments and study intercepts and under the negative binomial
+      # likelihood, which 0.2.2 did not have. Two processes, as above.
+      - name: Build the layout parity fixtures
+        run: Rscript tests/parity/build-layout-cases.R "${{ runner.temp }}/layout/cases.rds"
+
+      - name: Layout parity gate
+        run: >-
+          Rscript tests/parity/layout-parity-gate.R
+          "${{ runner.temp }}/layout/cases.rds" "${{ runner.temp }}/layout/out"
+          --exe-dir "${{ runner.temp }}/layout/exe"
+
+      # The same fixtures through the programs as the package compiles them
+      # for rstan, the default engine, which the CmdStan gate above never
+      # loads.
+      - name: Layout programs through rstan
+        run: Rscript tests/parity/layout-rstan-check.R "${{ runner.temp }}/layout/cases.rds"
+
+  # ---- mutation controls -----------------------------------------------------
+
+  mutation-scope:
+    # Whether the mutation controls run, and the layout families they run
+    # for, read from tests/parity/layout-reference.R so that a family added
+    # there gets its own job. A pull request runs them only when its changes
+    # touch the programs, the gates or their fixtures, the compiled sources or
+    # this file. Not on push, which skips every job that needs this one.
+    name: 'Mutation controls: decide'
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push'
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      families: ${{ steps.scope.outputs.families }}
+
+    steps:
+      # A pull request checks out GitHub's merge of it into its base, whose
+      # first parent is the base: two commits are enough to diff.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Decide which mutation controls run
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            # Refuse anything but a merge commit, so that the diff below is
+            # always the pull request's own changes.
+            git rev-parse --verify -q HEAD^2 >/dev/null
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            printf 'Changed:\n%s\n' "$changed"
+            hits=$(grep -E '^(inst/stan/|tests/parity/|src/|\.github/workflows/R-CMD-check\.yaml$)' <<<"$changed" || true)
+            if [ -n "$hits" ]; then run=true; else run=false; fi
+          else
+            run=true
+          fi
+          families=$(Rscript -e 'source("tests/parity/layout-reference.R")' \
+            -e 'cat("[", paste0("\"", names(families), "\"", collapse = ","), "]", sep = "")')
+          echo "Mutation controls run: $run; layout families: $families"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "families=$families" >> "$GITHUB_OUTPUT"
+
+  survival-mutations:
+    # The survival parity gate again, with its mutation controls.
+    name: 'Mutation controls: survival parity gate'
+    needs: mutation-scope
+    if: needs.mutation-scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::testthat
+            any::pkgload
+            stan-dev/cmdstanr
+          needs: check
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      - name: Build the survival parity fixtures
+        run: Rscript tests/parity/build-reuse-cases.R "${{ runner.temp }}/parity/cases.rds"
+
+      - name: Survival parity gate with mutation controls
+        run: >-
+          Rscript tests/parity/reuse-parity-gate.R
+          "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
+          --mutations --exe-dir "${{ runner.temp }}/parity/exe"
+
+  layout-mutations:
+    # The layout parity gate with its mutation controls, one job per family,
+    # since together they compile over a hundred programs. --family keeps the
+    # gate's checks: the cases file must hold every family and every case the
+    # family's controls name, and the jobs together run every control.
+    name: 'Mutation controls: layout parity gate (${{ matrix.family }})'
+    needs: mutation-scope
+    if: needs.mutation-scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        family: ${{ fromJSON(needs.mutation-scope.outputs.families) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::testthat
+            any::pkgload
+            stan-dev/cmdstanr
+          needs: check
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      - name: Build the layout parity fixtures
+        run: Rscript tests/parity/build-layout-cases.R "${{ runner.temp }}/layout/cases.rds"
+
+      - name: Layout parity gate with mutation controls
+        run: >-
+          Rscript tests/parity/layout-parity-gate.R
+          "${{ runner.temp }}/layout/cases.rds" "${{ runner.temp }}/layout/out"
+          --mutations --family "${{ matrix.family }}" --exe-dir "${{ runner.temp }}/layout/exe"
