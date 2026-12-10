@@ -153,6 +153,93 @@
 #'   for `"pexp"`), so it confirms the degree and cannot change it: any
 #'   other value, or a value for a parametric distribution, is refused.
 #'
+#' @param population For data with more than two treatments or studies: the
+#'   target populations, as [marginal_effects()] names them: study labels,
+#'   `".ipd"` (every patient-level study), `".agd"` (every aggregate study)
+#'   or `".all"`. Required when the data have several study populations.
+#' @param pool,weights For data with more than two treatments or studies:
+#'   `pool = "none"` (default) gives one contrast per pair of arms, and
+#'   `pool = "treatment"` pools the arms of each treatment with `weights`,
+#'   as in [naive()] and [marginal_effects()].
+#'
+#' @section Several treatments or studies:
+#' For data of more than two treatments or studies in the binomial, normal,
+#' poisson and negbinomial families, every arm with patient-level data gets
+#' its own outcome model, the GLM of the two-treatment STC with the same
+#' link, covariates and checks, and every contrast is formed in each target
+#' population named in `population`. The rows, effects and scales are those
+#' of [marginal_effects()] for a fit of the same data: for each pair of
+#' treatments, the earlier in the data (A) against the later (B), one
+#' contrast per pair of arms and target, `h(A) - h(B)` on the effect's scale
+#' `h` (the log odds ratio whatever the link, the risk difference and the
+#' risk ratio for the binomial family; the mean difference for the normal
+#' family; the rate ratio for counts). A modeled arm's outcome in a target is
+#' its model's prediction standardized over that population as
+#' [marginal_effects()] standardizes: a patient-level population's patients,
+#' equally weighted, or an aggregate population's integration points, each
+#' row weighted by `outcome_n` (binomial and normal) or its exposure
+#' (counts). An aggregate arm has no model, so its outcome is known in its
+#' own study's population only. A row under a target population is a
+#' contrast in that population, and its `adjustment` says how it is formed:
+#'
+#' * `"adjusted"`: at least one arm has a model, and every arm has an
+#'   outcome in the target, from its model or observed there.
+#' * `"observed"`: both arms are aggregate arms of the target's own study,
+#'   so both are observed in it and no adjustment is needed.
+#' * `"not available"`: an arm is aggregate only and the target is not its
+#'   population; `estimate` is `NA` and `note` says why. Populations are
+#'   never mixed.
+#'
+#' A pair of aggregate arms of different studies has no target in which
+#' both are observed. Its crude contrast, the [naive()] number, comes once,
+#' after the rows of the targets, as an `"unadjusted"` row with
+#' `population = NA` and a `variable` of the [naive()] form, its `note`
+#' naming the populations it compares. A pair of aggregate arms of one study
+#' has no such row: its `"observed"` row in that study's population is that
+#' number.
+#'
+#' With `pool = "treatment"` the weights are used as given. A pooled row
+#' under a target exists only when every arm of positive weight has an
+#' outcome there (a model, or an aggregate arm of that study): it is
+#' `"adjusted"` when one of them has a model and `"observed"` otherwise.
+#' Otherwise it is not available, and its note names the arms that cannot
+#' be evaluated in the target; weight zero on them, or `pool = "none"`,
+#' gives the rows that can be formed. When no arm of positive weight has
+#' patient-level data and they are not all of one study, the crude pooled
+#' contrast comes once as an `"unadjusted"` row without a target. Arms of
+#' weight zero enter no row, so nothing of them is estimated: no model, no
+#' summary, and no share of the negative binomial dispersion or of the
+#' common slopes.
+#'
+#' Standard errors are the delta-method ones of the two-treatment STC. Every
+#' row is a difference of arm scores, each a function of that arm's own
+#' estimates (its model's coefficients, or its observed summary), so the
+#' covariance of all rows, in the `vcov` attribute, follows from the arms'
+#' covariances: two rows covary when they share an arm, also across target
+#' populations, through its model's coefficients, and a pooled row's
+#' standard error comes from it.
+#'
+#' For the negative binomial family the arms' models share one dispersion,
+#' as a fit of [mlumr()] has one: it maximizes the profile likelihood of the
+#' arms' regressions, each with its own coefficients, and with one modeled
+#' arm it is that arm's own estimate. As in the two-treatment STC its
+#' uncertainty is not propagated. Each aggregate arm has one variance for
+#' its observed total, used in every row it enters: the Poisson variance
+#' plus the extra variation of its patients' rates over its rows' covariate
+#' distributions, which comes from the regression of the modeled arms with
+#' one intercept per arm and common slopes (the shape of the model
+#' `mlumr(model = "spfa")` fits) at the shared dispersion. With one modeled
+#' arm that is the two-treatment calculation. The `phi` attribute holds the
+#' shared dispersion. With no modeled arm, the standard errors are the
+#' Poisson ones of [naive()], with a warning.
+#'
+#' The result has class `mlumr_stc_network`: a data frame with the columns
+#' of the [naive()] result for these data, `population` naming the target,
+#' or `NA` for the crude rows, and attributes `vcov`, `weights` (when
+#' pooled), `arms`, `models` (the fitted GLM of each modeled arm),
+#' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply imputed data of this shape are refused; call
+#' `stc()` on each imputation.
+#'
 #' @section Multiple imputation:
 #' With multiply imputed data (see [imputations()]) each imputation gets its
 #' own STC, with its own outcome model and integration points and the same
@@ -175,7 +262,9 @@
 #' For survival every imputation's bootstrap uses the same `seed`; when `seed`
 #' is `NULL`, one is drawn from the session's random number stream.
 #'
-#' @return An object of class `mlumr_stc`. Its `separation` component records
+#' @return An object of class `mlumr_stc`, or for data with more than two
+#'   treatments or studies one of class `mlumr_stc_network` (see the
+#'   section on several treatments). Its `separation` component records
 #'   the outcome of the binomial separation check: `status` is
 #'   `"not_separated"` when the exact check ran and found none, `"unknown"`
 #'   when only the fitted-value screen ran (it cannot see quasi-complete
@@ -219,16 +308,38 @@
 #' result <- stc(dat)
 #' print(result)
 #' }
+#'
+#' # Three treatments: A and B with patient-level data, C aggregate only.
+#' ipd <- lapply(c("A", "B"), function(trt) {
+#'   set_ipd(data.frame(trt = trt, study = paste0("S", trt),
+#'                      y = rep(c(0, 1, 1, 0, 1), 8),
+#'                      x = sin(seq_len(40) + (trt == "B"))),
+#'           "trt", "y", "x", study = "study")
+#' })
+#' agd <- set_agd(data.frame(trt = "C", study = "SC", n = 120, r = 50,
+#'                           x_mean = 0.1, x_sd = 0.7),
+#'                "trt", outcome_n = "n", outcome_r = "r",
+#'                cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+#' dat3 <- add_integration(combine_data(ipd, agd), n_int = 32,
+#'                         x = distr(qnorm, mean = x_mean, sd = x_sd),
+#'                         verbose = FALSE)
+#' stc(dat3, population = "SC")
 stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_boot = 200L, seed = NULL, rmst_horizon = NULL,
                 n_knots = 7L, knots = NULL, aux_by = ".study",
-                mspline_degree = NULL) {
+                mspline_degree = NULL, population = NULL,
+                pool = c("none", "treatment"), weights = NULL) {
 
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(stc, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
+  .refuse_network_arguments(
+    data, c("population", "pool", "weights")[
+      c(!is.null(population), !missing(pool), !is.null(weights))
+    ]
+  )
 
   family <- data$family %||% "binomial"
   z <- .z_from_conf_level(conf_level)
@@ -282,6 +393,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("`mspline_degree` describes a survival baseline hazard, which ",
          "family = '", family, "' does not have.", call. = FALSE)
   }
+  if (.is_network_data(data)) {
+    return(.stc_network(data, link, conf_level, population, pool, weights))
+  }
 
   ipd <- data$ipd$data
   agd <- data$agd$data
@@ -297,6 +411,61 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "means is generally biased.", call. = FALSE)
   }
 
+  model <- .stc_outcome_model(ipd, cov_names, family, link_resolved)
+  fit <- model$fit
+  inv_phi <- model$inv_phi
+  glm_params <- model$params
+
+  comparator <- .stc_comparator_data(data, cov_names, family)
+  newdata <- comparator$newdata
+  n_int <- comparator$n_int
+
+  beta_hat <- glm_params$beta_hat
+  V <- glm_params$V
+
+  out <- switch(family,
+    binomial = .stc_binomial(data, fit, ipd, agd, newdata, link_resolved,
+                             conf_level, z, beta_hat, V, n_int),
+    normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
+                         conf_level, z, beta_hat, V, n_int),
+    poisson = ,
+    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
+                             conf_level, z, beta_hat, V, n_int, family,
+                             inv_phi),
+    stop("Unsupported outcome family.", call. = FALSE)
+  )
+
+  out$separation <- glm_params$separation
+  class(out) <- c("mlumr_stc", "list")
+  out
+}
+
+#' Fit the STC outcome model to the patients of one arm
+#'
+#' The GLM of the family and link on the covariates (with the exposure
+#' offset for counts), checked by [.stc_glm_parameters()].
+#' @param inv_phi For the negative binomial family, a dispersion `1 / phi`
+#'   to fit at (one shared by several arms' models), or `NULL` to estimate
+#'   it from this arm.
+#' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
+#'   for the negative binomial family) and `params`, the checked
+#'   coefficients, their covariance and the separation status.
+#' @noRd
+.stc_outcome_model <- function(ipd, cov_names, family, link_resolved,
+                               inv_phi = NULL) {
+  if (family == "negbinomial" && !is.null(inv_phi)) {
+    formula <- .stc_formula(cov_names, family)
+    fit <- glm(formula, family = poisson(link = "log"), data = ipd)
+    if (inv_phi > 0) {
+      start <- stats::coef(fit)
+      fit <- suppressWarnings(glm(
+        formula, family = MASS::negative.binomial(1 / inv_phi), data = ipd,
+        start = if (!anyNA(start)) start
+      ))
+    }
+    return(list(fit = fit, inv_phi = inv_phi,
+                params = .stc_glm_parameters(fit, family)))
+  }
   inv_phi <- 0
   if (.is_count_family(family)) {
     count_fit <- .fit_count_glm(.stc_formula(cov_names, family), ipd, family)
@@ -332,30 +501,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     }
     fit <- glm(formula, family = glm_family, data = ipd, start = start)
   }
-  glm_params <- .stc_glm_parameters(fit, family)
-
-  comparator <- .stc_comparator_data(data, cov_names, family)
-  newdata <- comparator$newdata
-  n_int <- comparator$n_int
-
-  beta_hat <- glm_params$beta_hat
-  V <- glm_params$V
-
-  out <- switch(family,
-    binomial = .stc_binomial(data, fit, ipd, agd, newdata, link_resolved,
-                             conf_level, z, beta_hat, V, n_int),
-    normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
-                         conf_level, z, beta_hat, V, n_int),
-    poisson = ,
-    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
-                             conf_level, z, beta_hat, V, n_int, family,
-                             inv_phi),
-    stop("Unsupported outcome family.", call. = FALSE)
-  )
-
-  out$separation <- glm_params$separation
-  class(out) <- c("mlumr_stc", "list")
-  out
+  list(fit = fit, inv_phi = inv_phi,
+       params = .stc_glm_parameters(fit, family))
 }
 
 #' Build the STC GLM formula without assuming syntactic covariate names

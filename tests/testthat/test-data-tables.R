@@ -358,12 +358,11 @@ test_that("data with patient-level data alone are refused, saying why", {
   expect_no_error(capture.output(check_identification(dat, model = "spfa")))
 })
 
-test_that("naive() refuses the second shape", {
-  .expect_shape_refusal(naive(.tables_three_treatments()), "naive")
-})
-
-test_that("stc() refuses the second shape", {
-  .expect_shape_refusal(stc(.tables_three_treatments()), "stc")
+test_that("naive() and stc() refuse survival data of the second shape", {
+  # They take the other families (test-naive-several-treatments.R and
+  # test-stc-several-treatments.R).
+  .expect_shape_refusal(naive(.tables_survival_network()), "naive")
+  .expect_shape_refusal(stc(.tables_survival_network()), "stc")
 })
 
 test_that("add_integration() takes the second shape", {
@@ -396,9 +395,10 @@ test_that("check_identification() takes the second shape but not survival", {
   # The refusal names the functions that take such data.
   expect_error(geom_km(.tables_three_treatments()),
                paste("mlumr() takes those with two or more treatments and",
-                     "both patient-level and aggregate data, and",
+                     "both patient-level and aggregate data,",
                      "check_identification() those with two or more",
-                     "treatments and patient-level data"), fixed = TRUE)
+                     "treatments and patient-level data, and naive() and",
+                     "stc() those with two or more treatments"), fixed = TRUE)
 })
 
 test_that("geom_km() refuses the second shape", {
@@ -413,7 +413,7 @@ test_that("the refusal describes data with two treatments in two sources", {
   # Two patient-level sources, two treatments: the message must still be true.
   dat <- combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("B", "S2")))
   expect_error(
-    naive(dat),
+    check_integration(dat),
     "any layout other than one patient-level source.*treatments: 2; sources: 2; studies: 2; arms: 2"
   )
 })

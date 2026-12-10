@@ -1226,8 +1226,7 @@ test_that("imputed second-shape data are refused in the words of one imputation"
       "no error"
     }, error = conditionMessage)
   }
-  refused <- list(naive = naive, stc = stc,
-                  check_integration = check_integration,
+  refused <- list(check_integration = check_integration,
                   unnest_integration = unnest_integration,
                   geom_km = geom_km,
                   make_knots = make_knots)
@@ -1237,6 +1236,16 @@ test_that("imputed second-shape data are refused in the words of one imputation"
                              "with more than two treatments"), info = nm)
     expect_identical(msg, message_of(refused[[nm]](one)), info = nm)
   }
+  # naive() and stc() take one imputation, and refuse imputed data of this
+  # shape: their table of contrasts is not pooled.
+  expect_s3_class(naive(one), "mlumr_naive_network")
+  expect_s3_class(stc(one, population = "S1"), "mlumr_stc_network")
+  expect_match(message_of(naive(dat)), paste0(
+    "^naive\\(\\) does not take multiply imputed data of several treatments"
+  ))
+  expect_match(message_of(stc(dat, population = "S1")), paste0(
+    "^stc\\(\\) does not take multiply imputed data of several treatments"
+  ))
   # compare_populations() takes one imputation of either shape, and refuses
   # imputed data of either shape.
   expect_no_error(compare_populations(one))

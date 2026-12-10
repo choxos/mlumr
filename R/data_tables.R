@@ -46,7 +46,9 @@
 #' @noRd
 .second_shape_families <- list(
   mlumr = c("binomial", "normal", "poisson", "negbinomial"),
-  check_identification = c("binomial", "normal", "poisson", "negbinomial")
+  check_identification = c("binomial", "normal", "poisson", "negbinomial"),
+  naive = c("binomial", "normal", "poisson", "negbinomial"),
+  stc = c("binomial", "normal", "poisson", "negbinomial")
 )
 
 #' Refuse the second shape in a function that does not take it yet
@@ -74,14 +76,15 @@
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
     "functions accept such data. mlumr() takes those with two or more ",
-    "treatments and both patient-level and aggregate data, and ",
+    "treatments and both patient-level and aggregate data, ",
     "check_identification() those with two or more treatments and ",
-    "patient-level data, in the binomial, normal, poisson and negbinomial ",
-    "families. ",
-    "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
+    "patient-level data, and naive() and stc() those with two or more ",
+    "treatments, in the binomial, normal, poisson and negbinomial families. ",
+    "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
-  stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),
-               nrow(x$studies), nrow(x$arms)), call. = FALSE)
+  stop(sprintf(msg, what, x$family %||% "binomial", nrow(x$treatments),
+               .n_sources(x$studies), nrow(x$studies), nrow(x$arms)),
+       call. = FALSE)
 }
 
 #' Say that a two-treatment fit gives the studies of a source one intercept
@@ -478,8 +481,9 @@
   cat("\nmlumr() fits data of this shape with two or more treatments and",
       "both patient-level and aggregate data,\nfor the binomial, normal,",
       "poisson and negbinomial families (see `intercepts` in ?mlumr);\nnaive()",
-      "and stc() fit one patient-level source with one treatment and one",
-      "aggregate source\nwith another.\n")
+      "and stc() compare its arms for the same families with two or more",
+      "treatments\n(see the sections on several treatments in ?naive and",
+      "?stc).\n")
   invisible(x)
 }
 

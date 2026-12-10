@@ -19,10 +19,13 @@
 #'   `".all"`.
 #' @param chosen `FALSE` when the caller gave no `population`.
 #' @param newdata A data frame of covariate profiles, or `NULL`.
+#' @param newdata_ok `FALSE` for a caller that reads data rather than a fit
+#'   and takes no `newdata` ([stc()]), so that the messages do not offer it.
 #' @return A data frame, one row per target: `label` and `pop` (the
 #'   population code of the layout; `NA` for `newdata`).
 #' @noRd
-.network_targets <- function(object, population, chosen, newdata) {
+.network_targets <- function(object, population, chosen, newdata,
+                             newdata_ok = TRUE) {
   if (!is.null(newdata)) {
     return(data.frame(label = "Target", pop = NA_integer_,
                       stringsAsFactors = FALSE))
@@ -31,15 +34,17 @@
   choices <- sprintf(paste0(
     "Name the target with `population`: a study population (%s), \".ipd\" ",
     "(every patient-level study), \".agd\" (every aggregate study) or ",
-    "\".all\"; or give `newdata`."
-  ), paste(pops$label, collapse = ", "))
+    "\".all\"%s."
+  ), paste(pops$label, collapse = ", "),
+  if (newdata_ok) "; or give `newdata`" else "")
   if (!chosen) {
     if (nrow(pops) == 1L) {
       return(data.frame(label = pops$label, pop = pops$pop,
                         stringsAsFactors = FALSE))
     }
-    stop("This fit has several study populations and none is the target ",
-         "by default. ", choices, call. = FALSE)
+    stop(if (newdata_ok) "This fit has" else "These data have",
+         " several study populations and none is the target by default. ",
+         choices, call. = FALSE)
   }
   if (!is.character(population) || !length(population) || anyNA(population)) {
     stop("`population` must be a character vector. ", choices, call. = FALSE)
@@ -444,13 +449,15 @@
   if (any(!is.finite(w) | w < 0)) {
     stop("`weights` must be finite and nonnegative.", call. = FALSE)
   }
-  total <- stats::ave(w, units$trt, FUN = sum)
-  if (any(total <= 0)) {
+  top <- stats::ave(w, units$trt, FUN = max)
+  if (any(top <= 0)) {
     stop(sprintf("The weights of %s are all zero.",
-                 paste(unique(units$treatment[total <= 0]), collapse = ", ")),
+                 paste(unique(units$treatment[top <= 0]), collapse = ", ")),
          call. = FALSE)
   }
-  w / total
+  # Scaled by the largest first: a sum of very large weights overflows.
+  w <- w / top
+  w / stats::ave(w, units$trt, FUN = sum)
 }
 
 #' A standardized mean on the scale an effect is averaged on
