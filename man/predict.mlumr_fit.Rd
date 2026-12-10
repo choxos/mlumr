@@ -140,7 +140,9 @@ treatment takes the same intercept shift, so the fitted differences
 between intercepts are kept. One baseline draw is paired with each
 posterior draw: the external evidence and the fit are taken as
 independent sources of information about this target, so their joint
-draws are the product of the two. The baseline describes the uncertainty
+draws are the product of the two; for a fit to imputed data every
+stacked draw has its own baseline draw, all from the one \code{seed}. The
+baseline describes the uncertainty
 about the target's mean (the standard error of a mean, the posterior of a
 risk or rate), not the spread of individual outcomes, and evidence that
 shares patients with the fit is not independent of it. A distribution

@@ -374,3 +374,61 @@ test_that("hierarchical fits anchor the typical study or one observed arm", {
                  study_effect = "observed", summary = FALSE)
   expect_lt(max(abs(obs[["p[S4 (B), Target]"]] - 0.3)), 1e-9)
 })
+
+# ---- Imputed fits -------------------------------------------------------------
+
+test_that("every stacked draw of an imputed fit has its own baseline draw", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- .cal_fit()
+  mi <- structure(list(fits = list(fit, fit), model = "relaxed"),
+                  class = "mlumr_mi_fit")
+  b <- distr(stats::qbeta, shape1 = 30, shape2 = 70)
+  p <- predict(mi, newdata = .cal_newdata, baseline = b, baseline_trt = "B",
+               summary = FALSE)
+  expect_identical(attr(p, "imputation"), rep(1:2, each = 40L))
+  draws <- attr(p, "calibration")$draws
+  expect_identical(draws$imputation, rep(1:2, each = 40L))
+  # One uniform stream over the stacked draws, so two identical fits get
+  # different baseline draws, and the seed reproduces them.
+  u <- withr::with_seed(2026, stats::runif(80))
+  expect_identical(draws$baseline, stats::qbeta(u, 30, 70))
+  expect_equal(p$p_comparator_target, stats::qbeta(u, 30, 70),
+               tolerance = 1e-9)
+  expect_false(isTRUE(all.equal(draws$baseline[1:40], draws$baseline[41:80])))
+  again <- predict(mi, newdata = .cal_newdata, baseline = b,
+                   baseline_trt = "B", summary = FALSE)
+  expect_identical(again, p)
+  # Arguments given inline are evaluated once, for an imputed fit and for
+  # one fit alike.
+  calls <- 0
+  inline <- predict(mi, newdata = .cal_newdata,
+                    baseline = distr(stats::qbeta, shape1 = 30, shape2 = 70),
+                    baseline_trt = local({
+                      calls <<- calls + 1
+                      "B"
+                    }), summary = FALSE)
+  expect_identical(inline, p)
+  expect_identical(calls, 1)
+  one <- marginal_effects(fit, newdata = .cal_newdata,
+                          baseline = distr(stats::qbeta, shape1 = 30,
+                                           shape2 = 70),
+                          baseline_trt = local({
+                            calls <<- calls + 1
+                            "B"
+                          }), effect = "rd", summary = FALSE)
+  expect_identical(calls, 2)
+  expect_length(one$rd_target, 40L)
+  # The summary is that of the stacked draws.
+  s <- predict(mi, newdata = .cal_newdata, baseline = b, baseline_trt = "B")
+  shift <- attr(s, "calibration")$summary
+  expect_equal(shift$q50[shift$quantity == "shift"],
+               unname(stats::quantile(draws$shift, 0.5)))
+  expect_true(all(c("between_var", "between_share") %in% names(s)))
+  me <- marginal_effects(mi, newdata = .cal_newdata, baseline = b,
+                         baseline_trt = "B", effect = "lor",
+                         summary = FALSE)
+  expect_equal(me$lor_target, stats::qlogis(p$p_index_target) -
+                 stats::qlogis(p$p_comparator_target), tolerance = 1e-9)
+  # Without a baseline an imputed fit is predicted as before.
+  expect_null(attr(predict(mi, newdata = .cal_newdata), "calibration"))
+})

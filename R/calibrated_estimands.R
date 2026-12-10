@@ -8,14 +8,17 @@
 
 #' predict() or marginal_effects() calibrated to a baseline
 #'
-#' Evaluates the call's arguments as `.mi_estimand()` does, calibrates the
-#' fit and runs the unchanged `newdata` route on the calibrated copy, then
-#' attaches the `calibration` attribute.
+#' Reads the call's arguments as `.mi_estimand()` does, each evaluated once
+#' (an inline `baseline = distr(...)` included), calibrates the
+#' fit (each imputation's fit, for an imputed fit) and runs the unchanged
+#' `newdata` route on the calibrated copy, then attaches the `calibration`
+#' attribute.
 #' @param fun `predict.mlumr_fit` or `marginal_effects`.
-#' @param call,env The matched call and the caller's frame.
+#' @param call,frame The matched call and the frame of the function called,
+#'   before it assigns anything.
 #' @noRd
-.calibrated_estimand <- function(fun, call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.calibrated_estimand <- function(fun, call, frame) {
+  args <- .call_args(call, frame)
   given <- intersect(c(.calibration_args, "seed"), names(args))
   if (is.null(args[["baseline"]])) {
     extra <- setdiff(given, c("baseline",
@@ -27,12 +30,13 @@
            call. = FALSE)
     }
     args[["baseline"]] <- NULL
+    if (inherits(args[["object"]], "mlumr_mi_fit")) {
+      return(.mi_estimand(fun, as.call(c(list(fun), args)),
+                          list2env(args)))
+    }
     return(do.call(fun, args))
   }
   object <- args[["object"]]
-  if (inherits(object, "mlumr_mi_fit")) {
-    stop("`baseline` is not available for imputed fits.", call. = FALSE)
-  }
   spec <- list(baseline = args[["baseline"]], trt = args[["baseline_trt"]],
                type = .validate_choice(args[["baseline_type"]] %||% "response",
                                        c("response", "link"),
@@ -43,7 +47,7 @@
   summary <- .validate_flag(args[["summary"]] %||% TRUE, "summary")
   probs <- args[["probs"]] %||% c(0.025, 0.5, 0.975)
   .validate_probs(probs)
-  fits <- list(object)
+  fits <- if (inherits(object, "mlumr_mi_fit")) object$fits else list(object)
   .validate_calibration(fits[[1L]], spec, args[["newdata"]])
   n <- vapply(fits, function(f) nrow(f$draws), numeric(1))
   u <- .with_local_seed(spec$seed, stats::runif(sum(n)))
@@ -52,9 +56,16 @@
     .calibrate_fit(fits[[k]], args[["newdata"]], spec, u[block == k])
   })
   info <- do.call(rbind, lapply(cal, `[[`, "draws"))
+  if (length(fits) > 1L) info$imputation <- block
   if (identical(fun, marginal_effects)) .invariant_effects_note(fits[[1L]])
-  args[["object"]] <- cal[[1L]]$fit
-  out <- do.call(fun, args)
+  if (inherits(object, "mlumr_mi_fit")) {
+    object$fits <- lapply(cal, `[[`, "fit")
+    args[["object"]] <- object
+    out <- .mi_estimand(fun, as.call(c(list(fun), args)), list2env(args))
+  } else {
+    args[["object"]] <- cal[[1L]]$fit
+    out <- do.call(fun, args)
+  }
   attr(out, "calibration") <- list(
     treatment = cal[[1L]]$label, unit = cal[[1L]]$unit, target = "newdata",
     scale = .calibration_scale(fits[[1L]]$link %||% get_family_config(

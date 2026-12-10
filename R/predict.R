@@ -97,7 +97,9 @@
 #' between intercepts are kept. One baseline draw is paired with each
 #' posterior draw: the external evidence and the fit are taken as
 #' independent sources of information about this target, so their joint
-#' draws are the product of the two. The baseline describes the uncertainty
+#' draws are the product of the two; for a fit to imputed data every
+#' stacked draw has its own baseline draw, all from the one `seed`. The
+#' baseline describes the uncertainty
 #' about the target's mean (the standard error of a mean, the posterior of a
 #' risk or rate), not the spread of individual outcomes, and evidence that
 #' shares patients with the fit is not independent of it. A distribution
@@ -174,7 +176,7 @@ predict.mlumr_fit <- function(object,
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type)) {
     return(.calibrated_estimand(predict.mlumr_fit, match.call(),
-                                parent.frame()))
+                                environment()))
   }
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
@@ -935,7 +937,7 @@ marginal_effects <- function(object,
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type) || !missing(seed)) {
     return(.calibrated_estimand(marginal_effects, match.call(),
-                                parent.frame()))
+                                environment()))
   }
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(marginal_effects, match.call(), environment()))
