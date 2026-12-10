@@ -440,9 +440,62 @@ test_that("a pair's center is set where every center is set and replayed", {
   }
 })
 
+test_that("follow-up is read from the argument, never from a column name", {
+  f <- .sim_exponential(n_ipd = 8L, n_agd = 40L)
+  f$ipd$v <- 1:8
+  # A covariate named `.follow_up`, as set_ipd() accepted before the name
+  # was reserved, is not a follow-up time.
+  ipd <- set_ipd(f$ipd, "trt", "event", "v")
+  names(ipd$data)[names(ipd$data) == "v"] <- ".follow_up"
+  ipd$covariates <- ".follow_up"
+  agd <- set_agd(transform(f$agd, v_mean = 4.5, v_sd = 2.4), "trt",
+                 family = "poisson", cov_sds = "v_sd",
+                 outcome_r = "r", outcome_E = "pyears", cov_means = "v_mean")
+  names(agd$data)[names(agd$data) == "v_mean"] <- ".follow_up_mean"
+  agd$covariates <- ".follow_up"
+  agd$cov_info <- list(.follow_up = list(mean_col = ".follow_up_mean",
+                                         sd_col = "v_sd",
+                                         type = "continuous"))
+  expect_error(combine_data(ipd, agd),
+               "Binary data paired with count data need `follow_up`")
+  # Nor is such a column of survival data.
+  s <- data.frame(trt = "A", time = c(1, 2, 3), status = c(1L, 0L, 1L),
+                  v = c(0.1, 0.2, 0.3))
+  ipd_s <- set_ipd(s, "trt", covariates = "v", family = "survival",
+                   time = "time", status = "status")
+  names(ipd_s$data)[names(ipd_s$data) == "v"] <- ".follow_up"
+  a <- data.frame(trt = "B", time = c(1, 2, 4), status = c(1L, 1L, 0L),
+                  v_mean = 0.2)
+  agd_s <- set_agd_surv(a, "trt", time = "time", status = "status",
+                        cov_means = "v_mean", cov_types = "continuous")
+  expect_no_error(combine_data(ipd_s, agd_s))
+  # The sources record the argument.
+  timed <- .mixed_sources(f, "binomial", "poisson")
+  expect_identical(timed$ipd$follow_up, "fu")
+  expect_null(.mixed_sources(f, "binomial", "binomial")$ipd$follow_up)
+})
+
+test_that("only binary rows paired with counts weigh by person-time", {
+  # An untimed binary row whose covariate begins with `.follow_up` (built
+  # before such names were refused) is weighed by its patients.
+  rows <- data.frame(.n = c(10, 10), .r = c(2L, 5L),
+                     .follow_up_rate_mean = c(0.1, 0.9))
+  expect_equal(.agd_row_shares(rows, "binomial"), c(0.5, 0.5))
+  f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
+  expect_true(.agd_rows_timed(.mixed_data("poisson", "binomial", f,
+                                          n_int = 8L)))
+  for (p in list(c("binomial", "binomial"), c("binomial", "poisson"),
+                 c("negbinomial", "poisson"))) {
+    expect_false(.agd_rows_timed(.mixed_data(p[1L], p[2L], f, n_int = 8L)),
+                 label = paste(p, collapse = "/"))
+  }
+})
+
 test_that("compare_populations() weighs binary rows of a pair by person-time", {
   rows <- data.frame(.n = c(10, 30), .r = c(2L, 9L), .follow_up = c(2, 1))
-  expect_equal(.agd_row_shares(rows, "binomial"), c(20, 30) / 50)
+  expect_equal(.agd_row_shares(rows, "binomial", timed = TRUE),
+               c(20, 30) / 50)
+  expect_equal(.agd_row_shares(rows, "binomial"), c(10, 30) / 40)
   rows$.follow_up <- NULL
   expect_equal(.agd_row_shares(rows, "binomial"), c(10, 30) / 40)
   expect_equal(.agd_row_shares(data.frame(.E = c(5, 15)), "poisson"),

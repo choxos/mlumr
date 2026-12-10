@@ -419,13 +419,16 @@ compare_populations <- function(data,
   # The aggregate rows' own family: binary rows paired with counts weigh by
   # person-time in the model and by patients in the overlap.
   agd_family <- .agd_row_likelihood(data)
-  share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms)
+  timed <- .agd_rows_timed(data)
+  share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms,
+                           timed = timed)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
   })
   if (!moments) {
-    share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share)
+    share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share,
+                                 timed = timed)
     return(list(x = do.call(rbind, points),
                 q = rep(share / n_int, each = n_int)))
   }
@@ -629,17 +632,18 @@ compare_populations <- function(data,
 #' the sample size, the exposure for counts, or the number of pseudo-patients
 #' of a reconstructed survival arm (from the arms table, one row per arm).
 #' Binary rows paired with counts weigh by their person-time, `n` times the
-#' follow-up time, as the fit weighs them. `family` is the aggregate data's.
-#' One row needs none; set_agd() already requires the weight of several rows.
-#' Every row of the study enters, whatever its arm.
+#' follow-up time, as the fit weighs them. `family` is the aggregate data's,
+#' and `timed` whether its rows are binary rows paired with counts
+#' (`.agd_rows_timed()`). One row needs none; set_agd() already requires the
+#' weight of several rows. Every row of the study enters, whatever its arm.
 #' @noRd
-.agd_row_shares <- function(rows, family, arms = NULL) {
+.agd_row_shares <- function(rows, family, arms = NULL, timed = FALSE) {
   if (nrow(rows) == 1L) return(1)
   field <- get_family_config(family)$comp_weight_field
   w <- if (is.null(field)) {
-    arms$n[match(rows$.arm, arms$arm)]
-  } else if (!is.null(rows$.follow_up)) {
-    rows$.n * rows$.follow_up
+    arms$n[match(rows[[".arm"]], arms$arm)]
+  } else if (timed) {
+    rows[[".n"]] * rows[[".follow_up"]]
   } else {
     as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
   }
@@ -654,13 +658,13 @@ compare_populations <- function(data,
 #' `NA` when a row of a study with several rows has no `outcome_n`. Other
 #' families' model shares already count patients.
 #' @noRd
-.agd_patient_shares <- function(rows, family, share) {
+.agd_patient_shares <- function(rows, family, share, timed = FALSE) {
   by_exposure <- identical(get_family_config(family)$comp_weight_field,
-                           "E_agd") || !is.null(rows$.follow_up)
+                           "E_agd") || timed
   if (nrow(rows) == 1L || !by_exposure) {
     return(share)
   }
-  n <- if (".n" %in% names(rows)) as.numeric(rows$.n) else NA_real_
+  n <- if (".n" %in% names(rows)) as.numeric(rows[[".n"]]) else NA_real_
   if (anyNA(n)) return(rep(NA_real_, nrow(rows)))
   n / sum(n)
 }

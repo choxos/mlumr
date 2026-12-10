@@ -145,6 +145,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     .ipd_outcome_summary(ipd_data, family)
   )
 
+  # The follow-up column the caller named: timing is read from the argument,
+  # never from a column name.
+  if (!is.null(follow_up)) out$follow_up <- follow_up
   class(out) <- c("mlumr_ipd", "list")
   out
 }
@@ -696,6 +699,7 @@ set_agd <- function(data, treatment,
                          outcome_mean, outcome_se, outcome_E)
   )
 
+  if (!is.null(follow_up)) out$follow_up <- follow_up
   class(out) <- c("mlumr_agd", "list")
   out
 }
@@ -1316,6 +1320,19 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   agd
 }
 
+#' Are the aggregate rows binary rows paired with counts?
+#'
+#' Such rows carry a follow-up time and enter a count fit by their
+#' person-time. Decided by the families of the two sides, which
+#' combine_data() has checked against the `follow_up` each source was built
+#' with, never by a column name.
+#' @noRd
+.agd_rows_timed <- function(data) {
+  ipd <- data$family %||% "binomial"
+  identical(.agd_row_likelihood(data), "binomial") && ipd != "binomial" &&
+    .is_likelihood_pair(ipd, "binomial")
+}
+
 #' Refuse data whose two sides differ in family, for a function that does not
 #' fit such pairs yet
 #'
@@ -1379,8 +1396,9 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   labels <- c(ipd_labels, agd_labels)[seq_along(srcs)]
   binomial <- vapply(srcs, function(s) identical(s$family, "binomial"),
                      logical(1))
-  timed <- vapply(srcs, function(s) ".follow_up" %in% names(s$data),
-                  logical(1))
+  # Timed by the `follow_up` argument the source was built with, which
+  # set_ipd() and set_agd() record; never by a column name.
+  timed <- vapply(srcs, function(s) !is.null(s[["follow_up"]]), logical(1))
   count_side <- mixed && "binomial" %in% c(ipd_family, agd_family)
   if (count_side && any(binomial & !timed)) {
     msg <- paste0(
