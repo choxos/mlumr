@@ -144,7 +144,7 @@
     "covariate distributions of the aggregate studies, and these data have no ",
     "aggregate rows. With patient-level data for every study, a regression ",
     "of the outcome on treatment and the covariates fitted to the stacked ",
-    "patients (for example with glm()) makes the comparison directly. ",
+    "patients makes the comparison directly. ",
     "check_identification() and compare_populations() take these data."
   ), call. = FALSE)
 }

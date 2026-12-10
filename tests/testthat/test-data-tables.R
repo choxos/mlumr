@@ -345,7 +345,7 @@ test_that("data with patient-level data alone are refused, saying why", {
   expect_match(msg, paste0("^mlumr\\(\\) does not fit data in which every ",
                            "study has patient-level data"))
   expect_match(msg, "no aggregate rows", fixed = TRUE)
-  expect_match(msg, "glm()", fixed = TRUE)
+  expect_match(msg, "fitted to the stacked patients", fixed = TRUE)
   # It no longer sends the user to add_integration(), which refuses them.
   expect_false(grepl("add_integration", msg, fixed = TRUE))
   expect_error(add_integration(dat, n_int = 32, verbose = FALSE),
