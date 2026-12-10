@@ -1169,6 +1169,23 @@ test_that("a heavy tail has its variance when it is finite", {
                "has an infinite variance")
   expect_equal(mom(distr(qlogt, df = Inf, scale = 0.5)),
                mom(distr(stats::qlnorm, sdlog = 0.5)), tolerance = 1e-12)
+  # df and lower.tail are read as distr() matched them to the formals:
+  # positionally, by a partial name, or from a row column.
+  lnorm <- mom(distr(stats::qlnorm, 0, 0.5))
+  expect_equal(mom(distr(qlogt, Inf, 0, 0.5)), lnorm, tolerance = 1e-12)
+  expect_equal(mom(distr(qlogt, d = Inf, scale = 0.5)), lnorm,
+               tolerance = 1e-12)
+  expect_equal(.distr_moments(distr(qlogt, df = k, scale = 0.5),
+                              list(k = Inf), "x", "S9"),
+               lnorm, tolerance = 1e-12)
+  expect_error(mom(distr(qlogt, 5, 0, 0.5)), "has an infinite variance")
+  expect_error(.distr_moments(distr(qlogt, df = k), list(k = 5), "x", "S9"),
+               "has an infinite variance")
+  expect_equal(mom(distr(stats::qnorm, 0, 1, FALSE)), c(0, 1),
+               tolerance = 1e-9)
+  # Without df, qlogt() itself stops: no variance is claimed infinite.
+  expect_error(mom(distr(qlogt, location = 0, scale = 1)),
+               "could not be established")
 
   # A margin with no spread has its value and SD 0.
   expect_equal(mom(distr(stats::qunif, min = 3.5, max = 3.5)), c(3.5, 0))
