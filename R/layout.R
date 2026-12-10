@@ -26,6 +26,9 @@
 #' @param relax With `model = "relaxed"`: the covariates whose slopes differ
 #'   between groups; the others are shared by all groups. `NULL` relaxes
 #'   every covariate.
+#' @param link The link of the fit, which decides what an aggregate row's
+#'   likelihood reads (see `.identification_design()`); `NULL` takes the
+#'   family default.
 #' @return An object of class `mlumr_layout`, a list with:
 #'   \describe{
 #'     \item{`shape`}{`"classic"` or `"network"`.}
@@ -87,12 +90,13 @@
 #'   }
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
-                          slope_class = NULL, relax = NULL) {
+                          slope_class = NULL, relax = NULL, link = NULL) {
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
                              slope_class = slope_class, relax = relax)
   if (identical(layout$shape, "network")) {
-    layout$identification <- .identification_table(data, layout)
+    layout$identification <- .identification_table(data, layout, link)
     .stop_unidentified(layout$identification)
+    .warn_not_established(layout$identification)
   }
   layout
 }

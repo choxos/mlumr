@@ -550,6 +550,10 @@ summary.mlumr_fit <- function(object, ...) {
     ]
     ident$label[is.na(ident$label)] <- "all groups"
     print(ident, row.names = FALSE)
+    if (anyNA(ident$identified)) {
+      cat(paste("identified NA: the row means do not establish the slope,",
+                "and no alias in the likelihood is demonstrated.\n"))
+    }
     cat("check_identification() names the studies that inform each slope.\n\n")
   } else {
     cat("Use summary() for the slopes and the identification table, and",

@@ -313,7 +313,16 @@
 #'   error that names the group, the covariate, the reason and the remedies:
 #'   share the slopes (`model = "spfa"`), share them within classes
 #'   (`slope_class`), relax fewer covariates (`relax`), pool the intercepts
-#'   of a treatment, or add subgroup rows. [check_identification()] with the
+#'   of a treatment, or add subgroup rows. The rows are judged as the
+#'   likelihood sees them, so rows that integration merges (equal means of
+#'   their integration points under the normal identity link, or exactly
+#'   the same points under any other link) count once; the error then names
+#'   those rows and adds more integration points to the remedies. The stop
+#'   is for an alias the likelihood demonstrably has; a slope the row means
+#'   do not separate but the rows may still inform (the variances of
+#'   negative binomial rows, or rows with equal declared means on different
+#'   integration points under a nonlinear link) gives a warning instead.
+#'   [check_identification()] with the
 #'   same arguments reports this before fitting, with the studies that inform
 #'   each slope and those that only borrow it.
 #' @param prior_trt For `intercepts = "hierarchical"`: the prior of each
@@ -529,7 +538,8 @@ mlumr <- function(data,
   # the second shape the identification table, which stops on a slope the
   # data do not identify.
   layout <- .build_layout(data, model = model, intercepts = intercepts,
-                          slope_class = slope_class, relax = relax)
+                          slope_class = slope_class, relax = relax,
+                          link = link)
   model <- layout$model
   if (layout$hierarchical) {
     .warn_few_studies(data$arms, data$treatments$treatment)
@@ -740,7 +750,20 @@ mlumr <- function(data,
       # The numerical rank counts directions that exist; `.profile_rank()`
       # counts those with practical spread.
       agd_numeric_rank <- .agd_covariate_numeric_rank(data)
-      if (agd_numeric_rank < n_cov_check + 1L) {
+      # The likelihood reads the means of the integration points, which
+      # can merge rows whose declared means differ.
+      merged <- .classic_merged_rows(data)
+      if (!is.null(merged)) {
+        warning(sprintf(
+          paste0("Relaxed model with %d AgD row(s) and %d covariate(s): %s. ",
+                 "The means of the integration points span only %d of the ",
+                 "%d independent directions the identity-link design needs, ",
+                 "so some comparator coefficients are not separated by the ",
+                 "likelihood. To separate them, %s. %s"),
+          n_agd_rows_check, n_cov_check, merged$text, merged$rank_realized,
+          n_cov_check + 1L, merged$remedy, remedy
+        ), call. = FALSE)
+      } else if (agd_numeric_rank < n_cov_check + 1L) {
         warning(sprintf(
           paste0("Relaxed model with %d AgD row(s) and %d covariate(s): the ",
                  "aggregate mean profiles span only %d of the %d independent ",
@@ -774,7 +797,9 @@ mlumr <- function(data,
                  "%d covariate(s): the comparator side has %d parameters but ",
                  "only %d distinct aggregate summaries, so its coefficients ",
                  "cannot all be separated", .row_count_means_only(family),
-                 " without prior information. %s"),
+                 if (!.agd_rows_match_variance(family)) {
+                   " without prior information"
+                 }, ". %s"),
           n_agd_rows_check, n_distinct_check, n_cov_check, n_cov_check + 1L,
           n_distinct_check, remedy
         ), call. = FALSE)

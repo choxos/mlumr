@@ -41,7 +41,9 @@ repeat another's integration grid), \code{n_cov}, \code{n_rows_needed} (\code{K 
 the rows the means need),
 \code{cond_inv}, \code{eff_dim}, \code{spread}, \code{singular_values}, \code{means} (the scaled,
 centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
-\code{"descriptive"}) and \code{flagged}.
+\code{"descriptive"}) and \code{flagged}; and \code{merged}, naming the rows
+integration merged, only when it lost a direction under the identity
+link.
 
 For data with more than two treatments or studies, invisibly, a list
 with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
@@ -95,7 +97,13 @@ aggregate design and the screen flags \code{cond_inv < 0.2} or \code{spread < 0.
 which are package heuristics. For other links the integrated response also
 depends on each row's covariate distribution, so the geometry is
 descriptive only and \code{flagged} is \code{NA} unless there are too few rows
-for the means.
+for the means. Rows on exactly the same integration points count once.
+Under the identity link a row's likelihood reads the mean of its
+integration points, so when those means span fewer directions than the
+declared means and fewer than \code{K + 1}, the check reports the slopes as
+not identified and names the rows that integration merged, with their
+declared and realized means; the geometry above stays on the declared
+means.
 Reconstructed survival curves are refused, since a curve is not one scalar
 summary per row. Neither measure sees subgroup sizes or outcome precision,
 so confirm any verdict with the coefficient posterior and
@@ -108,8 +116,8 @@ For data with more than two treatments or studies, and fits to them, the
 check reports, for every slope parameter of the layout \code{\link[=mlumr]{mlumr()}} builds
 from \code{model}, \code{intercepts}, \code{slope_class} and \code{relax}, which studies inform
 it and which only borrow it. A study informs a slope within the study when
-its rows (its patients, or its aggregate rows' declared means) vary in
-that covariate around their own mean. Under \code{intercepts = "treatment"} the
+its rows (its patients, or its aggregate rows) vary in that covariate
+around their own mean. Under \code{intercepts = "treatment"} the
 studies of a treatment share one intercept, so a study with one aggregate
 row informs the slope between studies, through its difference from the
 treatment's other studies; that assumes those studies differ in nothing
@@ -117,8 +125,32 @@ else. Otherwise a study borrows the slope: its intercept absorbs its rows.
 Hierarchical intercepts are judged as one fixed intercept per study, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
-the intercepts and the other slopes, the rule by which \code{\link[=mlumr]{mlumr()}} refuses a
-layout; the check reports such a layout instead of stopping.
+the intercepts and the other slopes. When they are, the parameter is not
+identified if the likelihood itself has an alias: a change of the slope,
+with the intercepts and other slopes moving, that leaves the linear
+predictor unchanged at every patient and every integration point, or,
+where an aggregate row's likelihood reads only its mean outcome, an
+intercept whose rows share one set of integration points and so give one
+mean constraint, which the intercept absorbs. \code{\link[=mlumr]{mlumr()}} refuses such a
+layout, and the check reports it instead of stopping. Otherwise the
+parameter is not established (\code{identified} is \code{NA}): a negative binomial
+row also matches its variance, whose spread over the integration points
+may constrain the slope, and under a nonlinear link rows with equal
+declared means on different integration points may separate it, weakly.
+\code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under the identity link of
+the normal family the row means are what the likelihood reads, so there
+a parameter is either identified or not.
+
+An aggregate row enters as the likelihood sees it once the data have
+integration points. Under the identity link of the normal family that is
+the mean of the row's integration points, which can differ from its
+declared means: two rows whose declared means differ by less than the
+spacing of the points can have equal means of their points, and then the
+likelihood cannot tell them apart. Under every other link it is the whole
+set of points, and rows of one intercept with exactly the same points
+count as one row. A slope lost this way is reported with the rows, their
+declared and realized means, and the remedies: more integration points
+(\code{n_int} in \code{\link[=add_integration]{add_integration()}}) or a shared slope.
 
 A slope of one group of a relaxed model (not shared by every group) that
 rests on a single study, or on aggregate rows alone, is marked with a

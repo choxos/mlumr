@@ -112,8 +112,8 @@
 #'   [check_identification()].
 #' @noRd
 .slope_sources <- function(data, layout, link) {
-  design <- .identification_design(data, layout)
-  params <- .identification_table(data, layout, design)
+  design <- .identification_design(data, layout, link)
+  params <- .identification_table(data, layout, link, design)
   sources <- .slope_source_rows(data, layout, design)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
@@ -191,12 +191,16 @@
 #' Geometry of the aggregate rows that alone inform a slope group
 #'
 #' For each group whose own slope parameters are informed by aggregate rows
-#' and no patients, the rows' declared means are centered within their
-#' intercept and divided by the IPD SDs, which with one intercept is the
-#' design the two-treatment check measures. Intercepts holding one row are
-#' left out: the intercept absorbs that row. The rows count as constraints
-#' beyond the intercepts: distinct integration grids less one per intercept,
-#' against the number of parameters.
+#' and no patients, the rows' means are centered within their intercept and
+#' divided by the IPD SDs, which with one intercept is the design the
+#' two-treatment check measures. Under the normal identity link the means
+#' are those of the integration points, which the likelihood reads;
+#' otherwise the declared means. Intercepts holding one row are left out:
+#' the intercept absorbs that row. The rows count as constraints beyond the
+#' intercepts: distinct rows less one per intercept, against the number of
+#' parameters, where rows are distinct as the likelihood reads them (their
+#' integration means of the group's own covariates under the identity link,
+#' their point sets otherwise).
 #' @noRd
 .slope_geometry <- function(data, layout, design, params, link) {
   empty <- data.frame(group = integer(0), label = character(0),
@@ -214,7 +218,23 @@
   family <- data$family %||% "binomial"
   scope <- if (family == "normal" && link == "identity") "identity" else
     "descriptive"
-  means <- .agd_mean_profiles(data)
+  # The rows as the likelihood reads them (see .identification_design()):
+  # under the identity link the means of their integration points, rows with
+  # equal means of the group's own covariates counting once (a row that
+  # differs only in a shared covariate adds nothing to the group's own
+  # slopes); otherwise rows on equal point sets count once. Without points,
+  # every row counts. The count feeds the "WEAK: too few rows" verdict.
+  x_int <- data$integration_points
+  means <- if (scope == "identity" && !is.null(x_int)) {
+    .agd_realized_profiles(data, covs)
+  } else {
+    .agd_mean_profiles(data)
+  }
+  keys <- if (is.null(x_int)) {
+    seq_len(nrow(data$agd$data))
+  } else if (scope != "identity") {
+    .agd_grid_keys(x_int)
+  }
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)
   n_ipd <- sum(design$is_ipd)
@@ -231,8 +251,15 @@
                          colMeans(m[in_a, , drop = FALSE]))
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
+    key <- if (is.null(keys)) {
+      own_means <- means[k, block$covariate, drop = FALSE] + 0
+      exact <- matrix(sprintf("%.17g", own_means), length(k))
+      apply(exact, 1L, paste, collapse = "\r")
+    } else {
+      keys[k]
+    }
     n_distinct <- sum(vapply(unique(mu), function(a) {
-      .agd_distinct_profiles(.agd_rows_subset(data, k[mu == a]))
+      length(unique(key[mu == a]))
     }, integer(1)))
     n_free <- n_distinct - length(unique(mu))
     verdict <- if (n_free < nrow(block)) {
@@ -266,14 +293,6 @@
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
   out
-}
-
-#' The aggregate rows `k` of a data object, with their integration points
-#' @noRd
-.agd_rows_subset <- function(data, k) {
-  x_int <- data$integration_points
-  list(agd = list(data = data$agd$data[k, , drop = FALSE]),
-       integration_points = if (!is.null(x_int)) x_int[k, , , drop = FALSE])
 }
 
 #' Prognostic slopes and interactions of a relaxed fit
@@ -395,8 +414,12 @@
     said <- paste(lines[!is.na(lines)], collapse = "; ")
     cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
         sep = "\n")
-    if (!p$identified) {
+    if (isFALSE(p$identified)) {
       cat(strwrap(sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.",
+                          p$reason), width = 78, indent = 2, exdent = 4),
+          sep = "\n")
+    } else if (is.na(p$identified)) {
+      cat(strwrap(sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
                           p$reason), width = 78, indent = 2, exdent = 4),
           sep = "\n")
     } else if (isTRUE(p$caution)) {
