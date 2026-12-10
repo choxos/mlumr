@@ -418,7 +418,7 @@ compare_populations <- function(data,
   n_int <- dim(X)[2L]
   # The aggregate rows' own family: binary rows paired with counts weigh by
   # person-time in the model and by patients in the overlap.
-  agd_family <- data$agd$family %||% data$family
+  agd_family <- .agd_row_likelihood(data)
   share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,

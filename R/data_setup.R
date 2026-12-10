@@ -1320,11 +1320,9 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 #' @noRd
 .refuse_paired_likelihoods <- function(data, fun) {
   first <- if (inherits(data, "mlumr_mi_data")) data$imputations[[1L]] else data
-  ipd <- first$family
-  agd <- first$agd$family
-  if (is.null(ipd) || is.null(agd) || identical(ipd, agd)) {
-    return(invisible(TRUE))
-  }
+  ipd <- first$family %||% "binomial"
+  agd <- .agd_row_likelihood(first)
+  if (identical(ipd, agd)) return(invisible(TRUE))
   msg <- paste0(
     "%s() is not available yet for patient-level and aggregate data of ",
     "different families (IPD '%s', AgD '%s'). Fit them with mlumr(), which ",
@@ -1399,7 +1397,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 #' @export
 print.mlumr_data <- function(x, ...) {
   family <- x$family %||% "binomial"
-  agd_family <- x$agd$family %||% family
+  agd_family <- .agd_row_likelihood(x)
   label <- if (identical(agd_family, family)) {
     .family_label(family)
   } else {

@@ -1155,7 +1155,7 @@ mlumr <- function(data,
 .resolve_likelihoods <- function(data, link = NULL, agd_likelihood = NULL,
                                  verbose = TRUE) {
   ipd <- data$family %||% "binomial"
-  agd <- data$agd$family %||% ipd
+  agd <- .agd_row_likelihood(data)
   if (!is.null(agd_likelihood)) {
     if (!identical(agd_likelihood, "binomial2")) {
       stop("`agd_likelihood` must be NULL (the binomial at the averaged ",
