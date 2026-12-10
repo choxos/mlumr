@@ -86,7 +86,7 @@ test_that("a binary and count fit reports rates whichever side is binary", {
     expect_identical(nrow(pred), 4L)
     expect_true(all(pred$mean > 0))
     me <- marginal_effects(fit)
-    expect_true(all(me$effect == "rr"))
+    expect_identical(unique(me$effect), "RR")
     expect_true(all(is.finite(suppressMessages(bayes_R2(fit, summary = FALSE)))))
     expect_output(print(fit), "Likelihood: ")
   }
