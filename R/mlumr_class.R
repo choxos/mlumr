@@ -41,9 +41,10 @@ print.mlumr_fit <- function(x, ...) {
   cat("Family:", family_label, "\n")
   cat("Link:", link_label, "\n")
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
+  trt <- .treatment_labels(x$data)
   cat("Treatments:\n")
-  cat("  Index (IPD):", x$data$index_treatment, "\n")
-  cat("  Comparator (AgD):", x$data$comparator_treatment, "\n\n")
+  cat("  Index (IPD):", trt[1], "\n")
+  cat("  Comparator (AgD):", trt[2], "\n\n")
 
   cat("Data:\n")
   cat("  IPD: n =", x$stan_data$n_ipd, "observations\n")
@@ -150,8 +151,8 @@ summary.mlumr_fit <- function(object, ...) {
   cat("Family:", family_label, "\n")
   cat("Link:", link_label, "\n")
   if (!is.null(object$engine)) cat("Engine:", object$engine, "\n")
-  cat("Treatments:", object$data$index_treatment, "(IPD) vs",
-      object$data$comparator_treatment, "(AgD)\n\n")
+  trt <- .treatment_labels(object$data)
+  cat("Treatments:", trt[1], "(IPD) vs", trt[2], "(AgD)\n\n")
 
   # Diagnostics
   cat("MCMC Diagnostics:\n")
@@ -575,7 +576,8 @@ print.mlumr_naive <- function(x, ...) {
   family <- x$family %||% "binomial"
   cat("Naive Unadjusted Indirect Comparison\n")
   cat("=====================================\n\n")
-  cat("Treatments:", x$data$index_treatment, "vs", x$data$comparator_treatment, "\n\n")
+  cat("Treatments:", paste(.treatment_labels(x$data), collapse = " vs "),
+      "\n\n")
   .print_mi_pooled(x)
   cat("Population basis: index-study outcome versus comparator-population outcome; no common standardized target.\n\n")
 
@@ -668,7 +670,8 @@ print.mlumr_stc <- function(x, ...) {
   family <- x$family %||% "binomial"
   cat("Simulated Treatment Comparison (G-computation)\n")
   cat("===============================================\n\n")
-  cat("Treatments:", x$data$index_treatment, "vs", x$data$comparator_treatment, "\n\n")
+  cat("Treatments:", paste(.treatment_labels(x$data), collapse = " vs "),
+      "\n\n")
   .print_mi_pooled(x)
   cat("Estimand population: comparator\n")
   cat("Treating this as the index-population effect requires a separate ",

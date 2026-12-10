@@ -1207,7 +1207,8 @@ print.mlumr_data <- function(x, ...) {
     .print_network_data(x)
     return(invisible(x))
   }
-  cat("Index treatment (IPD):", x$index_treatment, "\n")
+  trt <- .treatment_labels(x)
+  cat("Index treatment (IPD):", trt[1], "\n")
   cat("  N =", x$ipd$n, "\n")
 
   if (family == "binomial") {
@@ -1225,7 +1226,7 @@ print.mlumr_data <- function(x, ...) {
                 x$ipd$total_events, x$ipd$total_exposure))
   }
 
-  cat("Comparator treatment (AgD):", x$comparator_treatment, "\n")
+  cat("Comparator treatment (AgD):", trt[2], "\n")
   if (family == "binomial") {
     cat("  N =", x$agd[["n"]], "\n")
     cat("  Events =", x$agd$n_events,

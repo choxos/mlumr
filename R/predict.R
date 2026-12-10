@@ -170,21 +170,21 @@ predict.mlumr_fit <- function(object,
   if (population == "index") {
     pred_cols <- all_vars[1:2]
     labels <- data.frame(
-      treatment = c(object$data$index_treatment, object$data$comparator_treatment),
+      treatment = .treatment_labels(object$data),
       population = "Index",
       stringsAsFactors = FALSE
     )
   } else if (population == "comparator") {
     pred_cols <- all_vars[3:4]
     labels <- data.frame(
-      treatment = c(object$data$index_treatment, object$data$comparator_treatment),
+      treatment = .treatment_labels(object$data),
       population = "Comparator",
       stringsAsFactors = FALSE
     )
   } else {
     pred_cols <- all_vars
     labels <- data.frame(
-      treatment = rep(c(object$data$index_treatment, object$data$comparator_treatment), 2),
+      treatment = rep(.treatment_labels(object$data), 2),
       population = rep(c("Index", "Comparator"), each = 2),
       stringsAsFactors = FALSE
     )
@@ -408,15 +408,14 @@ predict.mlumr_fit <- function(object,
   if (!is.null(times)) times <- .validate_survival_prediction_times(times)
   draws <- object$draws
   pred_times <- object$pred_times
-  idx_trt <- object$data$index_treatment
-  cmp_trt <- object$data$comparator_treatment
+  idx_trt <- .treatment_labels(object$data)[1]
+  cmp_trt <- .treatment_labels(object$data)[2]
 
   pops <- switch(population, index = "index", comparator = "comparator",
                  both = c("index", "comparator"))
   cells <- expand.grid(trt = c("index", "comparator"), pop = pops,
                        stringsAsFactors = FALSE)
   pop_label <- function(p) if (p == "index") "Index" else "Comparator"
-  # Subsetting keeps numeric and factor treatment labels as they are.
   cell_labels <- data.frame(
     treatment = c(idx_trt, cmp_trt)[match(cells$trt,
                                           c("index", "comparator"))],
@@ -1078,8 +1077,8 @@ marginal_effects <- function(object,
 #' @noRd
 .predict_target <- function(object, newdata, type, summary, probs, times) {
   family <- object$family %||% "binomial"
-  idx_trt <- object$data$index_treatment
-  cmp_trt <- object$data$comparator_treatment
+  idx_trt <- .treatment_labels(object$data)[1]
+  cmp_trt <- .treatment_labels(object$data)[2]
 
   if (family == "survival") {
     return(.predict_target_survival(object, newdata, type %||% "survival",
@@ -1131,8 +1130,8 @@ marginal_effects <- function(object,
                              "median", "loghr"),
                            "type")
   if (!is.null(times)) times <- .validate_survival_prediction_times(times)
-  idx_trt <- object$data$index_treatment
-  cmp_trt <- object$data$comparator_treatment
+  idx_trt <- .treatment_labels(object$data)[1]
+  cmp_trt <- .treatment_labels(object$data)[2]
   pred_times <- object$pred_times
   cell_labels <- data.frame(treatment = c(idx_trt, cmp_trt),
                             population = "Target", stringsAsFactors = FALSE)

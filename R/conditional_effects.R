@@ -510,8 +510,7 @@ conditional_predict <- function(object,
 
       results[[i]] <- data.frame(
         profile = c(i, i),
-        treatment = c(object$data$index_treatment,
-                      object$data$comparator_treatment),
+        treatment = .treatment_labels(object$data),
         mean = c(s_idx["mean"], s_cmp["mean"]),
         sd = c(s_idx["sd"], s_cmp["sd"]),
         stringsAsFactors = FALSE,
@@ -545,8 +544,8 @@ conditional_predict <- function(object,
   n_profiles <- nrow(X)
   params <- .conditional_parameters(object, profiles$covariates)
   pred_times <- object$pred_times
-  idx_trt <- object$data$index_treatment
-  cmp_trt <- object$data$comparator_treatment
+  idx_trt <- .treatment_labels(object$data)[1]
+  cmp_trt <- .treatment_labels(object$data)[2]
   sd <- object$stan_data
   curve <- function(eta, treatment) {
     # Each study has its own basis under `aux_by = ".study"`.

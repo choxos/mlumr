@@ -141,6 +141,20 @@
   paste(as.character(study), as.character(trt), sep = "\r")
 }
 
+#' The index and comparator treatment labels of two-treatment data, as text
+#'
+#' Every reader of the two labels goes through here. Data built by 0.2.2 or
+#' earlier store each label as its column gave it, a factor or a number, and
+#' `c()` of the two gives integer codes (and their `treatments`, stored that
+#' way, holds no label at all), so each is converted on its own.
+#' @param data A two-treatment `mlumr_data`.
+#' @return Character vector: the index label, then the comparator label.
+#' @noRd
+.treatment_labels <- function(data) {
+  c(as.character(data$index_treatment),
+    as.character(data$comparator_treatment))
+}
+
 #' The rows of a source that enter the likelihood
 #' @noRd
 .likelihood_rows <- function(src) {

@@ -199,3 +199,131 @@ test_that("a fit of factor-labeled data prints and predicts the labels", {
   pr <- suppressMessages(predict(fit))
   expect_identical(unique(pr$treatment), c("Active", "2"))
 })
+
+# A two-treatment fit as 0.2.2 stored it. 0.2.2 kept the treatment column as
+# given: `.trt` of each source had the column's class, `treatment` was
+# `unique(.trt)`, and combine_data() stored `index_treatment` and
+# `comparator_treatment` as those values and `treatments` as their `c()`,
+# which for a number and a factor, or two factors' codes, is no label at all.
+# The data had no `integration_specs`, the priors no `beta_order` and the Stan
+# data no layout fields; nothing else differs.
+.saved_by_022 <- function(fit, ipd_trt, agd_trt) {
+  d <- fit$data
+  d$ipd$data$.trt <- rep(ipd_trt, nrow(d$ipd$data))
+  d$agd$data$.trt <- rep(agd_trt, nrow(d$agd$data))
+  d$ipd$treatment <- unique(d$ipd$data$.trt)
+  d$agd$treatment <- unique(d$agd$data$.trt)
+  d$treatments <- c(d$ipd$treatment, d$agd$treatment)
+  d$index_treatment <- d$ipd$treatment
+  d$comparator_treatment <- d$agd$treatment
+  d$integration_specs <- NULL
+  fit$data <- d
+  fit$priors$beta_order <- NULL
+  layout_fields <- c(
+    "n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd", "prior_slope_mean",
+    "prior_slope_sd", "prior_slope_dist", "prior_slope_df", "n_pop",
+    "pop_ipd", "pop_agd", "n_effect", "effect_mu", "effect_ref",
+    "effect_pop", "n_delta", "delta_slope", "delta_ref", "n_slope_par",
+    "slope_map", "hierarchical", "n_trt", "trt_of_mu", "prior_trt_mean",
+    "prior_trt_sd", "prior_trt_dist", "prior_trt_df", "prior_het_location",
+    "prior_het_scale", "prior_het_dist", "prior_het_df"
+  )
+  fit$stan_data[layout_fields] <- NULL
+  path <- withr::local_tempfile(fileext = ".rds", .local_envir = parent.frame())
+  saveRDS(fit, path)
+  readRDS(path)
+}
+
+.label_backend <- function(engine, model_name, stan_data, ...) {
+  result <- .capture_backend_result(
+    .program_variable_names(model_name, stan_data)
+  )
+  result$draws <- result$draws[c(1L, 1L, 1L), , drop = FALSE]
+  result$draws[] <- rep(seq_along(result$draws[1, ]) / 100, each = 3) +
+    c(0, 0.1, 0.3)
+  result$chain_ids <- rep(1L, 3)
+  result$summary_df$sd <- 0.1
+  result$summary_df[["2.5%"]] <- -0.1
+  result$summary_df[["97.5%"]] <- 0.1
+  result
+}
+
+.label_fit <- function(dat) {
+  dat <- add_integration(dat, n_int = 32, verbose = FALSE,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd))
+  suppressWarnings(mlumr(dat, engine = "rstan", chains = 1, iter = 40,
+                         warmup = 20, seed = 2026, refresh = 0,
+                         verbose = FALSE))
+}
+
+test_that("a fit saved by 0.2.2 prints, predicts and plots its labels", {
+  local_mocked_bindings(.mlumr_fit_backend = .label_backend,
+                        .package = "mlumr")
+  cases <- list(
+    list(factor("Drug"), factor("Placebo"), c("Drug", "Placebo")),
+    list(1, factor("Placebo"), c("1", "Placebo")),
+    list(factor("Drug"), "Placebo", c("Drug", "Placebo"))
+  )
+  for (cs in cases) {
+    labels <- cs[[3]]
+    info <- paste(labels, collapse = " vs ")
+    fresh <- .label_fit(combine_data(.label_ipd(labels[[1]]),
+                                     .label_agd(labels[[2]])))
+    old <- .saved_by_022(fresh, cs[[1]], cs[[2]])
+    expect_false(is.character(old$data$index_treatment) &&
+                   is.character(old$data$comparator_treatment), info = info)
+
+    out <- capture.output(print(old))
+    expect_true(any(grepl(paste("Index (IPD):", labels[[1]]), out,
+                          fixed = TRUE)), info = info)
+    expect_true(any(grepl(paste("Comparator (AgD):", labels[[2]]), out,
+                          fixed = TRUE)), info = info)
+    out <- capture.output(summary(old))
+    expect_true(any(grepl(sprintf("Treatments: %s (IPD) vs %s (AgD)",
+                                  labels[[1]], labels[[2]]), out,
+                          fixed = TRUE)), info = info)
+
+    for (population in c("index", "comparator", "both")) {
+      pr_old <- suppressMessages(predict(old, population = population))
+      pr_new <- suppressMessages(predict(fresh, population = population))
+      expect_identical(pr_old$treatment, pr_new$treatment, info = info)
+      expect_identical(unique(pr_old$treatment), labels, info = info)
+      expect_equal(pr_old$mean, pr_new$mean, info = info)
+    }
+    cp <- suppressMessages(conditional_predict(old, newdata = data.frame(x = 0)))
+    expect_identical(cp$treatment, labels, info = info)
+
+    # One row of the plot per arm, each under its label.
+    built <- ggplot2::ggplot_build(plot(suppressMessages(predict(old))))
+    expect_setequal(built$layout$panel_params[[1]]$y$get_labels(), labels)
+
+    # A refit replays the stored data and keeps reading its labels.
+    refit <- suppressWarnings(mlumr:::.refit(
+      mlumr:::.refit_args(old, verbose = FALSE), list()
+    ))
+    out <- capture.output(print(refit))
+    expect_true(any(grepl(paste("Comparator (AgD):", labels[[2]]), out,
+                          fixed = TRUE)), info = info)
+  }
+})
+
+test_that("benchmark results and data saved by 0.2.2 print their labels", {
+  dat <- combine_data(.label_ipd("Drug"), .label_agd("Placebo"))
+  old <- .saved_by_022(list(data = dat, priors = list(), stan_data = list()),
+                       factor("Drug"), factor("Placebo"))$data
+  out <- capture.output(print(old))
+  expect_true(any(grepl("Index treatment (IPD): Drug", out, fixed = TRUE)))
+  expect_true(any(grepl("Comparator treatment (AgD): Placebo", out,
+                        fixed = TRUE)))
+  nv <- naive(dat)
+  nv$data <- old
+  expect_true(any(grepl("Treatments: Drug vs Placebo",
+                        capture.output(print(nv)), fixed = TRUE)))
+  st <- suppressWarnings(stc(add_integration(
+    dat, n_int = 32, verbose = FALSE,
+    x = distr(qnorm, mean = x_mean, sd = x_sd)
+  )))
+  st$data <- old
+  expect_true(any(grepl("Treatments: Drug vs Placebo",
+                        capture.output(print(st)), fixed = TRUE)))
+})
