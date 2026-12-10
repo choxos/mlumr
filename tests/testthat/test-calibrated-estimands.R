@@ -565,3 +565,33 @@ test_that("ranks of an imputed fit stack the calibrated joint draws", {
                        baseline_trt = "B")
   expect_true(all(c("between_var", "between_share") %in% names(s)))
 })
+
+test_that("solving in chunks of draws gives the unchunked result", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  u <- withr::with_seed(2026, stats::runif(40))
+  spec <- .calibration_spec(distr(stats::qbeta, shape1 = 30, shape2 = 70),
+                            "B", NULL, NULL, NULL)
+  for (fit in list(.cal_fit(), .cal_fit("normal", "log"),
+                   .cal_fit("normal", "identity", "spfa"))) {
+    whole <- .calibrate_fit(fit, .cal_newdata, spec, u, cells = 1e6)
+    # Four rows a draw: chunks of one, two and three draws, the last short.
+    for (cells in c(4, 9, 12)) {
+      parts <- .calibrate_fit(fit, .cal_newdata, spec, u, cells = cells)
+      expect_identical(parts$draws, whole$draws)
+      expect_identical(parts$fit$draws, whole$fit$draws)
+    }
+  }
+  net <- .estimand_fit("binomial", "study", n_draws = 20L)
+  spec$trt <- "S3 (B)"
+  u <- u[1:20]
+  whole <- .calibrate_fit(net, .cal_net_newdata, spec, u)
+  parts <- .calibrate_fit(net, .cal_net_newdata, spec, u, cells = 7)
+  expect_identical(parts$draws, whole$draws)
+  # A failed draw is counted in its chunk.
+  spec$trt <- "B"
+  fit <- .cal_fit()
+  fit$draws$mu_comparator[39] <- NaN
+  expect_error(.calibrate_fit(fit, .cal_newdata, spec, rep(0.5, 40),
+                              cells = 8),
+               "1 of 40 draws: 1 with fit draws that are not finite")
+})

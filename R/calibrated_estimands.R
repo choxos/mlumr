@@ -5,6 +5,11 @@
 #' @noRd
 .calibration_args <- c("baseline", "baseline_trt", "baseline_type")
 
+#' The most cells of each draws by rows matrix the root of a calibration
+#' forms at once (8 MB of doubles; the binary root holds about eight)
+#' @noRd
+.calibration_chunk_cells <- 2^20
+
 
 #' predict() or marginal_effects() calibrated to a baseline
 #'
@@ -162,11 +167,14 @@
 #' The calibrated copy of one fit
 #'
 #' @param u Uniforms, one per draw of the fit.
+#' @param cells The most cells of a draws by rows matrix the root forms at
+#'   once; the draws are solved in chunks of that size.
 #' @return A list: `fit` (the copy), `draws` (per draw: `shift`, `baseline`
 #'   and `uncalibrated`, the anchor's mean before calibration), `label`
 #'   (the anchor) and `unit` (`"treatment"` or `"arm"`).
 #' @noRd
-.calibrate_fit <- function(object, newdata, spec, u) {
+.calibrate_fit <- function(object, newdata, spec, u,
+                           cells = .calibration_chunk_cells) {
   family <- object$family %||% "binomial"
   link <- object$link %||% get_family_config(family)$link_default
   anchor <- .calibration_anchor(object, newdata, spec)
@@ -177,15 +185,21 @@
   }
   target <- .baseline_target(b, spec$type, family, link)
   reason <- target$reason
-  bad_fit <- !is.finite(anchor$a) | rowSums(!is.finite(anchor$z)) > 0
-  reason[is.na(reason) & bad_fit] <- "fit"
-  L <- rep(NA_real_, length(b))
-  ok <- which(is.na(reason))
-  if (length(ok)) {
-    root <- .calibration_root(anchor$z[ok, , drop = FALSE],
-                              lapply(target[-1L], `[`, ok), link)
-    L[ok] <- root$L
-    reason[ok] <- root$reason
+  L <- z_max <- rep(NA_real_, length(b))
+  # The anchor's covariate part, draws by rows, a chunk of draws at a time.
+  size <- max(1L, floor(cells / nrow(anchor$x)))
+  for (idx in split(seq_along(b), (seq_along(b) - 1L) %/% size)) {
+    z <- anchor$beta[idx, , drop = FALSE] %*% t(anchor$x)
+    z_max[idx] <- apply(abs(z), 1L, max)
+    bad_fit <- !is.finite(anchor$a[idx]) | rowSums(!is.finite(z)) > 0
+    reason[idx][is.na(reason[idx]) & bad_fit] <- "fit"
+    ok <- which(is.na(reason[idx]))
+    if (length(ok)) {
+      root <- .calibration_root(z[ok, , drop = FALSE],
+                                lapply(target[-1L], `[`, idx[ok]), link)
+      L[idx[ok]] <- root$L
+      reason[idx[ok]] <- root$reason
+    }
   }
   fit <- anchor$shift(L)
   # The anchor's mean is read back on the path that reports it.
@@ -194,8 +208,7 @@
   if (length(ok)) {
     off <- if (identical(link, "identity")) {
       abs(after$mean[ok] - target$value[ok]) >
-        1e-9 * (abs(target$value[ok]) + abs(L[ok]) +
-                  apply(abs(anchor$z[ok, , drop = FALSE]), 1L, max) + 1)
+        1e-9 * (abs(target$value[ok]) + abs(L[ok]) + z_max[ok] + 1)
     } else if (identical(link, "log")) {
       abs(after$log[ok] - target$log[ok]) > 1e-6
     } else {
@@ -241,8 +254,9 @@
 
 #' The anchor of a calibration: its intercept, covariate part and copies
 #'
-#' @return A list: `a` (the anchor's intercept draws), `z` (its covariate
-#'   part, draws by target rows), `shift(L)` (the fit with the anchor's
+#' @return A list: `a` (the anchor's intercept draws), `x` (the centered
+#'   target rows) and `beta` (the anchor's slope draws), whose product
+#'   `beta x'` is its covariate part, draws by rows; `shift(L)` (the fit with the anchor's
 #'   intercept at `L` and every other intercept at `L` plus its difference
 #'   from the anchor's), `mean(fit)` (the anchor's standardized mean in the
 #'   target on the route that reports it: `mean`, `log`, `log_q`), `label`
@@ -277,7 +291,7 @@
     list(mean = std[[side]], log = std[[paste0("log_", side)]],
          log_q = std[[paste0("log_nonevent_", side)]])
   }
-  list(a = a, z = beta %*% t(profiles$X), shift = shift, mean = mean_of,
+  list(a = a, x = profiles$X, beta = beta, shift = shift, mean = mean_of,
        label = spec$trt, unit = "treatment")
 }
 
@@ -349,10 +363,13 @@
     }
     out
   }
+  # Ceiling: .standardize_rows() forms one draws by rows matrix, as every
+  # `newdata` estimand of this shape does; chunk it there if targets of
+  # many rows need it.
   mean_of <- function(fit) {
     .standardize_rows(fit, .unit_intercept(fit, unit), beta, rows)
   }
-  list(a = a, z = beta %*% t(rows$x), shift = shift, mean = mean_of,
+  list(a = a, x = rows$x, beta = beta, shift = shift, mean = mean_of,
        label = unit$label,
        unit = if (is.na(unit$study)) "treatment" else "arm")
 }
