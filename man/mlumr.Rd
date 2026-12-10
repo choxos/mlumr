@@ -384,16 +384,30 @@ the row's covariate distribution. \code{"binomial2"} is the two-parameter
 binomial of \code{multinma} (Phillippo et al., 2020): the binomial whose mean
 and variance are those of the row's events when the patients' event
 probabilities \code{p} differ with their covariates, of real size
-\code{n * mean(p)^2 / mean(p^2)} and probability \code{mean(p^2) / mean(p)}, the
-averages taken over the row's integration points. With no spread in \code{p}
-it is the plain binomial. Its size can fall below the number of events,
-where no binomial has that mean and variance; such a draw has log
-density minus infinity and the sampler rejects it. A row whose every
-patient had the event is refused, since its size is below \code{n} whenever
-the probabilities differ; fit those data with the plain binomial. Only
-for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
-\code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used, and the pointwise
-log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} use it.}
+\verb{n* = n * mean(p)^2 / mean(p^2)} and probability
+\code{q = mean(p^2) / mean(p)}, the averages taken over the row's integration
+points. With no spread in \code{p} it is the plain binomial.
+
+It reproduces the published approximation and is not a normalized
+distribution. Its count probabilities can sum to less than one, by an
+amount that moves with the fitted risks and is negligible when the row
+has more than a handful of expected non-events; a count above \verb{n*} gets
+zero weight. The missing probability is at most \code{q^(k + 1)}, where \code{k}
+is the whole part of \verb{n*}, and so at most \verb{exp(-n* * (1 - q))}: below
+1\% once the expected non-events \verb{n* * (1 - q)} reach 4.61. \code{mlumr()}
+warns before sampling for each row with fewer than 5 observed
+non-events. The size can also fall below the number of events, where
+no binomial has that mean and variance; such a draw has log density
+minus infinity and the sampler rejects it. A row whose every patient
+had the event is refused when its integration points differ, since its
+size is then below \code{n}; fit those data with the plain binomial.
+
+Only for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
+\code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used. The pointwise log
+likelihoods of \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
+\code{\link[=calculate_dic]{calculate_dic()}} score the approximation for such rows, so do not
+compare them with those of a fit whose rows are \code{binomial};
+\code{\link[=compare_models]{compare_models()}} refuses that comparison.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,

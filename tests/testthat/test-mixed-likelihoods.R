@@ -790,6 +790,45 @@ test_that("the fixture's aggregate row agrees with its covariate summary", {
        binomial2 = fit(agd_likelihood = "binomial2"))
 }
 
+test_that("binomial2 rows with few non-events warn before sampling", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 40L)
+  for (r in c(36L, 35L)) {
+    f$agd$r <- r
+    src <- .mixed_sources(f, "binomial", "binomial")
+    dat <- add_integration(combine_data(src$ipd, src$agd), n_int = 32L,
+                           x1 = distr(stats::qnorm, mean = x1_mean,
+                                      sd = x1_sd),
+                           verbose = FALSE)
+    seen <- character()
+    withCallingHandlers(
+      .mixed_capture(dat, agd_likelihood = "binomial2"),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    hit <- grepl("fewer than 5 patients without the event in row 1",
+                 seen, fixed = TRUE)
+    if (r == 36L) {
+      expect_true(any(hit))
+      expect_match(seen[hit], "the plain binomial (agd_likelihood = NULL)",
+                   fixed = TRUE)
+    } else {
+      expect_false(any(hit))
+    }
+    # The plain binomial has no such gap and gives no such warning.
+    plain <- character()
+    withCallingHandlers(
+      .mixed_capture(dat),
+      warning = function(w) {
+        plain <<- c(plain, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_false(any(grepl("fewer than 5 patients", plain, fixed = TRUE)))
+  }
+})
+
 test_that("binomial2 scores are noted once and not ranked against binomial", {
   fits <- .binomial2_pair_fits(.sim_exponential(n_ipd = 40L, n_agd = 40L))
   expect_error(compare_models(fits$binomial, fits$binomial2),

@@ -371,16 +371,30 @@
 #'   binomial of `multinma` (Phillippo et al., 2020): the binomial whose mean
 #'   and variance are those of the row's events when the patients' event
 #'   probabilities `p` differ with their covariates, of real size
-#'   `n * mean(p)^2 / mean(p^2)` and probability `mean(p^2) / mean(p)`, the
-#'   averages taken over the row's integration points. With no spread in `p`
-#'   it is the plain binomial. Its size can fall below the number of events,
-#'   where no binomial has that mean and variance; such a draw has log
-#'   density minus infinity and the sampler rejects it. A row whose every
-#'   patient had the event is refused, since its size is below `n` whenever
-#'   the probabilities differ; fit those data with the plain binomial. Only
-#'   for aggregate data of `family = "binomial"`. [print()] and
-#'   [prior_summary()] say which likelihood the fit used, and the pointwise
-#'   log likelihoods of [calculate_loo()] use it.
+#'   `n* = n * mean(p)^2 / mean(p^2)` and probability
+#'   `q = mean(p^2) / mean(p)`, the averages taken over the row's integration
+#'   points. With no spread in `p` it is the plain binomial.
+#'
+#'   It reproduces the published approximation and is not a normalized
+#'   distribution. Its count probabilities can sum to less than one, by an
+#'   amount that moves with the fitted risks and is negligible when the row
+#'   has more than a handful of expected non-events; a count above `n*` gets
+#'   zero weight. The missing probability is at most `q^(k + 1)`, where `k`
+#'   is the whole part of `n*`, and so at most `exp(-n* * (1 - q))`: below
+#'   1% once the expected non-events `n* * (1 - q)` reach 4.61. `mlumr()`
+#'   warns before sampling for each row with fewer than 5 observed
+#'   non-events. The size can also fall below the number of events, where
+#'   no binomial has that mean and variance; such a draw has log density
+#'   minus infinity and the sampler rejects it. A row whose every patient
+#'   had the event is refused when its integration points differ, since its
+#'   size is then below `n`; fit those data with the plain binomial.
+#'
+#'   Only for aggregate data of `family = "binomial"`. [print()] and
+#'   [prior_summary()] say which likelihood the fit used. The pointwise log
+#'   likelihoods of [calculate_loo()], [calculate_waic()] and
+#'   [calculate_dic()] score the approximation for such rows, so do not
+#'   compare them with those of a fit whose rows are `binomial`;
+#'   [compare_models()] refuses that comparison.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -1174,6 +1188,7 @@ mlumr <- function(data,
            "\".", call. = FALSE)
     }
     .check_binomial2_rows(data$agd$data, data$integration_points)
+    .warn_binomial2_few_nonevents(data$agd$data)
   }
   family <- ipd
   # Only the pairs combine_data() accepts; other differences are left to the
@@ -1235,6 +1250,31 @@ mlumr <- function(data,
        "is below n whenever the event probabilities differ, which leaves no ",
        "density for r = n. Fit these data with the plain binomial ",
        "(agd_likelihood = NULL).", call. = FALSE)
+}
+
+#' Warn about two-parameter binomial rows with few non-events
+#'
+#' The approximation's count probabilities sum to `1 - M`, with
+#' `M <= q^(k + 1) <= exp(-n* * (1 - q))` (`n*` its size, `k` the whole part
+#' of `n*`, `q` its probability), so `M` is below 1% once the expected
+#' non-events `n* * (1 - q)` reach 4.61; hence the threshold of 5. Those
+#' expected non-events are unknown before the fit, so the observed
+#' non-events `n - r` stand in for them.
+#' @noRd
+.warn_binomial2_few_nonevents <- function(agd_data) {
+  few <- which(agd_data[[".n"]] - agd_data[[".r"]] < 5)
+  if (!length(few)) return(invisible(TRUE))
+  where <- paste0("row ", few, " (treatment ", agd_data[[".trt"]][few],
+                  if (!is.null(agd_data[[".study"]])) {
+                    paste0(", study ", agd_data[[".study"]][few])
+                  }, ")")
+  warning("`agd_likelihood = \"binomial2\"`: fewer than 5 patients without ",
+          "the event in ", paste(where, collapse = ", "), ". With so few ",
+          "non-events the two-parameter binomial's count probabilities can ",
+          "sum to well under one, so the row's likelihood is a poor ",
+          "approximation; the plain binomial (agd_likelihood = NULL) has no ",
+          "such gap.", call. = FALSE)
+  invisible(FALSE)
 }
 
 #' Build the Stan data list for mlumr()
