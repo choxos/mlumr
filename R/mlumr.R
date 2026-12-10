@@ -1202,6 +1202,9 @@ mlumr <- function(data,
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
     stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
   }
+  if (family == "survival" && isTRUE(getOption("mlumr.survival_layout_data"))) {
+    stan_data <- .mlumr_survival_layout(stan_data, layout)
+  }
 
   list(stan_data = stan_data,
        beta_fields = beta_fields,
@@ -1625,6 +1628,31 @@ mlumr <- function(data,
   .check_shared_slope_priors(layout, priors)
   c(stan_data, fields[rows], priors, fields[setdiff(names(fields), rows)],
     .hierarchical_prior_fields(layout, prior_trt, prior_het))
+}
+
+#' Stan data fields of the survival layout program
+#'
+#' Adds what `mlumr_survival.stan` reads besides the two-treatment survival
+#' fields: the layout, as [.mlumr_general_layout()] sends it to the other
+#' families, the shape groups, and the weight of each AgD arm within its
+#' population. Shape group 1 is the index study's and group `n_strata` the
+#' comparator's, so intercept 2 has its own shapes exactly when the
+#' two-treatment programs give the comparator its own; the comparator arms are
+#' weighted equally, as the two-treatment programs average them. Nothing
+#' already in `stan_data` changes.
+#'
+#' Until the survival fits move to the layout program, the fields are built
+#' only under the internal option `mlumr.survival_layout_data`, which the
+#' parity gate and the tests set.
+#' @param stan_data The two-treatment survival Stan data.
+#' @param layout The `mlumr_layout` of the same data.
+#' @noRd
+.mlumr_survival_layout <- function(stan_data, layout) {
+  out <- .mlumr_general_layout(stan_data, layout)
+  out$n_aux_group <- stan_data$n_strata
+  out$aux_group_of_mu <- as.array(c(1L, stan_data$n_strata))
+  out$agd_row_weight <- as.array(rep(1, stan_data$n_agd_rows))
+  out
 }
 
 #' Index/comparator names for the output of a general-layout program

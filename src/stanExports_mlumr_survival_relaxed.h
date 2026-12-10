@@ -13,260 +13,260 @@ namespace model_mlumr_survival_relaxed_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 863> locations_array__ =
+static constexpr std::array<const char*, 986> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_survival_relaxed', line 1221, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 1222, column 2 to column 44)",
-  " (in 'mlumr_survival_relaxed', line 1223, column 2 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1227, column 2 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 1228, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1229, column 2 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1230, column 2 to column 56)",
-  " (in 'mlumr_survival_relaxed', line 1231, column 2 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 1232, column 2 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 1236, column 2 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 1237, column 2 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 1238, column 2 to column 57)",
-  " (in 'mlumr_survival_relaxed', line 1239, column 2 to column 64)",
-  " (in 'mlumr_survival_relaxed', line 1293, column 2 to column 52)",
-  " (in 'mlumr_survival_relaxed', line 1294, column 2 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 1295, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 1297, column 2 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 1298, column 2 to column 44)",
-  " (in 'mlumr_survival_relaxed', line 1299, column 2 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 1300, column 2 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 1301, column 2 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 1302, column 2 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 1303, column 2 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1304, column 2 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1305, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 1306, column 2 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 1307, column 2 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 1308, column 2 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 1309, column 2 to column 56)",
-  " (in 'mlumr_survival_relaxed', line 1313, column 2 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 1314, column 2 to column 44)",
-  " (in 'mlumr_survival_relaxed', line 1315, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 1316, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1317, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1318, column 2 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1319, column 2 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1320, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1321, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1322, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1324, column 11 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 1324, column 4 to column 61)",
-  " (in 'mlumr_survival_relaxed', line 1325, column 11 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 1325, column 4 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 1326, column 11 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1326, column 4 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 1327, column 11 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1327, column 4 to column 79)",
-  " (in 'mlumr_survival_relaxed', line 1335, column 6 to column 56)",
-  " (in 'mlumr_survival_relaxed', line 1336, column 6 to column 61)",
-  " (in 'mlumr_survival_relaxed', line 1331, column 11 to line 1337, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1329, column 6 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 1330, column 6 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 1328, column 19 to line 1331, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1328, column 4 to line 1337, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1339, column 6 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1340, column 6 to column 88)",
-  " (in 'mlumr_survival_relaxed', line 1341, column 6 to column 96)",
-  " (in 'mlumr_survival_relaxed', line 1342, column 6 to column 88)",
-  " (in 'mlumr_survival_relaxed', line 1343, column 6 to column 96)",
-  " (in 'mlumr_survival_relaxed', line 1344, column 6 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 1345, column 6 to column 81)",
-  " (in 'mlumr_survival_relaxed', line 1346, column 6 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 1347, column 6 to column 81)",
-  " (in 'mlumr_survival_relaxed', line 1348, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1349, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1350, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1351, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1352, column 6 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 1353, column 6 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 1354, column 6 to column 96)",
-  " (in 'mlumr_survival_relaxed', line 1355, column 6 to column 104)",
-  " (in 'mlumr_survival_relaxed', line 1356, column 6 to column 96)",
-  " (in 'mlumr_survival_relaxed', line 1357, column 6 to column 104)",
-  " (in 'mlumr_survival_relaxed', line 1338, column 30 to line 1358, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1338, column 4 to line 1358, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1379, column 6 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1380, column 6 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 1378, column 45 to line 1381, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1378, column 4 to line 1381, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1382, column 4 to column 98)",
-  " (in 'mlumr_survival_relaxed', line 1383, column 4 to column 106)",
-  " (in 'mlumr_survival_relaxed', line 1384, column 4 to column 98)",
-  " (in 'mlumr_survival_relaxed', line 1385, column 4 to column 106)",
-  " (in 'mlumr_survival_relaxed', line 1386, column 4 to column 68)",
-  " (in 'mlumr_survival_relaxed', line 1387, column 4 to column 78)",
-  " (in 'mlumr_survival_relaxed', line 1389, column 6 to line 1391, column 69)",
-  " (in 'mlumr_survival_relaxed', line 1388, column 4 to line 1391, column 69)",
-  " (in 'mlumr_survival_relaxed', line 1393, column 12 to column 22)",
-  " (in 'mlumr_survival_relaxed', line 1393, column 31 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 1393, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1396, column 10 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1395, column 8 to line 1396, column 50)",
-  " (in 'mlumr_survival_relaxed', line 1394, column 6 to line 1396, column 50)",
-  " (in 'mlumr_survival_relaxed', line 1398, column 8 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 1400, column 10 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1399, column 8 to line 1400, column 50)",
-  " (in 'mlumr_survival_relaxed', line 1401, column 15 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1401, column 8 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1403, column 10 to line 1405, column 79)",
-  " (in 'mlumr_survival_relaxed', line 1402, column 8 to line 1405, column 79)",
-  " (in 'mlumr_survival_relaxed', line 1406, column 8 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 1397, column 25 to line 1407, column 7)",
-  " (in 'mlumr_survival_relaxed', line 1397, column 6 to line 1407, column 7)",
-  " (in 'mlumr_survival_relaxed', line 1392, column 4 to line 1408, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1323, column 2 to line 1409, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1243, column 2 to line 1244, column 71)",
-  " (in 'mlumr_survival_relaxed', line 1245, column 2 to line 1246, column 71)",
-  " (in 'mlumr_survival_relaxed', line 1247, column 2 to line 1248, column 61)",
-  " (in 'mlumr_survival_relaxed', line 1249, column 2 to line 1251, column 55)",
-  " (in 'mlumr_survival_relaxed', line 1254, column 6 to line 1255, column 62)",
-  " (in 'mlumr_survival_relaxed', line 1253, column 4 to line 1255, column 62)",
-  " (in 'mlumr_survival_relaxed', line 1257, column 6 to line 1258, column 64)",
-  " (in 'mlumr_survival_relaxed', line 1256, column 4 to line 1258, column 64)",
-  " (in 'mlumr_survival_relaxed', line 1252, column 24 to line 1259, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1252, column 2 to line 1259, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1262, column 4 to line 1264, column 60)",
-  " (in 'mlumr_survival_relaxed', line 1261, column 2 to line 1264, column 60)",
-  " (in 'mlumr_survival_relaxed', line 1270, column 10 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1270, column 29 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1270, column 4 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1271, column 11 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 1271, column 4 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1274, column 8 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1273, column 6 to line 1274, column 48)",
-  " (in 'mlumr_survival_relaxed', line 1272, column 4 to line 1274, column 48)",
-  " (in 'mlumr_survival_relaxed', line 1276, column 6 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1278, column 8 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1277, column 6 to line 1278, column 48)",
-  " (in 'mlumr_survival_relaxed', line 1279, column 13 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1279, column 6 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1281, column 8 to line 1283, column 77)",
-  " (in 'mlumr_survival_relaxed', line 1280, column 6 to line 1283, column 77)",
-  " (in 'mlumr_survival_relaxed', line 1284, column 6 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 1275, column 23 to line 1285, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1275, column 4 to line 1285, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1289, column 6 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1287, column 6 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 1286, column 4 to line 1289, column 28)",
-  " (in 'mlumr_survival_relaxed', line 1266, column 2 to line 1290, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1102, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1103, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1104, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1104, column 16 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1104, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1105, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1105, column 2 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1106, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1106, column 2 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1107, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1107, column 2 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1108, column 8 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 1108, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 1110, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1111, column 2 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 1112, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1112, column 2 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1113, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1113, column 2 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1114, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1114, column 2 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1115, column 8 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 1115, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 1116, column 8 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 1116, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 1120, column 8 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 1120, column 2 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 1125, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1127, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1128, column 8 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1128, column 27 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 1128, column 34 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 1128, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 1130, column 2 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 1131, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1132, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1132, column 16 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1132, column 2 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 1133, column 8 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1133, column 27 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 1133, column 34 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 1133, column 2 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 1134, column 9 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 1134, column 13 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 1134, column 2 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1136, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1137, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1144, column 2 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 1146, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1147, column 18 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 1147, column 2 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 1148, column 2 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 1149, column 18 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1149, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 1166, column 0 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 1167, column 0 to column 33)",
-  " (in 'mlumr_survival_relaxed', line 1168, column 0 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 1169, column 0 to column 33)",
-  " (in 'mlumr_survival_relaxed', line 1171, column 7 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 1171, column 0 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 1172, column 16 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 1172, column 0 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1173, column 0 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1174, column 0 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1179, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1179, column 2 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 1180, column 18 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 1180, column 2 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1181, column 2 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 1182, column 2 to column 41)",
-  " (in 'mlumr_survival_relaxed', line 1197, column 0 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 1198, column 0 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 1199, column 0 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 1200, column 0 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 1202, column 0 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1203, column 0 to column 31)",
-  " (in 'mlumr_survival_relaxed', line 1204, column 0 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1205, column 0 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1210, column 2 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 1211, column 2 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 1212, column 2 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 1213, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1214, column 9 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1214, column 20 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1214, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1216, column 4 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 1215, column 2 to line 1216, column 60)",
-  " (in 'mlumr_survival_relaxed', line 1221, column 9 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 1222, column 18 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 1222, column 26 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 1223, column 18 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1223, column 31 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 1227, column 9 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 1230, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1231, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1232, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1297, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1298, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1299, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1300, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1301, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1302, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1303, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1304, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1305, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1306, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1307, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1308, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1309, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1313, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1314, column 8 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1321, column 9 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1322, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1465, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 1466, column 2 to column 44)",
+  " (in 'mlumr_survival_relaxed', line 1467, column 2 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1471, column 2 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 1472, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1473, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1474, column 2 to column 56)",
+  " (in 'mlumr_survival_relaxed', line 1475, column 2 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 1476, column 2 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 1480, column 2 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 1481, column 2 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 1482, column 2 to column 57)",
+  " (in 'mlumr_survival_relaxed', line 1483, column 2 to column 64)",
+  " (in 'mlumr_survival_relaxed', line 1537, column 2 to column 52)",
+  " (in 'mlumr_survival_relaxed', line 1538, column 2 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 1539, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 1541, column 2 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 1542, column 2 to column 44)",
+  " (in 'mlumr_survival_relaxed', line 1543, column 2 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 1544, column 2 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 1545, column 2 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 1546, column 2 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 1547, column 2 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1548, column 2 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1549, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1550, column 2 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 1551, column 2 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 1552, column 2 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 1553, column 2 to column 56)",
+  " (in 'mlumr_survival_relaxed', line 1557, column 2 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1558, column 2 to column 44)",
+  " (in 'mlumr_survival_relaxed', line 1559, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 1560, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1561, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1562, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1563, column 2 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1564, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1565, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1566, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1568, column 11 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 1568, column 4 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 1569, column 11 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 1569, column 4 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 1570, column 11 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1570, column 4 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 1571, column 11 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1571, column 4 to column 79)",
+  " (in 'mlumr_survival_relaxed', line 1579, column 6 to column 56)",
+  " (in 'mlumr_survival_relaxed', line 1580, column 6 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 1575, column 11 to line 1581, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1573, column 6 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 1574, column 6 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 1572, column 19 to line 1575, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1572, column 4 to line 1581, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1583, column 6 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1584, column 6 to column 88)",
+  " (in 'mlumr_survival_relaxed', line 1585, column 6 to column 96)",
+  " (in 'mlumr_survival_relaxed', line 1586, column 6 to column 88)",
+  " (in 'mlumr_survival_relaxed', line 1587, column 6 to column 96)",
+  " (in 'mlumr_survival_relaxed', line 1588, column 6 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1589, column 6 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 1590, column 6 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1591, column 6 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 1592, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1593, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1594, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1595, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1596, column 6 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 1597, column 6 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 1598, column 6 to column 96)",
+  " (in 'mlumr_survival_relaxed', line 1599, column 6 to column 104)",
+  " (in 'mlumr_survival_relaxed', line 1600, column 6 to column 96)",
+  " (in 'mlumr_survival_relaxed', line 1601, column 6 to column 104)",
+  " (in 'mlumr_survival_relaxed', line 1582, column 30 to line 1602, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1582, column 4 to line 1602, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1623, column 6 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1624, column 6 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 1622, column 45 to line 1625, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1622, column 4 to line 1625, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1626, column 4 to column 98)",
+  " (in 'mlumr_survival_relaxed', line 1627, column 4 to column 106)",
+  " (in 'mlumr_survival_relaxed', line 1628, column 4 to column 98)",
+  " (in 'mlumr_survival_relaxed', line 1629, column 4 to column 106)",
+  " (in 'mlumr_survival_relaxed', line 1630, column 4 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 1631, column 4 to column 78)",
+  " (in 'mlumr_survival_relaxed', line 1633, column 6 to line 1635, column 69)",
+  " (in 'mlumr_survival_relaxed', line 1632, column 4 to line 1635, column 69)",
+  " (in 'mlumr_survival_relaxed', line 1637, column 12 to column 22)",
+  " (in 'mlumr_survival_relaxed', line 1637, column 31 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 1637, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1640, column 10 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1639, column 8 to line 1640, column 50)",
+  " (in 'mlumr_survival_relaxed', line 1638, column 6 to line 1640, column 50)",
+  " (in 'mlumr_survival_relaxed', line 1642, column 8 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1644, column 10 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1643, column 8 to line 1644, column 50)",
+  " (in 'mlumr_survival_relaxed', line 1645, column 15 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1645, column 8 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1647, column 10 to line 1649, column 79)",
+  " (in 'mlumr_survival_relaxed', line 1646, column 8 to line 1649, column 79)",
+  " (in 'mlumr_survival_relaxed', line 1650, column 8 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 1641, column 25 to line 1651, column 7)",
+  " (in 'mlumr_survival_relaxed', line 1641, column 6 to line 1651, column 7)",
+  " (in 'mlumr_survival_relaxed', line 1636, column 4 to line 1652, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1567, column 2 to line 1653, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1487, column 2 to line 1488, column 71)",
+  " (in 'mlumr_survival_relaxed', line 1489, column 2 to line 1490, column 71)",
+  " (in 'mlumr_survival_relaxed', line 1491, column 2 to line 1492, column 61)",
+  " (in 'mlumr_survival_relaxed', line 1493, column 2 to line 1495, column 55)",
+  " (in 'mlumr_survival_relaxed', line 1498, column 6 to line 1499, column 62)",
+  " (in 'mlumr_survival_relaxed', line 1497, column 4 to line 1499, column 62)",
+  " (in 'mlumr_survival_relaxed', line 1501, column 6 to line 1502, column 64)",
+  " (in 'mlumr_survival_relaxed', line 1500, column 4 to line 1502, column 64)",
+  " (in 'mlumr_survival_relaxed', line 1496, column 24 to line 1503, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1496, column 2 to line 1503, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1506, column 4 to line 1508, column 60)",
+  " (in 'mlumr_survival_relaxed', line 1505, column 2 to line 1508, column 60)",
+  " (in 'mlumr_survival_relaxed', line 1514, column 10 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1514, column 29 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1514, column 4 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1515, column 11 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 1515, column 4 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1518, column 8 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1517, column 6 to line 1518, column 48)",
+  " (in 'mlumr_survival_relaxed', line 1516, column 4 to line 1518, column 48)",
+  " (in 'mlumr_survival_relaxed', line 1520, column 6 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1522, column 8 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1521, column 6 to line 1522, column 48)",
+  " (in 'mlumr_survival_relaxed', line 1523, column 13 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1523, column 6 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1525, column 8 to line 1527, column 77)",
+  " (in 'mlumr_survival_relaxed', line 1524, column 6 to line 1527, column 77)",
+  " (in 'mlumr_survival_relaxed', line 1528, column 6 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1519, column 23 to line 1529, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1519, column 4 to line 1529, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1533, column 6 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1531, column 6 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 1530, column 4 to line 1533, column 28)",
+  " (in 'mlumr_survival_relaxed', line 1510, column 2 to line 1534, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1346, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1347, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1348, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1348, column 16 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1348, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1349, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1349, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1350, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1350, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1351, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1351, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1352, column 8 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 1352, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1354, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1355, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 1356, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1356, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1357, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1357, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1358, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1358, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1359, column 8 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 1359, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1360, column 8 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 1360, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1364, column 8 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 1364, column 2 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 1369, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1371, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1372, column 8 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1372, column 27 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 1372, column 34 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1372, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1374, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 1375, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1376, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1376, column 16 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1376, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1377, column 8 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1377, column 27 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 1377, column 34 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 1377, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 1378, column 9 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1378, column 13 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 1378, column 2 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1380, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1381, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1388, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 1390, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1391, column 18 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 1391, column 2 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 1392, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1393, column 18 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1393, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1410, column 0 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 1411, column 0 to column 33)",
+  " (in 'mlumr_survival_relaxed', line 1412, column 0 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 1413, column 0 to column 33)",
+  " (in 'mlumr_survival_relaxed', line 1415, column 7 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 1415, column 0 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 1416, column 16 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 1416, column 0 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1417, column 0 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1418, column 0 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1423, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1423, column 2 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 1424, column 18 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1424, column 2 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1425, column 2 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1426, column 2 to column 41)",
+  " (in 'mlumr_survival_relaxed', line 1441, column 0 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 1442, column 0 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 1443, column 0 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 1444, column 0 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1446, column 0 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1447, column 0 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 1448, column 0 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1449, column 0 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1454, column 2 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 1455, column 2 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 1456, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 1457, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1458, column 9 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1458, column 20 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1458, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1460, column 4 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 1459, column 2 to line 1460, column 60)",
+  " (in 'mlumr_survival_relaxed', line 1465, column 9 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1466, column 18 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 1466, column 26 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 1467, column 18 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1467, column 31 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1471, column 9 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1474, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1475, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1476, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1541, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1542, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1543, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1544, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1545, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1546, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1547, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1548, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1549, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1550, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1551, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1552, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1553, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1557, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1558, column 8 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1565, column 9 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1566, column 9 to column 14)",
   " (in 'mlumr_survival_relaxed', line 34, column 7 to column 54)",
   " (in 'mlumr_survival_relaxed', line 33, column 17 to column 57)",
   " (in 'mlumr_survival_relaxed', line 33, column 2 to line 34, column 54)",
@@ -291,592 +291,715 @@ static constexpr std::array<const char*, 863> locations_array__ =
   " (in 'mlumr_survival_relaxed', line 106, column 2 to column 60)",
   " (in 'mlumr_survival_relaxed', line 107, column 2 to column 22)",
   " (in 'mlumr_survival_relaxed', line 105, column 33 to line 108, column 1)",
+  " (in 'mlumr_survival_relaxed', line 134, column 2 to column 21)",
   " (in 'mlumr_survival_relaxed', line 135, column 2 to column 21)",
   " (in 'mlumr_survival_relaxed', line 136, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 137, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 138, column 2 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 139, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 140, column 2 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 141, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 142, column 2 to column 22)",
-  " (in 'mlumr_survival_relaxed', line 143, column 2 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 145, column 4 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 146, column 4 to column 31)",
-  " (in 'mlumr_survival_relaxed', line 147, column 4 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 148, column 4 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 149, column 4 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 150, column 4 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 151, column 4 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 153, column 6 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 152, column 23 to line 154, column 5)",
-  " (in 'mlumr_survival_relaxed', line 152, column 4 to line 154, column 5)",
-  " (in 'mlumr_survival_relaxed', line 155, column 4 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 157, column 6 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 156, column 23 to line 158, column 5)",
-  " (in 'mlumr_survival_relaxed', line 156, column 4 to line 158, column 5)",
-  " (in 'mlumr_survival_relaxed', line 159, column 4 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 160, column 4 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 161, column 4 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 162, column 4 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 164, column 6 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 163, column 25 to line 165, column 5)",
-  " (in 'mlumr_survival_relaxed', line 163, column 4 to line 165, column 5)",
-  " (in 'mlumr_survival_relaxed', line 166, column 4 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 168, column 6 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 167, column 25 to line 169, column 5)",
-  " (in 'mlumr_survival_relaxed', line 167, column 4 to line 169, column 5)",
-  " (in 'mlumr_survival_relaxed', line 170, column 4 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 171, column 4 to column 22)",
-  " (in 'mlumr_survival_relaxed', line 173, column 6 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 172, column 56 to line 174, column 5)",
-  " (in 'mlumr_survival_relaxed', line 172, column 4 to line 174, column 5)",
-  " (in 'mlumr_survival_relaxed', line 144, column 21 to line 175, column 3)",
-  " (in 'mlumr_survival_relaxed', line 144, column 2 to line 175, column 3)",
-  " (in 'mlumr_survival_relaxed', line 176, column 2 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 134, column 43 to line 177, column 1)",
-  " (in 'mlumr_survival_relaxed', line 180, column 2 to column 67)",
-  " (in 'mlumr_survival_relaxed', line 179, column 36 to line 181, column 1)",
-  " (in 'mlumr_survival_relaxed', line 197, column 2 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 198, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 200, column 4 to column 35)",
-  " (in 'mlumr_survival_relaxed', line 201, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 203, column 6 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 202, column 43 to line 204, column 5)",
-  " (in 'mlumr_survival_relaxed', line 202, column 4 to line 204, column 5)",
-  " (in 'mlumr_survival_relaxed', line 199, column 21 to line 205, column 3)",
-  " (in 'mlumr_survival_relaxed', line 199, column 2 to line 205, column 3)",
-  " (in 'mlumr_survival_relaxed', line 206, column 2 to column 61)",
-  " (in 'mlumr_survival_relaxed', line 186, column 44 to line 207, column 1)",
-  " (in 'mlumr_survival_relaxed', line 211, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 212, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 213, column 2 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 214, column 2 to line 215, column 42)",
-  " (in 'mlumr_survival_relaxed', line 210, column 56 to line 216, column 1)",
-  " (in 'mlumr_survival_relaxed', line 232, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 231, column 33 to line 233, column 1)",
-  " (in 'mlumr_survival_relaxed', line 240, column 26 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 240, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 253, column 4 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 254, column 4 to column 74)",
-  " (in 'mlumr_survival_relaxed', line 252, column 14 to line 255, column 3)",
-  " (in 'mlumr_survival_relaxed', line 252, column 2 to line 255, column 3)",
-  " (in 'mlumr_survival_relaxed', line 256, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 239, column 35 to line 257, column 1)",
-  " (in 'mlumr_survival_relaxed', line 269, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 268, column 34 to line 270, column 1)",
-  " (in 'mlumr_survival_relaxed', line 273, column 32 to column 41)",
-  " (in 'mlumr_survival_relaxed', line 273, column 2 to column 41)",
-  " (in 'mlumr_survival_relaxed', line 274, column 2 to column 22)",
-  " (in 'mlumr_survival_relaxed', line 276, column 34 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 276, column 4 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 277, column 4 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 278, column 15 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 278, column 4 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 279, column 4 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 275, column 33 to line 280, column 3)",
-  " (in 'mlumr_survival_relaxed', line 275, column 2 to line 280, column 3)",
-  " (in 'mlumr_survival_relaxed', line 281, column 2 to column 41)",
-  " (in 'mlumr_survival_relaxed', line 272, column 50 to line 282, column 1)",
-  " (in 'mlumr_survival_relaxed', line 285, column 32 to column 59)",
-  " (in 'mlumr_survival_relaxed', line 285, column 2 to column 59)",
-  " (in 'mlumr_survival_relaxed', line 286, column 2 to column 22)",
-  " (in 'mlumr_survival_relaxed', line 296, column 4 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 297, column 20 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 297, column 4 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 298, column 4 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 295, column 32 to line 299, column 3)",
-  " (in 'mlumr_survival_relaxed', line 295, column 2 to line 299, column 3)",
-  " (in 'mlumr_survival_relaxed', line 300, column 32 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 300, column 2 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 307, column 4 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 308, column 23 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 308, column 4 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 306, column 32 to line 309, column 3)",
-  " (in 'mlumr_survival_relaxed', line 306, column 2 to line 309, column 3)",
-  " (in 'mlumr_survival_relaxed', line 310, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 284, column 51 to line 311, column 1)",
-  " (in 'mlumr_survival_relaxed', line 325, column 4 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 331, column 4 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 332, column 4 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 324, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 323, column 22 to column 74)",
-  " (in 'mlumr_survival_relaxed', line 323, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 322, column 22 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 322, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 321, column 22 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 321, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 320, column 22 to column 66)",
-  " (in 'mlumr_survival_relaxed', line 320, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 319, column 22 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 319, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 318, column 4 to column 74)",
-  " (in 'mlumr_survival_relaxed', line 317, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 316, column 22 to column 64)",
-  " (in 'mlumr_survival_relaxed', line 316, column 7 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 315, column 17 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 315, column 2 to line 333, column 3)",
-  " (in 'mlumr_survival_relaxed', line 314, column 70 to line 334, column 1)",
-  " (in 'mlumr_survival_relaxed', line 346, column 7 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 344, column 22 to line 345, column 65)",
-  " (in 'mlumr_survival_relaxed', line 344, column 7 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 343, column 22 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 343, column 7 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 342, column 22 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 342, column 7 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 341, column 22 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 341, column 7 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 340, column 22 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 340, column 7 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 339, column 17 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 339, column 2 to line 346, column 16)",
-  " (in 'mlumr_survival_relaxed', line 338, column 69 to line 347, column 1)",
-  " (in 'mlumr_survival_relaxed', line 379, column 4 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 367, column 4 to column 52)",
-  " (in 'mlumr_survival_relaxed', line 368, column 4 to column 31)",
-  " (in 'mlumr_survival_relaxed', line 370, column 6 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 369, column 4 to line 370, column 54)",
-  " (in 'mlumr_survival_relaxed', line 371, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 373, column 6 to line 374, column 46)",
-  " (in 'mlumr_survival_relaxed', line 372, column 4 to line 374, column 46)",
-  " (in 'mlumr_survival_relaxed', line 375, column 4 to line 376, column 52)",
-  " (in 'mlumr_survival_relaxed', line 366, column 24 to line 377, column 3)",
-  " (in 'mlumr_survival_relaxed', line 366, column 9 to line 379, column 51)",
-  " (in 'mlumr_survival_relaxed', line 359, column 4 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 360, column 34 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 360, column 4 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 361, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 363, column 6 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 362, column 4 to line 363, column 53)",
-  " (in 'mlumr_survival_relaxed', line 364, column 4 to line 365, column 51)",
-  " (in 'mlumr_survival_relaxed', line 358, column 24 to line 366, column 3)",
-  " (in 'mlumr_survival_relaxed', line 358, column 9 to line 379, column 51)",
-  " (in 'mlumr_survival_relaxed', line 356, column 4 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 357, column 4 to column 56)",
-  " (in 'mlumr_survival_relaxed', line 355, column 17 to line 358, column 3)",
-  " (in 'mlumr_survival_relaxed', line 355, column 2 to line 379, column 51)",
-  " (in 'mlumr_survival_relaxed', line 354, column 67 to line 380, column 1)",
-  " (in 'mlumr_survival_relaxed', line 395, column 2 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 396, column 2 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 421, column 4 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 422, column 4 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 423, column 4 to column 31)",
-  " (in 'mlumr_survival_relaxed', line 424, column 21 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 424, column 4 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 425, column 4 to line 426, column 50)",
-  " (in 'mlumr_survival_relaxed', line 420, column 9 to line 427, column 3)",
-  " (in 'mlumr_survival_relaxed', line 417, column 4 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 418, column 21 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 418, column 4 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 419, column 4 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 416, column 24 to line 420, column 3)",
-  " (in 'mlumr_survival_relaxed', line 416, column 9 to line 427, column 3)",
-  " (in 'mlumr_survival_relaxed', line 412, column 4 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 414, column 6 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 413, column 4 to line 414, column 54)",
-  " (in 'mlumr_survival_relaxed', line 415, column 4 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 411, column 24 to line 416, column 3)",
-  " (in 'mlumr_survival_relaxed', line 411, column 9 to line 427, column 3)",
-  " (in 'mlumr_survival_relaxed', line 409, column 4 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 410, column 4 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 408, column 24 to line 411, column 3)",
-  " (in 'mlumr_survival_relaxed', line 408, column 9 to line 427, column 3)",
-  " (in 'mlumr_survival_relaxed', line 398, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 399, column 4 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 405, column 9 to column 33)",
-  " (in 'mlumr_survival_relaxed', line 404, column 24 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 404, column 9 to line 405, column 33)",
-  " (in 'mlumr_survival_relaxed', line 403, column 6 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 402, column 9 to line 405, column 33)",
-  " (in 'mlumr_survival_relaxed', line 401, column 24 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 401, column 9 to line 405, column 33)",
-  " (in 'mlumr_survival_relaxed', line 400, column 19 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 400, column 4 to line 405, column 33)",
-  " (in 'mlumr_survival_relaxed', line 406, column 22 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 406, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 407, column 4 to column 65)",
-  " (in 'mlumr_survival_relaxed', line 397, column 17 to line 408, column 3)",
-  " (in 'mlumr_survival_relaxed', line 397, column 2 to line 427, column 3)",
-  " (in 'mlumr_survival_relaxed', line 394, column 45 to line 428, column 1)",
-  " (in 'mlumr_survival_relaxed', line 431, column 2 to column 61)",
-  " (in 'mlumr_survival_relaxed', line 430, column 73 to line 432, column 1)",
-  " (in 'mlumr_survival_relaxed', line 436, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 437, column 4 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 435, column 19 to line 438, column 3)",
-  " (in 'mlumr_survival_relaxed', line 435, column 2 to line 438, column 3)",
-  " (in 'mlumr_survival_relaxed', line 439, column 19 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 439, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 440, column 2 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 434, column 35 to line 441, column 1)",
-  " (in 'mlumr_survival_relaxed', line 470, column 4 to column 68)",
-  " (in 'mlumr_survival_relaxed', line 471, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 469, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 468, column 4 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 467, column 24 to line 469, column 3)",
-  " (in 'mlumr_survival_relaxed', line 467, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 466, column 4 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 465, column 24 to line 467, column 3)",
-  " (in 'mlumr_survival_relaxed', line 465, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 464, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 460, column 24 to line 465, column 3)",
-  " (in 'mlumr_survival_relaxed', line 460, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 458, column 4 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 459, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 457, column 24 to line 460, column 3)",
-  " (in 'mlumr_survival_relaxed', line 457, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 455, column 4 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 456, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 454, column 24 to line 457, column 3)",
-  " (in 'mlumr_survival_relaxed', line 454, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 452, column 4 to column 64)",
-  " (in 'mlumr_survival_relaxed', line 453, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 451, column 24 to line 454, column 3)",
-  " (in 'mlumr_survival_relaxed', line 451, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 449, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 450, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 448, column 24 to line 451, column 3)",
-  " (in 'mlumr_survival_relaxed', line 448, column 9 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 446, column 4 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 447, column 4 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 445, column 17 to line 448, column 3)",
-  " (in 'mlumr_survival_relaxed', line 445, column 2 to line 472, column 3)",
-  " (in 'mlumr_survival_relaxed', line 444, column 69 to line 473, column 1)",
-  " (in 'mlumr_survival_relaxed', line 482, column 17 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 482, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 483, column 17 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 483, column 2 to column 43)",
-  " (in 'mlumr_survival_relaxed', line 485, column 4 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 484, column 2 to line 485, column 58)",
-  " (in 'mlumr_survival_relaxed', line 486, column 17 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 486, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 487, column 17 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 487, column 2 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 488, column 2 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 492, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 481, column 61 to line 493, column 1)",
-  " (in 'mlumr_survival_relaxed', line 499, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 500, column 4 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 498, column 19 to line 501, column 3)",
-  " (in 'mlumr_survival_relaxed', line 498, column 2 to line 501, column 3)",
-  " (in 'mlumr_survival_relaxed', line 510, column 24 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 510, column 2 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 511, column 2 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 497, column 38 to line 512, column 1)",
-  " (in 'mlumr_survival_relaxed', line 520, column 32 to column 67)",
-  " (in 'mlumr_survival_relaxed', line 520, column 2 to column 67)",
-  " (in 'mlumr_survival_relaxed', line 521, column 2 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 519, column 48 to line 522, column 1)",
-  " (in 'mlumr_survival_relaxed', line 529, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 530, column 15 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 530, column 2 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 531, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 528, column 40 to line 532, column 1)",
-  " (in 'mlumr_survival_relaxed', line 544, column 2 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 545, column 15 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 545, column 2 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 546, column 17 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 546, column 2 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 547, column 17 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 547, column 2 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 549, column 4 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 548, column 2 to line 549, column 72)",
-  " (in 'mlumr_survival_relaxed', line 550, column 20 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 550, column 2 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 552, column 4 to line 553, column 69)",
-  " (in 'mlumr_survival_relaxed', line 554, column 19 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 554, column 4 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 559, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 551, column 2 to line 560, column 3)",
-  " (in 'mlumr_survival_relaxed', line 543, column 31 to line 561, column 1)",
-  " (in 'mlumr_survival_relaxed', line 568, column 4 to column 77)",
-  " (in 'mlumr_survival_relaxed', line 567, column 2 to line 568, column 77)",
-  " (in 'mlumr_survival_relaxed', line 570, column 4 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 569, column 2 to line 570, column 58)",
-  " (in 'mlumr_survival_relaxed', line 572, column 4 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 590, column 6 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 591, column 6 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 592, column 6 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 597, column 8 to column 33)",
-  " (in 'mlumr_survival_relaxed', line 598, column 8 to column 65)",
-  " (in 'mlumr_survival_relaxed', line 599, column 8 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 596, column 13 to line 600, column 7)",
-  " (in 'mlumr_survival_relaxed', line 594, column 8 to column 41)",
-  " (in 'mlumr_survival_relaxed', line 595, column 8 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 593, column 21 to line 596, column 7)",
-  " (in 'mlumr_survival_relaxed', line 593, column 6 to line 600, column 7)",
-  " (in 'mlumr_survival_relaxed', line 614, column 8 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 628, column 10 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 627, column 8 to line 628, column 37)",
-  " (in 'mlumr_survival_relaxed', line 629, column 8 to column 30)",
-  " (in 'mlumr_survival_relaxed', line 636, column 8 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 638, column 10 to column 44)",
-  " (in 'mlumr_survival_relaxed', line 637, column 8 to line 638, column 44)",
-  " (in 'mlumr_survival_relaxed', line 640, column 10 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 641, column 10 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 642, column 10 to line 644, column 57)",
-  " (in 'mlumr_survival_relaxed', line 639, column 8 to line 645, column 9)",
-  " (in 'mlumr_survival_relaxed', line 601, column 59 to line 646, column 7)",
-  " (in 'mlumr_survival_relaxed', line 601, column 6 to line 646, column 7)",
-  " (in 'mlumr_survival_relaxed', line 589, column 11 to line 647, column 5)",
-  " (in 'mlumr_survival_relaxed', line 583, column 6 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 585, column 8 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 586, column 8 to column 36)",
-  " (in 'mlumr_survival_relaxed', line 587, column 8 to column 65)",
-  " (in 'mlumr_survival_relaxed', line 584, column 23 to line 588, column 7)",
-  " (in 'mlumr_survival_relaxed', line 584, column 6 to line 588, column 7)",
-  " (in 'mlumr_survival_relaxed', line 582, column 26 to line 589, column 5)",
-  " (in 'mlumr_survival_relaxed', line 582, column 11 to line 647, column 5)",
-  " (in 'mlumr_survival_relaxed', line 574, column 6 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 575, column 6 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 576, column 6 to column 34)",
-  " (in 'mlumr_survival_relaxed', line 578, column 8 to line 580, column 52)",
-  " (in 'mlumr_survival_relaxed', line 577, column 23 to line 581, column 7)",
-  " (in 'mlumr_survival_relaxed', line 577, column 6 to line 581, column 7)",
-  " (in 'mlumr_survival_relaxed', line 573, column 19 to line 582, column 5)",
-  " (in 'mlumr_survival_relaxed', line 573, column 4 to line 647, column 5)",
-  " (in 'mlumr_survival_relaxed', line 571, column 2 to line 648, column 3)",
-  " (in 'mlumr_survival_relaxed', line 649, column 2 to line 650, column 58)",
-  " (in 'mlumr_survival_relaxed', line 566, column 45 to line 651, column 1)",
-  " (in 'mlumr_survival_relaxed', line 660, column 17 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 660, column 2 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 661, column 20 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 661, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 662, column 17 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 662, column 2 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 663, column 17 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 663, column 2 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 665, column 4 to column 40)",
-  " (in 'mlumr_survival_relaxed', line 666, column 4 to line 669, column 45)",
-  " (in 'mlumr_survival_relaxed', line 670, column 4 to column 59)",
-  " (in 'mlumr_survival_relaxed', line 664, column 2 to line 671, column 3)",
-  " (in 'mlumr_survival_relaxed', line 659, column 42 to line 672, column 1)",
-  " (in 'mlumr_survival_relaxed', line 685, column 2 to column 21)",
-  " (in 'mlumr_survival_relaxed', line 686, column 2 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 687, column 2 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 688, column 2 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 689, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 690, column 2 to column 33)",
-  " (in 'mlumr_survival_relaxed', line 691, column 18 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 691, column 2 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 693, column 4 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 694, column 11 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 694, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 695, column 4 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 696, column 4 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 698, column 6 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 699, column 6 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 700, column 6 to line 701, column 39)",
-  " (in 'mlumr_survival_relaxed', line 697, column 25 to line 702, column 5)",
-  " (in 'mlumr_survival_relaxed', line 697, column 4 to line 702, column 5)",
-  " (in 'mlumr_survival_relaxed', line 703, column 4 to column 49)",
-  " (in 'mlumr_survival_relaxed', line 704, column 49 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 704, column 4 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 705, column 4 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 706, column 4 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 692, column 22 to line 707, column 3)",
-  " (in 'mlumr_survival_relaxed', line 692, column 2 to line 707, column 3)",
-  " (in 'mlumr_survival_relaxed', line 708, column 2 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 684, column 46 to line 709, column 1)",
-  " (in 'mlumr_survival_relaxed', line 728, column 2 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 729, column 2 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 730, column 2 to column 13)",
-  " (in 'mlumr_survival_relaxed', line 731, column 2 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 732, column 2 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 733, column 2 to column 35)",
-  " (in 'mlumr_survival_relaxed', line 734, column 2 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 735, column 26 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 735, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 736, column 2 to column 67)",
-  " (in 'mlumr_survival_relaxed', line 737, column 22 to column 35)",
-  " (in 'mlumr_survival_relaxed', line 737, column 2 to column 35)",
-  " (in 'mlumr_survival_relaxed', line 738, column 2 to column 63)",
-  " (in 'mlumr_survival_relaxed', line 739, column 2 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 740, column 2 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 744, column 4 to column 31)",
-  " (in 'mlumr_survival_relaxed', line 745, column 4 to column 48)",
-  " (in 'mlumr_survival_relaxed', line 746, column 4 to line 747, column 26)",
-  " (in 'mlumr_survival_relaxed', line 743, column 2 to line 748, column 3)",
-  " (in 'mlumr_survival_relaxed', line 750, column 4 to column 19)",
-  " (in 'mlumr_survival_relaxed', line 751, column 4 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 752, column 4 to column 24)",
-  " (in 'mlumr_survival_relaxed', line 753, column 4 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 754, column 4 to column 45)",
-  " (in 'mlumr_survival_relaxed', line 755, column 4 to column 70)",
-  " (in 'mlumr_survival_relaxed', line 760, column 6 to line 763, column 42)",
-  " (in 'mlumr_survival_relaxed', line 764, column 30 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 764, column 6 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 765, column 6 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 756, column 23 to line 766, column 5)",
-  " (in 'mlumr_survival_relaxed', line 756, column 4 to line 766, column 5)",
-  " (in 'mlumr_survival_relaxed', line 767, column 4 to column 38)",
-  " (in 'mlumr_survival_relaxed', line 749, column 18 to line 768, column 3)",
-  " (in 'mlumr_survival_relaxed', line 749, column 2 to line 768, column 3)",
-  " (in 'mlumr_survival_relaxed', line 769, column 2 to column 15)",
-  " (in 'mlumr_survival_relaxed', line 727, column 49 to line 770, column 1)",
-  " (in 'mlumr_survival_relaxed', line 809, column 2 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 810, column 2 to column 39)",
-  " (in 'mlumr_survival_relaxed', line 811, column 2 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 812, column 2 to column 23)",
-  " (in 'mlumr_survival_relaxed', line 813, column 2 to column 52)",
-  " (in 'mlumr_survival_relaxed', line 814, column 2 to column 44)",
-  " (in 'mlumr_survival_relaxed', line 815, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 816, column 2 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 817, column 2 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 818, column 2 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 825, column 4 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 826, column 4 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 824, column 33 to line 827, column 3)",
-  " (in 'mlumr_survival_relaxed', line 824, column 9 to line 827, column 3)",
-  " (in 'mlumr_survival_relaxed', line 821, column 4 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 822, column 4 to column 42)",
-  " (in 'mlumr_survival_relaxed', line 823, column 4 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 820, column 47 to line 824, column 3)",
-  " (in 'mlumr_survival_relaxed', line 819, column 2 to line 827, column 3)",
-  " (in 'mlumr_survival_relaxed', line 828, column 2 to line 831, column 42)",
-  " (in 'mlumr_survival_relaxed', line 832, column 2 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 833, column 2 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 834, column 2 to column 60)",
-  " (in 'mlumr_survival_relaxed', line 836, column 4 to column 32)",
-  " (in 'mlumr_survival_relaxed', line 838, column 6 to line 840, column 54)",
-  " (in 'mlumr_survival_relaxed', line 841, column 6 to column 61)",
-  " (in 'mlumr_survival_relaxed', line 837, column 18 to line 842, column 5)",
-  " (in 'mlumr_survival_relaxed', line 837, column 4 to line 842, column 5)",
-  " (in 'mlumr_survival_relaxed', line 843, column 18 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 843, column 4 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 844, column 4 to column 50)",
-  " (in 'mlumr_survival_relaxed', line 835, column 19 to line 845, column 3)",
-  " (in 'mlumr_survival_relaxed', line 835, column 2 to line 845, column 3)",
-  " (in 'mlumr_survival_relaxed', line 846, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 792, column 50 to line 847, column 1)",
-  " (in 'mlumr_survival_relaxed', line 867, column 2 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 868, column 38 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 868, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 869, column 2 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 870, column 2 to column 62)",
-  " (in 'mlumr_survival_relaxed', line 866, column 62 to line 871, column 1)",
-  " (in 'mlumr_survival_relaxed', line 885, column 2 to column 12)",
-  " (in 'mlumr_survival_relaxed', line 886, column 43 to column 52)",
-  " (in 'mlumr_survival_relaxed', line 886, column 2 to column 52)",
-  " (in 'mlumr_survival_relaxed', line 891, column 37 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 891, column 2 to column 46)",
-  " (in 'mlumr_survival_relaxed', line 892, column 2 to column 27)",
-  " (in 'mlumr_survival_relaxed', line 893, column 2 to column 63)",
-  " (in 'mlumr_survival_relaxed', line 884, column 42 to line 894, column 1)",
-  " (in 'mlumr_survival_relaxed', line 910, column 26 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 910, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 911, column 20 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 911, column 2 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 913, column 4 to line 915, column 53)",
-  " (in 'mlumr_survival_relaxed', line 912, column 2 to line 915, column 53)",
-  " (in 'mlumr_survival_relaxed', line 917, column 4 to column 67)",
-  " (in 'mlumr_survival_relaxed', line 916, column 2 to line 917, column 67)",
-  " (in 'mlumr_survival_relaxed', line 919, column 4 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 925, column 6 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 926, column 6 to column 76)",
-  " (in 'mlumr_survival_relaxed', line 930, column 8 to column 47)",
-  " (in 'mlumr_survival_relaxed', line 927, column 6 to line 930, column 47)",
-  " (in 'mlumr_survival_relaxed', line 924, column 11 to line 931, column 5)",
-  " (in 'mlumr_survival_relaxed', line 921, column 6 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 923, column 8 to column 58)",
-  " (in 'mlumr_survival_relaxed', line 922, column 6 to line 923, column 58)",
-  " (in 'mlumr_survival_relaxed', line 920, column 45 to line 924, column 5)",
-  " (in 'mlumr_survival_relaxed', line 920, column 4 to line 931, column 5)",
-  " (in 'mlumr_survival_relaxed', line 918, column 2 to line 932, column 3)",
-  " (in 'mlumr_survival_relaxed', line 933, column 2 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 909, column 51 to line 934, column 1)",
-  " (in 'mlumr_survival_relaxed', line 953, column 26 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 953, column 2 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 955, column 4 to line 958, column 76)",
-  " (in 'mlumr_survival_relaxed', line 959, column 4 to line 961, column 53)",
-  " (in 'mlumr_survival_relaxed', line 954, column 17 to line 962, column 3)",
-  " (in 'mlumr_survival_relaxed', line 954, column 2 to line 962, column 3)",
-  " (in 'mlumr_survival_relaxed', line 964, column 4 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 963, column 2 to line 964, column 73)",
-  " (in 'mlumr_survival_relaxed', line 966, column 4 to column 71)",
-  " (in 'mlumr_survival_relaxed', line 973, column 6 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 974, column 6 to column 76)",
-  " (in 'mlumr_survival_relaxed', line 978, column 8 to line 981, column 32)",
-  " (in 'mlumr_survival_relaxed', line 975, column 6 to line 981, column 32)",
-  " (in 'mlumr_survival_relaxed', line 972, column 11 to line 982, column 5)",
-  " (in 'mlumr_survival_relaxed', line 968, column 6 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 970, column 8 to line 971, column 64)",
-  " (in 'mlumr_survival_relaxed', line 969, column 6 to line 971, column 64)",
-  " (in 'mlumr_survival_relaxed', line 967, column 45 to line 972, column 5)",
-  " (in 'mlumr_survival_relaxed', line 967, column 4 to line 982, column 5)",
-  " (in 'mlumr_survival_relaxed', line 965, column 2 to line 983, column 3)",
-  " (in 'mlumr_survival_relaxed', line 984, column 2 to line 985, column 58)",
-  " (in 'mlumr_survival_relaxed', line 952, column 59 to line 986, column 1)",
-  " (in 'mlumr_survival_relaxed', line 991, column 2 to column 9)",
-  " (in 'mlumr_survival_relaxed', line 1030, column 6 to column 75)",
-  " (in 'mlumr_survival_relaxed', line 1027, column 6 to line 1028, column 39)",
-  " (in 'mlumr_survival_relaxed', line 1026, column 4 to line 1030, column 75)",
-  " (in 'mlumr_survival_relaxed', line 1011, column 9 to line 1031, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1010, column 6 to column 53)",
-  " (in 'mlumr_survival_relaxed', line 1007, column 6 to line 1008, column 39)",
-  " (in 'mlumr_survival_relaxed', line 1006, column 4 to line 1010, column 53)",
-  " (in 'mlumr_survival_relaxed', line 1003, column 26 to line 1011, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1003, column 9 to line 1031, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1002, column 6 to column 57)",
-  " (in 'mlumr_survival_relaxed', line 999, column 6 to line 1000, column 71)",
-  " (in 'mlumr_survival_relaxed', line 998, column 4 to line 1002, column 57)",
-  " (in 'mlumr_survival_relaxed', line 997, column 26 to line 1003, column 3)",
-  " (in 'mlumr_survival_relaxed', line 997, column 9 to line 1031, column 3)",
-  " (in 'mlumr_survival_relaxed', line 996, column 6 to column 54)",
-  " (in 'mlumr_survival_relaxed', line 994, column 6 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 993, column 4 to line 996, column 54)",
-  " (in 'mlumr_survival_relaxed', line 992, column 19 to line 997, column 3)",
-  " (in 'mlumr_survival_relaxed', line 992, column 2 to line 1031, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1032, column 2 to column 11)",
-  " (in 'mlumr_survival_relaxed', line 990, column 63 to line 1033, column 1)",
-  " (in 'mlumr_survival_relaxed', line 1039, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1040, column 9 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 1040, column 2 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1041, column 17 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 1041, column 2 to column 73)",
-  " (in 'mlumr_survival_relaxed', line 1042, column 2 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 1038, column 66 to line 1043, column 1)",
-  " (in 'mlumr_survival_relaxed', line 1051, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1052, column 9 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 1052, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1053, column 17 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 1053, column 2 to column 72)",
-  " (in 'mlumr_survival_relaxed', line 1054, column 2 to column 37)",
-  " (in 'mlumr_survival_relaxed', line 1050, column 70 to line 1055, column 1)",
-  " (in 'mlumr_survival_relaxed', line 1063, column 2 to column 28)",
-  " (in 'mlumr_survival_relaxed', line 1064, column 9 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 1064, column 2 to column 18)",
-  " (in 'mlumr_survival_relaxed', line 1065, column 9 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 1065, column 2 to column 20)",
-  " (in 'mlumr_survival_relaxed', line 1066, column 2 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 1068, column 4 to column 59)",
-  " (in 'mlumr_survival_relaxed', line 1067, column 17 to line 1069, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1067, column 2 to line 1069, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1070, column 2 to column 25)",
-  " (in 'mlumr_survival_relaxed', line 1072, column 4 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 1075, column 48 to column 57)",
-  " (in 'mlumr_survival_relaxed', line 1074, column 6 to line 1075, column 57)",
-  " (in 'mlumr_survival_relaxed', line 1073, column 19 to line 1076, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1073, column 4 to line 1076, column 5)",
-  " (in 'mlumr_survival_relaxed', line 1077, column 4 to column 55)",
-  " (in 'mlumr_survival_relaxed', line 1071, column 25 to line 1078, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1071, column 2 to line 1078, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1080, column 4 to column 26)",
-  " (in 'mlumr_survival_relaxed', line 1081, column 4 to column 69)",
-  " (in 'mlumr_survival_relaxed', line 1083, column 6 to line 1084, column 31)",
-  " (in 'mlumr_survival_relaxed', line 1082, column 4 to line 1084, column 31)",
-  " (in 'mlumr_survival_relaxed', line 1079, column 17 to line 1085, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1079, column 2 to line 1085, column 3)",
-  " (in 'mlumr_survival_relaxed', line 1086, column 2 to column 51)",
-  " (in 'mlumr_survival_relaxed', line 1062, column 69 to line 1087, column 1)",
-  " (in 'mlumr_survival_relaxed', line 1092, column 2 to column 29)",
-  " (in 'mlumr_survival_relaxed', line 1093, column 9 to column 10)",
-  " (in 'mlumr_survival_relaxed', line 1093, column 2 to column 17)",
-  " (in 'mlumr_survival_relaxed', line 1094, column 2 to column 16)",
-  " (in 'mlumr_survival_relaxed', line 1095, column 17 to column 68)",
-  " (in 'mlumr_survival_relaxed', line 1095, column 2 to column 68)",
-  " (in 'mlumr_survival_relaxed', line 1096, column 17 to column 81)",
-  " (in 'mlumr_survival_relaxed', line 1096, column 2 to column 81)",
-  " (in 'mlumr_survival_relaxed', line 1097, column 2 to column 14)",
-  " (in 'mlumr_survival_relaxed', line 1091, column 72 to line 1098, column 1)"};
+  " (in 'mlumr_survival_relaxed', line 137, column 2 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 138, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 139, column 2 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 140, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 141, column 2 to column 22)",
+  " (in 'mlumr_survival_relaxed', line 142, column 2 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 144, column 4 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 145, column 4 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 146, column 4 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 147, column 4 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 148, column 4 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 149, column 4 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 150, column 4 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 152, column 6 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 151, column 23 to line 153, column 5)",
+  " (in 'mlumr_survival_relaxed', line 151, column 4 to line 153, column 5)",
+  " (in 'mlumr_survival_relaxed', line 154, column 4 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 156, column 6 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 155, column 23 to line 157, column 5)",
+  " (in 'mlumr_survival_relaxed', line 155, column 4 to line 157, column 5)",
+  " (in 'mlumr_survival_relaxed', line 158, column 4 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 159, column 4 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 160, column 4 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 161, column 4 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 163, column 6 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 162, column 25 to line 164, column 5)",
+  " (in 'mlumr_survival_relaxed', line 162, column 4 to line 164, column 5)",
+  " (in 'mlumr_survival_relaxed', line 165, column 4 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 167, column 6 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 166, column 25 to line 168, column 5)",
+  " (in 'mlumr_survival_relaxed', line 166, column 4 to line 168, column 5)",
+  " (in 'mlumr_survival_relaxed', line 169, column 4 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 170, column 4 to column 22)",
+  " (in 'mlumr_survival_relaxed', line 172, column 6 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 171, column 56 to line 173, column 5)",
+  " (in 'mlumr_survival_relaxed', line 171, column 4 to line 173, column 5)",
+  " (in 'mlumr_survival_relaxed', line 143, column 21 to line 174, column 3)",
+  " (in 'mlumr_survival_relaxed', line 143, column 2 to line 174, column 3)",
+  " (in 'mlumr_survival_relaxed', line 175, column 2 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 133, column 43 to line 176, column 1)",
+  " (in 'mlumr_survival_relaxed', line 179, column 2 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 178, column 36 to line 180, column 1)",
+  " (in 'mlumr_survival_relaxed', line 196, column 2 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 197, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 199, column 4 to column 35)",
+  " (in 'mlumr_survival_relaxed', line 200, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 202, column 6 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 201, column 43 to line 203, column 5)",
+  " (in 'mlumr_survival_relaxed', line 201, column 4 to line 203, column 5)",
+  " (in 'mlumr_survival_relaxed', line 198, column 21 to line 204, column 3)",
+  " (in 'mlumr_survival_relaxed', line 198, column 2 to line 204, column 3)",
+  " (in 'mlumr_survival_relaxed', line 205, column 2 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 185, column 44 to line 206, column 1)",
+  " (in 'mlumr_survival_relaxed', line 210, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 211, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 212, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 213, column 2 to line 214, column 42)",
+  " (in 'mlumr_survival_relaxed', line 209, column 56 to line 215, column 1)",
+  " (in 'mlumr_survival_relaxed', line 231, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 230, column 33 to line 232, column 1)",
+  " (in 'mlumr_survival_relaxed', line 239, column 26 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 239, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 252, column 4 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 253, column 4 to column 74)",
+  " (in 'mlumr_survival_relaxed', line 251, column 14 to line 254, column 3)",
+  " (in 'mlumr_survival_relaxed', line 251, column 2 to line 254, column 3)",
+  " (in 'mlumr_survival_relaxed', line 255, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 238, column 35 to line 256, column 1)",
+  " (in 'mlumr_survival_relaxed', line 289, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 290, column 2 to column 78)",
+  " (in 'mlumr_survival_relaxed', line 288, column 32 to line 291, column 1)",
+  " (in 'mlumr_survival_relaxed', line 298, column 4 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 299, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 301, column 6 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 302, column 6 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 300, column 20 to line 303, column 5)",
+  " (in 'mlumr_survival_relaxed', line 300, column 4 to line 303, column 5)",
+  " (in 'mlumr_survival_relaxed', line 304, column 4 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 297, column 20 to line 305, column 3)",
+  " (in 'mlumr_survival_relaxed', line 297, column 2 to line 305, column 3)",
+  " (in 'mlumr_survival_relaxed', line 306, column 2 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 296, column 28 to line 307, column 1)",
+  " (in 'mlumr_survival_relaxed', line 312, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 313, column 2 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 314, column 2 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 316, column 4 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 317, column 4 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 315, column 18 to line 318, column 3)",
+  " (in 'mlumr_survival_relaxed', line 315, column 2 to line 318, column 3)",
+  " (in 'mlumr_survival_relaxed', line 319, column 2 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 311, column 25 to line 320, column 1)",
+  " (in 'mlumr_survival_relaxed', line 332, column 2 to line 339, column 72)",
+  " (in 'mlumr_survival_relaxed', line 340, column 2 to line 346, column 72)",
+  " (in 'mlumr_survival_relaxed', line 347, column 2 to line 352, column 72)",
+  " (in 'mlumr_survival_relaxed', line 353, column 2 to line 357, column 72)",
+  " (in 'mlumr_survival_relaxed', line 358, column 2 to line 361, column 70)",
+  " (in 'mlumr_survival_relaxed', line 362, column 2 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 363, column 2 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 364, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 365, column 2 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 366, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 367, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 368, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 369, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 370, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 371, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 374, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 375, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 376, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 377, column 18 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 377, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 378, column 18 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 378, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 379, column 18 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 379, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 380, column 18 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 380, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 381, column 17 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 381, column 2 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 382, column 2 to column 80)",
+  " (in 'mlumr_survival_relaxed', line 387, column 4 to column 76)",
+  " (in 'mlumr_survival_relaxed', line 386, column 9 to line 388, column 3)",
+  " (in 'mlumr_survival_relaxed', line 385, column 4 to column 74)",
+  " (in 'mlumr_survival_relaxed', line 384, column 14 to line 386, column 3)",
+  " (in 'mlumr_survival_relaxed', line 384, column 2 to line 388, column 3)",
+  " (in 'mlumr_survival_relaxed', line 389, column 40 to column 57)",
+  " (in 'mlumr_survival_relaxed', line 389, column 2 to column 57)",
+  " (in 'mlumr_survival_relaxed', line 390, column 2 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 331, column 66 to line 391, column 1)",
+  " (in 'mlumr_survival_relaxed', line 401, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 402, column 2 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 403, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 404, column 2 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 405, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 407, column 4 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 408, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 409, column 4 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 410, column 4 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 411, column 4 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 412, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 416, column 6 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 413, column 4 to line 416, column 12)",
+  " (in 'mlumr_survival_relaxed', line 406, column 20 to line 417, column 3)",
+  " (in 'mlumr_survival_relaxed', line 406, column 2 to line 417, column 3)",
+  " (in 'mlumr_survival_relaxed', line 418, column 2 to line 419, column 46)",
+  " (in 'mlumr_survival_relaxed', line 400, column 54 to line 420, column 1)",
+  " (in 'mlumr_survival_relaxed', line 426, column 2 to line 427, column 77)",
+  " (in 'mlumr_survival_relaxed', line 425, column 50 to line 428, column 1)",
+  " (in 'mlumr_survival_relaxed', line 435, column 26 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 435, column 2 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 436, column 37 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 436, column 2 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 438, column 4 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 439, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 437, column 31 to line 440, column 3)",
+  " (in 'mlumr_survival_relaxed', line 437, column 2 to line 440, column 3)",
+  " (in 'mlumr_survival_relaxed', line 442, column 4 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 443, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 441, column 30 to line 444, column 3)",
+  " (in 'mlumr_survival_relaxed', line 441, column 2 to line 444, column 3)",
+  " (in 'mlumr_survival_relaxed', line 445, column 2 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 434, column 66 to line 446, column 1)",
+  " (in 'mlumr_survival_relaxed', line 455, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 456, column 2 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 454, column 68 to line 457, column 1)",
+  " (in 'mlumr_survival_relaxed', line 460, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 461, column 2 to line 462, column 47)",
+  " (in 'mlumr_survival_relaxed', line 459, column 59 to line 463, column 1)",
+  " (in 'mlumr_survival_relaxed', line 466, column 2 to line 467, column 57)",
+  " (in 'mlumr_survival_relaxed', line 465, column 72 to line 468, column 1)",
+  " (in 'mlumr_survival_relaxed', line 471, column 2 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 470, column 61 to line 472, column 1)",
+  " (in 'mlumr_survival_relaxed', line 477, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 479, column 4 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 478, column 2 to line 479, column 58)",
+  " (in 'mlumr_survival_relaxed', line 480, column 2 to line 481, column 51)",
+  " (in 'mlumr_survival_relaxed', line 476, column 51 to line 482, column 1)",
+  " (in 'mlumr_survival_relaxed', line 485, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 487, column 4 to line 488, column 65)",
+  " (in 'mlumr_survival_relaxed', line 486, column 2 to line 488, column 65)",
+  " (in 'mlumr_survival_relaxed', line 489, column 2 to line 490, column 44)",
+  " (in 'mlumr_survival_relaxed', line 484, column 66 to line 491, column 1)",
+  " (in 'mlumr_survival_relaxed', line 503, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 502, column 34 to line 504, column 1)",
+  " (in 'mlumr_survival_relaxed', line 507, column 32 to column 41)",
+  " (in 'mlumr_survival_relaxed', line 507, column 2 to column 41)",
+  " (in 'mlumr_survival_relaxed', line 508, column 33 to column 80)",
+  " (in 'mlumr_survival_relaxed', line 508, column 2 to column 80)",
+  " (in 'mlumr_survival_relaxed', line 509, column 2 to column 22)",
+  " (in 'mlumr_survival_relaxed', line 510, column 33 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 510, column 2 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 511, column 2 to column 41)",
+  " (in 'mlumr_survival_relaxed', line 506, column 50 to line 512, column 1)",
+  " (in 'mlumr_survival_relaxed', line 515, column 32 to column 59)",
+  " (in 'mlumr_survival_relaxed', line 515, column 2 to column 59)",
+  " (in 'mlumr_survival_relaxed', line 516, column 33 to column 80)",
+  " (in 'mlumr_survival_relaxed', line 516, column 2 to column 80)",
+  " (in 'mlumr_survival_relaxed', line 517, column 2 to column 22)",
+  " (in 'mlumr_survival_relaxed', line 527, column 4 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 528, column 20 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 528, column 4 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 529, column 4 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 526, column 32 to line 530, column 3)",
+  " (in 'mlumr_survival_relaxed', line 526, column 2 to line 530, column 3)",
+  " (in 'mlumr_survival_relaxed', line 531, column 32 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 531, column 2 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 538, column 4 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 539, column 23 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 539, column 4 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 537, column 2 to line 540, column 3)",
+  " (in 'mlumr_survival_relaxed', line 541, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 514, column 51 to line 542, column 1)",
+  " (in 'mlumr_survival_relaxed', line 557, column 6 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 556, column 4 to line 557, column 68)",
+  " (in 'mlumr_survival_relaxed', line 558, column 4 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 564, column 4 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 565, column 4 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 555, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 554, column 22 to column 74)",
+  " (in 'mlumr_survival_relaxed', line 554, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 553, column 22 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 553, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 552, column 22 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 552, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 551, column 22 to column 66)",
+  " (in 'mlumr_survival_relaxed', line 551, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 550, column 22 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 550, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 549, column 4 to column 74)",
+  " (in 'mlumr_survival_relaxed', line 548, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 547, column 22 to column 64)",
+  " (in 'mlumr_survival_relaxed', line 547, column 7 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 546, column 17 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 546, column 2 to line 566, column 3)",
+  " (in 'mlumr_survival_relaxed', line 545, column 70 to line 567, column 1)",
+  " (in 'mlumr_survival_relaxed', line 579, column 7 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 577, column 22 to line 578, column 65)",
+  " (in 'mlumr_survival_relaxed', line 577, column 7 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 576, column 22 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 576, column 7 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 575, column 22 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 575, column 7 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 574, column 22 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 574, column 7 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 573, column 22 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 573, column 7 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 572, column 17 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 572, column 2 to line 579, column 16)",
+  " (in 'mlumr_survival_relaxed', line 571, column 69 to line 580, column 1)",
+  " (in 'mlumr_survival_relaxed', line 614, column 4 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 601, column 4 to column 52)",
+  " (in 'mlumr_survival_relaxed', line 602, column 4 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 604, column 6 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 603, column 4 to line 604, column 54)",
+  " (in 'mlumr_survival_relaxed', line 605, column 20 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 605, column 4 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 606, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 608, column 6 to line 609, column 46)",
+  " (in 'mlumr_survival_relaxed', line 607, column 4 to line 609, column 46)",
+  " (in 'mlumr_survival_relaxed', line 610, column 4 to line 611, column 52)",
+  " (in 'mlumr_survival_relaxed', line 600, column 24 to line 612, column 3)",
+  " (in 'mlumr_survival_relaxed', line 600, column 9 to line 614, column 51)",
+  " (in 'mlumr_survival_relaxed', line 592, column 4 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 593, column 34 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 593, column 4 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 594, column 19 to column 59)",
+  " (in 'mlumr_survival_relaxed', line 594, column 4 to column 59)",
+  " (in 'mlumr_survival_relaxed', line 595, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 597, column 6 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 596, column 4 to line 597, column 53)",
+  " (in 'mlumr_survival_relaxed', line 598, column 4 to line 599, column 51)",
+  " (in 'mlumr_survival_relaxed', line 591, column 24 to line 600, column 3)",
+  " (in 'mlumr_survival_relaxed', line 591, column 9 to line 614, column 51)",
+  " (in 'mlumr_survival_relaxed', line 589, column 4 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 590, column 4 to column 56)",
+  " (in 'mlumr_survival_relaxed', line 588, column 17 to line 591, column 3)",
+  " (in 'mlumr_survival_relaxed', line 588, column 2 to line 614, column 51)",
+  " (in 'mlumr_survival_relaxed', line 587, column 67 to line 615, column 1)",
+  " (in 'mlumr_survival_relaxed', line 630, column 2 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 631, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 657, column 4 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 658, column 4 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 659, column 4 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 660, column 21 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 660, column 4 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 662, column 6 to column 74)",
+  " (in 'mlumr_survival_relaxed', line 661, column 4 to line 662, column 74)",
+  " (in 'mlumr_survival_relaxed', line 663, column 4 to line 664, column 50)",
+  " (in 'mlumr_survival_relaxed', line 656, column 9 to line 665, column 3)",
+  " (in 'mlumr_survival_relaxed', line 652, column 4 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 653, column 21 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 653, column 4 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 654, column 19 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 654, column 4 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 655, column 4 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 651, column 24 to line 656, column 3)",
+  " (in 'mlumr_survival_relaxed', line 651, column 9 to line 665, column 3)",
+  " (in 'mlumr_survival_relaxed', line 647, column 4 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 649, column 6 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 648, column 4 to line 649, column 54)",
+  " (in 'mlumr_survival_relaxed', line 650, column 4 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 646, column 24 to line 651, column 3)",
+  " (in 'mlumr_survival_relaxed', line 646, column 9 to line 665, column 3)",
+  " (in 'mlumr_survival_relaxed', line 644, column 4 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 645, column 4 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 643, column 24 to line 646, column 3)",
+  " (in 'mlumr_survival_relaxed', line 643, column 9 to line 665, column 3)",
+  " (in 'mlumr_survival_relaxed', line 633, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 634, column 4 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 640, column 9 to column 33)",
+  " (in 'mlumr_survival_relaxed', line 639, column 24 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 639, column 9 to line 640, column 33)",
+  " (in 'mlumr_survival_relaxed', line 638, column 6 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 637, column 9 to line 640, column 33)",
+  " (in 'mlumr_survival_relaxed', line 636, column 24 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 636, column 9 to line 640, column 33)",
+  " (in 'mlumr_survival_relaxed', line 635, column 19 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 635, column 4 to line 640, column 33)",
+  " (in 'mlumr_survival_relaxed', line 641, column 22 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 641, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 642, column 4 to column 65)",
+  " (in 'mlumr_survival_relaxed', line 632, column 17 to line 643, column 3)",
+  " (in 'mlumr_survival_relaxed', line 632, column 2 to line 665, column 3)",
+  " (in 'mlumr_survival_relaxed', line 629, column 45 to line 666, column 1)",
+  " (in 'mlumr_survival_relaxed', line 669, column 2 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 668, column 73 to line 670, column 1)",
+  " (in 'mlumr_survival_relaxed', line 674, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 675, column 4 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 673, column 19 to line 676, column 3)",
+  " (in 'mlumr_survival_relaxed', line 673, column 2 to line 676, column 3)",
+  " (in 'mlumr_survival_relaxed', line 677, column 19 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 677, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 678, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 672, column 35 to line 679, column 1)",
+  " (in 'mlumr_survival_relaxed', line 709, column 6 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 708, column 4 to line 709, column 68)",
+  " (in 'mlumr_survival_relaxed', line 710, column 4 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 711, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 707, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 706, column 4 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 705, column 24 to line 707, column 3)",
+  " (in 'mlumr_survival_relaxed', line 705, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 704, column 4 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 703, column 24 to line 705, column 3)",
+  " (in 'mlumr_survival_relaxed', line 703, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 702, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 698, column 24 to line 703, column 3)",
+  " (in 'mlumr_survival_relaxed', line 698, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 696, column 4 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 697, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 695, column 24 to line 698, column 3)",
+  " (in 'mlumr_survival_relaxed', line 695, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 693, column 4 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 694, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 692, column 24 to line 695, column 3)",
+  " (in 'mlumr_survival_relaxed', line 692, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 690, column 4 to column 64)",
+  " (in 'mlumr_survival_relaxed', line 691, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 689, column 24 to line 692, column 3)",
+  " (in 'mlumr_survival_relaxed', line 689, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 687, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 688, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 686, column 24 to line 689, column 3)",
+  " (in 'mlumr_survival_relaxed', line 686, column 9 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 684, column 4 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 685, column 4 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 683, column 17 to line 686, column 3)",
+  " (in 'mlumr_survival_relaxed', line 683, column 2 to line 712, column 3)",
+  " (in 'mlumr_survival_relaxed', line 682, column 69 to line 713, column 1)",
+  " (in 'mlumr_survival_relaxed', line 722, column 17 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 722, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 723, column 17 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 723, column 2 to column 43)",
+  " (in 'mlumr_survival_relaxed', line 725, column 4 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 724, column 2 to line 725, column 58)",
+  " (in 'mlumr_survival_relaxed', line 726, column 17 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 726, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 727, column 17 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 727, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 728, column 2 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 732, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 721, column 61 to line 733, column 1)",
+  " (in 'mlumr_survival_relaxed', line 739, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 740, column 4 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 738, column 19 to line 741, column 3)",
+  " (in 'mlumr_survival_relaxed', line 738, column 2 to line 741, column 3)",
+  " (in 'mlumr_survival_relaxed', line 750, column 24 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 750, column 2 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 751, column 2 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 737, column 38 to line 752, column 1)",
+  " (in 'mlumr_survival_relaxed', line 760, column 32 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 760, column 2 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 761, column 2 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 759, column 48 to line 762, column 1)",
+  " (in 'mlumr_survival_relaxed', line 769, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 770, column 15 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 770, column 2 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 771, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 768, column 40 to line 772, column 1)",
+  " (in 'mlumr_survival_relaxed', line 784, column 2 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 785, column 15 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 785, column 2 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 786, column 17 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 786, column 2 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 787, column 17 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 787, column 2 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 789, column 4 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 788, column 2 to line 789, column 72)",
+  " (in 'mlumr_survival_relaxed', line 790, column 20 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 790, column 2 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 792, column 4 to line 793, column 69)",
+  " (in 'mlumr_survival_relaxed', line 794, column 19 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 794, column 4 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 799, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 791, column 2 to line 800, column 3)",
+  " (in 'mlumr_survival_relaxed', line 783, column 31 to line 801, column 1)",
+  " (in 'mlumr_survival_relaxed', line 808, column 4 to column 77)",
+  " (in 'mlumr_survival_relaxed', line 807, column 2 to line 808, column 77)",
+  " (in 'mlumr_survival_relaxed', line 810, column 4 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 809, column 2 to line 810, column 58)",
+  " (in 'mlumr_survival_relaxed', line 812, column 4 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 830, column 6 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 831, column 6 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 832, column 6 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 837, column 8 to column 33)",
+  " (in 'mlumr_survival_relaxed', line 838, column 8 to column 65)",
+  " (in 'mlumr_survival_relaxed', line 839, column 8 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 836, column 13 to line 840, column 7)",
+  " (in 'mlumr_survival_relaxed', line 834, column 8 to column 41)",
+  " (in 'mlumr_survival_relaxed', line 835, column 8 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 833, column 21 to line 836, column 7)",
+  " (in 'mlumr_survival_relaxed', line 833, column 6 to line 840, column 7)",
+  " (in 'mlumr_survival_relaxed', line 857, column 8 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 871, column 10 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 870, column 8 to line 871, column 37)",
+  " (in 'mlumr_survival_relaxed', line 872, column 8 to column 30)",
+  " (in 'mlumr_survival_relaxed', line 879, column 8 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 881, column 10 to column 44)",
+  " (in 'mlumr_survival_relaxed', line 880, column 8 to line 881, column 44)",
+  " (in 'mlumr_survival_relaxed', line 883, column 10 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 884, column 10 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 885, column 10 to line 887, column 57)",
+  " (in 'mlumr_survival_relaxed', line 882, column 8 to line 888, column 9)",
+  " (in 'mlumr_survival_relaxed', line 844, column 75 to line 889, column 7)",
+  " (in 'mlumr_survival_relaxed', line 843, column 6 to line 889, column 7)",
+  " (in 'mlumr_survival_relaxed', line 829, column 11 to line 890, column 5)",
+  " (in 'mlumr_survival_relaxed', line 823, column 6 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 825, column 8 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 826, column 8 to column 36)",
+  " (in 'mlumr_survival_relaxed', line 827, column 8 to column 65)",
+  " (in 'mlumr_survival_relaxed', line 824, column 23 to line 828, column 7)",
+  " (in 'mlumr_survival_relaxed', line 824, column 6 to line 828, column 7)",
+  " (in 'mlumr_survival_relaxed', line 822, column 26 to line 829, column 5)",
+  " (in 'mlumr_survival_relaxed', line 822, column 11 to line 890, column 5)",
+  " (in 'mlumr_survival_relaxed', line 814, column 6 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 815, column 6 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 816, column 6 to column 34)",
+  " (in 'mlumr_survival_relaxed', line 818, column 8 to line 820, column 52)",
+  " (in 'mlumr_survival_relaxed', line 817, column 23 to line 821, column 7)",
+  " (in 'mlumr_survival_relaxed', line 817, column 6 to line 821, column 7)",
+  " (in 'mlumr_survival_relaxed', line 813, column 19 to line 822, column 5)",
+  " (in 'mlumr_survival_relaxed', line 813, column 4 to line 890, column 5)",
+  " (in 'mlumr_survival_relaxed', line 811, column 2 to line 891, column 3)",
+  " (in 'mlumr_survival_relaxed', line 892, column 2 to line 893, column 58)",
+  " (in 'mlumr_survival_relaxed', line 806, column 45 to line 894, column 1)",
+  " (in 'mlumr_survival_relaxed', line 903, column 17 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 903, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 904, column 20 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 904, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 905, column 17 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 905, column 2 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 906, column 17 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 906, column 2 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 908, column 4 to column 40)",
+  " (in 'mlumr_survival_relaxed', line 909, column 4 to line 912, column 45)",
+  " (in 'mlumr_survival_relaxed', line 913, column 4 to line 914, column 75)",
+  " (in 'mlumr_survival_relaxed', line 907, column 2 to line 915, column 3)",
+  " (in 'mlumr_survival_relaxed', line 902, column 42 to line 916, column 1)",
+  " (in 'mlumr_survival_relaxed', line 929, column 2 to column 21)",
+  " (in 'mlumr_survival_relaxed', line 930, column 2 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 931, column 2 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 932, column 2 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 933, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 934, column 2 to column 33)",
+  " (in 'mlumr_survival_relaxed', line 935, column 18 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 935, column 2 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 937, column 4 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 938, column 11 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 938, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 939, column 4 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 940, column 4 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 942, column 6 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 943, column 6 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 944, column 6 to line 945, column 39)",
+  " (in 'mlumr_survival_relaxed', line 941, column 25 to line 946, column 5)",
+  " (in 'mlumr_survival_relaxed', line 941, column 4 to line 946, column 5)",
+  " (in 'mlumr_survival_relaxed', line 947, column 4 to column 49)",
+  " (in 'mlumr_survival_relaxed', line 948, column 49 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 948, column 4 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 949, column 4 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 950, column 4 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 936, column 22 to line 951, column 3)",
+  " (in 'mlumr_survival_relaxed', line 936, column 2 to line 951, column 3)",
+  " (in 'mlumr_survival_relaxed', line 952, column 2 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 928, column 46 to line 953, column 1)",
+  " (in 'mlumr_survival_relaxed', line 972, column 2 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 973, column 2 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 974, column 2 to column 13)",
+  " (in 'mlumr_survival_relaxed', line 975, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 976, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 977, column 2 to column 35)",
+  " (in 'mlumr_survival_relaxed', line 978, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 979, column 26 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 979, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 980, column 2 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 981, column 22 to column 35)",
+  " (in 'mlumr_survival_relaxed', line 981, column 2 to column 35)",
+  " (in 'mlumr_survival_relaxed', line 982, column 2 to column 63)",
+  " (in 'mlumr_survival_relaxed', line 983, column 2 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 984, column 2 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 988, column 4 to column 31)",
+  " (in 'mlumr_survival_relaxed', line 989, column 4 to column 48)",
+  " (in 'mlumr_survival_relaxed', line 990, column 4 to line 991, column 26)",
+  " (in 'mlumr_survival_relaxed', line 987, column 2 to line 992, column 3)",
+  " (in 'mlumr_survival_relaxed', line 994, column 4 to column 19)",
+  " (in 'mlumr_survival_relaxed', line 995, column 4 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 996, column 4 to column 24)",
+  " (in 'mlumr_survival_relaxed', line 997, column 4 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 998, column 4 to column 45)",
+  " (in 'mlumr_survival_relaxed', line 999, column 4 to column 70)",
+  " (in 'mlumr_survival_relaxed', line 1004, column 6 to line 1007, column 42)",
+  " (in 'mlumr_survival_relaxed', line 1008, column 30 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1008, column 6 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1009, column 6 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1000, column 23 to line 1010, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1000, column 4 to line 1010, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1011, column 4 to column 38)",
+  " (in 'mlumr_survival_relaxed', line 993, column 18 to line 1012, column 3)",
+  " (in 'mlumr_survival_relaxed', line 993, column 2 to line 1012, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1013, column 2 to column 15)",
+  " (in 'mlumr_survival_relaxed', line 971, column 49 to line 1014, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1053, column 2 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 1054, column 2 to column 39)",
+  " (in 'mlumr_survival_relaxed', line 1055, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1056, column 2 to column 23)",
+  " (in 'mlumr_survival_relaxed', line 1057, column 2 to column 52)",
+  " (in 'mlumr_survival_relaxed', line 1058, column 2 to column 44)",
+  " (in 'mlumr_survival_relaxed', line 1059, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1060, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1061, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1062, column 2 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1069, column 4 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1070, column 4 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1068, column 33 to line 1071, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1068, column 9 to line 1071, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1065, column 4 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 1066, column 4 to column 42)",
+  " (in 'mlumr_survival_relaxed', line 1067, column 4 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1064, column 47 to line 1068, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1063, column 2 to line 1071, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1072, column 2 to line 1075, column 42)",
+  " (in 'mlumr_survival_relaxed', line 1076, column 2 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1077, column 2 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1078, column 2 to column 60)",
+  " (in 'mlumr_survival_relaxed', line 1080, column 4 to column 32)",
+  " (in 'mlumr_survival_relaxed', line 1082, column 6 to line 1084, column 54)",
+  " (in 'mlumr_survival_relaxed', line 1085, column 6 to column 61)",
+  " (in 'mlumr_survival_relaxed', line 1081, column 18 to line 1086, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1081, column 4 to line 1086, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1087, column 18 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 1087, column 4 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 1088, column 4 to column 50)",
+  " (in 'mlumr_survival_relaxed', line 1079, column 19 to line 1089, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1079, column 2 to line 1089, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1090, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1036, column 50 to line 1091, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1111, column 2 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 1112, column 38 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1112, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1113, column 2 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1114, column 2 to column 62)",
+  " (in 'mlumr_survival_relaxed', line 1110, column 62 to line 1115, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1129, column 2 to column 12)",
+  " (in 'mlumr_survival_relaxed', line 1130, column 43 to column 52)",
+  " (in 'mlumr_survival_relaxed', line 1130, column 2 to column 52)",
+  " (in 'mlumr_survival_relaxed', line 1135, column 37 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 1135, column 2 to column 46)",
+  " (in 'mlumr_survival_relaxed', line 1136, column 2 to column 27)",
+  " (in 'mlumr_survival_relaxed', line 1137, column 2 to column 63)",
+  " (in 'mlumr_survival_relaxed', line 1128, column 42 to line 1138, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1154, column 26 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1154, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1155, column 20 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1155, column 2 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1157, column 4 to line 1159, column 53)",
+  " (in 'mlumr_survival_relaxed', line 1156, column 2 to line 1159, column 53)",
+  " (in 'mlumr_survival_relaxed', line 1161, column 4 to column 67)",
+  " (in 'mlumr_survival_relaxed', line 1160, column 2 to line 1161, column 67)",
+  " (in 'mlumr_survival_relaxed', line 1163, column 4 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 1169, column 6 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 1170, column 6 to column 76)",
+  " (in 'mlumr_survival_relaxed', line 1174, column 8 to column 47)",
+  " (in 'mlumr_survival_relaxed', line 1171, column 6 to line 1174, column 47)",
+  " (in 'mlumr_survival_relaxed', line 1168, column 11 to line 1175, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1165, column 6 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1167, column 8 to column 58)",
+  " (in 'mlumr_survival_relaxed', line 1166, column 6 to line 1167, column 58)",
+  " (in 'mlumr_survival_relaxed', line 1164, column 45 to line 1168, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1164, column 4 to line 1175, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1162, column 2 to line 1176, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1177, column 2 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 1153, column 51 to line 1178, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1197, column 26 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1197, column 2 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1199, column 4 to line 1202, column 76)",
+  " (in 'mlumr_survival_relaxed', line 1203, column 4 to line 1205, column 53)",
+  " (in 'mlumr_survival_relaxed', line 1198, column 17 to line 1206, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1198, column 2 to line 1206, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1208, column 4 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1207, column 2 to line 1208, column 73)",
+  " (in 'mlumr_survival_relaxed', line 1210, column 4 to column 71)",
+  " (in 'mlumr_survival_relaxed', line 1217, column 6 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 1218, column 6 to column 76)",
+  " (in 'mlumr_survival_relaxed', line 1222, column 8 to line 1225, column 32)",
+  " (in 'mlumr_survival_relaxed', line 1219, column 6 to line 1225, column 32)",
+  " (in 'mlumr_survival_relaxed', line 1216, column 11 to line 1226, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1212, column 6 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1214, column 8 to line 1215, column 64)",
+  " (in 'mlumr_survival_relaxed', line 1213, column 6 to line 1215, column 64)",
+  " (in 'mlumr_survival_relaxed', line 1211, column 45 to line 1216, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1211, column 4 to line 1226, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1209, column 2 to line 1227, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1228, column 2 to line 1229, column 58)",
+  " (in 'mlumr_survival_relaxed', line 1196, column 59 to line 1230, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1235, column 2 to column 9)",
+  " (in 'mlumr_survival_relaxed', line 1274, column 6 to column 75)",
+  " (in 'mlumr_survival_relaxed', line 1271, column 6 to line 1272, column 39)",
+  " (in 'mlumr_survival_relaxed', line 1270, column 4 to line 1274, column 75)",
+  " (in 'mlumr_survival_relaxed', line 1255, column 9 to line 1275, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1254, column 6 to column 53)",
+  " (in 'mlumr_survival_relaxed', line 1251, column 6 to line 1252, column 39)",
+  " (in 'mlumr_survival_relaxed', line 1250, column 4 to line 1254, column 53)",
+  " (in 'mlumr_survival_relaxed', line 1247, column 26 to line 1255, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1247, column 9 to line 1275, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1246, column 6 to column 57)",
+  " (in 'mlumr_survival_relaxed', line 1243, column 6 to line 1244, column 71)",
+  " (in 'mlumr_survival_relaxed', line 1242, column 4 to line 1246, column 57)",
+  " (in 'mlumr_survival_relaxed', line 1241, column 26 to line 1247, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1241, column 9 to line 1275, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1240, column 6 to column 54)",
+  " (in 'mlumr_survival_relaxed', line 1238, column 6 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 1237, column 4 to line 1240, column 54)",
+  " (in 'mlumr_survival_relaxed', line 1236, column 19 to line 1241, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1236, column 2 to line 1275, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1276, column 2 to column 11)",
+  " (in 'mlumr_survival_relaxed', line 1234, column 63 to line 1277, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1283, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1284, column 9 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1284, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1285, column 17 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1285, column 2 to column 73)",
+  " (in 'mlumr_survival_relaxed', line 1286, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 1282, column 66 to line 1287, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1295, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1296, column 9 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1296, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1297, column 17 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 1297, column 2 to column 72)",
+  " (in 'mlumr_survival_relaxed', line 1298, column 2 to column 37)",
+  " (in 'mlumr_survival_relaxed', line 1294, column 70 to line 1299, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1307, column 2 to column 28)",
+  " (in 'mlumr_survival_relaxed', line 1308, column 9 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1308, column 2 to column 18)",
+  " (in 'mlumr_survival_relaxed', line 1309, column 9 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1309, column 2 to column 20)",
+  " (in 'mlumr_survival_relaxed', line 1310, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 1312, column 4 to column 59)",
+  " (in 'mlumr_survival_relaxed', line 1311, column 17 to line 1313, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1311, column 2 to line 1313, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1314, column 2 to column 25)",
+  " (in 'mlumr_survival_relaxed', line 1316, column 4 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 1319, column 48 to column 57)",
+  " (in 'mlumr_survival_relaxed', line 1318, column 6 to line 1319, column 57)",
+  " (in 'mlumr_survival_relaxed', line 1317, column 19 to line 1320, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1317, column 4 to line 1320, column 5)",
+  " (in 'mlumr_survival_relaxed', line 1321, column 4 to column 55)",
+  " (in 'mlumr_survival_relaxed', line 1315, column 25 to line 1322, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1315, column 2 to line 1322, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1324, column 4 to column 26)",
+  " (in 'mlumr_survival_relaxed', line 1325, column 4 to column 69)",
+  " (in 'mlumr_survival_relaxed', line 1327, column 6 to line 1328, column 31)",
+  " (in 'mlumr_survival_relaxed', line 1326, column 4 to line 1328, column 31)",
+  " (in 'mlumr_survival_relaxed', line 1323, column 17 to line 1329, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1323, column 2 to line 1329, column 3)",
+  " (in 'mlumr_survival_relaxed', line 1330, column 2 to column 51)",
+  " (in 'mlumr_survival_relaxed', line 1306, column 69 to line 1331, column 1)",
+  " (in 'mlumr_survival_relaxed', line 1336, column 2 to column 29)",
+  " (in 'mlumr_survival_relaxed', line 1337, column 9 to column 10)",
+  " (in 'mlumr_survival_relaxed', line 1337, column 2 to column 17)",
+  " (in 'mlumr_survival_relaxed', line 1338, column 2 to column 16)",
+  " (in 'mlumr_survival_relaxed', line 1339, column 17 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 1339, column 2 to column 68)",
+  " (in 'mlumr_survival_relaxed', line 1340, column 17 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 1340, column 2 to column 81)",
+  " (in 'mlumr_survival_relaxed', line 1341, column 2 to column 14)",
+  " (in 'mlumr_survival_relaxed', line 1335, column 72 to line 1342, column 1)"};
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -980,6 +1103,124 @@ template <typename T0__,
                                 stan::is_floating_point<T0__>>>* = nullptr>
 stan::return_type_t<T0__>
 log_std_normal_hazard(const T0__& z, std::ostream* pstream__);
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>* = nullptr>
+stan::return_type_t<T0__>
+stirling_remainder(const T0__& k, std::ostream* pstream__);
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>* = nullptr>
+stan::return_type_t<T0__>
+expm1mx_scaled(const T0__& u, std::ostream* pstream__);
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>* = nullptr>
+stan::return_type_t<T0__> erfcx_large(const T0__& y, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::is_integral<T3__>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_tail_temme(const T0__& k, const T1__& u, const T2__& z, const T3__&
+                     upper_tail, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_p_series_large(const T0__& k, const T1__& u, const T2__& z,
+                         std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_q_cf_large(const T0__& k, const T1__& u, const T2__& z,
+                     std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::is_integral<T3__>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_tail_large(const T0__& k, const T1__& u, const T2__& z, const T3__&
+                     upper_tail, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::is_integral<T2__>>* = nullptr>
+stan::return_type_t<T0__, T1__>
+log_gamma_shape_tail_large(const T0__& k, const T1__& log_x, const T2__&
+                           upper_tail, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_density_large(const T0__& k, const T1__& log_x, const T2__& eta,
+                        std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
+                                stan::is_floating_point<T3__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__, T3__>
+log_gengamma_density_large(const T0__& log_t, const T1__& z, const T2__&
+                           sigma, const T3__& k, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::is_integral<T2__>>* = nullptr>
+stan::return_type_t<T0__, T1__>
+log_gengamma_tail_large(const T0__& z, const T1__& k, const T2__& upper_tail,
+                        std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_haz_large(const T0__& t, const T1__& eta, const T2__& k,
+                    std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
+                                stan::is_floating_point<T3__>>>* = nullptr>
+stan::return_type_t<T0__, T1__, T2__, T3__>
+log_gengamma_haz_large(const T0__& t, const T1__& eta, const T2__& sigma,
+                       const T3__& k, std::ostream* pstream__);
 template <typename T0__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
                                 stan::is_floating_point<T0__>>>* = nullptr>
@@ -1849,6 +2090,657 @@ log_std_normal_hazard(const T0__& z, std::ostream* pstream__) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
+// real stirling_remainder(real)
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>*>
+stan::return_type_t<T0__>
+stirling_remainder(const T0__& k, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ ik2 = DUMMY_VAR__;
+    current_statement__ = 348;
+    ik2 = stan::math::inv_square(k);
+    current_statement__ = 349;
+    return (((1.0 / 12) - (ik2 * ((1.0 / 360) - (ik2 * ((1.0 / 1260) - (ik2 /
+           1680)))))) / k);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real expm1mx_scaled(real)
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>*>
+stan::return_type_t<T0__>
+expm1mx_scaled(const T0__& u, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    current_statement__ = 359;
+    if (stan::math::logical_lt(stan::math::abs(u), 0.5)) {
+      local_scalar_t__ s = DUMMY_VAR__;
+      current_statement__ = 351;
+      s = stan::math::promote_scalar<local_scalar_t__>(0);
+      local_scalar_t__ a = DUMMY_VAR__;
+      current_statement__ = 352;
+      a = (2 / 6402373705728000.0);
+      current_statement__ = 356;
+      for (int i = 0; i <= 16; ++i) {
+        current_statement__ = 353;
+        s = ((s * u) + a);
+        current_statement__ = 354;
+        a = (a * (18 - i));
+      }
+      current_statement__ = 357;
+      return s;
+    }
+    current_statement__ = 360;
+    return ((2 * (stan::math::expm1(u) - u)) / stan::math::square(u));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real erfcx_large(real)
+template <typename T0__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>>*>
+stan::return_type_t<T0__> erfcx_large(const T0__& y, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ iy2 = DUMMY_VAR__;
+    current_statement__ = 362;
+    iy2 = stan::math::inv((2 * stan::math::square(y)));
+    local_scalar_t__ term = DUMMY_VAR__;
+    current_statement__ = 363;
+    term = stan::math::promote_scalar<local_scalar_t__>(1);
+    local_scalar_t__ s = DUMMY_VAR__;
+    current_statement__ = 364;
+    s = stan::math::promote_scalar<local_scalar_t__>(1);
+    current_statement__ = 368;
+    for (int n = 1; n <= 10; ++n) {
+      current_statement__ = 365;
+      term = (term * (-(((2 * n) - 1)) * iy2));
+      current_statement__ = 366;
+      s = (s + term);
+    }
+    current_statement__ = 369;
+    return (s / (y * stan::math::sqrt(stan::math::pi())));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_tail_temme(real, real, real, int)
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::is_integral<T3__>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_tail_temme(const T0__& k, const T1__& u, const T2__& z, const T3__&
+                     upper_tail, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    std::vector<local_scalar_t__> c0 =
+      std::vector<local_scalar_t__>(16, DUMMY_VAR__);
+    current_statement__ = 371;
+    stan::model::assign(c0,
+      std::vector<double>{-(0.33333333333333331), 0.083333333333333329,
+        -(0.014814814814814821), 0.0011574074074074071,
+        0.00035273368606701942, -(0.00017875514403292183),
+        3.919263178522439e-05, -(2.185448510679992e-06),
+        -(1.85406221071516e-06), 8.2967113409530886e-07,
+        -(1.7665952736826081e-07), 6.7078535434014992e-09,
+        1.0261809784240309e-08, -(4.3820360184533529e-09),
+        9.1476995822367912e-10, -(2.5514193994946255e-11)},
+      "assigning variable c0");
+    std::vector<local_scalar_t__> c1 =
+      std::vector<local_scalar_t__>(14, DUMMY_VAR__);
+    current_statement__ = 372;
+    stan::model::assign(c1,
+      std::vector<double>{-(0.0018518518518518526), -(0.0034722222222222238),
+        0.0026455026455026462, -(0.00099022633744855963),
+        0.00020576131687242803, -(4.018775720164609e-07),
+        -(1.809855033448998e-05), 7.6491609160811132e-06,
+        -(1.6120900894563446e-06), 4.6471278028074348e-09,
+        1.3786334469157209e-07, -(5.752545603517706e-08),
+        1.1951628599778149e-08, -(1.7543241719747653e-11)},
+      "assigning variable c1");
+    std::vector<local_scalar_t__> c2 =
+      std::vector<local_scalar_t__>(12, DUMMY_VAR__);
+    current_statement__ = 373;
+    stan::model::assign(c2,
+      std::vector<double>{0.0041335978835978842, -(0.0026813271604938273),
+        0.00077160493827160533, 2.0093878600823043e-06,
+        -(0.00010736653226365161), 5.2923448829120152e-05,
+        -(1.2760635188618733e-05), 3.4235787340961378e-08,
+        1.372195730906293e-06, -(6.2989921383800569e-07),
+        1.4280614206064242e-07, -(2.0477098421990861e-10)},
+      "assigning variable c2");
+    std::vector<local_scalar_t__> c3 =
+      std::vector<local_scalar_t__>(10, DUMMY_VAR__);
+    current_statement__ = 374;
+    stan::model::assign(c3,
+      std::vector<double>{0.00064943415637860099, 0.00022947209362139919,
+        -(0.0004691894943952557), 0.00026772063206283885,
+        -(7.5618016718839766e-05), -(2.3965051138672968e-07),
+        1.1082654115347304e-05, -(5.6749528269915974e-06),
+        1.4230900732435887e-06, -(2.7861080291528153e-11)},
+      "assigning variable c3");
+    std::vector<local_scalar_t__> c4 =
+      std::vector<local_scalar_t__>(8, DUMMY_VAR__);
+    current_statement__ = 375;
+    stan::model::assign(c4,
+      std::vector<double>{-(0.00086188829091671183), 0.00078403922172006683,
+        -(0.00029907248030319018), -(1.463845257884342e-06),
+        6.6414982154651246e-05, -(3.9683650471794347e-05),
+        1.1375726970678419e-05, 2.5074972262375329e-10},
+      "assigning variable c4");
+    local_scalar_t__ sc = DUMMY_VAR__;
+    current_statement__ = 376;
+    sc = stan::math::sqrt(expm1mx_scaled(u, pstream__));
+    local_scalar_t__ eta = DUMMY_VAR__;
+    current_statement__ = 377;
+    eta = (u * sc);
+    local_scalar_t__ zeta = DUMMY_VAR__;
+    current_statement__ = 378;
+    zeta = (z * sc);
+    local_scalar_t__ ik = DUMMY_VAR__;
+    current_statement__ = 379;
+    ik = stan::math::inv(k);
+    local_scalar_t__ p0 = DUMMY_VAR__;
+    current_statement__ = 380;
+    p0 = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ p1 = DUMMY_VAR__;
+    current_statement__ = 381;
+    p1 = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ p2 = DUMMY_VAR__;
+    current_statement__ = 382;
+    p2 = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ p3 = DUMMY_VAR__;
+    current_statement__ = 383;
+    p3 = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ p4 = DUMMY_VAR__;
+    current_statement__ = 384;
+    p4 = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ pre = DUMMY_VAR__;
+    local_scalar_t__ sgn = DUMMY_VAR__;
+    current_statement__ = 386;
+    sgn = stan::math::promote_scalar<local_scalar_t__>(
+            (stan::math::logical_gte(zeta, 0) ? stan::math::promote_scalar<
+                                                  int>(1) : stan::math::promote_scalar<
+                                                              int>(-(1))));
+    local_scalar_t__ y = DUMMY_VAR__;
+    current_statement__ = 387;
+    y = ((sgn * zeta) / stan::math::sqrt(2));
+    local_scalar_t__ log_small = DUMMY_VAR__;
+    current_statement__ = 390;
+    for (int i = 1; i <= 16; ++i) {
+      current_statement__ = 389;
+      p0 = ((p0 * eta) +
+        stan::model::rvalue(c0, "c0", stan::model::index_uni((17 - i))));
+    }
+    current_statement__ = 392;
+    for (int i = 1; i <= 14; ++i) {
+      current_statement__ = 391;
+      p1 = ((p1 * eta) +
+        stan::model::rvalue(c1, "c1", stan::model::index_uni((15 - i))));
+    }
+    current_statement__ = 394;
+    for (int i = 1; i <= 12; ++i) {
+      current_statement__ = 393;
+      p2 = ((p2 * eta) +
+        stan::model::rvalue(c2, "c2", stan::model::index_uni((13 - i))));
+    }
+    current_statement__ = 396;
+    for (int i = 1; i <= 10; ++i) {
+      current_statement__ = 395;
+      p3 = ((p3 * eta) +
+        stan::model::rvalue(c3, "c3", stan::model::index_uni((11 - i))));
+    }
+    current_statement__ = 398;
+    for (int i = 1; i <= 8; ++i) {
+      current_statement__ = 397;
+      p4 = ((p4 * eta) +
+        stan::model::rvalue(c4, "c4", stan::model::index_uni((9 - i))));
+    }
+    current_statement__ = 399;
+    pre = ((p0 + (ik * (p1 + (ik * (p2 + (ik * (p3 + (ik * p4)))))))) /
+      stan::math::sqrt(((2 * stan::math::pi()) * k)));
+    current_statement__ = 404;
+    if (stan::math::logical_lt(y, 20)) {
+      current_statement__ = 402;
+      log_small = stan::math::log(((0.5 * stan::math::erfc(y)) + ((sgn *
+                    stan::math::exp((-(0.5) * stan::math::square(zeta)))) *
+                    pre)));
+    } else {
+      current_statement__ = 400;
+      log_small = ((-(0.5) * stan::math::square(zeta)) +
+        stan::math::log(((0.5 * erfcx_large(y, pstream__)) + (sgn * pre))));
+    }
+    current_statement__ = 406;
+    if (stan::math::logical_eq(stan::math::logical_eq(upper_tail, 1),
+          stan::math::logical_gte(zeta, 0))) {
+      current_statement__ = 405;
+      return log_small;
+    }
+    current_statement__ = 407;
+    return stan::math::log1m_exp(log_small);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_p_series_large(real, real, real)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_p_series_large(const T0__& k, const T1__& u, const T2__& z,
+                         std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ x = DUMMY_VAR__;
+    current_statement__ = 409;
+    x = stan::math::exp((stan::math::log(k) + u));
+    local_scalar_t__ term = DUMMY_VAR__;
+    current_statement__ = 410;
+    term = stan::math::promote_scalar<local_scalar_t__>(1);
+    local_scalar_t__ total = DUMMY_VAR__;
+    current_statement__ = 411;
+    total = stan::math::promote_scalar<local_scalar_t__>(1);
+    local_scalar_t__ w = DUMMY_VAR__;
+    current_statement__ = 412;
+    w = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ dtotal = DUMMY_VAR__;
+    current_statement__ = 413;
+    dtotal = stan::math::promote_scalar<local_scalar_t__>(0);
+    current_statement__ = 423;
+    for (int n = 1; n <= 1000; ++n) {
+      local_scalar_t__ r = DUMMY_VAR__;
+      current_statement__ = 415;
+      term = (term * (x / (k + n)));
+      current_statement__ = 416;
+      w = (w + stan::math::inv((k + n)));
+      current_statement__ = 417;
+      total = (total + term);
+      current_statement__ = 418;
+      dtotal = (dtotal + (term * w));
+      current_statement__ = 419;
+      r = (x / ((k + n) + 1));
+      current_statement__ = 421;
+      if ((stan::math::primitive_value(
+             stan::math::logical_lte(((term * r) / (1 - r)), (1e-17 * total)))
+          &&
+          stan::math::primitive_value(
+            stan::math::logical_lte((term * (((w * r) / (1 - r)) + (r /
+              (stan::math::square((1 - r)) * ((k + n) + 1))))), (1e-17 *
+              dtotal))))) {
+        break;
+      }
+    }
+    current_statement__ = 424;
+    return (((((-(0.5) * stan::math::square(z)) *
+           expm1mx_scaled(u, pstream__)) - (0.5 *
+           stan::math::log(((2 * stan::math::pi()) * k)))) -
+           stirling_remainder(k, pstream__)) + stan::math::log(total));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_q_cf_large(real, real, real)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_q_cf_large(const T0__& k, const T1__& u, const T2__& z,
+                     std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    current_statement__ = 426;
+    return (((((-(0.5) * stan::math::square(z)) *
+           expm1mx_scaled(u, pstream__)) + (0.5 *
+           stan::math::log((k / (2 * stan::math::pi()))))) -
+           stirling_remainder(k, pstream__)) +
+           log_gamma_q_cf_factor(k,
+             stan::math::exp((stan::math::log(k) + u)), pstream__));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_tail_large(real, real, real, int)
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::is_integral<T3__>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_tail_large(const T0__& k, const T1__& u, const T2__& z, const T3__&
+                     upper_tail, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    current_statement__ = 429;
+    if ((stan::math::primitive_value(stan::math::is_inf(u)) &&
+        stan::math::primitive_value(stan::math::logical_lt(u, 0)))) {
+      current_statement__ = 428;
+      return stan::math::promote_scalar<local_scalar_t__>(
+               (upper_tail ? static_cast<double>(0) : stan::math::negative_infinity(
+                                                        )));
+    }
+    current_statement__ = 431;
+    if (stan::math::logical_gt((stan::math::log(k) + u),
+          log_double_max(pstream__))) {
+      current_statement__ = 430;
+      return stan::math::promote_scalar<local_scalar_t__>(
+               (upper_tail ? stan::math::negative_infinity() : static_cast<
+                                                                 double>(0)));
+    }
+    current_statement__ = 435;
+    if (stan::math::logical_lt(u, -(0.2231435513142097))) {
+      local_scalar_t__ log_p = DUMMY_VAR__;
+      current_statement__ = 432;
+      log_p = log_gamma_p_series_large(k, u, z, pstream__);
+      current_statement__ = 433;
+      return (upper_tail ? stan::math::log1m_exp(log_p) : log_p);
+    }
+    current_statement__ = 439;
+    if (stan::math::logical_gt(u, 0.1823215567939546)) {
+      local_scalar_t__ log_q = DUMMY_VAR__;
+      current_statement__ = 436;
+      log_q = log_gamma_q_cf_large(k, u, z, pstream__);
+      current_statement__ = 437;
+      return (upper_tail ? log_q : stan::math::log1m_exp(log_q));
+    }
+    current_statement__ = 440;
+    return log_gamma_tail_temme(k, u, z, upper_tail, pstream__);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_shape_tail_large(real, real, int)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::is_integral<T2__>>*>
+stan::return_type_t<T0__, T1__>
+log_gamma_shape_tail_large(const T0__& k, const T1__& log_x, const T2__&
+                           upper_tail, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ u = DUMMY_VAR__;
+    current_statement__ = 442;
+    u = (log_x - stan::math::log(k));
+    current_statement__ = 443;
+    return log_gamma_tail_large(k, u, (stan::math::sqrt(k) * u), upper_tail,
+             pstream__);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_density_large(real, real, real)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_density_large(const T0__& k, const T1__& log_x, const T2__& eta,
+                        std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ u = DUMMY_VAR__;
+    current_statement__ = 445;
+    u = (log_x - stan::math::log(k));
+    current_statement__ = 446;
+    return (((((((-(0.5) * k) * stan::math::square(u)) *
+           expm1mx_scaled(u, pstream__)) + (0.5 *
+           stan::math::log((k / (2 * stan::math::pi()))))) -
+           stirling_remainder(k, pstream__)) - log_x) - eta);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gengamma_density_large(real, real, real, real)
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
+                                stan::is_floating_point<T3__>>>*>
+stan::return_type_t<T0__, T1__, T2__, T3__>
+log_gengamma_density_large(const T0__& log_t, const T1__& z, const T2__&
+                           sigma, const T3__& k, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__, T3__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    current_statement__ = 448;
+    return ((((-(stan::math::log(sigma)) - log_t) - (0.5 *
+           stan::math::log((2 * stan::math::pi())))) -
+           stirling_remainder(k, pstream__)) - ((0.5 * stan::math::square(z))
+           * expm1mx_scaled((z / stan::math::sqrt(k)), pstream__)));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gengamma_tail_large(real, real, int)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::is_integral<T2__>>*>
+stan::return_type_t<T0__, T1__>
+log_gengamma_tail_large(const T0__& z, const T1__& k, const T2__& upper_tail,
+                        std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    current_statement__ = 450;
+    return log_gamma_tail_large(k, (z / stan::math::sqrt(k)), z, upper_tail,
+             pstream__);
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gamma_haz_large(real, real, real)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>*>
+stan::return_type_t<T0__, T1__, T2__>
+log_gamma_haz_large(const T0__& t, const T1__& eta, const T2__& k,
+                    std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ log_x = DUMMY_VAR__;
+    current_statement__ = 452;
+    log_x = (stan::math::log(t) - eta);
+    current_statement__ = 454;
+    if (stan::math::logical_gt((log_x - stan::math::log(k)),
+          0.1823215567939546)) {
+      current_statement__ = 453;
+      return (-(stan::math::log(t)) -
+             log_gamma_q_cf_factor(k, stan::math::exp(log_x), pstream__));
+    }
+    current_statement__ = 455;
+    return (log_gamma_density_large(k, log_x, eta, pstream__) -
+           log_gamma_shape_tail_large(k, log_x, 1, pstream__));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real log_gengamma_haz_large(real, real, real, real)
+template <typename T0__, typename T1__, typename T2__, typename T3__,
+          stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
+                                stan::is_floating_point<T0__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T1__>,
+                                stan::is_floating_point<T1__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T3__>,
+                                stan::is_floating_point<T3__>>>*>
+stan::return_type_t<T0__, T1__, T2__, T3__>
+log_gengamma_haz_large(const T0__& t, const T1__& eta, const T2__& sigma,
+                       const T3__& k, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T0__, T1__, T2__, T3__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ z = DUMMY_VAR__;
+    current_statement__ = 457;
+    z = ((stan::math::log(t) - eta) / sigma);
+    current_statement__ = 459;
+    if (stan::math::logical_gt((z / stan::math::sqrt(k)), 0.1823215567939546)) {
+      current_statement__ = 458;
+      return (((-(stan::math::log(sigma)) - stan::math::log(t)) - (0.5 *
+             stan::math::log(k))) -
+             log_gamma_q_cf_factor(k,
+               stan::math::exp((stan::math::log(k) + (z /
+                 stan::math::sqrt(k)))), pstream__));
+    }
+    current_statement__ = 460;
+    return (log_gengamma_density_large(stan::math::log(t), z, sigma, k,
+              pstream__)
+           - log_gengamma_tail_large(z, k, 1, pstream__));
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
 // int gamma_series_shape_ok(real)
 template <typename T0__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -1865,7 +2757,7 @@ int gamma_series_shape_ok(const T0__& k, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 348;
+    current_statement__ = 462;
     return stan::math::logical_lte(k, 500);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1891,34 +2783,26 @@ log_gamma_cdf_from_log_x(const T0__& k, const T1__& log_x, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 351;
+    current_statement__ = 465;
     if (stan::math::logical_gt(log_x, log_double_max(pstream__))) {
-      current_statement__ = 350;
+      current_statement__ = 464;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
+    current_statement__ = 467;
+    if (stan::math::logical_negation(gamma_series_shape_ok(k, pstream__))) {
+      current_statement__ = 466;
+      return log_gamma_shape_tail_large(k, log_x, 0, pstream__);
+    }
     local_scalar_t__ x = DUMMY_VAR__;
-    current_statement__ = 352;
+    current_statement__ = 468;
     x = stan::math::exp(log_x);
-    current_statement__ = 360;
+    current_statement__ = 470;
     if (stan::math::logical_lte(x, (k +
           stan::math::fmax(1, stan::math::sqrt(k))))) {
-      current_statement__ = 354;
-      if (gamma_series_shape_ok(k, pstream__)) {
-        current_statement__ = 353;
-        return log_gamma_p_series(k, log_x, pstream__);
-      }
-      local_scalar_t__ p = DUMMY_VAR__;
-      current_statement__ = 355;
-      p = stan::math::gamma_p(k, x);
-      current_statement__ = 357;
-      if (stan::math::logical_gt(p, 0)) {
-        current_statement__ = 356;
-        return stan::math::log(p);
-      }
-      current_statement__ = 358;
+      current_statement__ = 469;
       return log_gamma_p_series(k, log_x, pstream__);
     }
-    current_statement__ = 361;
+    current_statement__ = 471;
     return stan::math::log1m_exp(log_gamma_q_cf(k, x, pstream__));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1944,49 +2828,53 @@ log_gamma_surv_from_log_x(const T0__& k, const T1__& log_x, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 364;
+    current_statement__ = 474;
     if (stan::math::logical_gt(log_x, log_double_max(pstream__))) {
-      current_statement__ = 363;
+      current_statement__ = 473;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
+    current_statement__ = 476;
+    if (stan::math::logical_negation(gamma_series_shape_ok(k, pstream__))) {
+      current_statement__ = 475;
+      return log_gamma_shape_tail_large(k, log_x, 1, pstream__);
+    }
     local_scalar_t__ x = DUMMY_VAR__;
-    current_statement__ = 365;
+    current_statement__ = 477;
     x = stan::math::exp(log_x);
-    current_statement__ = 371;
+    current_statement__ = 483;
     if ((stan::math::primitive_value(stan::math::logical_eq(x, 0)) &&
         stan::math::primitive_value(
           stan::math::logical_negation(stan::math::is_inf(log_x))))) {
       local_scalar_t__ log_p = DUMMY_VAR__;
-      current_statement__ = 366;
+      current_statement__ = 478;
       log_p = log_gamma_p_series(k, log_x, pstream__);
-      current_statement__ = 368;
+      current_statement__ = 480;
       if (stan::math::logical_gte(log_p, 0)) {
-        current_statement__ = 367;
+        current_statement__ = 479;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::negative_infinity());
       }
-      current_statement__ = 369;
+      current_statement__ = 481;
       return stan::math::log1m_exp(log_p);
     }
-    current_statement__ = 373;
+    current_statement__ = 485;
     if (stan::math::logical_gt(x, (k +
           stan::math::fmax(1, stan::math::sqrt(k))))) {
-      current_statement__ = 372;
+      current_statement__ = 484;
       return log_gamma_q_cf(k, x, pstream__);
     }
-    current_statement__ = 378;
-    if (gamma_series_shape_ok(k, pstream__)) {
+    {
       local_scalar_t__ log_p = DUMMY_VAR__;
-      current_statement__ = 374;
+      current_statement__ = 486;
       log_p = log_gamma_p_series(k, log_x, pstream__);
-      current_statement__ = 376;
+      current_statement__ = 488;
       if (stan::math::logical_lt(log_p, -(1e-3))) {
-        current_statement__ = 375;
+        current_statement__ = 487;
         return stan::math::log1m_exp(log_p);
       }
     }
-    current_statement__ = 379;
+    current_statement__ = 490;
     return stan::math::log(stan::math::gamma_q(k, x));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2018,59 +2906,65 @@ log_surv_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 400;
+    current_statement__ = 513;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 399;
+      current_statement__ = 512;
       return neg_exp_cumhaz((stan::math::log(t) + eta), pstream__);
     } else {
-      current_statement__ = 398;
+      current_statement__ = 511;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 397;
+        current_statement__ = 510;
         return neg_exp_cumhaz(((aux * stan::math::log(t)) + eta), pstream__);
       } else {
-        current_statement__ = 396;
+        current_statement__ = 509;
         if (stan::math::logical_eq(dist, 3)) {
-          current_statement__ = 395;
+          current_statement__ = 508;
           return neg_exp_cumhaz((((eta - stan::math::log(aux)) + (aux * t)) +
                    stan::math::log1m_exp((-(aux) * t))), pstream__);
         } else {
-          current_statement__ = 394;
+          current_statement__ = 507;
           if (stan::math::logical_eq(dist, 4)) {
-            current_statement__ = 393;
+            current_statement__ = 506;
             return neg_exp_cumhaz((stan::math::log(t) - eta), pstream__);
           } else {
-            current_statement__ = 392;
+            current_statement__ = 505;
             if (stan::math::logical_eq(dist, 5)) {
-              current_statement__ = 391;
+              current_statement__ = 504;
               return neg_exp_cumhaz((aux * (stan::math::log(t) - eta)),
                        pstream__);
             } else {
-              current_statement__ = 390;
+              current_statement__ = 503;
               if (stan::math::logical_eq(dist, 6)) {
-                current_statement__ = 389;
+                current_statement__ = 502;
                 return log_std_normal_surv(((stan::math::log(t) - eta) /
                          aux), pstream__);
               } else {
-                current_statement__ = 388;
+                current_statement__ = 501;
                 if (stan::math::logical_eq(dist, 7)) {
-                  current_statement__ = 387;
+                  current_statement__ = 500;
                   return -(stan::math::log1p_exp((aux * (stan::math::log(t) -
                              eta))));
                 } else {
-                  current_statement__ = 386;
+                  current_statement__ = 499;
                   if (stan::math::logical_eq(dist, 8)) {
-                    current_statement__ = 385;
+                    current_statement__ = 498;
                     return log_gamma_surv_from_log_x(aux, (stan::math::log(t)
                              - eta), pstream__);
                   } else {
+                    current_statement__ = 493;
+                    if (stan::math::logical_gt(aux2, 500)) {
+                      current_statement__ = 492;
+                      return log_gengamma_tail_large(((stan::math::log(t) -
+                               eta) / aux), aux2, 1, pstream__);
+                    }
                     local_scalar_t__ Q = DUMMY_VAR__;
-                    current_statement__ = 381;
+                    current_statement__ = 494;
                     Q = stan::math::inv(stan::math::sqrt(aux2));
                     local_scalar_t__ log_w = DUMMY_VAR__;
-                    current_statement__ = 382;
+                    current_statement__ = 495;
                     log_w = (((Q * (stan::math::log(t) - eta)) / aux) +
                       stan::math::log(aux2));
-                    current_statement__ = 383;
+                    current_statement__ = 496;
                     return log_gamma_surv_from_log_x(aux2, log_w, pstream__);
                   }
                 }
@@ -2110,41 +3004,41 @@ log_haz_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 414;
+    current_statement__ = 527;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 413;
+      current_statement__ = 526;
       return eta;
     } else {
-      current_statement__ = 412;
+      current_statement__ = 525;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 411;
+        current_statement__ = 524;
         return ((stan::math::log(aux) + ((aux * stan::math::log(t)) + eta)) -
                stan::math::log(t));
       } else {
-        current_statement__ = 410;
+        current_statement__ = 523;
         if (stan::math::logical_eq(dist, 3)) {
-          current_statement__ = 409;
+          current_statement__ = 522;
           return (eta + (aux * t));
         } else {
-          current_statement__ = 408;
+          current_statement__ = 521;
           if (stan::math::logical_eq(dist, 4)) {
-            current_statement__ = 407;
+            current_statement__ = 520;
             return -(eta);
           } else {
-            current_statement__ = 406;
+            current_statement__ = 519;
             if (stan::math::logical_eq(dist, 5)) {
-              current_statement__ = 405;
+              current_statement__ = 518;
               return ((stan::math::log(aux) + (aux * (stan::math::log(t) -
                      eta))) - stan::math::log(t));
             } else {
-              current_statement__ = 404;
+              current_statement__ = 517;
               if (stan::math::logical_eq(dist, 7)) {
-                current_statement__ = 403;
+                current_statement__ = 516;
                 return ((stan::math::log(aux) - stan::math::log(t)) -
                        stan::math::log1p_exp((-(aux) * (stan::math::log(t) -
                          eta))));
               } else {
-                current_statement__ = 402;
+                current_statement__ = 515;
                 return stan::math::promote_scalar<local_scalar_t__>(0);
               }
             }
@@ -2182,70 +3076,80 @@ log_haz_full(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 439;
+    current_statement__ = 556;
     if (stan::math::logical_eq(dist, 6)) {
       local_scalar_t__ z = DUMMY_VAR__;
-      current_statement__ = 436;
+      current_statement__ = 553;
       z = ((stan::math::log(t) - eta) / aux);
-      current_statement__ = 437;
+      current_statement__ = 554;
       return ((log_std_normal_hazard(z, pstream__) - stan::math::log(aux)) -
              stan::math::log(t));
     } else {
-      current_statement__ = 435;
+      current_statement__ = 552;
       if (stan::math::logical_eq(dist, 8)) {
         local_scalar_t__ log_z = DUMMY_VAR__;
-        current_statement__ = 427;
+        current_statement__ = 542;
         log_z = (stan::math::log(t) - eta);
-        current_statement__ = 429;
+        current_statement__ = 544;
         if (stan::math::logical_gt(log_z, log_double_max(pstream__))) {
-          current_statement__ = 428;
+          current_statement__ = 543;
           return -(eta);
         }
+        current_statement__ = 546;
+        if (stan::math::logical_gt(aux, 500)) {
+          current_statement__ = 545;
+          return log_gamma_haz_large(t, eta, aux, pstream__);
+        }
         local_scalar_t__ z = DUMMY_VAR__;
-        current_statement__ = 430;
+        current_statement__ = 547;
         z = stan::math::exp(log_z);
-        current_statement__ = 432;
+        current_statement__ = 549;
         if (stan::math::logical_gt(z, (aux +
               stan::math::fmax(1, stan::math::sqrt(aux))))) {
-          current_statement__ = 431;
+          current_statement__ = 548;
           return (-(stan::math::log(t)) -
                  log_gamma_q_cf_factor(aux, z, pstream__));
         }
-        current_statement__ = 433;
+        current_statement__ = 550;
         return ((((((aux - 1) * log_z) - eta) - z) - stan::math::lgamma(aux))
                - log_gamma_surv_from_log_x(aux, log_z, pstream__));
       } else {
-        current_statement__ = 426;
+        current_statement__ = 541;
         if (stan::math::logical_eq(dist, 9)) {
           local_scalar_t__ z = DUMMY_VAR__;
-          current_statement__ = 417;
+          current_statement__ = 530;
           z = ((stan::math::inv(stan::math::sqrt(aux2)) * (stan::math::log(t)
             - eta)) / aux);
           local_scalar_t__ log_w = DUMMY_VAR__;
-          current_statement__ = 418;
+          current_statement__ = 531;
           log_w = (stan::math::log(aux2) + z);
-          current_statement__ = 420;
+          current_statement__ = 533;
           if (stan::math::logical_gt(log_w, log_double_max(pstream__))) {
-            current_statement__ = 419;
+            current_statement__ = 532;
             return (((-(stan::math::log(aux)) - stan::math::log(t)) + (0.5 *
                    stan::math::log(aux2))) + z);
           }
+          current_statement__ = 535;
+          if (stan::math::logical_gt(aux2, 500)) {
+            current_statement__ = 534;
+            return log_gengamma_haz_large(t, eta, aux, aux2, pstream__);
+          }
           local_scalar_t__ w = DUMMY_VAR__;
-          current_statement__ = 421;
+          current_statement__ = 536;
           w = stan::math::exp(log_w);
-          current_statement__ = 423;
+          current_statement__ = 538;
           if (stan::math::logical_gt(w, (aux2 +
                 stan::math::fmax(1, stan::math::sqrt(aux2))))) {
-            current_statement__ = 422;
+            current_statement__ = 537;
             return (((-(stan::math::log(aux)) - stan::math::log(t)) - (0.5 *
                    stan::math::log(aux2))) -
                    log_gamma_q_cf_factor(aux2, w, pstream__));
           }
-          current_statement__ = 424;
+          current_statement__ = 539;
           return (gengamma_lpdf<false>(t, eta, aux, aux2, pstream__) -
                  log_gamma_surv_from_log_x(aux2, log_w, pstream__));
         } else {
-          current_statement__ = 416;
+          current_statement__ = 529;
           return log_haz_scalar(dist, t, eta, aux, aux2, pstream__);
         }
       }
@@ -2284,109 +3188,120 @@ log_density_offset(const T0__& dist, const T1__& log_t_base, const T2__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ log_t = DUMMY_VAR__;
-    current_statement__ = 441;
+    current_statement__ = 558;
     log_t = (log_t_base + shift);
     local_scalar_t__ centered = DUMMY_VAR__;
-    current_statement__ = 442;
+    current_statement__ = 559;
     centered = ((log_t_base - eta) + shift);
-    current_statement__ = 481;
+    current_statement__ = 602;
     if (stan::math::logical_lte(dist, 5)) {
       local_scalar_t__ t = DUMMY_VAR__;
-      current_statement__ = 466;
+      current_statement__ = 587;
       t = stan::math::exp(log_t);
       local_scalar_t__ log_ch = DUMMY_VAR__;
-      current_statement__ = 476;
+      current_statement__ = 597;
       if (stan::math::logical_eq(dist, 1)) {
-        current_statement__ = 475;
+        current_statement__ = 596;
         log_ch = (log_t + eta);
       } else {
-        current_statement__ = 474;
+        current_statement__ = 595;
         if (stan::math::logical_eq(dist, 2)) {
-          current_statement__ = 473;
+          current_statement__ = 594;
           log_ch = ((aux * log_t) + eta);
         } else {
-          current_statement__ = 472;
+          current_statement__ = 593;
           if (stan::math::logical_eq(dist, 3)) {
-            current_statement__ = 471;
+            current_statement__ = 592;
             log_ch = (((eta - stan::math::log(aux)) + (aux * t)) +
               stan::math::log1m_exp((-(aux) * t)));
           } else {
-            current_statement__ = 470;
+            current_statement__ = 591;
             if (stan::math::logical_eq(dist, 4)) {
-              current_statement__ = 469;
+              current_statement__ = 590;
               log_ch = centered;
             } else {
-              current_statement__ = 468;
+              current_statement__ = 589;
               log_ch = (aux * centered);
             }
           }
         }
       }
-      current_statement__ = 478;
+      current_statement__ = 599;
       if (stan::math::logical_gt(log_ch, 700)) {
-        current_statement__ = 477;
+        current_statement__ = 598;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::negative_infinity());
       }
-      current_statement__ = 479;
+      current_statement__ = 600;
       return (log_haz_scalar(dist, t, eta, aux, aux2, pstream__) -
              stan::math::exp(log_ch));
     } else {
-      current_statement__ = 465;
+      current_statement__ = 586;
       if (stan::math::logical_eq(dist, 6)) {
         local_scalar_t__ z = DUMMY_VAR__;
-        current_statement__ = 462;
+        current_statement__ = 583;
         z = (centered / aux);
-        current_statement__ = 463;
+        current_statement__ = 584;
         return ((((-(0.5) * stan::math::square(z)) - stan::math::log(aux)) -
                log_t) - (0.5 * stan::math::log((2 * stan::math::pi()))));
       } else {
-        current_statement__ = 461;
+        current_statement__ = 582;
         if (stan::math::logical_eq(dist, 7)) {
           local_scalar_t__ z = DUMMY_VAR__;
-          current_statement__ = 456;
+          current_statement__ = 577;
           z = (aux * centered);
-          current_statement__ = 458;
+          current_statement__ = 579;
           if (stan::math::logical_gte(z, 0)) {
-            current_statement__ = 457;
+            current_statement__ = 578;
             return (((stan::math::log(aux) - log_t) - z) - (2 *
                    stan::math::log1p_exp(-(z))));
           }
-          current_statement__ = 459;
+          current_statement__ = 580;
           return (((stan::math::log(aux) - log_t) + z) - (2 *
                  stan::math::log1p_exp(z)));
         } else {
-          current_statement__ = 455;
+          current_statement__ = 576;
           if (stan::math::logical_eq(dist, 8)) {
             local_scalar_t__ log_z = DUMMY_VAR__;
-            current_statement__ = 450;
+            current_statement__ = 569;
             log_z = centered;
-            current_statement__ = 452;
+            current_statement__ = 571;
             if (stan::math::logical_gt(log_z, 700)) {
-              current_statement__ = 451;
+              current_statement__ = 570;
               return stan::math::promote_scalar<local_scalar_t__>(
                        stan::math::negative_infinity());
             }
-            current_statement__ = 453;
+            current_statement__ = 573;
+            if (stan::math::logical_gt(aux, 500)) {
+              current_statement__ = 572;
+              return log_gamma_density_large(aux, log_z, eta, pstream__);
+            }
+            current_statement__ = 574;
             return (((((aux - 1) * log_z) - eta) - stan::math::exp(log_z)) -
                    stan::math::lgamma(aux));
           } else {
             local_scalar_t__ Q = DUMMY_VAR__;
-            current_statement__ = 443;
+            current_statement__ = 560;
             Q = stan::math::inv(stan::math::sqrt(aux2));
             local_scalar_t__ z = DUMMY_VAR__;
-            current_statement__ = 444;
+            current_statement__ = 561;
             z = ((Q * centered) / aux);
             local_scalar_t__ log_w = DUMMY_VAR__;
-            current_statement__ = 445;
+            current_statement__ = 562;
             log_w = (stan::math::log(aux2) + z);
-            current_statement__ = 447;
+            current_statement__ = 564;
             if (stan::math::logical_gt(log_w, 700)) {
-              current_statement__ = 446;
+              current_statement__ = 563;
               return stan::math::promote_scalar<local_scalar_t__>(
                        stan::math::negative_infinity());
             }
-            current_statement__ = 448;
+            current_statement__ = 566;
+            if (stan::math::logical_gt(aux2, 500)) {
+              current_statement__ = 565;
+              return log_gengamma_density_large(log_t, (centered / aux), aux,
+                       aux2, pstream__);
+            }
+            current_statement__ = 567;
             return (((((-(stan::math::log(aux)) - log_t) - ((0.5 *
                    stan::math::log(aux2)) * (1 - (2 * aux2)))) + (aux2 * z))
                    - stan::math::exp(log_w)) - stan::math::lgamma(aux2));
@@ -2424,7 +3339,7 @@ log_density_scalar(const T0__& dist, const T1__& t, const T2__& eta,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 483;
+    current_statement__ = 604;
     return log_density_offset(dist, stan::math::log(t),
              static_cast<double>(0), eta, aux, aux2, pstream__);
   } catch (const std::exception& e) {
@@ -2448,21 +3363,21 @@ log1m_exp_neg_exp(const T0__& log_h, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 488;
+    current_statement__ = 609;
     if (stan::math::logical_lt(log_h, -(20))) {
       local_scalar_t__ h = DUMMY_VAR__;
-      current_statement__ = 485;
+      current_statement__ = 606;
       h = stan::math::exp(log_h);
-      current_statement__ = 486;
+      current_statement__ = 607;
       return (log_h +
              stan::math::log1p(((-(0.5) * h) + (stan::math::square(h) / 6))));
     }
-    current_statement__ = 490;
+    current_statement__ = 611;
     if (stan::math::logical_gt(log_h, 700)) {
-      current_statement__ = 489;
+      current_statement__ = 610;
       return stan::math::promote_scalar<local_scalar_t__>(0);
     }
-    current_statement__ = 491;
+    current_statement__ = 612;
     return stan::math::log1m_exp(-(stan::math::exp(log_h)));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2494,71 +3409,77 @@ log_cdf_scalar(const T0__& dist, const T1__& t, const T2__& eta, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 524;
+    current_statement__ = 647;
     if (stan::math::logical_eq(dist, 1)) {
       local_scalar_t__ log_h = DUMMY_VAR__;
-      current_statement__ = 521;
+      current_statement__ = 644;
       log_h = (stan::math::log(t) + eta);
-      current_statement__ = 522;
+      current_statement__ = 645;
       return log1m_exp_neg_exp(log_h, pstream__);
     } else {
-      current_statement__ = 520;
+      current_statement__ = 643;
       if (stan::math::logical_eq(dist, 2)) {
         local_scalar_t__ log_h = DUMMY_VAR__;
-        current_statement__ = 517;
+        current_statement__ = 640;
         log_h = ((aux * stan::math::log(t)) + eta);
-        current_statement__ = 518;
+        current_statement__ = 641;
         return log1m_exp_neg_exp(log_h, pstream__);
       } else {
-        current_statement__ = 516;
+        current_statement__ = 639;
         if (stan::math::logical_eq(dist, 3)) {
           local_scalar_t__ log_h = DUMMY_VAR__;
-          current_statement__ = 513;
+          current_statement__ = 636;
           log_h = (((eta - stan::math::log(aux)) + (aux * t)) +
             stan::math::log1m_exp((-(aux) * t)));
-          current_statement__ = 514;
+          current_statement__ = 637;
           return log1m_exp_neg_exp(log_h, pstream__);
         } else {
-          current_statement__ = 512;
+          current_statement__ = 635;
           if (stan::math::logical_eq(dist, 4)) {
             local_scalar_t__ log_h = DUMMY_VAR__;
-            current_statement__ = 509;
+            current_statement__ = 632;
             log_h = (stan::math::log(t) - eta);
-            current_statement__ = 510;
+            current_statement__ = 633;
             return log1m_exp_neg_exp(log_h, pstream__);
           } else {
-            current_statement__ = 508;
+            current_statement__ = 631;
             if (stan::math::logical_eq(dist, 5)) {
               local_scalar_t__ log_h = DUMMY_VAR__;
-              current_statement__ = 505;
+              current_statement__ = 628;
               log_h = (aux * (stan::math::log(t) - eta));
-              current_statement__ = 506;
+              current_statement__ = 629;
               return log1m_exp_neg_exp(log_h, pstream__);
             } else {
-              current_statement__ = 504;
+              current_statement__ = 627;
               if (stan::math::logical_eq(dist, 6)) {
-                current_statement__ = 502;
+                current_statement__ = 625;
                 return stan::math::std_normal_lcdf(((stan::math::log(t) -
                          eta) / aux));
               } else {
-                current_statement__ = 501;
+                current_statement__ = 624;
                 if (stan::math::logical_eq(dist, 7)) {
-                  current_statement__ = 499;
+                  current_statement__ = 622;
                   return -(stan::math::log1p_exp((-(aux) *
                              (stan::math::log(t) - eta))));
                 } else {
-                  current_statement__ = 498;
+                  current_statement__ = 621;
                   if (stan::math::logical_eq(dist, 8)) {
-                    current_statement__ = 496;
+                    current_statement__ = 619;
                     return log_gamma_cdf_from_log_x(aux, (stan::math::log(t)
                              - eta), pstream__);
                   } else {
+                    current_statement__ = 615;
+                    if (stan::math::logical_gt(aux2, 500)) {
+                      current_statement__ = 614;
+                      return log_gengamma_tail_large(((stan::math::log(t) -
+                               eta) / aux), aux2, 0, pstream__);
+                    }
                     local_scalar_t__ log_w = DUMMY_VAR__;
-                    current_statement__ = 493;
+                    current_statement__ = 616;
                     log_w = (stan::math::log(aux2) +
                       ((stan::math::inv(stan::math::sqrt(aux2)) *
                       (stan::math::log(t) - eta)) / aux));
-                    current_statement__ = 494;
+                    current_statement__ = 617;
                     return log_gamma_cdf_from_log_x(aux2, log_w, pstream__);
                   }
                 }
@@ -2595,33 +3516,33 @@ log_cumhaz_scalar(const T0__& dist, const T1__& t, const T2__& eta,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 527;
+    current_statement__ = 650;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 526;
+      current_statement__ = 649;
       return (stan::math::log(t) + eta);
     }
-    current_statement__ = 529;
+    current_statement__ = 652;
     if (stan::math::logical_eq(dist, 2)) {
-      current_statement__ = 528;
+      current_statement__ = 651;
       return ((aux * stan::math::log(t)) + eta);
     }
-    current_statement__ = 531;
+    current_statement__ = 654;
     if (stan::math::logical_eq(dist, 3)) {
-      current_statement__ = 530;
+      current_statement__ = 653;
       return (((eta - stan::math::log(aux)) + (aux * t)) +
              stan::math::log1m_exp((-(aux) * t)));
     }
-    current_statement__ = 533;
+    current_statement__ = 656;
     if (stan::math::logical_eq(dist, 4)) {
-      current_statement__ = 532;
+      current_statement__ = 655;
       return (stan::math::log(t) - eta);
     }
-    current_statement__ = 535;
+    current_statement__ = 658;
     if (stan::math::logical_eq(dist, 5)) {
-      current_statement__ = 534;
+      current_statement__ = 657;
       return (aux * (stan::math::log(t) - eta));
     }
-    current_statement__ = 536;
+    current_statement__ = 659;
     {
       std::stringstream errmsg_stream__;
       stan::math::stan_print(&errmsg_stream__,
@@ -2629,7 +3550,7 @@ log_cumhaz_scalar(const T0__& dist, const T1__& t, const T2__& eta,
       stan::math::stan_print(&errmsg_stream__, dist);
       throw std::domain_error(errmsg_stream__.str());
     }
-    current_statement__ = 537;
+    current_statement__ = 660;
     return stan::math::promote_scalar<local_scalar_t__>(
              stan::math::not_a_number());
   } catch (const std::exception& e) {
@@ -2653,21 +3574,21 @@ log_expm1_from_log_x(const T0__& log_x, std::ostream* pstream__) {
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 542;
+    current_statement__ = 665;
     if (stan::math::logical_lt(log_x, -(10))) {
       local_scalar_t__ x = DUMMY_VAR__;
-      current_statement__ = 539;
+      current_statement__ = 662;
       x = stan::math::exp(log_x);
-      current_statement__ = 540;
+      current_statement__ = 663;
       return (log_x +
              stan::math::log1p(((0.5 * x) + (stan::math::square(x) / 6))));
     }
-    current_statement__ = 544;
+    current_statement__ = 667;
     if (stan::math::logical_gt(log_x, stan::math::log(700))) {
-      current_statement__ = 543;
+      current_statement__ = 666;
       return stan::math::exp(log_x);
     }
-    current_statement__ = 545;
+    current_statement__ = 668;
     return stan::math::log(stan::math::expm1(stan::math::exp(log_x)));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2693,12 +3614,12 @@ log_time_ratio(const T0__& t_upper, const T1__& t_lower, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 548;
+    current_statement__ = 671;
     if (stan::math::logical_lt(t_lower, (t_upper * 1e-8))) {
-      current_statement__ = 547;
+      current_statement__ = 670;
       return (stan::math::log(t_upper) - stan::math::log(t_lower));
     }
-    current_statement__ = 549;
+    current_statement__ = 672;
     return stan::math::log1p(((t_upper - t_lower) / t_lower));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2724,14 +3645,14 @@ log1m_exp_neg_prod(const T0__& a, const T1__& b, std::ostream* pstream__) {
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ ab = DUMMY_VAR__;
-    current_statement__ = 551;
+    current_statement__ = 674;
     ab = (a * b);
-    current_statement__ = 553;
+    current_statement__ = 676;
     if (stan::math::logical_eq(ab, 0)) {
-      current_statement__ = 552;
+      current_statement__ = 675;
       return (stan::math::log(a) + stan::math::log(b));
     }
-    current_statement__ = 554;
+    current_statement__ = 677;
     return stan::math::log1m_exp(-(ab));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2764,46 +3685,46 @@ log_cumhaz_diff(const T0__& dist, const T1__& t_upper, const T2__& t_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ dt = DUMMY_VAR__;
-    current_statement__ = 556;
+    current_statement__ = 679;
     dt = (t_upper - t_lower);
-    current_statement__ = 558;
+    current_statement__ = 681;
     if (stan::math::logical_eq(dt, 0)) {
-      current_statement__ = 557;
+      current_statement__ = 680;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 560;
+    current_statement__ = 683;
     if (stan::math::logical_eq(dist, 1)) {
-      current_statement__ = 559;
+      current_statement__ = 682;
       return (eta + stan::math::log(dt));
     }
-    current_statement__ = 562;
+    current_statement__ = 685;
     if (stan::math::logical_eq(dist, 4)) {
-      current_statement__ = 561;
+      current_statement__ = 684;
       return (-(eta) + stan::math::log(dt));
     }
-    current_statement__ = 564;
+    current_statement__ = 687;
     if (stan::math::logical_eq(dist, 3)) {
-      current_statement__ = 563;
+      current_statement__ = 686;
       return (((eta - stan::math::log(aux)) + (aux * t_upper)) +
              log1m_exp_neg_prod(aux, dt, pstream__));
     }
-    current_statement__ = 566;
+    current_statement__ = 689;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 565;
+      current_statement__ = 688;
       return log_cumhaz_scalar(dist, t_upper, eta, aux, pstream__);
     }
     {
       local_scalar_t__ log_tail = DUMMY_VAR__;
-      current_statement__ = 567;
+      current_statement__ = 690;
       log_tail = log1m_exp_neg_prod(aux,
                    log_time_ratio(t_upper, t_lower, pstream__), pstream__);
-      current_statement__ = 569;
+      current_statement__ = 692;
       if (stan::math::logical_eq(dist, 2)) {
-        current_statement__ = 568;
+        current_statement__ = 691;
         return ((eta + (aux * stan::math::log(t_upper))) + log_tail);
       }
-      current_statement__ = 570;
+      current_statement__ = 693;
       return ((aux * (stan::math::log(t_upper) - eta)) + log_tail);
     }
   } catch (const std::exception& e) {
@@ -2839,113 +3760,118 @@ log_surv_increment(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 574;
+    current_statement__ = 697;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 573;
+      current_statement__ = 696;
       return neg_exp_cumhaz(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__);
     }
-    current_statement__ = 576;
+    current_statement__ = 699;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 575;
+      current_statement__ = 698;
       return log_surv_scalar(dist, t_upper, eta, aux, aux2, pstream__);
     }
     {
       local_scalar_t__ log_ratio = DUMMY_VAR__;
-      current_statement__ = 577;
+      current_statement__ = 700;
       log_ratio = log_time_ratio(t_upper, t_lower, pstream__);
-      current_statement__ = 618;
+      current_statement__ = 741;
       if (stan::math::logical_eq(dist, 6)) {
         local_scalar_t__ z_lower = DUMMY_VAR__;
-        current_statement__ = 611;
+        current_statement__ = 734;
         z_lower = ((stan::math::log(t_lower) - eta) / aux);
         local_scalar_t__ dz = DUMMY_VAR__;
-        current_statement__ = 612;
+        current_statement__ = 735;
         dz = (log_ratio / aux);
         local_scalar_t__ z_upper = DUMMY_VAR__;
-        current_statement__ = 613;
+        current_statement__ = 736;
         z_upper = (z_lower + dz);
-        current_statement__ = 616;
+        current_statement__ = 739;
         if (stan::math::logical_gt(z_lower, 5)) {
-          current_statement__ = 614;
+          current_statement__ = 737;
           return (((-(0.5) * dz) * (z_upper + z_lower)) -
                  (log_std_normal_hazard(z_upper, pstream__) -
                  log_std_normal_hazard(z_lower, pstream__)));
         }
       } else {
-        current_statement__ = 610;
+        current_statement__ = 733;
         if (stan::math::logical_eq(dist, 7)) {
           local_scalar_t__ z_lower = DUMMY_VAR__;
-          current_statement__ = 603;
+          current_statement__ = 726;
           z_lower = (aux * (stan::math::log(t_lower) - eta));
-          current_statement__ = 608;
+          current_statement__ = 731;
           if (stan::math::logical_gt(z_lower, 0)) {
             local_scalar_t__ dz = DUMMY_VAR__;
-            current_statement__ = 604;
+            current_statement__ = 727;
             dz = (aux * log_ratio);
             local_scalar_t__ z_upper = DUMMY_VAR__;
-            current_statement__ = 605;
+            current_statement__ = 728;
             z_upper = (z_lower + dz);
-            current_statement__ = 606;
+            current_statement__ = 729;
             return (-(dz) - (stan::math::log1p_exp(-(z_upper)) -
                    stan::math::log1p_exp(-(z_lower))));
           }
         } else {
           local_scalar_t__ shape = DUMMY_VAR__;
-          current_statement__ = 578;
+          current_statement__ = 701;
           shape = (stan::math::logical_eq(dist, 8) ? aux : aux2);
           local_scalar_t__ log_x_lower = DUMMY_VAR__;
           local_scalar_t__ dlog_x = DUMMY_VAR__;
-          current_statement__ = 588;
+          current_statement__ = 711;
           if (stan::math::logical_eq(dist, 8)) {
-            current_statement__ = 585;
+            current_statement__ = 708;
             log_x_lower = (stan::math::log(t_lower) - eta);
-            current_statement__ = 586;
+            current_statement__ = 709;
             dlog_x = log_ratio;
           } else {
             local_scalar_t__ Q = DUMMY_VAR__;
-            current_statement__ = 581;
+            current_statement__ = 704;
             Q = stan::math::inv(stan::math::sqrt(aux2));
-            current_statement__ = 582;
+            current_statement__ = 705;
             log_x_lower = (stan::math::log(aux2) + ((Q *
               (stan::math::log(t_lower) - eta)) / aux));
-            current_statement__ = 583;
+            current_statement__ = 706;
             dlog_x = ((Q * log_ratio) / aux);
           }
-          current_statement__ = 601;
+          current_statement__ = 724;
           if (stan::math::logical_gt(log_x_lower,
-                stan::math::log((shape +
-                  stan::math::fmax(1, stan::math::sqrt(shape)))))) {
+                (stan::math::logical_gt(shape, 500) ? stan::math::log((1.2 *
+                                                        shape)) : stan::math::log(
+                                                                    (shape +
+                                                                    stan::math::fmax(
+                                                                    1,
+                                                                    stan::math::sqrt(
+                                                                    shape))))))) {
             local_scalar_t__ log_dx = DUMMY_VAR__;
-            current_statement__ = 589;
+            current_statement__ = 712;
             log_dx = (log_x_lower +
               log_expm1_from_log_x(stan::math::log(dlog_x), pstream__));
-            current_statement__ = 591;
+            current_statement__ = 714;
             if (stan::math::logical_gt(log_dx, log_double_max(pstream__))) {
-              current_statement__ = 590;
+              current_statement__ = 713;
               return stan::math::promote_scalar<local_scalar_t__>(
                        stan::math::negative_infinity());
             }
             local_scalar_t__ dx = DUMMY_VAR__;
-            current_statement__ = 592;
+            current_statement__ = 715;
             dx = stan::math::exp(log_dx);
             local_scalar_t__ log_x_upper = DUMMY_VAR__;
-            current_statement__ = 593;
+            current_statement__ = 716;
             log_x_upper = (log_x_lower + dlog_x);
-            current_statement__ = 595;
+            current_statement__ = 718;
             if (stan::math::logical_gt(log_x_upper, log_double_max(pstream__))) {
-              current_statement__ = 594;
+              current_statement__ = 717;
               return (-(dx) + ((shape - 1) * dlog_x));
             }
             {
               local_scalar_t__ x_lower = DUMMY_VAR__;
-              current_statement__ = 596;
+              current_statement__ = 719;
               x_lower = stan::math::exp(log_x_lower);
               local_scalar_t__ x_upper = DUMMY_VAR__;
-              current_statement__ = 597;
+              current_statement__ = 720;
               x_upper = stan::math::exp(log_x_upper);
-              current_statement__ = 598;
+              current_statement__ = 721;
               return (((-(dx) + (shape * dlog_x)) +
                      log_gamma_q_cf_factor(shape, x_upper, pstream__)) -
                      log_gamma_q_cf_factor(shape, x_lower, pstream__));
@@ -2954,7 +3880,7 @@ log_surv_increment(const T0__& dist, const T1__& t_upper, const T2__&
         }
       }
     }
-    current_statement__ = 620;
+    current_statement__ = 743;
     return (log_surv_scalar(dist, t_upper, eta, aux, aux2, pstream__) -
            log_surv_scalar(dist, t_lower, eta, aux, aux2, pstream__));
   } catch (const std::exception& e) {
@@ -2988,43 +3914,48 @@ surv_increment_is_analytic(const T0__& dist, const T1__& t_lower, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 623;
+    current_statement__ = 746;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 622;
+      current_statement__ = 745;
       return 1;
     }
-    current_statement__ = 625;
+    current_statement__ = 748;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 624;
+      current_statement__ = 747;
       return 1;
     }
-    current_statement__ = 627;
+    current_statement__ = 750;
     if (stan::math::logical_eq(dist, 6)) {
-      current_statement__ = 626;
+      current_statement__ = 749;
       return stan::math::logical_gt(((stan::math::log(t_lower) - eta) / aux),
                5);
     }
-    current_statement__ = 629;
+    current_statement__ = 752;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 628;
+      current_statement__ = 751;
       return stan::math::logical_gt((aux * (stan::math::log(t_lower) - eta)),
                0);
     }
     {
       local_scalar_t__ shape = DUMMY_VAR__;
-      current_statement__ = 630;
+      current_statement__ = 753;
       shape = (stan::math::logical_eq(dist, 8) ? aux : aux2);
       local_scalar_t__ log_x_lower = DUMMY_VAR__;
-      current_statement__ = 631;
+      current_statement__ = 754;
       log_x_lower = (stan::math::logical_eq(dist, 8) ? (stan::math::log(
                                                           t_lower)
         - eta) : (stan::math::log(aux2) +
         ((stan::math::inv(stan::math::sqrt(aux2)) * (stan::math::log(t_lower)
         - eta)) / aux)));
-      current_statement__ = 632;
+      current_statement__ = 755;
       return stan::math::logical_gt(log_x_lower,
-               stan::math::log((shape +
-                 stan::math::fmax(1, stan::math::sqrt(shape)))));
+               (stan::math::logical_gt(shape, 500) ? stan::math::log((1.2 *
+                                                       shape)) : stan::math::log(
+                                                                   (shape +
+                                                                   stan::math::fmax(
+                                                                    1,
+                                                                    stan::math::sqrt(
+                                                                    shape))))));
     }
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3063,80 +3994,80 @@ log_simpson_offsets(const T0__& dist, const T1__& s_l, const T2__& a,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ width = DUMMY_VAR__;
-    current_statement__ = 635;
+    current_statement__ = 758;
     width = (b - a);
     local_scalar_t__ f_a = DUMMY_VAR__;
-    current_statement__ = 636;
+    current_statement__ = 759;
     f_a = ((log_density_offset(dist, s_l, a, eta, aux, aux2, pstream__) +
       s_l) + a);
     local_scalar_t__ f_b = DUMMY_VAR__;
-    current_statement__ = 637;
+    current_statement__ = 760;
     f_b = ((log_density_offset(dist, s_l, b, eta, aux, aux2, pstream__) +
       s_l) + b);
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 638;
+    current_statement__ = 761;
     n = 8;
     local_scalar_t__ prev = DUMMY_VAR__;
-    current_statement__ = 639;
+    current_statement__ = 762;
     prev = stan::math::not_a_number();
     local_scalar_t__ cur = DUMMY_VAR__;
-    current_statement__ = 640;
+    current_statement__ = 763;
     cur = stan::math::negative_infinity();
-    current_statement__ = 642;
+    current_statement__ = 765;
     if (stan::math::logical_lte(width, 0)) {
-      current_statement__ = 641;
+      current_statement__ = 764;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 659;
+    current_statement__ = 782;
     for (int level = 1; level <= 11; ++level) {
       local_scalar_t__ h = DUMMY_VAR__;
-      current_statement__ = 643;
+      current_statement__ = 766;
       h = (width / n);
-      current_statement__ = 644;
+      current_statement__ = 767;
       stan::math::validate_non_negative_index("terms", "n + 1", (n + 1));
       Eigen::Matrix<local_scalar_t__,-1,1> terms =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant((n + 1), DUMMY_VAR__);
-      current_statement__ = 646;
+      current_statement__ = 769;
       stan::model::assign(terms, f_a, "assigning variable terms",
         stan::model::index_uni(1));
-      current_statement__ = 647;
+      current_statement__ = 770;
       stan::model::assign(terms, f_b, "assigning variable terms",
         stan::model::index_uni((n + 1)));
-      current_statement__ = 652;
+      current_statement__ = 775;
       for (int i = 1; i <= (n - 1); ++i) {
         local_scalar_t__ shift = DUMMY_VAR__;
-        current_statement__ = 648;
+        current_statement__ = 771;
         shift = (a + (i * h));
         local_scalar_t__ w = DUMMY_VAR__;
-        current_statement__ = 649;
+        current_statement__ = 772;
         w = (stan::math::logical_eq(stan::math::modulus(i, 2), 1) ? stan::math::log(
                                                                     4.0) : 
           stan::math::log(2.0));
-        current_statement__ = 650;
+        current_statement__ = 773;
         stan::model::assign(terms,
           (((log_density_offset(dist, s_l, shift, eta, aux, aux2, pstream__)
           + s_l) + shift) + w), "assigning variable terms",
           stan::model::index_uni((i + 1)));
       }
-      current_statement__ = 653;
+      current_statement__ = 776;
       cur = ((stan::math::log_sum_exp(terms) + stan::math::log(h)) -
         stan::math::log(3.0));
-      current_statement__ = 655;
+      current_statement__ = 778;
       if ((stan::math::primitive_value(
              stan::math::logical_negation(stan::math::is_nan(prev)))
           &&
           stan::math::primitive_value(
             stan::math::logical_lt(stan::math::abs((cur - prev)), 1e-9)))) {
-        current_statement__ = 654;
+        current_statement__ = 777;
         return cur;
       }
-      current_statement__ = 656;
+      current_statement__ = 779;
       prev = cur;
-      current_statement__ = 657;
+      current_statement__ = 780;
       n = (2 * n);
     }
-    current_statement__ = 660;
+    current_statement__ = 783;
     return stan::math::promote_scalar<local_scalar_t__>(
              stan::math::not_a_number());
   } catch (const std::exception& e) {
@@ -3173,96 +4104,96 @@ log_interval_prob_quad(const T0__& dist, const T1__& t_upper, const T2__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ s_l = DUMMY_VAR__;
-    current_statement__ = 662;
+    current_statement__ = 785;
     s_l = stan::math::log(t_lower);
     local_scalar_t__ width = DUMMY_VAR__;
-    current_statement__ = 663;
+    current_statement__ = 786;
     width = log_time_ratio(t_upper, t_lower, pstream__);
     local_scalar_t__ whole = DUMMY_VAR__;
     local_scalar_t__ f_l = DUMMY_VAR__;
     local_scalar_t__ f_u = DUMMY_VAR__;
     local_scalar_t__ total = DUMMY_VAR__;
-    current_statement__ = 667;
+    current_statement__ = 790;
     total = stan::math::negative_infinity();
     int from_upper = std::numeric_limits<int>::min();
-    current_statement__ = 670;
+    current_statement__ = 793;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 669;
+      current_statement__ = 792;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 671;
+    current_statement__ = 794;
     whole = log_simpson_offsets(dist, s_l, static_cast<double>(0), width,
               eta, aux, aux2, pstream__);
-    current_statement__ = 673;
+    current_statement__ = 796;
     if (stan::math::logical_negation(stan::math::is_nan(whole))) {
-      current_statement__ = 672;
+      current_statement__ = 795;
       return whole;
     }
-    current_statement__ = 674;
+    current_statement__ = 797;
     f_l = (log_density_offset(dist, s_l, static_cast<double>(0), eta, aux,
              aux2, pstream__)
       + s_l);
-    current_statement__ = 675;
+    current_statement__ = 798;
     f_u = ((log_density_offset(dist, s_l, width, eta, aux, aux2, pstream__) +
       s_l) + width);
-    current_statement__ = 676;
+    current_statement__ = 799;
     from_upper = stan::math::logical_gt(f_u, f_l);
     {
       local_scalar_t__ sliver = DUMMY_VAR__;
-      current_statement__ = 677;
+      current_statement__ = 800;
       sliver = (width / stan::math::pow(2, 60));
       local_scalar_t__ edge = DUMMY_VAR__;
-      current_statement__ = 678;
+      current_statement__ = 801;
       edge = (from_upper ? (width -
         sliver) : stan::math::promote_scalar<local_scalar_t__>(0));
-      current_statement__ = 679;
+      current_statement__ = 802;
       total = (((log_density_offset(dist, s_l, edge, eta, aux, aux2,
                    pstream__)
         + s_l) + edge) + stan::math::log(sliver));
     }
-    current_statement__ = 695;
+    current_statement__ = 818;
     for (int k = 0; k <= 59; ++k) {
       int j = std::numeric_limits<int>::min();
-      current_statement__ = 681;
+      current_statement__ = 804;
       j = (59 - k);
       local_scalar_t__ far = DUMMY_VAR__;
-      current_statement__ = 682;
+      current_statement__ = 805;
       far = (width / stan::math::pow(2, j));
       local_scalar_t__ near = DUMMY_VAR__;
-      current_statement__ = 683;
+      current_statement__ = 806;
       near = (far / 2);
       local_scalar_t__ a = DUMMY_VAR__;
-      current_statement__ = 684;
+      current_statement__ = 807;
       a = (from_upper ? (width - far) : near);
       local_scalar_t__ b = DUMMY_VAR__;
-      current_statement__ = 685;
+      current_statement__ = 808;
       b = (from_upper ? (width - near) : far);
       local_scalar_t__ piece = DUMMY_VAR__;
-      current_statement__ = 686;
+      current_statement__ = 809;
       piece = log_simpson_offsets(dist, s_l, a, b, eta, aux, aux2, pstream__);
-      current_statement__ = 692;
+      current_statement__ = 815;
       if (stan::math::is_nan(piece)) {
         local_scalar_t__ bound = DUMMY_VAR__;
-        current_statement__ = 687;
+        current_statement__ = 810;
         bound = (stan::math::fmax(
                    ((log_density_offset(dist, s_l, a, eta, aux, aux2,
                        pstream__) + s_l) + a),
                    ((log_density_offset(dist, s_l, b, eta, aux, aux2,
                        pstream__) + s_l) + b))
           + stan::math::log((b - a)));
-        current_statement__ = 689;
+        current_statement__ = 812;
         if (stan::math::logical_lt(bound, (total - 25))) {
           continue;
         }
-        current_statement__ = 690;
+        current_statement__ = 813;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::not_a_number());
       }
-      current_statement__ = 693;
+      current_statement__ = 816;
       total = stan::math::log_sum_exp(total, piece);
     }
-    current_statement__ = 696;
+    current_statement__ = 819;
     return total;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3297,32 +4228,32 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ centered_e = DUMMY_VAR__;
-    current_statement__ = 698;
+    current_statement__ = 821;
     centered_e = (stan::math::logical_gt(t_entry, 0) ? (stan::math::log(
                                                           t_entry)
       -
       eta) : stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity()));
     local_scalar_t__ centered_l = DUMMY_VAR__;
-    current_statement__ = 699;
+    current_statement__ = 822;
     centered_l = (stan::math::log(t_lower) - eta);
     int lower_from_entry = std::numeric_limits<int>::min();
-    current_statement__ = 700;
+    current_statement__ = 823;
     lower_from_entry = 0;
     local_scalar_t__ lower_ratio = DUMMY_VAR__;
-    current_statement__ = 701;
+    current_statement__ = 824;
     lower_ratio = stan::math::promote_scalar<local_scalar_t__>(0);
     local_scalar_t__ log_ratio = DUMMY_VAR__;
-    current_statement__ = 702;
+    current_statement__ = 825;
     log_ratio = log_time_ratio(t_upper, t_lower, pstream__);
     local_scalar_t__ centered_direct = DUMMY_VAR__;
-    current_statement__ = 703;
+    current_statement__ = 826;
     centered_direct = (stan::math::log(t_upper) - eta);
     local_scalar_t__ centered_u = DUMMY_VAR__;
     local_scalar_t__ z_l = DUMMY_VAR__;
     local_scalar_t__ z_u = DUMMY_VAR__;
     local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 716;
+    current_statement__ = 839;
     if ((stan::math::primitive_value(
            (stan::math::primitive_value(
               (stan::math::primitive_value(stan::math::logical_gt(t_entry, 0))
@@ -3336,22 +4267,22 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
           stan::math::logical_negation(
             stan::math::logical_lt(stan::math::abs(centered_l),
               stan::math::abs(centered_e)))))) {
-      current_statement__ = 712;
+      current_statement__ = 835;
       lower_ratio = log_time_ratio(t_lower, t_entry, pstream__);
-      current_statement__ = 713;
+      current_statement__ = 836;
       centered_l = (centered_e + lower_ratio);
-      current_statement__ = 714;
+      current_statement__ = 837;
       lower_from_entry = 1;
     } else {
-      current_statement__ = 711;
+      current_statement__ = 834;
       if (stan::math::logical_eq(t_entry, t_lower)) {
-        current_statement__ = 708;
+        current_statement__ = 831;
         centered_l = centered_e;
-        current_statement__ = 709;
+        current_statement__ = 832;
         lower_from_entry = 1;
       }
     }
-    current_statement__ = 717;
+    current_statement__ = 840;
     centered_u = ((stan::math::primitive_value(
                      stan::math::logical_lt((centered_direct * centered_l), 0))
       ||
@@ -3359,39 +4290,39 @@ log_loglogistic_interval(const T0__& t_upper, const T1__& t_lower,
         stan::math::logical_lt(stan::math::abs(centered_direct),
           stan::math::abs(centered_l)))) ? centered_direct : (centered_l
       + log_ratio));
-    current_statement__ = 718;
+    current_statement__ = 841;
     z_l = (aux * centered_l);
-    current_statement__ = 719;
+    current_statement__ = 842;
     z_u = (aux * centered_u);
-    current_statement__ = 720;
+    current_statement__ = 843;
     lp = (log1m_exp_neg_prod(aux, log_ratio, pstream__) -
       stan::math::log1p_exp(-(z_u)));
-    current_statement__ = 730;
+    current_statement__ = 853;
     if (stan::math::logical_gt(t_entry, 0)) {
       local_scalar_t__ z_e = DUMMY_VAR__;
-      current_statement__ = 721;
+      current_statement__ = 844;
       z_e = (aux * centered_e);
-      current_statement__ = 725;
+      current_statement__ = 848;
       if (stan::math::logical_gte(z_e, 0)) {
         local_scalar_t__ drop = DUMMY_VAR__;
-        current_statement__ = 722;
+        current_statement__ = 845;
         drop = (lower_from_entry ? (-(aux) * lower_ratio) : (aux *
           (centered_e - centered_l)));
-        current_statement__ = 723;
+        current_statement__ = 846;
         return (((lp + drop) + stan::math::log1p(stan::math::exp(-(z_e)))) -
                stan::math::log1p(stan::math::exp(-(z_l))));
       }
-      current_statement__ = 727;
+      current_statement__ = 850;
       if (stan::math::logical_gte(z_l, 0)) {
-        current_statement__ = 726;
+        current_statement__ = 849;
         return (((lp + stan::math::log1p(stan::math::exp(z_e))) - z_l) -
                stan::math::log1p(stan::math::exp(-(z_l))));
       }
-      current_statement__ = 728;
+      current_statement__ = 851;
       return ((lp + stan::math::log1p(stan::math::exp(z_e))) -
              stan::math::log1p(stan::math::exp(z_l)));
     }
-    current_statement__ = 731;
+    current_statement__ = 854;
     return (lp - stan::math::log1p_exp(z_l));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3418,14 +4349,14 @@ cdf_diff_resolves(const T0__& log_cdf_upper, const T1__& log_cdf_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ mass = DUMMY_VAR__;
-    current_statement__ = 735;
+    current_statement__ = 858;
     if (stan::math::logical_lte(log_cdf_upper, log_cdf_lower)) {
-      current_statement__ = 734;
+      current_statement__ = 857;
       return 0;
     }
-    current_statement__ = 736;
+    current_statement__ = 859;
     mass = -(stan::math::expm1((log_cdf_lower - log_cdf_upper)));
-    current_statement__ = 737;
+    current_statement__ = 860;
     return (stan::math::primitive_value(stan::math::logical_gte(mass, 0.5))
            ||
            stan::math::primitive_value(
@@ -3457,21 +4388,21 @@ surv_increment_resolves(const T0__& increment, const T1__& log_surv_lower,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ mass = DUMMY_VAR__;
-    current_statement__ = 741;
+    current_statement__ = 864;
     if ((stan::math::primitive_value(stan::math::is_nan(increment)) ||
         stan::math::primitive_value(stan::math::logical_gte(increment, 0)))) {
-      current_statement__ = 740;
+      current_statement__ = 863;
       return 0;
     }
-    current_statement__ = 743;
+    current_statement__ = 866;
     if ((stan::math::primitive_value(analytic) ||
         stan::math::primitive_value(stan::math::is_inf(increment)))) {
-      current_statement__ = 742;
+      current_statement__ = 865;
       return 1;
     }
-    current_statement__ = 744;
+    current_statement__ = 867;
     mass = -(stan::math::expm1(increment));
-    current_statement__ = 745;
+    current_statement__ = 868;
     return (stan::math::primitive_value(stan::math::logical_gte(mass, 0.5))
            ||
            stan::math::primitive_value(
@@ -3510,65 +4441,65 @@ log_interval_prob_scalar(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 748;
+    current_statement__ = 871;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 747;
+      current_statement__ = 870;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 750;
+    current_statement__ = 873;
     if (stan::math::logical_eq(t_lower, 0)) {
-      current_statement__ = 749;
+      current_statement__ = 872;
       return log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
     }
-    current_statement__ = 752;
+    current_statement__ = 875;
     if (stan::math::logical_lte(dist, 5)) {
-      current_statement__ = 751;
+      current_statement__ = 874;
       return (log_surv_scalar(dist, t_lower, eta, aux, aux2, pstream__) +
              log1m_exp_neg_exp(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__));
     }
-    current_statement__ = 754;
+    current_statement__ = 877;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 753;
+      current_statement__ = 876;
       return log_loglogistic_interval(t_upper, t_lower,
                static_cast<double>(0), eta, aux, pstream__);
     }
     {
       local_scalar_t__ log_cdf_upper = DUMMY_VAR__;
-      current_statement__ = 755;
+      current_statement__ = 878;
       log_cdf_upper = log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
-      current_statement__ = 765;
+      current_statement__ = 888;
       if (stan::math::logical_lt(log_cdf_upper, -(0.6931471805599453))) {
         local_scalar_t__ log_cdf_lower = DUMMY_VAR__;
-        current_statement__ = 761;
+        current_statement__ = 884;
         log_cdf_lower = log_cdf_scalar(dist, t_lower, eta, aux, aux2,
                           pstream__);
-        current_statement__ = 763;
+        current_statement__ = 886;
         if (cdf_diff_resolves(log_cdf_upper, log_cdf_lower, pstream__)) {
-          current_statement__ = 762;
+          current_statement__ = 885;
           return stan::math::log_diff_exp(log_cdf_upper, log_cdf_lower);
         }
       } else {
         local_scalar_t__ log_surv_lower = DUMMY_VAR__;
-        current_statement__ = 756;
+        current_statement__ = 879;
         log_surv_lower = log_surv_scalar(dist, t_lower, eta, aux, aux2,
                            pstream__);
         local_scalar_t__ inc = DUMMY_VAR__;
-        current_statement__ = 757;
+        current_statement__ = 880;
         inc = log_surv_increment(dist, t_upper, t_lower, eta, aux, aux2,
                 pstream__);
-        current_statement__ = 759;
+        current_statement__ = 882;
         if (surv_increment_resolves(inc, log_surv_lower,
               surv_increment_is_analytic(dist, t_lower, eta, aux, aux2,
                 pstream__), pstream__)) {
-          current_statement__ = 758;
+          current_statement__ = 881;
           return (log_surv_lower + stan::math::log1m_exp(inc));
         }
       }
     }
-    current_statement__ = 767;
+    current_statement__ = 890;
     return log_interval_prob_quad(dist, t_upper, t_lower, eta, aux, aux2,
              pstream__);
   } catch (const std::exception& e) {
@@ -3608,64 +4539,64 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 770;
+    current_statement__ = 893;
     if (stan::math::logical_lte(t_upper, t_lower)) {
-      current_statement__ = 769;
+      current_statement__ = 892;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 774;
+    current_statement__ = 897;
     if (stan::math::logical_lte(dist, 5)) {
       local_scalar_t__ log_reach = DUMMY_VAR__;
-      current_statement__ = 771;
+      current_statement__ = 894;
       log_reach = (stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
                                                                 0) : 
         neg_exp_cumhaz(
           log_cumhaz_diff(dist, t_lower, t_entry, eta, aux, pstream__),
           pstream__));
-      current_statement__ = 772;
+      current_statement__ = 895;
       return (log_reach +
              log1m_exp_neg_exp(
                log_cumhaz_diff(dist, t_upper, t_lower, eta, aux, pstream__),
                pstream__));
     }
-    current_statement__ = 776;
+    current_statement__ = 899;
     if (stan::math::logical_eq(dist, 7)) {
-      current_statement__ = 775;
+      current_statement__ = 898;
       return log_loglogistic_interval(t_upper, t_lower, t_entry, eta, aux,
                pstream__);
     }
     {
       local_scalar_t__ log_cdf_upper = DUMMY_VAR__;
-      current_statement__ = 777;
+      current_statement__ = 900;
       log_cdf_upper = log_cdf_scalar(dist, t_upper, eta, aux, aux2, pstream__);
-      current_statement__ = 787;
+      current_statement__ = 910;
       if (stan::math::logical_lt(log_cdf_upper, -(0.6931471805599453))) {
         local_scalar_t__ log_cdf_lower = DUMMY_VAR__;
-        current_statement__ = 783;
+        current_statement__ = 906;
         log_cdf_lower = log_cdf_scalar(dist, t_lower, eta, aux, aux2,
                           pstream__);
-        current_statement__ = 785;
+        current_statement__ = 908;
         if (cdf_diff_resolves(log_cdf_upper, log_cdf_lower, pstream__)) {
-          current_statement__ = 784;
+          current_statement__ = 907;
           return (stan::math::log_diff_exp(log_cdf_upper, log_cdf_lower) -
                  log_surv_scalar(dist, t_entry, eta, aux, aux2, pstream__));
         }
       } else {
         local_scalar_t__ log_surv_lower = DUMMY_VAR__;
-        current_statement__ = 778;
+        current_statement__ = 901;
         log_surv_lower = log_surv_scalar(dist, t_lower, eta, aux, aux2,
                            pstream__);
         local_scalar_t__ inc = DUMMY_VAR__;
-        current_statement__ = 779;
+        current_statement__ = 902;
         inc = log_surv_increment(dist, t_upper, t_lower, eta, aux, aux2,
                 pstream__);
-        current_statement__ = 781;
+        current_statement__ = 904;
         if (surv_increment_resolves(inc, log_surv_lower,
               surv_increment_is_analytic(dist, t_lower, eta, aux, aux2,
                 pstream__), pstream__)) {
-          current_statement__ = 780;
+          current_statement__ = 903;
           return ((stan::math::logical_eq(t_lower, t_entry) ? stan::math::promote_scalar<
                                                                 local_scalar_t__>(
                                                                 0) : 
@@ -3675,7 +4606,7 @@ log_cond_interval_prob(const T0__& dist, const T1__& t_upper, const T2__&
         }
       }
     }
-    current_statement__ = 789;
+    current_statement__ = 912;
     return (log_interval_prob_quad(dist, t_upper, t_lower, eta, aux, aux2,
               pstream__)
            - log_surv_scalar(dist, t_entry, eta, aux, aux2, pstream__));
@@ -3717,57 +4648,57 @@ surv_ll_status(const T0__& dist, const T1__& time, const T2__& start_time,
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ l = DUMMY_VAR__;
-    current_statement__ = 810;
+    current_statement__ = 933;
     if (stan::math::logical_eq(status, 0)) {
-      current_statement__ = 808;
+      current_statement__ = 931;
       if (stan::math::logical_gt(delay_time, 0)) {
-        current_statement__ = 807;
+        current_statement__ = 930;
         l = log_surv_increment(dist, time, delay_time, eta, aux, aux2,
               pstream__);
       } else {
-        current_statement__ = 806;
+        current_statement__ = 929;
         l = log_surv_scalar(dist, time, eta, aux, aux2, pstream__);
       }
     } else {
-      current_statement__ = 805;
+      current_statement__ = 928;
       if (stan::math::logical_eq(status, 1)) {
-        current_statement__ = 803;
+        current_statement__ = 926;
         if (stan::math::logical_gt(delay_time, 0)) {
-          current_statement__ = 802;
+          current_statement__ = 925;
           l = (log_haz_full(dist, time, eta, aux, aux2, pstream__) +
             log_surv_increment(dist, time, delay_time, eta, aux, aux2,
               pstream__));
         } else {
-          current_statement__ = 801;
+          current_statement__ = 924;
           l = log_density_scalar(dist, time, eta, aux, aux2, pstream__);
         }
       } else {
-        current_statement__ = 800;
+        current_statement__ = 923;
         if (stan::math::logical_eq(status, 2)) {
-          current_statement__ = 798;
+          current_statement__ = 921;
           if (stan::math::logical_gt(delay_time, 0)) {
-            current_statement__ = 797;
+            current_statement__ = 920;
             l = log_cond_interval_prob(dist, time, delay_time, delay_time,
                   eta, aux, aux2, pstream__);
           } else {
-            current_statement__ = 796;
+            current_statement__ = 919;
             l = log_cdf_scalar(dist, time, eta, aux, aux2, pstream__);
           }
         } else {
-          current_statement__ = 794;
+          current_statement__ = 917;
           if (stan::math::logical_gt(delay_time, 0)) {
-            current_statement__ = 793;
+            current_statement__ = 916;
             l = log_cond_interval_prob(dist, time, start_time, delay_time,
                   eta, aux, aux2, pstream__);
           } else {
-            current_statement__ = 792;
+            current_statement__ = 915;
             l = log_interval_prob_scalar(dist, time, start_time, eta, aux,
                   aux2, pstream__);
           }
         }
       }
     }
-    current_statement__ = 811;
+    current_statement__ = 934;
     return l;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3802,15 +4733,15 @@ mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 813;
+    current_statement__ = 936;
     n = stan::math::num_elements(eta);
-    current_statement__ = 814;
+    current_statement__ = 937;
     stan::math::validate_non_negative_index("s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 817;
+    current_statement__ = 940;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 816;
+      current_statement__ = 939;
       stan::model::assign(s,
         stan::math::exp(
           log_surv_scalar(dist, t,
@@ -3818,7 +4749,7 @@ mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__, const T3__&
             aux2, pstream__)), "assigning variable s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 818;
+    current_statement__ = 941;
     return stan::math::mean(s);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3853,22 +4784,22 @@ log_mean_surv(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 820;
+    current_statement__ = 943;
     n = stan::math::num_elements(eta);
-    current_statement__ = 821;
+    current_statement__ = 944;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 824;
+    current_statement__ = 947;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 823;
+      current_statement__ = 946;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 825;
+    current_statement__ = 948;
     return (stan::math::log_sum_exp(log_s) - stan::math::log(n));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3903,36 +4834,36 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 827;
+    current_statement__ = 950;
     n = stan::math::num_elements(eta);
-    current_statement__ = 828;
+    current_statement__ = 951;
     stan::math::validate_non_negative_index("log_s", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_s =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
-    current_statement__ = 830;
+    current_statement__ = 953;
     stan::math::validate_non_negative_index("log_num", "n", n);
     Eigen::Matrix<local_scalar_t__,-1,1> log_num =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n, DUMMY_VAR__);
     local_scalar_t__ max_log_s = DUMMY_VAR__;
-    current_statement__ = 835;
+    current_statement__ = 958;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 833;
+      current_statement__ = 956;
       stan::model::assign(log_s,
         log_surv_scalar(dist, t,
           stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
           aux2, pstream__), "assigning variable log_s",
         stan::model::index_uni(i));
     }
-    current_statement__ = 836;
+    current_statement__ = 959;
     max_log_s = stan::math::max(log_s);
-    current_statement__ = 844;
+    current_statement__ = 967;
     if (stan::math::is_inf(max_log_s)) {
       int best = std::numeric_limits<int>::min();
-      current_statement__ = 837;
+      current_statement__ = 960;
       best = 1;
-      current_statement__ = 841;
+      current_statement__ = 964;
       for (int i = 2; i <= n; ++i) {
-        current_statement__ = 839;
+        current_statement__ = 962;
         if ((stan::math::primitive_value(
                (stan::math::primitive_value(stan::math::logical_lte(dist, 3))
                &&
@@ -3950,32 +4881,32 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
                   stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
                   stan::model::rvalue(eta, "eta",
                     stan::model::index_uni(best)))))))) {
-          current_statement__ = 838;
+          current_statement__ = 961;
           best = i;
         }
       }
-      current_statement__ = 842;
+      current_statement__ = 965;
       return log_haz_full(dist, t,
                stan::model::rvalue(eta, "eta", stan::model::index_uni(best)),
                aux, aux2, pstream__);
     }
-    current_statement__ = 850;
+    current_statement__ = 973;
     for (int i = 1; i <= n; ++i) {
-      current_statement__ = 845;
+      current_statement__ = 968;
       stan::model::assign(log_s,
         (stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i)) -
         max_log_s), "assigning variable log_s", stan::model::index_uni(i));
-      current_statement__ = 846;
+      current_statement__ = 969;
       stan::model::assign(log_num,
         (log_haz_full(dist, t,
            stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
            aux2, pstream__) +
         stan::model::rvalue(log_s, "log_s", stan::model::index_uni(i))),
         "assigning variable log_num", stan::model::index_uni(i));
-      current_statement__ = 848;
+      current_statement__ = 971;
       if (stan::math::is_nan(
             stan::model::rvalue(log_num, "log_num", stan::model::index_uni(i)))) {
-        current_statement__ = 847;
+        current_statement__ = 970;
         stan::model::assign(log_num,
           (log_density_scalar(dist, t,
              stan::model::rvalue(eta, "eta", stan::model::index_uni(i)), aux,
@@ -3983,7 +4914,7 @@ log_mean_haz(const T0__& dist, const T1__& t, const T2__& eta_arg__,
           stan::model::index_uni(i));
       }
     }
-    current_statement__ = 851;
+    current_statement__ = 974;
     return (stan::math::log_sum_exp(log_num) -
            stan::math::log_sum_exp(log_s));
   } catch (const std::exception& e) {
@@ -4021,34 +4952,34 @@ rmst_param(const T0__& dist, const T1__& grid_arg__, const T2__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int g = std::numeric_limits<int>::min();
-    current_statement__ = 853;
+    current_statement__ = 976;
     g = stan::math::num_elements(grid);
-    current_statement__ = 854;
+    current_statement__ = 977;
     stan::math::validate_non_negative_index("sbar", "g", g);
     Eigen::Matrix<local_scalar_t__,-1,1> sbar =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(g, DUMMY_VAR__);
     local_scalar_t__ area = DUMMY_VAR__;
-    current_statement__ = 856;
+    current_statement__ = 979;
     area = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 858;
+    current_statement__ = 981;
     for (int p = 1; p <= g; ++p) {
-      current_statement__ = 857;
+      current_statement__ = 980;
       stan::model::assign(sbar,
         mean_surv(dist,
           stan::model::rvalue(grid, "grid", stan::model::index_uni(p)), eta,
           aux, aux2, pstream__), "assigning variable sbar",
         stan::model::index_uni(p));
     }
-    current_statement__ = 860;
+    current_statement__ = 983;
     for (int p = 2; p <= g; ++p) {
-      current_statement__ = 859;
+      current_statement__ = 982;
       area = (area + ((0.5 *
         (stan::model::rvalue(grid, "grid", stan::model::index_uni(p)) -
         stan::model::rvalue(grid, "grid", stan::model::index_uni((p - 1)))))
         * (stan::model::rvalue(sbar, "sbar", stan::model::index_uni(p)) +
         stan::model::rvalue(sbar, "sbar", stan::model::index_uni((p - 1))))));
     }
-    current_statement__ = 861;
+    current_statement__ = 984;
     return area;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);

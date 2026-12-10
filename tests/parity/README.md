@@ -24,8 +24,11 @@ that keeps it that way. It is excluded from the package build
   `survival_mspline_functions.stan` were refreshed to the production copies
   when 0.2.1 fixed two gradient defects in them (an overflowing cumulative
   hazard and the gamma shape derivatives), so that the gate keeps comparing
-  the reuse alone. The models are therefore 0.2.0's models with 0.2.1's
-  survival helpers. These are frozen: the gate stops if one changes, and an
+  the reuse alone. `survival_functions.stan` was refreshed again, in the
+  same pull request, when the incomplete gamma tails above a shape of 500
+  gained routes of their own; the four frozen models were not changed. The
+  models are therefore 0.2.0's models with the current survival helpers.
+  These are frozen: the gate stops if one changes, and an
   include may only be refreshed deliberately, with its hash, in the same
   change as the production include. They live outside `inst/stan` so that `rstantools`
   does not register them as package models.
@@ -70,6 +73,180 @@ TBB, which cannot share a process with the package's. CI runs the gate without
 `--mutations` on every pull request, in the "Parity gates" job, and with them
 in the "Mutation controls" jobs: weekly, on dispatch, and on a pull request
 that touches `inst/stan`, `tests/parity`, `src` or the workflow.
+
+## Survival consolidation baseline
+
+The four survival programs are to be replaced by two that take the layout of
+the other families (`mlumr_survival.stan` for the nine parametric
+distributions, `mlumr_survival_mspline.stan` for the M-spline and piecewise
+exponential baselines). The programs they replace are frozen here so that the
+new ones are compared with what the package fitted before.
+
+* `survival-consolidation-baseline-f3a3942/`: the four programs
+  (`mlumr_survival_{spfa,relaxed}.stan` and
+  `mlumr_survival_mspline_{spfa,relaxed}.stan`) and the five includes they
+  read, copied from commit `f3a3942`, with a `MANIFEST.txt` of git blob hashes.
+  The programs and includes did not change between `f3a3942` and the commit
+  that froze them, so the copies are also the production files at that
+  commit. They are frozen: an include may only be refreshed deliberately, with
+  its hash, in the same change as the production include.
+* `survival-reference.R` writes the survival models in R from their
+  definitions, in the layout's terms (intercepts, slope groups, shape groups,
+  populations with arm weights, effects); for two-treatment data it derives
+  those fields from the two-treatment list. Its parametric kernels are the
+  package's R mirrors of the Stan dispatch (`.r_log_surv()`, `.r_log_haz()`,
+  `.r_log_density()`), read from `R/conditional_effects.R` without loading
+  the package; from them it composes the four censoring statuses and delayed
+  entry. Its flexible kernel is the cumulative hazard and hazard on the bases
+  R sends. Intercepts, slopes and their priors come from
+  `layout-reference.R`, so the reference never reads the design.
+* `build-consolidation-cases.R` builds 93 two-treatment fixtures from the
+  data the public route sends to the sampler, captured with the sampler
+  replaced by a capture. Six are then given three comparator arms by
+  `make_multi_arm()` and four have their times scaled, so those ten are data
+  no public call made. There are 44 core cases (eleven
+  distributions, both models, a shape per study and one shared), 41 path
+  cases (over the Weibull, lognormal, gamma, generalized gamma, M-spline and
+  piecewise exponential baselines: tied comparator times collapsed and kept,
+  QR with and without centering, all four censoring statuses with delayed
+  entry, one and three covariates, three comparator arms of unequal size
+  assembled with `make_multi_arm()`; and all four statuses with delayed entry
+  for the exponential, Gompertz, exponential AFT, Weibull AFT and
+  log-logistic distributions), and 8 extremes (gamma and generalized gamma
+  shapes either side of 500, a lognormal far tail, a Gompertz with long
+  follow up). Each case carries its evaluation points: the origin, three
+  draws from N(0, 1), two from N(0, 4), and every shape coordinate at plus
+  and minus 4; the generalized gamma extremes add second shapes of 1e3, 1e4
+  and 1e5. Outside the extremes, a point at which the model is not finite
+  or its log density exceeds 1e6 in size is halved until it is not, and the
+  case records the factor. The script sets the internal option
+  `mlumr.survival_layout_data`, so the captured data also carry the fields
+  `mlumr_survival.stan` reads (the layout, the shape groups and the AgD arm
+  weights), and it checks that R's layout fields are those the reference
+  derives from the two-treatment fields. It then builds 13 network cases
+  (group `networks`) directly in the layout's terms, since `mlumr()` cannot
+  yet build K-treatment survival data: three, four and six arms, replicated
+  treatments, slope classes, relaxed subsets, hierarchical intercepts,
+  shapes per treatment, tied comparator times and mixed entry, a network
+  without patients and one without AgD arms, over every parametric
+  distribution; their AgD arms are weighted by arm size.
+* `survival-consolidation-gate.R` compares, at every point of every case,
+  within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
+  reference (the log density with and without the Jacobian and every
+  parameter, transformed parameter and generated quantity the program
+  reports, each with a reference value, the per-row log likelihoods among
+  them), and the frozen program against the program in `inst/stan` that fits
+  the same model (the log density and its gradient with and without the
+  Jacobian, and every output by name). It counts the log density and
+  gradient comparisons that are exactly equal. Two further comparisons judge
+  the reference itself and the gradient:
+  * the frozen program's gradient against Richardson extrapolated central
+    differences of the reference log density (step `1e-4 * max(1, |u_j|)`
+    halved five times), within `1e-7 + 1e-6 * max(|g|, |d|)` plus twice the
+    gap between the four and six step extrapolations plus the rounding of
+    the log density over the smallest step (`64 * eps * |f| / h`), at every
+    point whose log density is at most 1e6 in size. A coordinate whose two
+    extrapolations disagree by more than the first term is retried from base
+    steps `1e-5`, `1e-6` and `1e-7`, and the first step at which they agree is used
+    in place of the gap, so that it is judged sharply; the summary counts
+    the coordinates retried and those that settled. The lognormal is allowed a further
+    `5e-5` of its largest component for the known error of Stan's
+    `std_normal_lcdf()` derivative;
+  * for the parametric distributions, the reference's log density, log
+    survival, log CDF and log hazard at every row and integration point, and
+    each row's log likelihood under its censoring status and entry, against
+    the same quantities built from flexsurv's `d` and `p` functions. Values
+    flexsurv cannot represent are skipped and counted.
+
+  A nonfinite value passes only where `nonfinite_allowed` in the script
+  names its case, point and quantity, and an entry no comparison uses fails
+  the run; the list is empty. At a point whose gamma shape or generalized
+  gamma second shape exceeds 500, the frozen programs' gradient is not
+  finite (they reach Stan's `gamma_p()` and `gamma_q()`), so there the
+  `inst/stan` program's gradient is judged against the same finite
+  differences of its own log density instead of against the frozen program
+  (the reference reaches R's `pgamma()` through x, whose differences in the
+  shape drift by up to 4e-4 at a shape of 1e5); the summary counts those
+  points. `--mutations` compiles
+  deliberately wrong copies of the frozen programs and of their survival
+  includes and requires each to be rejected by both program comparisons:
+  each distribution's log survival, each censoring status of the parametric
+  and the flexible row likelihoods, delayed entry of the index patients and
+  of the comparator, the comparator arm or its predictions under the index
+  study's shape or second shape, the index shape dropped where the studies
+  share one, the spline coefficients without their random walk, the
+  integration average over one point too few, tie multiplicities dropped, an
+  interval's lower bound read from its upper bound or moved to its middle,
+  the index treatment's predictions on the comparator's knots, the
+  closed-form effect kept under different shapes, an effect with its
+  treatments swapped, the comparator population read from the first arm
+  only, the first shape given the second shape's prior, and under both
+  relaxed programs the comparator slopes and their prior read from the index
+  group. Every row of the coverage table (each kernel, each status, delayed
+  entry, the shape structures, each program) must hold a mutation rejected
+  by a wrong finite value, not only by a throw; the table is written to
+  `coverage.csv`. On the `inst/stan` side the parametric cases are fitted
+  by `mlumr_survival.stan` and the flexible cases by the M-spline programs,
+  which are still the frozen ones. The layout program's outputs are read
+  under the frozen programs' names (`mu[1]` as `mu_index`, `aux_of_mu[2]` as
+  `aux_val_cmp`, `surv_pop[1, 2]` as `surv_index_comparator`, and so on, with
+  the duplicate `delta_conditional[2]` dropped), and any other variable of
+  nonzero size fails the name check. The program comparison must be exact,
+  except above a shape of 500, where the values agree within the tolerance
+  and the gradient is judged as above. The mutations of the layout program
+  (the shape group of the AgD or the IPD rows, the second shape from the
+  first group, the heterogeneity prior dropped, tie multiplicities dropped,
+  the slope map's first column used throughout, the population arms weighted
+  equally, the weighted hazard's denominator, the effect intercepts swapped,
+  the closed form kept under different shapes) must each be rejected, on
+  two-treatment cases against the frozen programs and on network cases
+  against the reference. A network case has no frozen program: the layout
+  program is compared with the reference (the log density with and without
+  the Jacobian, every output under its layout name) and its gradient with
+  finite differences of the reference.
+* `survival-rstan-check.R` loads the source tree and repeats the log density
+  comparison with the package's rstan builds of the four programs (and of
+  `mlumr_survival.stan` on the network cases), then
+  samples a parametric and a flexible fixture briefly and compares their
+  stored draws with the reference. It folds into `layout-rstan-check.R` when
+  the two new programs replace the four.
+* `survival-draw-identity.R` samples one chain of each core parametric case
+  with the frozen program and with `mlumr_survival.stan`, on the same data
+  with the same seed, and requires every draw, under the frozen names, and
+  every sampler diagnostic to be `identical()`. The layout program is built
+  with the frozen `survival_functions.stan`, so that the programs alone are
+  compared: an early warmup trajectory can reach a shape above 500, where
+  the production include's gradient differs from the frozen one.
+  `--production` compares the pairing that ships instead, the
+  two-treatment programs in `inst/stan` against `mlumr_survival.stan`, both
+  with the production include.
+* `build-incomplete-gamma-reference.R` writes
+  `tests/testthat/incomplete-gamma-reference.rds`: both log tails of the
+  regularized incomplete gamma function and the gamma and generalized gamma
+  row likelihoods and log hazards, with their derivatives, in 256-bit
+  arithmetic with Rmpfr, over shapes from 1e-12 to 1e8 (see its header).
+  The shipped test `test-survival-gamma-large-shape.R` reads the file, so
+  the tests need no Rmpfr. `incomplete-gamma-check.R` compiles a probe of
+  `survival_functions.stan` with cmdstanr and compares every reference row,
+  values and gradients, with the rows' tolerances; `--stan-dir` points it at
+  another include directory, such as the frozen baseline. The log Q rows at
+  a shape of 1e-12, whose shape derivative is inaccurate on the unchanged
+  routes (up to 1e-2 relative, as in the frozen programs), are reported as
+  known rather than failed.
+
+```sh
+Rscript tests/parity/build-consolidation-cases.R /tmp/survival/cases.rds
+Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
+  /tmp/survival/out --mutations
+Rscript tests/parity/survival-rstan-check.R /tmp/survival/cases.rds
+Rscript tests/parity/survival-draw-identity.R /tmp/survival/cases.rds \
+  /tmp/survival/draws
+Rscript tests/parity/build-incomplete-gamma-reference.R
+Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
+```
+
+`--only PATTERN` keeps the cases whose name matches; a mutation control then
+runs only on the cases the pattern kept.
 
 ## Layout parity gate
 
