@@ -61,7 +61,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   intercepts <- if (network) object$layout$intercepts
   cat(switch(intercepts %||% "classic",
     classic = "Intercepts (mu_index, mu_comparator):\n",
-    study = "Intercepts (mu, one per study):\n",
+    study = "Intercepts (mu, one per study arm):\n",
     treatment = "Intercepts (mu, one per treatment):\n",
     hierarchical = "Mean intercept of the first treatment (mu_0):\n"
   ))

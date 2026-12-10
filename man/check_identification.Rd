@@ -122,7 +122,7 @@ studies of a treatment share one intercept, so a study with one aggregate
 row informs the slope between studies, through its difference from the
 treatment's other studies; that assumes those studies differ in nothing
 else. Otherwise a study borrows the slope: its intercept absorbs its rows.
-Hierarchical intercepts are judged as one fixed intercept per study, so
+Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
 the intercepts and the other slopes. When they are, the parameter is not

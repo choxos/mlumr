@@ -264,12 +264,14 @@
 #'   study of the computation time `"reuse"` saves.
 #' @param intercepts For data with more than two treatments or studies: how
 #'   the intercepts, the outcome at the covariate values 0 (or at the
-#'   covariate center), are shared between studies. Each study holds one
-#'   treatment.
+#'   covariate center), are shared between studies. An arm is one treatment
+#'   in one study; a study with several arms enters as separate single-arm
+#'   evidence (see [combine_data()]).
 #'
-#'   * `"study"` (what `NULL` means): one intercept per study, with no
-#'     pooling. The paper's primary specification (Chandler and Ishak,
-#'     Section 3.2 and Appendix B): baseline outcomes may differ between
+#'   * `"study"` (what `NULL` means): one intercept per study arm, which is
+#'     one per study when every study has one arm, with no pooling. The
+#'     paper's primary specification (Chandler and Ishak, Section 3.2 and
+#'     Appendix B): baseline outcomes may differ between
 #'     studies of a treatment, so a treatment comparison is a comparison of
 #'     studies.
 #'   * `"treatment"`: one intercept per treatment, shared by all of its
@@ -277,8 +279,8 @@
 #'     studies of a treatment once the covariates are accounted for, a strong
 #'     assumption that the paper finds plausible only when those studies are
 #'     close replications.
-#'   * `"hierarchical"`: study intercepts drawn around a mean for each
-#'     treatment, `mu = mu_0 + d_trt + tau * z`, with `mu_0` the mean
+#'   * `"hierarchical"`: one intercept per study arm, drawn around a mean for
+#'     each treatment, `mu = mu_0 + d_trt + tau * z`, with `mu_0` the mean
 #'     intercept of the first treatment, `d_trt` each other treatment's
 #'     difference from it and `tau` the between-study SD, common to all
 #'     treatments. The paper recommends it as a sensitivity analysis when
@@ -296,8 +298,8 @@
 #'   intercept, and `mlumr()` says so in a message (unless `verbose =
 #'   FALSE`). Supplied as two sources
 #'   (`combine_data(ipd = list(a1, a2), agd = list(b))`), the same patients
-#'   are data of the second shape and take one intercept per study under the
-#'   default `"study"`. For study-specific intercepts, supply each study as
+#'   are data of the second shape and take one intercept per study arm under
+#'   the default `"study"`. For study-specific intercepts, supply each study as
 #'   its own source.
 #' @param relax For `model = "relaxed"` on data with more than two treatments
 #'   or studies: the covariates whose slopes differ between slope groups;
@@ -448,7 +450,7 @@
 #' # Relaxed SPFA (allows effect modification)
 #' fit_relaxed <- mlumr(dat, model = "relaxed")
 #'
-#' # Three treatments in several studies: one intercept per study, then
+#' # Three treatments in several studies: one intercept per study arm, then
 #' # hierarchical intercepts as a sensitivity analysis
 #' fit_study <- mlumr(network_dat, model = "spfa")
 #' fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",

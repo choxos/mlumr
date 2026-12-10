@@ -196,3 +196,35 @@ test_that("the same consumers take a fit to imputed second-shape data", {
                     message = name)
   }
 })
+
+test_that("the intercept headings count arms, not studies", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  # A two-arm aggregate study beside two single-arm studies: three studies,
+  # four intercepts. B has two studies, for the hierarchical intercepts.
+  dat <- suppressMessages(combine_data(
+    .net_ipd("A", "S1", 30),
+    list(.net_agd(rbind(.net_agd_frame("B", "S2", 0.1, 0.5),
+                        .net_agd_frame("C", "S2", 0.2, 0.4))),
+         .net_agd(.net_agd_frame("B", "S3", -0.1, 0.6)))
+  ))
+  dat <- do.call(.net_integrate, c(list(dat), .net_distr()))
+  for (intercepts in c("study", "hierarchical")) {
+    fit <- suppressWarnings(.several_fit(
+      dat, model = "spfa", intercepts = intercepts,
+      prior_het = if (intercepts == "hierarchical") prior_normal(0, 0.5)
+    ))
+    expect_identical(fit$layout$n_mu, 4L)
+    printed <- utils::capture.output(print(fit))
+    heading <- grep("^Intercepts:", printed, value = TRUE)
+    expect_match(heading, "one per study arm", fixed = TRUE)
+    expect_false(grepl("one per study \\(", heading))
+    expect_true(any(grepl("S2 (B)", printed, fixed = TRUE)))
+    expect_true(any(grepl("S2 (C)", printed, fixed = TRUE)))
+  }
+  fit <- .several_fit(dat, model = "spfa")
+  priors <- utils::capture.output(prior_summary(fit))
+  expect_true(any(grepl("Intercepts (mu, one per study arm)", priors,
+                        fixed = TRUE)))
+})

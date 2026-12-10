@@ -449,10 +449,12 @@ summary.mlumr_fit <- function(object, ...) {
   cat("Link:", x$link, "\n")
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
   if (!is.null(mi)) .cat_mi_imputations(mi$fit)
+  # Study and hierarchical intercepts belong to arms: a study with two arms
+  # has two.
   intercept_label <- c(
-    study = "one per study (study)",
+    study = "one per study arm (study)",
     treatment = "one per treatment (treatment)",
-    hierarchical = "study intercepts around a mean per treatment (hierarchical)"
+    hierarchical = "one per study arm, around a mean per treatment (hierarchical)"
   )
   cat("Intercepts:", intercept_label[[intercepts]], "\n")
   trt <- x$data$treatments
