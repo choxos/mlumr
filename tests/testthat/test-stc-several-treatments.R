@@ -257,14 +257,15 @@ test_that("two treatments as two sources of the second shape give the two-treatm
   cases <- list(list("binomial", "logit"), list("binomial", "probit"),
                 list("normal", "identity"), list("normal", "log"),
                 list("poisson", "log"), list("negbinomial", "log"))
+  cases <- c(lapply(cases, c, 1L), lapply(cases, c, 2L))
   for (case in cases) {
     family <- case[[1L]]
     link <- case[[2L]]
-    two <- .bench_two(family)
+    two <- .bench_two(family, rows = case[[3L]])
     classic <- stc(two$classic, link = link)
     res <- stc(two$network, link = link, population = "S2")
     label <- "S1 (A) vs S2 (B)"
-    info <- paste(family, link)
+    info <- paste(family, link, case[[3L]], "rows")
     if (family == "binomial") {
       if (link == "logit") {
         lor <- .bench_row(res, "lor", label, "S2")
@@ -290,7 +291,8 @@ test_that("two treatments as two sources of the second shape give the two-treatm
       expect_equal(rr$se, classic$se, tolerance = 1e-10, info = info)
     }
     if (family == "negbinomial") {
-      expect_equal(unname(attr(res, "phi")), classic$phi, tolerance = 1e-10)
+      expect_equal(unname(attr(res, "phi")), classic$phi, tolerance = 1e-10,
+                   info = info)
     }
     # The arm's own population is the only one an aggregate arm has.
     expect_identical(.bench_row(stc(two$network, link = link,
@@ -298,6 +300,63 @@ test_that("two treatments as two sources of the second shape give the two-treatm
                                 if (family == "normal") "md" else "rr",
                                 label, "S1")$adjustment, "not available")
   }
+})
+
+test_that("without integration points only the identity normal model reaches an aggregate target", {
+  two <- .bench_two("normal", rows = 2L)
+  classic <- stc(two$bare_classic)
+  res <- stc(two$bare, population = "S2")
+  md <- .bench_row(res, "md", "S1 (A) vs S2 (B)", "S2")
+  expect_equal(md$estimate, classic$md, tolerance = 1e-12)
+  expect_equal(md$se, classic$md_se, tolerance = 1e-10)
+  for (family in c("binomial", "negbinomial")) {
+    two <- .bench_two(family)
+    expect_error(stc(two$bare, population = "S2"),
+                 "requires comparator-population integration points",
+                 info = family)
+    # A patient-level target needs no integration points.
+    res <- stc(two$bare, population = ".ipd")
+    expect_identical(unique(res$adjustment), "not available", info = family)
+  }
+  # An aggregate arm of the earlier treatment (S2) beside a modeled one (S3)
+  # in the first pair: the model's need for integration points is the error
+  # shown.
+  nb <- .sim_several("negbinomial")$data
+  nb$has_integration <- FALSE
+  nb$integration_points <- NULL
+  expect_error(stc(nb, population = "S2", pool = "treatment",
+                   weights = c(S1 = 0, S2 = 1, S3 = 1, S4 = 0, S5 = 1,
+                               S6 = 0)),
+               "requires comparator-population integration points")
+  dat <- .sim_several("binomial")$data
+  dat$has_integration <- FALSE
+  dat$integration_points <- NULL
+  res <- stc(dat, population = ".ipd")
+  expect_true(all(res$adjustment[res$contrast == "S1 (A) vs S3 (B)"] ==
+                    "adjusted"))
+})
+
+test_that("with no patient-level arm every row is unadjusted", {
+  dat <- .bench_aggregate_only()
+  expect_warning(res <- stc(dat, population = "S1"),
+                 "could not be estimated from the patient-level arms")
+  expect_identical(unique(res$adjustment), "unadjusted")
+  ref <- suppressWarnings(naive(dat))
+  expect_equal(res$estimate, ref$estimate)
+  expect_equal(res$se, ref$se)
+  expect_length(attr(res, "models"), 0L)
+  # Pooled: no arm pooled has patient-level data, so the row is unadjusted.
+  pooled <- suppressWarnings(stc(dat, population = "S3", pool = "treatment",
+                                 weights = c(S1 = 1, S2 = 1, S3 = 1, S4 = 1)))
+  row <- .bench_row(pooled, "rr", "A vs B", "S3")
+  expect_identical(row$adjustment, "unadjusted")
+  expect_match(row$note, "no arm pooled has patient-level data")
+  pair <- res[res$contrast %in% c("S1 (A) vs S3 (B)", "S2 (A) vs S3 (B)"), ]
+  expect_equal(log(row$estimate), mean(log(pair$estimate)))
+  expect_output(print(res), "unadjusted")
+  # A subset of the rows prints as a data frame.
+  expect_output(print(res[c("contrast", "adjustment")]),
+                "S1 \\(A\\) vs S3 \\(B\\)")
 })
 
 test_that("two-treatment stc() takes no target or pooling arguments", {

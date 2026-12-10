@@ -5,8 +5,10 @@
 # second shape. combine_data() routes two such sources to the two-treatment
 # shape, so the second is built by `.combine_network()` itself; it is given
 # the integration points of the first, so that both standardize over the
-# same comparator population.
-.bench_two <- function(family = "binomial") {
+# same comparator population (`bare` and `bare_classic` have no integration
+# points). With `rows = 2` the aggregate arm has two
+# strata of unequal size, exposure and covariate distribution.
+.bench_two <- function(family = "binomial", rows = 1L) {
   withr::local_seed(2026)
   n <- 120
   x1 <- stats::rnorm(n)
@@ -25,6 +27,12 @@
   df <- data.frame(trt = "B", study = "S2", n = 200, r = 70, E = 230,
                    y_mean = 2.1, y_se = 0.08, x1_mean = 0.3, x1_sd = 1,
                    x2_mean = 0, x2_sd = 0.9)
+  if (rows == 2L) {
+    df <- rbind(df, data.frame(trt = "B", study = "S2", n = 80, r = 41,
+                               E = 60, y_mean = 1.7, y_se = 0.15,
+                               x1_mean = -0.4, x1_sd = 0.7, x2_mean = 0.5,
+                               x2_sd = 1.2))
+  }
   args <- list(df, "trt", family = family, study = "study",
                cov_means = c("x1_mean", "x2_mean"),
                cov_sds = c("x1_sd", "x2_sd"))
@@ -42,9 +50,27 @@
     x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
   )
   network <- .combine_network(list(ipd), list(agd))
+  bare <- network
   network <- .attach_integration_points(network, classic$integration_points,
                                         classic$n_int, NULL, NULL, NULL)
-  list(classic = classic, network = network)
+  list(classic = classic, network = network, bare = bare,
+       bare_classic = combine_data(ipd, agd))
+}
+
+# Three aggregate arms of counts, each in its own study, and no
+# patient-level data.
+.bench_aggregate_only <- function(family = "negbinomial") {
+  arm <- function(trt, study, n, r, E) {
+    set_agd(data.frame(trt = trt, study = study, n = n, r = r, E = E,
+                       x_mean = 0.1, x_sd = 0.7),
+            "trt", family = family, outcome_n = "n", outcome_r = "r",
+            outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+            study = "study")
+  }
+  combine_data(NULL, list(arm("A", "S1", 100, 30, 120),
+                          arm("A", "S2", 60, 25, 70),
+                          arm("B", "S3", 90, 40, 100),
+                          arm("C", "S4", 80, 20, 90)))
 }
 
 # The rows of a several-treatment benchmark for one effect and pair label.

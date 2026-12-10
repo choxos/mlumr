@@ -36,6 +36,8 @@
 #'   (see the section on multiple imputation)
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal and count outcomes: ignored (identity/log always used).
+#'   For data with more than two treatments or studies it is checked and does
+#'   not change the effects, which are those of [marginal_effects()].
 #'   For survival: ignored (an unadjusted proportional-hazards log hazard
 #'   ratio is returned; see the section on survival outcomes). If `NULL`, uses
 #'   the canonical default.

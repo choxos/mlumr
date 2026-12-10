@@ -593,10 +593,11 @@
       if (!own[[if (is_ipd[[a]]) 2L else 1L]]) {
         return(.bench_missing(n_comp, not_here(agg, t)))
       }
-      ta <- if (is_ipd[[a]]) model_term(a, eff, t) else
-        observed_term(a, eff, b)
-      tb <- if (is_ipd[[b]]) model_term(b, eff, t) else
-        observed_term(b, eff, a)
+      # The modeled arm first: without integration points its error is the
+      # one to show.
+      modeled <- model_term(if (is_ipd[[a]]) a else b, eff, t)
+      ta <- if (is_ipd[[a]]) modeled else observed_term(a, eff, b)
+      tb <- if (is_ipd[[b]]) modeled else observed_term(b, eff, a)
       return(.bench_pair(ta, tb, "adjusted"))
     }
     if (all(own)) {
@@ -663,6 +664,8 @@
 #' @export
 #' @noRd
 print.mlumr_naive_network <- function(x, ...) {
+  # A subset of the rows keeps the class but not the attributes.
+  if (is.null(attr(x, "family"))) return(NextMethod())
   cat("Naive Unadjusted Comparison of Arms\n")
   cat("===================================\n\n")
   cat(sprintf("Family: %s.\n", .family_label(attr(x, "family"))))
@@ -699,6 +702,8 @@ summary.mlumr_naive_network <- function(object, ...) {
 #' @export
 #' @noRd
 print.mlumr_stc_network <- function(x, ...) {
+  # A subset of the rows keeps the class but not the attributes.
+  if (is.null(attr(x, "family"))) return(NextMethod())
   cat("Simulated Treatment Comparison of Arms (G-computation)\n")
   cat("======================================================\n\n")
   cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),

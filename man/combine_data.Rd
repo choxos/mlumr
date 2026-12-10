@@ -53,9 +53,12 @@ several sources (pass lists), several treatments in one source (with a
 reconstructed arms, aggregate data alone, or patient-level data alone. The
 data functions accept it. \code{\link[=mlumr]{mlumr()}} fits it for the binomial, normal,
 poisson and negbinomial families when it has two or more treatments and
-both patient-level and aggregate data; the other fitting functions, and
-\code{\link[=mlumr]{mlumr()}} for survival data, one treatment, aggregate data alone or
-patient-level data alone, refuse it by name.
+both patient-level and aggregate data, and \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} compare
+its arms for the same families when it has two or more treatments
+(aggregate data alone and patient-level data alone included). The other
+fitting functions, \code{\link[=mlumr]{mlumr()}} for aggregate data alone or patient-level
+data alone, and these three for survival data or one treatment, refuse it
+by name.
 
 The packaging decides the shape. Several studies of one treatment inside
 one source (a \code{study} column with several labels) still give two-treatment

@@ -85,8 +85,12 @@ test_that("naive() takes the negative binomial dispersion from every patient-lev
 })
 
 test_that("two treatments as two sources of the second shape give the two-treatment numbers", {
-  for (family in c("binomial", "normal", "poisson", "negbinomial")) {
-    two <- .bench_two(family)
+  cases <- expand.grid(family = c("binomial", "normal", "poisson",
+                                  "negbinomial"),
+                       rows = 1:2, stringsAsFactors = FALSE)
+  for (k in seq_len(nrow(cases))) {
+    family <- cases$family[[k]]
+    two <- .bench_two(family, rows = cases$rows[[k]])
     classic <- naive(two$classic)
     res <- naive(two$network)
     label <- "S1 (A) vs S2 (B)"
@@ -111,6 +115,17 @@ test_that("two treatments as two sources of the second shape give the two-treatm
       expect_equal(attr(res, "phi"), classic$phi, tolerance = 1e-8)
     }
   }
+})
+
+test_that("with no patient-level arm the negative binomial SEs are Poisson ones", {
+  dat <- .bench_aggregate_only("negbinomial")
+  expect_warning(res <- naive(dat),
+                 "could not be estimated from the patient-level arms")
+  expect_true(is.na(attr(res, "phi")))
+  pois <- naive(.bench_aggregate_only("poisson"))
+  expect_equal(res$estimate, pois$estimate)
+  expect_equal(res$se, pois$se)
+  expect_output(print(res), "not estimated; Poisson standard errors")
 })
 
 test_that("arms that share an arm are correlated through it", {
