@@ -497,8 +497,10 @@ follow-up. \code{fit$likelihood} records the likelihood of each side, and the
 pointwise log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} and the fitted means of
 \code{\link[=bayes_R2]{bayes_R2()}} use each row's own. The program is the one of the
 patient-level family. With Poisson patient-level data and negative
-binomial aggregate rows, the only data on the dispersion \code{phi} are the
-aggregate totals, so \code{phi} rests almost entirely on \code{prior_aux}.
+binomial aggregate rows, the dispersion \code{phi} is informed only by the
+aggregate rows, by how many there are and how far their totals spread
+around the fitted means, and by \code{prior_aux}, on which it rests when the
+rows are few; the fit says how many rows inform it.
 
 \strong{Normal outcomes.} A normal fit whose IPD covariates reproduce the
 outcome exactly has an improper posterior for the residual SD, so

@@ -574,9 +574,13 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' row's total exposure is taken to be divided equally among its patients;
 #' unequal follow-up can make the total more variable than the model allows,
 #' and the comparator is then estimated with too little uncertainty. And one
-#' `phi` is shared by both studies: a single aggregate row cannot inform it,
-#' so the dispersion of the comparator arm is the one learned from the
-#' individual patient data.
+#' `phi` is shared by the patient-level and the aggregate data. With negative
+#' binomial patient-level data it is learned mostly from the patients, and a
+#' single aggregate row adds little. With Poisson patient-level data (a pair
+#' [combine_data()] accepts) the patients carry no information on it: it is
+#' informed only by the aggregate rows, by how many there are and how far
+#' their totals spread around the fitted means, and by `prior_aux`, on which
+#' it rests when the rows are few.
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
 #'   study labels are stored as character, and the internal column names

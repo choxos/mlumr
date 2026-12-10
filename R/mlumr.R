@@ -476,8 +476,10 @@
 #' pointwise log likelihoods of [calculate_loo()] and the fitted means of
 #' [bayes_R2()] use each row's own. The program is the one of the
 #' patient-level family. With Poisson patient-level data and negative
-#' binomial aggregate rows, the only data on the dispersion `phi` are the
-#' aggregate totals, so `phi` rests almost entirely on `prior_aux`.
+#' binomial aggregate rows, the dispersion `phi` is informed only by the
+#' aggregate rows, by how many there are and how far their totals spread
+#' around the fitted means, and by `prior_aux`, on which it rests when the
+#' rows are few; the fit says how many rows inform it.
 #'
 #' **Normal outcomes.** A normal fit whose IPD covariates reproduce the
 #' outcome exactly has an improper posterior for the residual SD, so
@@ -1190,11 +1192,13 @@ mlumr <- function(data,
       link <- NULL
     }
     if (ipd == "poisson" && agd == "negbinomial") {
-      msg <- paste0(
-        "The patient-level counts are Poisson and only the aggregate totals ",
-        "are negative binomial, so the dispersion `phi` rests almost entirely ",
-        "on its prior (`prior_aux`)."
-      )
+      n_rows <- nrow(data$agd$data)
+      msg <- sprintf(paste0(
+        "The patient-level counts are Poisson, so the dispersion `phi` is ",
+        "informed only by the %d negative binomial aggregate row%s: by how ",
+        "many there are and how far their totals spread around the fitted ",
+        "means. With few rows it rests mostly on its prior (`prior_aux`)."
+      ), n_rows, if (n_rows == 1L) "" else "s")
       mlumr_message(msg, verbose = verbose)
     }
   }

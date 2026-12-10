@@ -35,3 +35,15 @@ test_that("the package reads its internal columns by exact name", {
   }
   expect_identical(hits, character(0))
 })
+
+test_that("the help says what informs the dispersion of a Poisson and NB pair", {
+  agd <- .squash(.text("man", "set_agd.Rd"))
+  expect_false(grepl("the one learned from the individual patient data", agd,
+                     fixed = TRUE))
+  expect_true(grepl("accepts) the patients carry no information on it", agd,
+                    fixed = TRUE))
+  fit <- .squash(.text("man", "mlumr.Rd"))
+  expect_false(grepl("rests almost entirely", fit, fixed = TRUE))
+  expect_true(grepl("is informed only by the aggregate rows", fit,
+                    fixed = TRUE))
+})

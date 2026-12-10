@@ -247,13 +247,13 @@ test_that("only aggregate negative binomial rows say the dispersion rests on its
     .mlumr_fit_backend = function(...) stop("captured"),
     .package = "mlumr"
   )
-  fit_messages <- function(ipd, agd) {
+  fit_messages <- function(ipd, agd, frames = f) {
     out <- character()
     keep <- function(m) {
       out <<- c(out, conditionMessage(m))
       invokeRestart("muffleMessage")
     }
-    dat <- .mixed_data(ipd, agd, f)
+    dat <- .mixed_data(ipd, agd, frames)
     withCallingHandlers(
       try(mlumr(dat, chains = 1, iter = 2, warmup = 1, seed = 2026,
                 refresh = 0), silent = TRUE),
@@ -261,10 +261,16 @@ test_that("only aggregate negative binomial rows say the dispersion rests on its
     )
     out
   }
-  expect_true(any(grepl("rests almost entirely on its prior",
+  expect_true(any(grepl(paste("is informed only by the 1 negative binomial",
+                              "aggregate row:"),
                         fit_messages("poisson", "negbinomial"))))
-  expect_false(any(grepl("rests almost entirely",
+  expect_false(any(grepl("is informed only by",
                          fit_messages("negbinomial", "poisson"))))
+  g <- f
+  g$agd <- rbind(g$agd, g$agd, g$agd)
+  g$agd$r <- c(10L, 30L, 50L)
+  expect_true(any(grepl("only by the 3 negative binomial aggregate rows:",
+                        fit_messages("poisson", "negbinomial", g))))
 })
 
 test_that("the two-parameter binomial is chosen for binary aggregate rows only", {
