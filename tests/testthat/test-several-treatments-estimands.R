@@ -502,6 +502,101 @@ test_that("standardized mean differences pool only over a common divisor", {
   expect_true(all(is.finite(unpooled$mean)))
 })
 
+# A normal fit under the log link with arms S1 (A), S2 (A) and S3 (B) in one
+# population of one patient at x = 0, whose program means have the logs
+# `log_mean`; with zero slopes the outcome SD of every arm is `sigma`.
+.log_mean_fit <- function(log_mean, sigma = 2) {
+  draws <- as.data.frame(c(
+    stats::setNames(as.list(exp(log_mean)), sprintf("y_pop[%d,1]", 1:3)),
+    stats::setNames(as.list(log_mean), sprintf("link_y_pop[%d,1]", 1:3)),
+    stats::setNames(as.list(log_mean), sprintf("mu[%d]", 1:3)),
+    list(`beta[1,1]` = 0, sigma = sigma)
+  ), check.names = FALSE)
+  structure(list(
+    draws = draws, family = "normal", link = "log",
+    stan_data = list(n_cov = 1L, X_ipd = matrix(0, 1, 1)),
+    data = list(arms = data.frame(arm = 1:3),
+                treatments = data.frame(trt = 1:2, treatment = c("A", "B"))),
+    layout = list(
+      intercepts = "study", hierarchical = FALSE, pop_ipd = 1L,
+      mu = data.frame(mu = 1:3, treatment = c("A", "A", "B"),
+                      trt = c(1L, 1L, 2L), study = c("S1", "S2", "S3"),
+                      group = 1L, n = 10),
+      populations = data.frame(pop = 1L, label = "S1", study = "S1",
+                               type = "ipd", n = 10)
+    )
+  ), class = c("mlumr_fit", "list"))
+}
+
+test_that("mean differences under the log link cancel on the log scale", {
+  # Every mean overflows to Inf; their differences do not.
+  fit <- .log_mean_fit(c(710, 709.998, 709.9999))
+  expect_true(all(is.infinite(unlist(fit$draws[sprintf("y_pop[%d,1]", 1:3)]))))
+  me <- function(...) {
+    marginal_effects(fit, population = "S1", summary = FALSE, ...)
+  }
+  # The gaps between the logs are exact differences of doubles.
+  up <- 710 - 709.9999
+  down <- 709.9999 - 709.998
+  expected <- c(exp(709.9999 + log(expm1(up))),
+                -exp(709.998 + log(expm1(down))))
+  md <- me(effect = "md")
+  expect_equal(unname(unlist(md)), expected, tolerance = 1e-9)
+  expect_equal(md[["md[S1 (A) vs S3 (B), S1]"]], 2.233883e304,
+               tolerance = 1e-6)
+  # The SMD divides that difference: by sigma, or by the outcome SDs, which
+  # are sigma here.
+  for (by in c("residual", "pooled")) {
+    smd <- me(effect = "smd", standardize_by = by)
+    expect_equal(unname(unlist(smd)), expected / 2, tolerance = 1e-9,
+                 label = by)
+  }
+  # Pooled with equal weights: the mean of the A arms less the B arm.
+  w <- c(S1 = 1, S2 = 1, S3 = 1)
+  pooled_expected <- -exp(709.9999 + log(-(expm1(up) + expm1(-down)) / 2))
+  pooled <- me(effect = "md", pool = "treatment", weights = w)
+  expect_equal(pooled[["md[A vs B, S1]"]], pooled_expected, tolerance = 1e-8)
+  pooled_smd <- me(effect = "smd", standardize_by = "residual",
+                   pool = "treatment", weights = w)
+  expect_equal(pooled_smd[["smd[A vs B, S1]"]], pooled_expected / 2,
+               tolerance = 1e-8)
+})
+
+test_that("differences of means match the two-treatment formula to the bit", {
+  nd <- data.frame(x1 = c(-0.5, 0.2, 1.1), x2 = c(0.3, -0.4, 0))
+  cases <- list(normal = list(eff = "md", args = list(link = "log")),
+                binomial = list(eff = "rd", args = list()))
+  for (family in names(cases)) {
+    eff <- cases[[family]]$eff
+    fit <- do.call(.estimand_fit, c(list(family, "treatment"),
+                                    cases[[family]]$args))
+    out <- marginal_effects(fit, newdata = nd, effect = eff, summary = FALSE)
+    # The log means the estimand keeps, through the formula of the
+    # two-treatment path.
+    rows <- .target_rows(fit, NA_integer_, nd)
+    units <- .network_units(fit)
+    log_mean <- function(j) {
+      .standardize_rows(fit, .unit_intercept(fit, units[j, ]),
+                        .group_slopes(fit, units$group[j]), rows)$log
+    }
+    expect_identical(out[[sprintf("%s[A vs C, Target]", eff)]],
+                     .exp_difference_logs(log_mean(1L), log_mean(3L)),
+                     label = family)
+    # And the two-treatment path itself, given the same parameters.
+    d <- fit$draws
+    classic <- fit
+    classic$model <- "spfa"
+    classic$draws$mu_index <- d[["mu[1]"]]
+    classic$draws$mu_comparator <- d[["mu[3]"]]
+    classic$draws[["beta[1]"]] <- d[["beta[1,1]"]]
+    classic$draws[["beta[2]"]] <- d[["beta[1,2]"]]
+    two <- .marginal_effects_target(classic, nd, eff, FALSE,
+                                    c(0.025, 0.975))
+    expect_equal(out[[sprintf("%s[A vs C, Target]", eff)]], two[[1]],
+                 tolerance = 1e-12)
+  }
+})
+
 test_that("treatment intercepts give one contrast per pair; counts a rate ratio", {
   fit <- .estimand_fit("negbinomial", "treatment")
   draws <- marginal_effects(fit, newdata = data.frame(x1 = c(0, 1), x2 = 0),

@@ -446,6 +446,34 @@
   switch(effect, lor = m$log - m$log_q, rr = m$log, m$mean)
 }
 
+#' Contrast of two weighted sets of units on an effect's scale, per draw
+#'
+#' `sum_j a_j h(m_j) - sum_l b_l h(m_l)`, each set's weights summing to one
+#' (one unit with weight one for a contrast of two arms). A difference of
+#' means whose logs are kept (`rd`; `md` and the `smd` it divides under the
+#' log link) is formed from the logs by `.exp_difference_logs()`, as for a
+#' two-treatment fit, so two means too large to represent still have a
+#' finite difference; a set's weighted mean is then kept as a log by
+#' `.log_wmean_exp_rows()`.
+#' @param ma,mb Lists of `.standardize_rows()` lists, one per unit.
+#' @param wa,wb Their weights.
+#' @noRd
+.network_contrast <- function(ma, mb, wa, wb, effect) {
+  if (effect %in% c("rd", "md", "smd") && !is.null(ma[[1L]]$log)) {
+    log_mean <- function(m, w) {
+      if (length(m) == 1L) return(m[[1L]]$log)
+      n <- length(m[[1L]]$log)
+      l <- matrix(vapply(m, `[[`, numeric(n), "log"), nrow = n)
+      .log_wmean_exp_rows(l, w)
+    }
+    return(.exp_difference_logs(log_mean(ma, wa), log_mean(mb, wb)))
+  }
+  score <- function(m, w) {
+    Reduce(`+`, Map(function(mj, wj) wj * .effect_scale(mj, effect), m, w))
+  }
+  score(ma, wa) - score(mb, wb)
+}
+
 #' Standardized mean difference of a pair of units in one target
 #'
 #' The mean difference over the residual SD, or over the outcome SD the
@@ -524,7 +552,9 @@
   for (eff in effects) {
     for (t in seq_len(nrow(targets))) {
       rows <- if (eff == "smd") .target_rows(object, targets$pop[[t]], newdata)
-      q <- function(j) .effect_scale(means[[t]][[j]], eff)
+      diff_of <- function(ia, ib, wa, wb) {
+        .network_contrast(means[[t]][ia], means[[t]][ib], wa, wb, eff)
+      }
       for (p in seq_len(ncol(pairs))) {
         ia <- which(units$trt == pairs[1L, p])
         ib <- which(units$trt == pairs[2L, p])
@@ -537,15 +567,13 @@
                  "\"residual\", effect = \"md\", or pool = \"none\".",
                  call. = FALSE)
           }
-          score <- function(i) {
-            Reduce(`+`, Map(function(j, wj) wj * q(j), i, w[i]))
-          }
           pair <- list(list(a = ia[[1L]], b = ib[[1L]],
-                            diff = score(ia) - score(ib)))
+                            diff = diff_of(ia, ib, w[ia], w[ib])))
         } else {
           grid <- expand.grid(b = ib, a = ia)
-          pair <- Map(function(a, b) list(a = a, b = b, diff = q(a) - q(b)),
-                      grid$a, grid$b)
+          pair <- Map(function(a, b) {
+            list(a = a, b = b, diff = diff_of(a, b, 1, 1))
+          }, grid$a, grid$b)
         }
         for (cell in pair) {
           value <- switch(eff, rr = exp(cell$diff), smd = .network_smd(
