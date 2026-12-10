@@ -20,8 +20,9 @@
 #' outcome SD, `sd(y)`: `normal(0, 10 * sd(y))` for the intercepts,
 #' `normal(0, 2.5 * sd(y))` for the coefficients (identity link) and a
 #' half-normal with scale `2.5 * sd(y)` for the residual SD (either link), and
-#' `autoscale = TRUE` gives a coefficient scale of `sd * sd(y) / sd(x)`. A
-#' prior written out by the user is used as given. [prior_summary()] prints
+#' `autoscale = TRUE` gives a coefficient scale of `sd * sd(y) / sd(x)`; its
+#' location stays the effect per original covariate unit. A prior written
+#' out by the user is used as given. [prior_summary()] prints
 #' the scales the model used. Run
 #' [prior_sensitivity()] for the relaxed model, whose `beta_comparator` is
 #' identified only by the aggregate likelihood.
@@ -34,10 +35,13 @@
 #'   the scale is divided by each covariate's empirical SD so the prior
 #'   is weakly-informative regardless of predictor scaling, and for
 #'   `family = "normal"` with the identity link also multiplied by the IPD
-#'   outcome SD, since the coefficients are then in outcome units. Default
-#'   `FALSE` to preserve backward-compatible behavior; set to `TRUE`
-#'   explicitly when passing unstandardized predictors. Ignored for
-#'   `prior_intercept` and `prior_sigma`.
+#'   outcome SD, since the coefficients are then in outcome units. Only the
+#'   width is rescaled: `mean` is the effect per original covariate unit on
+#'   the link scale (in outcome units for the normal identity link) and is
+#'   used as written, so an elicited log odds ratio per year of age keeps
+#'   its meaning. Default `FALSE` to preserve backward-compatible behavior;
+#'   set to `TRUE` explicitly when passing unstandardized predictors.
+#'   Ignored for `prior_intercept` and `prior_sigma`.
 #'
 #' @return A list with components `distribution`, `mean`, `sd`, `df`,
 #'   `autoscale`.
@@ -322,7 +326,81 @@ validate_prior <- function(prior, param_name = "parameter") {
 #' Is this object a single prior (vs a list of priors)?
 #' @noRd
 is_single_prior <- function(x) {
-  is.list(x) && !is.null(x$distribution)
+  # Exact: a list named by covariates must not partially match `$distribution`.
+  is.list(x) && !is.null(x[["distribution"]])
+}
+
+#' Put named coefficient prior lists in the model's covariate order
+#'
+#' Names in a list of per-coefficient priors identify covariates. An unnamed
+#' list is read by position. Once any element is named, every covariate must
+#' appear exactly once by its model name. mlumr 0.2.2 read every list by
+#' position, so a list named in another order is reassigned, with a warning
+#' that shows the change.
+#' @param prior_beta,prior_beta_comparator The coefficient priors as passed;
+#'   `NULL` or a single prior are returned unchanged.
+#' @param covariates The covariate names in model order.
+#' @return A list with `prior_beta` and `prior_beta_comparator`, a named list
+#'   in model order where the input was named.
+#' @noRd
+.resolve_prior_names <- function(prior_beta, prior_beta_comparator,
+                                 covariates) {
+  moved <- character()
+  one <- function(prior, arg) {
+    nms <- names(prior)
+    named <- !is.na(nms) & nzchar(nms)
+    if (is.null(prior) || is_single_prior(prior) || !is.list(prior) ||
+          !any(named)) {
+      return(prior)
+    }
+    blank <- which(!named)
+    unknown <- setdiff(nms[named], covariates)
+    missing_cov <- setdiff(covariates, nms[named])
+    duplicated_cov <- unique(nms[named][duplicated(nms[named])])
+    listed <- function(label, x) {
+      if (length(x)) sprintf("%s: %s.", label, paste(x, collapse = ", "))
+    }
+    problems <- c(listed("Unnamed element(s)", blank),
+                  listed("Unknown", unknown),
+                  listed("Missing", missing_cov),
+                  listed("Duplicated", duplicated_cov))
+    if (length(problems)) {
+      stop(sprintf(paste0(
+        "Names in `%s` identify covariates, so once one element is named ",
+        "every covariate (%s) must be named exactly once. %s Name every ",
+        "element, or pass an unnamed list in model order."
+      ), arg, paste(covariates, collapse = ", "),
+      paste(problems, collapse = " ")), call. = FALSE)
+    }
+    for (nm in nms) {
+      validate_prior(prior[[nm]], sprintf("%s[%s]", arg, nm))
+    }
+    resolved <- prior[covariates]
+    if (!identical(nms, covariates)) {
+      pairs <- function(p) {
+        paste(sprintf("%s %s", covariates, vapply(p, .format_prior,
+                                                  character(1))),
+              collapse = ", ")
+      }
+      moved[[arg]] <<- sprintf(paste0(
+        "`%s` is named in an order other than the model's. This fit gives ",
+        "%s. mlumr 0.2.2 read the list by position and gave %s."
+      ), arg, pairs(resolved), pairs(unname(prior)))
+    }
+    resolved
+  }
+  out <- list(
+    prior_beta = one(prior_beta, "prior_beta"),
+    prior_beta_comparator = one(prior_beta_comparator,
+                                "prior_beta_comparator")
+  )
+  if (length(moved)) {
+    warning(paste(moved, collapse = " "),
+            " Names in a coefficient prior list now identify covariates. ",
+            "To read a list by position, as 0.2.2 did, pass it through ",
+            "unname().", call. = FALSE)
+  }
+  out
 }
 
 
@@ -473,10 +551,11 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
   autos <- vapply(prior_list, function(p) isTRUE(p$autoscale),      logical(1))
 
   # Under the normal identity link a coefficient is in outcome units per
-  # covariate unit, so a default or autoscaled prior carries the outcome SD.
+  # covariate unit, so the scale of a default or autoscaled prior carries the
+  # outcome SD. The location is never rescaled: it is the effect per original
+  # covariate unit as the user wrote it.
   on_y <- vapply(prior_list, .on_outcome_scale, logical(1)) | autos
   y_scale <- ifelse(on_y, sd_y, 1)
-  means <- means * y_scale
   sds <- sds * y_scale
 
   if (any(autos)) {
@@ -504,7 +583,6 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
       ), call. = FALSE)
     }
     sd_x_safe <- ifelse(no_scale, 1, sd_x)
-    means <- ifelse(autos, means / sd_x_safe, means)
     sds <- ifelse(autos, sds / sd_x_safe, sds)
   }
 

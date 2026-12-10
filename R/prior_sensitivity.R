@@ -139,6 +139,7 @@ prior_sensitivity <- function(fit,
   .warn_unreplayed_backend_args(
     (fit$sampling_args %||% list())$extra_backend_args, names(dots)
   )
+  .warn_replayed_autoscale(fit)
 
   results <- vector("list", length(prior_beta_scales))
 

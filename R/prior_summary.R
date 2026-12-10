@@ -262,10 +262,10 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
       print(tbl, row.names = FALSE)
       if (autos_any) {
         cat(if (is.null(sd_y)) {
-          "  (scale = user_scale / sd_x for autoscaled rows)\n"
+          "  (scale = user_scale / sd_x for autoscaled rows;\n"
         } else {
-          "  (scale = user_scale * sd_y / sd_x for autoscaled rows)\n"
-        })
+          "  (scale = user_scale * sd_y / sd_x for autoscaled rows;\n"
+        }, "   the mean is as given, per original covariate unit)\n", sep = "")
       }
     }
     if (!is.null(sd_y)) {
