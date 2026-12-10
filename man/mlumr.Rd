@@ -356,10 +356,10 @@ the same points under any other link) count once; the error then names
 those rows and adds more integration points to the remedies. The stop
 is for an alias the likelihood demonstrably has; a slope the row means
 do not separate but the rows may still inform (the variances of
-negative binomial rows, or rows with equal declared means on different
-integration points under a nonlinear link) gives a warning instead.
-\code{\link[=check_identification]{check_identification()}} with the
-same arguments reports this before fitting, with the studies that inform
+negative binomial or two-parameter binomial rows, or rows with equal
+declared means on different integration points under a nonlinear link)
+gives a warning instead. \code{\link[=check_identification]{check_identification()}} with the same
+arguments reports this before fitting, with the studies that inform
 each slope and those that only borrow it.}
 
 \item{prior_trt}{For \code{intercepts = "hierarchical"}: the prior of each
@@ -454,8 +454,9 @@ unchanged.
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}
 row per stratum, are what can separate it from the comparator intercept;
 a single aggregate summary constrains one combination of them through
-its mean, and a negative binomial row's size can constrain another. Use
-\code{\link[=check_identification]{check_identification()}} before fitting and \code{\link[=prior_sensitivity]{prior_sensitivity()}} after;
+its mean, and the size of a negative binomial or two-parameter binomial
+row can constrain another. Use \code{\link[=check_identification]{check_identification()}} before fitting
+and \code{\link[=prior_sensitivity]{prior_sensitivity()}} after;
 the subgroup-identification vignette works through the geometry.
 
 \strong{Negative binomial counts.} \code{family = "negbinomial"} fits the count

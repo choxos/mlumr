@@ -332,10 +332,10 @@
 #'   those rows and adds more integration points to the remedies. The stop
 #'   is for an alias the likelihood demonstrably has; a slope the row means
 #'   do not separate but the rows may still inform (the variances of
-#'   negative binomial rows, or rows with equal declared means on different
-#'   integration points under a nonlinear link) gives a warning instead.
-#'   [check_identification()] with the
-#'   same arguments reports this before fitting, with the studies that inform
+#'   negative binomial or two-parameter binomial rows, or rows with equal
+#'   declared means on different integration points under a nonlinear link)
+#'   gives a warning instead. [check_identification()] with the same
+#'   arguments reports this before fitting, with the studies that inform
 #'   each slope and those that only borrow it.
 #' @param prior_trt For `intercepts = "hierarchical"`: the prior of each
 #'   treatment difference `d_trt` on the linear predictor scale, a normal,
@@ -432,8 +432,9 @@
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
 #' row per stratum, are what can separate it from the comparator intercept;
 #' a single aggregate summary constrains one combination of them through
-#' its mean, and a negative binomial row's size can constrain another. Use
-#' [check_identification()] before fitting and [prior_sensitivity()] after;
+#' its mean, and the size of a negative binomial or two-parameter binomial
+#' row can constrain another. Use [check_identification()] before fitting
+#' and [prior_sensitivity()] after;
 #' the subgroup-identification vignette works through the geometry.
 #'
 #' **Negative binomial counts.** `family = "negbinomial"` fits the count
@@ -595,7 +596,7 @@ mlumr <- function(data,
   # data do not identify.
   layout <- .build_layout(data, model = model, intercepts = intercepts,
                           slope_class = slope_class, relax = relax,
-                          link = link)
+                          link = link, agd_likelihood = agd_likelihood)
   model <- layout$model
   if (layout$hierarchical) {
     .warn_few_studies(data$arms, data$treatments$treatment)
@@ -850,13 +851,14 @@ mlumr <- function(data,
       # Under a nonlinear link rows with equal means can still differ in
       # spread, so count distinct integration grids rather than rows.
       n_distinct_check <- .agd_distinct_profiles(data)
+      rows <- .agd_row_likelihood(data, agd_likelihood)
       if (n_distinct_check < n_cov_check + 1L) {
         warning(sprintf(
           paste0("Relaxed model with %d AgD row(s), %d of them distinct, and ",
                  "%d covariate(s): the comparator side has %d parameters but ",
                  "only %d distinct aggregate summaries, so its coefficients ",
-                 "cannot all be separated", .row_count_means_only(family),
-                 if (!.agd_rows_match_variance(family)) {
+                 "cannot all be separated", .row_count_means_only(rows),
+                 if (!.agd_rows_match_variance(rows)) {
                    " without prior information"
                  }, ". %s"),
           n_agd_rows_check, n_distinct_check, n_cov_check, n_cov_check + 1L,

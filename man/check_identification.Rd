@@ -12,7 +12,8 @@ check_identification(
   intercepts = NULL,
   slope_class = NULL,
   relax = NULL,
-  reference = NULL
+  reference = NULL,
+  agd_likelihood = NULL
 )
 }
 \arguments{
@@ -34,6 +35,9 @@ two-treatment data and fits take none of them.}
 or studies: the treatment whose slope is the prognostic slope. \code{NULL}
 (the default) takes the first treatment, the one the treatment
 differences of hierarchical intercepts are measured from.}
+
+\item{agd_likelihood}{Planned aggregate likelihood for unfitted data, as
+in \code{\link[=mlumr]{mlumr()}}. A fitted object always uses its own.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -134,12 +138,12 @@ intercept whose rows share one set of integration points and so give one
 mean constraint, which the intercept absorbs. \code{\link[=mlumr]{mlumr()}} refuses such a
 layout, and the check reports it instead of stopping. Otherwise the
 parameter is not established (\code{identified} is \code{NA}): a negative binomial
-row also matches its variance, whose spread over the integration points
-may constrain the slope, and under a nonlinear link rows with equal
-declared means on different integration points may separate it, weakly.
-\code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under the identity link of
-the normal family the row means are what the likelihood reads, so there
-a parameter is either identified or not.
+row, or a row of the two-parameter binomial (\code{agd_likelihood = "binomial2"}), also matches its variance, whose spread over the
+integration points may constrain the slope, and under a nonlinear link
+rows with equal declared means on different integration points may
+separate it, weakly. \code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under
+the identity link of the normal family the row means are what the
+likelihood reads, so there a parameter is either identified or not.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is

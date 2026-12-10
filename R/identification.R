@@ -59,12 +59,13 @@
 #' mean constraint, which the intercept absorbs. [mlumr()] refuses such a
 #' layout, and the check reports it instead of stopping. Otherwise the
 #' parameter is not established (`identified` is `NA`): a negative binomial
-#' row also matches its variance, whose spread over the integration points
-#' may constrain the slope, and under a nonlinear link rows with equal
-#' declared means on different integration points may separate it, weakly.
-#' [mlumr()] fits such a layout with a warning. Under the identity link of
-#' the normal family the row means are what the likelihood reads, so there
-#' a parameter is either identified or not.
+#' row, or a row of the two-parameter binomial (`agd_likelihood =
+#' "binomial2"`), also matches its variance, whose spread over the
+#' integration points may constrain the slope, and under a nonlinear link
+#' rows with equal declared means on different integration points may
+#' separate it, weakly. [mlumr()] fits such a layout with a warning. Under
+#' the identity link of the normal family the row means are what the
+#' likelihood reads, so there a parameter is either identified or not.
 #'
 #' An aggregate row enters as the likelihood sees it once the data have
 #' integration points. Under the identity link of the normal family that is
@@ -118,6 +119,8 @@
 #'   or studies: the treatment whose slope is the prognostic slope. `NULL`
 #'   (the default) takes the first treatment, the one the treatment
 #'   differences of hierarchical intercepts are measured from.
+#' @param agd_likelihood Planned aggregate likelihood for unfitted data, as
+#'   in [mlumr()]. A fitted object always uses its own.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
 #'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
@@ -165,16 +168,22 @@
 #' }
 check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
-                                 relax = NULL, reference = NULL) {
+                                 relax = NULL, reference = NULL,
+                                 agd_likelihood = NULL) {
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   if (.is_network_fit(x)) {
-    return(.slope_sources_fit(x, verbose, c(list(link = link), layout_args),
-                              reference))
+    fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
+    return(.slope_sources_fit(x, verbose, fixed, reference))
   }
   .require_classic_shape(x, "check_identification")
+  if (inherits(x, "mlumr_data") && !is.null(agd_likelihood)) {
+    .resolve_likelihoods(x, agd_likelihood = agd_likelihood, verbose = FALSE)
+  }
   if (inherits(x, "mlumr_data") && .is_network_data(x)) {
-    return(.slope_sources_data(x, verbose, link, layout_args, reference))
+    return(.slope_sources_data(x, verbose, link, c(layout_args, list(
+      agd_likelihood = agd_likelihood
+    )), reference))
   }
   .refuse_network_args(c(layout_args, list(reference = reference)))
   .require_classic_fit(x, "check_identification")
@@ -182,6 +191,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   if (is_fit && !is.null(link)) {
     stop("`link` is determined by the fitted object and cannot be overridden.",
          call. = FALSE)
+  }
+  if (is_fit && !is.null(agd_likelihood)) {
+    stop("`agd_likelihood` is determined by the fitted object and cannot be ",
+         "overridden.", call. = FALSE)
   }
   if (is_fit && !identical(x$model, "relaxed")) {
     stop("check_identification() diagnoses the comparator coefficients of a ",
@@ -233,7 +246,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     NA
   }
 
-  if (verbose) .print_identification(out, covs, family)
+  rows <- .agd_row_likelihood(
+    data, if (is_fit) x$likelihood[["agd"]] else agd_likelihood
+  )
+  if (verbose) .print_identification(out, covs, rows)
   invisible(out)
 }
 
@@ -420,21 +436,23 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'
 #' The count of `K + 1` rows is what the row means need. A row whose
 #' likelihood also matches its variance (`.agd_rows_match_variance()`) can
-#' carry more, so for those families a message built on the count says it
+#' carry more, so for those likelihoods a message built on the count says it
 #' describes the means alone and that the variances may constrain the
 #' coefficients.
-#' @return A clause to follow "separate(d)", empty for the other families.
+#' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
+#' @return A clause to follow "separate(d)", empty for the other likelihoods.
 #' @noRd
-.row_count_means_only <- function(family) {
-  if (!.agd_rows_match_variance(family)) return("")
+.row_count_means_only <- function(likelihood) {
+  if (!.agd_rows_match_variance(likelihood)) return("")
   paste(" by the row means alone. The moment-matched variances of the rows",
         "may constrain them, so check how the coefficients and the",
         "transported treatment effect change under other priors")
 }
 
 #' Print the identification report
+#' @param likelihood The aggregate rows' likelihood (`.agd_row_likelihood()`).
 #' @noRd
-.print_identification <- function(x, covs, family = NULL) {
+.print_identification <- function(x, covs, likelihood = NULL) {
   cat("\nComparator identification (relaxed model)\n\n")
   cat(sprintf("Aggregate rows:      %d (%d distinct)\n", x$n_rows,
               x$n_distinct))
@@ -449,7 +467,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
            "subgroup rows, or use model = \"spfa\".")
   } else if (x$n_distinct < x$n_rows_needed) {
     sprintf(paste0("WEAK: %d distinct aggregate row(s) cannot separate the %d ",
-                   "comparator parameters", .row_count_means_only(family),
+                   "comparator parameters", .row_count_means_only(likelihood),
                    "; supply jointly defined subgroup rows or use ",
                    "model = \"spfa\"."),
             x$n_distinct, x$n_rows_needed)
@@ -581,6 +599,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   rank_of <- function(m) .design_rank(m, tol)
   full <- rank_of(z)
   aliased <- .slope_alias_test(data, layout, design, link)
+  rows_likelihood <- .agd_row_likelihood(data, layout$agd_likelihood)
 
   rows <- lapply(seq_len(n_par), function(p) {
     groups <- which(apply(map == p, 1L, any))
@@ -600,7 +619,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
         reason <- .not_established_reason(
           data, covs[[j]], if (one_label) rownames(map)[groups[[1L]]],
           from_intercepts = max(abs(z[informing, p])) <= tol,
-          n_intercepts = length(unique(mu[informing])), merged = merged
+          n_intercepts = length(unique(mu[informing])), merged = merged,
+          likelihood = rows_likelihood
         )
       }
     }
@@ -921,7 +941,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' `.identification_design()`.
 #'
 #' Where an aggregate row's likelihood reads only the mean outcome over its
-#' points (every family but those of `.agd_rows_match_variance()`), an
+#' points (every likelihood but those of `.agd_rows_match_variance()`), an
 #' intercept with no patients whose rows all share one point set gives one
 #' mean constraint, which the intercept absorbs whatever the slopes; its
 #' points are left out first. Where the row's variance is also matched, its
@@ -940,7 +960,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   }
   covs <- data$covariates
   keep <- rep(TRUE, length(mu_agd))
-  if (!.agd_rows_match_variance(family)) {
+  if (!.agd_rows_match_variance(.agd_row_likelihood(data,
+                                                    layout$agd_likelihood))) {
     key <- .agd_grid_keys(x_int)
     for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
       rows <- mu_agd == a
@@ -963,13 +984,15 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' Does an aggregate row's likelihood also match its variance?
 #'
-#' The negative binomial row total takes the mean and the variance its
+#' The negative binomial row total, and the two-parameter binomial row of
+#' `agd_likelihood = "binomial2"`, take the mean and the variance the row's
 #' covariate distribution implies, so the spread of the row's integration
 #' points enters through its size as well as through its mean. Every other
-#' family's row reads the mean outcome over its points alone.
+#' likelihood's row reads the mean outcome over its points alone.
+#' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
 #' @noRd
-.agd_rows_match_variance <- function(family) {
-  family %in% "negbinomial"
+.agd_rows_match_variance <- function(likelihood) {
+  likelihood %in% c("negbinomial", "binomial2")
 }
 
 #' Why a slope parameter is not established
@@ -982,10 +1005,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'   alone, rather than by the intercepts and the other slopes.
 #' @param n_intercepts Intercepts of the rows that use the slope.
 #' @param merged The reason from `.merged_reason()`, or `NULL`.
+#' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
 #' @return Sentences.
 #' @noRd
 .not_established_reason <- function(data, slope_cov, label, from_intercepts,
-                                    n_intercepts, merged) {
+                                    n_intercepts, merged,
+                                    likelihood = .agd_row_likelihood(data)) {
   slope <- if (is.null(label)) {
     sprintf("the shared `%s` slope", slope_cov)
   } else {
@@ -995,7 +1020,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                  if (!from_intercepts) " and the other slopes")
   check <- paste("check how the slope and the transported treatment effect",
                  "change under other priors or a shared slope.")
-  out <- if (.agd_rows_match_variance(data$family %||% "binomial")) {
+  out <- if (.agd_rows_match_variance(likelihood)) {
     sprintf(paste("The aggregate means cannot separate %s from %s. The",
                   "moment-matched variances of its rows may constrain the",
                   "slope, so %s"), slope, from, check)

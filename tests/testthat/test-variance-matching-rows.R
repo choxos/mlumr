@@ -1,0 +1,217 @@
+# Aggregate rows of the two-parameter binomial (`agd_likelihood =
+# "binomial2"`) match the variance of the row's events as well as their mean,
+# as negative binomial rows do, so the identification checks judge them by
+# their variance too. For data of two families the rows are judged by the
+# aggregate side's own likelihood, not the patients'.
+
+test_that("a two-parameter binomial row's size moves with the slope", {
+  # The row of `integrated_binomial2_lpmf()`: n* = n mean(p)^2 / mean(p^2),
+  # p* = mean(p^2) / mean(p), over an equal-weight grid x = (-1, 1). The
+  # intercept is set at each slope so the mean probability is 0.4.
+  x <- c(-1, 1)
+  row <- function(beta) {
+    alpha <- stats::uniroot(function(a) mean(stats::plogis(a + beta * x)) - 0.4,
+                            c(-10, 10), tol = 1e-14)$root
+    p <- stats::plogis(alpha + beta * x)
+    n_star <- 100 * mean(p)^2 / mean(p^2)
+    p_star <- mean(p^2) / mean(p)
+    c(mean = n_star * p_star, var = n_star * p_star * (1 - p_star),
+      target_var = 100 * mean(p * (1 - p)), size = n_star,
+      ll = lgamma(n_star + 1) - lgamma(41) - lgamma(n_star - 39) +
+        40 * log(p_star) + (n_star - 40) * log1p(-p_star))
+  }
+  flat <- row(0)
+  up <- row(log(4))
+  down <- row(-log(4))
+  # The mean is held; the variance is that of the row's events.
+  expect_equal(c(flat[["mean"]], up[["mean"]]), c(40, 40), tolerance = 1e-9)
+  expect_equal(up[["var"]], up[["target_var"]], tolerance = 1e-9)
+  # With no spread in p the row is the binomial at the averaged probability.
+  expect_equal(flat[["size"]], 100, tolerance = 1e-9)
+  expect_equal(flat[["ll"]], stats::dbinom(40, 100, 0.4, log = TRUE),
+               tolerance = 1e-9)
+  # The slope moves the size, and the likelihood, at a fixed mean.
+  expect_lt(up[["size"]], 95)
+  expect_gt(abs(up[["ll"]] - flat[["ll"]]), 0.1)
+  # A symmetric grid gives the slope's magnitude, not its sign.
+  expect_equal(up[["ll"]], down[["ll"]], tolerance = 1e-9)
+})
+
+# Three treatments with one covariate x: A and B with patients of
+# `ipd_family`, C with two aggregate rows of one study of `agd_family`, whose
+# integration points are made equal unless `merged = FALSE`. A binary side
+# paired with counts reads a follow-up time of 1.
+.rows_data <- function(ipd_family, agd_family = ipd_family, merged = TRUE) {
+  timed <- ipd_family != agd_family
+  patients <- function(trt, shift) {
+    i <- seq_len(60)
+    y <- if (ipd_family == "binomial") {
+      as.integer((i * 7L) %% 10L < 4L)
+    } else {
+      (i * 7L) %% 5L
+    }
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = shift + ((i %% 11L) - 5) / 5, y = y, E = 1, fu = 1)
+    args <- list(df, "trt", "y", "x", family = ipd_family, study = "study")
+    if (ipd_family != "binomial") args$exposure <- "E"
+    if (ipd_family == "binomial" && timed) args$follow_up <- "fu"
+    do.call(set_ipd, args)
+  }
+  agd <- data.frame(study = "Trial C", trt = "C", n = 100, r = c(45, 50),
+                    E = 100, fu = 1, x_mean = c(0.2, 0.25), x_sd = 1)
+  args <- list(agd, "trt", family = agd_family, outcome_r = "r",
+               cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  if (agd_family != "poisson") args$outcome_n <- "n"
+  if (agd_family != "binomial") args$outcome_E <- "E"
+  if (agd_family == "binomial" && timed) args$follow_up <- "fu"
+  dat <- add_integration(
+    combine_data(list(patients("A", 0), patients("B", 0.5)),
+                 do.call(set_agd, args)),
+    n_int = 64L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  )
+  if (merged) dat$integration_points[2L, , ] <- dat$integration_points[1L, , ]
+  dat
+}
+
+# The check of the data, and what mlumr() does with the layout through the
+# mocked backend: the error, or the warnings and the fit.
+.rows_verdict <- function(dat, ...) {
+  tab <- check_identification(dat, model = "relaxed", verbose = FALSE,
+                              ...)$parameters
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  seen <- character()
+  fit <- tryCatch(
+    withCallingHandlers(
+      .several_fit(dat, model = "relaxed", ...),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = conditionMessage
+  )
+  list(row = tab[tab$label %in% "C", ], error = if (is.character(fit)) fit,
+       warnings = seen, fit = if (!is.character(fit)) fit)
+}
+
+.c_slope_row <- function(fit) {
+  tab <- fit$layout$identification
+  tab[tab$label %in% "C", ]
+}
+
+.variance_reason <- paste(
+  "The aggregate means cannot separate the `x` slope for group C from its",
+  "intercept. The moment-matched variances of its rows may constrain the",
+  "slope, so check how the slope and the transported treatment effect",
+  "change under other priors or a shared slope. Integration merged",
+  "aggregate rows 1 and 2"
+)
+
+test_that("merged binomial rows stop, and two-parameter binomial rows warn", {
+  dat <- .rows_data("binomial")
+  # The plain binomial reads each row's mean alone, as before.
+  v <- .rows_verdict(dat)
+  expect_false(v$row$identified)
+  expect_match(v$error, "group 'C', covariate x (integration merged",
+               fixed = TRUE)
+  expect_null(v$fit)
+
+  v <- .rows_verdict(dat, agd_likelihood = "binomial2")
+  expect_true(is.na(v$row$identified))
+  expect_true(startsWith(v$row$reason, .variance_reason))
+  expect_null(v$error)
+  expect_true(v$row$reason %in% v$warnings)
+
+  # The fit carries the likelihood: its own check, summary() and a refit
+  # read the rows as it did.
+  fit <- v$fit
+  expect_identical(fit$layout$agd_likelihood, "binomial2")
+  expect_identical(fit$likelihood[["agd"]], "binomial2")
+  again <- check_identification(fit, verbose = FALSE)$parameters
+  expect_true(is.na(again[again$label %in% "C", "identified"]))
+  expect_true(any(grepl("identified NA: the row means do not establish",
+                        utils::capture.output(summary(fit)), fixed = TRUE)))
+  expect_error(check_identification(fit, agd_likelihood = "binomial2"),
+               "`agd_likelihood` is determined by the fitted object")
+  args <- .refit_args(fit, verbose = FALSE)
+  expect_identical(args$agd_likelihood, "binomial2")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  refit <- suppressWarnings(do.call(mlumr, args))
+  expect_true(is.na(.c_slope_row(refit)$identified))
+})
+
+test_that("rows of two families are judged by the aggregate likelihood", {
+  # Binary rows paired with counts: the two-parameter binomial matches the
+  # variance, the plain binomial does not.
+  v <- .rows_verdict(.rows_data("poisson", "binomial"),
+                     agd_likelihood = "binomial2")
+  expect_true(is.na(v$row$identified))
+  expect_null(v$error)
+  v <- .rows_verdict(.rows_data("poisson", "binomial"))
+  expect_false(v$row$identified)
+  expect_match(v$error, "integration merged", fixed = TRUE)
+
+  # Negative binomial rows match the variance next to Poisson patients;
+  # Poisson rows do not next to negative binomial patients.
+  v <- .rows_verdict(.rows_data("poisson", "negbinomial"))
+  expect_true(is.na(v$row$identified))
+  expect_true(startsWith(v$row$reason, .variance_reason))
+  expect_null(v$error)
+  v <- .rows_verdict(.rows_data("negbinomial", "poisson"))
+  expect_false(v$row$identified)
+  expect_match(v$error, "integration merged", fixed = TRUE)
+})
+
+test_that("the two-treatment row count names the rows' own likelihood", {
+  row_count <- function(dat, ...) {
+    seen <- character()
+    withCallingHandlers(
+      .mixed_capture(dat, model = "relaxed", ...),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    seen[grepl("distinct aggregate summaries", seen)]
+  }
+  lead <- paste0(
+    "Relaxed model with 1 AgD row(s), 1 of them distinct, and 1 ",
+    "covariate(s): the comparator side has 2 parameters but only 1 ",
+    "distinct aggregate summaries, so its coefficients cannot all be ",
+    "separated"
+  )
+  remedy <- paste0(
+    ". Add jointly defined subgroup rows, set an informative ",
+    "`prior_beta_comparator`, or use model = \"spfa\"."
+  )
+  means_alone <- paste0(
+    lead, " by the row means alone. The moment-matched variances of the ",
+    "rows may constrain them, so check how the coefficients and the ",
+    "transported treatment effect change under other priors", remedy
+  )
+  plain <- paste0(lead, " without prior information", remedy)
+  binary <- .mixed_data("binomial", "binomial")
+  expect_identical(row_count(binary, agd_likelihood = "binomial2"),
+                   means_alone)
+  expect_identical(row_count(binary), plain)
+  expect_identical(row_count(.mixed_data("negbinomial", "poisson")), plain)
+  expect_identical(row_count(.mixed_data("poisson", "negbinomial")),
+                   means_alone)
+
+  # check_identification() of the data says the same of the planned rows.
+  weak <- function(...) {
+    paste(utils::capture.output(check_identification(binary, ...)),
+          collapse = " ")
+  }
+  expect_match(weak(agd_likelihood = "binomial2"), "by the row means alone",
+               fixed = TRUE)
+  expect_false(grepl("by the row means alone", weak(), fixed = TRUE))
+  expect_error(check_identification(.mixed_data("poisson", "poisson"),
+                                    agd_likelihood = "binomial2"),
+               "a likelihood of binary aggregate rows")
+})
