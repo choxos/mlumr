@@ -41,6 +41,8 @@
 args <- commandArgs(trailingOnly = TRUE)
 at <- match(c("--stan-dir", "--reference"), args)
 option <- function(i) if (is.na(i)) NULL else args[i + 1L]
+# Base R has this operator only from 4.4.
+`%||%` <- function(a, b) if (is.null(a)) b else a
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 if (length(script) != 1L) stop("Run this script with Rscript.")
 parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
