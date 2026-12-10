@@ -18,6 +18,7 @@ log_nonevent <- function(eta, link) {
 }
 log_mean_exp <- function(x, w = rep(1, length(x))) {
   m <- max(x)
+  if (m == -Inf) return(-Inf)
   m + log(sum(w * exp(x - m)) / sum(w))
 }
 weighted_mean <- function(x, w = rep(1, length(x))) sum(w * x) / sum(w)
@@ -284,15 +285,26 @@ families$negbinomial <- utils::modifyList(families$poisson, list(
 # n* = n * mean(p)^2 / mean(p^2) and probability p* = mean(p^2) / mean(p),
 # which has no density where n* < r.
 binomial_row <- function(r, n, log_p, log_q) {
-  lchoose(n, r) + r * log_mean_exp(log_p) + (n - r) * log_mean_exp(log_q)
+  lchoose(n, r) + (if (r > 0) r * log_mean_exp(log_p) else 0) +
+    (if (r < n) (n - r) * log_mean_exp(log_q) else 0)
 }
 binomial2_row <- function(r, n, log_p, log_q) {
-  p <- exp(log_p)
-  n_star <- n * mean(p)^2 / mean(p^2)
-  p_star <- mean(p^2) / mean(p)
+  # In logs, from the supplied log event and non-event probabilities, with
+  # the cases `integrated_binomial2_lpmf()` takes before the ratios.
+  N <- length(log_p)
+  ends <- log_p == -Inf | log_q == -Inf
+  if (all(ends)) return(if (r * N == n * sum(log_q == -Inf)) 0 else -Inf)
+  if (all(log_p == log_p[1L]) && all(log_q == log_q[1L])) {
+    return(binomial_row(r, n, log_p, log_q))
+  }
+  if (r == n) return(-Inf)
+  log_p_bar <- log_mean_exp(log_p)
+  log_p2_bar <- log_mean_exp(2 * log_p)
+  n_star <- n * exp(2 * log_p_bar - log_p2_bar)
   if (n_star < r) return(-Inf)
   lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1) +
-    r * log(p_star) + (n_star - r) * log1p(-p_star)
+    (if (r > 0) r * (log_p2_bar - log_p_bar) else 0) +
+    (n_star - r) * (log_mean_exp(log_p + log_q) - log_p_bar)
 }
 
 # The binary program with the two-parameter binomial for its aggregate rows
