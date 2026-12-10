@@ -40,6 +40,50 @@
 #'   ratio is returned; see the section on survival outcomes). If `NULL`, uses
 #'   the canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
+#' @param pool,weights For data with more than two treatments or studies:
+#'   `pool = "none"` (default) gives one contrast per pair of arms, and
+#'   `pool = "treatment"` pools the arms of each treatment with `weights`,
+#'   as [marginal_effects()] takes them: `"n"`, numbers named by study, or a
+#'   data frame with columns `treatment`, `study` and `weight`. Weights are
+#'   required when a treatment has several arms. See the section on several
+#'   treatments.
+#'
+#' @section Several treatments or studies:
+#' For data of more than two treatments or studies (see [combine_data()]) in
+#' the binomial, normal, poisson and negbinomial families, the result is a
+#' table with the rows, effects and scales of [marginal_effects()] for a fit
+#' of the same data: for each pair of treatments, the earlier in the data
+#' (A) against the later (B), one contrast per pair of an A arm and a B arm,
+#' as `h(A) - h(B)` on the effect's scale `h`: the log odds ratio, the risk
+#' difference and the risk ratio for the binomial family (whatever `link`),
+#' the mean difference for the normal family and the rate ratio for counts.
+#' Each arm's crude outcome is that of its own data, formed as for the two
+#' arms of the two-treatment comparison, with the same standard errors, so
+#' every row compares two populations without covariate adjustment and says
+#' so. With `pool = "treatment"` the arms of each treatment are pooled on
+#' the effect's scale, `sum_j a_j h(A_j) - sum_l b_l h(B_l)` with the
+#' weights normalized within each treatment, which is the mean of the pair
+#' contrasts with pair weights `a_j b_l`; a pooled ratio is a weighted
+#' geometric mean, and `averaged_on` names the scale averaged.
+#'
+#' The arms are independent, and a contrast is a difference of two arm
+#' scores, so contrasts that share an arm covary through it: the `vcov`
+#' attribute holds the covariance of all the rows, and a pooled row's
+#' standard error comes from it. For a ratio (`RR`) the estimate and the
+#' interval are ratios and `se` is that of the log ratio, the scale of
+#' `vcov`. For the negative binomial family the dispersion is estimated
+#' once from every patient-level arm, with one rate per arm and the exposure
+#' offset, which is the two-treatment model when there is one such arm; with
+#' none it is not estimated, and the standard errors are the Poisson ones,
+#' with a warning.
+#'
+#' The result has class `mlumr_naive_network`: a data frame with columns
+#' `variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`, `study_b`,
+#' `contrast`, `population` (`NA`: there is no target), `averaged_on` when
+#' pooled, `estimate`, `se`, `lower`, `upper`, `adjustment` and `note`, and
+#' attributes `vcov`, `weights` (when pooled), `arms` (each arm's crude
+#' outcome), `phi`, `family` and `conf_level`. Multiply imputed data of this
+#' shape are refused; call `naive()` on each imputation.
 #'
 #' @section Normal-family weighting:
 #' Across multiple AgD rows the normal-family comparator mean here is
@@ -123,7 +167,9 @@
 #' holds the `m` results. `naive()` reads no covariates, so its estimates are the same
 #' in every imputation and `B` is 0.
 #'
-#' @return An object of class `mlumr_naive`
+#' @return An object of class `mlumr_naive`; for data with more than two
+#'   treatments or studies, one of class `mlumr_naive_network` (see the
+#'   section on several treatments).
 #' @export
 #'
 #' @examples
@@ -131,13 +177,34 @@
 #' result <- naive(dat)
 #' print(result)
 #' }
-naive <- function(data, link = NULL, conf_level = 0.95) {
+#'
+#' # Three treatments: A and B with patient-level data, C aggregate only.
+#' ipd <- lapply(c("A", "B"), function(trt) {
+#'   set_ipd(data.frame(trt = trt, study = paste0("S", trt),
+#'                      y = rep(c(0, 1, 1, 0, 1), 8),
+#'                      x = sin(seq_len(40) + (trt == "B"))),
+#'           "trt", "y", "x", study = "study")
+#' })
+#' agd <- set_agd(data.frame(trt = "C", study = "SC", n = 120, r = 50,
+#'                           x_mean = 0.1, x_sd = 0.7),
+#'                "trt", outcome_n = "n", outcome_r = "r",
+#'                cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+#' dat3 <- combine_data(ipd, agd)
+#' naive(dat3)
+naive <- function(data, link = NULL, conf_level = 0.95,
+                  pool = c("none", "treatment"), weights = NULL) {
 
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")
+  .refuse_network_arguments(
+    data, c("pool", "weights")[c(!missing(pool), !is.null(weights))]
+  )
+  if (.is_network_data(data)) {
+    return(.naive_network(data, link, conf_level, pool, weights))
+  }
 
   family <- data$family %||% "binomial"
   ipd <- data$ipd$data

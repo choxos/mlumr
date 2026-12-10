@@ -914,8 +914,9 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 .mi_benchmark <- function(fun, call, frame) {
   args <- .call_args(call, frame)
   data <- args$data
-  .require_classic_shape(data$imputations[[1L]],
-                         if (identical(fun, stc)) "stc" else "naive")
+  what <- if (identical(fun, stc)) "stc" else "naive"
+  .require_classic_shape(data$imputations[[1L]], what)
+  .refuse_imputed_network(data$imputations[[1L]], what)
   conf_level <- args$conf_level %||% 0.95
   .z_from_conf_level(conf_level)
   if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {

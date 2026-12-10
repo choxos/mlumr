@@ -78,9 +78,13 @@
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
   "print.mlumr_agd_surv", "print.mlumr_data", "print.mlumr_dic",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
-  "print.mlumr_naive", "print.mlumr_population_comparison", "print.mlumr_stc",
+  "print.mlumr_naive", "print.mlumr_naive_network",
+  "print.mlumr_population_comparison", "print.mlumr_stc",
+  "print.mlumr_stc_network",
   "print.summary.mlumr_data", "prior_summary.default", "summary.mlumr_data",
-  "summary.mlumr_mi_data", "summary.mlumr_naive", "summary.mlumr_stc"
+  "summary.mlumr_mi_data", "summary.mlumr_naive",
+  "summary.mlumr_naive_network", "summary.mlumr_stc",
+  "summary.mlumr_stc_network"
 )
 
 # Exports and S3 methods named in NAMESPACE, as `name` or `generic.class`.

@@ -15,7 +15,10 @@ stc(
   n_knots = 7L,
   knots = NULL,
   aux_by = ".study",
-  mspline_degree = NULL
+  mspline_degree = NULL,
+  population = NULL,
+  pool = c("none", "treatment"),
+  weights = NULL
 )
 }
 \arguments{
@@ -117,9 +120,21 @@ each. \code{".trt"} is refused, as in \code{\link[=mlumr]{mlumr()}}.}
 as \code{\link[=mlumr]{mlumr()}} takes it. It names the distribution (3 for \code{"mspline"}, 0
 for \code{"pexp"}), so it confirms the degree and cannot change it: any
 other value, or a value for a parametric distribution, is refused.}
+
+\item{population}{For data with more than two treatments or studies: the
+target populations, as \code{\link[=marginal_effects]{marginal_effects()}} names them: study labels,
+\code{".ipd"} (every patient-level study), \code{".agd"} (every aggregate study)
+or \code{".all"}. Required when the data have several study populations.}
+
+\item{pool, weights}{For data with more than two treatments or studies:
+\code{pool = "none"} (default) gives one contrast per pair of arms, and
+\code{pool = "treatment"} pools the arms of each treatment with \code{weights},
+as in \code{\link[=naive]{naive()}} and \code{\link[=marginal_effects]{marginal_effects()}}.}
 }
 \value{
-An object of class \code{mlumr_stc}. Its \code{separation} component records
+An object of class \code{mlumr_stc}, or for data with more than two
+treatments or studies one of class \code{mlumr_stc_network} (see the
+section on several treatments). Its \code{separation} component records
 the outcome of the binomial separation check: \code{status} is
 \code{"not_separated"} when the exact check ran and found none, \code{"unknown"}
 when only the fitted-value screen ran (it cannot see quasi-complete
@@ -210,6 +225,64 @@ covariate effects when the baseline shape is shared. The effect
 is not transported to the index population; \code{mlumr(model = "relaxed")}
 estimates comparator-specific covariate effects for any other target.
 }
+\section{Several treatments or studies}{
+
+For data of more than two treatments or studies in the binomial, normal,
+poisson and negbinomial families, every arm with patient-level data gets
+its own outcome model, the GLM of the two-treatment STC with the same
+link, covariates and checks, and every contrast is formed in each target
+population named in \code{population}. The rows, effects and scales are those
+of \code{\link[=marginal_effects]{marginal_effects()}} for a fit of the same data: for each pair of
+treatments, the earlier in the data (A) against the later (B), one
+contrast per pair of arms and target, \code{h(A) - h(B)} on the effect's scale
+\code{h} (the log odds ratio whatever the link, the risk difference and the
+risk ratio for the binomial family; the mean difference for the normal
+family; the rate ratio for counts). A modeled arm's outcome in a target is
+its model's prediction standardized over that population as
+\code{\link[=marginal_effects]{marginal_effects()}} standardizes: a patient-level population's patients,
+equally weighted, or an aggregate population's integration points, each
+row weighted by \code{outcome_n} (binomial and normal) or its exposure
+(counts). An aggregate arm has no model, so its outcome is known in its
+own study's population only. Each row's \code{adjustment} says what it is:
+\itemize{
+\item \code{"adjusted"}: both arms have an outcome in the target, from a model or
+observed in their own population.
+\item \code{"unadjusted"}: neither arm has patient-level data and they are not
+both in the target population, so no adjustment is possible; the row
+holds the unadjusted \code{\link[=naive]{naive()}} contrast, and \code{note} says which
+populations it compares.
+\item \code{"not available"}: one arm is aggregate only and the target is not its
+population; \code{estimate} is \code{NA} and \code{note} says why. Populations are
+never mixed.
+}
+
+With \code{pool = "treatment"} a pooled row needs every arm of positive weight
+in the target (all adjusted), or none with patient-level data (all
+unadjusted); otherwise it is not available, naming the arms. With
+aggregate arms of two treatments in different studies that holds in no
+target: give such an arm weight zero to pool the others.
+
+Standard errors are the delta-method ones of the two-treatment STC. Every
+row is a difference of arm scores, each a function of that arm's own
+estimates (its model's coefficients, or its observed summary), so the
+covariance of all rows, in the \code{vcov} attribute, follows from the arms'
+covariances: two rows covary when they share an arm, also across target
+populations, through its model's coefficients, and a pooled row's
+standard error comes from it. For the negative binomial family each
+modeled arm has its own dispersion; an aggregate arm beside a modeled one
+takes that arm's dispersion and coefficients for the extra variation of
+its total, as the two-treatment STC does, and the \code{phi} attribute holds
+the dispersion of each modeled arm. A pooled row's loading on such an
+arm is the weighted sum of its loadings in the pairs pooled.
+
+The result has class \code{mlumr_stc_network}: a data frame with the columns
+of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,
+and attributes \code{vcov}, \code{weights} (when pooled), \code{arms}, \code{models} (the
+fitted GLM of each modeled arm), \code{separation}, \code{phi}, \code{family}, \code{link}
+and \code{conf_level}. Multiply imputed data of this shape are refused; call
+\code{stc()} on each imputation.
+}
+
 \section{Multiple imputation}{
 
 With multiply imputed data (see \code{\link[=imputations]{imputations()}}) each imputation gets its
@@ -239,6 +312,22 @@ is \code{NULL}, one is drawn from the session's random number stream.
 result <- stc(dat)
 print(result)
 }
+
+# Three treatments: A and B with patient-level data, C aggregate only.
+ipd <- lapply(c("A", "B"), function(trt) {
+  set_ipd(data.frame(trt = trt, study = paste0("S", trt),
+                     y = rep(c(0, 1, 1, 0, 1), 8),
+                     x = sin(seq_len(40) + (trt == "B"))),
+          "trt", "y", "x", study = "study")
+})
+agd <- set_agd(data.frame(trt = "C", study = "SC", n = 120, r = 50,
+                          x_mean = 0.1, x_sd = 0.7),
+               "trt", outcome_n = "n", outcome_r = "r",
+               cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+dat3 <- add_integration(combine_data(ipd, agd), n_int = 32,
+                        x = distr(qnorm, mean = x_mean, sd = x_sd),
+                        verbose = FALSE)
+stc(dat3, population = "SC")
 }
 \references{
 Ren S, Ren S, Welton NJ, Strong M (2024). Advancing unanchored simulated
