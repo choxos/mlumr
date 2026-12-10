@@ -172,5 +172,6 @@ posterior_ranks(fit_surv, lower_better = FALSE, type = "rmst")
 }
 \seealso{
 \code{\link[=marginal_effects]{marginal_effects()}} for the contrasts whose signs the ranks
-follow; \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} for the standardized means.
+follow; \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} for the standardized means;
+\code{\link[=plot.mlumr_ranks]{plot.mlumr_ranks()}} for the rank and SUCRA plot and the rankogram.
 }

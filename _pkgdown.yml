@@ -160,6 +160,7 @@ reference:
   - plot.mlumr_prediction
   - plot.mlumr_marginal_effects
   - plot.mlumr_conditional_effects
+  - plot.mlumr_ranks
   - geom_km
   - mlumr_forest
   - plot_prior_posterior

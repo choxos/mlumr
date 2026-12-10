@@ -106,7 +106,8 @@
 #'   were averaged on, or `NULL`) and `weights` (the normalized pooling
 #'   weights, or `NULL`), which print with the result.
 #' @seealso [marginal_effects()] for the contrasts whose signs the ranks
-#'   follow; [predict.mlumr_fit()] for the standardized means.
+#'   follow; [predict.mlumr_fit()] for the standardized means;
+#'   [plot.mlumr_ranks()] for the rank and SUCRA plot and the rankogram.
 #' @examples
 #' \dontrun{
 #' # Higher response is better: rank in study S1's population.

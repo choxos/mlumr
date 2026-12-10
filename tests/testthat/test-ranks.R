@@ -530,3 +530,60 @@ test_that("weights given where every treatment has one arm are said to be unused
   expect_no_message(posterior_ranks(pooled, FALSE, population = "S1",
                                     weights = "n", effect = "lor"))
 })
+
+# The geoms of a plot's layers, in order.
+.geoms <- function(p) {
+  unname(vapply(p$layers, function(l) class(l$geom)[1L], character(1)))
+}
+
+test_that("plot() of ranks draws a point and interval per treatment", {
+  fit <- .estimand_fit("binomial", "treatment", n_draws = 30L)
+  out <- posterior_ranks(fit, FALSE, population = "S1")
+  p <- plot(out)
+  expect_s3_class(p, "ggplot")
+  geoms <- .geoms(p)
+  expect_identical(geoms, c("GeomErrorbar", "GeomPoint"))
+  expect_identical(levels(p$data$treatment), c("C", "B", "A"))
+  expect_true(all(p$data$quantity == "rank"))
+  expect_identical(p$data$.lo, p$data$q2.5)
+  expect_identical(p$data$.hi, p$data$q97.5)
+  sucra <- plot(out, quantity = "sucra")
+  expect_true(all(sucra$data$quantity == "sucra"))
+  expect_no_error(ggplot2::ggplot_build(sucra))
+  expect_error(plot(out, quantity = "mean"), "`quantity` must be one of")
+  two <- posterior_ranks(fit, FALSE, population = c("S1", "S2"),
+                         probs = c(0.1, 0.9))
+  p2 <- plot(two)
+  expect_s3_class(p2$facet, "FacetWrap")
+  expect_identical(p2$data$.lo, p2$data$q10)
+  # No quantile columns, or draws instead of a summary: refused.
+  bare <- out
+  for (q in c("q2.5", "q50", "q97.5")) bare[[q]] <- NULL
+  expect_error(plot(bare), "no quantile columns")
+  draws <- posterior_ranks(fit, FALSE, population = "S1", summary = FALSE)
+  expect_error(plot.mlumr_ranks(draws), "summary = FALSE")
+})
+
+test_that("plot() of rank probabilities is a rankogram, cumulative as lines", {
+  fit <- .estimand_fit("binomial", "treatment", n_draws = 30L)
+  probs <- posterior_rank_probs(fit, FALSE, population = "S1")
+  p <- plot(probs)
+  expect_s3_class(p, "ggplot")
+  geoms <- .geoms(p)
+  expect_identical(geoms, "GeomCol")
+  expect_s3_class(p$facet, "FacetWrap")
+  expect_equal(nrow(p$data), 9L)
+  sums <- tapply(p$data$probability, p$data$treatment, sum)
+  expect_equal(as.vector(sums), rep(1, 3))
+  cum <- plot(posterior_rank_probs(fit, FALSE, population = "S1",
+                                   cumulative = TRUE))
+  geoms <- .geoms(cum)
+  expect_identical(geoms, c("GeomLine", "GeomPoint"))
+  expect_equal(cum$data$probability[cum$data$rank == 3L], rep(1, 3))
+  several <- plot(posterior_rank_probs(fit, FALSE, population = c("S1", "S2")))
+  expect_s3_class(several$facet, "FacetGrid")
+  expect_no_error(ggplot2::ggplot_build(several))
+  bare <- probs
+  for (k in 1:3) bare[[sprintf("p_rank[%d]", k)]] <- NULL
+  expect_error(plot(bare), "no rank probabilities")
+})
