@@ -529,6 +529,40 @@ test_that("a sensitivity refit cannot change the aggregate likelihood", {
                                        verbose = FALSE), msg)
 })
 
+test_that("an abbreviated protected argument is refused by both refits", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .two_treatment_capture_data()$binomial_rows2$integrated
+  fit <- suppressWarnings(.several_fit(dat))
+  msg <- paste0("cannot override the scenario-defining argument\\(s\\): ",
+                "agd_l \\(matching agd_likelihood\\)")
+  expect_error(prior_sensitivity(fit, prior_beta_scales = 2,
+                                 agd_l = "binomial2", verbose = FALSE), msg)
+  expect_error(integration_sensitivity(fit, cor_scale = 0,
+                                       agd_l = "binomial2", verbose = FALSE),
+               msg)
+  # Every protected argument at its shortest unique prefix; one that is a
+  # prefix of another (prior_beta, prior_aux) is matched only in full.
+  formal <- names(formals(mlumr))
+  before <- formal[seq_len(match("...", formal) - 1L)]
+  for (p in intersect(.refit_protected, before)) {
+    unique_at <- vapply(seq_len(nchar(p)), function(i) {
+      sum(startsWith(before, substr(p, 1L, i))) == 1L
+    }, logical(1))
+    abbreviation <- if (any(unique_at)) {
+      substr(p, 1L, which(unique_at)[1L])
+    } else {
+      p
+    }
+    expect_error(.refit_dots(stats::setNames(list(1), abbreviation), "x"),
+                 paste0("override the scenario-defining argument.*", p),
+                 label = p)
+  }
+  # A sampler control may be abbreviated; it is passed on by its full name.
+  expect_identical(.refit_dots(list(chai = 2), "x"), list(chains = 2))
+})
+
 test_that("every mlumr() argument is replayed by a refit or set by its caller", {
   # A refit's `...` may set these sampler and backend controls; every other
   # argument defines the fit, so a refit replays it and `...` cannot set it.

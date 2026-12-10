@@ -20,9 +20,13 @@
 
 #' Check the `...` a caller passes to every refit
 #'
+#' The names are first resolved against the arguments of mlumr() as R
+#' matches them when the refit calls it: an exact name, else a unique
+#' partial match among the arguments before `...`. So an abbreviation of a
+#' protected argument is refused like the full name.
 #' @param dots `list(...)` of the caller.
 #' @param caller Name of the calling function, for the message.
-#' @return `dots`.
+#' @return `dots`, named by the arguments of mlumr() they match.
 #' @noRd
 .refit_dots <- function(dots, caller) {
   if (!length(dots)) return(dots)
@@ -30,11 +34,19 @@
     stop(sprintf("All `...` arguments to %s() must be named.", caller),
          call. = FALSE)
   }
-  clash <- intersect(names(dots), .refit_protected)
-  if (length(clash)) {
+  given <- names(dots)
+  formal <- names(formals(mlumr))
+  before_dots <- formal[seq_len(match("...", formal, nomatch = 0L) - 1L)]
+  partial <- !given %in% formal
+  hit <- pmatch(given[partial], before_dots, duplicates.ok = TRUE)
+  names(dots)[partial][!is.na(hit)] <- before_dots[hit[!is.na(hit)]]
+  clash <- names(dots) %in% .refit_protected
+  if (any(clash)) {
+    shown <- ifelse(given == names(dots), given,
+                    sprintf("%s (matching %s)", given, names(dots)))
     stop(sprintf(paste0("`...` cannot override the scenario-defining ",
                         "argument(s): %s. Pass sampler or backend controls ",
-                        "only."), paste(clash, collapse = ", ")),
+                        "only."), paste(shown[clash], collapse = ", ")),
          call. = FALSE)
   }
   dots
