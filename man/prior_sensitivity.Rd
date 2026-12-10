@@ -62,9 +62,9 @@ judging how much of the posterior is driven by the data versus the prior.
 \details{
 The design-matrix controls (\code{center}, \code{qr}) are taken from the original fit
 and replayed, so a refit reproduces the original parameterization instead of
-reverting to the defaults. A fit made with \code{center = FALSE} or \code{qr = TRUE} is
-a different parameterization, and replaying the defaults would vary the model
-as well as the prior.
+reverting to the defaults. A fit made with \code{center = FALSE}, a numeric
+\code{center} or \code{qr = TRUE} is a different parameterization, and replaying the
+defaults would vary the model as well as the prior.
 
 For a survival fit the \code{optimization} setting is replayed in the same way and
 cannot be overridden through \code{...}. A fit made before mlumr 0.2.1 records no

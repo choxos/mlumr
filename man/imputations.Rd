@@ -157,7 +157,7 @@ between imputations, so the treatment intercepts \code{mu_index} and
 \code{mu_comparator} (and \code{delta_conditional} of a relaxed fit) are on a
 different scale in each fit. They are then reported per imputation only,
 and mixed only when every fit has the same center (as with
-\code{center = FALSE}). The coefficients, the residual SD, the dispersion, the
+\code{center = FALSE} or a numeric \code{center}). The coefficients, the residual SD, the dispersion, the
 survival shapes and the marginal effects mean the same in every fit and
 are mixed. For data with more than two treatments or studies, the
 intercepts \code{mu}, their mean \code{mu_0} under hierarchical intercepts and the

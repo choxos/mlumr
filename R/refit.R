@@ -76,7 +76,7 @@
     prior_intercept = fit$priors$intercept,
     prior_beta = prior_beta,
     prior_sigma = fit$priors$sigma %||% default_prior_sigma(),
-    center       = mc$center       %||% FALSE,
+    center       = .replayed_center(fit),
     qr           = mc$qr           %||% FALSE,
     # Fits from before 0.2.1 record no setting and were computed with no
     # optimization; 0.2.1 fits record a logical. The computations can give
@@ -153,6 +153,49 @@
 #' @noRd
 .positional_prior_fit <- function(fit) {
   !identical(fit$priors$beta_order, "model")
+}
+
+
+#' The `center` a refit replays
+#'
+#' The fit's own control, except for a count fit saved before patients were
+#' weighted by their exposure in the automatic center (no `count_center`
+#' mark): its `center = TRUE` was computed with one weight per patient, so
+#' its stored center is replayed as a numeric profile and a refit varies only
+#' what it is meant to. Without a stored center the replay falls back to
+#' `TRUE`; `.warn_replayed_center()` says so once per call.
+#' @noRd
+.replayed_center <- function(fit) {
+  center <- (fit$model_controls %||% list())$center %||% FALSE
+  if (!.center_before_exposure(fit)) return(center)
+  fit$stan_data$cov_center %||% TRUE
+}
+
+
+#' Is this a count fit centered automatically before exposure weighting?
+#' @noRd
+.center_before_exposure <- function(fit) {
+  mc <- fit$model_controls %||% list()
+  isTRUE(mc$center) && .is_count_family(fit$family %||% "") &&
+    !identical(mc$count_center, "exposure")
+}
+
+
+#' Warn that an older count fit's refits center by the current rule
+#'
+#' Only when the fit stores no center to replay. Called once per sensitivity
+#' call.
+#' @noRd
+.warn_replayed_center <- function(fit) {
+  if (!.center_before_exposure(fit) || !is.null(fit$stan_data$cov_center)) {
+    return(invisible(FALSE))
+  }
+  warning("This count fit was saved by an mlumr version that centered the ",
+          "covariates with one weight per patient, and it stores no center ",
+          "to replay. These refits center by the current rule, which weights ",
+          "each patient by its exposure, so `prior_intercept` applies at a ",
+          "different covariate profile than in the saved fit.", call. = FALSE)
+  invisible(TRUE)
 }
 
 

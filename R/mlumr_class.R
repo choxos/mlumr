@@ -89,8 +89,12 @@ print.mlumr_fit <- function(x, ...) {
       differs <- .aux_shapes_differ(x)
       relaxed <- identical(x$model %||% "spfa", "relaxed")
       # `center = TRUE` (the default) shifts the design to the pooled covariate
-      # mean, so the reference profile is that mean rather than raw zero.
-      ref <- if (isTRUE(x$model_controls$center %||% TRUE)) {
+      # mean, and a numeric `center` to the profile it gives, so the reference
+      # profile is that point rather than raw zero.
+      center <- x$model_controls$center %||% TRUE
+      ref <- if (is.numeric(center)) {
+        "the covariate profile given in `center`"
+      } else if (isTRUE(center)) {
         "the pooled covariate mean"
       } else {
         "x = 0"

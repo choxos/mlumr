@@ -276,6 +276,19 @@ test_that("intercepts are mixed only when every fit has the same center", {
   expect_equal(mu$mean, mean(hand), tolerance = 1e-12)
 })
 
+test_that("a numeric center is one center for every imputation", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()), center = c(x2 = 0.5, x1 = 0.1))
+  for (f in fit$fits) {
+    expect_identical(f$stan_data$cov_center, c(x1 = 0.1, x2 = 0.5))
+  }
+  s <- .mi_summary(fit)
+  expect_null(s$intercepts)
+  mu <- s$parameters[s$parameters$variable == "mu_index", ]
+  hand <- unlist(lapply(fit$fits, function(f) f$draws$mu_index))
+  expect_equal(mu$mean, mean(hand), tolerance = 1e-12)
+})
+
 test_that("diagnostics, Rhat and priors are reported per imputation", {
   sent <- .mi_mock()
   fit <- .mi_fit(.mi_data(.mi_three()))
