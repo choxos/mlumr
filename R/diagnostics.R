@@ -98,7 +98,8 @@
   } else {
     isTRUE(sd$agd_family == 4L)
   }
-  reads <- c(if (nb_rows) "n_agd_patients",
+  # From character(0): intersect() of NULL is NULL in R 4.5 and later.
+  reads <- c(character(0), if (nb_rows) "n_agd_patients",
              if (length(sd$follow_up_ipd)) "follow_up_ipd",
              if (length(sd$follow_up_agd)) "follow_up_agd")
   out <- sd[intersect(c(keep, reads), names(sd))]
