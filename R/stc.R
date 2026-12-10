@@ -297,6 +297,44 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "means is generally biased.", call. = FALSE)
   }
 
+  model <- .stc_outcome_model(ipd, cov_names, family, link_resolved)
+  fit <- model$fit
+  inv_phi <- model$inv_phi
+  glm_params <- model$params
+
+  comparator <- .stc_comparator_data(data, cov_names, family)
+  newdata <- comparator$newdata
+  n_int <- comparator$n_int
+
+  beta_hat <- glm_params$beta_hat
+  V <- glm_params$V
+
+  out <- switch(family,
+    binomial = .stc_binomial(data, fit, ipd, agd, newdata, link_resolved,
+                             conf_level, z, beta_hat, V, n_int),
+    normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
+                         conf_level, z, beta_hat, V, n_int),
+    poisson = ,
+    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
+                             conf_level, z, beta_hat, V, n_int, family,
+                             inv_phi),
+    stop("Unsupported outcome family.", call. = FALSE)
+  )
+
+  out$separation <- glm_params$separation
+  class(out) <- c("mlumr_stc", "list")
+  out
+}
+
+#' Fit the STC outcome model to the patients of one arm
+#'
+#' The GLM of the family and link on the covariates (with the exposure
+#' offset for counts), checked by [.stc_glm_parameters()].
+#' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
+#'   for the negative binomial family) and `params`, the checked
+#'   coefficients, their covariance and the separation status.
+#' @noRd
+.stc_outcome_model <- function(ipd, cov_names, family, link_resolved) {
   inv_phi <- 0
   if (.is_count_family(family)) {
     count_fit <- .fit_count_glm(.stc_formula(cov_names, family), ipd, family)
@@ -332,30 +370,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     }
     fit <- glm(formula, family = glm_family, data = ipd, start = start)
   }
-  glm_params <- .stc_glm_parameters(fit, family)
-
-  comparator <- .stc_comparator_data(data, cov_names, family)
-  newdata <- comparator$newdata
-  n_int <- comparator$n_int
-
-  beta_hat <- glm_params$beta_hat
-  V <- glm_params$V
-
-  out <- switch(family,
-    binomial = .stc_binomial(data, fit, ipd, agd, newdata, link_resolved,
-                             conf_level, z, beta_hat, V, n_int),
-    normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
-                         conf_level, z, beta_hat, V, n_int),
-    poisson = ,
-    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
-                             conf_level, z, beta_hat, V, n_int, family,
-                             inv_phi),
-    stop("Unsupported outcome family.", call. = FALSE)
-  )
-
-  out$separation <- glm_params$separation
-  class(out) <- c("mlumr_stc", "list")
-  out
+  list(fit = fit, inv_phi = inv_phi,
+       params = .stc_glm_parameters(fit, family))
 }
 
 #' Build the STC GLM formula without assuming syntactic covariate names
