@@ -78,10 +78,13 @@ in \code{list(age = prior_normal(0, 0.1), sex = prior_normal(0, 1))}, in
 any order. mlumr 0.2.2 read a named list by position; \code{unname()} keeps
 that reading. Default from
 \code{\link[=default_prior_beta]{default_prior_beta()}} (\code{prior_normal(0, 2.5)}, times \code{sd(y)} for
-\code{family = "normal"} with the identity link). Set \code{autoscale = TRUE}
-on the prior to divide the scale by each covariate's empirical SD (and,
-for the normal identity link, multiply it by \code{sd(y)}); the location is
-not rescaled and stays the effect per original covariate unit. For
+\code{family = "normal"} with the identity link). The \code{autoscale} argument
+of the prior relates it to each covariate's empirical SD (and, for the
+normal identity link, to \code{sd(y)}): \code{autoscale = "scale"} rescales only
+the scale, keeping the mean per original covariate unit, and
+\code{autoscale = "standardized"} (or \code{TRUE}) rescales the mean and scale
+together, from a prior on the effect per covariate SD; see
+\code{\link[=prior_normal]{prior_normal()}}. For
 \code{model = "spfa"} this is the prior on the shared \code{beta}; for
 \code{model = "relaxed"} on \code{beta_index}, with \code{beta_comparator} taking
 \code{prior_beta_comparator}. For data with more than two treatments or

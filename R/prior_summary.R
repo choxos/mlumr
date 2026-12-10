@@ -161,16 +161,22 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   if (is.null(prior$distribution)) {
     return("<missing prior>")
   }
+  # A bare TRUE is shown as written; it means "standardized".
+  tag <- if (isTRUE(prior$autoscale)) {
+    " [autoscale]"
+  } else if (is.character(prior$autoscale)) {
+    sprintf(" [autoscale: %s]", prior$autoscale)
+  } else {
+    ""
+  }
   switch(prior$distribution,
     normal = sprintf("normal(%s, %s)%s",
                      format(prior$mean, digits = digits),
-                     format(prior$sd,   digits = digits),
-                     if (isTRUE(prior$autoscale)) " [autoscale]" else ""),
+                     format(prior$sd,   digits = digits), tag),
     student_t = sprintf("student_t(df = %g, %s, %s)%s",
                         prior$df,
                         format(prior$mean, digits = digits),
-                        format(prior$sd,   digits = digits),
-                        if (isTRUE(prior$autoscale)) " [autoscale]" else ""),
+                        format(prior$sd,   digits = digits), tag),
     exponential = sprintf("exponential(rate = %s)",
                           format(prior$rate, digits = digits)),
     sprintf("%s(...)", prior$distribution)
@@ -236,6 +242,10 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     means_eq <- length(unique(round(resolved$mean, 12))) == 1L
     sds_eq   <- length(unique(round(resolved$sd,   12))) == 1L
     autos_any <- any(resolved$autoscale)
+    # A fit saved by 0.2.2 records no mode; its autoscaled rows rescaled the
+    # location with the width, which is "standardized".
+    modes <- resolved$autoscale_mode %||%
+      ifelse(resolved$autoscale, "standardized", "none")
     # The outcome-SD factor of a normal identity-link fit; absent on older fits.
     y_scaled <- !is.null(resolved$sd_y) & resolved$sd_y != 1
     sd_y <- if (any(y_scaled)) resolved$sd_y[y_scaled][[1L]] else NULL
@@ -253,19 +263,22 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
         coefficient = resolved$covariate_names,
         mean = round(resolved$mean, digits),
         scale = round(resolved$sd,  digits),
-        autoscaled = resolved$autoscale,
+        autoscale = ifelse(modes == "none", "no", modes),
         sd_x = round(resolved$sd_x, digits),
         stringsAsFactors = FALSE
       )
       cat(sprintf("  Family: %s%s\n", family_label,
                   if (resolved$dist == 1L) sprintf(" (df = %g)", resolved$df) else ""))
       print(tbl, row.names = FALSE)
-      if (autos_any) {
-        cat(if (is.null(sd_y)) {
-          "  (scale = user_scale / sd_x for autoscaled rows;\n"
-        } else {
-          "  (scale = user_scale * sd_y / sd_x for autoscaled rows;\n"
-        }, "   the mean is as given, per original covariate unit)\n", sep = "")
+      k <- if (is.null(sd_y)) " / sd_x" else " * sd_y / sd_x"
+      if (any(modes == "standardized")) {
+        cat("  (standardized rows: mean = user_mean", k, " and scale = ",
+            "user_scale", k, ";\n   the user's prior is per SD of the ",
+            "covariate)\n", sep = "")
+      }
+      if (any(modes == "scale")) {
+        cat("  (scale rows: scale = user_scale", k, "; the mean is as ",
+            "given,\n   per original covariate unit)\n", sep = "")
       }
     }
     if (!is.null(sd_y)) {
@@ -326,6 +339,13 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     all(!is.na(br$covariate_names)) &&
     all(nzchar(br$covariate_names))
 
+  # Recorded since the autoscale modes; absent on older fits.
+  if (!is.null(br$autoscale_mode)) {
+    valid <- valid && is.character(br$autoscale_mode) &&
+      length(br$autoscale_mode) == n_beta &&
+      all(br$autoscale_mode %in% c("none", "scale", "standardized")) &&
+      identical(br$autoscale_mode != "none", br$autoscale)
+  }
   if (!valid) {
     stop("Resolved beta prior metadata is malformed.", call. = FALSE)
   }

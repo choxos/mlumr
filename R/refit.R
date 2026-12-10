@@ -110,6 +110,14 @@
       if (!is_single_prior(args[[nm]])) args[[nm]] <- unname(args[[nm]])
     }
   }
+  # A bare `autoscale = TRUE`, as a fit saved by 0.2.2 stores it, is replayed
+  # as the "standardized" prior it was fitted with.
+  args$prior_beta <- .state_autoscale_mode(args$prior_beta)
+  if (!is.null(args$prior_beta_comparator)) {
+    args$prior_beta_comparator <- .state_autoscale_mode(
+      args$prior_beta_comparator
+    )
+  }
 
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
@@ -196,37 +204,6 @@
           "each patient by its exposure, so `prior_intercept` applies at a ",
           "different covariate profile than in the saved fit.", call. = FALSE)
   invisible(TRUE)
-}
-
-
-#' Warn that replaying an older fit moves an autoscaled prior's location
-#'
-#' A fit saved before autoscaling rescaled only the width divided the
-#' location of an autoscaled coefficient prior by the covariate SD (and
-#' multiplied it by the outcome SD under the normal identity link). A replay
-#' applies the current rule, so a nonzero location differs from the saved
-#' fit's. Called once per sensitivity call.
-#' @noRd
-.warn_replayed_autoscale <- function(fit) {
-  if (!.positional_prior_fit(fit)) return(invisible(FALSE))
-  priors <- c(.prior_elements(fit$priors$beta),
-              .prior_elements(.refit_comparator_prior(fit)))
-  moved <- vapply(priors, function(p) {
-    isTRUE(p$autoscale) && isTRUE(p$mean != 0)
-  }, logical(1))
-  if (!any(moved)) return(invisible(FALSE))
-  warning("This fit was saved by an mlumr version that rescaled the location ",
-          "of an autoscaled coefficient prior along with its width. These ",
-          "refits apply the current rule, which rescales only the width, so ",
-          "a prior with a nonzero mean has a different location than in the ",
-          "saved fit and the refits differ from it there.", call. = FALSE)
-  invisible(TRUE)
-}
-
-#' The single priors of a coefficient prior or list of priors
-#' @noRd
-.prior_elements <- function(prior) {
-  if (is_single_prior(prior)) list(prior) else as.list(prior)
 }
 
 

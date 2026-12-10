@@ -8,7 +8,7 @@
 #' The default intercept prior `normal(0, 10)` is very weak on the link scale,
 #' and the data usually constrain the intercept strongly. The coefficient
 #' default `normal(0, 2.5)` is a generic starting value on the link scale per
-#' unit of covariate, not a calibrated choice; use `autoscale = TRUE` for
+#' unit of covariate, not a calibrated choice; use `autoscale` for
 #' predictors on different scales and calibrate with prior predictive checks
 #' (Gelman et al., 2008; the Stan prior-choice wiki). `prior_sigma` is a
 #' normal truncated at zero through the Stan `<lower=0>` constraint, a
@@ -20,10 +20,9 @@
 #' outcome SD, `sd(y)`: `normal(0, 10 * sd(y))` for the intercepts,
 #' `normal(0, 2.5 * sd(y))` for the coefficients (identity link) and a
 #' half-normal with scale `2.5 * sd(y)` for the residual SD (either link), and
-#' `autoscale = TRUE` gives a coefficient scale of `sd * sd(y) / sd(x)`; its
-#' location stays the effect per original covariate unit. A prior written
-#' out by the user is used as given. [prior_summary()] prints
-#' the scales the model used. Run
+#' an autoscaled coefficient prior has scale `sd * sd(y) / sd(x)` (see
+#' `autoscale`). A prior written out by the user is used as given.
+#' [prior_summary()] prints the locations and scales the model used. Run
 #' [prior_sensitivity()] for the relaxed model, whose `beta_comparator` is
 #' identified only by the aggregate likelihood.
 #'
@@ -31,17 +30,27 @@
 #' @param sd Prior standard deviation (default 10). The default matches
 #'   the historical "very weak" scale; explicit tighter values are
 #'   recommended for regression coefficients (see Details).
-#' @param autoscale If `TRUE` and this prior is passed as `prior_beta`,
-#'   the scale is divided by each covariate's empirical SD so the prior
-#'   is weakly-informative regardless of predictor scaling, and for
-#'   `family = "normal"` with the identity link also multiplied by the IPD
-#'   outcome SD, since the coefficients are then in outcome units. Only the
-#'   width is rescaled: `mean` is the effect per original covariate unit on
-#'   the link scale (in outcome units for the normal identity link) and is
-#'   used as written, so an elicited log odds ratio per year of age keeps
-#'   its meaning. Default `FALSE` to preserve backward-compatible behavior;
-#'   set to `TRUE` explicitly when passing unstandardized predictors.
-#'   Ignored for `prior_intercept` and `prior_sigma`.
+#' @param autoscale One of `FALSE`, `TRUE`, `"scale"` or `"standardized"`.
+#'   For `prior_beta` and `prior_beta_comparator`, `FALSE` (the default)
+#'   takes the prior as written, in the coefficient's own units. Let
+#'   `k = 1 / sd(x)`, or `sd(y) / sd(x)` for a normal model with the identity
+#'   link, with both SDs taken from the patient-level data. With `"scale"`,
+#'   `mean` is the link-scale effect per original covariate unit (in outcome
+#'   units for the normal identity link) and the prior scale is `k * sd`.
+#'   With `"standardized"`, `mean` and `sd` describe the effect per SD of the
+#'   covariate (in outcome SDs for the normal identity link): the location
+#'   is `k * mean` and the scale `k * sd`. `TRUE` means `"standardized"`, as
+#'   in earlier releases; state the mode when the mean is not zero, since
+#'   [mlumr()] warns about a bare `TRUE` with a nonzero mean. With a zero
+#'   mean the modes give the same prior. A covariate with no usable SD in
+#'   the patient-level data is not divided by one, with a warning. Ignored,
+#'   with a warning, for `prior_intercept`, `prior_sigma`, `prior_trt` and
+#'   `prior_het`.
+#'
+#'   For example, with the logit link and an age SD of 10 years,
+#'   `prior_normal(0.02, 0.1, autoscale = "scale")` is a prior with location
+#'   0.02 and SD 0.01 per year of age; with `autoscale = "standardized"` it
+#'   has location 0.002 and SD 0.01, the same as `prior_normal(0.002, 0.01)`.
 #'
 #' @return A list with components `distribution`, `mean`, `sd`, `df`,
 #'   `autoscale`.
@@ -64,6 +73,10 @@
 #'
 #' # Autoscaled coefficient prior (dividing 2.5 by each covariate's SD)
 #' prior_normal(mean = 0, sd = 2.5, autoscale = TRUE)
+#'
+#' # An elicited log odds ratio of 0.02 per year of age, with a width that
+#' # follows the spread of age
+#' prior_normal(mean = 0.02, sd = 0.1, autoscale = "scale")
 prior_normal <- function(mean = 0, sd = 10, autoscale = FALSE) {
   .validate_prior_number(mean, "mean")
   .validate_prior_number(sd, "sd", positive = TRUE)
@@ -73,7 +86,7 @@ prior_normal <- function(mean = 0, sd = 10, autoscale = FALSE) {
     mean = mean,
     sd = sd,
     df = NA_real_,
-    autoscale = isTRUE(autoscale)
+    autoscale = autoscale
   )
 }
 
@@ -106,7 +119,7 @@ prior_student_t <- function(df = 5, mean = 0, sd = 2.5, autoscale = FALSE) {
     mean = mean,
     sd = sd,
     df = df,
-    autoscale = isTRUE(autoscale)
+    autoscale = autoscale
   )
 }
 
@@ -310,10 +323,124 @@ validate_prior <- function(prior, param_name = "parameter") {
 }
 
 .validate_prior_autoscale <- function(autoscale) {
-  if (!is.logical(autoscale) || length(autoscale) != 1L || is.na(autoscale)) {
-    stop("`autoscale` must be TRUE or FALSE", call. = FALSE)
+  ok <- length(autoscale) == 1L && !is.na(autoscale) &&
+    (is.logical(autoscale) ||
+       (is.character(autoscale) && autoscale %in% c("scale", "standardized")))
+  if (!ok) {
+    stop("`autoscale` must be one of FALSE, TRUE, \"scale\" or ",
+         "\"standardized\".", call. = FALSE)
   }
   autoscale
+}
+
+#' The autoscale mode of a single prior
+#'
+#' `TRUE` means `"standardized"`, as in mlumr 0.2.2; `FALSE` or no field is
+#' `"none"`.
+#' @return `"none"`, `"scale"` or `"standardized"`.
+#' @noRd
+.autoscale_mode <- function(prior) {
+  a <- .validate_prior_autoscale(prior[["autoscale"]] %||% FALSE)
+  if (isTRUE(a)) "standardized" else if (isFALSE(a)) "none" else a
+}
+
+#' State the mode of every bare `autoscale = TRUE` in a coefficient prior
+#'
+#' `TRUE` and `"standardized"` give the same prior, so a fit or refit that
+#' passes the result on gives the prior it was given, without the warning
+#' about a bare `TRUE`.
+#' @param prior A single prior, a list of priors, or `NULL`.
+#' @noRd
+.state_autoscale_mode <- function(prior) {
+  one <- function(p) {
+    if (is.list(p) && isTRUE(p[["autoscale"]])) p$autoscale <- "standardized"
+    p
+  }
+  if (is.null(prior)) return(NULL)
+  if (is_single_prior(prior)) return(one(prior))
+  # `[] <-` keeps the names of a named list.
+  prior[] <- lapply(prior, one)
+  prior
+}
+
+#' Warn once about coefficient priors with a bare `autoscale = TRUE` and a
+#' nonzero mean
+#'
+#' `TRUE` keeps its 0.2.2 meaning, `"standardized"`. Where the mean is not
+#' zero, `"scale"` would give another location, so the warning shows both and
+#' asks for the mode to be stated.
+#' @param prior_beta,prior_beta_comparator The coefficient priors in model
+#'   order; `NULL` where not given.
+#' @param data The `mlumr_data` whose IPD sets the covariate and outcome SDs.
+#' @param family,link The family and link the fit uses.
+#' @param note Text added to the warning, or `NULL`.
+#' @return `invisible(TRUE)` when it warned.
+#' @noRd
+.warn_bare_autoscale <- function(prior_beta, prior_beta_comparator, data,
+                                 family, link, note = NULL) {
+  ref <- .prior_reference_sds(data, family, link)
+  rows <- character()
+  for (arg in c("prior_beta", "prior_beta_comparator")) {
+    prior <- if (arg == "prior_beta") prior_beta else prior_beta_comparator
+    if (is.null(prior)) next
+    elements <- if (is_single_prior(prior)) {
+      rep(list(prior), data$n_covariates)
+    } else {
+      prior
+    }
+    bare <- vapply(elements, function(p) {
+      is.list(p) && isTRUE(p[["autoscale"]]) && isTRUE(p[["mean"]] != 0)
+    }, logical(1))
+    if (!any(bare)) next
+    # A covariate with no SD warns in the fit itself.
+    used <- suppressWarnings(stan_prior_fields_beta(
+      prior, data$n_covariates, sd_x = ref$sd_x,
+      covariate_names = data$covariates, sd_y = ref$sd_y
+    ))
+    num <- function(x) format(signif(x, 4), scientific = FALSE, trim = TRUE)
+    for (j in which(bare)) {
+      rows <- c(rows, sprintf(
+        "%s for %s: location %s and scale %s; \"scale\" gives location %s.",
+        arg, data$covariates[[j]], num(used$mean[[j]]), num(used$sd[[j]]),
+        num(elements[[j]]$mean)
+      ))
+    }
+  }
+  if (!length(rows)) return(invisible(FALSE))
+  warning(paste0(
+    "`autoscale = TRUE` is read as `autoscale = \"standardized\"`, as in ",
+    "mlumr 0.2.2: the prior is on the effect per SD of the covariate, so its ",
+    "location is rescaled along with its scale. ",
+    paste(rows, collapse = " "),
+    if (!is.null(note)) paste0(" ", note),
+    " State the mode: `autoscale = \"standardized\"` keeps these priors, and ",
+    "`autoscale = \"scale\"` uses the mean as written, per original ",
+    "covariate unit. A future release will require the mode to be stated ",
+    "when the mean is not zero."
+  ), call. = FALSE)
+  invisible(TRUE)
+}
+
+#' The covariate and outcome SDs that autoscaling divides and multiplies by
+#'
+#' Both come from the IPD. `sd_y` is the outcome SD for a normal family with
+#' the identity link, whose coefficients are in outcome units, else 1. A
+#' covariate whose SD is undefined, as with a single IPD row, gets 0: no
+#' empirical scale.
+#' @param data An `mlumr_data`.
+#' @param family,link The family and link the fit uses.
+#' @return A list with `sd_x` (one per covariate) and `sd_y`.
+#' @noRd
+.prior_reference_sds <- function(data, family, link) {
+  ipd_data <- data$ipd$data
+  sd_x <- apply(as.matrix(ipd_data[, data$covariates]), 2, stats::sd)
+  sd_x[!is.finite(sd_x)] <- 0
+  sd_y <- if (family == "normal" && identical(link, "identity")) {
+    .outcome_sd(ipd_data$.outcome)
+  } else {
+    1
+  }
+  list(sd_x = sd_x, sd_y = sd_y)
 }
 
 .prior_distribution_label <- function(distribution) {
@@ -483,7 +610,8 @@ stan_prior_fields <- function(prior) {
 #'   \item (i) a single prior broadcast to all covariates (scalar user input),
 #'   \item (ii) per-coefficient priors (a list of prior lists, length `n_cov`),
 #'   \item (iii) autoscaling: each covariate's scale is divided by `sd(x_j)`
-#'     so the prior is weakly-informative on the standardized scale.
+#'     (`"scale"`), and under `"standardized"` (or `TRUE`) its location
+#'     too.
 #' }
 #'
 #' For a list of per-coefficient priors, all elements must use the same
@@ -493,17 +621,18 @@ stan_prior_fields <- function(prior) {
 #'   [prior_cauchy()], OR a list of such priors of length `n_cov`.
 #' @param n_cov Number of covariates.
 #' @param sd_x Optional numeric vector of covariate SDs (length `n_cov`).
-#'   Required when any prior has `autoscale = TRUE`; ignored otherwise.
+#'   Required when any prior is autoscaled; ignored otherwise.
 #' @param covariate_names Optional character vector of covariate names
 #'   (length `n_cov`). Used only to produce informative warnings when
-#'   `autoscale = TRUE` meets a zero-SD covariate.
+#'   autoscaling meets a zero-SD covariate.
 #' @param sd_y The IPD outcome SD for a normal identity-link fit, whose
 #'   coefficients are in outcome units, else 1. Multiplies the scale of each
-#'   default or autoscaled element.
+#'   default or autoscaled element, and its location unless it is `"scale"`.
 #' @return A list with numeric vectors `mean` and `sd` (length `n_cov`)
 #'   and scalars `dist`, `df`, a logical vector `autoscale` recording
-#'   which elements were autoscaled, and `sd_y`, the outcome-SD factor each
-#'   element carries (for `prior_summary()`).
+#'   which elements were autoscaled, a character vector `autoscale_mode`
+#'   (`"none"`, `"scale"` or `"standardized"`), and `sd_y`, the outcome-SD
+#'   factor each element carries (for `prior_summary()`).
 #' @noRd
 stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
                                    covariate_names = NULL, sd_y = 1) {
@@ -548,19 +677,22 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
 
   means <- vapply(prior_list, function(p) as.numeric(p$mean)[[1L]], numeric(1))
   sds   <- vapply(prior_list, function(p) as.numeric(p$sd)[[1L]],   numeric(1))
-  autos <- vapply(prior_list, function(p) isTRUE(p$autoscale),      logical(1))
+  modes <- vapply(prior_list, .autoscale_mode, character(1))
+  autos <- modes != "none"
+  standardized <- modes == "standardized"
 
   # Under the normal identity link a coefficient is in outcome units per
   # covariate unit, so the scale of a default or autoscaled prior carries the
-  # outcome SD. The location is never rescaled: it is the effect per original
-  # covariate unit as the user wrote it.
+  # outcome SD. So does the location, except under "scale", whose mean is the
+  # effect per original covariate unit as the user wrote it.
   on_y <- vapply(prior_list, .on_outcome_scale, logical(1)) | autos
   y_scale <- ifelse(on_y, sd_y, 1)
+  means <- ifelse(modes == "scale", means, means * y_scale)
   sds <- sds * y_scale
 
   if (any(autos)) {
     if (is.null(sd_x)) {
-      stop("`autoscale = TRUE` requires covariate SDs; did you call ",
+      stop("`autoscale` requires covariate SDs; did you call ",
            "stan_prior_fields_beta() without sd_x?", call. = FALSE)
     }
     if (length(sd_x) != n_cov) {
@@ -576,13 +708,14 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
         bad <- covariate_names[zero_var]
       }
       warning(sprintf(
-        paste0("`autoscale = TRUE` is requested for covariate(s) with no ",
+        paste0("`autoscale` is requested for covariate(s) with no ",
                "usable empirical SD in the IPD (zero or undefined): %s. ",
-               "Their prior scale is used as supplied."),
+               "Their prior is not divided by a covariate SD."),
         paste(bad, collapse = ", ")
       ), call. = FALSE)
     }
     sd_x_safe <- ifelse(no_scale, 1, sd_x)
+    means <- ifelse(standardized, means / sd_x_safe, means)
     sds <- ifelse(autos, sds / sd_x_safe, sds)
   }
 
@@ -595,6 +728,7 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
     dist = dist_code,
     df = df_value,
     autoscale = autos,
+    autoscale_mode = modes,
     sd_y = y_scale
   )
 }
@@ -630,8 +764,9 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
          call. = FALSE)
   }
   validate_prior(prior_het, "het")
-  if (isTRUE(prior_trt$autoscale) || isTRUE(prior_het$autoscale)) {
-    warning("`autoscale = TRUE` on prior_trt or prior_het is ignored; ",
+  if (.autoscale_mode(prior_trt) != "none" ||
+        .autoscale_mode(prior_het) != "none") {
+    warning("`autoscale` on prior_trt or prior_het is ignored; ",
             "autoscaling is only applied to prior_beta.", call. = FALSE)
   }
   prior_trt

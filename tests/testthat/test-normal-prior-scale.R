@@ -67,9 +67,9 @@ test_that("autoscale includes the outcome SD under the normal identity link only
   expect_equal(as.numeric(logl$prior_beta_sd), 1 / d$sd_x)
 })
 
-test_that("an autoscaled nonzero mean is used per original covariate unit", {
+test_that("a nonzero mean under autoscale = \"scale\" is used per original covariate unit", {
   d <- normal_prior_data()
-  auto <- prior_normal(0.5, 1, autoscale = TRUE)
+  auto <- prior_normal(0.5, 1, autoscale = "scale")
   prep <- build_normal(d$dat, "identity", prior_beta = auto)
   expect_equal(as.numeric(prep$stan_data$prior_beta_mean), 0.5)
   expect_equal(as.numeric(prep$stan_data$prior_beta_sd), d$sd_y / d$sd_x)
@@ -94,8 +94,10 @@ test_that("an autoscaled nonzero mean is used per original covariate unit", {
   row <- grep("^\\s+age\\s", printed, value = TRUE)
   expect_match(row, "\\b0\\.5\\b")
   expect_match(row, format(round(d$sd_y / d$sd_x, 3)), fixed = TRUE)
-  expect_true(any(grepl("the mean is as given, per original covariate unit",
+  expect_true(any(grepl("(scale rows: scale = user_scale * sd_y / sd_x; the mean is as given,",
                         printed, fixed = TRUE)))
+  expect_true(any(grepl("per original covariate unit)", printed,
+                        fixed = TRUE)))
 })
 
 test_that("unit-free families keep their nominal default scales", {
