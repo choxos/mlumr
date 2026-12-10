@@ -56,10 +56,10 @@ data {
   // set_agd() rejects a non-positive standard error, so the normal density
   // below never sees a zero scale.
   array[n_agd_rows] real<lower=1e-12> se_agd;
-  // Target-population weights for the estimands (sample-size weights when
-  // outcome_n is supplied, else all 1 = equal per-row). Separate from the
-  // likelihood's precision weighting; they define which population a
-  // standardized effect targets.
+  // Weights of the rows of a population in the estimands: each row's
+  // outcome_n, which R requires in a population of two or more rows, or 1
+  // for a row without it that is a population of its own. Not the
+  // likelihood's precision weights: they set the population an effect targets.
   vector<lower=0>[n_agd_rows] agd_weight;
 
   // Row-specific integration points approximate each AgD covariate distribution.
