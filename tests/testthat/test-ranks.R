@@ -40,8 +40,8 @@
 }
 
 # A two-treatment binomial fit built by hand, with `n` draws.
-.classic_rank_fit <- function(n = 200L) {
-  withr::local_seed(2026)
+.classic_rank_fit <- function(n = 200L, seed = 2026) {
+  withr::local_seed(seed)
   draws <- list()
   for (nm in c("index_index", "comparator_index", "index_comparator",
                "comparator_comparator")) {
@@ -417,6 +417,22 @@ test_that("a fit to imputed data stacks the draws of its imputations", {
   rank_cols <- grep("^rank", names(draws), value = TRUE)
   expect_equal(probs[["p_rank[1]"]],
                unname(colMeans(as.matrix(draws[rank_cols]) == 1L)))
+})
+
+test_that("a two-treatment fit to imputed data stacks its imputations", {
+  fits <- list(.classic_rank_fit(50L, 1), .classic_rank_fit(50L, 2))
+  mi <- structure(list(fits = fits, m = 2L, family = "binomial",
+                       model = "spfa"), class = "mlumr_mi_fit")
+  draws <- posterior_ranks(mi, lower_better = FALSE, population = "index",
+                           summary = FALSE)
+  each <- lapply(fits, posterior_ranks, lower_better = FALSE,
+                 population = "index", summary = FALSE)
+  expect_equal(unname(as.matrix(draws)),
+               unname(do.call(rbind, lapply(each, as.matrix))))
+  rd <- unlist(lapply(fits, function(f) f$draws$rd_index))
+  probs <- posterior_rank_probs(mi, lower_better = FALSE,
+                                population = "index")
+  expect_equal(probs[["p_rank[1]"]], c(mean(rd > 0), mean(rd < 0)))
 })
 
 test_that("results print with their direction and pooling weights", {
