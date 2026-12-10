@@ -57,7 +57,7 @@ test_that("an interval-censored naive() result is labeled by its model", {
   txt <- utils::capture.output(print(res))
   expect_no_match(txt, "Cox")
   # survfit() puts the mass of (4, 8] at its midpoint, so both medians are
-  # 6, and every time in (4, 8] is a median.
+  # 6, and the data are compatible with any median in (4, 8].
   expect_identical(c(res$median_index, res$median_comparator), c(6, 6))
   expect_equal(unname(res$median_interval), cbind(c(4, 4), c(8, 8)))
   for (arm in c("index", "comparator")) {

@@ -113,10 +113,12 @@
 #' multiply; it is not the same estimator. The median survival times are
 #' then those of the nonparametric (Turnbull) estimate for interval-censored
 #' data, and are not estimated for an arm with delayed entry. That estimate
-#' places each mass somewhere inside an interval, so a median can be any time
-#' in one: [survival::survfit()] reports its midpoint, `median_interval`
-#' holds the interval (`NA` where the median is a single time), and the
-#' printed result says so. The comparison needs an
+#' gives each of its intervals a mass but does not say where in the interval
+#' the mass lies, so where the survival curve reaches one half inside an
+#' interval the data are compatible with any median in it:
+#' [survival::survfit()] reports its midpoint, `median_interval` holds the
+#' interval (`NA` where the median is a single time), and the printed result
+#' says so. The comparison needs an
 #' event in each arm, and is refused where the censoring leaves the hazard
 #' ratio unidentified. Both models have one baseline hazard for the two arms,
 #' as [mlumr()] has with `aux_by = "none"`, so `naive()` has no `aux_by`;
@@ -713,7 +715,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' somewhere inside a Turnbull interval: where an interval opens, up to
 #' where the next one closes, with no endpoint between them. [survival::survfit()] draws the
 #' step at the interval's midpoint, so a median there is one point of an
-#' interval every point of which is a median. That interval is returned
+#' interval any point of which the data allow as the median. That interval is returned
 #' with the median, and `NA` limits where the median is not inside one.
 #' @return A list of `median`, named by arm, and `interval`, a matrix with
 #'   a row per arm and columns `lower` and `upper`.
