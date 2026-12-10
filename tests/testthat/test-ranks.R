@@ -1,0 +1,437 @@
+# Posterior ranks, rank probabilities and SUCRA. Fits of the second shape
+# have draws that hang together (helper-several-estimands.R); two-treatment
+# fits are built by hand. Nothing is sampled.
+
+# Set the program's standardized mean of intercept `mu` in population `pop`
+# of a binomial fit to `p`, draw by draw.
+.set_program_p <- function(fit, mu, pop, p) {
+  p <- rep_len(p, nrow(fit$draws))
+  fit$draws[[sprintf("p_pop[%d,%d]", mu, pop)]] <- p
+  fit$draws[[sprintf("log_p_pop[%d,%d]", mu, pop)]] <- log(p)
+  fit$draws[[sprintf("log_q_pop[%d,%d]", mu, pop)]] <- log1p(-p)
+  fit
+}
+
+.pop_of <- function(fit, label) {
+  fit$layout$populations$pop[match(label, fit$layout$populations$label)]
+}
+
+# Binomial data of the second shape with K treatments: the first in a
+# patient-level study S1, each other in an aggregate study of its own.
+.sim_k <- function(k) {
+  withr::local_seed(2026)
+  trt <- LETTERS[seq_len(k)]
+  n <- 120
+  x1 <- stats::rnorm(n)
+  y <- stats::rbinom(n, 1, stats::plogis(-0.2 + 0.5 * x1))
+  ipd <- set_ipd(data.frame(trt = trt[[1L]], study = "S1", y = y, x1 = x1),
+                 "trt", "y", "x1", study = "study")
+  others <- seq_len(k)[-1L]
+  agd <- set_agd(data.frame(trt = trt[others], study = paste0("S", others),
+                            n = 150, r = 40 + 7 * others,
+                            x1_mean = 0.1 * others, x1_sd = 1),
+                 "trt", outcome_n = "n", outcome_r = "r", study = "study",
+                 cov_means = "x1_mean", cov_sds = "x1_sd")
+  dat <- suppressMessages(combine_data(ipd = list(ipd), agd = list(agd)))
+  list(data = add_integration(
+    dat, n_int = 32L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
+  ))
+}
+
+# A two-treatment binomial fit built by hand, with `n` draws.
+.classic_rank_fit <- function(n = 200L) {
+  withr::local_seed(2026)
+  draws <- list()
+  for (nm in c("index_index", "comparator_index", "index_comparator",
+               "comparator_comparator")) {
+    p <- stats::plogis(stats::rnorm(n, 0, 0.4))
+    draws[[paste0("p_", nm)]] <- p
+  }
+  draws <- as.data.frame(draws)
+  for (pop in c("index", "comparator")) {
+    a <- draws[[sprintf("p_index_%s", pop)]]
+    b <- draws[[sprintf("p_comparator_%s", pop)]]
+    draws[[sprintf("rd_%s", pop)]] <- a - b
+  }
+  structure(list(draws = draws, family = "binomial", link = "logit",
+                 model = "spfa",
+                 data = list(covariates = "x", index_treatment = "A",
+                             comparator_treatment = "B")),
+            class = c("mlumr_fit", "list"))
+}
+
+# A two-treatment survival fit built by hand, with `n` draws on three times.
+.classic_surv_fit <- function(n = 200L) {
+  withr::local_seed(2026)
+  draws <- list()
+  for (cell in c("index_index", "comparator_index", "index_comparator",
+                 "comparator_comparator")) {
+    rate <- stats::rlnorm(n, log(0.3), 0.2)
+    for (t in 1:3) {
+      draws[[sprintf("surv_%s[%d]", cell, t)]] <- exp(-rate * t)
+    }
+    draws[[sprintf("rmst_%s", cell)]] <- (1 - exp(-rate * 3)) / rate
+  }
+  structure(list(family = "survival",
+                 draws = as.data.frame(draws, check.names = FALSE),
+                 pred_times = c(1, 2, 3),
+                 data = list(index_treatment = "A",
+                             comparator_treatment = "B")),
+            class = "mlumr_fit")
+}
+
+test_that("a rank counts the treatments strictly better in the same draw", {
+  withr::local_seed(2026)
+  for (k in 2:6) {
+    # Rounded scores give ties.
+    s <- matrix(round(stats::rnorm(400 * k), 1), ncol = k)
+    r <- .rank_rows(s)
+    expect_identical(r, t(apply(s, 1L, rank, ties.method = "min")) * 1L,
+                     label = paste("K =", k))
+    # Every pair, from the pairs themselves.
+    better <- matrix(0L, nrow(s), k)
+    pairs <- utils::combn(seq_len(k), 2L)
+    for (p in seq_len(ncol(pairs))) {
+      a <- pairs[1L, p]
+      b <- pairs[2L, p]
+      better[, a] <- better[, a] + (s[, b] < s[, a])
+      better[, b] <- better[, b] + (s[, a] < s[, b])
+    }
+    expect_identical(r, better + 1L)
+  }
+  expect_identical(.rank_rows(matrix(c(1, NaN, 2, 3), 1L)),
+                   matrix(NA_integer_, 1L, 4L))
+})
+
+test_that("the direction of benefit must be stated", {
+  fit <- .classic_rank_fit()
+  expect_error(posterior_ranks(fit), "`lower_better` has no default")
+  expect_error(posterior_rank_probs(fit), "`lower_better` has no default")
+  expect_error(posterior_ranks(fit, lower_better = NA),
+               "`lower_better` must be TRUE or FALSE")
+})
+
+test_that("two treatments of a two-source fit: rank 1 is the effect's sign", {
+  fit <- .classic_rank_fit()
+  for (pop in c("index", "comparator")) {
+    rd <- fit$draws[[paste0("rd_", pop)]]
+    for (lower in c(FALSE, TRUE)) {
+      probs <- posterior_rank_probs(fit, lower_better = lower,
+                                    population = pop)
+      favors <- if (lower) mean(rd < 0) else mean(rd > 0)
+      expect_equal(probs[["p_rank[1]"]], c(favors, 1 - favors))
+      expect_identical(probs$treatment, c("A", "B"))
+      expect_identical(unique(probs$population),
+                       paste0(toupper(substring(pop, 1, 1)),
+                              substring(pop, 2)))
+    }
+  }
+  both <- posterior_ranks(fit, lower_better = FALSE)
+  expect_setequal(both$population, c("Index", "Comparator"))
+  expect_identical(attr(both, "lower_better"), FALSE)
+})
+
+test_that("two treatments of a fit of the second shape agree with the pooled contrast", {
+  fit <- .estimand_fit("binomial", "study", sim = .sim_two_treatments(),
+                       n_draws = 200L)
+  nulls <- c(lor = 0, rd = 0, rr = 1)
+  for (eff in names(nulls)) {
+    me <- marginal_effects(fit, population = "S3", effect = eff,
+                           pool = "treatment", weights = "n",
+                           summary = FALSE)[[1L]]
+    for (lower in c(FALSE, TRUE)) {
+      r <- posterior_ranks(fit, lower_better = lower, population = "S3",
+                           effect = eff, weights = "n", summary = FALSE)
+      a_first <- r[["rank[A, S3]"]] == 1L
+      favors_a <- if (lower) me < nulls[[eff]] else me > nulls[[eff]]
+      expect_identical(a_first, favors_a, label = paste(eff, lower))
+      probs <- posterior_rank_probs(fit, lower_better = lower,
+                                    population = "S3", effect = eff,
+                                    weights = "n")
+      expect_equal(probs[["p_rank[1]"]][probs$treatment == "A"],
+                   mean(favors_a))
+    }
+  }
+})
+
+test_that("three to six treatments: every pair of ranks orders as its contrast", {
+  for (k in 3:6) {
+    fit <- .estimand_fit("binomial", "study", sim = .sim_k(k), n_draws = 60L)
+    trt <- LETTERS[seq_len(k)]
+    for (lower in c(FALSE, TRUE)) {
+      r <- posterior_ranks(fit, lower_better = lower, population = "S1",
+                           summary = FALSE)
+      ranks <- as.matrix(r[sprintf("rank[%s, S1]", trt)])
+      # No ties: each draw is a permutation of 1 to K.
+      expect_true(all(apply(ranks, 1L, function(v) {
+        identical(unname(sort(v)), seq_len(k))
+      })))
+      me <- marginal_effects(fit, population = "S1", effect = "lor",
+                             summary = FALSE)
+      pairs <- utils::combn(seq_len(k), 2L)
+      for (p in seq_len(ncol(pairs))) {
+        a <- pairs[1L, p]
+        b <- pairs[2L, p]
+        a_better <- if (lower) me[[p]] < 0 else me[[p]] > 0
+        expect_identical(ranks[, a] < ranks[, b], a_better,
+                         label = paste(k, lower, a, b))
+      }
+      probs <- posterior_rank_probs(fit, lower_better = lower,
+                                    population = "S1")
+      p_mat <- as.matrix(probs[sprintf("p_rank[%d]", seq_len(k))])
+      expect_equal(unname(rowSums(p_mat)), rep(1, k))
+      expect_equal(unname(colSums(p_mat)), rep(1, k))
+      cum <- posterior_rank_probs(fit, lower_better = lower,
+                                  population = "S1", cumulative = TRUE)
+      expect_equal(unname(as.matrix(cum[colnames(p_mat)])),
+                   unname(t(apply(p_mat, 1L, cumsum))))
+      expect_equal(cum[[sprintf("p_rank[%d]", k)]], rep(1, k))
+      s <- posterior_ranks(fit, lower_better = lower, population = "S1")
+      rank_mean <- s$mean[s$quantity == "rank"]
+      sucra_mean <- s$mean[s$quantity == "sucra"]
+      expect_equal(sucra_mean, (k - rank_mean) / (k - 1))
+      expect_equal(rank_mean, unname(colMeans(ranks)))
+      expect_identical(s$treatment[s$quantity == "rank"], trt)
+    }
+  }
+})
+
+test_that("the score averages h over the arms, not h of the pooled mean", {
+  fit <- .estimand_fit("binomial", "study", sim = .sim_two_treatments(),
+                       n_draws = 20L)
+  pop <- .pop_of(fit, "S3")
+  # A's arms: p = 0.5 and 0.999, equally weighted; B's arm: p = 0.85. The
+  # mean log odds of A (3.45) is above B's (1.73), but the log odds of A's
+  # mean probability (1.10) is below.
+  fit <- .set_program_p(fit, 1L, pop, 0.5)
+  fit <- .set_program_p(fit, 2L, pop, 0.999)
+  fit <- .set_program_p(fit, 3L, pop, 0.85)
+  w <- c(S1 = 1, S2 = 1)
+  lor <- posterior_ranks(fit, lower_better = FALSE, population = "S3",
+                         effect = "lor", weights = w, summary = FALSE)
+  expect_true(all(lor[["rank[A, S3]"]] == 1L))
+  rd <- posterior_ranks(fit, lower_better = FALSE, population = "S3",
+                        effect = "rd", weights = w, summary = FALSE)
+  expect_true(all(rd[["rank[B, S3]"]] == 1L))
+  out <- posterior_ranks(fit, lower_better = FALSE, population = "S3",
+                         effect = "lor", weights = w)
+  expect_identical(attr(out, "effect"), "lor")
+  expect_equal(attr(out, "weights")$weight, c(0.5, 0.5, 1))
+})
+
+test_that("ties take the lowest rank they share", {
+  fit <- .estimand_fit("binomial", "treatment", n_draws = 10L)
+  pop <- .pop_of(fit, "S1")
+  fit <- .set_program_p(fit, 1L, pop, 0.4)
+  fit <- .set_program_p(fit, 2L, pop, 0.4)
+  fit <- .set_program_p(fit, 3L, pop, 0.2)
+  r <- posterior_ranks(fit, lower_better = FALSE, population = "S1",
+                       summary = FALSE)
+  expect_true(all(r[["rank[A, S1]"]] == 1L & r[["rank[B, S1]"]] == 1L &
+                    r[["rank[C, S1]"]] == 3L))
+  expect_equal(r[["sucra[A, S1]"]], rep(1, 10))
+  expect_equal(r[["sucra[C, S1]"]], rep(0, 10))
+  probs <- posterior_rank_probs(fit, lower_better = FALSE, population = "S1")
+  expect_equal(probs[["p_rank[1]"]], c(1, 1, 0))
+  expect_equal(probs[["p_rank[2]"]], c(0, 0, 0))
+  expect_equal(probs[["p_rank[3]"]], c(0, 0, 1))
+  low <- posterior_ranks(fit, lower_better = TRUE, population = "S1",
+                         summary = FALSE)
+  expect_true(all(low[["rank[C, S1]"]] == 1L & low[["rank[A, S1]"]] == 2L &
+                    low[["rank[B, S1]"]] == 2L))
+})
+
+test_that("a draw whose score is missing has no ranks", {
+  fit <- .estimand_fit("binomial", "treatment", n_draws = 10L)
+  pop <- .pop_of(fit, "S1")
+  fit$draws[[sprintf("p_pop[3,%d]", pop)]][1L] <- NaN
+  fit$draws[[sprintf("log_p_pop[3,%d]", pop)]][1L] <- NaN
+  fit$draws[[sprintf("log_q_pop[3,%d]", pop)]][1L] <- NaN
+  r <- posterior_ranks(fit, lower_better = FALSE, population = "S1",
+                       summary = FALSE)
+  expect_true(all(is.na(unlist(r[1L, ]))))
+  expect_false(anyNA(r[-1L, ]))
+  expect_warning(posterior_ranks(fit, lower_better = FALSE, population = "S1"),
+                 "dropped")
+})
+
+test_that("pooled arms need weights and a scale, and are refused as marginal_effects() refuses them", {
+  fit <- .estimand_fit("binomial", "study")
+  expect_error(posterior_ranks(fit, FALSE, population = "S1"),
+               "Pooling the arms of a treatment needs `weights`")
+  expect_error(posterior_ranks(fit, FALSE, population = "S1", weights = "n"),
+               "give `effect`")
+  expect_error(posterior_ranks(fit, FALSE, population = "S1", weights = "n",
+                               effect = "smd"),
+               "`effect` must be")
+  expect_no_error(posterior_ranks(fit, FALSE, population = "S1",
+                                  weights = "n", effect = "rr"))
+  # A count's one scale needs no naming; an arm whose size is not known
+  # cannot be weighted by it.
+  counts <- .estimand_fit("poisson", "study", sim = .sim_strata("poisson"))
+  expect_error(posterior_ranks(counts, FALSE, population = "S1",
+                               weights = "n"),
+               "is not known")
+  w <- c(S1 = 1, S2 = 2, S3 = 1, S4 = 1, S5 = 1, S6 = 3)
+  expect_no_error(posterior_ranks(counts, FALSE, population = "S1",
+                                  weights = w))
+  one <- .estimand_fit("normal", "treatment")
+  expect_error(posterior_ranks(one, FALSE, population = "S1", weights = "n"),
+               "one value per treatment")
+})
+
+test_that("a fit with several populations needs one named, and each is ranked on its own", {
+  fit <- .estimand_fit("binomial", "treatment")
+  expect_error(posterior_ranks(fit, FALSE),
+               "several study populations and none is the target by default")
+  expect_error(posterior_rank_probs(fit, FALSE),
+               "several study populations and none is the target by default")
+  out <- posterior_ranks(fit, FALSE, population = ".ipd", summary = FALSE)
+  ipd <- fit$layout$populations$label[fit$layout$populations$type == "ipd"]
+  for (p in ipd) {
+    alone <- posterior_ranks(fit, FALSE, population = p, summary = FALSE)
+    expect_identical(out[names(alone)], alone[names(alone)])
+  }
+  target <- posterior_ranks(fit, FALSE, newdata = data.frame(x1 = 0, x2 = 1))
+  expect_identical(unique(target$population), "Target")
+})
+
+test_that("hierarchical fits rank as predict() offers each study effect", {
+  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 30L)
+  pred <- predict(fit, population = "S1", summary = FALSE)
+  r <- posterior_ranks(fit, FALSE, population = "S1", summary = FALSE)
+  expect_identical(unname(as.matrix(r[grep("^rank", names(r))])),
+                   .rank_rows(-as.matrix(pred)))
+  s <- posterior_ranks(fit, FALSE, population = "S1")
+  expect_identical(unique(s$study_effect), "typical")
+  expect_error(posterior_ranks(fit, FALSE, population = "S1",
+                               study_effect = "observed"),
+               "needs `weights`")
+  obs <- posterior_ranks(fit, FALSE, population = "S1",
+                         study_effect = "observed", weights = "n",
+                         effect = "lor")
+  expect_identical(unique(obs$study_effect), "observed")
+  expect_error(posterior_ranks(fit, FALSE, population = "S1", seed = 1),
+               "`seed` sets the residuals of a new study")
+  # A new study draws its residuals from its own seed.
+  set.seed(1)
+  before <- .Random.seed
+  new <- posterior_ranks(fit, FALSE, population = "S1", study_effect = "new",
+                         summary = FALSE)
+  expect_identical(.Random.seed, before)
+  expect_identical(
+    posterior_ranks(fit, FALSE, population = "S1", study_effect = "new",
+                    seed = 2026, summary = FALSE),
+    new
+  )
+  pred_new <- predict(fit, population = "S1", study_effect = "new",
+                      summary = FALSE)
+  expect_identical(unname(as.matrix(new[grep("^rank", names(new))])),
+                   .rank_rows(-as.matrix(pred_new)))
+  expect_false(identical(
+    posterior_ranks(fit, FALSE, population = "S1", study_effect = "new",
+                    seed = 7, summary = FALSE),
+    new
+  ))
+  shared <- posterior_ranks(fit, FALSE, population = "S1",
+                            study_effect = "new_shared", summary = FALSE)
+  expect_identical(.Random.seed, before)
+  expect_identical(dim(shared), dim(new))
+  two <- .estimand_fit("binomial", "study")
+  expect_error(posterior_ranks(two, FALSE, population = "S1", weights = "n",
+                               effect = "lor", study_effect = "typical"),
+               "`study_effect` applies to hierarchical intercepts")
+})
+
+test_that("ranks leave the session's random numbers as they were", {
+  fit <- .estimand_fit("binomial", "study")
+  set.seed(3)
+  before <- .Random.seed
+  posterior_ranks(fit, FALSE, population = ".all", weights = "n",
+                  effect = "lor")
+  posterior_rank_probs(fit, TRUE, population = "S2", weights = "n",
+                       effect = "rd")
+  expect_identical(.Random.seed, before)
+})
+
+test_that("two-treatment survival fits rank RMST and survival at one time", {
+  fit <- .classic_surv_fit()
+  d <- fit$draws
+  rmst <- posterior_rank_probs(fit, lower_better = FALSE, population = "index",
+                               type = "rmst")
+  expect_equal(rmst[["p_rank[1]"]][1L],
+               mean(d$rmst_index_index > d$rmst_comparator_index))
+  surv <- posterior_ranks(fit, lower_better = FALSE,
+                          population = "comparator", type = "survival",
+                          times = 2, summary = FALSE)
+  expect_identical(
+    surv[["rank[A, Comparator]"]] == 1L,
+    d[["surv_index_comparator[2]"]] > d[["surv_comparator_comparator[2]"]]
+  )
+  expect_error(posterior_ranks(fit, FALSE, type = "survival"),
+               "one time")
+  expect_error(posterior_ranks(fit, FALSE, type = "survival", times = 1:2),
+               "one time")
+  expect_error(posterior_ranks(fit, FALSE, type = "median"), "`type` must be")
+  expect_error(posterior_ranks(fit, FALSE, type = "rmst", effect = "rr"),
+               "apply to fits of data with more than two treatments")
+})
+
+test_that("arguments that do not apply are refused", {
+  fit <- .classic_rank_fit()
+  expect_error(posterior_ranks(fit, FALSE, weights = "n"),
+               "apply to fits of data with more than two treatments")
+  expect_error(posterior_ranks(fit, FALSE, type = "link"),
+               "apply to survival fits")
+  net <- .estimand_fit("binomial", "treatment")
+  expect_error(posterior_ranks(net, FALSE, population = "S1", times = 1),
+               "apply to survival fits")
+  expect_error(posterior_ranks(fit, FALSE, probs = 2), "probs")
+  expect_error(posterior_rank_probs(fit, FALSE, cumulative = NA),
+               "`cumulative` must be TRUE or FALSE")
+})
+
+test_that("a fit to imputed data stacks the draws of its imputations", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  mi <- suppressWarnings(.several_fit(.several_imputed(), model = "spfa",
+                                      intercepts = "study"))
+  mi$fits <- lapply(seq_along(mi$fits), function(k) {
+    .estimand_draws(mi$fits[[k]], n_draws = 15L, seed = 2026 + k)
+  })
+  args <- list(lower_better = FALSE, population = "S2", weights = "n",
+               effect = "lor")
+  draws <- do.call(posterior_ranks, c(list(mi, summary = FALSE), args))
+  each <- lapply(mi$fits, function(f) {
+    do.call(posterior_ranks, c(list(f, summary = FALSE), args))
+  })
+  expect_equal(unname(as.matrix(draws)),
+               unname(do.call(rbind, lapply(each, as.matrix))))
+  expect_identical(attr(draws, "imputation"), rep(1:2, each = 15L))
+  s <- do.call(posterior_ranks, c(list(mi), args))
+  expect_true(all(c("between_var", "between_share") %in% names(s)))
+  expect_equal(s$mean, unname(colMeans(as.matrix(draws))))
+  probs <- do.call(posterior_rank_probs, c(list(mi), args))
+  rank_cols <- grep("^rank", names(draws), value = TRUE)
+  expect_equal(probs[["p_rank[1]"]],
+               unname(colMeans(as.matrix(draws[rank_cols]) == 1L)))
+})
+
+test_that("results print with their direction and pooling weights", {
+  fit <- .estimand_fit("binomial", "study")
+  out <- posterior_ranks(fit, FALSE, population = "S1", weights = "n",
+                         effect = "lor")
+  expect_s3_class(out, c("mlumr_ranks", "data.frame"))
+  printed <- utils::capture.output(print(out))
+  expect_true(any(grepl("Rank 1 is the highest", printed)))
+  expect_true(any(grepl("Pooling weights", printed)))
+  probs <- posterior_rank_probs(fit, TRUE, population = "S1", weights = "n",
+                                effect = "lor", cumulative = TRUE)
+  expect_s3_class(probs, c("mlumr_rank_probs", "data.frame"))
+  printed <- utils::capture.output(print(probs))
+  expect_true(any(grepl("Rank 1 is the lowest", printed)))
+  expect_true(any(grepl("cumulative", printed)))
+  expect_s3_class(as.data.frame(out), "data.frame")
+})

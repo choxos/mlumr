@@ -137,6 +137,7 @@ reference:
   - conditional_effects
   - predict.mlumr_fit
   - conditional_predict
+  - posterior_ranks
 - title: Frequentist benchmarks
   desc: Unadjusted (naive) and simulated-treatment-comparison (STC) reference estimators.
   contents:
