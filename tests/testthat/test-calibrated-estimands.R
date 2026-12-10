@@ -418,25 +418,40 @@ test_that("every stacked draw of an imputed fit has its own baseline draw", {
   again <- predict(mi, newdata = .cal_newdata, baseline = b,
                    baseline_trt = "B", summary = FALSE)
   expect_identical(again, p)
-  # Arguments given inline are evaluated once, for an imputed fit and for
-  # one fit alike.
+  # Arguments given inline are evaluated once each: the baseline, its
+  # treatment and the seed, for one fit and for an imputed fit.
   calls <- 0
+  once <- function(x) {
+    calls <<- calls + 1
+    x
+  }
   inline <- predict(mi, newdata = .cal_newdata,
-                    baseline = distr(stats::qbeta, shape1 = 30, shape2 = 70),
-                    baseline_trt = local({
-                      calls <<- calls + 1
-                      "B"
-                    }), summary = FALSE)
+                    baseline = once(distr(stats::qbeta, shape1 = 30,
+                                          shape2 = 70)),
+                    baseline_trt = once("B"), seed = once(2026),
+                    summary = FALSE)
   expect_identical(inline, p)
-  expect_identical(calls, 1)
+  expect_identical(calls, 3)
+  me <- marginal_effects(mi, newdata = .cal_newdata,
+                         baseline = once(distr(stats::qbeta, shape1 = 30,
+                                               shape2 = 70)),
+                         baseline_trt = once("B"), seed = once(2026),
+                         effect = "rd", summary = FALSE)
+  expect_identical(calls, 6)
+  expect_length(me$rd_target, 80L)
+  one <- predict(fit, newdata = .cal_newdata,
+                 baseline = once(distr(stats::qbeta, shape1 = 30,
+                                       shape2 = 70)),
+                 baseline_trt = once("B"), seed = once(2026),
+                 summary = FALSE)
+  expect_identical(calls, 9)
+  expect_identical(nrow(one), 40L)
   one <- marginal_effects(fit, newdata = .cal_newdata,
-                          baseline = distr(stats::qbeta, shape1 = 30,
-                                           shape2 = 70),
-                          baseline_trt = local({
-                            calls <<- calls + 1
-                            "B"
-                          }), effect = "rd", summary = FALSE)
-  expect_identical(calls, 2)
+                          baseline = once(distr(stats::qbeta, shape1 = 30,
+                                                shape2 = 70)),
+                          baseline_trt = once("B"), seed = once(2026),
+                          effect = "rd", summary = FALSE)
+  expect_identical(calls, 12)
   expect_length(one$rd_target, 40L)
   # The summary is that of the stacked draws.
   s <- predict(mi, newdata = .cal_newdata, baseline = b, baseline_trt = "B")
@@ -456,13 +471,22 @@ test_that("every stacked draw of an imputed fit has its own baseline draw", {
 # ---- Ranks --------------------------------------------------------------------
 
 test_that("ranks without a baseline are those of the uncalibrated fit", {
-  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 30L)
-  # The seed of a new study is drawn as before: nothing else is drawn.
+  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 10L)
+  # The ranks of a new study, with its seed and with the default one, as
+  # they were before ranks took a baseline: nothing else is drawn.
+  rank_draws <- function(x) unname(as.matrix(x[grep("^rank", names(x))]))
   plain <- posterior_ranks(fit, FALSE, population = "S1",
                            study_effect = "new", seed = 5, summary = FALSE)
-  r <- .ranks_of(fit, FALSE, "S1", NULL, NULL, NULL, "new", 5, NULL, NULL)
-  expect_identical(unname(as.matrix(plain[grep("^rank", names(plain))])),
-                   unname(as.matrix(r)))
+  expect_identical(rank_draws(plain), matrix(c(
+    3L, 2L, 3L, 3L, 1L, 3L, 3L, 2L, 3L, 1L, 1L, 3L, 2L, 2L, 3L, 2L, 2L, 3L,
+    1L, 3L, 2L, 1L, 1L, 1L, 2L, 1L, 1L, 1L, 2L, 2L
+  ), 10L))
+  default <- posterior_ranks(fit, FALSE, population = "S1",
+                             study_effect = "new", summary = FALSE)
+  expect_identical(rank_draws(default), matrix(c(
+    1L, 3L, 2L, 3L, 2L, 3L, 3L, 3L, 3L, 3L, 2L, 2L, 1L, 2L, 3L, 2L, 2L, 2L,
+    2L, 2L, 3L, 1L, 3L, 1L, 1L, 1L, 1L, 1L, 1L, 1L
+  ), 10L))
   expect_identical(posterior_ranks(fit, FALSE, population = "S1",
                                    study_effect = "new", seed = 5,
                                    summary = FALSE, baseline = NULL),
