@@ -95,7 +95,8 @@
 #' the `newdata` rows equals a draw of the external mean; every other
 #' treatment takes the same intercept shift, so the fitted differences
 #' between intercepts are kept. One baseline draw is paired with each
-#' posterior draw: the external evidence and the fit are taken as
+#' posterior draw, and serves every treatment and effect of that draw: the
+#' external evidence and the fit are taken as
 #' independent sources of information about this target, so their joint
 #' draws are the product of the two; for a fit to imputed data every
 #' stacked draw has its own baseline draw, all from the one `seed`. The
@@ -108,7 +109,8 @@
 #' the link scale with `baseline_type = "link"`. For a count the baseline is
 #' the mean rate over the equally weighted `newdata` rows, which equals the
 #' crude rate (events over exposure) only when exposure and rate are
-#' uncorrelated over the target.
+#' uncorrelated over the target: two rows with rates 1 and 3 have mean rate
+#' 2, but with exposures 1 and 3 their crude rate is 2.5.
 #'
 #' The result carries a `calibration` attribute: the anchor, the scale of
 #' the shift (the link), and the median and quantiles at `probs` of the
