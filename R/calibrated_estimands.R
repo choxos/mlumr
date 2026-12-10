@@ -36,40 +36,67 @@
     }
     return(do.call(fun, args))
   }
-  object <- args[["object"]]
-  spec <- list(baseline = args[["baseline"]], trt = args[["baseline_trt"]],
-               type = .validate_choice(args[["baseline_type"]] %||% "response",
-                                       c("response", "link"),
-                                       "baseline_type"),
-               seed = args[["seed"]] %||% 2026,
-               study_effect = args[["study_effect"]])
+  spec <- .calibration_spec(args[["baseline"]], args[["baseline_trt"]],
+                            args[["baseline_type"]], args[["seed"]],
+                            args[["study_effect"]])
   args[c(.calibration_args, "seed")] <- NULL
   summary <- .validate_flag(args[["summary"]] %||% TRUE, "summary")
   probs <- args[["probs"]] %||% c(0.025, 0.5, 0.975)
   .validate_probs(probs)
+  cal <- .calibrate_object(args[["object"]], args[["newdata"]], spec, probs,
+                           summary)
+  if (identical(fun, marginal_effects)) .invariant_effects_note(cal$first)
+  args[["object"]] <- cal$object
+  out <- if (inherits(cal$object, "mlumr_mi_fit")) {
+    .mi_estimand(fun, as.call(c(list(fun), args)), list2env(args))
+  } else {
+    do.call(fun, args)
+  }
+  attr(out, "calibration") <- cal$calibration
+  out
+}
+
+
+#' The settings of a calibration
+#' @param type,seed `NULL` when not given.
+#' @noRd
+.calibration_spec <- function(baseline, trt, type, seed, study_effect) {
+  list(baseline = baseline, trt = trt,
+       type = .validate_choice(type %||% "response", c("response", "link"),
+                               "baseline_type"),
+       seed = seed %||% 2026, study_effect = study_effect)
+}
+
+
+#' Calibrate a fit, or each imputation's fit, and describe the calibration
+#'
+#' One uniform per draw is drawn under the seed, over the stacked draws of
+#' an imputed fit, and each fit is calibrated with its own block.
+#' @return A list: `object` (the calibrated fit, or the imputed fit of
+#'   calibrated fits), `first` (the first fit before calibration) and
+#'   `calibration` (the attribute of the result).
+#' @noRd
+.calibrate_object <- function(object, newdata, spec, probs, summary) {
   fits <- if (inherits(object, "mlumr_mi_fit")) object$fits else list(object)
-  .validate_calibration(fits[[1L]], spec, args[["newdata"]])
+  .validate_calibration(fits[[1L]], spec, newdata)
   n <- vapply(fits, function(f) nrow(f$draws), numeric(1))
   u <- .with_local_seed(spec$seed, stats::runif(sum(n)))
   block <- rep(seq_along(fits), n)
   cal <- lapply(seq_along(fits), function(k) {
-    .calibrate_fit(fits[[k]], args[["newdata"]], spec, u[block == k])
+    .calibrate_fit(fits[[k]], newdata, spec, u[block == k])
   })
   info <- do.call(rbind, lapply(cal, `[[`, "draws"))
   if (length(fits) > 1L) info$imputation <- block
-  if (identical(fun, marginal_effects)) .invariant_effects_note(fits[[1L]])
   if (inherits(object, "mlumr_mi_fit")) {
     object$fits <- lapply(cal, `[[`, "fit")
-    args[["object"]] <- object
-    out <- .mi_estimand(fun, as.call(c(list(fun), args)), list2env(args))
   } else {
-    args[["object"]] <- cal[[1L]]$fit
-    out <- do.call(fun, args)
+    object <- cal[[1L]]$fit
   }
-  attr(out, "calibration") <- list(
+  first <- fits[[1L]]
+  calibration <- list(
     treatment = cal[[1L]]$label, unit = cal[[1L]]$unit, target = "newdata",
-    scale = .calibration_scale(fits[[1L]]$link %||% get_family_config(
-      fits[[1L]]$family %||% "binomial"
+    scale = .calibration_scale(first$link %||% get_family_config(
+      first$family %||% "binomial"
     )$link_default),
     baseline = .baseline_text(spec$baseline, spec$type),
     probs = probs,
@@ -83,7 +110,7 @@
                     ), row.names = NULL),
     draws = if (!summary) info
   )
-  out
+  list(object = object, first = first, calibration = calibration)
 }
 
 

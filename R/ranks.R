@@ -34,8 +34,12 @@
 #'   `"typical"` (default), `"mean"`, `"new"`, `"new_shared"` or
 #'   `"observed"`, as in [predict.mlumr_fit()].
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
-#'   residuals of the new study (2026 when not given). The session's random
-#'   number stream is left as it was.
+#'   residuals of the new study (2026 when not given). With `baseline`: the
+#'   seed of the baseline draws. The session's random number stream is left
+#'   as it was.
+#' @param baseline,baseline_trt,baseline_type Rank on means calibrated to an
+#'   external mean outcome on one treatment in the `newdata` target, as in
+#'   [predict.mlumr_fit()]. See Calibrated means in Details.
 #' @param type For a survival fit: `"survival"` (default), the marginal
 #'   survival at the one time in `times`, or `"rmst"`, the restricted mean
 #'   survival time to the fitted horizon.
@@ -99,6 +103,19 @@
 #' to one still orders the treatments), or on `predict(type = "rmst")`; the
 #' median, whose draws can be missing, and the hazard are not offered.
 #'
+#' **Calibrated means.** With `baseline` the fit is calibrated as
+#' [predict.mlumr_fit()] calibrates it, one baseline draw per posterior
+#' draw, and the treatments are ranked within each joint draw on the
+#' calibrated means, on the same stable scales. The result carries the
+#' `calibration` attribute, and printing states the median shift. A
+#' calibration moves every intercept by the same amount, so it cannot
+#' change the ranks under the identity or log link, nor with shared slopes
+#' and one unit per treatment; otherwise the ranks can reverse. A logit
+#' treatment with one intercept 0 and one pooled from two equal arms at -2
+#' and 2, with no covariate effect and pooled on the risk difference, ranks
+#' below the pooled one at a shift of -2 and above it at a shift of 2.
+#' Calibration needs `newdata`, and survival fits are not calibrated.
+#'
 #' **Imputed data.** The draws of the fits to each imputation are ranked
 #' within each draw and stacked, as the other estimands of such a fit mix
 #' them, and the summaries carry `between_var` and `between_share`.
@@ -139,12 +156,21 @@ posterior_ranks <- function(object, lower_better, population = NULL,
                             newdata = NULL, effect = NULL, weights = NULL,
                             study_effect = NULL, seed = NULL, type = NULL,
                             times = NULL, summary = TRUE,
-                            probs = c(0.025, 0.5, 0.975)) {
+                            probs = c(0.025, 0.5, 0.975),
+                            baseline = NULL, baseline_trt = NULL,
+                            baseline_type = c("response", "link")) {
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
+  cal <- .rank_calibration(object, newdata, baseline, baseline_trt,
+                           if (!missing(baseline_type)) baseline_type, seed,
+                           study_effect, probs, summary)
+  if (!is.null(cal)) {
+    object <- cal$object
+    seed <- NULL
+  }
   r <- .ranks_of(object, lower_better, population, newdata, effect, weights,
                  study_effect, seed, type, times)
   k <- length(attr(r, "treatments"))
@@ -155,6 +181,7 @@ posterior_ranks <- function(object, lower_better, population = NULL,
                  as.data.frame(sucra, optional = TRUE))
   keep <- c("lower_better", "effect", "weights", "imputation")
   for (nm in keep) attr(draws, nm) <- attr(r, nm)
+  attr(draws, "calibration") <- cal$calibration
   if (!summary) return(draws)
 
   labels <- attr(r, "labels")
@@ -169,7 +196,10 @@ posterior_ranks <- function(object, lower_better, population = NULL,
   } else {
     .mi_mix_draws(split(draws, imputation), probs)
   }
-  .rank_result(cbind(labels, stats, row.names = NULL), "mlumr_ranks", r)
+  out <- .rank_result(cbind(labels, stats, row.names = NULL), "mlumr_ranks",
+                      r)
+  attr(out, "calibration") <- cal$calibration
+  out
 }
 
 #' @rdname posterior_ranks
@@ -178,11 +208,20 @@ posterior_rank_probs <- function(object, lower_better, population = NULL,
                                  newdata = NULL, effect = NULL,
                                  weights = NULL, study_effect = NULL,
                                  seed = NULL, type = NULL, times = NULL,
-                                 cumulative = FALSE) {
+                                 cumulative = FALSE, baseline = NULL,
+                                 baseline_trt = NULL,
+                                 baseline_type = c("response", "link")) {
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )
   cumulative <- .validate_flag(cumulative, "cumulative")
+  cal <- .rank_calibration(object, newdata, baseline, baseline_trt,
+                           if (!missing(baseline_type)) baseline_type, seed,
+                           study_effect, c(0.025, 0.5, 0.975), TRUE)
+  if (!is.null(cal)) {
+    object <- cal$object
+    seed <- NULL
+  }
   r <- .ranks_of(object, lower_better, population, newdata, effect, weights,
                  study_effect, seed, type, times)
   .warn_dropped_draws(r)
@@ -196,6 +235,7 @@ posterior_rank_probs <- function(object, lower_better, population = NULL,
                row.names = NULL)
   out <- .rank_result(out, "mlumr_rank_probs", r)
   attr(out, "cumulative") <- cumulative
+  attr(out, "calibration") <- cal$calibration
   out
 }
 
@@ -221,6 +261,7 @@ print.mlumr_ranks <- function(x, ...) {
                        "each treatment:\n"), toupper(attr(x, "effect"))))
     print(w, row.names = FALSE)
   }
+  .print_calibration(x)
   invisible(x)
 }
 
@@ -228,6 +269,33 @@ print.mlumr_ranks <- function(x, ...) {
 #' @export
 #' @noRd
 print.mlumr_rank_probs <- print.mlumr_ranks
+
+#' The calibrated fit to rank, or `NULL` without a baseline
+#'
+#' With `baseline` the seed is the seed of the baseline draws; without it
+#' nothing is drawn, so ranks without a baseline are those of the
+#' uncalibrated fit.
+#' @return `NULL`, or the list of `.calibrate_object()`.
+#' @noRd
+.rank_calibration <- function(object, newdata, baseline, baseline_trt,
+                              baseline_type, seed, study_effect, probs,
+                              summary) {
+  if (is.null(baseline)) {
+    extra <- c(if (!is.null(baseline_trt)) "`baseline_trt`",
+               if (!is.null(baseline_type)) "`baseline_type`")
+    if (length(extra)) {
+      stop(sprintf("%s %s with `baseline` only.",
+                   paste(extra, collapse = " and "),
+                   if (length(extra) > 1L) "apply" else "applies"),
+           call. = FALSE)
+    }
+    return(NULL)
+  }
+  .calibrate_object(object, newdata,
+                    .calibration_spec(baseline, baseline_trt, baseline_type,
+                                      seed, study_effect),
+                    probs, summary)
+}
 
 #' The direction of benefit, which has no default
 #' @noRd

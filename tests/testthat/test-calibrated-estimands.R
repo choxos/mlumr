@@ -452,3 +452,116 @@ test_that("every stacked draw of an imputed fit has its own baseline draw", {
   # Without a baseline an imputed fit is predicted as before.
   expect_null(attr(predict(mi, newdata = .cal_newdata), "calibration"))
 })
+
+# ---- Ranks --------------------------------------------------------------------
+
+test_that("ranks without a baseline are those of the uncalibrated fit", {
+  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 30L)
+  # The seed of a new study is drawn as before: nothing else is drawn.
+  plain <- posterior_ranks(fit, FALSE, population = "S1",
+                           study_effect = "new", seed = 5, summary = FALSE)
+  r <- .ranks_of(fit, FALSE, "S1", NULL, NULL, NULL, "new", 5, NULL, NULL)
+  expect_identical(unname(as.matrix(plain[grep("^rank", names(plain))])),
+                   unname(as.matrix(r)))
+  expect_identical(posterior_ranks(fit, FALSE, population = "S1",
+                                   study_effect = "new", seed = 5,
+                                   summary = FALSE, baseline = NULL),
+                   plain)
+  expect_null(attr(plain, "calibration"))
+  expect_error(posterior_ranks(fit, FALSE, population = "S1",
+                               baseline_trt = "B"),
+               "`baseline_trt` applies with `baseline` only.", fixed = TRUE)
+  expect_error(posterior_rank_probs(fit, FALSE, population = "S1",
+                                    baseline_type = "link"),
+               "`baseline_type` applies with `baseline` only.", fixed = TRUE)
+})
+
+test_that("ranks are taken within each joint draw on the calibrated means", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- .cal_fit()
+  args <- list(fit, newdata = .cal_newdata, baseline = 0.3, baseline_trt = "B")
+  r <- do.call(posterior_ranks, c(args, lower_better = FALSE,
+                                  summary = FALSE))
+  pred <- do.call(predict, c(args, type = "link", summary = FALSE))
+  expect_identical(unname(as.matrix(r[1:2])), .rank_rows(-as.matrix(pred)))
+  expect_identical(attr(r, "calibration")$draws$shift,
+                   attr(pred, "calibration")$draws$shift)
+  p <- do.call(posterior_rank_probs, c(args, lower_better = FALSE))
+  expect_equal(p[["p_rank[1]"]][1], mean(pred[[1]] > pred[[2]]))
+  out <- paste(utils::capture.output(print(p)), collapse = " ")
+  expect_match(out, "For treatment B in this target population")
+  expect_error(posterior_ranks(fit, FALSE, baseline = 0.3,
+                               baseline_trt = "B"),
+               "given by `newdata`")
+  surv <- fit
+  surv$family <- "survival"
+  expect_error(posterior_ranks(surv, FALSE, newdata = .cal_newdata,
+                               baseline = 0.3, baseline_trt = "B"),
+               "not available for survival fits")
+})
+
+test_that("calibrated ranks keep their order where every risk rounds to one", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- .cal_fit()
+  args <- list(fit, newdata = .cal_newdata, baseline = 40, baseline_trt = "B",
+               baseline_type = "link")
+  response <- do.call(predict, c(args, summary = FALSE))
+  expect_true(all(response == 1))
+  link <- do.call(predict, c(args, type = "link", summary = FALSE))
+  r <- do.call(posterior_ranks, c(args, lower_better = FALSE,
+                                  summary = FALSE))
+  expect_identical(unname(as.matrix(r[1:2])), .rank_rows(-as.matrix(link)))
+  expect_gt(length(unique(r[[1]])), 1L)
+  # The same for treatments of a fit of the second shape.
+  net <- .estimand_fit("binomial", "treatment", n_draws = 20L)
+  nd <- .cal_net_newdata
+  p <- predict(net, newdata = nd, baseline = 40, baseline_trt = "A",
+               baseline_type = "link", summary = FALSE)
+  expect_true(all(as.matrix(p) > 1 - 1e-12))
+  lp <- predict(net, newdata = nd, baseline = 40, baseline_trt = "A",
+                baseline_type = "link", type = "link", summary = FALSE)
+  rn <- posterior_ranks(net, FALSE, newdata = nd, baseline = 40,
+                        baseline_trt = "A", baseline_type = "link",
+                        summary = FALSE)
+  expect_identical(unname(as.matrix(rn[1:3])), .rank_rows(-as.matrix(lp)))
+})
+
+test_that("a calibration can reverse the ranks of pooled arms", {
+  # No covariate effect; A has intercept 0 in both its arms, B arms at -2
+  # and 2, C far below. Pooled on the risk difference with equal weights,
+  # B ranks above A at a shift of -2 and below it at a shift of 2.
+  fit <- .estimand_fit("binomial", "study", n_draws = 4L)
+  fit$draws[grep("^beta\\[", names(fit$draws))] <- 0
+  mu <- c(0, -2, 0, 2, -10, -10)
+  for (i in seq_along(mu)) fit$draws[[sprintf("mu[%d]", i)]] <- mu[i]
+  w <- c(S1 = 1, S2 = 1, S3 = 1, S4 = 1, S5 = 1, S6 = 1)
+  rank_at <- function(b) {
+    r <- posterior_ranks(fit, FALSE, newdata = .cal_net_newdata, effect = "rd",
+                         weights = w, baseline = stats::plogis(b),
+                         baseline_trt = "S1 (A)", summary = FALSE)
+    expect_equal(attr(r, "calibration")$draws$shift, rep(b, 4L),
+                 tolerance = 1e-9)
+    unlist(r[1L, 1:2])
+  }
+  expect_identical(unname(rank_at(-2)), c(2L, 1L))
+  expect_identical(unname(rank_at(2)), c(1L, 2L))
+})
+
+test_that("ranks of an imputed fit stack the calibrated joint draws", {
+  withr::local_options(mlumr.quiet_relaxed_index = TRUE)
+  fit <- .cal_fit()
+  mi <- structure(list(fits = list(fit, fit), model = "relaxed"),
+                  class = "mlumr_mi_fit")
+  b <- distr(stats::qbeta, shape1 = 30, shape2 = 70)
+  r <- posterior_ranks(mi, FALSE, newdata = .cal_newdata, baseline = b,
+                       baseline_trt = "B", summary = FALSE)
+  pred <- predict(mi, newdata = .cal_newdata, baseline = b,
+                  baseline_trt = "B", type = "link", summary = FALSE)
+  expect_identical(unname(as.matrix(r[1:2])),
+                   .rank_rows(-unname(as.matrix(pred))))
+  expect_identical(attr(r, "calibration")$draws,
+                   attr(pred, "calibration")$draws)
+  s <- posterior_ranks(mi, FALSE, newdata = .cal_newdata, baseline = b,
+                       baseline_trt = "B")
+  expect_true(all(c("between_var", "between_share") %in% names(s)))
+})

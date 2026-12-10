@@ -17,7 +17,10 @@ posterior_ranks(
   type = NULL,
   times = NULL,
   summary = TRUE,
-  probs = c(0.025, 0.5, 0.975)
+  probs = c(0.025, 0.5, 0.975),
+  baseline = NULL,
+  baseline_trt = NULL,
+  baseline_type = c("response", "link")
 )
 
 posterior_rank_probs(
@@ -31,7 +34,10 @@ posterior_rank_probs(
   seed = NULL,
   type = NULL,
   times = NULL,
-  cumulative = FALSE
+  cumulative = FALSE,
+  baseline = NULL,
+  baseline_trt = NULL,
+  baseline_type = c("response", "link")
 )
 }
 \arguments{
@@ -69,8 +75,9 @@ numeric vector named by study, or a data frame with columns \code{treatment},
 \code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
-residuals of the new study (2026 when not given). The session's random
-number stream is left as it was.}
+residuals of the new study (2026 when not given). With \code{baseline}: the
+seed of the baseline draws. The session's random number stream is left
+as it was.}
 
 \item{type}{For a survival fit: \code{"survival"} (default), the marginal
 survival at the one time in \code{times}, or \code{"rmst"}, the restricted mean
@@ -83,6 +90,10 @@ matches it.}
 \item{summary}{Return summaries (\code{TRUE}) or the draws (\code{FALSE}).}
 
 \item{probs}{Quantiles for the summaries.}
+
+\item{baseline, baseline_trt, baseline_type}{Rank on means calibrated to an
+external mean outcome on one treatment in the \code{newdata} target, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. See Calibrated means in Details.}
 
 \item{cumulative}{Return the probability of each rank or better
 (\code{TRUE}) instead of the probability of each rank (\code{FALSE}, default).}
@@ -162,6 +173,19 @@ marginal cumulative hazard of \code{predict(type = "cumhaz", times =)} (minus
 the log of the marginal survival, kept as a log, so survival that rounds
 to one still orders the treatments), or on \code{predict(type = "rmst")}; the
 median, whose draws can be missing, and the hazard are not offered.
+
+\strong{Calibrated means.} With \code{baseline} the fit is calibrated as
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} calibrates it, one baseline draw per posterior
+draw, and the treatments are ranked within each joint draw on the
+calibrated means, on the same stable scales. The result carries the
+\code{calibration} attribute, and printing states the median shift. A
+calibration moves every intercept by the same amount, so it cannot
+change the ranks under the identity or log link, nor with shared slopes
+and one unit per treatment; otherwise the ranks can reverse. A logit
+treatment with one intercept 0 and one pooled from two equal arms at -2
+and 2, with no covariate effect and pooled on the risk difference, ranks
+below the pooled one at a shift of -2 and above it at a shift of 2.
+Calibration needs \code{newdata}, and survival fits are not calibrated.
 
 \strong{Imputed data.} The draws of the fits to each imputation are ranked
 within each draw and stacked, as the other estimands of such a fit mix
