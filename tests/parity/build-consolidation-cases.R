@@ -30,7 +30,10 @@
 #   gamma second shapes of 1e3, 1e4 and 1e5; a
 #   lognormal far tail (times multiplied by 1e4); a Gompertz with long follow
 #   up (times multiplied by 10) at shapes whose cumulative hazard reaches
-#   exp(690): 8 cases.
+#   exp(690): 8 cases. Two more, built after the networks so that every
+#   earlier seed is unchanged, give the M-spline and piecewise exponential
+#   baselines covariates multiplied by 10, with points whose slopes put the
+#   linear predictors of the integration points far out.
 #
 # Each case carries the unconstrained points the gate evaluates, fixed here:
 # the origin, three draws from N(0, 1), two from N(0, 4), and two with every
@@ -45,9 +48,11 @@
 #
 # The two-treatment fixtures are captured with the test option
 # `mlumr.survival_layout_data`, so each also carries the fields R sends
-# mlumr_survival.stan (the layout, the shape groups, the populations and
-# their arm weights); the builder checks that they are what
-# survival_layout() derives from the two-treatment fields.
+# mlumr_survival.stan and mlumr_survival_mspline.stan (the layout, the shape
+# groups, the populations and their arm weights, and for the flexible
+# baselines the prediction and RMST bases by shape group); the builder checks
+# that they are what survival_layout() and group_bases() derive from the
+# two-treatment fields.
 #
 # * networks: data with three or four treatments written directly in the
 #   layout's terms, since mlumr() does not yet fit survival networks: one
@@ -55,8 +60,10 @@
 #   treatment, or one; SPFA, relaxed, classes of treatments and a partly
 #   relaxed slope map; patients in two studies and none; an aggregate study
 #   with two arms whose population weights them by size; all four statuses
-#   with entry; tied rows. They are fitted by mlumr_survival.stan alone and
-#   checked against the reference only.
+#   with entry; tied rows. The parametric ones are fitted by
+#   mlumr_survival.stan and the M-spline and piecewise exponential ones by
+#   mlumr_survival_mspline.stan, each shape group with knots of its own
+#   placed on its own times, and they are checked against the reference only.
 #
 # The gate (survival-consolidation-gate.R) reads the result in a process that
 # does not load mlumr, because cmdstanr's model methods cannot be loaded next
@@ -74,16 +81,20 @@ parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 source(file.path(parity_dir, "reuse-fixtures.R"))
 source(file.path(parity_dir, "layout-reference.R"))
 source(file.path(parity_dir, "survival-reference.R"))
+# The package internals that build the flexible baselines' knots and bases.
+ns <- asNamespace("mlumr")
 options(mlumr.survival_layout_data = TRUE)
 
 registry <- new.env()
 registry$specs <- list()
 add <- function(id, group, model, distribution, fixture = list(),
-                fit = list(), arms = 1L, time_scale = 1, shape_points = NULL) {
+                fit = list(), arms = 1L, time_scale = 1, shape_points = NULL,
+                covariate_scale = 1, slope_points = NULL) {
   spec <- list(id = id, group = group, model = model,
                distribution = distribution, fixture = fixture, fit = fit,
                arms = arms, time_scale = time_scale,
-               shape_points = shape_points)
+               shape_points = shape_points, covariate_scale = covariate_scale,
+               slope_points = slope_points)
   registry$specs[[length(registry$specs) + 1L]] <- spec
 }
 parametric <- c("exponential", "weibull", "gompertz", "exponential-aft",
@@ -167,19 +178,33 @@ for (d in names(entry_models)) {
 
 # ---- building ----------------------------------------------------------------
 
-# The fields of the layout program that two-treatment data do not have.
+# The fields of the layout programs that two-treatment data do not have.
 layout_fields <- c("n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd",
                    "n_slope_par", "slope_map", "hierarchical", "n_trt",
                    "trt_of_mu", "n_aux_group", "aux_group_of_mu", "n_pop",
                    "pop_ipd", "pop_agd", "agd_row_weight", "n_effect",
                    "effect_mu", "effect_ref", "effect_pop", "n_delta",
                    "delta_slope", "delta_ref", "prior_slope_mean",
-                   "prior_slope_sd", "prior_slope_dist", "prior_slope_df")
+                   "prior_slope_sd", "prior_slope_dist", "prior_slope_df",
+                   "pred_basis_group", "pred_ibasis_group",
+                   "rmst_ibasis_group")
 time_fields <- c("ipd_time", "ipd_start_time", "ipd_delay_time", "agd_time",
                  "agd_start_time", "agd_delay_time", "pred_times",
                  "rmst_grid_times")
 scale_times <- function(sd, f) {
   for (field in time_fields) sd[[field]] <- sd[[field]] * f
+  sd
+}
+# Every covariate multiplied by f, in the covariates the generated quantities
+# read and in the design the likelihood reads (its columns after the two
+# intercepts; without QR they are the covariates themselves).
+scale_covariates <- function(sd, f) {
+  stopifnot(sd$qr == 0L, sd$n_mu == 2L)
+  slopes <- -(1:2)
+  sd$X_ipd <- sd$X_ipd * f
+  sd$X_int <- sd$X_int * f
+  sd$Xq_ipd[, slopes] <- sd$Xq_ipd[, slopes] * f
+  sd$Xq_int[, , slopes] <- sd$Xq_int[, , slopes] * f
   sd
 }
 
@@ -221,6 +246,16 @@ case_points <- function(sd, spec) {
     }
     pts[[nm]] <- pts[[nm]] * scale[[nm]]
   }
+  # Every slope parameter at each of the given values, the rest at zero.
+  for (k in seq_along(spec$slope_points)) {
+    sd_l <- survival_layout(sd)
+    u <- replace(numeric(n), sd_l$n_mu + seq_len(sd_l$n_slope_par),
+                 spec$slope_points[[k]])
+    nm <- sprintf("extreme_%d", k)
+    if (!finite_at(sd, u)) stop(spec$id, ": the model is not finite at ", nm)
+    pts[[nm]] <- u
+    scale[[nm]] <- 1
+  }
   sp <- spec$shape_points
   if (!is.null(sp)) {
     g <- survival_layout(sd)$n_aux_group
@@ -249,12 +284,15 @@ case_points <- function(sd, spec) {
 # its own shift, and an aggregate arm's integration points are drawn from the
 # same distribution. Populations are the studies; each population holds the
 # effect of every other treatment against treatment 1, read from the first
-# intercept of each.
+# intercept of each. With `baseline` "mspline" or "pexp" the data are those of
+# mlumr_survival_mspline.stan instead (see spline_fields()); `dist` is then
+# not used.
 network_data <- function(seed, dist, arms, model = "spfa",
                          intercepts = "study", aux_by = "study",
                          slope_class = NULL, relax = NULL, n_cov = 2L,
                          n_int = 6L, mixed = FALSE, ties = FALSE,
-                         reuse = 1L) {
+                         reuse = 1L, baseline = "parametric",
+                         smooth_prior = c(0, 1, 0, 3)) {
   withr::local_seed(seed)
   n_arm <- nrow(arms)
   arms$shift <- 0.25 * (seq_len(n_arm) - 1L)
@@ -413,7 +451,77 @@ network_data <- function(seed, dist, arms, model = "spfa",
               "pop_agd", "effect_mu", "effect_ref", "effect_pop",
               "delta_slope", "delta_ref", "agd_row_weight")
   out[arrays] <- lapply(out[arrays], as.array)
-  out
+  if (baseline == "parametric") return(out)
+  spline_fields(out, baseline, group_of_ipd = group_of_mu[mu_ipd],
+                group_of_agd = group_of_mu[mu_agd[rows$arm]],
+                smooth_prior = smooth_prior)
+}
+
+# The flexible baseline's fields in place of the parametric ones: each shape
+# group gets its own knots, three internal ones at quantiles of the group's
+# event times between 0 and the group's last time (the package's rule for one
+# study), and every row's bases are evaluated on its group's knots; the
+# prediction and RMST grids are evaluated on every group's. The random-walk
+# anchor and weights are those of each group's basis. `smooth_prior` is the
+# smoothing SD prior: location, scale, family code and degrees of freedom.
+spline_fields <- function(out, baseline, group_of_ipd, group_of_agd,
+                          smooth_prior, n_knots = 3L) {
+  degree <- if (baseline == "pexp") 0L else 3L
+  n_group <- out$n_aux_group
+  specs <- lapply(seq_len(n_group), function(g) {
+    times <- c(out$ipd_time[group_of_ipd == g], out$agd_time[group_of_agd == g])
+    events <- c(out$ipd_time[group_of_ipd == g & out$ipd_status == 1L],
+                out$agd_time[group_of_agd == g & out$agd_status == 1L])
+    ns$.build_mspline_basis(ns$.knots_from_times(times, events, n_knots), degree)
+  })
+  n_scoef <- unique(vapply(specs, function(x) x$n_scoef, 1L))
+  if (length(n_scoef) != 1L) stop("The shape groups' bases differ in size.")
+  rows_basis <- function(times, group, integral) {
+    basis <- matrix(0, length(times), n_scoef)
+    for (g in unique(group)) {
+      basis[group == g, ] <- ns$.eval_basis(specs[[g]],
+                                            as.numeric(times[group == g]),
+                                            integral = integral)
+    }
+    basis
+  }
+  grid_basis <- function(times, integral) {
+    basis <- array(0, c(n_group, length(times), n_scoef))
+    for (g in seq_len(n_group)) {
+      basis[g, , ] <- ns$.eval_basis(specs[[g]], as.numeric(times),
+                                     integral = integral)
+    }
+    basis
+  }
+  for (src in c("ipd", "agd")) {
+    group <- if (src == "ipd") group_of_ipd else group_of_agd
+    time <- function(field) out[[paste0(src, "_", field)]]
+    out[[paste0("b_", src)]] <- rows_basis(time("time"), group, FALSE)
+    out[[paste0("ib_", src)]] <- rows_basis(time("time"), group, TRUE)
+    out[[paste0("ib_", src, "_start")]] <-
+      rows_basis(time("start_time"), group, TRUE)
+    out[[paste0("ib_", src, "_delay")]] <-
+      rows_basis(time("delay_time"), group, TRUE)
+  }
+  per_group <- function(f) {
+    matrix(unlist(lapply(specs, f)), n_scoef - 1L, n_group)
+  }
+  parametric_only <- c("dist", "ipd_time", "ipd_start_time", "ipd_delay_time",
+                       "agd_time", "agd_start_time", "agd_delay_time",
+                       grep("^prior_aux", names(out), value = TRUE))
+  out <- out[setdiff(names(out), parametric_only)]
+  c(out, list(
+    n_scoef = n_scoef,
+    pred_basis_group = grid_basis(out$pred_times, FALSE),
+    pred_ibasis_group = grid_basis(out$pred_times, TRUE),
+    rmst_ibasis_group = grid_basis(out$rmst_grid_times, TRUE),
+    lscoef_prior_mean = per_group(ns$.mspline_constant_hazard),
+    lscoef_weights = per_group(ns$.rw1_prior_weights),
+    prior_sigma_smooth_location = smooth_prior[[1L]],
+    prior_sigma_smooth_scale = smooth_prior[[2L]],
+    prior_sigma_smooth_dist = as.integer(smooth_prior[[3L]]),
+    prior_sigma_smooth_df = smooth_prior[[4L]]
+  ))
 }
 
 net_arms <- function(study, source, trt, n) {
@@ -464,13 +572,33 @@ network_specs <- list(
   list(id = "net_gengamma_hierarchical_relaxed", dist = 9L, arms = replicated,
        intercepts = "hierarchical", model = "relaxed", aux_by = "study",
        mixed = TRUE),
-  list(id = "net_weibull_no_agd", dist = 2L, arms = no_agd, aux_by = "trt")
+  list(id = "net_weibull_no_agd", dist = 2L, arms = no_agd, aux_by = "trt"),
+  # The flexible baselines, each shape group with knots of its own.
+  list(id = "net_mspline_spfa_study", baseline = "mspline", arms = three),
+  list(id = "net_pexp_relaxed_trt", baseline = "pexp", arms = three,
+       model = "relaxed", aux_by = "trt"),
+  list(id = "net_mspline_relax_one", baseline = "mspline", arms = three,
+       model = "relaxed", relax = 1L, aux_by = "none"),
+  list(id = "net_mspline_hierarchical", baseline = "mspline",
+       arms = replicated, intercepts = "hierarchical", aux_by = "trt",
+       smooth_prior = c(0, 0.5, 1, 4)),
+  list(id = "net_pexp_treatment_slope_class", baseline = "pexp",
+       arms = replicated, intercepts = "treatment", aux_by = "trt",
+       model = "relaxed", slope_class = c(1L, 2L, 2L)),
+  list(id = "net_mspline_two_ipd_mixed_entry", baseline = "mspline",
+       arms = two_arm, mixed = TRUE),
+  list(id = "net_pexp_two_arm_population", baseline = "pexp", arms = two_arm,
+       model = "relaxed", aux_by = "none", smooth_prior = c(0, 1, 2, 3)),
+  list(id = "net_mspline_tied_kept", baseline = "mspline", arms = three,
+       ties = TRUE, reuse = 0L),
+  list(id = "net_pexp_no_ipd", baseline = "pexp", arms = no_ipd,
+       model = "relaxed"),
+  list(id = "net_mspline_no_agd", baseline = "mspline", arms = no_agd,
+       aux_by = "trt")
 )
 
-specs <- registry$specs
 cases <- list()
-for (i in seq_along(specs)) {
-  s <- specs[[i]]
+two_treatment_case <- function(s, i) {
   fixture <- utils::modifyList(list(seed = 2026L + i), s$fixture)
   dat <- do.call(make_data, fixture)
   call_args <- c(list(dat = dat, model = s$model,
@@ -479,13 +607,25 @@ for (i in seq_along(specs)) {
   sd <- cond$stan_data
   if (s$arms > 1L) sd <- make_multi_arm(sd, s$arms)
   if (s$time_scale != 1) sd <- scale_times(sd, s$time_scale)
+  if (s$covariate_scale != 1) sd <- scale_covariates(sd, s$covariate_scale)
   # The layout fields R sends are those the reference derives from the
   # two-treatment fields, each sent once.
   if (anyDuplicated(names(sd))) stop(s$id, ": a Stan data field is sent twice.")
-  derived <- survival_layout(sd[setdiff(names(sd), layout_fields)])
+  two_treatment <- sd[setdiff(names(sd), layout_fields)]
+  derived <- survival_layout(two_treatment)
   for (f in intersect(layout_fields, names(derived))) {
     if (!identical(as.numeric(unlist(sd[[f]])), as.numeric(unlist(derived[[f]])))) {
       stop(s$id, ": R sends ", f, " other than the two-treatment layout.")
+    }
+  }
+  # The flexible baselines' bases by shape group are the two-treatment bases
+  # themselves, group 1 the index study's and the last the comparator's.
+  if (is_mspline(sd)) {
+    if (is.null(sd$pred_basis_group)) stop(s$id, ": no bases by shape group.")
+    sent <- group_bases(sd)
+    want <- group_bases(survival_layout(two_treatment))
+    if (!identical(sent, want)) {
+      stop(s$id, ": R sends bases by shape group other than the two-treatment ones.")
     }
   }
   # What each path is for must hold in its data.
@@ -509,10 +649,10 @@ for (i in seq_along(specs)) {
     stopifnot(sd$prior_aux2_location != sd$prior_aux_location)
   }
   pts <- case_points(sd, s)
-  cases[[s$id]] <- list(id = s$id, group = s$group, stem = cond$model_name,
-                        model = s$model, distribution = s$distribution,
-                        fixture = fixture, fit = s$fit, data = sd,
-                        points = pts$points, scale = pts$scale)
+  case <- list(id = s$id, group = s$group, stem = cond$model_name,
+               model = s$model, distribution = s$distribution,
+               fixture = fixture, fit = s$fit, data = sd,
+               points = pts$points, scale = pts$scale)
   moved <- pts$scale[pts$scale != 1]
   note <- ""
   if (length(moved)) {
@@ -522,32 +662,57 @@ for (i in seq_along(specs)) {
   cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d strata=%d qr=%d%s\n",
               s$id, cond$model_name, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
               sd$n_strata, sd$qr, note))
+  case
+}
+n_early <- length(registry$specs)
+for (i in seq_len(n_early)) {
+  cases[[registry$specs[[i]]$id]] <- two_treatment_case(registry$specs[[i]], i)
 }
 
 for (s in network_specs) {
   args <- s[setdiff(names(s), "id")]
+  flexible <- !is.null(s$baseline)
+  if (flexible) args$dist <- NA_integer_
   sd <- do.call(network_data, c(list(seed = 2026L + length(cases)), args))
   spec <- list(id = s$id, group = "networks", shape_points = NULL)
-  distribution <- parametric[[sd$dist]]
+  distribution <- if (flexible) s$baseline else parametric[[sd$dist]]
+  stem <- if (flexible) "mlumr_survival_mspline" else "mlumr_survival"
   stopifnot(sd$nB == sd$n_mu + sd$n_slope_par)
   if (isTRUE(s$ties)) stopifnot(any(sd$agd_count > 1L))
   if (isTRUE(s$mixed)) {
-    stopifnot(all(0:3 %in% sd$agd_status), any(sd$agd_delay_time > 0))
+    entered <- if (flexible) any(sd$ib_agd_delay > 0) else any(sd$agd_delay_time > 0)
+    stopifnot(all(0:3 %in% sd$agd_status), entered)
   }
   pts <- case_points(sd, spec)
-  cases[[s$id]] <- list(id = s$id, group = "networks", stem = "mlumr_survival",
+  cases[[s$id]] <- list(id = s$id, group = "networks", stem = stem,
                         model = s$model %||% "spfa",
                         distribution = distribution, fixture = list(),
                         fit = args, data = sd, points = pts$points,
                         scale = pts$scale)
   moved <- pts$scale[pts$scale != 1]
   cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d%s\n",
-              s$id, "mlumr_survival", sd$n_ipd, sd$n_agd, sd$n_agd_rows,
+              s$id, stem, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
               sd$n_mu, sd$n_aux_group,
               if (length(moved)) paste0(" scaled ", paste(names(moved), moved,
                                                           sep = " x",
                                                           collapse = ", "))
               else ""))
+}
+
+# ---- extremes after the networks ---------------------------------------------
+
+# The flexible baselines with every covariate multiplied by 10, so that the
+# integration points reach about 35 covariate units and a slope of one puts
+# an exponential of order exp(70) into the cumulative hazards. Besides the
+# usual points, every slope parameter at -1 and at +1. Registered here, after
+# the networks, so that every case above keeps its seed.
+for (m in c("spfa", "relaxed")) {
+  d <- if (m == "spfa") "mspline" else "pexp"
+  add(sprintf("%s_%s_far_covariates", d, m), "extremes", m, d,
+      covariate_scale = 10, slope_points = c(-1, 1))
+}
+for (i in seq_along(registry$specs)[-seq_len(n_early)]) {
+  cases[[registry$specs[[i]]$id]] <- two_treatment_case(registry$specs[[i]], i)
 }
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))

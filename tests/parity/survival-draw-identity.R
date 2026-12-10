@@ -1,15 +1,16 @@
 #!/usr/bin/env Rscript
-# Draw for draw identity of mlumr_survival.stan with the frozen parametric
-# survival programs.
+# Draw for draw identity of the layout survival programs with the frozen
+# two-treatment survival programs: mlumr_survival.stan with the parametric
+# ones and mlumr_survival_mspline.stan with the M-spline ones.
 #
 # Usage:
 #   Rscript tests/parity/survival-draw-identity.R CASES.rds OUTPUT_DIR
 #          [--exe-dir DIR] [--only PATTERN] [--iter N] [--production]
 #
-# For every core parametric case of CASES.rds (build-consolidation-cases.R),
-# one chain of N warmup and N sampling iterations (default 100 each) of the
-# frozen program and of mlumr_survival.stan, on the same data with the same
-# seed. Both programs declare the same unconstrained parameters in the same
+# For every core case of CASES.rds (build-consolidation-cases.R), one chain
+# of N warmup and N sampling iterations (default 100 each) of the frozen
+# program and of the layout program that fits its model, on the same data
+# with the same seed. Both programs declare the same unconstrained parameters in the same
 # order and add the same terms to the target in the same order, so the draws
 # must be identical(): every variable the frozen program reports, against the
 # layout program's variable under the frozen program's name, and the sampler
@@ -28,7 +29,7 @@
 # route runs at initialization and in warmup iterations 2 to 18, at infinite
 # and at finite second shapes). --production instead compares the pairing
 # that ships: the two-treatment programs in inst/stan against
-# mlumr_survival.stan, both with the production include.
+# the layout programs, both with the production include.
 #
 # Like the gate, this script must not load mlumr. It waits while the
 # one-minute load average is above 6 before each compilation and each chain.
@@ -75,9 +76,13 @@ source(file.path(parity_dir, "reuse-cmdstan.R"))
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 
 cases <- readRDS(cases_file)$cases
+# The layout program of each frozen program.
+layout_of <- c(mlumr_survival_spfa = "mlumr_survival",
+               mlumr_survival_relaxed = "mlumr_survival",
+               mlumr_survival_mspline_spfa = "mlumr_survival_mspline",
+               mlumr_survival_mspline_relaxed = "mlumr_survival_mspline")
 keep <- vapply(cases, function(x) {
-  x$group == "core" && x$stem %in% c("mlumr_survival_spfa",
-                                     "mlumr_survival_relaxed")
+  x$group == "core" && x$stem %in% names(layout_of)
 }, logical(1))
 cases <- cases[keep]
 if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
@@ -93,7 +98,7 @@ model <- function(file, include_dir, dir) {
   models[[key]]
 }
 
-# The frozen program's name of each flat variable of mlumr_survival.stan for
+# The frozen program's name of each flat variable of a layout program for
 # two-treatment data; NA for the duplicate `delta_conditional[2]`.
 arm <- c("index", "comparator")
 frozen_name <- function(x, relaxed) {
@@ -113,6 +118,10 @@ frozen_name <- function(x, relaxed) {
     }),
     list("^aux2_of_mu\\[([12])\\]$", function(m) {
       c("aux2_val", "aux2_val_cmp")[idx(m)]
+    }),
+    list("^scoef_of_mu\\[([12]),([0-9]+)\\]$", function(m) {
+      i <- idx(m)
+      sprintf("%s[%d]", c("scoef_idx", "scoef_cmp")[i[1L]], i[2L])
     }),
     list("^delta_conditional\\[([12])\\]$", function(m) {
       if (idx(m) == 1L) "delta_conditional" else NA_character_
@@ -165,7 +174,8 @@ for (case in cases) {
                    } else {
                      "frozen"
                    }))
-  new_mod <- model(file.path(stan_dir, "mlumr_survival.stan"), stan_dir,
+  new_mod <- model(file.path(stan_dir, paste0(layout_of[[case$stem]], ".stan")),
+                   stan_dir,
                    file.path(exe_dir, if (production) {
                      "candidate"
                    } else {
@@ -173,7 +183,7 @@ for (case in cases) {
                    }))
   old <- sample_once(old_mod, case$data)
   new <- sample_once(new_mod, case$data)
-  relaxed <- case$stem == "mlumr_survival_relaxed"
+  relaxed <- grepl("_relaxed$", case$stem)
   renamed <- vapply(names(new$draws), frozen_name, character(1),
                     relaxed = relaxed)
   dropped <- names(new$draws)[is.na(renamed)]

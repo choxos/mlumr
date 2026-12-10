@@ -9,8 +9,8 @@
 #   token for token (comments and whitespace aside), except those the
 #   incomplete gamma functions for shapes above 500 changed, which are named
 #   below and must differ. New functions are allowed.
-# * mlumr_survival.stan reads the layout through the shared includes and
-#   declares none of their fields itself.
+# * mlumr_survival.stan and mlumr_survival_mspline.stan read the layout
+#   through the shared includes and declare none of their fields themselves.
 #
 # Pure R, no Stan compilation. Missing inputs fail rather than skip.
 
@@ -108,14 +108,21 @@ test_that("survival_functions.stan changes only the large shape route", {
   expect_true(all(.changed_by_large_shapes %in% named))
 })
 
-test_that("mlumr_survival.stan reads the layout from the shared includes", {
-  code <- readLines(file.path(.production, "mlumr_survival.stan"))
-  for (inc in c("layout_data", "layout_transformed_data", "layout_functions",
-                "estimand_data", "survival_shape_data",
-                "survival_population_data", "survival_shape_functions",
-                "survival_functions", "priors_functions")) {
-    expect_identical(sum(code == paste0("#include include/", inc, ".stan")), 1L,
-                     info = inc)
+test_that("the layout survival programs read the layout from the shared includes", {
+  shared <- c("layout_data", "layout_transformed_data", "layout_functions",
+              "estimand_data", "survival_shape_data",
+              "survival_population_data", "survival_functions",
+              "priors_functions")
+  includes <- list(
+    mlumr_survival = c(shared, "survival_shape_functions"),
+    mlumr_survival_mspline = c(shared, "survival_mspline_functions")
+  )
+  for (stem in names(includes)) {
+    code <- readLines(file.path(.production, paste0(stem, ".stan")))
+    for (inc in includes[[stem]]) {
+      expect_identical(sum(code == paste0("#include include/", inc, ".stan")),
+                       1L, info = paste(stem, inc))
+    }
   }
   # No field of those includes is declared in the program itself.
   declared <- function(file) {
@@ -128,9 +135,12 @@ test_that("mlumr_survival.stan reads the layout from the shared includes", {
                             "survival_shape_data.stan"), declared))
   expect_true(all(c("n_mu", "slope_map", "n_pop", "effect_mu",
                     "aux_group_of_mu") %in% fields))
-  own <- .tokens(.code(file.path(.production, "mlumr_survival.stan")))
-  for (f in fields) {
-    expect_false(grepl(paste0("\\][ ]?", f, ";|\\b(int|real)(<[^>]*>)? ?", f,
-                              ";"), own, perl = TRUE), info = f)
+  for (stem in names(includes)) {
+    own <- .tokens(.code(file.path(.production, paste0(stem, ".stan"))))
+    for (f in fields) {
+      expect_false(grepl(paste0("\\][ ]?", f, ";|\\b(int|real)(<[^>]*>)? ?", f,
+                                ";"), own, perl = TRUE),
+                   info = paste(stem, f))
+    }
   }
 })
