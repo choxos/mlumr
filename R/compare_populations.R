@@ -40,7 +40,16 @@
 #' row in the comparator population: the sample size (`outcome_n`) for
 #' binomial and normal data, and the exposure (`outcome_E`) for counts; a
 #' reconstructed survival arm is a single row, weighted by its number of
-#' pseudo-patients when a study has several arms. For counts, the moments,
+#' pseudo-patients when a study has several arms. Binary rows paired with
+#' counts (see "Binary and count data together" in [mlumr()]) weigh by their
+#' person-time, `outcome_n` times the follow-up time, as the fit and the
+#' default `center` of [mlumr()] weigh them. These weights combine the rows
+#' of a study. Within a row, the declared covariate means and SDs are read
+#' as they are given: they describe the row's patients, or its person-time
+#' if the study reports them that way. The two agree when every patient has
+#' the same follow-up, and differ when follow-up differs across covariate
+#' levels, since patients followed longer then weigh more in the
+#' person-time. For counts, the moments,
 #' the distances and the energy distance weight rows by exposure, because
 #' the model standardizes rates over person-time, while the propensity
 #' overlap and its effective sample size weight them by patients
