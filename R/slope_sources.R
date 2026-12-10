@@ -252,7 +252,7 @@
   keys <- if (is.null(x_int)) {
     seq_len(nrow(data$agd$data))
   } else if (scope != "identity") {
-    .agd_grid_keys(x_int)
+    .agd_row_keys(data, x_int)
   }
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)

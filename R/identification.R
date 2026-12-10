@@ -405,8 +405,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' Two rows built from the same integration grid contribute the same
 #' likelihood term whatever the link, so the second adds no constraint. Each
 #' grid is sorted into a canonical order before comparing, because the
-#' likelihood sees the multiset of points and not their order. Returns the row
-#' count when there are no integration points.
+#' likelihood sees the multiset of points and not their order. Binary rows
+#' paired with counts also differ by their follow-up time
+#' (`.agd_row_keys()`). Returns the row count when there are no integration
+#' points.
 #' @noRd
 .agd_distinct_profiles <- function(data) {
   x_int <- data$integration_points
@@ -414,7 +416,26 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   if (is.null(x_int) || length(dim(x_int)) != 3L) return(n_rows)
   n <- dim(x_int)[[1L]]
   if (n < 2L) return(n)
-  length(unique(.agd_grid_keys(x_int)))
+  length(unique(.agd_row_keys(data, x_int)))
+}
+
+#' One key per aggregate row: its point set, and its follow-up time where the
+#' likelihood reads one
+#'
+#' A binary row paired with counts has event probability
+#' `1 - mean(exp(-t * rate))` over its points, which is not a function of the
+#' mean rate alone: rows on one grid with different follow-up times `t` give
+#' different constraints, so they are distinct summaries. A count row's
+#' expected total is its exposure times the mean rate, so rows that differ
+#' only in exposure constrain the rate alike, and their keys are their
+#' grids'.
+#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
+#' @noRd
+.agd_row_keys <- function(data, x_int = data$integration_points) {
+  key <- .agd_grid_keys(x_int)
+  t <- data$agd$data[[".follow_up"]]
+  if (!.agd_rows_timed(data) || is.null(t)) return(key)
+  paste(key, sprintf("%.17g", as.numeric(t)), sep = "\r\r")
 }
 
 #' One key per aggregate row: its integration points as a multiset
@@ -735,7 +756,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   linear <- family == "normal" &&
     identical(check_link(family, link)$link, "identity")
   realized <- .agd_realized_profiles(data, data$covariates)
-  key <- .agd_grid_keys(x_int)
+  key <- .agd_row_keys(data, x_int)
   mu <- layout$mu_agd
   first <- match(paste(mu, key, sep = "\n"), paste(mu, key, sep = "\n"))
   x <- if (linear) realized else declared[first, , drop = FALSE]
@@ -978,7 +999,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   covs <- data$covariates
   keep <- rep(TRUE, length(mu_agd))
   if (!variance) {
-    key <- .agd_grid_keys(x_int)
+    key <- .agd_row_keys(data, x_int)
     for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
       rows <- mu_agd == a
       if (length(unique(key[rows])) == 1L) keep[rows] <- FALSE
@@ -1041,10 +1062,15 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                   "moment-matched variances of its rows may constrain the",
                   "slope, so %s"), slope, from, check)
   } else {
+    over <- if (.agd_rows_timed(data)) {
+      "integration points or follow-up times"
+    } else {
+      "integration points"
+    }
     sprintf(paste("The declared means cannot separate %s from %s. The means",
                   "the likelihood integrates over the rows' differing",
-                  "integration points may separate it, weakly, so %s"),
-            slope, from, check)
+                  "%s may separate it, weakly, so %s"),
+            slope, from, over, check)
   }
   if (is.null(merged)) return(out)
   paste0(out, " ", toupper(substr(merged, 1L, 1L)), substring(merged, 2L), ".")

@@ -337,3 +337,66 @@ test_that("variance-matched rows get one verdict before and after integration", 
     }
   }
 })
+
+test_that("binary rows paired with counts differ by their follow-up time", {
+  patients <- function(trt) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L), y = (i * 7L) %% 5L,
+                     E = 1)
+    set_ipd(df, "trt", "y", "x", family = "poisson", exposure = "E",
+            study = "study")
+  }
+  # Three rows of C on one covariate grid, followed for 1, 2 and 3 years:
+  # 1 - mean(exp(-t * rate)) gives three constraints on C's intercept and
+  # slope, so the rows are three distinct summaries.
+  rows <- function(fu) {
+    set_agd(data.frame(study = "Trial C", trt = "C", n = 100,
+                       r = c(25L, 40L, 50L), fu = fu, x_mean = 0.25),
+            "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+            cov_types = c(x = "binary"), study = "study", follow_up = "fu")
+  }
+  integrate <- function(d) {
+    add_integration(d, n_int = 64L, verbose = FALSE,
+                    x = distr(stats::qbinom, size = 1, prob = x_mean))
+  }
+  timed <- integrate(combine_data(list(patients("A"), patients("B")),
+                                  rows(c(1, 2, 3))))
+  expect_identical(.agd_distinct_profiles(timed), 3L)
+  v <- .rows_verdict(timed)
+  expect_true(is.na(v$row$identified))
+  expect_match(v$row$reason, "differing integration points or follow-up times",
+               fixed = TRUE)
+  expect_null(v$error)
+  expect_false(is.null(v$fit))
+  # One follow-up time: one summary, as before.
+  same <- integrate(combine_data(list(patients("A"), patients("B")),
+                                 rows(c(2, 2, 2))))
+  expect_identical(.agd_distinct_profiles(same), 1L)
+  expect_false(.rows_verdict(same)$row$identified)
+
+  # The two-treatment check counts the rows the same way.
+  two <- integrate(suppressMessages(combine_data(patients("A"),
+                                                 rows(c(1, 2, 3)))))
+  expect_identical(check_identification(two, verbose = FALSE)$n_distinct, 3L)
+  one <- integrate(suppressMessages(combine_data(patients("A"),
+                                                 rows(c(2, 2, 2)))))
+  expect_identical(check_identification(one, verbose = FALSE)$n_distinct, 1L)
+
+  # Count rows that differ only in exposure constrain the rate alike.
+  bin <- function(trt) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L),
+                     y = as.integer((i * 7L) %% 10L < 4L), fu = 1)
+    set_ipd(df, "trt", "y", "x", study = "study", follow_up = "fu")
+  }
+  counts <- set_agd(data.frame(study = "Trial C", trt = "C",
+                               r = c(25L, 40L, 50L), E = c(100, 200, 300),
+                               x_mean = 0.25),
+                    "trt", family = "poisson", outcome_r = "r",
+                    outcome_E = "E", cov_means = "x_mean",
+                    cov_types = c(x = "binary"), study = "study")
+  d <- integrate(combine_data(list(bin("A"), bin("B")), counts))
+  expect_identical(.agd_distinct_profiles(d), 1L)
+})
