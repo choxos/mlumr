@@ -141,10 +141,12 @@ On exact times this model approaches the Cox model as its knots
 multiply; it is not the same estimator. The median survival times are
 then those of the nonparametric (Turnbull) estimate for interval-censored
 data, and are not estimated for an arm with delayed entry. That estimate
-places each mass somewhere inside an interval, so a median can be any time
-in one: \code{\link[survival:survfit]{survival::survfit()}} reports its midpoint, \code{median_interval}
-holds the interval (\code{NA} where the median is a single time), and the
-printed result says so. The comparison needs an
+gives each of its intervals a mass but does not say where in the interval
+the mass lies, so where the survival curve reaches one half inside an
+interval the data are compatible with any median in it:
+\code{\link[survival:survfit]{survival::survfit()}} reports its midpoint, \code{median_interval} holds the
+interval (\code{NA} where the median is a single time), and the printed result
+says so. The comparison needs an
 event in each arm, and is refused where the censoring leaves the hazard
 ratio unidentified. Both models have one baseline hazard for the two arms,
 as \code{\link[=mlumr]{mlumr()}} has with \code{aux_by = "none"}, so \code{naive()} has no \code{aux_by};

@@ -800,10 +800,11 @@ analyses determine whether the scales are suitable:</p>
 <span id="cb10-8"><a href="#cb10-8" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb10-9"><a href="#cb10-9" tabindex="-1"></a><span class="co">#&gt; Regression coefficients (beta):</span></span>
 <span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a><span class="co">#&gt;   Family: normal</span></span>
-<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean scale autoscaled  sd_x</span></span>
-<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="co">#&gt;          age    0 1.296       TRUE 0.772</span></span>
-<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="co">#&gt;      log_cfu    0 0.315       TRUE 3.171</span></span>
-<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="co">#&gt;   (scale = user_scale / sd_x for autoscaled rows)</span></span></code></pre></div>
+<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean scale    autoscale  sd_x</span></span>
+<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="co">#&gt;          age    0 1.296 standardized 0.772</span></span>
+<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="co">#&gt;      log_cfu    0 0.315 standardized 3.171</span></span>
+<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="co">#&gt;   (standardized rows: mean = user_mean / sd_x and scale = user_scale / sd_x;</span></span>
+<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a><span class="co">#&gt;    the user&#39;s prior is per SD of the covariate)</span></span></code></pre></div>
 <p>The data are substantially more informative than the priors, the
 posterior intercepts are much tighter than the <span class="math inline">\(\mathrm{N}(0,10)\)</span> prior:</p>
 <div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">plot_prior_posterior</span>(fit_spfa, <span class="at">pars =</span> <span class="fu">c</span>(<span class="st">&quot;mu_index&quot;</span>, <span class="st">&quot;mu_comparator&quot;</span>))</span></code></pre></div>

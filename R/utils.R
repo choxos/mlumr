@@ -15,6 +15,23 @@
 #' @param qfun Inverse CDF function (e.g., `qnorm`, `qbern`)
 #' @param ... Parameters of the distribution, can reference column names in AgD
 #'
+#' @details
+#' Each `distr()` call describes one covariate's margin, and
+#' [add_integration()] draws every covariate from its own margin, related to
+#' the others only through the Gaussian copula's correlation. Margins
+#' declared separately therefore carry no joint constraint: the indicator
+#' columns of one categorical variable can be 1 together at a point, which
+#' no patient can be, and the share of points in the reference level need
+#' not match the declared proportions; a column that is a function of
+#' another (`x^2` beside `x`) is not kept equal to that function. See the
+#' details of [add_integration()].
+#'
+#' The arguments are kept unevaluated, with the environment `distr()` was
+#' called from, and are evaluated again when the points are rebuilt (as
+#' [integration_sensitivity()] does) and by [compare_populations()]. Values
+#' taken from outside the aggregate data must still exist then, so keep them
+#' as columns of the aggregate data.
+#'
 #' @return A list with class `"mlumr_distr"` containing the distribution specification
 #' @export
 #'

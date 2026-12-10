@@ -269,11 +269,12 @@ shared by both arms, the counterpart of `mlumr(aux_by = "none")`.
 
 RMST is an integral to a restriction time, so two RMST differences computed to
 different horizons are different estimands and must not be placed side by side.
-The defaults do not agree by construction: a stratified flexible baseline
-defaults to the follow-up both studies observed, because each study's baseline
-is extrapolated as a constant hazard past its own last event, whereas a
-parametric fit and `stc()` default to the pooled maximum. We therefore fix one
-horizon here and pass it to every estimator below.
+Without `rmst_horizon`, `mlumr()` and `stc()` both integrate to the follow-up
+both studies observed, the smaller of the two studies' largest observed times,
+for every baseline, so their defaults agree; a horizon past either study's
+follow-up would extrapolate that study's curve, and both functions warn about
+it. We compute that horizon once here and pass it to every estimator below, so
+each RMST estimate states its horizon rather than leaving it to a default.
 
 ```{r horizon}
 # The follow-up both arms in THIS analysis actually observed, taken from the two

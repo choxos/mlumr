@@ -468,11 +468,12 @@ the priors actually passed to Stan, including autoscaled scales, with
 <span id="cb5-8"><a href="#cb5-8" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb5-9"><a href="#cb5-9" tabindex="-1"></a><span class="co">#&gt; Regression coefficients (beta):</span></span>
 <span id="cb5-10"><a href="#cb5-10" tabindex="-1"></a><span class="co">#&gt;   Family: normal</span></span>
-<span id="cb5-11"><a href="#cb5-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean  scale autoscaled   sd_x</span></span>
-<span id="cb5-12"><a href="#cb5-12" tabindex="-1"></a><span class="co">#&gt;          age    0  0.196       TRUE 12.784</span></span>
-<span id="cb5-13"><a href="#cb5-13" tabindex="-1"></a><span class="co">#&gt;          bsa    0 14.055       TRUE  0.178</span></span>
-<span id="cb5-14"><a href="#cb5-14" tabindex="-1"></a><span class="co">#&gt;       weight    0  0.120       TRUE 20.794</span></span>
-<span id="cb5-15"><a href="#cb5-15" tabindex="-1"></a><span class="co">#&gt;   (scale = user_scale / sd_x for autoscaled rows)</span></span></code></pre></div>
+<span id="cb5-11"><a href="#cb5-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean  scale    autoscale   sd_x</span></span>
+<span id="cb5-12"><a href="#cb5-12" tabindex="-1"></a><span class="co">#&gt;          age    0  0.196 standardized 12.784</span></span>
+<span id="cb5-13"><a href="#cb5-13" tabindex="-1"></a><span class="co">#&gt;          bsa    0 14.055 standardized  0.178</span></span>
+<span id="cb5-14"><a href="#cb5-14" tabindex="-1"></a><span class="co">#&gt;       weight    0  0.120 standardized 20.794</span></span>
+<span id="cb5-15"><a href="#cb5-15" tabindex="-1"></a><span class="co">#&gt;   (standardized rows: mean = user_mean / sd_x and scale = user_scale / sd_x;</span></span>
+<span id="cb5-16"><a href="#cb5-16" tabindex="-1"></a><span class="co">#&gt;    the user&#39;s prior is per SD of the covariate)</span></span></code></pre></div>
 <p>Overlaying the prior on the posterior shows how much the data have
 updated each parameter, the intercepts move sharply away from their
 <span class="math inline">\(\mathrm{N}(0,10)\)</span> prior:</p>

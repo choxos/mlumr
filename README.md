@@ -402,7 +402,7 @@ ML-NMR / `multinma` provenance.
 mlumr is an adaptation of the GPL-3 licensed
 [`multinma`](https://github.com/dmphillippo/multinma) package, reusing its
 Sobol quasi-Monte Carlo and Gaussian-copula integration machinery and adding
-Stan likelihoods for the unanchored two-treatment problem.
+Stan likelihoods for unanchored comparisons of single-arm evidence.
 
 The survival models' reuse of each comparator arm's linear predictor across
 its pseudo-individuals was suggested by

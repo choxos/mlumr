@@ -875,12 +875,13 @@ including the autoscaled scales:</p>
 <span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a><span class="co">#&gt; Regression coefficients (beta):</span></span>
 <span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a><span class="co">#&gt;   Family: normal</span></span>
-<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean  scale autoscaled   sd_x</span></span>
-<span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a><span class="co">#&gt;          age    0  0.196       TRUE 12.784</span></span>
-<span id="cb11-13"><a href="#cb11-13" tabindex="-1"></a><span class="co">#&gt;          bsa    0 14.055       TRUE  0.178</span></span>
-<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a><span class="co">#&gt;       weight    0  0.120       TRUE 20.794</span></span>
-<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a><span class="co">#&gt;      prevsys    0  5.344       TRUE  0.468</span></span>
-<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a><span class="co">#&gt;   (scale = user_scale / sd_x for autoscaled rows)</span></span></code></pre></div>
+<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a><span class="co">#&gt;  coefficient mean  scale    autoscale   sd_x</span></span>
+<span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a><span class="co">#&gt;          age    0  0.196 standardized 12.784</span></span>
+<span id="cb11-13"><a href="#cb11-13" tabindex="-1"></a><span class="co">#&gt;          bsa    0 14.055 standardized  0.178</span></span>
+<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a><span class="co">#&gt;       weight    0  0.120 standardized 20.794</span></span>
+<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a><span class="co">#&gt;      prevsys    0  5.344 standardized  0.468</span></span>
+<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a><span class="co">#&gt;   (standardized rows: mean = user_mean / sd_x and scale = user_scale / sd_x;</span></span>
+<span id="cb11-17"><a href="#cb11-17" tabindex="-1"></a><span class="co">#&gt;    the user&#39;s prior is per SD of the covariate)</span></span></code></pre></div>
 <p>The data are substantially more informative than the priors, the
 posterior intercepts are much tighter than the <span class="math inline">\(\mathrm{N}(0,10)\)</span> prior:</p>
 <div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a><span class="fu">plot_prior_posterior</span>(fit_spfa, <span class="at">pars =</span> <span class="fu">c</span>(<span class="st">&quot;mu_index&quot;</span>, <span class="st">&quot;mu_comparator&quot;</span>))</span></code></pre></div>

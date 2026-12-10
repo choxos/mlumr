@@ -625,8 +625,8 @@ print.mlumr_naive <- function(x, ...) {
     noted <- if (is.matrix(within)) rownames(within)[!is.na(within[, 1L])]
     for (arm in noted) {
       cat(sprintf(paste0("  The %s median is the midpoint of the Turnbull ",
-                         "interval (%.4g, %.4g]: every time in it is a ",
-                         "median.\n"),
+                         "interval (%.4g, %.4g]: the data are compatible ",
+                         "with any median in it.\n"),
                   arm, within[arm, "lower"], within[arm, "upper"]))
     }
     model <- if (identical(x$method, "pexp")) {

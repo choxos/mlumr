@@ -18,6 +18,23 @@ A list with class \code{"mlumr_distr"} containing the distribution specification
 Used to specify marginal distributions for covariates when adding integration
 points. Wraps an inverse CDF (quantile) function with its parameters.
 }
+\details{
+Each \code{distr()} call describes one covariate's margin, and
+\code{\link[=add_integration]{add_integration()}} draws every covariate from its own margin, related to
+the others only through the Gaussian copula's correlation. Margins
+declared separately therefore carry no joint constraint: the indicator
+columns of one categorical variable can be 1 together at a point, which
+no patient can be, and the share of points in the reference level need
+not match the declared proportions; a column that is a function of
+another (\code{x^2} beside \code{x}) is not kept equal to that function. See the
+details of \code{\link[=add_integration]{add_integration()}}.
+
+The arguments are kept unevaluated, with the environment \code{distr()} was
+called from, and are evaluated again when the points are rebuilt (as
+\code{\link[=integration_sensitivity]{integration_sensitivity()}} does) and by \code{\link[=compare_populations]{compare_populations()}}. Values
+taken from outside the aggregate data must still exist then, so keep them
+as columns of the aggregate data.
+}
 \examples{
 # Normal distribution
 distr(qnorm, mean = 0, sd = 1)

@@ -375,10 +375,11 @@ prior_summary(fit_spfa)
 #> 
 #> Regression coefficients (beta):
 #>   Family: normal
-#>  coefficient mean scale autoscaled  sd_x
-#>          age    0 1.296       TRUE 0.772
-#>      log_cfu    0 0.315       TRUE 3.171
-#>   (scale = user_scale / sd_x for autoscaled rows)
+#>  coefficient mean scale    autoscale  sd_x
+#>          age    0 1.296 standardized 0.772
+#>      log_cfu    0 0.315 standardized 3.171
+#>   (standardized rows: mean = user_mean / sd_x and scale = user_scale / sd_x;
+#>    the user's prior is per SD of the covariate)
 ```
 
 The data are substantially more informative than the priors, the posterior intercepts are

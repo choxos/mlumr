@@ -144,11 +144,12 @@ prior_summary(fit)
 #> 
 #> Regression coefficients (beta):
 #>   Family: normal
-#>  coefficient mean  scale autoscaled   sd_x
-#>          age    0  0.196       TRUE 12.784
-#>          bsa    0 14.055       TRUE  0.178
-#>       weight    0  0.120       TRUE 20.794
-#>   (scale = user_scale / sd_x for autoscaled rows)
+#>  coefficient mean  scale    autoscale   sd_x
+#>          age    0  0.196 standardized 12.784
+#>          bsa    0 14.055 standardized  0.178
+#>       weight    0  0.120 standardized 20.794
+#>   (standardized rows: mean = user_mean / sd_x and scale = user_scale / sd_x;
+#>    the user's prior is per SD of the covariate)
 ```
 
 Overlaying the prior on the posterior shows how much the data have updated each
