@@ -986,6 +986,9 @@ mlumr <- function(data,
     # parameterization.
     model_controls = c(
       list(center = center, qr = qr, optimization = optimization),
+      # Count fits weight patients by exposure in the automatic center; a
+      # count fit without this mark was centered with one per patient.
+      if (.is_count_family(family)) list(count_center = "exposure"),
       # The arguments that set the layout of the second shape.
       if (network) {
         list(intercepts = layout$intercepts, relax = relax,

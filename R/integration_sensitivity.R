@@ -130,6 +130,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     (fit$sampling_args %||% list())$extra_backend_args, names(dots)
   )
   .warn_replayed_autoscale(fit)
+  .warn_replayed_center(fit)
   base <- .refit_args(fit, verbose)
   results <- vector("list", length(scenarios))
   for (i in seq_along(scenarios)) {

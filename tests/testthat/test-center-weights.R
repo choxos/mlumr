@@ -252,3 +252,103 @@ test_that("the fit records the center asked for, and a refit replays it", {
   expect_identical(env$stan_data$X_int, sent$X_int)
   expect_identical(.refit_args(fit, verbose = FALSE)$center, asked)
 })
+
+test_that("a numeric center that merges integration points is refused", {
+  # Far from the grid, subtracting the profile rounds the points of a row
+  # onto one value, as a distant automatic center would.
+  dat <- .cc_binary()
+  expect_error(.cc_stan_data(dat, center = c(1e17, 0)),
+               class = "mlumr_grid_representation")
+})
+
+test_that("print() names a numeric center as the reference profile", {
+  dat <- .two_treatment_capture_data()$survival_right$integrated
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(dat, model = "relaxed",
+                                       distribution = "weibull",
+                                       aux_by = "none",
+                                       center = c(0.2, 0.5)))
+  out <- paste(utils::capture.output(print(fit)), collapse = "\n")
+  expect_match(out, "the covariate profile given in `center`", fixed = TRUE)
+  auto <- suppressWarnings(.several_fit(dat, model = "relaxed",
+                                        distribution = "weibull",
+                                        aux_by = "none"))
+  out <- paste(utils::capture.output(print(auto)), collapse = "\n")
+  expect_match(out, "the pooled covariate mean", fixed = TRUE)
+})
+
+# ---- Refits of count fits saved before exposure weighting -------------------
+
+# Warnings of one call, kept; the value is discarded.
+.cc_warnings <- function(expr) {
+  seen <- character()
+  withCallingHandlers(expr, warning = function(w) {
+    seen <<- c(seen, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  seen
+}
+
+test_that("a count fit saved before exposure weighting replays its own center", {
+  data <- .two_treatment_capture_data()
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (family in c("poisson", "negbinomial")) {
+    dat <- data[[paste0(family, "_rows2")]]$integrated
+    fit <- suppressWarnings(.several_fit(dat))
+    expect_identical(fit$model_controls$count_center, "exposure")
+    expect_true(.refit_args(fit, verbose = FALSE)$center)
+
+    # The earlier rule: one weight per patient, person-time per row.
+    x <- as.matrix(dat$ipd$data[, c("x1", "x2")])
+    m <- as.matrix(dat$agd$data[, c("x1_mean", "x2_mean")])
+    E <- dat$agd$data$.E
+    before <- (colSums(x) + colSums(m * E)) / (nrow(x) + sum(E))
+    old <- fit
+    old$model_controls$count_center <- NULL
+    old$stan_data$cov_center <- before
+    expect_identical(.refit_args(old, verbose = FALSE)$center, before)
+
+    env$stan_data <- NULL
+    seen <- .cc_warnings(prior_sensitivity(old, prior_beta_scales = c(1, 2),
+                                           verbose = FALSE))
+    expect_false(any(grepl("stores no center", seen)), label = family)
+    expect_equal(env$stan_data$cov_center, before, tolerance = 1e-15,
+                 label = family)
+    env$stan_data <- NULL
+    seen <- .cc_warnings(integration_sensitivity(old, cor_scale = 0,
+                                                 verbose = FALSE))
+    expect_false(any(grepl("stores no center", seen)), label = family)
+    expect_equal(env$stan_data$cov_center, before, tolerance = 1e-15,
+                 label = family)
+
+    # Without a stored center the current rule applies, said once per call.
+    bare <- old
+    bare$stan_data$cov_center <- NULL
+    expect_true(.refit_args(bare, verbose = FALSE)$center)
+    seen <- .cc_warnings(prior_sensitivity(bare, prior_beta_scales = c(1, 2),
+                                           verbose = FALSE))
+    expect_identical(sum(grepl("stores no center", seen)), 1L,
+                     label = family)
+    expect_identical(env$stan_data$cov_center, fit$stan_data$cov_center,
+                     label = family)
+  }
+})
+
+test_that("older fits of other families, and uncentered ones, replay as stored", {
+  data <- .two_treatment_capture_data()
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  binary <- suppressWarnings(.several_fit(data$binomial_rows2$integrated))
+  expect_null(binary$model_controls$count_center)
+  binary$stan_data$cov_center <- c(x1 = 9, x2 = 9)
+  expect_true(.refit_args(binary, verbose = FALSE)$center)
+  count <- suppressWarnings(.several_fit(data$poisson_rows2$integrated,
+                                         center = FALSE))
+  count$model_controls$count_center <- NULL
+  expect_false(.refit_args(count, verbose = FALSE)$center)
+})

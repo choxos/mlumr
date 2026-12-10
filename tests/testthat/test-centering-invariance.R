@@ -46,12 +46,17 @@ test_that("weights fall back to equal when no usable field is present", {
   expect_equal(mlumr:::.agd_center_weights(sd2, "binomial", 2L), c(1, 1))
 })
 
-test_that("each family reads its own comparator weight field", {
-  for (fam in c("binomial", "normal", "poisson")) {
-    field <- mlumr:::get_family_config(fam)$comp_weight_field
-    sd <- make_sd(100, 0, agd_means = c(10, 10), agd_weights = c(30, 70),
-                  field = field)
-    expect_equal(mlumr:::.agd_center_weights(sd, fam, 2L), c(30, 70))
+test_that("each family's center reads its own aggregate field", {
+  # Every candidate field holds different weights, so the family's center
+  # weights show which one it reads.
+  sd <- make_sd(100, 0, agd_means = c(10, 10), agd_weights = c(30, 70))
+  sd$agd_weight <- c(2, 3)
+  sd$E_agd <- c(11, 13)
+  expected <- list(binomial = c(30, 70), normal = c(2, 3),
+                   poisson = c(11, 13), negbinomial = c(11, 13))
+  for (fam in names(expected)) {
+    expect_equal(mlumr:::.center_weights(sd, fam, 2L)$agd, expected[[fam]],
+                 label = fam)
   }
 })
 
