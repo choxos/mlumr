@@ -215,3 +215,19 @@ test_that("the two-treatment row count names the rows' own likelihood", {
                                     agd_likelihood = "binomial2"),
                "a likelihood of binary aggregate rows")
 })
+
+test_that("binary rows paired with counts weigh patients in the overlap", {
+  frames <- .sim_exponential()
+  frames$agd <- frames$agd[c(1L, 1L), ]
+  frames$agd$n <- c(100, 300)
+  frames$agd$r <- c(40, 90)
+  frames$agd$fu <- c(2, 1)
+  dat <- .mixed_data("poisson", "binomial", frames)
+  study <- unique(dat$agd$data$.study)
+  n_int <- dim(dat$integration_points)[2L]
+  # The model weighs the rows by person-time; the overlap by patients.
+  rows <- .agd_population_rows(dat, study, "x1")
+  expect_equal(unique(rows$q * n_int), c(200, 300) / 500)
+  rows <- .agd_population_rows(dat, study, "x1", moments = FALSE)
+  expect_equal(unique(rows$q * n_int), c(100, 300) / 400)
+})
