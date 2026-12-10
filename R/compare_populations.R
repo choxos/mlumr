@@ -437,56 +437,19 @@ compare_populations <- function(data,
 
 #' Mean and SD of one declared distribution in one aggregate row
 #'
-#' A continuous margin by integrating its quantile function over (0, 1), on
-#' the normal score `z` of the probability, `|z| <= 37`, each half from its
-#' own tail; a variance that moves when the range shrinks to 30 is taken as
-#' infinite. An
-#' integer-valued one (binary or count) from `P(X > k)` at every level `k`
-#' of its support, each found by bisection on the quantile function: the
-#' mean is the lower end plus their sum, so a Bernoulli margin has its
-#' prevalence `p` and variance `p (1 - p)` exactly. The support is cut at
-#' the quantiles `1e-12` and `1 - 1e-12`.
+#' A continuous margin by `.continuous_moments()`. An integer-valued one
+#' (binary or count) from `P(X > k)` at every level `k` of its support, each
+#' found by bisection on the quantile function: the mean is the lower end
+#' plus their sum, so a Bernoulli margin has its prevalence `p` and variance
+#' `p (1 - p)` exactly. The support is cut at the quantiles `1e-12` and
+#' `1 - 1e-12`. Stops, naming the covariate and the study, when the
+#' variance is shown to be infinite or cannot be established.
 #' @noRd
 .distr_moments <- function(d, row, covariate, study) {
   q <- function(u) eval_distr(d, u, row)
   out <- tryCatch({
     if (get_distribution_type(d, data = row) == "continuous") {
-      # Each half over the normal score z of its own tail probability, so
-      # that no quantile is lost to the rounding of u near 1. Only a named
-      # `lower.tail` formal is taken as honored: a function that merely
-      # accepts `...` may ignore it and return the lower half twice.
-      honored <- "lower.tail" %in% names(formals(d$qfun))
-      # The other half reads the opposite tail of the one the margin
-      # declares, evaluated in this row like any other argument.
-      declared <- if (is.null(d$args$lower.tail)) {
-        TRUE
-      } else {
-        isTRUE(eval_distr_arg(d$args$lower.tail, row, d$envir))
-      }
-      up <- d
-      up$args$lower.tail <- !declared
-      half <- function(f, qq, lo, hi) {
-        stats::integrate(function(z) {
-          f(qq(stats::pnorm(-abs(z)))) * stats::dnorm(z)
-        }, lo, hi, rel.tol = 1e-10, subdivisions = 1000L)$value
-      }
-      whole <- function(f, lim) {
-        upper <- if (honored) {
-          half(f, function(u) eval_distr(up, u, row), 0, lim)
-        } else {
-          # Otherwise the upper half over u in (0.5, 1), where the quadrature
-          # itself stops on a divergent integral; it resolves the tail down
-          # to the spacing of doubles below 1, about 1e-16.
-          stats::integrate(function(u) f(q(u)), 0.5, 1, rel.tol = 1e-10,
-                           subdivisions = 1000L)$value
-        }
-        half(f, q, -lim, 0) + upper
-      }
-      m <- whole(identity, 37)
-      v <- whole(function(x) (x - m)^2, 37)
-      # A variance that still grows with the range is infinite.
-      if (abs(v - whole(function(x) (x - m)^2, 30)) > 1e-6 * v) v <- Inf
-      c(m, v)
+      .continuous_moments(d, row, q)
     } else {
       lo <- q(1e-12)
       hi <- q(1 - 1e-12)
@@ -506,16 +469,113 @@ compare_populations <- function(data,
         c(lo + sum(s), sum((2 * (k - lo) + 1) * s) - sum(s)^2)
       }
     }
-  }, error = function(e) c(NA_real_, NA_real_))
-  if (!all(is.finite(out)) || out[[2L]] < 0) {
+  }, error = function(e) "unresolved")
+  if (identical(out, "infinite")) {
+    msg <- paste0(
+      "The declared distribution of covariate '%s' in aggregate study '%s' ",
+      "has an infinite variance: its tail falls off too slowly. Leave the ",
+      "covariate out with `covariates`."
+    )
+    stop(sprintf(msg, covariate, study), call. = FALSE)
+  }
+  if (!is.numeric(out) || !all(is.finite(out)) || out[[2L]] < 0) {
     msg <- paste0(
       "The mean and SD of the declared distribution of covariate '%s' in ",
-      "aggregate study '%s' cannot be computed: the distribution may have ",
-      "no finite mean or variance. Leave the covariate out with `covariates`."
+      "aggregate study '%s' could not be established: its variance is ",
+      "infinite or converges too slowly to compute. Leave the covariate out ",
+      "with `covariates`."
     )
     stop(sprintf(msg, covariate, study), call. = FALSE)
   }
   c(out[[1L]], sqrt(out[[2L]]))
+}
+
+#' Mean and variance of a continuous declared margin
+#'
+#' Each half of the distribution is integrated over the normal score `z` of
+#' its own tail probability, `|z| <= 30` (tail probability `p_c`, about
+#' 4.9e-198), so that no quantile is lost to the rounding of `u` near 1;
+#' below `p_c` some quantile functions lose accuracy (stats::qt() at small
+#' `df` is off by 7e-4 in `p`).
+#' The other half reads the opposite tail of the one the margin declares,
+#' through `lower.tail`; only a named `lower.tail` formal is taken as
+#' honored, since a function that merely accepts `...` may ignore it and
+#' return the same half twice. Without one, the upper half is integrated
+#' over `u` in (0.5, 1), where the quadrature stops on a divergent integral
+#' itself, and it is resolved down to the spacing of doubles below 1.
+#'
+#' The mass beyond `p_c` is added from the tail index `xi` of each tail
+#' read through tail probabilities: the slope of `log|x - median|` against
+#' `-log p` between `p = 1e-100` and `p_c`. A tail with quantiles
+#' `x ~ C p^(-xi)` has a finite `k`th moment if and only if `k xi < 1`, and
+#' then `int_0^p_c x^k dp = x(p_c)^k p_c / (1 - k xi)`. For a light tail
+#' (normal, gamma, lognormal, logistic) the slope is near 0 and falls as `p`
+#' does, and the remainder is far below the precision of the rest. A slope
+#' that rises from the decade range 1e-50 to 1e-100 to the one beyond marks
+#' a tail heavier than any power (the exponential of a t variable), whose
+#' moments are infinite or at least cannot be bounded this way. Returns
+#' `"infinite"` when `2 xi` exceeds 1 by more than 1e-3 on a slope that
+#' moves by at most 1e-3 between the two ranges, and for [qlogt()] at a
+#' finite `df`; `"unresolved"` within 1e-3 of 1, for a slope above 1/2 that
+#' is still falling, for a rising slope, or when a quantile there is not
+#' finite; and otherwise `c(mean, variance)`.
+#' @noRd
+.continuous_moments <- function(d, row, q) {
+  # The exponential of a t variable has no finite moment at any finite df,
+  # which its quantiles cannot show when df is large.
+  if (identical(d$qfun, qlogt) &&
+        all(is.finite(eval_distr_arg(d$args$df, row, d$envir)))) {
+    return("infinite")
+  }
+  honored <- "lower.tail" %in% names(formals(d$qfun))
+  declared <- if (is.null(d$args$lower.tail)) {
+    TRUE
+  } else {
+    isTRUE(eval_distr_arg(d$args$lower.tail, row, d$envir))
+  }
+  other <- d
+  other$args$lower.tail <- !declared
+  tails <- list(q)
+  if (honored) tails <- c(tails, function(u) eval_distr(other, u, row))
+  lim <- 30
+  p_c <- stats::pnorm(-lim)
+  med <- q(0.5)
+  # Local tail slopes over (1e-50, 1e-100) and (1e-100, p_c), by tail.
+  slopes <- vapply(tails, function(qq) {
+    p <- c(1e-50, 1e-100, p_c)
+    # Floored so that a margin with no spread has slope 0, not NaN.
+    x <- log(pmax(abs(qq(p) - med), .Machine$double.xmin))
+    diff(x) / -diff(log(p))
+  }, numeric(2))
+  if (!all(is.finite(slopes))) return("unresolved")
+  xi <- slopes[2L, ]
+  # Infinite only on a settled slope; a falling one (a lognormal with a
+  # large sdlog) may still drop below 1/2 further out.
+  settled <- abs(xi - slopes[1L, ]) <= 1e-3
+  if (any(2 * xi > 1 + 1e-3 & settled)) return("infinite")
+  if (any(2 * xi > 1 - 1e-3) || any(xi - slopes[1L, ] > 1e-4)) {
+    return("unresolved")
+  }
+  # The integral of f(x) = (x - center)^k over one tail: up to p_c by
+  # quadrature, beyond it from the tail index.
+  tail_integral <- function(qq, k, center, xi_tail) {
+    body <- stats::integrate(function(z) {
+      (qq(stats::pnorm(-z)) - center)^k * stats::dnorm(z)
+    }, 0, lim, rel.tol = 1e-10, subdivisions = 1000L)$value
+    edge <- qq(p_c) - center
+    body + sign(edge)^k * exp(k * log(abs(edge)) + log(p_c)) / (1 - k * xi_tail)
+  }
+  whole <- function(k, center) {
+    upper <- if (honored) {
+      tail_integral(tails[[2L]], k, center, xi[[2L]])
+    } else {
+      stats::integrate(function(u) (q(u) - center)^k, 0.5, 1,
+                       rel.tol = 1e-10, subdivisions = 1000L)$value
+    }
+    tail_integral(q, k, center, xi[[1L]]) + upper
+  }
+  m <- whole(1, 0)
+  c(m, whole(2, m))
 }
 
 #' Correlation matrix of one aggregate row's integration points

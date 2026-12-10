@@ -961,11 +961,14 @@ test_that("declared moments: closed forms, row arguments, and none at all", {
                mom(distr(stats::qnorm, mean = 60, sd = 10)), tolerance = 1e-9)
   pareto <- function(p, a) (1 - p)^(-1 / a)
   expect_equal(mom(distr(pareto, a = 3)), c(1.5, sqrt(0.75)), tolerance = 1e-8)
-  expect_error(mom(distr(pareto, a = 1.5)), "no finite mean or variance")
+  # Without a named `lower.tail` the tail stops at the spacing of doubles,
+  # too early to tell.
+  expect_error(mom(distr(pareto, a = 1.5)), "could not be established")
   # No mean, or no variance.
   expect_error(mom(distr(qcauchy, location = 0, scale = 1)),
                "covariate 'x' in aggregate study 'S9'")
-  expect_error(mom(distr(qt, df = 2)), "no finite mean or variance")
+  expect_error(mom(distr(qcauchy)), "has an infinite variance")
+  expect_error(mom(distr(qt, df = 2)), "could not be established")
 
   # The same declarations of a uniform age give the same SMD, 0 against a
   # patient-level study with that distribution.
@@ -996,7 +999,7 @@ test_that("declared moments: closed forms, row arguments, and none at all", {
     ),
     "contradicts"
   )
-  expect_error(compare_populations(dat, method = "smd"), "no finite mean")
+  expect_error(compare_populations(dat, method = "smd"), "infinite variance")
   expect_true(is.finite(compare_populations(dat)$ess_percent))
 
   # Data integrated before the specification was stored.
@@ -1111,4 +1114,51 @@ test_that("a margin declared on upper-tail probabilities has its own moments", {
                             lower.tail = FALSE)),
                smd_of(distr(stats::qgamma, shape = 2, rate = 0.5)),
                tolerance = 1e-9)
+})
+
+test_that("a heavy tail has its variance when it is finite", {
+  mom <- function(d) .distr_moments(d, list(), "x", "S9")
+  # Student t: variance df / (df - 2) above 2, however close.
+  for (df in c(2.01, 2.1, 2.5, 3, 5, 30)) {
+    expect_equal(mom(distr(stats::qt, df = !!df)), c(0, sqrt(df / (df - 2))),
+                 tolerance = 1e-9, info = paste("df", df))
+  }
+  expect_equal(mom(distr(qgent, df = 2.01, location = 1, scale = 2)),
+               c(1, 2 * sqrt(2.01 / 0.01)), tolerance = 1e-9)
+  # A Pareto quantile function that honors `lower.tail`.
+  pareto <- function(p, a, lower.tail = TRUE) {
+    (if (lower.tail) 1 - p else p)^(-1 / a)
+  }
+  for (a in c(2.01, 2.5, 3)) {
+    expect_equal(mom(distr(pareto, a = !!a)),
+                 c(a / (a - 1), sqrt(a / ((a - 1)^2 * (a - 2)))),
+                 tolerance = 1e-9, info = paste("shape", a))
+  }
+
+  # Infinite only where the tail index shows it; at the boundary, or for a
+  # tail heavier than any power, it could not be established.
+  expect_error(mom(distr(stats::qt, df = 1.01)), "has an infinite variance")
+  expect_error(mom(distr(stats::qt, df = 1.5)), "has an infinite variance")
+  expect_error(mom(distr(pareto, a = 1.5)), "has an infinite variance")
+  expect_error(mom(distr(stats::qt, df = 2)), "could not be established")
+  expect_error(mom(distr(pareto, a = 2)), "could not be established")
+  expect_error(mom(distr(qgent, df = 2)), "could not be established")
+  # A lognormal with a large sdlog: the slope is above 1/2 but still falls.
+  expect_error(mom(distr(stats::qlnorm, sdlog = 16)),
+               "could not be established")
+  # The exponential of a t variable: the slope still rises.
+  logt <- function(p, df, s, lower.tail = TRUE) {
+    exp(s * stats::qt(p, df, lower.tail = lower.tail))
+  }
+  expect_error(mom(distr(logt, df = 300, s = 0.05)), "could not be established")
+  # qlogt() has no finite moment at any finite df, which its quantiles
+  # cannot show at a large one; at df = Inf it is the lognormal.
+  expect_error(mom(distr(qlogt, df = 5)), "has an infinite variance")
+  expect_error(mom(distr(qlogt, df = 1000, scale = 0.02)),
+               "has an infinite variance")
+  expect_equal(mom(distr(qlogt, df = Inf, scale = 0.5)),
+               mom(distr(stats::qlnorm, sdlog = 0.5)), tolerance = 1e-12)
+
+  # A margin with no spread has its value and SD 0.
+  expect_equal(mom(distr(stats::qunif, min = 3.5, max = 3.5)), c(3.5, 0))
 })
