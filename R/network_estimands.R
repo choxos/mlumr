@@ -459,37 +459,55 @@
   switch(effect, lor = m$log - m$log_q, rr = m$log, m$mean)
 }
 
+#' Is a weighted score on an effect's scale kept as a log?
+#'
+#' A difference of means whose logs are kept (`rd`; `md` and the `smd` it
+#' divides under the log link) is formed from logs, so the score of such a
+#' set is the log of its weighted mean.
+#' @param m A list of `.standardize_rows()` lists.
+#' @noRd
+.score_on_log <- function(m, effect) {
+  effect %in% c("rd", "md", "smd") && !is.null(m[[1L]]$log)
+}
+
+#' Weighted score of a set of units on an effect's scale, per draw
+#'
+#' `sum_j w_j h(m_j)`, the weights summing to one; under `.score_on_log()`
+#' the log of `sum_j w_j m_j`, kept as a log by `.log_wmean_exp_rows()` so a
+#' mean too large to represent still has a finite score. An arm of weight
+#' zero is left out, whatever its mean. The contrasts of
+#' `marginal_effects()` and the ranks of `posterior_ranks()` are formed from
+#' this score.
+#' @param m A list of `.standardize_rows()` lists, one per unit.
+#' @param w Their weights.
+#' @noRd
+.network_score <- function(m, w, effect) {
+  m <- m[w > 0]
+  w <- w[w > 0]
+  if (.score_on_log(m, effect)) {
+    if (length(m) == 1L) return(m[[1L]]$log)
+    n <- length(m[[1L]]$log)
+    l <- matrix(vapply(m, `[[`, numeric(n), "log"), nrow = n)
+    return(.log_wmean_exp_rows(l, w))
+  }
+  Reduce(`+`, Map(function(mj, wj) wj * .effect_scale(mj, effect), m, w))
+}
+
 #' Contrast of two weighted sets of units on an effect's scale, per draw
 #'
 #' `sum_j a_j h(m_j) - sum_l b_l h(m_l)`, each set's weights summing to one
 #' (one unit with weight one for a contrast of two arms). A difference of
-#' means whose logs are kept (`rd`; `md` and the `smd` it divides under the
-#' log link) is formed from the logs by `.exp_difference_logs()`, as for a
-#' two-treatment fit, so two means too large to represent still have a
-#' finite difference; a set's weighted mean is then kept as a log by
-#' `.log_wmean_exp_rows()`. An arm of weight zero is left out.
+#' means whose logs are kept is formed from the logs of the two weighted
+#' means by `.exp_difference_logs()`, as for a two-treatment fit, so two
+#' means too large to represent still have a finite difference.
 #' @param ma,mb Lists of `.standardize_rows()` lists, one per unit.
 #' @param wa,wb Their weights.
 #' @noRd
 .network_contrast <- function(ma, mb, wa, wb, effect) {
-  # An arm of weight zero is not in the contrast, whatever its mean.
-  ma <- ma[wa > 0]
-  mb <- mb[wb > 0]
-  wa <- wa[wa > 0]
-  wb <- wb[wb > 0]
-  if (effect %in% c("rd", "md", "smd") && !is.null(ma[[1L]]$log)) {
-    log_mean <- function(m, w) {
-      if (length(m) == 1L) return(m[[1L]]$log)
-      n <- length(m[[1L]]$log)
-      l <- matrix(vapply(m, `[[`, numeric(n), "log"), nrow = n)
-      .log_wmean_exp_rows(l, w)
-    }
-    return(.exp_difference_logs(log_mean(ma, wa), log_mean(mb, wb)))
-  }
-  score <- function(m, w) {
-    Reduce(`+`, Map(function(mj, wj) wj * .effect_scale(mj, effect), m, w))
-  }
-  score(ma, wa) - score(mb, wb)
+  a <- .network_score(ma, wa, effect)
+  b <- .network_score(mb, wb, effect)
+  if (.score_on_log(ma, effect)) return(.exp_difference_logs(a, b))
+  a - b
 }
 
 #' Standardized mean difference of a pair of units in one target
