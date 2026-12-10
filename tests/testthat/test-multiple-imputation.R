@@ -1318,3 +1318,103 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
                      weights = "n", ...)
   }, "lor[B vs C, S1]")
 })
+
+# A binary marker missing for one of 100 patients with 8 events, completed as
+# 0 or 1. A comparator prevalence of 2% puts the standardized risk near 0, so
+# its interval is bounded at 0 in the imputations that complete it as 1.
+.mi_rare_frame <- function(marker) {
+  i <- seq_len(100)
+  x <- as.numeric(i %% 5 == 0)
+  x[100] <- marker
+  data.frame(trt = "A", y = as.numeric(i %in% c(3, 5, 7, 10, 11, 15, 20, 100)),
+             x = x)
+}
+
+.mi_rare_data <- function(data) {
+  agd <- set_agd(data.frame(trt = "B", n = 120, r = 20, x_mean = 0.02), "trt",
+                 outcome_n = "n", outcome_r = "r", cov_means = "x_mean")
+  add_integration(combine_data(set_ipd(data, "trt", "y", "x"), agd),
+                  n_int = 64, verbose = FALSE, x = distr(qbern, prob = x_mean))
+}
+
+# The limits a pooled result reports for each quantity of its table.
+.mi_reported_limits <- function(pooled) {
+  q <- pooled$mi$pooled$quantity
+  limit <- function(nm) {
+    v <- pooled[[nm]]
+    if (is.numeric(v) && length(v) == 1L) v else NA_real_
+  }
+  lower <- ifelse(q == "estimate", "ci_lower", paste0(q, "_lower"))
+  upper <- ifelse(q == "estimate", "ci_upper", paste0(q, "_upper"))
+  data.frame(lower = vapply(lower, limit, numeric(1), USE.NAMES = FALSE),
+             upper = vapply(upper, limit, numeric(1), USE.NAMES = FALSE))
+}
+
+test_that("a pooled standardized risk keeps its interval within 0 and 1", {
+  marker <- c(0, 1, 0, 1, 1)
+  each <- lapply(marker, function(v) stc(.mi_rare_data(.mi_rare_frame(v))))
+  pooled <- stc(.mi_rare_data(imputations(lapply(marker, .mi_rare_frame))))
+  p <- vapply(each, `[[`, numeric(1), "p_hat_index")
+  w <- mean(vapply(each, `[[`, numeric(1), "p_hat_index_se")^2)
+  b <- stats::var(p)
+  df <- 4 * (1 + w / ((1 + 1 / 5) * b))^2
+  half <- stats::qt(0.975, df) * sqrt(w + (1 + 1 / 5) * b)
+  # Rubin's interval reaches below 0 and is bounded there, as each complete
+  # data interval is.
+  row <- pooled$mi$pooled$quantity == "p_hat_index"
+  expect_identical(c(pooled$p_hat_index_lower, pooled$mi$pooled$lower[row]),
+                   c(0, 0))
+  expect_equal(pooled$p_hat_index_upper, mean(p) + half, tolerance = 1e-12)
+  expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                   .mi_reported_limits(pooled))
+})
+
+test_that("a pooled risk at 0 or 1 or without spread is bounded the same way", {
+  z <- stats::qnorm(0.975)
+  risk <- function(p, se) {
+    lim <- mlumr:::.bounded_wald_interval(p, se, z, lower = 0, upper = 1)
+    list(estimate = 0, se = 1, ci_lower = -z, ci_upper = z,
+         p_hat_index = p, p_hat_index_se = se,
+         p_hat_index_lower = lim$lower, p_hat_index_upper = lim$upper)
+  }
+  limits <- function(results) {
+    out <- mlumr:::.rubin_pool(results, 0.95)
+    c(out$p_hat_index_lower, out$p_hat_index_upper)
+  }
+  rubin <- function(p, se) {
+    w <- mean(se^2)
+    b <- stats::var(p)
+    # Two imputations: (1 + 1/m) is 1.5.
+    df <- (1 + w / (1.5 * b))^2
+    mean(p) + c(-1, 1) * stats::qt(0.975, df) * sqrt(w + 1.5 * b)
+  }
+  # Neither imputation's interval reaches 0, but Rubin's does.
+  expect_equal(limits(list(risk(0.03, 0.015), risk(0.09, 0.02))),
+               c(0, rubin(c(0.03, 0.09), c(0.015, 0.02))[2]),
+               tolerance = 1e-12)
+  # A risk of 0, and of 1, in one imputation.
+  expect_equal(limits(list(risk(0, 0), risk(0.03, 0.02))),
+               c(0, rubin(c(0, 0.03), c(0, 0.02))[2]), tolerance = 1e-12)
+  expect_equal(limits(list(risk(1, 0), risk(0.97, 0.02))),
+               c(rubin(c(1, 0.97), c(0, 0.02))[1], 1), tolerance = 1e-12)
+  # The same risk with different standard errors: no spread between the
+  # imputations, so the interval is the normal one.
+  expect_equal(limits(list(risk(0.02, 0.015), risk(0.02, 0.02))),
+               c(0, 0.02 + z * sqrt((0.015^2 + 0.02^2) / 2)),
+               tolerance = 1e-12)
+})
+
+test_that("the pooling table reports the limits the result reports", {
+  pooled <- naive(.mi_data(.mi_three()))
+  # The arms' exact intervals are shared by every imputation and kept.
+  expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                   .mi_reported_limits(pooled))
+  # The standardized mean or rate and the comparator's report no interval.
+  for (family in c("normal", "poisson")) {
+    pooled <- stc(.mi_family_data(imputations(.mi_family_frame(1),
+                                              .mi_family_frame(2),
+                                              .mi_family_frame(3)), family))
+    expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                     .mi_reported_limits(pooled), info = family)
+  }
+})

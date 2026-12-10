@@ -130,8 +130,9 @@ named in \verb{$mi$unpooled}.
 \verb{$mi$pooled} holds, per
 pooled quantity, \code{estimate}, \code{within} (\code{W}), \code{between} (\code{B}), \code{total}
 (\code{T}), \code{df}, \code{lambda} (\verb{(1 + 1/m) B / T}, the share of the total variance
-due to the missing data), \code{lower} and \code{upper}; \verb{$imputations} holds the
-\code{m} results. \code{naive()} reads no covariates, so its estimates are the same
+due to the missing data), and \code{lower} and \code{upper}, the limits the result
+reports for the quantity (\code{NA} where it reports none); \verb{$imputations}
+holds the \code{m} results. \code{naive()} reads no covariates, so its estimates are the same
 in every imputation and \code{B} is 0.
 }
 

@@ -143,11 +143,14 @@
 #' is the mean over imputations with the total variance
 #' `W + (1 + 1/m) B` and a t interval on Rubin's (1987) degrees of freedom,
 #' which are the Barnard and Rubin (1999) ones here because the
-#' complete-data intervals use normal quantiles. An interval that is not a
-#' Wald interval and differs between imputations is `NA`. A number that differs
-#' between imputations and has no standard error (a dispersion `phi`) is
-#' averaged and named in `$mi$averaged`; anything else that differs (the
-#' outcome model `glm_fit`) is `NULL` and named in `$mi$unpooled`.
+#' complete-data intervals use normal quantiles. The interval of the
+#' standardized risk `p_hat_index` is a Wald interval bounded to `[0, 1]` in
+#' each imputation, and the pooled one is bounded the same way. An interval
+#' that is not a Wald interval and differs between imputations is `NA`. A
+#' number that differs between imputations and has no standard error (a
+#' dispersion `phi`) is averaged and named in `$mi$averaged`; anything else
+#' that differs (the outcome model `glm_fit`) is `NULL` and named in
+#' `$mi$unpooled`.
 #' `$mi$pooled` has the pooling table and `$imputations` the `m` results.
 #' For survival every imputation's bootstrap uses the same `seed`; when `seed`
 #' is `NULL`, one is drawn from the session's random number stream.

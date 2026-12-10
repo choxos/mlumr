@@ -109,8 +109,9 @@
 #' `$mi$pooled` holds, per
 #' pooled quantity, `estimate`, `within` (`W`), `between` (`B`), `total`
 #' (`T`), `df`, `lambda` (`(1 + 1/m) B / T`, the share of the total variance
-#' due to the missing data), `lower` and `upper`; `$imputations` holds the
-#' `m` results. `naive()` reads no covariates, so its estimates are the same
+#' due to the missing data), and `lower` and `upper`, the limits the result
+#' reports for the quantity (`NA` where it reports none); `$imputations`
+#' holds the `m` results. `naive()` reads no covariates, so its estimates are the same
 #' in every imputation and `B` is 0.
 #'
 #' @return An object of class `mlumr_naive`

@@ -201,11 +201,14 @@ Rubin's rules as \code{\link[=naive]{naive()}} describes: every estimate with a 
 is the mean over imputations with the total variance
 \verb{W + (1 + 1/m) B} and a t interval on Rubin's (1987) degrees of freedom,
 which are the Barnard and Rubin (1999) ones here because the
-complete-data intervals use normal quantiles. An interval that is not a
-Wald interval and differs between imputations is \code{NA}. A number that differs
-between imputations and has no standard error (a dispersion \code{phi}) is
-averaged and named in \verb{$mi$averaged}; anything else that differs (the
-outcome model \code{glm_fit}) is \code{NULL} and named in \verb{$mi$unpooled}.
+complete-data intervals use normal quantiles. The interval of the
+standardized risk \code{p_hat_index} is a Wald interval bounded to \verb{[0, 1]} in
+each imputation, and the pooled one is bounded the same way. An interval
+that is not a Wald interval and differs between imputations is \code{NA}. A
+number that differs between imputations and has no standard error (a
+dispersion \code{phi}) is averaged and named in \verb{$mi$averaged}; anything else
+that differs (the outcome model \code{glm_fit}) is \code{NULL} and named in
+\verb{$mi$unpooled}.
 \verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
 For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
 is \code{NULL}, one is drawn from the session's random number stream.
