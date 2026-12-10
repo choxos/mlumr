@@ -418,6 +418,23 @@ print.mlumr_mi_data <- function(x, ...) {
   if (relaxed && !is.null(args$prior_beta_comparator)) {
     args$prior_beta_comparator <- resolved$prior_beta_comparator
   }
+  # A bare `autoscale = TRUE` is warned about once for the call, and each fit
+  # gets the mode stated. The default prior_beta has a zero mean.
+  if (!is.null(args$prior_beta) || !is.null(args$prior_beta_comparator)) {
+    first <- data$imputations[[1L]]
+    family <- first$family %||% "binomial"
+    .warn_bare_autoscale(
+      args$prior_beta, if (relaxed) args$prior_beta_comparator, first,
+      family, check_link(family, args$link)$link,
+      note = paste("These are the values in imputation 1;",
+                   "a standardized prior follows each imputation's",
+                   "covariate SD.")
+    )
+    args$prior_beta <- .state_autoscale_mode(args$prior_beta)
+    args$prior_beta_comparator <- .state_autoscale_mode(
+      args$prior_beta_comparator
+    )
+  }
   fits <- .mi_lapply(seq_len(data$m), function(k) {
     mlumr_message(sprintf("Imputation %d of %d", k, data$m), verbose = verbose)
     args$data <- data$imputations[[k]]

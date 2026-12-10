@@ -89,10 +89,13 @@ test_that("autoscaled coefficients are flagged and the footnote is printed", {
 
   out <- capture.output(prior_summary(fit))
 
-  # The autoscaled row is flagged in the table
-  expect_true(any(grepl("TRUE", out)))
-  # The footnote explains the scale = user_scale / sd_x convention
-  expect_true(any(grepl("scale = user_scale / sd_x for autoscaled rows", out)))
+  # The autoscaled row is flagged with its mode; a fit that records no mode
+  # autoscaled as "standardized", the meaning of TRUE.
+  expect_true(any(grepl("^\\s+bmi\\s.*standardized", out)))
+  # The footnote explains the convention
+  note <- paste("standardized rows: mean = user_mean / sd_x and",
+                "scale = user_scale / sd_x")
+  expect_true(any(grepl(note, out, fixed = TRUE)))
 })
 
 

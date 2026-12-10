@@ -6,9 +6,9 @@ test_that("prior constructors validate scalar arguments", {
   expect_error(prior_normal(sd = 0),
                "`sd` must be a single positive finite number")
   expect_error(prior_normal(autoscale = "TRUE"),
-               "`autoscale` must be TRUE or FALSE")
+               "`autoscale` must be one of FALSE, TRUE", fixed = TRUE)
   expect_error(prior_normal(autoscale = NA),
-               "`autoscale` must be TRUE or FALSE")
+               "`autoscale` must be one of FALSE, TRUE", fixed = TRUE)
 
   expect_error(prior_student_t(df = c(3, 4)),
                "`df` must be a single positive finite number")
@@ -76,9 +76,9 @@ test_that("per-coefficient priors still support heterogeneous means and scales",
   expect_equal(fields$df, 3)
 })
 
-test_that("autoscaling rescales the width and keeps the location", {
+test_that("autoscale = \"scale\" rescales the width and keeps the location", {
   fields <- stan_prior_fields_beta(
-    list(prior_normal(2, 4, autoscale = TRUE), prior_normal(3, 5)),
+    list(prior_normal(2, 4, autoscale = "scale"), prior_normal(3, 5)),
     n_cov = 2,
     sd_x = c(2, 10)
   )
@@ -87,13 +87,14 @@ test_that("autoscaling rescales the width and keeps the location", {
   expect_equal(fields$sd, c(2, 5))
   # The location is the effect per original covariate unit, also when the
   # normal identity link multiplies the width by the outcome SD.
-  one <- stan_prior_fields_beta(prior_normal(0.02, 0.1, autoscale = TRUE),
+  one <- stan_prior_fields_beta(prior_normal(0.02, 0.1, autoscale = "scale"),
                                 n_cov = 1, sd_x = 10)
   expect_equal(c(one$mean, one$sd), c(0.02, 0.01))
-  y <- stan_prior_fields_beta(prior_normal(2, 1, autoscale = TRUE),
+  y <- stan_prior_fields_beta(prior_normal(2, 1, autoscale = "scale"),
                               n_cov = 1, sd_x = 10, sd_y = 20)
   expect_equal(c(y$mean, y$sd), c(2, 2))
-  student <- stan_prior_fields_beta(prior_student_t(5, -1, 3, autoscale = TRUE),
+  student <- stan_prior_fields_beta(prior_student_t(5, -1, 3,
+                                                    autoscale = "scale"),
                                     n_cov = 2, sd_x = c(3, 0.5))
   expect_equal(student$mean, c(-1, -1))
   expect_equal(student$sd, c(1, 6))

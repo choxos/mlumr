@@ -13,17 +13,27 @@ prior_normal(mean = 0, sd = 10, autoscale = FALSE)
 the historical "very weak" scale; explicit tighter values are
 recommended for regression coefficients (see Details).}
 
-\item{autoscale}{If \code{TRUE} and this prior is passed as \code{prior_beta},
-the scale is divided by each covariate's empirical SD so the prior
-is weakly-informative regardless of predictor scaling, and for
-\code{family = "normal"} with the identity link also multiplied by the IPD
-outcome SD, since the coefficients are then in outcome units. Only the
-width is rescaled: \code{mean} is the effect per original covariate unit on
-the link scale (in outcome units for the normal identity link) and is
-used as written, so an elicited log odds ratio per year of age keeps
-its meaning. Default \code{FALSE} to preserve backward-compatible behavior;
-set to \code{TRUE} explicitly when passing unstandardized predictors.
-Ignored for \code{prior_intercept} and \code{prior_sigma}.}
+\item{autoscale}{One of \code{FALSE}, \code{TRUE}, \code{"scale"} or \code{"standardized"}.
+For \code{prior_beta} and \code{prior_beta_comparator}, \code{FALSE} (the default)
+takes the prior as written, in the coefficient's own units. Let
+\code{k = 1 / sd(x)}, or \code{sd(y) / sd(x)} for a normal model with the identity
+link, with both SDs taken from the patient-level data. With \code{"scale"},
+\code{mean} is the link-scale effect per original covariate unit (in outcome
+units for the normal identity link) and the prior scale is \code{k * sd}.
+With \code{"standardized"}, \code{mean} and \code{sd} describe the effect per SD of the
+covariate (in outcome SDs for the normal identity link): the location
+is \code{k * mean} and the scale \code{k * sd}. \code{TRUE} means \code{"standardized"}, as
+in earlier releases; state the mode when the mean is not zero, since
+\code{\link[=mlumr]{mlumr()}} warns about a bare \code{TRUE} with a nonzero mean. With a zero
+mean the modes give the same prior. A covariate with no usable SD in
+the patient-level data is not divided by one, with a warning. Ignored,
+with a warning, for \code{prior_intercept}, \code{prior_sigma}, \code{prior_trt} and
+\code{prior_het}.
+
+For example, with the logit link and an age SD of 10 years,
+\code{prior_normal(0.02, 0.1, autoscale = "scale")} is a prior with location
+0.02 and SD 0.01 per year of age; with \code{autoscale = "standardized"} it
+has location 0.002 and SD 0.01, the same as \code{prior_normal(0.002, 0.01)}.}
 }
 \value{
 A list with components \code{distribution}, \code{mean}, \code{sd}, \code{df},
@@ -39,7 +49,7 @@ Stan models.
 The default intercept prior \code{normal(0, 10)} is very weak on the link scale,
 and the data usually constrain the intercept strongly. The coefficient
 default \code{normal(0, 2.5)} is a generic starting value on the link scale per
-unit of covariate, not a calibrated choice; use \code{autoscale = TRUE} for
+unit of covariate, not a calibrated choice; use \code{autoscale} for
 predictors on different scales and calibrate with prior predictive checks
 (Gelman et al., 2008; the Stan prior-choice wiki). \code{prior_sigma} is a
 normal truncated at zero through the Stan \verb{<lower=0>} constraint, a
@@ -51,10 +61,9 @@ under either link. There the package defaults are read in units of the IPD
 outcome SD, \code{sd(y)}: \code{normal(0, 10 * sd(y))} for the intercepts,
 \code{normal(0, 2.5 * sd(y))} for the coefficients (identity link) and a
 half-normal with scale \code{2.5 * sd(y)} for the residual SD (either link), and
-\code{autoscale = TRUE} gives a coefficient scale of \code{sd * sd(y) / sd(x)}; its
-location stays the effect per original covariate unit. A prior written
-out by the user is used as given. \code{\link[=prior_summary]{prior_summary()}} prints
-the scales the model used. Run
+an autoscaled coefficient prior has scale \code{sd * sd(y) / sd(x)} (see
+\code{autoscale}). A prior written out by the user is used as given.
+\code{\link[=prior_summary]{prior_summary()}} prints the locations and scales the model used. Run
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} for the relaxed model, whose \code{beta_comparator} is
 identified only by the aggregate likelihood.
 }
@@ -68,6 +77,10 @@ prior_normal(mean = 0, sd = 2.5)
 
 # Autoscaled coefficient prior (dividing 2.5 by each covariate's SD)
 prior_normal(mean = 0, sd = 2.5, autoscale = TRUE)
+
+# An elicited log odds ratio of 0.02 per year of age, with a width that
+# follows the spread of age
+prior_normal(mean = 0.02, sd = 0.1, autoscale = "scale")
 }
 \references{
 Gelman, A., Jakulin, A., Pittau, M. G., & Su, Y.-S. (2008). A weakly

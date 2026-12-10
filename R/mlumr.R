@@ -98,10 +98,13 @@
 #'   any order. mlumr 0.2.2 read a named list by position; `unname()` keeps
 #'   that reading. Default from
 #'   [default_prior_beta()] (`prior_normal(0, 2.5)`, times `sd(y)` for
-#'   `family = "normal"` with the identity link). Set `autoscale = TRUE`
-#'   on the prior to divide the scale by each covariate's empirical SD (and,
-#'   for the normal identity link, multiply it by `sd(y)`); the location is
-#'   not rescaled and stays the effect per original covariate unit. For
+#'   `family = "normal"` with the identity link). The `autoscale` argument
+#'   of the prior relates it to each covariate's empirical SD (and, for the
+#'   normal identity link, to `sd(y)`): `autoscale = "scale"` rescales only
+#'   the scale, keeping the mean per original covariate unit, and
+#'   `autoscale = "standardized"` (or `TRUE`) rescales the mean and scale
+#'   together, from a prior on the effect per covariate SD; see
+#'   [prior_normal()]. For
 #'   `model = "spfa"` this is the prior on the shared `beta`; for
 #'   `model = "relaxed"` on `beta_index`, with `beta_comparator` taking
 #'   `prior_beta_comparator`. For data with more than two treatments or
@@ -563,8 +566,8 @@ mlumr <- function(data,
   }
 
   # autoscale applies to the coefficient priors only.
-  if (isTRUE(prior_intercept$autoscale)) {
-    warning("`autoscale = TRUE` on prior_intercept is ignored; ",
+  if (.autoscale_mode(prior_intercept) != "none") {
+    warning("`autoscale` on prior_intercept is ignored; ",
             "autoscaling is only applied to prior_beta and ",
             "prior_beta_comparator.", call. = FALSE)
   }
@@ -599,6 +602,12 @@ mlumr <- function(data,
                                    data$covariates)
   prior_beta <- resolved$prior_beta
   prior_beta_comparator <- resolved$prior_beta_comparator
+  # A bare `autoscale = TRUE` means "standardized". The fit warns where the
+  # modes differ, and stores the mode stated, so a refit replays it quietly.
+  .warn_bare_autoscale(prior_beta, prior_beta_comparator, data, family,
+                       link_info$link)
+  prior_beta <- .state_autoscale_mode(prior_beta)
+  prior_beta_comparator <- .state_autoscale_mode(prior_beta_comparator)
 
   # Survival distribution + auxiliary/smoothing priors
   surv_info <- NULL
@@ -685,8 +694,8 @@ mlumr <- function(data,
 
   if (family == "normal") {
     validate_prior(prior_sigma, "sigma")
-    if (isTRUE(prior_sigma$autoscale)) {
-      warning("`autoscale = TRUE` on prior_sigma is ignored; ",
+    if (.autoscale_mode(prior_sigma) != "none") {
+      warning("`autoscale` on prior_sigma is ignored; ",
               "autoscaling is only applied to prior_beta and ",
               "prior_beta_comparator.", call. = FALSE)
     }
@@ -1061,17 +1070,16 @@ mlumr <- function(data,
   # residual SD (either link) are in the outcome's units, so the package
   # defaults are read in units of the IPD outcome SD there.
   sd_y <- if (family == "normal") .outcome_sd(ipd_data$.outcome) else 1
-  sd_y_eta <- if (identical(link_info$link, "identity")) sd_y else 1
+  # Both coefficient blocks use the IPD SDs as the autoscaling reference.
+  ref <- .prior_reference_sds(data, family, link_info$link)
+  sd_y_eta <- ref$sd_y
+  sd_x <- ref$sd_x
   prior_intercept <- .outcome_scaled_prior(prior_intercept, sd_y_eta)
   prior_sigma <- .outcome_scaled_prior(prior_sigma, sd_y)
   if (!is.null(prior_trt)) {
     prior_trt <- .outcome_scaled_prior(prior_trt, sd_y_eta)
   }
 
-  # Both coefficient blocks use the IPD SD as the autoscaling reference. A
-  # single IPD row leaves sd() undefined; treat it as no empirical scale.
-  sd_x <- apply(X_ipd, 2, stats::sd)
-  sd_x[!is.finite(sd_x)] <- 0
   intercept_fields <- stan_prior_fields(prior_intercept)
   beta_fields <- stan_prior_fields_beta(
     prior_beta,
@@ -2314,6 +2322,7 @@ mlumr <- function(data,
       dist = beta_fields$dist,
       df = beta_fields$df,
       autoscale = beta_fields$autoscale,
+      autoscale_mode = beta_fields$autoscale_mode,
       sd_x = sd_x,
       sd_y = beta_fields$sd_y
     )
@@ -2331,6 +2340,7 @@ mlumr <- function(data,
         dist = beta_comparator_fields$dist,
         df = beta_comparator_fields$df,
         autoscale = beta_comparator_fields$autoscale,
+        autoscale_mode = beta_comparator_fields$autoscale_mode,
         sd_x = sd_x,
         sd_y = beta_comparator_fields$sd_y,
         user_specified = !is.null(prior_beta_comparator)

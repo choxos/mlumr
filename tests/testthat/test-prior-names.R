@@ -254,26 +254,3 @@ test_that("a fit saved before names were resolved replays its lists by position"
   expect_identical(.refit_args(marked, verbose = FALSE)$prior_beta,
                    marked$priors$beta)
 })
-
-test_that("replaying an older fit with an autoscaled nonzero mean warns once", {
-  env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
-                        .package = "mlumr")
-  dat <- .pn_classic()
-  auto <- list(.pn(0, 1), prior_normal(0.5, 1, autoscale = TRUE))
-  fit <- .several_fit(dat, model = "spfa", prior_beta = auto)
-  sweep <- function(f) {
-    .pn_run(prior_sensitivity(f, prior_beta_scales = c(0.5, 1, 2),
-                              verbose = FALSE))$warnings
-  }
-  location <- function(w) {
-    grep("rescales only the width", w, fixed = TRUE, value = TRUE)
-  }
-  expect_length(location(sweep(fit)), 0L)
-  old <- fit
-  old$priors$beta_order <- NULL
-  expect_length(location(sweep(old)), 1L)
-  # A zero mean has nothing to move.
-  old$priors$beta <- list(.pn(0, 1), prior_normal(0, 1, autoscale = TRUE))
-  expect_length(location(sweep(old)), 0L)
-})
