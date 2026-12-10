@@ -187,7 +187,7 @@ model {
   }
 
   if (rate) {
-    // Poisson AgD rows: the average hazard over a row's covariates.
+    // Poisson AgD rows: the average rate over a row's covariates.
     if (hierarchical)
       poisson_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd, n_int);
     else
@@ -213,10 +213,10 @@ generated quantities {
   vector[n_effect_binary] lor;
   vector[n_effect_binary] rd;
   vector[n_effect_binary] rr;
-  // With Poisson AgD rows: `rate_pop[a, p]` is the hazard under intercept a
+  // With Poisson AgD rows: `rate_pop[a, p]` is the rate under intercept a
   // standardized to population p, with its log, as the count program gives
-  // it (patients equally weighted, AgD rows by their exposures), and
-  // `delta` the hazard ratios of the reported effects.
+  // it (patients equally weighted, AgD rows by their exposures), and `delta`
+  // the rate ratios of the reported effects, not marginal hazard ratios.
   matrix[rate ? n_mu : 0, n_pop] rate_pop;
   matrix[rate ? n_mu : 0, n_pop] log_rate_pop;
   vector[rate ? n_effect : 0] delta;

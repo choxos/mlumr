@@ -466,7 +466,11 @@
 #' for a binary and count pair and `"negbinomial"` for a negative binomial
 #' and Poisson pair, `fit$link` is `"log"`, and the predictions and
 #' contrasts of [predict()] and [marginal_effects()] are rates per unit time
-#' and rate (hazard) ratios, whichever side is binary. A binary aggregate row
+#' and rate ratios, whichever side is binary. A rate ratio is a hazard ratio
+#' only conditionally on the covariates, under constant hazards: a ratio of
+#' standardized rates is not the ratio of the marginal hazards, which changes
+#' over time as patients with higher hazards have their events. A binary
+#' aggregate row
 #' weighs in its population by `n * t`, its person-time under the
 #' follow-up. `fit$likelihood` records the likelihood of each side, and the
 #' pointwise log likelihoods of [calculate_loo()] and the fitted means of
