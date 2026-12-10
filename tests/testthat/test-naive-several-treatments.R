@@ -128,6 +128,16 @@ test_that("with no patient-level arm the negative binomial SEs are Poisson ones"
   expect_output(print(res), "not estimated; Poisson standard errors")
 })
 
+test_that("very large pooling weights are normalized", {
+  dat <- .sim_several("binomial")$data
+  res <- naive(dat, pool = "treatment",
+               weights = c(S1 = 1e308, S2 = 1e308, S3 = 1, S4 = 1, S5 = 1,
+                           S6 = 1))
+  w <- attr(res, "weights")
+  expect_identical(w$weight[w$treatment == "A"], c(0.5, 0.5))
+  expect_true(all(is.finite(res$estimate)))
+})
+
 test_that("arms that share an arm are correlated through it", {
   dat <- .sim_several("binomial")$data
   res <- naive(dat)

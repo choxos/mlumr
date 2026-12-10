@@ -449,13 +449,15 @@
   if (any(!is.finite(w) | w < 0)) {
     stop("`weights` must be finite and nonnegative.", call. = FALSE)
   }
-  total <- stats::ave(w, units$trt, FUN = sum)
-  if (any(total <= 0)) {
+  top <- stats::ave(w, units$trt, FUN = max)
+  if (any(top <= 0)) {
     stop(sprintf("The weights of %s are all zero.",
-                 paste(unique(units$treatment[total <= 0]), collapse = ", ")),
+                 paste(unique(units$treatment[top <= 0]), collapse = ", ")),
          call. = FALSE)
   }
-  w / total
+  # Scaled by the largest first: a sum of very large weights overflows.
+  w <- w / top
+  w / stats::ave(w, units$trt, FUN = sum)
 }
 
 #' A standardized mean on the scale an effect is averaged on
