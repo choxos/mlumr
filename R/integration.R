@@ -66,14 +66,16 @@
 #' [distr()] call, so margins declared separately carry no joint
 #' constraint. The indicator columns of one categorical variable (`g2` and
 #' `g3` for a variable with three levels, say) are drawn as two binary
-#' covariates, so a point can be in both categories or in neither, whatever
-#' the declared proportions. A column that is a function of another, such as
-#' `x2` declared for `x^2`, is drawn from its own margin and does not equal
-#' that function at the points. The moments, the correlations and the
-#' verdicts of [check_integration()] can look right while the points hold
-#' such impossible profiles, and more points do not remove them. Inspect the
-#' points with [unnest_integration()] when the covariates include such
-#' columns.
+#' covariates, so a point can have both equal to 1, which no patient can,
+#' and the share of points with neither need not be the share of the third
+#' level that the declared proportions imply. A column that is a function
+#' of another, such as `x2` declared for `x^2`, is drawn from its own margin
+#' and does not equal that function at the points. The moments, the
+#' correlations and the verdicts of [check_integration()] can look right
+#' while the points hold such profiles, and more points do not remove them.
+#' When the covariates include such columns, inspect the points: with
+#' [unnest_integration()] for two-treatment data, or in
+#' `integration_points` (aggregate row by point by covariate).
 #'
 #' **The stored specification.** For data of either shape the specification
 #' of every aggregate study is stored in `integration_specs`, so the points

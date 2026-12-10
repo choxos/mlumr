@@ -137,12 +137,13 @@ first.
 Each `distr()` call declares one covariate's margin, and every covariate is
 drawn from its own margin; the copula relates them only through their
 correlation. Margins declared separately therefore carry no joint constraint:
-the indicator columns of one categorical variable can be drawn as two
-categories at once or as none, and a covariate that is a function of another
-(`x^2` beside `x`) is not kept equal to it. `check_integration()` can report
-stable moments and correlations for such points, and more points do not remove
-them; inspect the points with `unnest_integration()` when the covariates
-include such columns.
+the indicator columns of one categorical variable can be 1 together at a
+point, which no patient can be, and the share of points in the reference level
+need not match the declared proportions; a covariate that is a function of
+another (`x^2` beside `x`) is not kept equal to it. `check_integration()` can
+report stable moments and correlations for such points, and more points do not
+remove them; inspect the points with `unnest_integration()` when the
+covariates include such columns.
 
 ```{r}
 add_integration(
