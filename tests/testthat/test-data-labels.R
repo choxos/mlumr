@@ -327,3 +327,15 @@ test_that("benchmark results and data saved by 0.2.2 print their labels", {
   expect_true(any(grepl("Treatments: Drug vs Placebo",
                         capture.output(print(st)), fixed = TRUE)))
 })
+
+test_that("survival data saved by 0.2.2 draw their labels in geom_km()", {
+  dat <- sim_survival_data(seed = 2026, n_ipd = 40, n_agd = 40, n_int = 8)
+  dat$index_treatment <- factor("Drug")
+  dat$comparator_treatment <- 2
+  km <- mlumr:::.km_observed(dat)
+  expect_setequal(unique(km$steps$treatment), c("Drug", "2"))
+  layer <- geom_km(dat, treatments = "Drug")
+  steps <- layer[[1]]$data
+  expect_identical(unique(steps$treatment), "Drug")
+  expect_identical(unique(steps$population), "Index")
+})
