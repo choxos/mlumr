@@ -139,3 +139,28 @@ test_that("marginal_effects validates inputs and returns labeled effects", {
   expect_error(marginal_effects(fit, effect = "bad"),
                "For binomial family")
 })
+
+test_that("predict() of a two-treatment fit refuses the options of the second shape", {
+  fit <- make_predict_fit()
+  expect_error(predict(fit, population = "index", study_effect = "mean"),
+               "apply to fits with hierarchical intercepts")
+  expect_error(predict(fit, population = "index", seed = 1),
+               "apply to fits with hierarchical intercepts")
+})
+
+test_that("marginal_effects() of a two-treatment fit refuses pooling options", {
+  fit <- make_predict_fit()
+  for (args in list(list(pool = "treatment"), list(weights = "n"),
+                    list(study_effect = "mean"))) {
+    expect_error(do.call(marginal_effects, c(list(fit, population = "index"),
+                                             args)),
+                 "apply to fits of data with more than two treatments")
+  }
+})
+
+test_that("two-treatment marginal effects print as a data frame", {
+  me <- marginal_effects(make_predict_fit(), population = "both")
+  expect_identical(utils::capture.output(print(me)),
+                   utils::capture.output(print(as.data.frame(me))))
+  expect_identical(withVisible(print(me))$visible, FALSE)
+})

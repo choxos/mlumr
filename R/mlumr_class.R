@@ -558,8 +558,8 @@ summary.mlumr_fit <- function(object, ...) {
   estimand <- names(get_family_config(family)$program_estimands)[[1L]]
   cat(sprintf(paste0(
     "%s[a,p] holds the mean outcome of intercept a standardized to study ",
-    "population p.\nMarginal treatment effects for these data follow in a ",
-    "later version.\n"
+    "population p.\npredict() and marginal_effects() standardize the means ",
+    "and contrast the treatments\nin a named target population.\n"
   ), estimand))
   invisible(x)
 }

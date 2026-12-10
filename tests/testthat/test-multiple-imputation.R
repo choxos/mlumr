@@ -1289,6 +1289,32 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
                     s$parameters$between_share <= 1))
   expect_identical(unique(s$intercepts$imputation), 1:2)
   expect_identical(nrow(suppressWarnings(check_diagnostics(fit))), 2L)
+  # The estimands need a target population. A missing one is refused as the
+  # other arguments of an estimand of an imputed fit are, in the words of
+  # imputation 1.
   expect_error(marginal_effects(fit),
-               "^marginal_effects\\(\\) is not available yet")
+               paste0("^Imputation 1 of 2: This fit has several study ",
+                      "populations and none is the target by default"))
+  expect_error(predict(fit), "^Imputation 1 of 2: This fit has several")
+  # With the target named, each summary is computed from the imputations'
+  # draws stacked: a prediction, a contrast, a relative effect, and a
+  # contrast of the observed arms pooled by their patients.
+  mixed_mean <- function(estimand, column) {
+    summ <- estimand(fit)
+    hand <- unlist(lapply(fit$fits, function(f) {
+      estimand(f, summary = FALSE)[[column]]
+    }))
+    expect_equal(summ$mean[summ$variable == column], mean(hand),
+                 tolerance = 1e-12, label = column)
+  }
+  mixed_mean(function(f, ...) predict(f, population = "S1", ...), "p[A, S1]")
+  mixed_mean(function(f, ...) marginal_effects(f, population = "S1", ...),
+             "rd[A vs B, S1]")
+  mixed_mean(function(f, ...) marginal_effects(f, population = "S1", ...),
+             "rr[A vs C, S1]")
+  mixed_mean(function(f, ...) {
+    marginal_effects(f, population = "S1", effect = "lor",
+                     study_effect = "observed", pool = "treatment",
+                     weights = "n", ...)
+  }, "lor[B vs C, S1]")
 })

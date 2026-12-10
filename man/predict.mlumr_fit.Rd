@@ -12,13 +12,18 @@
   probs = c(0.025, 0.5, 0.975),
   times = NULL,
   newdata = NULL,
+  study_effect = c("typical", "mean", "new", "new_shared", "observed"),
+  seed = 2026,
   ...
 )
 }
 \arguments{
 \item{object}{An \code{mlumr_fit} object}
 
-\item{population}{Which population: \code{"both"}, \code{"index"}, or \code{"comparator"}}
+\item{population}{Which population: \code{"both"}, \code{"index"}, or \code{"comparator"}.
+For a fit to data with more than two treatments or studies: one or more
+study labels, or the selectors \code{".ipd"}, \code{".agd"} and \code{".all"}; see
+Details.}
 
 \item{type}{Prediction type. For binomial/normal/count: \code{"response"}
 (default) or \code{"link"}. For survival: \code{"survival"} (default), \code{"hazard"},
@@ -60,6 +65,26 @@ ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/count)
 (survival). Rows outside the fitted covariate support are model-based
 extrapolation; overlap is not checked.}
 
+\item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only: what
+is predicted for a treatment. \code{"typical"} (default): the typical study,
+intercept \code{mu_0 + d_k} with the study's residual effect at zero.
+\code{"mean"}: the mean over the between-study distribution, the prediction
+averaged over \code{mu_0 + d_k + tau * u}, \code{u ~ N(0, 1)}, within each draw,
+by 40 point Gauss-Hermite quadrature. Under the identity link it equals
+the typical study. Under a logit link its relative error is at rounding
+level for \code{tau} up to 1, about \code{1e-5} at \code{tau = 3} and \code{6e-4} at
+\code{tau = 5}.
+\code{"new"}: a new study of each treatment, with one residual drawn per draw
+and treatment, independently between treatments. \code{"new_shared"}: one
+new study in which every treatment is given, so the treatments share the
+residual of each draw (this matters for joint draws, \code{summary = FALSE}).
+\code{"observed"}: each observed arm with its fitted (shrunken) intercept, for
+a like-for-like comparison with a fit of study intercepts.}
+
+\item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
+residuals of the new study. The session's random number stream is left
+as it was.}
+
 \item{...}{Additional arguments (unused)}
 }
 \value{
@@ -76,6 +101,20 @@ Generate population-average absolute-outcome predictions in the index and
 comparator populations.
 }
 \details{
+\strong{Several treatments or studies.} For a fit to data with more than two
+treatments or studies (see \code{\link[=mlumr]{mlumr()}}) \code{predict()} standardizes each
+intercept to the target population: each study arm's mean under
+\code{intercepts = "study"}, each treatment's under \code{"treatment"}, and under
+\code{"hierarchical"} each treatment's as \code{study_effect} says. A target is a
+study population (named by its study label), every patient-level study
+(\code{".ipd"}), every aggregate one (\code{".agd"}), every study (\code{".all"}), or
+\code{newdata}. With several study populations \code{population} (or \code{newdata}) is
+required. A patient-level population is its patients, equally weighted;
+an aggregate one is its integration points, each row weighted by its
+sample size (binomial and normal) or exposure (counts). The result has one
+row per arm (or treatment) and population, with \code{study}, \code{treatment} and
+\code{population} columns, and \code{study_effect} under hierarchical intercepts.
+
 \strong{Marginalization on non-identity links.} For \code{type = "response"} the
 reported values are \code{E[g^{-1}(eta)]}, the population-average prediction
 for an individual drawn from that population, not \code{g^{-1}(E[eta])}; the

@@ -6,9 +6,6 @@
 # of fits to imputed data, by what they do with one of the second shape. Each
 # entry calls the function on `fit`, which is either.
 .consumers_refusing <- list(
-  predict.mlumr_fit = function(fit) predict(fit),
-  predict.mlumr_mi_fit = function(fit) predict(fit),
-  marginal_effects = function(fit) marginal_effects(fit),
   conditional_effects = function(fit) conditional_effects(fit),
   conditional_predict = function(fit) conditional_predict(fit),
   calculate_dic = function(fit) calculate_dic(fit),
@@ -26,8 +23,12 @@
   plot_prior_posterior = function(fit) plot_prior_posterior(fit)
 )
 
-# The ones that take such a fit in this version.
+# The ones that take such a fit in this version. An estimand needs its target
+# population named when the fit has several.
 .consumers_working <- list(
+  predict.mlumr_fit = function(fit) predict(fit, population = ".all"),
+  predict.mlumr_mi_fit = function(fit) predict(fit, population = ".all"),
+  marginal_effects = function(fit) marginal_effects(fit, population = ".all"),
   print.mlumr_fit = function(fit) print(fit),
   print.mlumr_mi_fit = function(fit) print(fit),
   summary.mlumr_fit = function(fit) summary(fit),
@@ -67,6 +68,7 @@
   "set_agd", "set_agd_surv", "set_ipd", "stc", "unnest_integration",
   "plot.mlumr_conditional_effects", "plot.mlumr_marginal_effects",
   "plot.mlumr_population_comparison", "plot.mlumr_prediction",
+  "print.mlumr_marginal_effects",
   "print.mlumr_agd_surv", "print.mlumr_data", "print.mlumr_dic",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_population_comparison", "print.mlumr_stc",
@@ -120,7 +122,7 @@ test_that("the consumers not converted yet refuse a second-shape fit by name", {
   }
 })
 
-test_that("print, summary, prior_summary and the checks take a second-shape fit", {
+test_that("print, summary, prior_summary, the checks and the estimands take a second-shape fit", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")

@@ -123,8 +123,8 @@
   stop(sprintf(paste0(
     "%s() is not available yet for fits to data with more than two ",
     "treatments or studies; it follows in a later version. print(), ",
-    "summary(), prior_summary(), check_diagnostics() and ",
-    "check_identification() take this fit."
+    "summary(), prior_summary(), check_diagnostics(), check_identification(), ",
+    "predict() and marginal_effects() take this fit."
   ), what), call. = FALSE)
 }
 
