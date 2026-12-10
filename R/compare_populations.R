@@ -451,23 +451,29 @@ compare_populations <- function(data,
   q <- function(u) eval_distr(d, u, row)
   out <- tryCatch({
     if (get_distribution_type(d, data = row) == "continuous") {
-      # The upper half from upper-tail probabilities, so that no quantile is
-      # lost to the rounding of u near 1.
+      # Each half over the normal score z of its own tail probability, so
+      # that no quantile is lost to the rounding of u near 1. Only a named
+      # `lower.tail` formal is taken as honored: a function that merely
+      # accepts `...` may ignore it and return the lower half twice.
+      honored <- "lower.tail" %in% names(formals(d$qfun))
       up <- d
       up$args$lower.tail <- FALSE
-      q_up <- if (any(c("lower.tail", "...") %in% names(formals(d$qfun)))) {
-        function(u) eval_distr(up, u, row)
-      } else {
-        # Without `lower.tail`, the upper tail ends where 1 - u rounds to 1.
-        function(u) q(1 - pmax(u, 1e-16))
+      half <- function(f, qq, lo, hi) {
+        stats::integrate(function(z) {
+          f(qq(stats::pnorm(-abs(z)))) * stats::dnorm(z)
+        }, lo, hi, rel.tol = 1e-10, subdivisions = 1000L)$value
       }
       whole <- function(f, lim) {
-        half <- function(qq, lo, hi) {
-          stats::integrate(function(z) {
-            f(qq(stats::pnorm(-abs(z)))) * stats::dnorm(z)
-          }, lo, hi, rel.tol = 1e-10, subdivisions = 1000L)$value
+        upper <- if (honored) {
+          half(f, function(u) eval_distr(up, u, row), 0, lim)
+        } else {
+          # Otherwise the upper half over u in (0.5, 1), where the quadrature
+          # itself stops on a divergent integral; it resolves the tail down
+          # to the spacing of doubles below 1, about 1e-16.
+          stats::integrate(function(u) f(q(u)), 0.5, 1, rel.tol = 1e-10,
+                           subdivisions = 1000L)$value
         }
-        half(q, -lim, 0) + half(q_up, 0, lim)
+        half(f, q, -lim, 0) + upper
       }
       m <- whole(identity, 37)
       v <- whole(function(x) (x - m)^2, 37)

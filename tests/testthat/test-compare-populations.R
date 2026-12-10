@@ -948,10 +948,42 @@ test_that("declared moments: closed forms, row arguments, and none at all", {
   plain <- function(p, a) qnorm(p, a, 2)
   expect_equal(mom(distr(plain, a = 1)), c(1, 2), tolerance = 1e-8)
   expect_equal(mom(distr(qbern, prob = 0)), c(0, 0))
+  # `lower.tail` counts only as a named formal. A wrapper that accepts `...`
+  # and ignores it must not have its lower half read twice; one that passes
+  # it on gives the moments of the function it wraps.
+  unif <- function(p, lo, hi, ...) lo + (hi - lo) * p
+  expect_equal(mom(distr(unif, lo = 40, hi = 80)),
+               mom(distr(stats::qunif, min = 40, max = 80)), tolerance = 1e-9)
+  expect_equal(mom(distr(unif, lo = 40, hi = 80)), c(60, sqrt(1600 / 12)),
+               tolerance = 1e-9)
+  passing <- function(p, m, s, ...) stats::qnorm(p, m, s, ...)
+  expect_equal(mom(distr(passing, m = 60, s = 10)),
+               mom(distr(stats::qnorm, mean = 60, sd = 10)), tolerance = 1e-9)
+  pareto <- function(p, a) (1 - p)^(-1 / a)
+  expect_equal(mom(distr(pareto, a = 3)), c(1.5, sqrt(0.75)), tolerance = 1e-8)
+  expect_error(mom(distr(pareto, a = 1.5)), "no finite mean or variance")
   # No mean, or no variance.
   expect_error(mom(distr(qcauchy, location = 0, scale = 1)),
                "covariate 'x' in aggregate study 'S9'")
   expect_error(mom(distr(qt, df = 2)), "no finite mean or variance")
+
+  # The same declarations of a uniform age give the same SMD, 0 against a
+  # patient-level study with that distribution.
+  age <- stats::qunif((seq_len(200) - 0.5) / 200, 40, 80)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 100), age = age),
+                 "trt", "y", "age")
+  agd <- set_agd(data.frame(trt = "B", n = 200, r = 80, age_mean = 60,
+                            age_sd = sqrt(1600 / 12)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "age_mean", cov_sds = "age_sd")
+  smd_of <- function(d) {
+    dat <- add_integration(combine_data(ipd, agd), n_int = 64,
+                           verbose = FALSE, age = d)
+    compare_populations(dat, method = "smd")$smd
+  }
+  smd <- c(smd_of(distr(stats::qunif, min = 40, max = 80)),
+           smd_of(distr(unif, lo = 40, hi = 80)))
+  expect_lt(max(abs(smd)), 1e-9)
 
   # A margin without moments stops the one-dimensional measures only.
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
