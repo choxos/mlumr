@@ -211,6 +211,16 @@ test_that("the two-treatment row count names the rows' own likelihood", {
   expect_match(weak(agd_likelihood = "binomial2"), "by the row means alone",
                fixed = TRUE)
   expect_false(grepl("by the row means alone", weak(), fixed = TRUE))
+  # So does that of a fit, which reads its own likelihood.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(binary, model = "relaxed",
+                                       agd_likelihood = "binomial2"))
+  expect_match(paste(utils::capture.output(check_identification(fit)),
+                     collapse = " "), "by the row means alone", fixed = TRUE)
+  expect_error(check_identification(fit, agd_likelihood = "binomial2"),
+               "`agd_likelihood` is determined by the fitted object")
   expect_error(check_identification(.mixed_data("poisson", "poisson"),
                                     agd_likelihood = "binomial2"),
                "a likelihood of binary aggregate rows")
