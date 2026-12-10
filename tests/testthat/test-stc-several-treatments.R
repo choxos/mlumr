@@ -49,18 +49,35 @@ test_that("stc() rows match those of marginal_effects() on a fit of the same dat
     fit <- suppressWarnings(.several_fit(dat, model = "spfa"))
     ids <- c("variable", "effect", "treatment_a", "study_a", "treatment_b",
              "study_b", "contrast", "population")
+    # The rows of the target populations, then the crude rows without one.
+    targeted <- function(res, cols) {
+      expect_true(all(diff(is.na(res$population)) >= 0))
+      out <- as.data.frame(res)[!is.na(res$population), cols]
+      rownames(out) <- NULL
+      out
+    }
     me <- marginal_effects(fit, population = ".all")
     res <- stc(dat, population = ".all")
-    expect_identical(as.data.frame(res)[ids], as.data.frame(me)[ids],
+    expect_identical(targeted(res, ids), as.data.frame(me)[ids],
                      label = family)
+    # One crude row for each pair of aggregate arms of different studies.
+    crude <- res[is.na(res$population), ]
+    expect_false(anyDuplicated(crude$variable) > 0)
+    agg <- c("S2", "S4", "S5", "S6")
+    expect_true(all(crude$study_a %in% agg & crude$study_b %in% agg &
+                      crude$study_a != crude$study_b))
+    expect_identical(nrow(crude), 5L * length(unique(res$effect)))
+    expect_identical(unique(crude$adjustment), "unadjusted")
+    expect_identical(crude$variable,
+                     sprintf("%s[%s]", tolower(crude$effect), crude$contrast))
     me <- marginal_effects(fit, population = c("S4", ".ipd"))
     res <- stc(dat, population = c("S4", ".ipd"))
-    expect_identical(as.data.frame(res)[ids], as.data.frame(me)[ids])
+    expect_identical(targeted(res, ids), as.data.frame(me)[ids])
     w <- c(S1 = 1, S2 = 2, S3 = 1, S4 = 1, S5 = 1, S6 = 3)
     me <- marginal_effects(fit, population = ".agd", pool = "treatment",
                            weights = w)
     res <- stc(dat, population = ".agd", pool = "treatment", weights = w)
-    expect_identical(as.data.frame(res)[c(ids, "averaged_on")],
+    expect_identical(targeted(res, c(ids, "averaged_on")),
                      as.data.frame(me)[c(ids, "averaged_on")])
     expect_identical(attr(res, "weights"), attr(me, "weights"))
     # naive() has the same pairs, in the same order, with no target.
@@ -146,36 +163,77 @@ test_that("every binomial link and the count families agree with glm()", {
     .outcome ~ x1 + x2 + offset(log(.exposure)),
     data = .bench_ipd_arm(dat, "S1")
   ))
-  expect_true(is.finite(attr(res, "phi")[["S1 (A)"]]))
-  expect_equal(attr(res, "phi")[["S1 (A)"]], f1$theta, tolerance = 1e-4)
+  expect_true(is.finite(attr(res, "phi")))
+  expect_equal(attr(res, "phi"), f1$theta, tolerance = 1e-4)
   s2 <- .stc_points(dat, "S2")
   a <- .stc_oracle(f1, s2$newdata, s2$w, log)
   row <- .bench_row(res, "rr", "S1 (A) vs S2 (B)", "S2")
   expect_equal(log(row$estimate), a$score - log(70 / 230), tolerance = 1e-4)
 })
 
-test_that("a pair of aggregate arms is unadjusted, with the reason", {
+test_that("a pair of aggregate arms is observed, or crude once without a target", {
   dat <- .sim_several("binomial")$data
   res <- stc(dat, population = ".all")
   crude <- naive(dat)
   for (p in c("S1", "S5")) {
     row <- .bench_row(res, "lor", "S2 (A) vs S5 (C)", p)
-    expect_identical(row$adjustment, "unadjusted")
-    expect_match(row$note, "neither arm has patient-level data")
-    same <- .bench_row(crude, "lor", "S2 (A) vs S5 (C)")
-    expect_identical(row$estimate, same$estimate)
-    expect_identical(row$se, same$se)
+    expect_identical(row$adjustment, "not available")
+    expect_true(is.na(row$estimate))
+    expect_match(row$note, paste("not both observed in", p))
   }
-  # Two aggregate arms of one study are compared in that study's population;
-  # in any other they are unadjusted.
+  # The crude contrast is one row without a target population.
+  row <- .bench_row(res, "lor", "S2 (A) vs S5 (C)")
+  expect_identical(row$adjustment, "unadjusted")
+  expect_identical(row$variable, "lor[S2 (A) vs S5 (C)]")
+  expect_match(row$note, "no arm has patient-level data")
+  expect_match(row$note, "the populations of S2 and S5")
+  same <- .bench_row(crude, "lor", "S2 (A) vs S5 (C)")
+  expect_equal(row$estimate, same$estimate)
+  expect_equal(row$se, same$se)
+  expect_identical(sum(res$contrast == "S2 (A) vs S5 (C)" &
+                         is.na(res$population)), 3L)
+
+  # Two aggregate arms of one study are observed in that study's population;
+  # in any other they are not available, and there is no crude row.
   dat <- .sim_strata("binomial")$data
   res <- stc(dat, population = c("S5", "S1"))
   row <- .bench_row(res, "lor", "S5 (B) vs S5 (C)", "S5")
-  expect_identical(row$adjustment, "adjusted")
-  expect_identical(row$estimate,
-                   .bench_row(naive(dat), "lor", "S5 (B) vs S5 (C)")$estimate)
+  expect_identical(row$adjustment, "observed")
+  expect_identical(row$note, paste("both arms are observed in this",
+                                   "population; no adjustment is needed"))
+  expect_equal(row$estimate,
+               .bench_row(naive(dat), "lor", "S5 (B) vs S5 (C)")$estimate)
   row <- .bench_row(res, "lor", "S5 (B) vs S5 (C)", "S1")
+  expect_identical(row$adjustment, "not available")
+  expect_match(row$note, "observed in the population of study S5 only")
+  expect_false(any(res$contrast == "S5 (B) vs S5 (C)" &
+                     is.na(res$population)))
+})
+
+test_that("pooled availability is decided from the arms", {
+  # A at 40% and B at 30% in S1, A at 70% in S2, all aggregate: the pooled
+  # risk difference 0.25 compares two populations.
+  dat <- .bench_shared_study()
+  res <- stc(dat, population = c("S1", "S2"), pool = "treatment",
+             weights = c(S1 = 1, S2 = 1))
+  for (p in c("S1", "S2")) {
+    row <- .bench_row(res, "rd", "A vs B", p)
+    expect_identical(row$adjustment, "not available", info = p)
+    expect_match(row$note, "weight zero on them, or pool = \"none\"")
+  }
+  expect_match(.bench_row(res, "rd", "A vs B", "S1")$note, "S2 \\(A\\)")
+  expect_match(.bench_row(res, "rd", "A vs B", "S2")$note,
+               "S1 \\(A\\), S1 \\(B\\)")
+  row <- .bench_row(res, "rd", "A vs B")
   expect_identical(row$adjustment, "unadjusted")
+  expect_equal(row$estimate, 0.25)
+  # Weight zero on S2 of A: every arm pooled is observed in S1.
+  res <- stc(dat, population = "S1", pool = "treatment",
+             weights = c(S1 = 1, S2 = 0))
+  row <- .bench_row(res, "rd", "A vs B", "S1")
+  expect_identical(row$adjustment, "observed")
+  expect_equal(row$estimate, 0.1)
+  expect_false(any(is.na(res$population)))
 })
 
 test_that("an aggregate arm outside its own population is not available", {
@@ -251,6 +309,76 @@ test_that("pooled rows need every weighted arm in the target population", {
   expect_true(all(ab$adjustment == "not available"))
   expect_error(stc(dat, population = "S1", pool = "treatment"),
                "Pooling the arms of a treatment needs `weights`")
+})
+
+test_that("an arm of weight zero is not fitted", {
+  dat <- .sim_several("binomial")$data
+  s1 <- dat$ipd$data$.study == "S1"
+  dat$ipd$data$x1[s1] <- 0.3
+  expect_error(stc(dat, population = "S2"), "The outcome model of S1 \\(A\\)")
+  w <- c(S1 = 0, S2 = 1, S3 = 1, S4 = 1, S5 = 1, S6 = 1)
+  res <- stc(dat, population = "S2", pool = "treatment", weights = w)
+  expect_identical(names(attr(res, "models")), "S3 (B)")
+  expect_identical(.bench_row(res, "lor", "A vs B", "S2")$adjustment,
+                   "not available")
+})
+
+test_that("the negative binomial models share one dispersion", {
+  skip_if_not_installed("MASS")
+  dat <- .bench_three()
+  res <- stc(dat, population = "S3")
+  ipd <- dat$ipd$data
+  ipd$arm <- factor(ipd$.study)
+  joint <- suppressWarnings(MASS::glm.nb(
+    .outcome ~ 0 + arm + arm:x1 + arm:x2 + offset(log(.exposure)), data = ipd
+  ))
+  expect_equal(attr(res, "phi"), joint$theta, tolerance = 1e-4)
+  # The aggregate arm's spread: the common slopes at the shared dispersion.
+  common <- stats::glm(.outcome ~ 0 + arm + x1 + x2 + offset(log(.exposure)),
+                       data = ipd,
+                       family = MASS::negative.binomial(attr(res, "phi")))
+  pts <- dat$integration_points[1L, , ]
+  m <- exp(drop(pts %*% stats::coef(common)[c("x1", "x2")]))
+  extra <- mean(m^2) / (150 * mean(m)^2) / attr(res, "phi")
+  # Each modeled arm at the shared dispersion, standardized to S3.
+  arm_fit <- function(study) {
+    stats::glm(.outcome ~ x1 + x2 + offset(log(.exposure)),
+               data = .bench_ipd_arm(dat, study),
+               family = MASS::negative.binomial(attr(res, "phi")))
+  }
+  s3 <- .stc_points(dat, "S3")
+  a <- .stc_oracle(arm_fit("S1"), s3$newdata, s3$w, log,
+                   stats::vcov(arm_fit("S1"), dispersion = 1))
+  b <- .stc_oracle(arm_fit("S2"), s3$newdata, s3$w, log,
+                   stats::vcov(arm_fit("S2"), dispersion = 1))
+  ac <- .bench_row(res, "rr", "S1 (A) vs S3 (C)", "S3")
+  bc <- .bench_row(res, "rr", "S2 (B) vs S3 (C)", "S3")
+  ab <- .bench_row(res, "rr", "S1 (A) vs S2 (B)", "S3")
+  expect_equal(ac$se^2, a$var + 1 / 160 + extra, tolerance = 1e-4)
+  expect_equal(bc$se^2, b$var + 1 / 160 + extra, tolerance = 1e-4)
+  # d_AC - d_BC - d_AB is zero, so its variance is zero.
+  v <- attr(res, "vcov")
+  l <- replace(numeric(nrow(v)), match(c(ac$variable, bc$variable,
+                                         ab$variable), rownames(v)),
+               c(1, -1, -1))
+  expect_lt(abs(drop(t(l) %*% v %*% l)), 1e-12 * ab$se^2)
+  expect_equal(log(ac$estimate) - log(bc$estimate), log(ab$estimate))
+})
+
+test_that("the risk difference keeps its digits at extreme logits", {
+  dat <- .bench_two("binomial")$network
+  fit <- stats::glm(.outcome ~ x1 + x2, family = stats::binomial(),
+                    data = .bench_ipd_arm(dat, "S1"))
+  target <- list(newdata = data.frame(x1 = c(0, 1), x2 = c(0, 1)),
+                 w = c(0.5, 0.5))
+  rd <- function(intercept) {
+    .bench_standardize(fit, target, "binomial", "logit",
+                       c(intercept, 0, 0))$rd
+  }
+  est <- .bench_pair(rd(40), rd(41))$estimate
+  expect_lt(est, 0)
+  expect_equal(est, stats::plogis(-41) - stats::plogis(-40),
+               tolerance = 1e-12)
 })
 
 test_that("two treatments as two sources of the second shape give the two-treatment numbers", {
@@ -336,22 +464,26 @@ test_that("without integration points only the identity normal model reaches an 
                     "adjusted"))
 })
 
-test_that("with no patient-level arm every row is unadjusted", {
+test_that("with no patient-level arm only crude rows have numbers", {
   dat <- .bench_aggregate_only()
   expect_warning(res <- stc(dat, population = "S1"),
                  "could not be estimated from the patient-level arms")
-  expect_identical(unique(res$adjustment), "unadjusted")
+  expect_identical(unique(res$adjustment[!is.na(res$population)]),
+                   "not available")
+  crude <- res[is.na(res$population), ]
   ref <- suppressWarnings(naive(dat))
-  expect_equal(res$estimate, ref$estimate)
-  expect_equal(res$se, ref$se)
+  expect_identical(crude$contrast, ref$contrast)
+  expect_equal(crude$estimate, ref$estimate)
+  expect_equal(crude$se, ref$se)
   expect_length(attr(res, "models"), 0L)
-  # Pooled: no arm pooled has patient-level data, so the row is unadjusted.
+  # Pooled: no target has every arm, and the crude pooled row comes once.
   pooled <- suppressWarnings(stc(dat, population = "S3", pool = "treatment",
                                  weights = c(S1 = 1, S2 = 1, S3 = 1, S4 = 1)))
-  row <- .bench_row(pooled, "rr", "A vs B", "S3")
+  expect_identical(.bench_row(pooled, "rr", "A vs B", "S3")$adjustment,
+                   "not available")
+  row <- .bench_row(pooled, "rr", "A vs B")
   expect_identical(row$adjustment, "unadjusted")
-  expect_match(row$note, "no arm pooled has patient-level data")
-  pair <- res[res$contrast %in% c("S1 (A) vs S3 (B)", "S2 (A) vs S3 (B)"), ]
+  pair <- ref[ref$contrast %in% c("S1 (A) vs S3 (B)", "S2 (A) vs S3 (B)"), ]
   expect_equal(log(row$estimate), mean(log(pair$estimate)))
   expect_output(print(res), "unadjusted")
   # A subset of the rows prints as a data frame.

@@ -243,24 +243,36 @@ its model's prediction standardized over that population as
 equally weighted, or an aggregate population's integration points, each
 row weighted by \code{outcome_n} (binomial and normal) or its exposure
 (counts). An aggregate arm has no model, so its outcome is known in its
-own study's population only. Each row's \code{adjustment} says what it is:
+own study's population only. A row under a target population is a
+contrast in that population, and its \code{adjustment} says how it is formed:
 \itemize{
-\item \code{"adjusted"}: both arms have an outcome in the target, from a model or
-observed in their own population.
-\item \code{"unadjusted"}: neither arm has patient-level data and they are not
-both in the target population, so no adjustment is possible; the row
-holds the unadjusted \code{\link[=naive]{naive()}} contrast, and \code{note} says which
-populations it compares.
-\item \code{"not available"}: one arm is aggregate only and the target is not its
+\item \code{"adjusted"}: at least one arm has a model, and every arm has an
+outcome in the target, from its model or observed there.
+\item \code{"observed"}: both arms are aggregate arms of the target's own study,
+so both are observed in it and no adjustment is needed.
+\item \code{"not available"}: an arm is aggregate only and the target is not its
 population; \code{estimate} is \code{NA} and \code{note} says why. Populations are
 never mixed.
 }
 
-With \code{pool = "treatment"} a pooled row needs every arm of positive weight
-in the target (all adjusted), or none with patient-level data (all
-unadjusted); otherwise it is not available, naming the arms. With
-aggregate arms of two treatments in different studies that holds in no
-target: give such an arm weight zero to pool the others.
+A pair of aggregate arms of different studies has no target in which
+both are observed. Its crude contrast, the \code{\link[=naive]{naive()}} number, comes once,
+after the rows of the targets, as an \code{"unadjusted"} row with
+\code{population = NA} and a \code{variable} of the \code{\link[=naive]{naive()}} form, its \code{note}
+naming the populations it compares. A pair of aggregate arms of one study
+has no such row: its \code{"observed"} row in that study's population is that
+number.
+
+With \code{pool = "treatment"} the weights are used as given. A pooled row
+under a target exists only when every arm of positive weight has an
+outcome there (a model, or an aggregate arm of that study): it is
+\code{"adjusted"} when one of them has a model and \code{"observed"} otherwise.
+Otherwise it is not available, and its note names the arms that cannot
+be evaluated in the target; weight zero on them, or \code{pool = "none"},
+gives the rows that can be formed. When no arm of positive weight has
+patient-level data and they are not all of one study, the crude pooled
+contrast comes once as an \code{"unadjusted"} row without a target. Arms of
+weight zero enter no row and their models are not fitted.
 
 Standard errors are the delta-method ones of the two-treatment STC. Every
 row is a difference of arm scores, each a function of that arm's own
@@ -268,18 +280,27 @@ estimates (its model's coefficients, or its observed summary), so the
 covariance of all rows, in the \code{vcov} attribute, follows from the arms'
 covariances: two rows covary when they share an arm, also across target
 populations, through its model's coefficients, and a pooled row's
-standard error comes from it. For the negative binomial family each
-modeled arm has its own dispersion; an aggregate arm beside a modeled one
-takes that arm's dispersion and coefficients for the extra variation of
-its total, as the two-treatment STC does, and the \code{phi} attribute holds
-the dispersion of each modeled arm. A pooled row's loading on such an
-arm is the weighted sum of its loadings in the pairs pooled.
+standard error comes from it.
+
+For the negative binomial family the arms' models share one dispersion,
+as a fit of \code{\link[=mlumr]{mlumr()}} has one: it maximizes the profile likelihood of the
+arms' regressions, each with its own coefficients, and with one modeled
+arm it is that arm's own estimate. As in the two-treatment STC its
+uncertainty is not propagated. Each aggregate arm has one variance for
+its observed total, used in every row it enters: the Poisson variance
+plus the extra variation of its patients' rates over its rows' covariate
+distributions, which comes from the regression of the modeled arms with
+one intercept per arm and common slopes (the shape of the model
+\code{mlumr(model = "spfa")} fits) at the shared dispersion. With one modeled
+arm that is the two-treatment calculation. The \code{phi} attribute holds the
+shared dispersion. With no modeled arm, the standard errors are the
+Poisson ones of \code{\link[=naive]{naive()}}, with a warning.
 
 The result has class \code{mlumr_stc_network}: a data frame with the columns
 of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,
-and attributes \code{vcov}, \code{weights} (when pooled), \code{arms}, \code{models} (the
-fitted GLM of each modeled arm), \code{separation}, \code{phi}, \code{family}, \code{link}
-and \code{conf_level}. Multiply imputed data of this shape are refused; call
+or \code{NA} for the crude rows, and attributes \code{vcov}, \code{weights} (when
+pooled), \code{arms}, \code{models} (the fitted GLM of each modeled arm),
+\code{separation}, \code{phi}, \code{family}, \code{link} and \code{conf_level}. Multiply imputed data of this shape are refused; call
 \code{stc()} on each imputation.
 }
 

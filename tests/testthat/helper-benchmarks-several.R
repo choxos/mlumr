@@ -94,3 +94,42 @@
 .bench_agd_arm <- function(dat, study) {
   dat$agd$data[dat$agd$data$.study == study, , drop = FALSE]
 }
+
+# Two patient-level arms of A (S1) and B (S2) with overdispersed counts and
+# an aggregate arm of C (S3), with integration points.
+.bench_three <- function() {
+  withr::local_seed(2026)
+  arm <- function(trt, study, n, mu0, shift) {
+    x1 <- stats::rnorm(n, shift)
+    x2 <- stats::rnorm(n, 0.2, 0.8)
+    E <- stats::runif(n, 0.5, 2)
+    y <- stats::rnbinom(n, mu = E * exp(mu0 + 0.5 * x1 - 0.3 * x2), size = 2)
+    set_ipd(data.frame(trt = trt, study = study, y = y, x1 = x1, x2 = x2,
+                       E = E),
+            "trt", "y", c("x1", "x2"), family = "negbinomial",
+            study = "study", exposure = "E")
+  }
+  agd <- set_agd(data.frame(trt = "C", study = "S3", n = 150, r = 160,
+                            E = 170, x1_mean = 0.4, x1_sd = 1, x2_mean = 0,
+                            x2_sd = 0.9),
+                 "trt", family = "negbinomial", outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"), study = "study")
+  dat <- combine_data(list(arm("A", "S1", 150, -0.2, 0),
+                           arm("B", "S2", 130, 0.1, 0.3)), agd)
+  add_integration(dat, n_int = 64L, verbose = FALSE,
+                  x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+                  x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd))
+}
+
+# Aggregate binomial arms only: A and B in S1, A in S2.
+.bench_shared_study <- function() {
+  agd <- set_agd(data.frame(trt = c("A", "B", "A"),
+                            study = c("S1", "S1", "S2"),
+                            n = 100, r = c(40, 30, 70), x_mean = 0.1,
+                            x_sd = 0.7),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  suppressMessages(combine_data(NULL, agd))
+}

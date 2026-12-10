@@ -6,10 +6,11 @@
 # the effect's scale `h`. Every contrast is a difference of arm scores, and
 # every arm score is a function of that arm's own estimates: the crude
 # summary of its data, or for stc() the coefficients of its outcome model.
-# The arms are independent, so the covariance of all the rows is
-# `L Sigma L'`, with `Sigma` block diagonal over the arms and `L` the
-# delta-method loadings of each row on them; rows that share an arm covary
-# through it, and a pooled row is the weighted sum of its pairs' rows.
+# The arms are independent given the shared negative binomial dispersion,
+# so the covariance of all the rows is `L Sigma L'`, with `Sigma` block
+# diagonal over the arms and `L` the delta-method loadings of each row on
+# them; rows that share an arm covary through it, and a pooled row is the
+# weighted sum of its pairs' rows.
 
 #' Refuse the arguments of several treatments for two-treatment data
 #' @param given Names of the arguments the caller gave.
@@ -170,21 +171,26 @@
 
 #' The negative binomial dispersion of naive() from the patient-level arms
 #'
-#' One rate per patient-level arm, with the exposure offset, and one
-#' dispersion: with one such arm the intercept-only model of the
+#' One rate per patient-level arm in `arms`, with the exposure offset, and
+#' one dispersion: with one such arm the intercept-only model of the
 #' two-treatment [naive()]. `NA`, with a warning, where there is none to
 #' estimate it from.
 #' @return The estimate of `1 / phi`, or `NA`.
 #' @noRd
-.bench_naive_dispersion <- function(data, layout) {
+.bench_naive_dispersion <- function(data, layout, arms) {
   ipd <- data$ipd$data
+  if (!is.null(ipd)) {
+    keep <- layout$arm_ipd %in% arms
+    ipd <- ipd[keep, , drop = FALSE]
+    codes <- layout$arm_ipd[keep]
+  }
   reason <- if (is.null(ipd) || !nrow(ipd)) {
-    "there are no patient-level arms"
+    "there are no patient-level arms in the comparison"
   } else if (all(ipd$.outcome == 0)) {
     "they have no events"
   }
   if (is.null(reason)) {
-    ipd$.arm_f <- factor(layout$arm_ipd)
+    ipd$.arm_f <- factor(codes)
     formula <- if (nlevels(ipd$.arm_f) > 1L) {
       .outcome ~ 0 + .arm_f + offset(log(.exposure))
     } else {
@@ -216,83 +222,103 @@
 #' A contrast of two arm terms
 #'
 #' A term is a list of `score`, `load` (its loadings on the components, a
-#' vector over all of them) and, for a normal mean whose log is kept, `log`;
-#' a difference of two such means is formed from the logs.
+#' vector over all of them) and, for a mean whose log is kept (a binomial
+#' risk, a normal mean under the log link), `log`; a difference of two such
+#' means is formed from the logs, as marginal_effects() forms it.
+#' @return A list of `estimate` and `load`.
 #' @noRd
-.bench_pair <- function(ta, tb, adjustment, note = NA_character_) {
+.bench_pair <- function(ta, tb) {
   estimate <- if (!is.null(ta$log) && !is.null(tb$log)) {
     .exp_difference_logs(ta$log, tb$log)
   } else {
     ta$score - tb$score
   }
-  list(adjustment = adjustment, estimate = estimate, load = ta$load - tb$load,
-       note = note)
+  list(estimate = estimate, load = ta$load - tb$load)
 }
 
-#' A row that is not available, with its reason
+#' The contrast of two sets of arms: the pair contrasts, weighted
+#'
+#' `sum_j a_j h(A_j) - sum_l b_l h(B_l)` is the sum of the pair contrasts
+#' with weights `a_j b_l`, the weights summing to one within each set.
+#' @param w Weights of all the arms, or `NULL` for one arm on each side.
+#' @param pair Function `(a, b)` returning a `.bench_pair()` list.
 #' @noRd
-.bench_missing <- function(n_comp, note) {
-  list(adjustment = "not available", estimate = NA_real_,
-       load = rep(NA_real_, n_comp), note = note)
+.bench_combine <- function(ia, ib, w, pair) {
+  grid <- expand.grid(b = ib, a = ia)
+  pw <- if (is.null(w)) rep(1, nrow(grid)) else w[grid$a] * w[grid$b]
+  rows <- Map(pair, grid$a, grid$b)
+  list(estimate = sum(pw * vapply(rows, `[[`, numeric(1), "estimate")),
+       load = Reduce(`+`, Map(`*`, pw, lapply(rows, `[[`, "load"))))
 }
 
 #' Assemble the rows of a benchmark in the order of marginal_effects()
 #'
+#' The rows of each target population, in the order of marginal_effects()
+#' (effect, target, pair of treatments, then the arm pairs with the later
+#' arm varying fastest), then the extra rows without a target, one per
+#' effect and pair, where `crude` gives one.
 #' @param setup `.bench_setup()` output.
 #' @param targets Data frame of `label` and `pop`; one row with `NA` label
 #'   for naive(), which has no target.
-#' @param pair_row Function `(a, b, effect, t)` returning a row list.
-#' @param pooled_note Function `(ia, ib, t, adjustment)` returning the note
-#'   of a pooled row: why it is not available, or why it is unadjusted.
+#' @param cell Function `(ia, ib, effect, t)` returning a row: a list of
+#'   `estimate`, `load`, `adjustment` and `note`. `ia` and `ib` are the arms
+#'   (of positive weight, when pooled) of the two treatments.
 #' @param sigma Block-diagonal covariance of the components.
-#' @return The result data frame, with attributes `vcov` and `weights`.
+#' @param crude Function `(ia, ib, effect)` returning a row without a target,
+#'   or `NULL`.
+#' @return A list: `table`, `vcov` and `weights`.
 #' @noRd
-.bench_table <- function(setup, targets, pair_row, pooled_note, sigma,
-                         conf_level) {
+.bench_table <- function(setup, targets, cell, sigma, conf_level,
+                         crude = NULL) {
   units <- setup$units
   family <- setup$family
   z <- .z_from_conf_level(conf_level)
   pairs <- utils::combn(seq_len(max(units$trt)), 2L)
   n_comp <- nrow(sigma)
+  sets <- list()
+  for (p in seq_len(ncol(pairs))) {
+    ia <- which(units$trt == pairs[1L, p])
+    ib <- which(units$trt == pairs[2L, p])
+    if (setup$pooled) {
+      # Arms of weight zero are not in the contrast.
+      ia <- ia[setup$w[ia] > 0]
+      ib <- ib[setup$w[ib] > 0]
+      sets[[length(sets) + 1L]] <- list(
+        ia = ia, ib = ib, a = ia[[1L]], b = ib[[1L]],
+        label_a = units$treatment[[ia[[1L]]]],
+        label_b = units$treatment[[ib[[1L]]]]
+      )
+    } else {
+      grid <- expand.grid(b = ib, a = ia)
+      for (g in seq_len(nrow(grid))) {
+        a <- grid$a[[g]]
+        b <- grid$b[[g]]
+        sets[[length(sets) + 1L]] <- list(
+          ia = a, ib = b, a = a, b = b, label_a = units$label[[a]],
+          label_b = units$label[[b]]
+        )
+      }
+    }
+  }
+  entry <- function(row, set, eff, t) {
+    c(row[c("estimate", "load", "adjustment", "note")],
+      set[c("a", "b", "label_a", "label_b")], list(effect = eff, t = t))
+  }
   cells <- list()
   for (eff in setup$effects) {
     for (t in seq_len(nrow(targets))) {
-      for (p in seq_len(ncol(pairs))) {
-        ia <- which(units$trt == pairs[1L, p])
-        ib <- which(units$trt == pairs[2L, p])
-        if (setup$pooled) {
-          # Arms of weight zero are not in the contrast.
-          ia <- ia[setup$w[ia] > 0]
-          ib <- ib[setup$w[ib] > 0]
-          grid <- expand.grid(b = ib, a = ia)
-          rows <- Map(function(a, b) pair_row(a, b, eff, t), grid$a, grid$b)
-          pw <- setup$w[grid$a] * setup$w[grid$b]
-          status <- unique(vapply(rows, `[[`, character(1), "adjustment"))
-          row <- if (length(status) == 1L && status != "not available") {
-            list(adjustment = status,
-                 estimate = sum(pw * vapply(rows, `[[`, numeric(1),
-                                            "estimate")),
-                 load = Reduce(`+`, Map(`*`, pw, lapply(rows, `[[`, "load"))),
-                 note = pooled_note(ia, ib, t, status))
-          } else {
-            .bench_missing(n_comp, pooled_note(ia, ib, t, "not available"))
-          }
-          label_a <- units$treatment[[ia[[1L]]]]
-          label_b <- units$treatment[[ib[[1L]]]]
-          cells[[length(cells) + 1L]] <- c(row, list(
-            a = ia[[1L]], b = ib[[1L]], label_a = label_a, label_b = label_b,
-            effect = eff, t = t
-          ))
-        } else {
-          grid <- expand.grid(b = ib, a = ia)
-          for (g in seq_len(nrow(grid))) {
-            a <- grid$a[[g]]
-            b <- grid$b[[g]]
-            cells[[length(cells) + 1L]] <- c(pair_row(a, b, eff, t), list(
-              a = a, b = b, label_a = units$label[[a]],
-              label_b = units$label[[b]], effect = eff, t = t
-            ))
-          }
+      for (set in sets) {
+        cells[[length(cells) + 1L]] <- entry(cell(set$ia, set$ib, eff, t),
+                                             set, eff, t)
+      }
+    }
+  }
+  if (!is.null(crude)) {
+    for (eff in setup$effects) {
+      for (set in sets) {
+        row <- crude(set$ia, set$ib, eff)
+        if (!is.null(row)) {
+          cells[[length(cells) + 1L]] <- entry(row, set, eff, NA_integer_)
         }
       }
     }
@@ -353,7 +379,8 @@
   setup <- .bench_setup(data, pool, weights)
   units <- setup$units
   inv_phi <- if (family == "negbinomial") {
-    .bench_naive_dispersion(data, setup$layout)
+    .bench_naive_dispersion(data, setup$layout,
+                            which(units$type == "ipd"))
   } else {
     0
   }
@@ -365,17 +392,15 @@
     cr <- crude[[a]][[eff]]
     list(score = cr$score, load = replace(numeric(n_comp), a, cr$se))
   }
-  pair_row <- function(a, b, eff, t) {
-    .bench_pair(term(a, eff), term(b, eff), "unadjusted", paste(
-      "unadjusted: compares", .bench_compares(units$study[a], units$study[b])
-    ))
-  }
-  pooled_note <- function(ia, ib, t, adjustment) {
-    paste("unadjusted: compares",
-          .bench_compares(units$study[ia], units$study[ib]))
+  cell <- function(ia, ib, eff, t) {
+    c(.bench_combine(ia, ib, setup$w, function(a, b) {
+      .bench_pair(term(a, eff), term(b, eff))
+    }), list(adjustment = "unadjusted", note = paste(
+      "unadjusted: compares", .bench_compares(units$study[ia], units$study[ib])
+    )))
   }
   tab <- .bench_table(setup, data.frame(label = NA_character_, pop = NA),
-                      pair_row, pooled_note, diag(n_comp), conf_level)
+                      cell, diag(n_comp), conf_level)
   arms <- cbind(units[c("label", "study", "treatment", "type")],
                 do.call(rbind, lapply(crude, `[[`, "summary")))
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
@@ -404,28 +429,41 @@
     agd <- data$agd$data[rows, , drop = FALSE]
     row_w <- .bench_row_weights(agd, family)
     if (isTRUE(data$has_integration)) {
-      n_int <- dim(data$integration_points)[2L]
-      newdata <- as.data.frame(do.call(rbind, lapply(rows, function(k) {
-        matrix(data$integration_points[k, , ], nrow = n_int,
-               dimnames = list(NULL, cov_names))
-      })))
-      w <- rep(row_w, each = n_int)
+      newdata <- .bench_points(data, rows)
+      w <- rep(row_w, each = dim(data$integration_points)[2L])
     } else if (family == "normal" && link == "identity") {
       newdata <- .stc_agd_mean_newdata(agd, cov_names)
       w <- row_w
     } else {
-      stop("STC with a nonlinear link requires comparator-population ",
-           "integration points. Call add_integration(); substituting ",
-           "aggregate covariate means is generally biased.", call. = FALSE)
+      .bench_refuse_no_points()
     }
   }
   if (.is_count_family(family)) newdata$.exposure <- 1
   list(newdata = newdata, w = .normalize_weights(w))
 }
 
+#' The integration points of some aggregate rows, stacked by row
+#' @noRd
+.bench_points <- function(data, rows) {
+  if (!isTRUE(data$has_integration)) .bench_refuse_no_points()
+  n_int <- dim(data$integration_points)[2L]
+  as.data.frame(do.call(rbind, lapply(rows, function(k) {
+    matrix(data$integration_points[k, , ], nrow = n_int,
+           dimnames = list(NULL, data$covariates))
+  })))
+}
+
+#' @noRd
+.bench_refuse_no_points <- function() {
+  stop("STC with a nonlinear link requires comparator-population ",
+       "integration points. Call add_integration(); substituting ",
+       "aggregate covariate means is generally biased.", call. = FALSE)
+}
+
 #' One arm's outcome model standardized to a target: score and gradient
-#' @return A list over effects of lists of `score`, `grad` and, for a normal
-#'   mean under the log link, `log`.
+#' @return A list over effects of lists of `score`, `grad` and, for a mean
+#'   whose log is kept (a binomial risk, a normal mean under the log link),
+#'   `log`.
 #' @noRd
 .bench_standardize <- function(fit, target, family, link, beta) {
   X <- .stc_model_matrix(fit, target$newdata)
@@ -438,7 +476,7 @@
     g <- .stc_binomial_gradients(X, eta, w, link)
     return(list(lor = list(score = log_p - log_q,
                            grad = g$log_mean - g$log_nonevent_mean),
-                rd = list(score = exp(log_p), grad = g$mean),
+                rd = list(score = exp(log_p), log = log_p, grad = g$mean),
                 rr = list(score = log_p, grad = g$log_mean)))
   }
   if (family == "normal" && link == "identity") {
@@ -456,28 +494,85 @@
   list(rr = list(score = log_m, grad = grad_log))
 }
 
-#' The extra variance of an aggregate arm's log rate under a partner's model
+#' The negative binomial dispersion shared by the arms' outcome models
 #'
-#' As the two-treatment [stc()] forms it for its comparator: the arm's
-#' patients' rates spread over each row's covariate distribution as the
-#' partner arm's coefficients say, at the partner's dispersion.
+#' The profile likelihood over `1 / phi` of the arms' regressions, each with
+#' its own coefficients: one model whose design is block diagonal over the
+#' arms, as [.fit_count_glm()] profiles a single regression. With one arm
+#' it is that arm's own model.
+#' @return The estimate of `1 / phi`.
 #' @noRd
-.bench_nb_extra <- function(data, layout, arm, model) {
-  if (!(model$inv_phi > 0)) return(0)
+.bench_shared_dispersion <- function(data, layout, arms) {
+  formula <- .stc_formula(data$covariates, "negbinomial")
+  rows <- lapply(arms, function(a) .bench_arm_rows(data, layout, a, "ipd"))
+  blocks <- lapply(rows, function(r) stats::model.matrix(formula, r))
+  n <- vapply(blocks, nrow, integer(1))
+  p <- vapply(blocks, ncol, integer(1))
+  X <- matrix(0, sum(n), sum(p))
+  for (k in seq_along(blocks)) {
+    X[sum(n[seq_len(k - 1L)]) + seq_len(n[[k]]),
+      sum(p[seq_len(k - 1L)]) + seq_len(p[[k]])] <- blocks[[k]]
+  }
+  stacked <- data.frame(
+    .outcome = unlist(lapply(rows, `[[`, ".outcome"), use.names = FALSE),
+    .exposure = unlist(lapply(rows, `[[`, ".exposure"), use.names = FALSE)
+  )
+  stacked$.X <- X
+  fit <- .fit_count_glm(.outcome ~ 0 + .X + offset(log(.exposure)), stacked,
+                        "negbinomial")
+  if (!is.null(fit$reason)) {
+    stop("The dispersion shared by the STC negative binomial outcome models ",
+         "could not be estimated: ", fit$reason, ". Use mlumr(), which puts ",
+         "a prior on the dispersion.", call. = FALSE)
+  }
+  fit$inv_phi
+}
+
+#' Common slopes of the patient-level arms at the shared dispersion
+#'
+#' The regression with one intercept per arm and slopes common to them, the
+#' shape of the model `mlumr(model = "spfa")` fits, at the shared dispersion.
+#' With one arm, that arm's own slopes.
+#' @noRd
+.bench_common_slopes <- function(data, layout, arms, models, inv_phi) {
+  cov_names <- data$covariates
+  if (length(arms) == 1L) return(stats::coef(models[[arms]]$fit)[-1L])
+  rows <- do.call(rbind, lapply(arms, function(a) {
+    r <- .bench_arm_rows(data, layout, a, "ipd")
+    r$.arm_f <- a
+    r
+  }))
+  rows$.arm_f <- factor(rows$.arm_f)
+  terms <- c(list(0, as.name(".arm_f")), lapply(cov_names, as.name),
+             list(call("offset", call("log", as.name(".exposure")))))
+  rhs <- Reduce(function(left, right) call("+", left, right), terms)
+  formula <- stats::as.formula(call("~", as.name(".outcome"), rhs))
+  fit <- suppressWarnings(glm(formula, data = rows,
+                              family = MASS::negative.binomial(1 / inv_phi)))
+  slopes <- stats::coef(fit)[nlevels(rows$.arm_f) + seq_along(cov_names)]
+  if (!isTRUE(fit$converged) || anyNA(slopes) || any(!is.finite(slopes))) {
+    stop("The common-slopes model that gives the spread of the aggregate ",
+         "arms' rates did not converge to finite coefficients. Use mlumr().",
+         call. = FALSE)
+  }
+  slopes
+}
+
+#' The extra-Poisson variance of an aggregate arm's log rate
+#'
+#' The arm's patients' rates spread over each row's covariate distribution
+#' by the common slopes, at the shared dispersion, as the two-treatment
+#' [stc()] forms it for its comparator; the arm intercept cancels.
+#' @noRd
+.bench_nb_extra <- function(data, layout, arm, slopes, inv_phi) {
   rows <- which(layout$arm_agd == arm)
   agd <- data$agd$data[rows, , drop = FALSE]
+  points <- .bench_points(data, rows)
   n_int <- dim(data$integration_points)[2L]
-  newdata <- as.data.frame(do.call(rbind, lapply(rows, function(k) {
-    matrix(data$integration_points[k, , ], nrow = n_int,
-           dimnames = list(NULL, data$covariates))
-  })))
-  newdata$.exposure <- 1
-  eta <- as.vector(.stc_model_matrix(model$fit, newdata) %*%
-                     model$params$beta_hat)
+  eta <- as.vector(as.matrix(points[data$covariates]) %*% slopes)
   log_mean <- eta + rep(log(agd$.E), each = n_int)
   mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-  model$inv_phi * sum(colMeans(mean_rows^2) / agd$.n) /
-    sum(colMeans(mean_rows))^2
+  inv_phi * sum(colMeans(mean_rows^2) / agd$.n) / sum(colMeans(mean_rows))^2
 }
 
 #' stc() for data of the second shape
@@ -494,21 +589,38 @@
   targets <- .network_targets(list(layout = layout), population,
                               !is.null(population), NULL, newdata_ok = FALSE)
 
-  # The outcome model of every arm with patient-level data, and the
+  # The outcome model of every arm with patient-level data that enters a
+  # row, at one dispersion shared by the negative binomial models, and the
   # components: its coefficients, or one standardized scalar per aggregate
   # arm for its observed summary.
   is_ipd <- units$type == "ipd"
-  models <- vector("list", nrow(units))
-  size <- rep(1L, nrow(units))
-  for (a in which(is_ipd)) {
-    rows <- .bench_arm_rows(data, layout, a, "ipd")
-    models[[a]] <- tryCatch(
-      .stc_outcome_model(rows, data$covariates, family, link),
+  enters <- if (setup$pooled) setup$w > 0 else TRUE
+  fitted <- which(is_ipd & enters)
+  nb <- family == "negbinomial"
+  fit_arm <- function(a, inv_phi = NULL) {
+    tryCatch(
+      .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
+                         data$covariates, family, link, inv_phi),
       error = function(e) {
         stop(sprintf("The outcome model of %s: %s", units$label[[a]],
                      conditionMessage(e)), call. = FALSE)
       }
     )
+  }
+  models <- vector("list", nrow(units))
+  inv_phi <- 0
+  if (nb && length(fitted) == 1L) {
+    models[[fitted]] <- fit_arm(fitted)
+    inv_phi <- models[[fitted]]$inv_phi
+  } else if (nb && length(fitted)) {
+    inv_phi <- .bench_shared_dispersion(data, layout, fitted)
+  } else if (nb) {
+    # No modeled arm: the rule of naive(), Poisson errors with a warning.
+    inv_phi <- .bench_naive_dispersion(data, layout, fitted)
+  }
+  size <- rep(1L, nrow(units))
+  for (a in fitted) {
+    if (is.null(models[[a]])) models[[a]] <- fit_arm(a, if (nb) inv_phi)
     size[[a]] <- length(models[[a]]$params$beta_hat)
   }
   first <- cumsum(c(1L, size))[seq_along(size)]
@@ -516,134 +628,135 @@
   sigma <- matrix(0, n_comp, n_comp)
   for (a in seq_along(size)) {
     idx <- first[[a]] - 1L + seq_len(size[[a]])
-    sigma[idx, idx] <- if (is_ipd[[a]]) models[[a]]$params$V else 1
+    sigma[idx, idx] <- if (a %in% fitted) models[[a]]$params$V else 1
   }
 
   # Standardized predictions, computed once per arm and target.
   cache <- new.env(parent = emptyenv())
-  standardized <- function(a, t) {
-    key <- paste(a, t)
-    if (is.null(cache[[key]])) {
-      tk <- paste("target", t)
-      if (is.null(cache[[tk]])) {
-        cache[[tk]] <- .bench_target_rows(data, layout, targets$pop[[t]],
-                                          family, link)
-      }
-      cache[[key]] <- .bench_standardize(models[[a]]$fit, cache[[tk]], family,
-                                         link, models[[a]]$params$beta_hat)
-    }
+  cached <- function(key, value) {
+    if (is.null(cache[[key]])) cache[[key]] <- value()
     cache[[key]]
   }
-  crude_of <- function(inv_phi) {
-    lapply(seq_len(nrow(units)), function(a) {
-      if (!is_ipd[[a]]) .bench_crude(data, layout, a, family, inv_phi)
-    })
-  }
-  observed <- crude_of(0)
-  naive_crude <- NULL
-  # The terms of naive() for a pair with no patient-level arm; for the
-  # negative binomial its dispersion, estimated when first needed.
-  naive_term <- function(a, eff) {
-    if (is.null(naive_crude)) {
-      naive_crude <<- if (family == "negbinomial") {
-        crude_of(.bench_naive_dispersion(data, layout))
-      } else {
-        observed
-      }
-    }
-    cr <- naive_crude[[a]][[eff]]
-    list(score = cr$score, load = replace(numeric(n_comp), first[[a]], cr$se))
-  }
   model_term <- function(a, eff, t) {
-    s <- standardized(a, t)[[eff]]
+    target <- cached(paste("target", t), function() {
+      .bench_target_rows(data, layout, targets$pop[[t]], family, link)
+    })
+    s <- cached(paste("arm", a, t), function() {
+      .bench_standardize(models[[a]]$fit, target, family, link,
+                         models[[a]]$params$beta_hat)
+    })[[eff]]
     load <- numeric(n_comp)
     load[first[[a]] - 1L + seq_len(size[[a]])] <- s$grad
     list(score = s$score, log = s$log, load = load)
   }
-  # An aggregate arm in its own population beside a modeled arm: the
-  # partner's dispersion and coefficients give the negative binomial spread.
-  observed_term <- function(a, eff, partner) {
+  # An aggregate arm's observed summary, with one variance in every row it
+  # enters: for the negative binomial, the spread of its patients' rates
+  # under the common slopes at the shared dispersion.
+  observed <- lapply(seq_len(nrow(units)), function(a) {
+    if (!is_ipd[[a]]) .bench_crude(data, layout, a, family, 0)
+  })
+  agg_term <- function(a, eff) {
     cr <- observed[[a]][[eff]]
     se <- cr$se
-    if (family == "negbinomial") {
-      extra <- .bench_nb_extra(data, layout, a, models[[partner]])
-      se <- sqrt(se^2 + extra)
+    if (nb && length(fitted) && inv_phi > 0) {
+      slopes <- cached("slopes", function() {
+        .bench_common_slopes(data, layout, fitted, models, inv_phi)
+      })
+      se <- sqrt(se^2 + cached(paste("extra", a), function() {
+        .bench_nb_extra(data, layout, a, slopes, inv_phi)
+      }))
     }
     out <- list(score = cr$score,
                 load = replace(numeric(n_comp), first[[a]], se))
+    if (eff == "rd") out$log <- log(cr$score)
     if (family == "normal" && link == "log" && cr$score > 0) {
       out$log <- log(cr$score)
     }
     out
   }
-  not_here <- function(a, t) {
-    sprintf(paste0("not available: %s is an aggregate arm, observed in its ",
-                   "own population (%s) only, with no patient-level data to ",
-                   "standardize it to %s"),
-            units$label[[a]], units$study[[a]], targets$label[[t]])
+  term <- function(a, eff, t) {
+    if (is_ipd[[a]]) model_term(a, eff, t) else agg_term(a, eff)
   }
-  pair_row <- function(a, b, eff, t) {
-    own <- units$pop[c(a, b)] == targets$pop[[t]]
-    if (is_ipd[[a]] && is_ipd[[b]]) {
-      return(.bench_pair(model_term(a, eff, t), model_term(b, eff, t),
-                         "adjusted"))
+  missing <- function(note) {
+    list(estimate = NA_real_, load = rep(NA_real_, n_comp),
+         adjustment = "not available", note = note)
+  }
+  # A row in target P needs every arm in it to have an outcome in P: a
+  # model, or an aggregate arm whose own population is P.
+  cell <- function(ia, ib, eff, t) {
+    arms <- c(ia, ib)
+    P <- targets$label[[t]]
+    here <- is_ipd[arms] | units$pop[arms] == targets$pop[[t]]
+    if (!all(here)) {
+      away <- arms[!here]
+      return(missing(if (setup$pooled) {
+        sprintf(paste0(
+          "not available: %s cannot be evaluated in %s (an aggregate arm is ",
+          "observed in its own population only, with no patient-level data ",
+          "to standardize it); weight zero on them, or pool = \"none\", ",
+          "gives the rows that can be formed"
+        ), paste(units$label[away], collapse = ", "), P)
+      } else if (any(is_ipd[arms])) {
+        sprintf(paste0(
+          "not available: %s is an aggregate arm, observed in its own ",
+          "population (%s) only, with no patient-level data to standardize ",
+          "it to %s"
+        ), units$label[[away]], units$study[[away]], P)
+      } else if (units$study[[ia]] == units$study[[ib]]) {
+        sprintf(paste0(
+          "not available: neither arm has patient-level data, and both are ",
+          "observed in the population of study %s only, not in %s"
+        ), units$study[[ia]], P)
+      } else {
+        sprintf(paste0(
+          "not available: neither arm has patient-level data, and they are ",
+          "not both observed in %s; their crude contrast is the unadjusted ",
+          "row without a target population"
+        ), P)
+      }))
     }
-    if (is_ipd[[a]] || is_ipd[[b]]) {
-      agg <- if (is_ipd[[a]]) b else a
-      if (!own[[if (is_ipd[[a]]) 2L else 1L]]) {
-        return(.bench_missing(n_comp, not_here(agg, t)))
-      }
-      # The modeled arm first: without integration points its error is the
-      # one to show.
-      modeled <- model_term(if (is_ipd[[a]]) a else b, eff, t)
-      ta <- if (is_ipd[[a]]) modeled else observed_term(a, eff, b)
-      tb <- if (is_ipd[[b]]) modeled else observed_term(b, eff, a)
-      return(.bench_pair(ta, tb, "adjusted"))
+    row <- .bench_combine(ia, ib, setup$w, function(a, b) {
+      .bench_pair(term(a, eff, t), term(b, eff, t))
+    })
+    if (any(is_ipd[arms])) {
+      return(c(row, list(adjustment = "adjusted", note = NA_character_)))
     }
-    if (all(own)) {
-      return(.bench_pair(naive_term(a, eff), naive_term(b, eff), "adjusted"))
+    c(row, list(adjustment = "observed", note = if (setup$pooled) {
+      paste0("every arm pooled is observed in this population; no ",
+             "adjustment is needed")
+    } else {
+      "both arms are observed in this population; no adjustment is needed"
+    }))
+  }
+  # The crude contrast of aggregate arms of different studies, once.
+  crude <- function(ia, ib, eff) {
+    arms <- c(ia, ib)
+    if (any(is_ipd[arms]) || length(unique(units$study[arms])) == 1L) {
+      return(NULL)
     }
-    .bench_pair(naive_term(a, eff), naive_term(b, eff), "unadjusted", paste0(
-      "unadjusted: neither arm has patient-level data, so no covariate ",
+    c(.bench_combine(ia, ib, setup$w, function(a, b) {
+      .bench_pair(agg_term(a, eff), agg_term(b, eff))
+    }), list(adjustment = "unadjusted", note = paste0(
+      "unadjusted: no arm has patient-level data, so no covariate ",
       "adjustment is possible; it compares ",
-      .bench_compares(units$study[[a]], units$study[[b]])
-    ))
+      .bench_compares(units$study[ia], units$study[ib])
+    )))
   }
-  pooled_note <- function(ia, ib, t, adjustment) {
-    if (adjustment == "adjusted") return(NA_character_)
-    if (adjustment == "unadjusted") {
-      return(paste0("unadjusted: no arm pooled has patient-level data; it ",
-                    "compares ",
-                    .bench_compares(units$study[ia], units$study[ib])))
-    }
-    away <- c(ia, ib)
-    away <- away[!is_ipd[away] & units$pop[away] != targets$pop[[t]]]
-    sprintf(paste0("not available: the aggregate arm(s) %s are observed in ",
-                   "their own populations only, with no patient-level data ",
-                   "to standardize them to %s, and pooling them with arms ",
-                   "in %s would mix populations"),
-            paste(units$label[away], collapse = ", "), targets$label[[t]],
-            targets$label[[t]])
-  }
-  tab <- .bench_table(setup, targets, pair_row, pooled_note, sigma,
-                      conf_level)
+  tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude)
 
-  fitted <- which(is_ipd)
   arms <- cbind(units[c("label", "study", "treatment", "type")],
                 do.call(rbind, lapply(seq_len(nrow(units)), function(a) {
-                  if (is_ipd[[a]]) {
-                    data.frame(model = TRUE, n = nrow(models[[a]]$fit$data))
+                  n <- if (is_ipd[[a]]) {
+                    nrow(.bench_arm_rows(data, layout, a, "ipd"))
                   } else {
-                    data.frame(model = FALSE, n = observed[[a]]$summary$n)
+                    observed[[a]]$summary$n
                   }
+                  data.frame(model = a %in% fitted, n = n)
                 })))
-  phi <- if (family == "negbinomial") {
-    stats::setNames(vapply(models[fitted], function(m) 1 / m$inv_phi,
-                           numeric(1)), units$label[fitted])
-  }
   .mlumr_result(tab$table, "mlumr_stc_network", family = family, link = link,
                 conf_level = conf_level, vcov = tab$vcov,
-                weights = tab$weights, arms = arms, phi = phi,
+                weights = tab$weights, arms = arms,
+                phi = if (nb) 1 / inv_phi,
                 models = stats::setNames(lapply(models[fitted], `[[`, "fit"),
                                          units$label[fitted]),
                 separation = stats::setNames(
@@ -708,10 +821,15 @@ print.mlumr_stc_network <- function(x, ...) {
   cat("======================================================\n\n")
   cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
               attr(x, "link")))
-  cat("Each adjusted row is the contrast in its target population: the",
-      "outcome model of an\narm with patient-level data standardized to it,",
-      "or an aggregate arm observed in its\nown population. Other rows are",
-      "unadjusted or not available, as the notes say.\n\n")
+  cat("Each row with a population is the contrast in that target population:\n",
+      "  adjusted       an arm's outcome model standardized to the target,\n",
+      "                 beside a modeled arm or an aggregate arm observed there\n",
+      "  observed       two aggregate arms of the target's own study; no\n",
+      "                 adjustment needed\n",
+      "  not available  an aggregate arm outside its own population; see the\n",
+      "                 note\n",
+      "Rows without a population are the crude contrasts of aggregate arms of\n",
+      "different studies, unadjusted, each given once.\n\n", sep = "")
   .print_bench_table(x, c("contrast", "population", "effect", "estimate",
                           "lower", "upper", "adjustment"))
   notes <- unique(stats::na.omit(x$note))
@@ -736,10 +854,12 @@ summary.mlumr_stc_network <- function(object, ...) {
   cat("\nArms:\n")
   print(attr(object, "arms"), row.names = FALSE)
   phi <- attr(object, "phi")
+  if (!is.null(phi)) {
+    cat(sprintf("\nDispersion shared by the outcome models: phi = %.4g\n",
+                phi))
+  }
   for (arm in names(attr(object, "models"))) {
-    cat(sprintf("\nOutcome model of %s", arm))
-    if (!is.null(phi)) cat(sprintf(" (phi = %.4g)", phi[[arm]]))
-    cat(":\n")
+    cat(sprintf("\nOutcome model of %s:\n", arm))
     print(round(stats::coef(attr(object, "models")[[arm]]), 4))
   }
   invisible(object)
