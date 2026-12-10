@@ -562,6 +562,61 @@ test_that("mean differences under the log link cancel on the log scale", {
                tolerance = 1e-8)
 })
 
+test_that("a weighted log mean ignores the columns of weight zero", {
+  # A column of weight zero sets neither the shift nor the result.
+  l <- rbind(c(1000, 0), c(-5, 2), c(Inf, 0.5))
+  expect_identical(.log_wmean_exp_rows(l, c(0, 1)), c(0, 2, 0.5))
+  # A log mean of -Inf with a positive weight adds nothing to the mean.
+  expect_equal(.log_wmean_exp_rows(rbind(c(-Inf, 0), c(-Inf, -Inf)),
+                                   c(0.5, 0.5)), c(log(0.5), -Inf))
+  # Positive weights give the shifted mean of every column, bit for bit.
+  withr::local_seed(2026)
+  l <- matrix(stats::rnorm(40, 0, 5), 8)
+  w <- stats::runif(5)
+  w <- w / sum(w)
+  m <- apply(l, 1L, max)
+  expect_identical(.log_wmean_exp_rows(l, w),
+                   m + log(as.vector(exp(l - m) %*% w)))
+  # Weights with no mean are refused, as the two-treatment helper refuses
+  # them.
+  for (bad in list(c(0, 0), c(NA, 1), c(-1, 2))) {
+    expect_error(.log_wmean_exp_rows(rbind(c(0, 1)), bad),
+                 "`weights` must be finite, non-negative")
+  }
+})
+
+test_that("an arm pooled with weight zero does not change the contrast", {
+  fit <- .log_mean_fit(c(1000, 0, 0.5))
+  w <- c(S1 = 0, S2 = 1, S3 = 1)
+  pooled <- marginal_effects(fit, population = "S1", effect = "md",
+                             pool = "treatment", weights = w,
+                             summary = FALSE)
+  expect_equal(pooled[["md[A vs B, S1]"]], 1 - exp(0.5), tolerance = 1e-14)
+  smd <- marginal_effects(fit, population = "S1", effect = "smd",
+                          standardize_by = "residual", pool = "treatment",
+                          weights = data.frame(treatment = c("A", "A", "B"),
+                                               study = c("S1", "S2", "S3"),
+                                               weight = c(0, 3, 1)),
+                          summary = FALSE)
+  expect_equal(smd[["smd[A vs B, S1]"]], (1 - exp(0.5)) / 2,
+               tolerance = 1e-14)
+  # A log odds ratio pooled over an arm of weight zero whose risk is one.
+  risk <- c(1, 0.4, 0.2)
+  draws <- as.data.frame(c(
+    stats::setNames(as.list(risk), sprintf("p_pop[%d,1]", 1:3)),
+    stats::setNames(as.list(log(risk)), sprintf("log_p_pop[%d,1]", 1:3)),
+    stats::setNames(as.list(log1p(-risk)), sprintf("log_q_pop[%d,1]", 1:3))
+  ), check.names = FALSE)
+  binary <- fit
+  binary$draws <- draws
+  binary$family <- "binomial"
+  binary$link <- "logit"
+  lor <- marginal_effects(binary, population = "S1", effect = "lor",
+                          pool = "treatment", weights = w, summary = FALSE)
+  expect_equal(lor[["lor[A vs B, S1]"]],
+               stats::qlogis(0.4) - stats::qlogis(0.2), tolerance = 1e-14)
+})
+
 test_that("differences of means match the two-treatment formula to the bit", {
   nd <- data.frame(x1 = c(-0.5, 0.2, 1.1), x2 = c(0.3, -0.4, 0))
   cases <- list(normal = list(eff = "md", args = list(link = "log")),

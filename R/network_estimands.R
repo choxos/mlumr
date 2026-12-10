@@ -106,10 +106,23 @@
 }
 
 #' Weighted log mean of exponentiated values, one per row (draw)
+#'
+#' A column of weight zero contributes nothing and is dropped before the
+#' shift, so neither a large nor an infinite value in it changes the result;
+#' weights with no mean are refused, as `.weighted_log_mean_exp()` refuses
+#' them.
 #' @param l Matrix, draws by profiles.
 #' @param w Profile weights that sum to one.
 #' @noRd
 .log_wmean_exp_rows <- function(l, w) {
+  if (any(!is.finite(w)) || any(w < 0) || !any(w > 0)) {
+    stop("`weights` must be finite, non-negative and not all zero.",
+         call. = FALSE)
+  }
+  if (!all(w > 0)) {
+    l <- l[, w > 0, drop = FALSE]
+    w <- w[w > 0]
+  }
   m <- apply(l, 1L, max)
   m[!is.finite(m)] <- 0
   m + log(as.vector(exp(l - m) %*% w))
@@ -454,11 +467,16 @@
 #' log link) is formed from the logs by `.exp_difference_logs()`, as for a
 #' two-treatment fit, so two means too large to represent still have a
 #' finite difference; a set's weighted mean is then kept as a log by
-#' `.log_wmean_exp_rows()`.
+#' `.log_wmean_exp_rows()`. An arm of weight zero is left out.
 #' @param ma,mb Lists of `.standardize_rows()` lists, one per unit.
 #' @param wa,wb Their weights.
 #' @noRd
 .network_contrast <- function(ma, mb, wa, wb, effect) {
+  # An arm of weight zero is not in the contrast, whatever its mean.
+  ma <- ma[wa > 0]
+  mb <- mb[wb > 0]
+  wa <- wa[wa > 0]
+  wb <- wb[wb > 0]
   if (effect %in% c("rd", "md", "smd") && !is.null(ma[[1L]]$log)) {
     log_mean <- function(m, w) {
       if (length(m) == 1L) return(m[[1L]]$log)
