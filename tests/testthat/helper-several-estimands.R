@@ -141,20 +141,28 @@
     x1_mean = c(0.1, 0.5, -0.2, 0.3, 0.3, 0.6, -0.4), x1_sd = 1,
     x2_mean = c(0, 0.2, 0.1, -0.3, -0.3, 0.2, 0), x2_sd = 0.9
   )
-  args <- list(df, "trt", family = family, study = "study",
-               cov_means = c("x1_mean", "x2_mean"),
-               cov_sds = c("x1_sd", "x2_sd"))
-  args <- c(args, switch(
-    family,
-    binomial = list(outcome_n = "n", outcome_r = "r"),
-    normal = list(outcome_n = "n", outcome_mean = "y_mean",
-                  outcome_se = "y_se"),
-    poisson = c(list(outcome_r = "r", outcome_E = "E"),
-                if (outcome_n) list(outcome_n = "n")),
-    negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
-  ))
-  dat <- suppressMessages(combine_data(ipd = ipd,
-                                       agd = list(do.call(set_agd, args))))
+  source_of <- function(rows, counts) {
+    args <- list(df[rows, ], "trt", family = family, study = "study",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"))
+    do.call(set_agd, c(args, switch(
+      family,
+      binomial = list(outcome_n = "n", outcome_r = "r"),
+      normal = list(outcome_n = "n", outcome_mean = "y_mean",
+                    outcome_se = "y_se"),
+      poisson = c(list(outcome_r = "r", outcome_E = "E"),
+                  if (counts) list(outcome_n = "n")),
+      negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
+    )))
+  }
+  # outcome_n = "partial" gives the Poisson counts of every study but S6,
+  # which comes from a second source.
+  agd <- if (identical(outcome_n, "partial")) {
+    list(source_of(df$study != "S6", TRUE), source_of(df$study == "S6", FALSE))
+  } else {
+    list(source_of(seq_len(nrow(df)), isTRUE(outcome_n)))
+  }
+  dat <- suppressMessages(combine_data(ipd = ipd, agd = agd))
   list(data = add_integration(
     dat, n_int = 64L, verbose = FALSE,
     x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),

@@ -74,7 +74,13 @@ the aggregate \code{n} summed over the arm's rows); a numeric vector named by
 study; or a data frame with columns \code{treatment}, \code{study} and \code{weight},
 for a study with arms of several treatments that need different
 weights. A treatment with one arm takes weight one. Weights are
-normalized within each treatment.}
+normalized within each treatment. For count data, \code{"n"} is known for a
+patient-level arm (its rows), a negative binomial aggregate arm, and a
+Poisson aggregate arm whose rows were given \code{outcome_n} in \code{\link[=set_agd]{set_agd()}};
+pooling an arm whose count is not known is refused, naming the arm, and
+its weights are then given as numbers. The count sets only these
+pooling weights: an aggregate target population is still weighted by
+exposure.}
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in

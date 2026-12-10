@@ -802,7 +802,13 @@ predict.mlumr_fit <- function(object,
 #'   study; or a data frame with columns `treatment`, `study` and `weight`,
 #'   for a study with arms of several treatments that need different
 #'   weights. A treatment with one arm takes weight one. Weights are
-#'   normalized within each treatment.
+#'   normalized within each treatment. For count data, `"n"` is known for a
+#'   patient-level arm (its rows), a negative binomial aggregate arm, and a
+#'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];
+#'   pooling an arm whose count is not known is refused, naming the arm, and
+#'   its weights are then given as numbers. The count sets only these
+#'   pooling weights: an aggregate target population is still weighted by
+#'   exposure.
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by

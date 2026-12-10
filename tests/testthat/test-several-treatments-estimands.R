@@ -378,15 +378,89 @@ test_that("pooling weights are checked and normalized within treatment", {
   units$n[2] <- NA
   expect_error(.pool_weights(units, "n"),
                "number of patients of S2 \\(B\\) is not known")
-  # Aggregate count arms without a sample size cannot be pooled by "n".
+  # Aggregate Poisson arms given without `outcome_n` cannot be pooled by "n";
+  # the refusal names each of them.
   counts <- .estimand_fit("poisson", "study")
   expect_error(marginal_effects(counts, population = "S1", pool = "treatment",
-                                weights = "n"), "is not known")
+                                weights = "n"),
+               paste("The number of patients of S2 (A), S4 (B), S5 (C), S6 (C)",
+                     "is not known"), fixed = TRUE)
   # Treatment intercepts have nothing to pool.
   trt <- .estimand_fit("binomial", "treatment")
   expect_error(marginal_effects(trt, population = "S1", pool = "treatment",
                                 weights = "n"),
                "one value per treatment already")
+})
+
+test_that("count arms with known patient counts pool by them under weights = \"n\"", {
+  # .sim_strata(): S1 and S3 have 150 patient rows each; the aggregate arms
+  # have 60 + 180 (S2), 150 (S4), 120 (S5, B), 200 (S5, C) and 90 + 140 (S6)
+  # patients, and the exposures of S2 (50, 260) are not proportional to them.
+  n <- c(S1 = 150, S3 = 150, S2 = 240, S4 = 150, S5 = 120, S5 = 200,
+         S6 = 230)
+  trt <- c("A", "B", "A", "B", "B", "C", "C")
+  expected <- unname(n / stats::ave(n, trt, FUN = sum))
+  for (family in c("poisson", "negbinomial")) {
+    fit <- .estimand_fit(family, "study",
+                         sim = .sim_strata(family, outcome_n = TRUE))
+    out <- marginal_effects(fit, population = "S1", pool = "treatment",
+                            weights = "n")
+    w <- attr(out, "weights")
+    expect_identical(w$study, names(n))
+    expect_identical(w$treatment, trt)
+    expect_equal(w$weight, expected, tolerance = 1e-15)
+    expect_identical(unique(out$averaged_on), "log rate")
+    # The pooled rate ratio is exp of the weighted log rates of the arms of
+    # A less those of B, draw by draw.
+    pred <- predict(fit, population = "S1", summary = FALSE)
+    score <- function(arms) {
+      Reduce(`+`, lapply(arms, function(a) {
+        expected[[a]] *
+          log(pred[[sprintf("rate[%s (%s), S1]", names(n)[a], trt[a])]])
+      }))
+    }
+    draws <- marginal_effects(fit, population = "S1", pool = "treatment",
+                              weights = "n", summary = FALSE)
+    expect_equal(draws[["rr[A vs B, S1]"]],
+                 exp(score(which(trt == "A")) - score(which(trt == "B"))),
+                 tolerance = 1e-12, label = family)
+  }
+  # The counts set the pooling weights only: the Stan data, the exposure
+  # weights of an aggregate target and the predictions are as without them.
+  with_n <- .estimand_fit("poisson", "study",
+                          sim = .sim_strata("poisson", outcome_n = TRUE))
+  without <- .estimand_fit("poisson", "study", sim = .sim_strata("poisson"))
+  expect_identical(with_n$stan_data, without$stan_data)
+  pops <- with_n$layout$populations
+  n_int <- with_n$stan_data$n_int
+  expect_equal(.target_rows(with_n, pops$pop[pops$label == "S2"])$w,
+               rep(c(50, 260) / 310, each = n_int) / n_int, tolerance = 1e-15)
+  expect_identical(predict(with_n, population = ".all", summary = FALSE),
+                   predict(without, population = ".all", summary = FALSE))
+})
+
+test_that("count arms of unknown patient count are refused by weights = \"n\"", {
+  # S6 comes from a second source without `outcome_n`; the arms with counts
+  # are not named.
+  fit <- .estimand_fit("poisson", "study",
+                       sim = .sim_strata("poisson", outcome_n = "partial"))
+  expect_identical(is.na(fit$layout$mu$n), fit$layout$mu$study == "S6")
+  expect_error(marginal_effects(fit, population = "S1", pool = "treatment",
+                                weights = "n"),
+               "The number of patients of S6 (C) is not known", fixed = TRUE)
+  # set_agd() refuses a missing count, so an arm whose rows have only some
+  # counts cannot be built from it; such an arm has no count.
+  df <- data.frame(trt = c("A", "A", "B"), study = c("S2", "S2", "S4"),
+                   n = c(60, NA, 120), r = 20, E = 100, x_mean = 0, x_sd = 1)
+  agd <- function(d) {
+    set_agd(d, "trt", family = "poisson", study = "study", outcome_n = "n",
+            outcome_r = "r", outcome_E = "E", cov_means = "x_mean",
+            cov_sds = "x_sd")
+  }
+  expect_error(agd(df), "`outcome_n` must not contain NA values")
+  src <- agd(transform(df, n = c(60, 180, 120)))
+  src$data$.n[2] <- NA
+  expect_identical(.source_arms(src, "agd", 1L)$arms$n, c(NA, 120))
 })
 
 test_that("standardized mean differences pool only over a common divisor", {
