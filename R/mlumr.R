@@ -210,8 +210,14 @@
 #'   patient once and each aggregate arm by its reconstructed patients; for
 #'   the poisson and negbinomial families each patient by its exposure and
 #'   each aggregate row by its total exposure, so person-time on both sides
-#'   and a center that does not depend on the unit of time. These weights set the center only; the
-#'   population-standardized estimands keep their own weights.
+#'   and a center that does not depend on the unit of time. Binary and count
+#'   data fitted together (see "Binary and count data together" below) are
+#'   centered on person-time the same way: each binary patient by its
+#'   follow-up time and each binary aggregate row by `n` times its follow-up
+#'   time. That is planned person-time, the follow-up as scheduled, not the
+#'   time at risk up to a first event, which binary data do not record.
+#'   These weights set the center only; the population-standardized
+#'   estimands keep their own weights.
 #'
 #'   A numeric vector is the profile itself. Unnamed, it is read in the order
 #'   of the model's covariates; named, every covariate must be named exactly
@@ -1380,8 +1386,7 @@ mlumr <- function(data,
   agd_means <- as.matrix(agd_data[, paste0(data$covariates, "_mean"),
                                   drop = FALSE])
   stan_data <- .mlumr_center_covariates(
-    stan_data, center = center, family = family, agd_means = agd_means,
-    weights = .paired_center_weights(ipd_data, agd_data, ipd_side, agd_side)
+    stan_data, center = center, family = family, agd_means = agd_means
   )
   # Asked before the QR rank check, which would refuse a collapsed grid for
   # a different reason.
@@ -1445,31 +1450,6 @@ mlumr <- function(data,
   as.array(ifelse(known, n, 1))
 }
 
-#' Covariate center weights of data of two families
-#'
-#' The one place that sets how the patients and the aggregate rows of a
-#' binary and count pair (or a negative binomial and Poisson pair) weigh in
-#' the covariate center. Each patient weighs 1. An aggregate row weighs its
-#' person-time: the exposure `.E` of count rows, and `n * follow_up` of
-#' binary rows, as the count family's own center weighs its rows. These are
-#' the center's weights only; the rate estimands weigh the rows by their
-#' exposure in the Stan data, whatever this returns.
-#' @param ipd_data,agd_data The IPD and AgD tables of the fit.
-#' @param ipd_side,agd_side The likelihood of each side.
-#' @return `NULL` for data of one family (the family's own center), otherwise
-#'   `list(ipd =, agd =)` with one weight per patient and per aggregate row.
-#' @noRd
-.paired_center_weights <- function(ipd_data, agd_data, ipd_side, agd_side) {
-  agd_family <- if (agd_side == "binomial2") "binomial" else agd_side
-  if (identical(ipd_side, agd_family)) return(NULL)
-  agd <- if (agd_family == "binomial") {
-    agd_data$.n * agd_data$.follow_up
-  } else {
-    agd_data$.E
-  }
-  list(ipd = rep(1, nrow(ipd_data)), agd = as.numeric(agd))
-}
-
 #' Weights of the rows that set the covariate center
 #'
 #' The automatic center (`center = TRUE`) is the weighted mean of the
@@ -1483,7 +1463,12 @@ mlumr <- function(data,
 #'   a row of unknown size that is a population of its own).
 #' * poisson and negbinomial: each patient its exposure `E_ipd`; each row its
 #'   `E_agd`. Person-time on both sides, so the center does not depend on the
-#'   unit of time.
+#'   unit of time. A fit of binary and count data together is a count fit
+#'   and is centered the same way, on planned person-time: a binary patient
+#'   weighs its follow-up time `follow_up_ipd`, and a binary aggregate row
+#'   its `E_agd`, n times its follow-up time. Planned person-time is the
+#'   follow-up as scheduled, not the time at risk up to a first event,
+#'   which binary data do not record.
 #' * survival: each patient 1; each row its reconstructed pseudo-individuals.
 #'
 #' @param stan_data The assembled Stan data list.
@@ -1494,8 +1479,13 @@ mlumr <- function(data,
 #' @noRd
 .center_weights <- function(stan_data, family, n_agd_rows) {
   list(
-    ipd = if (.is_count_family(family) && !is.null(stan_data$E_ipd)) {
-      as.numeric(stan_data$E_ipd)
+    ipd = if (.is_count_family(family)) {
+      # Binary patients paired with counts send their follow-up times.
+      if (length(stan_data$follow_up_ipd)) {
+        as.numeric(stan_data$follow_up_ipd)
+      } else if (!is.null(stan_data$E_ipd)) {
+        as.numeric(stan_data$E_ipd)
+      }
     },
     agd = .agd_center_weights(stan_data, family, n_agd_rows)
   )
@@ -1610,8 +1600,7 @@ mlumr <- function(data,
 #' prediction functions can map raw covariate values onto the model scale.
 #' @noRd
 .mlumr_center_covariates <- function(stan_data, center = TRUE,
-                                     family = "binomial", agd_means = NULL,
-                                     weights = NULL) {
+                                     family = "binomial", agd_means = NULL) {
   if (is.null(stan_data$X_ipd) || is.null(stan_data$X_int)) {
     return(stan_data)
   }
@@ -1633,9 +1622,8 @@ mlumr <- function(data,
                             ncol = n_cov)
     # Weight each AgD row by the population it represents, so the center does
     # not depend on how the evidence was tabulated, and count patients by
-    # person-time when the aggregate side is person-time. Data of two
-    # families take theirs from .paired_center_weights().
-    w <- weights %||% .center_weights(stan_data, family, n_agd_rows)
+    # person-time when the aggregate side is person-time.
+    w <- .center_weights(stan_data, family, n_agd_rows)
     if (is.null(w$ipd)) {
       ipd_total <- n_ipd_rows * colMeans(X_ipd)
       ipd_weight <- n_ipd_rows

@@ -191,8 +191,14 @@ study population of its own, counts once); for the survival family each
 patient once and each aggregate arm by its reconstructed patients; for
 the poisson and negbinomial families each patient by its exposure and
 each aggregate row by its total exposure, so person-time on both sides
-and a center that does not depend on the unit of time. These weights set the center only; the
-population-standardized estimands keep their own weights.
+and a center that does not depend on the unit of time. Binary and count
+data fitted together (see "Binary and count data together" below) are
+centered on person-time the same way: each binary patient by its
+follow-up time and each binary aggregate row by \code{n} times its follow-up
+time. That is planned person-time, the follow-up as scheduled, not the
+time at risk up to a first event, which binary data do not record.
+These weights set the center only; the population-standardized
+estimands keep their own weights.
 
 A numeric vector is the profile itself. Unnamed, it is read in the order
 of the model's covariates; named, every covariate must be named exactly

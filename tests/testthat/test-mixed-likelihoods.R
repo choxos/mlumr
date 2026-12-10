@@ -166,14 +166,11 @@ test_that("each pair is fitted by the patient-level program on the shared rate",
   expect_equal(as.numeric(sd$E_agd), f$agd$pyears)
   expect_length(sd$n_agd, 0L)
   # Binary rows: their sizes and follow-up times, and n * t as the exposure
-  # that weights them, in the estimands and in the covariate center.
+  # that weights them in the estimands.
   sd <- .mixed_capture(.mixed_data("poisson", "binomial", f))$stan_data
   expect_equal(as.numeric(sd$n_agd), f$agd$n)
   expect_equal(as.numeric(sd$follow_up_agd), f$agd$fu)
   expect_equal(as.numeric(sd$E_agd), f$agd$n * f$agd$fu)
-  expect_equal(sd$cov_center,
-               (sum(f$ipd$x1) + f$agd$n * f$agd$fu * f$agd$x1_mean) /
-                 (nrow(f$ipd) + f$agd$n * f$agd$fu))
   expect_length(sd$n_agd_patients, 0L)
   sd <- .mixed_capture(.mixed_data("poisson", "negbinomial", f))$stan_data
   expect_equal(as.numeric(sd$n_agd_patients), f$agd$n)
@@ -315,32 +312,90 @@ test_that("print() and prior_summary() say which likelihoods a fit used", {
                    "Poisson (IPD); negative binomial (AgD)")
 })
 
-test_that("the center of a pair weighs each patient 1 and each row its person-time", {
-  f <- .sim_exponential()
-  for (pair in list(c("binomial", "poisson"), c("poisson", "binomial"),
-                    c("negbinomial", "poisson"), c("poisson", "negbinomial"))) {
-    sd <- .mixed_capture(.mixed_data(pair[1L], pair[2L], f))$stan_data
-    w_agd <- if (pair[2L] == "binomial") f$agd$n * f$agd$fu else f$agd$pyears
-    expect_equal(sd$cov_center,
-                 (sum(f$ipd$x1) + w_agd * f$agd$x1_mean) /
-                   (nrow(f$ipd) + w_agd), tolerance = 1e-12)
+# The center of a pair: planned person-time on both sides. A binary patient
+# weighs its follow-up, a count patient its exposure, a binary row n times
+# its follow-up and a count row its exposure. `scale` multiplies every time
+# (12 turns years into months); the patients' follow-up times differ.
+.pair_frames <- function(scale = 1) {
+  f <- .sim_exponential(n_ipd = 24L, n_agd = 60L, follow_up = 2)
+  f$ipd$fu <- rep(c(0.5, 1, 2.5), length.out = nrow(f$ipd)) * scale
+  f$ipd$pyears <- f$ipd$pyears * scale
+  f$agd$fu <- f$agd$fu * scale
+  f$agd$pyears <- f$agd$pyears * scale
+  f
+}
+.pair_center_by_hand <- function(f, ipd, agd) {
+  w_ipd <- if (ipd == "binomial") f$ipd$fu else f$ipd$pyears
+  w_agd <- if (agd == "binomial") f$agd$n * f$agd$fu else f$agd$pyears
+  (sum(w_ipd * f$ipd$x1) + w_agd * f$agd$x1_mean) / (sum(w_ipd) + w_agd)
+}
+.pairs_with_rates <- list(c("binomial", "poisson"), c("poisson", "binomial"),
+                          c("poisson", "binomial2"),
+                          c("negbinomial", "poisson"),
+                          c("poisson", "negbinomial"))
+
+test_that("the center of a pair weighs planned person-time on both sides", {
+  years <- .pair_frames()
+  months <- .pair_frames(12)
+  for (pair in .pairs_with_rates) {
+    agd <- if (pair[2L] == "binomial2") "binomial" else pair[2L]
+    lik <- if (pair[2L] == "binomial2") "binomial2"
+    center <- function(f) {
+      unname(.mixed_capture(.mixed_data(pair[1L], agd, f),
+                            agd_likelihood = lik)$stan_data$cov_center)
+    }
+    label <- paste(pair, collapse = " / ")
+    expect_equal(center(years), .pair_center_by_hand(years, pair[1L], agd),
+                 tolerance = 1e-12, label = label)
+    expect_equal(center(months), center(years), tolerance = 1e-12,
+                 label = label)
   }
-  expect_null(.paired_center_weights(f$ipd, f$agd, "binomial", "binomial2"))
-  # The center's weights are set in one place; the rate estimands keep the
-  # exposures whatever that place returns.
-  dat <- .mixed_data("poisson", "binomial", f)
-  before <- .mixed_capture(dat)$stan_data
-  testthat::local_mocked_bindings(
-    .paired_center_weights = function(ipd_data, agd_data, ...) {
-      list(ipd = rep(1, nrow(ipd_data)), agd = as.numeric(agd_data$.n))
-    },
-    .package = "mlumr"
-  )
-  after <- .mixed_capture(dat)$stan_data
-  expect_equal(after$cov_center,
-               (sum(f$ipd$x1) + f$agd$n * f$agd$x1_mean) /
-                 (nrow(f$ipd) + f$agd$n), tolerance = 1e-12)
-  expect_identical(after$E_agd, before$E_agd)
+})
+
+test_that("equal follow-up gives the headcount center only at one time unit", {
+  # With every binary patient followed for t, the patients weigh n_ipd * t
+  # against the rows' person-time: the center of one weight per patient
+  # when t is one unit of time, and not otherwise (unless the two sides
+  # have equal covariate means).
+  f <- .pair_frames()
+  headcount <- (sum(f$ipd$x1) + f$agd$pyears * f$agd$x1_mean) /
+    (nrow(f$ipd) + f$agd$pyears)
+  center <- function(t) {
+    f$ipd$fu <- rep(t, nrow(f$ipd))
+    unname(.mixed_capture(.mixed_data("binomial", "poisson",
+                                      f))$stan_data$cov_center)
+  }
+  expect_equal(center(1), headcount, tolerance = 1e-12)
+  expect_gt(abs(center(2) - headcount), 1e-6)
+})
+
+test_that("a pair's center is set where every center is set and replayed", {
+  sd <- list(follow_up_ipd = c(0.5, 2), E_agd = 30, E_ipd = NULL)
+  expect_identical(.center_weights(sd, "poisson", 1L)$ipd, c(0.5, 2))
+  sd <- list(follow_up_ipd = array(numeric(0)), n_agd = 30)
+  expect_null(.center_weights(sd, "binomial", 1L)$ipd)
+
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  f <- .pair_frames()
+  for (pair in list(c("binomial", "poisson"), c("poisson", "binomial"))) {
+    dat <- .mixed_data(pair[1L], pair[2L], f)
+    fit <- suppressWarnings(.several_fit(dat))
+    expect_identical(fit$model_controls$count_center, "exposure")
+    sent <- env$stan_data
+    env$stan_data <- NULL
+    suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 2,
+                                       verbose = FALSE))
+    expect_identical(env$stan_data$cov_center, sent$cov_center)
+    # A numeric center is recorded and replayed, and the estimands keep
+    # their exposures.
+    fit <- suppressWarnings(.several_fit(dat, center = 0.25))
+    expect_identical(fit$model_controls$center, 0.25)
+    expect_identical(unname(fit$stan_data$cov_center), 0.25)
+    expect_identical(fit$stan_data$E_agd, sent$E_agd)
+    expect_identical(.refit_args(fit, verbose = FALSE)$center, 0.25)
+  }
 })
 
 test_that("compare_populations() weighs binary rows of a pair by person-time", {
