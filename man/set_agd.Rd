@@ -38,7 +38,10 @@ and they cannot be combined without knowing how large each is; optional for
 a single row, where the weighting is irrelevant. Optional for poisson,
 whose likelihood uses the exposure: when given, it is the study size of
 \code{\link[=summary.mlumr_data]{summary.mlumr_data()}} and of the pooled covariance in
-\code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it.}
+\code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it; in the propensity
+overlap of \code{\link[=compare_populations]{compare_populations()}} it also gives the patient shares of
+a study's rows, which without it are unknown for a study with several
+rows.}
 
 \item{outcome_r}{Column name for number of events (required for binomial,
 poisson and negbinomial)}
