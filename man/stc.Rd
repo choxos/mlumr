@@ -68,12 +68,16 @@ bootstrap, making the standard error reproducible. The global random
 number stream is restored on exit. Ignored for other families.}
 
 \item{rmst_horizon}{For \code{family = "survival"} only: the restriction time of
-the RMST difference. Defaults to the largest observed time across both
-arms, or for \code{"mspline"} and \code{"pexp"} fitted per arm to the follow-up
-both arms observed, since those baselines are a constant hazard past
-their arm's upper boundary knot, by default its last time; set it
-explicitly to match an \code{\link[=mlumr]{mlumr()}} fit, whose default can differ. A
-horizon beyond the observed range extrapolates and warns.}
+the RMST difference and of the cumulative-hazard ratio. Defaults to the
+follow-up both arms observed: the smaller of the two arms' largest
+observed times, censored or not, for every \code{distribution} and \code{aux_by},
+as in \code{\link[=mlumr]{mlumr()}}, since the horizon is part of the estimand. All
+follow-up is still used for the fit, and every bootstrap resample
+integrates to the same horizon. A horizon given past an arm's
+follow-up warns and names the arm, as the RMST then extrapolates its
+curve; with \code{aux_by = "none"} that arm's tail is borrowed from the
+other through the shared baseline and the fitted relationship between
+the arms.}
 
 \item{n_knots}{For \code{distribution = "mspline"} or \code{"pexp"}: the number of
 internal knots of each arm's baseline (default \code{7}, as in \code{\link[=mlumr]{mlumr()}}),
@@ -88,7 +92,9 @@ knots as \code{knots}.}
 in place of \code{n_knots}, as \code{list(index = ..., comparator = ...)} with
 the structure \code{\link[=mlumr]{mlumr()}} takes for its study-specific baselines (each
 element has \code{internal} and \code{boundary}), or with \code{aux_by = "none"} one
-\code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline.}
+\code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline. They
+get the checks \code{\link[=mlumr]{mlumr()}} gives them, so a basis with a column that no
+time observed in its arm supports is refused.}
 
 \item{aux_by}{For \code{family = "survival"} only: how the baseline hazard is
 shared, as in \code{\link[=mlumr]{mlumr()}}. \code{".study"} (the default, and what \code{NULL}

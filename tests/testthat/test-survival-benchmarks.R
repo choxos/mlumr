@@ -696,21 +696,22 @@ test_that("stc() fits one baseline shape for both arms", {
   expect_equal(res$rmst_comparator, rmst(1), tolerance = 1e-6)
   expect_identical(res$aux_by, "none")
   expect_identical(stc(dat, n_boot = 0)$aux_by, ".study")
-  expect_equal(res$horizon, max(c(ipd$.time, pseudo$.time)))
+  expect_equal(res$horizon, min(max(ipd$.time), max(pseudo$.time)))
   expect_identical(names(stc(dat, distribution = "gengamma", aux_by = "none",
                              n_boot = 0)$family_par), "shared")
 
   # A spline baseline shared by both arms has mlumr()'s pooled knots, and
-  # its default horizon is the follow-up of either arm.
+  # its default horizon is the follow-up both arms observed, as for every
+  # baseline.
   spline <- stc(dat, distribution = "mspline", aux_by = "none", n_boot = 0,
                 n_knots = 4)
   expect_identical(spline$knots, make_knots(dat, n_knots = 4)[
     c("internal", "boundary")
   ])
   expect_identical(names(spline$smoothing_sd), "shared")
-  expect_equal(spline$horizon, max(c(ipd$.time, pseudo$.time)))
-  expect_lt(stc(dat, distribution = "mspline", n_boot = 0)$horizon,
-            spline$horizon)
+  expect_equal(spline$horizon, min(max(ipd$.time), max(pseudo$.time)))
+  expect_equal(stc(dat, distribution = "mspline", n_boot = 0)$horizon,
+               spline$horizon)
   # The knots it reports can be given back.
   expect_equal(stc(dat, distribution = "mspline", aux_by = "none",
                    n_boot = 0, knots = spline$knots)$estimate,
@@ -833,10 +834,11 @@ test_that("stc() fits the M-spline and piecewise-exponential baselines", {
     expect_output(print(res), "Smoothing SD")
   }
   expect_null(weibull$smoothing_sd)
+  # Past the shorter follow-up, up to the longer one, names the shorter arm.
+  longer <- max(c(dat$ipd$data$.time, dat$agd$pseudo_ipd$.time))
   expect_warning(
-    stc(dat, distribution = "mspline", n_boot = 0,
-        rmst_horizon = 1.5 * followup),
-    "extrapolated as constant"
+    stc(dat, distribution = "mspline", n_boot = 0, rmst_horizon = longer),
+    "beyond the follow-up of the (index|comparator) arm"
   )
   # Fewer knots is another baseline.
   coarse <- stc(dat, distribution = "pexp", n_boot = 0, n_knots = 1L)
@@ -912,7 +914,10 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
   dat <- sim_survival_data(seed = 2026)
-  plain <- stc(dat, distribution = "weibull", n_boot = 0)
+  # Integrated to the longer follow-up, past the comparator's.
+  longer <- max(c(dat$ipd$data$.time, dat$agd$pseudo_ipd$.time))
+  plain <- stc(dat, distribution = "weibull", n_boot = 0,
+               rmst_horizon = longer)
 
   # Delayed entry in both arms: the estimate is the one flexsurv gives the
   # same counting-process data.
@@ -920,8 +925,12 @@ test_that("stc() takes delayed entry and left and interval censoring", {
   delayed$ipd$data$.delay_time <- pmin(0.05, delayed$ipd$data$.time / 2)
   delayed$agd$pseudo_ipd$.delay_time <-
     pmin(0.05, delayed$agd$pseudo_ipd$.time / 2)
-  res <- stc(delayed, distribution = "weibull", n_boot = 0,
-             rmst_horizon = plain$horizon)
+  # A horizon past the comparator's follow-up is checked.
+  expect_warning(
+    res <- stc(delayed, distribution = "weibull", n_boot = 0,
+               rmst_horizon = plain$horizon),
+    "beyond the follow-up of the comparator arm"
+  )
   pseudo <- delayed$agd$pseudo_ipd
   reference <- flexsurv::flexsurvreg(
     survival::Surv(.delay_time, .time, .status) ~ 1, data = pseudo,

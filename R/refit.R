@@ -137,6 +137,8 @@
       mspline_degree = .na_to_null(sc$mspline_degree),
       aux_by       = sc$aux_by       %||% ".study",
       pred_times   = sc$pred_times,
+      # The horizon is part of the estimand, so the number is replayed, a
+      # default included, whichever version stored it.
       rmst_horizon = sc$rmst_horizon,
       n_rmst_grid  = sc$n_rmst_grid  %||% 100L
     ))
@@ -186,9 +188,18 @@
 
 
 #' Refit: the replayed arguments with the caller's `...` merged in
+#'
+#' @param once An environment shared by the refits of one call: every refit
+#'   replays one horizon, so its extrapolation warning is reported once.
 #' @noRd
-.refit <- function(args, dots) {
-  do.call(mlumr, .refit_merge_dots(args, dots))
+.refit <- function(args, dots, once = new.env()) {
+  withCallingHandlers(
+    do.call(mlumr, .refit_merge_dots(args, dots)),
+    mlumr_rmst_extrapolation = function(w) {
+      if (isTRUE(once$horizon_warned)) invokeRestart("muffleWarning")
+      once$horizon_warned <- TRUE
+    }
+  )
 }
 
 

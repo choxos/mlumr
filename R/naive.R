@@ -52,8 +52,12 @@
 #' of the interval a time is known to. The result holds them as `knots`.
 #' On exact times this model approaches the Cox model as its knots
 #' multiply; it is not the same estimator. The median survival times are
-#' then those of the nonparametric estimate for interval-censored data, and
-#' are not estimated for an arm with delayed entry. The comparison needs an
+#' then those of the nonparametric (Turnbull) estimate for interval-censored
+#' data, and are not estimated for an arm with delayed entry. That estimate
+#' places each mass somewhere inside an interval, so a median can be any time
+#' in one: [survival::survfit()] reports its midpoint, `median_interval`
+#' holds the interval (`NA` where the median is a single time), and the
+#' printed result says so. The comparison needs an
 #' event in each arm, and is refused where the censoring leaves the hazard
 #' ratio unidentified. Both models have one baseline hazard for the two arms,
 #' as [mlumr()] has with `aux_by = "none"`, so `naive()` has no `aux_by`;
@@ -601,8 +605,10 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
     family = "survival",
     method = "pexp",
     knots = knots[c("internal", "boundary")],
-    median_index = medians[["index"]],
-    median_comparator = medians[["comparator"]],
+    median_index = medians$median[["index"]],
+    median_comparator = medians$median[["comparator"]],
+    # Where a median is a point of a Turnbull interval, that interval.
+    median_interval = medians$interval,
     # FALSE where an arm has delayed entry, which the estimate does not take.
     median_estimated = c(
       index = !any(ipd$.delay_time > 0, na.rm = TRUE),
@@ -618,23 +624,50 @@ naive <- function(data, link = NULL, conf_level = 0.95) {
 
 #' Median survival by arm for interval-censored times
 #'
-#' From the nonparametric maximum likelihood estimate of each arm's survival
-#' function. `NA` for an arm with delayed entry, which that estimate does
-#' not take.
+#' From the nonparametric maximum likelihood (Turnbull) estimate of each
+#' arm's survival function. `NA` for an arm with delayed entry, which that
+#' estimate does not take. The estimate places each probability mass
+#' somewhere inside a Turnbull interval: where an interval opens, up to
+#' where the next one closes, with no endpoint between them. [survival::survfit()] draws the
+#' step at the interval's midpoint, so a median there is one point of an
+#' interval every point of which is a median. That interval is returned
+#' with the median, and `NA` limits where the median is not inside one.
+#' @return A list of `median`, named by arm, and `interval`, a matrix with
+#'   a row per arm and columns `lower` and `upper`.
 #' @noRd
 .turnbull_medians <- function(pooled, index) {
   one_arm <- function(arm) {
-    if (any(arm$.delay_time > 0, na.rm = TRUE)) return(NA_real_)
+    none <- c(NA_real_, NA_real_, NA_real_)
+    if (any(arm$.delay_time > 0, na.rm = TRUE)) return(none)
     lower <- ifelse(arm$.status == 2L, NA,
                     ifelse(arm$.status == 3L, arm$.start_time, arm$.time))
     upper <- ifelse(arm$.status == 0L, NA, arm$.time)
-    tryCatch({
+    median <- tryCatch({
       fit <- survival::survfit(
         survival::Surv(lower, upper, type = "interval2") ~ 1
       )
       unname(summary(fit)$table["median"])
     }, error = function(e) NA_real_)
+    if (is.na(median)) return(none)
+    # Between two neighboring endpoints the estimate can place mass where an
+    # interval (a, b] opens at the lower one and another closes at the
+    # upper; an exact time is a point, which opens nothing.
+    status <- arm$.status
+    opens <- c(lower[status %in% c(0L, 3L)], if (any(status == 2L)) 0)
+    closes <- upper[status %in% c(2L, 3L)]
+    ends <- c(opens, closes, arm$.time[status == 1L])
+    below <- max(ends[ends < median], -Inf)
+    above <- min(ends[ends > median], Inf)
+    # Where the curve stays at one half survfit() averages two midpoints.
+    if (median %in% ends || !below %in% opens || !above %in% closes ||
+          !isTRUE(all.equal(median, (below + above) / 2))) {
+      return(c(median, NA_real_, NA_real_))
+    }
+    c(median, below, above)
   }
-  c(index = one_arm(pooled[index == 1, , drop = FALSE]),
-    comparator = one_arm(pooled[index == 0, , drop = FALSE]))
+  arms <- rbind(index = one_arm(pooled[index == 1, , drop = FALSE]),
+                comparator = one_arm(pooled[index == 0, , drop = FALSE]))
+  interval <- arms[, 2:3, drop = FALSE]
+  colnames(interval) <- c("lower", "upper")
+  list(median = arms[, 1L], interval = interval)
 }

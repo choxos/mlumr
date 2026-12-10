@@ -198,7 +198,12 @@
   and `stc()` take the family too. `naive()` keeps the crude rates and
   `stc()` fits the negative binomial regression by maximum likelihood, the
   dispersion found on the likelihood profiled over the coefficients (it
-  uses `MASS::negative.binomial()`, so MASS is now suggested); both
+  uses `MASS::negative.binomial()`, so MASS is now suggested). The profile
+  is read at eight points a decade of `1 / phi` and every local maximum is
+  refined, so a maximum narrower than a decade is found; a search over
+  whole decades missed one lying between two decades that both score below
+  the Poisson fit, and returned the Poisson result with standard errors
+  several times too small. Both
   estimate the dispersion from the index patients and use it for the
   variance of the comparator's total, and both give the Poisson result
   where the counts are no more variable than Poisson. `stc()` now refuses
@@ -206,44 +211,46 @@
   that has no events, where the likelihood has no finite maximum, and one
   where that cannot be ruled out because detectseparation is not installed.
 
-* New: `naive()` and `stc()` take every survival model and censoring
-  pattern `mlumr()` fits, given an event and some time survived without
-  one in each arm. `stc()` fits `distribution = "mspline"` and `"pexp"` with
-  the M-spline and piecewise-constant baseline hazards of `mlumr()`, each arm
-  with knots over its own times (new arguments `n_knots` and `knots`); it
-  used to fit a Weibull in their place with a warning, so those estimates
-  change. The fit
-  is by maximum likelihood with the random-walk smoothing of the Bayesian
-  model as a penalty, at the smoothing standard deviation its posterior is
-  largest at under the default prior (reported as `smoothing_sd`, and
-  chosen again in every bootstrap resample), and the default `rmst_horizon`
-  for these
-  baselines is the follow-up both arms observed, as in `mlumr()`. `stc()`
-  also takes delayed entry and left- and interval-censored times, which it
-  used to refuse; results for right-censored data without delayed entry are
-  unchanged apart from the restricted mean (see the fix below). `naive()` takes
-  left- and interval-censored times: the Cox partial likelihood needs exact
-  event times, so the same proportional-hazards comparison is then fitted
-  with a piecewise-constant baseline hazard, and `$method` says which model
-  the result is (`"cox"` or `"pexp"`). Both results hold the knots of a
+* New: `naive()` and `stc()` take every survival model and censoring pattern
+  `mlumr()` fits, given an event and some time survived without one in each
+  arm. `stc()` fits `distribution = "mspline"` and `"pexp"` with the M-spline
+  and piecewise-constant baseline hazards of `mlumr()`, each arm with knots
+  over its own times (new arguments `n_knots` and `knots`, which get the
+  checks `mlumr()` gives them, so a basis column that no time in its arm
+  supports is refused); it used to fit a Weibull in their place with a
+  warning, so those estimates change. The fit is by maximum likelihood with
+  the random-walk smoothing of the Bayesian model as a penalty, at the
+  smoothing standard deviation its posterior is largest at under the default
+  prior (reported as `smoothing_sd`, and chosen again in every bootstrap
+  resample). `stc()` also takes delayed entry and left- and interval-censored
+  times, which it used to refuse; results for right-censored data without
+  delayed entry are unchanged apart from the restricted mean (see the fix
+  below). `naive()` takes left- and interval-censored times: the Cox partial
+  likelihood needs exact event times, so the same proportional-hazards
+  comparison is then fitted with a piecewise-constant baseline hazard, and
+  `$method` says which model the result is (`"cox"` or `"pexp"`), as do the
+  headline and the table of effect measures. The median of an
+  interval-censored arm comes from the Turnbull estimate, which `survfit()`
+  reports at the midpoint of the interval holding the mass at one half. When
+  the median is that midpoint, the result holds the interval as
+  `median_interval` (`NA` where the median is a single time) and the print
+  says that every time in it is a median. Both results hold the knots of a
   flexible baseline as `knots`.
 
-* New: `stc()` takes `aux_by` and `mspline_degree` for survival data, with
-  the meanings they have in `mlumr()`. `aux_by = "none"` fits one baseline
-  shape shared by both arms, the counterpart of
+* New: `stc()` takes `aux_by` and `mspline_degree` for survival data, with the
+  meanings they have in `mlumr()`. `aux_by = "none"` fits one baseline shape
+  shared by both arms, the counterpart of
   `mlumr(model = "spfa", aux_by = "none")`: the index patients enter the
   likelihood with their own covariates, and each comparator pseudo-patient
   with the mean of its likelihood over the comparator's integration points,
   each conditioned on surviving to entry at that point's covariates, as the
-  Stan models read delayed entry. The comparator arm is the index arm with
-  its linear predictor shifted, so it takes the index covariate effects. A
-  spline baseline then has the knots `make_knots()` places over both arms,
-  and the default `rmst_horizon` is the follow-up of either arm. Every
+  Stan models read delayed entry. The comparator arm is the index arm with its
+  linear predictor shifted, so it takes the index covariate effects. A spline
+  baseline then has the knots `make_knots()` places over both arms. Every
   bootstrap resample is fitted again from the fit to the data. The default,
   `aux_by = ".study"`, fits each arm on its own as before, and
-  `mspline_degree` confirms the degree of `"mspline"` (3) or `"pexp"` (0)
-  and refuses any other value. Both arguments are refused for other
-  families.
+  `mspline_degree` confirms the degree of `"mspline"` (3) or `"pexp"` (0) and
+  refuses any other value. Both arguments are refused for other families.
 
 * Breaking: `stc()` on survival data with more than one study in the index
   data or in the comparator data now stops under the default
@@ -257,6 +264,56 @@
   flexsurv's restricted mean, which falls toward zero at long horizons.
   Within the observed follow-up the two agree to within 2e-7 relative, so
   results there barely change; the cumulative-hazard ratio is unchanged.
+
+* Breaking: The default `rmst_horizon` of `mlumr()` and `stc()` is now the
+  follow-up both arms observed, the smaller of the two arms' largest
+  observed times, censored or not, for every survival `distribution` and
+  `aux_by`. This changes the default estimand from 0.2.2, where only a
+  flexible baseline stratified by study had this default and every other
+  fit integrated the restricted mean to the longer follow-up. With unequal
+  follow-up, every survival `stc()` fit and every parametric or
+  shared-baseline `mlumr()` fit therefore moves: its RMST estimates change,
+  and so does the cumulative-hazard ratio at the horizon of `stc()`. The
+  horizon is part of the estimand, so `distribution` and `aux_by` no
+  longer change the period over which survival is compared; all follow-up
+  is still used for the fit. To reproduce a 0.2.2 result, pass its horizon
+  as `rmst_horizon`: `old_fit$surv_controls$rmst_horizon` for `mlumr()`, or
+  the `horizon` of the `stc()` result. `prior_sensitivity()` and
+  `integration_sensitivity()` replay the horizon a fit stored, a default
+  included, so they keep the estimand of a fit saved by 0.2.2, and every
+  bootstrap resample of `stc()` integrates to the horizon of the observed
+  data.
+
+* Fix: An `rmst_horizon` past an arm's follow-up warns, once per call,
+  naming the arm and its follow-up, in `mlumr()` and `stc()` alike and for
+  every baseline. `mlumr()` with a parametric baseline used to say nothing,
+  and `stc()` compared a parametric horizon with the longer follow-up only,
+  so an index arm followed to 12 was integrated to 24 without a warning.
+  With a shared baseline the warning adds that the shorter arm borrows its
+  tail from the longer one through the shared baseline and the fitted
+  relationship between the arms; past both arms it says that both curves
+  extrapolate. `prior_sensitivity()` and `integration_sensitivity()` report
+  it once per call rather than once per refit, and a flexible fit whose
+  prediction times end within that horizon no longer warns about them a
+  second time.
+
+* Improvement: When knots given by hand leave a spline column without data
+  in a study, the refusal of `mlumr()` and `stc()` names the study and the
+  knot interval that column spans and asks for that knot to be moved or
+  removed. Knots placed automatically are still refused with the advice to
+  reduce `n_knots`.
+
+* Fix: A normal-family `stc()` under a log link starts its fit at the
+  logarithm of the mean outcome with zero coefficients. It used the start
+  `glm()` takes by default, the outcomes themselves, and stopped with
+  "cannot find valid starting values" whenever an outcome was zero or
+  negative, as for the 30 zeros among the 147 patients of `shoulder_ipd`.
+  Only index data whose mean outcome is not positive are refused.
+
+* Improvement: The table of effect measures that `naive()` and `stc()`
+  print sizes its label column to the longest label, so a label such as
+  "Log cumulative-hazard ratio (at horizon)" no longer pushes its estimate
+  out of line with the rows around it.
 
 * New: `calculate_loo()`, `calculate_waic()` and `compare_models()` take
   `unit` in place of `survival_unit`, for every family. `unit` chooses what

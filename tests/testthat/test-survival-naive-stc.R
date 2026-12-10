@@ -22,6 +22,56 @@ test_that("naive survival gives a Cox log hazard ratio", {
   expect_equal(res$estimate, unname(stats::coef(cox)[1]), tolerance = 1e-6)
 
   expect_output(print(res), "Hazard Ratio")
+  expect_identical(.effect_measures_df(res)$Measure,
+                   c("Log hazard ratio (Cox)", "Hazard ratio (Cox)"))
+})
+
+# Two arms of 100: 60 events known to lie in (4, 8], 40 censored at 8. With
+# `exact`, the index arm's events are known to the day instead.
+.interval_naive_data <- function(exact = FALSE) {
+  arm <- function(trt, exact) {
+    i <- seq_len(100)
+    event <- i <= 60
+    d <- data.frame(trt = trt, t1 = ifelse(event, 4, 8),
+                    t2 = ifelse(event, 8, NA), x = sin(i))
+    if (exact) d$t1[event] <- d$t2[event] <- 4 + i[event] / 15
+    d
+  }
+  a <- arm("A", exact)
+  b <- arm("B", FALSE)
+  combine_data(
+    set_ipd(a, "trt", covariates = "x", family = "survival",
+            Surv = survival::Surv(a$t1, a$t2, type = "interval2")),
+    set_agd_surv(cbind(b, x_mean = 0, x_sd = 1), "trt",
+                 Surv = survival::Surv(b$t1, b$t2, type = "interval2"),
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  )
+}
+
+test_that("an interval-censored naive() result is labeled by its model", {
+  res <- naive(.interval_naive_data())
+  expect_identical(res$method, "pexp")
+  expect_identical(.effect_measures_df(res)$Measure,
+                   c("Log hazard ratio (piecewise-exponential)",
+                     "Hazard ratio (piecewise-exponential)"))
+  txt <- utils::capture.output(print(res))
+  expect_no_match(txt, "Cox")
+  # survfit() puts the mass of (4, 8] at its midpoint, so both medians are
+  # 6, and every time in (4, 8] is a median.
+  expect_identical(c(res$median_index, res$median_comparator), c(6, 6))
+  expect_equal(unname(res$median_interval), cbind(c(4, 4), c(8, 8)))
+  for (arm in c("index", "comparator")) {
+    expect_match(txt, paste0("The ", arm, " median is the midpoint of the ",
+                             "Turnbull interval \\(4, 8\\]"), all = FALSE)
+  }
+  # A median at an exact time is the median, with no note.
+  exact <- naive(.interval_naive_data(exact = TRUE))
+  expect_identical(exact$method, "pexp")
+  expect_true(anyNA(exact$median_interval["index", ]))
+  expect_false(anyNA(exact$median_interval["comparator", ]))
+  txt <- utils::capture.output(print(exact))
+  expect_no_match(txt, "The index median")
+  expect_match(txt, "The comparator median", all = FALSE)
 })
 
 test_that("survival STC returns an RMST difference via flexsurv", {
@@ -95,20 +145,20 @@ test_that("stc() integrates RMST to the requested horizon", {
   skip_on_cran()
   skip_if_not_installed("flexsurv")
   # RMST is an integral to a restriction time, so an STC result is comparable
-  # with an mlumr() fit only when both use the same one. stc() defaults to the
-  # pooled maximum while a stratified flexible baseline defaults to the common
-  # follow-up, so without this argument the two cannot be put on one axis.
+  # with an mlumr() fit only when both use the same one; the argument puts
+  # them on one axis whatever their defaults.
   dat <- sim_survival_data(seed = 2026, n_int = 16)
   obs_max <- max(c(dat$ipd$data$.time, dat$agd$pseudo_ipd$.time))
+  obs_min <- min(max(dat$ipd$data$.time), max(dat$agd$pseudo_ipd$.time))
   tau <- obs_max * 0.6
 
   d <- stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026,
            rmst_horizon = tau)
   expect_equal(d$horizon, tau)
 
-  # The default is unchanged.
+  # The default is the follow-up both arms observed.
   d0 <- stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026)
-  expect_equal(d0$horizon, obs_max)
+  expect_equal(d0$horizon, obs_min)
   # A shorter horizon integrates less survival time, so the two differ.
   expect_false(isTRUE(all.equal(d$rmst_diff, d0$rmst_diff)))
 
@@ -117,7 +167,296 @@ test_that("stc() integrates RMST to the requested horizon", {
   expect_error(stc(dat, distribution = "weibull", n_boot = 0L,
                    rmst_horizon = c(1, 2)), "single positive finite time")
   expect_warning(stc(dat, distribution = "weibull", n_boot = 0L, seed = 2026,
-                     rmst_horizon = obs_max * 1.5), "beyond the largest")
+                     rmst_horizon = obs_max * 1.5), "beyond the follow-up of")
+})
+
+# An index arm followed to 12 and a comparator arm followed to 24, unless
+# other follow-ups are given. Both arms have patients censored at the end.
+.uneven_followup_data <- function(index_end = 12, comparator_end = 24) {
+  set.seed(2026)
+  arm <- function(n, rate, followup, trt) {
+    t <- stats::rexp(n, rate)
+    data.frame(trt = trt, time = pmin(t, followup),
+               status = as.integer(t <= followup), x = stats::rnorm(n))
+  }
+  a <- arm(150, 0.06, index_end, "A")
+  b <- arm(150, 0.05, comparator_end, "B")
+  ipd <- set_ipd(a, "trt", covariates = "x", family = "survival",
+                 time = "time", status = "status")
+  agd <- set_agd_surv(cbind(b[c("trt", "time", "status")], x_mean = 0,
+                            x_sd = 1),
+                      "trt", time = "time", status = "status",
+                      cov_means = "x_mean", cov_sds = "x_sd")
+  add_integration(combine_data(ipd, agd), n_int = 32, verbose = FALSE,
+                  x = distr(qnorm, mean = x_mean, sd = x_sd))
+}
+
+# The warnings mlumr() raises before it reaches the sampler.
+.warnings_before_sampling <- function(dat, ...) {
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(...) stop("the sampler was reached"),
+    .package = "mlumr"
+  )
+  seen <- character()
+  withCallingHandlers(
+    try(mlumr(dat, seed = 1, verbose = FALSE, ...), silent = TRUE),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  seen
+}
+
+# The RMST horizon a call resolves to and the warnings it raises on the way,
+# from mlumr() before it samples or stc() before it fits.
+.resolved_horizon <- function(fun, dat, ...) {
+  horizon <- NULL
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      horizon <<- max(stan_data$rmst_grid_times)
+      stop("the sampler was reached")
+    },
+    .stc_survival_models = function(...) NULL,
+    .stc_survival_point = function(ipd, pseudo, cov_names, comp_cov, dist_fs,
+                                   horizon_used, models) {
+      horizon <<- horizon_used
+      stop("the fit was reached")
+    },
+    .package = "mlumr"
+  )
+  seen <- character()
+  withCallingHandlers(
+    try(if (identical(fun, "mlumr")) {
+      mlumr(dat, seed = 1, verbose = FALSE, ...)
+    } else {
+      stc(dat, n_boot = 0, ...)
+    }, silent = TRUE),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(horizon = horizon, warnings = grep("rmst_horizon", seen, value = TRUE))
+}
+
+test_that("the default RMST horizon is the shorter follow-up for every baseline", {
+  skip_if_not_installed("flexsurv")
+  followups <- list(index_first = c(12, 24), comparator_first = c(24, 12),
+                    tie = c(18, 18))
+  for (case in names(followups)) {
+    ends <- followups[[case]]
+    dat <- .uneven_followup_data(ends[1], ends[2])
+    for (fun in c("mlumr", "stc")) {
+      for (distribution in c("weibull", "pexp")) {
+        for (aux_by in c(".study", "none")) {
+          got <- .resolved_horizon(fun, dat, distribution = distribution,
+                                   aux_by = aux_by)
+          info <- paste(case, fun, distribution, aux_by)
+          expect_identical(got$horizon, min(ends), info = info)
+          expect_length(got$warnings, 0L)
+        }
+      }
+    }
+  }
+})
+
+test_that("a horizon past a follow-up warns once and names the arm", {
+  skip_if_not_installed("flexsurv")
+  followups <- list(index_first = c(12, 24), comparator_first = c(24, 12),
+                    tie = c(18, 18))
+  for (case in names(followups)) {
+    ends <- stats::setNames(followups[[case]], c("index", "comparator"))
+    dat <- .uneven_followup_data(ends[[1]], ends[[2]])
+    short <- names(ends)[which.min(ends)]
+    long <- setdiff(names(ends), short)
+    for (fun in c("mlumr", "stc")) {
+      for (distribution in c("weibull", "pexp")) {
+        for (aux_by in c(".study", "none")) {
+          check <- function(horizon) {
+            got <- .resolved_horizon(fun, dat, distribution = distribution,
+                                     aux_by = aux_by, rmst_horizon = horizon)
+            info <- paste(case, fun, distribution, aux_by, horizon)
+            expect_identical(got$horizon, horizon, info = info)
+            got$warnings
+          }
+          # At the shorter follow-up no arm is extrapolated.
+          expect_length(check(min(ends)), 0L)
+          past_both <- check(max(ends) + 0.01)
+          expect_length(past_both, 1L)
+          both <- paste0("beyond the follow-up of both arms ",
+                         "\\(index %g, comparator %g\\), so both curves ",
+                         "extrapolate")
+          expect_match(past_both, sprintf(both, ends[["index"]],
+                                          ends[["comparator"]]))
+          if (case == "tie") next
+          one <- paste0("^`rmst_horizon` = %s is beyond the follow-up of the ",
+                        "%s arm \\(%g\\), so the RMST extrapolates the %s ",
+                        "curve past its data\\.")
+          borrow <- sprintf(paste0("Through the shared baseline and the ",
+                                   "fitted relationship between the arms, ",
+                                   "the %s arm borrows its tail from the %s ",
+                                   "arm"), short, long)
+          # Just past the shorter follow-up and at the longer one, only the
+          # shorter arm is extrapolated.
+          for (horizon in c(min(ends) + 0.01, max(ends))) {
+            seen <- check(horizon)
+            expect_length(seen, 1L)
+            expect_match(seen, sprintf(one, format(horizon), short, min(ends),
+                                       short))
+            if (aux_by == "none") {
+              expect_match(seen, borrow, fixed = TRUE)
+            } else {
+              expect_no_match(seen, "borrows")
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+test_that("a flexible baseline warns once for a horizon that covers its prediction times", {
+  dat <- .uneven_followup_data()
+  extrapolation <- "beyond the follow-up of|beyond the largest time"
+  # The default prediction times end at the longer follow-up, 24, so the
+  # horizon warning already names the index arm they extrapolate.
+  seen <- .warnings_before_sampling(dat, distribution = "pexp",
+                                    rmst_horizon = 24)
+  expect_length(grep(extrapolation, seen), 1L)
+  expect_match(seen, "follow-up of the index arm \\(12\\)", all = FALSE)
+  # Prediction times past the horizon are a cause of their own.
+  past <- .warnings_before_sampling(dat, distribution = "pexp",
+                                    rmst_horizon = 20, pred_times = c(6, 24))
+  expect_length(grep(extrapolation, past), 2L)
+  expect_length(grep("Reduce `pred_times`", past), 1L)
+  # Without a horizon given, the prediction times are the only cause.
+  none <- .warnings_before_sampling(dat, distribution = "pexp")
+  expect_length(grep(extrapolation, none), 1L)
+  expect_length(grep("Reduce `pred_times`", none), 1L)
+})
+
+test_that("the effect table sizes its label column to the longest label", {
+  skip_if_not_installed("flexsurv")
+  # The column where each row's estimate ends: one column for the table.
+  estimate_ends <- function(res) {
+    txt <- utils::capture.output(print(res))
+    first <- grep("^All effect measures", txt) + 1L
+    rows <- txt[seq(first, length.out = nrow(.effect_measures_df(res)))]
+    at <- regexpr("-?[0-9]+\\.[0-9]{4}", rows)
+    expect_true(all(at > 0))
+    at + attr(at, "match.length")
+  }
+  cox <- naive(sim_survival_data(seed = 2026))
+  pexp <- naive(.interval_naive_data())
+  weibull <- stc(.uneven_followup_data(), distribution = "weibull",
+                 n_boot = 0)
+  for (res in list(cox, pexp, weibull)) {
+    expect_length(unique(estimate_ends(res)), 1L)
+  }
+  # The longest label sets the width: no padding past it.
+  longest <- max(nchar(.effect_measures_df(pexp)$Measure))
+  expect_identical(unique(estimate_ends(pexp)), 2L + longest + 1L + 8L + 1L)
+})
+
+test_that("refits replay the stored horizon and warn once per call", {
+  dat <- .uneven_followup_data()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    }
+  )
+  fit_with <- function(...) {
+    suppressWarnings(mlumr(dat, distribution = "weibull", chains = 1,
+                           iter = 40, warmup = 20, refresh = 0, seed = 1,
+                           verbose = FALSE, ...))
+  }
+  horizon_warnings <- function(expr) {
+    seen <- character()
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    grep("rmst_horizon", seen, value = TRUE)
+  }
+  replayed <- function(fit) .refit_args(fit, verbose = FALSE)$rmst_horizon
+  # The default, the shorter follow-up, is replayed as a number.
+  default <- fit_with()
+  expect_identical(default$surv_controls$rmst_horizon, 12)
+  expect_null(default$surv_controls$rmst_horizon_given)
+  expect_identical(replayed(default), 12)
+  expect_length(
+    horizon_warnings(do.call(mlumr, .refit_args(default, FALSE))), 0L
+  )
+  # A fit saved under the old default holds the longer follow-up and keeps it.
+  old <- default
+  old$surv_controls$rmst_horizon <- 24
+  expect_identical(replayed(old), 24)
+  # A horizon past a follow-up warns once for the whole sensitivity call.
+  given <- fit_with(rmst_horizon = 24)
+  expect_identical(replayed(given), 24)
+  seen <- horizon_warnings(prior_sensitivity(
+    given, prior_beta_scales = c(0.5, 1, 2), verbose = FALSE
+  ))
+  expect_length(seen, 1L)
+  expect_match(seen, "follow-up of the index arm \\(12\\)")
+  # A follow-up that is not a round number survives the replay exactly.
+  sim <- sim_survival_data(seed = 2026)
+  shorter <- min(max(sim$ipd$data$.time), max(sim$agd$pseudo_ipd$.time))
+  odd <- suppressWarnings(mlumr(sim, distribution = "weibull", chains = 1,
+                                iter = 40, warmup = 20, refresh = 0,
+                                seed = 1, verbose = FALSE))
+  expect_identical(replayed(odd), shorter)
+  expect_length(
+    horizon_warnings(do.call(mlumr, .refit_args(odd, FALSE))), 0L
+  )
+})
+
+test_that("every stc() bootstrap resample integrates to the observed horizon", {
+  skip_if_not_installed("flexsurv")
+  dat <- .uneven_followup_data()
+  point <- .stc_survival_point
+  horizons <- numeric()
+  local_mocked_bindings(.stc_survival_point = function(...) {
+    horizons <<- c(horizons, list(...)[[6L]])
+    point(...)
+  })
+  stc(dat, distribution = "weibull", n_boot = 3, seed = 2026)
+  expect_identical(horizons, rep(12, 4L))
+})
+
+test_that("stc() refuses the knots mlumr() refuses", {
+  dat <- .uneven_followup_data()
+  # The index arm is followed to 12, so its piece (16, 24] has no data.
+  knots <- list(index = list(internal = c(4, 8, 16), boundary = c(0, 24)),
+                comparator = list(internal = c(4, 8, 16), boundary = c(0, 24)))
+  refusal <- paste0("The index study's M-spline basis has 1 column\\(s\\) ",
+                    "with no support .*\\(columns 4\\).* Move or remove the ",
+                    "knot that leaves the index study without data in a ",
+                    "column's knot interval: \\(16, 24\\] for column 4\\.$")
+  expect_error(stc(dat, distribution = "pexp", knots = knots, n_boot = 0),
+               refusal)
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(...) stop("the sampler was reached")
+  )
+  expect_error(mlumr(dat, distribution = "pexp", knots = knots, seed = 1,
+                     verbose = FALSE), refusal)
+  # A knot given for a shared baseline is named the same way.
+  shared <- list(internal = c(4, 8, 16, 30), boundary = c(0, 40))
+  expect_error(mlumr(dat, distribution = "pexp", knots = shared,
+                     aux_by = "none", seed = 1, verbose = FALSE),
+               "knot interval: \\(30, 40\\] for column 5\\.$")
+  # Knots placed automatically are fixed by asking for fewer.
+  spec <- .build_mspline_basis(list(internal = c(4, 8, 16),
+                                    boundary = c(0, 24)), 0L)
+  expect_error(.assert_basis_support(spec, 12, "index"),
+               "\\(columns 4\\).*Reduce `n_knots`\\.$")
+  knots$index <- list(internal = c(3, 6, 9), boundary = c(0, 12))
+  expect_true(is.finite(stc(dat, distribution = "pexp", knots = knots,
+                            n_boot = 0)$estimate))
 })
 
 test_that("survival STC reports each bootstrap quantity's own replicate count", {
@@ -219,6 +558,31 @@ test_that("a log-link normal STC is reported on the scale of each field", {
   dfb <- mlumr:::.effect_measures_df(big)
   expect_equal(dfb$Estimate[dfb$Measure == "Mean difference"], 1000, tolerance = 1e-6)
   expect_equal(dfb$SE[dfb$Measure == "Mean difference"], 100 * sqrt(7 / 3), tolerance = 1e-6)
+})
+
+test_that("a log-link normal STC starts from the mean when an outcome is zero", {
+  # One zero among positive outcomes. The design is saturated, so the fitted
+  # means are the group means, 22 / 3 and 20, and with every comparator
+  # patient at x = 1 the log mean ratio is log(20 / 10).
+  ag <- set_agd(data.frame(trt = "B", y = 10, se = 1, n = 40, x_mean = 1),
+                treatment = "trt", family = "normal", outcome_mean = "y",
+                outcome_se = "se", outcome_n = "n", cov_means = "x_mean",
+                cov_types = "binary")
+  data_with <- function(y) {
+    ip <- set_ipd(data.frame(trt = "A", x = c(0, 0, 0, 1, 1, 1), y = y),
+                  treatment = "trt", outcome = "y", covariates = "x",
+                  family = "normal")
+    add_integration(combine_data(ip, ag), n_int = 64, verbose = FALSE,
+                    x = distr(qbern, prob = x_mean))
+  }
+  res <- stc(data_with(c(0, 10, 12, 18, 20, 22)), link = "log")
+  expect_equal(unname(exp(coef(res$glm_fit))), c(22 / 3, 60 / 22),
+               tolerance = 1e-6)
+  expect_equal(res$estimate, log(2), tolerance = 1e-6)
+  expect_equal(res$md, 10, tolerance = 1e-6)
+  # A mean that is not positive has no logarithm to start from.
+  expect_error(stc(data_with(c(0, -1, 0, 1, 0, 0)), link = "log"),
+               "mean outcome of the index IPD is 0")
 })
 
 test_that("an identity-link STC and naive() keep the mean difference", {

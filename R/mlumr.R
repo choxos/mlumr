@@ -172,10 +172,15 @@
 #'   hazard and cumulative-hazard predictions are produced. If `NULL`, a grid
 #'   up to the maximum observed time is used.
 #' @param rmst_horizon For `family = "survival"`: the upper time limit for the
-#'   restricted mean survival time. If `NULL`, the maximum observed time,
-#'   except for a flexible baseline stratified by study, where it defaults to
-#'   the follow-up both studies observed so the headline RMST does not
-#'   extrapolate the shorter study. A longer horizon warns.
+#'   restricted mean survival time. If `NULL`, the follow-up both studies
+#'   observed: the smaller of the two studies' largest observed times,
+#'   censored or not, for every `distribution` and `aux_by`, since the
+#'   horizon is part of the estimand. All follow-up is still used for the
+#'   fit. A horizon given past a study's follow-up warns and names the
+#'   study, as the RMST then extrapolates its curve; with a shared baseline
+#'   that study's tail is borrowed from the other through the baseline and
+#'   the fitted relationship between them. Refits such as
+#'   [prior_sensitivity()] keep the horizon of the fit.
 #' @param n_rmst_grid For `family = "survival"`: number of equally spaced nodes
 #'   (default `100`) on `[0, rmst_horizon]` for the trapezoidal RMST integral.
 #'   Increase for sharp early hazards or long horizons.
@@ -952,6 +957,8 @@ mlumr <- function(data,
         NULL
       },
       pred_times = stan_data$pred_times,
+      # Replayed as a number by every refit, so a default horizon stays the
+      # estimand it was.
       rmst_horizon = if (family == "survival")
         max(stan_data$rmst_grid_times) else NULL,
       n_rmst_grid = if (family == "survival")
@@ -1780,16 +1787,13 @@ mlumr <- function(data,
   stan_data$n_pred_times <- length(pred_times)
   stan_data$pred_times <- pred_times
 
-  # A stratified flexible baseline defaults to the follow-up both studies
-  # observed, so the headline RMST does not extrapolate the shorter study.
-  horizon <- rmst_horizon
-  if (is.null(horizon)) {
-    horizon <- if (surv_info$kind == "flexible" && n_strata > 1L) {
-      min(max(ipd$.time), max(pseudo$.time))
-    } else {
-      max_time
-    }
-  }
+  # The horizon is part of the estimand, so one rule for every baseline: the
+  # follow-up both studies observed, so the default never extrapolates
+  # either one.
+  followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
+  horizon <- rmst_horizon %||% min(followup)
+  horizon_warned <- .warn_rmst_extrapolation(horizon, followup,
+                                             shared = n_strata == 1L)
   # RMST is the trapezoidal integral of the survival curve on this grid.
   rmst_grid <- seq(0, horizon, length.out = n_rmst_grid)
   stan_data$n_rmst_grid <- length(rmst_grid)
@@ -1820,27 +1824,13 @@ mlumr <- function(data,
         spec_idx <- specs$index
         spec_cmp <- specs$comparator
       } else {
-        if (!is.list(knots) ||
-              !all(c("index", "comparator") %in% names(knots))) {
-          stop("With `aux_by = \".study\"`, `knots` must be a named list ",
-               "with `index` and `comparator` knot specifications.",
-               call. = FALSE)
-        }
-        k_idx <- .validate_user_knots(knots$index, max(ipd$.time), "index")
-        k_cmp <- .validate_user_knots(knots$comparator, max(pseudo$.time),
-                                      "comparator")
-        spec_idx <- .build_mspline_basis(k_idx, degree)
-        spec_cmp <- .build_mspline_basis(k_cmp, degree)
+        specs <- .user_per_study_bases(knots, ipd, pseudo, degree)
+        spec_idx <- specs$index
+        spec_cmp <- specs$comparator
         if (spec_idx$n_scoef != spec_cmp$n_scoef) {
           stop("The index and comparator knot specifications must produce ",
                "the same number of spline coefficients.", call. = FALSE)
         }
-        .assert_basis_support(spec_idx, max(ipd$.time), "index",
-                              ipd$.delay_time, ipd$.time,
-                              ipd$.time[ipd$.status == 1])
-        .assert_basis_support(spec_cmp, max(pseudo$.time), "comparator",
-                              pseudo$.delay_time, pseudo$.time,
-                              pseudo$.time[pseudo$.status == 1])
       }
     } else {
       spec_idx <- spec_cmp <- .shared_basis(data, ipd, pseudo, knots,
@@ -1857,9 +1847,13 @@ mlumr <- function(data,
            "constant hazard is what you want. Got n_scoef = ", spec$n_scoef,
            ".", call. = FALSE)
     }
-    # The baseline is a constant hazard past the upper boundary knot.
+    # The baseline is a constant hazard past the upper boundary knot. Where
+    # the prediction times end within a horizon whose warning already
+    # named every arm they extrapolate, that warning is the one statement.
     upper <- min(spec_idx$boundary[2], spec_cmp$boundary[2])
-    if (max(pred_times) > upper || max(rmst_grid) > upper) {
+    past <- c(spec_idx$boundary[2], spec_cmp$boundary[2]) < max(pred_times)
+    covered <- max(pred_times) <= horizon && all(horizon_warned[past])
+    if (any(past) && !covered) {
       which_arm <- if (n_strata > 1L && spec_cmp$boundary[2] < spec_idx$boundary[2]) {
         "the comparator study's baseline (its follow-up is the shorter one)"
       } else if (n_strata > 1L && spec_idx$boundary[2] < spec_cmp$boundary[2]) {
@@ -1867,11 +1861,11 @@ mlumr <- function(data,
       } else {
         "the M-spline baseline"
       }
-      warning("Flexible-baseline prediction/RMST times extend beyond the ",
+      warning("Flexible-baseline prediction times extend beyond the ",
               "largest time that study observed (",
               format(upper, digits = 4L), "); ", which_arm,
               " is extrapolated as constant there, so extrapolated estimates ",
-              "are unreliable. Reduce `pred_times` / `rmst_horizon`.",
+              "are unreliable. Reduce `pred_times`.",
               call. = FALSE)
     }
     stan_data$n_scoef <- spec$n_scoef
@@ -1906,6 +1900,48 @@ mlumr <- function(data,
     stan_data$prior_sigma_smooth_df <- smooth_fields$df
   }
   stan_data
+}
+
+
+#' Warn that an RMST horizon extrapolates an arm past its follow-up
+#'
+#' One check for [mlumr()] and [stc()], every baseline alike, on the horizon
+#' the call resolved to. Each arm is extrapolated past its own follow-up,
+#' whether its baseline is its own or shared: a shared one carries the
+#' longer arm's tail to the shorter through the fitted relationship between
+#' the arms, which the data of the shorter arm never test. The default, the
+#' shorter follow-up, never warns.
+#' @param horizon The resolved RMST horizon.
+#' @param followup The largest observed time of each arm, censored or not,
+#'   named `index` and `comparator`.
+#' @param shared Whether the arms share one baseline.
+#' @return Whether the warning named each arm, invisibly, as a logical vector
+#'   in the order of `followup`.
+#' @noRd
+.warn_rmst_extrapolation <- function(horizon, followup, shared) {
+  short <- followup < horizon
+  if (!any(short)) return(invisible(short))
+  lead <- sprintf("`rmst_horizon` = %.4g is beyond the follow-up of ", horizon)
+  msg <- if (all(short)) {
+    sprintf(paste0("%sboth arms (index %.4g, comparator %.4g), so both ",
+                   "curves extrapolate the fitted survival past the data."),
+            lead, followup[["index"]], followup[["comparator"]])
+  } else {
+    arm <- names(followup)[short]
+    paste0(
+      sprintf(paste0("%sthe %s arm (%.4g), so the RMST extrapolates the %s ",
+                     "curve past its data."), lead, arm, followup[[arm]], arm),
+      if (shared) {
+        sprintf(paste0(" Through the shared baseline and the fitted ",
+                       "relationship between the arms, the %s arm borrows ",
+                       "its tail from the %s arm."),
+                arm, names(followup)[!short])
+      }
+    )
+  }
+  # Classed, so a call that refits with one horizon reports it once.
+  warning(warningCondition(msg, class = "mlumr_rmst_extrapolation"))
+  invisible(short)
 }
 
 

@@ -442,10 +442,61 @@ test_that("the dispersion is the maximum over the whole profile", {
   }
 })
 
-test_that("a dispersion below the first grid point is found", {
+# Five copies of eleven patients: nine with exposure 1, two with exposure 20.
+# The profile improves on the Poisson fit only for 1 / phi between about
+# 0.17 and 0.63, and is below it at 0.1 and at 1.
+nb_narrow_peak <- function() {
+  data.frame(trt = "A", y = rep(c(0, 0, 0, 0, 1, 1, 4, 4, 4, 22, 18), 5),
+             E = rep(c(rep(1, 9), 20, 20), 5), x = rep(0:1, length.out = 55))
+}
+
+test_that("a maximum narrower than a decade is found", {
+  skip_if_not_installed("MASS")
+  d <- nb_narrow_peak()
+  formula <- y ~ 1 + offset(log(E))
+  poisson_fit <- stats::glm(formula, family = stats::poisson(), data = d)
+  loglik_poisson <- sum(stats::dpois(d$y, stats::fitted(poisson_fit),
+                                     log = TRUE))
+  loglik_at <- function(inv_phi) {
+    fit <- stats::glm(formula, data = d,
+                      family = MASS::negative.binomial(1 / inv_phi))
+    sum(stats::dnbinom(d$y, size = 1 / inv_phi, mu = stats::fitted(fit),
+                       log = TRUE))
+  }
+  expect_lt(loglik_at(0.1), loglik_poisson)
+  expect_lt(loglik_at(1), loglik_poisson)
+  fit <- .fit_count_glm(formula, d, "negbinomial")
+  expect_identical(fit$dispersion, "estimated")
+  expect_gt(loglik_at(fit$inv_phi), loglik_poisson + 0.3)
+  expect_equal(1 / fit$inv_phi, MASS::glm.nb(formula, data = d)$theta,
+               tolerance = 1e-5)
+
+  # Both benchmarks use it: the naive variance adds 1 / phi times the sum
+  # of the squared exposure shares.
+  agd <- data.frame(trt = "B", n = 100, r = 400, E = 400, x_mean = 0.5)
+  dat <- add_integration(
+    combine_data(
+      set_ipd(d, "trt", "y", "x", family = "negbinomial", exposure = "E"),
+      set_agd(agd, "trt", family = "negbinomial", outcome_n = "n",
+              outcome_r = "r", outcome_E = "E", cov_means = "x_mean")
+    ),
+    n_int = 64, verbose = FALSE, x = distr(qbern, prob = x_mean)
+  )
+  nv <- naive(dat)
+  expect_equal(1 / nv$phi, fit$inv_phi, tolerance = 1e-8)
+  share <- d$E / sum(d$E)
+  expect_equal(nv$se^2, 1 / sum(d$y) + 1 / agd$r +
+                 fit$inv_phi * (sum(share^2) + 1 / agd$n), tolerance = 1e-10)
+  st <- stc(dat)
+  expect_true(is.finite(st$phi))
+  with_x <- MASS::glm.nb(y ~ x + offset(log(E)), data = d)$theta
+  expect_equal(st$phi, with_x, tolerance = 1e-5)
+})
+
+test_that("a dispersion below 1e-8 times the counts is found", {
   skip_if_not_installed("MASS")
   # Counts near 1e8 with variance near 4e8, so 1 / phi near 3e-8: a size so
-  # large that the first point of the grid is not yet the Poisson model.
+  # large that it would be the Poisson model for small counts.
   d <- data.frame(y = rep(c(99980000, 100020000), 2), x = rep(0:1, each = 2),
                   E = 1)
   formula <- y ~ x + offset(log(E))
@@ -460,8 +511,11 @@ test_that("a dispersion below the first grid point is found", {
                                    log = TRUE)) + 1)
   for (factor in c(0.5, 0.9, 1.1, 2)) {
     size <- factor / fit$inv_phi
-    other <- stats::glm(formula, data = d,
-                        family = MASS::negative.binomial(size))
+    # At counts near 1e8 the iteration of glm() can stop short of the
+    # maximum at this size, which only lowers what it is compared with.
+    other <- suppressWarnings(stats::glm(
+      formula, data = d, family = MASS::negative.binomial(size)
+    ))
     expect_lt(loglik(size, stats::fitted(other)), best + 1e-8)
   }
 })

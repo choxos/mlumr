@@ -610,6 +610,45 @@ test_that("survival curves are mixed per treatment, population and time", {
   expect_identical(summary(dat), summary(dat$imputations[[2]]))
 })
 
+test_that("a horizon past an arm's follow-up is reported once for the call", {
+  skip_if_not_installed("flexsurv")
+  # The index arm is followed to 3.4 and the comparator arm to 3.3.
+  dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
+  expected <- paste0("`rmst_horizon` = 3.35 is beyond the follow-up of the ",
+                     "comparator arm (3.3), so the RMST extrapolates the ",
+                     "comparator curve past its data.")
+  record <- function(expr) {
+    seen <- character()
+    value <- withCallingHandlers(expr, warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = seen)
+  }
+  pooled <- record(stc(dat, rmst_horizon = 3.35, n_boot = 0))
+  expect_identical(pooled$warnings, expected)
+  each <- lapply(1:2, function(k) {
+    suppressWarnings(stc(dat$imputations[[k]], rmst_horizon = 3.35,
+                         n_boot = 0))
+  })
+  expect_equal(pooled$value$estimate,
+               mean(vapply(each, `[[`, numeric(1), "estimate")),
+               tolerance = 1e-12)
+  expect_identical(pooled$value$horizon, 3.35)
+
+  sent <- .mi_mock()
+  fit <- record(do.call(mlumr, c(list(dat), .mi_args,
+                                 list(rmst_horizon = 3.35))))
+  expect_identical(grep("rmst_horizon", fit$warnings, value = TRUE), expected)
+
+  # Knots that leave a column of the index basis without data are refused,
+  # and the refusal names the imputation.
+  knots <- list(index = list(internal = c(1, 2, 3.6), boundary = c(0, 4)),
+                comparator = list(internal = c(1, 2, 3), boundary = c(0, 3.3)))
+  expect_error(stc(dat, distribution = "pexp", knots = knots, n_boot = 0),
+               "^Imputation 1 of 2: The index study's M-spline basis")
+})
+
 test_that("a survival stc() bootstraps every imputation with one seed", {
   dat <- .mi_surv_data(imputations(.mi_surv_frame(1), .mi_surv_frame(2)))
   set.seed(2026)
@@ -703,6 +742,94 @@ test_that("normal and count fits follow the binomial rules", {
     expect_identical(marginal_effects(same)$between_var, rep(0, nrow(me)),
                      info = info)
   }
+})
+
+test_that("a pooled interval-censored naive() keeps its model and medians", {
+  # 60 events known to lie in (4, 8] and 40 censored at 8 in each arm.
+  frame <- function(k) {
+    i <- seq_len(100)
+    data.frame(trt = "A", t1 = ifelse(i <= 60, 4, 8),
+               t2 = ifelse(i <= 60, 8, NA), x = sin(i) + 0.1 * k)
+  }
+  b <- frame(0)
+  b$trt <- "B"
+  agd <- set_agd_surv(cbind(b, x_mean = 0, x_sd = 1), "trt",
+                      Surv = survival::Surv(b$t1, b$t2, type = "interval2"),
+                      cov_means = "x_mean", cov_sds = "x_sd")
+  surv <- survival::Surv(b$t1, b$t2, type = "interval2")
+  ipd_of <- function(d) {
+    set_ipd(d, "trt", covariates = "x", family = "survival", Surv = surv)
+  }
+  single <- naive(combine_data(ipd_of(frame(1)), agd))
+  pooled <- naive(combine_data(ipd_of(imputations(frame(1), frame(2))), agd))
+  expect_identical(pooled$method, "pexp")
+  expect_identical(pooled$median_interval, single$median_interval)
+  expect_equal(unname(pooled$median_interval["index", ]), c(4, 8))
+  expect_equal(pooled$estimate, single$estimate, tolerance = 1e-12)
+  txt <- utils::capture.output(print(pooled))
+  expect_match(txt, "Pooled over 2 imputations", all = FALSE)
+  expect_match(txt, "Log hazard ratio \\(piecewise-exponential\\)",
+               all = FALSE)
+  expect_match(txt, "The index median is the midpoint of the Turnbull",
+               all = FALSE)
+  expect_no_match(txt, "Cox")
+})
+
+test_that("a log-link normal stc() with a zero outcome is pooled", {
+  frame <- function(k) {
+    d <- .mi_family_frame(k)
+    d$ycont[1] <- 0
+    d
+  }
+  each <- lapply(1:3, function(k) {
+    stc(.mi_family_data(frame(k), "normal"), link = "log")
+  })
+  q <- vapply(each, `[[`, numeric(1), "estimate")
+  u <- vapply(each, `[[`, numeric(1), "se")^2
+  pooled <- stc(.mi_family_data(imputations(frame(1), frame(2), frame(3)),
+                                "normal"), link = "log")
+  expect_equal(pooled$estimate, mean(q), tolerance = 1e-12)
+  expect_equal(pooled$se^2, mean(u) + (4 / 3) * stats::var(q),
+               tolerance = 1e-12)
+  md <- vapply(each, `[[`, numeric(1), "md")
+  expect_equal(pooled$md, mean(md), tolerance = 1e-12)
+  expect_gt(stats::var(q), 0)
+})
+
+test_that("a negative binomial dispersion off the decade grid is pooled", {
+  skip_if_not_installed("MASS")
+  # The profile improves on the Poisson fit only between two decades of
+  # 1 / phi; the covariate moves with `k`.
+  frame <- function(k) {
+    data.frame(trt = "A", y = rep(c(0, 0, 0, 0, 1, 1, 4, 4, 4, 22, 18), 5),
+               E = rep(c(rep(1, 9), 20, 20), 5),
+               x = as.numeric(sin(1.3 * seq_len(55) + k) > 0))
+  }
+  agd <- set_agd(data.frame(trt = "B", n = 100, r = 400, E = 400,
+                            x_mean = 0.5),
+                 "trt", family = "negbinomial", outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E", cov_means = "x_mean")
+  data_of <- function(d) {
+    add_integration(
+      combine_data(set_ipd(d, "trt", "y", "x", family = "negbinomial",
+                           exposure = "E"), agd),
+      n_int = 64, verbose = FALSE, x = distr(qbern, prob = x_mean)
+    )
+  }
+  dat <- data_of(imputations(frame(1), frame(2)))
+  each <- lapply(1:2, function(k) stc(data_of(frame(k))))
+  phi <- vapply(each, `[[`, numeric(1), "phi")
+  expect_true(all(is.finite(phi)))
+  pooled <- stc(dat)
+  expect_equal(pooled$phi, mean(phi), tolerance = 1e-12)
+  expect_true("phi" %in% pooled$mi$averaged)
+  expect_equal(pooled$estimate, mean(vapply(each, `[[`, numeric(1),
+                                            "estimate")), tolerance = 1e-12)
+  expect_output(print(pooled), "phi = [0-9]")
+  # naive() reads no covariates, so its imputations agree on phi.
+  single <- naive(data_of(frame(1)))
+  expect_true(is.finite(single$phi))
+  expect_identical(naive(dat)$phi, single$phi)
 })
 
 test_that("standardized mean differences are mixed for either divisor", {

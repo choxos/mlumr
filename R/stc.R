@@ -94,7 +94,9 @@
 #'   in place of `n_knots`, as `list(index = ..., comparator = ...)` with
 #'   the structure [mlumr()] takes for its study-specific baselines (each
 #'   element has `internal` and `boundary`), or with `aux_by = "none"` one
-#'   [make_knots()] result, as [mlumr()] takes for its shared baseline.
+#'   [make_knots()] result, as [mlumr()] takes for its shared baseline. They
+#'   get the checks [mlumr()] gives them, so a basis with a column that no
+#'   time observed in its arm supports is refused.
 #' @param n_boot For `family = "survival"` only: number of bootstrap resamples
 #'   for the RMST-difference standard error (default `200`; 0 gives a point
 #'   estimate with no interval). Other families use the delta method.
@@ -102,12 +104,16 @@
 #'   bootstrap, making the standard error reproducible. The global random
 #'   number stream is restored on exit. Ignored for other families.
 #' @param rmst_horizon For `family = "survival"` only: the restriction time of
-#'   the RMST difference. Defaults to the largest observed time across both
-#'   arms, or for `"mspline"` and `"pexp"` fitted per arm to the follow-up
-#'   both arms observed, since those baselines are a constant hazard past
-#'   their arm's upper boundary knot, by default its last time; set it
-#'   explicitly to match an [mlumr()] fit, whose default can differ. A
-#'   horizon beyond the observed range extrapolates and warns.
+#'   the RMST difference and of the cumulative-hazard ratio. Defaults to the
+#'   follow-up both arms observed: the smaller of the two arms' largest
+#'   observed times, censored or not, for every `distribution` and `aux_by`,
+#'   as in [mlumr()], since the horizon is part of the estimand. All
+#'   follow-up is still used for the fit, and every bootstrap resample
+#'   integrates to the same horizon. A horizon given past an arm's
+#'   follow-up warns and names the arm, as the RMST then extrapolates its
+#'   curve; with `aux_by = "none"` that arm's tail is borrowed from the
+#'   other through the shared baseline and the fitted relationship between
+#'   the arms.
 #' @param aux_by For `family = "survival"` only: how the baseline hazard is
 #'   shared, as in [mlumr()]. `".study"` (the default, and what `NULL`
 #'   means) fits each arm on its own, with its own baseline; it requires one
@@ -286,8 +292,22 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     } else {
       gaussian(link = link_resolved)
     }
-    fit <- glm(.stc_formula(cov_names, family), family = glm_family,
-               data = ipd)
+    formula <- .stc_formula(cov_names, family)
+    start <- NULL
+    if (family == "normal" && link_resolved == "log") {
+      # glm() would start a log link at the outcomes themselves, which a
+      # zero outcome rules out; it starts at their mean instead.
+      mean_outcome <- mean(ipd$.outcome)
+      if (!is.finite(mean_outcome) || mean_outcome <= 0) {
+        stop("A log link models a positive mean, and the mean outcome of ",
+             "the index IPD is ", format(mean_outcome, digits = 4),
+             ", so it has no starting value. Use link = \"identity\".",
+             call. = FALSE)
+      }
+      start <- c(log(mean_outcome),
+                 rep(0, ncol(stats::model.matrix(formula, ipd)) - 1L))
+    }
+    fit <- glm(formula, family = glm_family, data = ipd, start = start)
   }
   glm_params <- .stc_glm_parameters(fit, family)
 
@@ -470,15 +490,29 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' Maximize the negative binomial likelihood over its dispersion
 #'
 #' The likelihood profiled over the coefficients, as a function of
-#' `1 / phi`. It need not have one maximum, and the Poisson boundary can be
-#' the maximum while the likelihood rises again further out, or fail to be
-#' while it falls at first, so the profile is searched over a grid from
-#' `1e-8` to `1e4` before it is refined. Where an end of the grid is the
-#' best point the grid is extended past it, a decade at a time, until the
-#' maximum is bracketed or the search reaches `limit`; a maximum found
-#' against a point whose fit failed is not reported. Near the boundary an
-#' iteration in `phi` itself, as in [MASS::glm.nb()], runs to its limit; the
-#' profile has no such difficulty.
+#' `1 / phi`. It need not have one maximum: the Poisson boundary can be a
+#' local maximum, the likelihood falling as `1 / phi` leaves zero, while a
+#' higher one lies further out, narrower than a decade. So the profile is
+#' read on a grid of eight points a decade, every local maximum of the grid
+#' is refined between its neighbors, and the best of them is compared with
+#' the Poisson fit.
+#'
+#' The grid ends where no dispersion can improve on the Poisson fit. No
+#' negative binomial likelihood at a given `1 / phi` exceeds the saturated
+#' one, each count at its own mean, and that falls as `1 / phi` grows: in the
+#' size `s = phi` its derivative for a count `y > 0` is
+#' `sum(1 / (s + 0:(y - 1))) - log(1 + y / s)`, positive because the sum
+#' exceeds the integral of `1 / t` from `s` to `s + y`. Past the `1 / phi`
+#' where it falls to the Poisson likelihood, every fit is below the Poisson
+#' one. Where `1 / phi` is small against the counts the profile is near its
+#' quadratic expansion about the boundary, with at most one maximum, so
+#' there the grid holds whole decades, from `1e-8`, and is extended below
+#' it, a decade at a time, only while its first point is the best and
+#' improves on the Poisson fit. A search stopped
+#' by `limit` with the likelihood still rising, or a maximum found against a
+#' point whose fit failed, is not reported. Near the boundary an iteration
+#' in `phi` itself, as in [MASS::glm.nb()], runs to its limit; the profile
+#' has no such difficulty.
 #' @param poisson_fit The Poisson fit of the same model.
 #' @param limit The smallest and the largest `1 / phi` the search may reach.
 #' @return A list of `inv_phi`, zero where no negative binomial model
@@ -511,52 +545,74 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   not_found <- function(reason) {
     list(inv_phi = NA_real_, fit = NULL, reason = reason)
   }
+  poisson <- list(inv_phi = 0, fit = poisson_fit)
   improves <- function(loglik) loglik > loglik_poisson + 1e-7
-  # Whole decades of 1 / phi.
-  decades <- -8:4
+  ends <- log10(limit)
+  events <- y[y > 0]
+  saturated <- function(decade) {
+    sum(stats::dnbinom(events, size = 10^-decade, mu = events, log = TRUE))
+  }
+  # Near the boundary the saturated likelihood is the Poisson one, so here
+  # no dispersion can improve on the Poisson fit.
+  if (!improves(saturated(ends[1L]))) return(poisson)
+  top <- if (saturated(ends[2L]) < loglik_poisson) {
+    stats::uniroot(function(d) saturated(d) - loglik_poisson, ends,
+                   tol = 1e-6)$root
+  } else {
+    ends[2L]
+  }
+  # In decades of 1 / phi up to the first point at or past `top`: eight to
+  # a decade, and whole decades where `1 / phi` times the largest count or
+  # mean is below 1e-3. There the profile is within a relative 1e-3 of its
+  # quadratic expansion about the boundary, with at most one maximum.
+  last <- ceiling(round(8 * top, 6)) / 8
+  fine <- min(floor(log10(1e-3 / max(y, stats::fitted(poisson_fit)))),
+              floor(last) - 1)
+  decades <- unique(pmin(c(if (fine > -8) -8:(fine - 1),
+                           seq(8 * fine, 8 * last) / 8), ends[2L]))
   on_grid <- vapply(decades * log(10), score, numeric(1))
   if (!any(is.finite(on_grid))) {
     return(not_found("no negative binomial fit converged"))
   }
-  # Below the grid the profile falls to the Poisson likelihood, so the
-  # search goes down only while the lowest point still improves on it: with
-  # counts in the millions, `1 / phi = 1e-8` is not yet the Poisson model.
-  # Above the grid it goes up while the highest point is the best.
-  ends <- round(log10(limit))
   while (which.max(on_grid) == 1L && improves(on_grid[1L]) &&
            decades[1L] > ends[1L]) {
-    decades <- c(decades[1L] - 1L, decades)
+    decades <- c(decades[1L] - 1, decades)
     on_grid <- c(score(decades[1L] * log(10)), on_grid)
   }
-  while (which.max(on_grid) == length(decades) &&
-           decades[length(decades)] < ends[2L]) {
-    decades <- c(decades, decades[length(decades)] + 1L)
-    on_grid <- c(on_grid, score(decades[length(decades)] * log(10)))
-  }
   grid <- decades * log(10)
-  best <- which.max(on_grid)
-  if (!improves(on_grid[best])) {
-    return(list(inv_phi = 0, fit = poisson_fit))
-  }
-  if (best == 1L || best == length(grid)) {
+  n <- length(grid)
+  # Every local maximum of the grid; a plateau counts once.
+  peaks <- which(is.finite(on_grid) &
+                   on_grid > c(-Inf, on_grid[-n]) &
+                   on_grid >= c(on_grid[-1L], -Inf))
+  # A failed fit scores -Inf, which optimize() reports replacing.
+  found <- lapply(peaks, function(i) {
+    if (i == 1L || i == n) {
+      return(list(at = grid[i], loglik = on_grid[i], i = i))
+    }
+    refined <- suppressWarnings(stats::optimize(
+      score, interval = grid[c(i - 1L, i + 1L)], maximum = TRUE, tol = 1e-9
+    ))
+    if (refined$objective >= on_grid[i]) {
+      list(at = refined$maximum, loglik = refined$objective, i = i)
+    } else {
+      list(at = grid[i], loglik = on_grid[i], i = i)
+    }
+  })
+  best <- found[[which.max(vapply(found, `[[`, numeric(1), "loglik"))]]
+  if (!improves(best$loglik)) return(poisson)
+  if (best$i == 1L || best$i == n) {
     return(not_found(sprintf(
       "the likelihood still rises at 1 / phi = %s, where the search ends",
-      format(exp(grid[best]), digits = 3)
+      format(exp(best$at), digits = 3)
     )))
   }
-  bracket <- grid[c(best - 1L, best + 1L)]
-  # A failed fit scores -Inf, which optimize() reports replacing.
-  refined <- suppressWarnings(stats::optimize(score, interval = bracket,
-                                              maximum = TRUE, tol = 1e-9))
-  log_inv_phi <- if (refined$objective >= on_grid[best]) {
-    refined$maximum
-  } else {
-    grid[best]
-  }
+  log_inv_phi <- best$at
   # A neighbor whose fit failed brackets nothing. Where the fits also fail
   # just past the maximum found, toward it, that is where the fits stop,
   # not where the likelihood does.
-  failed <- bracket[!is.finite(on_grid[c(best - 1L, best + 1L)])]
+  bracket <- grid[best$i + c(-1L, 1L)]
+  failed <- bracket[!is.finite(on_grid[best$i + c(-1L, 1L)])]
   past <- log_inv_phi + 0.01 * sign(failed - log_inv_phi)
   if (!all(is.finite(vapply(past, score, numeric(1))))) {
     return(not_found(sprintf(
@@ -1151,39 +1207,18 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   dist_fit <- distribution
   dist_fs <- if (flexible) NULL else .stc_flexsurv_dist(distribution)
   # RMST at another horizon is another estimand, so the horizon is settable.
-  # A flexible baseline is a constant hazard past its arm's last time, so
-  # its default is the follow-up both arms observed, as in mlumr(). A shared
-  # one spans the follow-up of either arm.
-  per_arm_spline <- flexible && !shared
-  followup <- c(max(ipd$.time), max(pseudo$.time))
-  observed <- if (per_arm_spline) min(followup) else max(followup)
-  horizon <- if (is.null(rmst_horizon)) {
-    observed
-  } else {
-    if (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
-          !is.finite(rmst_horizon) || rmst_horizon <= 0) {
-      stop("`rmst_horizon` must be a single positive finite time.",
-           call. = FALSE)
-    }
-    if (rmst_horizon > observed) {
-      warning(sprintf(
-        if (per_arm_spline) {
-          paste0("`rmst_horizon` = %.4g is beyond the follow-up both arms ",
-                 "observed (%.4g); the baseline hazard of the arm with the ",
-                 "shorter follow-up is extrapolated as constant there.")
-        } else if (flexible) {
-          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
-                 "(%.4g); the shared baseline hazard is extrapolated as ",
-                 "constant there.")
-        } else {
-          paste0("`rmst_horizon` = %.4g is beyond the largest observed time ",
-                 "(%.4g); the fitted parametric survival function is ",
-                 "extrapolated past the data there.")
-        }, rmst_horizon, observed
-      ), call. = FALSE)
-    }
-    rmst_horizon
+  # Its default is the follow-up both arms observed, as in mlumr(), for
+  # every baseline. It is resolved once here, so every bootstrap resample
+  # integrates to the same time.
+  followup <- c(index = max(ipd$.time), comparator = max(pseudo$.time))
+  if (!is.null(rmst_horizon) &&
+        (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
+           !is.finite(rmst_horizon) || rmst_horizon <= 0)) {
+    stop("`rmst_horizon` must be a single positive finite time.",
+         call. = FALSE)
   }
+  horizon <- rmst_horizon %||% min(followup)
+  .warn_rmst_extrapolation(horizon, followup, shared = shared)
   comp_cov <- .stc_comparator_data(data, cov_names, "survival")$newdata
 
   .validate_stc_survival_events(ipd, pseudo)
@@ -1405,24 +1440,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                                  ipd, pseudo, cov_names, comp_cov))
   }
   if (flexible) {
-    if (!is.null(knots) &&
-          (!is.list(knots) ||
-             !all(c("index", "comparator") %in% names(knots)))) {
-      stop("`knots` must be a named list with `index` and `comparator` ",
-           "knot specifications.", call. = FALSE)
-    }
     degree <- if (distribution == "mspline") 3L else 0L
+    # The bases, and the checks, mlumr() uses for study-specific baselines.
     specs <- if (is.null(knots)) {
-      # The bases mlumr() builds for its study-specific baselines.
       .matched_per_study_bases(ipd, pseudo, n_knots, degree)
     } else {
-      supplied <- function(arm, label) {
-        .build_mspline_basis(
-          .validate_user_knots(knots[[label]], max(arm$.time), label), degree
-        )
-      }
-      list(index = supplied(ipd, "index"),
-           comparator = supplied(pseudo, "comparator"))
+      .user_per_study_bases(knots, ipd, pseudo, degree)
     }
     return(.stc_smooth_baselines(
       list(index = .surv_model_spline(specs$index),
