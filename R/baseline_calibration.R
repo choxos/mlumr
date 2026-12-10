@@ -98,13 +98,15 @@
 .calibration_root <- function(z, target, link, tol_abs = 1e-10,
                               tol_rel = 1e-12, max_iter = 200L) {
   n <- nrow(z)
-  m <- ncol(z)
   if (identical(link, "identity")) {
     return(list(L = target$value - rowMeans(z),
                 reason = rep(NA_character_, n)))
   }
   if (identical(link, "log")) {
-    return(list(L = target$log - .log_wmean_exp_rows(z, rep(1 / m, m)),
+    # Row by row, not by a matrix product, so a draw's value does not depend
+    # on the other draws in `z`.
+    top <- apply(z, 1L, max)
+    return(list(L = target$log - (top + log(rowMeans(exp(z - top)))),
                 reason = rep(NA_character_, n)))
   }
   eps <- .Machine$double.eps

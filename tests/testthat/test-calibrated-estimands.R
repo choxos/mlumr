@@ -591,6 +591,9 @@ test_that("ranks of an imputed fit stack the calibrated joint draws", {
 })
 
 test_that("solving in chunks of draws gives the unchunked result", {
+  # identical(), not a tolerance: every step of a draw's root is
+  # elementwise or row by row, so it cannot depend on the other draws in
+  # its chunk on any platform.
   withr::local_options(mlumr.quiet_relaxed_index = TRUE)
   u <- withr::with_seed(2026, stats::runif(40))
   spec <- .calibration_spec(distr(stats::qbeta, shape1 = 30, shape2 = 70),

@@ -189,7 +189,12 @@
   # The anchor's covariate part, draws by rows, a chunk of draws at a time.
   size <- max(1L, floor(cells / nrow(anchor$x)))
   for (idx in split(seq_along(b), (seq_along(b) - 1L) %/% size)) {
-    z <- anchor$beta[idx, , drop = FALSE] %*% t(anchor$x)
+    # Formed elementwise, not by a matrix product, whose blocking under an
+    # optimized BLAS can change a draw's last bits with the chunk's shape.
+    z <- matrix(0, length(idx), nrow(anchor$x))
+    for (k in seq_len(ncol(anchor$x))) {
+      z <- z + anchor$beta[idx, k] * rep(anchor$x[, k], each = length(idx))
+    }
     z_max[idx] <- apply(abs(z), 1L, max)
     bad_fit <- !is.finite(anchor$a[idx]) | rowSums(!is.finite(z)) > 0
     reason[idx][is.na(reason[idx]) & bad_fit] <- "fit"
