@@ -1,0 +1,456 @@
+# check_identification() for data with more than two treatments or studies:
+# which studies inform each slope parameter, which only borrow it, the
+# aggregate row geometry where aggregate rows alone inform a slope group, and
+# for a relaxed fit the slopes as a prognostic slope plus interactions.
+
+#' Is this a fit, or a fit to imputed data, of the second shape?
+#' @noRd
+.is_network_fit <- function(x) {
+  if (inherits(x, "mlumr_mi_fit")) x <- x$fits[[1L]]
+  inherits(x, "mlumr_fit") && .is_network_data(x$data)
+}
+
+#' Refuse the arguments of the second shape for two-treatment input
+#' @param args Named list of the arguments as given.
+#' @noRd
+.refuse_network_args <- function(args) {
+  given <- names(args)[!vapply(args, is.null, logical(1))]
+  if (!length(given)) return(invisible(TRUE))
+  stop(sprintf(paste0(
+    "%s apply to data with more than two treatments or studies. For ",
+    "two-treatment data and fits, check_identification() reads the ",
+    "comparator coefficients of the relaxed model."
+  ), .name_list(given)), call. = FALSE)
+}
+
+#' Backquoted names joined as prose: `a`, `b` and `c`
+#' @noRd
+.name_list <- function(x) .and_list(sprintf("`%s`", x))
+
+#' Words joined as prose: a, b and c
+#' @noRd
+.and_list <- function(x) {
+  if (length(x) == 1L) return(x)
+  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+}
+
+#' The report for data of the second shape, before fitting
+#' @noRd
+.slope_sources_data <- function(data, verbose, link, layout_args,
+                                reference) {
+  if (!is.null(reference)) {
+    stop("`reference` names the reference treatment of the interactions a ",
+         "relaxed fit reports; data have no posterior to take them from.",
+         call. = FALSE)
+  }
+  if (is.null(data$ipd)) {
+    stop("check_identification() needs patient-level data: the slopes rest ",
+         "on them, and mlumr() does not fit aggregate data alone.",
+         call. = FALSE)
+  }
+  layout <- do.call(.layout_skeleton, c(list(data), layout_args))
+  family <- data$family %||% "binomial"
+  out <- .slope_sources(data, layout, check_link(family, link)$link)
+  if (verbose) .print_slope_sources(out)
+  invisible(out)
+}
+
+#' The report for a fit of the second shape, or a fit to imputed data
+#' @noRd
+.slope_sources_fit <- function(x, verbose, fixed_args, reference) {
+  given <- names(fixed_args)[!vapply(fixed_args, is.null, logical(1))]
+  if (length(given)) {
+    stop(sprintf("%s %s determined by the fitted object and cannot be ",
+                 .name_list(given), if (length(given) == 1L) "is" else "are"),
+         "overridden.", call. = FALSE)
+  }
+  fits <- if (inherits(x, "mlumr_mi_fit")) x$fits else list(x)
+  first <- fits[[1L]]
+  layout <- first$layout
+  out <- .slope_sources(first$data, layout, first$link)
+  if (length(fits) > 1L) {
+    same <- vapply(fits[-1L], function(f) {
+      other <- .slope_sources(f$data, f$layout, f$link)
+      identical(other[c("parameters", "sources")],
+                out[c("parameters", "sources")])
+    }, logical(1))
+    out$imputations_differing <- which(!same) + 1L
+  }
+  if (identical(layout$model, "relaxed")) {
+    out$reference <- .slope_reference(first$data, reference)
+    out$interactions <- .slope_interactions(fits, layout, out$parameters,
+                                            out$reference)
+  } else if (!is.null(reference)) {
+    stop("`reference` names the reference treatment of the interactions of ",
+         "a relaxed fit; this fit shares its slopes, so it has none.",
+         call. = FALSE)
+  }
+  if (verbose) .print_slope_sources(out)
+  invisible(out)
+}
+
+#' The reference treatment of the interactions
+#' @noRd
+.slope_reference <- function(data, reference) {
+  treatments <- data$treatments$treatment
+  if (is.null(reference)) return(treatments[[1L]])
+  if (!is.character(reference) || length(reference) != 1L ||
+        !reference %in% treatments) {
+    stop(sprintf("`reference` must be one treatment label: %s.",
+                 paste(treatments, collapse = ", ")), call. = FALSE)
+  }
+  reference
+}
+
+#' Which studies inform each slope parameter, and how well
+#'
+#' @param data An `mlumr_data` object of the second shape.
+#' @param layout An `mlumr_layout` of it.
+#' @param link The link the fit has or would have.
+#' @return A list: `shape`, `model`, `intercepts`, and the tables
+#'   `parameters`, `sources` and `geometry` documented in
+#'   [check_identification()].
+#' @noRd
+.slope_sources <- function(data, layout, link) {
+  design <- .identification_design(data, layout)
+  params <- .identification_table(data, layout, design)
+  sources <- .slope_source_rows(data, layout, design)
+
+  informing <- sources[sources$role != "borrows", , drop = FALSE]
+  by_par <- split(informing, factor(informing$parameter,
+                                    levels = params$parameter))
+  params$basis <- vapply(by_par, function(s) {
+    if (any(s$type == "ipd")) "patient-level"
+    else if (nrow(s)) "aggregate rows" else "none"
+  }, character(1), USE.NAMES = FALSE)
+  params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
+                             integer(1), USE.NAMES = FALSE)
+  params$studies <- vapply(by_par, function(s) {
+    paste(unique(s$study), collapse = ", ")
+  }, character(1), USE.NAMES = FALSE)
+  params$between_study_only <- vapply(by_par, function(s) {
+    nrow(s) > 0L && all(s$role == "between-study")
+  }, logical(1), USE.NAMES = FALSE)
+  params$caution <- identical(layout$model, "relaxed") & !params$shared &
+    params$basis != "none" &
+    (params$n_studies == 1L | params$basis == "aggregate rows")
+
+  geometry <- .slope_geometry(data, layout, design, params, link)
+  params$geometry <- NA_character_
+  for (g in seq_len(nrow(geometry))) {
+    hit <- params$parameter %in% geometry$parameters[[g]]
+    params$geometry[hit] <- geometry$verdict[[g]]
+  }
+  rownames(params) <- NULL
+  list(shape = "network", model = layout$model,
+       intercepts = layout$intercepts, parameters = params,
+       sources = sources, geometry = geometry)
+}
+
+#' One row per slope parameter and study of the slope groups that use it
+#'
+#' A study informs a parameter within the study when its rows vary in that
+#' covariate around their own mean; between studies when they vary only
+#' around the mean of an intercept they share with other studies; otherwise
+#' it borrows the parameter.
+#' @noRd
+.slope_source_rows <- function(data, layout, design) {
+  arms <- data$arms
+  map <- layout$slope_map
+  ident_label <- function(groups) {
+    if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
+    else rownames(map)[groups[[1L]]]
+  }
+  rows <- lapply(seq_len(layout$n_slope_par), function(p) {
+    groups <- which(apply(map == p, 1L, any))
+    use <- design$group %in% groups
+    codes <- sort(unique(design$arm[use]))
+    role <- vapply(codes, function(a) {
+      r <- use & design$arm == a
+      if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
+      if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
+      "borrows"
+    }, character(1))
+    arm <- arms[match(codes, arms$arm), , drop = FALSE]
+    data.frame(
+      parameter = rep(p, length(codes)),
+      covariate = rep(colnames(map)[which(apply(map == p, 2L, any))],
+                      length(codes)),
+      label = rep(ident_label(groups), length(codes)),
+      study = arm$study, treatment = arm$treatment, type = arm$type,
+      rows = vapply(codes, function(a) sum(use & design$arm == a),
+                    integer(1)),
+      role = role, stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+#' Geometry of the aggregate rows that alone inform a slope group
+#'
+#' For each group whose own slope parameters are informed by aggregate rows
+#' and no patients, the rows' declared means are centered within their
+#' intercept and divided by the IPD SDs, which with one intercept is the
+#' design the two-treatment check measures. Intercepts holding one row are
+#' left out: the intercept absorbs that row. The rows count as constraints
+#' beyond the intercepts: distinct integration grids less one per intercept,
+#' against the number of parameters.
+#' @noRd
+.slope_geometry <- function(data, layout, design, params, link) {
+  empty <- data.frame(group = integer(0), label = character(0),
+                      covariates = character(0), n_rows = integer(0),
+                      n_distinct = integer(0), n_intercepts = integer(0),
+                      n_needed = integer(0), cond_inv = numeric(0),
+                      eff_dim = numeric(0), spread = numeric(0),
+                      diagnostic_scope = character(0), flagged = logical(0),
+                      verdict = character(0), stringsAsFactors = FALSE)
+  empty$parameters <- list()
+  own <- params[!params$shared & params$basis == "aggregate rows", ,
+                drop = FALSE]
+  if (!nrow(own)) return(empty)
+  covs <- data$covariates
+  family <- data$family %||% "binomial"
+  scope <- if (family == "normal" && link == "identity") "identity" else
+    "descriptive"
+  means <- .agd_mean_profiles(data)
+  ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
+                  stats::sd)
+  n_ipd <- sum(design$is_ipd)
+  rows <- lapply(split(own, own$group), function(block) {
+    g <- block$group[[1L]]
+    agd <- which(!design$is_ipd & design$group == g)
+    mu <- design$mu[agd]
+    k <- agd - n_ipd
+    kept <- mu %in% mu[duplicated(mu)]
+    m <- means[k[kept], block$covariate, drop = FALSE]
+    for (a in unique(mu[kept])) {
+      in_a <- mu[kept] == a
+      m[in_a, ] <- sweep(m[in_a, , drop = FALSE], 2L,
+                         colMeans(m[in_a, , drop = FALSE]))
+    }
+    geom <- .subgroup_geometry(m, ref_sd[block$covariate])
+    n_distinct <- sum(vapply(unique(mu), function(a) {
+      .agd_distinct_profiles(.agd_rows_subset(data, k[mu == a]))
+    }, integer(1)))
+    n_free <- n_distinct - length(unique(mu))
+    verdict <- if (n_free < nrow(block)) {
+      "WEAK: too few rows"
+    } else if (scope == "descriptive") {
+      "DESCRIPTIVE ONLY"
+    } else if (geom$cond_inv < 0.2) {
+      "WEAK: rows close to a lower-dimensional set"
+    } else if (!.at_least(geom$spread, 0.05)) {
+      "WEAK: short spread"
+    } else {
+      "NOT FLAGGED"
+    }
+    out <- data.frame(
+      group = g, label = layout$groups$label[[g]],
+      covariates = paste(block$covariate, collapse = ", "),
+      n_rows = length(agd), n_distinct = n_distinct,
+      n_intercepts = length(unique(mu)), n_needed = nrow(block),
+      cond_inv = geom$cond_inv, eff_dim = geom$eff_dim, spread = geom$spread,
+      diagnostic_scope = scope,
+      flagged = if (n_free < nrow(block)) TRUE else if (scope == "identity") {
+        startsWith(verdict, "WEAK")
+      } else {
+        NA
+      },
+      verdict = verdict, stringsAsFactors = FALSE
+    )
+    out$parameters <- list(block$parameter)
+    out
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+#' The aggregate rows `k` of a data object, with their integration points
+#' @noRd
+.agd_rows_subset <- function(data, k) {
+  x_int <- data$integration_points
+  list(agd = list(data = data$agd$data[k, , drop = FALSE]),
+       integration_points = if (!is.null(x_int)) x_int[k, , , drop = FALSE])
+}
+
+#' Prognostic slopes and interactions of a relaxed fit
+#'
+#' The prognostic slope of a covariate is the reference treatment's slope;
+#' the interaction of a slope group is its slope minus the reference slope,
+#' per draw. Covariates every group shares, and groups that share the
+#' reference's slope, have no interaction.
+#' @param fits The fit, or the fits to the imputations, whose draws are mixed.
+#' @noRd
+.slope_interactions <- function(fits, layout, params, reference) {
+  map <- layout$slope_map
+  groups <- layout$groups
+  ref_g <- layout$slope_of_mu[match(reference, layout$mu$treatment)]
+  covs <- colnames(map)
+  terms <- list()
+  for (j in seq_along(covs)) {
+    terms[[length(terms) + 1L]] <- list(g = ref_g, j = j, ref = NA_integer_)
+    for (g in seq_len(nrow(map))[-ref_g]) {
+      if (map[g, j] != map[ref_g, j]) {
+        terms[[length(terms) + 1L]] <- list(g = g, j = j, ref = ref_g)
+      }
+    }
+  }
+  column <- function(g, j) sprintf("beta[%d,%d]", g, j)
+  draws_of <- function(fit) {
+    d <- fit$draws
+    vapply(terms, function(t) {
+      v <- d[[column(t$g, t$j)]]
+      if (is.na(t$ref)) v else v - d[[column(t$ref, t$j)]]
+    }, numeric(nrow(d)))
+  }
+  probs <- c(0.025, 0.975)
+  mats <- lapply(fits, function(f) matrix(draws_of(f), ncol = length(terms)))
+  summ <- if (length(fits) > 1L) {
+    .mi_mix_draws(mats, probs)
+  } else {
+    .summarize_draw_matrix(mats[[1L]], probs)
+  }
+  grade <- function(p) params[params$parameter == p, , drop = FALSE]
+  worst <- function(v) {
+    order <- c("WEAK", "DESCRIPTIVE ONLY", "NOT FLAGGED")
+    v <- v[!is.na(v)]
+    if (!length(v)) return(NA_character_)
+    rank <- vapply(v, function(s) which(startsWith(s, order))[[1L]],
+                   integer(1))
+    v[[which.min(rank)]]
+  }
+  rows <- lapply(terms, function(t) {
+    own <- grade(map[t$g, t$j])
+    sides <- if (is.na(t$ref)) own else rbind(own, grade(map[t$ref, t$j]))
+    data.frame(
+      covariate = covs[[t$j]],
+      term = if (is.na(t$ref)) "prognostic" else "interaction",
+      contrast = if (is.na(t$ref)) {
+        groups$label[[t$g]]
+      } else {
+        sprintf("%s minus %s", groups$label[[t$g]], groups$label[[t$ref]])
+      },
+      treatments = groups$treatments[[t$g]],
+      identified = all(sides$identified),
+      basis = if (any(sides$basis != "patient-level")) "aggregate rows" else
+        "patient-level",
+      single_study = any(sides$n_studies == 1L & !sides$shared),
+      geometry = worst(sides$geometry),
+      studies = paste(sprintf("%s: %s", ifelse(is.na(sides$label), "shared",
+                                               sides$label),
+                              sides$studies), collapse = "; "),
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- cbind(do.call(rbind, rows), summ)
+  rownames(out) <- NULL
+  out <- out[, c("covariate", "term", "contrast", "treatments", names(summ),
+                 "identified", "basis", "single_study", "geometry",
+                 "studies")]
+  attr(out, "reference_group") <- groups$label[[ref_g]]
+  attr(out, "reference_shared") <- setdiff(
+    unique(layout$mu$treatment[layout$mu$group == ref_g]), reference
+  )
+  out
+}
+
+#' "1 row", "3 rows"
+#' @noRd
+.count_noun <- function(n, noun) {
+  sprintf("%d %s%s", n, noun, ifelse(n == 1L, "", "s"))
+}
+
+#' Print the slope sources report
+#' @noRd
+.print_slope_sources <- function(x) {
+  intercept_label <- c(study = "study intercepts",
+                       treatment = "treatment intercepts",
+                       hierarchical = "hierarchical intercepts")
+  cat(sprintf("\nSlope sources (%s model, %s)\n\n",
+              if (identical(x$model, "spfa")) "SPFA" else "relaxed",
+              intercept_label[[x$intercepts]]))
+  params <- x$parameters
+  src <- x$sources
+  for (i in seq_len(nrow(params))) {
+    p <- params[i, ]
+    s <- src[src$parameter == p$parameter, , drop = FALSE]
+    where <- if (is.na(p$label)) "shared by every group" else
+      sprintf("group %s", p$label)
+    roles <- c("within-study" = "informed within study by",
+               "between-study" = "informed between studies by",
+               borrows = "borrowed by")
+    lines <- vapply(names(roles), function(r) {
+      hit <- s$role == r
+      if (!any(hit)) return(NA_character_)
+      noun <- ifelse(s$type[hit] == "ipd", "patient", "row")
+      sprintf("%s %s", roles[[r]],
+              paste(sprintf("%s (%s, %s)", s$study[hit], s$type[hit],
+                            .count_noun(s$rows[hit], noun)),
+                    collapse = ", "))
+    }, character(1))
+    head <- sprintf("%s, %s: %s", p$covariate, where, p$basis)
+    said <- paste(lines[!is.na(lines)], collapse = "; ")
+    cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
+        sep = "\n")
+    if (!p$identified) {
+      cat(strwrap(sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.",
+                          p$reason), width = 78, indent = 2, exdent = 4),
+          sep = "\n")
+    } else if (isTRUE(p$caution)) {
+      why <- c(if (p$n_studies == 1L) "a single study",
+               if (p$basis == "aggregate rows") "aggregate rows alone")
+      cat(strwrap(sprintf("CAUTION: this slope rests on %s.",
+                          paste(why, collapse = " and on ")),
+                  width = 78, indent = 2, exdent = 4), sep = "\n")
+    }
+    if (isTRUE(p$between_study_only)) {
+      cat(strwrap(paste("Informed only by differences between studies that",
+                        "share an intercept, which assumes those studies",
+                        "differ in nothing else."),
+                  width = 78, indent = 2, exdent = 4), sep = "\n")
+    }
+  }
+  geo <- x$geometry
+  for (i in seq_len(nrow(geo))) {
+    g <- geo[i, ]
+    cat(sprintf("\nAggregate rows of group %s (%s):\n", g$label, g$covariates))
+    cat(sprintf(paste0("  Rows: %d (%d distinct) in %d intercept(s); %d ",
+                       "needed beyond the intercepts\n"),
+                g$n_rows, g$n_distinct, g$n_intercepts, g$n_needed))
+    cat(sprintf("  eff_dim %.2f, cond_inv %.4f, spread %.4g IPD SDs: %s\n",
+                g$eff_dim, g$cond_inv, g$spread, g$verdict))
+  }
+  if (length(x$imputations_differing)) {
+    cat(strwrap(sprintf(paste("\nThe identification of imputation(s) %s",
+                              "differs from the first, which is shown."),
+                        paste(x$imputations_differing, collapse = ", ")),
+                width = 78), sep = "\n")
+  }
+  if (!is.null(x$interactions)) {
+    tab <- x$interactions
+    ref_group <- attr(tab, "reference_group")
+    shared <- attr(tab, "reference_shared")
+    cat(sprintf("\nPrognostic slopes and interactions (reference treatment %s%s);\n",
+                x$reference, if (identical(ref_group, x$reference)) "" else
+                  sprintf(", slope group %s", ref_group)))
+    cat("an interaction is a group's slope minus the reference slope.\n")
+    if (length(shared)) {
+      cat(strwrap(sprintf(paste("%s %s the slopes of %s (slope group %s), so",
+                                "%s no interaction rows."),
+                          .and_list(shared),
+                          if (length(shared) == 1L) "shares" else "share",
+                          x$reference, ref_group,
+                          if (length(shared) == 1L) "it has" else "they have"),
+                  width = 78), sep = "\n")
+    }
+    show <- tab[, c("covariate", "contrast", "treatments", "mean", "sd",
+                    "q2.5", "q97.5", "basis", "geometry")]
+    show$geometry[is.na(show$geometry)] <- ""
+    print(show, row.names = FALSE, digits = 3)
+  }
+  cat("\n")
+  invisible(x)
+}

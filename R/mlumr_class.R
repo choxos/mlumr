@@ -546,9 +546,10 @@ summary.mlumr_fit <- function(object, ...) {
     ]
     ident$label[is.na(ident$label)] <- "all groups"
     print(ident, row.names = FALSE)
-    cat("\n")
+    cat("check_identification() names the studies that inform each slope.\n\n")
   } else {
-    cat("Use summary() for the slopes and the identification table.\n")
+    cat("Use summary() for the slopes and the identification table, and",
+        "check_identification()\nfor the studies that inform each slope.\n")
   }
   estimand <- names(get_family_config(family)$program_estimands)[[1L]]
   cat(sprintf(paste0(

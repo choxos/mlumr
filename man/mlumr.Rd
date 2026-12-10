@@ -305,7 +305,9 @@ cannot separate its slopes from its intercepts stops the fit with an
 error that names the group, the covariate, the reason and the remedies:
 share the slopes (\code{model = "spfa"}), share them within classes
 (\code{slope_class}), relax fewer covariates (\code{relax}), pool the intercepts
-of a treatment, or add subgroup rows.}
+of a treatment, or add subgroup rows. \code{\link[=check_identification]{check_identification()}} with the
+same arguments reports this before fitting, with the studies that inform
+each slope and those that only borrow it.}
 
 \item{prior_trt}{For \code{intercepts = "hierarchical"}: the prior of each
 treatment difference \code{d_trt} on the linear predictor scale, a normal,
@@ -355,8 +357,8 @@ intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
 mean outcome of intercept \code{a} standardized to study population \code{p}.
 \code{fit$layout} maps them to arms, studies, treatments, slope groups and
 populations, and holds the identification table. \code{print()}, \code{summary()},
-\code{\link[=prior_summary]{prior_summary()}} and \code{\link[=check_diagnostics]{check_diagnostics()}} take such a fit; the other
-functions that read a fit refuse it for now, and the marginal effects
+\code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}} and \code{\link[=check_identification]{check_identification()}}
+take such a fit; the other functions that read a fit refuse it for now, and the marginal effects
 (each study pair, or pooled over the studies of each treatment with stated
 weights, as the paper defines them) follow in a later version.
 

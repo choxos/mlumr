@@ -45,7 +45,8 @@
 #' studies is not a comparison.
 #' @noRd
 .second_shape_families <- list(
-  mlumr = c("binomial", "normal", "poisson", "negbinomial")
+  mlumr = c("binomial", "normal", "poisson", "negbinomial"),
+  check_identification = c("binomial", "normal", "poisson", "negbinomial")
 )
 
 #' Refuse the second shape in a function that does not take it yet
@@ -72,8 +73,9 @@
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
-    "functions accept such data, and mlumr() fits those with two or more ",
-    "treatments in the binomial, normal, poisson and negbinomial families. ",
+    "functions accept such data, and mlumr() and check_identification() ",
+    "take those with two or more treatments in the binomial, normal, ",
+    "poisson and negbinomial families. ",
     "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),
@@ -121,7 +123,8 @@
   stop(sprintf(paste0(
     "%s() is not available yet for fits to data with more than two ",
     "treatments or studies; it follows in a later version. print(), ",
-    "summary(), prior_summary() and check_diagnostics() take this fit."
+    "summary(), prior_summary(), check_diagnostics() and ",
+    "check_identification() take this fit."
   ), what), call. = FALSE)
 }
 

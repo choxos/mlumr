@@ -282,7 +282,9 @@
 #'   error that names the group, the covariate, the reason and the remedies:
 #'   share the slopes (`model = "spfa"`), share them within classes
 #'   (`slope_class`), relax fewer covariates (`relax`), pool the intercepts
-#'   of a treatment, or add subgroup rows.
+#'   of a treatment, or add subgroup rows. [check_identification()] with the
+#'   same arguments reports this before fitting, with the studies that inform
+#'   each slope and those that only borrow it.
 #' @param prior_trt For `intercepts = "hierarchical"`: the prior of each
 #'   treatment difference `d_trt` on the linear predictor scale, a normal,
 #'   Student t or Cauchy prior. Default from [default_prior_trt()],
@@ -335,8 +337,8 @@
 #' mean outcome of intercept `a` standardized to study population `p`.
 #' `fit$layout` maps them to arms, studies, treatments, slope groups and
 #' populations, and holds the identification table. `print()`, `summary()`,
-#' [prior_summary()] and [check_diagnostics()] take such a fit; the other
-#' functions that read a fit refuse it for now, and the marginal effects
+#' [prior_summary()], [check_diagnostics()] and [check_identification()]
+#' take such a fit; the other functions that read a fit refuse it for now, and the marginal effects
 #' (each study pair, or pooled over the studies of each treatment with stated
 #' weights, as the paper defines them) follow in a later version.
 #'
