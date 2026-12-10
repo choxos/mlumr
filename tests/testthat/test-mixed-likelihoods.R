@@ -407,6 +407,32 @@ test_that("compare_populations() weighs binary rows of a pair by person-time", {
                c(0.25, 0.75))
 })
 
+test_that("R squared adds the log follow-up and exposure before exponentiating", {
+  draws <- data.frame(mu_index = c(-750, -750))
+  draws[["beta[1]"]] <- c(0, 0)
+  t <- c(1e300, 1e308)
+  fit <- list(family = "poisson", link = "log", model = "spfa",
+              likelihood = c(ipd = "binomial", agd = "poisson"),
+              stan_data = list(y_ipd = c(0L, 1L), X_ipd = matrix(c(0, 1)),
+                               follow_up_ipd = t),
+              draws = draws)
+  class(fit) <- c("mlumr_fit", "list")
+  # exp(-750) underflows; exp(-750 + log(t)) does not, and 1 - exp(-x) is x
+  # at these sizes.
+  expected <- exp(-750 + log(t))
+  mu <- suppressMessages(.ipd_fitted_means(fit))$mu
+  expect_equal(log(mu[1L, ]), log(expected), tolerance = 1e-12)
+  r2 <- suppressMessages(bayes_R2(fit, summary = FALSE))
+  expect_true(all(is.finite(r2)))
+  expect_equal(r2[[1L]], expected[2L], tolerance = 1e-6)
+
+  # Poisson patients: the exposure enters the same way.
+  fit$likelihood <- c(ipd = "poisson", agd = "binomial")
+  fit$stan_data <- list(y_ipd = c(0L, 1L), X_ipd = matrix(c(0, 1)), E_ipd = t)
+  mu <- suppressMessages(.ipd_fitted_means(fit))$mu
+  expect_equal(log(mu[1L, ]), log(expected), tolerance = 1e-12)
+})
+
 test_that("R squared reads each patient by the patients' own likelihood", {
   x <- c(-1, 0, 1, 2)
   t <- c(1, 2, 3, 0.5)

@@ -726,15 +726,21 @@ rstantools::loo_R2
           "patient-level outcomes and are not part of it.")
   eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
+  count <- likelihood %in% c("poisson", "negbinomial")
   if (likelihood == "binomial" && family != "binomial") {
     # The log rate, offset by the log follow-up time on the cloglog scale.
-    t <- as.numeric(sd$follow_up_ipd)
-    mu <- -expm1(-sweep(exp(eta), 2L, t, "*"))
+    # The offset is added before exponentiating, so a tiny rate over a long
+    # follow-up does not underflow first.
+    eta <- sweep(eta, 2L, log(as.numeric(sd$follow_up_ipd)), "+")
+    mu <- -expm1(-exp(eta))
+  } else if (count && identical(link, "log")) {
+    mu <- exp(sweep(eta, 2L, log(as.numeric(sd$E_ipd %||%
+                                                rep(1, length(y)))), "+"))
   } else {
     mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
-  }
-  if (likelihood %in% c("poisson", "negbinomial")) {
-    mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
+    if (count) {
+      mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
+    }
   }
   list(mu = unname(mu), y = y, likelihood = likelihood)
 }
