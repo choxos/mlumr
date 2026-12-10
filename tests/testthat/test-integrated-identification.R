@@ -325,3 +325,42 @@ test_that("two-treatment rows the integration keeps apart do not warn", {
     expect_identical(out$n_distinct, 2L)
   }
 })
+
+test_that("a design with one slope column reports merged rows", {
+  # One covariate shared by every treatment: the marker is constant within
+  # each patient-level study, so only the two aggregate rows of C could
+  # inform its slope, and integration merges them.
+  patients <- function(trt, x) {
+    i <- seq_along(x)
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, marker = x,
+                       y = 46 + (i %% 7L) - 3),
+            "trt", "y", "marker", family = "normal", study = "study")
+  }
+  agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 100,
+                            y = c(49, 51), se = 1, marker_mean = c(0.3, 0.35)),
+                 "trt", family = "normal", outcome_mean = "y",
+                 outcome_se = "se", outcome_n = "n", cov_means = "marker_mean",
+                 cov_types = "binary", study = "study")
+  ipd <- suppressWarnings(list(patients("A", rep(1L, 50)),
+                               patients("B", rep(0L, 50))))
+  dat <- add_integration(combine_data(ipd, agd), n_int = 64L, verbose = FALSE,
+                         marker = distr(qbern, prob = marker_mean))
+  dat$integration_points[2L, , ] <- dat$integration_points[1L, , ]
+  reason <- paste0(
+    "integration merged aggregate rows 1 and 2 (study Trial C), declared ",
+    "`marker` means 0.3 and 0.35, realized 0.296875 and 0.296875 on 64 ",
+    "integration points, so the likelihood cannot tell them apart; use more ",
+    "integration points (`n_int` in add_integration()), or share this slope"
+  )
+
+  out <- tryCatch(check_identification(dat, model = "spfa", verbose = FALSE),
+                  error = function(e) list(parameters = NULL))
+  expect_identical(out$parameters$identified, FALSE)
+  expect_identical(out$parameters$reason, reason)
+
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  expect_error(suppressWarnings(.several_fit(dat, model = "spfa")), reason,
+               fixed = TRUE)
+})

@@ -556,10 +556,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   group <- design$group
   map <- layout$slope_map
   n_par <- layout$n_slope_par
-  rank_of <- function(m) {
-    if (!length(m)) return(0L)
-    sum(svd(m, nu = 0L, nv = 0L)$d > tol)
-  }
+  rank_of <- function(m) .design_rank(m, tol)
   full <- rank_of(z)
 
   rows <- lapply(seq_len(n_par), function(p) {
@@ -650,8 +647,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     z
   }
   tol_of <- function(z) {
-    d <- svd(z, nu = 0L, nv = 0L)$d
-    max(dim(z)) * .Machine$double.eps * max(c(d, 0))
+    max(dim(z)) * .Machine$double.eps * max(c(.design_singular_values(z), 0))
   }
   profiles <- .agd_likelihood_profiles(data, layout, link, declared)
   x <- stack(if (is.null(profiles)) declared else profiles$x)
@@ -712,7 +708,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   prof <- design$profiles
   if (is.null(prof)) return(NULL)
   tol <- design$tol_declared
-  rank_of <- function(m) sum(svd(m, nu = 0L, nv = 0L)$d > tol)
+  rank_of <- function(m) .design_rank(m, tol)
   z <- design$z_declared
   if (rank_of(z) - rank_of(z[, -p, drop = FALSE]) != 1L) return(NULL)
   agd <- !design$is_ipd
@@ -844,6 +840,23 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   list(text = text, rank_realized = rank_realized,
        rank_declared = rank_declared,
        remedy = .merged_remedy(declared, realized, ref_sd))
+}
+
+#' Singular values and numerical rank of an identification design
+#'
+#' A design with no rows or no columns, such as the design left after
+#' dropping the only slope column, has no singular values and rank 0.
+#' @param m A numeric matrix.
+#' @noRd
+.design_singular_values <- function(m) {
+  if (!length(m)) return(numeric(0))
+  svd(m, nu = 0L, nv = 0L)$d
+}
+
+#' The numerical rank of `m`: its singular values above `tol`
+#' @noRd
+.design_rank <- function(m, tol) {
+  sum(.design_singular_values(m) > tol)
 }
 
 #' Why a slope parameter is not identified
