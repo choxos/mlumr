@@ -376,7 +376,7 @@ test_that("two covariates, one binary: the grid for the overlap, the margins for
                tolerance = 1e-12)
 })
 
-test_that("count rows: weighted by exposure, no percentage without a size", {
+test_that("count rows: exposure for the moments, no overlap without counts", {
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
   ipd <- set_ipd(data.frame(trt = "A", y = c(0, 2, 1, 0, 3, 1, 0, 2), x = x1,
                             t = 1),
@@ -389,15 +389,14 @@ test_that("count rows: weighted by exposure, no percentage without a size", {
   long <- unnest_integration(dat)
   cw <- ifelse(long$.agd_row == 1, 0.25, 0.75)
 
-  # No sample size for count rows: the c-statistic of the fitted model, and
-  # no percentage of patients, with a note that says why.
+  # Two count rows without outcome_n: no patient shares to fit the
+  # propensity model with, so neither measure, with a note that says why.
   res <- compare_populations(dat)
   expect_identical(res$n2, NA_real_)
   expect_identical(res$ess_percent, NA_real_)
-  expect_equal(res$c_statistic,
-               .pop_hand_c(.pop_hand_eta(x1, long$x, c2 = cw), c2 = cw),
-               tolerance = 1e-12)
-  expect_output(print(res), "ess_percent is NA .* unknown size \\(AgD_Study\\)")
+  expect_identical(res$c_statistic, NA_real_)
+  expect_identical(attr(res, "no_patient_shares"), "AgD_Study")
+  expect_output(print(res), "c_statistic are NA .* outcome_n \\(AgD_Study\\)")
   expect_s3_class(plot(res), "ggplot")
   expect_silent(ggplot2::ggplot_build(plot(res)))
 
@@ -411,6 +410,18 @@ test_that("count rows: weighted by exposure, no percentage without a size", {
   expect_identical(attr(eu, "pooling"), "equal")
   expect_equal(eu$distance, abs(mean(x1) - m) / pooled, tolerance = 1e-9)
   expect_output(print(eu), "equal study weights; size unknown: AgD_Study")
+
+  # One row has share 1: the c-statistic, and no percentage without a size.
+  one <- set_agd(data.frame(trt = "B", r = 10, E = 20, x_mean = 0.4, x_sd = 1),
+                 "trt", family = "poisson", outcome_r = "r",
+                 outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+  dat1 <- .pop_integrate(combine_data(ipd, one))
+  x2 <- unnest_integration(dat1)$x
+  res1 <- compare_populations(dat1)
+  expect_identical(res1$ess_percent, NA_real_)
+  expect_equal(res1$c_statistic, .pop_hand_c(.pop_hand_eta(x1, x2)),
+               tolerance = 1e-12)
+  expect_output(print(res1), "ess_percent is NA .* unknown size \\(AgD_Study\\)")
 
   # Separated samples have no overlap whatever their sizes: 0, not NA.
   far <- set_agd(data.frame(trt = "B", r = 10, E = 20, x_mean = 50, x_sd = 1),
@@ -1161,4 +1172,43 @@ test_that("a heavy tail has its variance when it is finite", {
 
   # A margin with no spread has its value and SD 0.
   expect_equal(mom(distr(stats::qunif, min = 3.5, max = 3.5)), c(3.5, 0))
+})
+
+test_that("count rows enter the overlap with their patients", {
+  x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
+  count_data <- function(family, E) {
+    ipd <- set_ipd(data.frame(trt = "A", y = c(0, 2, 1, 0, 3, 1, 0, 2),
+                              x = x1, t = 1),
+                   "trt", "y", "x", family = family, exposure = "t")
+    agd <- set_agd(data.frame(trt = "B", r = c(10, 30), n = c(50, 150),
+                              E = E, x_mean = c(-0.2, 0.9), x_sd = 1),
+                   "trt", family = family, outcome_r = "r", outcome_n = "n",
+                   outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+    .pop_integrate(combine_data(ipd, agd))
+  }
+  # Exposure shares 3/4 and 1/4, patient shares 1/4 and 3/4.
+  dat <- count_data("poisson", c(300, 100))
+  long <- unnest_integration(dat)
+  cw <- ifelse(long$.agd_row == 1, 50, 150) / 32
+  res <- compare_populations(dat)
+  expect_equal(res$ess_percent, .pop_hand_ess(x1, long$x, c2 = cw),
+               tolerance = 1e-9)
+  expect_equal(res$c_statistic,
+               .pop_hand_c(.pop_hand_eta(x1, long$x, c2 = cw), c2 = cw),
+               tolerance = 1e-12)
+  expect_identical(res$n2, 200)
+  expect_length(attr(res, "no_patient_shares"), 0L)
+  # The moments keep the exposure shares of the comparator population.
+  m <- 0.75 * -0.2 + 0.25 * 0.9
+  v <- 1 + 0.75 * (-0.2 - m)^2 + 0.25 * (0.9 - m)^2
+  expect_equal(compare_populations(dat, method = "smd")$smd,
+               (mean(x1) - m) / sqrt((7 * var(x1) + 199 * v) / 206),
+               tolerance = 1e-9)
+
+  # Negative binomial rows always give outcome_n, and enter the same way.
+  expect_equal(compare_populations(count_data("negbinomial", c(300, 100))),
+               res, ignore_attr = TRUE, tolerance = 1e-12)
+  # Exposure in proportion to patients: the shares agree either way.
+  prop <- compare_populations(count_data("negbinomial", c(100, 300)))
+  expect_equal(prop$ess_percent, res$ess_percent, tolerance = 1e-9)
 })

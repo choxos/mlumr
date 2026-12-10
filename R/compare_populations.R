@@ -40,8 +40,13 @@
 #' row in the comparator population: the sample size (`outcome_n`) for
 #' binomial and normal data, and the exposure (`outcome_E`) for counts; a
 #' reconstructed survival arm is a single row, weighted by its number of
-#' pseudo-patients when a study has several arms. Each of its `n_int`
-#' points has mass `w_r / sum(w) / n_int`. The masses of every study sum to
+#' pseudo-patients when a study has several arms. The overlap counts
+#' patients, so there the share of a count row is its `outcome_n` over the
+#' study's total instead; it is unknown, and both overlap measures of the
+#' study's pairs are `NA`, when a study with several rows does not give
+#' `outcome_n` for every row. The moments and the energy distance keep the
+#' exposure shares of the model's comparator population. Each of a row's
+#' `n_int` points has mass `w_r / sum(w) / n_int`. The masses of every study sum to
 #' 1, and the moments of an aggregate study are those of the mixture of its
 #' rows: mean `sum_r a_r mu_r` and covariance
 #' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
@@ -218,7 +223,9 @@
 #'   `energy` for `H`), and `n1` and `n2`, the study sizes (`NA` when
 #'   unknown). For `"smd"` there is one row per pair and covariate, with the
 #'   columns `covariate` and `smd` in place of the measure. Attributes
-#'   `method` and `covariates`; for every method but `"propensity"`,
+#'   `method` and `covariates`; for `"propensity"`, `no_patient_shares`,
+#'   the count studies whose rows have no known patient shares; for every
+#'   method but `"propensity"`,
 #'   `pooled_sd`, the standardizing SD of each covariate, and `pooling`,
 #'   `"n - 1"` or `"equal"`; for `"smd"`, `max_abs_smd`, a data frame with
 #'   `study1`, `study2`, `covariate` and `max_abs_smd`, the largest absolute SMD of each pair and
@@ -289,7 +296,10 @@ compare_populations <- function(data,
   pooled_sd <- NULL
   pooling <- NULL
   max_abs_smd <- NULL
+  shareless <- NULL
   if (method == "propensity") {
+    shareless <- vapply(studies, function(s) anyNA(s$q), logical(1))
+    shareless <- vapply(studies[shareless], `[[`, "", "study")
     fits <- apply(pairs, 2L, function(p) {
       .propensity_overlap(studies[[p[1L]]], studies[[p[2L]]])
     })
@@ -330,7 +340,8 @@ compare_populations <- function(data,
   out$n2 <- n2
   .mlumr_result(out, "mlumr_population_comparison", method = method,
                 covariates = covariates, pooled_sd = pooled_sd,
-                pooling = pooling, max_abs_smd = max_abs_smd)
+                pooling = pooling, max_abs_smd = max_abs_smd,
+                no_patient_shares = shareless)
 }
 
 #' Check the `covariates` argument of compare_populations()
@@ -408,8 +419,12 @@ compare_populations <- function(data,
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
   })
+  if (!moments) {
+    share <- .agd_patient_shares(agd[idx, , drop = FALSE], data$family, share)
+    return(list(x = do.call(rbind, points),
+                q = rep(share / n_int, each = n_int)))
+  }
   q <- rep(share / n_int, each = n_int)
-  if (!moments) return(list(x = do.call(rbind, points), q = q))
   ds <- data$integration_specs$studies[[study]]$ds
   if (is.null(ds)) {
     stop("These data store no integration specification to read the ",
@@ -609,14 +624,33 @@ compare_populations <- function(data,
   w / sum(w)
 }
 
+#' Patient shares of the rows of one aggregate study
+#'
+#' The propensity overlap weights each row by its patients. For counts the
+#' model weights rows by exposure, so the shares are `outcome_n / sum(
+#' outcome_n)` instead, and `NA` when a row of a study with several rows has
+#' no `outcome_n`. Other families' model shares already count patients.
+#' @noRd
+.agd_patient_shares <- function(rows, family, share) {
+  if (nrow(rows) == 1L ||
+        !identical(get_family_config(family)$comp_weight_field, "E_agd")) {
+    return(share)
+  }
+  n <- if (".n" %in% names(rows)) as.numeric(rows$.n) else NA_real_
+  if (anyNA(n)) return(rep(NA_real_, nrow(rows)))
+  n / sum(n)
+}
+
 #' Overlap ESS percentage and c-statistic of one pair of studies
 #'
 #' The logistic regression is fitted with each study's masses summing to 1,
 #' so its slopes depend on the two distributions only, not on how many rows
 #' or patients either has. The percentage counts patients: `NA` when either
-#' study's size is unknown.
+#' study's size is unknown. Both are `NA` when either study's rows have no
+#' known patient shares.
 #' @noRd
 .propensity_overlap <- function(a, b) {
+  if (anyNA(a$q) || anyNA(b$q)) return(c(NA_real_, NA_real_))
   y <- rep(c(1, 0), c(nrow(a$x), nrow(b$x)))
   q <- c(a$q, b$q)
   # quasibinomial gives the binomial estimates without the warning about
@@ -787,6 +821,14 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
       cat("\nAn aggregate study enters through its integration points, each",
           "standing for its share\nof the study's patients (n1, n2).\n")
     }
+    shareless <- attr(x, "no_patient_shares")
+    if (length(shareless)) {
+      cat("ess_percent and c_statistic are NA for a pair with a count study ",
+          "whose rows do not all\ngive outcome_n (",
+          paste(shareless, collapse = ", "), "): the propensity model weights ",
+          "each row by its patients.\n", sep = "")
+    }
+    unknown <- setdiff(unknown, shareless)
     if (length(unknown)) {
       cat("ess_percent is NA for a pair with a study of unknown size (",
           paste(unknown, collapse = ", "), "): the percentage counts ",

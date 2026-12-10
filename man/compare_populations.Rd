@@ -45,7 +45,9 @@ per pair of studies, in the order of the studies table: \code{study1},
 \code{energy} for \code{H}), and \code{n1} and \code{n2}, the study sizes (\code{NA} when
 unknown). For \code{"smd"} there is one row per pair and covariate, with the
 columns \code{covariate} and \code{smd} in place of the measure. Attributes
-\code{method} and \code{covariates}; for every method but \code{"propensity"},
+\code{method} and \code{covariates}; for \code{"propensity"}, \code{no_patient_shares},
+the count studies whose rows have no known patient shares; for every
+method but \code{"propensity"},
 \code{pooled_sd}, the standardizing SD of each covariate, and \code{pooling},
 \code{"n - 1"} or \code{"equal"}; for \code{"smd"}, \code{max_abs_smd}, a data frame with
 \code{study1}, \code{study2}, \code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and
@@ -82,8 +84,13 @@ contributes the integration points of its rows. Row \code{r} has the share
 row in the comparator population: the sample size (\code{outcome_n}) for
 binomial and normal data, and the exposure (\code{outcome_E}) for counts; a
 reconstructed survival arm is a single row, weighted by its number of
-pseudo-patients when a study has several arms. Each of its \code{n_int}
-points has mass \code{w_r / sum(w) / n_int}. The masses of every study sum to
+pseudo-patients when a study has several arms. The overlap counts
+patients, so there the share of a count row is its \code{outcome_n} over the
+study's total instead; it is unknown, and both overlap measures of the
+study's pairs are \code{NA}, when a study with several rows does not give
+\code{outcome_n} for every row. The moments and the energy distance keep the
+exposure shares of the model's comparator population. Each of a row's
+\code{n_int} points has mass \code{w_r / sum(w) / n_int}. The masses of every study sum to
 1, and the moments of an aggregate study are those of the mixture of its
 rows: mean \verb{sum_r a_r mu_r} and covariance
 \verb{sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')}, with \code{a_r} the shares, so
