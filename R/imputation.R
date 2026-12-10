@@ -798,10 +798,19 @@ print.mlumr_mi_fit <- function(x, ...) {
 
 
 #' Mixed summaries of named variables
+#'
+#' The dispersion `phi = 1 / inv_sqrt_phi^2` of a negative binomial fit has
+#' no posterior mean or variance while its prior does not rule out the
+#' Poisson model, `inv_sqrt_phi = 0`: as for one fit, it is summarized by
+#' its quantiles only, with no mean, SD or between-imputation share.
 #' @noRd
 .mi_param_table <- function(object, vars, probs) {
   draws <- lapply(object$fits, function(f) f$draws[, vars, drop = FALSE])
-  cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
+  out <- cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
+  moments <- intersect(c("mean", "sd", "between_var", "between_share"),
+                       names(out))
+  out[grepl("^phi(\\[1\\])?$", out$variable), moments] <- NA_real_
+  out
 }
 
 
@@ -821,8 +830,10 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
 
   cat("ML-UMR Model Summary, Multiply Imputed Data\n")
   cat("===========================================\n\n")
-  cat(sprintf("%s model, %s family, %s link; %d imputations\n\n",
+  cat(sprintf("%s model, %s family, %s link; %d imputations\n",
               object$model, object$family, object$link, object$m))
+  .cat_likelihood(object)
+  cat("\n")
   cat("Sampler diagnostics per imputation:\n")
   print(diagnostics, row.names = FALSE)
   cat("\nMixed posterior (between_var: variance of the per-imputation",

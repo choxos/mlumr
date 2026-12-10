@@ -508,6 +508,33 @@ test_that("compare_populations() weighs binary rows of a pair by person-time", {
                c(0.25, 0.75))
 })
 
+test_that("an imputed fit summarizes phi by quantiles and names both likelihoods", {
+  one <- function(phi) {
+    list(draws = data.frame(phi = phi, inv_sqrt_phi = 1 / sqrt(phi),
+                            `beta[1]` = c(0.1, 0.2), check.names = FALSE),
+         model = "spfa", stan_data = list(cov_center = 0), data = list(),
+         summary = data.frame(variable = "phi", Rhat = 1, n_eff = 100,
+                              ess_tail = 100),
+         diagnostics = list())
+  }
+  mi <- structure(list(fits = list(one(c(1, 4)), one(c(4, 100))),
+                       model = "spfa", family = "negbinomial", link = "log",
+                       likelihood = c(ipd = "poisson", agd = "negbinomial"),
+                       m = 2L),
+                  class = c("mlumr_mi_fit", "list"))
+  printed <- utils::capture.output(out <- summary(mi))
+  tab <- out$parameters
+  phi <- tab[tab$variable == "phi", ]
+  for (col in c("mean", "sd", "between_var", "between_share")) {
+    expect_true(is.na(phi[[col]]), label = col)
+  }
+  expect_equal(phi[["q50"]], stats::median(c(1, 4, 4, 100)))
+  # Its square-root inverse has moments, and keeps them.
+  expect_false(is.na(tab$mean[tab$variable == "inv_sqrt_phi"]))
+  expect_true(any(grepl("Likelihood: Poisson (IPD); negative binomial (AgD)",
+                        printed, fixed = TRUE)))
+})
+
 test_that("R squared adds the log follow-up and exposure before exponentiating", {
   draws <- data.frame(mu_index = c(-750, -750))
   draws[["beta[1]"]] <- c(0, 0)
