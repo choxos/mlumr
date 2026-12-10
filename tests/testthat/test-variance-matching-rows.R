@@ -167,6 +167,17 @@ test_that("rows of two families are judged by the aggregate likelihood", {
   expect_match(v$error, "integration merged", fixed = TRUE)
 })
 
+test_that("naive() and stc() refuse two families with several treatments", {
+  # Their comparisons for several treatments read one family for every arm.
+  for (p in list(c("poisson", "binomial"), c("negbinomial", "poisson"))) {
+    dat <- .rows_data(p[1L], p[2L], merged = FALSE)
+    msg <- sprintf("not available yet .* \\(IPD '%s', AgD '%s'\\)", p[1L],
+                   p[2L])
+    expect_error(naive(dat), paste0("naive\\(\\) is ", msg))
+    expect_error(stc(dat), paste0("stc\\(\\) is ", msg))
+  }
+})
+
 test_that("the two-treatment row count names the rows' own likelihood", {
   row_count <- function(dat, ...) {
     seen <- character()
