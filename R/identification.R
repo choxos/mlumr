@@ -46,7 +46,12 @@
 #' studies of a treatment share one intercept, so a study with one aggregate
 #' row informs the slope between studies, through its difference from the
 #' treatment's other studies; that assumes those studies differ in nothing
-#' else. Otherwise a study borrows the slope: its intercept absorbs its rows.
+#' else. Aggregate rows whose likelihood also matches their variance (the
+#' negative binomial, and `agd_likelihood = "binomial2"`) may inform a slope
+#' through the spread of the covariate within each row even when their means
+#' do not; such a study has the role `"row variances"`, before
+#' [add_integration()] as after it. Otherwise a study borrows the slope: its
+#' intercept absorbs its rows.
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -138,14 +143,15 @@
 #'       and `label` (its slope group; `NA` for a slope every group shares),
 #'       `covariate`, `shared`, `n_ipd` and `n_agd` (patients and aggregate
 #'       rows of the groups that use it), `identified` and `reason`; `basis`
-#'       (`"patient-level"`, `"aggregate rows"` or `"none"`), `n_studies` and
-#'       `studies` (the studies that inform it), `between_study_only`,
+#'       (`"patient-level"`, `"aggregate rows"`, `"aggregate row variances"`
+#'       or `"none"`), `n_studies` and `studies` (the studies that inform it
+#'       or may), `between_study_only`,
 #'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
 #'       or `NA`).}
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
-#'       `"between-study"` or `"borrows"`).}
+#'       `"between-study"`, `"row variances"` or `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -956,15 +962,22 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   x_int <- data$integration_points
   family <- data$family %||% "binomial"
   mu_agd <- layout$mu_agd
-  if (is.null(x_int) || length(dim(x_int)) != 3L || !length(mu_agd) ||
+  variance <- .agd_rows_match_variance(
+    .agd_row_likelihood(data, layout$agd_likelihood)
+  )
+  no_points <- is.null(x_int) || length(dim(x_int)) != 3L
+  # Rows that also match their variance may constrain a slope through it
+  # before their points exist, as after: no alias is demonstrated, so the
+  # verdict is the same before add_integration() as after it.
+  if (no_points && variance && length(mu_agd)) return(function(p) FALSE)
+  if (no_points || !length(mu_agd) ||
         (family == "normal" &&
            identical(check_link(family, link)$link, "identity"))) {
     return(function(p) TRUE)
   }
   covs <- data$covariates
   keep <- rep(TRUE, length(mu_agd))
-  if (!.agd_rows_match_variance(.agd_row_likelihood(data,
-                                                    layout$agd_likelihood))) {
+  if (!variance) {
     key <- .agd_grid_keys(x_int)
     for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
       rows <- mu_agd == a

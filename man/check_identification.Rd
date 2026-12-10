@@ -56,14 +56,15 @@ with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
 and \code{label} (its slope group; \code{NA} for a slope every group shares),
 \code{covariate}, \code{shared}, \code{n_ipd} and \code{n_agd} (patients and aggregate
 rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
-(\code{"patient-level"}, \code{"aggregate rows"} or \code{"none"}), \code{n_studies} and
-\code{studies} (the studies that inform it), \code{between_study_only},
+(\code{"patient-level"}, \code{"aggregate rows"}, \code{"aggregate row variances"}
+or \code{"none"}), \code{n_studies} and \code{studies} (the studies that inform it
+or may), \code{between_study_only},
 \code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
 or \code{NA}).}
 \item{\code{sources}}{One row per slope parameter and study of the groups
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
-\code{"between-study"} or \code{"borrows"}).}
+\code{"between-study"}, \code{"row variances"} or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -125,7 +126,12 @@ around their own mean. Under \code{intercepts = "treatment"} the
 studies of a treatment share one intercept, so a study with one aggregate
 row informs the slope between studies, through its difference from the
 treatment's other studies; that assumes those studies differ in nothing
-else. Otherwise a study borrows the slope: its intercept absorbs its rows.
+else. Aggregate rows whose likelihood also matches their variance (the
+negative binomial, and \code{agd_likelihood = "binomial2"}) may inform a slope
+through the spread of the covariate within each row even when their means
+do not; such a study has the role \code{"row variances"}, before
+\code{\link[=add_integration]{add_integration()}} as after it. Otherwise a study borrows the slope: its
+intercept absorbs its rows.
 Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by

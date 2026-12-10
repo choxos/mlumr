@@ -278,3 +278,62 @@ test_that("check_identification() and mlumr() accept the same links for a pair",
     }
   }
 })
+
+test_that("variance-matched rows get one verdict before and after integration", {
+  patients <- function(trt, fam) {
+    i <- seq_len(60)
+    y <- if (fam == "binomial") as.integer((i * 7L) %% 10L < 4L) else
+      (i * 7L) %% 5L
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L), y = y, E = 1)
+    args <- list(df, "trt", "y", "x", family = fam, study = "study")
+    if (fam != "binomial") args$exposure <- "E"
+    do.call(set_ipd, args)
+  }
+  # C is one aggregate row of declared prevalence 0.25: its mean cannot
+  # separate C's slope from its intercept, its variance may.
+  for (case in list(c("binomial", "binomial2"), c("negbinomial", ""),
+                    c("binomial", ""))) {
+    fam <- case[1L]
+    lik <- if (nzchar(case[2L])) case[2L]
+    agd <- data.frame(study = "Trial C", trt = "C", n = 100, r = 40, E = 100,
+                      x_mean = 0.25)
+    args <- list(agd, "trt", family = fam, outcome_r = "r", outcome_n = "n",
+                 cov_means = "x_mean", cov_types = c(x = "binary"),
+                 study = "study")
+    if (fam != "binomial") args$outcome_E <- "E"
+    pre <- suppressMessages(combine_data(
+      list(patients("A", fam), patients("B", fam)), do.call(set_agd, args)
+    ))
+    post <- add_integration(pre, n_int = 64L, verbose = FALSE,
+                            x = distr(stats::qbinom, size = 1,
+                                      prob = x_mean))
+    verdict <- lapply(list(pre = pre, post = post), function(d) {
+      out <- suppressWarnings(check_identification(
+        d, model = "relaxed", verbose = FALSE, agd_likelihood = lik
+      ))
+      p <- out$parameters[out$parameters$label %in% "C", ]
+      s <- out$sources
+      list(p = p, role = s$role[s$parameter == p$parameter &
+                                  s$study == "Trial C"])
+    })
+    label <- paste(case, collapse = " ")
+    expect_identical(verdict$pre$p$identified, verdict$post$p$identified,
+                     label = label)
+    expect_identical(verdict$pre$p$reason, verdict$post$p$reason,
+                     label = label)
+    if (.agd_rows_match_variance(lik %||% fam)) {
+      expect_true(is.na(verdict$pre$p$identified), label = label)
+      for (v in verdict) {
+        expect_identical(v$role, "row variances", label = label)
+        expect_identical(v$p$basis, "aggregate row variances", label = label)
+        expect_identical(v$p$n_studies, 1L, label = label)
+        expect_true(v$p$caution, label = label)
+      }
+    } else {
+      # The plain binomial row reads its mean alone: C borrows the slope.
+      expect_false(verdict$pre$p$identified, label = label)
+      expect_identical(verdict$post$role, "borrows", label = label)
+    }
+  }
+})

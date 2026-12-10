@@ -122,7 +122,8 @@
                                     levels = params$parameter))
   params$basis <- vapply(by_par, function(s) {
     if (any(s$type == "ipd")) "patient-level"
-    else if (nrow(s)) "aggregate rows" else "none"
+    else if (any(s$role != "row variances")) "aggregate rows"
+    else if (nrow(s)) "aggregate row variances" else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
                              integer(1), USE.NAMES = FALSE)
@@ -134,7 +135,8 @@
   }, logical(1), USE.NAMES = FALSE)
   params$caution <- identical(layout$model, "relaxed") & !params$shared &
     params$basis != "none" &
-    (params$n_studies == 1L | params$basis == "aggregate rows")
+    (params$n_studies == 1L |
+       params$basis %in% c("aggregate rows", "aggregate row variances"))
 
   geometry <- .slope_geometry(data, layout, design, params, link)
   params$geometry <- NA_character_
@@ -152,24 +154,40 @@
 #'
 #' A study informs a parameter within the study when its rows vary in that
 #' covariate around their own mean; between studies when they vary only
-#' around the mean of an intercept they share with other studies; otherwise
-#' it borrows the parameter.
+#' around the mean of an intercept they share with other studies. Aggregate
+#' rows whose likelihood also matches their variance may inform it through
+#' the covariate's spread within a row (`"row variances"`): when the
+#' covariate varies over a row's integration points, or before there are
+#' points. Otherwise the study borrows the parameter.
 #' @noRd
 .slope_source_rows <- function(data, layout, design) {
   arms <- data$arms
   map <- layout$slope_map
+  variance <- .agd_rows_match_variance(
+    .agd_row_likelihood(data, layout$agd_likelihood)
+  )
+  x_int <- data$integration_points
+  n_ipd <- sum(design$is_ipd)
+  spreads <- function(r, j) {
+    k <- which(r & !design$is_ipd) - n_ipd
+    if (!length(k)) return(FALSE)
+    if (is.null(x_int) || length(dim(x_int)) != 3L) return(TRUE)
+    any(apply(x_int[k, , j, drop = FALSE], 1L, function(v) any(v != v[1L])))
+  }
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]
   }
   rows <- lapply(seq_len(layout$n_slope_par), function(p) {
     groups <- which(apply(map == p, 1L, any))
+    j <- which(apply(map == p, 2L, any))
     use <- design$group %in% groups
     codes <- sort(unique(design$arm[use]))
     role <- vapply(codes, function(a) {
       r <- use & design$arm == a
       if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
       if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
+      if (variance && spreads(r, j)) return("row variances")
       "borrows"
     }, character(1))
     arm <- arms[match(codes, arms$arm), , drop = FALSE]
@@ -401,6 +419,7 @@
       sprintf("group %s", p$label)
     roles <- c("within-study" = "informed within study by",
                "between-study" = "informed between studies by",
+               "row variances" = "possibly informed by the row variances of",
                borrows = "borrowed by")
     lines <- vapply(names(roles), function(r) {
       hit <- s$role == r
@@ -425,7 +444,10 @@
           sep = "\n")
     } else if (isTRUE(p$caution)) {
       why <- c(if (p$n_studies == 1L) "a single study",
-               if (p$basis == "aggregate rows") "aggregate rows alone")
+               if (p$basis == "aggregate rows") "aggregate rows alone",
+               if (p$basis == "aggregate row variances") {
+                 "the variances of aggregate rows alone"
+               })
       cat(strwrap(sprintf("CAUTION: this slope rests on %s.",
                           paste(why, collapse = " and on ")),
                   width = 78, indent = 2, exdent = 4), sep = "\n")
