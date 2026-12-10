@@ -79,7 +79,7 @@ conditional_effects <- function(object,
 
   .require_classic_fit(object, "conditional_effects")
   if (inherits(object, "mlumr_mi_fit")) {
-    return(.mi_estimand(conditional_effects, match.call(), parent.frame()))
+    return(.mi_estimand(conditional_effects, match.call(), environment()))
   }
   .validate_mlumr_fit_object(object)
   effect <- .validate_effect_choice(effect)
@@ -451,7 +451,7 @@ conditional_predict <- function(object,
 
   .require_classic_fit(object, "conditional_predict")
   if (inherits(object, "mlumr_mi_fit")) {
-    return(.mi_estimand(conditional_predict, match.call(), parent.frame()))
+    return(.mi_estimand(conditional_predict, match.call(), environment()))
   }
   .validate_mlumr_fit_object(object)
   summary <- .validate_flag(summary, "summary")

@@ -9,7 +9,15 @@
 #'
 #' For binomial outcomes the result carries the link-scale effect, the
 #' standardized and observed event probabilities, the risk difference and the
-#' log risk ratio, with delta-method Wald intervals; the observed comparator
+#' log risk ratio. The link-scale effect, the risk difference and the log
+#' risk ratio get delta-method Wald intervals. The standardized probability
+#' `$p_hat_index` has a delta-method standard error on the probability scale
+#' and an interval formed on its logit,
+#' `plogis(qlogis(p) -/+ z se / (p (1 - p)))`, so the interval stays inside
+#' (0, 1); a probability of exactly 0 or 1 has no logit, and its interval is
+#' the Wald interval bounded to \[0, 1\]. Like every standard error here, it
+#' is conditional on the integration points and the comparator's reported
+#' covariate summaries. The observed comparator
 #' proportion gets the exact Clopper-Pearson interval, as in [naive()]. An
 #' observed comparator arm with zero or all events uses the pseudo-count
 #' `(r + 0.5) / (n + 1)` in transformed measures. For Poisson outcomes `$rd`
@@ -33,10 +41,20 @@
 #' Poisson one. Where no maximum of the likelihood over the dispersion is
 #' found, the fit is refused. The result holds `phi`.
 #'
-#' Scale note: `$estimate` (and the binomial `$log_rr`) is on the link / log
-#' scale, where the null is 0. To compare against the natural-scale risk ratio
-#' or rate ratio from [marginal_effects()] (where the null is 1), exponentiate
-#' it (e.g. `exp(result$estimate)`).
+#' Scale note: `$estimate` is the contrast on the scale of the link, where
+#' the null is 0. For a binomial outcome it is the difference of the
+#' link-transformed probabilities: under the default logit link
+#' `exp(result$estimate)` is the odds ratio, under the cloglog link it is the
+#' ratio of `-log(1 - p)`, and under the probit link it has no ratio scale.
+#' The binomial risk ratio is `exp(result$log_rr)`. For a count outcome
+#' `exp(result$estimate)` is the rate ratio. For a normal outcome
+#' `$estimate` is the mean difference under the identity link and the log
+#' ratio of means under the log link. For survival it is the RMST
+#' difference, not a logarithm, and `exp(result$log_chr)` is the
+#' cumulative-hazard ratio. In [marginal_effects()] the binomial `lor` is a
+#' log odds ratio, comparable with `$estimate` under the logit link, while
+#' its risk, rate and hazard ratios are on the natural scale, where the null
+#' is 1: compare the risk ratio with `exp(result$log_rr)`.
 #'
 #' Normal-family weighting note: across multiple AgD rows, the normal STC
 #' comparator-population prediction and observed mean use sample-size
@@ -143,11 +161,16 @@
 #' is the mean over imputations with the total variance
 #' `W + (1 + 1/m) B` and a t interval on Rubin's (1987) degrees of freedom,
 #' which are the Barnard and Rubin (1999) ones here because the
-#' complete-data intervals use normal quantiles. An interval that is not a
-#' Wald interval and differs between imputations is `NA`. A number that differs
-#' between imputations and has no standard error (a dispersion `phi`) is
-#' averaged and named in `$mi$averaged`; anything else that differs (the
-#' outcome model `glm_fit`) is `NULL` and named in `$mi$unpooled`.
+#' complete-data intervals use normal quantiles. The standardized
+#' probability `p_hat_index` and its standard error are pooled on the
+#' probability scale, and its interval is formed from them on the logit as
+#' for one fit, with the t quantile, so identical imputations give the
+#' complete-data interval. An interval
+#' that is not a Wald interval and differs between imputations is `NA`. A
+#' number that differs between imputations and has no standard error (a
+#' dispersion `phi`) is averaged and named in `$mi$averaged`; anything else
+#' that differs (the outcome model `glm_fit`) is `NULL` and named in
+#' `$mi$unpooled`.
 #' `$mi$pooled` has the pooling table and `$imputations` the `m` results.
 #' For survival every imputation's bootstrap uses the same `seed`; when `seed`
 #' is `NULL`, one is drawn from the session's random number stream.
@@ -202,7 +225,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 mspline_degree = NULL) {
 
   if (inherits(data, "mlumr_mi_data")) {
-    return(.mi_benchmark(stc, match.call(), parent.frame()))
+    return(.mi_benchmark(stc, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
@@ -763,15 +786,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   estimate <- comp_delta$link_effect
   se <- comp_delta$link_effect_se
+  # A variance on the risk scale underflows for a risk below about 1e-154;
+  # the logit interval would then need the gradient of log p.
   p_hat_A_comp_se <- .sqrt_variance(comp_delta$var_p_A,
                                     "comparator probability variance")
   # Boundary-corrected variance on the absolute scale too, so a zero-event
   # comparator arm still contributes uncertainty.
   p_B_se <- .sqrt_variance(var_p_B_effect, "comparator probability variance")
   # The standardized index probability is a prediction (delta-method
-  # interval); the observed comparator arm gets an exact interval.
-  p_hat_A_comp_ci <- .bounded_wald_interval(p_hat_A_comp, p_hat_A_comp_se, z,
-                                            lower = 0, upper = 1)
+  # interval on its logit); the observed comparator arm gets an exact one.
+  p_hat_A_comp_ci <- .risk_interval(p_hat_A_comp, p_hat_A_comp_se, z)
   p_B_ci <- .clopper_pearson_interval(sum(agd$.r), n_B, conf_level)
 
   rd <- p_hat_A_comp - p_B

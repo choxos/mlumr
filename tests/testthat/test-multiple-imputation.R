@@ -1318,3 +1318,205 @@ test_that("two imputations of second-shape data fit under Stan and mix", {
                      weights = "n", ...)
   }, "lor[B vs C, S1]")
 })
+
+# A binary marker missing for one of 100 patients with 8 events, completed as
+# 0 or 1. A comparator prevalence of 2% puts the standardized risk near 0, so
+# a Wald interval would reach below 0 in the imputations that complete it
+# as 1.
+.mi_rare_frame <- function(marker) {
+  i <- seq_len(100)
+  x <- as.numeric(i %% 5 == 0)
+  x[100] <- marker
+  data.frame(trt = "A", y = as.numeric(i %in% c(3, 5, 7, 10, 11, 15, 20, 100)),
+             x = x)
+}
+
+.mi_rare_data <- function(data) {
+  agd <- set_agd(data.frame(trt = "B", n = 120, r = 20, x_mean = 0.02), "trt",
+                 outcome_n = "n", outcome_r = "r", cov_means = "x_mean")
+  add_integration(combine_data(set_ipd(data, "trt", "y", "x"), agd),
+                  n_int = 64, verbose = FALSE, x = distr(qbern, prob = x_mean))
+}
+
+# The limits a pooled result reports for each quantity of its table.
+.mi_reported_limits <- function(pooled) {
+  q <- pooled$mi$pooled$quantity
+  limit <- function(nm) {
+    v <- pooled[[nm]]
+    if (is.numeric(v) && length(v) == 1L) v else NA_real_
+  }
+  lower <- ifelse(q == "estimate", "ci_lower", paste0(q, "_lower"))
+  upper <- ifelse(q == "estimate", "ci_upper", paste0(q, "_upper"))
+  data.frame(lower = vapply(lower, limit, numeric(1), USE.NAMES = FALSE),
+             upper = vapply(upper, limit, numeric(1), USE.NAMES = FALSE))
+}
+
+# The interval ?stc describes for a standardized risk `p` with standard error
+# `se` and reference quantile `k`: on the logit, or from the Wald interval
+# bounded to [0, 1] at a risk of exactly 0 or 1.
+.mi_risk_limits <- function(p, se, k) {
+  if (!is.finite(se)) return(c(NA_real_, NA_real_))
+  if (p > 0 && p < 1) {
+    return(stats::plogis(stats::qlogis(p) +
+                           c(-1, 1) * k * se / (p * (1 - p))))
+  }
+  if (se == 0) return(c(NA_real_, NA_real_))
+  c(max(0, p - k * se), min(1, p + k * se))
+}
+
+# The same interval for risks pooled by Rubin's rules.
+.mi_rubin_risk <- function(p, se) {
+  m <- length(p)
+  w <- mean(se^2)
+  b <- stats::var(p)
+  df <- if (b == 0) Inf else (m - 1) * (1 + w / ((1 + 1 / m) * b))^2
+  .mi_risk_limits(mean(p), sqrt(w + (1 + 1 / m) * b), stats::qt(0.975, df))
+}
+
+test_that("a standardized risk's interval is formed on its logit", {
+  z <- stats::qnorm(0.975)
+  limits <- function(r) c(r$p_hat_index_lower, r$p_hat_index_upper)
+  one <- stc(.mi_data(.mi_frame(1)))
+  expect_equal(limits(one),
+               .mi_risk_limits(one$p_hat_index, one$p_hat_index_se, z),
+               tolerance = 1e-12)
+  rare <- stc(.mi_rare_data(.mi_rare_frame(1)))
+  expect_equal(limits(rare),
+               .mi_risk_limits(rare$p_hat_index, rare$p_hat_index_se, z),
+               tolerance = 1e-12)
+  expect_true(all(limits(rare) > 0 & limits(rare) < 1))
+  expect_identical(rare$rd, rare$p_hat_index - rare$p_comparator)
+
+  # Imputations that complete the marker as 0 or 1: the risk and its
+  # standard error are pooled on the risk scale.
+  marker <- c(0, 1, 0, 1, 1)
+  each <- lapply(marker, function(v) stc(.mi_rare_data(.mi_rare_frame(v))))
+  pooled <- stc(.mi_rare_data(imputations(lapply(marker, .mi_rare_frame))))
+  p <- vapply(each, `[[`, numeric(1), "p_hat_index")
+  se <- vapply(each, `[[`, numeric(1), "p_hat_index_se")
+  expect_equal(pooled$p_hat_index, mean(p), tolerance = 1e-12)
+  expect_equal(limits(pooled), .mi_rubin_risk(p, se), tolerance = 1e-12)
+  expect_true(all(limits(pooled) > 0 & limits(pooled) < 1))
+  expect_equal(pooled$rd, pooled$p_hat_index - pooled$p_comparator,
+               tolerance = 1e-12)
+  expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                   .mi_reported_limits(pooled))
+
+  # Identical imputations give the complete-data interval.
+  same <- stc(.mi_rare_data(imputations(rep(list(.mi_rare_frame(1)), 3))))
+  expect_equal(limits(same), limits(rare), tolerance = 1e-12)
+})
+
+test_that("a pooled risk at 0 or 1 or without spread keeps the same interval", {
+  z <- stats::qnorm(0.975)
+  risk <- function(p, se) {
+    lim <- .mi_risk_limits(p, se, z)
+    list(estimate = 0, se = 1, ci_lower = -z, ci_upper = z,
+         p_hat_index = p, p_hat_index_se = se,
+         p_hat_index_lower = lim[1L], p_hat_index_upper = lim[2L])
+  }
+  pool <- function(...) mlumr:::.rubin_pool(list(...), 0.95)
+  limits <- function(out) c(out$p_hat_index_lower, out$p_hat_index_upper)
+  # The same risk with different standard errors: no spread between the
+  # imputations, so the normal quantile.
+  expect_equal(limits(pool(risk(0.02, 0.015), risk(0.02, 0.02))),
+               .mi_risk_limits(0.02, sqrt((0.015^2 + 0.02^2) / 2), z),
+               tolerance = 1e-12)
+  # A risk of 0 in one imputation stays in the pool on the risk scale.
+  expect_equal(limits(pool(risk(0, 0), risk(0.03, 0.02))),
+               .mi_rubin_risk(c(0, 0.03), c(0, 0.02)), tolerance = 1e-12)
+  # A pooled risk of exactly 0 has no logit: the Wald interval from 0.
+  expect_equal(limits(pool(risk(0, 0.01), risk(0, 0.02))),
+               c(0, z * sqrt((0.01^2 + 0.02^2) / 2)), tolerance = 1e-12)
+  # With no variance at all, an interior risk is its own interval and a
+  # risk of 0 has none, which is still a pooled result.
+  expect_identical(limits(pool(risk(0.3, 0), risk(0.3, 0))), c(0.3, 0.3))
+  out <- pool(risk(0, 0), risk(0, 0))
+  expect_identical(limits(out), c(NA_real_, NA_real_))
+  expect_false(any(grepl("^p_hat_index", out$mi$unpooled)))
+  # A standard error missing in one imputation leaves the point estimate.
+  out <- pool(risk(0.03, NA_real_), risk(0.05, 0.02))
+  expect_equal(out$p_hat_index, 0.04, tolerance = 1e-12)
+  expect_identical(limits(out), c(NA_real_, NA_real_))
+})
+
+test_that("the pooling table reports the limits the result reports", {
+  pooled <- naive(.mi_data(.mi_three()))
+  # The arms' exact intervals are shared by every imputation and kept.
+  expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                   .mi_reported_limits(pooled))
+  # The standardized mean or rate and the comparator's report no interval.
+  for (family in c("normal", "poisson")) {
+    pooled <- stc(.mi_family_data(imputations(.mi_family_frame(1),
+                                              .mi_family_frame(2),
+                                              .mi_family_frame(3)), family))
+    expect_identical(pooled$mi$pooled[c("lower", "upper")],
+                     .mi_reported_limits(pooled), info = family)
+  }
+})
+
+test_that("imputed data or a fit given inline is evaluated once", {
+  sent <- .mi_mock()
+  n <- 0
+  counted <- function(x) {
+    n <<- n + 1
+    x
+  }
+  dat <- .mi_data(.mi_three())
+  # Piped from the data through the fit to an estimand: one fit per
+  # imputation, and the data evaluated once.
+  suppressWarnings(
+    counted(dat) |>
+      mlumr(engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 77,
+            refresh = 0, verbose = FALSE) |>
+      marginal_effects()
+  )
+  expect_identical(c(n, length(sent$calls)), c(1, 3L))
+  fit <- suppressWarnings(do.call(mlumr, c(list(dat), .mi_args)))
+  for (f in list(marginal_effects, conditional_effects, predict,
+                 conditional_predict)) {
+    n <- 0
+    f(counted(fit))
+    counted(fit) |> f()
+    expect_identical(n, 2)
+  }
+  n <- 0
+  naive(counted(dat))
+  counted(dat) |> naive()
+  stc(counted(dat))
+  counted(dat) |> stc()
+  expect_identical(n, 4)
+  # A stochastic preparation piped on is drawn once, so a seed reproduces
+  # the result of the assigned data.
+  prepare <- function() {
+    .mi_data(imputations(lapply(1:3, function(k) {
+      d <- .mi_frame(k)
+      d$x1 <- d$x1 + stats::rnorm(nrow(d), sd = 0.1)
+      d
+    })))
+  }
+  set.seed(2026)
+  assigned <- prepare()
+  set.seed(2026)
+  expect_identical(prepare() |> stc(), stc(assigned))
+})
+
+test_that("an infinite or unavailable Rhat is reported as it is", {
+  sent <- .mi_mock()
+  fit <- suppressWarnings(do.call(mlumr, c(list(.mi_data(.mi_three())),
+                                           .mi_args)))
+  # Chains that did not mix in imputation 2, a finite maximum in imputation
+  # 3, and no finite bulk ESS in imputation 1.
+  fit$fits[[2L]]$summary$Rhat[1L] <- Inf
+  fit$fits[[3L]]$summary$Rhat[2L] <- 1.2
+  fit$fits[[1L]]$summary$n_eff <- Inf
+  tab <- suppressWarnings(check_diagnostics(fit))
+  expect_identical(tab$max_rhat, c(1, Inf, 1.2))
+  expect_identical(tab$min_ess_bulk, c(Inf, 1000, 1000))
+  expect_identical(.mi_summary(fit)$diagnostics$max_rhat, c(1, Inf, 1.2))
+  expect_output(print(fit), "max Rhat over imputations: Inf", fixed = TRUE)
+  # No Rhat at all is unavailable, not a number.
+  for (k in 1:3) fit$fits[[k]]$summary$Rhat <- NA_real_
+  expect_output(print(fit), "max Rhat over imputations: unavailable",
+                fixed = TRUE)
+})

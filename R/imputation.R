@@ -385,16 +385,34 @@ print.mlumr_mi_data <- function(x, ...) {
 }
 
 
+#' The arguments a call supplied, each evaluated once
+#'
+#' The values are read from the called function's own frame, so the data or
+#' fit already evaluated to choose the imputed path is not evaluated again,
+#' and an argument left out stays out. Call it before the function assigns
+#' anything, so the frame holds only its arguments.
+#' @param call The matched call.
+#' @param frame The called function's frame, `environment()`.
+#' @noRd
+.call_args <- function(call, frame) {
+  args <- as.list(call)[-1L]
+  given <- names(args) %in% ls(frame, all.names = TRUE)
+  args[given] <- mget(names(args)[given], envir = frame)
+  if (!all(given)) args[!given] <- eval(quote(list(...)), frame)
+  args
+}
+
+
 #' mlumr() for imputed data: one fit per imputation
 #'
 #' The call is replayed with only `data` changed, so arguments that mlumr()
 #' tests with missing() stay missing. Every argument is evaluated once, and a
 #' seed left out is resolved once, so every fit gets the same one.
 #' @param call The matched call of mlumr().
-#' @param env The frame mlumr() was called from.
+#' @param frame The frame of mlumr().
 #' @noRd
-.mlumr_imputations <- function(call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mlumr_imputations <- function(call, frame) {
+  args <- .call_args(call, frame)
   data <- args$data
   # Data that one fit refuses are refused before any fit, in the same words.
   .require_classic_shape(data$imputations[[1L]], "mlumr")
@@ -570,10 +588,10 @@ print.mlumr_mi_data <- function(x, ...) {
 #'
 #' @param fun The function for one fit; its first argument is `object` and it
 #'   takes `summary` and `probs`.
-#' @param call,env The matched call and the caller's frame.
+#' @param call,frame The matched call and the frame of the function called.
 #' @noRd
-.mi_estimand <- function(fun, call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mi_estimand <- function(fun, call, frame) {
+  args <- .call_args(call, frame)
   object <- args$object
   summary <- .validate_flag(args$summary %||% TRUE, "summary")
   probs <- args$probs %||% eval(formals(fun)$probs)
@@ -682,9 +700,11 @@ print.mlumr_mi_data <- function(x, ...) {
 #' One row of sampler diagnostics per imputation
 #' @noRd
 .mi_diagnostics_table <- function(object) {
+  # An infinite value is kept, as check_diagnostics() keeps it: chains that
+  # did not mix give an infinite Rhat.
   extreme <- function(x, f) {
     x <- suppressWarnings(as.numeric(x))
-    x <- x[is.finite(x)]
+    x <- x[!is.na(x)]
     if (length(x)) f(x) else NA_real_
   }
   rows <- lapply(seq_along(object$fits), function(k) {
@@ -766,11 +786,11 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' @param diag `.mi_diagnostics_table()` of the fit.
 #' @noRd
 .cat_mi_divergences <- function(diag) {
+  rhat <- diag$max_rhat[!is.na(diag$max_rhat)]
   cat(sprintf(paste0("Divergent transitions: %s in total; max Rhat over ",
                      "imputations: %s\n"),
               format(sum(diag$divergent)),
-              format(suppressWarnings(max(diag$max_rhat, na.rm = TRUE)),
-                     digits = 4L)))
+              if (length(rhat)) .format_diagnostic(max(rhat)) else "unavailable"))
 }
 
 
@@ -848,7 +868,7 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
-  .mi_estimand(predict.mlumr_fit, match.call(), parent.frame())
+  .mi_estimand(predict.mlumr_fit, match.call(), environment())
 }
 
 
@@ -891,8 +911,8 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #'
 #' The call is replayed with only `data` changed, as for mlumr().
 #' @noRd
-.mi_benchmark <- function(fun, call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mi_benchmark <- function(fun, call, frame) {
+  args <- .call_args(call, frame)
   data <- args$data
   .require_classic_shape(data$imputations[[1L]],
                          if (identical(fun, stc)) "stc" else "naive")
@@ -950,7 +970,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #'
 #' Every scalar with a standard error (`estimate` with `se`, and each `x`
 #' with `x_se`) is pooled; its interval is replaced by the pooled one where
-#' it is the Wald interval `x -/+ z se` in every imputation. A field that is
+#' it is the Wald interval `x -/+ z se` in every imputation. The standardized
+#' risk `p_hat_index` of a binomial stc() gets the interval of one fit, from
+#' [.risk_interval()], on the pooled risk and standard error and the t
+#' quantile, so identical imputations give the complete-data interval. The
+#' table's `lower` and `upper` are the limits the result reports. A field that is
 #' the same in every imputation is kept; a number equal to a pooled estimate
 #' in every imputation takes the pooled value; `x` next to a pooled `log_x`
 #' is its exponential; an interval limit that
@@ -983,6 +1007,16 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     out[[p[1L]]] <- rr$estimate
     out[[p[2L]]] <- sqrt(rr$total)
     done <- c(done, p[1:2])
+    if (p[1L] == "p_hat_index") {
+      # The standardized risk of a binomial stc(): its interval from the
+      # pooled risk and standard error, as for one fit, on the t quantile.
+      lim <- .risk_interval(rr$estimate, sqrt(rr$total),
+                            stats::qt(1 - (1 - conf_level) / 2, rr$df))
+      out[[p[3L]]] <- lim$lower
+      out[[p[4L]]] <- lim$upper
+      done <- c(done, p[3:4])
+      next
+    }
     wald <- all(vapply(results, function(r) {
       lim <- c(r[[p[3L]]], r[[p[4L]]])
       at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
@@ -1028,6 +1062,13 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   }
   table <- do.call(rbind, pooled)
   rownames(table) <- NULL
+  # The limits reported: pooled, shared by every imputation, or none, so an
+  # exact or bounded interval is not shown as an unbounded Wald one.
+  limit <- function(nm) if (scalar(out[[nm]])) out[[nm]] else NA_real_
+  for (p in pairs) {
+    table[table$quantity == p[1L], c("lower", "upper")] <-
+      list(limit(p[3L]), limit(p[4L]))
+  }
   out$mi <- list(m = m, pooled = table, averaged = averaged,
                  unpooled = unpooled)
   out$imputations <- results

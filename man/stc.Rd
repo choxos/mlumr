@@ -139,7 +139,15 @@ the index population.
 \details{
 For binomial outcomes the result carries the link-scale effect, the
 standardized and observed event probabilities, the risk difference and the
-log risk ratio, with delta-method Wald intervals; the observed comparator
+log risk ratio. The link-scale effect, the risk difference and the log
+risk ratio get delta-method Wald intervals. The standardized probability
+\verb{$p_hat_index} has a delta-method standard error on the probability scale
+and an interval formed on its logit,
+\verb{plogis(qlogis(p) -/+ z se / (p (1 - p)))}, so the interval stays inside
+(0, 1); a probability of exactly 0 or 1 has no logit, and its interval is
+the Wald interval bounded to [0, 1]. Like every standard error here, it
+is conditional on the integration points and the comparator's reported
+covariate summaries. The observed comparator
 proportion gets the exact Clopper-Pearson interval, as in \code{\link[=naive]{naive()}}. An
 observed comparator arm with zero or all events uses the pseudo-count
 \code{(r + 0.5) / (n + 1)} in transformed measures. For Poisson outcomes \verb{$rd}
@@ -163,10 +171,20 @@ model allows, the estimate of \code{1 / phi} is zero and the result is the
 Poisson one. Where no maximum of the likelihood over the dispersion is
 found, the fit is refused. The result holds \code{phi}.
 
-Scale note: \verb{$estimate} (and the binomial \verb{$log_rr}) is on the link / log
-scale, where the null is 0. To compare against the natural-scale risk ratio
-or rate ratio from \code{\link[=marginal_effects]{marginal_effects()}} (where the null is 1), exponentiate
-it (e.g. \code{exp(result$estimate)}).
+Scale note: \verb{$estimate} is the contrast on the scale of the link, where
+the null is 0. For a binomial outcome it is the difference of the
+link-transformed probabilities: under the default logit link
+\code{exp(result$estimate)} is the odds ratio, under the cloglog link it is the
+ratio of \code{-log(1 - p)}, and under the probit link it has no ratio scale.
+The binomial risk ratio is \code{exp(result$log_rr)}. For a count outcome
+\code{exp(result$estimate)} is the rate ratio. For a normal outcome
+\verb{$estimate} is the mean difference under the identity link and the log
+ratio of means under the log link. For survival it is the RMST
+difference, not a logarithm, and \code{exp(result$log_chr)} is the
+cumulative-hazard ratio. In \code{\link[=marginal_effects]{marginal_effects()}} the binomial \code{lor} is a
+log odds ratio, comparable with \verb{$estimate} under the logit link, while
+its risk, rate and hazard ratios are on the natural scale, where the null
+is 1: compare the risk ratio with \code{exp(result$log_rr)}.
 
 Normal-family weighting note: across multiple AgD rows, the normal STC
 comparator-population prediction and observed mean use sample-size
@@ -201,11 +219,16 @@ Rubin's rules as \code{\link[=naive]{naive()}} describes: every estimate with a 
 is the mean over imputations with the total variance
 \verb{W + (1 + 1/m) B} and a t interval on Rubin's (1987) degrees of freedom,
 which are the Barnard and Rubin (1999) ones here because the
-complete-data intervals use normal quantiles. An interval that is not a
-Wald interval and differs between imputations is \code{NA}. A number that differs
-between imputations and has no standard error (a dispersion \code{phi}) is
-averaged and named in \verb{$mi$averaged}; anything else that differs (the
-outcome model \code{glm_fit}) is \code{NULL} and named in \verb{$mi$unpooled}.
+complete-data intervals use normal quantiles. The standardized
+probability \code{p_hat_index} and its standard error are pooled on the
+probability scale, and its interval is formed from them on the logit as
+for one fit, with the t quantile, so identical imputations give the
+complete-data interval. An interval
+that is not a Wald interval and differs between imputations is \code{NA}. A
+number that differs between imputations and has no standard error (a
+dispersion \code{phi}) is averaged and named in \verb{$mi$averaged}; anything else
+that differs (the outcome model \code{glm_fit}) is \code{NULL} and named in
+\verb{$mi$unpooled}.
 \verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
 For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
 is \code{NULL}, one is drawn from the session's random number stream.

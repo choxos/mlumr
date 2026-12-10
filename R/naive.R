@@ -17,10 +17,19 @@
 #' contrast, the log risk ratio and the risk difference get Wald intervals,
 #' whose coverage is approximate.
 #'
-#' Scale note: `$estimate` (and the binomial `$log_rr`) is on the link / log
-#' scale, where the null is 0. To compare against the natural-scale risk ratio
-#' or rate ratio from [marginal_effects()] (where the null is 1), exponentiate
-#' it (e.g. `exp(result$estimate)`).
+#' Scale note: `$estimate` is the contrast on the scale of the link, where
+#' the null is 0. For a binomial outcome it is the difference of the
+#' link-transformed proportions: under the default logit link
+#' `exp(result$estimate)` is the odds ratio, under the cloglog link it is the
+#' ratio of `-log(1 - p)`, and under the probit link it has no ratio scale.
+#' The binomial risk ratio is `exp(result$log_rr)`. For a count outcome
+#' `exp(result$estimate)` is the rate ratio, for a normal outcome
+#' `$estimate` is the mean difference, and for survival
+#' `exp(result$estimate)` is the hazard ratio. In [marginal_effects()] the
+#' binomial `lor` is a log odds ratio, comparable with `$estimate` under the
+#' logit link, while its risk, rate and hazard ratios are on the natural
+#' scale, where the null is 1: compare the risk ratio with
+#' `exp(result$log_rr)`.
 #'
 #' @param data An `mlumr_data` object from [combine_data()], or multiply
 #'   imputed data, whose per-imputation results are pooled by Rubin's rules
@@ -109,8 +118,9 @@
 #' `$mi$pooled` holds, per
 #' pooled quantity, `estimate`, `within` (`W`), `between` (`B`), `total`
 #' (`T`), `df`, `lambda` (`(1 + 1/m) B / T`, the share of the total variance
-#' due to the missing data), `lower` and `upper`; `$imputations` holds the
-#' `m` results. `naive()` reads no covariates, so its estimates are the same
+#' due to the missing data), and `lower` and `upper`, the limits the result
+#' reports for the quantity (`NA` where it reports none); `$imputations`
+#' holds the `m` results. `naive()` reads no covariates, so its estimates are the same
 #' in every imputation and `B` is 0.
 #'
 #' @return An object of class `mlumr_naive`
@@ -124,7 +134,7 @@
 naive <- function(data, link = NULL, conf_level = 0.95) {
 
   if (inherits(data, "mlumr_mi_data")) {
-    return(.mi_benchmark(naive, match.call(), parent.frame()))
+    return(.mi_benchmark(naive, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")
