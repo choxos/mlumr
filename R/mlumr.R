@@ -491,7 +491,7 @@ mlumr <- function(data,
                   prior_het = NULL,
                   ...) {
   if (inherits(data, "mlumr_mi_data")) {
-    return(.mlumr_imputations(match.call(), parent.frame()))
+    return(.mlumr_imputations(match.call(), environment()))
   }
   .require_classic_shape(data, "mlumr")
   # Data of the second shape have no default model: the slope rule is stated.

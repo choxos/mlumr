@@ -1418,3 +1418,49 @@ test_that("the pooling table reports the limits the result reports", {
                      .mi_reported_limits(pooled), info = family)
   }
 })
+
+test_that("imputed data or a fit given inline is evaluated once", {
+  sent <- .mi_mock()
+  n <- 0
+  counted <- function(x) {
+    n <<- n + 1
+    x
+  }
+  dat <- .mi_data(.mi_three())
+  # Piped from the data through the fit to an estimand: one fit per
+  # imputation, and the data evaluated once.
+  suppressWarnings(
+    counted(dat) |>
+      mlumr(engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 77,
+            refresh = 0, verbose = FALSE) |>
+      marginal_effects()
+  )
+  expect_identical(c(n, length(sent$calls)), c(1, 3L))
+  fit <- suppressWarnings(do.call(mlumr, c(list(dat), .mi_args)))
+  for (f in list(marginal_effects, conditional_effects, predict,
+                 conditional_predict)) {
+    n <- 0
+    f(counted(fit))
+    counted(fit) |> f()
+    expect_identical(n, 2)
+  }
+  n <- 0
+  naive(counted(dat))
+  counted(dat) |> naive()
+  stc(counted(dat))
+  counted(dat) |> stc()
+  expect_identical(n, 4)
+  # A stochastic preparation piped on is drawn once, so a seed reproduces
+  # the result of the assigned data.
+  prepare <- function() {
+    .mi_data(imputations(lapply(1:3, function(k) {
+      d <- .mi_frame(k)
+      d$x1 <- d$x1 + stats::rnorm(nrow(d), sd = 0.1)
+      d
+    })))
+  }
+  set.seed(2026)
+  assigned <- prepare()
+  set.seed(2026)
+  expect_identical(prepare() |> stc(), stc(assigned))
+})

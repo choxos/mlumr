@@ -205,7 +205,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 mspline_degree = NULL) {
 
   if (inherits(data, "mlumr_mi_data")) {
-    return(.mi_benchmark(stc, match.call(), parent.frame()))
+    return(.mi_benchmark(stc, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")

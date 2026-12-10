@@ -125,7 +125,7 @@
 naive <- function(data, link = NULL, conf_level = 0.95) {
 
   if (inherits(data, "mlumr_mi_data")) {
-    return(.mi_benchmark(naive, match.call(), parent.frame()))
+    return(.mi_benchmark(naive, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")

@@ -385,16 +385,34 @@ print.mlumr_mi_data <- function(x, ...) {
 }
 
 
+#' The arguments a call supplied, each evaluated once
+#'
+#' The values are read from the called function's own frame, so the data or
+#' fit already evaluated to choose the imputed path is not evaluated again,
+#' and an argument left out stays out. Call it before the function assigns
+#' anything, so the frame holds only its arguments.
+#' @param call The matched call.
+#' @param frame The called function's frame, `environment()`.
+#' @noRd
+.call_args <- function(call, frame) {
+  args <- as.list(call)[-1L]
+  given <- names(args) %in% ls(frame, all.names = TRUE)
+  args[given] <- mget(names(args)[given], envir = frame)
+  if (!all(given)) args[!given] <- eval(quote(list(...)), frame)
+  args
+}
+
+
 #' mlumr() for imputed data: one fit per imputation
 #'
 #' The call is replayed with only `data` changed, so arguments that mlumr()
 #' tests with missing() stay missing. Every argument is evaluated once, and a
 #' seed left out is resolved once, so every fit gets the same one.
 #' @param call The matched call of mlumr().
-#' @param env The frame mlumr() was called from.
+#' @param frame The frame of mlumr().
 #' @noRd
-.mlumr_imputations <- function(call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mlumr_imputations <- function(call, frame) {
+  args <- .call_args(call, frame)
   data <- args$data
   # Data that one fit refuses are refused before any fit, in the same words.
   .require_classic_shape(data$imputations[[1L]], "mlumr")
@@ -570,10 +588,10 @@ print.mlumr_mi_data <- function(x, ...) {
 #'
 #' @param fun The function for one fit; its first argument is `object` and it
 #'   takes `summary` and `probs`.
-#' @param call,env The matched call and the caller's frame.
+#' @param call,frame The matched call and the frame of the function called.
 #' @noRd
-.mi_estimand <- function(fun, call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mi_estimand <- function(fun, call, frame) {
+  args <- .call_args(call, frame)
   object <- args$object
   summary <- .validate_flag(args$summary %||% TRUE, "summary")
   probs <- args$probs %||% eval(formals(fun)$probs)
@@ -848,7 +866,7 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
-  .mi_estimand(predict.mlumr_fit, match.call(), parent.frame())
+  .mi_estimand(predict.mlumr_fit, match.call(), environment())
 }
 
 
@@ -891,8 +909,8 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #'
 #' The call is replayed with only `data` changed, as for mlumr().
 #' @noRd
-.mi_benchmark <- function(fun, call, env) {
-  args <- lapply(as.list(call)[-1L], eval, envir = env)
+.mi_benchmark <- function(fun, call, frame) {
+  args <- .call_args(call, frame)
   data <- args$data
   .require_classic_shape(data$imputations[[1L]],
                          if (identical(fun, stc)) "stc" else "naive")
