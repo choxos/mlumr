@@ -13,360 +13,360 @@ namespace model_mlumr_binary_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 488> locations_array__ =
+static constexpr std::array<const char*, 512> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_binary', line 468, column 2 to column 51)",
-  " (in 'mlumr_binary', line 472, column 2 to column 28)",
-  " (in 'mlumr_binary', line 473, column 2 to column 45)",
-  " (in 'mlumr_binary', line 474, column 2 to column 36)",
-  " (in 'mlumr_binary', line 475, column 2 to column 39)",
-  " (in 'mlumr_binary', line 480, column 2 to column 21)",
-  " (in 'mlumr_binary', line 481, column 2 to column 18)",
-  " (in 'mlumr_binary', line 482, column 2 to column 36)",
-  " (in 'mlumr_binary', line 484, column 2 to column 24)",
-  " (in 'mlumr_binary', line 568, column 2 to column 35)",
-  " (in 'mlumr_binary', line 569, column 2 to column 39)",
-  " (in 'mlumr_binary', line 570, column 2 to column 39)",
-  " (in 'mlumr_binary', line 571, column 2 to column 30)",
-  " (in 'mlumr_binary', line 572, column 2 to column 29)",
-  " (in 'mlumr_binary', line 573, column 2 to column 29)",
-  " (in 'mlumr_binary', line 578, column 2 to column 42)",
-  " (in 'mlumr_binary', line 579, column 2 to column 46)",
-  " (in 'mlumr_binary', line 580, column 2 to column 36)",
-  " (in 'mlumr_binary', line 582, column 2 to column 42)",
-  " (in 'mlumr_binary', line 583, column 2 to column 28)",
-  " (in 'mlumr_binary', line 584, column 2 to column 33)",
-  " (in 'mlumr_binary', line 495, column 6 to column 27)",
-  " (in 'mlumr_binary', line 493, column 6 to column 35)",
-  " (in 'mlumr_binary', line 492, column 4 to line 495, column 27)",
-  " (in 'mlumr_binary', line 496, column 4 to column 34)",
-  " (in 'mlumr_binary', line 490, column 9 to line 497, column 3)",
-  " (in 'mlumr_binary', line 486, column 11 to column 13)",
-  " (in 'mlumr_binary', line 486, column 4 to line 487, column 71)",
-  " (in 'mlumr_binary', line 488, column 4 to column 39)",
-  " (in 'mlumr_binary', line 489, column 4 to column 28)",
-  " (in 'mlumr_binary', line 485, column 20 to line 490, column 3)",
-  " (in 'mlumr_binary', line 485, column 2 to line 497, column 3)",
-  " (in 'mlumr_binary', line 499, column 12 to column 41)",
-  " (in 'mlumr_binary', line 499, column 2 to column 41)",
-  " (in 'mlumr_binary', line 500, column 2 to column 27)",
-  " (in 'mlumr_binary', line 501, column 2 to column 66)",
-  " (in 'mlumr_binary', line 586, column 11 to column 16)",
-  " (in 'mlumr_binary', line 586, column 4 to column 43)",
-  " (in 'mlumr_binary', line 588, column 13 to column 18)",
-  " (in 'mlumr_binary', line 588, column 6 to column 51)",
-  " (in 'mlumr_binary', line 594, column 16 to column 28)",
-  " (in 'mlumr_binary', line 594, column 10 to column 71)",
-  " (in 'mlumr_binary', line 595, column 17 to column 29)",
-  " (in 'mlumr_binary', line 595, column 10 to column 42)",
-  " (in 'mlumr_binary', line 597, column 12 to column 73)",
-  " (in 'mlumr_binary', line 596, column 10 to line 597, column 73)",
-  " (in 'mlumr_binary', line 598, column 10 to line 599, column 81)",
-  " (in 'mlumr_binary', line 593, column 15 to line 600, column 9)",
-  " (in 'mlumr_binary', line 591, column 16 to column 28)",
-  " (in 'mlumr_binary', line 591, column 10 to column 71)",
-  " (in 'mlumr_binary', line 592, column 10 to column 66)",
-  " (in 'mlumr_binary', line 590, column 30 to line 593, column 9)",
-  " (in 'mlumr_binary', line 590, column 8 to line 600, column 9)",
-  " (in 'mlumr_binary', line 601, column 8 to column 49)",
-  " (in 'mlumr_binary', line 589, column 25 to line 602, column 7)",
-  " (in 'mlumr_binary', line 589, column 6 to line 602, column 7)",
-  " (in 'mlumr_binary', line 603, column 6 to column 15)",
-  " (in 'mlumr_binary', line 587, column 14 to line 604, column 5)",
-  " (in 'mlumr_binary', line 587, column 4 to line 604, column 5)",
-  " (in 'mlumr_binary', line 606, column 11 to column 16)",
-  " (in 'mlumr_binary', line 606, column 4 to column 44)",
-  " (in 'mlumr_binary', line 607, column 11 to column 16)",
-  " (in 'mlumr_binary', line 607, column 4 to column 67)",
-  " (in 'mlumr_binary', line 608, column 11 to column 16)",
-  " (in 'mlumr_binary', line 608, column 4 to column 70)",
-  " (in 'mlumr_binary', line 610, column 11 to column 21)",
-  " (in 'mlumr_binary', line 610, column 4 to column 31)",
-  " (in 'mlumr_binary', line 611, column 11 to column 21)",
-  " (in 'mlumr_binary', line 611, column 4 to column 31)",
-  " (in 'mlumr_binary', line 613, column 13 to column 18)",
-  " (in 'mlumr_binary', line 613, column 6 to column 49)",
-  " (in 'mlumr_binary', line 614, column 6 to column 54)",
-  " (in 'mlumr_binary', line 615, column 6 to column 57)",
-  " (in 'mlumr_binary', line 612, column 28 to line 616, column 5)",
-  " (in 'mlumr_binary', line 612, column 4 to line 616, column 5)",
-  " (in 'mlumr_binary', line 624, column 14 to column 26)",
-  " (in 'mlumr_binary', line 624, column 8 to column 69)",
-  " (in 'mlumr_binary', line 625, column 15 to column 27)",
-  " (in 'mlumr_binary', line 625, column 8 to column 62)",
-  " (in 'mlumr_binary', line 626, column 8 to column 76)",
-  " (in 'mlumr_binary', line 627, column 8 to column 76)",
-  " (in 'mlumr_binary', line 622, column 13 to line 628, column 7)",
-  " (in 'mlumr_binary', line 619, column 14 to column 26)",
-  " (in 'mlumr_binary', line 619, column 8 to column 69)",
-  " (in 'mlumr_binary', line 620, column 8 to column 73)",
-  " (in 'mlumr_binary', line 621, column 8 to column 73)",
-  " (in 'mlumr_binary', line 618, column 28 to line 622, column 7)",
-  " (in 'mlumr_binary', line 618, column 6 to line 628, column 7)",
-  " (in 'mlumr_binary', line 629, column 6 to column 41)",
-  " (in 'mlumr_binary', line 617, column 23 to line 630, column 5)",
-  " (in 'mlumr_binary', line 617, column 4 to line 630, column 5)",
-  " (in 'mlumr_binary', line 585, column 20 to line 631, column 3)",
-  " (in 'mlumr_binary', line 585, column 2 to line 631, column 3)",
-  " (in 'mlumr_binary', line 635, column 4 to column 25)",
-  " (in 'mlumr_binary', line 636, column 4 to column 26)",
-  " (in 'mlumr_binary', line 637, column 4 to column 26)",
-  " (in 'mlumr_binary', line 638, column 4 to line 639, column 49)",
-  " (in 'mlumr_binary', line 640, column 4 to column 61)",
-  " (in 'mlumr_binary', line 641, column 4 to column 51)",
-  " (in 'mlumr_binary', line 634, column 31 to line 642, column 3)",
-  " (in 'mlumr_binary', line 634, column 2 to line 642, column 3)",
-  " (in 'mlumr_binary', line 644, column 4 to line 645, column 63)",
-  " (in 'mlumr_binary', line 643, column 2 to line 645, column 63)",
-  " (in 'mlumr_binary', line 647, column 4 to column 62)",
-  " (in 'mlumr_binary', line 646, column 2 to line 647, column 62)",
-  " (in 'mlumr_binary', line 651, column 4 to column 70)",
-  " (in 'mlumr_binary', line 650, column 2 to line 651, column 70)",
-  " (in 'mlumr_binary', line 654, column 11 to column 16)",
-  " (in 'mlumr_binary', line 654, column 4 to column 84)",
-  " (in 'mlumr_binary', line 661, column 6 to column 84)",
-  " (in 'mlumr_binary', line 659, column 6 to column 85)",
-  " (in 'mlumr_binary', line 658, column 9 to line 661, column 84)",
-  " (in 'mlumr_binary', line 656, column 6 to line 657, column 78)",
-  " (in 'mlumr_binary', line 655, column 4 to line 661, column 84)",
-  " (in 'mlumr_binary', line 653, column 26 to line 662, column 3)",
-  " (in 'mlumr_binary', line 653, column 2 to line 662, column 3)",
-  " (in 'mlumr_binary', line 517, column 6 to line 518, column 75)",
-  " (in 'mlumr_binary', line 516, column 4 to line 518, column 75)",
-  " (in 'mlumr_binary', line 515, column 9 to line 519, column 3)",
-  " (in 'mlumr_binary', line 506, column 4 to line 508, column 51)",
-  " (in 'mlumr_binary', line 509, column 4 to line 511, column 61)",
-  " (in 'mlumr_binary', line 512, column 4 to line 513, column 60)",
-  " (in 'mlumr_binary', line 514, column 4 to column 36)",
-  " (in 'mlumr_binary', line 505, column 20 to line 515, column 3)",
-  " (in 'mlumr_binary', line 505, column 2 to line 519, column 3)",
-  " (in 'mlumr_binary', line 529, column 12 to column 20)",
-  " (in 'mlumr_binary', line 529, column 6 to column 55)",
-  " (in 'mlumr_binary', line 530, column 6 to line 532, column 52)",
-  " (in 'mlumr_binary', line 528, column 11 to line 533, column 5)",
-  " (in 'mlumr_binary', line 525, column 6 to line 527, column 52)",
-  " (in 'mlumr_binary', line 524, column 27 to line 528, column 5)",
-  " (in 'mlumr_binary', line 524, column 4 to line 533, column 5)",
-  " (in 'mlumr_binary', line 523, column 23 to line 534, column 3)",
-  " (in 'mlumr_binary', line 523, column 2 to line 534, column 3)",
-  " (in 'mlumr_binary', line 546, column 6 to column 65)",
-  " (in 'mlumr_binary', line 545, column 4 to line 546, column 65)",
-  " (in 'mlumr_binary', line 544, column 9 to line 547, column 3)",
-  " (in 'mlumr_binary', line 543, column 6 to column 70)",
-  " (in 'mlumr_binary', line 541, column 6 to column 70)",
-  " (in 'mlumr_binary', line 540, column 9 to line 543, column 70)",
-  " (in 'mlumr_binary', line 539, column 6 to column 39)",
-  " (in 'mlumr_binary', line 538, column 4 to line 543, column 70)",
-  " (in 'mlumr_binary', line 537, column 17 to line 544, column 3)",
-  " (in 'mlumr_binary', line 537, column 2 to line 547, column 3)",
-  " (in 'mlumr_binary', line 560, column 6 to line 561, column 37)",
-  " (in 'mlumr_binary', line 557, column 6 to line 558, column 44)",
-  " (in 'mlumr_binary', line 556, column 4 to line 561, column 37)",
-  " (in 'mlumr_binary', line 554, column 9 to line 562, column 3)",
-  " (in 'mlumr_binary', line 553, column 6 to column 62)",
-  " (in 'mlumr_binary', line 551, column 6 to column 78)",
-  " (in 'mlumr_binary', line 550, column 4 to line 553, column 62)",
-  " (in 'mlumr_binary', line 548, column 12 to line 554, column 3)",
-  " (in 'mlumr_binary', line 548, column 2 to line 562, column 3)",
-  " (in 'mlumr_binary', line 277, column 2 to column 21)",
-  " (in 'mlumr_binary', line 278, column 8 to column 13)",
-  " (in 'mlumr_binary', line 278, column 2 to column 42)",
-  " (in 'mlumr_binary', line 279, column 2 to column 21)",
-  " (in 'mlumr_binary', line 280, column 9 to column 14)",
-  " (in 'mlumr_binary', line 280, column 16 to column 21)",
-  " (in 'mlumr_binary', line 280, column 2 to column 29)",
-  " (in 'mlumr_binary', line 282, column 2 to column 26)",
-  " (in 'mlumr_binary', line 286, column 2 to column 34)",
-  " (in 'mlumr_binary', line 287, column 8 to column 40)",
-  " (in 'mlumr_binary', line 287, column 2 to column 61)",
-  " (in 'mlumr_binary', line 288, column 8 to column 18)",
-  " (in 'mlumr_binary', line 288, column 2 to column 39)",
-  " (in 'mlumr_binary', line 289, column 8 to column 40)",
-  " (in 'mlumr_binary', line 289, column 2 to column 66)",
-  " (in 'mlumr_binary', line 290, column 22 to column 49)",
-  " (in 'mlumr_binary', line 290, column 2 to column 65)",
-  " (in 'mlumr_binary', line 292, column 2 to column 21)",
-  " (in 'mlumr_binary', line 293, column 8 to column 18)",
-  " (in 'mlumr_binary', line 293, column 27 to column 32)",
-  " (in 'mlumr_binary', line 293, column 34 to column 39)",
-  " (in 'mlumr_binary', line 293, column 2 to column 47)",
-  " (in 'mlumr_binary', line 300, column 2 to column 20)",
-  " (in 'mlumr_binary', line 301, column 2 to column 23)",
-  " (in 'mlumr_binary', line 302, column 8 to column 12)",
-  " (in 'mlumr_binary', line 302, column 2 to column 53)",
-  " (in 'mlumr_binary', line 303, column 8 to column 13)",
-  " (in 'mlumr_binary', line 303, column 2 to column 46)",
-  " (in 'mlumr_binary', line 304, column 8 to column 18)",
-  " (in 'mlumr_binary', line 304, column 2 to column 51)",
-  " (in 'mlumr_binary', line 310, column 2 to column 26)",
-  " (in 'mlumr_binary', line 311, column 2 to column 18)",
-  " (in 'mlumr_binary', line 312, column 9 to column 14)",
-  " (in 'mlumr_binary', line 312, column 16 to column 18)",
-  " (in 'mlumr_binary', line 312, column 2 to column 27)",
-  " (in 'mlumr_binary', line 313, column 8 to column 18)",
-  " (in 'mlumr_binary', line 313, column 27 to column 32)",
-  " (in 'mlumr_binary', line 313, column 34 to column 36)",
-  " (in 'mlumr_binary', line 313, column 2 to column 45)",
-  " (in 'mlumr_binary', line 314, column 9 to column 11)",
-  " (in 'mlumr_binary', line 314, column 13 to column 15)",
-  " (in 'mlumr_binary', line 314, column 2 to column 23)",
-  " (in 'mlumr_binary', line 320, column 2 to column 28)",
-  " (in 'mlumr_binary', line 321, column 2 to column 35)",
-  " (in 'mlumr_binary', line 322, column 2 to column 44)",
-  " (in 'mlumr_binary', line 323, column 2 to column 35)",
-  " (in 'mlumr_binary', line 324, column 8 to column 15)",
-  " (in 'mlumr_binary', line 324, column 24 to column 29)",
-  " (in 'mlumr_binary', line 324, column 2 to column 48)",
-  " (in 'mlumr_binary', line 325, column 8 to column 15)",
-  " (in 'mlumr_binary', line 325, column 33 to column 38)",
-  " (in 'mlumr_binary', line 325, column 2 to column 55)",
-  " (in 'mlumr_binary', line 326, column 8 to column 15)",
-  " (in 'mlumr_binary', line 326, column 2 to column 55)",
-  " (in 'mlumr_binary', line 327, column 8 to column 15)",
-  " (in 'mlumr_binary', line 327, column 2 to column 46)",
-  " (in 'mlumr_binary', line 333, column 2 to column 27)",
-  " (in 'mlumr_binary', line 334, column 8 to column 15)",
-  " (in 'mlumr_binary', line 334, column 17 to column 22)",
-  " (in 'mlumr_binary', line 334, column 2 to column 65)",
-  " (in 'mlumr_binary', line 344, column 2 to column 36)",
-  " (in 'mlumr_binary', line 345, column 2 to column 21)",
-  " (in 'mlumr_binary', line 346, column 8 to column 12)",
-  " (in 'mlumr_binary', line 346, column 2 to column 49)",
-  " (in 'mlumr_binary', line 347, column 2 to column 22)",
-  " (in 'mlumr_binary', line 348, column 2 to column 29)",
-  " (in 'mlumr_binary', line 349, column 2 to column 38)",
-  " (in 'mlumr_binary', line 350, column 2 to column 29)",
-  " (in 'mlumr_binary', line 351, column 2 to column 26)",
-  " (in 'mlumr_binary', line 352, column 2 to column 32)",
-  " (in 'mlumr_binary', line 353, column 2 to column 38)",
-  " (in 'mlumr_binary', line 354, column 2 to column 29)",
-  " (in 'mlumr_binary', line 355, column 2 to column 28)",
-  " (in 'mlumr_binary', line 362, column 2 to column 21)",
-  " (in 'mlumr_binary', line 363, column 8 to column 13)",
-  " (in 'mlumr_binary', line 363, column 2 to column 48)",
-  " (in 'mlumr_binary', line 364, column 8 to column 18)",
-  " (in 'mlumr_binary', line 364, column 2 to column 53)",
-  " (in 'mlumr_binary', line 368, column 2 to column 24)",
-  " (in 'mlumr_binary', line 369, column 8 to column 16)",
-  " (in 'mlumr_binary', line 369, column 2 to column 52)",
-  " (in 'mlumr_binary', line 370, column 8 to column 16)",
-  " (in 'mlumr_binary', line 370, column 2 to column 53)",
-  " (in 'mlumr_binary', line 371, column 8 to column 16)",
-  " (in 'mlumr_binary', line 371, column 2 to column 54)",
-  " (in 'mlumr_binary', line 375, column 2 to column 23)",
-  " (in 'mlumr_binary', line 376, column 8 to column 15)",
-  " (in 'mlumr_binary', line 376, column 2 to column 56)",
-  " (in 'mlumr_binary', line 377, column 8 to column 15)",
-  " (in 'mlumr_binary', line 377, column 2 to column 54)",
-  " (in 'mlumr_binary', line 385, column 2 to column 57)",
-  " (in 'mlumr_binary', line 386, column 2 to column 41)",
-  " (in 'mlumr_binary', line 390, column 8 to column 15)",
-  " (in 'mlumr_binary', line 390, column 17 to column 22)",
-  " (in 'mlumr_binary', line 390, column 2 to column 42)",
-  " (in 'mlumr_binary', line 391, column 8 to column 15)",
-  " (in 'mlumr_binary', line 391, column 2 to column 51)",
-  " (in 'mlumr_binary', line 392, column 8 to column 15)",
-  " (in 'mlumr_binary', line 392, column 17 to column 22)",
-  " (in 'mlumr_binary', line 392, column 2 to column 67)",
-  " (in 'mlumr_binary', line 395, column 8 to column 15)",
-  " (in 'mlumr_binary', line 395, column 2 to column 57)",
-  " (in 'mlumr_binary', line 397, column 8 to column 13)",
-  " (in 'mlumr_binary', line 397, column 2 to column 51)",
-  " (in 'mlumr_binary', line 398, column 8 to column 13)",
-  " (in 'mlumr_binary', line 398, column 2 to column 51)",
-  " (in 'mlumr_binary', line 399, column 8 to column 13)",
-  " (in 'mlumr_binary', line 399, column 15 to column 20)",
-  " (in 'mlumr_binary', line 399, column 2 to column 66)",
-  " (in 'mlumr_binary', line 400, column 8 to column 13)",
-  " (in 'mlumr_binary', line 400, column 15 to column 25)",
-  " (in 'mlumr_binary', line 400, column 2 to column 76)",
-  " (in 'mlumr_binary', line 403, column 4 to column 48)",
-  " (in 'mlumr_binary', line 402, column 2 to line 403, column 48)",
-  " (in 'mlumr_binary', line 405, column 10 to column 21)",
-  " (in 'mlumr_binary', line 405, column 4 to column 60)",
-  " (in 'mlumr_binary', line 408, column 8 to column 53)",
-  " (in 'mlumr_binary', line 410, column 10 to column 36)",
-  " (in 'mlumr_binary', line 411, column 10 to column 24)",
-  " (in 'mlumr_binary', line 412, column 10 to column 35)",
-  " (in 'mlumr_binary', line 409, column 40 to line 413, column 9)",
-  " (in 'mlumr_binary', line 409, column 8 to line 413, column 9)",
-  " (in 'mlumr_binary', line 407, column 25 to line 414, column 7)",
-  " (in 'mlumr_binary', line 407, column 6 to line 414, column 7)",
-  " (in 'mlumr_binary', line 406, column 25 to line 415, column 5)",
-  " (in 'mlumr_binary', line 406, column 4 to line 415, column 5)",
-  " (in 'mlumr_binary', line 417, column 6 to column 69)",
-  " (in 'mlumr_binary', line 416, column 4 to line 417, column 69)",
-  " (in 'mlumr_binary', line 419, column 6 to column 43)",
-  " (in 'mlumr_binary', line 422, column 10 to column 29)",
-  " (in 'mlumr_binary', line 421, column 8 to line 422, column 29)",
-  " (in 'mlumr_binary', line 420, column 25 to line 423, column 7)",
-  " (in 'mlumr_binary', line 420, column 6 to line 423, column 7)",
-  " (in 'mlumr_binary', line 418, column 25 to line 424, column 5)",
-  " (in 'mlumr_binary', line 418, column 4 to line 424, column 5)",
-  " (in 'mlumr_binary', line 404, column 2 to line 425, column 3)",
-  " (in 'mlumr_binary', line 432, column 10 to line 433, column 74)",
-  " (in 'mlumr_binary', line 431, column 8 to line 433, column 74)",
-  " (in 'mlumr_binary', line 430, column 24 to line 434, column 7)",
-  " (in 'mlumr_binary', line 430, column 6 to line 434, column 7)",
-  " (in 'mlumr_binary', line 429, column 20 to line 435, column 5)",
-  " (in 'mlumr_binary', line 429, column 4 to line 435, column 5)",
-  " (in 'mlumr_binary', line 428, column 26 to line 436, column 3)",
-  " (in 'mlumr_binary', line 428, column 2 to line 436, column 3)",
-  " (in 'mlumr_binary', line 438, column 45 to column 59)",
-  " (in 'mlumr_binary', line 438, column 4 to column 59)",
-  " (in 'mlumr_binary', line 439, column 29 to column 40)",
-  " (in 'mlumr_binary', line 439, column 4 to column 40)",
-  " (in 'mlumr_binary', line 441, column 6 to column 33)",
-  " (in 'mlumr_binary', line 442, column 6 to column 56)",
-  " (in 'mlumr_binary', line 440, column 24 to line 443, column 5)",
-  " (in 'mlumr_binary', line 440, column 4 to line 443, column 5)",
-  " (in 'mlumr_binary', line 437, column 21 to line 444, column 3)",
-  " (in 'mlumr_binary', line 437, column 2 to line 444, column 3)",
-  " (in 'mlumr_binary', line 447, column 6 to column 33)",
-  " (in 'mlumr_binary', line 448, column 6 to column 56)",
-  " (in 'mlumr_binary', line 446, column 24 to line 449, column 5)",
-  " (in 'mlumr_binary', line 446, column 4 to line 449, column 5)",
-  " (in 'mlumr_binary', line 445, column 26 to line 450, column 3)",
-  " (in 'mlumr_binary', line 445, column 2 to line 450, column 3)",
-  " (in 'mlumr_binary', line 453, column 6 to column 81)",
-  " (in 'mlumr_binary', line 452, column 4 to line 453, column 81)",
-  " (in 'mlumr_binary', line 451, column 21 to line 454, column 3)",
-  " (in 'mlumr_binary', line 451, column 2 to line 454, column 3)",
-  " (in 'mlumr_binary', line 457, column 2 to column 29)",
-  " (in 'mlumr_binary', line 458, column 2 to column 36)",
-  " (in 'mlumr_binary', line 459, column 2 to column 44)",
-  " (in 'mlumr_binary', line 460, column 9 to column 25)",
-  " (in 'mlumr_binary', line 460, column 2 to column 66)",
-  " (in 'mlumr_binary', line 462, column 4 to column 78)",
-  " (in 'mlumr_binary', line 461, column 2 to line 462, column 78)",
-  " (in 'mlumr_binary', line 468, column 9 to column 38)",
-  " (in 'mlumr_binary', line 472, column 9 to column 21)",
-  " (in 'mlumr_binary', line 473, column 9 to column 37)",
-  " (in 'mlumr_binary', line 474, column 18 to column 30)",
-  " (in 'mlumr_binary', line 475, column 9 to column 32)",
-  " (in 'mlumr_binary', line 480, column 9 to column 11)",
-  " (in 'mlumr_binary', line 481, column 9 to column 13)",
-  " (in 'mlumr_binary', line 482, column 8 to column 15)",
-  " (in 'mlumr_binary', line 482, column 24 to column 29)",
-  " (in 'mlumr_binary', line 484, column 9 to column 14)",
-  " (in 'mlumr_binary', line 568, column 9 to column 20)",
-  " (in 'mlumr_binary', line 568, column 22 to column 27)",
-  " (in 'mlumr_binary', line 569, column 9 to column 20)",
-  " (in 'mlumr_binary', line 569, column 22 to column 27)",
-  " (in 'mlumr_binary', line 570, column 9 to column 20)",
-  " (in 'mlumr_binary', line 570, column 22 to column 27)",
-  " (in 'mlumr_binary', line 571, column 9 to column 24)",
-  " (in 'mlumr_binary', line 572, column 9 to column 24)",
-  " (in 'mlumr_binary', line 573, column 9 to column 24)",
-  " (in 'mlumr_binary', line 578, column 9 to column 24)",
-  " (in 'mlumr_binary', line 578, column 26 to column 31)",
-  " (in 'mlumr_binary', line 579, column 9 to column 24)",
-  " (in 'mlumr_binary', line 579, column 26 to column 31)",
-  " (in 'mlumr_binary', line 580, column 9 to column 28)",
-  " (in 'mlumr_binary', line 582, column 8 to column 15)",
-  " (in 'mlumr_binary', line 582, column 24 to column 29)",
-  " (in 'mlumr_binary', line 583, column 9 to column 14)",
-  " (in 'mlumr_binary', line 584, column 9 to column 19)",
+  " (in 'mlumr_binary', line 501, column 2 to column 51)",
+  " (in 'mlumr_binary', line 505, column 2 to column 28)",
+  " (in 'mlumr_binary', line 506, column 2 to column 45)",
+  " (in 'mlumr_binary', line 507, column 2 to column 36)",
+  " (in 'mlumr_binary', line 508, column 2 to column 39)",
+  " (in 'mlumr_binary', line 513, column 2 to column 21)",
+  " (in 'mlumr_binary', line 514, column 2 to column 18)",
+  " (in 'mlumr_binary', line 515, column 2 to column 36)",
+  " (in 'mlumr_binary', line 517, column 2 to column 24)",
+  " (in 'mlumr_binary', line 601, column 2 to column 35)",
+  " (in 'mlumr_binary', line 602, column 2 to column 39)",
+  " (in 'mlumr_binary', line 603, column 2 to column 39)",
+  " (in 'mlumr_binary', line 604, column 2 to column 30)",
+  " (in 'mlumr_binary', line 605, column 2 to column 29)",
+  " (in 'mlumr_binary', line 606, column 2 to column 29)",
+  " (in 'mlumr_binary', line 611, column 2 to column 42)",
+  " (in 'mlumr_binary', line 612, column 2 to column 46)",
+  " (in 'mlumr_binary', line 613, column 2 to column 36)",
+  " (in 'mlumr_binary', line 615, column 2 to column 42)",
+  " (in 'mlumr_binary', line 616, column 2 to column 28)",
+  " (in 'mlumr_binary', line 617, column 2 to column 33)",
+  " (in 'mlumr_binary', line 528, column 6 to column 27)",
+  " (in 'mlumr_binary', line 526, column 6 to column 35)",
+  " (in 'mlumr_binary', line 525, column 4 to line 528, column 27)",
+  " (in 'mlumr_binary', line 529, column 4 to column 34)",
+  " (in 'mlumr_binary', line 523, column 9 to line 530, column 3)",
+  " (in 'mlumr_binary', line 519, column 11 to column 13)",
+  " (in 'mlumr_binary', line 519, column 4 to line 520, column 71)",
+  " (in 'mlumr_binary', line 521, column 4 to column 39)",
+  " (in 'mlumr_binary', line 522, column 4 to column 28)",
+  " (in 'mlumr_binary', line 518, column 20 to line 523, column 3)",
+  " (in 'mlumr_binary', line 518, column 2 to line 530, column 3)",
+  " (in 'mlumr_binary', line 532, column 12 to column 41)",
+  " (in 'mlumr_binary', line 532, column 2 to column 41)",
+  " (in 'mlumr_binary', line 533, column 2 to column 27)",
+  " (in 'mlumr_binary', line 534, column 2 to column 66)",
+  " (in 'mlumr_binary', line 619, column 11 to column 16)",
+  " (in 'mlumr_binary', line 619, column 4 to column 43)",
+  " (in 'mlumr_binary', line 621, column 13 to column 18)",
+  " (in 'mlumr_binary', line 621, column 6 to column 51)",
+  " (in 'mlumr_binary', line 627, column 16 to column 28)",
+  " (in 'mlumr_binary', line 627, column 10 to column 71)",
+  " (in 'mlumr_binary', line 628, column 17 to column 29)",
+  " (in 'mlumr_binary', line 628, column 10 to column 42)",
+  " (in 'mlumr_binary', line 630, column 12 to column 73)",
+  " (in 'mlumr_binary', line 629, column 10 to line 630, column 73)",
+  " (in 'mlumr_binary', line 631, column 10 to line 632, column 81)",
+  " (in 'mlumr_binary', line 626, column 15 to line 633, column 9)",
+  " (in 'mlumr_binary', line 624, column 16 to column 28)",
+  " (in 'mlumr_binary', line 624, column 10 to column 71)",
+  " (in 'mlumr_binary', line 625, column 10 to column 66)",
+  " (in 'mlumr_binary', line 623, column 30 to line 626, column 9)",
+  " (in 'mlumr_binary', line 623, column 8 to line 633, column 9)",
+  " (in 'mlumr_binary', line 634, column 8 to column 49)",
+  " (in 'mlumr_binary', line 622, column 25 to line 635, column 7)",
+  " (in 'mlumr_binary', line 622, column 6 to line 635, column 7)",
+  " (in 'mlumr_binary', line 636, column 6 to column 15)",
+  " (in 'mlumr_binary', line 620, column 14 to line 637, column 5)",
+  " (in 'mlumr_binary', line 620, column 4 to line 637, column 5)",
+  " (in 'mlumr_binary', line 639, column 11 to column 16)",
+  " (in 'mlumr_binary', line 639, column 4 to column 44)",
+  " (in 'mlumr_binary', line 640, column 11 to column 16)",
+  " (in 'mlumr_binary', line 640, column 4 to column 67)",
+  " (in 'mlumr_binary', line 641, column 11 to column 16)",
+  " (in 'mlumr_binary', line 641, column 4 to column 70)",
+  " (in 'mlumr_binary', line 643, column 11 to column 21)",
+  " (in 'mlumr_binary', line 643, column 4 to column 31)",
+  " (in 'mlumr_binary', line 644, column 11 to column 21)",
+  " (in 'mlumr_binary', line 644, column 4 to column 31)",
+  " (in 'mlumr_binary', line 646, column 13 to column 18)",
+  " (in 'mlumr_binary', line 646, column 6 to column 49)",
+  " (in 'mlumr_binary', line 647, column 6 to column 54)",
+  " (in 'mlumr_binary', line 648, column 6 to column 57)",
+  " (in 'mlumr_binary', line 645, column 28 to line 649, column 5)",
+  " (in 'mlumr_binary', line 645, column 4 to line 649, column 5)",
+  " (in 'mlumr_binary', line 657, column 14 to column 26)",
+  " (in 'mlumr_binary', line 657, column 8 to column 69)",
+  " (in 'mlumr_binary', line 658, column 15 to column 27)",
+  " (in 'mlumr_binary', line 658, column 8 to column 62)",
+  " (in 'mlumr_binary', line 659, column 8 to column 76)",
+  " (in 'mlumr_binary', line 660, column 8 to column 76)",
+  " (in 'mlumr_binary', line 655, column 13 to line 661, column 7)",
+  " (in 'mlumr_binary', line 652, column 14 to column 26)",
+  " (in 'mlumr_binary', line 652, column 8 to column 69)",
+  " (in 'mlumr_binary', line 653, column 8 to column 73)",
+  " (in 'mlumr_binary', line 654, column 8 to column 73)",
+  " (in 'mlumr_binary', line 651, column 28 to line 655, column 7)",
+  " (in 'mlumr_binary', line 651, column 6 to line 661, column 7)",
+  " (in 'mlumr_binary', line 662, column 6 to column 41)",
+  " (in 'mlumr_binary', line 650, column 23 to line 663, column 5)",
+  " (in 'mlumr_binary', line 650, column 4 to line 663, column 5)",
+  " (in 'mlumr_binary', line 618, column 20 to line 664, column 3)",
+  " (in 'mlumr_binary', line 618, column 2 to line 664, column 3)",
+  " (in 'mlumr_binary', line 668, column 4 to column 25)",
+  " (in 'mlumr_binary', line 669, column 4 to column 26)",
+  " (in 'mlumr_binary', line 670, column 4 to column 26)",
+  " (in 'mlumr_binary', line 671, column 4 to line 672, column 49)",
+  " (in 'mlumr_binary', line 673, column 4 to column 61)",
+  " (in 'mlumr_binary', line 674, column 4 to column 51)",
+  " (in 'mlumr_binary', line 667, column 31 to line 675, column 3)",
+  " (in 'mlumr_binary', line 667, column 2 to line 675, column 3)",
+  " (in 'mlumr_binary', line 677, column 4 to line 678, column 63)",
+  " (in 'mlumr_binary', line 676, column 2 to line 678, column 63)",
+  " (in 'mlumr_binary', line 680, column 4 to column 62)",
+  " (in 'mlumr_binary', line 679, column 2 to line 680, column 62)",
+  " (in 'mlumr_binary', line 684, column 4 to column 70)",
+  " (in 'mlumr_binary', line 683, column 2 to line 684, column 70)",
+  " (in 'mlumr_binary', line 687, column 11 to column 16)",
+  " (in 'mlumr_binary', line 687, column 4 to column 84)",
+  " (in 'mlumr_binary', line 694, column 6 to column 84)",
+  " (in 'mlumr_binary', line 692, column 6 to column 85)",
+  " (in 'mlumr_binary', line 691, column 9 to line 694, column 84)",
+  " (in 'mlumr_binary', line 689, column 6 to line 690, column 78)",
+  " (in 'mlumr_binary', line 688, column 4 to line 694, column 84)",
+  " (in 'mlumr_binary', line 686, column 26 to line 695, column 3)",
+  " (in 'mlumr_binary', line 686, column 2 to line 695, column 3)",
+  " (in 'mlumr_binary', line 550, column 6 to line 551, column 75)",
+  " (in 'mlumr_binary', line 549, column 4 to line 551, column 75)",
+  " (in 'mlumr_binary', line 548, column 9 to line 552, column 3)",
+  " (in 'mlumr_binary', line 539, column 4 to line 541, column 51)",
+  " (in 'mlumr_binary', line 542, column 4 to line 544, column 61)",
+  " (in 'mlumr_binary', line 545, column 4 to line 546, column 60)",
+  " (in 'mlumr_binary', line 547, column 4 to column 36)",
+  " (in 'mlumr_binary', line 538, column 20 to line 548, column 3)",
+  " (in 'mlumr_binary', line 538, column 2 to line 552, column 3)",
+  " (in 'mlumr_binary', line 562, column 12 to column 20)",
+  " (in 'mlumr_binary', line 562, column 6 to column 55)",
+  " (in 'mlumr_binary', line 563, column 6 to line 565, column 52)",
+  " (in 'mlumr_binary', line 561, column 11 to line 566, column 5)",
+  " (in 'mlumr_binary', line 558, column 6 to line 560, column 52)",
+  " (in 'mlumr_binary', line 557, column 27 to line 561, column 5)",
+  " (in 'mlumr_binary', line 557, column 4 to line 566, column 5)",
+  " (in 'mlumr_binary', line 556, column 23 to line 567, column 3)",
+  " (in 'mlumr_binary', line 556, column 2 to line 567, column 3)",
+  " (in 'mlumr_binary', line 579, column 6 to column 65)",
+  " (in 'mlumr_binary', line 578, column 4 to line 579, column 65)",
+  " (in 'mlumr_binary', line 577, column 9 to line 580, column 3)",
+  " (in 'mlumr_binary', line 576, column 6 to column 70)",
+  " (in 'mlumr_binary', line 574, column 6 to column 70)",
+  " (in 'mlumr_binary', line 573, column 9 to line 576, column 70)",
+  " (in 'mlumr_binary', line 572, column 6 to column 39)",
+  " (in 'mlumr_binary', line 571, column 4 to line 576, column 70)",
+  " (in 'mlumr_binary', line 570, column 17 to line 577, column 3)",
+  " (in 'mlumr_binary', line 570, column 2 to line 580, column 3)",
+  " (in 'mlumr_binary', line 593, column 6 to line 594, column 37)",
+  " (in 'mlumr_binary', line 590, column 6 to line 591, column 44)",
+  " (in 'mlumr_binary', line 589, column 4 to line 594, column 37)",
+  " (in 'mlumr_binary', line 587, column 9 to line 595, column 3)",
+  " (in 'mlumr_binary', line 586, column 6 to column 62)",
+  " (in 'mlumr_binary', line 584, column 6 to column 78)",
+  " (in 'mlumr_binary', line 583, column 4 to line 586, column 62)",
+  " (in 'mlumr_binary', line 581, column 12 to line 587, column 3)",
+  " (in 'mlumr_binary', line 581, column 2 to line 595, column 3)",
+  " (in 'mlumr_binary', line 310, column 2 to column 21)",
+  " (in 'mlumr_binary', line 311, column 8 to column 13)",
+  " (in 'mlumr_binary', line 311, column 2 to column 42)",
+  " (in 'mlumr_binary', line 312, column 2 to column 21)",
+  " (in 'mlumr_binary', line 313, column 9 to column 14)",
+  " (in 'mlumr_binary', line 313, column 16 to column 21)",
+  " (in 'mlumr_binary', line 313, column 2 to column 29)",
+  " (in 'mlumr_binary', line 315, column 2 to column 26)",
+  " (in 'mlumr_binary', line 319, column 2 to column 34)",
+  " (in 'mlumr_binary', line 320, column 8 to column 40)",
+  " (in 'mlumr_binary', line 320, column 2 to column 61)",
+  " (in 'mlumr_binary', line 321, column 8 to column 18)",
+  " (in 'mlumr_binary', line 321, column 2 to column 39)",
+  " (in 'mlumr_binary', line 322, column 8 to column 40)",
+  " (in 'mlumr_binary', line 322, column 2 to column 66)",
+  " (in 'mlumr_binary', line 323, column 22 to column 49)",
+  " (in 'mlumr_binary', line 323, column 2 to column 65)",
+  " (in 'mlumr_binary', line 325, column 2 to column 21)",
+  " (in 'mlumr_binary', line 326, column 8 to column 18)",
+  " (in 'mlumr_binary', line 326, column 27 to column 32)",
+  " (in 'mlumr_binary', line 326, column 34 to column 39)",
+  " (in 'mlumr_binary', line 326, column 2 to column 47)",
+  " (in 'mlumr_binary', line 333, column 2 to column 20)",
+  " (in 'mlumr_binary', line 334, column 2 to column 23)",
+  " (in 'mlumr_binary', line 335, column 8 to column 12)",
+  " (in 'mlumr_binary', line 335, column 2 to column 53)",
+  " (in 'mlumr_binary', line 336, column 8 to column 13)",
+  " (in 'mlumr_binary', line 336, column 2 to column 46)",
+  " (in 'mlumr_binary', line 337, column 8 to column 18)",
+  " (in 'mlumr_binary', line 337, column 2 to column 51)",
+  " (in 'mlumr_binary', line 343, column 2 to column 26)",
+  " (in 'mlumr_binary', line 344, column 2 to column 18)",
+  " (in 'mlumr_binary', line 345, column 9 to column 14)",
+  " (in 'mlumr_binary', line 345, column 16 to column 18)",
+  " (in 'mlumr_binary', line 345, column 2 to column 27)",
+  " (in 'mlumr_binary', line 346, column 8 to column 18)",
+  " (in 'mlumr_binary', line 346, column 27 to column 32)",
+  " (in 'mlumr_binary', line 346, column 34 to column 36)",
+  " (in 'mlumr_binary', line 346, column 2 to column 45)",
+  " (in 'mlumr_binary', line 347, column 9 to column 11)",
+  " (in 'mlumr_binary', line 347, column 13 to column 15)",
+  " (in 'mlumr_binary', line 347, column 2 to column 23)",
+  " (in 'mlumr_binary', line 353, column 2 to column 28)",
+  " (in 'mlumr_binary', line 354, column 2 to column 35)",
+  " (in 'mlumr_binary', line 355, column 2 to column 44)",
+  " (in 'mlumr_binary', line 356, column 2 to column 35)",
+  " (in 'mlumr_binary', line 357, column 8 to column 15)",
+  " (in 'mlumr_binary', line 357, column 24 to column 29)",
+  " (in 'mlumr_binary', line 357, column 2 to column 48)",
+  " (in 'mlumr_binary', line 358, column 8 to column 15)",
+  " (in 'mlumr_binary', line 358, column 33 to column 38)",
+  " (in 'mlumr_binary', line 358, column 2 to column 55)",
+  " (in 'mlumr_binary', line 359, column 8 to column 15)",
+  " (in 'mlumr_binary', line 359, column 2 to column 55)",
+  " (in 'mlumr_binary', line 360, column 8 to column 15)",
+  " (in 'mlumr_binary', line 360, column 2 to column 46)",
+  " (in 'mlumr_binary', line 366, column 2 to column 27)",
+  " (in 'mlumr_binary', line 367, column 8 to column 15)",
+  " (in 'mlumr_binary', line 367, column 17 to column 22)",
+  " (in 'mlumr_binary', line 367, column 2 to column 65)",
+  " (in 'mlumr_binary', line 377, column 2 to column 36)",
+  " (in 'mlumr_binary', line 378, column 2 to column 21)",
+  " (in 'mlumr_binary', line 379, column 8 to column 12)",
+  " (in 'mlumr_binary', line 379, column 2 to column 49)",
+  " (in 'mlumr_binary', line 380, column 2 to column 22)",
+  " (in 'mlumr_binary', line 381, column 2 to column 29)",
+  " (in 'mlumr_binary', line 382, column 2 to column 38)",
+  " (in 'mlumr_binary', line 383, column 2 to column 29)",
+  " (in 'mlumr_binary', line 384, column 2 to column 26)",
+  " (in 'mlumr_binary', line 385, column 2 to column 32)",
+  " (in 'mlumr_binary', line 386, column 2 to column 38)",
+  " (in 'mlumr_binary', line 387, column 2 to column 29)",
+  " (in 'mlumr_binary', line 388, column 2 to column 28)",
+  " (in 'mlumr_binary', line 395, column 2 to column 21)",
+  " (in 'mlumr_binary', line 396, column 8 to column 13)",
+  " (in 'mlumr_binary', line 396, column 2 to column 48)",
+  " (in 'mlumr_binary', line 397, column 8 to column 18)",
+  " (in 'mlumr_binary', line 397, column 2 to column 53)",
+  " (in 'mlumr_binary', line 401, column 2 to column 24)",
+  " (in 'mlumr_binary', line 402, column 8 to column 16)",
+  " (in 'mlumr_binary', line 402, column 2 to column 52)",
+  " (in 'mlumr_binary', line 403, column 8 to column 16)",
+  " (in 'mlumr_binary', line 403, column 2 to column 53)",
+  " (in 'mlumr_binary', line 404, column 8 to column 16)",
+  " (in 'mlumr_binary', line 404, column 2 to column 54)",
+  " (in 'mlumr_binary', line 408, column 2 to column 23)",
+  " (in 'mlumr_binary', line 409, column 8 to column 15)",
+  " (in 'mlumr_binary', line 409, column 2 to column 56)",
+  " (in 'mlumr_binary', line 410, column 8 to column 15)",
+  " (in 'mlumr_binary', line 410, column 2 to column 54)",
+  " (in 'mlumr_binary', line 418, column 2 to column 57)",
+  " (in 'mlumr_binary', line 419, column 2 to column 41)",
+  " (in 'mlumr_binary', line 423, column 8 to column 15)",
+  " (in 'mlumr_binary', line 423, column 17 to column 22)",
+  " (in 'mlumr_binary', line 423, column 2 to column 42)",
+  " (in 'mlumr_binary', line 424, column 8 to column 15)",
+  " (in 'mlumr_binary', line 424, column 2 to column 51)",
+  " (in 'mlumr_binary', line 425, column 8 to column 15)",
+  " (in 'mlumr_binary', line 425, column 17 to column 22)",
+  " (in 'mlumr_binary', line 425, column 2 to column 67)",
+  " (in 'mlumr_binary', line 428, column 8 to column 15)",
+  " (in 'mlumr_binary', line 428, column 2 to column 57)",
+  " (in 'mlumr_binary', line 430, column 8 to column 13)",
+  " (in 'mlumr_binary', line 430, column 2 to column 51)",
+  " (in 'mlumr_binary', line 431, column 8 to column 13)",
+  " (in 'mlumr_binary', line 431, column 2 to column 51)",
+  " (in 'mlumr_binary', line 432, column 8 to column 13)",
+  " (in 'mlumr_binary', line 432, column 15 to column 20)",
+  " (in 'mlumr_binary', line 432, column 2 to column 66)",
+  " (in 'mlumr_binary', line 433, column 8 to column 13)",
+  " (in 'mlumr_binary', line 433, column 15 to column 25)",
+  " (in 'mlumr_binary', line 433, column 2 to column 76)",
+  " (in 'mlumr_binary', line 436, column 4 to column 48)",
+  " (in 'mlumr_binary', line 435, column 2 to line 436, column 48)",
+  " (in 'mlumr_binary', line 438, column 10 to column 21)",
+  " (in 'mlumr_binary', line 438, column 4 to column 60)",
+  " (in 'mlumr_binary', line 441, column 8 to column 53)",
+  " (in 'mlumr_binary', line 443, column 10 to column 36)",
+  " (in 'mlumr_binary', line 444, column 10 to column 24)",
+  " (in 'mlumr_binary', line 445, column 10 to column 35)",
+  " (in 'mlumr_binary', line 442, column 40 to line 446, column 9)",
+  " (in 'mlumr_binary', line 442, column 8 to line 446, column 9)",
+  " (in 'mlumr_binary', line 440, column 25 to line 447, column 7)",
+  " (in 'mlumr_binary', line 440, column 6 to line 447, column 7)",
+  " (in 'mlumr_binary', line 439, column 25 to line 448, column 5)",
+  " (in 'mlumr_binary', line 439, column 4 to line 448, column 5)",
+  " (in 'mlumr_binary', line 450, column 6 to column 69)",
+  " (in 'mlumr_binary', line 449, column 4 to line 450, column 69)",
+  " (in 'mlumr_binary', line 452, column 6 to column 43)",
+  " (in 'mlumr_binary', line 455, column 10 to column 29)",
+  " (in 'mlumr_binary', line 454, column 8 to line 455, column 29)",
+  " (in 'mlumr_binary', line 453, column 25 to line 456, column 7)",
+  " (in 'mlumr_binary', line 453, column 6 to line 456, column 7)",
+  " (in 'mlumr_binary', line 451, column 25 to line 457, column 5)",
+  " (in 'mlumr_binary', line 451, column 4 to line 457, column 5)",
+  " (in 'mlumr_binary', line 437, column 2 to line 458, column 3)",
+  " (in 'mlumr_binary', line 465, column 10 to line 466, column 74)",
+  " (in 'mlumr_binary', line 464, column 8 to line 466, column 74)",
+  " (in 'mlumr_binary', line 463, column 24 to line 467, column 7)",
+  " (in 'mlumr_binary', line 463, column 6 to line 467, column 7)",
+  " (in 'mlumr_binary', line 462, column 20 to line 468, column 5)",
+  " (in 'mlumr_binary', line 462, column 4 to line 468, column 5)",
+  " (in 'mlumr_binary', line 461, column 26 to line 469, column 3)",
+  " (in 'mlumr_binary', line 461, column 2 to line 469, column 3)",
+  " (in 'mlumr_binary', line 471, column 45 to column 59)",
+  " (in 'mlumr_binary', line 471, column 4 to column 59)",
+  " (in 'mlumr_binary', line 472, column 29 to column 40)",
+  " (in 'mlumr_binary', line 472, column 4 to column 40)",
+  " (in 'mlumr_binary', line 474, column 6 to column 33)",
+  " (in 'mlumr_binary', line 475, column 6 to column 56)",
+  " (in 'mlumr_binary', line 473, column 24 to line 476, column 5)",
+  " (in 'mlumr_binary', line 473, column 4 to line 476, column 5)",
+  " (in 'mlumr_binary', line 470, column 21 to line 477, column 3)",
+  " (in 'mlumr_binary', line 470, column 2 to line 477, column 3)",
+  " (in 'mlumr_binary', line 480, column 6 to column 33)",
+  " (in 'mlumr_binary', line 481, column 6 to column 56)",
+  " (in 'mlumr_binary', line 479, column 24 to line 482, column 5)",
+  " (in 'mlumr_binary', line 479, column 4 to line 482, column 5)",
+  " (in 'mlumr_binary', line 478, column 26 to line 483, column 3)",
+  " (in 'mlumr_binary', line 478, column 2 to line 483, column 3)",
+  " (in 'mlumr_binary', line 486, column 6 to column 81)",
+  " (in 'mlumr_binary', line 485, column 4 to line 486, column 81)",
+  " (in 'mlumr_binary', line 484, column 21 to line 487, column 3)",
+  " (in 'mlumr_binary', line 484, column 2 to line 487, column 3)",
+  " (in 'mlumr_binary', line 490, column 2 to column 29)",
+  " (in 'mlumr_binary', line 491, column 2 to column 36)",
+  " (in 'mlumr_binary', line 492, column 2 to column 44)",
+  " (in 'mlumr_binary', line 493, column 9 to column 25)",
+  " (in 'mlumr_binary', line 493, column 2 to column 66)",
+  " (in 'mlumr_binary', line 495, column 4 to column 78)",
+  " (in 'mlumr_binary', line 494, column 2 to line 495, column 78)",
+  " (in 'mlumr_binary', line 501, column 9 to column 38)",
+  " (in 'mlumr_binary', line 505, column 9 to column 21)",
+  " (in 'mlumr_binary', line 506, column 9 to column 37)",
+  " (in 'mlumr_binary', line 507, column 18 to column 30)",
+  " (in 'mlumr_binary', line 508, column 9 to column 32)",
+  " (in 'mlumr_binary', line 513, column 9 to column 11)",
+  " (in 'mlumr_binary', line 514, column 9 to column 13)",
+  " (in 'mlumr_binary', line 515, column 8 to column 15)",
+  " (in 'mlumr_binary', line 515, column 24 to column 29)",
+  " (in 'mlumr_binary', line 517, column 9 to column 14)",
+  " (in 'mlumr_binary', line 601, column 9 to column 20)",
+  " (in 'mlumr_binary', line 601, column 22 to column 27)",
+  " (in 'mlumr_binary', line 602, column 9 to column 20)",
+  " (in 'mlumr_binary', line 602, column 22 to column 27)",
+  " (in 'mlumr_binary', line 603, column 9 to column 20)",
+  " (in 'mlumr_binary', line 603, column 22 to column 27)",
+  " (in 'mlumr_binary', line 604, column 9 to column 24)",
+  " (in 'mlumr_binary', line 605, column 9 to column 24)",
+  " (in 'mlumr_binary', line 606, column 9 to column 24)",
+  " (in 'mlumr_binary', line 611, column 9 to column 24)",
+  " (in 'mlumr_binary', line 611, column 26 to column 31)",
+  " (in 'mlumr_binary', line 612, column 9 to column 24)",
+  " (in 'mlumr_binary', line 612, column 26 to column 31)",
+  " (in 'mlumr_binary', line 613, column 9 to column 28)",
+  " (in 'mlumr_binary', line 615, column 8 to column 15)",
+  " (in 'mlumr_binary', line 615, column 24 to column 29)",
+  " (in 'mlumr_binary', line 616, column 9 to column 14)",
+  " (in 'mlumr_binary', line 617, column 9 to column 19)",
   " (in 'mlumr_binary', line 47, column 7 to column 54)",
   " (in 'mlumr_binary', line 46, column 17 to column 57)",
   " (in 'mlumr_binary', line 46, column 2 to line 47, column 54)",
@@ -453,55 +453,79 @@ static constexpr std::array<const char*, 488> locations_array__ =
   " (in 'mlumr_binary', line 173, column 2 to column 70)",
   " (in 'mlumr_binary', line 174, column 2 to column 12)",
   " (in 'mlumr_binary', line 170, column 71 to line 175, column 1)",
-  " (in 'mlumr_binary', line 195, column 2 to column 28)",
-  " (in 'mlumr_binary', line 196, column 9 to column 10)",
-  " (in 'mlumr_binary', line 196, column 2 to column 62)",
-  " (in 'mlumr_binary', line 197, column 9 to column 10)",
-  " (in 'mlumr_binary', line 197, column 2 to column 65)",
-  " (in 'mlumr_binary', line 198, column 2 to column 47)",
-  " (in 'mlumr_binary', line 199, column 2 to column 52)",
-  " (in 'mlumr_binary', line 200, column 2 to column 52)",
-  " (in 'mlumr_binary', line 201, column 2 to column 10)",
-  " (in 'mlumr_binary', line 202, column 18 to column 45)",
-  " (in 'mlumr_binary', line 202, column 2 to column 45)",
-  " (in 'mlumr_binary', line 203, column 2 to column 67)",
-  " (in 'mlumr_binary', line 204, column 13 to column 48)",
-  " (in 'mlumr_binary', line 204, column 2 to column 48)",
-  " (in 'mlumr_binary', line 205, column 2 to column 73)",
-  " (in 'mlumr_binary', line 206, column 2 to column 12)",
-  " (in 'mlumr_binary', line 194, column 72 to line 207, column 1)",
-  " (in 'mlumr_binary', line 220, column 11 to column 16)",
-  " (in 'mlumr_binary', line 220, column 4 to column 56)",
-  " (in 'mlumr_binary', line 221, column 4 to column 91)",
-  " (in 'mlumr_binary', line 222, column 4 to column 47)",
-  " (in 'mlumr_binary', line 219, column 27 to line 223, column 3)",
-  " (in 'mlumr_binary', line 219, column 2 to line 223, column 3)",
-  " (in 'mlumr_binary', line 218, column 36 to line 224, column 1)",
-  " (in 'mlumr_binary', line 234, column 2 to column 34)",
-  " (in 'mlumr_binary', line 235, column 8 to column 15)",
-  " (in 'mlumr_binary', line 235, column 24 to column 29)",
-  " (in 'mlumr_binary', line 235, column 2 to column 36)",
-  " (in 'mlumr_binary', line 240, column 6 to column 42)",
-  " (in 'mlumr_binary', line 238, column 6 to column 56)",
-  " (in 'mlumr_binary', line 237, column 4 to line 240, column 42)",
-  " (in 'mlumr_binary', line 236, column 23 to line 241, column 3)",
-  " (in 'mlumr_binary', line 236, column 2 to line 241, column 3)",
-  " (in 'mlumr_binary', line 242, column 2 to column 14)",
-  " (in 'mlumr_binary', line 233, column 64 to line 243, column 1)",
-  " (in 'mlumr_binary', line 251, column 21 to column 39)",
-  " (in 'mlumr_binary', line 251, column 2 to column 39)",
-  " (in 'mlumr_binary', line 252, column 9 to column 32)",
-  " (in 'mlumr_binary', line 252, column 2 to column 76)",
-  " (in 'mlumr_binary', line 253, column 2 to column 69)",
-  " (in 'mlumr_binary', line 250, column 50 to line 254, column 1)",
-  " (in 'mlumr_binary', line 267, column 13 to column 18)",
-  " (in 'mlumr_binary', line 267, column 6 to column 47)",
-  " (in 'mlumr_binary', line 271, column 8 to column 79)",
-  " (in 'mlumr_binary', line 269, column 8 to column 80)",
-  " (in 'mlumr_binary', line 268, column 6 to line 271, column 79)",
-  " (in 'mlumr_binary', line 264, column 29 to line 272, column 5)",
-  " (in 'mlumr_binary', line 264, column 4 to line 272, column 5)",
-  " (in 'mlumr_binary', line 263, column 76 to line 273, column 3)"};
+  " (in 'mlumr_binary', line 206, column 2 to column 28)",
+  " (in 'mlumr_binary', line 207, column 9 to column 10)",
+  " (in 'mlumr_binary', line 207, column 2 to column 62)",
+  " (in 'mlumr_binary', line 208, column 9 to column 10)",
+  " (in 'mlumr_binary', line 208, column 2 to column 65)",
+  " (in 'mlumr_binary', line 209, column 2 to column 17)",
+  " (in 'mlumr_binary', line 210, column 2 to column 18)",
+  " (in 'mlumr_binary', line 211, column 2 to column 18)",
+  " (in 'mlumr_binary', line 212, column 2 to column 14)",
+  " (in 'mlumr_binary', line 213, column 2 to column 10)",
+  " (in 'mlumr_binary', line 214, column 2 to column 17)",
+  " (in 'mlumr_binary', line 215, column 2 to column 17)",
+  " (in 'mlumr_binary', line 220, column 6 to column 18)",
+  " (in 'mlumr_binary', line 221, column 6 to column 18)",
+  " (in 'mlumr_binary', line 219, column 48 to line 222, column 5)",
+  " (in 'mlumr_binary', line 219, column 11 to line 222, column 5)",
+  " (in 'mlumr_binary', line 218, column 6 to column 18)",
+  " (in 'mlumr_binary', line 217, column 41 to line 219, column 5)",
+  " (in 'mlumr_binary', line 217, column 4 to line 222, column 5)",
+  " (in 'mlumr_binary', line 216, column 17 to line 223, column 3)",
+  " (in 'mlumr_binary', line 216, column 2 to line 223, column 3)",
+  " (in 'mlumr_binary', line 225, column 4 to column 59)",
+  " (in 'mlumr_binary', line 224, column 19 to line 226, column 3)",
+  " (in 'mlumr_binary', line 224, column 2 to line 226, column 3)",
+  " (in 'mlumr_binary', line 228, column 4 to column 59)",
+  " (in 'mlumr_binary', line 227, column 60 to line 229, column 3)",
+  " (in 'mlumr_binary', line 227, column 2 to line 229, column 3)",
+  " (in 'mlumr_binary', line 230, column 14 to column 41)",
+  " (in 'mlumr_binary', line 230, column 2 to column 41)",
+  " (in 'mlumr_binary', line 231, column 2 to column 42)",
+  " (in 'mlumr_binary', line 232, column 2 to column 47)",
+  " (in 'mlumr_binary', line 233, column 2 to column 51)",
+  " (in 'mlumr_binary', line 234, column 2 to column 47)",
+  " (in 'mlumr_binary', line 235, column 18 to column 45)",
+  " (in 'mlumr_binary', line 235, column 2 to column 45)",
+  " (in 'mlumr_binary', line 236, column 2 to column 67)",
+  " (in 'mlumr_binary', line 237, column 13 to column 48)",
+  " (in 'mlumr_binary', line 237, column 2 to column 48)",
+  " (in 'mlumr_binary', line 238, column 2 to column 48)",
+  " (in 'mlumr_binary', line 239, column 2 to column 12)",
+  " (in 'mlumr_binary', line 205, column 72 to line 240, column 1)",
+  " (in 'mlumr_binary', line 253, column 11 to column 16)",
+  " (in 'mlumr_binary', line 253, column 4 to column 56)",
+  " (in 'mlumr_binary', line 254, column 4 to column 91)",
+  " (in 'mlumr_binary', line 255, column 4 to column 47)",
+  " (in 'mlumr_binary', line 252, column 27 to line 256, column 3)",
+  " (in 'mlumr_binary', line 252, column 2 to line 256, column 3)",
+  " (in 'mlumr_binary', line 251, column 36 to line 257, column 1)",
+  " (in 'mlumr_binary', line 267, column 2 to column 34)",
+  " (in 'mlumr_binary', line 268, column 8 to column 15)",
+  " (in 'mlumr_binary', line 268, column 24 to column 29)",
+  " (in 'mlumr_binary', line 268, column 2 to column 36)",
+  " (in 'mlumr_binary', line 273, column 6 to column 42)",
+  " (in 'mlumr_binary', line 271, column 6 to column 56)",
+  " (in 'mlumr_binary', line 270, column 4 to line 273, column 42)",
+  " (in 'mlumr_binary', line 269, column 23 to line 274, column 3)",
+  " (in 'mlumr_binary', line 269, column 2 to line 274, column 3)",
+  " (in 'mlumr_binary', line 275, column 2 to column 14)",
+  " (in 'mlumr_binary', line 266, column 64 to line 276, column 1)",
+  " (in 'mlumr_binary', line 284, column 21 to column 39)",
+  " (in 'mlumr_binary', line 284, column 2 to column 39)",
+  " (in 'mlumr_binary', line 285, column 9 to column 32)",
+  " (in 'mlumr_binary', line 285, column 2 to column 76)",
+  " (in 'mlumr_binary', line 286, column 2 to column 69)",
+  " (in 'mlumr_binary', line 283, column 50 to line 287, column 1)",
+  " (in 'mlumr_binary', line 300, column 13 to column 18)",
+  " (in 'mlumr_binary', line 300, column 6 to column 47)",
+  " (in 'mlumr_binary', line 304, column 8 to column 79)",
+  " (in 'mlumr_binary', line 302, column 8 to column 80)",
+  " (in 'mlumr_binary', line 301, column 6 to line 304, column 79)",
+  " (in 'mlumr_binary', line 297, column 29 to line 305, column 5)",
+  " (in 'mlumr_binary', line 297, column 4 to line 305, column 5)",
+  " (in 'mlumr_binary', line 296, column 76 to line 306, column 3)"};
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -1393,36 +1417,88 @@ integrated_binomial2_lpmf(const T0__& r, const T1__& n, const T2__&
       log_nonevent_prob_binary_vec(eta, link_code, pstream__),
       "assigning variable log_q");
     local_scalar_t__ log_p_bar = DUMMY_VAR__;
-    current_statement__ = 444;
-    log_p_bar = (stan::math::log_sum_exp(log_p) - stan::math::log(N));
     local_scalar_t__ log_p2_bar = DUMMY_VAR__;
-    current_statement__ = 445;
-    log_p2_bar = (stan::math::log_sum_exp(
-                    stan::math::multiply(static_cast<double>(2), log_p))
-      - stan::math::log(N));
+    local_scalar_t__ log_pq_bar = DUMMY_VAR__;
     local_scalar_t__ n_star = DUMMY_VAR__;
-    current_statement__ = 446;
-    n_star = (n * stan::math::exp(((2 * log_p_bar) - log_p2_bar)));
     local_scalar_t__ lp = DUMMY_VAR__;
+    int n_ends = std::numeric_limits<int>::min();
     current_statement__ = 449;
-    if (stan::math::logical_lt(n_star, r)) {
-      current_statement__ = 448;
+    n_ends = 0;
+    int n_ones = std::numeric_limits<int>::min();
+    current_statement__ = 450;
+    n_ones = 0;
+    current_statement__ = 459;
+    for (int i = 1; i <= N; ++i) {
+      current_statement__ = 457;
+      if (stan::math::logical_eq(
+            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i)),
+            stan::math::negative_infinity())) {
+        current_statement__ = 455;
+        n_ends = (n_ends + 1);
+      } else {
+        current_statement__ = 454;
+        if (stan::math::logical_eq(
+              stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i)),
+              stan::math::negative_infinity())) {
+          current_statement__ = 451;
+          n_ends = (n_ends + 1);
+          current_statement__ = 452;
+          n_ones = (n_ones + 1);
+        }
+      }
+    }
+    current_statement__ = 462;
+    if (stan::math::logical_eq(n_ends, N)) {
+      current_statement__ = 460;
+      return stan::math::promote_scalar<local_scalar_t__>(
+               (stan::math::logical_eq((r * N), (n * n_ones)) ? 0.0 : 
+               stan::math::negative_infinity()));
+    }
+    current_statement__ = 465;
+    if ((stan::math::primitive_value(
+           stan::math::logical_eq(stan::math::max(log_p),
+             stan::math::min(log_p)))
+        &&
+        stan::math::primitive_value(
+          stan::math::logical_eq(stan::math::max(log_q),
+            stan::math::min(log_q))))) {
+      current_statement__ = 463;
+      return integrated_binomial_lpmf<false>(r, n, eta, link_code, pstream__);
+    }
+    current_statement__ = 467;
+    if (stan::math::logical_eq(r, n)) {
+      current_statement__ = 466;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 450;
+    current_statement__ = 468;
+    log_p_bar = (stan::math::log_sum_exp(log_p) - stan::math::log(N));
+    current_statement__ = 469;
+    log_p2_bar = (stan::math::log_sum_exp(
+                    stan::math::multiply(static_cast<double>(2), log_p))
+      - stan::math::log(N));
+    current_statement__ = 470;
+    log_pq_bar = (stan::math::log_sum_exp(stan::math::add(log_p, log_q)) -
+      stan::math::log(N));
+    current_statement__ = 471;
+    n_star = (n * stan::math::exp(((2 * log_p_bar) - log_p2_bar)));
+    current_statement__ = 473;
+    if (stan::math::logical_lt(n_star, r)) {
+      current_statement__ = 472;
+      return stan::math::promote_scalar<local_scalar_t__>(
+               stan::math::negative_infinity());
+    }
+    current_statement__ = 474;
     lp = ((stan::math::lgamma((n_star + 1)) - stan::math::lgamma((r + 1))) -
       stan::math::lgamma(((n_star - r) + 1)));
-    current_statement__ = 452;
+    current_statement__ = 476;
     if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 451;
+      current_statement__ = 475;
       lp = (lp + (r * (log_p2_bar - log_p_bar)));
     }
-    current_statement__ = 453;
-    lp = (lp + ((n_star - r) *
-      ((stan::math::log_sum_exp(stan::math::add(log_p, log_q)) -
-      stan::math::log(N)) - log_p_bar)));
-    current_statement__ = 454;
+    current_statement__ = 477;
+    lp = (lp + ((n_star - r) * (log_pq_bar - log_p_bar)));
+    current_statement__ = 478;
     return lp;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1451,26 +1527,26 @@ poisson_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 461;
+    current_statement__ = 485;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 456;
+      current_statement__ = 480;
       stan::math::validate_non_negative_index("log_lambda_agd_int", "n_int",
         n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> log_lambda_agd_int =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 457;
+      current_statement__ = 481;
       stan::model::assign(log_lambda_agd_int,
         stan::math::multiply(
           stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
           coef), "assigning variable log_lambda_agd_int");
       local_scalar_t__ log_lambda_agd_bar = DUMMY_VAR__;
-      current_statement__ = 458;
+      current_statement__ = 482;
       log_lambda_agd_bar = ((stan::math::log(
                                stan::model::rvalue(E_agd, "E_agd",
                                  stan::model::index_uni(k)))
         + stan::math::log_sum_exp(log_lambda_agd_int)) -
         stan::math::log(n_int));
-      current_statement__ = 459;
+      current_statement__ = 483;
       lp_accum__.add(stan::math::poisson_log_lpmf<propto__>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)), log_lambda_agd_bar));
@@ -1506,29 +1582,29 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
   (void) DUMMY_VAR__;
   try {
     int n_slope = std::numeric_limits<int>::min();
-    current_statement__ = 463;
+    current_statement__ = 487;
     n_slope = stan::math::size(slope_start);
-    current_statement__ = 464;
+    current_statement__ = 488;
     stan::math::validate_non_negative_index("beta", "n_slope", n_slope);
-    current_statement__ = 465;
+    current_statement__ = 489;
     stan::math::validate_non_negative_index("beta", "n_cov", n_cov);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> beta =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_slope,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_cov, DUMMY_VAR__));
-    current_statement__ = 471;
+    current_statement__ = 495;
     for (int s = 1; s <= n_slope; ++s) {
-      current_statement__ = 469;
+      current_statement__ = 493;
       if (stan::math::logical_gt(
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), 0)) {
-        current_statement__ = 468;
+        current_statement__ = 492;
         stan::model::assign(beta,
           stan::math::segment(allbeta,
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), n_cov), "assigning variable beta",
           stan::model::index_uni(s));
       } else {
-        current_statement__ = 467;
+        current_statement__ = 491;
         stan::model::assign(beta,
           stan::model::rvalue(allbeta, "allbeta",
             stan::model::index_multi(
@@ -1537,7 +1613,7 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
           stan::model::index_uni(s));
       }
     }
-    current_statement__ = 472;
+    current_statement__ = 496;
     return beta;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -1589,25 +1665,25 @@ design_coefficients(const T0__& beta_tilde_arg__, const T1__& hierarchical,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 475;
+    current_statement__ = 499;
     if (stan::math::logical_negation(hierarchical)) {
-      current_statement__ = 474;
+      current_statement__ = 498;
       return beta_tilde;
     }
-    current_statement__ = 476;
+    current_statement__ = 500;
     stan::math::validate_non_negative_index("mean_trt",
       "num_elements(d_trt) + 1", (stan::math::num_elements(d_trt) + 1));
     Eigen::Matrix<local_scalar_t__,-1,1> mean_trt =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant((stan::math::num_elements(
                                                         d_trt) + 1),
         DUMMY_VAR__);
-    current_statement__ = 477;
+    current_statement__ = 501;
     stan::model::assign(mean_trt,
       stan::math::add(
         stan::model::rvalue(mu_0, "mu_0", stan::model::index_uni(1)),
         stan::math::append_row(static_cast<double>(0), d_trt)),
       "assigning variable mean_trt");
-    current_statement__ = 478;
+    current_statement__ = 502;
     return stan::math::append_row(
              stan::math::add(
                stan::model::rvalue(mean_trt, "mean_trt",
@@ -1642,20 +1718,20 @@ binary_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 486;
+    current_statement__ = 510;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 480;
+      current_statement__ = 504;
       stan::math::validate_non_negative_index("eta_int", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> eta_int =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 481;
+      current_statement__ = 505;
       stan::model::assign(eta_int,
         stan::math::multiply(
           stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
           coef), "assigning variable eta_int");
-      current_statement__ = 484;
+      current_statement__ = 508;
       if (two_parameter) {
-        current_statement__ = 483;
+        current_statement__ = 507;
         lp_accum__.add(integrated_binomial2_lpmf<false>(
                          stan::model::rvalue(r_agd, "r_agd",
                            stan::model::index_uni(k)),
@@ -1663,7 +1739,7 @@ binary_agd_lp(const T0__& coef_arg__,
                            stan::model::index_uni(k)), eta_int, link,
                          pstream__));
       } else {
-        current_statement__ = 482;
+        current_statement__ = 506;
         lp_accum__.add(integrated_binomial_lpmf<false>(
                          stan::model::rvalue(r_agd, "r_agd",
                            stan::model::index_uni(k)),

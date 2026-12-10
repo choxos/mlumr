@@ -788,8 +788,8 @@ if (do_mutations) {
   # The size n in place of n * mean(p)^2 / mean(p^2), and the probability
   # mean(p) in place of mean(p^2) / mean(p).
   mutate("binomial2", "binomial2_size_n",
-         "real n_star = n * exp(2 * log_p_bar - log_p2_bar);",
-         "real n_star = n;", include = "binomial2_functions.stan",
+         "n_star = n * exp(2 * log_p_bar - log_p2_bar);",
+         "n_star = n;", include = "binomial2_functions.stan",
          reject = c(three_treatments_spfa_logit = "log_prob",
                     four_treatments_relaxed_probit = "log_prob"))
   mutate("binomial2", "binomial2_mean_probability",

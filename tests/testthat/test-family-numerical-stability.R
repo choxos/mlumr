@@ -88,10 +88,10 @@ test_that("the two-parameter binomial is the binomial when the probabilities do 
   for (link in 1:3) {
     for (eta in c(-2.5, -0.3, 0.8)) {
       p <- inv[[link]](eta)
-      # Not r = n: mlumr() refuses such rows, and with no spread the size
-      # n * mean(p)^2 / mean(p^2) can round just below n, where the density
-      # is zero.
-      for (rn in list(c(0L, 40L), c(13L, 40L), c(39L, 40L), c(0L, 1L))) {
+      # With one probability the row is the binomial of size n exactly, so
+      # r = n has its binomial density too.
+      for (rn in list(c(0L, 40L), c(13L, 40L), c(39L, 40L), c(0L, 1L),
+                      c(40L, 40L), c(1L, 1L))) {
         got <- env$integrated_binomial2_lpmf(rn[1L], rn[2L], rep(eta, 8L),
                                              link)
         expect_equal(got, stats::dbinom(rn[1L], rn[2L], p, log = TRUE),
@@ -118,5 +118,36 @@ test_that("the two-parameter binomial is the binomial when the probabilities do 
                  tolerance = 1e-10)
     # More events than the size: no density.
     expect_identical(env$integrated_binomial2_lpmf(50L, 50L, eta, link), -Inf)
+  }
+})
+
+test_that("the two-parameter binomial takes its endpoints exactly", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  # An infinite predictor gives an event probability of exactly 0 or 1
+  # under every link. Before these were taken exactly, every case below was
+  # NaN. With every probability 0 or 1, j of them 1 among N points, the
+  # count is n j / N for certain.
+  for (link in 1:3) {
+    expect_identical(env$integrated_binomial2_lpmf(0L, 2L, c(-Inf, -Inf),
+                                                   link), 0)
+    expect_identical(env$integrated_binomial2_lpmf(1L, 2L, c(-Inf, -Inf),
+                                                   link), -Inf)
+    expect_identical(env$integrated_binomial2_lpmf(1L, 2L, c(-Inf, Inf),
+                                                   link), 0)
+    expect_identical(env$integrated_binomial2_lpmf(1L, 3L, c(-Inf, Inf),
+                                                   link), -Inf)
+    expect_identical(env$integrated_binomial2_lpmf(2L, 2L, c(Inf, Inf),
+                                                   link), 0)
+    # Every event with probabilities that differ: no density.
+    expect_identical(env$integrated_binomial2_lpmf(10L, 10L,
+                                                   c(-1.5, 0.2, 1.1), link),
+                     -Inf)
+  }
+  # A row of one probability has size n exactly, so r = n never rounds
+  # below it.
+  for (eta in seq(-3, 3, by = 0.25)) {
+    expect_equal(env$integrated_binomial2_lpmf(40L, 40L, rep(eta, 5L), 1L),
+                 40 * stats::plogis(eta, log.p = TRUE), tolerance = 1e-12)
   }
 })
