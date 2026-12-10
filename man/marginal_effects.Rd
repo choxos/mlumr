@@ -53,7 +53,9 @@ fit cannot supply is an error naming the one it can.}
 population to standardize the effect to by g-computation (Chandler and
 Ishak, Eq 9 and 10); \code{population} is then ignored. Column names must
 match the model covariates. The same survival scalar selector applies as
-without \code{newdata}.}
+without \code{newdata}. The rows are equally weighted, so to describe strata
+of unequal size, replicate each stratum's rows in proportion to its
+size.}
 
 \item{at_time}{Evaluation time for the scalar marginal hazard ratio of a
 proportional-hazards fit whose two studies have different baseline

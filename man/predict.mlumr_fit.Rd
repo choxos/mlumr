@@ -156,7 +156,7 @@ uncorrelated over the target: two rows with rates 1 and 3 have mean rate
 2, but with exposures 1 and 3 their crude rate is 2.5.
 
 The result carries a \code{calibration} attribute: the anchor, the scale of
-the shift (the link), and the median and quantiles at \code{probs} of the
+the shift (the link), and the mean, median and quantiles at \code{probs} of the
 shift, the baseline and the anchor's uncalibrated mean, with the draws
 themselves when \code{summary = FALSE}; printing the result states the
 median shift. A large shift flags a disagreement worth explaining: case

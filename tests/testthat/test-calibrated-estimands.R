@@ -78,9 +78,9 @@ test_that("one baseline draw is paired with each posterior draw", {
   withr::local_options(mlumr.quiet_relaxed_index = TRUE)
   fit <- .cal_fit()
   b <- distr(stats::qbeta, shape1 = 30, shape2 = 70)
-  withr::local_seed(11)
+  withr::local_seed(2026)
   before <- stats::runif(1)
-  withr::local_seed(11)
+  withr::local_seed(2026)
   p <- predict(fit, newdata = .cal_newdata, baseline = b,
                baseline_trt = "A", summary = FALSE)
   # The session's stream is left as it was.
@@ -197,8 +197,11 @@ test_that("printing a calibrated result states the shift", {
   me <- marginal_effects(fit, newdata = .cal_newdata, baseline = 0.3,
                          baseline_trt = "B", probs = c(0.1, 0.9))
   out <- paste(utils::capture.output(print(me)), collapse = " ")
-  expect_match(out, "a mean intercept shift of")
+  expect_match(out, "a median intercept shift of")
   expect_match(out, "80% interval")
+  s <- attr(me, "calibration")$summary
+  expect_identical(names(s), c("quantity", "mean", "sd", "q10", "q50",
+                               "q90"))
   # An uncalibrated result prints as before.
   plain <- predict(fit, newdata = .cal_newdata)
   expect_false(any(grepl("intercept shift",
@@ -304,6 +307,23 @@ test_that("a treatment with several arms is calibrated through a named arm", {
                  label = col)
   }
   expect_identical(attr(p, "calibration")$unit, "arm")
+})
+
+test_that("an anchor in a later slope group keeps its own slopes", {
+  fit <- .estimand_fit("binomial", "study", model = "relaxed", relax = "x1",
+                       slope_class = c(A = "k1", B = "k2", C = "k2"))
+  nd <- .cal_net_newdata
+  x <- .cal_net_x(fit)
+  z <- .group_slopes(fit, 2L) %*% t(x)
+  L <- .cal_oracle(z, rep(0.4, 20), stats::plogis)
+  p <- predict(fit, newdata = nd, baseline = 0.4, baseline_trt = "S5 (C)",
+               summary = FALSE)
+  expect_lt(max(abs(p[["p[S5 (C), Target]"]] - 0.4)), 1e-9)
+  # S1 (A) is in the first group, with its own slopes.
+  a <- L + (fit$draws[["mu[1]"]] - fit$draws[["mu[5]"]])
+  z1 <- .group_slopes(fit, 1L) %*% t(x)
+  expect_equal(p[["p[S1 (A), Target]"]], rowMeans(stats::plogis(a + z1)),
+               tolerance = 1e-9)
 })
 
 test_that("pooled contrasts of repeated arms use the calibrated means", {

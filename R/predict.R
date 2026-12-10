@@ -113,7 +113,7 @@
 #' 2, but with exposures 1 and 3 their crude rate is 2.5.
 #'
 #' The result carries a `calibration` attribute: the anchor, the scale of
-#' the shift (the link), and the median and quantiles at `probs` of the
+#' the shift (the link), and the mean, median and quantiles at `probs` of the
 #' shift, the baseline and the anchor's uncalibrated mean, with the draws
 #' themselves when `summary = FALSE`; printing the result states the
 #' median shift. A large shift flags a disagreement worth explaining: case
@@ -849,7 +849,9 @@ predict.mlumr_fit <- function(object,
 #'   population to standardize the effect to by g-computation (Chandler and
 #'   Ishak, Eq 9 and 10); `population` is then ignored. Column names must
 #'   match the model covariates. The same survival scalar selector applies as
-#'   without `newdata`.
+#'   without `newdata`. The rows are equally weighted, so to describe strata
+#'   of unequal size, replicate each stratum's rows in proportion to its
+#'   size.
 #' @param standardize_by The standard deviation that divides the mean
 #'   difference when `effect = "smd"`: `"pooled"` (default), the outcome SD the
 #'   model implies in the population pooled over the two treatments, or

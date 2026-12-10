@@ -78,7 +78,8 @@
                                stringsAsFactors = FALSE),
                     .summarize_draw_matrix(
                       as.matrix(info[c("shift", "baseline",
-                                       "uncalibrated")]), probs
+                                       "uncalibrated")]),
+                      sort(union(0.5, probs))
                     ), row.names = NULL),
     draws = if (!summary) info
   )
@@ -380,11 +381,6 @@
   lo <- min(probs)
   hi <- max(probs)
   q <- function(p) s[[.quantile_names(p)]]
-  middle <- if (0.5 %in% probs) {
-    sprintf("a median intercept shift of %s", format(signif(q(0.5), 3)))
-  } else {
-    sprintf("a mean intercept shift of %s", format(signif(s$mean, 3)))
-  }
   interval <- if (lo < hi) {
     label <- if (isTRUE(all.equal(lo, 1 - hi))) {
       sprintf("%s%% interval", format(100 * (hi - lo)))
@@ -401,9 +397,9 @@
   rest <- if (cal$unit == "arm") "Every other intercept takes" else
     "The other treatments take"
   cat(sprintf(paste0("\nFor %s in this target population, matching the ",
-                     "external mean required %s on the %s scale%s. %s the ",
-                     "same shift.\n"),
-              who, middle, cal$scale, interval, rest))
+                     "external mean required a median intercept shift of %s ",
+                     "on the %s scale%s. %s the same shift.\n"),
+              who, format(signif(q(0.5), 3)), cal$scale, interval, rest))
   invisible()
 }
 
