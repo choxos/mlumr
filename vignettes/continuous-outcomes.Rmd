@@ -396,10 +396,11 @@ prior_summary(fit_spfa)
 #> 
 #> Regression coefficients (beta):
 #>   Family: normal
-#>   coefficient mean scale autoscaled   sd_x
-#>           age    0 3.276       TRUE  7.012
-#>  baseline_vas    0 0.900       TRUE 25.524
-#>   (scale = user_scale * sd_y / sd_x for autoscaled rows)
+#>   coefficient mean scale    autoscale   sd_x
+#>           age    0 3.276 standardized  7.012
+#>  baseline_vas    0 0.900 standardized 25.524
+#>   (standardized rows: mean = user_mean * sd_y / sd_x and scale = user_scale * sd_y / sd_x;
+#>    the user's prior is per SD of the covariate)
 #>   (sd_y = 23 is the IPD outcome SD; the identity link puts
 #>    the coefficients in outcome units)
 #> 
