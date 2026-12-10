@@ -421,11 +421,28 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #'
 #' The GLM of the family and link on the covariates (with the exposure
 #' offset for counts), checked by [.stc_glm_parameters()].
+#' @param inv_phi For the negative binomial family, a dispersion `1 / phi`
+#'   to fit at (one shared by several arms' models), or `NULL` to estimate
+#'   it from this arm.
 #' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
 #'   for the negative binomial family) and `params`, the checked
 #'   coefficients, their covariance and the separation status.
 #' @noRd
-.stc_outcome_model <- function(ipd, cov_names, family, link_resolved) {
+.stc_outcome_model <- function(ipd, cov_names, family, link_resolved,
+                               inv_phi = NULL) {
+  if (family == "negbinomial" && !is.null(inv_phi)) {
+    formula <- .stc_formula(cov_names, family)
+    fit <- glm(formula, family = poisson(link = "log"), data = ipd)
+    if (inv_phi > 0) {
+      start <- stats::coef(fit)
+      fit <- suppressWarnings(glm(
+        formula, family = MASS::negative.binomial(1 / inv_phi), data = ipd,
+        start = if (!anyNA(start)) start
+      ))
+    }
+    return(list(fit = fit, inv_phi = inv_phi,
+                params = .stc_glm_parameters(fit, family)))
+  }
   inv_phi <- 0
   if (.is_count_family(family)) {
     count_fit <- .fit_count_glm(.stc_formula(cov_names, family), ipd, family)
