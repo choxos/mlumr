@@ -42,7 +42,9 @@
 #'   ignored. Supports `type = "response"`/`"link"` (binomial/normal/count) and
 #'   `type = "survival"`/`"hazard"`/`"cumhaz"`/`"rmst"`/`"median"`/`"loghr"`
 #'   (survival). Rows outside the fitted covariate support are model-based
-#'   extrapolation; overlap is not checked.
+#'   extrapolation; overlap is not checked. The rows are equally weighted,
+#'   so to describe strata of unequal size, replicate each stratum's rows in
+#'   proportion to its size.
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only: what
 #'   is predicted for a treatment. `"typical"` (default): the typical study,
 #'   intercept `mu_0 + d_k` with the study's residual effect at zero.
@@ -59,8 +61,18 @@
 #'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
 #'   a like-for-like comparison with a fit of study intercepts.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
-#'   residuals of the new study. The session's random number stream is left
-#'   as it was.
+#'   residuals of the new study. With `baseline`: the seed of the baseline
+#'   draws. The session's random number stream is left as it was.
+#' @param baseline Optional external mean outcome on `baseline_trt` in the
+#'   `newdata` target population, to calibrate the predictions to: a
+#'   [distr()] describing the uncertainty about that mean, or one number.
+#'   See Baseline calibration in Details.
+#' @param baseline_trt The treatment whose mean `baseline` gives: a
+#'   treatment label, or for a treatment with several arms one arm, named as
+#'   `predict()` labels it (`"S3 (B)"`).
+#' @param baseline_type `"response"` (default): `baseline` is a probability
+#'   (binomial), mean (normal) or rate (count). `"link"`: it is the fitted
+#'   link of that marginal mean (log odds, log mean, log rate).
 #' @param ... Additional arguments (unused)
 #'
 #' @details
@@ -77,6 +89,45 @@
 #' sample size (binomial and normal) or exposure (counts). The result has one
 #' row per arm (or treatment) and population, with `study`, `treatment` and
 #' `population` columns, and `study_effect` under hierarchical intercepts.
+#'
+#' **Baseline calibration.** With `baseline`, every intercept of the fit is
+#' moved, draw by draw, so that the standardized mean of `baseline_trt` over
+#' the `newdata` rows equals a draw of the external mean; every other
+#' treatment takes the same intercept shift, so the fitted differences
+#' between intercepts are kept. One baseline draw is paired with each
+#' posterior draw: the external evidence and the fit are taken as
+#' independent sources of information about this target, so their joint
+#' draws are the product of the two. The baseline describes the uncertainty
+#' about the target's mean (the standard error of a mean, the posterior of a
+#' risk or rate), not the spread of individual outcomes, and evidence that
+#' shares patients with the fit is not independent of it. A distribution
+#' whose support leaves the outcome's range (a normal for a probability) is
+#' refused; use a bounded one, such as `distr(qbeta, ...)`, or give it on
+#' the link scale with `baseline_type = "link"`. For a count the baseline is
+#' the mean rate over the equally weighted `newdata` rows, which equals the
+#' crude rate (events over exposure) only when exposure and rate are
+#' uncorrelated over the target.
+#'
+#' The result carries a `calibration` attribute: the anchor, the scale of
+#' the shift (the link), and the median and quantiles at `probs` of the
+#' shift, the baseline and the anchor's uncalibrated mean, with the draws
+#' themselves when `summary = FALSE`; printing the result states the
+#' median shift. A large shift flags a disagreement worth explaining: case
+#' mix the covariates miss, a different endpoint definition or follow-up,
+#' between-study heterogeneity, model error, or the sampling error of the
+#' baseline. A small shift does not validate the other treatments'
+#' predictions.
+#'
+#' Calibration needs `newdata`: to calibrate in a study population of the
+#' fit, pass that study's patient-level covariates as `newdata`. A treatment
+#' with several arms is calibrated through one named arm, a stated scenario
+#' of transport from that arm's setting; under hierarchical intercepts,
+#' `study_effect = "typical"` anchors the treatment itself, `"observed"`
+#' anchors a named arm, and `"new"`, `"new_shared"` and `"mean"` are
+#' refused. Survival fits are not calibrated. Every draw must calibrate: a
+#' baseline draw outside the outcome's range or at its endpoint, a fit draw
+#' that is not finite, or a shift that cannot be resolved stops the call,
+#' with the count of draws for each reason.
 #'
 #' **Marginalization on non-identity links.** For `type = "response"` the
 #' reported values are `E[g^{-1}(eta)]`, the population-average prediction
@@ -114,9 +165,17 @@ predict.mlumr_fit <- function(object,
                               study_effect = c("typical", "mean", "new",
                                                "new_shared", "observed"),
                               seed = 2026,
+                              baseline = NULL,
+                              baseline_trt = NULL,
+                              baseline_type = c("response", "link"),
                               ...) {
 
   .validate_mlumr_fit_object(object)
+  if (!is.null(baseline) || !is.null(baseline_trt) ||
+        !missing(baseline_type)) {
+    return(.calibrated_estimand(predict.mlumr_fit, match.call(),
+                                parent.frame()))
+  }
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
 
@@ -812,6 +871,14 @@ predict.mlumr_fit <- function(object,
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by
 #'   `predict()` only.
+#' @param baseline,baseline_trt,baseline_type Calibrate the effects to an
+#'   external mean outcome on one treatment in the `newdata` target, as in
+#'   [predict.mlumr_fit()]: the effects are those of the calibrated means.
+#'   Under the identity link of a normal fit and for counts every effect is
+#'   unchanged by it (a shift of every mean, a common factor of every rate),
+#'   which a message says.
+#' @param seed With `baseline`: the seed of the baseline draws. The
+#'   session's random number stream is left as it was.
 #'
 #' @return A data frame. With `summary = FALSE` the raw posterior draws are
 #'   returned as a plain data frame whose column names carry the effect scale
@@ -859,8 +926,17 @@ marginal_effects <- function(object,
                              standardize_by = c("pooled", "residual"),
                              pool = c("none", "treatment"),
                              weights = NULL,
-                             study_effect = c("typical", "mean", "observed")) {
+                             study_effect = c("typical", "mean", "observed"),
+                             baseline = NULL,
+                             baseline_trt = NULL,
+                             baseline_type = c("response", "link"),
+                             seed = 2026) {
 
+  if (!is.null(baseline) || !is.null(baseline_trt) ||
+        !missing(baseline_type) || !missing(seed)) {
+    return(.calibrated_estimand(marginal_effects, match.call(),
+                                parent.frame()))
+  }
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(marginal_effects, match.call(), environment()))
   }
