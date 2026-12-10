@@ -789,12 +789,12 @@ if (do_mutations) {
   # mean(p) in place of mean(p^2) / mean(p).
   mutate("binomial2", "binomial2_size_n",
          "real n_star = n * exp(2 * log_p_bar - log_p2_bar);",
-         "real n_star = n;", include = "binary_functions.stan",
+         "real n_star = n;", include = "binomial2_functions.stan",
          reject = c(three_treatments_spfa_logit = "log_prob",
                     four_treatments_relaxed_probit = "log_prob"))
   mutate("binomial2", "binomial2_mean_probability",
          "if (r > 0) lp += r * (log_p2_bar - log_p_bar);",
-         "if (r > 0) lp += r * log_p_bar;", include = "binary_functions.stan",
+         "if (r > 0) lp += r * log_p_bar;", include = "binomial2_functions.stan",
          reject = c(three_treatments_spfa_logit = "log_prob",
                     three_treatments_spfa_cloglog_student_t = "log_prob"))
   # The binomial program's estimands weight rows by n_agd here too.

@@ -31,6 +31,7 @@ functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
+#include include/binomial2_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
 
