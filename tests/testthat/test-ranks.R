@@ -712,3 +712,39 @@ test_that("treatments of one arm each rank on the stable scale whatever `effect`
                      label = eff)
   }
 })
+
+test_that("two-treatment fits saved by 0.2.2 rank under their labels", {
+  # 0.2.2 stored each label as its column gave it: here a number and a
+  # factor, whose c() is two codes.
+  as_022 <- function(fit) {
+    fit$data$index_treatment <- 1
+    fit$data$comparator_treatment <- factor("Placebo")
+    fit
+  }
+  fit <- as_022(.classic_rank_fit())
+  probs <- posterior_rank_probs(fit, lower_better = FALSE,
+                                population = "index")
+  expect_identical(probs$treatment, c("1", "Placebo"))
+  rd <- fit$draws$rd_index
+  expect_equal(probs[["p_rank[1]"]], c(mean(rd > 0), mean(rd <= 0)))
+  ranks <- posterior_ranks(fit, lower_better = FALSE, population = "index",
+                           summary = FALSE)
+  expect_true(all(c("rank[1, Index]", "rank[Placebo, Index]") %in%
+                    names(ranks)))
+  expect_false(anyDuplicated(names(ranks)) > 0L)
+
+  surv <- as_022(.classic_surv_fit())
+  d <- surv$draws
+  rmst <- posterior_rank_probs(surv, lower_better = FALSE,
+                               population = "index", type = "rmst")
+  expect_identical(rmst$treatment, c("1", "Placebo"))
+  expect_equal(rmst[["p_rank[1]"]][1L],
+               mean(d$rmst_index_index > d$rmst_comparator_index))
+  at2 <- posterior_ranks(surv, lower_better = FALSE,
+                         population = "comparator", type = "survival",
+                         times = 2, summary = FALSE)
+  expect_identical(
+    at2[["rank[1, Comparator]"]] == 1L,
+    d[["surv_index_comparator[2]"]] > d[["surv_comparator_comparator[2]"]]
+  )
+})

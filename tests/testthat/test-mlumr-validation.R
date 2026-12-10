@@ -261,3 +261,118 @@ test_that("custom knots must cover the observed baseline support", {
   )
   expect_true("knots" %in% names(formals(mlumr)))
 })
+
+# Normal aggregate sample sizes. A population's mean outcome is the
+# size-weighted mixture of its aggregate rows, so `outcome_n` is needed where
+# a population has several rows: a study with several rows, or the one
+# comparator population of two-treatment data. A study of one row is a
+# population of its own, and its weight cancels.
+.normal_ipd <- function(trt = "A", study = "S1") {
+  i <- seq_len(30)
+  set_ipd(data.frame(trt = trt, st = study, y = sin(i) + 0.1 * i,
+                     x = round(cos(1.3 * i), 3)),
+          "trt", "y", "x", family = "normal", study = "st")
+}
+
+.normal_agd <- function(trt, study, n = NULL, x_mean = 0.2, y = 0.4) {
+  df <- data.frame(trt = trt, st = study, y = y, se = 0.2, x_mean = x_mean,
+                   x_sd = 1)
+  if (!is.null(n)) df$n <- n
+  set_agd(df, "trt", family = "normal", outcome_mean = "y",
+          outcome_se = "se", outcome_n = if (!is.null(n)) "n",
+          cov_means = "x_mean", cov_sds = "x_sd", study = "st")
+}
+
+.normal_sent <- function(dat, ...) {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- add_integration(dat, n_int = 32, verbose = FALSE,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd))
+  suppressWarnings(.several_fit(dat, ...))
+  env$stan_data
+}
+
+test_that("set_agd() needs normal sample sizes within a study, not across", {
+  # Two studies of one row each, in one frame.
+  agd <- .normal_agd(c("B", "C"), c("S2", "S3"), y = c(0.4, 0.6))
+  expect_null(agd$data$.n)
+  # Two rows of one study are its strata.
+  expect_error(.normal_agd(c("B", "B", "C"), c("S2", "S2", "S3")),
+               paste0("`outcome_n` is required for multiple normal aggregate ",
+                      "rows of one study (S2)"), fixed = TRUE)
+  # Without `study` every row belongs to one study.
+  expect_error(
+    set_agd(data.frame(trt = "B", y = c(0, 1), se = 0.2, x_mean = 0,
+                       x_sd = 1),
+            "trt", family = "normal", outcome_mean = "y", outcome_se = "se",
+            cov_means = "x_mean", cov_sds = "x_sd"),
+    "outcome_n.*multiple normal aggregate rows"
+  )
+})
+
+test_that("separate normal studies without sample sizes are fitted", {
+  separate <- combine_data(.normal_ipd(),
+                           list(.normal_agd("B", "S2"),
+                                .normal_agd("C", "S3", y = 0.6)))
+  one_frame <- combine_data(.normal_ipd(),
+                            .normal_agd(c("B", "C"), c("S2", "S3"),
+                                        y = c(0.4, 0.6)))
+  for (center in c(TRUE, FALSE)) {
+    for (dat in list(separate, one_frame)) {
+      sd <- .normal_sent(dat, model = "spfa", center = center)
+      expect_identical(as.numeric(sd$agd_weight), c(1, 1))
+      expect_identical(as.integer(sd$pop_agd), 2:3)
+    }
+  }
+  # With centering off, sample sizes change the population weights only: a
+  # study of one row has the same estimand whatever its size.
+  sized <- combine_data(.normal_ipd(),
+                        list(.normal_agd("B", "S2", n = 100),
+                             .normal_agd("C", "S3", n = 60, y = 0.6)))
+  with_n <- .normal_sent(sized, model = "spfa", center = FALSE)
+  without_n <- .normal_sent(separate, model = "spfa", center = FALSE)
+  expect_identical(as.numeric(with_n$agd_weight), c(100, 60))
+  with_n$agd_weight <- without_n$agd_weight <- NULL
+  expect_identical(with_n, without_n)
+})
+
+test_that("known strata keep their sizes next to a study of unknown size", {
+  dat <- combine_data(
+    .normal_ipd(),
+    list(.normal_agd(c("B", "B"), c("S2", "S2"), n = c(20, 80),
+                     x_mean = c(-0.3, 0.4), y = c(0.2, 0.5)),
+         .normal_agd("C", "S3", y = 0.6))
+  )
+  expect_identical(dat$agd$data$.n, c(20, 80, NA))
+  sd <- .normal_sent(dat, model = "spfa")
+  expect_identical(as.numeric(sd$agd_weight), c(20, 80, 1))
+  expect_identical(as.integer(sd$pop_agd), c(2L, 2L, 3L))
+})
+
+test_that("a population of several normal rows still needs their sizes", {
+  # A study whose strata lost their sizes after set_agd().
+  dat <- combine_data(
+    .normal_ipd(),
+    list(.normal_agd(c("B", "B"), c("S2", "S2"), n = c(20, 80),
+                     x_mean = c(-0.3, 0.4)),
+         .normal_agd("C", "S3"))
+  )
+  dat$agd$data$.n <- NA
+  expect_error(.normal_sent(dat, model = "spfa"),
+               "`outcome_n` is required for the aggregate rows of study S2",
+               fixed = TRUE)
+  # Two-treatment data pool every aggregate row into one comparator
+  # population, even rows of separate studies.
+  classic <- combine_data(.normal_ipd(),
+                          .normal_agd(c("B", "B"), c("S2", "S3"),
+                                      y = c(0.4, 0.6)))
+  expect_null(classic$agd$data$.n)
+  expect_error(.normal_sent(classic),
+               "one comparator population", fixed = TRUE)
+  expect_error(naive(classic), "outcome_n")
+  expect_error(stc(add_integration(classic, n_int = 32, verbose = FALSE,
+                                   x = distr(qnorm, mean = x_mean,
+                                             sd = x_sd))),
+               "outcome_n")
+})

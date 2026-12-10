@@ -48,7 +48,8 @@ mlumr(
 \code{\link[=add_integration]{add_integration()}}): one patient-level source with one treatment and
 one aggregate source with another, or, for the binomial, normal,
 poisson and negbinomial families, data with more than two treatments or
-studies (see "Several treatments or studies" below).}
+studies that hold both patient-level and aggregate data (see "Several
+treatments or studies" below).}
 
 \item{model}{Model type: \code{"spfa"} (shared prognostic factor assumption) or
 \code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"} for
@@ -181,12 +182,12 @@ With \code{TRUE} the profile is the pooled mean of the patients' covariates
 and the declared aggregate means, each side weighted by the population
 it represents: for the binomial family each patient counts once and each
 aggregate row by its sample size; for the normal family each patient
-once and each row by its \code{outcome_n} (a single row without one counts
-once); for the survival family each patient once and each aggregate arm
-by its reconstructed patients; for the poisson and negbinomial families
-each patient by its exposure and each aggregate row by its total
-exposure, so person-time on both sides and a center that does not
-depend on the unit of time. These weights set the center only; the
+once and each row by its \code{outcome_n} (a row without one, which is then a
+study population of its own, counts once); for the survival family each
+patient once and each aggregate arm by its reconstructed patients; for
+the poisson and negbinomial families each patient by its exposure and
+each aggregate row by its total exposure, so person-time on both sides
+and a center that does not depend on the unit of time. These weights set the center only; the
 population-standardized estimands keep their own weights.
 
 A numeric vector is the profile itself. Unnamed, it is read in the order
@@ -285,12 +286,14 @@ study of the computation time \code{"reuse"} saves.}
 
 \item{intercepts}{For data with more than two treatments or studies: how
 the intercepts, the outcome at the covariate values 0 (or at the
-covariate center), are shared between studies. Each study holds one
-treatment.
+covariate center), are shared between studies. An arm is one treatment
+in one study; a study with several arms enters as separate single-arm
+evidence (see \code{\link[=combine_data]{combine_data()}}).
 \itemize{
-\item \code{"study"} (what \code{NULL} means): one intercept per study, with no
-pooling. The paper's primary specification (Chandler and Ishak,
-Section 3.2 and Appendix B): baseline outcomes may differ between
+\item \code{"study"} (what \code{NULL} means): one intercept per study arm, which is
+one per study when every study has one arm, with no pooling. The
+paper's primary specification (Chandler and Ishak, Section 3.2 and
+Appendix B): baseline outcomes may differ between
 studies of a treatment, so a treatment comparison is a comparison of
 studies.
 \item \code{"treatment"}: one intercept per treatment, shared by all of its
@@ -298,8 +301,8 @@ studies. Complete pooling assumes no residual heterogeneity between
 studies of a treatment once the covariates are accounted for, a strong
 assumption that the paper finds plausible only when those studies are
 close replications.
-\item \code{"hierarchical"}: study intercepts drawn around a mean for each
-treatment, \code{mu = mu_0 + d_trt + tau * z}, with \code{mu_0} the mean
+\item \code{"hierarchical"}: one intercept per study arm, drawn around a mean for
+each treatment, \code{mu = mu_0 + d_trt + tau * z}, with \code{mu_0} the mean
 intercept of the first treatment, \code{d_trt} each other treatment's
 difference from it and \code{tau} the between-study SD, common to all
 treatments. The paper recommends it as a sensitivity analysis when
@@ -317,8 +320,8 @@ patient-level source holding studies A1 and A2 of treatment A, with an
 aggregate source for B, is two-treatment data: A1 and A2 share A's
 intercept, and \code{mlumr()} says so in a message (unless \code{verbose = FALSE}). Supplied as two sources
 (\code{combine_data(ipd = list(a1, a2), agd = list(b))}), the same patients
-are data of the second shape and take one intercept per study under the
-default \code{"study"}. For study-specific intercepts, supply each study as
+are data of the second shape and take one intercept per study arm under
+the default \code{"study"}. For study-specific intercepts, supply each study as
 its own source.}
 
 \item{relax}{For \code{model = "relaxed"} on data with more than two treatments
@@ -387,8 +390,8 @@ heterogeneity are included.
 \strong{Several treatments or studies.} Data with more than two treatments or
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
 the binomial, normal, poisson and negbinomial families; survival data of
-that shape, data with one treatment and aggregate data with no
-patient-level data are refused. \code{intercepts} sets how the intercepts are
+that shape, data with one treatment, aggregate data with no patient-level
+data and patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
 shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
 slopes are shared between treatments. The fit keeps the Stan program's
 names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
@@ -413,8 +416,8 @@ scale.
 \strong{The comparator population is the size-weighted mixture of its aggregate
 rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
-(required for more than one row) and \code{E_agd} for poisson and
-negbinomial. These are
+(required for a population of more than one row) and \code{E_agd} for poisson
+and negbinomial. These are
 mixing weights, separate from the likelihood's precision weights, so
 splitting a comparator population into subgroup rows leaves the estimand
 unchanged.
@@ -457,7 +460,7 @@ fit_spfa <- mlumr(dat, model = "spfa")
 # Relaxed SPFA (allows effect modification)
 fit_relaxed <- mlumr(dat, model = "relaxed")
 
-# Three treatments in several studies: one intercept per study, then
+# Three treatments in several studies: one intercept per study arm, then
 # hierarchical intercepts as a sensitivity analysis
 fit_study <- mlumr(network_dat, model = "spfa")
 fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",

@@ -434,8 +434,7 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   } else {
     pops <- "target"
   }
-  trt <- as.character(c(object$data$index_treatment,
-                        object$data$comparator_treatment))
+  trt <- .treatment_labels(object$data)
   layout_error <- function(what) {
     stop(sprintf(paste0(
       "The draws of predict() for this fit are not in the layout ranks ",

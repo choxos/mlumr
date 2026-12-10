@@ -32,10 +32,14 @@ reconstructed pseudo-IPD rather than a scalar outcome summary.}
 
 \item{outcome_n}{Column name for sample size. Required for binomial and
 for negbinomial, where the variation of a row's total count depends on
-how many patients it sums over. For normal, required when there is more than one aggregate row, because the
-comparator-population estimand is the size-weighted mixture of those rows
-and they cannot be combined without knowing how large each is; optional for
-a single row, where the weighting is irrelevant. Optional for poisson,
+how many patients it sums over. For normal, required when a study has
+more than one row (without \code{study}, every row belongs to one study),
+because the study's population is the size-weighted mixture of its rows
+and they cannot be combined without knowing how large each is; optional
+for a study of one row, a population of its own whose weight cancels. A
+two-treatment fit takes all aggregate rows as one comparator population,
+so \code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need it there whenever there are
+several rows. Optional for poisson,
 whose likelihood uses the exposure: when given, it is the study size of
 \code{\link[=summary.mlumr_data]{summary.mlumr_data()}} and of the pooled covariance in
 \code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it; in the propensity

@@ -450,10 +450,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   reconstructed pseudo-IPD rather than a scalar outcome summary.
 #' @param outcome_n Column name for sample size. Required for binomial and
 #'   for negbinomial, where the variation of a row's total count depends on
-#'   how many patients it sums over. For normal, required when there is more than one aggregate row, because the
-#'   comparator-population estimand is the size-weighted mixture of those rows
-#'   and they cannot be combined without knowing how large each is; optional for
-#'   a single row, where the weighting is irrelevant. Optional for poisson,
+#'   how many patients it sums over. For normal, required when a study has
+#'   more than one row (without `study`, every row belongs to one study),
+#'   because the study's population is the size-weighted mixture of its rows
+#'   and they cannot be combined without knowing how large each is; optional
+#'   for a study of one row, a population of its own whose weight cancels. A
+#'   two-treatment fit takes all aggregate rows as one comparator population,
+#'   so [mlumr()], [naive()] and [stc()] need it there whenever there are
+#'   several rows. Optional for poisson,
 #'   whose likelihood uses the exposure: when given, it is the study size of
 #'   [summary.mlumr_data()] and of the pooled covariance in
 #'   [compare_populations()], and `print()` shows it; in the propensity
@@ -600,7 +604,7 @@ set_agd <- function(data, treatment,
   )
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
-                         outcome_se, outcome_E)
+                         outcome_se, outcome_E, study)
   .validate_agd_covariates(data, cov_means, cov_sds)
   .validate_agd_cov_types(cov_types)
   .validate_agd_binary_covariates(data, cov_means, cov_sds, cov_types)
@@ -732,14 +736,24 @@ set_agd <- function(data, treatment,
 #' Validate AgD outcome summaries
 #' @noRd
 .validate_agd_outcomes <- function(data, family, outcome_n, outcome_r,
-                                   outcome_mean, outcome_se, outcome_E) {
+                                   outcome_mean, outcome_se, outcome_E,
+                                   study = NULL) {
   if (family == "binomial") {
     .validate_agd_binomial_outcomes(data[[outcome_r]], data[[outcome_n]])
   } else if (family == "normal") {
     .validate_agd_normal_outcomes(data[[outcome_mean]], data[[outcome_se]])
-    if (nrow(data) > 1L && is.null(outcome_n)) {
-      stop("`outcome_n` is required for multiple normal aggregate rows so ",
-           "they can be combined using population weights.", call. = FALSE)
+    # The rows of one study are strata of its population, mixed by their
+    # sizes; a study of one row is a population of its own and needs none.
+    labels <- if (is.null(study)) rep("", nrow(data)) else
+      as.character(data[[study]])
+    strata <- unique(labels[duplicated(labels)])
+    if (length(strata) && is.null(outcome_n)) {
+      stop(sprintf(paste0(
+        "`outcome_n` is required for multiple normal aggregate rows of one ",
+        "study%s: they are strata of the study's population, combined by ",
+        "their sample sizes. A study of one row needs none."
+      ), if (is.null(study)) "" else
+        sprintf(" (%s)", paste(strata, collapse = ", "))), call. = FALSE)
     }
     if (!is.null(outcome_n)) {
       .validate_agd_sample_size(data[[outcome_n]])
@@ -1074,11 +1088,12 @@ set_agd <- function(data, treatment,
 #' [mlumr()], [naive()] and [stc()] fit. Any other data give the second shape:
 #' several sources (pass lists), several treatments in one source (with a
 #' `study` column), one treatment in studies of both kinds, several
-#' reconstructed arms, or aggregate data alone. The data functions accept it.
-#' [mlumr()] fits it for the binomial, normal, poisson and negbinomial
-#' families when it has two or more treatments and patient-level data; the
-#' other fitting functions, and [mlumr()] for survival data, one treatment or
-#' aggregate data alone, refuse it by name.
+#' reconstructed arms, aggregate data alone, or patient-level data alone. The
+#' data functions accept it. [mlumr()] fits it for the binomial, normal,
+#' poisson and negbinomial families when it has two or more treatments and
+#' both patient-level and aggregate data; the other fitting functions, and
+#' [mlumr()] for survival data, one treatment, aggregate data alone or
+#' patient-level data alone, refuse it by name.
 #'
 #' The packaging decides the shape. Several studies of one treatment inside
 #' one source (a `study` column with several labels) still give two-treatment
@@ -1193,7 +1208,8 @@ print.mlumr_data <- function(x, ...) {
     .print_network_data(x)
     return(invisible(x))
   }
-  cat("Index treatment (IPD):", x$index_treatment, "\n")
+  trt <- .treatment_labels(x)
+  cat("Index treatment (IPD):", trt[1], "\n")
   cat("  N =", x$ipd$n, "\n")
 
   if (family == "binomial") {
@@ -1211,7 +1227,7 @@ print.mlumr_data <- function(x, ...) {
                 x$ipd$total_events, x$ipd$total_exposure))
   }
 
-  cat("Comparator treatment (AgD):", x$comparator_treatment, "\n")
+  cat("Comparator treatment (AgD):", trt[2], "\n")
   if (family == "binomial") {
     cat("  N =", x$agd[["n"]], "\n")
     cat("  Events =", x$agd$n_events,
@@ -1244,6 +1260,8 @@ print.mlumr_data <- function(x, ...) {
       paste(x$covariates, collapse = ", "), "\n")
   if (x$has_integration) {
     cat("Integration points:", x$n_int, "(QMC with Gaussian copula)\n")
+  } else if (is.null(x$agd)) {
+    cat("Integration points: none (no aggregate rows)\n")
   } else {
     cat("Integration points: not yet added (use add_integration())\n")
   }

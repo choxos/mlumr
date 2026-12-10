@@ -274,8 +274,8 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
          call. = FALSE)
   }
   if (!is.null(treatments)) {
-    labels <- c(Index = data$index_treatment,
-                Comparator = data$comparator_treatment)
+    labels <- stats::setNames(.treatment_labels(data),
+                              c("Index", "Comparator"))
     if (identical(labels[["Index"]], labels[["Comparator"]]) &&
           is.null(population)) {
       warning("Both arms are labelled '", labels[["Index"]],
@@ -350,8 +350,8 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
                treatment = as.character(treatment), population = label)
   }
   frames <- list(
-    Index = cohort(data$ipd$data, data$index_treatment, "Index"),
-    Comparator = cohort(data$agd$pseudo_ipd, data$comparator_treatment,
+    Index = cohort(data$ipd$data, .treatment_labels(data)[1], "Index"),
+    Comparator = cohort(data$agd$pseudo_ipd, .treatment_labels(data)[2],
                         "Comparator")
   )[population]
   # A right-censored Kaplan-Meier curve cannot represent status 2 or 3.

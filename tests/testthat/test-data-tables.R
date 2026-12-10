@@ -333,6 +333,31 @@ test_that("mlumr() takes the second shape with two or more treatments", {
                "^Integration points not found")
 })
 
+test_that("data with patient-level data alone are refused, saying why", {
+  i <- seq_len(30)
+  ipd <- function(trt, st) {
+    set_ipd(data.frame(trt = trt, st = st, y = sin(i), x = cos(i)), "trt",
+            "y", "x", family = "normal", study = "st")
+  }
+  dat <- combine_data(list(ipd("A", "S1"), ipd("B", "S2")))
+  msg <- tryCatch(mlumr(dat, model = "spfa", seed = 2026, verbose = FALSE),
+                  error = conditionMessage)
+  expect_match(msg, paste0("^mlumr\\(\\) does not fit data in which every ",
+                           "study has patient-level data"))
+  expect_match(msg, "no aggregate rows", fixed = TRUE)
+  expect_match(msg, "fitted to the stacked patients", fixed = TRUE)
+  # It no longer sends the user to add_integration(), which refuses them.
+  expect_false(grepl("add_integration", msg, fixed = TRUE))
+  expect_error(add_integration(dat, n_int = 32, verbose = FALSE),
+               "every study here has patient-level data", fixed = TRUE)
+  out <- capture.output(print(dat))
+  expect_false(any(grepl("use add_integration()", out, fixed = TRUE)))
+  expect_true(any(grepl("both patient-level and aggregate data", out,
+                        fixed = TRUE)))
+  # The checks that need no aggregate rows take them.
+  expect_no_error(capture.output(check_identification(dat, model = "spfa")))
+})
+
 test_that("naive() refuses the second shape", {
   .expect_shape_refusal(naive(.tables_three_treatments()), "naive")
 })
@@ -370,8 +395,10 @@ test_that("check_identification() takes the second shape but not survival", {
                         "check_identification")
   # The refusal names the functions that take such data.
   expect_error(geom_km(.tables_three_treatments()),
-               paste("mlumr() and check_identification() take those with two",
-                     "or more treatments"), fixed = TRUE)
+               paste("mlumr() takes those with two or more treatments and",
+                     "both patient-level and aggregate data, and",
+                     "check_identification() those with two or more",
+                     "treatments and patient-level data"), fixed = TRUE)
 })
 
 test_that("geom_km() refuses the second shape", {
