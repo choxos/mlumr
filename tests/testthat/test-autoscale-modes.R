@@ -514,8 +514,20 @@ test_that("refits replay each mode with the prior the fit used, quietly", {
     expect_length(.am_bare(c(out$prior_warnings, out$integration_warnings)),
                   0L)
   }
-  # A fit saved by 0.2.2: a bare TRUE, no mode, no order mark. It is replayed
-  # as the standardized prior it was fitted with, without a warning.
+})
+
+test_that("a fit saved by 0.2.2 replays its bare TRUE as standardized, quietly", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .am_classic()
+  k <- unname(1 / .am_sd_x(dat))
+  fit <- suppressWarnings(.several_fit(
+    dat, model = "relaxed",
+    prior_beta = prior_normal(0.5, 2, autoscale = TRUE),
+    prior_beta_comparator = prior_normal(-0.3, 2, autoscale = TRUE)
+  ))
+  # What 0.2.2 stored: a bare TRUE, no mode and no order mark.
   old <- fit
   old$priors$beta$autoscale <- TRUE
   old$priors$beta_comparator$autoscale <- TRUE
@@ -525,11 +537,18 @@ test_that("refits replay each mode with the prior the fit used, quietly", {
   args <- .refit_args(old, verbose = FALSE)
   expect_identical(args$prior_beta$autoscale, "standardized")
   expect_identical(args$prior_beta_comparator$autoscale, "standardized")
-  out <- replay(old)
-  expect_identical(out$prior[fields], sent[fields])
-  expect_identical(out$integration[fields], sent[fields])
-  all_warnings <- c(out$prior_warnings, out$integration_warnings)
-  expect_length(.am_bare(all_warnings), 0L)
-  expect_false(any(grepl("rescales only the width", all_warnings,
-                         fixed = TRUE)))
+  check <- function(s) {
+    expect_equal(as.numeric(s$prior_beta_mean), 0.5 * k)
+    expect_equal(as.numeric(s$prior_beta_sd), 2 * k)
+    expect_equal(as.numeric(s$prior_beta_comparator_mean), -0.3 * k)
+    expect_equal(as.numeric(s$prior_beta_comparator_sd), 2 * k)
+  }
+  r <- .am_run(prior_sensitivity(old, prior_beta_scales = 2, verbose = FALSE))
+  check(env$stan_data)
+  seen <- r$warnings
+  r <- .am_run(integration_sensitivity(old, cor_scale = 1, verbose = FALSE))
+  check(env$stan_data)
+  seen <- c(seen, r$warnings)
+  expect_length(.am_bare(seen), 0L)
+  expect_false(any(grepl("rescales only the width", seen, fixed = TRUE)))
 })
