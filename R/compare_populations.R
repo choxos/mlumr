@@ -470,14 +470,9 @@ compare_populations <- function(data,
     if (get_distribution_type(d, data = row) == "continuous") {
       .continuous_moments(d, row, q)
     } else {
-      # The bisection below reads lower-tail probabilities. A margin declared
-      # on the upper tail has the same distribution: add_integration() draws
-      # it at uniform probabilities either way.
-      if ("lower.tail" %in% names(formals(d$qfun))) {
-        lower <- d
-        lower$args$lower.tail <- TRUE
-        q <- function(u) eval_distr(lower, u, row)
-      }
+      # The bisection below reads lower-tail probabilities.
+      lower <- .tail_reader(d, row, TRUE)
+      if (!is.null(lower)) q <- lower
       lo <- q(1e-12)
       hi <- q(1 - 1e-12)
       if (hi <= lo) {
@@ -517,6 +512,20 @@ compare_populations <- function(data,
   c(out[[1L]], sqrt(out[[2L]]))
 }
 
+#' Quantile function of a declared margin read on a given tail
+#'
+#' A margin has the same distribution whichever tail it is declared on, by
+#' `lower.tail` or by the default of that formal: add_integration() applies
+#' it to uniform probabilities. So it is read on the tail asked for, the
+#' declaration replaced. `NULL` when the quantile function has no named
+#' `lower.tail` formal to take it; one that only accepts `...` may ignore it.
+#' @noRd
+.tail_reader <- function(d, row, lower.tail) {
+  if (!"lower.tail" %in% names(formals(d$qfun))) return(NULL)
+  d$args$lower.tail <- lower.tail
+  function(u) eval_distr(d, u, row)
+}
+
 #' Mean and variance of a continuous declared margin
 #'
 #' Each half of the distribution is integrated over the normal score `z` of
@@ -524,8 +533,8 @@ compare_populations <- function(data,
 #' 4.9e-198), so that no quantile is lost to the rounding of `u` near 1;
 #' below `p_c` some quantile functions lose accuracy (stats::qt() at small
 #' `df` is off by 7e-4 in `p`).
-#' The other half reads the opposite tail of the one the margin declares,
-#' through `lower.tail`; only a named `lower.tail` formal is taken as
+#' With a named `lower.tail` formal the halves are read on the lower and
+#' the upper tail by `.tail_reader()`. Only a named formal is taken as
 #' honored, since a function that merely accepts `...` may ignore it and
 #' return the same half twice. Without one, the upper half is integrated
 #' over `u` in (0.5, 1), where the quadrature stops on a divergent integral
@@ -555,16 +564,9 @@ compare_populations <- function(data,
         all(is.finite(eval_distr_arg(d$args$df, row, d$envir)))) {
     return("infinite")
   }
-  honored <- "lower.tail" %in% names(formals(d$qfun))
-  declared <- if (is.null(d$args$lower.tail)) {
-    TRUE
-  } else {
-    isTRUE(eval_distr_arg(d$args$lower.tail, row, d$envir))
-  }
-  other <- d
-  other$args$lower.tail <- !declared
-  tails <- list(q)
-  if (honored) tails <- c(tails, function(u) eval_distr(other, u, row))
+  lower <- .tail_reader(d, row, TRUE)
+  honored <- !is.null(lower)
+  tails <- if (honored) list(lower, .tail_reader(d, row, FALSE)) else list(q)
   lim <- 30
   p_c <- stats::pnorm(-lim)
   med <- q(0.5)
@@ -600,7 +602,7 @@ compare_populations <- function(data,
       stats::integrate(function(u) (q(u) - center)^k, 0.5, 1,
                        rel.tol = 1e-10, subdivisions = 1000L)$value
     }
-    tail_integral(q, k, center, xi[[1L]]) + upper
+    tail_integral(tails[[1L]], k, center, xi[[1L]]) + upper
   }
   m <- whole(1, 0)
   c(m, whole(2, m))

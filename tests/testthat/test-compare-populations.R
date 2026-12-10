@@ -1278,3 +1278,38 @@ test_that("an integer-valued margin declared on the upper tail keeps its moments
   expect_identical(mom(d), c(m[[1L]], sqrt(m[[2L]])))
   expect_error(mom(distr(qlogt, 5, 0, 0.5, FALSE)), "has an infinite variance")
 })
+
+test_that("a quantile function whose lower.tail defaults to FALSE", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  # add_integration() calls it without lower.tail, so its default draws the
+  # points; the distribution is the same as the ordinary one.
+  upper <- function(p, mean = 0, sd = 1, lower.tail = FALSE) {
+    stats::qnorm(p, mean, sd, lower.tail = lower.tail)
+  }
+  expect_identical(mom(distr(upper)), mom(distr(stats::qnorm)))
+  expect_equal(mom(distr(upper)), c(0, 1), tolerance = 1e-12)
+  expect_identical(mom(distr(upper, lower.tail = TRUE)),
+                   mom(distr(stats::qnorm)))
+  counts <- function(p, lambda, lower.tail = FALSE) {
+    stats::qpois(p, lambda, lower.tail = lower.tail)
+  }
+  expect_equal(mom(distr(counts, lambda = 3)), c(3, sqrt(3)),
+               tolerance = 1e-9)
+  expect_identical(mom(distr(counts, lambda = 3, lower.tail = TRUE)),
+                   mom(distr(counts, lambda = 3)))
+
+  # Through compare_populations(): the same SMD as stats::qnorm().
+  set.seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 20), x = rnorm(40, 1)),
+                 "trt", "y", "x")
+  agd <- set_agd(data.frame(trt = "B", n = 100, r = 40, x_mean = 0, x_sd = 1),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  smd_of <- function(d) {
+    dat <- add_integration(combine_data(ipd, agd), n_int = 64,
+                           verbose = FALSE, x = d)
+    compare_populations(dat, method = "smd")$smd
+  }
+  expect_identical(smd_of(distr(upper, mean = x_mean, sd = x_sd)),
+                   smd_of(distr(stats::qnorm, mean = x_mean, sd = x_sd)))
+})
