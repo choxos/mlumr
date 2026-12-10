@@ -15,7 +15,11 @@ marginal_effects(
   standardize_by = c("pooled", "residual"),
   pool = c("none", "treatment"),
   weights = NULL,
-  study_effect = c("typical", "mean", "observed")
+  study_effect = c("typical", "mean", "observed"),
+  baseline = NULL,
+  baseline_trt = NULL,
+  baseline_type = c("response", "link"),
+  seed = 2026
 )
 }
 \arguments{
@@ -49,7 +53,9 @@ fit cannot supply is an error naming the one it can.}
 population to standardize the effect to by g-computation (Chandler and
 Ishak, Eq 9 and 10); \code{population} is then ignored. Column names must
 match the model covariates. The same survival scalar selector applies as
-without \code{newdata}.}
+without \code{newdata}. The rows are equally weighted, so to describe strata
+of unequal size, replicate each stratum's rows in proportion to its
+size.}
 
 \item{at_time}{Evaluation time for the scalar marginal hazard ratio of a
 proportional-hazards fit whose two studies have different baseline
@@ -86,6 +92,16 @@ exposure.}
 \code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. A new study is a prediction, so it is offered by
 \code{predict()} only.}
+
+\item{baseline, baseline_trt, baseline_type}{Calibrate the effects to an
+external mean outcome on one treatment in the \code{newdata} target, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}: the effects are those of the calibrated means.
+Under the identity link of a normal fit and for counts every effect is
+unchanged by it (a shift of every mean, a common factor of every rate),
+which a message says.}
+
+\item{seed}{With \code{baseline}: the seed of the baseline draws. The
+session's random number stream is left as it was.}
 }
 \value{
 A data frame. With \code{summary = FALSE} the raw posterior draws are

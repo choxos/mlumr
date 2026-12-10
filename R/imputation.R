@@ -868,6 +868,10 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
+  if (any(.calibration_args %in% names(match.call()))) {
+    return(.calibrated_estimand(predict.mlumr_fit, match.call(),
+                                environment()))
+  }
   .mi_estimand(predict.mlumr_fit, match.call(), environment())
 }
 

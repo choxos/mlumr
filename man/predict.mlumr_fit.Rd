@@ -14,6 +14,9 @@
   newdata = NULL,
   study_effect = c("typical", "mean", "new", "new_shared", "observed"),
   seed = 2026,
+  baseline = NULL,
+  baseline_trt = NULL,
+  baseline_type = c("response", "link"),
   ...
 )
 }
@@ -63,7 +66,9 @@ predictions over the rows at each posterior draw), and \code{population} is
 ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/count) and
 \code{type = "survival"}/\code{"hazard"}/\code{"cumhaz"}/\code{"rmst"}/\code{"median"}/\code{"loghr"}
 (survival). Rows outside the fitted covariate support are model-based
-extrapolation; overlap is not checked.}
+extrapolation; overlap is not checked. The rows are equally weighted,
+so to describe strata of unequal size, replicate each stratum's rows in
+proportion to its size.}
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only: what
 is predicted for a treatment. \code{"typical"} (default): the typical study,
@@ -82,8 +87,21 @@ residual of each draw (this matters for joint draws, \code{summary = FALSE}).
 a like-for-like comparison with a fit of study intercepts.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
-residuals of the new study. The session's random number stream is left
-as it was.}
+residuals of the new study. With \code{baseline}: the seed of the baseline
+draws. The session's random number stream is left as it was.}
+
+\item{baseline}{Optional external mean outcome on \code{baseline_trt} in the
+\code{newdata} target population, to calibrate the predictions to: a
+\code{\link[=distr]{distr()}} describing the uncertainty about that mean, or one number.
+See Baseline calibration in Details.}
+
+\item{baseline_trt}{The treatment whose mean \code{baseline} gives: a
+treatment label, or for a treatment with several arms one arm, named as
+\code{predict()} labels it (\code{"S3 (B)"}).}
+
+\item{baseline_type}{\code{"response"} (default): \code{baseline} is a probability
+(binomial), mean (normal) or rate (count). \code{"link"}: it is the fitted
+link of that marginal mean (log odds, log mean, log rate).}
 
 \item{...}{Additional arguments (unused)}
 }
@@ -114,6 +132,49 @@ an aggregate one is its integration points, each row weighted by its
 sample size (binomial and normal) or exposure (counts). The result has one
 row per arm (or treatment) and population, with \code{study}, \code{treatment} and
 \code{population} columns, and \code{study_effect} under hierarchical intercepts.
+
+\strong{Baseline calibration.} With \code{baseline}, every intercept of the fit is
+moved, draw by draw, so that the standardized mean of \code{baseline_trt} over
+the \code{newdata} rows equals a draw of the external mean; every other
+treatment takes the same intercept shift, so the fitted differences
+between intercepts are kept. One baseline draw is paired with each
+posterior draw, and serves every treatment and effect of that draw: the
+external evidence and the fit are taken as
+independent sources of information about this target, so their joint
+draws are the product of the two; for a fit to imputed data every
+stacked draw has its own baseline draw, all from the one \code{seed}. The
+baseline describes the uncertainty
+about the target's mean (the standard error of a mean, the posterior of a
+risk or rate), not the spread of individual outcomes, and evidence that
+shares patients with the fit is not independent of it. A distribution
+whose support leaves the outcome's range (a normal for a probability) is
+refused; use a bounded one, such as \code{distr(qbeta, ...)}, or give it on
+the link scale with \code{baseline_type = "link"}. For a count the baseline is
+the mean rate over the equally weighted \code{newdata} rows, which equals the
+crude rate (events over exposure) only when exposure and rate are
+uncorrelated over the target: two rows with rates 1 and 3 have mean rate
+2, but with exposures 1 and 3 their crude rate is 2.5.
+
+The result carries a \code{calibration} attribute: the anchor, the scale of
+the shift (the link), and the mean, median and quantiles at \code{probs} of the
+shift, the baseline and the anchor's uncalibrated mean, with the draws
+themselves when \code{summary = FALSE}; printing the result states the
+median shift. A large shift flags a disagreement worth explaining: case
+mix the covariates miss, a different endpoint definition or follow-up,
+between-study heterogeneity, model error, or the sampling error of the
+baseline. A small shift does not validate the other treatments'
+predictions.
+
+Calibration needs \code{newdata}: to calibrate in a study population of the
+fit, pass that study's patient-level covariates as \code{newdata}. A treatment
+with several arms is calibrated through one named arm, a stated scenario
+of transport from that arm's setting; under hierarchical intercepts,
+\code{study_effect = "typical"} anchors the treatment itself, \code{"observed"}
+anchors a named arm, and \code{"new"}, \code{"new_shared"} and \code{"mean"} are
+refused. Survival fits are not calibrated. Every draw must calibrate: a
+baseline draw outside the outcome's range or at its endpoint, a fit draw
+that is not finite, or a shift that cannot be resolved stops the call,
+with the count of draws for each reason.
 
 \strong{Marginalization on non-identity links.} For \code{type = "response"} the
 reported values are \code{E[g^{-1}(eta)]}, the population-average prediction

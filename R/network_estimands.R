@@ -522,8 +522,11 @@
 #' The mean difference over the residual SD, or over the outcome SD the
 #' model implies in the target pooled over the two units, as
 #' `.smd_from_md()` forms it for a two-treatment fit.
+#' @param logs Under the log link, the two units' log means (see
+#'   `.smd_scaled_md()`).
 #' @noRd
-.network_smd <- function(object, md, unit_a, unit_b, rows, standardize_by) {
+.network_smd <- function(object, md, unit_a, unit_b, rows, standardize_by,
+                         logs = NULL) {
   .require_draw_columns(object$draws, "sigma", "standardized mean difference")
   sigma <- object$draws$sigma
   if (identical(standardize_by, "residual")) return(md / sigma)
@@ -534,10 +537,7 @@
                  beta_comparator = .group_slopes(object, unit_b$group))
   sds <- .smd_outcome_sd(params, rows$x, rows$w, object$link,
                          list(index = sigma, comparator = sigma))
-  if (!is.null(sds$log_scale)) {
-    half <- exp(-sds$log_scale / 2)
-    md <- md * half * half
-  }
+  md <- .smd_scaled_md(md, sds$log_scale, logs)
   md / .smd_hypot(sds$index, sds$comparator)
 }
 
@@ -621,7 +621,8 @@
         for (cell in pair) {
           value <- switch(eff, rr = exp(cell$diff), smd = .network_smd(
             object, cell$diff, units[cell$a, ], units[cell$b, ], rows,
-            standardize_by
+            standardize_by, logs = list(means[[t]][[cell$a]]$log,
+                                        means[[t]][[cell$b]]$log)
           ), cell$diff)
           a <- if (pooled) units$treatment[[cell$a]] else units$label[[cell$a]]
           b <- if (pooled) units$treatment[[cell$b]] else units$label[[cell$b]]
@@ -681,5 +682,6 @@ print.mlumr_marginal_effects <- function(x, ...) {
     cat("\nPooling weights, normalized within each treatment:\n")
     print(w, row.names = FALSE)
   }
+  .print_calibration(x)
   invisible(x)
 }

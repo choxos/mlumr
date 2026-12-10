@@ -82,7 +82,9 @@ predictions over the rows at each posterior draw), and \code{population} is
 ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/count) and
 \code{type = "survival"}/\code{"hazard"}/\code{"cumhaz"}/\code{"rmst"}/\code{"median"}/\code{"loghr"}
 (survival). Rows outside the fitted covariate support are model-based
-extrapolation; overlap is not checked.}
+extrapolation; overlap is not checked. The rows are equally weighted,
+so to describe strata of unequal size, replicate each stratum's rows in
+proportion to its size.}
 
 \item{digits}{Number of significant digits, as in \code{\link[=prior_summary]{prior_summary()}}.}
 }
