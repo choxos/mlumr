@@ -48,7 +48,8 @@ mlumr(
 \code{\link[=add_integration]{add_integration()}}): one patient-level source with one treatment and
 one aggregate source with another, or, for the binomial, normal,
 poisson and negbinomial families, data with more than two treatments or
-studies (see "Several treatments or studies" below).}
+studies that hold both patient-level and aggregate data (see "Several
+treatments or studies" below).}
 
 \item{model}{Model type: \code{"spfa"} (shared prognostic factor assumption) or
 \code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"} for
@@ -389,8 +390,8 @@ heterogeneity are included.
 \strong{Several treatments or studies.} Data with more than two treatments or
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
 the binomial, normal, poisson and negbinomial families; survival data of
-that shape, data with one treatment and aggregate data with no
-patient-level data are refused. \code{intercepts} sets how the intercepts are
+that shape, data with one treatment, aggregate data with no patient-level
+data and patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
 shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
 slopes are shared between treatments. The fit keeps the Stan program's
 names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}

@@ -73,9 +73,11 @@
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
-    "functions accept such data, and mlumr() and check_identification() ",
-    "take those with two or more treatments in the binomial, normal, ",
-    "poisson and negbinomial families. ",
+    "functions accept such data. mlumr() takes those with two or more ",
+    "treatments and both patient-level and aggregate data, and ",
+    "check_identification() those with two or more treatments and ",
+    "patient-level data, in the binomial, normal, poisson and negbinomial ",
+    "families. ",
     "Here, treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, nrow(x$treatments), .n_sources(x$studies),
@@ -127,6 +129,24 @@
     "predict(), marginal_effects(), posterior_ranks() and ",
     "posterior_rank_probs() take this fit."
   ), what), call. = FALSE)
+}
+
+#' Refuse data in which every study has patient-level data
+#'
+#' Such data can be combined and checked, but mlumr() combines patient-level
+#' data with aggregate data and integrates over the aggregate studies'
+#' covariate distributions, and these data have none.
+#' @noRd
+.stop_patient_level_only <- function() {
+  stop(paste0(
+    "mlumr() does not fit data in which every study has patient-level data: it ",
+    "combines patient-level data with aggregate data by integrating over the ",
+    "covariate distributions of the aggregate studies, and these data have no ",
+    "aggregate rows. With patient-level data for every study, a regression ",
+    "of the outcome on treatment and the covariates fitted to the stacked ",
+    "patients (for example with glm()) makes the comparison directly. ",
+    "check_identification() and compare_populations() take these data."
+  ), call. = FALSE)
 }
 
 #' Number of sources behind a studies table
@@ -455,10 +475,11 @@
         row.names = FALSE)
   cat("\n")
   .print_covariates_and_integration(x)
-  cat("\nmlumr() fits data of this shape for the binomial, normal, poisson",
-      "and negbinomial families\n(see `intercepts` in ?mlumr); naive() and",
-      "stc() fit one patient-level source with one\ntreatment and one",
-      "aggregate source with another.\n")
+  cat("\nmlumr() fits data of this shape with two or more treatments and",
+      "both patient-level and aggregate data,\nfor the binomial, normal,",
+      "poisson and negbinomial families (see `intercepts` in ?mlumr);\nnaive()",
+      "and stc() fit one patient-level source with one treatment and one",
+      "aggregate source\nwith another.\n")
   invisible(x)
 }
 

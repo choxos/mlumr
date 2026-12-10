@@ -54,8 +54,9 @@
 #' says so. The default `cor_adjust` follows each study's correlation as
 #' above: `"spearman"` for one computed from the patients, `"pearson"` for
 #' one supplied, `"none"` for independence. All studies use the same
-#' `n_int`. These data are not fitted yet, and [check_integration()]
-#' and [unnest_integration()] do not take them yet.
+#' `n_int`. [mlumr()] fits these data for the binomial, normal, poisson and
+#' negbinomial families; [check_integration()] and [unnest_integration()]
+#' do not take them yet.
 #'
 #' **The stored specification.** For data of either shape the specification
 #' of every aggregate study is stored in `integration_specs`, so the points
@@ -1015,7 +1016,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   n_int <- as.integer(n_int)
   agd <- data$agd$data
   if (is.null(agd) || !nrow(agd)) {
-    stop("These data have no aggregate rows to integrate over.", call. = FALSE)
+    stop("These data have no aggregate rows to integrate over: integration ",
+         "points describe the covariate distributions of aggregate studies, ",
+         "and every study here has patient-level data. mlumr() does not fit ",
+         "such data; see ?mlumr.", call. = FALSE)
   }
   agd_studies <- data$studies$study[data$studies$type == "agd"]
   unknown_ds <- setdiff(names(ds), covs)

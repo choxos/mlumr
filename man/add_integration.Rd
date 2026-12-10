@@ -76,8 +76,9 @@ patient-level data the covariates are taken as independent, and a message
 says so. The default \code{cor_adjust} follows each study's correlation as
 above: \code{"spearman"} for one computed from the patients, \code{"pearson"} for
 one supplied, \code{"none"} for independence. All studies use the same
-\code{n_int}. These data are not fitted yet, and \code{\link[=check_integration]{check_integration()}}
-and \code{\link[=unnest_integration]{unnest_integration()}} do not take them yet.
+\code{n_int}. \code{\link[=mlumr]{mlumr()}} fits these data for the binomial, normal, poisson and
+negbinomial families; \code{\link[=check_integration]{check_integration()}} and \code{\link[=unnest_integration]{unnest_integration()}}
+do not take them yet.
 
 \strong{The stored specification.} For data of either shape the specification
 of every aggregate study is stored in \code{integration_specs}, so the points

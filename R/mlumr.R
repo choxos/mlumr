@@ -72,7 +72,8 @@
 #'   [add_integration()]): one patient-level source with one treatment and
 #'   one aggregate source with another, or, for the binomial, normal,
 #'   poisson and negbinomial families, data with more than two treatments or
-#'   studies (see "Several treatments or studies" below).
+#'   studies that hold both patient-level and aggregate data (see "Several
+#'   treatments or studies" below).
 #' @param model Model type: `"spfa"` (shared prognostic factor assumption) or
 #'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"` for
 #'   two-treatment data; data with more than two treatments or studies have
@@ -369,8 +370,8 @@
 #' **Several treatments or studies.** Data with more than two treatments or
 #' studies (built by [combine_data()] from several sources) are fitted for
 #' the binomial, normal, poisson and negbinomial families; survival data of
-#' that shape, data with one treatment and aggregate data with no
-#' patient-level data are refused. `intercepts` sets how the intercepts are
+#' that shape, data with one treatment, aggregate data with no patient-level
+#' data and patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
 #' shared between studies, and `model`, `relax` and `slope_class` how the
 #' slopes are shared between treatments. The fit keeps the Stan program's
 #' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
@@ -522,6 +523,9 @@ mlumr <- function(data,
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be created with combine_data()", call. = FALSE)
   }
+  # Asked before the integration points, which add_integration() cannot add
+  # to data without aggregate rows.
+  if (network && is.null(data$agd)) .stop_patient_level_only()
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
   }

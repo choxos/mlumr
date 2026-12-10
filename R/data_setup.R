@@ -1088,11 +1088,12 @@ set_agd <- function(data, treatment,
 #' [mlumr()], [naive()] and [stc()] fit. Any other data give the second shape:
 #' several sources (pass lists), several treatments in one source (with a
 #' `study` column), one treatment in studies of both kinds, several
-#' reconstructed arms, or aggregate data alone. The data functions accept it.
-#' [mlumr()] fits it for the binomial, normal, poisson and negbinomial
-#' families when it has two or more treatments and patient-level data; the
-#' other fitting functions, and [mlumr()] for survival data, one treatment or
-#' aggregate data alone, refuse it by name.
+#' reconstructed arms, aggregate data alone, or patient-level data alone. The
+#' data functions accept it. [mlumr()] fits it for the binomial, normal,
+#' poisson and negbinomial families when it has two or more treatments and
+#' both patient-level and aggregate data; the other fitting functions, and
+#' [mlumr()] for survival data, one treatment, aggregate data alone or
+#' patient-level data alone, refuse it by name.
 #'
 #' The packaging decides the shape. Several studies of one treatment inside
 #' one source (a `study` column with several labels) still give two-treatment
@@ -1259,6 +1260,8 @@ print.mlumr_data <- function(x, ...) {
       paste(x$covariates, collapse = ", "), "\n")
   if (x$has_integration) {
     cat("Integration points:", x$n_int, "(QMC with Gaussian copula)\n")
+  } else if (is.null(x$agd)) {
+    cat("Integration points: none (no aggregate rows)\n")
   } else {
     cat("Integration points: not yet added (use add_integration())\n")
   }
