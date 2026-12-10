@@ -5,7 +5,8 @@
 #' Arguments of mlumr() that define what a refit fits
 #'
 #' A sensitivity refit varies one thing; `...` may carry sampler and backend
-#' controls only.
+#' controls only. Every other argument of mlumr() is listed here and replayed
+#' by `.refit_args()` where it applies to the fit.
 #' @noRd
 .refit_protected <- c("data", "model", "link", "distribution", "prior_beta",
                       "prior_beta_comparator", "prior_intercept", "prior_sigma",
@@ -14,7 +15,7 @@
                       "pred_times",
                       "rmst_horizon", "n_rmst_grid", "aux_by",
                       "intercepts", "relax", "slope_class", "prior_trt",
-                      "prior_het")
+                      "prior_het", "agd_likelihood")
 
 
 #' Check the `...` a caller passes to every refit

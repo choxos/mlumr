@@ -486,3 +486,29 @@ test_that("naive() and stc() refuse data of two families by name", {
   expect_error(naive(dat), "naive\\(\\) is not available yet")
   expect_error(stc(dat), "stc\\(\\) is not available yet")
 })
+
+test_that("a sensitivity refit cannot change the aggregate likelihood", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .two_treatment_capture_data()$binomial_rows2$integrated
+  fit <- suppressWarnings(.several_fit(dat))
+  msg <- paste0("cannot override the scenario-defining argument\\(s\\): ",
+                "agd_likelihood")
+  expect_error(prior_sensitivity(fit, prior_beta_scales = 2,
+                                 agd_likelihood = "binomial2",
+                                 verbose = FALSE), msg)
+  expect_error(integration_sensitivity(fit, cor_scale = 0,
+                                       agd_likelihood = "binomial2",
+                                       verbose = FALSE), msg)
+})
+
+test_that("every mlumr() argument is replayed by a refit or set by its caller", {
+  # A refit's `...` may set these sampler and backend controls; every other
+  # argument defines the fit, so a refit replays it and `...` cannot set it.
+  overridable <- c("chains", "iter", "warmup", "seed", "adapt_delta",
+                   "max_treedepth", "refresh", "engine", "verbose")
+  given <- setdiff(names(formals(mlumr)), "...")
+  expect_setequal(given, union(.refit_protected, overridable))
+  expect_length(intersect(.refit_protected, overridable), 0L)
+})
