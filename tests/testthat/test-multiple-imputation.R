@@ -1464,3 +1464,23 @@ test_that("imputed data or a fit given inline is evaluated once", {
   set.seed(2026)
   expect_identical(prepare() |> stc(), stc(assigned))
 })
+
+test_that("an infinite or unavailable Rhat is reported as it is", {
+  sent <- .mi_mock()
+  fit <- suppressWarnings(do.call(mlumr, c(list(.mi_data(.mi_three())),
+                                           .mi_args)))
+  # Chains that did not mix in imputation 2, a finite maximum in imputation
+  # 3, and no finite bulk ESS in imputation 1.
+  fit$fits[[2L]]$summary$Rhat[1L] <- Inf
+  fit$fits[[3L]]$summary$Rhat[2L] <- 1.2
+  fit$fits[[1L]]$summary$n_eff <- Inf
+  tab <- suppressWarnings(check_diagnostics(fit))
+  expect_identical(tab$max_rhat, c(1, Inf, 1.2))
+  expect_identical(tab$min_ess_bulk, c(Inf, 1000, 1000))
+  expect_identical(.mi_summary(fit)$diagnostics$max_rhat, c(1, Inf, 1.2))
+  expect_output(print(fit), "max Rhat over imputations: Inf", fixed = TRUE)
+  # No Rhat at all is unavailable, not a number.
+  for (k in 1:3) fit$fits[[k]]$summary$Rhat <- NA_real_
+  expect_output(print(fit), "max Rhat over imputations: unavailable",
+                fixed = TRUE)
+})

@@ -700,9 +700,11 @@ print.mlumr_mi_data <- function(x, ...) {
 #' One row of sampler diagnostics per imputation
 #' @noRd
 .mi_diagnostics_table <- function(object) {
+  # An infinite value is kept, as check_diagnostics() keeps it: chains that
+  # did not mix give an infinite Rhat.
   extreme <- function(x, f) {
     x <- suppressWarnings(as.numeric(x))
-    x <- x[is.finite(x)]
+    x <- x[!is.na(x)]
     if (length(x)) f(x) else NA_real_
   }
   rows <- lapply(seq_along(object$fits), function(k) {
@@ -784,11 +786,11 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' @param diag `.mi_diagnostics_table()` of the fit.
 #' @noRd
 .cat_mi_divergences <- function(diag) {
+  rhat <- diag$max_rhat[!is.na(diag$max_rhat)]
   cat(sprintf(paste0("Divergent transitions: %s in total; max Rhat over ",
                      "imputations: %s\n"),
               format(sum(diag$divergent)),
-              format(suppressWarnings(max(diag$max_rhat, na.rm = TRUE)),
-                     digits = 4L)))
+              if (length(rhat)) .format_diagnostic(max(rhat)) else "unavailable"))
 }
 
 
