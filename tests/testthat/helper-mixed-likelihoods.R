@@ -1,39 +1,51 @@
-# Data for the pairs of families whose linear predictors share one scale:
-# event times from an exponential model, read as a binary outcome by a
-# follow-up time, or as an event count over the person-time at risk.
+# Data for the pairs of families whose linear predictors share one scale.
 #
-# A patient of treatment j with covariate x has hazard exp(mu[j] + beta * x).
+# A patient of treatment j with covariate x has event rate
+# exp(mu[j] + beta * x), and every patient is followed for `follow_up`. The
+# patient's events in that time are Poisson with mean follow_up times the
+# rate, so the count reading is exact, and whether the patient had any event
+# is binary with probability 1 - exp(-follow_up * rate), the complementary
+# log-log reading with offset log(follow_up). The events of both readings
+# are the same events. Every patient contributes the same person-time, so
+# the covariate distribution of the patients is also that of the
+# person-time: the aggregate row's covariate mean and SD serve its binary
+# and its count reading alike. (Counting time at risk only up to a first
+# event would weight patients by how long they stayed event-free, and the
+# patients' covariate SD would no longer describe the count row.)
+#
 # The index patients (A) are individual rows; the comparator (B) is one
-# aggregate row: its patients, events by the follow-up time, person-time and
-# covariate mean and SD. Every patient is followed for `follow_up`, so the
-# events of the binary and of the count reading are the same events.
+# aggregate row: its patients, the patients with an event, the events, the
+# person-time, and the covariate mean and SD.
 .sim_exponential <- function(n_ipd = 300L, n_agd = 300L, follow_up = 2,
                              mu = c(-1.2, -0.7), beta = 0.4, seed = 2026) {
   withr::local_seed(seed)
   x_i <- stats::rnorm(n_ipd, 0.3, 1)
-  t_i <- stats::rexp(n_ipd, exp(mu[1L] + beta * x_i))
+  k_i <- stats::rpois(n_ipd, follow_up * exp(mu[1L] + beta * x_i))
   x_c <- stats::rnorm(n_agd, 0, 1)
-  t_c <- stats::rexp(n_agd, exp(mu[2L] + beta * x_c))
-  ipd <- data.frame(trt = "A", x1 = x_i,
-                    event = as.integer(t_i <= follow_up),
-                    pyears = pmin(t_i, follow_up), fu = follow_up)
-  agd <- data.frame(trt = "B", n = n_agd, r = sum(t_c <= follow_up),
-                    pyears = sum(pmin(t_c, follow_up)), fu = follow_up,
-                    x1_mean = mean(x_c), x1_sd = stats::sd(x_c))
+  k_c <- stats::rpois(n_agd, follow_up * exp(mu[2L] + beta * x_c))
+  ipd <- data.frame(trt = "A", x1 = x_i, event = as.integer(k_i > 0L),
+                    count = k_i, pyears = follow_up, fu = follow_up)
+  agd <- data.frame(trt = "B", n = n_agd, r = sum(k_c > 0L),
+                    r_count = sum(k_c), pyears = n_agd * follow_up,
+                    fu = follow_up, x1_mean = mean(x_c),
+                    x1_sd = stats::sd(x_c))
   list(ipd = ipd, agd = agd, log_hr = mu[1L] - mu[2L])
 }
 
-# One family per side. A binomial side reads `fu` as its follow-up only when
-# the other side counts events; a count side reads the person-time.
+# One family per side. A binomial side reads whether each patient had an
+# event, and `fu` as its follow-up only when the other side counts events; a
+# count side reads the events and the person-time.
 .mixed_sources <- function(frames, ipd_family, agd_family) {
   timed <- ipd_family != agd_family
-  ipd_args <- list(frames$ipd, "trt", "event", "x1", family = ipd_family)
+  ipd_y <- if (ipd_family == "binomial") "event" else "count"
+  ipd_args <- list(frames$ipd, "trt", ipd_y, "x1", family = ipd_family)
   if (ipd_family == "binomial") {
     if (timed) ipd_args$follow_up <- "fu"
   } else {
     ipd_args$exposure <- "pyears"
   }
-  agd_args <- list(frames$agd, "trt", family = agd_family, outcome_r = "r",
+  agd_r <- if (agd_family == "binomial") "r" else "r_count"
+  agd_args <- list(frames$agd, "trt", family = agd_family, outcome_r = agd_r,
                    cov_means = "x1_mean", cov_sds = "x1_sd")
   if (agd_family %in% c("binomial", "negbinomial")) agd_args$outcome_n <- "n"
   if (agd_family != "binomial") agd_args$outcome_E <- "pyears"

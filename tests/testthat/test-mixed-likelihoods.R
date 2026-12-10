@@ -749,3 +749,27 @@ test_that("print and summary of mixed data name both likelihoods", {
   expect_match(utils::capture.output(print(summary(same)))[[1L]],
                "Combined data (Count):", fixed = TRUE)
 })
+
+test_that("the fixture's aggregate row agrees with its covariate summary", {
+  # With many patients, the row's event rate must be the model's rate
+  # integrated over the covariate distribution the row declares, and its
+  # binary share the model's probability, or a fit to it is biased however
+  # large the sample.
+  mu <- -0.7
+  beta <- 0.4
+  f <- .sim_exponential(n_ipd = 10L, n_agd = 200000L, mu = c(-1.2, mu),
+                        beta = beta)
+  x <- stats::qnorm((seq_len(2000) - 0.5) / 2000)
+  for (fam in c("poisson", "binomial")) {
+    agd <- .mixed_sources(f, "poisson", fam)$agd$data
+    pts <- agd[["x1_mean"]] + agd[["x1_sd"]] * x
+    rate <- exp(mu + beta * pts)
+    if (fam == "poisson") {
+      expect_equal(log(agd[[".r"]] / agd[[".E"]]), log(mean(rate)),
+                   tolerance = 0.01, label = fam)
+    } else {
+      expect_equal(agd[[".r"]] / agd[[".n"]], mean(1 - exp(-2 * rate)),
+                   tolerance = 0.01, label = fam)
+    }
+  }
+})

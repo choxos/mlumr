@@ -1,8 +1,8 @@
-# One data set read four ways. Event times from an exponential model with
-# one covariate (helper-mixed-likelihoods.R, seed 2026), 1500 patients in each
-# arm, every patient followed for 2 time units: the index arm as patients and
-# the comparator as one aggregate row, each read either as a binary outcome
-# by the follow-up time or as an event count over the person-time at risk.
+# One data set read four ways. Poisson event counts with one covariate
+# (helper-mixed-likelihoods.R, seed 2026), 1500 patients in each arm, every
+# patient followed for 2 time units: the index arm as patients and the
+# comparator as one aggregate row, each read either as a binary outcome (any
+# event by the follow-up time) or as an event count over the person-time.
 #
 #   binomial / binomial   both binary, complementary log-log link; with equal
 #                         follow-up the offset log(2) sits in both intercepts
@@ -15,7 +15,7 @@
 # lie within 3 posterior SDs of the true value, and the four must agree with
 # one another: each difference within 3 times the larger of the two SDs. The
 # binary readings and the count readings use different information (whether
-# the event happened by t, or the time at risk), so they are not equal, but
+# an event happened by t, or how many), so they are not equal, but
 # they estimate one quantity. The two-parameter binomial is fitted to the
 # binary aggregate row of the same data as well.
 
