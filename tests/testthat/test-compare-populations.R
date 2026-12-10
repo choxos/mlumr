@@ -1076,3 +1076,39 @@ test_that("an imputation is compared on its own points and declared margins", {
                  tolerance = 1e-7, info = paste("imputation", k))
   }
 })
+
+test_that("a margin declared on upper-tail probabilities has its own moments", {
+  mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
+  expect_equal(mom(distr(stats::qnorm, lower.tail = FALSE)), c(0, 1),
+               tolerance = 1e-9)
+  # The same distribution read from the other end: the same moments.
+  expect_equal(mom(distr(stats::qgamma, shape = 2, rate = 0.5,
+                         lower.tail = FALSE)),
+               c(4, sqrt(8)), tolerance = 1e-9)
+  expect_equal(mom(distr(stats::qlnorm, meanlog = 1, sdlog = 0.5,
+                         lower.tail = FALSE)),
+               c(exp(1.125), sqrt((exp(0.25) - 1) * exp(2.25))),
+               tolerance = 1e-9)
+  # Read from the aggregate row, like any other argument.
+  expect_equal(mom(distr(stats::qnorm, mean = 2, lower.tail = upper),
+                   list(upper = FALSE)), c(2, 1), tolerance = 1e-9)
+
+  # Against patient-level data of the same margin: SMD 0 either way.
+  set.seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = rep(0:1, 100),
+                            x = stats::qgamma((1:200 - 0.5) / 200, 2, 0.5)),
+                 "trt", "y", "x")
+  agd <- set_agd(data.frame(trt = "B", n = 200, r = 80, x_mean = 4,
+                            x_sd = sqrt(8)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  smd_of <- function(d) {
+    dat <- add_integration(combine_data(ipd, agd), n_int = 64,
+                           verbose = FALSE, x = d)
+    compare_populations(dat, method = "smd")$smd
+  }
+  expect_equal(smd_of(distr(stats::qgamma, shape = 2, rate = 0.5,
+                            lower.tail = FALSE)),
+               smd_of(distr(stats::qgamma, shape = 2, rate = 0.5)),
+               tolerance = 1e-9)
+})

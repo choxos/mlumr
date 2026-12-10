@@ -456,8 +456,15 @@ compare_populations <- function(data,
       # `lower.tail` formal is taken as honored: a function that merely
       # accepts `...` may ignore it and return the lower half twice.
       honored <- "lower.tail" %in% names(formals(d$qfun))
+      # The other half reads the opposite tail of the one the margin
+      # declares, evaluated in this row like any other argument.
+      declared <- if (is.null(d$args$lower.tail)) {
+        TRUE
+      } else {
+        isTRUE(eval_distr_arg(d$args$lower.tail, row, d$envir))
+      }
       up <- d
-      up$args$lower.tail <- FALSE
+      up$args$lower.tail <- !declared
       half <- function(f, qq, lo, hi) {
         stats::integrate(function(z) {
           f(qq(stats::pnorm(-abs(z)))) * stats::dnorm(z)
