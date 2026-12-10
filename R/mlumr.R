@@ -317,7 +317,11 @@
 #'   likelihood sees them, so rows that integration merges (equal means of
 #'   their integration points under the normal identity link, or exactly
 #'   the same points under any other link) count once; the error then names
-#'   those rows and adds more integration points to the remedies.
+#'   those rows and adds more integration points to the remedies. The stop
+#'   is for an alias the likelihood demonstrably has; a slope the row means
+#'   do not separate but the rows may still inform (the variances of
+#'   negative binomial rows, or rows with equal declared means on different
+#'   integration points under a nonlinear link) gives a warning instead.
 #'   [check_identification()] with the
 #'   same arguments reports this before fitting, with the studies that inform
 #'   each slope and those that only borrow it.
@@ -793,7 +797,9 @@ mlumr <- function(data,
                  "%d covariate(s): the comparator side has %d parameters but ",
                  "only %d distinct aggregate summaries, so its coefficients ",
                  "cannot all be separated", .row_count_means_only(family),
-                 " without prior information. %s"),
+                 if (!.agd_rows_match_variance(family)) {
+                   " without prior information"
+                 }, ". %s"),
           n_agd_rows_check, n_distinct_check, n_cov_check, n_cov_check + 1L,
           n_distinct_check, remedy
         ), call. = FALSE)

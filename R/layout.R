@@ -96,6 +96,7 @@
   if (identical(layout$shape, "network")) {
     layout$identification <- .identification_table(data, layout, link)
     .stop_unidentified(layout$identification)
+    .warn_not_established(layout$identification)
   }
   layout
 }

@@ -224,12 +224,17 @@ test_that("the relaxed row-count warning is about the means alone", {
     )
     seen[grepl("distinct aggregate summaries", seen)]
   }
-  # A negative binomial row's size also depends on the comparator
-  # coefficients.
-  expect_match(row_count("negbinomial"), paste(
-    "cannot all be separated by the row means alone \\(a negative binomial",
-    "row's size also depends on the comparator coefficients\\) without",
-    "prior information"
+  # A negative binomial row also matches its variance, which may constrain
+  # the comparator coefficients.
+  expect_identical(row_count("negbinomial"), paste0(
+    "Relaxed model with 1 AgD row(s), 1 of them distinct, and 1 ",
+    "covariate(s): the comparator side has 2 parameters but only 1 ",
+    "distinct aggregate summaries, so its coefficients cannot all be ",
+    "separated by the row means alone. The moment-matched variances of the ",
+    "rows may constrain them, so check how the coefficients and the ",
+    "transported treatment effect change under other priors. Add jointly ",
+    "defined subgroup rows, set an informative `prior_beta_comparator`, or ",
+    "use model = \"spfa\"."
   ))
   # The other families keep their message.
   expect_identical(row_count("poisson"), paste0(

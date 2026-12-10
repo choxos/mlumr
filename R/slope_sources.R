@@ -414,8 +414,12 @@
     said <- paste(lines[!is.na(lines)], collapse = "; ")
     cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
         sep = "\n")
-    if (!p$identified) {
+    if (isFALSE(p$identified)) {
       cat(strwrap(sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.",
+                          p$reason), width = 78, indent = 2, exdent = 4),
+          sep = "\n")
+    } else if (is.na(p$identified)) {
+      cat(strwrap(sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
                           p$reason), width = 78, indent = 2, exdent = 4),
           sep = "\n")
     } else if (isTRUE(p$caution)) {

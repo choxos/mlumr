@@ -125,8 +125,21 @@ else. Otherwise a study borrows the slope: its intercept absorbs its rows.
 Hierarchical intercepts are judged as one fixed intercept per study, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
-the intercepts and the other slopes, the rule by which \code{\link[=mlumr]{mlumr()}} refuses a
-layout; the check reports such a layout instead of stopping.
+the intercepts and the other slopes. When they are, the parameter is not
+identified if the likelihood itself has an alias: a change of the slope,
+with the intercepts and other slopes moving, that leaves the linear
+predictor unchanged at every patient and every integration point, or,
+where an aggregate row's likelihood reads only its mean outcome, an
+intercept whose rows share one set of integration points and so give one
+mean constraint, which the intercept absorbs. \code{\link[=mlumr]{mlumr()}} refuses such a
+layout, and the check reports it instead of stopping. Otherwise the
+parameter is not established (\code{identified} is \code{NA}): a negative binomial
+row also matches its variance, whose spread over the integration points
+may constrain the slope, and under a nonlinear link rows with equal
+declared means on different integration points may separate it, weakly.
+\code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under the identity link of
+the normal family the row means are what the likelihood reads, so there
+a parameter is either identified or not.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is

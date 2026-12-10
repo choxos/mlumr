@@ -275,9 +275,12 @@ test_that("the row-count verdict for negative binomial data is about the means",
     paste(utils::capture.output(res <- check_identification(count_data(family))),
           collapse = " ")
   }
-  # A row's size also depends on the comparator coefficients.
-  expect_match(verdict("negbinomial"),
-               "by the row means alone \\(a negative binomial row's size")
+  # A row also matches its variance, which may constrain the coefficients.
+  expect_match(verdict("negbinomial"), paste(
+    "parameters by the row means alone\\. The moment-matched variances of",
+    "the rows may constrain them, so check how the coefficients and the",
+    "transported treatment effect change under other priors; supply"
+  ))
   # The other families keep their message.
   expect_match(verdict("poisson"), paste(
     "WEAK: 1 distinct aggregate row\\(s\\) cannot separate the 2 comparator",

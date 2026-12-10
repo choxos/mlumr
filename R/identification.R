@@ -50,8 +50,21 @@
 #' Hierarchical intercepts are judged as one fixed intercept per study, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
-#' the intercepts and the other slopes, the rule by which [mlumr()] refuses a
-#' layout; the check reports such a layout instead of stopping.
+#' the intercepts and the other slopes. When they are, the parameter is not
+#' identified if the likelihood itself has an alias: a change of the slope,
+#' with the intercepts and other slopes moving, that leaves the linear
+#' predictor unchanged at every patient and every integration point, or,
+#' where an aggregate row's likelihood reads only its mean outcome, an
+#' intercept whose rows share one set of integration points and so give one
+#' mean constraint, which the intercept absorbs. [mlumr()] refuses such a
+#' layout, and the check reports it instead of stopping. Otherwise the
+#' parameter is not established (`identified` is `NA`): a negative binomial
+#' row also matches its variance, whose spread over the integration points
+#' may constrain the slope, and under a nonlinear link rows with equal
+#' declared means on different integration points may separate it, weakly.
+#' [mlumr()] fits such a layout with a warning. Under the identity link of
+#' the normal family the row means are what the likelihood reads, so there
+#' a parameter is either identified or not.
 #'
 #' An aggregate row enters as the likelihood sees it once the data have
 #' integration points. Under the identity link of the normal family that is
@@ -403,17 +416,20 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 }
 
 
-#' The qualification a row count needs for negative binomial data
+#' The qualification a row count needs when rows also match their variance
 #'
-#' The count of `K + 1` rows is what the row means need. A negative binomial
-#' row's size also depends on the comparator coefficients, so for that
-#' family a message built on the count says it describes the means alone.
+#' The count of `K + 1` rows is what the row means need. A row whose
+#' likelihood also matches its variance (`.agd_rows_match_variance()`) can
+#' carry more, so for those families a message built on the count says it
+#' describes the means alone and that the variances may constrain the
+#' coefficients.
 #' @return A clause to follow "separate(d)", empty for the other families.
 #' @noRd
 .row_count_means_only <- function(family) {
-  if (!identical(family, "negbinomial")) return("")
-  paste(" by the row means alone (a negative binomial row's size also",
-        "depends on the comparator coefficients)")
+  if (!.agd_rows_match_variance(family)) return("")
+  paste(" by the row means alone. The moment-matched variances of the rows",
+        "may constrain them, so check how the coefficients and the",
+        "transported treatment effect change under other priors")
 }
 
 #' Print the identification report
@@ -518,10 +534,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' identified when dropping its column lowers the numerical rank of the
 #' design (tolerance `max(dim) * eps * largest singular value`, as
 #' `.profile_numeric_rank()` uses). This is the geometry of the linear
-#' predictor at the row means: under a nonlinear link an aggregate row's
-#' likelihood also depends on its covariate spread, which this does not
-#' credit, so the verdict is the one the row means support. Hierarchical
-#' intercepts are treated as one fixed intercept per arm.
+#' predictor at the row means. Under the identity link of the normal family
+#' it is exact. Under any other link an aggregate row's likelihood also
+#' depends on the spread of its integration points, so a parameter the row
+#' means do not identify is reported as not identified only when
+#' `.slope_alias_test()` demonstrates an alias, and as not established
+#' (`identified` `NA`) otherwise. Hierarchical intercepts are treated as one
+#' fixed intercept per arm.
 #'
 #' @param data An `mlumr_data` object.
 #' @param layout An `mlumr_layout` (from `.layout_skeleton()` or
@@ -537,11 +556,14 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'     \item{`shared`}{Logical: every slope group uses it.}
 #'     \item{`n_ipd`, `n_agd`}{Integer: patients and aggregate rows whose
 #'       slope group uses it.}
-#'     \item{`identified`}{Logical.}
-#'     \item{`reason`}{Character, `NA` when identified: the intercepts each
-#'       hold a single row; the covariate does not vary within any
-#'       intercept; or the informing rows span fewer directions than the
-#'       group has slopes.}
+#'     \item{`identified`}{Logical: `TRUE` when the patients or the row means
+#'       identify it, `FALSE` for a demonstrated alias, `NA` when the row
+#'       means do not identify it and no alias is demonstrated.}
+#'     \item{`reason`}{Character, `NA` when identified. For `FALSE`: the
+#'       intercepts each hold a single row; the covariate does not vary
+#'       within any intercept; the informing rows span fewer directions than
+#'       the group has slopes; or integration merged the rows. For `NA`: what
+#'       the rows may still carry (`.not_established_reason()`).}
 #'   }
 #' @noRd
 .identification_table <- function(data, layout, link = NULL,
@@ -558,6 +580,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   n_par <- layout$n_slope_par
   rank_of <- function(m) .design_rank(m, tol)
   full <- rank_of(z)
+  aliased <- .slope_alias_test(data, layout, design, link)
 
   rows <- lapply(seq_len(n_par), function(p) {
     groups <- which(apply(map == p, 1L, any))
@@ -566,11 +589,21 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     informing <- group %in% groups
     identified <- full - rank_of(z[, -p, drop = FALSE]) == 1L
     reason <- NA_character_
-    if (!identified) {
-      reason <- .merged_reason(design, p, j, covs, groups) %||%
-        .unidentified_reason(z, p, informing, mu, map, groups, tol, rank_of)
-    }
     one_label <- !shared || nrow(map) == 1L
+    if (!identified) {
+      merged <- .merged_reason(design, p, j, covs, groups)
+      if (aliased(p)) {
+        reason <- merged %||%
+          .unidentified_reason(z, p, informing, mu, map, groups, tol, rank_of)
+      } else {
+        identified <- NA
+        reason <- .not_established_reason(
+          data, covs[[j]], if (one_label) rownames(map)[groups[[1L]]],
+          from_intercepts = max(abs(z[informing, p])) <= tol,
+          n_intercepts = length(unique(mu[informing])), merged = merged
+        )
+      }
+    }
     data.frame(
       parameter = p,
       group = if (one_label) groups[[1L]] else NA_integer_,
@@ -634,17 +667,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     x
   }
   spread <- function(x, by) {
-    for (a in unique(by)) {
-      in_a <- by == a
-      x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
-                         colMeans(x[in_a, , drop = FALSE]))
-    }
-    x <- sweep(x, 2L, scale_sd, "/")
-    z <- matrix(0, nrow(x), layout$n_slope_par)
-    for (j in seq_along(covs)) {
-      z[cbind(seq_len(nrow(x)), map[group, j])] <- x[, j]
-    }
-    z
+    .spread_design(x, by, group, map, layout$n_slope_par, scale_sd)
   }
   tol_of <- function(z) {
     max(dim(z)) * .Machine$double.eps * max(c(.design_singular_values(z), 0))
@@ -654,6 +677,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   z <- spread(x, mu)
   out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
+              scale_sd = scale_sd,
               study_agd = as.character(data$agd$data$.study))
   if (!is.null(profiles) && !identical(profiles$x, declared)) {
     out$z_declared <- spread(stack(declared), mu)
@@ -842,6 +866,30 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
        remedy = .merged_remedy(declared, realized, ref_sd))
 }
 
+#' Center covariate rows within sets and spread them into slope columns
+#'
+#' @param x Covariate rows, one column per covariate.
+#' @param by The set of each row (its intercept, or its arm).
+#' @param group The slope group of each row.
+#' @param map The layout's slope map, group by covariate.
+#' @param n_par The number of slope parameters.
+#' @param scale_sd The SD each covariate is divided by.
+#' @return A matrix, one row per row of `x` and one column per parameter.
+#' @noRd
+.spread_design <- function(x, by, group, map, n_par, scale_sd) {
+  for (a in unique(by)) {
+    in_a <- by == a
+    x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
+                       colMeans(x[in_a, , drop = FALSE]))
+  }
+  x <- sweep(x, 2L, scale_sd, "/")
+  z <- matrix(0, nrow(x), n_par)
+  for (j in seq_len(ncol(x))) {
+    z[cbind(seq_len(nrow(x)), map[group, j])] <- x[, j]
+  }
+  z
+}
+
 #' Singular values and numerical rank of an identification design
 #'
 #' A design with no rows or no columns, such as the design left after
@@ -857,6 +905,117 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .design_rank <- function(m, tol) {
   sum(.design_singular_values(m) > tol)
+}
+
+#' Is the slope aliased in the likelihood itself?
+#'
+#' Called for a slope parameter the row means do not identify. Under the
+#' identity link of the normal family the row means are what the likelihood
+#' reads, so that verdict is exact; so it is for data without integration
+#' points, which are judged on their declared means as before. Otherwise the
+#' test is exact at the level of patients and integration points: the slope
+#' is aliased when a change of it, with the intercepts and other slopes
+#' moving, leaves the linear predictor unchanged at every patient and every
+#' integration point. Each patient and each integration point is a row,
+#' centered within its intercept, as the row profiles are in
+#' `.identification_design()`.
+#'
+#' Where an aggregate row's likelihood reads only the mean outcome over its
+#' points (every family but those of `.agd_rows_match_variance()`), an
+#' intercept with no patients whose rows all share one point set gives one
+#' mean constraint, which the intercept absorbs whatever the slopes; its
+#' points are left out first. Where the row's variance is also matched, its
+#' points stay: their spread can constrain the slope.
+#' @return A function of a parameter number, `TRUE` when the parameter is
+#'   aliased.
+#' @noRd
+.slope_alias_test <- function(data, layout, design, link) {
+  x_int <- data$integration_points
+  family <- data$family %||% "binomial"
+  mu_agd <- layout$mu_agd
+  if (is.null(x_int) || length(dim(x_int)) != 3L || !length(mu_agd) ||
+        (family == "normal" &&
+           identical(check_link(family, link)$link, "identity"))) {
+    return(function(p) TRUE)
+  }
+  covs <- data$covariates
+  keep <- rep(TRUE, length(mu_agd))
+  if (!.agd_rows_match_variance(family)) {
+    key <- .agd_grid_keys(x_int)
+    for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
+      rows <- mu_agd == a
+      if (length(unique(key[rows])) == 1L) keep[rows] <- FALSE
+    }
+  }
+  n_int <- dim(x_int)[[2L]]
+  points <- aperm(x_int[keep, , , drop = FALSE], c(2L, 1L, 3L))
+  dim(points) <- c(n_int * sum(keep), length(covs))
+  x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]), points)
+  storage.mode(x) <- "double"
+  mu <- c(layout$mu_ipd, rep(mu_agd[keep], each = n_int))
+  z <- .spread_design(x, mu, layout$slope_of_mu[mu], layout$slope_map,
+                      layout$n_slope_par, design$scale_sd)
+  tol <- max(dim(z)) * .Machine$double.eps *
+    max(c(.design_singular_values(z), 0))
+  full <- .design_rank(z, tol)
+  function(p) full - .design_rank(z[, -p, drop = FALSE], tol) != 1L
+}
+
+#' Does an aggregate row's likelihood also match its variance?
+#'
+#' The negative binomial row total takes the mean and the variance its
+#' covariate distribution implies, so the spread of the row's integration
+#' points enters through its size as well as through its mean. Every other
+#' family's row reads the mean outcome over its points alone.
+#' @noRd
+.agd_rows_match_variance <- function(family) {
+  family %in% "negbinomial"
+}
+
+#' Why a slope parameter is not established
+#'
+#' The row means do not identify the slope and no alias is demonstrated.
+#' @param slope_cov The covariate.
+#' @param label The slope group's label, `NULL` for a slope every group
+#'   shares.
+#' @param from_intercepts The row means are explained by the intercepts
+#'   alone, rather than by the intercepts and the other slopes.
+#' @param n_intercepts Intercepts of the rows that use the slope.
+#' @param merged The reason from `.merged_reason()`, or `NULL`.
+#' @return Sentences.
+#' @noRd
+.not_established_reason <- function(data, slope_cov, label, from_intercepts,
+                                    n_intercepts, merged) {
+  slope <- if (is.null(label)) {
+    sprintf("the shared `%s` slope", slope_cov)
+  } else {
+    sprintf("the `%s` slope for group %s", slope_cov, label)
+  }
+  from <- paste0(if (n_intercepts == 1L) "its intercept" else "its intercepts",
+                 if (!from_intercepts) " and the other slopes")
+  check <- paste("check how the slope and the transported treatment effect",
+                 "change under other priors or a shared slope.")
+  out <- if (.agd_rows_match_variance(data$family %||% "binomial")) {
+    sprintf(paste("The aggregate means cannot separate %s from %s. The",
+                  "moment-matched variances of its rows may constrain the",
+                  "slope, so %s"), slope, from, check)
+  } else {
+    sprintf(paste("The declared means cannot separate %s from %s. The means",
+                  "the likelihood integrates over the rows' differing",
+                  "integration points may separate it, weakly, so %s"),
+            slope, from, check)
+  }
+  if (is.null(merged)) return(out)
+  paste0(out, " ", toupper(substr(merged, 1L, 1L)), substring(merged, 2L), ".")
+}
+
+#' Warn when the identification table has a parameter not established
+#' @noRd
+.warn_not_established <- function(table) {
+  bad <- table[is.na(table$identified), , drop = FALSE]
+  if (!nrow(bad)) return(invisible(TRUE))
+  warning(paste(bad$reason, collapse = " "), call. = FALSE)
+  invisible(FALSE)
 }
 
 #' Why a slope parameter is not identified
@@ -882,7 +1041,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' Stop when the identification table has an unidentified parameter
 #' @noRd
 .stop_unidentified <- function(table) {
-  bad <- table[!table$identified, , drop = FALSE]
+  bad <- table[table$identified %in% FALSE, , drop = FALSE]
   if (!nrow(bad)) return(invisible(TRUE))
   what <- ifelse(is.na(bad$label),
                  sprintf("shared slope of %s", bad$covariate),
