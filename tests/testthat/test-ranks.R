@@ -513,3 +513,20 @@ test_that("draws of an unexpected layout are refused rather than recycled", {
                                times = 1),
                "expected one value column")
 })
+
+test_that("weights given where every treatment has one arm are said to be unused", {
+  fit <- .estimand_fit("binomial", "study", sim = .sim_k(3L), n_draws = 10L)
+  w <- c(S1 = 1, S2 = 2, S3 = 3)
+  expect_message(
+    out <- posterior_ranks(fit, FALSE, population = "S1", weights = w),
+    "each treatment has one arm, so `weights` are not used", fixed = TRUE
+  )
+  expect_identical(out, posterior_ranks(fit, FALSE, population = "S1"))
+  expect_message(posterior_rank_probs(fit, FALSE, population = "S1",
+                                      weights = "n"),
+                 "are not used")
+  expect_no_message(posterior_ranks(fit, FALSE, population = "S1"))
+  pooled <- .estimand_fit("binomial", "study")
+  expect_no_message(posterior_ranks(pooled, FALSE, population = "S1",
+                                    weights = "n", effect = "lor"))
+})
