@@ -275,3 +275,201 @@ test_that("naive() contrasts sharing a timed binary arm covary through it", {
   expect_equal(v[ac, cb], -1 / 10)
   expect_equal(unname(diag(v)), res$se^2)
 })
+
+# stc() --------------------------------------------------------------------
+
+.pair_grid <- function(dat, n_int = 32L) {
+  add_integration(dat, n_int = n_int, verbose = FALSE,
+                  x = distr(stats::qnorm, mean = x_mean, sd = x_sd))
+}
+
+# Two patients with Poisson counts 1 and 2 at x = 0 and 1, each with
+# exposure 1 / log(2): the regression fits the rates log(2) and log(4)
+# exactly. The comparator: 5 of 8 patients with an event by t = 1, on a grid
+# of equal mass at x = 0 and 1. Both survivals through t are 3 / 8.
+.heterogeneous_null <- function(t = 1) {
+  ipd <- set_ipd(data.frame(trt = "A", y = c(1, 2), x = c(0, 1),
+                            E = 1 / log(2)),
+                 "trt", "y", "x", family = "poisson", exposure = "E")
+  agd <- set_agd(data.frame(trt = "B", n = 8, r = 5, fu = t, x_mean = 0.5,
+                            x_sd = 0.5),
+                 "trt", outcome_n = "n", outcome_r = "r", follow_up = "fu",
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  dat <- suppressWarnings(.pair_grid(combine_data(ipd, agd), n_int = 2L))
+  dat$integration_points[1L, , "x"] <- c(0, 1)
+  dat
+}
+
+test_that("stc() of Poisson patients and binary rows compares cumulative hazards", {
+  res <- stc(.heterogeneous_null())
+  # S_A = (1/2 + 1/4) / 2 = 3/8 = S_B: the ratio is exactly one, where the
+  # ratio of the index mean rate to the comparator's average hazard is not.
+  expect_equal(exp(res$estimate), 1, tolerance = 1e-9)
+  expect_false(isTRUE(all.equal(exp(res$estimate), 1.06004, tolerance = 1e-4)))
+  expect_equal(1.5 * log(2) / -log(3 / 8), 1.06004, tolerance = 1e-5)
+  expect_equal(res$rate_hat_index, -log(3 / 8))
+  expect_equal(res$rate_comparator, -log(3 / 8))
+  expect_identical(res$family, "poisson")
+  expect_identical(res$follow_up, 1)
+  # Near t = 0 the projected index rate is the mean rate less t Var / 2.
+  small <- stc(.heterogeneous_null(t = 1e-3))
+  expect_equal(small$rate_hat_index,
+               1.5 * log(2) - 1e-3 * log(2)^2 / 8, tolerance = 1e-9)
+})
+
+test_that("stc() reads binary rows at unequal times on their own schedule", {
+  dat <- .pair_grid(.pair_data("poisson", "binomial"))
+  res <- stc(dat)
+  fit <- res$glm_fit
+  # The comparator side is the grouped fit of the two rows.
+  expect_equal(res$rate_comparator, log(2), tolerance = 1e-10)
+  # The index side: each row's risk by its own time over its own grid.
+  n_int <- dim(dat$integration_points)[2L]
+  rate <- function(k) {
+    exp(stats::coef(fit)[[1L]] +
+          stats::coef(fit)[[2L]] * dat$integration_points[k, , "x"])
+  }
+  q <- vapply(1:2, function(k) mean(-expm1(-.two_rows$t[k] * rate(k))),
+              numeric(1))
+  score <- function(a) {
+    sum(.two_rows$n * .two_rows$t * (q / -expm1(-.two_rows$t * exp(a)) - 1))
+  }
+  a <- stats::uniroot(score, c(-5, 5), tol = 1e-12)$root
+  expect_equal(log(res$rate_hat_index), a, tolerance = 1e-8)
+  expect_equal(res$estimate, a - log(log(2)), tolerance = 1e-8)
+  # The gradient of the index log rate, against central differences.
+  newdata <- .stc_comparator_data(dat, "x", "poisson")$newdata
+  beta <- stats::coef(fit)
+  proj <- .stc_timed_projection(fit, newdata, beta, .two_rows$n, .two_rows$t,
+                                n_int)
+  h <- 1e-6
+  numeric_grad <- vapply(seq_along(beta), function(j) {
+    up <- down <- beta
+    up[j] <- up[j] + h
+    down[j] <- down[j] - h
+    (.stc_timed_projection(fit, newdata, up, .two_rows$n, .two_rows$t,
+                           n_int)$score -
+       .stc_timed_projection(fit, newdata, down, .two_rows$n, .two_rows$t,
+                             n_int)$score) / (2 * h)
+  }, numeric(1))
+  expect_equal(unname(proj$grad), numeric_grad, tolerance = 1e-6)
+  V <- stats::vcov(fit)
+  expect_equal(res$se^2, drop(t(proj$grad) %*% V %*% proj$grad) +
+                 .two_rows_var, tolerance = 1e-8)
+  # At nearly one time the grouped projection meets the closed form.
+  one <- .stc_timed_projection(fit, newdata, beta, .two_rows$n, c(2, 2),
+                               n_int)
+  near <- .stc_timed_projection(fit, newdata, beta, .two_rows$n,
+                                c(2, 2 * (1 + 1e-10)), n_int)
+  expect_equal(near$score, one$score, tolerance = 1e-8)
+  expect_equal(near$grad, one$grad, tolerance = 1e-6)
+  # Rescaling every time and exposure leaves the contrast as it is.
+  scaled <- stc(.pair_grid(.pair_data("poisson", "binomial", scale = 7)))
+  expect_equal(scaled$estimate, res$estimate, tolerance = 1e-8)
+  expect_equal(scaled$se, res$se, tolerance = 1e-8)
+})
+
+test_that("stc() fits timed binary patients by cloglog with the follow-up offset", {
+  dat <- .pair_grid(.pair_data("binomial", "poisson"))
+  res <- stc(dat)
+  ipd <- dat$ipd$data
+  fit <- glm(.outcome ~ x + offset(log(.follow_up)),
+             family = binomial(link = "cloglog"), data = ipd)
+  expect_equal(stats::coef(res$glm_fit), stats::coef(fit))
+  # The count standardization: the mean unit rate over the Poisson rows'
+  # grid, against the crude comparator rate.
+  rate <- exp(stats::coef(fit)[[1L]] +
+                stats::coef(fit)[[2L]] * dat$integration_points[1L, , "x"])
+  expect_equal(res$estimate, log(mean(rate)) - log(30 / 50))
+  grad <- colSums(rate / sum(rate) *
+                    cbind(1, dat$integration_points[1L, , "x"]))
+  expect_equal(res$se^2, drop(t(grad) %*% stats::vcov(fit) %*% grad) + 1 / 30)
+  expect_identical(res$family, "poisson")
+  skip_if_not_installed("detectseparation")
+  # The exact check runs on the design, which the offset does not change.
+  expect_identical(res$separation$status, "not_separated")
+})
+
+test_that("stc() refuses quasi-separated timed binary patients", {
+  skip_if_not_installed("detectseparation")
+  # Separated except at x = 4: the fitted values alone do not show it, so
+  # only the exact check, run on the design without the offset, refuses.
+  src <- .pair_sources("binomial", "poisson")
+  ipd <- set_ipd(data.frame(trt = "A", y = c(0, 0, 0, 0, 1, 1, 1, 1),
+                            x = c(1, 2, 3, 4, 4, 5, 6, 7), fu = 2),
+                 "trt", "y", "x", follow_up = "fu")
+  dat <- .pair_grid(combine_data(ipd, src$agd))
+  expect_error(suppressWarnings(stc(dat)),
+               "a linear combination of the covariates separates the outcome",
+               fixed = TRUE)
+})
+
+test_that("stc() of negative binomial patients and Poisson rows adds no row dispersion", {
+  counts <- c(0, 6, 0, 5, 0, 1, 9, 0)
+  res <- stc(.pair_grid(.pair_data("negbinomial", "poisson", counts = counts)))
+  same <- stc(.pair_grid(.pair_data("negbinomial", "negbinomial",
+                                    counts = counts)))
+  expect_identical(res$family, "negbinomial")
+  expect_true(is.finite(res$phi))
+  expect_equal(res$phi, same$phi)
+  expect_equal(res$estimate, same$estimate)
+  # Poisson rows add only 1 / R; the negative binomial ones also their
+  # extra variation.
+  expect_equal(res$se^2 - res$rate_comparator_se^2 / (30 / 50)^2,
+               same$se^2 - same$rate_comparator_se^2 / (30 / 50)^2)
+  expect_lt(res$se, same$se)
+  expect_equal(res$rate_comparator_se, sqrt(30) / 50)
+})
+
+test_that("stc() of pairs 3 and 4 has the Poisson estimates at the Poisson limit", {
+  pois <- stc(.pair_grid(.pair_data("poisson", "poisson")))
+  three <- stc(.pair_grid(.pair_data("negbinomial", "poisson")))
+  expect_identical(three$phi, Inf)
+  expect_equal(three$estimate, pois$estimate)
+  expect_equal(three$se, pois$se)
+  expect_warning(four <- stc(.pair_grid(.pair_data("poisson", "negbinomial"))),
+                 "aggregate rows of B is not estimated")
+  expect_equal(four$estimate, pois$estimate)
+  expect_equal(four$rate_hat_index_se, pois$rate_hat_index_se)
+  expect_true(is.na(four$se) && is.na(four$ci_lower) && is.na(four$rd_se))
+  expect_true(is.na(four$phi))
+  expect_match(paste(utils::capture.output(print(four)), collapse = "\n"),
+               "not estimated (the patient-level counts are Poisson)",
+               fixed = TRUE)
+})
+
+test_that("stc() of a pair takes the log or cloglog link and needs a grid", {
+  for (p in .pairs[1:2]) {
+    dat <- .pair_grid(.pair_data(p[1L], p[2L]))
+    ref <- stc(dat)
+    expect_equal(stc(dat, link = "cloglog")$estimate, ref$estimate)
+    expect_error(stc(dat, link = "logit"),
+                 "Use link = NULL, \"log\" or \"cloglog\"", fixed = TRUE)
+    expect_error(stc(.pair_data(p[1L], p[2L])),
+                 "requires comparator-population integration points",
+                 fixed = TRUE)
+  }
+  expect_error(stc(.pair_grid(.pair_data("negbinomial", "poisson")),
+                   link = "cloglog"))
+})
+
+test_that("stc() refuses Poisson patients without events beside binary rows", {
+  dat <- .pair_grid(.pair_data("poisson", "binomial", counts = rep(0, 8)))
+  expect_error(stc(dat), "no events", fixed = TRUE)
+})
+
+test_that("stc() pools imputed data of a pair", {
+  frames <- lapply(1:2, function(k) {
+    data.frame(trt = "A", y = c(0, 2, 1, 3, 0, 1, 4, 2),
+               x = c(-1, -0.5, 0, 0.5, 1, 1.5, -1.5, 0.2) + k / 10,
+               E = c(1, 2, 1.5, 2, 1, 1, 3, 2))
+  })
+  ipd <- set_ipd(imputations(frames), "trt", "y", "x", family = "poisson",
+                 exposure = "E")
+  src <- .pair_sources("poisson", "binomial")
+  res <- stc(.pair_grid(combine_data(ipd, src$agd)))
+  each <- vapply(res$imputations, `[[`, numeric(1), "estimate")
+  expect_equal(res$estimate, mean(each))
+  expect_length(each, 2L)
+  expect_false(each[[1L]] == each[[2L]])
+})
