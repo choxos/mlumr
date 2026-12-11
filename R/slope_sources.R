@@ -181,8 +181,10 @@
   identity <- identical(data$family %||% "binomial", "normal") &&
     identical(check_link("normal", link)$link, "identity")
   beyond <- if (identity) {
-    function(p) list(variances = integer(0), distributions = integer(0),
-                     times = integer(0))
+    function(p) {
+      list(variances = integer(0), distributions = integer(0),
+           times = integer(0))
+    }
   } else {
     .agd_rows_beyond_means(data, layout)
   }

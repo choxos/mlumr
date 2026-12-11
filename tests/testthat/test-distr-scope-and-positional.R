@@ -172,8 +172,8 @@ test_that("a qbinom margin without a size argument is probed, not read as binary
   qbinom <- function(p, size_trials, prob) stats::qbinom(p, size_trials, prob)
   sp <- distr(qbinom, size_trials = 3, prob = 0.5)
   expect_equal(unname(get_distribution_type(x = sp)), "discrete")
-  expect_equal(unname(get_distribution_type(
-    x = distr(qbinom, size_trials = 1, prob = 0.5))), "binary")
+  one <- distr(qbinom, size_trials = 1, prob = 0.5)
+  expect_equal(unname(get_distribution_type(x = one)), "binary")
 })
 
 test_that("two abbreviations of one formal are refused, as R refuses them", {
