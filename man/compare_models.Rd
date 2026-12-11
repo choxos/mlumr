@@ -82,7 +82,8 @@ refit without the row is the check.
 Fits to data with more than two treatments or studies are ranked against
 each other on the same checks: SPFA against relaxed, different \code{relax} or
 \code{slope_class}, and study, treatment or hierarchical intercepts, as long as
-they score the same data with the same rows in the same arms. Every
+they score the same data with the same rows in the same arms, each row
+of the same study and treatment in both fits. Every
 criterion reads terms conditional on each row's intercept, so DIC compares
 the intercept modes on one likelihood (see \code{\link[=calculate_dic]{calculate_dic()}}). LOO and WAIC
 do too, but what a held-out unit predicts from depends on the mode: under

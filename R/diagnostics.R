@@ -1162,7 +1162,8 @@ rstantools::loo_R2
 #' Fits to data with more than two treatments or studies are ranked against
 #' each other on the same checks: SPFA against relaxed, different `relax` or
 #' `slope_class`, and study, treatment or hierarchical intercepts, as long as
-#' they score the same data with the same rows in the same arms. Every
+#' they score the same data with the same rows in the same arms, each row
+#' of the same study and treatment in both fits. Every
 #' criterion reads terms conditional on each row's intercept, so DIC compares
 #' the intercept modes on one likelihood (see [calculate_dic()]). LOO and WAIC
 #' do too, but what a held-out unit predicts from depends on the mode: under
@@ -1365,10 +1366,17 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     id <- lapply(raw, as.numeric)
     names(id) <- label(names(id))
     attr(id, "family_fields") <- label(attr(raw, "family_fields"))
-    # The second shape: the same outcomes in other arms are other data.
+    # The second shape: the same outcomes in other arms are other data. An
+    # arm number is local to its data, so the study and treatment it names
+    # are compared.
     if (.is_network_data(m$data)) {
-      id[["the arm of each row (`layout$arm_ipd`, `layout$arm_agd`)"]] <-
-        lapply(m$layout[c("arm_ipd", "arm_agd")], as.integer)
+      arms <- m$data$arms
+      at <- function(a) {
+        i <- match(a, arms$arm)
+        paste(arms$study[i], arms$treatment[i], sep = "\r")
+      }
+      id[["the study and treatment of each row"]] <-
+        lapply(m$layout[c("arm_ipd", "arm_agd")], at)
     }
     if (!is.null(unit)) {
       id[[sprintf("the units of `unit = \"%s\"`", unit)]] <-

@@ -231,11 +231,6 @@ test_that("compare_models ranks fits of one data set of the second shape", {
                               unit = "study"),
                "cannot use `unit = \"study\"` for study: under intercepts",
                fixed = TRUE)
-  # The same outcomes in other arms are other data.
-  moved <- spfa
-  moved$layout$arm_agd <- rev(moved$layout$arm_agd)
-  expect_error(compare_models(spfa = spfa, moved = moved),
-               "the arm of each row", fixed = TRUE)
 })
 
 test_that("LOO and WAIC across intercept modes carry a note", {
@@ -448,4 +443,40 @@ test_that("R squared of real fits of the second shape", {
   expect_true(all(r2 >= 0 & r2 <= 1))
   lr2 <- suppressWarnings(suppressMessages(loo_R2(fit, summary = FALSE)))
   expect_true(all(lr2 >= -1 & lr2 <= 1))
+})
+
+test_that("compare_models() refuses fits whose rows belong to other study arms", {
+  skip_if_not_installed("loo")
+  # The same outcomes, sizes and row order; only the treatments of the two
+  # aggregate studies are swapped, so the arms are numbered alike in both.
+  build <- function(g1, g2) {
+    dat <- combine_data(
+      ipd = list(.net_ipd("A", "P1", 30), .net_ipd("B", "P2", 20, shift = 0.3)),
+      agd = list(.net_agd(.net_agd_frame(g1, "G1", 0.2, 0.4, n = 70, r = 25)),
+                 .net_agd(.net_agd_frame(g2, "G2", 0.1, 0.5, n = 80, r = 30)))
+    )
+    d <- .net_distr()
+    dat <- .net_integrate(dat, x1 = d$x1, x2 = d$x2)
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    .estimand_draws(suppressWarnings(.several_fit(
+      dat, model = "spfa", intercepts = "treatment"
+    )), 100L)
+  }
+  kept <- build("A", "B")
+  swapped <- build("B", "A")
+  expect_identical(kept$layout$arm_agd, swapped$layout$arm_agd)
+  expect_identical(kept$stan_data$r_agd, swapped$stan_data$r_agd)
+  why <- "the study and treatment of each row"
+  expect_error(compare_models(kept = kept, swapped = swapped), why,
+               fixed = TRUE)
+  for (unit in c("arm", "study")) {
+    expect_error(suppressWarnings(compare_models(
+      kept = kept, swapped = swapped, criterion = "loo", unit = unit
+    )), why, fixed = TRUE)
+  }
+  # The same data twice compare.
+  utils::capture.output(cmp <- compare_models(a = kept, b = kept))
+  expect_identical(nrow(cmp), 2L)
 })
