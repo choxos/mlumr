@@ -410,12 +410,29 @@ it. A row whose every patient had the
 event is refused when its event probabilities can differ, since its
 size is then below \code{n}; fit those data with the plain binomial.
 
+\code{"binomial_moments"} is the two-moment count model: the law of the
+row's count with the mean and the variance of the events of its
+patients, whose risks are those of the row's points (under the strata's
+counts when the row has strata), read as a sum of two binomials and one
+Bernoulli trial. It is a normalized distribution and an approximation
+of the count of a fixed case mix. Where the variance falls at or below
+the least an integer count of that mean can have, the row is read as
+that least-variance law.
+
+\code{"binomial_exact"} is the exact Poisson binomial of a row given as
+strata (\code{\link[=set_strata]{set_strata()}}): the count of the row's patients, each with the
+risk of their stratum. A row without strata is accepted only when its
+declared covariates cannot vary within it. Its cost grows with the
+patients and the events of the row: \code{mlumr()} warns above 200,000
+terms per evaluation of the log density and stops above 5,000,000
+(\code{options(mlumr.exact_max_terms = ...)} sets that limit).
+
 Only for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
 \code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used. The pointwise log
 likelihoods of \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
-\code{\link[=calculate_dic]{calculate_dic()}} score the approximation for such rows, so do not
-compare them with those of a fit whose rows are \code{binomial};
-\code{\link[=compare_models]{compare_models()}} refuses that comparison.}
+\code{\link[=calculate_dic]{calculate_dic()}} score the approximation for \code{"binomial2"} rows, so do
+not compare them with those of a fit whose rows are read by another
+likelihood; \code{\link[=compare_models]{compare_models()}} refuses that comparison.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,

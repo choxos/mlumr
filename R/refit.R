@@ -209,9 +209,10 @@
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
-  # The two-parameter binomial of aggregate rows.
-  if (identical(fit$likelihood[["agd"]], "binomial2")) {
-    args$agd_likelihood <- "binomial2"
+  # A binary likelihood of aggregate rows other than the default.
+  agd_lik <- fit$likelihood[["agd"]]
+  if (length(agd_lik) == 1L && agd_lik %in% .agd_likelihood_names) {
+    args$agd_likelihood <- agd_lik
   }
 
   # The layout of data with more than two treatments or studies, and the

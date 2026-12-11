@@ -1367,16 +1367,18 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 #' The likelihood of the aggregate rows
 #'
 #' The aggregate side's own family, which differs from `data$family` when the
-#' data pair two families, or `"binomial2"` when `agd_likelihood` asks for it
-#' on binary rows. The identification checks read it to tell rows that match
+#' data pair two families, or the binary likelihood `agd_likelihood` asks
+#' for on binary rows (`"binomial2"`, `"binomial_moments"`,
+#' `"binomial_exact"`). The identification checks read it to tell rows that match
 #' their variance (`.agd_rows_match_variance()`) from rows read through their
 #' mean alone.
 #' @param agd_likelihood The `agd_likelihood` of [mlumr()], or `NULL`.
 #' @noRd
 .agd_row_likelihood <- function(data, agd_likelihood = NULL) {
   agd <- data$agd$family %||% data$family %||% "binomial"
-  if (identical(agd_likelihood, "binomial2") && agd == "binomial") {
-    return("binomial2")
+  if (agd == "binomial" && length(agd_likelihood) == 1L &&
+        agd_likelihood %in% .agd_likelihood_names) {
+    return(agd_likelihood)
   }
   agd
 }

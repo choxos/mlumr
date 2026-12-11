@@ -1021,6 +1021,12 @@ summary.mlumr_stc <- function(object, ...) {
         "binomial at the averaged event probability"
       }, offset),
       binomial2 = paste0("two-parameter binomial", offset),
+      binomial_moments = paste0(
+        "two-moment count model (approximation)", offset
+      ),
+      binomial_exact = paste0(
+        "exact Poisson binomial conditional on declared strata", offset
+      ),
       poisson = "Poisson",
       negbinomial = "negative binomial",
       lik[[side]])

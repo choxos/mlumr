@@ -1140,15 +1140,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' Does an aggregate row's likelihood also match its variance?
 #'
-#' The negative binomial row total, and the two-parameter binomial row of
-#' `agd_likelihood = "binomial2"`, take the mean and the variance the row's
-#' covariate distribution implies, so the spread of the row's integration
+#' The negative binomial row total, and the binary rows of
+#' `agd_likelihood = "binomial2"` or `"binomial_moments"`, take the mean and
+#' the variance the row's covariate distribution implies (and
+#' `"binomial_exact"` the whole law of the row's strata), so the spread of the row's integration
 #' points enters through its size as well as through its mean. Every other
 #' likelihood's row reads the mean outcome over its points alone.
 #' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
 #' @noRd
 .agd_rows_match_variance <- function(likelihood) {
-  likelihood %in% c("negbinomial", "binomial2")
+  likelihood %in% c("negbinomial", "binomial2", "binomial_moments",
+                    "binomial_exact")
 }
 
 #' Why a slope parameter is not established

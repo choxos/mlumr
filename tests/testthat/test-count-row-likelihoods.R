@@ -1,0 +1,119 @@
+# The two-moment count model and the exact likelihood of binary aggregate
+# rows: their codes in the Stan data, the rows each can read, the cost guard,
+# and survival data, which reach neither.
+
+# Row 1 as strata; row 2 with covariates that cannot vary when `fixed`.
+.count_row_data <- function(fixed = FALSE) {
+  src <- .strata_sources()
+  if (fixed) {
+    src$agd$data$male_mean[2L] <- 1
+    src$agd$data$age_sd[2L] <- 0
+  }
+  combine_data(src$ipd, suppressWarnings(set_strata(src$agd,
+                                                    .strata_table())))
+}
+
+test_that("the binary codes include the moment model and the exact likelihood", {
+  expect_identical(.binary_agd_codes[c("binomial_moments", "binomial_exact")],
+                   c(binomial_moments = 5L, binomial_exact = 6L))
+  expect_true(all(vapply(c(1L, 2L, 5L, 6L), .binary_agd_code, logical(1))))
+  expect_false(any(vapply(list(3L, 4L, NULL, NA_integer_), .binary_agd_code,
+                          logical(1))))
+})
+
+test_that("mlumr() sends code 5 or 6 to either program", {
+  dat <- .strata_integrate(.count_row_data(fixed = TRUE))
+  codes <- c(binomial_moments = 5L, binomial_exact = 6L)
+  for (lik in names(codes)) {
+    cap <- .mixed_capture(dat, agd_likelihood = lik)
+    expect_identical(cap$stan_data$agd_family, codes[[lik]])
+    expect_identical(cap$model_name, "mlumr_binary")
+  }
+  counts <- .mixed_data("poisson", "binomial")
+  cap <- .mixed_capture(counts, agd_likelihood = "binomial_moments")
+  expect_identical(cap$stan_data$agd_family, 5L)
+  expect_identical(cap$model_name, "mlumr_poisson")
+  expect_identical(as.integer(cap$stan_data$n_agd),
+                   as.integer(counts$agd$data$.n))
+  expect_length(cap$stan_data$follow_up_agd, 1L)
+})
+
+test_that("the exact likelihood reads only strata or homogeneous rows", {
+  dat <- .strata_integrate(.count_row_data())
+  expect_error(.mixed_capture(dat, agd_likelihood = "binomial_exact"),
+               "row 2 \\(treatment B[^)]*\\) has none")
+  # A grid of equal points is not evidence: the declared SD still varies.
+  flat <- dat
+  flat$integration_points[2L, , ] <- rep(flat$integration_points[2L, 1L, ],
+                                         each = dim(flat$integration_points)[2L])
+  expect_error(.mixed_capture(flat, agd_likelihood = "binomial_exact"),
+               "has none")
+  ok <- .strata_integrate(.count_row_data(fixed = TRUE))
+  cap <- .mixed_capture(ok, agd_likelihood = "binomial_exact")
+  expect_identical(cap$stan_data$agd_family, 6L)
+  expect_identical(as.integer(cap$stan_data$stratified), c(1L, 0L))
+})
+
+test_that("the exact likelihood counts its terms and guards its cost", {
+  expect_identical(.exact_row_terms(rep(500, 4), 1000), 502503)
+  # Symmetric in events and non-events, and nothing for one stratum.
+  expect_identical(.exact_row_terms(c(30, 40, 30), 20),
+                   .exact_row_terms(c(30, 40, 30), 80))
+  expect_identical(.exact_row_terms(c(0, 100, 0), 40), 0)
+  src <- .strata_sources()
+  agd <- set_agd(data.frame(trt = "B", n = 2000, r = 1000, male_prop = 0.5,
+                            age_mean = 0.1, age_sd = 0.1),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("male_prop", "age_mean"),
+                 cov_sds = c(NA, "age_sd"))
+  big <- data.frame(row = 1, male = c(0, 1, 0, 1), age = c(0, 0, 0.2, 0.2),
+                    count = 500)
+  dat <- combine_data(src$ipd, suppressWarnings(set_strata(agd, big)))
+  expect_warning(.check_exact_cost(dat), "502,503 terms.*row 1")
+  withr::local_options(mlumr.exact_max_terms = 1e5)
+  expect_error(.check_exact_cost(dat), "above the limit of 1e\\+05|100,000")
+})
+
+test_that("survival data reach no binary code", {
+  surv <- sim_survival_data(n_ipd = 40, n_agd = 40, n_int = 8)
+  for (lik in .agd_likelihood_names) {
+    expect_error(.resolve_likelihoods(surv, agd_likelihood = lik),
+                 "family = \"survival\"")
+  }
+  testthat::local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stop(structure(class = c("captured_stan_data", "condition"),
+                     list(message = "captured", call = NULL,
+                          stan_data = stan_data)))
+    },
+    .package = "mlumr"
+  )
+  cap <- tryCatch(mlumr(surv, distribution = "weibull", chains = 1, iter = 2,
+                        warmup = 1, refresh = 0, verbose = FALSE, seed = 2026),
+                  captured_stan_data = function(cond) cond)
+  expect_false(any(c("agd_family", "log_w_int", "c_int", "weighted") %in%
+                     names(cap$stan_data)))
+  expect_false(.binary_agd_code(cap$stan_data$agd_family))
+})
+
+test_that("labels, refits and the row likelihood know both names", {
+  dat <- .count_row_data(fixed = TRUE)
+  for (lik in c("binomial_moments", "binomial_exact")) {
+    expect_identical(.agd_row_likelihood(dat, lik), lik)
+    expect_true(.agd_rows_match_variance(lik))
+    fit <- structure(list(family = "binomial", data = dat,
+                          likelihood = list(ipd = "binomial", agd = lik)),
+                     class = "mlumr_fit")
+    expect_identical(.refit_args(fit, verbose = FALSE)$agd_likelihood, lik)
+  }
+  label <- function(lik) {
+    .likelihood_label(structure(list(
+      family = "binomial", likelihood = list(ipd = "binomial", agd = lik)
+    ), class = "mlumr_fit"))
+  }
+  expect_match(label("binomial_moments"), "two-moment count model")
+  expect_match(label("binomial_exact"),
+               "exact Poisson binomial conditional on declared strata")
+  expect_error(.resolve_likelihoods(dat, agd_likelihood = "exact"),
+               "\"binomial_moments\".*\"binomial_exact\"")
+})

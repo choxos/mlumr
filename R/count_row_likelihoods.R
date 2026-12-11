@@ -1,0 +1,117 @@
+#' The likelihood codes of binary aggregate rows
+#'
+#' The Stan programs read binary aggregate rows under `agd_family` 1 (the
+#' binomial at the averaged probability), 2 (the two-parameter binomial), 5
+#' (the two-moment count model) and 6 (the exact Poisson binomial of the
+#' strata); 3 and 4 are Poisson and negative binomial rows.
+#' @noRd
+.binary_agd_codes <- c(binomial = 1L, binomial2 = 2L, binomial_moments = 5L,
+                       binomial_exact = 6L)
+
+#' Is an `agd_family` code one of binary rows?
+#'
+#' `FALSE` for a missing code, which survival Stan data carry.
+#' @noRd
+.binary_agd_code <- function(code) {
+  length(code) == 1L && !is.na(code) && code %in% .binary_agd_codes
+}
+
+#' The `agd_likelihood` names other than the default
+#' @noRd
+.agd_likelihood_names <- c("binomial2", "binomial_moments", "binomial_exact")
+
+#' Check the `agd_likelihood` argument and the rows it reads
+#'
+#' Called with binary aggregate data. `"binomial2"` keeps its own checks.
+#' `"binomial_exact"` reads the whole counts of a row's strata, so a row
+#' without strata is accepted only when its declared design shows it
+#' homogeneous (no covariate that can vary in it); a grid of equal points is
+#' not evidence. Its cost is the number of terms of the truncated
+#' convolution per evaluation of the log density.
+#' @noRd
+.check_agd_likelihood_rows <- function(data, agd_likelihood) {
+  if (agd_likelihood == "binomial2") {
+    .check_binomial2_rows(data)
+    .warn_binomial2_few_nonevents(data)
+  } else if (agd_likelihood == "binomial_exact") {
+    .check_exact_rows(data)
+    .check_exact_cost(data)
+  }
+  invisible(TRUE)
+}
+
+#' Refuse rows without strata that the exact likelihood cannot read
+#' @noRd
+.check_exact_rows <- function(data) {
+  stratified <- seq_len(nrow(data$agd$data)) %in% data$agd$strata$.row
+  vary <- apply(.agd_row_spread(data, x_int = NULL), 1L, any)
+  bad <- which(!stratified & vary)
+  if (!length(bad)) return(invisible(TRUE))
+  stop("`agd_likelihood = \"binomial_exact\"` reads the whole counts of a ",
+       "row's strata, and ", .binomial2_row_names(data, bad), " ",
+       if (length(bad) == 1L) "has" else "have",
+       " none while the declared covariates can vary within ",
+       if (length(bad) == 1L) "it" else "them",
+       ". Give the rows' joint profile counts with set_strata(), or use ",
+       "agd_likelihood = NULL or \"binomial_moments\".", call. = FALSE)
+}
+
+#' Terms of the exact likelihood of one row per evaluation
+#'
+#' The log_sum_exp terms of the truncated convolution in
+#' `integrated_binomial_exact_lpmf()`, with every stratum of positive count
+#' live: the bound the program reaches when no stratum sits at a link
+#' endpoint.
+#' @param counts The row's whole counts per point.
+#' @param r The row's events.
+#' @noRd
+.exact_row_terms <- function(counts, r) {
+  cc <- counts[counts > 0]
+  n <- sum(cc)
+  t <- min(r, n - r)
+  J <- length(cc)
+  if (J < 2L || t <= 0) return(0)
+  after <- rev(cumsum(rev(c(cc[-1L], 0))))
+  cum <- cc[1L]
+  out <- 0
+  for (m in seq(2L, J)) {
+    lo <- if (m == J) t else max(0, t - after[m])
+    hi <- if (m == J) t else min(t, cum + cc[m])
+    s <- seq(lo, hi)
+    out <- out + sum(pmin(cc[m], s) - pmax(0, s - cum) + 1)
+    cum <- cum + cc[m]
+  }
+  out
+}
+
+#' Warn or stop when the exact likelihood is costly
+#'
+#' Above `2e5` terms per evaluation of the log density a warning, above
+#' `getOption("mlumr.exact_max_terms", 5e6)` an error; both name the
+#' heaviest rows. The limits are provisional: they are not yet timed.
+#' @noRd
+.check_exact_cost <- function(data) {
+  s <- data$agd$strata
+  if (is.null(s)) return(invisible(0))
+  r <- .as_count_integer(data$agd$data[[".r"]])
+  rows <- sort(unique(s$.row))
+  terms <- vapply(rows, function(k) {
+    .exact_row_terms(s$.count[s$.row == k], r[k])
+  }, numeric(1))
+  total <- sum(terms)
+  limit <- getOption("mlumr.exact_max_terms", 5e6)
+  if (total <= 2e5) return(invisible(total))
+  heavy <- rows[order(terms, decreasing = TRUE)][seq_len(min(3L, length(rows)))]
+  msg <- sprintf(paste0(
+    "`agd_likelihood = \"binomial_exact\"` takes about %s terms per ",
+    "evaluation of the log density, most in %s."
+  ), format(total, big.mark = ","), .binomial2_row_names(data, heavy))
+  if (total > limit) {
+    stop(msg, " That is above the limit of ", format(limit, big.mark = ","),
+         " (options(mlumr.exact_max_terms = ...) raises it); ",
+         "\"binomial_moments\" reads the same rows at a cost that grows ",
+         "with the events alone.", call. = FALSE)
+  }
+  warning(msg, " Sampling can be slow.", call. = FALSE)
+  invisible(total)
+}
