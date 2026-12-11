@@ -446,6 +446,13 @@ the largest gradient component for probit layouts compared with finite
 differences and nothing extra under the other links, where the same
 structures are compared exactly.
 
+The central differences take a step of 1e-3, except in the two-moment count
+model (`agd_family = 5`, `grad_step()` in `layout-reference.R`), which takes
+1e-5. Its log mass has a continuous gradient, but its curvature jumps where
+the expected count of a row's smaller tail is a whole number, and a window of
+1e-3 straddles such a point in about one gradient point in five; the gate
+stops if any case of a moment family, or any other case, takes the other step.
+
 ```sh
 Rscript tests/parity/build-layout-cases.R /tmp/layout/cases.rds
 Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \

@@ -545,6 +545,15 @@ case_points <- function(fam, case) {
 # compared within this fraction of the largest component, by the gate and by
 # layout-rstan-check.R alike.
 probit_slack <- 5e-5
+# The step of the reference gradient. The log mass of the two-moment count
+# model (`agd_family = 5`) has a continuous gradient, but its curvature jumps
+# where the expected count of a row's smaller tail is a whole number, and a
+# difference window of 1e-3 straddles such a point in about one gradient
+# point in five. Those cases are differenced with a step of 1e-5; every
+# other case keeps 1e-3. The gate and layout-rstan-check.R read it alike.
+grad_step <- function(case) {
+  if (isTRUE(case$data$agd_family == 5L)) 1e-5 else 1e-3
+}
 is_probit <- function(case) {
   sub("_strata$", "", case$family) %in%
     c("binomial", "binomial2", "binomial_moments", "binomial_exact") &&

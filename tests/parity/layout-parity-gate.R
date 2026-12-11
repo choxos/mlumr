@@ -107,6 +107,15 @@ source(file.path(parity_dir, "layout-reference.R"))
 if (!file.exists(cases_file)) stop("Missing cases file: ", cases_file)
 cases <- readRDS(cases_file)
 case_family <- vapply(cases, function(c) c$family, character(1))
+# Every case of a moment family, and only those, takes the small step of
+# the reference gradient (`grad_step()`, layout-reference.R).
+small_step <- vapply(cases, function(c) grad_step(c) == 1e-5, logical(1))
+if (!identical(unname(small_step), grepl("moments", unname(case_family)))) {
+  stop("The step of the reference gradient does not match the moment ",
+       "families: ", paste(names(cases)[small_step !=
+                                          grepl("moments", case_family)],
+                           collapse = ", "), ".")
+}
 if (!is.null(only)) cases <- cases[grepl(only, names(cases))]
 if (!is.null(only_family)) {
   if (!only_family %in% names(families)) {
@@ -259,10 +268,11 @@ compare_layout <- function(case, candidate = NULL) {
       sum(unlist(terms)) - fam$dropped(d),
       as.numeric(cand$log_prob(u, jacobian = FALSE))))
     grad <- as.numeric(cand$grad_log_prob(u, jacobian = FALSE))
-    ok["gradient"] <- ok["gradient"] & record(case$id, "gradient", k, near(
-      ref_grad(fam, d, u), grad,
-      atol = 1e-7 + if (is_probit(case)) probit_slack * max(abs(grad)) else 0,
-      rtol = 1e-6))
+    fd <- ref_grad(fam, d, u, grad_step(case))
+    slack <- if (is_probit(case)) probit_slack * max(abs(grad)) else 0
+    ok["gradient"] <- ok["gradient"] & record(
+      case$id, "gradient", k, near(fd, grad, atol = 1e-7 + slack, rtol = 1e-6)
+    )
     v <- outputs(cand, u)
     ok["pointwise_log_lik"] <- ok["pointwise_log_lik"] & record(
       case$id, "pointwise_log_lik", k,

@@ -20,7 +20,8 @@ test_that("the help says how to choose a likelihood of binary rows", {
               "On a second set of 3,000 random rows",
               ".14 under the probit link and .17 under the complementary",
               "These are examples, not bounds",
-              "its curvature jumps where a row's expected count")) {
+              "its curvature jumps where a row's",
+              "checked against the exact one on rows of two patients only")) {
     expect_true(grepl(s, rd, fixed = TRUE), info = s)
   }
   # Exact only for known joint counts of the same cohort, and conditioning

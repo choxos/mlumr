@@ -51,7 +51,7 @@ for (f in names(families)) {
       grad <- attr(lp, "gradient")
       ref <- ref_lp(fam, d, u)
       gap_lp <- abs(as.numeric(lp) - ref)
-      fd <- ref_grad(fam, d, u)
+      fd <- ref_grad(fam, d, u, grad_step(case))
       slack <- if (probit) probit_slack * max(abs(grad)) else 0
       gap_grad <- abs(grad - fd)
       ok <- is.finite(gap_lp) && gap_lp <= 1e-8 + 1e-10 * abs(ref) &&

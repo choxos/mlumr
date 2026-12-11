@@ -580,10 +580,11 @@ link and .17 under the complementary log-log link. These are examples,
 not bounds; for small rows use \code{"binomial_exact"} when the strata are
 known. The guarantees of the law (every count possible, a continuous
 gradient) hold where the variance is above the least an integer count
-of that mean can have, and in floating point down to the smallest
-probabilities the arithmetic represents. The gradient is continuous but
-its curvature jumps where a row's expected count on either tail is a
-whole number. At or below that least variance the row is read as the
+of that mean can have. In floating point the law was checked against
+the exact one on rows of two patients only: over a grid of logits from
+-45 to 45, and at the logits 40 and 80, -20 and -40, and -800 and -801.
+The gradient is continuous but its curvature jumps where a row's
+expected count on either tail is a whole number. At or below that least variance the row is read as the
 least-variance law, a repair that \code{\link[=check_binomial2]{check_binomial2()}} reports.
 \item \code{"binomial_exact"}: the exact Poisson binomial of a row given as strata
 (\code{\link[=set_strata]{set_strata()}}). It is for a cohort whose joint profile counts are
