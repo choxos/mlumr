@@ -23,7 +23,14 @@
 #' which are package heuristics. For other links the integrated response also
 #' depends on each row's covariate distribution, so the geometry is
 #' descriptive only and `flagged` is `NA` unless there are too few rows
-#' for the means. Rows on exactly the same integration points count once.
+#' for the means. Rows on exactly the same integration points count once,
+#' except binary rows paired with counts whose follow-up times differ and
+#' whose points vary in a covariate: their event probabilities
+#' `1 - mean(exp(-t * rate))` differ with the follow-up time `t` in a way
+#' the mean rate does not, so each counts. Count rows that differ only in
+#' exposure count once: their expected totals are the exposure times one
+#' mean rate. Negative binomial rows that differ only in exposure add no
+#' covariate constraint either, but each informs the dispersion.
 #' Under the identity link a row's likelihood reads the mean of its
 #' integration points, so when those means span fewer directions than the
 #' declared means and fewer than `K + 1`, the check reports the slopes as
@@ -53,7 +60,10 @@
 #' varies over the points of its rows or, before [add_integration()], when
 #' its declared distribution can vary (an SD above 0, or a binary covariate
 #' with a mean strictly between 0 and 1). Otherwise a study borrows the
-#' slope: its intercept absorbs its rows.
+#' slope: its intercept absorbs its rows. Binary rows paired with counts may
+#' inform a slope through rows of one study at different follow-up times
+#' over which the covariate varies (or, before [add_integration()], can
+#' vary); such a study has the role `"follow-up times"`.
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -68,9 +78,10 @@
 #' parameter is not established (`identified` is `NA`): a negative binomial
 #' row, or a row of the two-parameter binomial (`agd_likelihood =
 #' "binomial2"`), also matches its variance, whose spread over the
-#' integration points may constrain the slope, and under a nonlinear link
+#' integration points may constrain the slope, under a nonlinear link
 #' rows with equal declared means on different integration points may
-#' separate it, weakly. [mlumr()] fits such a layout with a warning. Under
+#' separate it, weakly, and so may binary rows paired with counts at
+#' different follow-up times. [mlumr()] fits such a layout with a warning. Under
 #' the identity link of the normal family the row means are what the
 #' likelihood reads, so there a parameter is either identified or not.
 #'
@@ -81,7 +92,8 @@
 #' spacing of the points can have equal means of their points, and then the
 #' likelihood cannot tell them apart. Under every other link it is the whole
 #' set of points, and rows of one intercept with exactly the same points
-#' count as one row. A slope lost this way is reported with the rows, their
+#' count as one row (binary rows paired with counts also need the same
+#' follow-up time when a covariate varies over their points). A slope lost this way is reported with the rows, their
 #' declared and realized means, and the remedies: more integration points
 #' (`n_int` in [add_integration()]) or a shared slope.
 #'
@@ -145,15 +157,16 @@
 #'       and `label` (its slope group; `NA` for a slope every group shares),
 #'       `covariate`, `shared`, `n_ipd` and `n_agd` (patients and aggregate
 #'       rows of the groups that use it), `identified` and `reason`; `basis`
-#'       (`"patient-level"`, `"aggregate rows"`, `"aggregate row variances"`
-#'       or `"none"`), `n_studies` and `studies` (the studies that inform it
+#'       (`"patient-level"`, `"aggregate rows"`, `"aggregate row variances"`,
+#'       `"aggregate follow-up times"` or `"none"`), `n_studies` and `studies` (the studies that inform it
 #'       or may), `between_study_only`,
 #'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
 #'       or `NA`).}
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
-#'       `"between-study"`, `"row variances"` or `"borrows"`).}
+#'       `"between-study"`, `"row variances"`, `"follow-up times"` or
+#'       `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -426,18 +439,24 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'
 #' A binary row paired with counts has event probability
 #' `1 - mean(exp(-t * rate))` over its points, which is not a function of the
-#' mean rate alone: rows on one grid with different follow-up times `t` give
-#' different constraints, so they are distinct summaries. A count row's
-#' expected total is its exposure times the mean rate, so rows that differ
-#' only in exposure constrain the rate alike, and their keys are their
-#' grids'.
+#' mean rate alone when a covariate varies over the points: rows on one such
+#' grid with different follow-up times `t` give different constraints, so
+#' they are distinct summaries (`.agd_rows_differ_in_time()`). On a grid
+#' whose points are all equal, `t` and the intercept enter together and the
+#' rows count once. A count row's expected total is its exposure times the
+#' mean rate, so rows that differ only in exposure constrain the rate alike,
+#' and their keys are their grids'.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
+#' @param covs The covariates whose variation lets the follow-up time count.
 #' @noRd
-.agd_row_keys <- function(data, x_int = data$integration_points) {
+.agd_row_keys <- function(data, x_int = data$integration_points,
+                          covs = data$covariates) {
   key <- .agd_grid_keys(x_int)
   t <- data$agd$data[[".follow_up"]]
   if (!.agd_rows_timed(data) || is.null(t)) return(key)
-  paste(key, sprintf("%.17g", as.numeric(t)), sep = "\r\r")
+  vary <- apply(.agd_row_spread(data, x_int)[, covs, drop = FALSE], 1L, any)
+  ifelse(vary, paste(key, sprintf("%.17g", as.numeric(t)), sep = "\r\r"),
+         key)
 }
 
 #' One key per aggregate row: its integration points as a multiset
@@ -745,8 +764,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @param declared The declared means, one row per aggregate row.
 #' @return `NULL` when there are no integration points, else a list: `x`,
 #'   the profiles; `declared` and `realized` (the means of each row's
-#'   integration points); `key`, one key per row of its point set
-#'   (`.agd_grid_keys()`); `linear`; `n_int`; and `remedy`
+#'   integration points); `key`, one key per row of its point set and,
+#'   where it counts, its follow-up time (`.agd_row_keys()`); `linear`;
+#'   `n_int`; and `remedy`
 #'   (`.merged_remedy()`).
 #' @noRd
 .agd_likelihood_profiles <- function(data, layout, link, declared) {
@@ -760,7 +780,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   realized <- .agd_realized_profiles(data, data$covariates)
   key <- .agd_row_keys(data, x_int)
   mu <- layout$mu_agd
-  first <- match(paste(mu, key, sep = "\n"), paste(mu, key, sep = "\n"))
+  # Rows on one point set share a profile whatever their follow-up times,
+  # which inform the slope only through the alias test.
+  grid <- paste(mu, .agd_grid_keys(x_int), sep = "\n")
+  first <- match(grid, grid)
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
   ref_sd <- apply(as.matrix(data$ipd$data[, data$covariates, drop = FALSE]),
@@ -990,8 +1013,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   no_points <- is.null(x_int) || length(dim(x_int)) != 3L
   # Before their points exist, the declared distributions say whether rows
-  # that also match their variance can constrain a slope through it.
-  if (no_points && variance && length(mu_agd)) {
+  # that also match their variance, or binary rows at several follow-up
+  # times, can constrain a slope beyond their means.
+  if (no_points && (variance || .agd_rows_timed(data)) && length(mu_agd)) {
     return(.declared_alias_test(data, layout))
   }
   if (no_points || !length(mu_agd) ||

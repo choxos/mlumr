@@ -1,7 +1,7 @@
 # What an aggregate row can tell about a slope beyond its mean: the spread
-# of a covariate within the row, which rows that match their variance read.
-# Read by the identification checks and by the checks of the two-parameter
-# binomial.
+# of a covariate within the row, which rows that match their variance read,
+# and the follow-up times of binary rows paired with counts. Read by the
+# identification checks and by the checks of the two-parameter binomial.
 
 #' Which covariates vary within each aggregate row
 #'
@@ -36,17 +36,44 @@
   matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
 }
 
+#' Do aggregate rows of one intercept differ in follow-up time over a
+#' covariate that varies within them?
+#'
+#' A binary row paired with counts has event probability
+#' `1 - mean(exp(-t * rate))` over its points. Rows of one intercept at
+#' different follow-up times `t` constrain different functions of the
+#' intercept and the slope of a covariate that varies over their points, and
+#' the same function when it does not.
+#' @param rows Aggregate row numbers.
+#' @param mu Their intercepts.
+#' @param j The covariate.
+#' @param spread `.agd_row_spread()`.
+#' @noRd
+.agd_rows_differ_in_time <- function(data, rows, mu, j, spread) {
+  t <- data$agd$data[[".follow_up"]]
+  keep <- spread[rows, j]
+  rows <- rows[keep]
+  mu <- mu[keep]
+  any(vapply(unique(mu), function(a) length(unique(t[rows[mu == a]])) > 1L,
+             logical(1)))
+}
+
 #' Is a slope aliased before there are integration points?
 #'
 #' Called for a slope the declared row means do not identify. Rows that
 #' match their variance (`.agd_rows_match_variance()`) may still inform it
-#' through the spread of its covariate within a row. Before
-#' [add_integration()] the declared distributions say whether the covariate
-#' can vary within a row (`.agd_row_spread()`), so the verdict is the one the
-#' points give when they vary. A slope that no such row informs is aliased.
+#' through the spread of its covariate within a row, and binary rows paired
+#' with counts through rows of one intercept at different follow-up times
+#' (`.agd_rows_differ_in_time()`). Before [add_integration()] the declared
+#' distributions say whether the covariate can vary within a row
+#' (`.agd_row_spread()`), so the verdict is the one the points give when they
+#' vary. A slope that no such row informs is aliased.
 #' @return A function of a parameter number, `TRUE` when it is aliased.
 #' @noRd
 .declared_alias_test <- function(data, layout) {
+  variance <- .agd_rows_match_variance(
+    .agd_row_likelihood(data, layout$agd_likelihood)
+  )
   spread <- .agd_row_spread(data, NULL)
   mu <- layout$mu_agd
   map <- layout$slope_map
@@ -54,6 +81,7 @@
     groups <- which(apply(map == p, 1L, any))
     j <- which(apply(map == p, 2L, any))
     rows <- which(layout$slope_of_mu[mu] %in% groups)
-    !any(spread[rows, j])
+    if (variance) return(!any(spread[rows, j]))
+    !.agd_rows_differ_in_time(data, rows, mu[rows], j, spread)
   }
 }

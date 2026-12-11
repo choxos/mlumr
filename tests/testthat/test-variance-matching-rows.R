@@ -382,6 +382,58 @@ test_that("a slope no variance-matched row reads is aliased before integration",
   expect_false(flat$pre$a)
 })
 
+test_that("follow-up times count only where the covariate varies", {
+  patients <- function(trt) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L), y = (i * 7L) %% 5L,
+                     E = 1)
+    set_ipd(df, "trt", "y", "x", family = "poisson", exposure = "E",
+            study = "study")
+  }
+  rows <- function(x_mean) {
+    set_agd(data.frame(study = "Trial C", trt = "C", n = 100,
+                       r = c(20L, 35L), fu = c(1, 2), x_mean = x_mean),
+            "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+            cov_types = c(x = "binary"), study = "study", follow_up = "fu")
+  }
+  integrate <- function(d) {
+    suppressWarnings(add_integration(
+      d, n_int = 64L, verbose = FALSE,
+      x = distr(stats::qbinom, size = 1, prob = x_mean)
+    ))
+  }
+  sources <- function(d) {
+    out <- check_identification(d, model = "relaxed", verbose = FALSE)
+    p <- out$parameters
+    list(p = p[p$label %in% "C", c("identified", "reason", "basis")],
+         role = out$sources$role[out$sources$label %in% "C"])
+  }
+  # Every realized point of C is 0: the intercept absorbs the slope at both
+  # follow-up times, whatever the declared means.
+  zero <- integrate(combine_data(list(patients("A"), patients("B")),
+                                 rows(c(0.001, 0.002))))
+  expect_true(all(zero$integration_points == 0))
+  expect_identical(.agd_distinct_profiles(zero), 1L)
+  v <- sources(zero)
+  expect_false(v$p$identified)
+  expect_match(v$p$reason, "integration merged aggregate rows 1 and 2",
+               fixed = TRUE)
+  expect_identical(v$role, "borrows")
+  two <- integrate(suppressMessages(combine_data(patients("A"),
+                                                 rows(c(0.001, 0.002)))))
+  expect_identical(check_identification(two, verbose = FALSE)$flagged, TRUE)
+  # Equal declared means of a covariate that varies: the follow-up times
+  # may separate the slope, before integration as after.
+  pre <- combine_data(list(patients("A"), patients("B")), rows(c(0.25, 0.25)))
+  before <- sources(pre)
+  after <- sources(integrate(pre))
+  expect_identical(before, after)
+  expect_true(is.na(after$p$identified))
+  expect_identical(after$role, "follow-up times")
+  expect_identical(after$p$basis, "aggregate follow-up times")
+})
+
 test_that("binary rows paired with counts differ by their follow-up time", {
   patients <- function(trt) {
     i <- seq_len(60)

@@ -120,10 +120,12 @@
   informing <- sources[sources$role != "borrows", , drop = FALSE]
   by_par <- split(informing, factor(informing$parameter,
                                     levels = params$parameter))
+  beyond <- c("row variances", "follow-up times")
   params$basis <- vapply(by_par, function(s) {
     if (any(s$type == "ipd")) "patient-level"
-    else if (any(s$role != "row variances")) "aggregate rows"
-    else if (nrow(s)) "aggregate row variances" else "none"
+    else if (any(!s$role %in% beyond)) "aggregate rows"
+    else if (any(s$role == "row variances")) "aggregate row variances"
+    else if (nrow(s)) "aggregate follow-up times" else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
                              integer(1), USE.NAMES = FALSE)
@@ -135,8 +137,7 @@
   }, logical(1), USE.NAMES = FALSE)
   params$caution <- identical(layout$model, "relaxed") & !params$shared &
     params$basis != "none" &
-    (params$n_studies == 1L |
-       params$basis %in% c("aggregate rows", "aggregate row variances"))
+    (params$n_studies == 1L | startsWith(params$basis, "aggregate"))
 
   geometry <- .slope_geometry(data, layout, design, params, link)
   params$geometry <- NA_character_
@@ -159,7 +160,9 @@
 #' the covariate's spread within a row (`"row variances"`): when the
 #' covariate varies over a row's integration points, or before there are
 #' points when its declared distribution can vary (`.agd_row_spread()`).
-#' Otherwise the study borrows the parameter.
+#' Binary rows paired with counts may inform it through rows at different
+#' follow-up times over which the covariate varies (`"follow-up times"`,
+#' `.agd_rows_differ_in_time()`). Otherwise the study borrows the parameter.
 #' @noRd
 .slope_source_rows <- function(data, layout, design) {
   arms <- data$arms
@@ -167,9 +170,14 @@
   variance <- .agd_rows_match_variance(
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
+  timed <- !variance && .agd_rows_timed(data)
   spread <- .agd_row_spread(data)
   n_ipd <- sum(design$is_ipd)
   spreads <- function(r, j) any(spread[which(r & !design$is_ipd) - n_ipd, j])
+  times <- function(r, j) {
+    k <- which(r & !design$is_ipd)
+    .agd_rows_differ_in_time(data, k - n_ipd, design$mu[k], j, spread)
+  }
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]
@@ -184,6 +192,7 @@
       if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
       if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
       if (variance && spreads(r, j)) return("row variances")
+      if (timed && times(r, j)) return("follow-up times")
       "borrows"
     }, character(1))
     arm <- arms[match(codes, arms$arm), , drop = FALSE]
@@ -237,7 +246,9 @@
   # under the identity link the means of their integration points, rows with
   # equal means of the group's own covariates counting once (a row that
   # differs only in a shared covariate adds nothing to the group's own
-  # slopes); otherwise rows on equal point sets count once. Without points,
+  # slopes); otherwise rows on equal point sets count once, unless they are
+  # binary rows paired with counts at different follow-up times over which
+  # the group's covariates vary (.agd_row_keys()). Without points,
   # every row counts. The count feeds the "WEAK: too few rows" verdict.
   x_int <- data$integration_points
   means <- if (scope == "identity" && !is.null(x_int)) {
@@ -245,11 +256,7 @@
   } else {
     .agd_mean_profiles(data)
   }
-  keys <- if (is.null(x_int)) {
-    seq_len(nrow(data$agd$data))
-  } else if (scope != "identity") {
-    .agd_row_keys(data, x_int)
-  }
+  by_points <- !is.null(x_int) && scope != "identity"
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)
   n_ipd <- sum(design$is_ipd)
@@ -266,12 +273,14 @@
                          colMeans(m[in_a, , drop = FALSE]))
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
-    key <- if (is.null(keys)) {
+    key <- if (is.null(x_int)) {
+      k
+    } else if (by_points) {
+      .agd_row_keys(data, x_int, block$covariate)[k]
+    } else {
       own_means <- means[k, block$covariate, drop = FALSE] + 0
       exact <- matrix(sprintf("%.17g", own_means), length(k))
       apply(exact, 1L, paste, collapse = "\r")
-    } else {
-      keys[k]
     }
     n_distinct <- sum(vapply(unique(mu), function(a) {
       length(unique(key[mu == a]))
@@ -416,6 +425,7 @@
     roles <- c("within-study" = "informed within study by",
                "between-study" = "informed between studies by",
                "row variances" = "possibly informed by the row variances of",
+               "follow-up times" = "possibly informed by the follow-up times of",
                borrows = "borrowed by")
     lines <- vapply(names(roles), function(r) {
       hit <- s$role == r
@@ -443,6 +453,9 @@
                if (p$basis == "aggregate rows") "aggregate rows alone",
                if (p$basis == "aggregate row variances") {
                  "the variances of aggregate rows alone"
+               },
+               if (p$basis == "aggregate follow-up times") {
+                 "the follow-up times of aggregate rows alone"
                })
       cat(strwrap(sprintf("CAUTION: this slope rests on %s.",
                           paste(why, collapse = " and on ")),
