@@ -85,15 +85,12 @@
 #' `newdata` is its rows, equally weighted, centered as the fit centered the
 #' covariates.
 #' @param pop The population code, or `NA` for `newdata`.
-#' @param row For `newdata`, the one row that is the target (a covariate
-#'   profile of [conditional_effects()]), or `NULL` for every row.
 #' @return A list: `x` (matrix, one row per profile) and `w` (weights that
 #'   sum to one).
 #' @noRd
-.target_rows <- function(object, pop, newdata = NULL, row = NULL) {
+.target_rows <- function(object, pop, newdata = NULL) {
   if (is.na(pop)) {
     x <- .conditional_profiles(object, newdata)$X
-    if (!is.null(row)) x <- x[row, , drop = FALSE]
     return(list(x = x, w = rep(1 / nrow(x), nrow(x))))
   }
   sd <- object$stan_data
@@ -378,10 +375,16 @@
     u <- u[, if (k == 1L) rep(1L, nrow(units)) else seq_len(k), drop = FALSE]
     u <- u * object$draws[["tau[1]"]]
   }
+  # Profiles are prepared once, not once per profile.
+  profiles <- if (!is.null(targets[["row"]])) {
+    .conditional_profiles(object, newdata)$X
+  }
   lapply(seq_len(nrow(targets)), function(t) {
     pop <- targets$pop[[t]]
-    rows <- if (is.na(pop) || anyNA(units$mu)) {
-      .target_rows(object, pop, newdata, targets[["row"]][t])
+    rows <- if (!is.null(profiles)) {
+      list(x = profiles[targets$row[[t]], , drop = FALSE], w = 1)
+    } else if (is.na(pop) || anyNA(units$mu)) {
+      .target_rows(object, pop, newdata)
     }
     lapply(seq_len(nrow(units)), function(j) {
       unit <- units[j, ]
