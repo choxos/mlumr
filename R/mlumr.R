@@ -861,8 +861,7 @@ mlumr <- function(data,
   }
   model_name <- paste0(stan_prefix, "_", model)
   # Under the general layout one Stan program fits both models.
-  general_layout <- family != "survival" &&
-    isTRUE(get_family_config(family)$general_layout)
+  general_layout <- isTRUE(get_family_config(family)$general_layout)
   stan_program <- if (general_layout) stan_prefix else model_name
 
   .mlumr_log_fit_start(model_name, family, link_info$link, stan_data,
@@ -1220,7 +1219,7 @@ mlumr <- function(data,
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
     stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
   }
-  if (family == "survival" && isTRUE(getOption("mlumr.survival_layout_data"))) {
+  if (family == "survival") {
     stan_data <- .mlumr_survival_layout(stan_data, layout)
   }
 
@@ -1698,10 +1697,6 @@ mlumr <- function(data,
 #' two-treatment programs give the comparator its own; the comparator arms are
 #' weighted equally, as the two-treatment programs average them. Nothing
 #' already in `stan_data` changes.
-#'
-#' Until the survival fits move to the layout program, the fields are built
-#' only under the internal option `mlumr.survival_layout_data`, which the
-#' parity gate and the tests set.
 #' @param stan_data The two-treatment survival Stan data.
 #' @param layout The `mlumr_layout` of the same data.
 #' @noRd
@@ -1755,6 +1750,7 @@ mlumr <- function(data,
     x <- swap(x, sprintf("^%s\\[([12])\\]$", effect),
               function(m) paste0(effect, "_", arm[as.integer(m[2])]))
   }
+  if (identical(family, "survival")) x <- .two_treatment_survival_names(x)
   x
 }
 
@@ -1775,6 +1771,7 @@ mlumr <- function(data,
   for (effect in .two_treatment_effects(family)) {
     x <- sub(sprintf("^%s_%s$", effect, arm), effect, x)
   }
+  if (identical(family, "survival")) x <- .two_treatment_survival_native(x)
   x
 }
 
@@ -1850,6 +1847,7 @@ mlumr <- function(data,
 #' keep their positions.
 #' @noRd
 .two_treatment_order <- function(x, family) {
+  if (identical(family, "survival")) return(.two_treatment_survival_order(x))
   stems <- unname(get_family_config(family)$program_estimands)
   # <treatment>_<population>, index population first.
   cell <- c("index_index", "comparator_index", "index_comparator",

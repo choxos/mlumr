@@ -32,6 +32,16 @@ capture_stan_data <- function(dat, ...) {
   if (!inherits(res, "reuse_capture")) {
     stop("mlumr() returned without reaching the sampler.")
   }
+  # mlumr() sends a survival fit to the layout program of its baseline
+  # (`program`); `model_name` is the two-treatment program that fits the same
+  # model, which the gates compare it with, named as the fit names its model.
+  args <- list(...)
+  prefix <- ns$.survival_distribution_info(args$distribution)$stan_prefix
+  if (!identical(res$model_name, prefix)) {
+    stop("mlumr() asked for ", res$model_name, ", not ", prefix, ".")
+  }
+  res$program <- res$model_name
+  res$model_name <- paste0(prefix, "_", args$model)
   res
 }
 
