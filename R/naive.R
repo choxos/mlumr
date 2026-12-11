@@ -477,9 +477,13 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 
   estimate <- index$score - comparator$score
   se <- sqrt(index$var + comparator$var)
-  # Rate difference per unit exposure; the arms are independent.
+  # Rate difference per unit exposure; the arms are independent. A binary
+  # arm with every event has an infinite crude rate and no difference.
   rd <- index$rate - comparator$rate
   rd_se <- sqrt(index$rate_se^2 + comparator$rate_se^2)
+  if (is.infinite(index$rate) || is.infinite(comparator$rate)) {
+    rd <- rd_se <- NA_real_
+  }
 
   out <- list(
     estimate = estimate,

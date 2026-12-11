@@ -1446,6 +1446,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   rate_comparator_se <- exp(comparator$score) * sqrt(comparator$var)
   rd <- rate_index - comparator$rate
   rd_se <- sqrt(rate_index_se^2 + rate_comparator_se^2)
+  # Comparator rows with every event: an infinite crude rate, no difference.
+  if (is.infinite(comparator$rate)) rd <- rd_se <- NA_real_
   list(
     estimate = estimate,
     se = se,

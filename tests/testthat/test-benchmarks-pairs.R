@@ -710,3 +710,43 @@ test_that("the projection on a binary schedule holds at long follow-up", {
                "leave no survivor through t in double precision",
                fixed = TRUE)
 })
+
+test_that("an arm with every event has no rate difference", {
+  src <- .pair_sources("poisson", "binomial")
+  full <- set_agd(data.frame(trt = "B", n = 8, r = 8, fu = 2, x_mean = 0.1,
+                             x_sd = 1),
+                  "trt", outcome_n = "n", outcome_r = "r", follow_up = "fu",
+                  cov_means = "x_mean", cov_sds = "x_sd")
+  check <- function(res) {
+    expect_identical(res$rate_comparator, Inf)
+    expect_true(is.finite(res$estimate) && is.finite(res$se))
+    expect_true(is.na(res$rd) && is.na(res$rd_se))
+    expect_true(is.na(res$rd_lower) && is.na(res$rd_upper))
+    expect_no_error(utils::capture.output(print(res)))
+  }
+  dat <- .pair_grid(combine_data(src$ipd, full))
+  check(naive(dat))
+  check(stc(dat))
+  # Two identical imputations pool the constant infinite rate through.
+  frames <- rep(list(data.frame(trt = "A", y = c(0, 2, 1, 3, 0, 1, 4, 2),
+                                x = c(-1, -0.5, 0, 0.5, 1, 1.5, -1.5, 0.2),
+                                E = c(1, 2, 1.5, 2, 1, 1, 3, 2))), 2L)
+  ipd <- set_ipd(imputations(frames), "trt", "y", "x", family = "poisson",
+                 exposure = "E")
+  imputed <- .pair_grid(combine_data(ipd, full))
+  check(naive(imputed))
+  check(stc(imputed))
+  # Imputations that disagree on an infinite rate pool to NA.
+  expect_true(is.na(.rubin_rules(c(Inf, 2), c(0.1, 0.1), 0.95)$estimate))
+  expect_identical(.rubin_rules(c(Inf, Inf), c(0.1, 0.1), 0.95)$estimate,
+                   Inf)
+  # Binary patients with every event: the index rate is the infinite one.
+  every <- set_ipd(data.frame(trt = "A", y = 1, x = c(-1, 0, 1, 2),
+                              fu = c(1, 1, 2, 2)),
+                   "trt", "y", "x", follow_up = "fu")
+  one <- naive(combine_data(every, .pair_sources("binomial",
+                                                 "poisson")$agd))
+  expect_identical(one$rate_index, Inf)
+  expect_true(is.finite(one$estimate))
+  expect_true(is.na(one$rd) && is.na(one$rd_se))
+})
