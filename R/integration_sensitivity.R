@@ -228,6 +228,8 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     }
     for (s in cor_scale) {
       scaled <- lapply(specs$studies, function(st) {
+        # A study of strata alone has no correlation to scale.
+        if (is.null(st$cor)) return(NULL)
         m <- st$cor * s
         diag(m) <- diag(st$cor)
         m

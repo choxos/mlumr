@@ -164,7 +164,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     ds = ds,
     cov_names = cov_names,
     n_int = n_int,
-    n_cov = n_cov
+    n_cov = n_cov,
+    skip = .strata_rows_of(data)
   )
   .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
                                    skip = data$agd$strata$.row)
@@ -382,9 +383,27 @@ add_integration <- function(data, n_int = 64, cor = NULL,
       if (is.null(cor_adjust)) cor_adjust <- "pearson"
     }
     copula_cor <- .integration_copula(cor, cor_adjust, ds, cov_names,
-                                      utils::head(data$agd$data))
+                                      .drawn_type_rows(data$agd$data,
+                                                       .strata_rows_of(data)))
     list(cor = cor, copula_cor = copula_cor, cor_adjust = cor_adjust)
   }
+}
+
+
+#' Rows given as strata, whose points are not drawn
+#' @noRd
+.strata_rows_of <- function(data) {
+  sort(unique(data$agd$strata$.row))
+}
+
+
+#' The first rows whose points are drawn, read for distribution types; all
+#' rows' first when every row is given as strata
+#' @noRd
+.drawn_type_rows <- function(agd, skip) {
+  drawn <- setdiff(seq_len(nrow(agd)), skip)
+  if (!length(drawn)) drawn <- seq_len(nrow(agd))
+  utils::head(agd[drawn, , drop = FALSE])
 }
 
 
@@ -556,14 +575,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' Transform uniform integration points to covariate scales
 #' @noRd
 .transform_integration_points <- function(u_cor, data, ds, cov_names, n_int,
-                                          n_cov) {
+                                          n_cov, skip = integer(0)) {
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
 
+  # Rows given as strata (`skip`) are not drawn: their strata replace their
+  # points, and their declared distributions are never evaluated.
   X_int_array <- array(NA_real_, dim = c(n_agd_rows, n_int, n_cov))
   dimnames(X_int_array)[[3]] <- cov_names
+  X_int_array[skip, , ] <- 0
 
-  for (j in 1:n_agd_rows) {
+  for (j in setdiff(seq_len(n_agd_rows), skip)) {
     row_data <- as.list(agd_data[j, , drop = FALSE])
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -1141,10 +1163,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   .warn_integration_size(n_int, n_cov)
   pooled <- NULL
   studies <- list()
+  skip <- .strata_rows_of(data)
   for (s in agd_studies) {
     rows <- which(agd[[".study"]] == s)
     ds_s <- ds
     ds_s[names(by_study[[s]])] <- by_study[[s]]
+    # A study whose rows are all given as strata draws nothing: it needs no
+    # distribution and no correlation.
+    if (all(rows %in% skip)) {
+      studies[[s]] <- list(study = s, rows = rows, ds = NULL,
+                           cor_source = "strata", cor_adjust = NULL,
+                           cor = NULL, copula_cor = NULL)
+      next
+    }
     missing <- setdiff(covs, names(ds_s))
     if (length(missing)) {
       stop(sprintf(paste0("Missing distribution specifications for study ",
@@ -1178,7 +1209,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     copula_cor <- if (n_cov == 1L) {
       matrix(1)
     } else {
-      .integration_copula(cor_s, adjust, ds_s, covs, agd[rows, , drop = FALSE])
+      .integration_copula(cor_s, adjust, ds_s, covs,
+                          .drawn_type_rows(agd[rows, , drop = FALSE],
+                                           which(rows %in% skip)))
     }
     studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
                          cor_adjust = adjust, cor = cor_s,
@@ -1195,10 +1228,15 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   points <- array(NA_real_, dim = c(nrow(agd), n_int, n_cov),
                   dimnames = list(NULL, NULL, covs))
   for (st in studies) {
+    if (identical(st$cor_source, "strata")) {
+      points[st$rows, , ] <- 0
+      next
+    }
     u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
-                                                         n_int, n_cov)
+    points[st$rows, , ] <- .transform_integration_points(
+      u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip)
+    )
   }
   .warn_integration_vs_agd_moments(points, agd, covs,
                                    skip = data$agd$strata$.row)
@@ -1351,8 +1389,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       invokeRestart("muffleWarning")
     }
   }
+  skip <- .strata_rows_of(data)
   for (s in names(specs$studies)) {
     st <- specs$studies[[s]]
+    # A study of strata alone has nothing to draw, and its joint table fixes
+    # its correlation.
+    if (identical(st$cor_source, "strata") || all(st$rows %in% skip)) {
+      if (!is.null(given[[s]])) {
+        stop(sprintf(paste0("%s gives a correlation for study %s, whose rows ",
+                            "are all given as strata; their joint table fixes ",
+                            "it."), label, s), call. = FALSE)
+      }
+      next
+    }
     changed <- !is.null(given[[s]])
     if (changed) {
       st$cor <- .in_scenario(
@@ -1363,7 +1412,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       st$cor_source <- "user"
     }
     # The distribution types are read from the rows add_integration() read.
-    type_rows <- if (network) agd[st$rows, , drop = FALSE] else utils::head(agd)
+    type_rows <- if (network) {
+      .drawn_type_rows(agd[st$rows, , drop = FALSE], which(st$rows %in% skip))
+    } else {
+      .drawn_type_rows(agd, skip)
+    }
     copula <- if (n_cov == 1L) {
       matrix(1)
     } else {
@@ -1375,8 +1428,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     u <- .generate_copula_uniforms(specs$n_int, n_cov, copula)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
-                                                         specs$n_int, n_cov)
+    points[st$rows, , ] <- .transform_integration_points(
+      u, one, st$ds, covs, specs$n_int, n_cov,
+      skip = which(st$rows %in% skip)
+    )
     if (changed) {
       st$copula_cor <- copula
       specs$studies[[s]] <- st

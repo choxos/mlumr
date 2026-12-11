@@ -483,3 +483,49 @@ test_that("set_strata() keeps other rows, refuses shared names and bounds counts
                  "more patients than an integer can hold")
   }
 })
+
+test_that("rows given as strata are left out before any point is drawn", {
+  ipd <- set_ipd(data.frame(study = "S1", trt = "A", male = rep(0:1, 30),
+                            age = rep(c(-0.2, 0, 0.3), 20),
+                            y = rep(c(0, 1, 1), 20)),
+                 "trt", "y", c("male", "age"), study = "study")
+  agd <- function(study, trt, n, p, sd) {
+    set_agd(data.frame(study = study, trt = trt, n = n, r = round(n / 3),
+                       male_prop = p, age_mean = 0, age_sd = sd),
+            "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("male_prop", "age_mean"),
+            cov_sds = c(NA, "age_sd"), study = "study")
+  }
+  # Study S2 is known patient by profile; S3 is drawn.
+  s2 <- set_strata(agd("S2", "B", 10, 0.3, 0),
+                   data.frame(row = 1, male = c(0, 1), age = 0,
+                              count = c(7, 3)))
+  dat <- combine_data(ipd, list(s2, agd("S3", "C", 40, 0.25, 0.1)))
+  spec <- list(male = distr(qbern, prob = male_mean),
+               age = distr(stats::qnorm, mean = age_mean, sd = age_sd))
+  d <- suppressWarnings(add_integration(dat, n_int = 16L, verbose = FALSE,
+                                        by_study = list(S3 = spec)))
+  expect_identical(d$integration_counts[1L, 1:2], c(7L, 3L))
+  expect_identical(d$integration_specs$studies$S2$cor_source, "strata")
+  # The points are rebuilt from the stored specification, and a scenario
+  # cannot give a correlation to the study of strata.
+  again <- .regenerate_integration(d)$data
+  expect_identical(again$integration_points, d$integration_points)
+  expect_error(.regenerate_integration(d, list(S2 = diag(2))),
+               "fixes it")
+  # Within one study, a stratified row's own parameters are never read: an
+  # SD of 0 in a quantile that refuses it does not stop the draw.
+  strict <- function(p, mean, sd) {
+    stopifnot(all(sd > 0))
+    stats::qnorm(p, mean, sd)
+  }
+  two <- set_strata(agd("S2", "B", c(10, 40), c(0.3, 0.25), c(0, 0.1)),
+                    data.frame(row = 1, male = c(0, 1), age = 0,
+                               count = c(7, 3)))
+  one <- combine_data(ipd, two)
+  got <- suppressWarnings(add_integration(
+    one, n_int = 16L, verbose = FALSE, male = distr(qbern, prob = male_mean),
+    age = distr(strict, mean = age_mean, sd = age_sd)
+  ))
+  expect_identical(got$integration_counts[1L, 1:2], c(7L, 3L))
+})
