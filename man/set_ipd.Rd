@@ -15,7 +15,8 @@ set_ipd(
   Surv = NULL,
   time = NULL,
   status = NULL,
-  entry_time = NULL
+  entry_time = NULL,
+  follow_up = NULL
 )
 }
 \arguments{
@@ -53,14 +54,23 @@ describing the outcome (use for left/interval censoring or delayed entry).}
 \item{time, status, entry_time}{For \code{family = "survival"}, character column
 names as an alternative to \code{Surv} (right-censoring with status \code{0}/\code{1},
 plus optional delayed entry).}
+
+\item{follow_up}{For \code{family = "binomial"} only: column name of each
+patient's follow-up time, the time by which the outcome records whether
+the event happened. Required when the aggregate data are counts over
+person-time (\code{family = "poisson"} in \code{\link[=set_agd]{set_agd()}}) and refused otherwise;
+see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}. Positive and
+finite, in the time unit of the aggregate exposures.}
 }
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,
-study, outcome and covariate columns under internal names, which cannot
-be used as column names in \code{data}. Treatment and study labels are stored
+study and outcome columns under internal names beginning with a dot,
+and the covariates under their own names, so a covariate cannot be
+named as an internal column. Treatment and study labels are stored
 as character, whatever the class of their columns: a factor or numeric
 label enters as the text it prints as, and its level order plays no
-part.
+part. A column of class \code{integer64} is read as the doubles it converts
+to, also where it labels studies or treatments.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.

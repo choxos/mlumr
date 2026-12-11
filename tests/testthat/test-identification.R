@@ -144,6 +144,11 @@ test_that("check_identification refuses survival data", {
 
   expect_error(check_identification(dat), "not valid for reconstructed survival")
   expect_error(check_identification(dat), "prior_sensitivity")
+  # Before any link or likelihood is read.
+  expect_error(check_identification(dat, link = "logit"),
+               "not valid for reconstructed survival")
+  expect_error(check_identification(dat, agd_likelihood = "binomial2"),
+               "not valid for reconstructed survival")
 
   # A minimal binomial object may fail further in for its own reasons, so
   # assert only that it is not this error.

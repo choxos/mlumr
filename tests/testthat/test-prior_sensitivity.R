@@ -165,13 +165,14 @@ test_that("prior_sensitivity() refuses to vary anything but the prior", {
                  "scenario-defining", info = nm)
   }
   # `prior_beta_comparator` never reaches the dots at all: R partial-matches it
-  # to the `prior_beta_comparator_scales` formal, so it is rejected one step
-  # earlier by that argument's own validator. Either way it cannot silently
-  # replace the swept comparator prior.
+  # to the `prior_beta_comparator_scales` formal, so it is refused as an
+  # abbreviation. It cannot silently replace the swept comparator prior.
   expect_error(
     prior_sensitivity(fit, prior_beta_scales = c(1, 2.5),
                       prior_beta_comparator = prior_normal(0, 1)),
-    "positive finite")
+    "Spell the argument names of prior_sensitivity() in full",
+    fixed = TRUE
+  )
   # Sampler and backend controls are not scenario-defining and still pass the
   # dots check; this fake fit then fails later, on its absent data.
   err <- tryCatch(
@@ -282,4 +283,17 @@ test_that("prior_sensitivity does not forward aux_by to non-survival refits", {
   expect_setequal(out$scale, c(1, 2.5))
   # SPFA has no comparator coefficient prior, so the paired column is dropped.
   expect_null(out$scale_comparator)
+})
+
+test_that("a refit reads the recorded sampler control by its exact name", {
+  # `sa$control` completed `control_extra` to `control`, so a list that
+  # extends the record with its own entry was replayed as the sampler control.
+  fit <- list(model = "spfa", link = "logit", data = NULL, engine = "cmdstanr",
+              priors = list(intercept = default_prior_intercept(),
+                            beta = default_prior_beta()),
+              sampling_args = list(chains = 2,
+                                   control_extra = list(adapt_delta = 0.51)))
+  args <- .refit_args(fit, verbose = FALSE)
+  expect_null(args$control)
+  expect_identical(args$chains, 2)
 })

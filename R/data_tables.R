@@ -3,8 +3,27 @@
 # used by every function that does not take such data yet.
 
 # Columns that combine_data() adds to the stacked rows of the second shape;
-# reserved in every set_*() function so that no user column is overwritten.
+# reserved in every set_*() function so that no covariate is overwritten.
 .network_columns <- c(".arm", ".source", ".table")
+
+# Every column the package writes beside the covariates, by the constructor
+# whose data reach the write: the set_*() functions and combine_data();
+# unnest_integration() beside the integration points of aggregate rows; the
+# exposure the count stc() writes into its prediction data; the arm factor
+# of the network negative binomial stc() in patient rows; and the event
+# indicator of the survival stc() in patient and reconstructed rows.
+# A covariate of one of these names is refused by that constructor, so that
+# none is overwritten. tests/repo/test-reserved-columns.R holds this list to
+# the writes in R/.
+.reserved_columns <- lapply(list(
+  ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
+  agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
+          ".int_id", ".agd_row", ".exposure"),
+  ipd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
+                   ".status", ".stc_event"),
+  agd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
+                   ".status", ".stc_event", ".int_id", ".agd_row")
+), c, .network_columns)
 
 #' Normalize one source object, a list of them, or NULL to a list
 #' @noRd
@@ -71,15 +90,27 @@
         nrow(x$treatments) >= 2L) {
     return(invisible(TRUE))
   }
+  # naive() and stc() do not take a pair of families
+  # (`.refuse_paired_likelihoods()`).
+  paired <- .is_likelihood_pair(x$family %||% "binomial",
+                                .agd_row_likelihood(x))
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
     "functions accept such data. mlumr() takes those with two or more ",
     "treatments and both patient-level and aggregate data, ",
-    "check_identification() those with two or more treatments and ",
-    "patient-level data, and naive() and stc() those with two or more ",
-    "treatments, in the binomial, normal, poisson and negbinomial families. ",
+    if (paired) {
+      paste0("and check_identification() those with two or more treatments ",
+             "and patient-level data, in the binomial, normal, poisson and ",
+             "negbinomial families; naive() and stc() do not take ",
+             "patient-level and aggregate data of different families yet. ")
+    } else {
+      paste0("check_identification() those with two or more treatments and ",
+             "patient-level data, and naive() and stc() those with two or ",
+             "more treatments, in the binomial, normal, poisson and ",
+             "negbinomial families. ")
+    },
     "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, x$family %||% "binomial", nrow(x$treatments),
@@ -97,9 +128,9 @@
 #' @noRd
 .note_pooled_studies <- function(data, verbose = TRUE) {
   for (part in c("ipd", "agd")) {
-    studies <- unique(as.character(data[[part]]$data$.study))
+    studies <- unique(as.character(data[[part]]$data[[".study"]]))
     if (length(studies) < 2L) next
-    treatment <- unique(as.character(data[[part]]$data$.trt))
+    treatment <- unique(as.character(data[[part]]$data[[".trt"]]))
     msg <- paste0(
       "The %s source holds %d studies of %s (%s); a two-treatment fit gives ",
       "them one intercept. Supply each study as its own source in ",
@@ -188,7 +219,7 @@
 #' @noRd
 .source_arms <- function(src, type, position) {
   rows <- .likelihood_rows(src)
-  key <- .arm_key(rows$.study, rows$.trt)
+  key <- .arm_key(rows[[".study"]], rows[[".trt"]])
   keys <- unique(key)
   id <- match(key, keys)
   first <- match(keys, key)
@@ -196,7 +227,7 @@
   n <- if (type == "ipd" || inherits(src, "mlumr_agd_surv")) {
     as.numeric(n_rows)
   } else if (".n" %in% names(rows)) {
-    vapply(seq_along(keys), function(i) sum(as.numeric(rows$.n[id == i])),
+    vapply(seq_along(keys), function(i) sum(as.numeric(rows[[".n"]][id == i])),
            numeric(1))
   } else {
     rep(NA_real_, length(keys))
@@ -204,8 +235,8 @@
   list(
     keys = keys,
     arms = data.frame(
-      study = as.character(rows$.study[first]),
-      treatment = as.character(rows$.trt[first]),
+      study = as.character(rows[[".study"]][first]),
+      treatment = as.character(rows[[".trt"]][first]),
       type = type,
       source = position,
       n = n,
@@ -263,16 +294,13 @@
        keys = lapply(per_source, `[[`, "keys"))
 }
 
-#' Check that the sources can be combined: one family, one covariate set,
-#' and one covariate specification across the aggregate sources
+#' Check that the sources can be combined: one family, or one of the pairs of
+#' `.likelihood_pairs`, one covariate set, and one covariate specification
+#' across the aggregate sources
 #' @noRd
 .check_network_sources <- function(sources, type, label) {
-  families <- vapply(sources, function(s) s$family, character(1))
-  if (length(unique(families)) > 1L) {
-    stop(sprintf("Sources differ in outcome family: %s. All sources must have the same family.",
-                 paste(sprintf("%s '%s'", label, families), collapse = ", ")),
-         call. = FALSE)
-  }
+  .check_source_families(sources[type == "ipd"], sources[type == "agd"],
+                         label[type == "ipd"], label[type == "agd"])
   ref <- sources[[1L]]$covariates
   for (i in seq_along(sources)[-1L]) {
     covs <- sources[[i]]$covariates
@@ -317,10 +345,10 @@
 #' Rows of one source with labels as character and the arm and source codes
 #' @noRd
 .label_rows <- function(d, keys, offset, position) {
-  d$.study <- as.character(d$.study)
-  d$.trt <- as.character(d$.trt)
-  d$.arm <- offset + match(.arm_key(d$.study, d$.trt), keys)
-  d$.source <- position
+  d[[".study"]] <- as.character(d[[".study"]])
+  d[[".trt"]] <- as.character(d[[".trt"]])
+  d[[".arm"]] <- offset + match(.arm_key(d[[".study"]], d[[".trt"]]), keys)
+  d[[".source"]] <- position
   d
 }
 
@@ -345,7 +373,9 @@
   labeled <- lapply(seq_along(sources), function(i) {
     src <- sources[[i]]
     d <- .label_rows(src$data, tabs$keys[[i]], offsets[[i]], position[[i]])
-    if (type[[i]] == "agd" && !inherits(src, "mlumr_agd_surv")) d$.table <- 1L
+    if (type[[i]] == "agd" && !inherits(src, "mlumr_agd_surv")) {
+      d[[".table"]] <- 1L
+    }
     pseudo <- if (inherits(src, "mlumr_agd_surv")) {
       .label_rows(src$pseudo_ipd, tabs$keys[[i]], offsets[[i]], position[[i]])
     }
@@ -416,13 +446,16 @@
   out <- list(
     data = data,
     n = nrow(data),
-    treatment = unique(data$.trt),
+    treatment = unique(data[[".trt"]]),
     covariates = first$covariates,
     family = first$family,
     type = "ipd"
   )
+  # The follow-up flag of set_ipd(), so that the stacked source can be
+  # combined again (`.check_source_families()`).
+  out$follow_up <- first[["follow_up"]]
   out <- c(out, if (first$family == "survival") {
-    list(n_events = sum(data$.status != 0L))
+    list(n_events = sum(data[[".status"]] != 0L))
   } else {
     .ipd_outcome_summary(data, first$family)
   })
@@ -436,12 +469,13 @@
   data <- .stack_rows(lapply(labeled, `[[`, "data"))
   out <- list(
     data = data,
-    treatment = unique(data$.trt),
+    treatment = unique(data[[".trt"]]),
     covariates = first$covariates,
     cov_info = first$cov_info,
     family = first$family,
     type = "agd"
   )
+  out$follow_up <- first[["follow_up"]]
   if (!inherits(first, "mlumr_agd_surv")) {
     class(out) <- c("mlumr_agd", "list")
     return(out)
@@ -450,7 +484,7 @@
   out$pseudo_ipd <- pseudo
   out$n_arms <- nrow(data)
   out$n_pseudo <- nrow(pseudo)
-  out$n_events <- sum(pseudo$.status != 0L)
+  out$n_events <- sum(pseudo[[".status"]] != 0L)
   class(out) <- c("mlumr_agd_surv", "mlumr_agd", "list")
   out
 }
@@ -480,10 +514,15 @@
   .print_covariates_and_integration(x)
   cat("\nmlumr() fits data of this shape with two or more treatments and",
       "both patient-level and aggregate data,\nfor the binomial, normal,",
-      "poisson and negbinomial families (see `intercepts` in ?mlumr);\nnaive()",
-      "and stc() compare its arms for the same families with two or more",
-      "treatments\n(see the sections on several treatments in ?naive and",
-      "?stc).\n")
+      "poisson and negbinomial families (see `intercepts` in ?mlumr);\n")
+  if (.is_likelihood_pair(x$family %||% "binomial", .agd_row_likelihood(x))) {
+    cat("naive() and stc() do not take patient-level and aggregate data of",
+        "different families yet.\n")
+  } else {
+    cat("naive() and stc() compare its arms for the same families with two",
+        "or more treatments\n(see the sections on several treatments in",
+        "?naive and ?stc).\n")
+  }
   invisible(x)
 }
 
@@ -496,7 +535,8 @@
 #' @param object An `mlumr_data` object from [combine_data()].
 #' @param x A `summary.mlumr_data` object.
 #' @param ... Unused.
-#' @return An object of class `summary.mlumr_data`: a list with `family`,
+#' @return An object of class `summary.mlumr_data`: a list with `family`
+#'   (of the patient-level data), `agd_family` (of the aggregate data),
 #'   `covariates`, `has_integration`, and the `treatments`, `studies` and
 #'   `arms` tables described in [combine_data()].
 #' @export
@@ -507,7 +547,9 @@ summary.mlumr_data <- function(object, ...) {
     .network_tables(list(object$ipd, object$agd), c("ipd", "agd"),
                     c(1L, 1L))[c("treatments", "studies", "arms")]
   }
-  out <- c(list(family = object$family, covariates = object$covariates,
+  out <- c(list(family = object$family,
+                agd_family = .agd_row_likelihood(object),
+                covariates = object$covariates,
                 has_integration = object$has_integration), tabs)
   class(out) <- "summary.mlumr_data"
   out
@@ -516,7 +558,8 @@ summary.mlumr_data <- function(object, ...) {
 #' @rdname summary.mlumr_data
 #' @export
 print.summary.mlumr_data <- function(x, ...) {
-  cat(sprintf("Combined data (%s): %s, %s, %s\n\n", .family_label(x$family),
+  cat(sprintf("Combined data (%s): %s, %s, %s\n\n",
+              .data_family_label(x$family, x$agd_family %||% x$family),
               .n_of(nrow(x$treatments), "treatment", "treatments"),
               .n_of(nrow(x$studies), "study", "studies"),
               .n_of(nrow(x$arms), "arm", "arms")))

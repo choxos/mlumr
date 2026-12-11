@@ -202,6 +202,7 @@
 naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL) {
 
+  .refuse_paired_likelihoods(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }
@@ -241,9 +242,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   link_resolved <- link_info$link
 
   n_index <- nrow(ipd)
-  n_comparator <- sum(agd$.n)
-  p_index <- mean(ipd$.outcome)
-  p_comparator <- sum(agd$.r) / n_comparator
+  n_comparator <- sum(agd[[".n"]])
+  p_index <- mean(ipd[[".outcome"]])
+  p_comparator <- sum(agd[[".r"]]) / n_comparator
   p_index_effect <- bound_probability(p_index, n_index)
   p_comparator_effect <- bound_probability(p_comparator, n_comparator)
 
@@ -254,13 +255,13 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   p_index_se <- sqrt(p_index_effect * (1 - p_index_effect) / n_index)
   # Several aggregate rows are strata: the variance of their size-weighted
   # proportion is sum(w_k^2 p_k (1 - p_k) / n_k).
-  row_p <- agd$.r / agd$.n
-  row_w <- .normalize_weights(agd$.n)
+  row_p <- agd[[".r"]] / agd[[".n"]]
+  row_w <- .normalize_weights(agd[[".n"]])
   # The boundary correction uses the pooled n, so equivalent tabulations of
   # one arm agree; the row-level variance keeps heterogeneous strata apart.
   row_p_effect <- bound_probability(row_p, n_comparator)
   var_p_comparator_effect <- sum(
-    row_w^2 * row_p_effect * (1 - row_p_effect) / agd$.n
+    row_w^2 * row_p_effect * (1 - row_p_effect) / agd[[".n"]]
   )
   var_link_index <- binomial_link_variance(
     p_index_effect, n_index, link_resolved
@@ -272,9 +273,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   # Boundary-corrected on the absolute scale too.
   p_comparator_se <- sqrt(var_p_comparator_effect)
   # The arms are observed directly, so their intervals are exact.
-  p_index_ci <- .clopper_pearson_interval(sum(ipd$.outcome), n_index,
+  p_index_ci <- .clopper_pearson_interval(sum(ipd[[".outcome"]]), n_index,
                                           conf_level)
-  p_comparator_ci <- .clopper_pearson_interval(sum(agd$.r), n_comparator,
+  p_comparator_ci <- .clopper_pearson_interval(sum(agd[[".r"]]), n_comparator,
                                                conf_level)
   rd <- p_index - p_comparator
   rd_se <- sqrt(p_index_se^2 + p_comparator_se^2)
@@ -319,22 +320,22 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' Naive comparison for normal outcomes
 #' @noRd
 .naive_normal <- function(data, ipd, agd, conf_level, z) {
-  mean_index <- mean(ipd$.outcome)
+  mean_index <- mean(ipd[[".outcome"]])
   n_index <- nrow(ipd)
   if (n_index < 2L) {
     stop("The naive normal benchmark needs at least two IPD observations to ",
          "estimate the index-mean variance; ", n_index, " supplied.",
          call. = FALSE)
   }
-  var_index <- var(ipd$.outcome) / n_index
+  var_index <- var(ipd[[".outcome"]]) / n_index
 
-  if (nrow(agd) > 1L && is.null(agd$.n)) {
+  if (nrow(agd) > 1L && is.null(agd[[".n"]])) {
     stop("`outcome_n` is required for multiple normal AgD rows.", call. = FALSE)
   }
-  agd_weights <- agd$.n %||% 1
+  agd_weights <- agd[[".n"]] %||% 1
   w_norm <- .normalize_weights(agd_weights)
-  mean_comparator <- sum(w_norm * agd$.y)
-  var_comparator <- sum(w_norm^2 * agd$.se^2)
+  mean_comparator <- sum(w_norm * agd[[".y"]])
+  var_comparator <- sum(w_norm^2 * agd[[".se"]]^2)
 
   estimate <- mean_index - mean_comparator
   se <- sqrt(var_index + var_comparator)
@@ -382,7 +383,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
       inv_phi <- NA_real_
       warning("The dispersion of the negative binomial model could not be ",
               "estimated from the index IPD (",
-              if (all(ipd$.outcome == 0)) {
+              if (all(ipd[[".outcome"]] == 0)) {
                 "it has no events"
               } else {
                 count_fit$reason %||% "its intercept-only fit did not converge"
@@ -395,20 +396,20 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   extra_index <- extra_comparator <- 0
   if (isTRUE(inv_phi > 0)) {
     # Shares of the exposure: its square need not be representable.
-    share_index <- ipd$.exposure / sum(ipd$.exposure)
-    share_comparator <- agd$.E / sum(agd$.E)
+    share_index <- ipd[[".exposure"]] / sum(ipd[[".exposure"]])
+    share_comparator <- agd[[".E"]] / sum(agd[[".E"]])
     extra_index <- inv_phi * sum(share_index^2)
     # A row's exposure divided equally among its patients.
-    extra_comparator <- inv_phi * sum(share_comparator^2 / agd$.n)
+    extra_comparator <- inv_phi * sum(share_comparator^2 / agd[[".n"]])
   }
 
   n_index <- nrow(ipd)
-  events_index <- sum(ipd$.outcome)
-  exposure_index <- sum(ipd$.exposure)
+  events_index <- sum(ipd[[".outcome"]])
+  exposure_index <- sum(ipd[[".exposure"]])
   rate_index <- events_index / exposure_index
 
-  events_comparator <- sum(agd$.r)
-  exposure_comparator <- sum(agd$.E)
+  events_comparator <- sum(agd[[".r"]])
+  exposure_comparator <- sum(agd[[".E"]])
   rate_comparator <- events_comparator / exposure_comparator
 
   events_index_adjusted <- max(events_index, 0.5)
@@ -511,14 +512,14 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   pseudo <- data$agd$pseudo_ipd
 
   # The Cox partial likelihood needs exact event times.
-  if (any(c(ipd$.status, pseudo$.status) %in% c(2L, 3L))) {
+  if (any(c(ipd[[".status"]], pseudo[[".status"]]) %in% c(2L, 3L))) {
     return(.naive_survival_pexp(data, conf_level, z))
   }
 
   pooled <- data.frame(
-    time = c(ipd$.time, pseudo$.time),
-    entry = c(ipd$.delay_time, pseudo$.delay_time),
-    event = as.integer(c(ipd$.status, pseudo$.status) == 1L),
+    time = c(ipd[[".time"]], pseudo[[".time"]]),
+    entry = c(ipd[[".delay_time"]], pseudo[[".delay_time"]]),
+    event = as.integer(c(ipd[[".status"]], pseudo[[".status"]]) == 1L),
     arm = factor(c(rep("index", nrow(ipd)), rep("comparator", nrow(pseudo))),
                  levels = c("comparator", "index")),
     stringsAsFactors = FALSE
@@ -607,8 +608,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     median_comparator = med_comparator,
     n_index = nrow(ipd),
     n_comparator = nrow(pseudo),
-    events_index = sum(ipd$.status == 1L),
-    events_comparator = sum(pseudo$.status == 1L),
+    events_index = sum(ipd[[".status"]] == 1L),
+    events_comparator = sum(pseudo[[".status"]] == 1L),
     data = data
   )
 }
@@ -636,8 +637,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   index <- rep(c(1, 0), c(nrow(ipd), nrow(pseudo)))
 
   # A left- or interval-censored time is an event known to an interval.
-  events <- c(index = sum(ipd$.status >= 1L),
-              comparator = sum(pseudo$.status >= 1L))
+  events <- c(index = sum(ipd[[".status"]] >= 1L),
+              comparator = sum(pseudo[[".status"]] >= 1L))
   if (any(events == 0L)) {
     stop("The naive comparison needs at least one event in each arm: ",
          sprintf("observed %d in the comparator arm and %d in the index arm. ",
@@ -651,12 +652,13 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   # a time is known to. With few exact times their quantiles alone would
   # leave most of the events in one piece. No more pieces than half the
   # events, so that a piece has events to estimate its hazard from.
-  inside <- pooled$.status >= 2L
-  from <- ifelse(pooled$.status == 3L, pooled$.start_time, pooled$.delay_time)
-  location <- ifelse(inside, (from + pooled$.time) / 2, pooled$.time)
-  has_event <- pooled$.status >= 1L
+  inside <- pooled[[".status"]] >= 2L
+  from <- ifelse(pooled[[".status"]] == 3L, pooled[[".start_time"]],
+                 pooled[[".delay_time"]])
+  location <- ifelse(inside, (from + pooled[[".time"]]) / 2, pooled[[".time"]])
+  has_event <- pooled[[".status"]] >= 1L
   knots <- .knots_from_times(
-    pooled$.time, location[has_event],
+    pooled[[".time"]], location[has_event],
     min(n_knots, max(1L, sum(has_event) %/% 2L))
   )
   fit <- .surv_ml_fit(pooled, cbind(index = index),
@@ -696,8 +698,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     median_interval = medians$interval,
     # FALSE where an arm has delayed entry, which the estimate does not take.
     median_estimated = c(
-      index = !any(ipd$.delay_time > 0, na.rm = TRUE),
-      comparator = !any(pseudo$.delay_time > 0, na.rm = TRUE)
+      index = !any(ipd[[".delay_time"]] > 0, na.rm = TRUE),
+      comparator = !any(pseudo[[".delay_time"]] > 0, na.rm = TRUE)
     ),
     n_index = nrow(ipd),
     n_comparator = nrow(pseudo),
@@ -723,10 +725,11 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 .turnbull_medians <- function(pooled, index) {
   one_arm <- function(arm) {
     none <- c(NA_real_, NA_real_, NA_real_)
-    if (any(arm$.delay_time > 0, na.rm = TRUE)) return(none)
-    lower <- ifelse(arm$.status == 2L, NA,
-                    ifelse(arm$.status == 3L, arm$.start_time, arm$.time))
-    upper <- ifelse(arm$.status == 0L, NA, arm$.time)
+    if (any(arm[[".delay_time"]] > 0, na.rm = TRUE)) return(none)
+    lower <- ifelse(arm[[".status"]] == 2L, NA,
+                    ifelse(arm[[".status"]] == 3L, arm[[".start_time"]],
+                           arm[[".time"]]))
+    upper <- ifelse(arm[[".status"]] == 0L, NA, arm[[".time"]])
     median <- tryCatch({
       fit <- survival::survfit(
         survival::Surv(lower, upper, type = "interval2") ~ 1
@@ -737,10 +740,10 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     # Between two neighboring endpoints the estimate can place mass where an
     # interval (a, b] opens at the lower one and another closes at the
     # upper; an exact time is a point, which opens nothing.
-    status <- arm$.status
+    status <- arm[[".status"]]
     opens <- c(lower[status %in% c(0L, 3L)], if (any(status == 2L)) 0)
     closes <- upper[status %in% c(2L, 3L)]
-    ends <- c(opens, closes, arm$.time[status == 1L])
+    ends <- c(opens, closes, arm[[".time"]][status == 1L])
     below <- max(ends[ends < median], -Inf)
     above <- min(ends[ends > median], Inf)
     # Where the curve stays at one half survfit() averages two midpoints.

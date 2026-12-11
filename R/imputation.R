@@ -179,18 +179,19 @@ print.mlumr_imputations <- function(x, ...) {
 #' @noRd
 .set_ipd_imputations <- function(imps, treatment, outcome, covariates,
                                  family, exposure, study, Surv, time, status,
-                                 entry_time) {
+                                 entry_time, follow_up = NULL) {
   one <- function(d) {
     set_ipd(d, treatment = treatment, outcome = outcome,
             covariates = covariates, family = family, exposure = exposure,
             study = study, Surv = Surv, time = time, status = status,
-            entry_time = entry_time)
+            entry_time = entry_time, follow_up = follow_up)
   }
   m <- length(imps)
   if (m == 1L) return(one(imps[[1L]]))
   .validate_required_covariates(covariates, "covariates")
   first <- imps[[1L]]
-  shared <- c(treatment, outcome, exposure, study, time, status, entry_time)
+  shared <- c(treatment, outcome, exposure, study, time, status, entry_time,
+              follow_up)
   for (k in seq_len(m)) {
     d <- imps[[k]]
     if (nrow(d) != nrow(first)) {
@@ -204,7 +205,8 @@ print.mlumr_imputations <- function(x, ...) {
         stop(sprintf(paste0(
           "Column '%s' differs between imputation 1 and imputation %d. Only ",
           "the covariates may differ between imputations: the treatment, ",
-          "outcome, exposure, study and time columns must be the same in ",
+          "outcome, exposure, study, time and follow-up columns must be the ",
+          "same in ",
           "every imputation."
         ), col, k), call. = FALSE)
       }
@@ -413,12 +415,12 @@ print.mlumr_mi_data <- function(x, ...) {
 #' @noRd
 .mlumr_imputations <- function(call, frame) {
   args <- .call_args(call, frame)
-  data <- args$data
+  data <- args[["data"]]
   # Data that one fit refuses are refused before any fit, in the same words.
   .require_classic_shape(data$imputations[[1L]], "mlumr")
-  verbose <- args$verbose %||% TRUE
+  verbose <- args[["verbose"]] %||% TRUE
   .validate_flag(verbose, "verbose")
-  if (is.null(args$seed)) args$seed <- .resolve_mlumr_seed(NULL)$value
+  if (is.null(args[["seed"]])) args$seed <- .resolve_mlumr_seed(NULL)$value
   if (!isTRUE(data$has_integration)) {
     stop("Integration points not found. Use add_integration() first.",
          call. = FALSE)
@@ -427,30 +429,30 @@ print.mlumr_mi_data <- function(x, ...) {
   # Named coefficient priors are put in model order once, so the warning
   # about a reordered list belongs to the call, not to imputation 1. The
   # comparator prior is read only by the relaxed model.
-  relaxed <- identical(match.arg(args$model, c("spfa", "relaxed")), "relaxed")
+  relaxed <- identical(match.arg(args[["model"]], c("spfa", "relaxed")), "relaxed")
   resolved <- .resolve_prior_names(
-    args$prior_beta, if (relaxed) args$prior_beta_comparator,
+    args[["prior_beta"]], if (relaxed) args[["prior_beta_comparator"]],
     data$imputations[[1L]]$covariates
   )
-  if (!is.null(args$prior_beta)) args$prior_beta <- resolved$prior_beta
-  if (relaxed && !is.null(args$prior_beta_comparator)) {
+  if (!is.null(args[["prior_beta"]])) args$prior_beta <- resolved$prior_beta
+  if (relaxed && !is.null(args[["prior_beta_comparator"]])) {
     args$prior_beta_comparator <- resolved$prior_beta_comparator
   }
   # A bare `autoscale = TRUE` is warned about once for the call, and each fit
   # gets the mode stated. The default prior_beta has a zero mean.
-  if (!is.null(args$prior_beta) || !is.null(args$prior_beta_comparator)) {
+  if (!is.null(args[["prior_beta"]]) || !is.null(args[["prior_beta_comparator"]])) {
     first <- data$imputations[[1L]]
     family <- first$family %||% "binomial"
     .warn_bare_autoscale(
-      args$prior_beta, if (relaxed) args$prior_beta_comparator, first,
-      family, check_link(family, args$link)$link,
+      args[["prior_beta"]], if (relaxed) args[["prior_beta_comparator"]], first,
+      family, check_link(family, args[["link"]])$link,
       note = paste("These are the values in imputation 1;",
                    "a standardized prior follows each imputation's",
                    "covariate SD.")
     )
-    args$prior_beta <- .state_autoscale_mode(args$prior_beta)
+    args$prior_beta <- .state_autoscale_mode(args[["prior_beta"]])
     args$prior_beta_comparator <- .state_autoscale_mode(
-      args$prior_beta_comparator
+      args[["prior_beta_comparator"]]
     )
   }
   fits <- .mi_lapply(seq_len(data$m), function(k) {
@@ -471,8 +473,8 @@ print.mlumr_mi_data <- function(x, ...) {
   first <- fits[[1L]]
   structure(list(fits = fits, m = length(fits), family = first$family,
                  model = first$model, link = first$link,
-                 engine = first$engine,
-                 seed = first$sampling_args$seed),
+                 likelihood = first$likelihood, engine = first$engine,
+                 seed = first$sampling_args[["seed"]]),
             class = "mlumr_mi_fit")
 }
 
@@ -592,9 +594,9 @@ print.mlumr_mi_data <- function(x, ...) {
 #' @noRd
 .mi_estimand <- function(fun, call, frame) {
   args <- .call_args(call, frame)
-  object <- args$object
-  summary <- .validate_flag(args$summary %||% TRUE, "summary")
-  probs <- args$probs %||% eval(formals(fun)$probs)
+  object <- args[["object"]]
+  summary <- .validate_flag(args[["summary"]] %||% TRUE, "summary")
+  probs <- args[["probs"]] %||% eval(formals(fun)$probs)
   .validate_probs(probs)
   run <- function(fit, summarize) {
     a <- args
@@ -751,6 +753,7 @@ print.mlumr_mi_fit <- function(x, ...) {
   cat("Model:", x$model, "\n")
   cat("Family:", x$family, "\n")
   cat("Link:", x$link, "\n")
+  .cat_likelihood(x)
   if (!is.null(x$engine)) cat("Engine:", x$engine, "\n")
   .cat_mi_imputations(x)
   vars <- .mi_variables(x)
@@ -795,10 +798,19 @@ print.mlumr_mi_fit <- function(x, ...) {
 
 
 #' Mixed summaries of named variables
+#'
+#' The dispersion `phi = 1 / inv_sqrt_phi^2` of a negative binomial fit has
+#' no posterior mean or variance while its prior does not rule out the
+#' Poisson model, `inv_sqrt_phi = 0`: as for one fit, it is summarized by
+#' its quantiles only, with no mean, SD or between-imputation share.
 #' @noRd
 .mi_param_table <- function(object, vars, probs) {
   draws <- lapply(object$fits, function(f) f$draws[, vars, drop = FALSE])
-  cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
+  out <- cbind(variable = vars, .mi_mix_draws(draws, probs), row.names = NULL)
+  moments <- intersect(c("mean", "sd", "between_var", "between_share"),
+                       names(out))
+  out[grepl("^phi(\\[1\\])?$", out$variable), moments] <- NA_real_
+  out
 }
 
 
@@ -818,8 +830,10 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
 
   cat("ML-UMR Model Summary, Multiply Imputed Data\n")
   cat("===========================================\n\n")
-  cat(sprintf("%s model, %s family, %s link; %d imputations\n\n",
+  cat(sprintf("%s model, %s family, %s link; %d imputations\n",
               object$model, object$family, object$link, object$m))
+  .cat_likelihood(object)
+  cat("\n")
   cat("Sampler diagnostics per imputation:\n")
   print(diagnostics, row.names = FALSE)
   cat("\nMixed posterior (between_var: variance of the per-imputation",
@@ -917,13 +931,13 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' @noRd
 .mi_benchmark <- function(fun, call, frame) {
   args <- .call_args(call, frame)
-  data <- args$data
+  data <- args[["data"]]
   what <- if (identical(fun, stc)) "stc" else "naive"
   .require_classic_shape(data$imputations[[1L]], what)
   .refuse_imputed_network(data$imputations[[1L]], what)
-  conf_level <- args$conf_level %||% 0.95
+  conf_level <- args[["conf_level"]] %||% 0.95
   .z_from_conf_level(conf_level)
-  if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {
+  if (identical(fun, stc) && data$family == "survival" && is.null(args[["seed"]])) {
     # One bootstrap seed for every imputation, drawn from the session's
     # stream so that set.seed() still makes the result reproducible.
     args$seed <- sample.int(.Machine$integer.max, 1L)

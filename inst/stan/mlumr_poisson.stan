@@ -9,6 +9,14 @@
 // patient. The sampled parameter is that standard deviation, so that the
 // Poisson model is the value 0.
 //
+// The two sides may take different likelihoods (`ipd_overdispersed`,
+// `agd_family`): the negative binomial for one and the Poisson for the
+// other, or binary aggregate rows, events by a follow-up time t of each row,
+// with the complementary log-log link and the offset log(t). Under a
+// constant hazard, cloglog(P(event by t)) = log(t) + log(hazard), so the
+// binary rows share the log rate of the counts. The estimands are rates
+// either way.
+//
 // The log rate of a patient or an integration point is mu[a] + x' beta[s]:
 // an intercept a, one per treatment or one per study of a treatment, and a
 // slope group s, one group under the shared prognostic factor assumption
@@ -25,6 +33,9 @@
 functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
+#include include/binary_functions.stan
+#include include/binomial2_functions.stan
+#include include/count_functions.stan
 #include include/layout_functions.stan
 
   // Log probability of an aggregate arm's total count under the negative
@@ -62,15 +73,22 @@ functions {
                                n_agd_patients[k], phi);
   }
 
-  // The same for the Poisson rows, which use the average rate, not the
-  // average log rate.
-  void poisson_agd_lp(vector coef, data array[] matrix Xq_int,
-                      data array[] int r_agd, data array[] real E_agd,
-                      data int n_int) {
+  // The Poisson rows are poisson_agd_lp() of count_functions.stan.
+
+  // The same for binary rows: r_agd[k] events among n_agd[k] patients by the
+  // follow-up time whose logarithm is log_follow_up_agd[k], at the event
+  // probability averaged over the row's covariates (complementary log-log
+  // link), or under the two-parameter binomial.
+  void binomial_agd_lp(vector coef, data array[] matrix Xq_int,
+                       data array[] int r_agd, data array[] int n_agd,
+                       data vector log_follow_up_agd, data int n_int,
+                       data int two_parameter) {
     for (k in 1:size(r_agd)) {
-      vector[n_int] log_lambda_agd_int = Xq_int[k] * coef;
-      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
-      r_agd[k] ~ poisson_log(log_lambda_agd_bar);
+      vector[n_int] eta_int = Xq_int[k] * coef + log_follow_up_agd[k];
+      if (two_parameter)
+        target += integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
+      else
+        target += integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
     }
   }
 }
@@ -89,13 +107,24 @@ data {
   // reported subgroup.
   int<lower=0> n_agd_rows;
   array[n_agd_rows] int<lower=0> r_agd;
+  // For binary rows the exposure is n_agd * follow-up, read only as the
+  // weight of a row in its population.
   array[n_agd_rows] real<lower=1e-12> E_agd;
 
-  // 0: Poisson. 1: negative binomial (NB2).
+  // 1: some likelihood is the negative binomial (NB2), so the dispersion is
+  // a parameter. 0: none is.
   int<lower=0,upper=1> overdispersed;
+  // Likelihood of the patients. 0: Poisson. 1: negative binomial.
+  int<lower=0,upper=1> ipd_overdispersed;
+  // Likelihood of the AgD rows. 1: binomial at the averaged probability.
+  // 2: two-parameter binomial. Both read `n_agd` and `follow_up_agd`.
+  // 3: Poisson. 4: negative binomial.
+  int<lower=1,upper=4> agd_family;
+  array[agd_family <= 2 ? n_agd_rows : 0] int<lower=1> n_agd;
+  vector<lower=1e-12>[agd_family <= 2 ? n_agd_rows : 0] follow_up_agd;
   // The patients behind each AgD row, which the negative binomial needs for
   // the dispersion of the row's total.
-  vector<lower=1>[overdispersed ? n_agd_rows : 0] n_agd_patients;
+  vector<lower=1>[agd_family == 4 ? n_agd_rows : 0] n_agd_patients;
   // Prior on 1 / sqrt(phi), truncated at zero by the parameter's bound.
   real prior_aux_location;
   real<lower=0> prior_aux_scale;
@@ -116,6 +145,10 @@ data {
 
 transformed data {
 #include include/layout_transformed_data.stan
+  vector[agd_family <= 2 ? n_agd_rows : 0] log_follow_up_agd = log(follow_up_agd);
+  if (overdispersed != (ipd_overdispersed || agd_family == 4))
+    reject("`overdispersed` must say whether either likelihood is the ",
+           "negative binomial.");
 }
 
 parameters {
@@ -194,21 +227,18 @@ model {
     }
   }
 
+  // The dispersion prior, then the patients, then the AgD rows, each under
+  // its own likelihood.
   if (overdispersed) {
     target += log_prior_sigma(inv_sqrt_phi[1], prior_aux_location,
                               prior_aux_scale, prior_aux_dist,
                               prior_aux_df);
-
+  }
+  if (ipd_overdispersed) {
     // IPD likelihood. Not the fused GLM form of the Poisson branch:
     // neg_binomial_2_log_glm loses all accuracy as phi grows, and the
     // Poisson model is the limit this parameter must be able to approach.
     y_ipd ~ neg_binomial_2_log(log_lambda_ipd, phi[1]);
-
-    if (hierarchical)
-      nb2_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd,
-                 n_agd_patients, phi[1]);
-    else
-      nb2_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_agd_patients, phi[1]);
   } else {
     // IPD likelihood. Keep the fused GLM for the (default) non-QR path.
     if (qr || ipd_slope == 0)
@@ -217,12 +247,26 @@ model {
       y_ipd ~ poisson_log_glm(X_ipd, mu[ipd_mu] + log(E_ipd), beta[ipd_slope]);
     else
       y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
-
+  }
+  if (agd_family == 4) {
+    if (hierarchical)
+      nb2_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd,
+                 n_agd_patients, phi[1]);
+    else
+      nb2_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_agd_patients, phi[1]);
+  } else if (agd_family == 3) {
     // The AgD likelihood uses the average rate, not the average log rate.
     if (hierarchical)
       poisson_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd, n_int);
     else
       poisson_agd_lp(beta_tilde, Xq_int, r_agd, E_agd, n_int);
+  } else {
+    if (hierarchical)
+      binomial_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, n_agd,
+                      log_follow_up_agd, n_int, agd_family == 2);
+    else
+      binomial_agd_lp(beta_tilde, Xq_int, r_agd, n_agd, log_follow_up_agd,
+                      n_int, agd_family == 2);
   }
 }
 
@@ -274,7 +318,7 @@ generated quantities {
     delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
 
   for (i in 1:n_ipd) {
-    if (overdispersed)
+    if (ipd_overdispersed)
       log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]);
     else
       log_lik_ipd[i] = poisson_log_lpmf(y_ipd[i] | log_lambda_ipd[i]);
@@ -283,13 +327,19 @@ generated quantities {
   for (k in 1:n_agd_rows) {
     vector[n_int] log_lambda_agd_int = mu[mu_agd[k]] +
                                        X_int[k] * beta[slope_of_mu[mu_agd[k]]];
-    if (overdispersed) {
+    if (agd_family == 4) {
       log_lik_agd[k] = nb2_arm_total_lpmf(r_agd[k] | log(E_agd[k]),
                                           log_lambda_agd_int,
                                           n_agd_patients[k], phi[1]);
-    } else {
+    } else if (agd_family == 3) {
       real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
       log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);
+    } else {
+      vector[n_int] eta_int = log_lambda_agd_int + log_follow_up_agd[k];
+      if (agd_family == 2)
+        log_lik_agd[k] = integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
+      else
+        log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, 3);
     }
   }
 }

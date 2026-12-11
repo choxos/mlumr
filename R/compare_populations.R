@@ -40,7 +40,16 @@
 #' row in the comparator population: the sample size (`outcome_n`) for
 #' binomial and normal data, and the exposure (`outcome_E`) for counts; a
 #' reconstructed survival arm is a single row, weighted by its number of
-#' pseudo-patients when a study has several arms. For counts, the moments,
+#' pseudo-patients when a study has several arms. Binary rows paired with
+#' counts (see "Binary and count data together" in [mlumr()]) weigh by their
+#' person-time, `outcome_n` times the follow-up time, as the fit and the
+#' default `center` of [mlumr()] weigh them. These weights combine the rows
+#' of a study. Within a row, the declared covariate means and SDs are read
+#' as they are given: they describe the row's patients, or its person-time
+#' if the study reports them that way. The two agree when every patient has
+#' the same follow-up, and differ when follow-up differs across covariate
+#' levels, since patients followed longer then weigh more in the
+#' person-time. For counts, the moments,
 #' the distances and the energy distance weight rows by exposure, because
 #' the model standardizes rates over person-time, while the propensity
 #' overlap and its effective sample size weight them by patients
@@ -396,7 +405,7 @@ compare_populations <- function(data,
 #' @noRd
 .ipd_population_rows <- function(data, study, covariates) {
   d <- data$ipd$data
-  x <- as.matrix(d[d$.study == study, covariates, drop = FALSE])
+  x <- as.matrix(d[d[[".study"]] == study, covariates, drop = FALSE])
   m <- colMeans(x)
   dev <- sweep(x, 2L, m)
   list(x = x, q = rep(1 / nrow(x), nrow(x)), mean = m,
@@ -413,16 +422,22 @@ compare_populations <- function(data,
     stop(sprintf(msg, study), call. = FALSE)
   }
   agd <- data$agd$data
-  idx <- which(agd$.study == study)
+  idx <- which(agd[[".study"]] == study)
   X <- data$integration_points
   n_int <- dim(X)[2L]
-  share <- .agd_row_shares(agd[idx, , drop = FALSE], data$family, data$arms)
+  # The aggregate rows' own family: binary rows paired with counts weigh by
+  # person-time in the model and by patients in the overlap.
+  agd_family <- .agd_row_likelihood(data)
+  timed <- .agd_rows_timed(data)
+  share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms,
+                           timed = timed)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
   })
   if (!moments) {
-    share <- .agd_patient_shares(agd[idx, , drop = FALSE], data$family, share)
+    share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share,
+                                 timed = timed)
     return(list(x = do.call(rbind, points),
                 q = rep(share / n_int, each = n_int)))
   }
@@ -560,8 +575,8 @@ compare_populations <- function(data,
   # The exponential of a t variable has no finite moment at any finite df,
   # which its quantiles cannot show when df is large. distr() has already
   # named positional and partial arguments after the formals they match.
-  if (identical(d$qfun, qlogt) && !is.null(d$args$df) &&
-        all(is.finite(eval_distr_arg(d$args$df, row, d$envir)))) {
+  if (identical(d$qfun, qlogt) && !is.null(d$args[["df"]]) &&
+        all(is.finite(eval_distr_arg(d$args[["df"]], row, d$envir)))) {
     return("infinite")
   }
   lower <- .tail_reader(d, row, TRUE)
@@ -625,16 +640,24 @@ compare_populations <- function(data,
 #' The weight a fitted model gives each row in the comparator population:
 #' the sample size, the exposure for counts, or the number of pseudo-patients
 #' of a reconstructed survival arm (from the arms table, one row per arm).
-#' One row needs none; set_agd() already requires the weight of several rows.
-#' Every row of the study enters, whatever its arm.
+#' Binary rows paired with counts weigh by their person-time, `n` times the
+#' follow-up time, as the fit weighs them. `family` is the aggregate data's,
+#' and `timed` whether its rows are binary rows paired with counts
+#' (`.agd_rows_timed()`). One row needs none; set_agd() already requires the
+#' weight of several rows. Every row of the study enters, whatever its arm.
 #' @noRd
-.agd_row_shares <- function(rows, family, arms = NULL) {
+.agd_row_shares <- function(rows, family, arms = NULL, timed = FALSE) {
   if (nrow(rows) == 1L) return(1)
   field <- get_family_config(family)$comp_weight_field
+  # Each factor is scaled to its largest value first, so that neither a
+  # product nor the sum overflows when person-time is huge.
+  unit <- function(v) as.numeric(v) / max(as.numeric(v))
   w <- if (is.null(field)) {
-    arms$n[match(rows$.arm, arms$arm)]
+    unit(arms$n[match(rows[[".arm"]], arms$arm)])
+  } else if (timed) {
+    unit(rows[[".n"]]) * unit(rows[[".follow_up"]])
   } else {
-    as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+    unit(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
   }
   w / sum(w)
 }
@@ -642,17 +665,20 @@ compare_populations <- function(data,
 #' Patient shares of the rows of one aggregate study
 #'
 #' The propensity overlap weights each row by its patients. For counts the
-#' model weights rows by exposure, so the shares are `outcome_n / sum(
-#' outcome_n)` instead, and `NA` when a row of a study with several rows has
-#' no `outcome_n`. Other families' model shares already count patients.
+#' model weights rows by exposure, and binary rows paired with counts by
+#' person-time, so the shares are `outcome_n / sum(outcome_n)` instead, and
+#' `NA` when a row of a study with several rows has no `outcome_n`. Other
+#' families' model shares already count patients.
 #' @noRd
-.agd_patient_shares <- function(rows, family, share) {
-  if (nrow(rows) == 1L ||
-        !identical(get_family_config(family)$comp_weight_field, "E_agd")) {
+.agd_patient_shares <- function(rows, family, share, timed = FALSE) {
+  by_exposure <- identical(get_family_config(family)$comp_weight_field,
+                           "E_agd") || timed
+  if (nrow(rows) == 1L || !by_exposure) {
     return(share)
   }
-  n <- if (".n" %in% names(rows)) as.numeric(rows$.n) else NA_real_
+  n <- if (".n" %in% names(rows)) as.numeric(rows[[".n"]]) else NA_real_
   if (anyNA(n)) return(rep(NA_real_, nrow(rows)))
+  n <- n / max(n)
   n / sum(n)
 }
 

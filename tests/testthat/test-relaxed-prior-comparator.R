@@ -226,12 +226,13 @@ test_that("a deliberate comparator prior survives the prior_beta sweep", {
   expect_null(args_default$prior_beta_comparator)
 
   # `prior_beta_comparator` never reaches `...`: R partial-matches it to the
-  # `prior_beta_comparator_scales` formal, so that argument's own validator
-  # rejects it first. Either way it cannot silently replace the swept prior.
+  # `prior_beta_comparator_scales` formal, so it is refused as an
+  # abbreviation. It cannot silently replace the swept prior.
   expect_error(
     prior_sensitivity(fit, prior_beta_scales = c(1, 2),
                       prior_beta_comparator = tight, verbose = FALSE),
-    "positive finite"
+    "`prior_beta_comparator` was matched to `prior_beta_comparator_scales`",
+    fixed = TRUE
   )
 })
 

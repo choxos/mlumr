@@ -49,8 +49,9 @@
          call. = FALSE)
   }
   layout <- do.call(.layout_skeleton, c(list(data), layout_args))
-  family <- data$family %||% "binomial"
-  out <- .slope_sources(data, layout, check_link(family, link)$link)
+  # `link` is resolved by check_identification() through
+  # .resolve_likelihoods(), as mlumr() resolves it.
+  out <- .slope_sources(data, layout, link)
   if (verbose) .print_slope_sources(out)
   invisible(out)
 }
@@ -114,14 +115,22 @@
 .slope_sources <- function(data, layout, link) {
   design <- .identification_design(data, layout, link)
   params <- .identification_table(data, layout, link, design)
-  sources <- .slope_source_rows(data, layout, design)
+  sources <- .slope_source_rows(data, layout, design, link)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
   by_par <- split(informing, factor(informing$parameter,
                                     levels = params$parameter))
+  # Every basis that applies, in this order.
+  bases <- c("patient-level", "aggregate rows", "aggregate row variances",
+             "aggregate row distributions", "aggregate follow-up times")
   params$basis <- vapply(by_par, function(s) {
-    if (any(s$type == "ipd")) "patient-level"
-    else if (nrow(s)) "aggregate rows" else "none"
+    roles <- unlist(strsplit(s$role, " and ", fixed = TRUE))
+    agd <- s$type != "ipd"
+    have <- c(any(!agd),
+              any(agd & s$role %in% c("within-study", "between-study")),
+              c("row variances", "row distributions",
+                "follow-up times") %in% roles)
+    if (any(have)) paste(bases[have], collapse = " and ") else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
                              integer(1), USE.NAMES = FALSE)
@@ -133,7 +142,7 @@
   }, logical(1), USE.NAMES = FALSE)
   params$caution <- identical(layout$model, "relaxed") & !params$shared &
     params$basis != "none" &
-    (params$n_studies == 1L | params$basis == "aggregate rows")
+    (params$n_studies == 1L | startsWith(params$basis, "aggregate"))
 
   geometry <- .slope_geometry(data, layout, design, params, link)
   params$geometry <- NA_character_
@@ -151,25 +160,56 @@
 #'
 #' A study informs a parameter within the study when its rows vary in that
 #' covariate around their own mean; between studies when they vary only
-#' around the mean of an intercept they share with other studies; otherwise
-#' it borrows the parameter.
+#' around the mean of an intercept they share with other studies. Beyond
+#' their means (`.agd_rows_beyond_means()`), aggregate rows may inform it
+#' through the covariate's spread within a row whose variance is matched
+#' (`"row variances"`), through the differing covariate distributions of
+#' rows of one intercept (`"row distributions"`), and through binary rows
+#' paired with counts at different follow-up times (`"follow-up times"`); a
+#' study whose rows enter several of these has them all, joined by " and ".
+#' Under the identity link of the normal family the likelihood reads the row
+#' means, so none of these applies.
+#' A slope aliased at the integration points (`.realized_alias_test()`) is
+#' borrowed by every study. Otherwise the study borrows the parameter.
 #' @noRd
-.slope_source_rows <- function(data, layout, design) {
+.slope_source_rows <- function(data, layout, design, link) {
   arms <- data$arms
   map <- layout$slope_map
+  n_ipd <- sum(design$is_ipd)
+  # Under the identity link of the normal family the likelihood reads the
+  # row means, so no row informs a slope beyond its mean.
+  identity <- identical(data$family %||% "binomial", "normal") &&
+    identical(check_link("normal", link)$link, "identity")
+  beyond <- if (identity) {
+    function(p) {
+      list(variances = integer(0), distributions = integer(0),
+           times = integer(0))
+    }
+  } else {
+    .agd_rows_beyond_means(data, layout)
+  }
+  realized <- .realized_alias_test(data, layout, design, link)
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]
   }
   rows <- lapply(seq_len(layout$n_slope_par), function(p) {
     groups <- which(apply(map == p, 1L, any))
+    j <- which(apply(map == p, 2L, any))
     use <- design$group %in% groups
     codes <- sort(unique(design$arm[use]))
+    aliased <- !is.null(realized) && realized(p)
+    extra <- beyond(p)
     role <- vapply(codes, function(a) {
       r <- use & design$arm == a
+      if (aliased) return("borrows")
       if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
       if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
-      "borrows"
+      k <- which(r & !design$is_ipd) - n_ipd
+      hit <- vapply(extra, function(rows) any(k %in% rows), logical(1))
+      if (!any(hit)) return("borrows")
+      paste(c("row variances", "row distributions",
+              "follow-up times")[hit], collapse = " and ")
     }, character(1))
     arm <- arms[match(codes, arms$arm), , drop = FALSE]
     data.frame(
@@ -211,7 +251,8 @@
                       diagnostic_scope = character(0), flagged = logical(0),
                       verdict = character(0), stringsAsFactors = FALSE)
   empty$parameters <- list()
-  own <- params[!params$shared & params$basis == "aggregate rows", ,
+  own <- params[!params$shared & .has_basis(params$basis, "aggregate rows") &
+                  !.has_basis(params$basis, "patient-level"), ,
                 drop = FALSE]
   if (!nrow(own)) return(empty)
   covs <- data$covariates
@@ -222,7 +263,9 @@
   # under the identity link the means of their integration points, rows with
   # equal means of the group's own covariates counting once (a row that
   # differs only in a shared covariate adds nothing to the group's own
-  # slopes); otherwise rows on equal point sets count once. Without points,
+  # slopes); otherwise rows on equal point sets count once, unless they are
+  # binary rows paired with counts at different follow-up times over which
+  # the group's covariates vary (.agd_row_keys()). Without points,
   # every row counts. The count feeds the "WEAK: too few rows" verdict.
   x_int <- data$integration_points
   means <- if (scope == "identity" && !is.null(x_int)) {
@@ -230,11 +273,7 @@
   } else {
     .agd_mean_profiles(data)
   }
-  keys <- if (is.null(x_int)) {
-    seq_len(nrow(data$agd$data))
-  } else if (scope != "identity") {
-    .agd_grid_keys(x_int)
-  }
+  by_points <- !is.null(x_int) && scope != "identity"
   ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
                   stats::sd)
   n_ipd <- sum(design$is_ipd)
@@ -251,12 +290,14 @@
                          colMeans(m[in_a, , drop = FALSE]))
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
-    key <- if (is.null(keys)) {
+    key <- if (is.null(x_int)) {
+      k
+    } else if (by_points) {
+      .agd_row_keys(data, x_int, block$covariate)[k]
+    } else {
       own_means <- means[k, block$covariate, drop = FALSE] + 0
       exact <- matrix(sprintf("%.17g", own_means), length(k))
       apply(exact, 1L, paste, collapse = "\r")
-    } else {
-      keys[k]
     }
     n_distinct <- sum(vapply(unique(mu), function(a) {
       length(unique(key[mu == a]))
@@ -376,6 +417,16 @@
   out
 }
 
+#' Does a basis, possibly several joined by " and ", include each of `what`?
+#' @noRd
+.has_basis <- function(basis, what) {
+  if (length(basis) == 1L && length(what) > 1L) {
+    return(what %in% strsplit(basis, " and ", fixed = TRUE)[[1L]])
+  }
+  vapply(strsplit(basis, " and ", fixed = TRUE), function(v) what %in% v,
+         logical(1))
+}
+
 #' "1 row", "3 rows"
 #' @noRd
 .count_noun <- function(n, noun) {
@@ -400,9 +451,14 @@
       sprintf("group %s", p$label)
     roles <- c("within-study" = "informed within study by",
                "between-study" = "informed between studies by",
+               "row variances" = "possibly informed by the row variances of",
+               "row distributions" = paste("possibly informed by the differing",
+                                           "covariate distributions of"),
+               "follow-up times" = "possibly informed by the follow-up times of",
                borrows = "borrowed by")
+    has_role <- strsplit(s$role, " and ", fixed = TRUE)
     lines <- vapply(names(roles), function(r) {
-      hit <- s$role == r
+      hit <- vapply(has_role, function(v) r %in% v, logical(1))
       if (!any(hit)) return(NA_character_)
       noun <- ifelse(s$type[hit] == "ipd", "patient", "row")
       sprintf("%s %s", roles[[r]],
@@ -423,8 +479,17 @@
                           p$reason), width = 78, indent = 2, exdent = 4),
           sep = "\n")
     } else if (isTRUE(p$caution)) {
+      alone <- c("aggregate rows" = "the means of aggregate rows",
+                 "aggregate row variances" = "the variances of aggregate rows",
+                 "aggregate row distributions" = paste(
+                   "the differing covariate distributions of aggregate rows"
+                 ),
+                 "aggregate follow-up times" = "the follow-up times of aggregate rows")
+      on <- names(alone)[.has_basis(p$basis, names(alone))]
       why <- c(if (p$n_studies == 1L) "a single study",
-               if (p$basis == "aggregate rows") "aggregate rows alone")
+               if (!.has_basis(p$basis, "patient-level") && length(on)) {
+                 paste(.and_list(alone[on]), "alone")
+               })
       cat(strwrap(sprintf("CAUTION: this slope rests on %s.",
                           paste(why, collapse = " and on ")),
                   width = 78, indent = 2, exdent = 4), sep = "\n")

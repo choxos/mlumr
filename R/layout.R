@@ -29,6 +29,9 @@
 #' @param link The link of the fit, which decides what an aggregate row's
 #'   likelihood reads (see `.identification_design()`); `NULL` takes the
 #'   family default.
+#' @param agd_likelihood The `agd_likelihood` of [mlumr()]: `NULL`, or
+#'   `"binomial2"`, whose rows also match their variance (see
+#'   `.agd_row_likelihood()`).
 #' @return An object of class `mlumr_layout`, a list with:
 #'   \describe{
 #'     \item{`shape`}{`"classic"` or `"network"`.}
@@ -87,12 +90,15 @@
 #'       otherwise.}
 #'     \item{`identification`}{The table of `.identification_table()` for the
 #'       second shape; `NULL` for two-treatment data.}
+#'     \item{`agd_likelihood`}{The argument, when given.}
 #'   }
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
-                          slope_class = NULL, relax = NULL, link = NULL) {
+                          slope_class = NULL, relax = NULL, link = NULL,
+                          agd_likelihood = NULL) {
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
-                             slope_class = slope_class, relax = relax)
+                             slope_class = slope_class, relax = relax,
+                             agd_likelihood = agd_likelihood)
   if (identical(layout$shape, "network")) {
     layout$identification <- .identification_table(data, layout, link)
     .stop_unidentified(layout$identification)
@@ -107,7 +113,8 @@
 #' `identification = NULL`. The identification table is computed from it.
 #' @noRd
 .layout_skeleton <- function(data, model = NULL, intercepts = NULL,
-                             slope_class = NULL, relax = NULL) {
+                             slope_class = NULL, relax = NULL,
+                             agd_likelihood = NULL) {
   network <- .is_network_data(data)
   covs <- data$covariates
   rows <- .layout_rows(data)
@@ -219,6 +226,7 @@
     n_delta = nrow(deltas),
     identification = NULL
   )
+  out$agd_likelihood <- agd_likelihood
   class(out) <- c("mlumr_layout", "list")
   out
 }
@@ -238,14 +246,14 @@
   if (.is_network_data(data)) {
     return(list(
       treatments = data$treatments, studies = data$studies, arms = data$arms,
-      arm_ipd = as.integer(data$ipd$data$.arm %||% integer(0)),
-      arm_agd = as.integer(data$agd$data$.arm %||% integer(0)),
-      arm_agd_lik = as.integer(lik_agd$.arm %||% integer(0))
+      arm_ipd = as.integer(data$ipd$data[[".arm"]] %||% integer(0)),
+      arm_agd = as.integer(data$agd$data[[".arm"]] %||% integer(0)),
+      arm_agd_lik = as.integer(lik_agd[[".arm"]] %||% integer(0))
     ))
   }
   tabs <- .network_tables(list(data$ipd, data$agd), c("ipd", "agd"), c(1L, 1L))
   arm_of <- function(d, keys, offset) {
-    offset + match(.arm_key(d$.study, d$.trt), keys)
+    offset + match(.arm_key(d[[".study"]], d[[".trt"]]), keys)
   }
   n_ipd_arms <- length(tabs$keys[[1L]])
   c(tabs[c("treatments", "studies", "arms")],

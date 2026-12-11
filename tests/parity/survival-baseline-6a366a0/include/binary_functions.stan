@@ -67,8 +67,18 @@ real bernoulli_link_lpmf(int y, real eta, int link_code) {
   return log_nonevent_prob_binary(eta, link_code);
 }
 
+// The plain binomial row. Its log mean non-event probability is formed as
+// log_sum_exp() less log(N), two numbers near log(N) whose difference keeps
+// an absolute rounding error of a few units in the last place of log(N), so
+// a rare event's row log likelihood is off by up to about n times that
+// (1e-7 to 1e-6 at n = 1e9). It is left so, to keep every binomial fit draw
+// for draw identical to earlier ones; the equal-points row of the
+// two-parameter binomial, which takes the mean of the log probabilities,
+// differs from it by up to that amount.
 real integrated_binomial_lpmf(int r, int n, vector eta, int link_code) {
-  real lp = lgamma(n + 1) - lgamma(r + 1) - lgamma(n - r + 1);
+  // The increments in reals: n + 1 overflows an int at n = 2147483647, and
+  // below it lgamma() receives the same arguments.
+  real lp = lgamma(n + 1.0) - lgamma(r + 1.0) - lgamma(n - r + 1.0);
   if (r > 0) lp += r * log_mean_event_binary(eta, link_code);
   if (r < n) lp += (n - r) * log_mean_nonevent_binary(eta, link_code);
   return lp;

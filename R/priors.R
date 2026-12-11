@@ -436,7 +436,7 @@ validate_prior <- function(prior, param_name = "parameter") {
   sd_x <- apply(as.matrix(ipd_data[, data$covariates]), 2, stats::sd)
   sd_x[!is.finite(sd_x)] <- 0
   sd_y <- if (family == "normal" && identical(link, "identity")) {
-    .outcome_sd(ipd_data$.outcome)
+    .outcome_sd(ipd_data[[".outcome"]])
   } else {
     1
   }
@@ -552,7 +552,8 @@ is_single_prior <- function(x) {
 #' [prior_sensitivity()], which marks it `outcome_scale`.
 #' @noRd
 .on_outcome_scale <- function(prior) {
-  isTRUE(prior$default) || isTRUE(prior$outcome_scale)
+  # By exact name: a user's `outcome_scale_extra` is not the mark.
+  isTRUE(prior[["default"]]) || isTRUE(prior[["outcome_scale"]])
 }
 
 #' Put a default prior in units of the outcome SD
@@ -567,8 +568,8 @@ is_single_prior <- function(x) {
 #' @noRd
 .outcome_scaled_prior <- function(prior, sd_y = 1) {
   if (sd_y == 1 || !.on_outcome_scale(prior)) return(prior)
-  prior$mean <- prior$mean * sd_y
-  prior$sd <- prior$sd * sd_y
+  prior$mean <- prior[["mean"]] * sd_y
+  prior$sd <- prior[["sd"]] * sd_y
   if (identical(prior$distribution, "exponential")) {
     prior$rate <- prior$rate / sd_y
   }

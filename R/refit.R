@@ -5,7 +5,8 @@
 #' Arguments of mlumr() that define what a refit fits
 #'
 #' A sensitivity refit varies one thing; `...` may carry sampler and backend
-#' controls only.
+#' controls only. Every other argument of mlumr() is listed here and replayed
+#' by `.refit_args()` where it applies to the fit.
 #' @noRd
 .refit_protected <- c("data", "model", "link", "distribution", "prior_beta",
                       "prior_beta_comparator", "prior_intercept", "prior_sigma",
@@ -14,29 +15,113 @@
                       "pred_times",
                       "rmst_horizon", "n_rmst_grid", "aux_by",
                       "intercepts", "relax", "slope_class", "prior_trt",
-                      "prior_het")
+                      "prior_het", "agd_likelihood")
 
 
 #' Check the `...` a caller passes to every refit
 #'
+#' The names are resolved against the arguments of mlumr() as the refit
+#' calls it. A name that is an argument, or a unique partial match among the
+#' arguments before `...`, replaces the replayed argument it names, so an
+#' abbreviated sampler control reaches its argument. The replayed arguments
+#' with these merged in are then matched as R matches the call: a name still
+#' unresolved matches an argument the replay leaves free, such as `i` for
+#' `intercepts` once `iter` is replayed. An argument that lands on a
+#' protected one is refused like the full name, and so is a name that only
+#' begins a protected argument, as `prior_b` begins `prior_beta`, wherever R
+#' would match it: the caller meant a protected argument. An exact name of
+#' another argument, or an abbreviation of one that begins no protected
+#' argument (`chai`), passes.
 #' @param dots `list(...)` of the caller.
 #' @param caller Name of the calling function, for the message.
-#' @return `dots`.
+#' @param replay Names of the arguments the refit replays.
+#' @return `dots`, named by the arguments of mlumr() they match.
 #' @noRd
-.refit_dots <- function(dots, caller) {
+.refit_dots <- function(dots, caller, replay = character(0)) {
   if (!length(dots)) return(dots)
   if (is.null(names(dots)) || any(!nzchar(names(dots)))) {
     stop(sprintf("All `...` arguments to %s() must be named.", caller),
          call. = FALSE)
   }
-  clash <- intersect(names(dots), .refit_protected)
-  if (length(clash)) {
+  given <- names(dots)
+  formal <- names(formals(mlumr))
+  before_dots <- formal[seq_len(match("...", formal, nomatch = 0L) - 1L)]
+  partial <- !given %in% formal
+  hit <- pmatch(given[partial], before_dots, duplicates.ok = TRUE)
+  names(dots)[partial][!is.na(hit)] <- before_dots[hit[!is.na(hit)]]
+  # Where each argument lands in the call: the replay, with the arguments
+  # resolved so far replacing it, matched against the formals by R.
+  slots <- stats::setNames(as.list(rep(0, length(replay))), replay)
+  tags <- sprintf(".refit_dot_%d", seq_along(dots))
+  slots[names(dots)] <- lapply(tags, as.name)
+  # The partial matches are the point here, so R's warning about them is
+  # muffled.
+  matched <- tryCatch(
+    withCallingHandlers(
+      as.list(match.call(mlumr, as.call(c(quote(mlumr), slots))))[-1L],
+      warning = function(w) {
+        if (grepl("partial argument match", conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    ),
+    error = function(e) {
+      stop(sprintf("The `...` of %s() do not match the arguments of mlumr(): %s",
+                   caller, conditionMessage(e)), call. = FALSE)
+    }
+  )
+  landed <- vapply(tags, function(tag) {
+    at <- vapply(matched, identical, logical(1), as.name(tag))
+    names(matched)[at][1L]
+  }, character(1))
+  names(dots) <- ifelse(landed %in% formal, landed, names(dots))
+  begins <- vapply(given, function(g) {
+    hit <- .refit_protected[startsWith(.refit_protected, g)]
+    if (g %in% formal || !length(hit)) "" else paste(hit, collapse = ", ")
+  }, character(1), USE.NAMES = FALSE)
+  clash <- names(dots) %in% .refit_protected | nzchar(begins)
+  if (any(clash)) {
+    shown <- ifelse(names(dots) %in% .refit_protected,
+                    ifelse(given == names(dots), given,
+                           sprintf("%s (matching %s)", given, names(dots))),
+                    sprintf("%s (beginning %s)", given, begins))
     stop(sprintf(paste0("`...` cannot override the scenario-defining ",
                         "argument(s): %s. Pass sampler or backend controls ",
-                        "only."), paste(clash, collapse = ", ")),
+                        "only."), paste(shown[clash], collapse = ", ")),
          call. = FALSE)
   }
   dots
+}
+
+
+#' Refuse an argument of a refit given by an abbreviation of its own
+#'
+#' R matches a name the call abbreviates to an argument of the refit
+#' function before it reaches `...`: `prior_b` binds to
+#' `prior_beta_comparator_scales` of prior_sensitivity() and never reaches
+#' the check of `.refit_dots()`. A name of the call that is not an argument
+#' in full and not in `...` was matched so, and is refused.
+#' @param call The refit's `sys.call()`.
+#' @param fun The refit function.
+#' @param dots_names Names of its `...`.
+#' @param envir The frame the call was made from. A wrapper that forwards
+#'   `...` makes the call show only `...`; matching it against a definition
+#'   of `function(...)` there expands the dots with the names as typed.
+#' @noRd
+.refit_full_names <- function(call, fun, dots_names, caller, envir) {
+  call <- match.call(function(...) NULL, call, expand.dots = TRUE,
+                     envir = envir)
+  given <- names(as.list(call))[-1L]
+  given <- given[!is.na(given) & nzchar(given)]
+  formal <- setdiff(names(formals(fun)), "...")
+  short <- setdiff(given, c(formal, dots_names))
+  if (!length(short)) return(invisible(TRUE))
+  # As R matches: an abbreviation among the arguments not given in full.
+  free <- setdiff(formal, given)
+  full <- free[pmatch(short, free, duplicates.ok = TRUE)]
+  stop(sprintf("Spell the argument names of %s() in full: %s.", caller,
+               paste(sprintf("`%s` was matched to `%s`", short, full),
+                     collapse = ", ")), call. = FALSE)
 }
 
 
@@ -61,6 +146,8 @@
 #' @noRd
 .refit_args <- function(fit, verbose, prior_beta = fit$priors$beta,
                         prior_beta_comparator = .refit_comparator_prior(fit)) {
+  # Read by exact name: `$` would complete a name the record does not hold
+  # to one it does, as `control` to `control_extra`.
   sa <- fit$sampling_args %||% list()
   # Design-matrix controls; fits from earlier versions used the old defaults.
   mc <- fit$model_controls %||% list()
@@ -82,20 +169,20 @@
     # optimization; 0.2.1 fits record a logical. The computations can give
     # different draws under one seed, so the replay repeats the one used.
     optimization = .resolve_optimization(mc$optimization %||% "none"),
-    chains       = sa$chains       %||% 4,
-    iter         = sa$iter         %||% 2000,
-    warmup       = sa$warmup       %||% 1000,
-    seed         = sa$seed,
-    adapt_delta  = sa$adapt_delta  %||% 0.95,
-    max_treedepth = sa$max_treedepth %||% 15,
+    chains       = sa[["chains"]]       %||% 4,
+    iter         = sa[["iter"]]         %||% 2000,
+    warmup       = sa[["warmup"]]       %||% 1000,
+    seed         = sa[["seed"]],
+    adapt_delta  = sa[["adapt_delta"]]  %||% 0.95,
+    max_treedepth = sa[["max_treedepth"]] %||% 15,
     refresh = 0,
     engine = fit$engine,
     verbose = verbose
   )
 
   # Recorded by the rstan backend only.
-  if (!is.null(sa$control)) {
-    args$control <- sa$control
+  if (!is.null(sa[["control"]])) {
+    args$control <- sa[["control"]]
   }
 
   if (!is.null(prior_beta_comparator)) {
@@ -112,16 +199,20 @@
   }
   # A bare `autoscale = TRUE`, as a fit saved by 0.2.2 stores it, is replayed
   # as the "standardized" prior it was fitted with.
-  args$prior_beta <- .state_autoscale_mode(args$prior_beta)
-  if (!is.null(args$prior_beta_comparator)) {
+  args$prior_beta <- .state_autoscale_mode(args[["prior_beta"]])
+  if (!is.null(args[["prior_beta_comparator"]])) {
     args$prior_beta_comparator <- .state_autoscale_mode(
-      args$prior_beta_comparator
+      args[["prior_beta_comparator"]]
     )
   }
 
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+  # The two-parameter binomial of aggregate rows.
+  if (identical(fit$likelihood[["agd"]], "binomial2")) {
+    args$agd_likelihood <- "binomial2"
+  }
 
   # The layout of data with more than two treatments or studies, and the
   # priors of hierarchical intercepts. Only such fits record them, so the
@@ -253,22 +344,22 @@
   if (!length(dots)) return(call_args)
   # A caller's scalar beats the recorded entry; their `control` beats their
   # scalar.
-  ctl <- call_args$control
+  ctl <- call_args[["control"]]
   if (!is.null(ctl)) {
     for (nm in intersect(names(dots), c("adapt_delta", "max_treedepth"))) {
       ctl[[nm]] <- dots[[nm]]
     }
   }
-  if (!is.null(dots$control)) {
-    ctl <- if (is.null(ctl)) dots$control else
-      utils::modifyList(ctl, dots$control)
+  if (!is.null(dots[["control"]])) {
+    ctl <- if (is.null(ctl)) dots[["control"]] else
+      utils::modifyList(ctl, dots[["control"]])
   }
-  fit_engine <- call_args$engine
+  fit_engine <- call_args[["engine"]]
   call_args[names(dots)] <- dots
   # `control` is rstan's argument, so it is kept only when the engine that
   # will run is rstan; `engine = NULL` means the configured default.
   engine_used <- .validate_engine_name(
-    (if ("engine" %in% names(dots)) dots$engine else fit_engine) %||%
+    (if ("engine" %in% names(dots)) dots[["engine"]] else fit_engine) %||%
       get_engine()
   )
   if (identical(engine_used, "rstan")) {
@@ -278,7 +369,7 @@
   } else {
     # An inherited control is dropped; a control the caller passed is refused
     # rather than silently dropped. `control = NULL` means nothing was asked.
-    if (!is.null(dots$control)) {
+    if (!is.null(dots[["control"]])) {
       stop(
         sprintf(paste(
           "`control` is an rstan setting and these refits run on %s, which",

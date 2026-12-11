@@ -94,8 +94,8 @@
 #' required where there is more than one row.
 #' @noRd
 .bench_row_weights <- function(agd, family) {
-  if (.is_count_family(family)) return(as.numeric(agd$.E))
-  n <- as.numeric(agd$.n %||% rep(NA_real_, nrow(agd)))
+  if (.is_count_family(family)) return(as.numeric(agd[[".E"]]))
+  n <- as.numeric(agd[[".n"]] %||% rep(NA_real_, nrow(agd)))
   if (family == "normal" && nrow(agd) == 1L) return(1)
   if (anyNA(n)) {
     stop("`outcome_n` is required for multiple normal AgD rows.",
@@ -121,17 +121,17 @@
   if (family == "binomial") {
     if (is_ipd) {
       n <- nrow(ipd)
-      r <- sum(ipd$.outcome)
+      r <- sum(ipd[[".outcome"]])
       p_eff <- bound_probability(r / n, n)
       var_p <- p_eff * (1 - p_eff) / n
     } else {
-      n <- sum(agd$.n)
-      r <- sum(agd$.r)
+      n <- sum(agd[[".n"]])
+      r <- sum(agd[[".r"]])
       p_eff <- bound_probability(r / n, n)
       # The strata of an arm, with the boundary correction of the pooled n.
-      row_p <- bound_probability(agd$.r / agd$.n, n)
-      var_p <- sum(.normalize_weights(agd$.n)^2 * row_p * (1 - row_p) /
-                     agd$.n)
+      row_p <- bound_probability(agd[[".r"]] / agd[[".n"]], n)
+      var_p <- sum(.normalize_weights(agd[[".n"]])^2 * row_p * (1 - row_p) /
+                     agd[[".n"]])
     }
     return(list(
       summary = data.frame(n = n, events = r, outcome = r / n),
@@ -149,27 +149,27 @@
              "to estimate the mean's variance; arm ", layout$mu$study[arm],
              " has ", n, ".", call. = FALSE)
       }
-      m <- mean(ipd$.outcome)
-      v <- stats::var(ipd$.outcome) / n
+      m <- mean(ipd[[".outcome"]])
+      v <- stats::var(ipd[[".outcome"]]) / n
     } else {
       w <- .normalize_weights(.bench_row_weights(agd, family))
-      n <- sum(agd$.n %||% NA_real_)
-      m <- sum(w * agd$.y)
-      v <- sum(w^2 * agd$.se^2)
+      n <- sum(agd[[".n"]] %||% NA_real_)
+      m <- sum(w * agd[[".y"]])
+      v <- sum(w^2 * agd[[".se"]]^2)
     }
     return(list(summary = data.frame(n = n, outcome = m),
                 md = list(score = m, se = sqrt(v))))
   }
   if (is_ipd) {
     n <- nrow(ipd)
-    events <- sum(ipd$.outcome)
-    exposure <- ipd$.exposure
+    events <- sum(ipd[[".outcome"]])
+    exposure <- ipd[[".exposure"]]
     per_patient <- rep(1, n)
   } else {
-    n <- sum(agd$.n %||% NA_real_)
-    events <- sum(agd$.r)
-    exposure <- agd$.E
-    per_patient <- agd$.n
+    n <- sum(agd[[".n"]] %||% NA_real_)
+    events <- sum(agd[[".r"]])
+    exposure <- agd[[".E"]]
+    per_patient <- agd[[".n"]]
   }
   extra <- 0
   if (isTRUE(inv_phi > 0)) {
@@ -202,7 +202,7 @@
   }
   reason <- if (is.null(ipd) || !nrow(ipd)) {
     "there are no patient-level arms in the comparison"
-  } else if (all(ipd$.outcome == 0)) {
+  } else if (all(ipd[[".outcome"]] == 0)) {
     "they have no events"
   }
   if (is.null(reason)) {
@@ -456,7 +456,7 @@
       .bench_refuse_no_points()
     }
   }
-  if (.is_count_family(family)) newdata$.exposure <- 1
+  if (.is_count_family(family)) newdata[[".exposure"]] <- 1
   list(newdata = newdata, w = .normalize_weights(w))
 }
 
@@ -588,9 +588,10 @@
   points <- .bench_points(data, rows)
   n_int <- dim(data$integration_points)[2L]
   eta <- as.vector(as.matrix(points[data$covariates]) %*% slopes)
-  log_mean <- eta + rep(log(agd$.E), each = n_int)
+  log_mean <- eta + rep(log(agd[[".E"]]), each = n_int)
   mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-  inv_phi * sum(colMeans(mean_rows^2) / agd$.n) / sum(colMeans(mean_rows))^2
+  inv_phi * sum(colMeans(mean_rows^2) / agd[[".n"]]) /
+    sum(colMeans(mean_rows))^2
 }
 
 #' stc() for data of the second shape

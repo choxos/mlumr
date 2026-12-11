@@ -1,0 +1,156 @@
+# What an aggregate row can tell about a slope beyond its mean: the spread
+# of a covariate within the row, which rows that match their variance read,
+# the differing covariate distributions of rows of one intercept, and the
+# follow-up times of binary rows paired with counts. Read by the
+# identification checks and by the checks of the two-parameter binomial.
+
+#' Which covariates vary within each aggregate row
+#'
+#' A covariate varies within a row when the row's integration points differ
+#' in it. Before [add_integration()] the declared distribution decides: it
+#' cannot vary when its SD is 0, or when the covariate is binary
+#' (`cov_types` in [set_agd()]) with a mean of 0 or 1; otherwise it can.
+#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
+#'   for the declared distributions.
+#' @return A logical matrix, one row per aggregate row and one column per
+#'   covariate.
+#' @noRd
+.agd_row_spread <- function(data, x_int = data$integration_points) {
+  covs <- data$covariates
+  if (length(dim(x_int)) == 3L) {
+    out <- apply(x_int, c(1L, 3L), function(v) any(v != v[1L]))
+    return(matrix(out, dim(x_int)[[1L]], dim(x_int)[[3L]],
+                  dimnames = list(NULL, covs)))
+  }
+  agd <- data$agd$data
+  if (is.null(agd)) {
+    return(matrix(FALSE, 0L, length(covs), dimnames = list(NULL, covs)))
+  }
+  out <- vapply(covs, function(cv) {
+    m <- as.numeric(agd[[paste0(cv, "_mean")]])
+    s <- agd[[paste0(cv, "_sd")]]
+    binary <- identical(data$agd$cov_info[[cv]][["type"]], "binary")
+    fixed <- binary & m %in% c(0, 1)
+    if (!is.null(s)) fixed <- fixed | as.numeric(s) %in% 0
+    !fixed
+  }, logical(nrow(agd)))
+  matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
+}
+
+#' One key per aggregate row from its declared distribution
+#'
+#' Rows with equal declared means and SDs get the same integration points
+#' from [add_integration()], so before there are points the declared
+#' summaries stand for the point set (`.agd_grid_keys()`).
+#' @noRd
+.agd_declared_keys <- function(data) {
+  agd <- data$agd$data
+  if (is.null(agd)) return(character(0))
+  cols <- intersect(paste0(rep(data$covariates, each = 2L), c("_mean", "_sd")),
+                    names(agd))
+  if (!length(cols)) return(rep("", nrow(agd)))
+  vals <- vapply(cols, function(cl) sprintf("%.17g", as.numeric(agd[[cl]]) + 0),
+                 character(nrow(agd)))
+  apply(matrix(vals, nrow(agd)), 1L, paste, collapse = "\r")
+}
+
+#' Aggregate rows that may inform a slope beyond their means
+#'
+#' Called for the aggregate rows of a slope parameter's groups. A row that
+#' matches its variance (`.agd_rows_match_variance()`) may inform the slope
+#' when its covariate varies within the row, and through follow-up times as
+#' below when it is a binary row paired with counts. Every other row reads
+#' its mean
+#' outcome over its points, which is not a function of the mean covariate
+#' alone when the covariate varies over the points, so rows of one intercept
+#' may inform the slope together in two ways:
+#' * their covariate distributions differ (their point sets differ, or the
+#'   intercept also has patients), as with a row that fixes the intercept
+#'   and a row whose spread then reads the slope;
+#' * binary rows paired with counts at different follow-up times over which
+#'   the covariate varies (`1 - mean(exp(-t * rate))` is a different function
+#'   of the intercept and the slope at each `t`).
+#' A contrast between rows of one intercept belongs to every row that enters
+#' it, whichever study holds the row. Before [add_integration()] the declared
+#' distributions say whether the covariate can vary within a row
+#' (`.agd_row_spread()`) and whether two rows have the same points
+#' (`.agd_declared_keys()`). Rows that read only their means at one
+#' follow-up time are judged on their points alone; without points, their
+#' means stand for them.
+#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
+#'   for the declared distributions.
+#' @return A function of a parameter number giving a list of aggregate row
+#'   numbers: `variances`, `distributions` and `times`.
+#' @noRd
+.agd_rows_beyond_means <- function(data, layout,
+                                   x_int = data$integration_points) {
+  points <- length(dim(x_int)) == 3L
+  variance <- .agd_rows_match_variance(
+    .agd_row_likelihood(data, layout$agd_likelihood)
+  )
+  # Binary rows paired with counts, whether or not they match their variance.
+  timed <- .agd_rows_timed(data)
+  # The declared distributions of rows read at one time are left aside.
+  differ <- !variance && (points || timed)
+  spread <- .agd_row_spread(data, if (points) x_int)
+  key <- if (points) .agd_grid_keys(x_int) else .agd_declared_keys(data)
+  t <- data$agd$data[[".follow_up"]]
+  mu <- layout$mu_agd
+  map <- layout$slope_map
+  function(p) {
+    groups <- which(apply(map == p, 1L, any))
+    j <- which(apply(map == p, 2L, any))
+    rows <- which(layout$slope_of_mu[mu] %in% groups)
+    out <- list(variances = integer(0), distributions = integer(0),
+                times = integer(0))
+    if (variance) out$variances <- rows[spread[rows, j]]
+    for (a in unique(mu[rows])) {
+      r <- rows[mu[rows] == a]
+      vary <- r[spread[r, j]]
+      if (!length(vary)) next
+      if (differ && (a %in% layout$mu_ipd || length(unique(key[r])) > 1L)) {
+        out$distributions <- c(out$distributions, r)
+      }
+      if (timed && length(unique(t[vary])) > 1L) {
+        out$times <- c(out$times, vary)
+      }
+    }
+    out
+  }
+}
+
+#' Is a slope aliased before there are integration points?
+#'
+#' Called for a slope the declared row means do not identify. It is aliased
+#' when no aggregate row may inform it beyond its mean
+#' (`.agd_rows_beyond_means()` on the declared distributions), which is the
+#' verdict the points give when they realize the declared spread.
+#' @return A function of a parameter number, `TRUE` when it is aliased.
+#' @noRd
+.declared_alias_test <- function(data, layout) {
+  beyond <- .agd_rows_beyond_means(data, layout, NULL)
+  function(p) !length(unlist(beyond(p)))
+}
+
+#' Aggregate rows whose counts meet a condition and whose event
+#' probabilities can differ
+#' @param keep A function of the converted counts `n` and `r`.
+#' @noRd
+.binomial2_rows_that_vary <- function(data, keep) {
+  agd <- data$agd$data
+  if (is.null(agd)) return(integer(0))
+  n <- .as_count_integer(agd[[".n"]])
+  r <- .as_count_integer(agd[[".r"]])
+  vary <- apply(.agd_row_spread(data), 1L, any)
+  which(keep(n, r) & vary)
+}
+
+#' Name aggregate rows by number, treatment and study
+#' @noRd
+.binomial2_row_names <- function(data, rows) {
+  agd <- data$agd$data
+  paste(paste0("row ", rows, " (treatment ", agd[[".trt"]][rows],
+               if (!is.null(agd[[".study"]])) {
+                 paste0(", study ", agd[[".study"]][rows])
+               }, ")"), collapse = ", ")
+}

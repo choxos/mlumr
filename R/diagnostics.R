@@ -77,8 +77,10 @@
 #' An input that only some families' likelihoods read is kept only for a fit
 #' whose likelihood reads it, and its name is recorded in the attribute
 #' `family_fields`: the patients behind each aggregate row, which the negative
-#' binomial reads and the Poisson does not. Such a field is compared only
-#' between two fits that both read it.
+#' binomial reads and the Poisson does not, and the follow-up times of binary
+#' data paired with counts. Such a field is compared only between two fits
+#' that both read it. A field the fit sends empty is left out, so a fit is
+#' compared on the inputs it has.
 #' @noRd
 .scoring_identity <- function(object) {
   keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
@@ -89,9 +91,19 @@
   # one of the same data without.
   sd <- .tieagg_expand_rows(object$stan_data)
   if (!is.null(sd$agd_count)) sd$n_agd <- sum(sd$agd_count)
-  reads <- if (isTRUE(sd$overdispersed == 1L)) "n_agd_patients" else
-    character(0)
+  # Fits made before `agd_family` existed read the patients behind each row
+  # when they are negative binomial throughout.
+  nb_rows <- if (is.null(sd$agd_family)) {
+    isTRUE(sd$overdispersed == 1L)
+  } else {
+    isTRUE(sd$agd_family == 4L)
+  }
+  # From character(0): intersect() of NULL is NULL in R 4.5 and later.
+  reads <- c(character(0), if (nb_rows) "n_agd_patients",
+             if (length(sd$follow_up_ipd)) "follow_up_ipd",
+             if (length(sd$follow_up_agd)) "follow_up_agd")
   out <- sd[intersect(c(keep, reads), names(sd))]
+  out <- out[lengths(out) > 0L]
   attr(out, "family_fields") <- intersect(reads, names(sd))
   out
 }
@@ -198,6 +210,17 @@ extract_log_lik <- function(object) {
 #' against another model's; rank models by passing their fits to
 #' [compare_models()], which checks that they score the same data.
 #'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand. Where every
+#' aggregate row has equal integration points, the two likelihoods are the
+#' same function and, at the same parameter draws, the saved scores agree
+#' to rounding, not exactly: the two formulas round differently, and at 32
+#' equal logits of -35 and `n = 1e9` a row's log scores differ by 2e-7. Two
+#' fits differ further by Monte Carlo error, as any two fits do.
+#' [compare_models()] refuses the pair either way, by the likelihood's name.
+#'
 #' @param object An `mlumr_fit` object
 #'
 #' @return A list of class `mlumr_dic` with components `DIC`, `pD`, `D_bar`,
@@ -212,6 +235,7 @@ extract_log_lik <- function(object) {
 calculate_dic <- function(object) {
   .refuse_imputed(object, "calculate_dic")
   .require_classic_fit(object, "calculate_dic")
+  .note_binomial2_scores(list(object))
   log_lik <- extract_log_lik(object)
   if (nrow(log_lik) < 2L) {
     stop("DIC requires at least two posterior draws.", call. = FALSE)
@@ -283,6 +307,18 @@ print.mlumr_dic <- function(x, ...) {
 #' [loo::loo_compare()] gets no check from mlumr that two objects score the
 #' same data; [compare_models()] checks that on the fits.
 #'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand or by
+#' [loo::loo_compare()]. Where every aggregate row has equal integration
+#' points, the two likelihoods are the same function and, at the same
+#' parameter draws, the saved scores agree to rounding, not exactly: the two
+#' formulas round differently, and at 32 equal logits of -35 and `n = 1e9` a
+#' row's log scores differ by 2e-7. Two fits differ further by Monte Carlo
+#' error, as any two fits do. [compare_models()] refuses the pair either
+#' way, by the likelihood's name.
+#'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"` (default;
 #'   one index patient or one aggregate row, or for a survival fit one
@@ -323,6 +359,7 @@ calculate_loo <- function(object,
          call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   loo::loo(log_lik, r_eff = r_eff, ...)
@@ -348,6 +385,36 @@ calculate_loo <- function(object,
   invisible()
 }
 
+
+#' Note that two-parameter binomial rows score the approximation
+#'
+#' Once per session: the pointwise log likelihood of an aggregate row of
+#' `agd_likelihood = "binomial2"` is that of the published approximation,
+#' whose count probabilities can sum to less than one.
+#' @param models A list of fits.
+#' @noRd
+.note_binomial2_scores <- function(models) {
+  if (!any(vapply(models, .scores_binomial2, logical(1)))) {
+    return(invisible())
+  }
+  if (isTRUE(getOption("mlumr.binomial2_scores_noted", FALSE))) {
+    return(invisible())
+  }
+  message("The aggregate rows of agd_likelihood = \"binomial2\" are scored ",
+          "by the two-parameter binomial approximation, whose count ",
+          "probabilities can sum to less than one: their pointwise log ",
+          "likelihoods are scores of the approximation, not comparable with ",
+          "those of a fit whose rows are binomial.")
+  options(mlumr.binomial2_scores_noted = TRUE)
+  invisible()
+}
+
+#' Does a fit score its aggregate rows by the two-parameter binomial?
+#' @noRd
+.scores_binomial2 <- function(object) {
+  identical(object$likelihood[["agd"]], "binomial2") ||
+    isTRUE(object$stan_data$agd_family == 2L)
+}
 
 #' Resolve the pointwise unit from `unit` and its deprecated alias
 #'
@@ -486,6 +553,18 @@ calculate_loo <- function(object,
 #' from objects made with mlumr 0.2.2 before sharing them, and compare fits
 #' with [compare_models()] (see the note on [calculate_loo()]).
 #'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand or by
+#' [loo::loo_compare()]. Where every aggregate row has equal integration
+#' points, the two likelihoods are the same function and, at the same
+#' parameter draws, the saved scores agree to rounding, not exactly: the two
+#' formulas round differently, and at 32 equal logits of -35 and `n = 1e9` a
+#' row's log scores differ by 2e-7. Two fits differ further by Monte Carlo
+#' error, as any two fits do. [compare_models()] refuses the pair either
+#' way, by the likelihood's name.
+#'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
 #'   (default), `"arm"`, or `"aggregate"` (see [calculate_loo()] for details).
@@ -509,6 +588,7 @@ calculate_waic <- function(object,
          "Install with install.packages('loo').", call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   loo::waic(log_lik, ...)
 }
@@ -596,15 +676,34 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   .validate_probs(probs)
   fitted <- .ipd_fitted_means(object)
   mu <- fitted$mu
-  var_res <- switch(object$family,
+  q <- fitted$nonevent
+  # The variance of each patient's own likelihood: a binary outcome paired
+  # with counts is a Bernoulli outcome of the fit's rate.
+  var_res <- switch(fitted$likelihood,
     normal = object$draws$sigma^2,
-    binomial = rowMeans(mu * (1 - mu)),
+    binomial = rowMeans(mu * q),
     poisson = rowMeans(mu),
     negbinomial = rowMeans(mu + sweep(mu^2, 1, object$draws$phi, "/"))
   )
+  # A binary outcome's fitted means spread as its non-event probabilities
+  # do. Each draw is read on its smaller tail, which keeps the digits: the
+  # non-event probabilities where the event ones near one. Both variances
+  # are then taken relative to the largest of that tail, so that neither
+  # underflows where the ratio does not, and a draw whose tail is zero or
+  # does not spread has an R squared of 0.
+  scale <- 1
+  if (!is.null(q)) {
+    near_one <- rowMeans(mu) > 0.5
+    mu[near_one, ] <- q[near_one, ]
+    scale <- apply(mu, 1L, max)
+    scale[scale == 0] <- 1
+    mu <- mu / scale
+    var_res <- var_res / scale / scale
+  }
   centered <- mu - rowMeans(mu)
   var_mu <- rowSums(centered^2) / (ncol(mu) - 1L)
-  .r_squared_result(var_mu / (var_mu + var_res), "bayes_R2", summary, probs)
+  r2 <- ifelse(var_mu == 0, 0, var_mu / (var_mu + var_res))
+  .r_squared_result(r2, "bayes_R2", summary, probs)
 }
 
 #' @rdname r_squared
@@ -670,10 +769,14 @@ rstantools::loo_R2
 #' Fitted means of the index patients on the outcome scale
 #'
 #' `mu[d, i]` is the inverse link of `mu_index + x_i' beta` in draw `d` (the
-#' index slopes of a relaxed fit), times the exposure for a count. Refuses a
-#' survival fit and any family without a patient-level mean, and says once per
-#' call that the aggregate rows are left out.
-#' @return A list with `mu` (draws by patients) and `y` (the outcomes).
+#' index slopes of a relaxed fit), times the exposure for a count. A binary
+#' outcome paired with counts is read by its own likelihood: the probability
+#' `1 - exp(-t_i * exp(eta))` of an event by the patient's follow-up time
+#' `t_i` at the rate `exp(eta)`. Refuses a survival fit and any family without
+#' a patient-level mean, and says once per call that the aggregate rows are
+#' left out.
+#' @return A list with `mu` (draws by patients), `y` (the outcomes) and
+#'   `likelihood`, the patients' likelihood.
 #' @noRd
 .ipd_fitted_means <- function(object) {
   .validate_mlumr_fit_object(object)
@@ -698,18 +801,42 @@ rstantools::loo_R2
   # The index arm's intercept and slopes only; the comparator's are not used.
   prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
   slopes <- paste0(prefix, seq_len(ncol(x)), "]")
-  aux <- switch(family, normal = "sigma", negbinomial = "phi", NULL)
+  # The patients' own likelihood, which differs from the family's when the
+  # data pair two.
+  likelihood <- object$likelihood[["ipd"]] %||% family
+  aux <- switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
   draws <- object$draws
   .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
   message("R squared uses the index patients only; the aggregate rows have no ",
           "patient-level outcomes and are not part of it.")
   eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
-  mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
-  if (family %in% c("poisson", "negbinomial")) {
-    mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
+  count <- likelihood %in% c("poisson", "negbinomial")
+  nonevent <- NULL
+  if (likelihood == "binomial") {
+    if (family != "binomial") {
+      # The log rate, offset by the log follow-up time on the cloglog scale.
+      # The offset is added before exponentiating, so a tiny rate over a long
+      # follow-up does not underflow first.
+      eta <- sweep(eta, 2L, log(as.numeric(sd$follow_up_ipd)), "+")
+      link <- "cloglog"
+    }
+    # Both probabilities from their logs: an event probability that rounds
+    # to one keeps its non-event probability, and with it its variance.
+    lp <- .binary_log_probs(as.vector(eta), link)
+    mu <- matrix(exp(lp$event), nrow = nrow(eta))
+    nonevent <- matrix(exp(lp$nonevent), nrow = nrow(eta))
+  } else if (count && identical(link, "log")) {
+    E <- as.numeric(sd$E_ipd %||% rep(1, length(y)))
+    mu <- exp(sweep(eta, 2L, log(E), "+"))
+  } else {
+    mu <- matrix(inverse_link(as.vector(eta), link), nrow = nrow(eta))
+    if (count) {
+      mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
+    }
   }
-  list(mu = unname(mu), y = y)
+  list(mu = unname(mu), y = y, likelihood = likelihood,
+       nonevent = nonevent)
 }
 
 
@@ -785,6 +912,15 @@ rstantools::loo_R2
 #' which does not record its data, is refused; saved fits suffice and nothing
 #' is sampled again.
 #'
+#' The aggregate rows of a fit with `agd_likelihood = "binomial2"` are scored
+#' by the two-parameter binomial approximation, whose count probabilities can
+#' sum to less than one. Its scores are not on the footing of a fit whose
+#' rows are `binomial`, so a comparison of the two is refused; fits that all
+#' use the approximation are compared, with a note. The refusal goes by the
+#' likelihood's name: where every aggregate row has equal integration points
+#' the two likelihoods are the same function and, at the same parameter
+#' draws, the saved scores agree to rounding, and the pair is still refused.
+#'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model
 #' comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and
@@ -834,6 +970,21 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   )
   .assert_same_scoring_data(models, model_names,
                             if (criterion != "dic") unit)
+  # Refused rather than warned: the approximation's scores are not log
+  # probabilities of a normalized distribution, so its difference from a
+  # binomial fit's mixes the fit with the missing probability, and the
+  # ranking it prints has no reading.
+  approx <- vapply(models, .scores_binomial2, logical(1))
+  if (any(approx) && !all(approx)) {
+    stop(sprintf(paste0(
+      "compare_models() cannot compare %s, whose aggregate rows are scored ",
+      "by the two-parameter binomial approximation (agd_likelihood = ",
+      "\"binomial2\"), with %s, whose rows are not: the approximation's ",
+      "count probabilities can sum to less than one, so the scores are not ",
+      "on one footing."
+    ), paste(model_names[approx], collapse = ", "),
+    paste(model_names[!approx], collapse = ", ")), call. = FALSE)
+  }
 
   if (criterion == "dic") {
     dics <- lapply(models, calculate_dic)
@@ -941,7 +1092,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
         all(is.finite(stored))) {
     return(as.integer(stored))
   }
-  chains <- object$sampling_args$chains %||% 1L
+  chains <- object$sampling_args[["chains"]] %||% 1L
   valid_chains <- is.numeric(chains) &&
     length(chains) == 1L &&
     is.finite(chains) &&
@@ -1065,7 +1216,7 @@ check_diagnostics <- function(fit) {
   } else if (n_divergent > 0) {
     warning(sprintf(
       "%d divergent transitions detected. Consider increasing adapt_delta (currently %s).",
-      n_divergent, .diagnostic_value(sampling_args$adapt_delta)
+      n_divergent, .diagnostic_value(sampling_args[["adapt_delta"]])
     ), call. = FALSE)
   }
 
@@ -1076,7 +1227,7 @@ check_diagnostics <- function(fit) {
   } else if (n_max_treedepth > 0) {
     warning(sprintf(
       "%d iterations hit max treedepth. Consider increasing max_treedepth (currently %s).",
-      n_max_treedepth, .diagnostic_value(sampling_args$max_treedepth)
+      n_max_treedepth, .diagnostic_value(sampling_args[["max_treedepth"]])
     ), call. = FALSE)
   }
 

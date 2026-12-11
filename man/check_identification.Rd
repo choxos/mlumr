@@ -12,7 +12,8 @@ check_identification(
   intercepts = NULL,
   slope_class = NULL,
   relax = NULL,
-  reference = NULL
+  reference = NULL,
+  agd_likelihood = NULL
 )
 }
 \arguments{
@@ -34,6 +35,9 @@ two-treatment data and fits take none of them.}
 or studies: the treatment whose slope is the prognostic slope. \code{NULL}
 (the default) takes the first treatment, the one the treatment
 differences of hierarchical intercepts are measured from.}
+
+\item{agd_likelihood}{Planned aggregate likelihood for unfitted data, as
+in \code{\link[=mlumr]{mlumr()}}. A fitted object always uses its own.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -52,14 +56,19 @@ with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
 and \code{label} (its slope group; \code{NA} for a slope every group shares),
 \code{covariate}, \code{shared}, \code{n_ipd} and \code{n_agd} (patients and aggregate
 rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
-(\code{"patient-level"}, \code{"aggregate rows"} or \code{"none"}), \code{n_studies} and
-\code{studies} (the studies that inform it), \code{between_study_only},
+(every one that applies of \code{"patient-level"}, \code{"aggregate rows"},
+\code{"aggregate row variances"}, \code{"aggregate row distributions"} and
+\code{"aggregate follow-up times"}, joined by "and", or \code{"none"}),
+\code{n_studies} and \code{studies} (the studies that inform it
+or may), \code{between_study_only},
 \code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
 or \code{NA}).}
 \item{\code{sources}}{One row per slope parameter and study of the groups
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
-\code{"between-study"} or \code{"borrows"}).}
+\code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
+\code{"follow-up times"}, the last two joined by "and" when both apply,
+or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -97,7 +106,14 @@ aggregate design and the screen flags \code{cond_inv < 0.2} or \code{spread < 0.
 which are package heuristics. For other links the integrated response also
 depends on each row's covariate distribution, so the geometry is
 descriptive only and \code{flagged} is \code{NA} unless there are too few rows
-for the means. Rows on exactly the same integration points count once.
+for the means. Rows on exactly the same integration points count once,
+except binary rows paired with counts whose follow-up times differ and
+whose points vary in a covariate: their event probabilities
+\code{1 - mean(exp(-t * rate))} differ with the follow-up time \code{t} in a way
+the mean rate does not, so each counts. Count rows that differ only in
+exposure count once: their expected totals are the exposure times one
+mean rate. Negative binomial rows that differ only in exposure add no
+covariate constraint either, but each informs the dispersion.
 Under the identity link a row's likelihood reads the mean of its
 integration points, so when those means span fewer directions than the
 declared means and fewer than \code{K + 1}, the check reports the slopes as
@@ -121,7 +137,24 @@ around their own mean. Under \code{intercepts = "treatment"} the
 studies of a treatment share one intercept, so a study with one aggregate
 row informs the slope between studies, through its difference from the
 treatment's other studies; that assumes those studies differ in nothing
-else. Otherwise a study borrows the slope: its intercept absorbs its rows.
+else. Aggregate rows whose likelihood also matches their variance (the
+negative binomial, and \code{agd_likelihood = "binomial2"}) may inform a slope
+through the spread of the covariate within each row even when their means
+do not; such a study has the role \code{"row variances"} when the covariate
+varies over the points of its rows or, before \code{\link[=add_integration]{add_integration()}}, when
+its declared distribution can vary (an SD above 0, or a binary covariate
+with a mean strictly between 0 and 1). Otherwise a study borrows the
+slope: its intercept absorbs its rows. Under a nonlinear link, rows of
+one intercept whose covariate distributions differ (a row that fixes the
+intercept beside a row over which the covariate varies, for example) may
+inform a slope through the means the likelihood integrates over their
+points; their studies have the role \code{"row distributions"}. Binary rows
+paired with counts may inform a slope through rows of one intercept at
+different follow-up times over which the covariate varies (or, before
+\code{\link[=add_integration]{add_integration()}}, can vary); their studies have the role
+\code{"follow-up times"}. A contrast between rows that share an intercept
+belongs to every study whose rows enter it, and a study whose rows enter
+several such contrasts has their roles joined by "and".
 Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
@@ -134,12 +167,21 @@ intercept whose rows share one set of integration points and so give one
 mean constraint, which the intercept absorbs. \code{\link[=mlumr]{mlumr()}} refuses such a
 layout, and the check reports it instead of stopping. Otherwise the
 parameter is not established (\code{identified} is \code{NA}): a negative binomial
-row also matches its variance, whose spread over the integration points
-may constrain the slope, and under a nonlinear link rows with equal
-declared means on different integration points may separate it, weakly.
-\code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under the identity link of
-the normal family the row means are what the likelihood reads, so there
-a parameter is either identified or not.
+row, or a row of the two-parameter binomial (\code{agd_likelihood = "binomial2"}), also matches its variance, whose spread over the
+integration points may constrain the slope, under a nonlinear link
+rows with equal declared means on different integration points may
+separate it, weakly, and so may binary rows paired with counts at
+different follow-up times. \code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under
+the identity link of the normal family the row means are what the
+likelihood reads, so there a parameter is either identified or not.
+
+Without integration points the verdict is for the declared summaries:
+the check cannot know what a grid will realize. A grid with few points
+can realize less variation than declared, in particular for a rare binary
+covariate, whose points can all be 0; a slope whose covariate takes one
+value over the points of the rows that would inform it is then not
+identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that
+describes the fit.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is
@@ -148,7 +190,8 @@ declared means: two rows whose declared means differ by less than the
 spacing of the points can have equal means of their points, and then the
 likelihood cannot tell them apart. Under every other link it is the whole
 set of points, and rows of one intercept with exactly the same points
-count as one row. A slope lost this way is reported with the rows, their
+count as one row (binary rows paired with counts also need the same
+follow-up time when a covariate varies over their points). A slope lost this way is reported with the rows, their
 declared and realized means, and the remedies: more integration points
 (\code{n_int} in \code{\link[=add_integration]{add_integration()}}) or a shared slope.
 

@@ -16,7 +16,8 @@ set_agd(
   cov_means,
   cov_sds = NULL,
   cov_types = NULL,
-  study = NULL
+  study = NULL,
+  follow_up = NULL
 )
 }
 \arguments{
@@ -69,11 +70,19 @@ each covariate. If \code{NULL}, inferred from presence of SD.}
 \item{study}{Column name for study identifier (optional; required when
 \code{data} holds more than one treatment). Missing or empty labels are
 refused.}
+
+\item{follow_up}{For \code{family = "binomial"} only: column name of each row's
+follow-up time, the time by which \code{outcome_r} counts the events, common
+to the row's patients. Required when the patient-level data are counts
+over person-time (\code{family = "poisson"} in \code{\link[=set_ipd]{set_ipd()}}) and refused
+otherwise; see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}.
+Positive and finite, in the time unit of the patients' exposures.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
-study labels are stored as character, and the internal column names
-cannot be used as column names in \code{data}.
+study labels are stored as character, a column of class \code{integer64} is
+read as the doubles it converts to (also where it labels studies or
+treatments), and a covariate cannot be named as an internal column.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect
@@ -115,9 +124,12 @@ row share a rate and close to it otherwise, and it is the Poisson total of
 row's total exposure is taken to be divided equally among its patients;
 unequal follow-up can make the total more variable than the model allows,
 and the comparator is then estimated with too little uncertainty. And one
-\code{phi} is shared by both studies: a single aggregate row cannot inform it,
-so the dispersion of the comparator arm is the one learned from the
-individual patient data.
+\code{phi} is shared by the patient-level and the aggregate data. With negative
+binomial patient-level data the patients and the aggregate rows inform
+it. With Poisson patient-level data (a pair \code{\link[=combine_data]{combine_data()}} accepts) the
+patients carry no information on it: it is informed only by the aggregate
+rows, through how far their totals fall from the fitted means, and by
+\code{prior_aux}.
 }
 \examples{
 \dontrun{

@@ -1,6 +1,7 @@
 # Shared by layout-parity-gate.R and layout-rstan-check.R: the binary, normal
-# and Poisson models written in R from their definitions, and the
-# unconstrained points both scripts evaluate. Not a test file.
+# and Poisson models written in R from their definitions, with the aggregate
+# likelihoods and the pairs of likelihoods the binary and count programs also
+# fit, and the unconstrained points both scripts evaluate. Not a test file.
 #
 # The reference never reads the design `Xq_*`. It forms every linear predictor
 # from the intercept and slope-group indexes and the centered covariates, so
@@ -8,8 +9,18 @@
 # describe the same model.
 
 log_event <- function(eta, link) {
-  switch(link, stats::plogis(eta, log.p = TRUE),
-         stats::pnorm(eta, log.p = TRUE), log(-expm1(-exp(eta))))
+  # The complementary log-log tails as the programs take them: below -37,
+  # log(1 - exp(-exp(eta))) is eta to double precision, and the formula
+  # would round to log(0) once exp(eta) underflows; above, it is
+  # log1m_exp(-exp(eta)), the complement taken as log1p(-exp(-x)) once
+  # x = exp(eta) passes log(2), where 1 - exp(-x) would round to 1.
+  if (link != 3L) {
+    return(switch(link, stats::plogis(eta, log.p = TRUE),
+                  stats::pnorm(eta, log.p = TRUE)))
+  }
+  x <- exp(eta)
+  ifelse(eta < -37, eta,
+         ifelse(x > log(2), log1p(-exp(-x)), log(-expm1(-x))))
 }
 log_nonevent <- function(eta, link) {
   switch(link, stats::plogis(-eta, log.p = TRUE),
@@ -17,6 +28,7 @@ log_nonevent <- function(eta, link) {
 }
 log_mean_exp <- function(x, w = rep(1, length(x))) {
   m <- max(x)
+  if (m == -Inf) return(-Inf)
   m + log(sum(w * exp(x - m)) / sum(w))
 }
 weighted_mean <- function(x, w = rep(1, length(x))) sum(w * x) / sum(w)
@@ -274,6 +286,99 @@ families$negbinomial <- utils::modifyList(families$poisson, list(
   # Every term of the negative binomial involves phi or sits in one function
   # call with terms that do, so the sampling statements drop nothing.
   dropped = function(d) 0
+))
+
+# Binary aggregate rows of the count program, and the two-parameter binomial.
+# A row of n patients with r events whose event probabilities p are spread as
+# its integration points: the binomial at the averaged probability, or the
+# binomial with the mean and variance of the events, of real size
+# n* = n * mean(p)^2 / mean(p^2) and probability p* = mean(p^2) / mean(p),
+# which has no density where n* < r.
+binomial_row <- function(r, n, log_p, log_q) {
+  lchoose(n, r) + (if (r > 0) r * log_mean_exp(log_p) else 0) +
+    (if (r < n) (n - r) * log_mean_exp(log_q) else 0)
+}
+binomial2_row <- function(r, n, log_p, log_q) {
+  # In logs, from the supplied log event and non-event probabilities, with
+  # the cases `integrated_binomial2_lpmf()` takes before the ratios, step by
+  # step in the order of the program.
+  N <- length(log_p)
+  ends <- log_p == -Inf | log_q == -Inf
+  # In doubles, as the program compares them: r N and n j can overflow an
+  # integer.
+  if (all(ends)) {
+    return(if (as.numeric(r) * N == as.numeric(n) * sum(log_q == -Inf)) 0
+           else -Inf)
+  }
+  if (all(log_p == log_p[1L]) && all(log_q == log_q[1L])) {
+    return(lchoose(n, r) + (if (r > 0) r * mean(log_p) else 0) +
+             (if (r < n) (n - r) * mean(log_q) else 0))
+  }
+  m <- max(log_p)
+  a <- log_mean_exp(log_p - m)
+  b <- log_mean_exp(2 * (log_p - m))
+  n_star <- n * exp(2 * a - b)
+  # The program's allowance for the rounding of n*, which also takes r = n
+  # with a spread at rounding level as equal points.
+  if (n_star < r * (1 - 4 * N * .Machine$double.eps)) return(-Inf)
+  if (r == n) return(n * mean(log_p))
+  log_p_star <- b - a + m
+  # Inside the allowance the row is read at n* = r.
+  if (n_star < r) return(r * log_p_star)
+  log1m_p_star <- if (log_p_star < -log(2)) {
+    log1p(-exp(log_p_star))
+  } else {
+    log_mean_exp(log_p + log_q - m) - a
+  }
+  lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1) +
+    (if (r > 0) r * log_p_star else 0) + (n_star - r) * log1m_p_star
+}
+
+# The binary program with the two-parameter binomial for its aggregate rows
+# (`agd_family = 2`).
+families$binomial2 <- utils::modifyList(families$binomial, list(
+  agd = function(d, eta, k, aux) {
+    binomial2_row(d$r_agd[k], d$n_agd[k], log_event(eta, d$link),
+                  log_nonevent(eta, d$link))
+  }
+))
+# Pairs of likelihoods on one scale. A binary outcome by follow-up time t
+# under the complementary log-log link with the offset log(t) has the event
+# probability 1 - exp(-t * rate) of a constant rate, the rate of the counts.
+# The binary program with Poisson aggregate rows (`agd_family = 3`): its
+# estimands are the count program's rates and rate ratios.
+families$binomial_poisson <- utils::modifyList(families$poisson, list(
+  program = "mlumr_binary",
+  ipd = function(d, eta, i, aux) {
+    families$binomial$ipd(d, eta + log(d$follow_up_ipd[i]), i, aux)
+  },
+  # Only the aggregate rows are sampling statements.
+  dropped = function(d) -sum(lgamma(d$r_agd + 1))
+))
+# The count program with binary aggregate rows (`agd_family` 1 and 2), each
+# with its follow-up time. Their exposures, n times the follow-up time, weight
+# them in a population.
+binary_rows <- function(row) {
+  function(d, eta, k, aux) {
+    eta <- eta + log(d$follow_up_agd[k])
+    row(d$r_agd[k], d$n_agd[k], log_event(eta, 3L), log_nonevent(eta, 3L))
+  }
+}
+families$poisson_binomial <- utils::modifyList(families$poisson, list(
+  agd = binary_rows(binomial_row),
+  dropped = function(d) -sum(lgamma(d$y_ipd + 1))
+))
+families$poisson_binomial2 <- utils::modifyList(families$poisson_binomial, list(
+  agd = binary_rows(binomial2_row)
+))
+# The count program with the negative binomial on one side only.
+families$negbinomial_poisson <- utils::modifyList(families$negbinomial, list(
+  agd = families$poisson$agd,
+  dropped = function(d) -sum(lgamma(d$r_agd + 1))
+))
+families$poisson_negbinomial <- utils::modifyList(families$negbinomial, list(
+  ipd = families$poisson$ipd,
+  dropped = function(d) -sum(lgamma(d$y_ipd + 1))
 ))
 
 # Terms of the log density at unconstrained point u (see `split_point()`):

@@ -33,8 +33,8 @@
         }
       }
       # Same validators as the arguments.
-      .validate_mlumr_adapt_delta(control$adapt_delta)
-      .validate_mlumr_integer(control$max_treedepth, "max_treedepth",
+      .validate_mlumr_adapt_delta(control[["adapt_delta"]])
+      .validate_mlumr_integer(control[["max_treedepth"]], "max_treedepth",
                               lower = 1L)
     }
     dots[["control"]] <- NULL
@@ -90,7 +90,7 @@ fit_rstan <- function(model_name, stan_data, chains, iter, warmup,
   sp <- rstan::get_sampler_params(fit, inc_warmup = FALSE)
   n_divergent <- sum(vapply(sp, function(x) sum(x[, "divergent__"]), numeric(1)))
   # Count against the limit the sampler ran under, which is the merged one.
-  n_max_td <- .count_treedepth_hits(sp, control$max_treedepth)
+  n_max_td <- .count_treedepth_hits(sp, control[["max_treedepth"]])
 
   list(
     native_fit = fit,
@@ -100,8 +100,8 @@ fit_rstan <- function(model_name, stan_data, chains, iter, warmup,
     n_divergent = n_divergent,
     n_max_td = n_max_td,
     # What the sampler ran under, quoted by the diagnostics.
-    adapt_delta_used = control$adapt_delta,
-    max_treedepth_used = control$max_treedepth,
+    adapt_delta_used = control[["adapt_delta"]],
+    max_treedepth_used = control[["max_treedepth"]],
     # The whole merged list, so a refit can replay it.
     control_used = control,
     n_chains_requested = as.integer(chains),

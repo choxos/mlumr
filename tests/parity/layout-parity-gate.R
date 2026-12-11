@@ -1,6 +1,7 @@
 #!/usr/bin/env Rscript
 # Layout parity gate: the binary, normal and count programs, the last under
-# its Poisson and its negative binomial likelihood.
+# its Poisson and its negative binomial likelihood, and the aggregate
+# likelihoods and pairs of likelihoods the binary and count programs also fit.
 #
 # Usage:
 #   Rscript tests/parity/layout-parity-gate.R CASES.rds OUTPUT_DIR
@@ -247,7 +248,9 @@ compare_public <- function(case, candidate = NULL) {
 # three or more treatments, study intercepts, both models and QR also run
 # under the other two links, where the comparison is exact.
 probit_slack <- 5e-5
-is_probit <- function(case) case$family == "binomial" && case$data$link == 2L
+is_probit <- function(case) {
+  case$family %in% c("binomial", "binomial2") && case$data$link == 2L
+}
 
 compare_layout <- function(case, candidate = NULL) {
   fam <- families[[case$family]]
@@ -442,7 +445,10 @@ if (do_mutations) {
                     normal = "vector[n_ipd] theta_a = mu[a] + X_ipd * b;",
                     poisson = "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;")
   patient_line[["negbinomial"]] <- patient_line[["poisson"]]
-  for (f in names(families)) {
+  # The controls of the layout code, in each family with public cases; the
+  # other families' cases reach the same code through the same lines, and
+  # have their own controls below.
+  for (f in names(first_link)) {
     l <- first_link[[f]]
     relaxed_public <- paste0(l, "_relaxed")
     # Every slope group given the first group's prior means, where a group
@@ -688,11 +694,12 @@ if (do_mutations) {
          "log_lambda_ipd = Xq_ipd * coef + log(E_ipd);",
          "log_lambda_ipd = Xq_ipd * coef;",
          reject = all_fail("log_prob", hier_cases[["negbinomial"]]))
-  # The rate at the average predictor.
+  # The rate at the average predictor, in the rows' likelihood the binary
+  # program shares.
   mutate("poisson", "average_predictor",
          "real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);",
          "real log_lambda_agd_bar = log(E_agd[k]) + mean(log_lambda_agd_int);",
-         occurrence = 1L,
+         include = "count_functions.stan",
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
   mutate("poisson", "pointwise_only",
          "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);",
@@ -715,10 +722,17 @@ if (do_mutations) {
                     net_hier_partial_relax_qr_log = "estimands"))
 
   # ---- negative binomial ----
-  # The Poisson statements under the negative binomial switch.
-  mutate("negbinomial", "poisson_statements",
-         "if (overdispersed) {", "if (0) {", occurrence = 1L,
+  # The Poisson statements for the patients, and for the aggregate rows.
+  mutate("negbinomial", "patients_poisson",
+         "if (ipd_overdispersed) {", "if (0) {",
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
+  mutate("negbinomial", "aggregate_poisson",
+         "if (agd_family == 4) {", "if (0) {", occurrence = 1L,
+         reject = c(log_spfa = "log_prob", aggregate_only_spfa_log = "log_prob"))
+  # No dispersion prior.
+  mutate("negbinomial", "no_dispersion_prior",
+         "if (overdispersed) {", "if (0) {",
+         reject = c(three_treatments_spfa_log = "log_prob"))
   # The size as the reciprocal of the dispersion, not of its square.
   mutate("negbinomial", "size_not_squared",
          "vector<lower=0>[overdispersed] phi = inv_square(inv_sqrt_phi);",
@@ -760,6 +774,118 @@ if (do_mutations) {
   mutate("negbinomial", "patient_pointwise_only",
          "log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]);",
          "log_lik_ipd[i] = neg_binomial_2_log_lpmf(y_ipd[i] | log_lambda_ipd[i], phi[1]) + 1e-6;",
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+
+  # ---- two-parameter binomial ----
+  # The binomial at the averaged probability in its place, in the model
+  # block and in the pointwise terms.
+  mutate("binomial2", "binomial2_as_binomial", "if (two_parameter)", "if (0)",
+         reject = c(three_treatments_spfa_logit = "log_prob",
+                    net_hier_spfa_logit = "log_prob"))
+  mutate("binomial2", "binomial2_pointwise_as_binomial",
+         "else if (agd_family == 2)", "else if (0)",
+         reject = c(three_treatments_spfa_logit = "pointwise_log_lik"))
+  # The size n in place of n * mean(p)^2 / mean(p^2), and the probability
+  # mean(p) in place of mean(p^2) / mean(p).
+  mutate("binomial2", "binomial2_size_n",
+         "n_star = n * exp(2 * log_p_bar - log_p2_bar);",
+         "n_star = n;", include = "binomial2_functions.stan",
+         reject = c(three_treatments_spfa_logit = "log_prob",
+                    four_treatments_relaxed_probit = "log_prob"))
+  mutate("binomial2", "binomial2_mean_probability",
+         "if (r > 0) lp += r * log_p_star;",
+         "if (r > 0) lp += r * (log_p_bar + m);",
+         include = "binomial2_functions.stan",
+         reject = c(three_treatments_spfa_logit = "log_prob",
+                    three_treatments_spfa_cloglog_student_t = "log_prob"))
+  # The binomial program's estimands weight rows by n_agd here too.
+  mutate("binomial2", "equal_weights",
+         "vector[n_agd_pop[p]] weights = to_vector(n_agd[rows]);",
+         "vector[n_agd_pop[p]] weights = rep_vector(1, n_agd_pop[p]);",
+         reject = c(pooled_aggregate_population_spfa_logit = "estimands"))
+
+  # ---- binary data with Poisson aggregate rows ----
+  # The patients without their follow-up offsets.
+  mutate("binomial_poisson", "no_follow_up_offset",
+         "if (rate) eta_ipd += log_follow_up_ipd;", "if (0) eta_ipd += log_follow_up_ipd;",
+         reject = c(three_treatments_spfa_cloglog = "log_prob",
+                    net_hier_spfa_cloglog = "log_prob"))
+  # The aggregate rows sent to the binomial branch, which has no sample sizes
+  # for them: the mutant throws.
+  mutate("binomial_poisson", "rows_not_poisson",
+         "  if (rate) {", "  if (0) {", occurrence = 1L,
+         reject = c(three_treatments_spfa_cloglog = "log_prob"))
+  mutate("binomial_poisson", "hier_poisson_first_intercept",
+         "poisson_agd_lp(append_row(mu, beta_tilde),",
+         "poisson_agd_lp(append_row(rep_vector(mu[1], n_mu), beta_tilde),",
+         reject = all_fail("log_prob", paste0(hier_stems, "cloglog")))
+  # The pointwise term of a row without its exposure.
+  mutate("binomial_poisson", "pointwise_no_exposure",
+         "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log(E_agd[k]) +",
+         "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | 0 +",
+         reject = c(three_treatments_spfa_cloglog = "pointwise_log_lik"))
+  # The hazard of a patient with the follow-up offset, and rows weighted
+  # equally.
+  mutate("binomial_poisson", "rate_with_offset",
+         "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;",
+         "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b + log_follow_up_ipd;",
+         reject = c(three_treatments_spfa_cloglog = "estimands"))
+  mutate("binomial_poisson", "rate_equal_weights",
+         "to_vector(E_agd[rows]));", "rep_vector(1, n_agd_pop[p]));",
+         reject = c(pooled_aggregate_population_spfa_cloglog = "estimands"))
+  mutate("binomial_poisson", "rate_effect_wrong_population",
+         "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
+         "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",
+         reject = c(three_treatments_spfa_cloglog = "estimands",
+                    net_hier_partial_relax_qr_cloglog = "estimands"))
+
+  # ---- count data with binary aggregate rows ----
+  # The rows without their follow-up offsets, in the model block and in the
+  # pointwise terms.
+  mutate("poisson_binomial", "rows_no_follow_up",
+         "vector[n_int] eta_int = Xq_int[k] * coef + log_follow_up_agd[k];",
+         "vector[n_int] eta_int = Xq_int[k] * coef;",
+         reject = c(three_treatments_spfa_log = "log_prob",
+                    net_hier_class_log = "log_prob"))
+  mutate("poisson_binomial", "pointwise_no_follow_up",
+         "vector[n_int] eta_int = log_lambda_agd_int + log_follow_up_agd[k];",
+         "vector[n_int] eta_int = log_lambda_agd_int;",
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+  mutate("poisson_binomial", "hier_binomial_first_intercept",
+         "binomial_agd_lp(append_row(mu, beta_tilde),",
+         "binomial_agd_lp(append_row(rep_vector(mu[1], n_mu), beta_tilde),",
+         reject = all_fail("log_prob", hier_cases[["poisson"]]))
+  # Rows of a population weighted equally, not by n_agd * follow-up.
+  mutate("poisson_binomial", "equal_weights",
+         "to_vector(E_agd[rows]));", "rep_vector(1, n_agd_pop[p]));",
+         reject = c(pooled_aggregate_population_spfa_log = "estimands"))
+  mutate("poisson_binomial2", "binomial2_as_binomial", "if (two_parameter)",
+         "if (0)", reject = c(three_treatments_spfa_log = "log_prob",
+                              net_hier_spfa_log = "log_prob"))
+  mutate("poisson_binomial2", "binomial2_pointwise_as_binomial",
+         "if (agd_family == 2)", "if (0)",
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+
+  # ---- the negative binomial on one side ----
+  mutate("negbinomial_poisson", "patients_poisson",
+         "if (ipd_overdispersed) {", "if (0) {",
+         reject = c(three_treatments_spfa_log = "log_prob"))
+  mutate("negbinomial_poisson", "no_dispersion_prior",
+         "if (overdispersed) {", "if (0) {",
+         reject = c(three_treatments_spfa_log = "log_prob"))
+  # The patients' pointwise terms under the other side's likelihood.
+  mutate("negbinomial_poisson", "pointwise_patients_poisson",
+         "if (ipd_overdispersed)", "if (0)", occurrence = 2L,
+         reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+  mutate("poisson_negbinomial", "patients_negbinomial",
+         "if (ipd_overdispersed) {", "if (1) {",
+         reject = c(three_treatments_spfa_log = "log_prob"))
+  mutate("poisson_negbinomial", "aggregate_poisson",
+         "if (agd_family == 4) {", "if (0) {", occurrence = 1L,
+         reject = c(three_treatments_spfa_log = "log_prob",
+                    aggregate_only_spfa_log = "log_prob"))
+  mutate("poisson_negbinomial", "pointwise_patients_negbinomial",
+         "if (ipd_overdispersed)", "if (1)", occurrence = 2L,
          reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
 }
 

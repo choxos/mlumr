@@ -196,7 +196,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   covs <- names(ds)
   cor <- cor_info$cor
   dimnames(cor) <- list(covs, covs)
-  labels <- as.character(agd$.study)
+  labels <- as.character(agd[[".study"]])
   rows <- split(seq_len(nrow(agd)), factor(labels, levels = unique(labels)))
   studies <- lapply(names(rows), function(s) {
     list(study = s, rows = rows[[s]], ds = ds, cor_source = source,
@@ -1060,7 +1060,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   pooled <- NULL
   studies <- list()
   for (s in agd_studies) {
-    rows <- which(agd$.study == s)
+    rows <- which(agd[[".study"]] == s)
     ds_s <- ds
     ds_s[names(by_study[[s]])] <- by_study[[s]]
     missing <- setdiff(covs, names(ds_s))
@@ -1198,7 +1198,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 .pooled_within_study_cor <- function(ipd, covs, method, verbose) {
   mlumr_message("Computing the within-study correlation of the patient-level studies...",
                 verbose = verbose)
-  per_study <- lapply(split(ipd[, covs, drop = FALSE], ipd$.study), function(d) {
+  by_study <- split(ipd[, covs, drop = FALSE], ipd[[".study"]])
+  per_study <- lapply(by_study, function(d) {
     list(cor = suppressWarnings(stats::cor(d, method = method,
                                            use = "complete.obs")),
          n = sum(stats::complete.cases(d)))

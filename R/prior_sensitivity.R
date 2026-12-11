@@ -78,7 +78,8 @@ prior_sensitivity <- function(fit,
                               probs = c(0.025, 0.5, 0.975),
                               verbose = TRUE,
                               ...) {
-
+  .refit_full_names(sys.call(), sys.function(), names(list(...)),
+                    "prior_sensitivity", parent.frame())
   .refuse_imputed(fit, "prior_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
@@ -125,11 +126,13 @@ prior_sensitivity <- function(fit,
          "Was the model fitted with an older version of mlumr?", call. = FALSE)
   }
 
-  # `...` reaches each refit, so it may carry sampler controls only.
-  dots <- .refit_dots(list(...), "prior_sensitivity")
-
   # The comparator prior is swept from the fit's own comparator prior.
   base_beta_cmp <- fit$priors$beta_comparator %||% base_beta
+
+  # `...` reaches each refit, so it may carry sampler controls only.
+  replay <- .prior_sensitivity_args(fit, base_beta, verbose,
+                                    if (is_relaxed) base_beta_cmp)
+  dots <- .refit_dots(list(...), "prior_sensitivity", names(replay))
   cmp_scales <- if (is_relaxed) {
     prior_beta_comparator_scales %||% prior_beta_scales
   } else {

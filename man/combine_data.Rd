@@ -76,9 +76,32 @@ enters as separate single-arm evidence: this ignores the randomization and
 the dependence between the arms, and a message says so once per call.
 Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
 single-arm studies are also present, is the method for randomized
-comparisons. All sources must have the same family and the same
-covariates, and aggregate sources the same covariate types. The link is
-chosen once per fit, in \code{\link[=mlumr]{mlumr()}}.
+comparisons. All sources must have the same covariates, and aggregate
+sources the same covariate types. All patient-level sources must have one
+family and all aggregate sources one family, the same family or one of the
+pairs below. The link is chosen once per fit, in \code{\link[=mlumr]{mlumr()}}.
+
+\strong{Binary and count data together.} The patient-level and the aggregate
+data may differ in family when both describe one rate:\tabular{lll}{
+   Patient-level \tab Aggregate \tab Shared scale \cr
+   \code{"binomial"} \tab \code{"poisson"} \tab log hazard \cr
+   \code{"poisson"} \tab \code{"binomial"} \tab log hazard \cr
+   \code{"negbinomial"} \tab \code{"poisson"} \tab log rate \cr
+   \code{"poisson"} \tab \code{"negbinomial"} \tab log rate \cr
+}
+
+
+A binary outcome then records whether the event happened by a follow-up
+time \code{t}, given by \code{follow_up} in \code{\link[=set_ipd]{set_ipd()}} or \code{\link[=set_agd]{set_agd()}}, and is
+fitted with the complementary log-log link and \code{log(t)} as an offset.
+This rests on a constant hazard over the follow-up: then
+\verb{P(event by t) = 1 - exp(-t * hazard)}, so
+\verb{cloglog(P(event by t)) = log(t) + log(hazard)}, the linear predictor of
+the count's log rate. When the hazard changes over the follow-up, the two
+kinds of data describe different quantities, and a survival fit
+(\code{family = "survival"}, with reconstructed comparator data from
+\code{\link[=set_agd_surv]{set_agd_surv()}}) is the analysis to use. Any other pair of families is
+refused.
 }
 \examples{
 \dontrun{

@@ -98,6 +98,21 @@ test_that("one imputation is exactly the ordinary data and fit", {
   expect_identical(marginal_effects(one), marginal_effects(plain))
 })
 
+test_that("a fit to imputed data reads each prior by its exact name", {
+  # Only the comparator prior given: `args$prior_beta` would have read it by
+  # partial matching and fitted it as the index prior too.
+  sent <- .mi_mock()
+  prior <- prior_normal(0, 0.5, autoscale = FALSE)
+  plain <- do.call(mlumr, c(list(.mi_data(.mi_frame(1)), model = "relaxed",
+                                 prior_beta_comparator = prior), .mi_args))
+  pooled <- .mi_fit(.mi_data(.mi_three()), model = "relaxed",
+                    prior_beta_comparator = prior)
+  priors <- grep("^prior_", names(sent$calls[[1L]]$stan_data), value = TRUE)
+  expect_identical(sent$calls[[2L]]$stan_data[priors],
+                   sent$calls[[1L]]$stan_data[priors])
+  expect_identical(pooled$fits[[1L]]$priors$beta, plain$priors$beta)
+})
+
 test_that("each fit gets its own imputation's data and the same seed", {
   dat <- .mi_data(.mi_three())
   expect_s3_class(dat, "mlumr_mi_data")

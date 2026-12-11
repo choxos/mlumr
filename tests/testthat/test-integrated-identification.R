@@ -364,3 +364,34 @@ test_that("a design with one slope column reports merged rows", {
   expect_error(suppressWarnings(.several_fit(dat, model = "spfa")), reason,
                fixed = TRUE)
 })
+
+test_that("an exact alias in the patients is not certified by the patients alone", {
+  # Every patient and every point has birth = 2020 - age, so the two slopes
+  # are one direction. Centering the patient columns leaves a residual of
+  # rounding size, which a rank test on the patients alone, at their own
+  # tolerance, would count as a second direction.
+  pat <- function(trt) {
+    age <- c(40, 41, 42, 43, 45)
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, age = age,
+                       birth = 2020 - age, y = c(0, 1, 0, 1, 1)),
+            "trt", "y", c("age", "birth"), study = "study")
+  }
+  for (ages in list(c(20, 70), c(40, 44))) {
+    agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 40, r = 15,
+                              age_mean = ages, age_sd = 0,
+                              birth_mean = 2020 - ages, birth_sd = 0),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("age_mean", "birth_mean"),
+                   cov_sds = c("age_sd", "birth_sd"), study = "study")
+    dat <- suppressWarnings(add_integration(
+      combine_data(list(pat("A"), pat("B")), agd), n_int = 64L,
+      verbose = FALSE, age = distr(qnorm, mean = age_mean, sd = age_sd),
+      birth = distr(qnorm, mean = birth_mean, sd = birth_sd)
+    ))
+    skeleton <- suppressWarnings(mlumr:::.layout_skeleton(dat, model = "spfa"))
+    tab <- suppressWarnings(mlumr:::.identification_table(dat, skeleton))
+    expect_identical(tab$identified, c(FALSE, FALSE), label = toString(ages))
+    expect_error(suppressWarnings(mlumr:::.build_layout(dat, model = "spfa")),
+                 "do not identify", label = toString(ages))
+  }
+})

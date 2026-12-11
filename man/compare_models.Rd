@@ -54,6 +54,15 @@ rather than ranked. The check reads the fits, so an \code{mlumr_dic} object,
 which does not record its data, is refused; saved fits suffice and nothing
 is sampled again.
 
+The aggregate rows of a fit with \code{agd_likelihood = "binomial2"} are scored
+by the two-parameter binomial approximation, whose count probabilities can
+sum to less than one. Its scores are not on the footing of a fit whose
+rows are \code{binomial}, so a comparison of the two is refused; fits that all
+use the approximation are compared, with a note. The refusal goes by the
+likelihood's name: where every aggregate row has equal integration points
+the two likelihoods are the same function and, at the same parameter
+draws, the saved scores agree to rounding, and the pair is still refused.
+
 DIC is the default for backward compatibility and because it has no
 additional package dependencies. For principled Bayesian model
 comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and
