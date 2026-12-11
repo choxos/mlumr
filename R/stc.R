@@ -1473,14 +1473,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
 #' A rate model's log rate on binary rows' follow-up schedule
 #'
-#' The model's risk of an event by `t_k`, `1 - exp(-t_k rate)`, averaged
-#' over row k's grid, is the row's proportion `q_k`, and the log rate is
-#' that of `.grouped_cloglog()` for `(n_k, t_k, q_k)`. Its gradient in the
-#' coefficients is `sum(b_k dq_k)`, with `dq_k` the row mean of
-#' `t_k rate exp(-t_k rate) x`. At one common `t` it is
-#' `cloglog(p) - log(t)` for the risk `p` standardized with patient weights
-#' (`n_k` per row), whose gradient `.stc_binomial_gradients()` forms from
-#' the predictor `X beta + log(t)`.
+#' The model's survival through `t_k`, `exp(-t_k rate)`, averaged over row
+#' k's grid, is the row's survival `s_k`, and the log rate is that of
+#' `.grouped_cloglog()` for `(n_k, t_k, s_k)`; a row whose survival
+#' underflows to zero is refused. Its gradient in the coefficients is
+#' `sum(b_k dq_k)`, with `dq_k` the row mean of `t_k rate exp(-t_k rate) x`.
+#' At one common `t` it is `log(-log(S)) - log(t)` for the survival `S`
+#' standardized with patient weights (`n_k` per row), formed from the log
+#' cumulative hazards `X beta + log(t)`, with the gradient
+#' `sum(w z exp(-z) x) / (S H)`, `H = -log(S)`.
 #' @param newdata The grid, `n_int` points per row, stacked by row, with
 #'   the offsets of the fitted formula at one.
 #' @return A list of `score` and `grad`.
@@ -1489,20 +1490,38 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   X <- .stc_model_matrix(fit, newdata)
   eta <- as.vector(X %*% beta)
   if (all(t == t[[1L]])) {
-    eta_t <- eta + log(t[[1L]])
+    # Each point's log cumulative hazard h = eta + log(t), and the pooled
+    # survival S = sum(w exp(-exp(h))) formed around the smallest h, so that
+    # neither the hazard nor the survival is rounded away:
+    # -log(S) = exp(h_min) - L, with L = log(sum(w exp(-e))) and
+    # e = exp(h) - exp(h_min).
+    h <- eta + log(t[[1L]])
     w <- rep(n, each = n_int)
-    lp <- .binary_log_probs(eta_t, "cloglog")
-    score <- .binary_link_from_logs(.weighted_log_mean_exp(lp$event, w),
-                                    .weighted_log_mean_exp(lp$nonevent, w),
-                                    "cloglog") - log(t[[1L]])
-    return(list(score = score,
-                grad = .stc_binomial_gradients(X, eta_t, w, "cloglog")$link))
+    w <- w / sum(w)
+    h_min <- min(h)
+    e <- exp(h_min + log(expm1(h - h_min)))
+    big_l <- log(sum(w * exp(-e)))
+    log_hazard <- h_min + log1p(-big_l / exp(h_min))
+    # The gradient sum(w z exp(-z) x) / (S H), each weight on the log scale.
+    omega <- exp(log(w) + h - log_hazard - e - big_l)
+    return(list(score = log_hazard - log(t[[1L]]),
+                grad = colSums(omega * X)))
   }
   row <- rep(seq_along(n), each = n_int)
-  rate_t <- rep(t, each = n_int) * exp(eta)
-  q <- as.vector(rowsum(-expm1(-rate_t), row)) / n_int
-  dq <- rowsum(rate_t * exp(-rate_t) * X, row) / n_int
-  fit_t <- .grouped_cloglog(n, t, q)
+  h <- eta + log(rep(t, each = n_int))
+  # Each row's survival through its t, and the derivative of its event
+  # probability, z exp(-z) = exp(h - exp(h)), neither rounded through 1 - S.
+  s <- as.vector(rowsum(exp(-exp(h)), row)) / n_int
+  if (any(s == 0)) {
+    stop(sprintf(paste0(
+      "The comparison through the comparator's follow-up cannot be formed: ",
+      "the fitted rates leave no survivor through t in double precision in ",
+      "the comparator row(s) %s (t = %s)."
+    ), paste(which(s == 0), collapse = ", "),
+    paste(format(t[s == 0]), collapse = ", ")), call. = FALSE)
+  }
+  dq <- rowsum(exp(h - exp(h)) * X, row) / n_int
+  fit_t <- .grouped_cloglog(n, t, s)
   list(score = fit_t$log_rate, grad = colSums(fit_t$b * dq))
 }
 

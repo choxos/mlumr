@@ -678,3 +678,35 @@ test_that("imputed data of several treatments of a pair stay refused", {
                  fixed = TRUE)
   }
 })
+
+# A Poisson fit and its comparator grid, for projections at chosen
+# coefficients.
+.projection_setup <- function() {
+  dat <- .pair_grid(.pair_data("poisson", "binomial"))
+  list(fit = stc(dat)$glm_fit,
+       newdata = .stc_comparator_data(dat, "x", "poisson")$newdata,
+       n_int = dim(dat$integration_points)[2L])
+}
+
+test_that("the projection on a binary schedule holds at long follow-up", {
+  # A rate of exactly 1 at every point: log rate 0 and intercept derivative
+  # 1 on every schedule, however small the survival through t.
+  s <- .projection_setup()
+  for (t in list(c(35, 36), c(40, 80), c(40, 40))) {
+    proj <- .stc_timed_projection(s$fit, s$newdata, c(0, 0), c(4, 4), t,
+                                  s$n_int)
+    expect_equal(proj$score, 0, tolerance = 1e-9)
+    expect_equal(proj$grad[[1L]], 1, tolerance = 1e-9)
+  }
+  # At one time the log cumulative hazard is used directly: a log rate of
+  # 800 is representable although the rate is not.
+  proj <- .stc_timed_projection(s$fit, s$newdata, c(800, 0), c(4, 4),
+                                c(2, 2), s$n_int)
+  expect_equal(proj$score, 800)
+  expect_equal(proj$grad[[1L]], 1)
+  # At unequal times a survival that underflows to zero is refused by name.
+  expect_error(.stc_timed_projection(s$fit, s$newdata, c(7, 0), c(4, 4),
+                                     c(1, 2), s$n_int),
+               "leave no survivor through t in double precision",
+               fixed = TRUE)
+})
