@@ -99,7 +99,7 @@ check_binomial2 <- function(fit, reference = NULL) {
 .check_same_rows <- function(fit, reference) {
   a <- fit$stan_data
   b <- reference$stan_data
-  fields <- c("n_agd", "r_agd", "follow_up_agd", "pop_agd", "mu_agd")
+  fields <- c("n_agd", "r_agd", "follow_up_agd", "pop_agd", "mu_agd", "n_int")
   same <- vapply(fields, function(f) {
     isTRUE(all.equal(as.numeric(a[[f]]), as.numeric(b[[f]])))
   }, logical(1))

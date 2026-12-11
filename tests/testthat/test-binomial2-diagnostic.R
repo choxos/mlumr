@@ -120,3 +120,45 @@ test_that("a comparison names the fits with flagged rows", {
                  "^a has binary aggregate rows flagged")
   expect_no_message(.note_flagged_rows(list(clean, clean), c("a", "b")))
 })
+
+test_that("fits built by mlumr() are checked, not left unavailable", {
+  # The program's variables do not depend on the code of the rows, and the
+  # compiled program may predate codes 5 and 6, so it is asked under code 1.
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stan_data$agd_family <- 1L
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    },
+    .package = "mlumr"
+  )
+  fit <- function(dat, ...) {
+    suppressWarnings(mlumr(dat, agd_likelihood = "binomial_moments", ...,
+                           chains = 1, iter = 2, warmup = 1, seed = 2026,
+                           refresh = 0, verbose = FALSE))
+  }
+  src <- .strata_sources()
+  src$agd$data$male_mean[2L] <- 1
+  binary <- .strata_integrate(combine_data(
+    src$ipd, suppressWarnings(set_strata(src$agd, .strata_table()))
+  ))
+  network <- .sim_several("binomial", "hierarchical")$data
+  fits <- list(
+    binary = fit(binary),
+    count = fit(.mixed_data("poisson", "binomial")),
+    network = fit(network, model = "relaxed", relax = "x1",
+                  slope_class = c(A = "k1", B = "k2", C = "k2"),
+                  intercepts = "hierarchical",
+                  prior_het = prior_normal(0, 0.5))
+  )
+  expect_false(is.null(fits$network$layout))
+  for (nm in names(fits)) {
+    chk <- check_binomial2(fits[[nm]])
+    expect_identical(chk$status, "checked", label = nm)
+    expect_identical(nrow(chk$rows), length(fits[[nm]]$stan_data$r_agd),
+                     label = nm)
+  }
+  # A reference on other points is refused by name, not by an index error.
+  other <- fits$binary
+  other$stan_data$n_int <- other$stan_data$n_int + 1L
+  expect_error(check_binomial2(fits$binary, reference = other), "`n_int`")
+})
