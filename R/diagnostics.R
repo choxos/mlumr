@@ -641,14 +641,22 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   .validate_probs(probs)
   fitted <- .ipd_fitted_means(object)
   mu <- fitted$mu
+  q <- fitted$nonevent
   # The variance of each patient's own likelihood: a binary outcome paired
   # with counts is a Bernoulli outcome of the fit's rate.
   var_res <- switch(fitted$likelihood,
     normal = object$draws$sigma^2,
-    binomial = rowMeans(mu * (1 - mu)),
+    binomial = rowMeans(mu * q),
     poisson = rowMeans(mu),
     negbinomial = rowMeans(mu + sweep(mu^2, 1, object$draws$phi, "/"))
   )
+  # A binary outcome's fitted means spread as its non-event probabilities
+  # do. Each draw is read on the side further from one, which keeps the
+  # digits: the non-event probabilities where the event ones near one.
+  if (!is.null(q)) {
+    near_one <- rowMeans(mu) > 0.5
+    mu[near_one, ] <- q[near_one, ]
+  }
   centered <- mu - rowMeans(mu)
   var_mu <- rowSums(centered^2) / (ncol(mu) - 1L)
   .r_squared_result(var_mu / (var_mu + var_res), "bayes_R2", summary, probs)
@@ -760,12 +768,20 @@ rstantools::loo_R2
   eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   link <- object$link %||% get_family_config(family)$link_default
   count <- likelihood %in% c("poisson", "negbinomial")
-  if (likelihood == "binomial" && family != "binomial") {
-    # The log rate, offset by the log follow-up time on the cloglog scale.
-    # The offset is added before exponentiating, so a tiny rate over a long
-    # follow-up does not underflow first.
-    eta <- sweep(eta, 2L, log(as.numeric(sd$follow_up_ipd)), "+")
-    mu <- -expm1(-exp(eta))
+  nonevent <- NULL
+  if (likelihood == "binomial") {
+    if (family != "binomial") {
+      # The log rate, offset by the log follow-up time on the cloglog scale.
+      # The offset is added before exponentiating, so a tiny rate over a long
+      # follow-up does not underflow first.
+      eta <- sweep(eta, 2L, log(as.numeric(sd$follow_up_ipd)), "+")
+      link <- "cloglog"
+    }
+    # Both probabilities from their logs: an event probability that rounds
+    # to one keeps its non-event probability, and with it its variance.
+    lp <- .binary_log_probs(as.vector(eta), link)
+    mu <- matrix(exp(lp$event), nrow = nrow(eta))
+    nonevent <- matrix(exp(lp$nonevent), nrow = nrow(eta))
   } else if (count && identical(link, "log")) {
     E <- as.numeric(sd$E_ipd %||% rep(1, length(y)))
     mu <- exp(sweep(eta, 2L, log(E), "+"))
@@ -775,7 +791,8 @@ rstantools::loo_R2
       mu <- sweep(mu, 2L, as.numeric(sd$E_ipd %||% rep(1, length(y))), "*")
     }
   }
-  list(mu = unname(mu), y = y, likelihood = likelihood)
+  list(mu = unname(mu), y = y, likelihood = likelihood,
+       nonevent = nonevent)
 }
 
 

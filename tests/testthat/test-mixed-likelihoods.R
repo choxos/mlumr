@@ -633,13 +633,47 @@ test_that("R squared adds the log follow-up and exposure before exponentiating",
   expect_equal(log(mu[1L, ]), log(expected), tolerance = 1e-12)
   r2 <- suppressMessages(bayes_R2(fit, summary = FALSE))
   expect_true(all(is.finite(r2)))
-  expect_equal(r2[[1L]], expected[2L], tolerance = 1e-6)
+  expect_equal(r2[[1L]] / expected[2L], 1, tolerance = 1e-6)
 
   # Poisson patients: the exposure enters the same way.
   fit$likelihood <- c(ipd = "poisson", agd = "binomial")
   fit$stan_data <- list(y_ipd = c(0L, 1L), X_ipd = matrix(c(0, 1)), E_ipd = t)
   mu <- suppressMessages(.ipd_fitted_means(fit))$mu
   expect_equal(log(mu[1L, ]), log(expected), tolerance = 1e-12)
+})
+
+test_that("R squared reads binary patients by their non-event probabilities", {
+  # Log rate 0 over 40 and 41 time units: both event probabilities round to
+  # one, while the non-event probabilities exp(-40) and exp(-41) do not.
+  r2 <- function(t) {
+    draws <- data.frame(mu_index = 0)
+    draws[["beta[1]"]] <- 0
+    fit <- list(family = "poisson", link = "log", model = "spfa",
+                likelihood = c(ipd = "binomial", agd = "poisson"),
+                stan_data = list(y_ipd = c(1L, 1L), X_ipd = matrix(c(0, 1)),
+                                 follow_up_ipd = t),
+                draws = draws)
+    class(fit) <- c("mlumr_fit", "list")
+    suppressMessages(bayes_R2(fit, summary = FALSE))
+  }
+  q <- exp(-c(40, 41))
+  var_mu <- stats::var(q)
+  # Compared as a ratio: a tolerance is absolute below its own size.
+  expect_equal(r2(c(40, 41)) / (var_mu / (var_mu + mean(q * (1 - q)))), 1,
+               tolerance = 1e-12)
+  expect_identical(r2(c(40, 40)), 0)
+  # A logit fit whose event probabilities round to one.
+  q <- stats::plogis(-c(40, 41))
+  var_mu <- stats::var(q)
+  draws <- data.frame(mu_index = 40)
+  draws[["beta[1]"]] <- 1
+  fit <- list(family = "binomial", link = "logit", model = "spfa",
+              stan_data = list(y_ipd = c(1L, 1L), X_ipd = matrix(c(0, 1))),
+              draws = draws)
+  class(fit) <- c("mlumr_fit", "list")
+  r2_logit <- suppressMessages(bayes_R2(fit, summary = FALSE))
+  expect_equal(r2_logit / (var_mu / (var_mu + mean(q * (1 - q)))), 1,
+               tolerance = 1e-12)
 })
 
 test_that("R squared reads each patient by the patients' own likelihood", {
