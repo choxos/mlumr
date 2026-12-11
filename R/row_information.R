@@ -85,9 +85,9 @@
 #' it, whichever study holds the row. Before [add_integration()] the declared
 #' distributions say whether the covariate can vary within a row
 #' (`.agd_row_spread()`) and whether two rows have the same points
-#' (`.agd_declared_keys()`). Rows that read only their means at one
-#' follow-up time are judged on their points alone; without points, their
-#' means stand for them.
+#' (`.agd_declared_keys()`), for rows read at one follow-up time as for
+#' binary rows paired with counts: the slope is aliased before there are
+#' points only when it is for every distribution the summaries allow.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
 #'   for the declared distributions.
 #' @return A function of a parameter number giving a list of aggregate row
@@ -101,8 +101,9 @@
   )
   # Binary rows paired with counts, whether or not they match their variance.
   timed <- .agd_rows_timed(data)
-  # The declared distributions of rows read at one time are left aside.
-  differ <- !variance && (points || timed)
+  # Before there are points the declared distributions stand for them, for
+  # rows read at one time as for binary rows paired with counts.
+  differ <- !variance
   spread <- .agd_row_spread(data, if (points) x_int)
   key <- if (points) {
     .agd_grid_keys(x_int, .grid_counts(data, x_int))

@@ -232,9 +232,11 @@ test_that("an unidentified slope group is an error naming group and covariate", 
     "group 'C'.*x1.*single row"
   )
   # With the slope of x2 shared, C needs its own slope for x1 only, and two
-  # rows that differ in x1 give it.
+  # rows that differ in x1 give it. With both its own, the rows' differing
+  # distributions may separate them: a warning, not an error.
   dat2 <- .net_data(c_rows = 2L)
-  expect_error(mlumr:::.build_layout(dat2, model = "relaxed"), "group 'C'")
+  expect_warning(mlumr:::.build_layout(dat2, model = "relaxed"),
+                 "slope for group C")
   lay <- mlumr:::.build_layout(dat2, model = "relaxed", relax = "x1")
   expect_true(all(lay$identification$identified))
 })
