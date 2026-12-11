@@ -921,6 +921,18 @@ rstantools::loo_R2
 #' the two likelihoods are the same function and, at the same parameter
 #' draws, the saved scores agree to rounding, and the pair is still refused.
 #'
+#' Fits whose binary aggregate rows are read by the plain binomial
+#' (`agd_likelihood = NULL`), the two-moment count model
+#' (`"binomial_moments"`) or the exact likelihood of rows given as strata
+#' (`"binomial_exact"`) are ranked against each other, with a note: they are
+#' different observation models of one count, each a normalized
+#' distribution. A row read exactly given its strata and a row read without
+#' a known composition answer different predictive questions, so the ranking
+#' says which reading predicts the counts better, not which composition is
+#' true. PSIS-LOO reads the saved draws, and a proposal the moment model's
+#' floor would have excluded leaves no draw, so it can miss that region; a
+#' refit without the row is the check.
+#'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model
 #' comparison, LOO (Vehtari, Gelman, Gabry 2017) is preferred and
@@ -975,6 +987,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   # binomial fit's mixes the fit with the missing probability, and the
   # ranking it prints has no reading.
   approx <- vapply(models, .scores_binomial2, logical(1))
+  .note_count_row_models(models)
   if (any(approx) && !all(approx)) {
     stop(sprintf(paste0(
       "compare_models() cannot compare %s, whose aggregate rows are scored ",

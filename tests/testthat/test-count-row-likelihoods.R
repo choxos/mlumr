@@ -117,3 +117,35 @@ test_that("labels, refits and the row likelihood know both names", {
   expect_error(.resolve_likelihoods(dat, agd_likelihood = "exact"),
                "\"binomial_moments\".*\"binomial_exact\"")
 })
+
+test_that("compare_models() ranks the binary row likelihoods with a note", {
+  dat <- .strata_integrate(.count_row_data(fixed = TRUE))
+  # The program's variables do not depend on the code of the rows, and the
+  # compiled program may predate codes 5 and 6, so it is asked under code 1.
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stan_data$agd_family <- 1L
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    },
+    .package = "mlumr"
+  )
+  fit <- function(...) {
+    suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
+                           seed = 2026, refresh = 0, verbose = FALSE))
+  }
+  fits <- list(plain = fit(), moments = fit(agd_likelihood = "binomial_moments"),
+               exact = fit(agd_likelihood = "binomial_exact"))
+  expect_identical(vapply(fits, function(f) f$stan_data$agd_family,
+                          integer(1)),
+                   c(plain = 1L, moments = 5L, exact = 6L))
+  # The three score the same data: the code of the likelihood is not data.
+  expect_true(.assert_same_scoring_data(fits, names(fits)))
+  expect_message(try(compare_models(fits$plain, fits$moments, fits$exact),
+                     silent = TRUE),
+                 "different observation models")
+  expect_message(try(compare_models(fits$plain, fits$exact), silent = TRUE),
+                 "different predictive questions")
+  expect_no_message(try(compare_models(fits$moments, fits$moments),
+                        silent = TRUE),
+                    message = "different observation models")
+})

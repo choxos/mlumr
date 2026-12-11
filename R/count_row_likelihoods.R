@@ -84,6 +84,30 @@
   out
 }
 
+#' Note what a comparison of binary row likelihoods ranks
+#'
+#' Once per call, when the fits read their binary aggregate rows by more than
+#' one of the plain binomial, the two-moment count model and the exact
+#' likelihood.
+#' @noRd
+.note_count_row_models <- function(models) {
+  agd <- vapply(models, function(m) {
+    lik <- m$likelihood[["agd"]]
+    if (length(lik) == 1L) lik else NA_character_
+  }, character(1))
+  read <- c("binomial", "binomial_moments", "binomial_exact")
+  if (anyNA(agd) || !all(agd %in% read) || length(unique(agd)) < 2L) {
+    return(invisible(FALSE))
+  }
+  message("These fits read the counts of the binary aggregate rows by ",
+          "different observation models (", paste(unique(agd),
+                                                  collapse = ", "),
+          "). The ranking says which reading predicts the counts better; a ",
+          "row read exactly given its strata and a row read without a known ",
+          "composition answer different predictive questions.")
+  invisible(TRUE)
+}
+
 #' Warn or stop when the exact likelihood is costly
 #'
 #' Above `2e5` terms per evaluation of the log density a warning, above
