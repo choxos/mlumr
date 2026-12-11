@@ -15,7 +15,9 @@
 #' an arm has zero or all events, or 0.5 events for a zero Poisson count; the
 #' reported crude proportions and rates are unchanged. The link-scale
 #' contrast, the log risk ratio and the risk difference get Wald intervals,
-#' whose coverage is approximate.
+#' whose coverage is approximate. A risk difference lies in \[-1, 1\], so
+#' its interval is bounded there; that leaves its coverage as it is, since
+#' the bounds cut off only values no risk difference takes.
 #'
 #' Scale note: `$estimate` is the contrast on the scale of the link, where
 #' the null is 0. For a binomial outcome it is the difference of the
@@ -357,8 +359,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     p_comparator_upper = p_comparator_ci$upper,
     rd = rd,
     rd_se = rd_se,
-    rd_lower = rd - z * rd_se,
-    rd_upper = rd + z * rd_se,
+    rd_lower = max(rd - z * rd_se, -1),
+    rd_upper = min(rd + z * rd_se, 1),
     log_rr = log_rr,
     log_rr_se = log_rr_se,
     log_rr_lower = log_rr - z * log_rr_se,

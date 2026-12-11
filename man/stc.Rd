@@ -160,7 +160,9 @@ the index population.
 For binomial outcomes the result carries the link-scale effect, the
 standardized and observed event probabilities, the risk difference and the
 log risk ratio. The link-scale effect, the risk difference and the log
-risk ratio get delta-method Wald intervals. The standardized probability
+risk ratio get delta-method Wald intervals; that of the risk difference
+is bounded to [-1, 1], which leaves its coverage as it is. The
+standardized probability
 \verb{$p_hat_index} has a delta-method standard error on the probability scale
 and an interval formed on its logit,
 \verb{plogis(qlogis(p) -/+ z se / (p (1 - p)))}, so the interval stays inside

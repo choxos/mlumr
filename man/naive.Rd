@@ -62,7 +62,9 @@ and the contrasts use the boundary pseudo-count \code{(r + 0.5) / (n + 1)} when
 an arm has zero or all events, or 0.5 events for a zero Poisson count; the
 reported crude proportions and rates are unchanged. The link-scale
 contrast, the log risk ratio and the risk difference get Wald intervals,
-whose coverage is approximate.
+whose coverage is approximate. A risk difference lies in [-1, 1], so
+its interval is bounded there; that leaves its coverage as it is, since
+the bounds cut off only values no risk difference takes.
 
 Scale note: \verb{$estimate} is the contrast on the scale of the link, where
 the null is 0. For a binomial outcome it is the difference of the

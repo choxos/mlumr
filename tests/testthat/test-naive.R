@@ -302,3 +302,41 @@ test_that("naive() takes left/interval-censored survival data", {
   expect_identical(res_interval$method, "pexp")
   expect_true(is.finite(res_interval$estimate) && is.finite(res_interval$se))
 })
+
+test_that("a risk difference interval stays inside [-1, 1]", {
+  x <- c(0.1, 0.5, 0.9, 0.3, 0.2)
+  ipd <- set_ipd(data.frame(trt = "A", y = c(1, 1, 1, 1, 0), x = x),
+                 "trt", "y", "x")
+  agd <- set_agd(data.frame(trt = "B", n = 5, r = 0, x_mean = 0.4,
+                            x_sd = 0.3),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd")
+  dat <- combine_data(ipd, agd)
+  r <- naive(dat)
+  expect_identical(r$rd_upper, 1)
+  expect_equal(r$rd_lower, r$rd - stats::qnorm(0.975) * r$rd_se)
+  dat <- add_integration(dat, n_int = 32,
+                         x = distr(qnorm, mean = x_mean, sd = x_sd))
+  s <- suppressWarnings(stc(dat))
+  expect_identical(s$rd_upper, 1)
+  # Pooled over imputations, as a Wald interval still.
+  imp <- function(x) data.frame(trt = "A", y = c(1, 1, 1, 1, 0), x = x)
+  mi <- combine_data(set_ipd(imputations(imp(x), imp(c(0.5, 0.1, 0.9, 0.2, 0.3))),
+                             "trt", "y", "x"), agd)
+  mi <- add_integration(mi, n_int = 32,
+                        x = distr(qnorm, mean = x_mean, sd = x_sd))
+  p <- suppressWarnings(stc(mi))
+  expect_false(identical(p$imputations[[1L]]$rd, p$imputations[[2L]]$rd))
+  expect_identical(p$rd_upper, 1)
+  expect_false("rd_upper" %in% p$mi$unpooled)
+  # Several treatments.
+  three <- set_agd(data.frame(trt = c("A", "B", "C"),
+                              st = c("S1", "S2", "S3"), n = 5,
+                              r = c(5, 0, 2), x_mean = 0.4),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = "x_mean", study = "st")
+  tab <- naive(combine_data(agd = three))
+  rd <- tab[tab$effect == "RD", ]
+  expect_true(all(rd$lower >= -1 & rd$upper <= 1))
+  expect_identical(rd$upper[rd$contrast == "S1 (A) vs S2 (B)"], 1)
+})

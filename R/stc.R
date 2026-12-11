@@ -10,7 +10,9 @@
 #' For binomial outcomes the result carries the link-scale effect, the
 #' standardized and observed event probabilities, the risk difference and the
 #' log risk ratio. The link-scale effect, the risk difference and the log
-#' risk ratio get delta-method Wald intervals. The standardized probability
+#' risk ratio get delta-method Wald intervals; that of the risk difference
+#' is bounded to \[-1, 1\], which leaves its coverage as it is. The
+#' standardized probability
 #' `$p_hat_index` has a delta-method standard error on the probability scale
 #' and an interval formed on its logit,
 #' `plogis(qlogis(p) -/+ z se / (p (1 - p)))`, so the interval stays inside
@@ -1094,8 +1096,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     p_comparator_upper = p_B_ci$upper,
     rd = rd,
     rd_se = se_rd,
-    rd_lower = rd - z * se_rd,
-    rd_upper = rd + z * se_rd,
+    rd_lower = max(rd - z * se_rd, -1),
+    rd_upper = min(rd + z * se_rd, 1),
     log_rr = log_rr,
     log_rr_se = se_log_rr,
     log_rr_lower = log_rr - z * se_log_rr,

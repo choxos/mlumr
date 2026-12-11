@@ -1052,16 +1052,23 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
       done <- c(done, p[3:4])
       next
     }
+    # A binomial risk difference has its Wald interval bounded to [-1, 1].
+    bound <- if (p[1L] == "rd" && identical(first$family, "binomial")) {
+      c(-1, 1)
+    } else {
+      c(-Inf, Inf)
+    }
     wald <- all(vapply(results, function(r) {
       lim <- c(r[[p[3L]]], r[[p[4L]]])
-      at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
+      at <- pmin(pmax(r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]], bound[1L]),
+                 bound[2L])
       length(lim) == 2L &&
         (all(is.na(lim) & is.na(at)) ||
            isTRUE(all.equal(lim, at, tolerance = 1e-10)))
     }, logical(1)))
     if (wald) {
-      out[[p[3L]]] <- rr$lower
-      out[[p[4L]]] <- rr$upper
+      out[[p[3L]]] <- max(rr$lower, bound[1L])
+      out[[p[4L]]] <- min(rr$upper, bound[2L])
       done <- c(done, p[3:4])
     }
   }

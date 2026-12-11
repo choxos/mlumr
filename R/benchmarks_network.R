@@ -398,8 +398,13 @@
   }
   out$estimate <- shown(estimate)
   out$se <- se
-  out$lower <- shown(estimate - z * se)
-  out$upper <- shown(estimate + z * se)
+  # A risk difference lies in [-1, 1]; bounding its Wald interval there
+  # keeps the coverage, since only values it cannot take are cut off.
+  bounded <- eff == "rd"
+  out$lower <- ifelse(bounded, pmax(estimate - z * se, -1),
+                      shown(estimate - z * se))
+  out$upper <- ifelse(bounded, pmin(estimate + z * se, 1),
+                      shown(estimate + z * se))
   out$adjustment <- get("adjustment", character(1))
   out$note <- get("note", character(1))
   weight_table <- if (setup$pooled) {
