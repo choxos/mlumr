@@ -127,6 +127,17 @@ test_that("a stratified moment row below its floor stops the fit", {
   ok <- .row_fit("binomial_moments", 2, 1, c(200, -200), 0, 1,
                  counts = c(1, 1))
   expect_silent(.stop_on_strata_deficit(ok))
+  # A check that cannot run says so by row and keeps the fit.
+  unsaved <- fit
+  unsaved$draws[["beta[1,1]"]] <- NULL
+  expect_warning(out <- .stop_on_strata_deficit(unsaved),
+                 "row 1 .*could not run.*`beta\\[1,1\\]`")
+  expect_false(out)
+  broken <- fit
+  broken$stan_data$X_int <- array(1, c(1L, 3L, 1L))
+  expect_warning(out <- .stop_on_strata_deficit(broken),
+                 "could not run after sampling: The calculation failed")
+  expect_false(out)
 })
 
 test_that("summary() names the flagged rows in one line", {

@@ -379,6 +379,8 @@ print.mlumr_binomial2_check <- function(x, ...) {
 #' for the retained draws, a slack below `-1e-9 n` is a gross error (counts
 #' that are not the row's patients). A backstop after sampling: a proposal
 #' read at the floor is never retained when its mass at the count is zero.
+#' When the check cannot run (the draws it needs were not saved, or the
+#' calculation fails) a warning says so and why; the fit is kept.
 #' @noRd
 .stop_on_strata_deficit <- function(fit) {
   if (!identical(fit$likelihood[["agd"]], "binomial_moments")) {
@@ -387,8 +389,18 @@ print.mlumr_binomial2_check <- function(x, ...) {
   sd <- fit$stan_data
   pw <- .fit_point_weights(sd)
   if (is.null(pw)) return(invisible(TRUE))
+  rows <- which(sd$stratified == 1L)
+  unchecked <- function(why) {
+    warning(sprintf(paste0(
+      "The check that the strata of aggregate row%s %s are the row's ",
+      "patients could not run after sampling: %s The fit is kept; run ",
+      "check_binomial2() on a fit that saves the intercepts and slopes."
+    ), if (length(rows) == 1L) "" else "s", paste(rows, collapse = ", "),
+    why), call. = FALSE)
+    invisible(FALSE)
+  }
   coef <- .row_coefficient_draws(fit)
-  if (is.character(coef)) return(invisible(TRUE))
+  if (is.character(coef)) return(unchecked(.sentence(coef)))
   link <- if (length(sd$follow_up_agd)) "cloglog" else fit$link
   deficit <- function(k) {
     a <- sd$mu_agd[k]
@@ -399,10 +411,11 @@ print.mlumr_binomial2_check <- function(x, ...) {
     any(.moments_slack(lp, pw[k, ], sd$n_agd[k]) < -1e-9 * sd$n_agd[k])
   }
   # Only the deliberate stop below may discard a finished fit.
-  bad <- tryCatch(
-    Filter(deficit, which(sd$stratified == 1L)),
-    error = function(e) integer(0)
-  )
+  bad <- tryCatch(Filter(deficit, rows), error = function(e) e)
+  if (inherits(bad, "error")) {
+    return(unchecked(.sentence(paste("the calculation failed:",
+                                     conditionMessage(bad)))))
+  }
   if (length(bad)) {
     stop(sprintf(paste0(
       "Aggregate row%s %s, given as strata, fell below the variance floor in ",
@@ -412,6 +425,13 @@ print.mlumr_binomial2_check <- function(x, ...) {
     call. = FALSE)
   }
   invisible(TRUE)
+}
+
+#' A reason as a sentence: a capital first letter and a final period
+#' @noRd
+.sentence <- function(x) {
+  x <- sub("[.[:space:]]*$", ".", x)
+  paste0(toupper(substr(x, 1L, 1L)), substr(x, 2L, nchar(x)))
 }
 
 #' The summary() line of rows the check flags; nothing when none is
