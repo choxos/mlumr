@@ -289,9 +289,11 @@ generated quantities {
         vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];
         real ax = aux_of_mu[a];
         real ax2 = aux2_of_mu[a];
-        // The log hazards are built in a local vector and exponentiated
-        // there: exp() of an indexed array element yields an expression that
-        // the assignment into haz_pop cannot evaluate with Eigen 5.
+        // The log hazards are built in a local vector and each is
+        // exponentiated as a scalar, as the two-treatment programs do: exp()
+        // of an indexed array element yields an expression that the
+        // assignment into haz_pop cannot evaluate with Eigen 5, and the
+        // vectorized exp() can differ from the scalar one in the last bit.
         vector[n_pred_times] lh;
         for (r in 1:n_pred_times) {
           real t = pred_times[r];
@@ -304,9 +306,9 @@ generated quantities {
             lh[r] = log_mean_haz(dist, t, eta, lw, ax, ax2);
             cumhaz_pop[a, p][r] = -log_mean_surv(dist, t, eta, lw, ax, ax2);
           }
+          haz_pop[a, p][r] = exp(lh[r]);
         }
         log_haz_pop[a, p] = lh;
-        haz_pop[a, p] = exp(lh);
         if (equal_w_pop[p])
           rmst_pop[a, p] = rmst_param(dist, rmst_grid_times, eta, ax, ax2);
         else
