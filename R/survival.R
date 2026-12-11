@@ -196,7 +196,10 @@
     stringsAsFactors = FALSE
   )
   ipd_data <- cbind(ipd_data, surv_df)
-  for (cov in covariates) ipd_data[[cov]] <- data[[cov]]
+  # A covariate that is also a label column is still integer64 here.
+  for (cov in covariates) {
+    ipd_data[[cov]] <- .as_double_columns(data[cov], cov)[[cov]]
+  }
 
   # Drop incomplete rows with a warning, as the non-survival path does.
   keep <- stats::complete.cases(ipd_data[, c(".study", ".trt", ".time",

@@ -216,7 +216,35 @@ test_that("counts of class integer64 are read as doubles", {
   expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
                        cov_means = "x1_mean", cov_sds = "x1_sd",
                        follow_up = "fu"),
-               "Column `n` holds whole numbers of 2^53 or more", fixed = TRUE)
+               "Column `n` holds whole numbers a double cannot hold exactly",
+               fixed = TRUE)
+})
+
+test_that("an integer64 column keeps its labels and survives the conversion", {
+  skip_if_not_installed("bit64")
+  # A column used as a covariate and as the study label: the conversion for
+  # the covariate turned 1000000000000000 and 1000000000000001 into the one
+  # label "1e+15". Labels are read from the column as given.
+  ids <- bit64::as.integer64(c("1000000000000000", "1000000000000001"))
+  d <- data.frame(trt = "A", y = c(0, 1, 1, 0, 1, 0), x = c(1, 2, 3, 4, 5, 6))
+  d$id <- rep(ids, 3L)
+  ipd <- set_ipd(d, "trt", "y", c("x", "id"), study = "id")
+  expect_setequal(ipd$data$.study, c("1000000000000000", "1000000000000001"))
+  expect_type(ipd$data$id, "double")
+  expect_false(inherits(ipd$data$id, "integer64"))
+  expect_identical(ipd$data$id, as.numeric(d$id))
+  # Refused is a value the conversion changes, not a size: 2^53 and
+  # 2^53 + 2 are doubles, 2^53 + 1 is not.
+  y <- data.frame(trt = "A", x = c(0, 1, 2))
+  read <- function(v) {
+    y$y <- bit64::as.integer64(c("0", "1", v))
+    set_ipd(y, "trt", "y", "x", family = "normal")$data$.outcome
+  }
+  expect_identical(read("9007199254740992"), c(0, 1, 2^53))
+  expect_identical(read("9007199254740994"), c(0, 1, 2^53 + 2))
+  expect_error(read("9007199254740993"),
+               "Column `y` holds whole numbers a double cannot hold exactly",
+               fixed = TRUE)
 })
 
 test_that("the prior summary reads a prior's fields by exact name", {

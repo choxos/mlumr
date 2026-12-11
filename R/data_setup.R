@@ -95,7 +95,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
          "or a `mids` object from mice", call. = FALSE)
   }
   data <- .as_double_columns(data, c(outcome, covariates, exposure,
-                                     follow_up, time, status, entry_time))
+                                     follow_up, time, status, entry_time),
+                             labels = c(treatment, study))
 
   if (family == "survival") {
     return(.set_ipd_survival(data, treatment, covariates, study,
@@ -469,8 +470,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     ipd_data[[".exposure"]] <- as.numeric(data[[exposure]])
   }
 
+  # A covariate that is also a label column is still integer64 here.
   for (cov in covariates) {
-    ipd_data[[cov]] <- data[[cov]]
+    ipd_data[[cov]] <- .as_double_columns(data[cov], cov)[[cov]]
   }
   ipd_data
 }
@@ -784,11 +786,16 @@ set_agd <- function(data, treatment,
 #' A column of class `integer64` (from bit64) keeps its class through
 #' arithmetic, so a size times a follow-up of 0.25 is truncated to a whole
 #' number and a product past its range is NA. The constructors read such
-#' columns as doubles before any check, after checking that every value is
-#' below 2^53 in size, below which a double holds each whole number exactly.
+#' columns as doubles before any check, after checking that every value
+#' survives the conversion (read back as `integer64`, it is the value given):
+#' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
 #' @param cols Names of the columns the constructor reads.
+#' @param labels Names of the columns also read as treatment or study
+#'   labels. They are checked but left as given, so a label is read from the
+#'   column as given; the constructor converts the numeric role where it
+#'   stores it.
 #' @noRd
-.as_double_columns <- function(data, cols) {
+.as_double_columns <- function(data, cols, labels = NULL) {
   for (cl in intersect(unlist(cols), names(data))) {
     x <- data[[cl]]
     if (!inherits(x, "integer64")) next
@@ -798,13 +805,16 @@ set_agd <- function(data, treatment,
       stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
                    cl), call. = FALSE)
     }
-    # Compared as 64-bit integers, so exactly.
-    if (any(abs(x) >= 2^53, na.rm = TRUE)) {
-      stop(sprintf(paste("Column `%s` holds whole numbers of 2^53 or more,",
-                         "which a double cannot hold exactly."), cl),
-           call. = FALSE)
+    # bit64 warns of lost precision at 2^53 and above, where it is checked
+    # here: compared as 64-bit integers, so exactly; a double past the range
+    # of integer64 reads back as NA.
+    dbl <- suppressWarnings(as.numeric(x))
+    back <- suppressWarnings(bit64::as.integer64(dbl))
+    if (any(!is.na(x) & (is.na(back) | back != x))) {
+      stop(sprintf(paste("Column `%s` holds whole numbers a double cannot",
+                         "hold exactly."), cl), call. = FALSE)
     }
-    data[[cl]] <- as.numeric(x)
+    if (!cl %in% labels) data[[cl]] <- dbl
   }
   data
 }
