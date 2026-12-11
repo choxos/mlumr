@@ -792,6 +792,12 @@ set_agd <- function(data, treatment,
   for (cl in intersect(unlist(cols), names(data))) {
     x <- data[[cl]]
     if (!inherits(x, "integer64")) next
+    # bit64's methods are registered when its namespace loads; without them
+    # the values would be read as their raw bits.
+    if (!requireNamespace("bit64", quietly = TRUE)) {
+      stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
+                   cl), call. = FALSE)
+    }
     # Compared as 64-bit integers, so exactly.
     if (any(abs(x) >= 2^53, na.rm = TRUE)) {
       stop(sprintf(paste("Column `%s` holds whole numbers of 2^53 or more,",
