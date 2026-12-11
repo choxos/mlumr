@@ -95,3 +95,34 @@ test_that("the score help says when the two binomials agree", {
                 info = page)
   }
 })
+
+test_that("the two-parameter binomial help states its bound in effective non-events", {
+  rd <- .squash(.text("man", "mlumr.Rd"))
+  expect_true(grepl("effective non-events", rd, fixed = TRUE))
+  expect_true(grepl("up to the rounding of the computed", rd, fixed = TRUE))
+  expect_true(grepl("is a screen and cannot see such a row", rd,
+                    fixed = TRUE))
+  # The help's example: n = 101, risks .001 and .999. The patients expect
+  # 50.5 non-events, the matched binomial 0.101, and 73% of its probability
+  # lies above n*.
+  p <- c(0.001, 0.999)
+  n <- 101
+  q <- mean(p * (1 - p)) / mean(p)
+  size <- n * mean(p) / (1 - q)
+  r <- 0:floor(size)
+  mass <- sum(exp(lgamma(size + 1) - lgamma(r + 1) - lgamma(size - r + 1) +
+                    r * log1p(-q) + (size - r) * log(q)))
+  expect_equal(n * mean(1 - p), 50.5)
+  expect_equal(size * q, 0.101, tolerance = 1e-3)
+  expect_equal(1 - mass, 0.73, tolerance = 5e-3)
+  expect_true(grepl("the matched binomial 0.101, and 73\\% of the", rd,
+                    fixed = TRUE))
+})
+
+test_that("the identification help says what a verdict before integration is", {
+  rd <- .squash(.text("man", "check_identification.Rd"))
+  expect_true(grepl(paste("Without integration points the verdict is for",
+                          "the declared summaries"), rd, fixed = TRUE))
+  expect_true(grepl("in particular for a rare binary covariate", rd,
+                    fixed = TRUE))
+})
