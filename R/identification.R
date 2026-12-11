@@ -216,9 +216,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     return(.slope_sources_fit(x, verbose, fixed, reference))
   }
   .require_classic_shape(x, "check_identification")
-  if (inherits(x, "mlumr_data")) {
+  if (inherits(x, "mlumr_data") && !identical(x$family, "survival")) {
     # The link as mlumr() resolves it, on the shared scale of a pair of
     # likelihoods, so that the check and the fit accept the same links.
+    # Survival data are refused below before any link is read.
     link <- .resolve_likelihoods(x, link, agd_likelihood,
                                  verbose = FALSE)$link_info$link
   }
