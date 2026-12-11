@@ -364,3 +364,31 @@ test_that("a design with one slope column reports merged rows", {
   expect_error(suppressWarnings(.several_fit(dat, model = "spfa")), reason,
                fixed = TRUE)
 })
+
+test_that("points added in another treatment cannot overrule a patient slope", {
+  # A's patients vary on a scale of 1e-12 and identify A's slope. 2,048
+  # repeated points per row of C raise the tolerance of the decomposition of
+  # all rows until A's column falls under it; rows only add information, so
+  # the slope stays identified.
+  pat <- function(trt, x) {
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, x = x,
+                       y = rep(0:1, length.out = length(x))),
+            "trt", "y", "x", study = "study")
+  }
+  a <- pat("A", rep(c(-1, 0, 1) * 1e-12, 8))
+  b <- pat("B", rep(c(-1, 0, 1), 8))
+  agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 20, r = 4,
+                            x_mean = c(-1, 1), x_sd = 0),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  raw <- combine_data(list(a, b), agd)
+  skeleton <- mlumr:::.layout_skeleton(raw, model = "relaxed", relax = "x")
+  expect_true(all(mlumr:::.identification_table(raw, skeleton)$identified))
+  dat <- suppressWarnings(add_integration(
+    raw, n_int = 2048L, verbose = FALSE,
+    x = distr(qnorm, mean = x_mean, sd = x_sd)
+  ))
+  tab <- mlumr:::.identification_table(dat, skeleton)
+  expect_identical(tab$identified, c(TRUE, TRUE, TRUE))
+  expect_no_error(mlumr:::.build_layout(dat, model = "relaxed", relax = "x"))
+})
