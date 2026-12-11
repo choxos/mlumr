@@ -45,6 +45,7 @@
 #' @noRd
 .agd_declared_keys <- function(data) {
   agd <- data$agd$data
+  if (is.null(agd)) return(character(0))
   cols <- intersect(paste0(rep(data$covariates, each = 2L), c("_mean", "_sd")),
                     names(agd))
   if (!length(cols)) return(rep("", nrow(agd)))
@@ -133,6 +134,7 @@
 #' @noRd
 .binomial2_rows_that_vary <- function(data, keep) {
   agd <- data$agd$data
+  if (is.null(agd)) return(integer(0))
   n <- .as_count_integer(agd[[".n"]])
   r <- .as_count_integer(agd[[".r"]])
   vary <- apply(.agd_row_spread(data), 1L, any)

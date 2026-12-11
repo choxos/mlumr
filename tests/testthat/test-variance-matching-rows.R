@@ -612,3 +612,16 @@ test_that("binary rows paired with counts differ by their follow-up time", {
   d <- integrate(combine_data(list(bin("A"), bin("B")), counts))
   expect_identical(.agd_distinct_profiles(d), 1L)
 })
+
+test_that("a network without aggregate rows gets its table", {
+  dat <- combine_data(ipd = list(.net_ipd("A", "S1", 30),
+                                 .net_ipd("B", "S2", 20, shift = 0.3)))
+  plain <- check_identification(dat, verbose = FALSE, model = "relaxed")
+  expect_true(all(plain$parameters$identified))
+  expect_identical(unique(plain$parameters$basis), "patient-level")
+  expect_identical(
+    check_identification(dat, verbose = FALSE, model = "relaxed",
+                         agd_likelihood = "binomial2")$parameters,
+    plain$parameters
+  )
+})
