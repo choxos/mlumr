@@ -66,7 +66,8 @@
 #' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
 #' the spread between subgroups counts. Splitting a row into identical rows
 #' whose sizes add up to the original changes nothing. A study whose rows
-#' are all given as strata holds known patients, and its moments are theirs:
+#' are all given as strata and weighed by patients holds known patients,
+#' and its moments are theirs:
 #' the sums of squares within and between its rows are pooled and divided
 #' by `n - 1` for its `n` patients, as for a patient-level study, so four
 #' patients have one covariance however they are split into rows. The columns `n1` and
@@ -466,7 +467,14 @@ compare_populations <- function(data,
          "version of mlumr. Rerun add_integration() on the data, then call ",
          "compare_populations() on the result.", call. = FALSE)
   }
-  if (length(idx) && all(stratified)) {
+  n_rows <- NULL
+  if (!is.null(data$integration_counts)) {
+    n_rows <- rowSums(data$integration_counts[idx, , drop = FALSE])
+  }
+  patient_shares <- !is.null(n_rows) && !anyNA(n_rows) &&
+    isTRUE(all.equal(unname(share), unname(n_rows / sum(n_rows)),
+                     tolerance = 1e-12))
+  if (length(idx) && all(stratified) && patient_shares) {
     # Every row given as strata: the study's patients are known, and their
     # mean and covariance are taken as of a patient-level study, the sums of
     # squares within and between rows pooled over the n - 1 denominator of

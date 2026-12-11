@@ -412,9 +412,12 @@
 #'   declared covariates cannot vary within it and its integration points
 #'   are equal; strata set after [add_integration()] must be integrated
 #'   again before they are read. Its cost grows with the
-#'   patients and the events of the row: `mlumr()` warns above 200,000
-#'   terms per evaluation of the log density and stops above 5,000,000
-#'   (`options(mlumr.exact_max_terms = ...)` sets that limit).
+#'   patients and the events of the row: counting the terms per evaluation
+#'   of the log density and the values stored for the row (a table of
+#'   `c + 1` coefficients per point and the work vectors), `mlumr()` warns
+#'   above 200,000 and stops above 5,000,000
+#'   (`options(mlumr.exact_max_terms = ...)` sets that limit); a table
+#'   longer than the integer range is refused.
 #'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log

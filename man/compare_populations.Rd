@@ -110,7 +110,8 @@ of the mixture of its rows: mean \verb{sum_r a_r mu_r} and covariance
 \verb{sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')}, with \code{a_r} the shares, so
 the spread between subgroups counts. Splitting a row into identical rows
 whose sizes add up to the original changes nothing. A study whose rows
-are all given as strata holds known patients, and its moments are theirs:
+are all given as strata and weighed by patients holds known patients,
+and its moments are theirs:
 the sums of squares within and between its rows are pooled and divided
 by \code{n - 1} for its \code{n} patients, as for a patient-level study, so four
 patients have one covariance however they are split into rows. The columns \code{n1} and

@@ -209,8 +209,8 @@
   if (total <= min(2e5, limit)) return(invisible(total))
   heavy <- rows[order(cost, decreasing = TRUE)][seq_len(min(3L, length(rows)))]
   msg <- sprintf(paste0(
-    "`agd_likelihood = \"binomial_exact\"` takes about %s terms and %s ",
-    "stored values per evaluation of the log density, most in %s."
+    "`agd_likelihood = \"binomial_exact\"` takes about %s terms per ",
+    "evaluation of the log density and stores %s values, most in %s."
   ), format(sum(terms), big.mark = ",", scientific = FALSE),
   format(sum(stored), big.mark = ",", scientific = FALSE),
   .binomial2_row_names(data, heavy))

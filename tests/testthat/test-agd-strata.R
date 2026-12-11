@@ -513,6 +513,14 @@ test_that("rows given as strata are left out before any point is drawn", {
   expect_identical(again$integration_points, d$integration_points)
   expect_error(.regenerate_integration(d, list(S2 = diag(2))),
                "fixes it")
+  # One matrix for every study, and a scaled correlation, pass the study of
+  # strata by.
+  scen <- .integration_scenarios(d$integration_specs, list(diag(2)), 0.5)
+  for (nm in names(scen)) {
+    got <- .regenerate_integration(d, scen[[nm]]$cor)$data
+    expect_identical(got$integration_points[1L, , ],
+                     d$integration_points[1L, , ], info = nm)
+  }
   # Within one study, a stratified row's own parameters are never read: an
   # SD of 0 in a quantile that refuses it does not stop the draw.
   strict <- function(p, mean, sd) {
@@ -528,6 +536,12 @@ test_that("rows given as strata are left out before any point is drawn", {
     age = distr(strict, mean = age_mean, sd = age_sd)
   ))
   expect_identical(got$integration_counts[1L, 1:2], c(7L, 3L))
+  # The grid check reads its distribution types from the drawn rows too.
+  chk <- suppressWarnings(check_integration(
+    got, male = distr(qbern, prob = male_mean),
+    age = distr(strict, mean = age_mean, sd = age_sd), verbose = FALSE
+  ))
+  expect_identical(nrow(chk$marginals), 4L)
 })
 
 test_that("the names of strata are reserved only where strata are taken", {
@@ -540,4 +554,22 @@ test_that("the names of strata are reserved only where strata are taken", {
   expect_error(set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
                        cov_means = ".count_mean", cov_sds = ".count_sd"),
                "\\.count")
+})
+
+test_that("a study of strata weighed by exposure keeps its mixture", {
+  # Count rows weigh by exposure: the study's mean is the exposure-weighted
+  # mean of its rows, not the patients' mean.
+  ipd <- set_ipd(data.frame(trt = "A", male = c(0, 1, 1), y = c(0, 1, 2),
+                            t = 1), "trt", "y", "male", family = "poisson",
+                 exposure = "t")
+  agd <- set_agd(data.frame(trt = "B", n = c(10, 10), r = c(3, 5),
+                            E = c(5, 20), male_prop = c(0.2, 0.6)),
+                 "trt", family = "poisson", outcome_n = "n", outcome_r = "r",
+                 outcome_E = "E", cov_means = "male_prop",
+                 cov_types = "binary")
+  agd <- set_strata(agd, data.frame(row = c(1, 1, 2, 2), male = c(0, 1, 0, 1),
+                                    count = c(8, 2, 4, 6)))
+  d <- add_integration(combine_data(ipd, agd), verbose = FALSE)
+  got <- .agd_population_rows(d, d$agd$data$.study[[1L]], "male")
+  expect_equal(unname(got$mean), 0.2 * 0.2 + 0.8 * 0.6, tolerance = 1e-14)
 })

@@ -747,7 +747,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # SD column otherwise.
   dtypes <- do.call(
     get_distribution_type,
-    c(list(...), list(data = utils::head(agd)))
+    c(list(...), list(data = .drawn_type_rows(agd, .strata_rows_of(data))))
   )
   target_mean <- target_sd <- numeric(nrow(stats_orig))
   for (i in seq_len(nrow(stats_orig))) {
@@ -1390,12 +1390,15 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
   skip <- .strata_rows_of(data)
+  named_cor <- is.list(cor) && !is.data.frame(cor)
   for (s in names(specs$studies)) {
     st <- specs$studies[[s]]
     # A study of strata alone has nothing to draw, and its joint table fixes
     # its correlation.
     if (identical(st$cor_source, "strata") || all(st$rows %in% skip)) {
-      if (!is.null(given[[s]])) {
+      # Refused only when the scenario names the study; one matrix for
+      # every study passes it by.
+      if (named_cor && !is.null(given[[s]])) {
         stop(sprintf(paste0("%s gives a correlation for study %s, whose rows ",
                             "are all given as strata; their joint table fixes ",
                             "it."), label, s), call. = FALSE)

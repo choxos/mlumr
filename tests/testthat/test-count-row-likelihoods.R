@@ -115,7 +115,7 @@ test_that("the exact likelihood counts its terms and guards its cost", {
     table <- data.frame(row = 1, male = 0, age = 0, count = n)
     combine_data(src$ipd, suppressWarnings(set_strata(a, table)))
   }
-  expect_error(.check_exact_cost(one(1e8)), "0 terms and 100,000,0")
+  expect_error(.check_exact_cost(one(1e8)), "0 terms per evaluation of the log density and stores 100,000,0")
   withr::local_options(mlumr.exact_max_terms = Inf)
   expect_error(.check_exact_cost(one(.Machine$integer.max)),
                "longer than the integer range")
