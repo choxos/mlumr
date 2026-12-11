@@ -40,6 +40,11 @@ survival note on \code{\link[=calculate_loo]{calculate_loo()}}).
 The returned object holds the scores only; remove the \code{yhash} attribute
 from objects made with mlumr 0.2.2 before sharing them, and compare fits
 with \code{\link[=compare_models]{compare_models()}} (see the note on \code{\link[=calculate_loo]{calculate_loo()}}).
+
+The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
+binomial approximation and not comparable with binomial rows, applies to
+its scores taken out of the package too, ranked by hand or by
+\code{\link[loo:loo_compare]{loo::loo_compare()}}.
 }
 \examples{
 \dontrun{

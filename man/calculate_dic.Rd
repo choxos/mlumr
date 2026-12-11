@@ -26,6 +26,11 @@ principled Bayesian model comparison, prefer \code{\link[=calculate_loo]{calcula
 The object does not record the data it scored, so it cannot be checked
 against another model's; rank models by passing their fits to
 \code{\link[=compare_models]{compare_models()}}, which checks that they score the same data.
+
+The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
+binomial approximation and not comparable with binomial rows, applies to
+its scores taken out of the package too, ranked by hand or by
+\code{\link[loo:loo_compare]{loo::loo_compare()}}.
 }
 \examples{
 \dontrun{

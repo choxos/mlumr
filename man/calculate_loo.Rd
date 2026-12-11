@@ -65,6 +65,11 @@ scored outcomes, or the survival times and event indicators; remove it with
 \code{attr(x, "yhash") <- NULL} before sharing such an object. Without it,
 \code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
 same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
+
+The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
+binomial approximation and not comparable with binomial rows, applies to
+its scores taken out of the package too, ranked by hand or by
+\code{\link[loo:loo_compare]{loo::loo_compare()}}.
 }
 \examples{
 \dontrun{

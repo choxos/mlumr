@@ -54,3 +54,11 @@ test_that("the help says what informs the dispersion of a Poisson and NB pair", 
   expect_true(grepl("is informed only by the aggregate rows", fit,
                     fixed = TRUE))
 })
+
+test_that("the calculators say their note holds for scores taken out", {
+  for (topic in c("calculate_loo", "calculate_waic", "calculate_dic")) {
+    rd <- .squash(.text("man", paste0(topic, ".Rd")))
+    expect_true(grepl("applies to its scores taken out of the package too",
+                      rd, fixed = TRUE), label = topic)
+  }
+})

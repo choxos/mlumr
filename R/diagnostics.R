@@ -210,6 +210,12 @@ extract_log_lik <- function(object) {
 #' against another model's; rank models by passing their fits to
 #' [compare_models()], which checks that they score the same data.
 #'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand or by
+#' [loo::loo_compare()].
+#'
 #' @param object An `mlumr_fit` object
 #'
 #' @return A list of class `mlumr_dic` with components `DIC`, `pD`, `D_bar`,
@@ -295,6 +301,12 @@ print.mlumr_dic <- function(x, ...) {
 #' `attr(x, "yhash") <- NULL` before sharing such an object. Without it,
 #' [loo::loo_compare()] gets no check from mlumr that two objects score the
 #' same data; [compare_models()] checks that on the fits.
+#'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand or by
+#' [loo::loo_compare()].
 #'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"` (default;
@@ -529,6 +541,12 @@ calculate_loo <- function(object,
 #' The returned object holds the scores only; remove the `yhash` attribute
 #' from objects made with mlumr 0.2.2 before sharing them, and compare fits
 #' with [compare_models()] (see the note on [calculate_loo()]).
+#'
+#' The message these functions give for a fit with `agd_likelihood =
+#' "binomial2"`, that its aggregate rows are scored by the two-parameter
+#' binomial approximation and not comparable with binomial rows, applies to
+#' its scores taken out of the package too, ranked by hand or by
+#' [loo::loo_compare()].
 #'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
