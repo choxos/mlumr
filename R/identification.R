@@ -69,8 +69,10 @@
 #' different follow-up times over which the covariate varies (or, before
 #' [add_integration()], can vary); their studies have the role
 #' `"follow-up times"`. A contrast between rows that share an intercept
-#' belongs to every study whose rows enter it, and a study whose rows enter
-#' several such contrasts has their roles joined by "and".
+#' belongs to every study whose rows or patients enter it, and a study whose
+#' rows enter several such contrasts has their roles joined by "and". Row
+#' variances and follow-up times are also joined to `"within-study"` or
+#' `"between-study"`, as sources beside the rows' means.
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -183,8 +185,8 @@
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
-#'       `"follow-up times"`, the last two joined by "and" when both apply,
-#'       or `"borrows"`).}
+#'       `"follow-up times"`, joined by "and" when several apply, or
+#'       `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,

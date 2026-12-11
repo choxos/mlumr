@@ -67,8 +67,8 @@ or \code{NA}).}
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
 \code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
-\code{"follow-up times"}, the last two joined by "and" when both apply,
-or \code{"borrows"}).}
+\code{"follow-up times"}, joined by "and" when several apply, or
+\code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -153,8 +153,10 @@ paired with counts may inform a slope through rows of one intercept at
 different follow-up times over which the covariate varies (or, before
 \code{\link[=add_integration]{add_integration()}}, can vary); their studies have the role
 \code{"follow-up times"}. A contrast between rows that share an intercept
-belongs to every study whose rows enter it, and a study whose rows enter
-several such contrasts has their roles joined by "and".
+belongs to every study whose rows or patients enter it, and a study whose
+rows enter several such contrasts has their roles joined by "and". Row
+variances and follow-up times are also joined to \code{"within-study"} or
+\code{"between-study"}, as sources beside the rows' means.
 Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
