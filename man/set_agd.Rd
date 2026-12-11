@@ -37,7 +37,8 @@ how many patients it sums over. For normal, required when a study has
 more than one row (without \code{study}, every row belongs to one study),
 because the study's population is the size-weighted mixture of its rows
 and they cannot be combined without knowing how large each is; optional
-for a study of one row, a population of its own whose weight cancels. A
+for a study of one row, a population of its own whose weight cancels,
+whose entry may then be \code{NA} beside the sizes of other studies. A
 two-treatment fit takes all aggregate rows as one comparator population,
 so \code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need it there whenever there are
 several rows. Optional for poisson,

@@ -510,7 +510,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   more than one row (without `study`, every row belongs to one study),
 #'   because the study's population is the size-weighted mixture of its rows
 #'   and they cannot be combined without knowing how large each is; optional
-#'   for a study of one row, a population of its own whose weight cancels. A
+#'   for a study of one row, a population of its own whose weight cancels,
+#'   whose entry may then be `NA` beside the sizes of other studies. A
 #'   two-treatment fit takes all aggregate rows as one comparator population,
 #'   so [mlumr()], [naive()] and [stc()] need it there whenever there are
 #'   several rows. Optional for poisson,
@@ -879,7 +880,10 @@ set_agd <- function(data, treatment,
         sprintf(" (%s)", paste(strata, collapse = ", "))), call. = FALSE)
     }
     if (!is.null(outcome_n)) {
-      .validate_agd_sample_size(data[[outcome_n]])
+      # So a study of one row may leave its size missing, as its own source.
+      n_vals <- data[[outcome_n]]
+      n_vals <- n_vals[labels %in% strata | !is.na(n_vals)]
+      if (length(n_vals)) .validate_agd_sample_size(n_vals)
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
@@ -1152,7 +1156,10 @@ set_agd <- function(data, treatment,
   } else if (family == "normal") {
     agd_data[[".y"]] <- data[[outcome_mean]]
     agd_data[[".se"]] <- data[[outcome_se]]
-    if (!is.null(outcome_n)) agd_data[[".n"]] <- whole(data[[outcome_n]])
+    # Sizes all missing (studies of one row each) are sizes not given.
+    if (!is.null(outcome_n) && !all(is.na(data[[outcome_n]]))) {
+      agd_data[[".n"]] <- whole(data[[outcome_n]])
+    }
   } else {
     agd_data[[".r"]] <- whole(data[[outcome_r]])
     agd_data[[".E"]] <- data[[outcome_E]]
