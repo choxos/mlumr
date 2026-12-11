@@ -338,6 +338,50 @@ test_that("variance-matched rows get one verdict before and after integration", 
   }
 })
 
+test_that("a slope no variance-matched row reads is aliased before integration", {
+  # A's patients all have x = 0 and A has no aggregate rows, so A's slope is
+  # aliased whatever C's negative binomial rows carry. C's rows, of SD 1,
+  # may constrain C's slope through their variance; rows of SD 0 cannot.
+  patients <- function(trt, x) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt, x = x,
+                     y = (i * 7L) %% 5L, E = 1)
+    set_ipd(df, "trt", "y", "x", family = "poisson", exposure = "E",
+            study = "study")
+  }
+  verdicts <- function(sd) {
+    agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 100,
+                              r = c(45, 50), E = 100, x_mean = c(0.2, 0.25),
+                              x_sd = sd),
+                   "trt", family = "negbinomial", outcome_n = "n",
+                   outcome_r = "r", outcome_E = "E", cov_means = "x_mean",
+                   cov_sds = "x_sd", study = "study")
+    pre <- suppressWarnings(combine_data(
+      list(patients("A", 0), patients("B", ((1:60) %% 11L - 5) / 5)), agd
+    ))
+    post <- add_integration(pre, n_int = 64L, verbose = FALSE,
+                            x = distr(stats::qnorm, mean = x_mean, sd = x_sd))
+    lapply(list(pre = pre, post = post), function(d) {
+      out <- suppressWarnings(check_identification(d, model = "relaxed",
+                                                   verbose = FALSE))
+      p <- out$parameters
+      s <- out$sources
+      list(a = p$identified[p$label %in% "A"],
+           c = p$identified[p$label %in% "C"],
+           role = s$role[s$label %in% "C" & s$study == "Trial C"])
+    })
+  }
+  for (v in verdicts(1)) {
+    expect_false(v$a)
+    expect_true(v$c)
+  }
+  # The rows' means differ, so C's slope is identified either way; with SD 0
+  # its rows have no spread to read, before integration as after.
+  flat <- verdicts(0)
+  expect_identical(flat$pre, flat$post)
+  expect_false(flat$pre$a)
+})
+
 test_that("binary rows paired with counts differ by their follow-up time", {
   patients <- function(trt) {
     i <- seq_len(60)

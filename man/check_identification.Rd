@@ -129,9 +129,11 @@ treatment's other studies; that assumes those studies differ in nothing
 else. Aggregate rows whose likelihood also matches their variance (the
 negative binomial, and \code{agd_likelihood = "binomial2"}) may inform a slope
 through the spread of the covariate within each row even when their means
-do not; such a study has the role \code{"row variances"}, before
-\code{\link[=add_integration]{add_integration()}} as after it. Otherwise a study borrows the slope: its
-intercept absorbs its rows.
+do not; such a study has the role \code{"row variances"} when the covariate
+varies over the points of its rows or, before \code{\link[=add_integration]{add_integration()}}, when
+its declared distribution can vary (an SD above 0, or a binary covariate
+with a mean strictly between 0 and 1). Otherwise a study borrows the
+slope: its intercept absorbs its rows.
 Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by

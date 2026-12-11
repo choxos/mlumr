@@ -158,7 +158,8 @@
 #' rows whose likelihood also matches their variance may inform it through
 #' the covariate's spread within a row (`"row variances"`): when the
 #' covariate varies over a row's integration points, or before there are
-#' points. Otherwise the study borrows the parameter.
+#' points when its declared distribution can vary (`.agd_row_spread()`).
+#' Otherwise the study borrows the parameter.
 #' @noRd
 .slope_source_rows <- function(data, layout, design) {
   arms <- data$arms
@@ -166,14 +167,9 @@
   variance <- .agd_rows_match_variance(
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
-  x_int <- data$integration_points
+  spread <- .agd_row_spread(data)
   n_ipd <- sum(design$is_ipd)
-  spreads <- function(r, j) {
-    k <- which(r & !design$is_ipd) - n_ipd
-    if (!length(k)) return(FALSE)
-    if (is.null(x_int) || length(dim(x_int)) != 3L) return(TRUE)
-    any(apply(x_int[k, , j, drop = FALSE], 1L, function(v) any(v != v[1L])))
-  }
+  spreads <- function(r, j) any(spread[which(r & !design$is_ipd) - n_ipd, j])
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]

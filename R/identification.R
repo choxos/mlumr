@@ -49,9 +49,11 @@
 #' else. Aggregate rows whose likelihood also matches their variance (the
 #' negative binomial, and `agd_likelihood = "binomial2"`) may inform a slope
 #' through the spread of the covariate within each row even when their means
-#' do not; such a study has the role `"row variances"`, before
-#' [add_integration()] as after it. Otherwise a study borrows the slope: its
-#' intercept absorbs its rows.
+#' do not; such a study has the role `"row variances"` when the covariate
+#' varies over the points of its rows or, before [add_integration()], when
+#' its declared distribution can vary (an SD above 0, or a binary covariate
+#' with a mean strictly between 0 and 1). Otherwise a study borrows the
+#' slope: its intercept absorbs its rows.
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -987,10 +989,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
   no_points <- is.null(x_int) || length(dim(x_int)) != 3L
-  # Rows that also match their variance may constrain a slope through it
-  # before their points exist, as after: no alias is demonstrated, so the
-  # verdict is the same before add_integration() as after it.
-  if (no_points && variance && length(mu_agd)) return(function(p) FALSE)
+  # Before their points exist, the declared distributions say whether rows
+  # that also match their variance can constrain a slope through it.
+  if (no_points && variance && length(mu_agd)) {
+    return(.declared_alias_test(data, layout))
+  }
   if (no_points || !length(mu_agd) ||
         (family == "normal" &&
            identical(check_link(family, link)$link, "identity"))) {
