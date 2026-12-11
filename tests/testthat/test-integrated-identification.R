@@ -365,30 +365,33 @@ test_that("a design with one slope column reports merged rows", {
                fixed = TRUE)
 })
 
-test_that("points added in another treatment cannot overrule a patient slope", {
-  # A's patients vary on a scale of 1e-12 and identify A's slope. 2,048
-  # repeated points per row of C raise the tolerance of the decomposition of
-  # all rows until A's column falls under it; rows only add information, so
-  # the slope stays identified.
-  pat <- function(trt, x) {
-    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, x = x,
-                       y = rep(0:1, length.out = length(x))),
-            "trt", "y", "x", study = "study")
+test_that("an exact alias in the patients is not certified by the patients alone", {
+  # Every patient and every point has birth = 2020 - age, so the two slopes
+  # are one direction. Centering the patient columns leaves a residual of
+  # rounding size, which a rank test on the patients alone, at their own
+  # tolerance, would count as a second direction.
+  pat <- function(trt) {
+    age <- c(40, 41, 42, 43, 45)
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, age = age,
+                       birth = 2020 - age, y = c(0, 1, 0, 1, 1)),
+            "trt", "y", c("age", "birth"), study = "study")
   }
-  a <- pat("A", rep(c(-1, 0, 1) * 1e-12, 8))
-  b <- pat("B", rep(c(-1, 0, 1), 8))
-  agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 20, r = 4,
-                            x_mean = c(-1, 1), x_sd = 0),
-                 "trt", outcome_n = "n", outcome_r = "r",
-                 cov_means = "x_mean", cov_sds = "x_sd", study = "study")
-  raw <- combine_data(list(a, b), agd)
-  skeleton <- mlumr:::.layout_skeleton(raw, model = "relaxed", relax = "x")
-  expect_true(all(mlumr:::.identification_table(raw, skeleton)$identified))
-  dat <- suppressWarnings(add_integration(
-    raw, n_int = 2048L, verbose = FALSE,
-    x = distr(qnorm, mean = x_mean, sd = x_sd)
-  ))
-  tab <- mlumr:::.identification_table(dat, skeleton)
-  expect_identical(tab$identified, c(TRUE, TRUE, TRUE))
-  expect_no_error(mlumr:::.build_layout(dat, model = "relaxed", relax = "x"))
+  for (ages in list(c(20, 70), c(40, 44))) {
+    agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 40, r = 15,
+                              age_mean = ages, age_sd = 0,
+                              birth_mean = 2020 - ages, birth_sd = 0),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("age_mean", "birth_mean"),
+                   cov_sds = c("age_sd", "birth_sd"), study = "study")
+    dat <- suppressWarnings(add_integration(
+      combine_data(list(pat("A"), pat("B")), agd), n_int = 64L,
+      verbose = FALSE, age = distr(qnorm, mean = age_mean, sd = age_sd),
+      birth = distr(qnorm, mean = birth_mean, sd = birth_sd)
+    ))
+    skeleton <- suppressWarnings(mlumr:::.layout_skeleton(dat, model = "spfa"))
+    tab <- suppressWarnings(mlumr:::.identification_table(dat, skeleton))
+    expect_identical(tab$identified, c(FALSE, FALSE), label = toString(ages))
+    expect_error(suppressWarnings(mlumr:::.build_layout(dat, model = "spfa")),
+                 "do not identify", label = toString(ages))
+  }
 })

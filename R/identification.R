@@ -1081,33 +1081,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   mu <- c(layout$mu_ipd, rep(mu_agd[keep], each = n_int))
   z <- .spread_design(x, mu, layout$slope_of_mu[mu], layout$slope_map,
                       layout$n_slope_par, design$scale_sd)
-  identified <- .rank_test(z)
-  # Rows only add information: a slope the patients identify without the
-  # aggregate rows stays identified whatever points are added, so a verdict
-  # on all rows, whose tolerance grows with the number of points, cannot
-  # overrule it.
-  n_ipd <- length(layout$mu_ipd)
-  by_patients <- if (n_ipd) {
-    .rank_test(.spread_design(x[seq_len(n_ipd), , drop = FALSE],
-                              layout$mu_ipd, layout$slope_of_mu[layout$mu_ipd],
-                              layout$slope_map, layout$n_slope_par,
-                              design$scale_sd))
-  } else {
-    function(p) FALSE
-  }
-  function(p) !by_patients(p) && !identified(p)
-}
-
-#' Is a column of a design identified, at the design's own tolerance?
-#' @param z A design from `.spread_design()`.
-#' @return A function of a column number, `TRUE` when dropping the column
-#'   lowers the numerical rank by one.
-#' @noRd
-.rank_test <- function(z) {
   tol <- max(dim(z)) * .Machine$double.eps *
     max(c(.design_singular_values(z), 0))
   full <- .design_rank(z, tol)
-  function(p) full - .design_rank(z[, -p, drop = FALSE], tol) == 1L
+  function(p) full - .design_rank(z[, -p, drop = FALSE], tol) != 1L
 }
 
 #' Why a slope the declared means identify is aliased at the points
