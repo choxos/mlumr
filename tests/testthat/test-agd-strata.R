@@ -186,9 +186,42 @@ test_that("a row given as strata has the moments of its patients", {
   one$integration_counts <- dat$integration_counts[1L, , drop = FALSE]
   got <- .agd_population_rows(one, study, c("male", "age"))
   expect_equal(got$mean, m, tolerance = 1e-14)
-  expect_equal(unname(got$cov),
-               unname(crossprod(sqrt(w) * sweep(x, 2L, m))),
+  # As the 100 patients would give as a patient-level study.
+  patients <- x[rep(1:2, c(60L, 40L)), ]
+  expect_equal(unname(got$cov), unname(stats::cov(patients)),
                tolerance = 1e-14)
+})
+
+test_that("strata of stacked sources land on their rows of the grid", {
+  ipd <- set_ipd(data.frame(study = "S1", trt = "A", male = rep(0:1, 30),
+                            y = rep(c(0, 1, 1), 20)),
+                 "trt", "y", "male", study = "study")
+  agd <- function(study, trt, n, p) {
+    set_agd(data.frame(study = study, trt = trt, n = n, r = round(n / 3),
+                       male_prop = p), "trt", outcome_n = "n",
+            outcome_r = "r", cov_means = "male_prop", cov_types = "binary",
+            study = "study")
+  }
+  b <- set_strata(agd(c("S2", "S3"), "B", c(10, 20), c(0.3, 0.5)),
+                  data.frame(row = c(1, 1, 2, 2), male = c(0, 1, 0, 1),
+                             count = c(7, 3, 10, 10)))
+  c <- set_strata(agd("S4", "C", 40, 0.25),
+                  data.frame(row = 1, male = c(0, 1), count = c(30, 10)))
+  dat <- combine_data(ipd, list(b, c))
+  all_strata <- add_integration(dat, verbose = FALSE)
+  expect_identical(all_strata$agd$data$.n, c(10, 20, 40))
+  expect_identical(all_strata$integration_counts,
+                   rbind(c(7L, 3L), c(10L, 10L), c(30L, 10L)))
+  # Drawn points replaced by strata are not checked against the summaries.
+  # (The warning that 4 points may be too few is not the one checked.)
+  drawn <- suppressWarnings(expect_no_warning(
+    add_integration(dat, n_int = 4L, verbose = FALSE,
+                    male = distr(qbern, prob = male_mean)),
+    message = "contradicts the declared"
+  ))
+  expect_identical(drawn$integration_counts,
+                   rbind(c(7L, 3L, 0L, 0L), c(10L, 10L, 0L, 0L),
+                         c(30L, 10L, 0L, 0L)))
 })
 
 test_that("the target rows of a fit weigh a stratified row by its counts", {

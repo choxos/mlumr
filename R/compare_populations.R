@@ -60,8 +60,9 @@
 #' `n_int` points has mass `w_r / sum(w) / n_int`; on a row given as strata
 #' ([set_strata()]) a point's mass is `w_r / sum(w)` times its stratum's
 #' share of the row's patients, and the row's mean and covariance are those
-#' of its strata. The masses of every study sum to 1, and the moments of an
-#' aggregate study are those of the mixture of its rows: mean `sum_r a_r mu_r` and covariance
+#' of its strata (the covariance with the `n - 1` denominator). The masses
+#' of every study sum to 1, and the moments of an aggregate study are those
+#' of the mixture of its rows: mean `sum_r a_r mu_r` and covariance
 #' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
 #' the spread between subgroups counts. Splitting a row into identical rows
 #' whose sizes add up to the original changes nothing. The columns `n1` and
@@ -464,11 +465,14 @@ compare_populations <- function(data,
   # Each row's means and SDs are those of its declared distributions; the
   # points supply only the correlation, a joint quantity.
   rows <- Map(function(r, x, strat) {
-    # The strata are the row's patients: their own mean and covariance.
+    # The strata are the row's patients: their own mean and covariance,
+    # with the n - 1 denominator of a patient-level study.
     if (strat) {
       w <- pw[r, ]
+      n <- sum(data$integration_counts[r, ])
       m <- colSums(w * x)
-      return(list(mean = m, cov = crossprod(sqrt(w) * sweep(x, 2L, m))))
+      cov <- crossprod(sqrt(w) * sweep(x, 2L, m)) * n / max(n - 1, 1)
+      return(list(mean = m, cov = cov))
     }
     row <- as.list(agd[r, , drop = FALSE])
     m <- vapply(covariates, function(k) {

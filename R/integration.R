@@ -166,7 +166,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     n_int = n_int,
     n_cov = n_cov
   )
-  .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names)
+  .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
+                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(
     data = data,
@@ -290,15 +291,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' A hand-written `distr()` that ignores the AgD columns integrates the wrong
 #' population silently. Only gross contradictions are flagged; suppress with
 #' `options(mlumr.quiet_integration_moments = TRUE)`.
+#' @param skip Rows given as strata, whose drawn points their strata replace.
 #' @noRd
-.warn_integration_vs_agd_moments <- function(X_int_array, agd_data, cov_names) {
+.warn_integration_vs_agd_moments <- function(X_int_array, agd_data, cov_names,
+                                             skip = integer(0)) {
   if (isTRUE(getOption("mlumr.quiet_integration_moments", FALSE))) {
     return(invisible())
   }
   if (is.null(agd_data) || is.null(dim(X_int_array))) return(invisible())
   n_agd_rows <- dim(X_int_array)[1]
   issues <- character(0)
-  for (j in seq_len(n_agd_rows)) {
+  for (j in setdiff(seq_len(n_agd_rows), skip)) {
     for (i in seq_along(cov_names)) {
       cov <- cov_names[[i]]
       mean_col <- paste0(cov, "_mean")
@@ -1127,7 +1130,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
                                                          n_int, n_cov)
   }
-  .warn_integration_vs_agd_moments(points, agd, covs)
+  .warn_integration_vs_agd_moments(points, agd, covs,
+                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(data, points, n_int, cor = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
