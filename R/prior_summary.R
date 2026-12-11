@@ -217,8 +217,8 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
 
 #' @noRd
 .print_default_tag <- function(prior) {
-  if (isTRUE(prior$default) && !is.null(prior$version)) {
-    cat("  (package default, mlumr ", prior$version, ")\n", sep = "")
+  if (isTRUE(prior[["default"]]) && !is.null(prior[["version"]])) {
+    cat("  (package default, mlumr ", prior[["version"]], ")\n", sep = "")
   }
 }
 

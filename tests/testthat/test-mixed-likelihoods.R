@@ -38,18 +38,21 @@ test_that("set_ipd() and set_agd() take a follow-up time for binary data only", 
   expect_identical(ipd$n, 19L)
   expect_error(set_ipd(f$ipd, "trt", "event", "x1", follow_up = "nope"),
                "Missing columns in data: nope")
+  # The follow-up column is read into `.follow_up`, so it may have that name.
   g <- f
   names(g$ipd)[names(g$ipd) == "fu"] <- ".follow_up"
-  expect_error(set_ipd(g$ipd, "trt", "event", "x1", follow_up = ".follow_up"),
-               "reserved internal columns: .follow_up")
+  expect_identical(
+    set_ipd(g$ipd, "trt", "event", "x1", follow_up = ".follow_up")$data,
+    set_ipd(f$ipd, "trt", "event", "x1", follow_up = "fu")$data
+  )
 })
 
-test_that("every constructor refuses a name that is or begins with a reserved column", {
+test_that("every constructor refuses a covariate named as a column it writes", {
   f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
-  msg <- "collide with reserved internal columns: %s\\."
-  # A covariate named as a reserved column, and one that `$` would complete
-  # a reserved name to.
-  for (nm in c(".follow_up", ".follow_up_rate", ".n_visits")) {
+  msg <- "Covariate name\\(s\\) collide with reserved internal columns: %s\\."
+  # A covariate keeps its name beside the internal columns and the columns
+  # unnest_integration() writes, so those names are refused.
+  for (nm in c(".int_id", ".agd_row", ".follow_up")) {
     ipd <- f$ipd
     ipd[[nm]] <- ipd$x1
     expect_error(set_ipd(ipd, "trt", "event", nm), sprintf(msg, nm))
@@ -57,7 +60,7 @@ test_that("every constructor refuses a name that is or begins with a reserved co
     agd[[paste0(nm, "_mean")]] <- 0.5
     expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
                          cov_means = paste0(nm, "_mean")),
-                 sprintf(msg, paste0(nm, "_mean")))
+                 sprintf(msg, nm))
   }
   # The survival constructors take the same names.
   s <- data.frame(trt = "A", time = c(1, 2, 3), status = c(1L, 0L, 1L),
@@ -70,11 +73,28 @@ test_that("every constructor refuses a name that is or begins with a reserved co
   expect_error(set_agd_surv(a, "trt", time = "time", status = "status",
                             cov_means = ".follow_up_mean",
                             cov_types = "continuous"),
-               sprintf(msg, ".follow_up_mean"))
-  # A name that only contains a reserved one is free.
+               sprintf(msg, ".follow_up"))
+})
+
+test_that("names that only begin with an internal column are free", {
+  # Internal columns are read by exact name, so a covariate whose name only
+  # begins with one is free; so are the outcome and treatment columns, which
+  # the constructor reads into its own columns.
+  f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
   ipd <- f$ipd
-  ipd$x.n <- ipd$x1
-  expect_s3_class(set_ipd(ipd, "trt", "event", "x.n"), "mlumr_ipd")
+  ipd$.follow_up_rate <- ipd$x1
+  ipd$.response <- ipd$event
+  ipd$.trt <- ipd$trt
+  out <- set_ipd(ipd, ".trt", ".response", c(".follow_up_rate", "x1"))
+  expect_identical(out$data[[".outcome"]], as.integer(f$ipd$event))
+  expect_identical(out$data[[".follow_up_rate"]], f$ipd$x1)
+  expect_null(out$data[[".follow_up"]])
+})
+
+test_that("the prior summary reads a prior's fields by exact name", {
+  # A prior list whose names begin with an element the summary reads.
+  withr::local_options(warnPartialMatchDollar = TRUE)
+  expect_silent(.print_default_tag(list(default_age = prior_normal(0, 1))))
 })
 
 test_that("combine_data() accepts the four pairs and refuses the others", {

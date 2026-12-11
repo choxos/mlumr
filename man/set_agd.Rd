@@ -80,8 +80,8 @@ Positive and finite, in the time unit of the patients' exposures.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
-study labels are stored as character, and the internal column names
-cannot be used as column names in \code{data}.
+study labels are stored as character, and a covariate cannot be named
+as an internal column.
 }
 \description{
 Prepare AgD from the comparator treatment for an unanchored indirect

@@ -575,14 +575,13 @@ test_that("set_ipd accepts ordinary covariate names (sanity check)", {
   )
 })
 
-test_that("set_ipd() rejects a column name colliding with a reserved internal", {
+test_that("set_ipd() reads a treatment column named as an internal one", {
+  # The treatment column is read into `.trt` and not kept by its own name.
   df <- data.frame(.trt = "A", y = c(0, 1, 1), x = c(1, 2, 3),
                    check.names = FALSE)
-  expect_error(
-    set_ipd(df, treatment = ".trt", outcome = "y", covariates = "x",
-            family = "binomial"),
-    "reserved internal columns"
-  )
+  out <- set_ipd(df, treatment = ".trt", outcome = "y", covariates = "x",
+                 family = "binomial")
+  expect_identical(out$data$.trt, rep("A", 3L))
 })
 
 test_that("combine_data() warns when IPD and AgD share an explicit study label", {

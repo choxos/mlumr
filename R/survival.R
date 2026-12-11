@@ -178,10 +178,7 @@
   surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
   required_cols <- c(treatment, covariates, surv_cols, study)
   .check_required_columns(data, required_cols)
-  .validate_reserved_internal_names(
-    c(covariates, treatment, study, time, status, entry_time),
-    "Column name(s)"
-  )
+  .validate_reserved_internal_names(covariates, "Covariate name(s)")
   .validate_ipd_covariates(data, covariates)
 
   surv_df <- .get_surv_data(data, Surv = Surv, time = time, status = status,
@@ -288,7 +285,7 @@
 #' entry in the individual arm is unaffected.
 #'
 #' @return An object of class `mlumr_agd_surv` (also inheriting `mlumr_agd`).
-#'   The internal column names cannot be used as column names in `data`.
+#'   A covariate cannot be named as an internal column.
 #' @seealso [set_agd()] for non-survival aggregate data;
 #'   `multinma::set_agd_surv()` is the ML-NMR equivalent.
 #' @export
@@ -326,11 +323,7 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   trt_vec <- .require_identity(data[[treatment]], "treatment", treatment)
   # Several treatments are several arms; the arm check below names the fix.
   .validate_treatment_labels(data, treatment, "AgD survival", TRUE)
-  .validate_reserved_internal_names(
-    c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study, arm,
-      time, status, entry_time),
-    "Column name(s)"
-  )
+  .validate_reserved_internal_names(cov_names, "Covariate name(s)")
   .validate_agd_covariate_names(cov_means)
   .validate_agd_covariates(data, cov_means, cov_sds)
   .validate_agd_cov_types(cov_types)

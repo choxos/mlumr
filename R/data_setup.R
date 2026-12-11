@@ -38,8 +38,9 @@
 #'   finite, in the time unit of the aggregate exposures.
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
-#'   study, outcome and covariate columns under internal names, which cannot
-#'   be used as column names in `data`. Treatment and study labels are stored
+#'   study and outcome columns under internal names beginning with a dot,
+#'   and the covariates under their own names, so a covariate cannot be
+#'   named as an internal column. Treatment and study labels are stored
 #'   as character, whatever the class of their columns: a factor or numeric
 #'   label enters as the text it prints as, and its level order plays no
 #'   part.
@@ -114,10 +115,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
-  .validate_reserved_internal_names(
-    c(covariates, treatment, outcome, exposure, study, follow_up),
-    "Column name(s)"
-  )
+  .validate_reserved_internal_names(covariates, "Covariate name(s)")
   .validate_ipd_covariates(data, covariates)
   .validate_ipd_finite_columns(data, outcome, exposure, family)
   if (!is.null(follow_up)) {
@@ -294,24 +292,25 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   invisible(TRUE)
 }
 
-#' Reject user names that would overwrite or stand in for internal columns
+#' Reject covariate names that a column the package writes would overwrite
 #'
-#' A name is refused when it is a reserved column or begins with one: `$`
-#' completes a name that is absent from the data to a unique longer one, so a
-#' covariate `.follow_up_rate` could be read as `.follow_up`.
+#' Covariates keep their names in the data, beside the columns the package
+#' writes (`.reserved_columns`), so a covariate of one of those names is
+#' refused. The treatment, outcome and other columns are read into the
+#' internal columns and not kept under their own names, so they may be named
+#' anything. Internal columns are read by exact name (`[[`), so a name that
+#' only begins with an internal one is not read in its place.
 #' @noRd
 .validate_reserved_internal_names <- function(user_names, label,
                                               reserved = .reserved_columns) {
   user_names <- unique(as.character(user_names))
-  hit <- vapply(user_names, function(u) any(startsWith(u, reserved)),
-                logical(1))
-  if (any(hit)) {
+  hit <- user_names[user_names %in% reserved]
+  if (length(hit)) {
     msg <- sprintf(paste(
-      "%s collide with reserved internal columns: %s. Names of the internal",
-      "columns (%s), and names that begin with one, are reserved. Please",
-      "rename and retry."
-    ), label, paste(user_names[hit], collapse = ", "),
-    paste(reserved, collapse = ", "))
+      "%s collide with reserved internal columns: %s. The package writes",
+      "columns of these names (%s) beside the covariates. Please rename and",
+      "retry."
+    ), label, paste(hit, collapse = ", "), paste(reserved, collapse = ", "))
     stop(msg, call. = FALSE)
   }
   invisible(TRUE)
@@ -583,8 +582,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' it rests when the rows are few.
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
-#'   study labels are stored as character, and the internal column names
-#'   cannot be used as column names in `data`.
+#'   study labels are stored as character, and a covariate cannot be named
+#'   as an internal column.
 #' @export
 #'
 #' @examples
@@ -662,11 +661,7 @@ set_agd <- function(data, treatment,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
-  .validate_reserved_internal_names(
-    c(cov_means, cov_sds[!is.na(cov_sds)], treatment, study,
-      outcome_n, outcome_r, outcome_mean, outcome_se, outcome_E, follow_up),
-    "Column name(s)"
-  )
+  .validate_reserved_internal_names(cov_names, "Covariate name(s)")
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)

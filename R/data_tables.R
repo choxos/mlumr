@@ -3,15 +3,16 @@
 # used by every function that does not take such data yet.
 
 # Columns that combine_data() adds to the stacked rows of the second shape;
-# reserved in every set_*() function so that no user column is overwritten.
+# reserved in every set_*() function so that no covariate is overwritten.
 .network_columns <- c(".arm", ".source", ".table")
 
-# Every column the set_*() functions and combine_data() write into the data:
-# no user column may have one of these names or begin with one, so that no
-# user column is overwritten or read in place of an internal one.
+# Every column the set_*() functions and combine_data() write into the data,
+# and unnest_integration() beside the integration points: no covariate may
+# have one of these names, so that none is overwritten.
 .reserved_columns <- c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
                        ".n", ".r", ".y", ".se", ".E", ".time", ".start_time",
-                       ".delay_time", ".status", .network_columns)
+                       ".delay_time", ".status", ".int_id", ".agd_row",
+                       .network_columns)
 
 #' Normalize one source object, a list of them, or NULL to a list
 #' @noRd
