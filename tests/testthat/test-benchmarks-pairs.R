@@ -595,3 +595,86 @@ test_that("stc() with several treatments of a pair weighs binary rows by person-
   }
   expect_equal(log(row$estimate), log(mean_rate(fit_a) / mean_rate(fit_c)))
 })
+
+# Two Poisson patient arms, A and C, and a negative binomial aggregate arm B.
+.pair4_three <- function() {
+  src <- .pair_sources("poisson", "negbinomial")
+  ipd_c <- set_ipd(data.frame(trt = "C", study = "S3",
+                              y = c(1, 1, 2, 0, 3, 1, 0, 2),
+                              x = seq(-1, 1, length.out = 8), E = 1.5),
+                   "trt", "y", "x", family = "poisson", study = "study",
+                   exposure = "E")
+  .pair_grid(combine_data(list(src$ipd, ipd_c), src$agd))
+}
+
+test_that("an unestimated dispersion blanks only the rows that read its arm", {
+  dat <- .pair4_three()
+  for (res in list(suppressWarnings(naive(dat)),
+                   suppressWarnings(stc(dat, population = "S2")))) {
+    v <- attr(res, "vcov")
+    ac <- which(res$contrast == "S1 (A) vs S3 (C)")
+    reads_b <- grepl("S2 (B)", res$contrast, fixed = TRUE)
+    expect_length(ac, 1L)
+    expect_identical(sum(reads_b), 2L)
+    expect_true(is.finite(res$se[[ac]]) && is.finite(v[ac, ac]))
+    expect_equal(v[ac, ac], res$se[[ac]]^2)
+    expect_true(all(is.na(res$se[reads_b])))
+    expect_true(all(is.finite(res$estimate)))
+    expect_true(all(is.na(v[ac, reads_b])) && all(is.na(v[reads_b, ac])))
+  }
+})
+
+test_that("pooled rows with an unestimated dispersion have NA errors", {
+  dat <- .pair4_three()
+  for (res in list(suppressWarnings(naive(dat, pool = "treatment",
+                                          weights = "n")),
+                   suppressWarnings(stc(dat, population = "S2",
+                                        pool = "treatment",
+                                        weights = "n")))) {
+    rows <- grepl("B", res$contrast, fixed = TRUE) & !is.na(res$estimate)
+    expect_true(any(rows))
+    expect_true(all(is.finite(res$estimate[rows])))
+    expect_true(all(is.na(res$se[rows])))
+  }
+})
+
+test_that("Poisson aggregate arms with no modeled arm need no dispersion", {
+  # Negative binomial patients of A with weight zero: no arm is modeled, and
+  # the Poisson arms of S2 have their Poisson errors.
+  src <- .pair_sources("negbinomial", "poisson")
+  agd <- set_agd(data.frame(trt = c("A", "B"), study = "S2", r = c(30, 20),
+                            E = c(50, 40), x_mean = 0.1, x_sd = 1),
+                 "trt", family = "poisson", outcome_r = "r",
+                 outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+                 study = "study")
+  dat <- suppressMessages(.pair_grid(combine_data(src$ipd, agd)))
+  w <- data.frame(treatment = c("A", "A", "B"), study = c("S1", "S2", "S2"),
+                  weight = c(0, 1, 1))
+  expect_no_warning(res <- suppressMessages(
+    stc(dat, population = "S2", pool = "treatment", weights = w)
+  ))
+  expect_true(is.na(attr(res, "phi")))
+  row <- res[res$effect == "RR" & res$population %in% "S2", ]
+  expect_identical(row$adjustment, "observed")
+  expect_equal(row$se, sqrt(1 / 30 + 1 / 20))
+})
+
+test_that("imputed data of several treatments of a pair stay refused", {
+  frames <- lapply(1:2, function(k) {
+    data.frame(trt = "A", study = "S1", y = c(0, 2, 1, 3, 0, 1, 4, 2),
+               x = seq(-1, 1, length.out = 8) + k / 10, E = 1)
+  })
+  ipd <- set_ipd(imputations(frames), "trt", "y", "x", family = "poisson",
+                 study = "study", exposure = "E")
+  ipd_c <- set_ipd(data.frame(trt = "C", study = "S3", y = c(1, 0, 2, 1),
+                              x = c(-1, 0, 1, 0.5), E = 1),
+                   "trt", "y", "x", family = "poisson", study = "study",
+                   exposure = "E")
+  dat <- combine_data(list(ipd, ipd_c), .pair_sources("poisson",
+                                                      "binomial")$agd)
+  for (f in list(naive, stc)) {
+    expect_error(f(dat), paste("does not take multiply imputed data of",
+                               "several treatments or studies"),
+                 fixed = TRUE)
+  }
+})
