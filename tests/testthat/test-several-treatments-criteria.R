@@ -480,3 +480,130 @@ test_that("compare_models() refuses fits whose rows belong to other study arms",
   utils::capture.output(cmp <- compare_models(a = kept, b = kept))
   expect_identical(nrow(cmp), 2L)
 })
+
+test_that("the study unit is refused for rows whose likelihood can be zero", {
+  skip_if_not_installed("loo")
+  # Binary aggregate rows read by the two-parameter binomial (code 2) or the
+  # two-moment model (code 5): a held-out row can have likelihood zero where
+  # the posterior without its study goes but the full posterior does not.
+  for (agd_likelihood in c("binomial2", "binomial_moments")) {
+    sim <- .sim_several("binomial", "treatment")
+    fit <- .estimand_fit("binomial", "treatment", sim = sim, n_draws = 100L,
+                         agd_likelihood = agd_likelihood)
+    code <- .binary_agd_codes[[agd_likelihood]]
+    expect_identical(as.integer(fit$stan_data$agd_family), code)
+    why <- sprintf("agd_likelihood = \"%s\"", agd_likelihood)
+    for (fun in list(calculate_loo, calculate_waic)) {
+      expect_error(suppressWarnings(suppressMessages(fun(fit, unit = "study"))),
+                   why, fixed = TRUE)
+    }
+    expect_error(suppressWarnings(suppressMessages(compare_models(
+      a = fit, b = fit, criterion = "loo", unit = "study"
+    ))), why, fixed = TRUE)
+  }
+})
+
+# Normal data in two treatments of five studies each, three with patients
+# and two with an aggregate mean, all of 30 patients.
+.conjugate_data <- function() {
+  withr::local_seed(2026)
+  rows <- data.frame(study = paste0("S", 1:10),
+                     trt = rep(c("A", "B"), each = 5),
+                     ipd = rep(c(TRUE, TRUE, TRUE, FALSE, FALSE), 2),
+                     shift = c(0, 0.3, -0.2, 0.4, -0.4, 0.1, -0.3, 0.2, -0.1,
+                               0.3),
+                     stringsAsFactors = FALSE)
+  mu <- c(A = 0.2, B = 0.8)
+  ipd <- list()
+  agd <- list()
+  for (s in seq_len(nrow(rows))) {
+    st <- rows[s, ]
+    n <- 30L
+    x1 <- stats::rnorm(n, st$shift)
+    y <- stats::rnorm(n, mu[[st$trt]] + 0.5 * x1)
+    if (st$ipd) {
+      ipd[[length(ipd) + 1L]] <- set_ipd(
+        data.frame(trt = st$trt, study = st$study, y = y, x1 = x1),
+        "trt", "y", "x1", family = "normal", study = "study"
+      )
+    } else {
+      agd[[length(agd) + 1L]] <- set_agd(
+        data.frame(trt = st$trt, study = st$study, n = n, y_mean = mean(y),
+                   y_se = stats::sd(y) / sqrt(n), x1_mean = mean(x1),
+                   x1_sd = stats::sd(x1)),
+        "trt", family = "normal", outcome_n = "n", outcome_mean = "y_mean",
+        outcome_se = "y_se", cov_means = "x1_mean", cov_sds = "x1_sd",
+        study = "study"
+      )
+    }
+  }
+  add_integration(combine_data(ipd = ipd, agd = agd), n_int = 64L,
+                  verbose = FALSE,
+                  x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
+}
+
+test_that("the study unit of LOO agrees with study deletion in a conjugate normal model", {
+  skip_if_not_installed("loo")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(.conjugate_data(), model = "spfa",
+                                       intercepts = "treatment"))
+  sd <- fit$stan_data
+  lay <- fit$layout
+  # Each row is linear in theta = (mu[1], mu[2], beta) with known noise: the
+  # patients' sigma is held at 1 and an aggregate mean has its own SE. The
+  # model's own terms: normal_lpdf(y | mu[a] + x' beta, sigma) for a patient,
+  # normal_lpdf(y | mu[a] + mean(X_int[k]) beta, se) for an aggregate row.
+  n_mu <- max(lay$mu_ipd, lay$mu_agd)
+  design <- function(a, x) cbind(outer(a, seq_len(n_mu), "==") + 0, x)
+  xbar <- apply(sd$X_int, c(1L, 3L), mean)
+  A <- rbind(design(lay$mu_ipd, as.matrix(sd$X_ipd)),
+             design(lay$mu_agd, xbar))
+  y <- c(sd$y_ipd, sd$y_agd)
+  s <- c(rep(1, length(sd$y_ipd)), sd$se_agd)
+  prior_sd <- 3
+  posterior <- function(keep) {
+    prec <- crossprod(A[keep, , drop = FALSE] / s[keep]) +
+      diag(1 / prior_sd^2, ncol(A))
+    cov <- solve(prec)
+    list(mean = drop(cov %*% crossprod(A[keep, , drop = FALSE],
+                                       y[keep] / s[keep]^2)), cov = cov)
+  }
+  # The exact elpd of each study held out: log p(y_j | y_-j).
+  study <- .study_columns(fit, length(sd$y_ipd), length(sd$y_agd))
+  exact <- vapply(sort(unique(study)), function(j) {
+    out <- study == j
+    p <- posterior(!out)
+    m <- drop(A[out, , drop = FALSE] %*% p$mean)
+    v <- A[out, , drop = FALSE] %*% p$cov %*% t(A[out, , drop = FALSE]) +
+      diag(s[out]^2, sum(out))
+    r <- chol(v)
+    z <- backsolve(r, y[out] - m, transpose = TRUE)
+    -0.5 * sum(z^2) - sum(log(diag(r))) - 0.5 * sum(out) * log(2 * pi)
+  }, numeric(1))
+  # Draws from the exact full posterior, and the model's terms on them.
+  withr::local_seed(2026)
+  full <- posterior(rep(TRUE, length(y)))
+  n_draws <- 8000L
+  theta <- matrix(stats::rnorm(n_draws * ncol(A)), n_draws) %*%
+    chol(full$cov)
+  theta <- sweep(theta, 2L, full$mean, "+")
+  fitted <- theta %*% t(A)
+  log_lik <- stats::dnorm(matrix(y, n_draws, length(y), byrow = TRUE),
+                          fitted, matrix(s, n_draws, length(y), byrow = TRUE),
+                          log = TRUE)
+  n_ipd <- length(sd$y_ipd)
+  colnames(log_lik) <- c(sprintf("log_lik_ipd[%d]", seq_len(n_ipd)),
+                         sprintf("log_lik_agd[%d]", seq_along(sd$y_agd)))
+  fit$draws <- as.data.frame(log_lik, check.names = FALSE)
+  fit$sampling_args$chains <- 1L
+  res <- calculate_loo(fit, unit = "study")
+  expect_lt(max(res$diagnostics$pareto_k), 0.5)
+  pointwise <- res$pointwise[, "elpd_loo"]
+  mcse <- res$pointwise[, "mcse_elpd_loo"]
+  # Within four Monte Carlo standard errors of the exact value, study by
+  # study.
+  expect_true(all(abs(pointwise - exact) < 4 * mcse + 1e-3))
+  expect_lt(abs(sum(pointwise) - sum(exact)), 4 * sqrt(sum(mcse^2)))
+})

@@ -94,6 +94,13 @@ aggregate row's likelihood as a function of its intercept, which the fit
 does not store;
 \item a treatment with one study leaves its intercept to its prior when that
 study is held out;
+\item aggregate rows read with \code{agd_likelihood = "binomial2"} or
+\code{"binomial_moments"} have likelihood zero for some parameter values
+(below the events for the two-parameter binomial, at the variance floor
+for the two-moment model). Where the posterior without the study gives
+such values positive probability and the full posterior does not,
+\code{E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)},
+so the score overstates the predictive density whatever the Pareto k;
 \item two-treatment data always give two units, one per source, and leaving
 one out leaves that treatment's intercept to its prior.
 }

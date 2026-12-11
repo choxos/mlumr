@@ -344,6 +344,13 @@ print.mlumr_dic <- function(x, ...) {
 #'   does not store;
 #' * a treatment with one study leaves its intercept to its prior when that
 #'   study is held out;
+#' * aggregate rows read with `agd_likelihood = "binomial2"` or
+#'   `"binomial_moments"` have likelihood zero for some parameter values
+#'   (below the events for the two-parameter binomial, at the variance floor
+#'   for the two-moment model). Where the posterior without the study gives
+#'   such values positive probability and the full posterior does not,
+#'   `E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)`,
+#'   so the score overstates the predictive density whatever the Pareto k;
 #' * two-treatment data always give two units, one per source, and leaving
 #'   one out leaves that treatment's intercept to its prior.
 #'
@@ -529,6 +536,25 @@ calculate_loo <- function(object,
       "treatment's intercept to its prior: the criterion would score a ",
       "prediction from the prior. Use `unit = \"arm\"` or `\"aggregate\"`."
     ))
+  }
+  code <- view$stan_data$agd_family
+  if (length(code) == 1L && !is.na(code) && code %in% c(2L, 5L)) {
+    name <- names(.binary_agd_codes)[match(code, .binary_agd_codes)]
+    return(sprintf(paste0(
+      "the aggregate rows are read with agd_likelihood = \"%s\", whose ",
+      "likelihood is zero for some parameter values (%s). Where the ",
+      "posterior without a study reaches such values and the full posterior ",
+      "does not, importance sampling from the full posterior cannot see the ",
+      "mass it lost, and the score overstates the predictive density ",
+      "whatever the Pareto k. For the study unit, fit the rows with the ",
+      "default binomial likelihood or agd_likelihood = \"binomial_exact\", ",
+      "or hold each study out by refitting."
+    ), name, if (code == 2L) {
+      paste0("when the effective number of patients falls below the events; ",
+             "its pointwise terms are also an unnormalized score")
+    } else {
+      "at the variance floor, where only two counts are possible"
+    }))
   }
   intercepts <- view$layout$intercepts
   if (identical(intercepts, "study")) {
