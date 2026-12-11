@@ -128,7 +128,7 @@ check_binomial2 <- function(fit, reference = NULL) {
 .row_patient_keys <- function(sd) {
   x <- sd$X_int
   if (is.null(x)) return(NULL)
-  x <- sweep(x, 3L, sd$cov_center %||% 0, `+`)
+  x <- sweep(x, 3L, sd$cov_center %||% rep(0, dim(x)[[3L]]), `+`)
   pw <- .fit_point_weights(sd)
   vapply(seq_len(dim(x)[[1L]]), function(k) {
     w <- if (is.null(pw)) rep(1, dim(x)[[2L]]) else pw[k, ]
@@ -277,8 +277,14 @@ check_binomial2 <- function(fit, reference = NULL) {
   m[whole] <- round(m[whole])
   same <- function(v) all(v == v[1L])
   equal <- apply(ev, 1L, same) & apply(ne, 1L, same)
+  # V0 - V on the tail of the smaller mean, as the program forms it: risks
+  # that round to one keep their spread on the non-events.
   p <- exp(ev)
-  d0 <- n * as.vector((p - as.vector(p %*% w))^2 %*% w)
+  q <- exp(ne)
+  x <- p
+  upper <- as.vector(p %*% w) > as.vector(q %*% w)
+  x[upper, ] <- q[upper, ]
+  d0 <- n * as.vector((x - as.vector(x %*% w))^2 %*% w)
   g <- vapply(seq_len(nrow(ev)), function(i) {
     .row_moments_slack(ev[i, ], ne[i, ], m)
   }, numeric(1))
@@ -296,7 +302,14 @@ check_binomial2 <- function(fit, reference = NULL) {
   A <- sum(m * xs)
   B <- sum(m * yb)
   M <- sum(m[!low])
+  # M + (A - B) can round up to a whole number: k is moved so that the
+  # fraction of the mean lies in [0, 1), as in the program.
   k <- floor(M + (A - B))
+  if (M - k + (A - B) < 0) {
+    k <- k - 1
+  } else if ((1 - (M - k)) - (A - B) <= 0) {
+    k <- k + 1
+  }
   e <- M - k
   if (A <= 1 && B <= 1 && e %in% c(0, 1)) {
     return(.pair_sum(m, xs, A) + .pair_sum(m, yb, B) +

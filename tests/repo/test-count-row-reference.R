@@ -202,10 +202,11 @@ test_that("the three-piece law is mirrored once when both means round high", {
   expect_equal(law, rev(law), tolerance = 1e-12)
 })
 
-test_that("two patients read the exact law out to risks of 1e-15", {
-  # Two moments fix the law of two patients, whose risks go to 1e-15 at a
-  # logit of 34.5; beyond 36.7 one minus the risk rounds to one.
-  grid <- seq(-34.5, 34.5, by = 1.5)
+test_that("two patients read the exact law out to risks of 1e-20", {
+  # Two moments fix the law of two patients, whose risks go to 1e-20 at a
+  # logit of 46.5; beyond 36.7 one minus the risk rounds to one, so the
+  # mean's whole part must not be read from the rounded sum.
+  grid <- seq(-46.5, 46.5, by = 1.5)
   lae <- function(a, b) max(a, b) + log1p(exp(-abs(a - b)))
   worst <- 0
   for (a in grid) {
@@ -220,6 +221,17 @@ test_that("two patients read the exact law out to risks of 1e-15", {
     }
   }
   expect_lt(worst, 1e-10)
+  # Rows of the kind that lost their tail: no events at logits 40 and 80,
+  # two at -20 and -40, one at -800 and -801.
+  for (row in list(list(c(40, 80), 0), list(c(-20, -40), 2),
+                   list(c(-800, -801), 1))) {
+    L <- logs(row[[1]])
+    want <- c(L$q[1] + L$q[2], lae(L$p[1] + L$q[2], L$q[1] + L$p[2]),
+              L$p[1] + L$p[2])[row[[2]] + 1L]
+    got <- .cr$moments_row(row[[2]], 2, L$p, L$q, rep(-log(2), 2), c(1, 1))
+    expect_equal(got, want, tolerance = 1e-12)
+    expect_true(is.finite(got))
+  }
   # An expected count that is whole: risks summing to one.
   L <- logs(c(-0.75, 0.75))
   expect_equal(.cr$moments_row(1, 2, L$p, L$q, rep(-log(2), 2), c(1, 1)),

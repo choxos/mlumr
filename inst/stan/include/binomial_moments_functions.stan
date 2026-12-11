@@ -155,7 +155,12 @@ real integrated_binomial_moments_lpmf(int r, int n, vector eta, int link_code,
       M += m[i];
     }
   }
+  // M + (A - B) rounds up to a whole number when B is below its rounding,
+  // and floor() then takes one too many: k is moved so that the fraction
+  // h = M - k + (A - B) of the mean lies in [0, 1).
   k = floor(M + (A - B));
+  if (M - k + (A - B) < 0) k -= 1;
+  else if ((1 - (M - k)) - (A - B) <= 0) k += 1;
   e = M - k;
   h = e + (A - B);
   hb = (1 - e) - (A - B);

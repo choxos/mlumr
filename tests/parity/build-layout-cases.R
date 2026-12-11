@@ -732,23 +732,23 @@ floor_case <- function(link) {
 # near zero (logit -21 and -31); and one risk near one beside one near zero
 # (logit 10 and -30). Two moments fix the law of two patients, so the model
 # is the exact law there.
-two_patient_case <- function() {
+two_patient_case <- function(id = "two_patients_spfa_logit", r = 2L,
+                             points = list(c(0, 0, 0.75), c(0, -26, 5),
+                                           c(0, -10, 20))) {
   edit <- function(d) {
     x <- c(1, rep(-1, d$n_int - 1L))
     d$X_int[1L, , 1L] <- x
     d$Xq_int[1L, , d$n_mu + 1L] <- x
     d$n_agd[1L] <- 2L
-    d$r_agd[1L] <- 2L
+    d$r_agd[1L] <- r
     c(d[setdiff(names(d), c("weighted", "stratified", "c_int"))],
       list(weighted = 1L, stratified = as.array(1L),
            c_int = matrix(c(1L, 1L, integer(d$n_int - 2L)), 1L)))
   }
-  build_layout("two_patients_spfa_logit",
+  build_layout(id,
                list(link = "logit", K = 2L, trt_of_mu = 1:2,
                     relaxed = FALSE, n_cov = 1L, ipd_mu = rep(1L, 30L),
-                    agd_mu = 2L, edit = edit,
-                    points = list(c(0, 0, 0.75), c(0, -26, 5),
-                                  c(0, -10, 20))))
+                    agd_mu = 2L, edit = edit, points = points))
 }
 
 # The two-moment count model and the exact likelihood without strata (every
@@ -761,6 +761,10 @@ for (f in c("binomial_moments", "binomial_exact")) {
   if (f == "binomial_moments") {
     floor_case("logit")
     two_patient_case()
+    # Both patients near certain events and none observed: the mean rounds
+    # to a whole number (logits 40 and 80, then 40 and 70).
+    two_patient_case("two_patients_saturated_spfa_logit", 0L,
+                     list(c(0, 60, 20), c(0, 55, 15)))
   }
   end_family()
 }

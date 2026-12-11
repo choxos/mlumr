@@ -67,12 +67,19 @@ test_that("the floor check reads the slack of small risks without cancellation",
   # Two patients: the slack V - h (1 - h) is 2 p1 p2 below one expected
   # event, far below the rounding of V when both risks are small or one
   # is near one.
-  for (eta in list(c(-21, -31), c(10, -30))) {
+  for (eta in list(c(-21, -31), c(10, -30), -c(40, 80))) {
     lp <- list(event = matrix(stats::plogis(eta, log.p = TRUE), 1L),
                nonevent = matrix(stats::plogis(-eta, log.p = TRUE), 1L))
     expect_equal(.moments_slack(lp, c(0.5, 0.5), 2),
                  2 * prod(stats::plogis(eta)), tolerance = 1e-12)
   }
+  # Above one expected event the slack is 2 q1 q2. At logits 40 and 80 the
+  # mean 2 - q1 - q2 rounds to 2, whose floor is not the mean's whole part.
+  eta <- c(40, 80)
+  lp <- list(event = matrix(stats::plogis(eta, log.p = TRUE), 1L),
+             nonevent = matrix(stats::plogis(-eta, log.p = TRUE), 1L))
+  expect_equal(.moments_slack(lp, c(0.5, 0.5), 2),
+               2 * prod(stats::plogis(-eta)), tolerance = 1e-12)
 })
 
 test_that("a check without the draws it needs is unavailable", {

@@ -154,7 +154,14 @@ moments_slack <- function(log_p, log_q, m) {
   A <- sum(m * xs)
   B <- sum(m * yb)
   M <- sum(m[!low])
+  # M + (A - B) can round up to a whole number: k is moved so that the
+  # fraction h of the mean lies in [0, 1), as in the program.
   k <- floor(M + (A - B))
+  if (M - k + (A - B) < 0) {
+    k <- k - 1
+  } else if ((1 - (M - k)) - (A - B) <= 0) {
+    k <- k + 1
+  }
   e <- M - k
   h <- e + (A - B)
   hb <- (1 - e) - (A - B)

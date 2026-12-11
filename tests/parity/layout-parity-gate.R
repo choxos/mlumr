@@ -991,6 +991,11 @@ if (do_mutations) {
          "if (A <= 1 && B <= 1 && (e == 0 || e == 1)) {", "if (0) {",
          include = "binomial_moments_functions.stan",
          reject = c(two_patients_spfa_logit = "log_prob"))
+  # The mean's whole part read from its rounded sum.
+  mutate("binomial_moments", "moments_floor_of_rounded_mean",
+         "if (M - k + (A - B) < 0) k -= 1;", "if (0) k -= 1;",
+         include = "binomial_moments_functions.stan",
+         reject = c(two_patients_saturated_spfa_logit = "log_prob"))
   mutate("poisson_binomial_moments", "moments_rows_as_binomial",
          "  if (code == 5)", "  if (0)", include = "strata_functions.stan",
          reject = c(three_treatments_spfa_log = "log_prob"))
