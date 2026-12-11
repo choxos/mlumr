@@ -10,7 +10,10 @@ unnest_integration(data)
 \item{data}{An \code{mlumr_data} object with integration points}
 }
 \value{
-A data frame with columns for each covariate plus \code{.int_id} and \code{.agd_row}
+A data frame with columns for each covariate plus \code{.int_id} and
+\code{.agd_row}. When some rows are given as strata (\code{\link[=set_strata]{set_strata()}}), also
+\code{.count}: the patients of a stratified row at each point (0 on the
+copies that pad it to the grid), \code{NA} on the other rows.
 }
 \description{
 Expand integration points into a long-format data frame

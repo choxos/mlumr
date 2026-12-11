@@ -243,3 +243,143 @@ test_that("the target rows of a fit weigh a stratified row by its counts", {
   expect_equal(.target_rows(object, 1L)$w,
                c(rep(0.25 / 3, 3L), rep(0.75 / 3, 3L)), tolerance = 1e-15)
 })
+
+# Count sources: patients followed for one unit of time each.
+.strata_count_sources <- function(family) {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+                    age = stats::rnorm(80, 0, 0.2), t = 1)
+  ipd$y <- stats::rpois(80, exp(-0.5 + 0.3 * ipd$male))
+  agd <- data.frame(trt = "B", n = c(100, 50), r = c(45, 30), E = c(100, 50),
+                    male_prop = c(0.4, 0.5), age_mean = c(0.1, 0.2),
+                    age_sd = c(0.1231, 0.3))
+  list(
+    ipd = set_ipd(ipd, "trt", "y", c("male", "age"), family = family,
+                  exposure = "t"),
+    agd = set_agd(agd, "trt", family = family, outcome_n = "n",
+                  outcome_r = "r", outcome_E = "E",
+                  cov_means = c("male_prop", "age_mean"),
+                  cov_sds = c(NA, "age_sd"))
+  )
+}
+
+test_that("count and negative binomial stc() weigh strata as patients", {
+  for (family in c("poisson", "negbinomial")) {
+    src <- .strata_count_sources(family)
+    weighted <- .strata_integrate(
+      combine_data(src$ipd, set_strata(src$agd, .strata_table()))
+    )
+    s_w <- suppressWarnings(stc(weighted))
+    s_e <- suppressWarnings(stc(.strata_expanded(src)))
+    expect_equal(s_w$estimate, s_e$estimate, tolerance = 1e-12,
+                 info = family)
+    expect_equal(s_w$se, s_e$se, tolerance = 1e-12, info = family)
+  }
+})
+
+test_that("the network benchmarks weigh strata as patients", {
+  src <- .strata_count_sources("negbinomial")
+  ipd <- set_ipd(cbind(src$ipd$data[, c("male", "age")], study = "S1",
+                       trt = "A", y = src$ipd$data$.outcome, t = 1),
+                 "trt", "y", c("male", "age"), family = "negbinomial",
+                 exposure = "t", study = "study")
+  agd <- src$agd
+  agd$data$.study <- c("S2", "S3")
+  network <- function(agd) combine_data(list(ipd), list(agd))
+  weighted <- .strata_integrate(network(set_strata(agd, .strata_table())))
+  expanded <- .strata_integrate(network(agd))
+  expanded$integration_points[1L, , "male"] <- rep(c(0, 1), c(60L, 40L))
+  expanded$integration_points[1L, , "age"] <- rep(c(0, 0.25), c(60L, 40L))
+  layout <- .build_layout(weighted, model = "spfa")
+  # The target rows: the mass at each profile of the aggregate population.
+  pop <- layout$pop_agd[[1L]]
+  mass <- function(d) {
+    t <- .bench_target_rows(d, layout, pop, "negbinomial", "log")
+    tapply(t$w, paste(t$newdata$male, t$newdata$age), sum)
+  }
+  m_w <- mass(weighted)
+  m_e <- mass(expanded)
+  expect_equal(m_w[names(m_e)], m_e, tolerance = 1e-14)
+  # The extra-Poisson variance of the arm's log rate.
+  arm <- layout$arm_agd[[1L]]
+  expect_equal(.bench_nb_extra(weighted, layout, arm, c(0.3, -0.2), 0.5),
+               .bench_nb_extra(expanded, layout, arm, c(0.3, -0.2), 0.5),
+               tolerance = 1e-12)
+})
+
+test_that("imputed data carry the strata to every imputation", {
+  # Each imputation is combined with the same aggregate source, strata
+  # included, and integrated as ordinary data; mlumr() builds the grid of
+  # rows all given as strata, as for one fit.
+  withr::local_seed(2026)
+  y <- stats::rbinom(80, 1, 0.4)
+  one <- function() {
+    data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+               age = stats::rnorm(80, 0, 0.2), y = y)
+  }
+  src <- .strata_sources()
+  ipd <- set_ipd(imputations(one(), one()), "trt", "y", c("male", "age"))
+  agd <- set_strata(src$agd, .strata_table())
+  dat <- .strata_integrate(combine_data(ipd, agd))
+  for (k in 1:2) {
+    imp <- dat$imputations[[k]]
+    expect_identical(imp$integration_counts[1L, 1:2], c(60L, 40L))
+    expanded <- imp
+    expanded$integration_counts <- NULL
+    expanded$integration_points[1L, , "male"] <- rep(c(0, 1), c(60L, 40L))
+    expanded$integration_points[1L, , "age"] <- rep(c(0, 0.25), c(60L, 40L))
+    expect_equal(stc(imp)$estimate, stc(expanded)$estimate,
+                 tolerance = 1e-12)
+  }
+  both <- rbind(.strata_table(),
+                data.frame(row = 2, male = c(0, 1), age = 0.2,
+                           count = c(25, 25)))
+  all_strata <- combine_data(ipd, suppressWarnings(set_strata(src$agd, both)))
+  sd <- suppressWarnings(.mixed_capture(all_strata))$stan_data
+  expect_identical(sd$c_int, rbind(c(60L, 40L), c(25L, 25L)))
+})
+
+test_that("correlation scenarios keep the strata of stratified rows", {
+  src <- .strata_sources()
+  weighted <- .strata_integrate(
+    combine_data(src$ipd, set_strata(src$agd, .strata_table()))
+  )
+  scenario <- suppressWarnings(.regenerate_integration(
+    weighted, cor = matrix(c(1, 0.5, 0.5, 1), 2L)
+  ))$data
+  expect_identical(scenario$integration_counts, weighted$integration_counts)
+  expect_identical(scenario$integration_points[1L, , ],
+                   weighted$integration_points[1L, , ])
+  expanded <- scenario
+  expanded$integration_counts <- NULL
+  expanded$integration_points[1L, , "male"] <- rep(c(0, 1), c(60L, 40L))
+  expanded$integration_points[1L, , "age"] <- rep(c(0, 0.25), c(60L, 40L))
+  expect_equal(stc(scenario)$estimate, stc(expanded)$estimate,
+               tolerance = 1e-12)
+  # Rows all given as strata have no correlation to vary.
+  both <- rbind(.strata_table(),
+                data.frame(row = 2, male = c(0, 1), age = 0.2,
+                           count = c(25, 25)))
+  agd <- suppressWarnings(set_strata(src$agd, both))
+  dat <- add_integration(combine_data(src$ipd, agd), verbose = FALSE)
+  fit <- structure(list(data = dat), class = "mlumr_fit")
+  expect_error(integration_sensitivity(fit), "is given as strata")
+})
+
+test_that("exported points and the grid check read the strata's counts", {
+  src <- .strata_sources()
+  weighted <- .strata_integrate(
+    combine_data(src$ipd, set_strata(src$agd, .strata_table())), n_int = 8L
+  )
+  long <- unnest_integration(weighted)
+  expect_identical(long$.count[long$.agd_row == 1L], c(60L, 40L, rep(0L, 6)))
+  expect_true(all(is.na(long$.count[long$.agd_row == 2L])))
+  chk <- suppressWarnings(check_integration(
+    weighted, male = distr(qbern, prob = male_mean),
+    age = distr(stats::qnorm, mean = age_mean, sd = age_sd)
+  ))
+  tab <- chk$marginals
+  row1 <- tab[tab$agd_row == 1L & tab$covariate == "male", ]
+  expect_equal(row1$mean_current, 0.4)
+  expect_equal(row1$mean_doubled, 0.4)
+})

@@ -598,7 +598,10 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #'
 #' @param data An `mlumr_data` object with integration points
 #'
-#' @return A data frame with columns for each covariate plus `.int_id` and `.agd_row`
+#' @return A data frame with columns for each covariate plus `.int_id` and
+#'   `.agd_row`. When some rows are given as strata ([set_strata()]), also
+#'   `.count`: the patients of a stratified row at each point (0 on the
+#'   copies that pad it to the grid), `NA` on the other rows.
 #' @export
 unnest_integration <- function(data) {
   .require_classic_shape(data, "unnest_integration")
@@ -616,6 +619,7 @@ unnest_integration <- function(data) {
   cov_names <- dimnames(X_int)[[3]]
 
   out_list <- vector("list", n_agd)
+  counts <- data$integration_counts
   for (i in 1:n_agd) {
     mat <- X_int[i, , , drop = FALSE]
     dim(mat) <- dims[2:3]
@@ -623,6 +627,8 @@ unnest_integration <- function(data) {
     df <- as.data.frame(mat)
     df$.int_id <- seq_len(n_int)
     df$.agd_row <- i
+    # A row given as strata: its patients at each point, 0 on padding.
+    if (!is.null(counts)) df$.count <- counts[i, ]
     out_list[[i]] <- df
   }
 
@@ -686,7 +692,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   cov_names <- dimnames(X_orig)[[3]]
   n_agd <- dim(X_orig)[1]
 
-  stats_orig <- .int_stats(X_orig, cov_names, n_agd)
+  stats_orig <- .int_stats(X_orig, cov_names, n_agd, data$integration_counts)
 
   # Re-run at doubled resolution (temporarily)
   data_copy <- data
@@ -698,7 +704,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                     verbose = FALSE, ...)
   ))
   X_double <- data_doubled$integration_points
-  stats_double <- .int_stats(X_double, cov_names, n_agd)
+  stats_double <- .int_stats(X_double, cov_names, n_agd,
+                             data_doubled$integration_counts)
 
   # The mean denominator includes the SD so a near-zero target mean does not
   # inflate the relative difference.
@@ -977,15 +984,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' than sampling it, and a sample SD carries a `sqrt(m / (m - 1))` factor
 #' that no target shares.
 #' @noRd
-.int_stats <- function(X_int, cov_names, n_agd) {
+.int_stats <- function(X_int, cov_names, n_agd, counts = NULL) {
+  # A row given as strata weighs its points by their counts.
+  w <- .point_weights(counts)
   rows <- vector("list", n_agd * length(cov_names))
   idx <- 1
   for (k in seq_len(n_agd)) {
     for (j in seq_along(cov_names)) {
       vals <- X_int[k, , j]
+      m <- if (is.null(w)) mean(vals) else sum(w[k, ] * vals)
+      v <- if (is.null(w)) mean((vals - m)^2) else sum(w[k, ] * (vals - m)^2)
       rows[[idx]] <- data.frame(
-        covariate = cov_names[j], agd_row = k,
-        mean = mean(vals), sd = sqrt(mean((vals - mean(vals))^2)),
+        covariate = cov_names[j], agd_row = k, mean = m, sd = sqrt(v),
         stringsAsFactors = FALSE
       )
       idx <- idx + 1

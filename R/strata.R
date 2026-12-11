@@ -66,7 +66,10 @@
 #'   column per covariate of the model named as in `agd`, and the column
 #'   `count`.
 #' @param row Name of the column of `strata` that gives the position of the
-#'   stratum's aggregate row in the data given to [set_agd()].
+#'   stratum's aggregate row in the data as given to [set_agd()]: 1 for its
+#'   first row, and so on. A wrong position is caught only where the counts
+#'   do not sum to that row's `outcome_n` or the strata's means disagree with
+#'   that row's declared means.
 #' @param count Name of the column of `strata` with the number of patients
 #'   of the stratum.
 #' @param tolerance `NULL`, or the largest difference allowed between a
