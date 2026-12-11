@@ -728,8 +728,9 @@ print.mlumr_mi_data <- function(x, ...) {
     s <- f$summary
     data.frame(
       imputation = k,
-      chains = .diagnostic_count(d$n_chains_returned),
-      chains_requested = .diagnostic_count(d$n_chains_requested),
+      # NA where the count is unknown, as for the transitions.
+      chains = .transition_count(d$n_chains_returned),
+      chains_requested = .transition_count(d$n_chains_requested),
       divergent = .transition_count(d$n_divergent),
       max_treedepth = .transition_count(d$n_max_treedepth),
       max_rhat = extreme(s$Rhat, max),
@@ -803,9 +804,13 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' @noRd
 .cat_mi_divergences <- function(diag) {
   rhat <- diag$max_rhat[!is.na(diag$max_rhat)]
-  cat(sprintf(paste0("Divergent transitions: %s in total; max Rhat over ",
+  cat(sprintf(paste0("Divergent transitions: %s; max Rhat over ",
                      "imputations: %s\n"),
-              format(sum(diag$divergent)),
+              if (anyNA(diag$divergent)) {
+                "unknown"
+              } else {
+                paste(sum(diag$divergent), "in total")
+              },
               if (length(rhat)) .format_diagnostic(max(rhat)) else "unavailable"))
 }
 
