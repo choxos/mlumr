@@ -83,8 +83,8 @@
 #' `vcov`. For the negative binomial family the dispersion is estimated
 #' once from every patient-level arm, with one rate per arm and the exposure
 #' offset, which is the two-treatment model when there is one such arm; with
-#' none it is not estimated, and the standard errors are the Poisson ones,
-#' with a warning.
+#' none, or none with events, it is not estimated, and the standard errors
+#' and intervals that need it are `NA`, with a warning.
 #'
 #' The result has class `mlumr_naive_network`: a data frame with columns
 #' `variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`, `study_b`,
@@ -195,7 +195,9 @@
 #' and the result is the Poisson one. With no events in the index IPD, or
 #' where no maximum of the likelihood over the dispersion is found, the
 #' dispersion is not estimated: `phi` is `NA`, a warning says so, and the
-#' standard errors are the Poisson ones. The result holds `phi`; each limit
+#' standard errors and intervals that need it are `NA`, as are those of
+#' Poisson patients beside negative binomial rows; the point estimates are
+#' reported. The result holds `phi`; each limit
 #' of an arm interval is the wider of the exact Poisson limit and the Wald
 #' limit on the log scale, since the exact Poisson interval does not allow
 #' for the extra variation. The comparator rows are taken to share one
@@ -447,13 +449,16 @@ naive <- function(data, link = NULL, conf_level = 0.95,
               } else {
                 count_fit$reason %||% "its intercept-only fit did not converge"
               },
-              "), so the standard errors and intervals are the Poisson ",
-              "ones, which are too narrow for overdispersed counts.",
-              call. = FALSE)
+              "), so the standard errors and intervals that need it are ",
+              "NA; the point estimates are reported.", call. = FALSE)
     }
   }
   extra_index <- extra_comparator <- 0
-  if (isTRUE(inv_phi > 0)) {
+  if (is.na(inv_phi)) {
+    # Unknown, not zero: the Poisson errors would be too narrow.
+    extra_index <- NA_real_
+    if (agd_family == "negbinomial") extra_comparator <- NA_real_
+  } else if (inv_phi > 0) {
     # Shares of the exposure: its square need not be representable.
     share_index <- ipd[[".exposure"]] / sum(ipd[[".exposure"]])
     extra_index <- inv_phi * sum(share_index^2)

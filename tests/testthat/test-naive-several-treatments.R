@@ -117,15 +117,18 @@ test_that("two treatments as two sources of the second shape give the two-treatm
   }
 })
 
-test_that("with no patient-level arm the negative binomial SEs are Poisson ones", {
+test_that("with no patient-level arm the negative binomial SEs are NA", {
   dat <- .bench_aggregate_only("negbinomial")
   expect_warning(res <- naive(dat),
-                 "could not be estimated from the patient-level arms")
+                 paste("could not be estimated from the patient-level arms",
+                       "\\(there are no patient-level arms in the",
+                       "comparison\\), so the standard errors and intervals",
+                       "that need it are NA"))
   expect_true(is.na(attr(res, "phi")))
   pois <- naive(.bench_aggregate_only("poisson"))
   expect_equal(res$estimate, pois$estimate)
-  expect_equal(res$se, pois$se)
-  expect_output(print(res), "not estimated; Poisson standard errors")
+  expect_true(all(is.na(res$se) & is.na(res$lower) & is.na(res$upper)))
+  expect_output(print(res), "not estimated; no standard error where")
 })
 
 test_that("very large pooling weights are normalized", {

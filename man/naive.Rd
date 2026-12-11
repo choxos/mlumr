@@ -107,8 +107,8 @@ interval are ratios and \code{se} is that of the log ratio, the scale of
 \code{vcov}. For the negative binomial family the dispersion is estimated
 once from every patient-level arm, with one rate per arm and the exposure
 offset, which is the two-treatment model when there is one such arm; with
-none it is not estimated, and the standard errors are the Poisson ones,
-with a warning.
+none, or none with events, it is not estimated, and the standard errors
+and intervals that need it are \code{NA}, with a warning.
 
 The result has class \code{mlumr_naive_network}: a data frame with columns
 \code{variable}, \code{effect}, \code{treatment_a}, \code{study_a}, \code{treatment_b}, \code{study_b},
@@ -227,7 +227,9 @@ variable than a Poisson model allows, the estimate of \code{1 / phi} is zero
 and the result is the Poisson one. With no events in the index IPD, or
 where no maximum of the likelihood over the dispersion is found, the
 dispersion is not estimated: \code{phi} is \code{NA}, a warning says so, and the
-standard errors are the Poisson ones. The result holds \code{phi}; each limit
+standard errors and intervals that need it are \code{NA}, as are those of
+Poisson patients beside negative binomial rows; the point estimates are
+reported. The result holds \code{phi}; each limit
 of an arm interval is the wider of the exact Poisson limit and the Wald
 limit on the log scale, since the exact Poisson interval does not allow
 for the extra variation. The comparator rows are taken to share one

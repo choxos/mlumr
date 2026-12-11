@@ -498,6 +498,7 @@ test_that("with no patient-level arm only crude rows have numbers", {
   expect_identical(crude$contrast, ref$contrast)
   expect_equal(crude$estimate, ref$estimate)
   expect_equal(crude$se, ref$se)
+  expect_true(all(is.na(crude$se) & is.na(crude$lower)))
   expect_length(attr(res, "models"), 0L)
   # Pooled: no target has every arm, and the crude pooled row comes once.
   pooled <- suppressWarnings(stc(dat, population = "S3", pool = "treatment",

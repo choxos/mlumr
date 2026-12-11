@@ -655,9 +655,12 @@ print.mlumr_naive <- function(x, ...) {
 #' @noRd
 .print_count_dispersion <- function(x) {
   if (!identical(x$family, "negbinomial")) return(invisible())
-  if (is.na(x$phi) && is.na(x$se)) {
+  if (is.na(x$phi) && is.na(x$se) &&
+        !identical(x$data$family, "negbinomial")) {
     cat("Dispersion of the aggregate rows: not estimated (the patient-level",
         "counts are Poisson); no standard error\n")
+  } else if (is.na(x$phi) && is.na(x$se)) {
+    cat("Dispersion: not estimated; no standard error\n")
   } else if (is.na(x$phi)) {
     cat("Dispersion: not estimated; Poisson standard errors\n")
   } else if (is.finite(x$phi)) {

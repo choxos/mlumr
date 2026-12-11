@@ -302,8 +302,9 @@ distributions, which comes from the regression of the modeled arms with
 one intercept per arm and common slopes (the shape of the model
 \code{mlumr(model = "spfa")} fits) at the shared dispersion. With one modeled
 arm that is the two-treatment calculation. The \code{phi} attribute holds the
-shared dispersion. With no modeled arm, the standard errors are the
-Poisson ones of \code{\link[=naive]{naive()}}, with a warning.
+shared dispersion. With no modeled arm, the standard errors of the
+negative binomial aggregate arms are \code{NA}, as in \code{\link[=naive]{naive()}}, with a
+warning.
 
 The result has class \code{mlumr_stc_network}: a data frame with the columns
 of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,

@@ -237,8 +237,9 @@
 #' one intercept per arm and common slopes (the shape of the model
 #' `mlumr(model = "spfa")` fits) at the shared dispersion. With one modeled
 #' arm that is the two-treatment calculation. The `phi` attribute holds the
-#' shared dispersion. With no modeled arm, the standard errors are the
-#' Poisson ones of [naive()], with a warning.
+#' shared dispersion. With no modeled arm, the standard errors of the
+#' negative binomial aggregate arms are `NA`, as in [naive()], with a
+#' warning.
 #'
 #' The result has class `mlumr_stc_network`: a data frame with the columns
 #' of the [naive()] result for these data, `population` naming the target,
