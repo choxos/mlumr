@@ -72,7 +72,12 @@
 #'   rules (see the section on multiple imputation).
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
-#'   poisson and negbinomial: `"log"` (default). Ignored for survival. If `NULL`, uses the
+#'   poisson and negbinomial: `"log"` (default). Ignored for survival. For
+#'   patient-level and aggregate data of two families: `NULL` or `"log"`;
+#'   where one side is binary, also `"cloglog"`, which names the same
+#'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
+#'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
+#'   Poisson patients beside negative binomial rows. If `NULL`, uses the
 #'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param distribution For `family = "survival"`: the distribution of the
@@ -240,6 +245,66 @@
 #' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply imputed data of this shape are refused; call
 #' `stc()` on each imputation.
 #'
+#' @section Patient-level and aggregate data of two families:
+#' The patient-level and the aggregate data may be of two families that
+#' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
+#' model has the family of the patients: binary patients take the binomial
+#' model with the complementary log-log link and offset `log(follow_up)`,
+#' whose linear predictor is `log(t rate)`, the log cumulative hazard
+#' through the follow-up `t`, and without the offset the log rate; count
+#' patients take their own count model with the exposure offset. Only the
+#' offset of the fitted model is set to `log(1)` when the model predicts at
+#' the comparator's covariates. The result is that of the count family:
+#' with two treatments `exp(result$estimate)` is the rate ratio, and with
+#' several the table's `RR` rows are already rate ratios.
+#'
+#' Against count rows (binary patients against Poisson rows, negative
+#' binomial patients against Poisson rows, and Poisson patients against
+#' negative binomial rows) the model's rate is standardized over the rows'
+#' integration points with the exposure weights of the count families and
+#' compared with the rows' crude rate, as for counts. The dispersion of a
+#' negative binomial model adds nothing to Poisson rows. Poisson patients
+#' carry no information on the dispersion of negative binomial rows, and
+#' `stc()` does not estimate it from the rows' totals: the point estimates
+#' are reported, the standard errors and intervals that need the dispersion
+#' are `NA`, `phi` is `NA`, and a warning names the arm. The exact
+#' separation check of binary patients runs on the design without the
+#' offset, which does not change whether the outcome is separated.
+#'
+#' Poisson patients against binary rows of `n_k` patients, `r_k` of them
+#' with the event by `t_k`: one proportion observed by a time does not
+#' identify the comparator's mean rate, so both arms are read on the rows'
+#' follow-up schedule. The model's risk of the event by `t_k`,
+#' `1 - exp(-t_k rate)`, averaged over row k's integration points, is the
+#' index arm's proportion for that row, and each arm takes the log rate of
+#' the grouped complementary log-log fit that [naive()] gives binary rows:
+#' the index arm from these standardized proportions, the comparator from
+#' its observed ones, with the variance of fixed strata. At one common time
+#' `t` the contrast is the log ratio of the marginal cumulative hazards
+#' through `t`, `log(-log S_A(t)) - log(-log S_B(t))`, with `S_A(t)` the
+#' standardized survival through `t` over the rows' patients and `S_B(t)`
+#' the observed one; at unequal times it is the ratio of the constant rates
+#' fitted to that schedule, which depends on the schedule. [mlumr()] reports
+#' for such data the ratio of mean rates, the marginal hazard ratio at time
+#' zero; the two agree when the rate does not vary across the comparator's
+#' patients. The result holds the schedule as `follow_up`. The limits of
+#' scope of [naive()] apply: the rows are disjoint groups of patients, and
+#' `n t` is the planned person-time. Each aggregate binary row enters
+#' through its `r` events of `n` patients and its `t`, with the ordinary
+#' binomial working variance. Rows with every event have an infinite crude
+#' rate, and the rate difference and its standard error and interval are
+#' `NA`. At unequal times a row whose standardized survival through `t`
+#' underflows to zero is refused by name.
+#'
+#' With several treatments, each modeled arm has the model of its patients'
+#' family. Standardized over binary rows, a modeled arm weighs the rows by
+#' their planned person-time `n t`, as the fit weighs them, and two modeled
+#' arms compare mean rates. A modeled arm compared with a binary aggregate
+#' arm is read on that arm's follow-up schedule, which the row's note gives.
+#' A row takes one binary aggregate arm of positive weight only: a row in
+#' which a modeled arm meets two or more of them is not available, even when
+#' they share a schedule, and its note names them.
+#'
 #' @section Multiple imputation:
 #' With multiply imputed data (see [imputations()]) each imputation gets its
 #' own STC, with its own outcome model and integration points and the same
@@ -330,7 +395,6 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 mspline_degree = NULL, population = NULL,
                 pool = c("none", "treatment"), weights = NULL) {
 
-  .refuse_paired_likelihoods(data, "stc")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(stc, match.call(), environment()))
   }
@@ -402,8 +466,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   agd <- data$agd$data
   cov_names <- data$covariates
 
-  link_info <- check_link(family, link)
-  link_resolved <- link_info$link
+  # Each side is read with its own family; a pair of families reports the
+  # count family of the rate they share.
+  likelihoods <- .resolve_likelihoods(data, link, verbose = FALSE)
+  family <- likelihoods$family
+  link_resolved <- likelihoods$link_info$link
+  ipd_family <- data$family %||% "binomial"
+  agd_family <- .agd_row_likelihood(data)
+  # Binary patients paired with counts: the complementary log-log model with
+  # the follow-up offset, whose linear predictor is the log rate.
+  timed <- ipd_family == "binomial" && family != "binomial"
 
   if (!isTRUE(data$has_integration) &&
         !(family == "normal" && link_resolved == "identity")) {
@@ -412,7 +484,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "means is generally biased.", call. = FALSE)
   }
 
-  model <- .stc_outcome_model(ipd, cov_names, family, link_resolved)
+  model <- .stc_outcome_model(ipd, cov_names, ipd_family,
+                              if (timed) "cloglog" else link_resolved,
+                              timed = timed)
   fit <- model$fit
   inv_phi <- model$inv_phi
   glm_params <- model$params
@@ -430,11 +504,29 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     normal = .stc_normal(data, fit, ipd, agd, newdata, link_resolved,
                          conf_level, z, beta_hat, V, n_int),
     poisson = ,
-    negbinomial = .stc_count(data, fit, ipd, agd, newdata, link_resolved,
-                             conf_level, z, beta_hat, V, n_int, family,
-                             inv_phi),
+    negbinomial = if (agd_family == "binomial") {
+      .stc_count_timed(data, fit, agd, newdata, conf_level, z, beta_hat, V,
+                       n_int)
+    } else {
+      # The dispersion of the comparator rows: the outcome model's beside
+      # negative binomial patients, none for Poisson rows, and not
+      # estimated beside Poisson patients.
+      agd_inv_phi <- if (agd_family != "negbinomial") {
+        0
+      } else if (ipd_family == "negbinomial") {
+        inv_phi
+      } else {
+        .warn_agd_dispersion(.treatment_labels(data)[[2L]])
+        NA_real_
+      }
+      .stc_count(data, fit, ipd, agd, newdata, link_resolved, conf_level, z,
+                 beta_hat, V, n_int, family, agd_inv_phi)
+    },
     stop("Unsupported outcome family.", call. = FALSE)
   )
+  if (family == "negbinomial") {
+    out$phi <- if (ipd_family == "negbinomial") 1 / inv_phi else NA_real_
+  }
 
   out$separation <- glm_params$separation
   class(out) <- c("mlumr_stc", "list")
@@ -448,12 +540,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @param inv_phi For the negative binomial family, a dispersion `1 / phi`
 #'   to fit at (one shared by several arms' models), or `NULL` to estimate
 #'   it from this arm.
+#' @param timed For binary patients paired with count data: the binomial
+#'   model takes the offset `log(.follow_up)`, so that under the
+#'   complementary log-log link its linear predictor is the log rate.
 #' @return A list of `fit`, `inv_phi` (the estimate of `1 / phi`, zero but
 #'   for the negative binomial family) and `params`, the checked
 #'   coefficients, their covariance and the separation status.
 #' @noRd
 .stc_outcome_model <- function(ipd, cov_names, family, link_resolved,
-                               inv_phi = NULL) {
+                               inv_phi = NULL, timed = FALSE) {
   if (family == "negbinomial" && !is.null(inv_phi)) {
     formula <- .stc_formula(cov_names, family)
     fit <- glm(formula, family = poisson(link = "log"), data = ipd)
@@ -485,7 +580,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     } else {
       gaussian(link = link_resolved)
     }
-    formula <- .stc_formula(cov_names, family)
+    formula <- .stc_formula(cov_names, family, timed)
     start <- NULL
     if (family == "normal" && link_resolved == "log") {
       # glm() would start a log link at the outcomes themselves, which a
@@ -507,11 +602,17 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 }
 
 #' Build the STC GLM formula without assuming syntactic covariate names
+#'
+#' Counts take the offset `log(.exposure)`, and binary patients paired with
+#' counts (`timed`) the offset `log(.follow_up)`.
 #' @noRd
-.stc_formula <- function(cov_names, family) {
+.stc_formula <- function(cov_names, family, timed = FALSE) {
   terms <- lapply(cov_names, as.name)
-  if (.is_count_family(family)) {
-    terms <- c(terms, list(call("offset", call("log", as.name(".exposure")))))
+  offset <- if (.is_count_family(family)) ".exposure" else if (timed) {
+    ".follow_up"
+  }
+  if (!is.null(offset)) {
+    terms <- c(terms, list(call("offset", call("log", as.name(offset)))))
   }
   rhs <- Reduce(function(left, right) call("+", left, right), terms)
   stats::as.formula(call("~", as.name(".outcome"), rhs),
@@ -826,6 +927,17 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     stop("The STC outcome model is separated: every fitted probability sits ",
          "at 0 or 1, so the maximum likelihood estimate is not finite. Use ",
          "mlumr(), whose prior makes the posterior proper.", call. = FALSE)
+  }
+  if (!is.null(fit$offset)) {
+    # An offset (the follow-up of binary patients paired with counts) only
+    # shifts the linear predictor, so whether the outcomes are separated is
+    # a question of the design alone. glm() refits the null model of an
+    # offset fit with its `method`, which the linear program cannot be, so
+    # the program reads the same design without the offset.
+    screen <- data.frame(.y = fit$y)
+    screen$.X <- stats::model.matrix(fit)
+    fit <- suppressWarnings(glm(.y ~ .X - 1, family = binomial(),
+                                data = screen))
   }
   exact <- .stc_separation_status(fit)
   if (identical(exact$status, "unknown")) {
@@ -1217,16 +1329,24 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
 #' Count-outcome STC estimator
 #'
-#' `inv_phi` is the outcome model's estimate of `1 / phi`, zero for the
-#' Poisson family. The observed comparator total of row k then has variance
+#' `inv_phi` is the `1 / phi` of the comparator rows: the outcome model's
+#' estimate for negative binomial rows beside negative binomial patients,
+#' zero for Poisson rows, and `NA` where it is not estimated, which leaves
+#' the standard errors that need it `NA`. The observed comparator total of
+#' row k then has variance
 #' `M_k + M_k^2 / (n_k * phi * f_k)` around its mean `M_k`, where `f_k` is
 #' `mean(rate)^2 / mean(rate^2)` over the row's covariate distribution: the
 #' variance of a sum of `n_k` negative binomial counts of equal exposure.
 #' The rates of the comparator's patients are taken to vary with the
 #' covariates as the fitted coefficients say, as the row means `M_k` are.
+#' The outcome model is any whose linear predictor without its offset is the
+#' log rate: a count model, or for binary patients paired with counts the
+#' complementary log-log model with the follow-up offset.
 #' @noRd
 .stc_count <- function(data, fit, ipd, agd, newdata, link_resolved,
                        conf_level, z, beta_hat, V, n_int, family, inv_phi) {
+  # A variance that needs an unknown dispersion has no square root.
+  root <- function(v, name) if (is.na(v)) NA_real_ else .sqrt_variance(v, name)
   weights <- if (data$has_integration) {
     rep(agd[[".E"]], each = n_int)
   } else {
@@ -1251,8 +1371,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     as.numeric(t(grad_log_rate) %*% V %*% grad_log_rate),
     "count STC standardized log-rate variance"
   )
-  extra_B <- 0
-  if (inv_phi > 0) {
+  extra_B <- if (is.na(inv_phi)) NA_real_ else 0
+  if (isTRUE(inv_phi > 0)) {
     # The patients' means, exposure times rate, one column per aggregate
     # row, scaled by the largest, which cancels. Exposure and rate are scaled
     # together: apart, the largest of each can sit in different rows and
@@ -1263,8 +1383,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       sum(colMeans(mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
-  se <- .sqrt_variance(var_lrr_A + var_lrr_B,
-                       "count STC contrast variance")
+  se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
 
   # Gradient of the standardized rate itself, a different weighting from the
   # log-rate gradient above.
@@ -1281,9 +1400,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
     exposure_B^2
   var_rd <- var_rate_A + var_rate_B
-  se_rd <- .sqrt_variance(var_rd, "count STC rate-difference variance")
+  se_rd <- root(var_rd, "count STC rate-difference variance")
 
-  out <- list(
+  list(
     estimate = estimate,
     se = se,
     ci_lower = estimate - z * se,
@@ -1307,8 +1426,134 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     glm_fit = fit,
     data = data
   )
-  if (family == "negbinomial") out$phi <- 1 / inv_phi
-  out
+}
+
+#' Count STC against binary comparator rows followed for given times
+#'
+#' The comparator reports, per row, `r_k` of `n_k` patients with an event by
+#' `t_k`, which identifies no mean rate. Both sides are therefore read the
+#' same way, as the log rate of `.timed_binary_arm()` fitted to the
+#' comparator's schedule: the index arm through its standardized risks
+#' (see `.stc_timed_projection()`), the comparator through its observed
+#' proportions, with the variance of fixed strata. At one common `t` the
+#' contrast is the log ratio of the marginal cumulative hazards through `t`.
+#' The standard error is that of the delta method, conditional on the grid.
+#' @noRd
+.stc_count_timed <- function(data, fit, agd, newdata, conf_level, z,
+                             beta_hat, V, n_int) {
+  n <- agd[[".n"]]
+  t <- agd[[".follow_up"]]
+  index <- .stc_timed_projection(fit, newdata, beta_hat, n, t, n_int)
+  comparator <- .timed_binary_arm(n, agd[[".r"]], t, strata = TRUE)
+  var_index <- .nonnegative_variance(
+    as.numeric(t(index$grad) %*% V %*% index$grad),
+    "count STC standardized log-rate variance"
+  )
+  estimate <- index$score - comparator$score
+  se <- sqrt(var_index + comparator$var)
+  rate_index <- exp(index$score)
+  rate_index_se <- rate_index * sqrt(var_index)
+  rate_comparator_se <- exp(comparator$score) * sqrt(comparator$var)
+  rd <- rate_index - comparator$rate
+  rd_se <- sqrt(rate_index_se^2 + rate_comparator_se^2)
+  # Comparator rows with every event: an infinite crude rate, no difference.
+  if (is.infinite(comparator$rate)) rd <- rd_se <- NA_real_
+  list(
+    estimate = estimate,
+    se = se,
+    ci_lower = estimate - z * se,
+    ci_upper = estimate + z * se,
+    conf_level = conf_level,
+    family = "poisson",
+    link = "log",
+    population = "comparator",
+    rd = rd,
+    rd_se = rd_se,
+    rd_lower = rd - z * rd_se,
+    rd_upper = rd + z * rd_se,
+    rate_hat_index = rate_index,
+    rate_hat_index_se = rate_index_se,
+    rate_comparator = comparator$rate,
+    rate_comparator_se = rate_comparator_se,
+    events_comparator = sum(agd[[".r"]]),
+    n_comparator = sum(n),
+    follow_up = t,
+    glm_fit = fit,
+    data = data
+  )
+}
+
+#' A rate model's log rate on binary rows' follow-up schedule
+#'
+#' The model's survival through `t_k`, `exp(-t_k rate)`, averaged over row
+#' k's grid, is the row's survival `s_k`, and the log rate is that of
+#' `.grouped_cloglog()` for `(n_k, t_k, s_k)`, with the event proportions
+#' formed alongside; a row whose survival
+#' underflows to zero is refused. Its gradient in the coefficients is
+#' `sum(b_k dq_k)`, with `dq_k` the row mean of `t_k rate exp(-t_k rate) x`.
+#' At one common `t` it is `log(-log(S)) - log(t)` for the survival `S`
+#' standardized with patient weights (`n_k` per row), formed from the log
+#' cumulative hazards `X beta + log(t)`, with the gradient
+#' `sum(w z exp(-z) x) / (S H)`, `H = -log(S)`.
+#' @param newdata The grid, `n_int` points per row, stacked by row, with
+#'   the offsets of the fitted formula at one.
+#' @return A list of `score` and `grad`.
+#' @noRd
+.stc_timed_projection <- function(fit, newdata, beta, n, t, n_int) {
+  X <- .stc_model_matrix(fit, newdata)
+  eta <- as.vector(X %*% beta)
+  if (all(t == t[[1L]])) {
+    # Each point's log cumulative hazard h = eta + log(t), and the pooled
+    # survival S = sum(w exp(-exp(h))) formed around the smallest h, so that
+    # neither the hazard nor the survival is rounded away:
+    # -log(S) = exp(h_min) - L, with L = log(sum(w exp(-e))) and
+    # e = exp(h) - exp(h_min). L is formed from the deficits expm1(-e), as
+    # exp(-e) rounds to one when the hazards are small.
+    h <- eta + log(t[[1L]])
+    w <- rep(n, each = n_int)
+    w <- w / sum(w)
+    h_min <- min(h)
+    e <- exp(h_min + log(expm1(h - h_min)))
+    big_l <- log1p(sum(w * expm1(-e)))
+    log_hazard <- h_min + log1p(-big_l / exp(h_min))
+    # The gradient sum(w z exp(-z) x) / (S H), each weight on the log scale.
+    omega <- exp(log(w) + h - log_hazard - e - big_l)
+    return(list(score = log_hazard - log(t[[1L]]),
+                grad = colSums(omega * X)))
+  }
+  row <- rep(seq_along(n), each = n_int)
+  h <- eta + log(rep(t, each = n_int))
+  # Each row's survival through its t and its event probability, each
+  # formed directly so that neither is rounded through the other, and the
+  # derivative of the event probability, z exp(-z) = exp(h - exp(h)).
+  s <- as.vector(rowsum(exp(-exp(h)), row)) / n_int
+  q <- as.vector(rowsum(-expm1(-exp(h)), row)) / n_int
+  if (any(s == 0)) {
+    stop(sprintf(paste0(
+      "The comparison through the comparator's follow-up cannot be formed: ",
+      "the fitted rates leave no survivor through t in double precision in ",
+      "the comparator row(s) %s (t = %s)."
+    ), paste(which(s == 0), collapse = ", "),
+    paste(format(t[s == 0]), collapse = ", ")), call. = FALSE)
+  }
+  dq <- rowsum(exp(h - exp(h)) * X, row) / n_int
+  fit_t <- .grouped_cloglog(n, t, s, q)
+  list(score = fit_t$log_rate, grad = colSums(fit_t$b * dq))
+}
+
+#' Prediction at unit rates: the offset of the fitted formula at log(1)
+#'
+#' Only the column the patients' model offsets by is set: the exposure of
+#' a count model, or the follow-up of binary patients paired with counts. A
+#' covariate of the other name is left as it is.
+#' @noRd
+.stc_unit_offset <- function(newdata, data) {
+  if ((data$family %||% "binomial") == "binomial") {
+    newdata[[".follow_up"]] <- 1
+  } else {
+    newdata[[".exposure"]] <- 1
+  }
+  newdata
 }
 
 #' Build comparator-population covariates for STC prediction
@@ -1338,9 +1583,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     newdata <- .stc_agd_mean_newdata(agd, cov_names)
   }
 
-  if (.is_count_family(family)) {
-    newdata[[".exposure"]] <- 1
-  }
+  if (.is_count_family(family)) newdata <- .stc_unit_offset(newdata, data)
 
   list(newdata = newdata, n_int = n_int)
 }

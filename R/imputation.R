@@ -967,8 +967,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' @noRd
 .rubin_rules <- function(q, u, conf_level) {
   m <- length(q)
+  # An infinite estimate is a crude rate of an arm with every event: passed
+  # through when every imputation has it, NA where they disagree.
+  if (any(is.infinite(q)) && !isTRUE(all(q == q[[1L]]))) q[] <- NA_real_
   qbar <- mean(q)
-  b <- stats::var(q)
+  b <- if (any(is.infinite(q))) 0 else stats::var(q)
   if (anyNA(q) || anyNA(u)) {
     if (anyNA(q)) qbar <- b <- NA_real_
     return(data.frame(estimate = qbar, within = NA_real_, between = b,

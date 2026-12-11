@@ -595,7 +595,7 @@ test_that("stacked sources keep their follow-up and combine again", {
   }
 })
 
-test_that("the generic refusal does not send mixed data to naive() or stc()", {
+test_that("the generic refusal sends mixed data to naive() and stc()", {
   f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
   g <- f
   g$ipd$trt <- "C"
@@ -611,10 +611,9 @@ test_that("the generic refusal does not send mixed data to naive() or stc()", {
                          x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
   msg <- tryCatch(unnest_integration(net), error = conditionMessage)
   expect_match(msg, "unnest_integration() does not yet support", fixed = TRUE)
-  expect_match(msg, paste("naive() and stc() do not take patient-level and",
-                          "aggregate data of different families yet"),
+  expect_match(msg, "naive() and stc() those with two or more treatments",
                fixed = TRUE)
-  expect_false(grepl("naive() and stc() those", msg, fixed = TRUE))
+  expect_no_match(msg, "different families", fixed = TRUE)
 })
 
 test_that("a refit replays the two-parameter binomial", {
@@ -976,27 +975,6 @@ test_that("fits are compared on the inputs their likelihoods read", {
                       agd_family = 3L))$family, 0L)
 })
 
-test_that("naive() and stc() refuse data of two families by name", {
-  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
-  for (p in list(c("binomial", "poisson"), c("poisson", "negbinomial"))) {
-    dat <- .mixed_data(p[1L], p[2L], f)
-    msg <- sprintf("not available yet .* \\(IPD '%s', AgD '%s'\\)", p[1L], p[2L])
-    expect_error(naive(dat), paste0("naive\\(\\) is ", msg))
-    expect_error(stc(dat), paste0("stc\\(\\) is ", msg))
-  }
-  imps <- lapply(1:2, function(k) {
-    d <- f$ipd
-    d$x1 <- d$x1 + k / 10
-    d
-  })
-  ipd <- set_ipd(imputations(imps), "trt", "event", "x1", follow_up = "fu")
-  agd <- set_agd(f$agd, "trt", family = "poisson", outcome_r = "r",
-                 outcome_E = "pyears", cov_means = "x1_mean", cov_sds = "x1_sd")
-  dat <- combine_data(ipd, agd)
-  expect_error(naive(dat), "naive\\(\\) is not available yet")
-  expect_error(stc(dat), "stc\\(\\) is not available yet")
-})
-
 test_that("a sensitivity refit cannot change the aggregate likelihood", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
@@ -1177,23 +1155,23 @@ test_that("every mlumr() argument is replayed by a refit or set by its caller", 
           study = "study")
 }
 
-test_that("a one-treatment mixed dataset is not sent to mlumr()", {
-  # mlumr() refuses one treatment too, so the message does not send the
-  # user there.
+test_that("a one-treatment mixed dataset is not compared", {
+  # One treatment is not a comparison, whatever the families.
   one <- combine_data(.mixed_count_patients("A"), .mixed_count_rows("A"))
-  expect_error(naive(one), "needs two or more treatments", fixed = TRUE)
+  expect_error(naive(one), "treatments: 1;", fixed = TRUE)
+  expect_error(stc(one), "treatments: 1;", fixed = TRUE)
 })
 
 test_that("print and summary of mixed data name both likelihoods", {
   patients <- .mixed_count_patients
   rows <- .mixed_count_rows
-  # Three treatments: naive() and stc() refuse mixed data, so the print does
-  # not offer them, and the summary names both likelihoods.
+  # Three treatments: naive() and stc() compare mixed data too, and the
+  # summary names both likelihoods.
   three <- suppressMessages(combine_data(list(patients("A"), patients("B")),
                                          rows("C")))
   printed <- paste(utils::capture.output(print(three)), collapse = "\n")
-  expect_match(printed, "naive() and stc() do not take", fixed = TRUE)
-  expect_no_match(printed, "compare its arms", fixed = TRUE)
+  expect_match(printed, "compare its arms", fixed = TRUE)
+  expect_no_match(printed, "do not take", fixed = TRUE)
   summ <- utils::capture.output(print(summary(three)))[[1L]]
   expect_match(summ, "Count IPD, Count, negative binomial AgD", fixed = TRUE)
   # Data of one family read as before.

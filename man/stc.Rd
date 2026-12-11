@@ -31,7 +31,12 @@ rules (see the section on multiple imputation).}
 
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
-poisson and negbinomial: \code{"log"} (default). Ignored for survival. If \code{NULL}, uses the
+poisson and negbinomial: \code{"log"} (default). Ignored for survival. For
+patient-level and aggregate data of two families: \code{NULL} or \code{"log"};
+where one side is binary, also \code{"cloglog"}, which names the same
+reading on the shared rate. \code{"logit"} and \code{"probit"} are refused, and
+so is \code{"cloglog"} for negative binomial patients beside Poisson rows or
+Poisson patients beside negative binomial rows. If \code{NULL}, uses the
 canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
@@ -304,6 +309,68 @@ or \code{NA} for the crude rows, and attributes \code{vcov}, \code{weights} (whe
 pooled), \code{arms}, \code{models} (the fitted GLM of each modeled arm),
 \code{separation}, \code{phi}, \code{family}, \code{link} and \code{conf_level}. Multiply imputed data of this shape are refused; call
 \code{stc()} on each imputation.
+}
+
+\section{Patient-level and aggregate data of two families}{
+
+The patient-level and the aggregate data may be of two families that
+share one rate, the pairs \code{\link[=mlumr]{mlumr()}} fits (see \code{\link[=naive]{naive()}}). The outcome
+model has the family of the patients: binary patients take the binomial
+model with the complementary log-log link and offset \code{log(follow_up)},
+whose linear predictor is \verb{log(t rate)}, the log cumulative hazard
+through the follow-up \code{t}, and without the offset the log rate; count
+patients take their own count model with the exposure offset. Only the
+offset of the fitted model is set to \code{log(1)} when the model predicts at
+the comparator's covariates. The result is that of the count family:
+with two treatments \code{exp(result$estimate)} is the rate ratio, and with
+several the table's \code{RR} rows are already rate ratios.
+
+Against count rows (binary patients against Poisson rows, negative
+binomial patients against Poisson rows, and Poisson patients against
+negative binomial rows) the model's rate is standardized over the rows'
+integration points with the exposure weights of the count families and
+compared with the rows' crude rate, as for counts. The dispersion of a
+negative binomial model adds nothing to Poisson rows. Poisson patients
+carry no information on the dispersion of negative binomial rows, and
+\code{stc()} does not estimate it from the rows' totals: the point estimates
+are reported, the standard errors and intervals that need the dispersion
+are \code{NA}, \code{phi} is \code{NA}, and a warning names the arm. The exact
+separation check of binary patients runs on the design without the
+offset, which does not change whether the outcome is separated.
+
+Poisson patients against binary rows of \code{n_k} patients, \code{r_k} of them
+with the event by \code{t_k}: one proportion observed by a time does not
+identify the comparator's mean rate, so both arms are read on the rows'
+follow-up schedule. The model's risk of the event by \code{t_k},
+\verb{1 - exp(-t_k rate)}, averaged over row k's integration points, is the
+index arm's proportion for that row, and each arm takes the log rate of
+the grouped complementary log-log fit that \code{\link[=naive]{naive()}} gives binary rows:
+the index arm from these standardized proportions, the comparator from
+its observed ones, with the variance of fixed strata. At one common time
+\code{t} the contrast is the log ratio of the marginal cumulative hazards
+through \code{t}, \verb{log(-log S_A(t)) - log(-log S_B(t))}, with \code{S_A(t)} the
+standardized survival through \code{t} over the rows' patients and \code{S_B(t)}
+the observed one; at unequal times it is the ratio of the constant rates
+fitted to that schedule, which depends on the schedule. \code{\link[=mlumr]{mlumr()}} reports
+for such data the ratio of mean rates, the marginal hazard ratio at time
+zero; the two agree when the rate does not vary across the comparator's
+patients. The result holds the schedule as \code{follow_up}. The limits of
+scope of \code{\link[=naive]{naive()}} apply: the rows are disjoint groups of patients, and
+\verb{n t} is the planned person-time. Each aggregate binary row enters
+through its \code{r} events of \code{n} patients and its \code{t}, with the ordinary
+binomial working variance. Rows with every event have an infinite crude
+rate, and the rate difference and its standard error and interval are
+\code{NA}. At unequal times a row whose standardized survival through \code{t}
+underflows to zero is refused by name.
+
+With several treatments, each modeled arm has the model of its patients'
+family. Standardized over binary rows, a modeled arm weighs the rows by
+their planned person-time \verb{n t}, as the fit weighs them, and two modeled
+arms compare mean rates. A modeled arm compared with a binary aggregate
+arm is read on that arm's follow-up schedule, which the row's note gives.
+A row takes one binary aggregate arm of positive weight only: a row in
+which a modeled arm meets two or more of them is not available, even when
+they share a schedule, and its note names them.
 }
 
 \section{Multiple imputation}{

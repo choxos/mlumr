@@ -39,8 +39,13 @@
 #'   For data with more than two treatments or studies it is checked and does
 #'   not change the effects, which are those of [marginal_effects()].
 #'   For survival: ignored (an unadjusted proportional-hazards log hazard
-#'   ratio is returned; see the section on survival outcomes). If `NULL`, uses
-#'   the canonical default.
+#'   ratio is returned; see the section on survival outcomes). For
+#'   patient-level and aggregate data of two families: `NULL` or `"log"`;
+#'   where one side is binary, also `"cloglog"`, which names the same
+#'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
+#'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
+#'   Poisson patients beside negative binomial rows. If `NULL`, uses the
+#'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param pool,weights For data with more than two treatments or studies:
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
@@ -90,6 +95,51 @@
 #' in `arms`) nor, for the negative binomial, its share of the dispersion.
 #' Multiply imputed data of this shape are refused; call `naive()` on each
 #' imputation.
+#'
+#' @section Patient-level and aggregate data of two families:
+#' The patient-level and the aggregate data may be of two families that
+#' share one rate, the pairs [mlumr()] fits: binary patients followed for a
+#' time `follow_up` against Poisson rows, Poisson patients against binary
+#' rows with a follow-up, negative binomial patients against Poisson rows,
+#' and Poisson patients against negative binomial rows. The result is that
+#' of the count family, `"poisson"` for the first two and `"negbinomial"`
+#' for the last two. With two treatments `result$estimate` is the log rate
+#' ratio, so `exp(result$estimate)` is the rate ratio; with several, the
+#' table's `RR` rows are already rate ratios, and `se` is that of the log
+#' ratio in both.
+#'
+#' A binary side is read under a constant hazard. An arm of rows of `n_k`
+#' patients, `r_k` of them with the event by the time `t_k`, has the log
+#' rate of the intercept-only binomial model with the complementary log-log
+#' link and offset `log(t_k)`, fitted by maximum likelihood to the rows'
+#' counts (one row per patient for patient-level data). At one common time
+#' this is the rate `-log(1 - p) / t` of the pooled proportion `p`. Patient
+#' rows take the model variance of the log rate, and aggregate rows the
+#' variance of fixed strata, each row's proportion observed independently;
+#' the two agree for a single row. An arm with no events, or with the event
+#' in every patient, is read once at `(r + 0.5) / (n + 1)` of its pooled
+#' counts, and its crude rate is reported as 0 or `Inf`; with an infinite
+#' crude rate the rate difference and its standard error and interval are
+#' `NA`, while the rate ratio uses the corrected rate. The interval of a
+#' binary arm's rate is the exact Clopper-Pearson interval carried to the
+#' rate at one time, and the Wald interval of the log rate at several. Each
+#' aggregate row enters through its `r` events of `n` patients and its
+#' `t`, with the ordinary binomial working variance.
+#'
+#' Negative binomial patients beside Poisson rows: the dispersion is
+#' estimated from the patients as for the negative binomial family and adds
+#' to their arm only; the rows have the Poisson variance. Poisson patients
+#' beside negative binomial rows: the patients carry no information on the
+#' dispersion and `naive()` does not estimate it from the rows' totals, so
+#' the point estimates are reported while the standard errors and intervals
+#' that need the dispersion are `NA`, `phi` is `NA`, and a warning names the
+#' arms.
+#'
+#' Two limits of scope hold for a binary side. Its rows are taken to be
+#' disjoint groups of patients. Its `exposure` is the planned person-time
+#' `sum(n * t)`, not the person-time at risk, which events shorten. With
+#' several treatments, every arm is read as here and the table reports rate
+#' ratios.
 #'
 #' @section Normal-family weighting:
 #' Across multiple AgD rows the normal-family comparator mean here is
@@ -202,7 +252,6 @@
 naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL) {
 
-  .refuse_paired_likelihoods(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }
@@ -216,6 +265,10 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   }
 
   family <- data$family %||% "binomial"
+  # A pair of families reports the count family of the rate they share.
+  if (.is_likelihood_pair(family, .agd_row_likelihood(data))) {
+    family <- .resolve_likelihoods(data, link, verbose = FALSE)$family
+  }
   ipd <- data$ipd$data
   agd <- data$agd$data
   z <- .z_from_conf_level(conf_level)
@@ -373,8 +426,12 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' for the Poisson family.
 #' @noRd
 .naive_count <- function(data, ipd, agd, conf_level, z, family) {
+  # Each arm is read with its own side's family: a pair of families reports
+  # the count family of the rate they share.
+  ipd_family <- data$family %||% "binomial"
+  agd_family <- .agd_row_likelihood(data)
   inv_phi <- 0
-  if (family == "negbinomial") {
+  if (ipd_family == "negbinomial") {
     count_fit <- .fit_count_glm(.outcome ~ 1 + offset(log(.exposure)), ipd,
                                 family)
     inv_phi <- count_fit$inv_phi
@@ -397,56 +454,42 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   if (isTRUE(inv_phi > 0)) {
     # Shares of the exposure: its square need not be representable.
     share_index <- ipd[[".exposure"]] / sum(ipd[[".exposure"]])
-    share_comparator <- agd[[".E"]] / sum(agd[[".E"]])
     extra_index <- inv_phi * sum(share_index^2)
-    # A row's exposure divided equally among its patients.
-    extra_comparator <- inv_phi * sum(share_comparator^2 / agd[[".n"]])
+    # Poisson aggregate rows have no extra variation.
+    if (agd_family == "negbinomial") {
+      share_comparator <- agd[[".E"]] / sum(agd[[".E"]])
+      # A row's exposure divided equally among its patients.
+      extra_comparator <- inv_phi * sum(share_comparator^2 / agd[[".n"]])
+    }
+  }
+  if (agd_family == "negbinomial" && ipd_family != "negbinomial") {
+    extra_comparator <- NA_real_
+    .warn_agd_dispersion(.treatment_labels(data)[[2L]])
   }
 
-  n_index <- nrow(ipd)
-  events_index <- sum(ipd[[".outcome"]])
-  exposure_index <- sum(ipd[[".exposure"]])
-  rate_index <- events_index / exposure_index
+  index <- if (ipd_family == "binomial") {
+    .naive_timed_arm(rep(1, nrow(ipd)), ipd[[".outcome"]],
+                     ipd[[".follow_up"]], FALSE, conf_level, z)
+  } else {
+    .naive_count_arm(sum(ipd[[".outcome"]]), sum(ipd[[".exposure"]]),
+                     extra_index, conf_level, z)
+  }
+  comparator <- if (agd_family == "binomial") {
+    .naive_timed_arm(agd[[".n"]], agd[[".r"]], agd[[".follow_up"]], TRUE,
+                     conf_level, z)
+  } else {
+    .naive_count_arm(sum(agd[[".r"]]), sum(agd[[".E"]]), extra_comparator,
+                     conf_level, z)
+  }
 
-  events_comparator <- sum(agd[[".r"]])
-  exposure_comparator <- sum(agd[[".E"]])
-  rate_comparator <- events_comparator / exposure_comparator
-
-  events_index_adjusted <- max(events_index, 0.5)
-  events_comparator_adjusted <- max(events_comparator, 0.5)
-  log_rate_index <- log(events_index_adjusted / exposure_index)
-  log_rate_comparator <- log(events_comparator_adjusted / exposure_comparator)
-
-  estimate <- log_rate_index - log_rate_comparator
-  var_log_index <- 1 / events_index_adjusted + extra_index
-  var_log_comparator <- 1 / events_comparator_adjusted + extra_comparator
-  se <- sqrt(var_log_index + var_log_comparator)
-  # Continuity-corrected on the absolute scale too.
-  rate_index_se <- sqrt(events_index_adjusted +
-                          events_index_adjusted^2 * extra_index) /
-    exposure_index
-  rate_comparator_se <- sqrt(events_comparator_adjusted +
-                               events_comparator_adjusted^2 *
-                                 extra_comparator) / exposure_comparator
-  # Rate difference per unit exposure; the arms are independent.
-  rd <- rate_index - rate_comparator
-  rd_se <- sqrt(rate_index_se^2 + rate_comparator_se^2)
-  # The arms are observed directly, so their Poisson intervals are exact
-  # (Garwood).
-  rate_index_ci <- .garwood_interval(events_index, exposure_index, conf_level)
-  rate_comparator_ci <- .garwood_interval(events_comparator,
-                                          exposure_comparator, conf_level)
-  if (isTRUE(inv_phi > 0)) {
-    # The exact Poisson interval does not allow for the extra variation, and
-    # extra variation does not narrow it: each limit is the wider of the two.
-    rate_index_ci <- .widen_interval(rate_index_ci, .log_wald_rate_interval(
-      events_index, events_index_adjusted, exposure_index, var_log_index, z
-    ))
-    rate_comparator_ci <- .widen_interval(
-      rate_comparator_ci,
-      .log_wald_rate_interval(events_comparator, events_comparator_adjusted,
-                              exposure_comparator, var_log_comparator, z)
-    )
+  estimate <- index$score - comparator$score
+  se <- sqrt(index$var + comparator$var)
+  # Rate difference per unit exposure; the arms are independent. A binary
+  # arm with every event has an infinite crude rate and no difference.
+  rd <- index$rate - comparator$rate
+  rd_se <- sqrt(index$rate_se^2 + comparator$rate_se^2)
+  if (is.infinite(index$rate) || is.infinite(comparator$rate)) {
+    rd <- rd_se <- NA_real_
   }
 
   out <- list(
@@ -460,23 +503,196 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     rd_se = rd_se,
     rd_lower = rd - z * rd_se,
     rd_upper = rd + z * rd_se,
-    rate_index = rate_index,
-    rate_index_se = rate_index_se,
-    rate_index_lower = rate_index_ci$lower,
-    rate_index_upper = rate_index_ci$upper,
-    rate_comparator = rate_comparator,
-    rate_comparator_se = rate_comparator_se,
-    rate_comparator_lower = rate_comparator_ci$lower,
-    rate_comparator_upper = rate_comparator_ci$upper,
-    n_index = n_index,
-    events_index = events_index,
-    exposure_index = exposure_index,
-    events_comparator = events_comparator,
-    exposure_comparator = exposure_comparator,
+    rate_index = index$rate,
+    rate_index_se = index$rate_se,
+    rate_index_lower = index$lower,
+    rate_index_upper = index$upper,
+    rate_comparator = comparator$rate,
+    rate_comparator_se = comparator$rate_se,
+    rate_comparator_lower = comparator$lower,
+    rate_comparator_upper = comparator$upper,
+    n_index = nrow(ipd),
+    events_index = index$events,
+    exposure_index = index$exposure,
+    events_comparator = comparator$events,
+    exposure_comparator = comparator$exposure,
     data = data
   )
-  if (family == "negbinomial") out$phi <- 1 / inv_phi
+  if (family == "negbinomial") {
+    # The dispersion of the patient-level counts; for Poisson patients beside
+    # negative binomial rows, that of the rows, which is not estimated.
+    out$phi <- if (ipd_family == "negbinomial") 1 / inv_phi else NA_real_
+  }
   out
+}
+
+#' One count arm of a naive comparison
+#'
+#' The crude rate, and the log rate `score` with its variance `var` from the
+#' count with the 0.5 continuity correction of a zero count, plus `extra`,
+#' the negative binomial variation beyond the Poisson (`NA` where it is
+#' unknown, which leaves the standard error and interval `NA`). The Poisson
+#' interval is exact (Garwood); with extra variation each limit is the wider
+#' of it and the Wald limit on the log scale.
+#' @noRd
+.naive_count_arm <- function(events, exposure, extra, conf_level, z) {
+  adjusted <- max(events, 0.5)
+  var <- 1 / adjusted + extra
+  ci <- .garwood_interval(events, exposure, conf_level)
+  if (is.na(extra)) {
+    ci <- list(lower = NA_real_, upper = NA_real_)
+  } else if (extra > 0) {
+    # The exact Poisson interval does not allow for the extra variation, and
+    # extra variation does not narrow it: each limit is the wider of the two.
+    ci <- .widen_interval(ci, .log_wald_rate_interval(events, adjusted,
+                                                      exposure, var, z))
+  }
+  # Continuity-corrected on the absolute scale too.
+  list(events = events, exposure = exposure, rate = events / exposure,
+       score = log(adjusted / exposure), var = var,
+       rate_se = sqrt(adjusted + adjusted^2 * extra) / exposure,
+       lower = ci$lower, upper = ci$upper)
+}
+
+#' One binary arm of a naive comparison of rates, followed for given times
+#'
+#' The log rate and its variance from `.timed_binary_arm()`. At one common
+#' follow-up time `t` the interval is the exact Clopper-Pearson interval of
+#' the proportion carried to the rate `-log(1 - p) / t`, open above when
+#' every patient had the event; at several times it is the Wald interval on
+#' the log scale. `exposure` is the planned person-time `sum(n * t)`.
+#' @noRd
+.naive_timed_arm <- function(n, r, t, strata, conf_level, z) {
+  fit <- .timed_binary_arm(n, r, t, strata)
+  events <- sum(r)
+  ci <- if (all(t == t[[1L]])) {
+    cp <- .clopper_pearson_interval(events, sum(n), conf_level)
+    list(lower = -log1p(-cp$lower) / t[[1L]],
+         upper = -log1p(-cp$upper) / t[[1L]])
+  } else {
+    wald <- .log_wald_rate_interval(events, exp(fit$score), 1, fit$var, z)
+    if (events == sum(n)) wald$upper <- Inf
+    wald
+  }
+  list(events = events, exposure = sum(n * t), rate = fit$rate,
+       score = fit$score, var = fit$var,
+       rate_se = exp(fit$score) * sqrt(fit$var),
+       lower = ci$lower, upper = ci$upper)
+}
+
+#' The log rate of binary rows followed for given times
+#'
+#' Rows of `n_k` patients, `r_k` of them with the event by the follow-up
+#' time `t_k` (one row per patient, `n_k = 1`, for patient-level data), read
+#' under a constant hazard `exp(a)`, so that a patient of row `k` has the
+#' event with probability `P_k(a) = 1 - exp(-t_k exp(a))`. The log rate is
+#' the intercept-only grouped complementary log-log fit with offset
+#' `log(t_k)`; see `.grouped_cloglog()`. Patient rows (`strata = FALSE`)
+#' take its model variance `1 / I(a)`. Aggregate rows are fixed strata,
+#' whose risks may differ: their variance is `sum(b_k^2 v_k)` with
+#' `v_k = q_k (1 - q_k) / n_k`, each `q_k` with the boundary correction of
+#' the pooled `N`, as the binomial [naive()] forms it. At one row, or under
+#' a common rate, the two agree.
+#'
+#' An arm with no events, or with every patient an event, has no finite
+#' rate: it takes the boundary-only correction once, `p* = (R + 0.5) /
+#' (N + 1)`, the log rate solving `sum(n_k P_k(a)) = N p*`, and the variance
+#' `1 / I(a)` there.
+#' @return A list of `rate` (`exp(a)` uncorrected: 0 or `Inf` at the
+#'   boundary), `score` (the log rate used in contrasts) and `var`.
+#' @noRd
+.timed_binary_arm <- function(n, r, t, strata) {
+  n_total <- sum(n)
+  events <- sum(r)
+  if (events > 0 && events < n_total) {
+    fit <- .grouped_cloglog(n, t, (n - r) / n, r / n)
+    q <- bound_probability(r / n, n_total)
+    return(list(rate = exp(fit$log_rate), score = fit$log_rate,
+                var = if (strata) sum(fit$b^2 * q * (1 - q) / n) else
+                  1 / fit$info))
+  }
+  p <- bound_probability(events / n_total, n_total)
+  a <- if (all(t == t[[1L]])) {
+    log(-log1p(-p)) - log(t[[1L]])
+  } else {
+    stats::uniroot(function(a) sum(n * -expm1(-t * exp(a))) - n_total * p,
+                   .cloglog_start(n, t, -log1p(-p)), extendInt = "upX",
+                   tol = 1e-12)$root
+  }
+  z <- t * exp(a)
+  list(rate = if (events == 0) 0 else Inf, score = a,
+       var = 1 / sum(n * z^2 / expm1(z)))
+}
+
+#' The grouped complementary log-log fit with an intercept only
+#'
+#' For rows of `n_k` patients with survival proportions `s_k` and event
+#' proportions `q_k = 1 - s_k` (any numbers in \[0, 1\], neither all 1 nor
+#' all 0) by follow-up times `t_k`, the log rate `a` solving the score
+#' equation `sum(n_k t_k (q_k / P_k(a) - 1)) = 0`, `P_k(a) = 1 - exp(-z_k)`,
+#' `z_k = t_k exp(a)`: at one common time `log(H) - log(t)` for the pooled
+#' cumulative hazard `H = -log(s)`. Both proportions are taken, each formed
+#' by the caller without going through the other, so that the residual
+#' `q_k / P_k - 1` is a difference of two event probabilities,
+#' `(q_k - P_k) / P_k`, where `q_k` is at most one half, and of two
+#' survivals, `(exp(-z_k) - s_k) / P_k`, where it is above: neither rounds
+#' away at a very short or a very long follow-up. Its information is
+#' `I(a) = sum(n_k z_k^2 (1 - P_k) / P_k)`, and its derivative in `q_k` is
+#' `b_k = n_k t_k / (P_k J)`, `J = sum(n_k t_k q_k z_k (1 - P_k) / P_k^2)`.
+#' Scaling every time by `c` moves `a` by `-log(c)` and leaves `I` and
+#' `b_k` as they are.
+#' @return A list of `log_rate`, `info` and `b`.
+#' @noRd
+.grouped_cloglog <- function(n, t, s, q) {
+  q_pooled <- sum(n * q) / sum(n)
+  hazard <- if (q_pooled <= 0.5) {
+    -log1p(-q_pooled)
+  } else {
+    -log(sum(n * s) / sum(n))
+  }
+  short <- q <= 0.5
+  log_rate <- if (all(t == t[[1L]])) {
+    log(hazard) - log(t[[1L]])
+  } else {
+    stats::uniroot(function(a) {
+      z <- t * exp(a)
+      big_p <- -expm1(-z)
+      sum(n * t * ifelse(short, q - big_p, exp(-z) - s) / big_p)
+    }, .cloglog_start(n, t, hazard), extendInt = "downX",
+    tol = 1e-12)$root
+  }
+  z <- t * exp(log_rate)
+  # (1 - P) / P, and P, from z without cancellation.
+  odds <- 1 / expm1(z)
+  big_p <- -expm1(-z)
+  j <- sum(n * t * q * z * odds / big_p)
+  list(log_rate = log_rate, info = sum(n * z^2 * odds),
+       b = n * t / (big_p * j))
+}
+
+#' A bracket for the log rate of binary rows: the common-time answer at
+#' their mean follow-up for the pooled cumulative hazard, widened by one on
+#' each side
+#' @noRd
+.cloglog_start <- function(n, t, hazard) {
+  log(hazard) - log(sum(n * t) / sum(n)) + c(-1, 1)
+}
+
+#' Warn that negative binomial aggregate rows have no standard error
+#'
+#' Beside Poisson patient-level counts nothing in the data estimates their
+#' dispersion: the patients carry no information on it, and the benchmarks
+#' do not estimate it from the rows' totals.
+#' @param arms Labels of the aggregate arms.
+#' @noRd
+.warn_agd_dispersion <- function(arms) {
+  warning(sprintf(paste0(
+    "The dispersion of the negative binomial aggregate rows of %s is not ",
+    "estimated: the patient-level counts are Poisson and carry no ",
+    "information on it, and naive() and stc() do not estimate it from the ",
+    "rows' totals. The standard errors and intervals that need it are NA; ",
+    "the point estimates are reported."
+  ), paste(arms, collapse = ", ")), call. = FALSE)
 }
 
 #' The interval that covers two intervals for one quantity

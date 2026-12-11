@@ -652,7 +652,10 @@ print.mlumr_naive <- function(x, ...) {
 #' @noRd
 .print_count_dispersion <- function(x) {
   if (!identical(x$family, "negbinomial")) return(invisible())
-  if (is.na(x$phi)) {
+  if (is.na(x$phi) && is.na(x$se)) {
+    cat("Dispersion of the aggregate rows: not estimated (the patient-level",
+        "counts are Poisson); no standard error\n")
+  } else if (is.na(x$phi)) {
     cat("Dispersion: not estimated; Poisson standard errors\n")
   } else if (is.finite(x$phi)) {
     cat(sprintf("Dispersion (from the index IPD): phi = %.4g\n", x$phi))
@@ -714,6 +717,14 @@ print.mlumr_stc <- function(x, ...) {
     cat(sprintf("Marginalized rate (index trt, comp pop): %.4f\n", x$rate_hat_index))
     cat(sprintf("Observed rate (comp trt, comp pop):      %.4f\n", x$rate_comparator))
     .print_count_dispersion(x)
+    if (!is.null(x$follow_up)) {
+      # Binary comparator rows: both rates are fitted to their schedule.
+      cat(sprintf(paste("Both rates are constant rates fitted to the",
+                        "comparator's follow-up (t = %s): at one time the",
+                        "ratio is that of the\nmarginal cumulative hazards",
+                        "through t.\n"),
+                  paste(format(unique(x$follow_up)), collapse = ", ")))
+    }
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
     cat(sprintf("Method note: package-specific %s survival extension.\n",
