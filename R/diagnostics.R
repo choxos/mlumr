@@ -923,7 +923,7 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
   .validate_mlumr_integer(seed, "seed", lower = 0L)
-  fitted <- .ipd_fitted_means(object)
+  fitted <- .ipd_fitted_means(object, aux = FALSE)
   n <- ncol(fitted$mu)
   if (all(fitted$y == fitted$y[1L])) {
     stop("`loo_R2()` is not defined when every index patient has the same ",
@@ -981,11 +981,15 @@ rstantools::loo_R2
 #' `t_i` at the rate `exp(eta)`. Refuses a survival fit and any family without
 #' a patient-level mean, and says once per call that the aggregate rows are
 #' left out.
+#' @param aux `TRUE` to read and return the draws of `sigma` or `phi`;
+#'   only bayes_R2() needs them.
 #' @return A list with `mu` (draws by patients), `y` (the outcomes),
 #'   `likelihood`, the patients' likelihood, `nonevent` (binary only) and
-#'   `aux`, the draws of `sigma` or `phi` where the likelihood has one.
+#'   `aux`, the draws of `sigma` or `phi` where the likelihood has one and
+#'   they are asked for.
 #' @noRd
-.ipd_fitted_means <- function(object) {
+.ipd_fitted_means <- function(object, aux = TRUE) {
+  want_aux <- aux
   .validate_mlumr_fit_object(object)
   family <- object$family %||% "binomial"
   if (identical(family, "survival")) {
@@ -1010,7 +1014,9 @@ rstantools::loo_R2
   likelihood <- object$likelihood[["ipd"]] %||% family
   draws <- object$draws
   if (.is_network_data(object$data)) {
-    aux <- switch(likelihood, normal = "sigma", negbinomial = "phi[1]", NULL)
+    aux <- if (want_aux) {
+      switch(likelihood, normal = "sigma", negbinomial = "phi[1]", NULL)
+    }
     eta <- .ipd_eta_by_intercept(object, x, aux)
     message("R squared uses the patients of every patient-level study; the ",
             "aggregate rows have no patient-level outcomes and are not part ",
@@ -1020,7 +1026,9 @@ rstantools::loo_R2
     # used.
     prefix <- if (identical(object$model, "relaxed")) "beta_index[" else "beta["
     slopes <- paste0(prefix, seq_len(ncol(x)), "]")
-    aux <- switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
+    aux <- if (want_aux) {
+      switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
+    }
     .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
     message("R squared uses the index patients only; the aggregate rows have ",
             "no patient-level outcomes and are not part of it.")

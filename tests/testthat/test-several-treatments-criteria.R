@@ -607,3 +607,18 @@ test_that("the study unit of LOO agrees with study deletion in a conjugate norma
   expect_true(all(abs(pointwise - exact) < 4 * mcse + 1e-3))
   expect_lt(abs(sum(pointwise) - sum(exact)), 4 * sqrt(sum(mcse^2)))
 })
+
+test_that("loo_R2() does not need the residual SD or the dispersion", {
+  skip_if_not_installed("loo")
+  # loo_R2() reads the fitted means and the patients' pointwise terms only;
+  # bayes_R2() also reads `sigma` or `phi`.
+  for (family in c("normal", "negbinomial")) {
+    fit <- .estimand_fit(family, "study", n_draws = 50L)
+    aux <- if (family == "normal") "sigma" else "phi[1]"
+    fit$draws[[aux]] <- NULL
+    r2 <- suppressWarnings(suppressMessages(loo_R2(fit, summary = FALSE)))
+    expect_length(r2, 50L)
+    expect_true(all(r2 >= -1 & r2 <= 1))
+    expect_error(suppressMessages(bayes_R2(fit)), aux, fixed = TRUE)
+  }
+})
