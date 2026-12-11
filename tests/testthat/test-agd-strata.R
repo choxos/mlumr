@@ -383,3 +383,32 @@ test_that("exported points and the grid check read the strata's counts", {
   expect_equal(row1$mean_current, 0.4)
   expect_equal(row1$mean_doubled, 0.4)
 })
+
+test_that("rows on one set of profiles with other counts stay distinct", {
+  src <- .strata_sources()
+  agd <- set_agd(data.frame(trt = "B", n = c(100, 50), r = c(30, 20),
+                            male_prop = 0.4, age_mean = 0.1,
+                            age_sd = 0.1231),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("male_prop", "age_mean"),
+                 cov_sds = c(NA, "age_sd"))
+  # The same two profiles at 60:40 and at 25:25.
+  same <- rbind(.strata_table()[1:2, ],
+                data.frame(row = 2, male = c(0, 1), age = c(0, 0.25),
+                           count = c(25, 25)))
+  same$count[1L] <- 60
+  agd_same <- suppressWarnings(set_strata(agd, same))
+  dat <- .strata_integrate(combine_data(src$ipd, agd_same))
+  expect_identical(.agd_distinct_profiles(dat), 2L)
+  # The same declared summaries over other joint tables: 60 at (0, 0) and 40
+  # at (1, 0.25), against 10 at (0, 0), 20 at (0, 0.25) and 20 at (1, 0).
+  other <- rbind(.strata_table()[1:2, ],
+                 data.frame(row = 2, male = c(0, 0, 1), age = c(0, 0.25, 0),
+                            count = c(10, 20, 20)))
+  other$count[1L] <- 60
+  joint <- combine_data(src$ipd, suppressWarnings(set_strata(agd, other)))
+  expect_length(unique(.agd_declared_keys(joint)), 2L)
+  # Rows without strata keep their keys.
+  plain <- combine_data(src$ipd, agd)
+  expect_length(unique(.agd_declared_keys(plain)), 1L)
+})

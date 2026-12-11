@@ -341,6 +341,34 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     all(seq_len(nrow(data$agd$data)) %in% s$.row)
 }
 
+#' The counts per point of the rows of `x_int`, when they are the data's
+#' own points; `NULL` otherwise
+#' @noRd
+.grid_counts <- function(data, x_int) {
+  counts <- data$integration_counts
+  if (is.null(counts) || !identical(dim(x_int), dim(data$integration_points))) {
+    return(NULL)
+  }
+  counts
+}
+
+#' One string per aggregate row from its strata: its profiles and counts in
+#' a canonical order, empty for a row without strata
+#' @noRd
+.strata_keys <- function(data) {
+  s <- data$agd$strata
+  out <- rep("", nrow(data$agd$data))
+  if (is.null(s)) return(out)
+  cols <- c(data$covariates, ".count")
+  for (k in unique(s$.row)) {
+    sk <- as.matrix(s[s$.row == k, cols, drop = FALSE]) + 0
+    sk <- sk[do.call(order, as.data.frame(sk)), , drop = FALSE]
+    out[k] <- paste0("\r\rstrata\r",
+                     paste(sprintf("%.17g", sk), collapse = "\r"))
+  }
+  out
+}
+
 #' Put the strata of stratified rows on the grid
 #'
 #' A stratified row's integration points become its profiles, followed by

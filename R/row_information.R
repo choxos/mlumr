@@ -41,7 +41,8 @@
 #'
 #' Rows with equal declared means and SDs get the same integration points
 #' from [add_integration()], so before there are points the declared
-#' summaries stand for the point set (`.agd_grid_keys()`).
+#' summaries stand for the point set (`.agd_grid_keys()`); a row given as
+#' strata adds its strata (`.strata_keys()`).
 #' @noRd
 .agd_declared_keys <- function(data) {
   agd <- data$agd$data
@@ -51,7 +52,8 @@
   if (!length(cols)) return(rep("", nrow(agd)))
   vals <- vapply(cols, function(cl) sprintf("%.17g", as.numeric(agd[[cl]]) + 0),
                  character(nrow(agd)))
-  apply(matrix(vals, nrow(agd)), 1L, paste, collapse = "\r")
+  paste0(apply(matrix(vals, nrow(agd)), 1L, paste, collapse = "\r"),
+         .strata_keys(data))
 }
 
 #' Aggregate rows that may inform a slope beyond their means
@@ -93,7 +95,11 @@
   # The declared distributions of rows read at one time are left aside.
   differ <- !variance && (points || timed)
   spread <- .agd_row_spread(data, if (points) x_int)
-  key <- if (points) .agd_grid_keys(x_int) else .agd_declared_keys(data)
+  key <- if (points) {
+    .agd_grid_keys(x_int, .grid_counts(data, x_int))
+  } else {
+    .agd_declared_keys(data)
+  }
   t <- data$agd$data[[".follow_up"]]
   mu <- layout$mu_agd
   map <- layout$slope_map

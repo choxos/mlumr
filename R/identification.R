@@ -477,7 +477,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .agd_row_keys <- function(data, x_int = data$integration_points,
                           covs = data$covariates) {
-  key <- .agd_grid_keys(x_int)
+  key <- .agd_grid_keys(x_int, .grid_counts(data, x_int))
   t <- data$agd$data[[".follow_up"]]
   if (!.agd_rows_timed(data) || is.null(t)) return(key)
   vary <- apply(.agd_row_spread(data, x_int)[, covs, drop = FALSE], 1L, any)
@@ -495,14 +495,22 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' every row, so rows equal before centering are equal after it, and rows
 #' that centering would merge are refused there. `-0` and `0` are one value,
 #' as `==` treats them: a signed zero is not a different covariate value.
+#' A row given as strata is keyed by its profiles of positive count and the
+#' share of the row at each, so two rows on one set of profiles with other
+#' counts differ, and the padding of its grid does not count.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
+#' @param counts The rows' counts per point (`.grid_counts()`), or `NULL`.
 #' @return A character vector, one key per row.
 #' @noRd
-.agd_grid_keys <- function(x_int) {
+.agd_grid_keys <- function(x_int, counts = NULL) {
   vapply(seq_len(dim(x_int)[[1L]]), function(i) {
     grid <- x_int[i, , , drop = FALSE]
     dim(grid) <- dim(x_int)[2:3]
     grid <- grid + 0
+    if (!is.null(counts) && !is.na(counts[i, 1L])) {
+      c_i <- counts[i, ]
+      grid <- cbind(grid, c_i / sum(c_i))[c_i > 0, , drop = FALSE]
+    }
     ord <- do.call(order, as.data.frame(grid))
     paste(sprintf("%.17g", grid[ord, , drop = FALSE]), collapse = "\r")
   }, character(1))
@@ -812,7 +820,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   mu <- layout$mu_agd
   # Rows on one point set share a profile whatever their follow-up times,
   # which inform the slope only through the alias test.
-  grid <- paste(mu, .agd_grid_keys(x_int), sep = "\n")
+  grid <- paste(mu, .agd_grid_keys(x_int, .grid_counts(data, x_int)),
+                sep = "\n")
   first <- match(grid, grid)
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
