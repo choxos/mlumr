@@ -787,6 +787,8 @@
 #'
 #' A treatment with one arm gets weight one whatever is given; one with
 #' several needs a weight for each, finite, nonnegative and not all zero.
+#' Weights given where every treatment has one arm change nothing, and a
+#' message says so.
 #' @param units `.network_units()` of arms.
 #' @param weights `NULL`, `"n"` (the analyzed patients of each arm), a
 #'   numeric vector named by study, or a data frame with columns
@@ -806,6 +808,10 @@
                           "%s."), forms, arms(several)), call. = FALSE)
     }
     return(rep(1, nrow(units)))
+  }
+  if (!any(several)) {
+    mlumr_message("Here each treatment has one arm, so `weights` are not ",
+                  "used.")
   }
   if (identical(weights, "n")) {
     w <- units$n
