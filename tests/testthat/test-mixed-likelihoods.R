@@ -587,6 +587,14 @@ test_that("compare_populations() weighs binary rows of a pair by person-time", {
   expect_equal(.agd_row_shares(rows, "binomial"), c(10, 30) / 40)
   expect_equal(.agd_row_shares(data.frame(.E = c(5, 15)), "poisson"),
                c(0.25, 0.75))
+  # Person-time whose sum, or whose product, overflows.
+  huge <- data.frame(.n = c(10, 10), .follow_up = c(1e307, 1e307))
+  expect_equal(.agd_row_shares(huge, "binomial", timed = TRUE), c(0.5, 0.5))
+  huge$.follow_up <- c(1e308, 5e307)
+  expect_equal(.agd_row_shares(huge, "binomial", timed = TRUE),
+               c(2, 1) / 3)
+  expect_equal(.agd_row_shares(data.frame(.E = c(1e308, 1e308)), "poisson"),
+               c(0.5, 0.5))
 })
 
 test_that("an imputed fit summarizes phi by quantiles and names both likelihoods", {

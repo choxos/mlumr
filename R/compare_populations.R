@@ -649,12 +649,15 @@ compare_populations <- function(data,
 .agd_row_shares <- function(rows, family, arms = NULL, timed = FALSE) {
   if (nrow(rows) == 1L) return(1)
   field <- get_family_config(family)$comp_weight_field
+  # Each factor is scaled to its largest value first, so that neither a
+  # product nor the sum overflows when person-time is huge.
+  unit <- function(v) as.numeric(v) / max(as.numeric(v))
   w <- if (is.null(field)) {
-    arms$n[match(rows[[".arm"]], arms$arm)]
+    unit(arms$n[match(rows[[".arm"]], arms$arm)])
   } else if (timed) {
-    rows[[".n"]] * rows[[".follow_up"]]
+    unit(rows[[".n"]]) * unit(rows[[".follow_up"]])
   } else {
-    as.numeric(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+    unit(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
   }
   w / sum(w)
 }
@@ -675,6 +678,7 @@ compare_populations <- function(data,
   }
   n <- if (".n" %in% names(rows)) as.numeric(rows[[".n"]]) else NA_real_
   if (anyNA(n)) return(rep(NA_real_, nrow(rows)))
+  n <- n / max(n)
   n / sum(n)
 }
 
