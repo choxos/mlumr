@@ -9,7 +9,7 @@
 # Every column the package writes beside the covariates, by the constructor
 # whose data reach the write: the set_*() functions and combine_data();
 # unnest_integration() beside the integration points of aggregate rows; the
-# arm factor of the network negative binomial stc() in patient rows; and the
+# exposure the count stc() writes into its prediction data; the arm factor of the network negative binomial stc() in patient rows; and the
 # event indicator of the survival stc() in patient and reconstructed rows.
 # A covariate of one of these names is refused by that constructor, so that
 # none is overwritten. tests/repo/test-reserved-columns.R holds this list to
@@ -17,7 +17,7 @@
 .reserved_columns <- lapply(list(
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
-          ".int_id", ".agd_row"),
+          ".int_id", ".agd_row", ".exposure"),
   ipd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
                    ".status", ".stc_event"),
   agd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",

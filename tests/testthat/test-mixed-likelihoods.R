@@ -71,7 +71,9 @@ test_that("every constructor refuses a covariate named as a column it writes", {
   for (nm in c(".follow_up", ".arm_f")) {
     expect_error(ipd_with(nm)(), sprintf(msg, nm))
   }
-  for (nm in c(".follow_up", ".int_id", ".agd_row")) {
+  # The count stc() writes `.exposure` beside the aggregate rows' covariates
+  # in its prediction data.
+  for (nm in c(".follow_up", ".int_id", ".agd_row", ".exposure")) {
     expect_error(agd_with(nm)(), sprintf(msg, nm))
   }
   # Names written only into other kinds of data are free.
