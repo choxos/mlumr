@@ -74,11 +74,12 @@ proportion to its size.}
 is predicted for a treatment. \code{"typical"} (default): the typical study,
 intercept \code{mu_0 + d_k} with the study's residual effect at zero.
 \code{"mean"}: the mean over the between-study distribution, the prediction
-averaged over \code{mu_0 + d_k + tau * u}, \code{u ~ N(0, 1)}, within each draw,
-by 40 point Gauss-Hermite quadrature. Under the identity link it equals
-the typical study. Under a logit link its relative error is at rounding
-level for \code{tau} up to 1, about \code{1e-5} at \code{tau = 3} and \code{6e-4} at
-\code{tau = 5}.
+averaged over \code{mu_0 + d_k + tau * u}, \code{u ~ N(0, 1)}, within each draw
+and at each covariate row before the rows are averaged. In closed form
+under the identity link (the typical study), the log link
+(\code{exp(eta + tau^2 / 2)}) and the probit link (\code{pnorm(eta / sqrt(1 + tau^2))}); under the logit and cloglog links by a trapezoid rule whose
+range is widened and whose step is halved until each draw's mean and
+both its log tails move by less than \code{1e-9}, an error otherwise.
 \code{"new"}: a new study of each treatment, with one residual drawn per draw
 and treatment, independently between treatments. \code{"new_shared"}: one
 new study in which every treatment is given, so the treatments share the

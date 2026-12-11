@@ -109,8 +109,9 @@ treatment under \code{"treatment"}, and under \code{"hierarchical"} each treatme
 as \code{study_effect} says. \code{"typical"}: the typical study, \code{a = mu_0 + d_k}
 with the residual study effect at zero. \code{"mean"}: the mean over the
 between-study distribution at the profile, \verb{E_U[g^\{-1\}(mu_0 + d_k + tau U + (x - c)' beta_g)]} with \code{U ~ N(0, 1)}, an integral over \code{U}
-within each draw (40 point Gauss-Hermite quadrature); it equals the
-typical study only under the identity link. \code{"observed"}: each observed
+within each draw (in closed form under the identity, log and probit links,
+otherwise by quadrature to a relative \code{1e-9}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}});
+it equals the typical study only under the identity link. \code{"observed"}: each observed
 arm with its fitted (shrunken) intercept.
 
 For each pair of treatments, the earlier in the data (A) against the

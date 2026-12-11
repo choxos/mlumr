@@ -171,24 +171,6 @@
   list(mean = exp(log_m), log = log_m)
 }
 
-#' Nodes and weights of Gauss-Hermite quadrature for a standard normal
-#'
-#' Golub and Welsch: the nodes are the eigenvalues of the Jacobi matrix of
-#' the probabilists' Hermite polynomials and the weights the squared first
-#' components of its eigenvectors; the weights sum to one. Forty nodes
-#' integrate a smooth inverse link to rounding error for a between-study SD
-#' up to 1; for a wider one the logistic curve is a near step on the scale of
-#' the nodes and the relative error grows, to about 1e-5 at 3 and 6e-4 at 5.
-#' @noRd
-.normal_nodes <- function(n = 40L) {
-  j <- matrix(0, n, n)
-  off <- sqrt(seq_len(n - 1L))
-  j[cbind(seq_len(n - 1L), seq_len(n - 1L) + 1L)] <- off
-  j[cbind(seq_len(n - 1L) + 1L, seq_len(n - 1L))] <- off
-  e <- eigen(j, symmetric = TRUE)
-  list(u = e$values, w = e$vectors[1L, ]^2)
-}
-
 #' Units whose means an estimand reports
 #'
 #' One per intercept of the fit (a study arm, or a treatment under
@@ -257,27 +239,114 @@
 #' Standardized mean averaged over the between-study distribution
 #'
 #' Within each draw, the mean of `.standardize_rows()` at `a + tau * u` over
-#' `u ~ N(0, 1)`, by Gauss-Hermite quadrature.
+#' `u ~ N(0, 1)`, row by row before the rows are averaged. In closed form
+#' where one exists: under the identity link the mean is that of the typical
+#' study; under the log link `E[exp(eta + tau u)] = exp(eta + tau^2 / 2)`;
+#' under the probit link `E[pnorm(eta + tau u)] = pnorm(eta / sqrt(1 +
+#' tau^2))`. Under the logit and cloglog links by
+#' `.between_study_quadrature()`.
 #' @noRd
 .between_study_mean <- function(object, a, beta, rows) {
   .require_draw_columns(object$draws, "tau[1]", "between-study SD")
   tau <- object$draws[["tau[1]"]]
-  nodes <- .normal_nodes()
-  parts <- lapply(nodes$u, function(u) {
-    .standardize_rows(object, a + tau * u, beta, rows)
-  })
-  across <- function(f) {
-    matrix(vapply(parts, `[[`, numeric(length(a)), f), nrow = length(a))
+  link <- object$link
+  if (identical(link, "identity")) {
+    return(.standardize_rows(object, a, beta, rows))
   }
-  if (is.null(parts[[1L]]$log)) {
-    return(list(mean = as.vector(across("mean") %*% nodes$w)))
+  if (identical(link, "log")) {
+    return(.standardize_rows(object, a + tau^2 / 2, beta, rows))
   }
-  log_m <- .log_wmean_exp_rows(across("log"), nodes$w)
-  out <- list(mean = exp(log_m), log = log_m)
-  if (!is.null(parts[[1L]]$log_q)) {
-    out$log_q <- .log_wmean_exp_rows(across("log_q"), nodes$w)
+  if (identical(link, "probit")) {
+    s <- sqrt(1 + tau^2)
+    return(.standardize_rows(object, a / s, beta / s, rows))
   }
-  out
+  .between_study_quadrature(object, a, beta, rows, tau)
+}
+
+#' The mean over the between-study distribution by a checked trapezoid rule
+#'
+#' `E[g^{-1}(eta + tau u)]` for `u ~ N(0, 1)` as the ratio of the sums of
+#' `phi(u_k) p(u_k)` and `phi(u_k)` over equally spaced nodes on
+#' `[-U, U]`, on the log scale for both tails of a binary mean. For an
+#' integrand analytic in a strip, the trapezoid rule converges geometrically
+#' in the number of nodes once the integrand is negligible at the ends, and
+#' its nodes are nested. The range starts at `U = 10` and is doubled while
+#' the end nodes carry `tol` or more of a tail's sum; the step then starts at
+#' `0.7 / max(1, tau)` and is halved until no log tail of any draw moves by
+#' more than `tol`. The logistic curve has poles at `Im(u) = pi / tau`, so
+#' that step is accurate to about `exp(-2 pi^2 / 0.7)`, 6e-13, and one
+#' halving usually confirms it. One grid serves every draw, so the
+#' draw with the largest `tau` sets its size.
+#' @param tau Between-study SD draws.
+#' @return The list `.standardize_rows()` returns.
+#' @noRd
+.between_study_quadrature <- function(object, a, beta, rows, tau,
+                                      tol = 1e-9, max_halvings = 10L,
+                                      max_widenings = 3L) {
+  tails <- c("log", "log_q")
+  # Elementwise log(exp(x) + exp(y)), keeping -Inf.
+  lse <- function(x, y) {
+    m <- pmax(x, y)
+    out <- m + log1p(exp(-abs(x - y)))
+    out[m == -Inf] <- -Inf
+    out
+  }
+  # The log terms log phi(u) + log p(u) of the nodes `u`, summed per draw.
+  sums <- function(u) {
+    out <- list(den = -Inf, log = rep(-Inf, length(a)),
+                log_q = rep(-Inf, length(a)), ends = NULL)
+    for (v in u) {
+      m <- .standardize_rows(object, a + tau * v, beta, rows)
+      w <- stats::dnorm(v, log = TRUE)
+      out$den <- lse(out$den, w)
+      for (tl in tails) out[[tl]] <- lse(out[[tl]], w + m[[tl]])
+    }
+    out
+  }
+  ratio <- function(acc) lapply(acc[tails], function(l) l - acc$den)
+  moved <- function(x, y) {
+    d <- abs(unlist(x) - unlist(y))
+    max(c(0, d[is.finite(d)]))
+  }
+  big <- max(c(0, tau[is.finite(tau)]))
+  # The share of a tail's sum that its two end nodes carry, on the log scale.
+  end_share <- function(u, acc) {
+    ends <- sums(range(u))
+    max(unlist(lapply(tails, function(tl) {
+      d <- ends[[tl]] - acc[[tl]]
+      d[is.finite(d)]
+    })), -Inf)
+  }
+  for (widening in 0:max_widenings) {
+    half <- 10 * 2^widening
+    h <- 0.7 / max(1, big)
+    u <- seq(-half, half, by = h)
+    acc <- sums(u)
+    # A tail cut off at the ends converges only as h^2: widen first.
+    if (end_share(u, acc) >= log(tol) && widening < max_widenings) next
+    est <- ratio(acc)
+    for (i in seq_len(max_halvings)) {
+      mids <- u[-length(u)] + h / 2
+      more <- sums(mids)
+      acc$den <- lse(acc$den, more$den)
+      for (tl in tails) acc[[tl]] <- lse(acc[[tl]], more[[tl]])
+      u <- sort(c(u, mids))
+      h <- h / 2
+      new <- ratio(acc)
+      step <- moved(new, est)
+      est <- new
+      if (step < tol) {
+        if (end_share(u, acc) >= log(tol)) break
+        return(list(mean = exp(est$log), log = est$log, log_q = est$log_q))
+      }
+    }
+    break
+  }
+  stop(sprintf(paste0(
+    "The mean over the between-study distribution did not reach a relative ",
+    "accuracy of %g within %d nodes (largest between-study SD of the draws: ",
+    "%.3g). Use study_effect = \"typical\" or \"observed\"."
+  ), tol, length(u), big), call. = FALSE)
 }
 
 #' Standardized means of every unit in every target

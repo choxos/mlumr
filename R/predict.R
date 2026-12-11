@@ -49,11 +49,13 @@
 #'   is predicted for a treatment. `"typical"` (default): the typical study,
 #'   intercept `mu_0 + d_k` with the study's residual effect at zero.
 #'   `"mean"`: the mean over the between-study distribution, the prediction
-#'   averaged over `mu_0 + d_k + tau * u`, `u ~ N(0, 1)`, within each draw,
-#'   by 40 point Gauss-Hermite quadrature. Under the identity link it equals
-#'   the typical study. Under a logit link its relative error is at rounding
-#'   level for `tau` up to 1, about `1e-5` at `tau = 3` and `6e-4` at
-#'   `tau = 5`.
+#'   averaged over `mu_0 + d_k + tau * u`, `u ~ N(0, 1)`, within each draw
+#'   and at each covariate row before the rows are averaged. In closed form
+#'   under the identity link (the typical study), the log link
+#'   (`exp(eta + tau^2 / 2)`) and the probit link (`pnorm(eta / sqrt(1 +
+#'   tau^2))`); under the logit and cloglog links by a trapezoid rule whose
+#'   range is widened and whose step is halved until each draw's mean and
+#'   both its log tails move by less than `1e-9`, an error otherwise.
 #'   `"new"`: a new study of each treatment, with one residual drawn per draw
 #'   and treatment, independently between treatments. `"new_shared"`: one
 #'   new study in which every treatment is given, so the treatments share the

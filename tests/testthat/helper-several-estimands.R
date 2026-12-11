@@ -14,7 +14,7 @@
     k <- stan_data$n_trt
     mu_0 <- stats::rnorm(n_draws, -0.3, 0.3)
     d <- matrix(stats::rnorm(n_draws * (k - 1L), 0.3, 0.3), n_draws)
-    tau <- stats::runif(n_draws, 0.2, 0.9)
+    tau <- stats::runif(n_draws, 0.2, 6)
     z <- matrix(stats::rnorm(n_draws * n_mu), n_draws)
     mu <- mu_0 + cbind(0, d)[, stan_data$trt_of_mu, drop = FALSE] + tau * z
     pars <- c(pars, stats::setNames(as.data.frame(slopes),

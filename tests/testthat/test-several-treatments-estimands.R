@@ -1014,24 +1014,50 @@ test_that("a study with arms of two treatments has one population and two arms",
   expect_identical(attr(named, "weights")$weight[5:6], c(0.5, 2 / 3))
 })
 
-test_that("the mean over studies has the stated quadrature accuracy", {
-  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 3L)
-  # Relative error of the 40 point rule: rounding at tau = 1, about 1e-5 at
-  # tau = 3 and 6e-4 at tau = 5, where the logistic curve is a near step on
-  # the scale of the nodes.
-  fit$draws[["tau[1]"]] <- c(1, 3, 5)
-  tolerance <- c(1e-12, 5e-5, 2e-3)
-  pred <- predict(fit, population = "S1", study_effect = "mean",
-                  summary = FALSE)
-  x <- .pop_covariates(fit, "S1")
-  for (i in 1:3) {
-    a <- fit$draws[["mu_0[1]"]][i]
-    lp <- as.vector(x %*% .slopes_of(fit, 1L)[i, ])
+test_that("the mean over studies is accurate where it has no closed form", {
+  # Logit and cloglog, at between-study SDs to 20 and far into both tails:
+  # the mean and both log tails against integrate() per draw, to a relative
+  # 1e-9.
+  for (link in c("logit", "cloglog")) {
+    fit <- .estimand_fit("binomial", "hierarchical", link = link,
+                         n_draws = 6L)
+    fit$draws[["tau[1]"]] <- c(0.2, 1, 5, 5, 10, 20)
+    fit$draws[["mu_0[1]"]] <- c(0, -2, -8, 8, 3, -1)
+    pred <- predict(fit, population = "S1", study_effect = "mean",
+                    summary = FALSE)
+    x <- .pop_covariates(fit, "S1")
+    w <- rep(1 / nrow(x), nrow(x))
+    inv <- switch(link, logit = stats::plogis,
+                  cloglog = function(e) -expm1(-exp(e)))
+    for (i in 1:6) {
+      a <- fit$draws[["mu_0[1]"]][i]
+      lp <- as.vector(x %*% .slopes_of(fit, 1L)[i, ])
+      tau <- fit$draws[["tau[1]"]][i]
+      exact <- stats::integrate(function(u) {
+        vapply(u, function(v) sum(w * inv(a + tau * v + lp)), numeric(1)) *
+          stats::dnorm(u)
+      }, -Inf, Inf, rel.tol = 1e-12, abs.tol = 0)$value
+      expect_equal(pred[[1]][i], exact, tolerance = 1e-9,
+                   label = paste(link, i))
+    }
+  }
+  # The nonevent tail of a cloglog row whose events are nearly certain is
+  # held on the log scale: exp(-exp(eta)) of a typical study underflows.
+  fit <- .estimand_fit("binomial", "hierarchical", link = "cloglog",
+                       n_draws = 2L)
+  rows <- list(x = matrix(0, 1L, ncol(.slopes_of(fit, 1L))), w = 1)
+  zero <- matrix(0, 2L, ncol(rows$x))
+  fit$draws[["tau[1]"]] <- c(0.2, 1)
+  got <- .between_study_mean(fit, c(8, 20), zero, rows)
+  for (i in 1:2) {
     tau <- fit$draws[["tau[1]"]][i]
-    exact <- stats::integrate(function(u) {
-      vapply(u, function(v) mean(stats::plogis(a + tau * v + lp)),
-             numeric(1)) * stats::dnorm(u)
-    }, -Inf, Inf, rel.tol = 1e-12)$value
-    expect_equal(pred[[1]][i], exact, tolerance = tolerance[i])
+    e <- c(8, 20)[i]
+    # The log of integral exp(-exp(e + tau u)) phi(u) du, by integrate()
+    # after taking out the peak.
+    f <- function(u) -exp(e + tau * u) + stats::dnorm(u, log = TRUE)
+    peak <- stats::optimize(f, c(-200, 50), maximum = TRUE)$objective
+    rest <- stats::integrate(function(u) exp(f(u) - peak), -Inf, Inf,
+                             rel.tol = 1e-12, abs.tol = 0)$value
+    expect_equal(got$log_q[i], peak + log(rest), tolerance = 1e-9)
   }
 })
