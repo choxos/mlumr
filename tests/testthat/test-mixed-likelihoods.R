@@ -996,17 +996,46 @@ test_that("the binomial2 checks read converted counts and rows that can vary", {
   dat <- .mixed_data("binomial", "binomial", f)
   expect_error(.mixed_capture(dat, agd_likelihood = "binomial2"),
                "every patient had the event", fixed = TRUE)
-  # Equal points are one probability: the plain binomial, which takes r = n.
+  # Equal points are one probability: the plain binomial, which takes r = n
+  # and sums to one, so neither the refusal nor the warning names the row.
   dat$integration_points[1L, , ] <- 0.3
   expect_invisible(.check_binomial2_rows(dat))
+  expect_no_warning(.warn_binomial2_few_nonevents(dat))
   # Before integration the declared distributions decide: a covariate with
   # an SD of 0 cannot vary within the row, one with an SD can.
   src <- .mixed_sources(f, "binomial", "binomial")
   net <- combine_data(src$ipd, src$agd)
   expect_error(.check_binomial2_rows(net), "every patient had the event",
                fixed = TRUE)
+  expect_warning(.warn_binomial2_few_nonevents(net), "fewer than 5",
+                 fixed = TRUE)
   net$agd$data$x1_sd <- 0
   expect_invisible(.check_binomial2_rows(net))
+  expect_no_warning(.warn_binomial2_few_nonevents(net))
+})
+
+test_that("the binomial2 warning says the probabilities can fall short", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 40L)
+  f$agd$r <- 36L
+  dat <- .mixed_data("binomial", "binomial", f)
+  warnings_of <- function(dat) {
+    seen <- character()
+    withCallingHandlers(
+      .mixed_capture(dat, agd_likelihood = "binomial2"),
+      warning = function(w) {
+        seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    seen[grepl("fewer than 5", seen, fixed = TRUE)]
+  }
+  msg <- warnings_of(dat)
+  expect_length(msg, 1L)
+  expect_match(msg, "can fall well short of one", fixed = TRUE)
+  expect_false(grepl("sum to well under one, so", msg, fixed = TRUE))
+  # Equal points are the plain binomial, whose probabilities sum to one.
+  dat$integration_points[1L, , ] <- 0.3
+  expect_length(warnings_of(dat), 0L)
 })
 
 test_that("binomial2 scores are noted once and not ranked against binomial", {

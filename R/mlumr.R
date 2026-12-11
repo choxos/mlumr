@@ -383,12 +383,12 @@
 #'   is the whole part of `n*`, and so at most `exp(-n* * (1 - q))`: below
 #'   1% once the expected non-events `n* * (1 - q)` reach 4.61. `mlumr()`
 #'   warns before sampling for each row with fewer than 5 observed
-#'   non-events. The size can also fall below the number of events, where
-#'   no binomial has that mean and variance; such a draw has log density
-#'   minus infinity and the sampler rejects it. A row whose every patient
-#'   had the event is refused when its event probabilities can differ,
-#'   since its size is then below `n`; fit those data with the plain
-#'   binomial.
+#'   non-events whose event probabilities can differ. The size can also
+#'   fall below the number of events, where the matched binomial gives the
+#'   observed count zero probability; such a draw has log density minus
+#'   infinity and the sampler rejects it. A row whose every patient had the
+#'   event is refused when its event probabilities can differ, since its
+#'   size is then below `n`; fit those data with the plain binomial.
 #'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log
@@ -1189,7 +1189,7 @@ mlumr <- function(data,
            "\".", call. = FALSE)
     }
     .check_binomial2_rows(data)
-    .warn_binomial2_few_nonevents(data$agd$data)
+    .warn_binomial2_few_nonevents(data)
   }
   family <- ipd
   # Only the pairs combine_data() accepts; other differences are left to the
@@ -1252,19 +1252,17 @@ mlumr <- function(data,
 #' of `n*`, `q` its probability), so `M` is below 1% once the expected
 #' non-events `n* * (1 - q)` reach 4.61; hence the threshold of 5. Those
 #' expected non-events are unknown before the fit, so the observed
-#' non-events `n - r` stand in for them.
+#' non-events `n - r` stand in for them, and the warning says only that the
+#' probabilities can fall short. A row whose probabilities cannot differ is
+#' the plain binomial, whose probabilities sum to one, and is not named.
 #' @noRd
-.warn_binomial2_few_nonevents <- function(agd_data) {
-  few <- which(agd_data[[".n"]] - agd_data[[".r"]] < 5)
+.warn_binomial2_few_nonevents <- function(data) {
+  few <- .binomial2_rows_that_vary(data, function(n, r) n - r < 5)
   if (!length(few)) return(invisible(TRUE))
-  where <- paste0("row ", few, " (treatment ", agd_data[[".trt"]][few],
-                  if (!is.null(agd_data[[".study"]])) {
-                    paste0(", study ", agd_data[[".study"]][few])
-                  }, ")")
   warning("`agd_likelihood = \"binomial2\"`: fewer than 5 patients without ",
-          "the event in ", paste(where, collapse = ", "), ". With so few ",
+          "the event in ", .binomial2_row_names(data, few), ". With so few ",
           "non-events the two-parameter binomial's count probabilities can ",
-          "sum to well under one, so the row's likelihood is a poor ",
+          "fall well short of one, and the row's likelihood is then a poor ",
           "approximation; the plain binomial (agd_likelihood = NULL) has no ",
           "such gap.", call. = FALSE)
   invisible(FALSE)

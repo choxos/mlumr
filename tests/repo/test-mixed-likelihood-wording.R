@@ -62,3 +62,13 @@ test_that("the calculators say their note holds for scores taken out", {
                       rd, fixed = TRUE), label = topic)
   }
 })
+
+test_that("the help does not say no binomial has the moments when n* < r", {
+  # Binomial(4, 0.625) has the moments of p = (0.25, 0.75), n = 5, and gives
+  # the observed count 5 zero probability.
+  rd <- .squash(.text("man", "mlumr.Rd"))
+  expect_false(grepl("no binomial has that mean and variance", rd,
+                     fixed = TRUE))
+  expect_true(grepl(paste("the matched binomial gives the observed count",
+                          "zero probability"), rd, fixed = TRUE))
+})

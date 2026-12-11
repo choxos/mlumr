@@ -396,12 +396,12 @@ zero weight. The missing probability is at most \code{q^(k + 1)}, where \code{k}
 is the whole part of \verb{n*}, and so at most \verb{exp(-n* * (1 - q))}: below
 1\% once the expected non-events \verb{n* * (1 - q)} reach 4.61. \code{mlumr()}
 warns before sampling for each row with fewer than 5 observed
-non-events. The size can also fall below the number of events, where
-no binomial has that mean and variance; such a draw has log density
-minus infinity and the sampler rejects it. A row whose every patient
-had the event is refused when its event probabilities can differ,
-since its size is then below \code{n}; fit those data with the plain
-binomial.
+non-events whose event probabilities can differ. The size can also
+fall below the number of events, where the matched binomial gives the
+observed count zero probability; such a draw has log density minus
+infinity and the sampler rejects it. A row whose every patient had the
+event is refused when its event probabilities can differ, since its
+size is then below \code{n}; fit those data with the plain binomial.
 
 Only for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
 \code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used. The pointwise log
