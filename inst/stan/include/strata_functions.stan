@@ -108,10 +108,27 @@ real integrated_binomial2_weighted_lpmf(int r, int n, vector eta,
   return lp;
 }
 
+// Counts of every row's points: `c_int` on a fit with strata, 0 otherwise,
+// so that every row can be indexed whatever the fit.
+array[,] int point_counts(int n_rows, int weighted, array[,] int c_int,
+                          int n_int) {
+  if (weighted) return c_int;
+  return rep_array(0, n_rows, n_int);
+}
+
 // A binary aggregate row by its likelihood code (1: plain binomial, 2:
-// two-parameter binomial), weighted when the row has strata.
+// two-parameter binomial, 5: two-moment count model, 6: exact Poisson
+// binomial of the strata), weighted when the row has strata. The moment
+// model reads every row's weights (1 / n_int without strata); a row read
+// exactly has strata, or is homogeneous and reads the plain binomial.
 real binary_row_lpmf(int r, int n, vector eta, int link_code, int code,
-                     int row_weighted, vector log_w, data array[] int c) {
+                     int row_weighted, vector log_w, data array[] int c,
+                     data vector lch, data array[] int lch_start) {
+  if (code == 5)
+    return integrated_binomial_moments_lpmf(r | n, eta, link_code, log_w);
+  if (code == 6 && row_weighted)
+    return integrated_binomial_exact_lpmf(r | eta, link_code, c, lch,
+                                          lch_start);
   if (!row_weighted) {
     if (code == 2) return integrated_binomial2_lpmf(r | n, eta, link_code);
     return integrated_binomial_lpmf(r | n, eta, link_code);
@@ -121,8 +138,8 @@ real binary_row_lpmf(int r, int n, vector eta, int link_code, int code,
   return integrated_binomial_weighted_lpmf(r | n, eta, link_code, log_w);
 }
 
-// The binary aggregate rows of a fit with strata, one body whatever the
-// coefficients are (see binary_agd_lp()). `log_offset` is added to every
+// The binary aggregate rows of a fit with strata or read by codes 5 and 6,
+// one body whatever the coefficients are (see binary_agd_lp()). `log_offset` is added to every
 // point's predictor: the log follow-up time of rows paired with counts,
 // zero otherwise.
 void binary_rows_weighted_lp(vector coef, data array[] matrix Xq_int,
@@ -130,11 +147,13 @@ void binary_rows_weighted_lp(vector coef, data array[] matrix Xq_int,
                              data vector log_offset, data int link_code,
                              data int code, data array[] int row_weighted,
                              data array[] vector log_w,
-                             data array[,] int c_int) {
+                             data array[,] int c_all, data vector lch,
+                             data array[,] int lch_start) {
   for (k in 1:size(r_agd)) {
     vector[rows(Xq_int[k])] eta_int = Xq_int[k] * coef + log_offset[k];
     target += binary_row_lpmf(r_agd[k] | n_agd[k], eta_int, link_code, code,
-                              row_weighted[k], log_w[k], c_int[k]);
+                              row_weighted[k], log_w[k],
+                              c_all[k], lch, lch_start[k]);
   }
 }
 

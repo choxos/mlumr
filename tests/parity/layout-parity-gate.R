@@ -250,7 +250,8 @@ compare_public <- function(case, candidate = NULL) {
 # under the other two links, where the comparison is exact.
 probit_slack <- 5e-5
 is_probit <- function(case) {
-  sub("_strata$", "", case$family) %in% c("binomial", "binomial2") &&
+  sub("_strata$", "", case$family) %in%
+    c("binomial", "binomial2", "binomial_moments", "binomial_exact") &&
     case$data$link == 2L
 }
 
@@ -900,7 +901,10 @@ if (do_mutations) {
                    binomial_poisson_strata = "three_treatments_spfa_cloglog",
                    poisson_strata = "three_treatments_spfa_log",
                    negbinomial_strata = "three_treatments_spfa_log",
-                   poisson_binomial2_strata = "three_treatments_spfa_log")
+                   poisson_binomial2_strata = "three_treatments_spfa_log",
+                   binomial_moments_strata = "three_treatments_spfa_logit",
+                   binomial_exact_strata = "three_treatments_spfa_logit",
+                   poisson_binomial_exact_strata = "three_treatments_spfa_log")
   for (f in names(strata_case)) {
     one <- function(what) stats::setNames(what, strata_case[[f]])
     mutate(f, "strata_ignored",
@@ -910,21 +914,28 @@ if (do_mutations) {
     mutate(f, "strata_equal_weights",
            "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
            "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
-           include = "strata_functions.stan", reject = one("log_prob"))
-    mutate(f, "strata_model_unweighted", "  if (weighted) {", "  if (0) {",
+           include = "strata_functions.stan",
+           # The exact likelihood reads counts; its weights are in the
+           # populations alone.
+           reject = one(if (grepl("exact", f)) "estimands" else "log_prob"))
+    mutate(f, "strata_model_unweighted",
+           "  if (weighted || agd_family >= 5) {", "  if (0) {",
            reject = one("log_prob"))
   }
   # The pointwise terms of a stratified row, and its populations, read
   # unweighted.
-  for (f in c("binomial_strata", "binomial2_strata")) {
-    mutate(f, "strata_pointwise_unweighted", "else if (row_weighted[k])",
-           "else if (0)", reject = c(three_treatments_spfa_logit = "pointwise_log_lik"))
+  for (f in c("binomial_strata", "binomial2_strata", "binomial_moments_strata",
+              "binomial_exact_strata")) {
+    mutate(f, "strata_pointwise_unweighted",
+           "else if (row_weighted[k] || agd_family >= 5)", "else if (0)",
+           reject = c(three_treatments_spfa_logit = "pointwise_log_lik"))
     mutate(f, "strata_population_unweighted", "if (row_weighted[k]) {",
            "if (0) {", reject = c(three_treatments_spfa_logit = "estimands"))
   }
   for (f in c("poisson_strata", "negbinomial_strata",
-              "poisson_binomial2_strata")) {
-    mutate(f, "strata_pointwise_unweighted", "if (row_weighted[k]) {",
+              "poisson_binomial2_strata", "poisson_binomial_exact_strata")) {
+    mutate(f, "strata_pointwise_unweighted",
+           "if (row_weighted[k] || agd_family >= 5) {",
            "if (0) {", reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
     mutate(f, "strata_population_unweighted",
            "log_rate_k[k] = log_wmean_exp(mu[a] + X_int[k] * b, log_w_int[k]);",
@@ -962,6 +973,44 @@ if (do_mutations) {
          "r_agd, n_agd, log_follow_up_agd, 3, agd_family,",
          "r_agd, n_agd, rep_vector(0, n_agd_rows), 3, agd_family,",
          reject = c(three_treatments_spfa_log = "log_prob"))
+
+  # ---- the two-moment count model and the exact likelihood ----
+  # The moment model: s = 0 (the binomial at the averaged probability), the
+  # Bernoulli piece dropped, the floor not applied, and the plain binomial in
+  # its place in the generated quantities.
+  moments_cases <- c(three_treatments_spfa_logit = "log_prob",
+                     four_treatments_relaxed_probit = "log_prob")
+  mutate("binomial_moments", "moments_s_zero", "if (d0 <= 0) return",
+         "if (1) return", include = "binomial_moments_functions.stan",
+         reject = moments_cases)
+  mutate("binomial_moments", "moments_no_bernoulli",
+         "if (t - i - 1 >= 0 && t - i - 1 <= m0)", "if (0)",
+         include = "binomial_moments_functions.stan", reject = moments_cases)
+  mutate("binomial_moments", "moments_floor_not_applied", "if (g <= 0) {",
+         "if (0) {", include = "binomial_moments_functions.stan",
+         reject = c(floor_row_spfa_logit = "log_prob"))
+  mutate("poisson_binomial_moments", "moments_rows_as_binomial",
+         "  if (code == 5)", "  if (0)", include = "strata_functions.stan",
+         reject = c(three_treatments_spfa_log = "log_prob"))
+  # The exact likelihood: the count alone changed, one stratum dropped, the
+  # counts of another stratified row (the first and third rows of the case's
+  # three swap; the second has no strata), and the plain binomial in its
+  # place.
+  for (f in c("binomial_exact_strata", "poisson_binomial_exact_strata")) {
+    one <- stats::setNames("log_prob", strata_case[[f]])
+    mutate(f, "exact_count_minus_one", "int t = swap ? n - r : r;",
+           "int t = swap ? n - r - 1 : r - 1;",
+           include = "binomial_exact_functions.stan", reject = one)
+    mutate(f, "exact_drop_stratum", "if (c[i] > 0) {",
+           "if (c[i] > 0 && i > 1) {",
+           include = "binomial_exact_functions.stan", reject = one)
+    mutate(f, "exact_wrong_row_counts", "c_all[k], lch, lch_start[k]);",
+           paste0("c_all[size(r_agd) + 1 - k], lch, ",
+                  "lch_start[size(r_agd) + 1 - k]);"),
+           include = "strata_functions.stan", reject = one)
+    mutate(f, "exact_as_binomial", "  if (code == 6 && row_weighted)",
+           "  if (0)", include = "strata_functions.stan", reject = one)
+  }
 }
 
 # ---- outputs -----------------------------------------------------------------

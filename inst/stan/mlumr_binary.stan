@@ -32,6 +32,8 @@ functions {
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
 #include include/binomial2_functions.stan
+#include include/binomial_moments_functions.stan
+#include include/binomial_exact_functions.stan
 #include include/strata_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
@@ -69,7 +71,7 @@ data {
   // Likelihood of the AgD rows. 1: binomial at the averaged probability.
   // 2: two-parameter binomial. 3: Poisson count `r_agd` over the exposure
   // `E_agd`, with each patient's follow-up time in `follow_up_ipd`.
-  int<lower=1,upper=3> agd_family;
+  int<lower=1,upper=6> agd_family;
   array[agd_family == 3 ? 0 : n_agd_rows] int<lower=1> n_agd;
   array[n_agd_rows] int<lower=0> r_agd;
   array[agd_family == 3 ? n_agd_rows : 0] real<lower=1e-12> E_agd;
@@ -105,6 +107,18 @@ transformed data {
                                                    stratified);
   array[n_agd_rows] vector[n_int] log_w_int
     = point_log_weights(n_agd_rows, row_weighted, c_int, n_int);
+  // Codes 5 and 6 read every row through the weighted body, with or without
+  // strata; the exact likelihood reads the log binomial coefficients of the
+  // stratified rows' counts from one flat table.
+  array[n_agd_rows] int exact_rows = strata_rows(n_agd_rows,
+                                                 weighted && agd_family == 6,
+                                                 stratified);
+  array[n_agd_rows, n_int] int c_all = point_counts(n_agd_rows, weighted,
+                                                    c_int, n_int);
+  int n_lch = lchoose_size(n_agd_rows, exact_rows, c_all);
+  vector[n_lch] lch_int = lchoose_table(n_lch, n_agd_rows, exact_rows, c_all);
+  array[n_agd_rows, n_int] int lch_start = lchoose_start(n_agd_rows, n_int,
+                                                         exact_rows, c_all);
   if (rate && link != 3)
     reject("Poisson AgD rows pair with the complementary log-log link only.");
 }
@@ -197,7 +211,7 @@ model {
       target += bernoulli_link_lpmf(y_ipd[i] | eta_ipd[i], link);
   }
 
-  if (weighted) {
+  if (weighted || agd_family >= 5) {
     // Rows with strata read their weights; the others are unchanged.
     vector[hierarchical ? nB : 0] coef_h;
     if (hierarchical) coef_h = append_row(mu, beta_tilde);
@@ -207,7 +221,8 @@ model {
     else
       binary_rows_weighted_lp(hierarchical ? coef_h : beta_tilde, Xq_int,
                               r_agd, n_agd, rep_vector(0, n_agd_rows), link,
-                              agd_family, row_weighted, log_w_int, c_int);
+                              agd_family, row_weighted, log_w_int, c_all,
+                              lch_int, lch_start);
   } else if (rate) {
     // Poisson AgD rows: the average rate over a row's covariates.
     if (hierarchical)
@@ -339,9 +354,11 @@ generated quantities {
                                                    row_log_mean_rate(eta_int,
                                                                      row_weighted[k],
                                                                      log_w_int[k]));
-    else if (row_weighted[k])
+    else if (row_weighted[k] || agd_family >= 5)
       log_lik_agd[k] = binary_row_lpmf(r_agd[k] | n_agd[k], eta_int, link,
-                                       agd_family, 1, log_w_int[k], c_int[k]);
+                                       agd_family, row_weighted[k],
+                                       log_w_int[k], c_all[k], lch_int,
+                                       lch_start[k]);
     else if (agd_family == 2)
       log_lik_agd[k] = integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, link);
     else

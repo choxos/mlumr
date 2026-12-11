@@ -333,7 +333,18 @@ program per family and model.
   (`set_strata()`), their patients in whole counts `c_int` at the points, a
   third of the points with count 0, so that every average over a stratified
   row's points is weighted by `c / n` (the kernels of
-  `count-row-reference.R`). Every other fixture sends `weighted = 0`.
+  `count-row-reference.R`). Every other fixture sends `weighted = 0`. The
+  two-moment count model (`agd_family = 5`) and the exact likelihood
+  (`agd_family = 6`) have the families `binomial_moments` and
+  `binomial_exact` (the binary program under every link, the second reading
+  every row without strata at the averaged probability),
+  `poisson_binomial_moments` (the count program), and
+  `binomial_moments_strata`, `binomial_exact_strata` and
+  `poisson_binomial_exact_strata`, whose stratified rows are read at their
+  weights or, exactly, at their counts. `binomial_moments` adds one fixture,
+  `floor_row_spfa_logit`: a row of two patients whose first point lies far
+  from its other fifteen, so that its variance falls below the floor of its
+  mean.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -390,7 +401,13 @@ program per family and model.
   functions, the pointwise terms and the populations read unweighted, and
   for the two-parameter binomial the size `n` and the plain binomial in its
   place, for the negative binomial the size `n * phi`, and for the count
-  program's binary rows the follow-up times dropped.
+  program's binary rows the follow-up times dropped. For the two-moment
+  count model: `s = 0` (the binomial at the averaged probability), the
+  Bernoulli piece dropped, the floor not applied, and the count program's
+  rows read by the plain binomial. For the exact likelihood: the count
+  alone changed by one, one stratum dropped, the counts of another
+  stratified row, and the plain binomial in its place; there the points
+  weighted equally change only the populations.
   In every program, the slope map read from the first group, a shared slope
   given its prior once per group, every group given the prior of all its
   slopes, one prior for every group that takes only the slopes it is first

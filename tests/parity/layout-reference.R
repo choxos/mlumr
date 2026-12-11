@@ -444,6 +444,44 @@ families$poisson_binomial2_strata <- with_strata(
   binary_strata(TRUE, link = function(d) 3L, offset = follow_up)
 )
 
+# The two-moment count model (`agd_family = 5`) and the exact Poisson binomial
+# of the strata (`agd_family = 6`), by the kernels of count-row-reference.R.
+# The moment model reads every row at its points' weights, equal without
+# strata. The exact likelihood reads a stratified row's whole counts, and a
+# row without strata at the averaged probability.
+count_row <- function(exact, link = function(d) d$link,
+                      offset = function(d, k) 0) {
+  function(d, eta, k, aux) {
+    eta <- eta + offset(d, k)
+    log_p <- log_event(eta, link(d))
+    log_q <- log_nonevent(eta, link(d))
+    r <- d$r_agd[k]
+    n <- d$n_agd[k]
+    if (!exact) {
+      w <- point_weights(d, k)
+      return(moments_row(r, n, log_p, log_q, log(w) - log(sum(w))))
+    }
+    if (!stratified_row(d, k)) return(binomial_row(r, n, log_p, log_q))
+    as.numeric(exact_row(r, log_p, log_q, d$c_int[k, ]))
+  }
+}
+families$binomial_moments <- utils::modifyList(families$binomial, list(
+  agd = count_row(FALSE)
+))
+families$binomial_exact <- utils::modifyList(families$binomial, list(
+  agd = count_row(TRUE)
+))
+families$binomial_moments_strata <- families$binomial_moments
+families$binomial_exact_strata <- families$binomial_exact
+families$poisson_binomial_moments <- utils::modifyList(
+  families$poisson_binomial,
+  list(agd = count_row(FALSE, function(d) 3L, follow_up))
+)
+families$poisson_binomial_exact_strata <- utils::modifyList(
+  families$poisson_binomial,
+  list(agd = count_row(TRUE, function(d) 3L, follow_up))
+)
+
 # Terms of the log density at unconstrained point u (see `split_point()`):
 # the priors, then one entry per patient and per
 # aggregate row.
