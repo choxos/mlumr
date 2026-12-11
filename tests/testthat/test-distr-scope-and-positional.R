@@ -165,6 +165,17 @@ test_that("an abbreviated argument is stored under its full name", {
   expect_equal(eval_distr(sp3, 0.975), stats::qnorm(0.975) * 2)
 })
 
+test_that("a qbinom margin without a size argument is probed, not read as binary", {
+  # A quantile function named `qbinom` whose trials argument has another name
+  # has no stored `size`; `all(NULL == 1)` is TRUE, so a three-trial margin
+  # was labeled binary. With no `size` the margin is probed like any other.
+  qbinom <- function(p, size_trials, prob) stats::qbinom(p, size_trials, prob)
+  sp <- distr(qbinom, size_trials = 3, prob = 0.5)
+  expect_equal(unname(get_distribution_type(x = sp)), "discrete")
+  expect_equal(unname(get_distribution_type(
+    x = distr(qbinom, size_trials = 1, prob = 0.5))), "binary")
+})
+
 test_that("two abbreviations of one formal are refused, as R refuses them", {
   q <- function(p, mean = 0, ...) stats::qnorm(p, mean)
   expect_error(distr(q, m = 1, me = 2), "both abbreviate parameter `mean`")

@@ -361,8 +361,10 @@ get_distribution_type <- function(..., data = list()) {
       out[i] <- "discrete"
     } else if (di$qfun_name %in% known_binary) {
       out[i] <- "binary"
-    } else if (di$qfun_name == "qbinom") {
+    } else if (di$qfun_name == "qbinom" && !is.null(di$args[["size"]])) {
       # Evaluated in the specification's own scope, like every other argument.
+      # A function named qbinom with no `size` is probed below: a missing size
+      # is not a size of 1.
       size_val <- eval_distr_arg(di$args[["size"]], data, di$envir)
       out[i] <- if (all(size_val == 1)) "binary" else "discrete"
     } else {
