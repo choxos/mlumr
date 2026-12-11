@@ -570,7 +570,10 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
 
 #' Plot covariate-conditional treatment effects
 #'
-#' Point-interval of the conditional effect at each covariate profile.
+#' Point-interval of the conditional effect at each covariate profile. For a
+#' fit to data with more than two treatments or studies the contrasts are on
+#' the axis, one panel per effect, and several profiles are told apart by
+#' color.
 #'
 #' @param x A `conditional_effects()` result.
 #' @param ref_line Numeric null-effect reference line. By default it is chosen
@@ -586,7 +589,17 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   df <- as.data.frame(x)
   ci <- .ci_cols(df)
   yvar <- if ("profile" %in% names(df)) "profile" else names(df)[1]
+  # A fit of several treatments has one row per contrast and profile: the
+  # contrasts go on the axis and several profiles are told apart by color.
+  by_contrast <- "contrast" %in% names(df)
+  colored <- by_contrast && length(unique(df[[yvar]])) > 1L
   df[[yvar]] <- factor(df[[yvar]], levels = unique(df[[yvar]]))
+  if (by_contrast) {
+    df$contrast <- factor(df$contrast, levels = unique(df$contrast))
+    yvar <- "contrast"
+  }
+  fixed <- if (colored) list() else list(color = "#3B6B9A")
+  pos <- if (colored) ggplot2::position_dodge(width = 0.5) else "identity"
   # Per-facet null line.
   has_effect <- "effect" %in% names(df)
   ref_df <- if (has_effect) {
@@ -601,7 +614,12 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   } else {
     0
   }
-  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$mean, y = .data[[yvar]]))
+  base_aes <- if (colored) {
+    ggplot2::aes(x = .data$mean, y = .data[[yvar]], color = .data$profile)
+  } else {
+    ggplot2::aes(x = .data$mean, y = .data[[yvar]])
+  }
+  p <- ggplot2::ggplot(df, base_aes)
   p <- p + if (has_effect) {
     ggplot2::geom_vline(data = ref_df, ggplot2::aes(xintercept = .data$ref),
                         linetype = "dashed", color = "gray55")
@@ -611,19 +629,24 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   if (!is.null(ci)) {
     # Mapped to the quantile columns directly: ggplot() has captured `df`.
-    p <- p + ggplot2::geom_errorbar(
+    p <- p + do.call(ggplot2::geom_errorbar, c(list(
       ggplot2::aes(xmin = .data[[ci$lo]], xmax = .data[[ci$hi]]),
-      orientation = "y", width = 0.16, color = "#3B6B9A"
-    )
+      orientation = "y", width = 0.16, position = pos
+    ), fixed))
   }
   if ("effect" %in% names(df) && length(unique(df$effect)) > 1) {
     p <- p + ggplot2::facet_wrap(~ .data$effect, scales = "free_x")
   }
-  p <- p + ggplot2::geom_point(size = 2.6, color = "#3B6B9A") +
+  p <- p + do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos),
+                                          fixed)) +
     ggplot2::labs(x = sprintf("Conditional effect (%s)",
                               if (is.null(ci)) "point estimate" else .ci_label(ci)),
-                  y = "Covariate profile") +
+                  y = if (by_contrast) NULL else "Covariate profile") +
     ggplot2::theme_minimal(base_size = 11)
+  if (colored) {
+    p <- p + ggplot2::labs(color = "Covariate profile") +
+      ggplot2::theme(legend.position = "bottom")
+  }
   # Same log-axis rule as the marginal forest.
   ci_vals <- if (is.null(ci)) NULL else c(df[[ci$lo]], df[[ci$hi]])
   if (has_effect && .all_ratio_measures(df$effect, c(df$mean, ci_vals))) {

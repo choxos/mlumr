@@ -85,12 +85,15 @@
 #' `newdata` is its rows, equally weighted, centered as the fit centered the
 #' covariates.
 #' @param pop The population code, or `NA` for `newdata`.
+#' @param row For `newdata`, the one row that is the target (a covariate
+#'   profile of [conditional_effects()]), or `NULL` for every row.
 #' @return A list: `x` (matrix, one row per profile) and `w` (weights that
 #'   sum to one).
 #' @noRd
-.target_rows <- function(object, pop, newdata = NULL) {
+.target_rows <- function(object, pop, newdata = NULL, row = NULL) {
   if (is.na(pop)) {
     x <- .conditional_profiles(object, newdata)$X
+    if (!is.null(row)) x <- x[row, , drop = FALSE]
     return(list(x = x, w = rep(1 / nrow(x), nrow(x))))
   }
   sd <- object$stan_data
@@ -281,7 +284,10 @@
 #'
 #' An intercept of the fit in a study population is read from the program's
 #' generated quantities; anything else (a `newdata` target, a treatment of a
-#' hierarchical fit) is computed by `.standardize_rows()`.
+#' hierarchical fit) is computed by `.standardize_rows()`. A target with a
+#' `row` is that one row of `newdata`, a covariate profile, so its mean is
+#' the prediction at the profile. The residuals of a new study are drawn
+#' once for every target: the targets are patients of the same new study.
 #' @param study_effect `NULL`, `"observed"`, `"typical"`, `"mean"`, `"new"`
 #'   (one new study per treatment) or `"new_shared"` (one new study in which
 #'   every treatment is given).
@@ -303,7 +309,7 @@
   lapply(seq_len(nrow(targets)), function(t) {
     pop <- targets$pop[[t]]
     rows <- if (is.na(pop) || anyNA(units$mu)) {
-      .target_rows(object, pop, newdata)
+      .target_rows(object, pop, newdata, targets[["row"]][t])
     }
     lapply(seq_len(nrow(units)), function(j) {
       unit <- units[j, ]
@@ -337,13 +343,26 @@
   .validate_choice(study_effect, choices, "study_effect")
 }
 
-#' predict() for a fit of the second shape
-#' @param chosen `FALSE` when the caller gave no `population`.
-#' @param study_effect,seed The caller's values, or `NULL` when not given.
+#' A standardized mean on the fitted link scale
+#'
+#' The link of the mean, `g(m)`: the log odds, probit or complementary
+#' log-log of a probability from its two logs, the log of a mean or rate
+#' under the log link, the mean itself under the identity link. At one
+#' covariate profile and a fixed intercept this is the linear predictor.
+#' @param m A `.standardize_rows()` list.
 #' @noRd
-.predict_network <- function(object, population, chosen, type, summary, probs,
-                             newdata, study_effect, seed) {
-  family <- object$family
+.link_scale <- function(object, m) {
+  if (object$family == "binomial") {
+    return(.binary_link_from_logs(m$log, m$log_q, object$link))
+  }
+  m$log %||% m$mean
+}
+
+#' The type and hierarchical option of a prediction of the second shape
+#' @param study_effect,seed The caller's values, or `NULL` when not given.
+#' @return A list: `type` and `study_effect` (`NULL` without a hierarchy).
+#' @noRd
+.prediction_options <- function(object, type, study_effect, seed) {
   type <- .validate_choice(type %||% "response", c("response", "link"),
                            "type")
   study_effect <- .resolve_study_effect(
@@ -354,34 +373,58 @@
     stop("`seed` sets the residuals of a new study; it applies to ",
          "study_effect = \"new\" or \"new_shared\".", call. = FALSE)
   }
-  targets <- .network_targets(object, population, chosen, newdata)
+  list(type = type, study_effect = study_effect)
+}
+
+#' Means of every unit in every target, as draws and their labels
+#'
+#' Shared by [predict()] (targets are populations) and
+#' [conditional_predict()] (targets are covariate profiles).
+#' @param type,study_effect From `.prediction_options()`.
+#' @param seed The caller's seed, or `NULL`.
+#' @param by The column of the labels that names each target, and the
+#'   column of `targets` it is read from: `c(population = "label")` or
+#'   `c(profile = "row")`.
+#' @return A list: `draws` (one column per unit and target) and `labels`.
+#' @noRd
+.prediction_draws <- function(object, targets, newdata, type, study_effect,
+                              seed, by) {
   units <- .network_units(object, study_effect)
   means <- .network_means(object, units, targets, newdata, study_effect,
                           seed %||% 2026)
-  value <- function(m) {
-    if (type == "response") return(m$mean)
-    if (family == "binomial") {
-      return(.binary_link_from_logs(m$log, m$log_q, object$link))
-    }
-    m$log %||% m$mean
-  }
+  value <- function(m) if (type == "response") m$mean else .link_scale(object, m)
   j <- rep(seq_len(nrow(units)), nrow(targets))
   t <- rep(seq_len(nrow(targets)), each = nrow(units))
-  variable <- sprintf("%s[%s, %s]", get_family_config(family)$predict_prefix,
+  variable <- sprintf("%s[%s, %s]",
+                      get_family_config(object$family)$predict_prefix,
                       units$label[j], targets$label[t])
   draws <- as.data.frame(
     stats::setNames(Map(function(j, t) value(means[[t]][[j]]), j, t),
                     variable),
     check.names = FALSE
   )
-  if (!summary) return(draws)
   labels <- data.frame(variable = variable, study = units$study[j],
                        treatment = units$treatment[j],
-                       population = targets$label[t], stringsAsFactors = FALSE)
+                       stats::setNames(list(targets[[by]][t]), names(by)),
+                       stringsAsFactors = FALSE)
   if (!is.null(study_effect)) labels$study_effect <- study_effect
-  .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
+  list(draws = draws, labels = labels)
+}
+
+#' predict() for a fit of the second shape
+#' @param chosen `FALSE` when the caller gave no `population`.
+#' @param study_effect,seed The caller's values, or `NULL` when not given.
+#' @noRd
+.predict_network <- function(object, population, chosen, type, summary, probs,
+                             newdata, study_effect, seed) {
+  opts <- .prediction_options(object, type, study_effect, seed)
+  targets <- .network_targets(object, population, chosen, newdata)
+  out <- .prediction_draws(object, targets, newdata, opts$type,
+                           opts$study_effect, seed, c(population = "label"))
+  if (!summary) return(out$draws)
+  .mlumr_result(cbind(out$labels, .summarize_draw_matrix(out$draws, probs),
                       row.names = NULL),
-                "mlumr_prediction", ptype = type, family = family)
+                "mlumr_prediction", ptype = opts$type, family = object$family)
 }
 
 #' Pooling weights of the arms of each treatment, normalized within it
@@ -467,9 +510,13 @@
 }
 
 #' A standardized mean on the scale an effect is averaged on
+#'
+#' `link_effect` reads the mean on the fitted link, which
+#' [conditional_effects()] adds to each mean as `link` (`.link_scale()`).
 #' @noRd
 .effect_scale <- function(m, effect) {
-  switch(effect, lor = m$log - m$log_q, rr = m$log, m$mean)
+  switch(effect, lor = m$log - m$log_q, rr = m$log, link_effect = m$link,
+         m$mean)
 }
 
 #' Is a weighted score on an effect's scale kept as a log?
@@ -547,60 +594,79 @@
   md / .smd_hypot(sds$index, sds$comparator)
 }
 
-#' marginal_effects() for a fit of the second shape
+#' The hierarchical option and the pooling of a contrast of the second shape
 #'
-#' For each effect, target and pair of treatments (the earlier in the data
-#' against the later, `h(A) - h(B)` on the effect's scale `h`), one contrast
-#' per pair of their units, or with `pool = "treatment"` the contrast of the
-#' weighted scores `sum_j a_j h(mu_j) - sum_l b_l h(mu_l)`, which equals the
-#' pair-weighted average of the unit contrasts with weights `a_j b_l`.
+#' @param study_effect The caller's value, or `NULL` when not given.
+#' @param predictor The function that offers a new study, for the message.
+#' @return A list: `study_effect` (`NULL` without a hierarchy) and `pooled`.
 #' @noRd
-.marginal_effects_network <- function(object, population, chosen, effect,
-                                      summary, probs, newdata, standardize_by,
-                                      pool, weights, study_effect) {
-  family <- object$family
-  cfg <- get_family_config(family)
-  valid <- c("all", cfg$effect_measures)
-  if (!effect %in% valid) {
-    stop(sprintf("For %s family, `effect` must be one of: %s", family,
-                 paste(valid, collapse = ", ")), call. = FALSE)
-  }
+.contrast_options <- function(object, study_effect, pool, weights, predictor) {
   if (isTRUE(study_effect %in% c("new", "new_shared"))) {
-    stop("A new study is a prediction: use predict(study_effect = \"",
+    stop("A new study is a prediction: use ", predictor, "(study_effect = \"",
          study_effect, "\").", call. = FALSE)
   }
   study_effect <- .resolve_study_effect(object, study_effect,
                                         c("typical", "mean", "observed"))
   pool <- .validate_choice(pool, c("none", "treatment"), "pool")
-  pooled <- pool == "treatment"
-  if (!pooled && !is.null(weights)) {
+  if (pool == "none" && !is.null(weights)) {
     stop("`weights` apply with pool = \"treatment\".", call. = FALSE)
   }
-  smd_sd <- effect == "smd" && standardize_by == "pooled"
-  if (smd_sd && identical(study_effect, "mean")) {
-    stop("The outcome SD over the between-study distribution is not formed, ",
-         "so an SMD of the mean over studies takes ",
-         "standardize_by = \"residual\".", call. = FALSE)
-  }
-  targets <- .network_targets(object, population, chosen, newdata)
+  list(study_effect = study_effect, pooled = pool == "treatment")
+}
+
+#' Units of a contrast of the second shape and their pooling weights
+#'
+#' @return A list: `units` (`.network_units()`), `w` (`.pool_weights()`, or
+#'   `NULL` unpooled) and `table` (the weights by treatment and study, or
+#'   `NULL`).
+#' @noRd
+.contrast_units <- function(object, study_effect, pooled, weights) {
   units <- .network_units(object, study_effect)
-  if (pooled && anyNA(units$study)) {
+  if (!pooled) return(list(units = units, w = NULL, table = NULL))
+  if (anyNA(units$study)) {
     stop("`pool` pools the arms of each treatment's studies, but these ",
          "estimands have one value per treatment already.", call. = FALSE)
   }
-  w <- if (pooled) .pool_weights(units, weights)
-  means <- .network_means(object, units, targets, newdata, study_effect)
-  effects <- if (effect == "all") setdiff(cfg$effect_measures, "smd") else effect
+  w <- .pool_weights(units, weights)
+  list(units = units, w = w,
+       table = data.frame(treatment = units$treatment, study = units$study,
+                          weight = w, stringsAsFactors = FALSE))
+}
+
+#' Contrasts of every pair of treatments in every target, per draw
+#'
+#' For each effect, target and pair of treatments (the earlier in the data
+#' against the later, `h(A) - h(B)` on the effect's scale `h`), one contrast
+#' per pair of their units, or with weights the contrast of the weighted
+#' scores `sum_j a_j h(mu_j) - sum_l b_l h(mu_l)`, which equals the
+#' pair-weighted average of the unit contrasts with weights `a_j b_l`.
+#' Shared by [marginal_effects()] (targets are populations) and
+#' [conditional_effects()] (targets are covariate profiles).
+#' @param means `.network_means()` of `units` in `targets`.
+#' @param w Pooling weights, or `NULL` for one contrast per pair of units.
+#' @param by As in `.prediction_draws()`.
+#' @param finish `function(eff, t, ia, ib, diff)`: the reported value of a
+#'   difference `diff` on the effect's scale in target `t`, between the units
+#'   `ia` and `ib` (one each unpooled; every unit of each treatment pooled).
+#' @return A list: `draws` (one column per contrast) and `labels`.
+#' @noRd
+.contrast_draws <- function(object, units, targets, means, effects, w,
+                            study_effect, by, finish) {
+  pooled <- !is.null(w)
   pairs <- utils::combn(seq_len(nrow(object$data$treatments)), 2L)
   averaged_on <- c(lor = "log odds", rd = "probability",
-                   rr = if (family == "binomial") "log probability" else
+                   rr = if (object$family == "binomial") "log probability" else
                      "log rate",
-                   md = "mean", smd = "mean")
+                   md = "mean", smd = "mean",
+                   link_effect = if (identical(object$link, "logit")) {
+                     "log odds"
+                   } else {
+                     paste(object$link, "of the probability")
+                   })
 
   cells <- list()
   for (eff in effects) {
     for (t in seq_len(nrow(targets))) {
-      rows <- if (eff == "smd") .target_rows(object, targets$pop[[t]], newdata)
       diff_of <- function(ia, ib, wa, wb) {
         .network_contrast(means[[t]][ia], means[[t]][ib], wa, wb, eff)
       }
@@ -608,15 +674,7 @@
         ia <- which(units$trt == pairs[1L, p])
         ib <- which(units$trt == pairs[2L, p])
         if (pooled) {
-          if (smd_sd && identical(object$link, "log") &&
-                (length(ia) > 1L || length(ib) > 1L)) {
-            stop("A pooled SMD needs one divisor for every pair of arms it ",
-                 "pools, but under the log link the outcome SD of an arm ",
-                 "depends on its intercept. Use standardize_by = ",
-                 "\"residual\", effect = \"md\", or pool = \"none\".",
-                 call. = FALSE)
-          }
-          pair <- list(list(a = ia[[1L]], b = ib[[1L]],
+          pair <- list(list(a = ia, b = ib,
                             diff = diff_of(ia, ib, w[ia], w[ib])))
         } else {
           grid <- expand.grid(b = ib, a = ia)
@@ -625,13 +683,11 @@
           }, grid$a, grid$b)
         }
         for (cell in pair) {
-          value <- switch(eff, rr = exp(cell$diff), smd = .network_smd(
-            object, cell$diff, units[cell$a, ], units[cell$b, ], rows,
-            standardize_by, logs = list(means[[t]][[cell$a]]$log,
-                                        means[[t]][[cell$b]]$log)
-          ), cell$diff)
-          a <- if (pooled) units$treatment[[cell$a]] else units$label[[cell$a]]
-          b <- if (pooled) units$treatment[[cell$b]] else units$label[[cell$b]]
+          value <- finish(eff, t, cell$a, cell$b, cell$diff)
+          ua <- cell$a[[1L]]
+          ub <- cell$b[[1L]]
+          a <- if (pooled) units$treatment[[ua]] else units$label[[ua]]
+          b <- if (pooled) units$treatment[[ub]] else units$label[[ub]]
           contrast <- sprintf("%s vs %s", a, b)
           cells[[length(cells) + 1L]] <- list(
             value = value,
@@ -639,11 +695,12 @@
               variable = sprintf("%s[%s, %s]", eff, contrast,
                                  targets$label[[t]]),
               effect = toupper(eff),
-              treatment_a = units$treatment[[cell$a]],
-              study_a = if (pooled) NA_character_ else units$study[[cell$a]],
-              treatment_b = units$treatment[[cell$b]],
-              study_b = if (pooled) NA_character_ else units$study[[cell$b]],
-              contrast = contrast, population = targets$label[[t]],
+              treatment_a = units$treatment[[ua]],
+              study_a = if (pooled) NA_character_ else units$study[[ua]],
+              treatment_b = units$treatment[[ub]],
+              study_b = if (pooled) NA_character_ else units$study[[ub]],
+              contrast = contrast,
+              stats::setNames(list(targets[[by]][[t]]), names(by)),
               stringsAsFactors = FALSE
             )
           )
@@ -657,18 +714,69 @@
   draws <- as.data.frame(stats::setNames(lapply(cells, `[[`, "value"),
                                          labels$variable),
                          check.names = FALSE)
-  smd_by <- if (effect == "smd") standardize_by
-  weight_table <- if (pooled) {
-    data.frame(treatment = units$treatment, study = units$study, weight = w,
-               stringsAsFactors = FALSE)
+  list(draws = draws, labels = labels)
+}
+
+#' marginal_effects() for a fit of the second shape
+#'
+#' The contrasts of `.contrast_draws()` in each target population; a ratio
+#' is `exp` of its difference of logs, and an SMD divides its mean
+#' difference by `.network_smd()`.
+#' @noRd
+.marginal_effects_network <- function(object, population, chosen, effect,
+                                      summary, probs, newdata, standardize_by,
+                                      pool, weights, study_effect) {
+  family <- object$family
+  cfg <- get_family_config(family)
+  valid <- c("all", cfg$effect_measures)
+  if (!effect %in% valid) {
+    stop(sprintf("For %s family, `effect` must be one of: %s", family,
+                 paste(valid, collapse = ", ")), call. = FALSE)
   }
+  opts <- .contrast_options(object, study_effect, pool, weights, "predict")
+  study_effect <- opts$study_effect
+  smd_sd <- effect == "smd" && standardize_by == "pooled"
+  if (smd_sd && identical(study_effect, "mean")) {
+    stop("The outcome SD over the between-study distribution is not formed, ",
+         "so an SMD of the mean over studies takes ",
+         "standardize_by = \"residual\".", call. = FALSE)
+  }
+  targets <- .network_targets(object, population, chosen, newdata)
+  set <- .contrast_units(object, study_effect, opts$pooled, weights)
+  units <- set$units
+  means <- .network_means(object, units, targets, newdata, study_effect)
+  effects <- if (effect == "all") setdiff(cfg$effect_measures, "smd") else effect
+  rows <- if (effect == "smd") {
+    lapply(targets$pop, function(p) .target_rows(object, p, newdata))
+  }
+  finish <- function(eff, t, ia, ib, diff) {
+    if (eff == "rr") return(exp(diff))
+    if (eff != "smd") return(diff)
+    if (smd_sd && opts$pooled && identical(object$link, "log") &&
+          (length(ia) > 1L || length(ib) > 1L)) {
+      stop("A pooled SMD needs one divisor for every pair of arms it ",
+           "pools, but under the log link the outcome SD of an arm ",
+           "depends on its intercept. Use standardize_by = ",
+           "\"residual\", effect = \"md\", or pool = \"none\".",
+           call. = FALSE)
+    }
+    a <- ia[[1L]]
+    b <- ib[[1L]]
+    .network_smd(object, diff, units[a, ], units[b, ], rows[[t]],
+                 standardize_by, logs = list(means[[t]][[a]]$log,
+                                             means[[t]][[b]]$log))
+  }
+  out <- .contrast_draws(object, units, targets, means, effects, set$w,
+                         study_effect, c(population = "label"), finish)
+  draws <- out$draws
+  smd_by <- if (effect == "smd") standardize_by
   attr(draws, "standardize_by") <- smd_by
-  attr(draws, "weights") <- weight_table
+  attr(draws, "weights") <- set$table
   if (!summary) return(draws)
-  .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
+  .mlumr_result(cbind(out$labels, .summarize_draw_matrix(draws, probs),
                       row.names = NULL),
                 "mlumr_marginal_effects", family = family,
-                standardize_by = smd_by, weights = weight_table)
+                standardize_by = smd_by, weights = set$table)
 }
 
 #' Print marginal effects, with the pooling weights when there are any

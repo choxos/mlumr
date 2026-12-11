@@ -18,7 +18,8 @@
                            13 * stan_data$prior_trt_sd +
                            31 * stan_data$prior_het_scale +
                            sum(abs(stan_data$X_int))))
-    fake <- list(stan_data = stan_data, family = family)
+    fake <- list(stan_data = stan_data, family = family,
+                 model_name = model_name)
     draws <- .estimand_draws(fake, n_draws = 20L,
                              seed = 2026 + key %% 1e7)$draws
     result <- .capture_backend_result(names(draws))

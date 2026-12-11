@@ -47,7 +47,10 @@
     pars$`inv_sqrt_phi[1]` <- stats::runif(n_draws, 0.2, 0.6)
   }
   pars <- as.data.frame(pars, check.names = FALSE)
-  program <- get_family_config(fit$family)$stan_prefix
+  # The program mlumr() ran, which is that of the patients' likelihood: for
+  # binary patients beside count rows the binary program, not the one of
+  # the fit's family.
+  program <- sub("_(spfa|relaxed)$", "", fit$model_name)
   utils::capture.output(
     gq <- rstan::gqs(stanmodels[[program]], data = sd,
                      draws = as.matrix(pars))

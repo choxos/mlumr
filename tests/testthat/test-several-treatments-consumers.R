@@ -6,8 +6,6 @@
 # of fits to imputed data, by what they do with one of the second shape. Each
 # entry calls the function on `fit`, which is either.
 .consumers_refusing <- list(
-  conditional_effects = function(fit) conditional_effects(fit),
-  conditional_predict = function(fit) conditional_predict(fit)
 )
 
 # The ones that take such a fit in this version. An estimand needs its target
@@ -16,6 +14,12 @@
   predict.mlumr_fit = function(fit) predict(fit, population = ".all"),
   predict.mlumr_mi_fit = function(fit) predict(fit, population = ".all"),
   marginal_effects = function(fit) marginal_effects(fit, population = ".all"),
+  conditional_effects = function(fit) {
+    conditional_effects(fit, newdata = data.frame(x1 = 0, x2 = 0))
+  },
+  conditional_predict = function(fit) {
+    conditional_predict(fit, newdata = data.frame(x1 = 0, x2 = 0))
+  },
   posterior_ranks = function(fit) {
     posterior_ranks(fit, lower_better = FALSE, population = ".all")
   },
