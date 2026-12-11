@@ -72,7 +72,9 @@
 #' it, whichever study holds the row. Before [add_integration()] the declared
 #' distributions say whether the covariate can vary within a row
 #' (`.agd_row_spread()`) and whether two rows have the same points
-#' (`.agd_declared_keys()`).
+#' (`.agd_declared_keys()`). Rows that read only their means at one
+#' follow-up time are judged on their points alone; without points, their
+#' means stand for them.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
 #'   for the declared distributions.
 #' @return A function of a parameter number giving a list of aggregate row
@@ -85,6 +87,8 @@
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
   timed <- !variance && .agd_rows_timed(data)
+  # The declared distributions of rows read at one time are left aside.
+  differ <- points || timed
   spread <- .agd_row_spread(data, if (points) x_int)
   key <- if (points) .agd_grid_keys(x_int) else .agd_declared_keys(data)
   t <- data$agd$data[[".follow_up"]]
@@ -104,7 +108,7 @@
       r <- rows[mu[rows] == a]
       vary <- r[spread[r, j]]
       if (!length(vary)) next
-      if (a %in% layout$mu_ipd || length(unique(key[r])) > 1L) {
+      if (differ && (a %in% layout$mu_ipd || length(unique(key[r])) > 1L)) {
         out$distributions <- c(out$distributions, r)
       }
       if (timed && length(unique(t[vary])) > 1L) {
