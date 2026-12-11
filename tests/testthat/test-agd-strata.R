@@ -529,3 +529,15 @@ test_that("rows given as strata are left out before any point is drawn", {
   ))
   expect_identical(got$integration_counts[1L, 1:2], c(7L, 3L))
 })
+
+test_that("the names of strata are reserved only where strata are taken", {
+  d <- data.frame(trt = "B", n = 10, r = 3, y = 1, se = 0.2,
+                  .count_mean = 0.5, .count_sd = 0.1)
+  normal <- set_agd(d, "trt", family = "normal", outcome_mean = "y",
+                    outcome_se = "se", outcome_n = "n",
+                    cov_means = ".count_mean", cov_sds = ".count_sd")
+  expect_identical(normal$covariates, ".count")
+  expect_error(set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = ".count_mean", cov_sds = ".count_sd"),
+               "\\.count")
+})

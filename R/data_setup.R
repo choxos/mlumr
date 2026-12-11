@@ -667,8 +667,13 @@ set_agd <- function(data, treatment,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
-  .validate_reserved_internal_names(cov_names, "Covariate name(s)",
-                                    .reserved_columns$agd)
+  .validate_reserved_internal_names(
+    cov_names, "Covariate name(s)",
+    c(.reserved_columns$agd,
+      if (family %in% c("binomial", "poisson", "negbinomial")) {
+        .reserved_columns$agd_strata
+      })
+  )
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)
