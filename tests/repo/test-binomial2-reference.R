@@ -57,3 +57,46 @@ test_that("the reference takes the endpoints exactly", {
                  log(p_star) + (n_star - 1) * log1p(-p_star),
                tolerance = 1e-12)
 })
+
+test_that("the reference takes an exact n* = r and keeps its digits", {
+  # n* = r exactly, computed a few units in the last place below r: the
+  # value r log(p*), not a rejection. The values were computed from the
+  # probability moments.
+  row <- function(r, n, x) .ref$binomial2_row(r, n, log(x), log1p(-x))
+  expect_equal(row(4L, 5L, c(1, 3) / 128), -15.74295813, tolerance = 1e-9)
+  expect_equal(row(4L, 5L, c(1, 3) / 64), -12.97036941, tolerance = 1e-9)
+  expect_equal(row(5L, 10L, c(0, 0.5)), 5 * log(0.5), tolerance = 1e-12)
+  # The same rows at their logit predictors, as the programs receive them.
+  expect_equal(.row(4L, 5L, stats::qlogis(c(1, 3) / 128)), -15.74295813,
+               tolerance = 1e-9)
+  expect_equal(.row(4L, 5L, stats::qlogis(c(1, 3) / 64)), -12.97036941,
+               tolerance = 1e-9)
+  expect_equal(.row(5L, 10L, c(-Inf, 0)), 5 * log(0.5), tolerance = 1e-12)
+  expect_equal(row(4L, 5L, c(0.25, 0.75)), 4 * log(0.625), tolerance = 1e-12)
+  expect_identical(row(9L, 10L, c(0.25, 0.75)), -Inf)
+  expect_equal(row(0L, 10L, c(0.2, 0.6)), 8 * log(0.5), tolerance = 1e-12)
+  # At rare equal risks the general expression meets the equal-risk value:
+  # n = 1e9 at logit predictors (-34, -34 + h), whose value at h = 0 is
+  # n log(1 - plogis(-34)) and whose derivative in each is half of it.
+  tied <- 1e9 * stats::plogis(34, log.p = TRUE)
+  expect_equal(.row(0L, 1e9, c(-34, -34)), tied, tolerance = 1e-12)
+  for (h in c(-1e-8, 1e-8)) {
+    expect_equal(.row(0L, 1e9, c(-34, -34 + h)), tied, tolerance = 1e-7,
+                 label = h)
+  }
+  slope <- (.row(0L, 1e9, c(-34, -34 + 1e-6)) - tied) / 1e-6
+  expect_equal(slope, tied / 2, tolerance = 1e-4)
+})
+
+test_that("the reference takes the complementary log-log low tail", {
+  # log(1 - exp(-exp(-800))) is -800 to double precision.
+  expect_equal(.row(1L, 2L, -800, 3L), log(2) - 800, tolerance = 1e-12)
+})
+
+test_that("the reference compares the endpoints in doubles", {
+  # 65537 * 65536 exceeds the range of an integer.
+  expect_identical(.ref$binomial2_row(1L, 65537L, rep(0, 65536L),
+                                      rep(-Inf, 65536L)), -Inf)
+  expect_identical(.ref$binomial2_row(65537L, 65537L, rep(0, 65536L),
+                                      rep(-Inf, 65536L)), 0)
+})

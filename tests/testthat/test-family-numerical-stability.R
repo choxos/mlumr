@@ -121,6 +121,34 @@ test_that("the two-parameter binomial is the binomial when the probabilities do 
   }
 })
 
+test_that("the two-parameter binomial takes an exact n* = r and rare risks", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  # n* = r exactly, computed a few units in the last place below r: the
+  # value r log(p*), not a rejection.
+  expect_equal(env$integrated_binomial2_lpmf(4L, 5L,
+                                             stats::qlogis(c(1, 3) / 128),
+                                             1L),
+               -15.74295813, tolerance = 1e-9)
+  expect_equal(env$integrated_binomial2_lpmf(4L, 5L,
+                                             stats::qlogis(c(1, 3) / 64), 1L),
+               -12.97036941, tolerance = 1e-9)
+  expect_equal(env$integrated_binomial2_lpmf(5L, 10L, c(-Inf, 0), 1L),
+               5 * log(0.5), tolerance = 1e-12)
+  # At rare equal risks the general expression meets the equal-risk value,
+  # n log(1 - plogis(-34)).
+  tied <- 1e9 * stats::plogis(34, log.p = TRUE)
+  for (h in c(-1e-8, 0, 1e-8)) {
+    expect_equal(env$integrated_binomial2_lpmf(0L, 1000000000L,
+                                               c(-34, -34 + h), 1L),
+                 tied, tolerance = 1e-7, label = h)
+  }
+  # Every probability 1 among 65536 points: r N and n j are compared in
+  # reals, past the range of an int.
+  expect_identical(env$integrated_binomial2_lpmf(1L, 65537L,
+                                                 rep(Inf, 65536L), 1L), -Inf)
+})
+
 test_that("the two-parameter binomial takes its endpoints exactly", {
   skip_on_cran()
   env <- expose_family_numerical_functions()

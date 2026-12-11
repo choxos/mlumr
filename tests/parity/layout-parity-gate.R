@@ -793,8 +793,9 @@ if (do_mutations) {
          reject = c(three_treatments_spfa_logit = "log_prob",
                     four_treatments_relaxed_probit = "log_prob"))
   mutate("binomial2", "binomial2_mean_probability",
-         "if (r > 0) lp += r * (log_p2_bar - log_p_bar);",
-         "if (r > 0) lp += r * log_p_bar;", include = "binomial2_functions.stan",
+         "if (r > 0) lp += r * log_p_star;",
+         "if (r > 0) lp += r * (log_p_bar + m);",
+         include = "binomial2_functions.stan",
          reject = c(three_treatments_spfa_logit = "log_prob",
                     three_treatments_spfa_cloglog_student_t = "log_prob"))
   # The binomial program's estimands weight rows by n_agd here too.

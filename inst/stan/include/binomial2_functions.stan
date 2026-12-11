@@ -2,6 +2,15 @@
 // log_event_prob_binary_vec() and log_nonevent_prob_binary_vec() from
 // binary_functions.stan, which a program includes first.
 
+// log(mean(exp(x))), taken about the largest x so that the largest term is
+// 1: the log of a mean near one keeps its digits, which
+// log_sum_exp(x) - log(N) loses to the subtraction of log(N).
+real binomial2_log_mean_exp(vector x) {
+  real m = max(x);
+  if (m == negative_infinity()) return negative_infinity();
+  return m + log(mean(exp(x - m)));
+}
+
 // Two-parameter binomial for an aggregate row, multinma's `binomial2`
 // term by term. The events of n patients whose event probabilities p differ
 // with their covariates have mean n * mean(p) and variance
@@ -18,21 +27,29 @@
 // Cases taken before the ratios are formed:
 // * every probability exactly 0 or 1, j of them 1 among N points: the count
 //   is n j / N for certain, so the term is 0 when r N = n j and negative
-//   infinity otherwise;
+//   infinity otherwise, compared in reals since r N and n j can exceed the
+//   range of an int;
 // * one probability over the row (equal points, or one point): the binomial
-//   of size n, through integrated_binomial_lpmf(), so that every point's
-//   predictor keeps its derivative;
+//   of size n, with each log probability entering by its mean over the
+//   points, which is the common value to the last digit and gives every
+//   point's predictor its share 1 / N of the derivative, as the log of the
+//   mean probability does there;
 // * r = n with probabilities that differ: n* < n, negative infinity, decided
 //   on the spread rather than on n* rounding to n.
-// n* = r is allowed and keeps the whole expression, whose value is then
-// r log(p*), so that the derivative in n* is kept; only n* < r is rejected.
+// The means are taken relative to the largest log probability, m, which
+// cancels from the ratio n* / n exactly, so n* and p* keep their digits when
+// every risk is rare. n* = r is allowed and keeps the whole expression, whose
+// value is then r log(p*), so that the derivative in n* is kept; only n* < r
+// is rejected.
 real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
   int N = num_elements(eta);
   vector[N] log_p = log_event_prob_binary_vec(eta, link_code);
   vector[N] log_q = log_nonevent_prob_binary_vec(eta, link_code);
+  real m;
   real log_p_bar;
   real log_p2_bar;
-  real log_pq_bar;
+  real log_p_star;
+  real log1m_p_star;
   real n_star;
   real lp;
   int n_ends = 0;
@@ -46,19 +63,37 @@ real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
     }
   }
   if (n_ends == N) {
-    return r * N == n * n_ones ? 0.0 : negative_infinity();
+    return 1.0 * r * N == 1.0 * n * n_ones ? 0.0 : negative_infinity();
   }
   if (max(log_p) == min(log_p) && max(log_q) == min(log_q)) {
-    return integrated_binomial_lpmf(r | n, eta, link_code);
+    lp = lgamma(n + 1) - lgamma(r + 1) - lgamma(n - r + 1);
+    if (r > 0) lp += r * mean(log_p);
+    if (r < n) lp += (n - r) * mean(log_q);
+    return lp;
   }
   if (r == n) return negative_infinity();
-  log_p_bar = log_sum_exp(log_p) - log(N);
-  log_p2_bar = log_sum_exp(2 * log_p) - log(N);
-  log_pq_bar = log_sum_exp(log_p + log_q) - log(N);
+  // log mean(p) - m and log mean(p^2) - 2 m.
+  m = max(log_p);
+  log_p_bar = binomial2_log_mean_exp(log_p - m);
+  log_p2_bar = binomial2_log_mean_exp(2 * (log_p - m));
   n_star = n * exp(2 * log_p_bar - log_p2_bar);
-  if (n_star < r) return negative_infinity();
+  // An exact n* = r can be computed a few units in the last place below r
+  // (3.999999999999997 for 4), so only n* below r by more than a relative
+  // 1e-10 is rejected: far above that rounding; a shortfall up to r * 1e-10
+  // events, 0.1 at r = 1e9, is let through.
+  if (n_star < r * (1 - 1e-10)) return negative_infinity();
+  log_p_star = log_p2_bar - log_p_bar + m;
+  // log(1 - p*) as log1m of p* when p* is below one half, where the
+  // difference of the log means would lose the complement to rounding (at
+  // rare risks it rounds to 0), and as that difference above, where 1 - p*
+  // is small and log1m of p* would lose it.
+  if (log_p_star < -log2()) {
+    log1m_p_star = log1m_exp(log_p_star);
+  } else {
+    log1m_p_star = binomial2_log_mean_exp(log_p + log_q - m) - log_p_bar;
+  }
   lp = lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1);
-  if (r > 0) lp += r * (log_p2_bar - log_p_bar);
-  lp += (n_star - r) * (log_pq_bar - log_p_bar);
+  if (r > 0) lp += r * log_p_star;
+  lp += (n_star - r) * log1m_p_star;
   return lp;
 }

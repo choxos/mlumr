@@ -9,8 +9,12 @@
 # describe the same model.
 
 log_event <- function(eta, link) {
+  # The complementary log-log low tail as the programs take it: below -37,
+  # log(1 - exp(-exp(eta))) is eta to double precision, and the formula
+  # would round to log(0) once exp(eta) underflows.
   switch(link, stats::plogis(eta, log.p = TRUE),
-         stats::pnorm(eta, log.p = TRUE), log(-expm1(-exp(eta))))
+         stats::pnorm(eta, log.p = TRUE),
+         ifelse(eta < -37, eta, log(-expm1(-exp(eta)))))
 }
 log_nonevent <- function(eta, link) {
   switch(link, stats::plogis(-eta, log.p = TRUE),
@@ -290,21 +294,34 @@ binomial_row <- function(r, n, log_p, log_q) {
 }
 binomial2_row <- function(r, n, log_p, log_q) {
   # In logs, from the supplied log event and non-event probabilities, with
-  # the cases `integrated_binomial2_lpmf()` takes before the ratios.
+  # the cases `integrated_binomial2_lpmf()` takes before the ratios, step by
+  # step in the order of the program.
   N <- length(log_p)
   ends <- log_p == -Inf | log_q == -Inf
-  if (all(ends)) return(if (r * N == n * sum(log_q == -Inf)) 0 else -Inf)
+  # In doubles, as the program compares them: r N and n j can overflow an
+  # integer.
+  if (all(ends)) {
+    return(if (as.numeric(r) * N == as.numeric(n) * sum(log_q == -Inf)) 0
+           else -Inf)
+  }
   if (all(log_p == log_p[1L]) && all(log_q == log_q[1L])) {
-    return(binomial_row(r, n, log_p, log_q))
+    return(lchoose(n, r) + (if (r > 0) r * mean(log_p) else 0) +
+             (if (r < n) (n - r) * mean(log_q) else 0))
   }
   if (r == n) return(-Inf)
-  log_p_bar <- log_mean_exp(log_p)
-  log_p2_bar <- log_mean_exp(2 * log_p)
-  n_star <- n * exp(2 * log_p_bar - log_p2_bar)
-  if (n_star < r) return(-Inf)
+  m <- max(log_p)
+  a <- log_mean_exp(log_p - m)
+  b <- log_mean_exp(2 * (log_p - m))
+  n_star <- n * exp(2 * a - b)
+  if (n_star < r * (1 - 1e-10)) return(-Inf)
+  log_p_star <- b - a + m
+  log1m_p_star <- if (log_p_star < -log(2)) {
+    log1p(-exp(log_p_star))
+  } else {
+    log_mean_exp(log_p + log_q - m) - a
+  }
   lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1) +
-    (if (r > 0) r * (log_p2_bar - log_p_bar) else 0) +
-    (n_star - r) * (log_mean_exp(log_p + log_q) - log_p_bar)
+    (if (r > 0) r * log_p_star else 0) + (n_star - r) * log1m_p_star
 }
 
 # The binary program with the two-parameter binomial for its aggregate rows
