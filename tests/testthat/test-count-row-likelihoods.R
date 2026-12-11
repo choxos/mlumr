@@ -52,6 +52,25 @@ test_that("the exact likelihood reads only strata or homogeneous rows", {
   cap <- .mixed_capture(ok, agd_likelihood = "binomial_exact")
   expect_identical(cap$stan_data$agd_family, 6L)
   expect_identical(as.integer(cap$stan_data$stratified), c(1L, 0L))
+  # A homogeneous row whose points differ is read as the plain binomial of
+  # points it does not have.
+  spread <- ok
+  spread$integration_points[2L, 1L, "age"] <- 0.5
+  expect_error(.mixed_capture(spread, agd_likelihood = "binomial_exact"),
+               "row 2 \\(treatment B[^)]*\\) has none.*vary at")
+  # A stratified row whose points are not its table.
+  moved <- ok
+  moved$integration_points[1L, 1L, "age"] <- 0.9
+  expect_error(.mixed_capture(moved, agd_likelihood = "binomial_exact"),
+               "row 1 \\(treatment B[^)]*\\) do not carry its strata")
+  # A table attached after the points were drawn is refused, not dropped.
+  src <- .strata_sources()
+  src$agd$data$male_mean[2L] <- 1
+  src$agd$data$age_sd[2L] <- 0
+  late <- .strata_integrate(combine_data(src$ipd, src$agd))
+  late$agd$strata <- ok$agd$strata
+  expect_error(.mixed_capture(late, agd_likelihood = "binomial_exact"),
+               "row 1 \\(treatment B[^)]*\\) has strata.*do not carry")
 })
 
 test_that("the exact likelihood counts its terms and guards its cost", {

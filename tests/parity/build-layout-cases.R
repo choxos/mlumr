@@ -348,6 +348,23 @@ strata_fields <- function(d) {
   list(weighted = 1L, stratified = as.array(stratified), c_int = c_int)
 }
 
+# The exact likelihood reads a row without strata as the binomial at its
+# averaged probability, which mlumr() accepts only for a row whose patients
+# share one profile: in the families of the exact likelihood, every point of
+# such a row is its first.
+homogeneous_fallback <- function(d) {
+  if (!base_family(family) %in% c("binomial_exact", "poisson_binomial_exact")) {
+    return(d)
+  }
+  flat <- if (length(d$stratified)) which(d$stratified == 0L) else
+    seq_len(d$n_agd_rows)
+  for (k in flat) {
+    d$X_int[k, , ] <- rep(d$X_int[k, 1L, ], each = d$n_int)
+    d$Xq_int[k, , ] <- rep(d$Xq_int[k, 1L, ], each = d$n_int)
+  }
+  d
+}
+
 # spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
 # n_cov, ipd_mu (intercept of each patient), agd_mu (intercept of each
 # aggregate row), pop_ipd and pop_agd (population of each patient and row; the
@@ -430,7 +447,7 @@ build_layout <- function(id, spec) {
       n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
       delta_ref = as.array(rep(1L, n_slope - 1L))),
     hierarchical_fields(spec$K, spec$trt_of_mu))
-  data <- c(data, strata_fields(data))
+  data <- homogeneous_fallback(c(data, strata_fields(data)))
   if (!is.null(spec$edit)) data <- spec$edit(data)
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data,
@@ -601,7 +618,7 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
                  n_delta = n_slope - 1L,
                  delta_slope = as.array(seq_len(n_slope)[-1L]),
                  delta_ref = as.array(rep(1L, n_slope - 1L))))
-  data <- c(data, strata_fields(data))
+  data <- homogeneous_fallback(c(data, strata_fields(data)))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
@@ -777,6 +794,21 @@ for (f in strata_families) {
   network_cases(l[[2L]])
   end_family()
 }
+
+# The fixtures cannot carry a row the exact likelihood refuses, so the
+# refusal is asserted here through the public route: binary data whose row
+# has no strata and whose declared covariates vary, drawn on a grid that
+# varies.
+family <- "binomial"
+refusal <- tryCatch(capture_stan_data(public_data(), model = "spfa",
+                                      agd_likelihood = "binomial_exact"),
+                    error = function(e) e)
+if (!inherits(refusal, "error") ||
+      !grepl("has none", conditionMessage(refusal))) {
+  stop("agd_likelihood = \"binomial_exact\" did not refuse a row without ",
+       "strata on a grid that varies.")
+}
+cat("binomial_exact refuses a row without strata on a grid that varies\n")
 
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(all_cases, out_file)

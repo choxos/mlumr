@@ -409,7 +409,9 @@
 #'   `"binomial_exact"` is the exact Poisson binomial of a row given as
 #'   strata ([set_strata()]): the count of the row's patients, each with the
 #'   risk of their stratum. A row without strata is accepted only when its
-#'   declared covariates cannot vary within it. Its cost grows with the
+#'   declared covariates cannot vary within it and its integration points
+#'   are equal; strata set after [add_integration()] must be integrated
+#'   again before they are read. Its cost grows with the
 #'   patients and the events of the row: `mlumr()` warns above 200,000
 #'   terms per evaluation of the log density and stops above 5,000,000
 #'   (`options(mlumr.exact_max_terms = ...)` sets that limit).
@@ -1472,6 +1474,7 @@ mlumr <- function(data,
   # The binary and count programs read the strata of aggregate rows.
   if (!family %in% c("normal", "survival")) {
     stan_data <- c(stan_data, .strata_stan_fields(data))
+    .check_exact_stan_data(data, stan_data)
   }
 
   # Centering leaves the likelihood unchanged but not the intercept prior;

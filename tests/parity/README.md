@@ -463,13 +463,15 @@ names.
 `--mutations`, runs exactly that family's controls. It relaxes nothing: the
 run stops on an unknown family, on a cases file without a case of every
 family, and on a missing case that one of the family's controls names. CI
-runs the mutation controls as one job per family, and the four runs together
-compare every case and run every control of a run of everything. `--list`
-prints the cases and the controls a run would take, compiling nothing, which
-shows that:
+runs the mutation controls as one job per family, and the runs of all the
+families together compare every case and run every control of a run of
+everything. `--list` prints the cases and the controls a run would take,
+compiling nothing, which shows that over every family of `families`:
 
 ```sh
-for f in binomial normal poisson negbinomial; do
+families=$(Rscript -e 'source("tests/parity/count-row-reference.R")
+  source("tests/parity/layout-reference.R"); cat(names(families))')
+for f in $families; do
   Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
     --mutations --list --family "$f"
 done | sort > /tmp/layout/families.txt

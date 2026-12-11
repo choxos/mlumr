@@ -23,37 +23,100 @@
 #' Check the `agd_likelihood` argument and the rows it reads
 #'
 #' Called with binary aggregate data. `"binomial2"` keeps its own checks.
-#' `"binomial_exact"` reads the whole counts of a row's strata, so a row
-#' without strata is accepted only when its declared design shows it
-#' homogeneous (no covariate that can vary in it); a grid of equal points is
-#' not evidence. Its cost is the number of terms of the truncated
-#' convolution per evaluation of the log density.
+#' The rows of `"binomial_exact"` are checked where the Stan data are
+#' assembled (`.check_exact_stan_data()`); here its cost, the number of
+#' terms of the truncated convolution per evaluation of the log density.
 #' @noRd
 .check_agd_likelihood_rows <- function(data, agd_likelihood) {
   if (agd_likelihood == "binomial2") {
     .check_binomial2_rows(data)
     .warn_binomial2_few_nonevents(data)
   } else if (agd_likelihood == "binomial_exact") {
-    .check_exact_rows(data)
     .check_exact_cost(data)
   }
   invisible(TRUE)
 }
 
-#' Refuse rows without strata that the exact likelihood cannot read
+#' Refuse Stan data that the exact likelihood would misread
+#'
+#' Run where the Stan data are assembled, so that every fit, refit and
+#' scenario passes through it. The program reads a row without strata as
+#' the binomial at its averaged probability, which is its exact law only
+#' when its patients share one profile: such a row must be declared
+#' homogeneous (no covariate that can vary in it) and its points sent
+#' equal. A stratified row is read by its counts, which must be the row's
+#' strata table (set_strata()) at the points sent, positive counts summing
+#' to the row's patients. A table that the points do not carry, set after
+#' add_integration(), is refused rather than dropped.
+#' @param stan_data The Stan data with the strata fields, before centering.
 #' @noRd
-.check_exact_rows <- function(data) {
-  stratified <- seq_len(nrow(data$agd$data)) %in% data$agd$strata$.row
-  vary <- apply(.agd_row_spread(data, x_int = NULL), 1L, any)
-  bad <- which(!stratified & vary)
-  if (!length(bad)) return(invisible(TRUE))
-  stop("`agd_likelihood = \"binomial_exact\"` reads the whole counts of a ",
-       "row's strata, and ", .binomial2_row_names(data, bad), " ",
-       if (length(bad) == 1L) "has" else "have",
-       " none while the declared covariates can vary within ",
-       if (length(bad) == 1L) "it" else "them",
-       ". Give the rows' joint profile counts with set_strata(), or use ",
-       "agd_likelihood = NULL or \"binomial_moments\".", call. = FALSE)
+.check_exact_stan_data <- function(data, stan_data) {
+  if (!identical(as.integer(stan_data$agd_family), 6L)) {
+    return(invisible(TRUE))
+  }
+  n_rows <- nrow(data$agd$data)
+  s <- data$agd$strata
+  in_table <- seq_len(n_rows) %in% s$.row
+  sent <- if (isTRUE(stan_data$weighted == 1L)) {
+    stan_data$stratified == 1L
+  } else {
+    rep(FALSE, n_rows)
+  }
+  late <- which(in_table & !sent)
+  if (length(late)) {
+    stop(.binomial2_row_names(data, late), " ",
+         if (length(late) == 1L) "has" else "have",
+         " strata (set_strata()) that the integration points do not carry: ",
+         "the strata were given after add_integration(). Call ",
+         "add_integration() again, so that `agd_likelihood = ",
+         "\"binomial_exact\"` reads them.", call. = FALSE)
+  }
+  vary <- apply(.agd_row_spread(data, x_int = NULL), 1L, any) |
+    apply(.agd_row_spread(data, x_int = stan_data$X_int), 1L, any)
+  bad <- which(!sent & vary)
+  if (length(bad)) {
+    stop("`agd_likelihood = \"binomial_exact\"` reads the whole counts of ",
+         "a row's strata, and ", .binomial2_row_names(data, bad), " ",
+         if (length(bad) == 1L) "has" else "have",
+         " none while ", if (length(bad) == 1L) "its" else "their",
+         " covariates can vary or vary at ",
+         if (length(bad) == 1L) "its" else "their",
+         " integration points. Give the rows' joint profile counts with ",
+         "set_strata(), or use agd_likelihood = NULL or ",
+         "\"binomial_moments\".", call. = FALSE)
+  }
+  off <- Filter(function(k) !.exact_row_reconciled(data, stan_data, k),
+                which(sent))
+  if (length(off)) {
+    stop("The integration points of ", .binomial2_row_names(data, off),
+         " do not carry ", if (length(off) == 1L) "its" else "their",
+         " strata as set_strata() gave them (positive counts summing to ",
+         "the row's patients at the strata's profiles). Call ",
+         "add_integration() again.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Are the counts and points a stratified row sends its strata table?
+#' @noRd
+.exact_row_reconciled <- function(data, stan_data, k) {
+  covs <- data$covariates
+  c_k <- stan_data$c_int[k, ]
+  s <- data$agd$strata
+  s <- s[s$.row == k, , drop = FALSE]
+  if (!nrow(s) || anyNA(c_k) || any(c_k < 0) ||
+        sum(c_k) != stan_data$n_agd[k]) {
+    return(FALSE)
+  }
+  pos <- c_k > 0
+  sent <- cbind(matrix(stan_data$X_int[k, pos, ], sum(pos), length(covs)),
+                c_k[pos]) + 0
+  table <- cbind(as.matrix(s[, covs, drop = FALSE]), s$.count) + 0
+  if (nrow(sent) != nrow(table)) return(FALSE)
+  sorted <- function(m) {
+    unname(m[do.call(order, as.data.frame(m)), , drop = FALSE])
+  }
+  identical(sorted(sent), sorted(table))
 }
 
 #' Terms of the exact likelihood of one row per evaluation
