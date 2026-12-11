@@ -22,8 +22,10 @@ or \code{"cloglog"}. For normal and count outcomes: ignored (identity/log always
 For data with more than two treatments or studies it is checked and does
 not change the effects, which are those of \code{\link[=marginal_effects]{marginal_effects()}}.
 For survival: ignored (an unadjusted proportional-hazards log hazard
-ratio is returned; see the section on survival outcomes). If \code{NULL}, uses
-the canonical default.}
+ratio is returned; see the section on survival outcomes). For
+patient-level and aggregate data of two families: \code{NULL}, \code{"log"} or
+\code{"cloglog"}, which name the same reading on the shared rate; \code{"logit"}
+and \code{"probit"} are refused. If \code{NULL}, uses the canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
@@ -114,6 +116,49 @@ nothing of it is estimated: not its summary (\code{NA}, with \code{in_rows} fals
 in \code{arms}) nor, for the negative binomial, its share of the dispersion.
 Multiply imputed data of this shape are refused; call \code{naive()} on each
 imputation.
+}
+
+\section{Patient-level and aggregate data of two families}{
+
+The patient-level and the aggregate data may be of two families that
+share one rate, the pairs \code{\link[=mlumr]{mlumr()}} fits: binary patients followed for a
+time \code{follow_up} against Poisson rows, Poisson patients against binary
+rows with a follow-up, negative binomial patients against Poisson rows,
+and Poisson patients against negative binomial rows. The result is that
+of the count family, \code{"poisson"} for the first two and \code{"negbinomial"}
+for the last two: \code{exp(result$estimate)} is a rate ratio, and the
+standard error is that of its log.
+
+A binary side is read under a constant hazard. An arm of rows of \code{n_k}
+patients, \code{r_k} of them with the event by the time \code{t_k}, has the log
+rate of the intercept-only binomial model with the complementary log-log
+link and offset \code{log(t_k)}, fitted by maximum likelihood to the rows'
+counts (one row per patient for patient-level data). At one common time
+this is the rate \code{-log(1 - p) / t} of the pooled proportion \code{p}. Patient
+rows take the model variance of the log rate, and aggregate rows the
+variance of fixed strata, each row's proportion observed independently;
+the two agree for a single row. An arm with no events, or with the event
+in every patient, is read once at \code{(r + 0.5) / (n + 1)} of its pooled
+counts, and its crude rate is reported as 0 or \code{Inf}. The interval of a
+binary arm's rate is the exact Clopper-Pearson interval carried to the
+rate at one time, and the Wald interval of the log rate at several. Each
+aggregate row enters through its \code{r} events of \code{n} patients and its
+\code{t}, with the ordinary binomial working variance.
+
+Negative binomial patients beside Poisson rows: the dispersion is
+estimated from the patients as for the negative binomial family and adds
+to their arm only; the rows have the Poisson variance. Poisson patients
+beside negative binomial rows: the patients carry no information on the
+dispersion and \code{naive()} does not estimate it from the rows' totals, so
+the point estimates are reported while the standard errors and intervals
+that need the dispersion are \code{NA}, \code{phi} is \code{NA}, and a warning names the
+arms.
+
+Two limits of scope hold for a binary side. Its rows are taken to be
+disjoint groups of patients. Its \code{exposure} is the planned person-time
+\code{sum(n * t)}, not the person-time at risk, which events shorten. With
+several treatments, every arm is read as here and the table reports rate
+ratios.
 }
 
 \section{Normal-family weighting}{

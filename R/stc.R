@@ -72,8 +72,10 @@
 #'   rules (see the section on multiple imputation).
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
-#'   poisson and negbinomial: `"log"` (default). Ignored for survival. If `NULL`, uses the
-#'   canonical default.
+#'   poisson and negbinomial: `"log"` (default). Ignored for survival. For
+#'   patient-level and aggregate data of two families: `NULL`, `"log"` or
+#'   `"cloglog"`, which name the same reading on the shared rate; `"logit"`
+#'   and `"probit"` are refused. If `NULL`, uses the canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param distribution For `family = "survival"`: the distribution of the
 #'   survival G-computation (default `"weibull"`), any of those [mlumr()]
@@ -239,6 +241,59 @@
 #' pooled), `arms`, `models` (the fitted GLM of each modeled arm),
 #' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply imputed data of this shape are refused; call
 #' `stc()` on each imputation.
+#'
+#' @section Patient-level and aggregate data of two families:
+#' The patient-level and the aggregate data may be of two families that
+#' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
+#' model has the family of the patients: binary patients take the binomial
+#' model with the complementary log-log link and offset `log(follow_up)`,
+#' whose linear predictor is the log rate, and count patients their own
+#' count model with the exposure offset. The result is that of the count
+#' family, and `exp(result$estimate)` is a rate ratio.
+#'
+#' Against count rows (binary patients against Poisson rows, negative
+#' binomial patients against Poisson rows, and Poisson patients against
+#' negative binomial rows) the model's rate is standardized over the rows'
+#' integration points with the exposure weights of the count families and
+#' compared with the rows' crude rate, as for counts. The dispersion of a
+#' negative binomial model adds nothing to Poisson rows. Poisson patients
+#' carry no information on the dispersion of negative binomial rows, and
+#' `stc()` does not estimate it from the rows' totals: the point estimates
+#' are reported, the standard errors and intervals that need the dispersion
+#' are `NA`, `phi` is `NA`, and a warning names the arm. The exact
+#' separation check of binary patients runs on the design without the
+#' offset, which does not change whether the outcome is separated.
+#'
+#' Poisson patients against binary rows of `n_k` patients, `r_k` of them
+#' with the event by `t_k`: one proportion observed by a time does not
+#' identify the comparator's mean rate, so both arms are read on the rows'
+#' follow-up schedule. The model's risk of the event by `t_k`,
+#' `1 - exp(-t_k rate)`, averaged over row k's integration points, is the
+#' index arm's proportion for that row, and each arm takes the log rate of
+#' the grouped complementary log-log fit that [naive()] gives binary rows:
+#' the index arm from these standardized proportions, the comparator from
+#' its observed ones, with the variance of fixed strata. At one common time
+#' `t` the contrast is the log ratio of the marginal cumulative hazards
+#' through `t`, `log(-log S_A(t)) - log(-log S_B(t))`, with `S_A(t)` the
+#' standardized survival through `t` over the rows' patients and `S_B(t)`
+#' the observed one; at unequal times it is the ratio of the constant rates
+#' fitted to that schedule, which depends on the schedule. [mlumr()] reports
+#' for such data the ratio of mean rates, the marginal hazard ratio at time
+#' zero; the two agree when the rate does not vary across the comparator's
+#' patients. The result holds the schedule as `follow_up`. The limits of
+#' scope of [naive()] apply: the rows are disjoint groups of patients, and
+#' `n t` is the planned person-time. Each aggregate binary row enters
+#' through its `r` events of `n` patients and its `t`, with the ordinary
+#' binomial working variance.
+#'
+#' With several treatments, each modeled arm has the model of its patients'
+#' family. Standardized over binary rows, a modeled arm weighs the rows by
+#' their planned person-time `n t`, as the fit weighs them, and two modeled
+#' arms compare mean rates. A modeled arm compared with a binary aggregate
+#' arm is read on that arm's follow-up schedule, which the row's note gives.
+#' A row in which a modeled arm meets two or more binary aggregate arms of
+#' positive weight has no one schedule: it is not available, and its note
+#' names them.
 #'
 #' @section Multiple imputation:
 #' With multiply imputed data (see [imputations()]) each imputation gets its
@@ -1367,9 +1422,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #'
 #' The comparator reports, per row, `r_k` of `n_k` patients with an event by
 #' `t_k`, which identifies no mean rate. Both sides are therefore read the
-#' same way, as the log rate of [.timed_binary_arm()] fitted to the
+#' same way, as the log rate of `.timed_binary_arm()` fitted to the
 #' comparator's schedule: the index arm through its standardized risks
-#' (see [.stc_timed_projection()]), the comparator through its observed
+#' (see `.stc_timed_projection()`), the comparator through its observed
 #' proportions, with the variance of fixed strata. At one common `t` the
 #' contrast is the log ratio of the marginal cumulative hazards through `t`.
 #' The standard error is that of the delta method, conditional on the grid.
@@ -1420,11 +1475,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #'
 #' The model's risk of an event by `t_k`, `1 - exp(-t_k rate)`, averaged
 #' over row k's grid, is the row's proportion `q_k`, and the log rate is
-#' that of [.grouped_cloglog()] for `(n_k, t_k, q_k)`. Its gradient in the
+#' that of `.grouped_cloglog()` for `(n_k, t_k, q_k)`. Its gradient in the
 #' coefficients is `sum(b_k dq_k)`, with `dq_k` the row mean of
 #' `t_k rate exp(-t_k rate) x`. At one common `t` it is
 #' `cloglog(p) - log(t)` for the risk `p` standardized with patient weights
-#' (`n_k` per row), whose gradient [.stc_binomial_gradients()] forms from
+#' (`n_k` per row), whose gradient `.stc_binomial_gradients()` forms from
 #' the predictor `X beta + log(t)`.
 #' @param newdata The grid, `n_int` points per row, stacked by row, with
 #'   the offsets of the fitted formula at one.

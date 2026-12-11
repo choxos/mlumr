@@ -39,8 +39,10 @@
 #'   For data with more than two treatments or studies it is checked and does
 #'   not change the effects, which are those of [marginal_effects()].
 #'   For survival: ignored (an unadjusted proportional-hazards log hazard
-#'   ratio is returned; see the section on survival outcomes). If `NULL`, uses
-#'   the canonical default.
+#'   ratio is returned; see the section on survival outcomes). For
+#'   patient-level and aggregate data of two families: `NULL`, `"log"` or
+#'   `"cloglog"`, which name the same reading on the shared rate; `"logit"`
+#'   and `"probit"` are refused. If `NULL`, uses the canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param pool,weights For data with more than two treatments or studies:
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
@@ -90,6 +92,47 @@
 #' in `arms`) nor, for the negative binomial, its share of the dispersion.
 #' Multiply imputed data of this shape are refused; call `naive()` on each
 #' imputation.
+#'
+#' @section Patient-level and aggregate data of two families:
+#' The patient-level and the aggregate data may be of two families that
+#' share one rate, the pairs [mlumr()] fits: binary patients followed for a
+#' time `follow_up` against Poisson rows, Poisson patients against binary
+#' rows with a follow-up, negative binomial patients against Poisson rows,
+#' and Poisson patients against negative binomial rows. The result is that
+#' of the count family, `"poisson"` for the first two and `"negbinomial"`
+#' for the last two: `exp(result$estimate)` is a rate ratio, and the
+#' standard error is that of its log.
+#'
+#' A binary side is read under a constant hazard. An arm of rows of `n_k`
+#' patients, `r_k` of them with the event by the time `t_k`, has the log
+#' rate of the intercept-only binomial model with the complementary log-log
+#' link and offset `log(t_k)`, fitted by maximum likelihood to the rows'
+#' counts (one row per patient for patient-level data). At one common time
+#' this is the rate `-log(1 - p) / t` of the pooled proportion `p`. Patient
+#' rows take the model variance of the log rate, and aggregate rows the
+#' variance of fixed strata, each row's proportion observed independently;
+#' the two agree for a single row. An arm with no events, or with the event
+#' in every patient, is read once at `(r + 0.5) / (n + 1)` of its pooled
+#' counts, and its crude rate is reported as 0 or `Inf`. The interval of a
+#' binary arm's rate is the exact Clopper-Pearson interval carried to the
+#' rate at one time, and the Wald interval of the log rate at several. Each
+#' aggregate row enters through its `r` events of `n` patients and its
+#' `t`, with the ordinary binomial working variance.
+#'
+#' Negative binomial patients beside Poisson rows: the dispersion is
+#' estimated from the patients as for the negative binomial family and adds
+#' to their arm only; the rows have the Poisson variance. Poisson patients
+#' beside negative binomial rows: the patients carry no information on the
+#' dispersion and `naive()` does not estimate it from the rows' totals, so
+#' the point estimates are reported while the standard errors and intervals
+#' that need the dispersion are `NA`, `phi` is `NA`, and a warning names the
+#' arms.
+#'
+#' Two limits of scope hold for a binary side. Its rows are taken to be
+#' disjoint groups of patients. Its `exposure` is the planned person-time
+#' `sum(n * t)`, not the person-time at risk, which events shorten. With
+#' several treatments, every arm is read as here and the table reports rate
+#' ratios.
 #'
 #' @section Normal-family weighting:
 #' Across multiple AgD rows the normal-family comparator mean here is
@@ -502,7 +545,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 
 #' One binary arm of a naive comparison of rates, followed for given times
 #'
-#' The log rate and its variance from [.timed_binary_arm()]. At one common
+#' The log rate and its variance from `.timed_binary_arm()`. At one common
 #' follow-up time `t` the interval is the exact Clopper-Pearson interval of
 #' the proportion carried to the rate `-log(1 - p) / t`, open above when
 #' every patient had the event; at several times it is the Wald interval on
@@ -533,7 +576,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' under a constant hazard `exp(a)`, so that a patient of row `k` has the
 #' event with probability `P_k(a) = 1 - exp(-t_k exp(a))`. The log rate is
 #' the intercept-only grouped complementary log-log fit with offset
-#' `log(t_k)`; see [.grouped_cloglog()]. Patient rows (`strata = FALSE`)
+#' `log(t_k)`; see `.grouped_cloglog()`. Patient rows (`strata = FALSE`)
 #' take its model variance `1 / I(a)`. Aggregate rows are fixed strata,
 #' whose risks may differ: their variance is `sum(b_k^2 v_k)` with
 #' `v_k = q_k (1 - q_k) / n_k`, each `q_k` with the boundary correction of

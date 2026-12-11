@@ -47,7 +47,7 @@
 #' units of marginal_effects()) and the study populations.
 #' @param family The family the benchmark reports, whose effects the rows
 #'   take: for a pair of families the count family of the rate they share
-#'   ([.resolve_likelihoods()]).
+#'   (`.resolve_likelihoods()`).
 #' @noRd
 .bench_setup <- function(data, pool, weights, family) {
   layout <- .layout_skeleton(data, model = "spfa", intercepts = "study")
@@ -113,7 +113,7 @@
 #' continuity correction of a zero count, and for the negative binomial the
 #' variation of the arm's patients beyond the Poisson at `1 / phi`. Each arm
 #' is read with its own side's family: in a pair of families a binary arm
-#' has the log rate of [.timed_binary_arm()], and Poisson arms beside
+#' has the log rate of `.timed_binary_arm()`, and Poisson arms beside
 #' negative binomial ones have no extra variation.
 #' @param family The family the benchmark reports.
 #' @param inv_phi The estimate of `1 / phi`; zero or `NA` adds nothing.
@@ -509,7 +509,7 @@
 #' The arm's model projected on the rows of the aggregate arm `sched`, each
 #' at its own follow-up time and over its own integration points, as the
 #' two-treatment [stc()] projects its index arm
-#' ([.stc_timed_projection()]).
+#' (`.stc_timed_projection()`).
 #' @return A list over effects (`rr`) of a list of `score` and `grad`.
 #' @noRd
 .bench_timed_projection <- function(data, layout, model, sched) {
