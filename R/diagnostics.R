@@ -669,15 +669,24 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
     negbinomial = rowMeans(mu + sweep(mu^2, 1, object$draws$phi, "/"))
   )
   # A binary outcome's fitted means spread as its non-event probabilities
-  # do. Each draw is read on the side further from one, which keeps the
-  # digits: the non-event probabilities where the event ones near one.
+  # do. Each draw is read on its smaller tail, which keeps the digits: the
+  # non-event probabilities where the event ones near one. Both variances
+  # are then taken relative to the largest of that tail, so that neither
+  # underflows where the ratio does not, and a draw whose tail is zero or
+  # does not spread has an R squared of 0.
+  scale <- 1
   if (!is.null(q)) {
     near_one <- rowMeans(mu) > 0.5
     mu[near_one, ] <- q[near_one, ]
+    scale <- apply(mu, 1L, max)
+    scale[scale == 0] <- 1
+    mu <- mu / scale
+    var_res <- var_res / scale / scale
   }
   centered <- mu - rowMeans(mu)
   var_mu <- rowSums(centered^2) / (ncol(mu) - 1L)
-  .r_squared_result(var_mu / (var_mu + var_res), "bayes_R2", summary, probs)
+  r2 <- ifelse(var_mu == 0, 0, var_mu / (var_mu + var_res))
+  .r_squared_result(r2, "bayes_R2", summary, probs)
 }
 
 #' @rdname r_squared

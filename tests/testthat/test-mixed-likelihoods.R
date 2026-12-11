@@ -753,6 +753,30 @@ test_that("R squared reads binary patients by their non-event probabilities", {
                tolerance = 1e-12)
 })
 
+test_that("R squared stays a number where the smaller tail is tiny", {
+  r2 <- function(link, eta) {
+    draws <- data.frame(mu_index = eta[[1L]])
+    draws[["beta[1]"]] <- eta[[2L]] - eta[[1L]]
+    fit <- list(family = "binomial", link = link, model = "spfa",
+                stan_data = list(y_ipd = c(1L, 1L), X_ipd = matrix(c(0, 1))),
+                draws = draws)
+    class(fit) <- c("mlumr_fit", "list")
+    suppressMessages(bayes_R2(fit, summary = FALSE))
+  }
+  # Logits 800 and 801: both non-event probabilities underflow, so the
+  # spread is 0, not NaN.
+  expect_identical(r2("logit", c(800, 801)), 0)
+  # Equal fitted risks: 0.
+  expect_identical(r2("cloglog", rep(log(800), 2L)), 0)
+  # Logits 400 and 401: the tails are representable and so is the ratio,
+  # which no longer underflows in the squared spread.
+  q <- stats::plogis(-c(400, 401))
+  want <- stats::var(q / q[[1L]]) /
+    (stats::var(q / q[[1L]]) + mean(q * (1 - q)) / q[[1L]] / q[[1L]])
+  expect_gt(want, 0)
+  expect_equal(r2("logit", c(400, 401)) / want, 1, tolerance = 1e-10)
+})
+
 test_that("R squared reads each patient by the patients' own likelihood", {
   x <- c(-1, 0, 1, 2)
   t <- c(1, 2, 3, 0.5)
