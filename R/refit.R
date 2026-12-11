@@ -104,8 +104,13 @@
 #' @param call The refit's `sys.call()`.
 #' @param fun The refit function.
 #' @param dots_names Names of its `...`.
+#' @param envir The frame the call was made from. A wrapper that forwards
+#'   `...` makes the call show only `...`; matching it against a definition
+#'   of `function(...)` there expands the dots with the names as typed.
 #' @noRd
-.refit_full_names <- function(call, fun, dots_names, caller) {
+.refit_full_names <- function(call, fun, dots_names, caller, envir) {
+  call <- match.call(function(...) NULL, call, expand.dots = TRUE,
+                     envir = envir)
   given <- names(as.list(call))[-1L]
   given <- given[!is.na(given) & nzchar(given)]
   formal <- setdiff(names(formals(fun)), "...")

@@ -1029,6 +1029,48 @@ test_that("a refit matches its `...` against the arguments the replay leaves", {
   expect_identical(env$calls, 1L)
 })
 
+test_that("a refit reads the names of a call forwarded through `...`", {
+  # Inside a wrapper that forwards `...`, `sys.call()` shows only `...`, so
+  # `prior_b` reached `prior_beta_comparator_scales` unchecked.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .two_treatment_capture_data()$binomial_rows2$integrated
+  fit <- suppressWarnings(.several_fit(dat, model = "relaxed"))
+  run <- function(expr) {
+    tryCatch({
+      force(expr)
+      "no error"
+    }, error = conditionMessage)
+  }
+  full <- paste("Spell the argument names of %s() in full: `%s` was",
+                "matched to `%s`.")
+  w <- function(...) prior_sensitivity(...)
+  expect_identical(run(w(fit, prior_beta_scales = 1, prior_b = 7,
+                         verbose = FALSE)),
+                   sprintf(full, "prior_sensitivity", "prior_b",
+                           "prior_beta_comparator_scales"))
+  v <- function(...) integration_sensitivity(...)
+  expect_identical(run(v(fit, cor_s = 0, verbose = FALSE)),
+                   sprintf(full, "integration_sensitivity", "cor_s",
+                           "cor_scale"))
+  # Through an S3 method and through do.call() of the wrapper.
+  sens <- function(x, ...) UseMethod("sens")
+  sens.mlumr_fit <- function(x, ...) prior_sensitivity(x, ...)
+  expect_identical(run(sens(fit, prior_beta_scales = 1, prior_b = 7,
+                            verbose = FALSE)),
+                   sprintf(full, "prior_sensitivity", "prior_b",
+                           "prior_beta_comparator_scales"))
+  expect_identical(run(do.call(w, list(fit, prior_beta_scales = 1,
+                                       prior_b = 7, verbose = FALSE))),
+                   sprintf(full, "prior_sensitivity", "prior_b",
+                           "prior_beta_comparator_scales"))
+  # Names in full still pass through the wrapper.
+  env$calls <- 0L
+  suppressWarnings(w(fit, prior_beta_scales = 1, chains = 2, verbose = FALSE))
+  expect_identical(env$calls, 1L)
+})
+
 test_that("every mlumr() argument is replayed by a refit or set by its caller", {
   # A refit's `...` may set these sampler and backend controls; every other
   # argument defines the fit, so a refit replays it and `...` cannot set it.
