@@ -93,6 +93,20 @@ test_that("a reference fit is read on its own draws after its rows match", {
   expect_identical(chk$rows$reference_floor_share, 1)
   other <- .row_fit("binomial", 2, 1, x, 0, 1)
   expect_error(check_binomial2(fit, reference = other), "`r_agd`")
+  # A reference that lists the same strata in the other order reads its own
+  # weights: the same patients give the same shares.
+  fit <- .row_fit("binomial2", 10, 5, c(-3, 3), 0, 2, counts = c(9, 1))
+  ref <- .row_fit("binomial", 10, 5, c(3, -3), 0, 2, counts = c(1, 9))
+  chk <- check_binomial2(fit, reference = ref)
+  expect_identical(chk$rows$reference_zero_share, chk$rows$zero_share)
+  expect_identical(chk$rows$reference_missing_share, chk$rows$missing_share)
+  # Other counts on the same points, or a size one patient larger, are other
+  # rows.
+  moved <- .row_fit("binomial", 10, 5, c(-3, 3), 0, 2, counts = c(5, 5))
+  expect_error(check_binomial2(fit, reference = moved), "`profiles`")
+  big <- .row_fit("binomial2", 1e9, 5, c(-3, 3), 0, 2)
+  bigger <- .row_fit("binomial", 1e9 + 1, 5, c(-3, 3), 0, 2)
+  expect_error(check_binomial2(big, reference = bigger), "`n_agd`")
 })
 
 test_that("an imputed fit averages its imputations", {

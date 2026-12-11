@@ -95,20 +95,45 @@ check_binomial2 <- function(fit, reference = NULL) {
 }
 
 #' Refuse a reference fit of other rows
+#'
+#' Sizes, events, follow-up times, populations and intercepts are compared
+#' exactly, and each row's patients as uncentered profiles with their
+#' shares, so a reference that orders a row's points or strata otherwise, or
+#' centers its covariates elsewhere, is the same fit of the same rows.
 #' @noRd
 .check_same_rows <- function(fit, reference) {
   a <- fit$stan_data
   b <- reference$stan_data
   fields <- c("n_agd", "r_agd", "follow_up_agd", "pop_agd", "mu_agd", "n_int")
   same <- vapply(fields, function(f) {
-    isTRUE(all.equal(as.numeric(a[[f]]), as.numeric(b[[f]])))
+    identical(as.numeric(a[[f]]), as.numeric(b[[f]]))
   }, logical(1))
+  if (all(same)) {
+    same <- c(same, profiles = identical(.row_patient_keys(a),
+                                         .row_patient_keys(b)))
+  }
   if (!all(same)) {
     stop("`reference` is not a fit of the same aggregate rows: its ",
-         paste0("`", fields[!same], "`", collapse = ", "),
+         paste0("`", names(same)[!same], "`", collapse = ", "),
          " differ from the fit's.", call. = FALSE)
   }
   invisible(TRUE)
+}
+
+#' One key per aggregate row of a fit: its uncentered profiles and shares
+#'
+#' Values are read to 10 significant digits, so that centering and adding
+#' back the center, which can move the last bits, does not part two fits.
+#' @noRd
+.row_patient_keys <- function(sd) {
+  x <- sd$X_int
+  if (is.null(x)) return(NULL)
+  x <- sweep(x, 3L, sd$cov_center %||% 0, `+`)
+  pw <- .fit_point_weights(sd)
+  vapply(seq_len(dim(x)[[1L]]), function(k) {
+    w <- if (is.null(pw)) rep(1, dim(x)[[2L]]) else pw[k, ]
+    .profile_share_key(signif(matrix(x[k, , ], ncol = dim(x)[[3L]]), 10L), w)
+  }, character(1))
 }
 
 #' Per-row shares from one fit's draws, under the kernel of `lik`
@@ -131,7 +156,8 @@ check_binomial2 <- function(fit, reference = NULL) {
   r <- as.numeric(rd$r_agd)
   link <- if (length(rd$follow_up_agd)) "cloglog" else source$link
   offset <- if (length(rd$follow_up_agd)) log(rd$follow_up_agd) else 0 * n
-  pw <- .fit_point_weights(rd)
+  # The source's own weights: its points are in its own order.
+  pw <- .fit_point_weights(sd)
   n_int <- sd$n_int
   rows <- lapply(seq_along(n), function(k) {
     a <- sd$mu_agd[k]

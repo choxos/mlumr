@@ -401,3 +401,54 @@ test_that("a distribution has one key as strata or as a grid", {
   expect_identical(unname(spread[1L, ]), c(TRUE, FALSE))
   expect_identical(unname(spread[2L, ]), c(TRUE, TRUE))
 })
+
+test_that("the grid check reads the patients of a row given as strata", {
+  src <- .strata_sources()
+  agd <- set_agd(data.frame(trt = "B", n = c(10, 4), r = c(3, 2),
+                            male_prop = c(0.1, 0.5), age_mean = c(0.1, 0.5),
+                            age_sd = c(sqrt(0.1), sqrt(1 / 3))),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("male_prop", "age_mean"),
+                 cov_sds = c(NA, "age_sd"))
+  # Row 1: (0, 0), (1, 0) and (0, 1) at 8, 1 and 1, whose patients have a
+  # correlation of -1/9. Row 2: ages 0, 0, 1 and 1, a sample SD of
+  # sqrt(1/3) as declared.
+  tab <- data.frame(row = c(1, 1, 1, 2, 2), male = c(0, 1, 0, 0, 1),
+                    age = c(0, 0, 1, 0, 1), count = c(8, 1, 1, 2, 2))
+  dat <- .strata_integrate(combine_data(src$ipd, set_strata(agd, tab)),
+                           n_int = 8L)
+  chk <- suppressWarnings(check_integration(
+    dat, male = distr(qbern, prob = male_mean),
+    age = distr(stats::qnorm, mean = age_mean, sd = age_sd)
+  ))
+  cors <- chk$correlations
+  expect_equal(cors$cor_current[cors$agd_row == 1L], -0.1111)
+  expect_equal(cors$cor_doubled[cors$agd_row == 1L], -0.1111)
+  age <- chk$marginals[chk$marginals$covariate == "age", ]
+  expect_equal(age$rel_diff_sd_target, c(0, 0), tolerance = 1e-6)
+  expect_equal(age$sd_current[2L], 0.5)
+})
+
+test_that("a study given wholly as strata has the covariance of its patients", {
+  # Four patients aged 0, 1, 0 and 1: one row of four, or two rows of two.
+  ipd <- set_ipd(data.frame(trt = "A", age = c(0, 1, 0.5), y = c(0, 1, 1)),
+                 "trt", "y", "age")
+  agd <- function(n, mean, sd) {
+    set_agd(data.frame(trt = "B", n = n, r = 1, age_mean = mean,
+                       age_sd = sd), "trt", outcome_n = "n",
+            outcome_r = "r", cov_means = "age_mean", cov_sds = "age_sd")
+  }
+  one <- set_strata(agd(4, 0.5, sqrt(1 / 3)),
+                    data.frame(row = 1, age = c(0, 1), count = c(2, 2)))
+  two <- set_strata(agd(c(2, 2), 0.5, sqrt(1 / 2)),
+                    data.frame(row = c(1, 1, 2, 2), age = c(0, 1, 0, 1),
+                               count = 1))
+  cov_of <- function(a) {
+    spec <- distr(stats::qnorm, mean = age_mean, sd = age_sd)
+    d <- suppressWarnings(add_integration(combine_data(ipd, a), n_int = 4L,
+                                          verbose = FALSE, age = spec))
+    .agd_population_rows(d, d$agd$data$.study[[1L]], "age")$cov[1L, 1L]
+  }
+  expect_equal(cov_of(one), 1 / 3, tolerance = 1e-14)
+  expect_equal(cov_of(two), 1 / 3, tolerance = 1e-14)
+})

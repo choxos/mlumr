@@ -65,7 +65,11 @@
 #' of the mixture of its rows: mean `sum_r a_r mu_r` and covariance
 #' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
 #' the spread between subgroups counts. Splitting a row into identical rows
-#' whose sizes add up to the original changes nothing. The columns `n1` and
+#' whose sizes add up to the original changes nothing. A study whose rows
+#' are all given as strata holds known patients, and its moments are theirs:
+#' the sums of squares within and between its rows are pooled and divided
+#' by `n - 1` for its `n` patients, as for a patient-level study, so four
+#' patients have one covariance however they are split into rows. The columns `n1` and
 #' `n2` of the result are the study sizes from the studies table of
 #' [summary.mlumr_data()]: patients, pseudo-patients, or the total
 #' `outcome_n` of an aggregate study; `NA` when the data give no sample
@@ -461,6 +465,18 @@ compare_populations <- function(data,
          "declared distributions from; they were integrated by an earlier ",
          "version of mlumr. Rerun add_integration() on the data, then call ",
          "compare_populations() on the result.", call. = FALSE)
+  }
+  if (length(idx) && all(stratified)) {
+    # Every row given as strata: the study's patients are known, and their
+    # mean and covariance are taken as of a patient-level study, the sums of
+    # squares within and between rows pooled over the n - 1 denominator of
+    # all of them.
+    x <- do.call(rbind, points)
+    c_all <- as.vector(t(data$integration_counts[idx, , drop = FALSE]))
+    n <- sum(c_all)
+    m <- colSums(c_all * x) / n
+    cov <- crossprod(sqrt(c_all) * sweep(x, 2L, m)) / max(n - 1, 1)
+    return(list(x = x, q = q, mean = m, cov = cov))
   }
   # Each row's means and SDs are those of its declared distributions; the
   # points supply only the correlation, a joint quantity.

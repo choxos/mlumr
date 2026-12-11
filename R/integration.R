@@ -669,7 +669,12 @@ unnest_integration <- function(data) {
 #'   `correlations`, the pairwise correlations per AgD row on both grids, and
 #'   `correlation_pairs`, which counts the pairs measured and names the rest.
 #'   A binary margin's target SD is `sqrt(p * (1 - p))` from the declared
-#'   mean, and grid SDs are population SDs.
+#'   mean, and grid SDs are population SDs. On a row given as strata
+#'   ([set_strata()]) the points are weighted by their counts, padding not
+#'   at all, in the means, the SDs and the correlations (Spearman's from the
+#'   patients' mid-ranks); its SD of a continuous covariate is compared with
+#'   the declared one as a sample SD, with denominator `N - 1` for its `N`
+#'   patients, and reported as a population SD.
 #' @param verbose Logical; if `FALSE`, suppresses printed diagnostic messages.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
@@ -744,7 +749,20 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   target_scale <- abs(target_mean) +
     ifelse(is.finite(target_sd), abs(target_sd), 0) + 1e-8
   target_diff_mean <- abs(stats_orig$mean - target_mean) / target_scale
-  target_diff_sd <- abs(stats_orig$sd - target_sd) /
+  # A declared SD of a continuous covariate is a sample SD. A row given as
+  # strata holds its patients, so its SD is compared on the same
+  # denominator, N - 1; a grid stands for a distribution and keeps its
+  # population SD, as does every binary margin.
+  n_row <- .grid_row_patients(data$integration_counts, n_agd)
+  binary <- vapply(stats_orig$covariate, function(cv) {
+    isTRUE(unname(dtypes[cv]) == "binary")
+  }, logical(1))
+  N <- n_row[stats_orig$agd_row]
+  sample_sd <- !binary & is.finite(N) & N > 1
+  sd_for_target <- stats_orig$sd
+  sd_for_target[sample_sd] <- sd_for_target[sample_sd] *
+    sqrt(N[sample_sd] / (N[sample_sd] - 1))
+  target_diff_sd <- abs(sd_for_target - target_sd) /
     (abs(target_sd) + 1e-8)
 
   result <- data.frame(
@@ -823,7 +841,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     cor_result <- .int_cor_stats(X_orig, X_double, cov_names, n_agd,
                                  cor_target = cor_target,
-                                 cor_method = target_method)
+                                 cor_method = target_method,
+                                 counts = data$integration_counts,
+                                 counts_double = data_doubled$integration_counts)
     # The maxima run over the pairs with a correlation to realize; the rest
     # are counted and named.
     pairs <- .int_cor_pair_status(cor_result$diff, stats_orig, target_sd)
@@ -902,7 +922,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' Pairwise-correlation diagnostics for integration points
 #' @noRd
 .int_cor_stats <- function(X_orig, X_double, cov_names, n_agd, cor_target = NULL,
-                           cor_method = "pearson") {
+                           cor_method = "pearson", counts = NULL,
+                           counts_double = NULL) {
   K <- length(cov_names)
   pairs <- utils::combn(seq_len(K), 2, simplify = FALSE)
   rows <- vector("list", length(pairs) * n_agd)
@@ -914,9 +935,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     dim(Xd) <- dim(X_double)[2:3]
     colnames(Xo) <- cov_names
     colnames(Xd) <- cov_names
-    # Measured on the method the target was measured on.
-    cor_o <- suppressWarnings(stats::cor(Xo, method = cor_method))
-    cor_d <- suppressWarnings(stats::cor(Xd, method = cor_method))
+    # Measured on the method the target was measured on; a row given as
+    # strata weighs its points by their counts, its padding not at all.
+    cor_o <- .grid_cor(Xo, counts[k, ], cor_method)
+    cor_d <- .grid_cor(Xd, counts_double[k, ], cor_method)
     for (ij in pairs) {
       i <- ij[[1L]]
       j <- ij[[2L]]
@@ -941,6 +963,36 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
   list(diff = do.call(rbind, rows))
+}
+
+
+#' The correlation of one row's points
+#'
+#' Unweighted on a row without strata (`w` `NULL` or `NA`). On a row given
+#' as strata, the correlation of its patients: Pearson's of the points
+#' weighted by their counts, Spearman's of the mid-ranks the patients would
+#' have, so both equal the correlation of the table expanded patient by
+#' patient.
+#' @noRd
+.grid_cor <- function(x, w, method) {
+  if (is.null(w) || is.na(w[1L])) {
+    return(suppressWarnings(stats::cor(x, method = method)))
+  }
+  x <- x[w > 0, , drop = FALSE]
+  w <- w[w > 0]
+  if (method == "spearman") {
+    ranks <- apply(x, 2L, function(v) {
+      vapply(v, function(u) sum(w[v < u]) + (sum(w[v == u]) + 1) / 2,
+             numeric(1))
+    })
+    x <- matrix(ranks, ncol = ncol(x), dimnames = dimnames(x))
+  }
+  m <- colSums(x * w) / sum(w)
+  d <- sweep(x, 2L, m)
+  v <- crossprod(d * sqrt(w))
+  out <- suppressWarnings(v / sqrt(outer(diag(v), diag(v))))
+  out[!is.finite(out)] <- NA_real_
+  out
 }
 
 
@@ -975,6 +1027,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   list(expected = sum(applicable), measured = sum(measured),
        measured_resolution = sum(measured_resolution), omitted = omitted,
        not_applicable = not_applicable, applicable = applicable)
+}
+
+
+#' Patients of each aggregate row given as strata, `NA` for the others
+#' @noRd
+.grid_row_patients <- function(counts, n_agd) {
+  if (is.null(counts)) return(rep(NA_real_, n_agd))
+  rowSums(counts)
 }
 
 
