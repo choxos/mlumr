@@ -5,7 +5,10 @@
 # binary and count programs also fit: the two-parameter binomial for
 # aggregate rows (binomial2, poisson_binomial2), binary data with counts
 # (binomial_poisson, poisson_binomial) and the negative binomial on one side
-# only (negbinomial_poisson, poisson_negbinomial), named <IPD>_<AgD>.
+# only (negbinomial_poisson, poisson_negbinomial), named <IPD>_<AgD>; the
+# two-moment count model and the exact likelihood of binary rows
+# (binomial_moments, binomial_exact, poisson_binomial_moments); and families
+# ending in _strata, whose odd rows are given as strata.
 #
 # Usage:
 #   Rscript tests/parity/build-layout-cases.R OUTPUT.rds
@@ -75,7 +78,21 @@ programs <- c(binomial = "mlumr_binary", normal = "mlumr_normal",
               poisson_binomial = "mlumr_poisson",
               poisson_binomial2 = "mlumr_poisson",
               negbinomial_poisson = "mlumr_poisson",
-              poisson_negbinomial = "mlumr_poisson")
+              poisson_negbinomial = "mlumr_poisson",
+              binomial_moments = "mlumr_binary",
+              binomial_exact = "mlumr_binary",
+              poisson_binomial_moments = "mlumr_poisson",
+              poisson_binomial_exact = "mlumr_poisson")
+# The families with some aggregate rows given as strata: the program of the
+# family without the suffix.
+strata_families <- c("binomial_strata", "binomial2_strata",
+                     "binomial_poisson_strata", "poisson_strata",
+                     "negbinomial_strata", "poisson_binomial2_strata",
+                     "binomial_moments_strata", "binomial_exact_strata",
+                     "poisson_binomial_exact_strata")
+base_family <- function(f) sub("_strata$", "", f)
+programs <- c(programs, stats::setNames(programs[base_family(strata_families)],
+                                        strata_families))
 links <- list(binomial = c("logit", "probit", "cloglog"),
               normal = c("identity", "log"), poisson = "log",
               negbinomial = "log")
@@ -83,7 +100,13 @@ links <- c(links, list(binomial2 = links$binomial,
                         binomial_poisson = links$binomial,
                         poisson_binomial = "log", poisson_binomial2 = "log",
                         negbinomial_poisson = "log",
-                        poisson_negbinomial = "log"))
+                        poisson_negbinomial = "log",
+                        binomial_moments = links$binomial,
+                        binomial_exact = links$binomial,
+                        poisson_binomial_moments = "log",
+                        poisson_binomial_exact = "log"))
+links <- c(links, stats::setNames(links[base_family(strata_families)],
+                                  strata_families))
 # The families a 0.2.2 program fits.
 has_frozen <- function() family %in% c("binomial", "normal", "poisson")
 start_family <- function(name) {
@@ -224,14 +247,17 @@ design <- function(mu_idx, slope_idx, X, n_mu, n_slope) {
 # events below a third of each row, so that no row has more events than the
 # size of its binomial at the gate's points.
 outcome_fields <- function(n_ipd, n_agd_rows, student) {
+  family <- base_family(family)
   n_agd <- as.integer(60L + 15L * seq_len(n_agd_rows))
-  if (family %in% c("binomial", "binomial2")) {
+  binary_codes <- c(binomial = 1L, binomial2 = 2L, binomial_moments = 5L,
+                    binomial_exact = 6L)
+  if (family %in% names(binary_codes)) {
     two <- family == "binomial2"
     y_ipd <- stats::rbinom(n_ipd, 1, 0.45)
     share <- stats::runif(n_agd_rows, 0.2, 0.7) / if (two) 3 else 1
     return(list(y_ipd = as.array(y_ipd), n_agd = as.array(n_agd),
                 r_agd = as.array(as.integer(round(n_agd * share))),
-                agd_family = if (two) 2L else 1L,
+                agd_family = binary_codes[[family]],
                 E_agd = as.array(numeric(0)),
                 follow_up_ipd = as.array(numeric(0))))
   }
@@ -259,7 +285,8 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
   ipd_overdispersed <- family %in% c("negbinomial", "negbinomial_poisson")
   agd_family <- c(negbinomial = 4L, poisson_negbinomial = 4L, poisson = 3L,
                   negbinomial_poisson = 3L, poisson_binomial = 1L,
-                  poisson_binomial2 = 2L)[[family]]
+                  poisson_binomial2 = 2L, poisson_binomial_moments = 5L,
+                  poisson_binomial_exact = 6L)[[family]]
   overdispersed <- ipd_overdispersed || agd_family == 4L
   fields <- list(y_ipd = as.array(stats::rpois(n_ipd, 1.2 * E_ipd)),
                  E_ipd = as.array(E_ipd),
@@ -279,7 +306,7 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
                  prior_aux_location = 0.3, prior_aux_scale = 0.8,
                  prior_aux_dist = if (student) 1L else c(0L, 2L)[length(cases) %% 2L + 1L],
                  prior_aux_df = 4)
-  if (agd_family <= 2L) {
+  if (agd_family %in% c(1L, 2L, 5L, 6L)) {
     # Binary rows: events among n_agd patients by each row's follow-up time,
     # whose exposure n_agd * follow-up weights the row in its population.
     follow_up <- stats::runif(n_agd_rows, 0.5, 3)
@@ -292,12 +319,59 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
   fields
 }
 
+# The strata of the aggregate rows: none, unless the family is one of
+# `strata_families`. There the first, third, ... rows are given as strata:
+# the row's patients (n_agd, the negative binomial's n_agd_patients, or the
+# size outcome_fields() gave the row) in whole counts at its points, a third
+# of the points with count 0. The other rows keep equal weights.
+strata_fields <- function(d) {
+  if (family == "normal") return(list())
+  n_rows <- d$n_agd_rows
+  if (!family %in% strata_families) {
+    return(list(weighted = 0L, stratified = as.array(integer(0)),
+                c_int = matrix(integer(0), 0L, d$n_int)))
+  }
+  sizes <- if (length(d$n_agd)) {
+    d$n_agd
+  } else if (length(d$n_agd_patients)) {
+    d$n_agd_patients
+  } else {
+    60L + 15L * seq_len(n_rows)
+  }
+  stratified <- as.integer(seq_len(n_rows) %% 2L == 1L)
+  c_int <- matrix(0L, n_rows, d$n_int)
+  for (k in which(stratified == 1L)) {
+    p <- stats::runif(d$n_int)
+    p[seq(2L, d$n_int, by = 3L)] <- 0
+    c_int[k, ] <- as.integer(stats::rmultinom(1L, sizes[k], p))
+  }
+  list(weighted = 1L, stratified = as.array(stratified), c_int = c_int)
+}
+
+# The exact likelihood reads a row without strata as the binomial at its
+# averaged probability, which mlumr() accepts only for a row whose patients
+# share one profile: in the families of the exact likelihood, every point of
+# such a row is its first.
+homogeneous_fallback <- function(d) {
+  if (!base_family(family) %in% c("binomial_exact", "poisson_binomial_exact")) {
+    return(d)
+  }
+  flat <- if (length(d$stratified)) which(d$stratified == 0L) else
+    seq_len(d$n_agd_rows)
+  for (k in flat) {
+    d$X_int[k, , ] <- rep(d$X_int[k, 1L, ], each = d$n_int)
+    d$Xq_int[k, , ] <- rep(d$Xq_int[k, 1L, ], each = d$n_int)
+  }
+  d
+}
+
 # spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
 # n_cov, ipd_mu (intercept of each patient), agd_mu (intercept of each
 # aggregate row), pop_ipd and pop_agd (population of each patient and row; the
 # default is one population of all patients and one per distinct aggregate
 # intercept), effects (rows of intercept, reference, population), link, qr,
-# student (Student t priors).
+# student (Student t priors), edit (a function of the data list, applied
+# last), points (unconstrained points the case is also evaluated at).
 build_layout <- function(id, spec) {
   set.seed(2026 + length(cases))
   n_cov <- spec$n_cov
@@ -373,8 +447,11 @@ build_layout <- function(id, spec) {
       n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
       delta_ref = as.array(rep(1L, n_slope - 1L))),
     hierarchical_fields(spec$K, spec$trt_of_mu))
+  data <- homogeneous_fallback(c(data, strata_fields(data)))
+  if (!is.null(spec$edit)) data <- spec$edit(data)
   cases[[id]] <<- list(type = "layout", family = family,
-                       id = paste0(family, "_", id), data = data)
+                       id = paste0(family, "_", id), data = data,
+                       points = spec$points)
 }
 
 # The hierarchical intercept fields: placeholders that are not read, unless
@@ -541,6 +618,7 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
                  n_delta = n_slope - 1L,
                  delta_slope = as.array(seq_len(n_slope)[-1L]),
                  delta_ref = as.array(rep(1L, n_slope - 1L))))
+  data <- homogeneous_fallback(c(data, strata_fields(data)))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
@@ -620,12 +698,121 @@ network_cases(rep("cloglog", 6L))
 end_family()
 
 for (f in c("poisson_binomial", "poisson_binomial2", "negbinomial_poisson",
-            "poisson_negbinomial")) {
+            "poisson_negbinomial", "poisson_binomial_moments")) {
   start_family(f)
   layout_cases(rep("log", 9L))
   network_cases(rep("log", 6L))
   end_family()
 }
+
+# A row of two patients whose first point is far from its others, so that
+# its variance is below the floor of its mean, where the moment model is
+# k + Bernoulli(h): a case of one covariate, without QR, whose design column
+# of that covariate follows the point.
+floor_case <- function(link) {
+  edit <- function(d) {
+    x <- c(200, rep(-200, d$n_int - 1L))
+    d$X_int[1L, , 1L] <- x
+    d$Xq_int[1L, , d$n_mu + 1L] <- x
+    d$n_agd[1L] <- 2L
+    # One event lies in the floor's support under a slope of either sign.
+    d$r_agd[1L] <- 1L
+    d
+  }
+  build_layout(paste0("floor_row_spfa_", link),
+               list(link = link, K = 2L, trt_of_mu = 1:2, relaxed = FALSE,
+                    n_cov = 1L, ipd_mu = rep(1L, 30L), agd_mu = c(2L, 2L),
+                    edit = edit))
+}
+
+# A row of two patients, given as strata at x = 1 and x = -1 (padding
+# repeats the second), with both events, read at three more points of
+# (intercept of treatment A, intercept of treatment B, slope): risks of
+# logit -0.75 and 0.75, whose expected count 1 is whole (h = 0); two risks
+# near zero (logit -21 and -31); and one risk near one beside one near zero
+# (logit 10 and -30). Two moments fix the law of two patients, so the model
+# is the exact law there.
+two_patient_case <- function(id = "two_patients_spfa_logit", r = 2L,
+                             points = list(c(0, 0, 0.75), c(0, -26, 5),
+                                           c(0, -10, 20))) {
+  edit <- function(d) {
+    x <- c(1, rep(-1, d$n_int - 1L))
+    d$X_int[1L, , 1L] <- x
+    d$Xq_int[1L, , d$n_mu + 1L] <- x
+    d$n_agd[1L] <- 2L
+    d$r_agd[1L] <- r
+    c(d[setdiff(names(d), c("weighted", "stratified", "c_int"))],
+      list(weighted = 1L, stratified = as.array(1L),
+           c_int = matrix(c(1L, 1L, integer(d$n_int - 2L)), 1L)))
+  }
+  build_layout(id,
+               list(link = "logit", K = 2L, trt_of_mu = 1:2,
+                    relaxed = FALSE, n_cov = 1L, ipd_mu = rep(1L, 30L),
+                    agd_mu = 2L, edit = edit, points = points))
+}
+
+# The two-moment count model and the exact likelihood without strata (every
+# row then reads the binomial at its averaged probability), under every link.
+for (f in c("binomial_moments", "binomial_exact")) {
+  start_family(f)
+  layout_cases(c("logit", "logit", "probit", "cloglog", "cloglog", "logit",
+                 "probit", "logit", "cloglog"))
+  network_cases(c("logit", "cloglog", "probit", "logit", "cloglog", "logit"))
+  if (f == "binomial_moments") {
+    floor_case("logit")
+    two_patient_case()
+    # Both patients near certain events and none observed: the mean rounds
+    # to a whole number (logits 40 and 80, then 40 and 70).
+    two_patient_case("two_patients_saturated_spfa_logit", 0L,
+                     list(c(0, 60, 20), c(0, 55, 15)))
+  }
+  end_family()
+}
+
+# Some aggregate rows given as strata, under the links of the family
+# without them.
+strata_links <- list(
+  binomial_strata = list(
+    c("logit", "logit", "probit", "cloglog", "cloglog", "logit", "probit",
+      "logit", "logit"),
+    c("logit", "cloglog", "logit", "logit", "logit", "logit")
+  ),
+  binomial2_strata = list(
+    c("logit", "logit", "probit", "cloglog", "cloglog", "logit", "probit",
+      "logit", "cloglog"),
+    c("logit", "cloglog", "probit", "logit", "cloglog", "logit")
+  ),
+  binomial_poisson_strata = list(rep("cloglog", 9L), rep("cloglog", 6L))
+)
+# The two-moment count model and the exact likelihood with strata: the
+# links of the two-parameter binomial's.
+strata_links <- c(strata_links, list(
+  binomial_moments_strata = strata_links$binomial2_strata,
+  binomial_exact_strata = strata_links$binomial2_strata
+))
+for (f in strata_families) {
+  start_family(f)
+  l <- strata_links[[f]]
+  if (is.null(l)) l <- list(rep("log", 9L), rep("log", 6L))
+  layout_cases(l[[1L]])
+  network_cases(l[[2L]])
+  end_family()
+}
+
+# The fixtures cannot carry a row the exact likelihood refuses, so the
+# refusal is asserted here through the public route: binary data whose row
+# has no strata and whose declared covariates vary, drawn on a grid that
+# varies.
+family <- "binomial"
+refusal <- tryCatch(capture_stan_data(public_data(), model = "spfa",
+                                      agd_likelihood = "binomial_exact"),
+                    error = function(e) e)
+if (!inherits(refusal, "error") ||
+      !grepl("has none", conditionMessage(refusal))) {
+  stop("agd_likelihood = \"binomial_exact\" did not refuse a row without ",
+       "strata on a grid that varies.")
+}
+cat("binomial_exact refuses a row without strata on a grid that varies\n")
 
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(all_cases, out_file)

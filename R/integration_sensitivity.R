@@ -91,6 +91,11 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   .validate_probs(probs)
   .validate_flag(verbose, "verbose")
   data <- fit$data
+  if (.all_rows_stratified(data)) {
+    stop("Every aggregate row of this fit is given as strata (set_strata()), ",
+         "whose joint table fixes the covariates' correlation; there is no ",
+         "correlation to vary.", call. = FALSE)
+  }
   if (is.null(data$integration_specs)) {
     stop("This fit's data store no integration specification to rebuild the ",
          "points from; they were integrated by an earlier version of mlumr. ",
@@ -223,6 +228,8 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     }
     for (s in cor_scale) {
       scaled <- lapply(specs$studies, function(st) {
+        # A study of strata alone has no correlation to scale.
+        if (is.null(st$cor)) return(NULL)
         m <- st$cor * s
         diag(m) <- diag(st$cor)
         m

@@ -334,11 +334,18 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 
 #' Mean covariate profile realized by each row's integration points
+#'
+#' On a row given as strata the points are weighted by their counts.
 #' @noRd
 .agd_realized_profiles <- function(data, covs) {
   x_int <- data$integration_points
   if (is.null(x_int)) return(NULL)
-  means <- apply(x_int, c(1L, 3L), mean)
+  pw <- .point_weights(data$integration_counts)
+  means <- if (is.null(pw)) {
+    apply(x_int, c(1L, 3L), mean)
+  } else {
+    apply(x_int, 3L, function(x) rowSums(x * pw))
+  }
   means <- matrix(means, nrow = dim(x_int)[1L], ncol = dim(x_int)[3L])
   colnames(means) <- covs
   means
@@ -470,7 +477,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .agd_row_keys <- function(data, x_int = data$integration_points,
                           covs = data$covariates) {
-  key <- .agd_grid_keys(x_int)
+  key <- .agd_grid_keys(x_int, .grid_counts(data, x_int))
   t <- data$agd$data[[".follow_up"]]
   if (!.agd_rows_timed(data) || is.null(t)) return(key)
   vary <- apply(.agd_row_spread(data, x_int)[, covs, drop = FALSE], 1L, any)
@@ -488,17 +495,42 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' every row, so rows equal before centering are equal after it, and rows
 #' that centering would merge are refused there. `-0` and `0` are one value,
 #' as `==` treats them: a signed zero is not a different covariate value.
+#' A row is keyed by its profiles of positive weight, equal profiles
+#' coalesced, and the share of the row at each: the counts of a row given as
+#' strata, one per point otherwise. Two rows with one distribution of
+#' patients get one key whether either is given as strata or as a grid, two
+#' rows on one set of profiles with other shares differ, and the padding of
+#' a grid does not count.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
+#' @param counts The rows' counts per point (`.grid_counts()`), or `NULL`.
 #' @return A character vector, one key per row.
 #' @noRd
-.agd_grid_keys <- function(x_int) {
+.agd_grid_keys <- function(x_int, counts = NULL) {
   vapply(seq_len(dim(x_int)[[1L]]), function(i) {
     grid <- x_int[i, , , drop = FALSE]
     dim(grid) <- dim(x_int)[2:3]
-    grid <- grid + 0
-    ord <- do.call(order, as.data.frame(grid))
-    paste(sprintf("%.17g", grid[ord, , drop = FALSE]), collapse = "\r")
+    w <- if (!is.null(counts) && !is.na(counts[i, 1L])) {
+      counts[i, ]
+    } else {
+      rep(1, nrow(grid))
+    }
+    .profile_share_key(grid, w)
   }, character(1))
+}
+
+#' The key of one distribution of patients: its profiles of positive weight
+#' `w`, equal profiles coalesced, each with its share of the total, in a
+#' canonical order
+#' @noRd
+.profile_share_key <- function(x, w) {
+  x <- x[w > 0, , drop = FALSE] + 0
+  w <- w[w > 0]
+  id <- apply(x, 1L, function(v) paste(sprintf("%.17g", v), collapse = "\r"))
+  first <- !duplicated(id)
+  total <- vapply(id[first], function(k) sum(w[id == k]), numeric(1))
+  key <- cbind(x[first, , drop = FALSE], unname(total) / sum(w))
+  key <- key[do.call(order, as.data.frame(key)), , drop = FALSE]
+  paste(sprintf("%.17g", key), collapse = "\r")
 }
 
 
@@ -805,7 +837,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   mu <- layout$mu_agd
   # Rows on one point set share a profile whatever their follow-up times,
   # which inform the slope only through the alias test.
-  grid <- paste(mu, .agd_grid_keys(x_int), sep = "\n")
+  grid <- paste(mu, .agd_grid_keys(x_int, .grid_counts(data, x_int)),
+                sep = "\n")
   first <- match(grid, grid)
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
@@ -1124,15 +1157,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' Does an aggregate row's likelihood also match its variance?
 #'
-#' The negative binomial row total, and the two-parameter binomial row of
-#' `agd_likelihood = "binomial2"`, take the mean and the variance the row's
-#' covariate distribution implies, so the spread of the row's integration
+#' The negative binomial row total, and the binary rows of
+#' `agd_likelihood = "binomial2"` or `"binomial_moments"`, take the mean and
+#' the variance the row's covariate distribution implies (and
+#' `"binomial_exact"` the whole law of the row's strata), so the spread of the row's integration
 #' points enters through its size as well as through its mean. Every other
 #' likelihood's row reads the mean outcome over its points alone.
 #' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
 #' @noRd
 .agd_rows_match_variance <- function(likelihood) {
-  likelihood %in% c("negbinomial", "binomial2")
+  likelihood %in% c("negbinomial", "binomial2", "binomial_moments",
+                    "binomial_exact")
 }
 
 #' Why a slope parameter is not established

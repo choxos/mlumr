@@ -667,8 +667,13 @@ set_agd <- function(data, treatment,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
-  .validate_reserved_internal_names(cov_names, "Covariate name(s)",
-                                    .reserved_columns$agd)
+  .validate_reserved_internal_names(
+    cov_names, "Covariate name(s)",
+    c(.reserved_columns$agd,
+      if (family %in% c("binomial", "poisson", "negbinomial")) {
+        .reserved_columns$agd_strata
+      })
+  )
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)
@@ -1367,16 +1372,18 @@ combine_data <- function(ipd = NULL, agd = NULL) {
 #' The likelihood of the aggregate rows
 #'
 #' The aggregate side's own family, which differs from `data$family` when the
-#' data pair two families, or `"binomial2"` when `agd_likelihood` asks for it
-#' on binary rows. The identification checks read it to tell rows that match
+#' data pair two families, or the binary likelihood `agd_likelihood` asks
+#' for on binary rows (`"binomial2"`, `"binomial_moments"`,
+#' `"binomial_exact"`). The identification checks read it to tell rows that match
 #' their variance (`.agd_rows_match_variance()`) from rows read through their
 #' mean alone.
 #' @param agd_likelihood The `agd_likelihood` of [mlumr()], or `NULL`.
 #' @noRd
 .agd_row_likelihood <- function(data, agd_likelihood = NULL) {
   agd <- data$agd$family %||% data$family %||% "binomial"
-  if (identical(agd_likelihood, "binomial2") && agd == "binomial") {
-    return("binomial2")
+  if (agd == "binomial" && length(agd_likelihood) == 1L &&
+        agd_likelihood %in% .agd_likelihood_names) {
+    return(agd_likelihood)
   }
   agd
 }

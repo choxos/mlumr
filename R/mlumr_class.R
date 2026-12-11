@@ -190,6 +190,7 @@ summary.mlumr_fit <- function(object, ...) {
         "unavailable"
       },
       .missing_suffix(ess), "\n")
+  .cat_binomial2_line(object)
   cat("\n")
 
   # Intercepts
@@ -496,7 +497,9 @@ summary.mlumr_fit <- function(object, ...) {
       .format_diagnostic(max(rhat$values))
     } else {
       "unavailable"
-    }, .missing_suffix(rhat), "\n\n")
+    }, .missing_suffix(rhat), "\n")
+    .cat_binomial2_line(x)
+    cat("\n")
   }
 
   mu <- layout$mu
@@ -1021,6 +1024,12 @@ summary.mlumr_stc <- function(object, ...) {
         "binomial at the averaged event probability"
       }, offset),
       binomial2 = paste0("two-parameter binomial", offset),
+      binomial_moments = paste0(
+        "two-moment count model (approximation)", offset
+      ),
+      binomial_exact = paste0(
+        "exact Poisson binomial conditional on declared strata", offset
+      ),
       poisson = "Poisson",
       negbinomial = "negative binomial",
       lik[[side]])

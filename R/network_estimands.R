@@ -81,8 +81,9 @@
 #' A patient-level population is its patients, equally weighted; an
 #' aggregate one is the integration points of its rows, each row weighted as
 #' the family's program weights it (`n_agd`, `agd_weight` or `E_agd`) and
-#' its points equally; `newdata` is its rows, equally weighted, centered as
-#' the fit centered the covariates.
+#' its points equally, or by their counts on a row given as strata;
+#' `newdata` is its rows, equally weighted, centered as the fit centered the
+#' covariates.
 #' @param pop The population code, or `NA` for `newdata`.
 #' @return A list: `x` (matrix, one row per profile) and `w` (weights that
 #'   sum to one).
@@ -107,7 +108,12 @@
   }))
   field <- get_family_config(object$family)$comp_weight_field
   row_w <- as.numeric(sd[[field]] %||% rep(1, sd$n_agd_rows))[rows]
-  list(x = x, w = rep(row_w / sum(row_w), each = n_int) / n_int)
+  # A row given as strata weighs its points by their counts (set_strata()).
+  pw <- .fit_point_weights(sd)
+  if (is.null(pw)) {
+    return(list(x = x, w = rep(row_w / sum(row_w), each = n_int) / n_int))
+  }
+  list(x = x, w = as.vector(t(pw[rows, , drop = FALSE] * row_w / sum(row_w))))
 }
 
 #' Weighted log mean of exponentiated values, one per row (draw)

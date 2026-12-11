@@ -101,12 +101,20 @@ overlap and its effective sample size weight them by patients
 classifies patients. Those patient shares are unknown, and both overlap
 measures of the study's pairs are \code{NA}, when a study with several rows
 does not give \code{outcome_n} for every row. Each of a row's
-\code{n_int} points has mass \code{w_r / sum(w) / n_int}. The masses of every study sum to
-1, and the moments of an aggregate study are those of the mixture of its
-rows: mean \verb{sum_r a_r mu_r} and covariance
+\code{n_int} points has mass \code{w_r / sum(w) / n_int}; on a row given as strata
+(\code{\link[=set_strata]{set_strata()}}) a point's mass is \code{w_r / sum(w)} times its stratum's
+share of the row's patients, and the row's mean and covariance are those
+of its strata (the covariance with the \code{n - 1} denominator). The masses
+of every study sum to 1, and the moments of an aggregate study are those
+of the mixture of its rows: mean \verb{sum_r a_r mu_r} and covariance
 \verb{sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')}, with \code{a_r} the shares, so
 the spread between subgroups counts. Splitting a row into identical rows
-whose sizes add up to the original changes nothing. The columns \code{n1} and
+whose sizes add up to the original changes nothing. A study whose rows
+are all given as strata and weighed by patients holds known patients,
+and its moments are theirs:
+the sums of squares within and between its rows are pooled and divided
+by \code{n - 1} for its \code{n} patients, as for a patient-level study, so four
+patients have one covariance however they are split into rows. The columns \code{n1} and
 \code{n2} of the result are the study sizes from the studies table of
 \code{\link[=summary.mlumr_data]{summary.mlumr_data()}}: patients, pseudo-patients, or the total
 \code{outcome_n} of an aggregate study; \code{NA} when the data give no sample

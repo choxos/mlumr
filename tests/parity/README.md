@@ -327,7 +327,25 @@ program per family and model.
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times, whose exposures `n * t` weight them in a
   population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
-  0.2.2 program.
+  0.2.2 program. Nine families end in `_strata`. Six of them (`binomial`,
+  `binomial2`, `binomial_poisson`, `poisson`, `negbinomial`,
+  `poisson_binomial2`) are the
+  same fixtures with the first, third, ... aggregate rows given as strata
+  (`set_strata()`), their patients in whole counts `c_int` at the points, a
+  third of the points with count 0, so that every average over a stratified
+  row's points is weighted by `c / n` (the kernels of
+  `count-row-reference.R`). Every other fixture sends `weighted = 0`. The
+  two-moment count model (`agd_family = 5`) and the exact likelihood
+  (`agd_family = 6`) have the families `binomial_moments` and
+  `binomial_exact` (the binary program under every link, the second reading
+  every row without strata at the averaged probability),
+  `poisson_binomial_moments` (the count program), and
+  the other three, `binomial_moments_strata`, `binomial_exact_strata` and
+  `poisson_binomial_exact_strata`, whose stratified rows are read at their
+  weights or, exactly, at their counts. `binomial_moments` adds one fixture,
+  `floor_row_spfa_logit`: a row of two patients whose first point lies far
+  from its other fifteen, so that its variance falls below the floor of its
+  mean.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -379,7 +397,18 @@ program per family and model.
   first intercept for every row, equal weights, and the plain binomial in
   place of the two-parameter one; for the negative binomial on one side:
   each side under the other side's likelihood, in the density and in the
-  pointwise terms, and no dispersion prior.
+  pointwise terms, and no dispersion prior. For rows given as strata: the
+  counts ignored, the points weighted equally, the model block's unweighted
+  functions, the pointwise terms and the populations read unweighted, and
+  for the two-parameter binomial the size `n` and the plain binomial in its
+  place, for the negative binomial the size `n * phi`, and for the count
+  program's binary rows the follow-up times dropped. For the two-moment
+  count model: `s = 0` (the binomial at the averaged probability), the
+  Bernoulli piece dropped, the floor not applied, and the count program's
+  rows read by the plain binomial. For the exact likelihood: the count
+  alone changed by one, one stratum dropped, the counts of another
+  stratified row, and the plain binomial in its place; there the points
+  weighted equally change only the populations.
   In every program, the slope map read from the first group, a shared slope
   given its prior once per group, every group given the prior of all its
   slopes, one prior for every group that takes only the slopes it is first
@@ -417,6 +446,13 @@ the largest gradient component for probit layouts compared with finite
 differences and nothing extra under the other links, where the same
 structures are compared exactly.
 
+The central differences take a step of 1e-3, except in the two-moment count
+model (`agd_family = 5`, `grad_step()` in `layout-reference.R`), which takes
+1e-5. Its log mass has a continuous gradient, but its curvature jumps where
+the expected count of a row's smaller tail is a whole number, and a window of
+1e-3 straddles such a point in about one gradient point in five; the gate
+stops if any case of a moment family, or any other case, takes the other step.
+
 ```sh
 Rscript tests/parity/build-layout-cases.R /tmp/layout/cases.rds
 Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
@@ -434,13 +470,15 @@ names.
 `--mutations`, runs exactly that family's controls. It relaxes nothing: the
 run stops on an unknown family, on a cases file without a case of every
 family, and on a missing case that one of the family's controls names. CI
-runs the mutation controls as one job per family, and the four runs together
-compare every case and run every control of a run of everything. `--list`
-prints the cases and the controls a run would take, compiling nothing, which
-shows that:
+runs the mutation controls as one job per family, and the runs of all the
+families together compare every case and run every control of a run of
+everything. `--list` prints the cases and the controls a run would take,
+compiling nothing, which shows that over every family of `families`:
 
 ```sh
-for f in binomial normal poisson negbinomial; do
+families=$(Rscript -e 'source("tests/parity/count-row-reference.R")
+  source("tests/parity/layout-reference.R"); cat(names(families))')
+for f in $families; do
   Rscript tests/parity/layout-parity-gate.R /tmp/layout/cases.rds /tmp/layout/out \
     --mutations --list --family "$f"
 done | sort > /tmp/layout/families.txt

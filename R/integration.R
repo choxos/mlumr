@@ -117,9 +117,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     return(.add_integration_imputations(data, n_int, cor, cor_adjust,
                                         verbose, list(...), by_study))
   }
+  if (inherits(data, "mlumr_data")) {
+    # Rows given as strata take their strata as points (set_strata()).
+    if (!...length() && .all_rows_stratified(data)) {
+      return(.strata_grid(data, verbose))
+    }
+    n_int <- .strata_n_int(data, n_int, verbose)
+  }
   if (inherits(data, "mlumr_data") && .is_network_data(data)) {
-    return(.add_integration_network(data, n_int, cor, cor_adjust, verbose,
-                                    list(...), by_study))
+    return(.apply_strata(.add_integration_network(data, n_int, cor, cor_adjust,
+                                                  verbose, list(...),
+                                                  by_study)))
   }
   if (!is.null(by_study)) {
     stop("`by_study` applies to data with more treatments, studies or ",
@@ -156,9 +164,11 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     ds = ds,
     cov_names = cov_names,
     n_int = n_int,
-    n_cov = n_cov
+    n_cov = n_cov,
+    skip = .strata_rows_of(data)
   )
-  .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names)
+  .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
+                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(
     data = data,
@@ -178,6 +188,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   data$integration_specs <- .two_treatment_integration_specs(
     data$agd$data, ds, n_int, cor_info, source
   )
+  data <- .apply_strata(data)
 
   mlumr_message(sprintf("Added %d integration points for AgD", n_int),
                 verbose = verbose)
@@ -281,15 +292,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' A hand-written `distr()` that ignores the AgD columns integrates the wrong
 #' population silently. Only gross contradictions are flagged; suppress with
 #' `options(mlumr.quiet_integration_moments = TRUE)`.
+#' @param skip Rows given as strata, whose drawn points their strata replace.
 #' @noRd
-.warn_integration_vs_agd_moments <- function(X_int_array, agd_data, cov_names) {
+.warn_integration_vs_agd_moments <- function(X_int_array, agd_data, cov_names,
+                                             skip = integer(0)) {
   if (isTRUE(getOption("mlumr.quiet_integration_moments", FALSE))) {
     return(invisible())
   }
   if (is.null(agd_data) || is.null(dim(X_int_array))) return(invisible())
   n_agd_rows <- dim(X_int_array)[1]
   issues <- character(0)
-  for (j in seq_len(n_agd_rows)) {
+  for (j in setdiff(seq_len(n_agd_rows), skip)) {
     for (i in seq_along(cov_names)) {
       cov <- cov_names[[i]]
       mean_col <- paste0(cov, "_mean")
@@ -370,9 +383,27 @@ add_integration <- function(data, n_int = 64, cor = NULL,
       if (is.null(cor_adjust)) cor_adjust <- "pearson"
     }
     copula_cor <- .integration_copula(cor, cor_adjust, ds, cov_names,
-                                      utils::head(data$agd$data))
+                                      .drawn_type_rows(data$agd$data,
+                                                       .strata_rows_of(data)))
     list(cor = cor, copula_cor = copula_cor, cor_adjust = cor_adjust)
   }
+}
+
+
+#' Rows given as strata, whose points are not drawn
+#' @noRd
+.strata_rows_of <- function(data) {
+  sort(unique(data$agd$strata$.row))
+}
+
+
+#' The first rows whose points are drawn, read for distribution types; all
+#' rows' first when every row is given as strata
+#' @noRd
+.drawn_type_rows <- function(agd, skip) {
+  drawn <- setdiff(seq_len(nrow(agd)), skip)
+  if (!length(drawn)) drawn <- seq_len(nrow(agd))
+  utils::head(agd[drawn, , drop = FALSE])
 }
 
 
@@ -544,14 +575,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' Transform uniform integration points to covariate scales
 #' @noRd
 .transform_integration_points <- function(u_cor, data, ds, cov_names, n_int,
-                                          n_cov) {
+                                          n_cov, skip = integer(0)) {
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
 
+  # Rows given as strata (`skip`) are not drawn: their strata replace their
+  # points, and their declared distributions are never evaluated.
   X_int_array <- array(NA_real_, dim = c(n_agd_rows, n_int, n_cov))
   dimnames(X_int_array)[[3]] <- cov_names
+  X_int_array[skip, , ] <- 0
 
-  for (j in 1:n_agd_rows) {
+  for (j in setdiff(seq_len(n_agd_rows), skip)) {
     row_data <- as.list(agd_data[j, , drop = FALSE])
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -586,7 +620,10 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #'
 #' @param data An `mlumr_data` object with integration points
 #'
-#' @return A data frame with columns for each covariate plus `.int_id` and `.agd_row`
+#' @return A data frame with columns for each covariate plus `.int_id` and
+#'   `.agd_row`. When some rows are given as strata ([set_strata()]), also
+#'   `.count`: the patients of a stratified row at each point (0 on the
+#'   copies that pad it to the grid), `NA` on the other rows.
 #' @export
 unnest_integration <- function(data) {
   .require_classic_shape(data, "unnest_integration")
@@ -604,6 +641,7 @@ unnest_integration <- function(data) {
   cov_names <- dimnames(X_int)[[3]]
 
   out_list <- vector("list", n_agd)
+  counts <- data$integration_counts
   for (i in 1:n_agd) {
     mat <- X_int[i, , , drop = FALSE]
     dim(mat) <- dims[2:3]
@@ -611,6 +649,8 @@ unnest_integration <- function(data) {
     df <- as.data.frame(mat)
     df$.int_id <- seq_len(n_int)
     df$.agd_row <- i
+    # A row given as strata: its patients at each point, 0 on padding.
+    if (!is.null(counts)) df$.count <- counts[i, ]
     out_list[[i]] <- df
   }
 
@@ -651,7 +691,12 @@ unnest_integration <- function(data) {
 #'   `correlations`, the pairwise correlations per AgD row on both grids, and
 #'   `correlation_pairs`, which counts the pairs measured and names the rest.
 #'   A binary margin's target SD is `sqrt(p * (1 - p))` from the declared
-#'   mean, and grid SDs are population SDs.
+#'   mean, and grid SDs are population SDs. On a row given as strata
+#'   ([set_strata()]) the points are weighted by their counts, padding not
+#'   at all, in the means, the SDs and the correlations (Spearman's from the
+#'   patients' mid-ranks); its SD of a continuous covariate is compared with
+#'   the declared one as a sample SD, with denominator `N - 1` for its `N`
+#'   patients, and reported as a population SD.
 #' @param verbose Logical; if `FALSE`, suppresses printed diagnostic messages.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
@@ -674,7 +719,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   cov_names <- dimnames(X_orig)[[3]]
   n_agd <- dim(X_orig)[1]
 
-  stats_orig <- .int_stats(X_orig, cov_names, n_agd)
+  stats_orig <- .int_stats(X_orig, cov_names, n_agd, data$integration_counts)
 
   # Re-run at doubled resolution (temporarily)
   data_copy <- data
@@ -686,7 +731,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                     verbose = FALSE, ...)
   ))
   X_double <- data_doubled$integration_points
-  stats_double <- .int_stats(X_double, cov_names, n_agd)
+  stats_double <- .int_stats(X_double, cov_names, n_agd,
+                             data_doubled$integration_counts)
 
   # The mean denominator includes the SD so a near-zero target mean does not
   # inflate the relative difference.
@@ -701,7 +747,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # SD column otherwise.
   dtypes <- do.call(
     get_distribution_type,
-    c(list(...), list(data = utils::head(agd)))
+    c(list(...), list(data = .drawn_type_rows(agd, .strata_rows_of(data))))
   )
   target_mean <- target_sd <- numeric(nrow(stats_orig))
   for (i in seq_len(nrow(stats_orig))) {
@@ -725,7 +771,20 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   target_scale <- abs(target_mean) +
     ifelse(is.finite(target_sd), abs(target_sd), 0) + 1e-8
   target_diff_mean <- abs(stats_orig$mean - target_mean) / target_scale
-  target_diff_sd <- abs(stats_orig$sd - target_sd) /
+  # A declared SD of a continuous covariate is a sample SD. A row given as
+  # strata holds its patients, so its SD is compared on the same
+  # denominator, N - 1; a grid stands for a distribution and keeps its
+  # population SD, as does every binary margin.
+  n_row <- .grid_row_patients(data$integration_counts, n_agd)
+  binary <- vapply(stats_orig$covariate, function(cv) {
+    isTRUE(unname(dtypes[cv]) == "binary")
+  }, logical(1))
+  N <- n_row[stats_orig$agd_row]
+  sample_sd <- !binary & is.finite(N) & N > 1
+  sd_for_target <- stats_orig$sd
+  sd_for_target[sample_sd] <- sd_for_target[sample_sd] *
+    sqrt(N[sample_sd] / (N[sample_sd] - 1))
+  target_diff_sd <- abs(sd_for_target - target_sd) /
     (abs(target_sd) + 1e-8)
 
   result <- data.frame(
@@ -804,7 +863,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     cor_result <- .int_cor_stats(X_orig, X_double, cov_names, n_agd,
                                  cor_target = cor_target,
-                                 cor_method = target_method)
+                                 cor_method = target_method,
+                                 counts = data$integration_counts,
+                                 counts_double = data_doubled$integration_counts)
     # The maxima run over the pairs with a correlation to realize; the rest
     # are counted and named.
     pairs <- .int_cor_pair_status(cor_result$diff, stats_orig, target_sd)
@@ -883,7 +944,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' Pairwise-correlation diagnostics for integration points
 #' @noRd
 .int_cor_stats <- function(X_orig, X_double, cov_names, n_agd, cor_target = NULL,
-                           cor_method = "pearson") {
+                           cor_method = "pearson", counts = NULL,
+                           counts_double = NULL) {
   K <- length(cov_names)
   pairs <- utils::combn(seq_len(K), 2, simplify = FALSE)
   rows <- vector("list", length(pairs) * n_agd)
@@ -895,9 +957,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     dim(Xd) <- dim(X_double)[2:3]
     colnames(Xo) <- cov_names
     colnames(Xd) <- cov_names
-    # Measured on the method the target was measured on.
-    cor_o <- suppressWarnings(stats::cor(Xo, method = cor_method))
-    cor_d <- suppressWarnings(stats::cor(Xd, method = cor_method))
+    # Measured on the method the target was measured on; a row given as
+    # strata weighs its points by their counts, its padding not at all.
+    cor_o <- .grid_cor(Xo, counts[k, ], cor_method)
+    cor_d <- .grid_cor(Xd, counts_double[k, ], cor_method)
     for (ij in pairs) {
       i <- ij[[1L]]
       j <- ij[[2L]]
@@ -922,6 +985,36 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
   list(diff = do.call(rbind, rows))
+}
+
+
+#' The correlation of one row's points
+#'
+#' Unweighted on a row without strata (`w` `NULL` or `NA`). On a row given
+#' as strata, the correlation of its patients: Pearson's of the points
+#' weighted by their counts, Spearman's of the mid-ranks the patients would
+#' have, so both equal the correlation of the table expanded patient by
+#' patient.
+#' @noRd
+.grid_cor <- function(x, w, method) {
+  if (is.null(w) || is.na(w[1L])) {
+    return(suppressWarnings(stats::cor(x, method = method)))
+  }
+  x <- x[w > 0, , drop = FALSE]
+  w <- w[w > 0]
+  if (method == "spearman") {
+    ranks <- apply(x, 2L, function(v) {
+      vapply(v, function(u) sum(w[v < u]) + (sum(w[v == u]) + 1) / 2,
+             numeric(1))
+    })
+    x <- matrix(ranks, ncol = ncol(x), dimnames = dimnames(x))
+  }
+  m <- colSums(x * w) / sum(w)
+  d <- sweep(x, 2L, m)
+  v <- crossprod(d * sqrt(w))
+  out <- suppressWarnings(v / sqrt(outer(diag(v), diag(v))))
+  out[!is.finite(out)] <- NA_real_
+  out
 }
 
 
@@ -959,21 +1052,32 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 }
 
 
+#' Patients of each aggregate row given as strata, `NA` for the others
+#' @noRd
+.grid_row_patients <- function(counts, n_agd) {
+  if (is.null(counts)) return(rep(NA_real_, n_agd))
+  rowSums(counts)
+}
+
+
 #' Compute summary statistics for integration points
 #'
 #' The SD is the population one: the grid represents a distribution rather
 #' than sampling it, and a sample SD carries a `sqrt(m / (m - 1))` factor
 #' that no target shares.
 #' @noRd
-.int_stats <- function(X_int, cov_names, n_agd) {
+.int_stats <- function(X_int, cov_names, n_agd, counts = NULL) {
+  # A row given as strata weighs its points by their counts.
+  w <- .point_weights(counts)
   rows <- vector("list", n_agd * length(cov_names))
   idx <- 1
   for (k in seq_len(n_agd)) {
     for (j in seq_along(cov_names)) {
       vals <- X_int[k, , j]
+      m <- if (is.null(w)) mean(vals) else sum(w[k, ] * vals)
+      v <- if (is.null(w)) mean((vals - m)^2) else sum(w[k, ] * (vals - m)^2)
       rows[[idx]] <- data.frame(
-        covariate = cov_names[j], agd_row = k,
-        mean = mean(vals), sd = sqrt(mean((vals - mean(vals))^2)),
+        covariate = cov_names[j], agd_row = k, mean = m, sd = sqrt(v),
         stringsAsFactors = FALSE
       )
       idx <- idx + 1
@@ -1059,10 +1163,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   .warn_integration_size(n_int, n_cov)
   pooled <- NULL
   studies <- list()
+  skip <- .strata_rows_of(data)
   for (s in agd_studies) {
     rows <- which(agd[[".study"]] == s)
     ds_s <- ds
     ds_s[names(by_study[[s]])] <- by_study[[s]]
+    # A study whose rows are all given as strata draws nothing: it needs no
+    # distribution and no correlation.
+    if (all(rows %in% skip)) {
+      studies[[s]] <- list(study = s, rows = rows, ds = NULL,
+                           cor_source = "strata", cor_adjust = NULL,
+                           cor = NULL, copula_cor = NULL)
+      next
+    }
     missing <- setdiff(covs, names(ds_s))
     if (length(missing)) {
       stop(sprintf(paste0("Missing distribution specifications for study ",
@@ -1096,7 +1209,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     copula_cor <- if (n_cov == 1L) {
       matrix(1)
     } else {
-      .integration_copula(cor_s, adjust, ds_s, covs, agd[rows, , drop = FALSE])
+      .integration_copula(cor_s, adjust, ds_s, covs,
+                          .drawn_type_rows(agd[rows, , drop = FALSE],
+                                           which(rows %in% skip)))
     }
     studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
                          cor_adjust = adjust, cor = cor_s,
@@ -1113,12 +1228,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   points <- array(NA_real_, dim = c(nrow(agd), n_int, n_cov),
                   dimnames = list(NULL, NULL, covs))
   for (st in studies) {
+    if (identical(st$cor_source, "strata")) {
+      points[st$rows, , ] <- 0
+      next
+    }
     u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
-                                                         n_int, n_cov)
+    points[st$rows, , ] <- .transform_integration_points(
+      u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip)
+    )
   }
-  .warn_integration_vs_agd_moments(points, agd, covs)
+  .warn_integration_vs_agd_moments(points, agd, covs,
+                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(data, points, n_int, cor = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
@@ -1268,8 +1389,22 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       invokeRestart("muffleWarning")
     }
   }
+  skip <- .strata_rows_of(data)
+  named_cor <- is.list(cor) && !is.data.frame(cor)
   for (s in names(specs$studies)) {
     st <- specs$studies[[s]]
+    # A study of strata alone has nothing to draw, and its joint table fixes
+    # its correlation.
+    if (identical(st$cor_source, "strata") || all(st$rows %in% skip)) {
+      # Refused only when the scenario names the study; one matrix for
+      # every study passes it by.
+      if (named_cor && !is.null(given[[s]])) {
+        stop(sprintf(paste0("%s gives a correlation for study %s, whose rows ",
+                            "are all given as strata; their joint table fixes ",
+                            "it."), label, s), call. = FALSE)
+      }
+      next
+    }
     changed <- !is.null(given[[s]])
     if (changed) {
       st$cor <- .in_scenario(
@@ -1280,7 +1415,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       st$cor_source <- "user"
     }
     # The distribution types are read from the rows add_integration() read.
-    type_rows <- if (network) agd[st$rows, , drop = FALSE] else utils::head(agd)
+    type_rows <- if (network) {
+      .drawn_type_rows(agd[st$rows, , drop = FALSE], which(st$rows %in% skip))
+    } else {
+      .drawn_type_rows(agd, skip)
+    }
     copula <- if (n_cov == 1L) {
       matrix(1)
     } else {
@@ -1292,14 +1431,17 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     u <- .generate_copula_uniforms(specs$n_int, n_cov, copula)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(u, one, st$ds, covs,
-                                                         specs$n_int, n_cov)
+    points[st$rows, , ] <- .transform_integration_points(
+      u, one, st$ds, covs, specs$n_int, n_cov,
+      skip = which(st$rows %in% skip)
+    )
     if (changed) {
       st$copula_cor <- copula
       specs$studies[[s]] <- st
     }
   }
   data$integration_points <- points
+  data <- .apply_strata(data)
   if (any(!vapply(given, is.null, logical(1)))) {
     data$integration_specs <- specs
     if (!network) {

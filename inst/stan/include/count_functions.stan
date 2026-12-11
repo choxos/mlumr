@@ -10,7 +10,8 @@ void poisson_agd_lp(vector coef, data array[] matrix Xq_int,
                     data int n_int) {
   for (k in 1:size(r_agd)) {
     vector[n_int] log_lambda_agd_int = Xq_int[k] * coef;
-    real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+    real log_lambda_agd_bar = log(E_agd[k])
+                              + (log_sum_exp(log_lambda_agd_int) - log(n_int));
     r_agd[k] ~ poisson_log(log_lambda_agd_bar);
   }
 }

@@ -44,7 +44,12 @@ matrix under \code{cor_adjust = "none"} is never compared). With
 \code{correlations}, the pairwise correlations per AgD row on both grids, and
 \code{correlation_pairs}, which counts the pairs measured and names the rest.
 A binary margin's target SD is \code{sqrt(p * (1 - p))} from the declared
-mean, and grid SDs are population SDs.
+mean, and grid SDs are population SDs. On a row given as strata
+(\code{\link[=set_strata]{set_strata()}}) the points are weighted by their counts, padding not
+at all, in the means, the SDs and the correlations (Spearman's from the
+patients' mid-ranks); its SD of a continuous covariate is compared with
+the declared one as a sample SD, with denominator \code{N - 1} for its \code{N}
+patients, and reported as a population SD.
 }
 \description{
 Compare integration results at the current \code{n_int} against a doubled

@@ -90,6 +90,7 @@ reference:
   - set_ipd
   - set_agd
   - set_agd_surv
+  - set_strata
   - combine_data
   - imputations
   - summary.mlumr_data
@@ -147,6 +148,7 @@ reference:
   desc: Compare SPFA against relaxed, and the information criteria behind it.
   contents:
   - check_diagnostics
+  - check_binomial2
   - compare_models
   - calculate_dic
   - calculate_loo

@@ -43,6 +43,7 @@
   prior_summary.mlumr_fit = function(fit) prior_summary(fit),
   prior_summary.mlumr_mi_fit = function(fit) prior_summary(fit),
   check_diagnostics = function(fit) check_diagnostics(fit),
+  check_binomial2 = function(fit) check_binomial2(fit),
   check_identification = function(fit) check_identification(fit)
 )
 
@@ -71,13 +72,15 @@
   "make_knots", "mlumr", "mlumr_engine", "mlumr_forest", "naive", "pbern",
   "pgamma", "plogitnorm", "prior_cauchy", "prior_exponential", "prior_normal",
   "prior_student_t", "qbern", "qgamma", "qgent", "qlogitnorm", "qlogt",
-  "set_agd", "set_agd_surv", "set_ipd", "stc", "unnest_integration",
+  "set_agd", "set_agd_surv", "set_ipd", "set_strata", "stc",
+  "unnest_integration",
   "plot.mlumr_conditional_effects", "plot.mlumr_marginal_effects",
   "plot.mlumr_population_comparison", "plot.mlumr_prediction",
   "print.mlumr_marginal_effects", "print.mlumr_prediction",
   "print.mlumr_rank_probs",
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
-  "print.mlumr_agd_surv", "print.mlumr_data", "print.mlumr_dic",
+  "print.mlumr_agd_surv", "print.mlumr_binomial2_check", "print.mlumr_data",
+  "print.mlumr_dic",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",
   "print.mlumr_population_comparison", "print.mlumr_stc",

@@ -1022,7 +1022,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 .stc_binomial <- function(data, fit, ipd, agd, newdata, link_resolved,
                           conf_level, z, beta_hat, V, n_int) {
   weights <- if (data$has_integration) {
-    rep(agd[[".n"]], each = n_int)
+    .stacked_point_weights(data, agd[[".n"]], n_int)
   } else {
     agd[[".n"]]
   }
@@ -1348,7 +1348,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # A variance that needs an unknown dispersion has no square root.
   root <- function(v, name) if (is.na(v)) NA_real_ else .sqrt_variance(v, name)
   weights <- if (data$has_integration) {
-    rep(agd[[".E"]], each = n_int)
+    .stacked_point_weights(data, agd[[".E"]], n_int)
   } else {
     agd[[".E"]]
   }
@@ -1379,8 +1379,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # leave every square below the smallest double.
     log_mean <- eta_comp + rep(log(agd[[".E"]]), each = n_int)
     mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-    extra_B <- inv_phi * sum(colMeans(mean_rows^2) / agd[[".n"]]) /
-      sum(colMeans(mean_rows))^2
+    extra_B <- inv_phi * sum(.point_col_means(data, mean_rows^2) /
+                               agd[[".n"]]) /
+      sum(.point_col_means(data, mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
   se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
@@ -1443,7 +1444,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                              beta_hat, V, n_int) {
   n <- agd[[".n"]]
   t <- agd[[".follow_up"]]
-  index <- .stc_timed_projection(fit, newdata, beta_hat, n, t, n_int)
+  index <- .stc_timed_projection(fit, newdata, beta_hat, n, t, n_int,
+                                 .point_weights(data$integration_counts))
   comparator <- .timed_binary_arm(n, agd[[".r"]], t, strata = TRUE)
   var_index <- .nonnegative_variance(
     as.numeric(t(index$grad) %*% V %*% index$grad),
@@ -1497,11 +1499,17 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' `sum(w z exp(-z) x) / (S H)`, `H = -log(S)`.
 #' @param newdata The grid, `n_int` points per row, stacked by row, with
 #'   the offsets of the fitted formula at one.
+#' @param pw The weights of each row's points (`.point_weights()`), one row
+#'   per row of `n`, or `NULL` for equal weights. A row given as strata
+#'   weighs its points by their counts.
 #' @return A list of `score` and `grad`.
 #' @noRd
-.stc_timed_projection <- function(fit, newdata, beta, n, t, n_int) {
+.stc_timed_projection <- function(fit, newdata, beta, n, t, n_int,
+                                  pw = NULL) {
   X <- .stc_model_matrix(fit, newdata)
   eta <- as.vector(X %*% beta)
+  # Each point's weight within its row, stacked as the grid is.
+  p <- if (!is.null(pw)) as.vector(t(pw))
   if (all(t == t[[1L]])) {
     # Each point's log cumulative hazard h = eta + log(t), and the pooled
     # survival S = sum(w exp(-exp(h))) formed around the smallest h, so that
@@ -1511,6 +1519,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # exp(-e) rounds to one when the hazards are small.
     h <- eta + log(t[[1L]])
     w <- rep(n, each = n_int)
+    if (!is.null(p)) w <- w * p
     w <- w / sum(w)
     h_min <- min(h)
     e <- exp(h_min + log(expm1(h - h_min)))
@@ -1523,11 +1532,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   row <- rep(seq_along(n), each = n_int)
   h <- eta + log(rep(t, each = n_int))
+  # Each row's mean over its points.
+  row_mean <- function(v) {
+    if (is.null(p)) rowsum(v, row) / n_int else rowsum(p * v, row)
+  }
   # Each row's survival through its t and its event probability, each
   # formed directly so that neither is rounded through the other, and the
   # derivative of the event probability, z exp(-z) = exp(h - exp(h)).
-  s <- as.vector(rowsum(exp(-exp(h)), row)) / n_int
-  q <- as.vector(rowsum(-expm1(-exp(h)), row)) / n_int
+  s <- as.vector(row_mean(exp(-exp(h))))
+  q <- as.vector(row_mean(-expm1(-exp(h))))
   if (any(s == 0)) {
     stop(sprintf(paste0(
       "The comparison through the comparator's follow-up cannot be formed: ",
@@ -1536,7 +1549,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     ), paste(which(s == 0), collapse = ", "),
     paste(format(t[s == 0]), collapse = ", ")), call. = FALSE)
   }
-  dq <- rowsum(exp(h - exp(h)) * X, row) / n_int
+  dq <- row_mean(exp(h - exp(h)) * X)
   fit_t <- .grouped_cloglog(n, t, s, q)
   list(score = fit_t$log_rate, grad = colSums(fit_t$b * dq))
 }

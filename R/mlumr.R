@@ -397,12 +397,34 @@
 #'   event is refused when its event probabilities can differ, since its
 #'   size is then below `n`; fit those data with the plain binomial.
 #'
+#'   `"binomial_moments"` is the two-moment count model: the law of the
+#'   row's count with the mean and the variance of the events of its
+#'   patients, whose risks are those of the row's points (under the strata's
+#'   counts when the row has strata), read as a sum of two binomials and one
+#'   Bernoulli trial. It is a normalized distribution and an approximation
+#'   of the count of a fixed case mix. Where the variance falls at or below
+#'   the least an integer count of that mean can have, the row is read as
+#'   that least-variance law.
+#'
+#'   `"binomial_exact"` is the exact Poisson binomial of a row given as
+#'   strata ([set_strata()]): the count of the row's patients, each with the
+#'   risk of their stratum. A row without strata is accepted only when its
+#'   declared covariates cannot vary within it and its integration points
+#'   are equal; strata set after [add_integration()] must be integrated
+#'   again before they are read. Its cost grows with the
+#'   patients and the events of the row: counting the terms per evaluation
+#'   of the log density and the values stored for the row (a table of
+#'   `c + 1` coefficients per point and the work vectors), `mlumr()` warns
+#'   above 200,000 and stops above 5,000,000
+#'   (`options(mlumr.exact_max_terms = ...)` sets that limit); a table
+#'   longer than the integer range is refused.
+#'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log
 #'   likelihoods of [calculate_loo()], [calculate_waic()] and
-#'   [calculate_dic()] score the approximation for such rows, so do not
-#'   compare them with those of a fit whose rows are `binomial`;
-#'   [compare_models()] refuses that comparison.
+#'   [calculate_dic()] score the approximation for `"binomial2"` rows, so do
+#'   not compare them with those of a fit whose rows are read by another
+#'   likelihood; [compare_models()] refuses that comparison.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -607,6 +629,9 @@ mlumr <- function(data,
   # Asked before the integration points, which add_integration() cannot add
   # to data without aggregate rows.
   if (network && is.null(data$agd)) .stop_patient_level_only()
+  if (!data$has_integration && .all_rows_stratified(data)) {
+    data <- .strata_grid(data, verbose = FALSE)
+  }
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
   }
@@ -1162,6 +1187,7 @@ mlumr <- function(data,
   if (network) out$layout <- layout
   class(out) <- c("mlumr_fit", "list")
 
+  .stop_on_strata_deficit(out)
   check_diagnostics(out)
 
   mlumr_message("Fitting complete!", verbose = verbose)
@@ -1187,18 +1213,20 @@ mlumr <- function(data,
   ipd <- data$family %||% "binomial"
   agd <- .agd_row_likelihood(data)
   if (!is.null(agd_likelihood)) {
-    if (!identical(agd_likelihood, "binomial2")) {
+    if (!(is.character(agd_likelihood) && length(agd_likelihood) == 1L &&
+            agd_likelihood %in% .agd_likelihood_names)) {
       stop("`agd_likelihood` must be NULL (the binomial at the averaged ",
-           "event probability) or \"binomial2\" (the two-parameter ",
-           "binomial).", call. = FALSE)
+           "event probability), \"binomial2\" (the two-parameter ",
+           "binomial), \"binomial_moments\" (the two-moment count model) ",
+           "or \"binomial_exact\" (the exact Poisson binomial of rows ",
+           "given as strata).", call. = FALSE)
     }
     if (agd != "binomial") {
-      stop("`agd_likelihood = \"binomial2\"` is a likelihood of binary ",
-           "aggregate rows, and these aggregate data are family = \"", agd,
-           "\".", call. = FALSE)
+      stop("`agd_likelihood = \"", agd_likelihood, "\"` is a likelihood of ",
+           "binary aggregate rows, and these aggregate data are family = \"",
+           agd, "\".", call. = FALSE)
     }
-    .check_binomial2_rows(data)
-    .warn_binomial2_few_nonevents(data)
+    .check_agd_likelihood_rows(data, agd_likelihood)
   }
   family <- ipd
   # Only the pairs combine_data() accepts; other differences are left to the
@@ -1379,7 +1407,7 @@ mlumr <- function(data,
     # The binomial AgD likelihood at the averaged probability (or the
     # two-parameter binomial), with no Poisson AgD rows to read an exposure
     # or patient follow-up times.
-    stan_data$agd_family <- if (agd_side == "binomial2") 2L else 1L
+    stan_data$agd_family <- .binary_agd_codes[[agd_side]]
     stan_data$E_agd <- array(numeric(0))
     stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
@@ -1400,9 +1428,9 @@ mlumr <- function(data,
     # follow-up time with them. The negative binomial adds the patients
     # behind each aggregate row and the dispersion prior; the Poisson sends
     # neither a patient count nor a prior that is read.
-    agd_code <- c(binomial = 1L, binomial2 = 2L, poisson = 3L,
+    agd_code <- c(.binary_agd_codes, poisson = 3L,
                   negbinomial = 4L)[[agd_side]]
-    binary_rows <- agd_code <= 2L
+    binary_rows <- .binary_agd_code(agd_code)
     # A binary row's exposure is its person-time n * t, the weight of the row
     # in its population.
     stan_data$E_agd <- array(as.numeric(if (binary_rows) {
@@ -1444,6 +1472,12 @@ mlumr <- function(data,
     )
     # Read by the four survival models only; see `optimization` in ?mlumr.
     stan_data$reuse_arm_eta <- as.integer(optimization)
+  }
+
+  # The binary and count programs read the strata of aggregate rows.
+  if (!family %in% c("normal", "survival")) {
+    stan_data <- c(stan_data, .strata_stan_fields(data))
+    .check_exact_stan_data(data, stan_data)
   }
 
   # Centering leaves the likelihood unchanged but not the intercept prior;

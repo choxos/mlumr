@@ -19,7 +19,9 @@
   env$cases <- list()
   env$family <- "binomial"
   # Only the builder's definitions are evaluated: its top level writes a file.
-  keep <- c("links", "design", "outcome_fields", "hierarchical_fields",
+  keep <- c("strata_families", "base_family", "links", "design",
+            "outcome_fields", "strata_fields", "homogeneous_fallback",
+            "hierarchical_fields",
             "network_cache", "network_data", "slope_class_k", "build_network")
   for (e in parse(path, keep.source = FALSE)) {
     if (is.call(e) && identical(e[[1L]], as.name("<-")) &&

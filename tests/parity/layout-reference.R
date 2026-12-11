@@ -137,9 +137,19 @@ eta_under <- function(d, co, a, X) {
   co$mu[a] + drop(X %*% co$beta[[d$slope_of_mu[a]]])
 }
 
+# Aggregate rows given as strata (set_strata()): with `weighted = 1`, a row
+# with `stratified[k] = 1` has the whole counts `c_int[k, ]` of its patients
+# at its integration points, which weight every average over them. Other
+# rows weight their points equally.
+stratified_row <- function(d, k) {
+  isTRUE(d$weighted == 1L) && d$stratified[k] == 1L
+}
+point_weights <- function(d, k) {
+  if (stratified_row(d, k)) d$c_int[k, ] else rep(1, dim(d$X_int)[2L])
+}
 # `value(eta)` under every intercept, averaged over every population:
 # patients equally weighted; aggregate rows averaged over their integration
-# points and then across rows with `weight`. `average` is `weighted_mean`, or
+# points (see `point_weights()`) and then across rows with `weight`. `average` is `weighted_mean`, or
 # `log_mean_exp` for the logarithm of an average of `exp(value)`.
 standardized <- function(d, co, value, average, weight) {
   out <- matrix(NA_real_, d$n_mu, d$n_pop)
@@ -151,7 +161,8 @@ standardized <- function(d, co, value, average, weight) {
         average(value(eta_under(d, co, a, d$X_ipd[patients, , drop = FALSE])))
       } else {
         by_row <- vapply(rows, function(k) {
-          average(value(eta_under(d, co, a, slice(d$X_int, k))))
+          average(value(eta_under(d, co, a, slice(d$X_int, k))),
+                  point_weights(d, k))
         }, numeric(1))
         average(by_row, weight[rows])
       }
@@ -381,6 +392,97 @@ families$poisson_negbinomial <- utils::modifyList(families$negbinomial, list(
   dropped = function(d) -sum(lgamma(d$y_ipd + 1))
 ))
 
+# The families again with some aggregate rows given as strata. `row` is the
+# log likelihood of a stratified row given the log weights of its points;
+# the weighted kernels are those of count-row-reference.R, which the gate
+# scripts source beside this file. Unstratified rows keep the family's own.
+with_strata <- function(fam, row) {
+  plain <- fam$agd
+  utils::modifyList(fam, list(agd = function(d, eta, k, aux) {
+    if (!stratified_row(d, k)) return(plain(d, eta, k, aux))
+    c <- d$c_int[k, ]
+    row(d, eta, k, aux, log(c) - log(sum(c)))
+  }))
+}
+binary_strata <- function(two, link = function(d) d$link,
+                          offset = function(d, k) 0) {
+  function(d, eta, k, aux, log_w) {
+    eta <- eta + offset(d, k)
+    log_p <- log_event(eta, link(d))
+    log_q <- log_nonevent(eta, link(d))
+    if (two) {
+      binomial2_row_weighted(d$r_agd[k], d$n_agd[k], log_p, log_q,
+                             d$c_int[k, ])
+    } else {
+      binomial_row_weighted(d$r_agd[k], d$n_agd[k], log_p, log_q, log_w)
+    }
+  }
+}
+poisson_strata <- function(d, eta, k, aux, log_w) {
+  stats::dpois(d$r_agd[k], d$E_agd[k] * exp(log_wmean_exp(eta, log_w)),
+               log = TRUE)
+}
+follow_up <- function(d, k) log(d$follow_up_agd[k])
+negbinomial_strata <- function(d, eta, k, aux, log_w) {
+  log_mean <- log_wmean_exp(eta, log_w)
+  size <- d$n_agd_patients[k] * exp(-2 * aux) *
+    exp(2 * log_mean - log_wmean_exp(2 * eta, log_w))
+  stats::dnbinom(d$r_agd[k], size = size, mu = d$E_agd[k] * exp(log_mean),
+                 log = TRUE)
+}
+families$binomial_strata <- with_strata(families$binomial,
+                                        binary_strata(FALSE))
+families$binomial2_strata <- with_strata(families$binomial2,
+                                         binary_strata(TRUE))
+families$binomial_poisson_strata <- with_strata(families$binomial_poisson,
+                                                poisson_strata)
+families$poisson_strata <- with_strata(families$poisson, poisson_strata)
+families$negbinomial_strata <- with_strata(families$negbinomial,
+                                           negbinomial_strata)
+families$poisson_binomial2_strata <- with_strata(
+  families$poisson_binomial2,
+  binary_strata(TRUE, link = function(d) 3L, offset = follow_up)
+)
+
+# The two-moment count model (`agd_family = 5`) and the exact Poisson binomial
+# of the strata (`agd_family = 6`), by the kernels of count-row-reference.R.
+# The moment model reads every row at its points' weights, equal without
+# strata. The exact likelihood reads a stratified row's whole counts, and a
+# row without strata at the averaged probability.
+count_row <- function(exact, link = function(d) d$link,
+                      offset = function(d, k) 0) {
+  function(d, eta, k, aux) {
+    eta <- eta + offset(d, k)
+    log_p <- log_event(eta, link(d))
+    log_q <- log_nonevent(eta, link(d))
+    r <- d$r_agd[k]
+    n <- d$n_agd[k]
+    if (!exact) {
+      w <- point_weights(d, k)
+      return(moments_row(r, n, log_p, log_q, log(w) - log(sum(w)),
+                         n * w / sum(w)))
+    }
+    if (!stratified_row(d, k)) return(binomial_row(r, n, log_p, log_q))
+    as.numeric(exact_row(r, log_p, log_q, d$c_int[k, ]))
+  }
+}
+families$binomial_moments <- utils::modifyList(families$binomial, list(
+  agd = count_row(FALSE)
+))
+families$binomial_exact <- utils::modifyList(families$binomial, list(
+  agd = count_row(TRUE)
+))
+families$binomial_moments_strata <- families$binomial_moments
+families$binomial_exact_strata <- families$binomial_exact
+families$poisson_binomial_moments <- utils::modifyList(
+  families$poisson_binomial,
+  list(agd = count_row(FALSE, function(d) 3L, follow_up))
+)
+families$poisson_binomial_exact_strata <- utils::modifyList(
+  families$poisson_binomial,
+  list(agd = count_row(TRUE, function(d) 3L, follow_up))
+)
+
 # Terms of the log density at unconstrained point u (see `split_point()`):
 # the priors, then one entry per patient and per
 # aggregate row.
@@ -428,4 +530,32 @@ ref_estimands <- function(fam, d, u) {
 points_for <- function(n) {
   set.seed(2026)
   c(list(numeric(n)), replicate(6L, stats::rnorm(n, 0, 0.6), simplify = FALSE))
+}
+# The points a case is evaluated at: the shared ones, then any the case
+# adds in `case$points` to reach a branch the shared ones do not.
+case_points <- function(fam, case) {
+  c(points_for(n_unconstrained(fam, case$data)), case$points)
+}
+
+# Stan's derivative of std_normal_lcdf(), which the probit helpers call, is
+# itself inexact: the gradient of a probit case differs from central
+# differences of the same program's own log density by up to 6.2e-6 of the
+# largest gradient component, while the logit and cloglog cases agree to
+# 1e-10. The log density is unaffected. The probit gradient is therefore
+# compared within this fraction of the largest component, by the gate and by
+# layout-rstan-check.R alike.
+probit_slack <- 5e-5
+# The step of the reference gradient. The log mass of the two-moment count
+# model (`agd_family = 5`) has a continuous gradient, but its curvature jumps
+# where the expected count of a row's smaller tail is a whole number, and a
+# difference window of 1e-3 straddles such a point in about one gradient
+# point in five. Those cases are differenced with a step of 1e-5; every
+# other case keeps 1e-3. The gate and layout-rstan-check.R read it alike.
+grad_step <- function(case) {
+  if (isTRUE(case$data$agd_family == 5L)) 1e-5 else 1e-3
+}
+is_probit <- function(case) {
+  sub("_strata$", "", case$family) %in%
+    c("binomial", "binomial2", "binomial_moments", "binomial_exact") &&
+    case$data$link == 2L
 }

@@ -421,6 +421,12 @@ print.mlumr_mi_data <- function(x, ...) {
   verbose <- args[["verbose"]] %||% TRUE
   .validate_flag(verbose, "verbose")
   if (is.null(args[["seed"]])) args$seed <- .resolve_mlumr_seed(NULL)$value
+  # Rows all given as strata need no add_integration(), as in one fit.
+  if (!isTRUE(data$has_integration) &&
+        .all_rows_stratified(data$imputations[[1L]])) {
+    data <- add_integration(data, verbose = FALSE)
+    args$data <- data
+  }
   if (!isTRUE(data$has_integration)) {
     stop("Integration points not found. Use add_integration() first.",
          call. = FALSE)
