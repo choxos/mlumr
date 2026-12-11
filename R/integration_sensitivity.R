@@ -81,6 +81,8 @@
 integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
                                     probs = c(0.025, 0.5, 0.975),
                                     verbose = TRUE, ...) {
+  .refit_full_names(sys.call(), sys.function(), names(list(...)),
+                    "integration_sensitivity")
   .refuse_imputed(fit, "integration_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)

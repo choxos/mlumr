@@ -78,7 +78,8 @@ prior_sensitivity <- function(fit,
                               probs = c(0.025, 0.5, 0.975),
                               verbose = TRUE,
                               ...) {
-
+  .refit_full_names(sys.call(), sys.function(), names(list(...)),
+                    "prior_sensitivity")
   .refuse_imputed(fit, "prior_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)

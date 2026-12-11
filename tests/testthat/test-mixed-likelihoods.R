@@ -882,6 +882,32 @@ test_that("a refit matches its `...` against the arguments the replay leaves", {
                                            verbose = FALSE)),
                sprintf(refused, "prior_b (matching prior_beta_comparator)"),
                fixed = TRUE)
+  # A name that begins a protected argument is refused even where R would
+  # not match it, as `prior_b` when both priors it begins are given in full.
+  expect_match(run(prior_sensitivity(fit, prior_beta_scales = 1,
+                                     prior_beta_comparator_scales = 1,
+                                     prior_b = prior_normal(7, 1),
+                                     verbose = FALSE)),
+               sprintf(refused, paste("prior_b (beginning prior_beta,",
+                                      "prior_beta_comparator)")),
+               fixed = TRUE)
+  expect_match(run(.refit_dots(list(prior_b = 1), "x",
+                               c("prior_beta", "prior_beta_comparator"))),
+               "prior_b (beginning", fixed = TRUE)
+  # A name of the refit's own call matched to one of its arguments by
+  # abbreviation, before any check of `...`: `prior_b` would bind to
+  # `prior_beta_comparator_scales`.
+  expect_match(run(prior_sensitivity(fit, prior_beta_scales = 1,
+                                     prior_b = 2, verbose = FALSE)),
+               paste("Spell the argument names of prior_sensitivity() in",
+                     "full: `prior_b` was matched to",
+                     "`prior_beta_comparator_scales`."), fixed = TRUE)
+  expect_match(run(integration_sensitivity(fit, cor_s = 0, verbose = FALSE)),
+               "`cor_s` was matched to `cor_scale`", fixed = TRUE)
+  # An exact name of an unprotected argument, and an abbreviation that
+  # begins no protected one, pass.
+  expect_identical(.refit_dots(list(iter = 10, ite = 20, chai = 2), "x"),
+                   list(iter = 10, iter = 20, chains = 2))
   # A sampler control still reaches its argument, replacing the replay's.
   replay <- names(.refit_args(fit, verbose = FALSE))
   expect_identical(.refit_dots(list(chai = 2), "x", replay),

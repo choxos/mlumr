@@ -27,7 +27,11 @@
 #' with these merged in are then matched as R matches the call: a name still
 #' unresolved matches an argument the replay leaves free, such as `i` for
 #' `intercepts` once `iter` is replayed. An argument that lands on a
-#' protected one is refused like the full name.
+#' protected one is refused like the full name, and so is a name that only
+#' begins a protected argument, as `prior_b` begins `prior_beta`, wherever R
+#' would match it: the caller meant a protected argument. An exact name of
+#' another argument, or an abbreviation of one that begins no protected
+#' argument (`chai`), passes.
 #' @param dots `list(...)` of the caller.
 #' @param caller Name of the calling function, for the message.
 #' @param replay Names of the arguments the refit replays.
@@ -50,8 +54,17 @@
   slots <- stats::setNames(as.list(rep(0, length(replay))), replay)
   tags <- sprintf(".refit_dot_%d", seq_along(dots))
   slots[names(dots)] <- lapply(tags, as.name)
+  # The partial matches are the point here, so R's warning about them is
+  # muffled.
   matched <- tryCatch(
-    as.list(match.call(mlumr, as.call(c(quote(mlumr), slots))))[-1L],
+    withCallingHandlers(
+      as.list(match.call(mlumr, as.call(c(quote(mlumr), slots))))[-1L],
+      warning = function(w) {
+        if (grepl("partial argument match", conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    ),
     error = function(e) {
       stop(sprintf("The `...` of %s() do not match the arguments of mlumr(): %s",
                    caller, conditionMessage(e)), call. = FALSE)
@@ -62,16 +75,48 @@
     names(matched)[at][1L]
   }, character(1))
   names(dots) <- ifelse(landed %in% formal, landed, names(dots))
-  clash <- names(dots) %in% .refit_protected
+  begins <- vapply(given, function(g) {
+    hit <- .refit_protected[startsWith(.refit_protected, g)]
+    if (g %in% formal || !length(hit)) "" else paste(hit, collapse = ", ")
+  }, character(1), USE.NAMES = FALSE)
+  clash <- names(dots) %in% .refit_protected | nzchar(begins)
   if (any(clash)) {
-    shown <- ifelse(given == names(dots), given,
-                    sprintf("%s (matching %s)", given, names(dots)))
+    shown <- ifelse(names(dots) %in% .refit_protected,
+                    ifelse(given == names(dots), given,
+                           sprintf("%s (matching %s)", given, names(dots))),
+                    sprintf("%s (beginning %s)", given, begins))
     stop(sprintf(paste0("`...` cannot override the scenario-defining ",
                         "argument(s): %s. Pass sampler or backend controls ",
                         "only."), paste(shown[clash], collapse = ", ")),
          call. = FALSE)
   }
   dots
+}
+
+
+#' Refuse an argument of a refit given by an abbreviation of its own
+#'
+#' R matches a name the call abbreviates to an argument of the refit
+#' function before it reaches `...`: `prior_b` binds to
+#' `prior_beta_comparator_scales` of prior_sensitivity() and never reaches
+#' the check of `.refit_dots()`. A name of the call that is not an argument
+#' in full and not in `...` was matched so, and is refused.
+#' @param call The refit's `sys.call()`.
+#' @param fun The refit function.
+#' @param dots_names Names of its `...`.
+#' @noRd
+.refit_full_names <- function(call, fun, dots_names, caller) {
+  given <- names(as.list(call))[-1L]
+  given <- given[!is.na(given) & nzchar(given)]
+  formal <- setdiff(names(formals(fun)), "...")
+  short <- setdiff(given, c(formal, dots_names))
+  if (!length(short)) return(invisible(TRUE))
+  # As R matches: an abbreviation among the arguments not given in full.
+  free <- setdiff(formal, given)
+  full <- free[pmatch(short, free, duplicates.ok = TRUE)]
+  stop(sprintf("Spell the argument names of %s() in full: %s.", caller,
+               paste(sprintf("`%s` was matched to `%s`", short, full),
+                     collapse = ", ")), call. = FALSE)
 }
 
 
