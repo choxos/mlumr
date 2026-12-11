@@ -835,6 +835,13 @@ set_agd <- function(data, treatment,
 #' @noRd
 .validate_agd_covariate_names <- function(cov_means) {
   stripped <- .strip_agd_cov_suffix(cov_means)
+  empty <- cov_means[!nzchar(stripped)]
+  if (length(empty) > 0L) {
+    stop(sprintf(paste0(
+      "`cov_means` entry %s names no covariate: the name is what remains ",
+      "after the _mean or _prop suffix."
+    ), paste0("'", empty, "'", collapse = ", ")), call. = FALSE)
+  }
   dup_stripped <- unique(stripped[duplicated(stripped)])
   if (length(dup_stripped) > 0L) {
     msg <- sprintf(
