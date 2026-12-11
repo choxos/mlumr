@@ -316,8 +316,9 @@ test_that("the two-parameter binomial is chosen for binary aggregate rows only",
   g$agd$r[2L] <- g$agd$n[2L]
   dat <- .mixed_data("binomial", "binomial", g)
   expect_error(.mixed_capture(dat, agd_likelihood = "binomial2"),
-               paste("every patient had the event and whose integration",
-                     "points differ: row 2 \\(treatment B, study AgD_Study\\)"))
+               paste("every patient had the event and whose event",
+                     "probabilities can differ: row 2 \\(treatment B, study",
+                     "AgD_Study\\)"))
   expect_s3_class(.mixed_capture(dat), "captured_stan_data")
   # A row of one probability has size n: equal points, or a single point,
   # are the plain binomial, which takes r = n.
@@ -986,6 +987,26 @@ test_that("binomial2 rows with few non-events warn before sampling", {
     )
     expect_false(any(grepl("fewer than 5 patients", plain, fixed = TRUE)))
   }
+})
+
+test_that("the binomial2 checks read converted counts and rows that can vary", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 40L)
+  # A count a rounding below n becomes n when converted, and is refused.
+  f$agd$r <- f$agd$n - 1e-9
+  dat <- .mixed_data("binomial", "binomial", f)
+  expect_error(.mixed_capture(dat, agd_likelihood = "binomial2"),
+               "every patient had the event", fixed = TRUE)
+  # Equal points are one probability: the plain binomial, which takes r = n.
+  dat$integration_points[1L, , ] <- 0.3
+  expect_invisible(.check_binomial2_rows(dat))
+  # Before integration the declared distributions decide: a covariate with
+  # an SD of 0 cannot vary within the row, one with an SD can.
+  src <- .mixed_sources(f, "binomial", "binomial")
+  net <- combine_data(src$ipd, src$agd)
+  expect_error(.check_binomial2_rows(net), "every patient had the event",
+               fixed = TRUE)
+  net$agd$data$x1_sd <- 0
+  expect_invisible(.check_binomial2_rows(net))
 })
 
 test_that("binomial2 scores are noted once and not ranked against binomial", {

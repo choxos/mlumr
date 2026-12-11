@@ -85,3 +85,25 @@
     !.agd_rows_differ_in_time(data, rows, mu[rows], j, spread)
   }
 }
+
+#' Aggregate rows whose counts meet a condition and whose event
+#' probabilities can differ
+#' @param keep A function of the converted counts `n` and `r`.
+#' @noRd
+.binomial2_rows_that_vary <- function(data, keep) {
+  agd <- data$agd$data
+  n <- .as_count_integer(agd[[".n"]])
+  r <- .as_count_integer(agd[[".r"]])
+  vary <- apply(.agd_row_spread(data), 1L, any)
+  which(keep(n, r) & vary)
+}
+
+#' Name aggregate rows by number, treatment and study
+#' @noRd
+.binomial2_row_names <- function(data, rows) {
+  agd <- data$agd$data
+  paste(paste0("row ", rows, " (treatment ", agd[[".trt"]][rows],
+               if (!is.null(agd[[".study"]])) {
+                 paste0(", study ", agd[[".study"]][rows])
+               }, ")"), collapse = ", ")
+}

@@ -386,8 +386,9 @@
 #'   non-events. The size can also fall below the number of events, where
 #'   no binomial has that mean and variance; such a draw has log density
 #'   minus infinity and the sampler rejects it. A row whose every patient
-#'   had the event is refused when its integration points differ, since its
-#'   size is then below `n`; fit those data with the plain binomial.
+#'   had the event is refused when its event probabilities can differ,
+#'   since its size is then below `n`; fit those data with the plain
+#'   binomial.
 #'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log
@@ -1187,7 +1188,7 @@ mlumr <- function(data,
            "aggregate rows, and these aggregate data are family = \"", agd,
            "\".", call. = FALSE)
     }
-    .check_binomial2_rows(data$agd$data, data$integration_points)
+    .check_binomial2_rows(data)
     .warn_binomial2_few_nonevents(data$agd$data)
   }
   family <- ipd
@@ -1225,31 +1226,23 @@ mlumr <- function(data,
 #' event, where the event probabilities can differ
 #'
 #' Its size n * mean(p)^2 / mean(p^2) is below n whenever the event
-#' probabilities differ, so such a row has no density there. A row whose
-#' integration points are all equal, or which has one point, has one
-#' probability: its size is n, it is the plain binomial and it fits.
-#' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
-#'   before integration, when every such row is refused.
+#' probabilities differ, so the matched binomial gives r = n zero
+#' probability. A row whose probabilities cannot differ, its integration
+#' points all equal or one point, or before [add_integration()] its declared
+#' covariate distributions unable to vary (`.agd_row_spread()`), has size n:
+#' it is the plain binomial and it fits. The counts are read as the fit will
+#' read them, after conversion to integers.
 #' @noRd
-.check_binomial2_rows <- function(agd_data, x_int = NULL) {
-  full <- which(agd_data[[".r"]] >= agd_data[[".n"]])
-  if (length(full) && length(dim(x_int)) == 3L) {
-    spread <- vapply(full, function(i) {
-      any(apply(x_int[i, , , drop = FALSE], 3L, function(v) any(v != v[1L])))
-    }, logical(1))
-    full <- full[spread]
-  }
+.check_binomial2_rows <- function(data) {
+  full <- .binomial2_rows_that_vary(data, function(n, r) r >= n)
   if (!length(full)) return(invisible(TRUE))
-  where <- paste0("row ", full, " (treatment ", agd_data[[".trt"]][full],
-                  if (!is.null(agd_data[[".study"]])) {
-                    paste0(", study ", agd_data[[".study"]][full])
-                  }, ")")
   stop("`agd_likelihood = \"binomial2\"` cannot fit an aggregate row whose ",
-       "every patient had the event and whose integration points differ: ",
-       paste(where, collapse = ", "), ". Its size n * mean(p)^2 / mean(p^2) ",
-       "is below n whenever the event probabilities differ, which leaves no ",
-       "density for r = n. Fit these data with the plain binomial ",
-       "(agd_likelihood = NULL).", call. = FALSE)
+       "every patient had the event and whose event probabilities can ",
+       "differ: ", .binomial2_row_names(data, full), ". Its size ",
+       "n * mean(p)^2 / mean(p^2) is below n whenever the probabilities ",
+       "differ, so the matched binomial gives r = n zero probability. Fit ",
+       "these data with the plain binomial (agd_likelihood = NULL).",
+       call. = FALSE)
 }
 
 #' Warn about two-parameter binomial rows with few non-events
