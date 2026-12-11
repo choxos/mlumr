@@ -694,11 +694,19 @@
   # The models share a dispersion when the patients are negative binomial.
   nb <- ipd_family == "negbinomial"
   fit_arm <- function(a, inv_phi = NULL) {
+    # Errors and warnings name the arm whose model raised them.
     tryCatch(
-      .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
-                         data$covariates, ipd_family,
-                         if (timed_ipd) "cloglog" else link, inv_phi,
-                         timed = timed_ipd),
+      withCallingHandlers(
+        .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
+                           data$covariates, ipd_family,
+                           if (timed_ipd) "cloglog" else link, inv_phi,
+                           timed = timed_ipd),
+        warning = function(w) {
+          warning(sprintf("The outcome model of %s: %s", units$label[[a]],
+                          conditionMessage(w)), call. = FALSE)
+          invokeRestart("muffleWarning")
+        }
+      ),
       error = function(e) {
         stop(sprintf("The outcome model of %s: %s", units$label[[a]],
                      conditionMessage(e)), call. = FALSE)
