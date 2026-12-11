@@ -1527,6 +1527,21 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   list(score = fit_t$log_rate, grad = colSums(fit_t$b * dq))
 }
 
+#' Prediction at unit rates: the offset of the fitted formula at log(1)
+#'
+#' Only the column the patients' model offsets by is set: the exposure of
+#' a count model, or the follow-up of binary patients paired with counts. A
+#' covariate of the other name is left as it is.
+#' @noRd
+.stc_unit_offset <- function(newdata, data) {
+  if ((data$family %||% "binomial") == "binomial") {
+    newdata[[".follow_up"]] <- 1
+  } else {
+    newdata[[".exposure"]] <- 1
+  }
+  newdata
+}
+
 #' Build comparator-population covariates for STC prediction
 #' @noRd
 .stc_comparator_data <- function(data, cov_names, family) {
@@ -1554,11 +1569,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     newdata <- .stc_agd_mean_newdata(agd, cov_names)
   }
 
-  # Unit rates: an offset of the fitted formula, the exposure of a count
-  # model or the follow-up of a binary one paired with counts, is log(1).
-  if (.is_count_family(family)) {
-    newdata[c(".exposure", ".follow_up")] <- 1
-  }
+  if (.is_count_family(family)) newdata <- .stc_unit_offset(newdata, data)
 
   list(newdata = newdata, n_int = n_int)
 }

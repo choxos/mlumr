@@ -497,9 +497,7 @@
       .bench_refuse_no_points()
     }
   }
-  # Unit rates: the offset of the fitted formula, a count model's exposure
-  # or a binary one's follow-up, is log(1).
-  if (.is_count_family(family)) newdata[c(".exposure", ".follow_up")] <- 1
+  if (.is_count_family(family)) newdata <- .stc_unit_offset(newdata, data)
   list(newdata = newdata, w = .normalize_weights(w))
 }
 
@@ -516,7 +514,7 @@
   rows <- which(layout$arm_agd == sched)
   agd <- data$agd$data[rows, , drop = FALSE]
   newdata <- .bench_points(data, rows)
-  newdata[c(".exposure", ".follow_up")] <- 1
+  newdata <- .stc_unit_offset(newdata, data)
   s <- .stc_timed_projection(model$fit, newdata, model$params$beta_hat,
                              agd[[".n"]], agd[[".follow_up"]],
                              dim(data$integration_points)[2L])

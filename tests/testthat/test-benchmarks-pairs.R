@@ -750,3 +750,31 @@ test_that("an arm with every event has no rate difference", {
   expect_true(is.finite(one$estimate))
   expect_true(is.na(one$rd) && is.na(one$rd_se))
 })
+
+test_that("prediction sets only the offset the fitted model uses", {
+  # Poisson data whose covariate is named .follow_up, as earlier
+  # constructors allowed: rates 1 at .follow_up = 0 and 4 at 1, and every
+  # comparator point at 0, so the standardized rate is 1.
+  ipd <- set_ipd(data.frame(trt = "A", y = c(1, 1, 4, 4), w = c(0, 0, 1, 1),
+                            E = 1),
+                 "trt", "y", "w", family = "poisson", exposure = "E")
+  agd <- set_agd(data.frame(trt = "B", r = 30, E = 50, w_mean = 0.5,
+                            w_sd = 0.5),
+                 "trt", family = "poisson", outcome_r = "r", outcome_E = "E",
+                 cov_means = "w_mean", cov_sds = "w_sd")
+  dat <- suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = 2L, verbose = FALSE,
+    w = distr(stats::qnorm, mean = w_mean, sd = w_sd)
+  ))
+  dat$integration_points[1L, , "w"] <- 0
+  names(dat$ipd$data)[names(dat$ipd$data) == "w"] <- ".follow_up"
+  dat$covariates <- ".follow_up"
+  dimnames(dat$integration_points)[[3L]] <- ".follow_up"
+  expect_equal(stc(dat)$rate_hat_index, 1, tolerance = 1e-8)
+  # The current constructors refuse a covariate of either offset name.
+  for (name in c(".follow_up", ".exposure")) {
+    bad <- data.frame(trt = "A", y = 1, v = 0, fu = 1)
+    names(bad)[3L] <- name
+    expect_error(set_ipd(bad, "trt", "y", name, follow_up = "fu"))
+  }
+})
