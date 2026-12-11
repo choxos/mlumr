@@ -271,3 +271,42 @@ test_that("the arguments of the second shape are checked", {
   expect_error(check_identification(agd_only, model = "relaxed"),
                "needs patient-level data")
 })
+
+test_that("under the identity link no study is credited through row spread", {
+  # The likelihood reads the row means there, so two C studies of one
+  # intercept with means zero and SDs 0 and 1 give C's slope nothing: no
+  # basis and no informing study. A C study of varying patients informs it
+  # at patient level only.
+  set.seed(2026)
+  pat <- function(trt, study) {
+    x <- rep(c(-1, 0, 1), 8)
+    set_ipd(data.frame(study = study, trt = trt, x = x,
+                       y = 1 + x + rnorm(length(x))),
+            "trt", "y", "x", family = "normal", study = "study")
+  }
+  agd <- set_agd(data.frame(study = c("C1", "C2"), trt = "C", y = c(1, 1.2),
+                            se = 0.3, x_mean = 0, x_sd = c(0, 1)),
+                 "trt", family = "normal", outcome_mean = "y",
+                 outcome_se = "se", cov_means = "x_mean", cov_sds = "x_sd",
+                 study = "study")
+  run <- function(ipd) {
+    d <- suppressWarnings(add_integration(
+      combine_data(ipd, agd), n_int = 16L, verbose = FALSE,
+      x = distr(qnorm, mean = x_mean, sd = x_sd)
+    ))
+    # Realized means exactly zero, as the declared ones.
+    d$integration_points[2L, , "x"] <- d$integration_points[2L, , "x"] -
+      mean(d$integration_points[2L, , "x"])
+    p <- .sources_quiet(d, model = "relaxed", relax = "x",
+                        intercepts = "treatment", link = "identity")$parameters
+    p[p$label == "C", ]
+  }
+  c_only <- run(list(pat("A", "Trial A"), pat("B", "Trial B")))
+  expect_false(c_only$identified)
+  expect_identical(c_only$basis, "none")
+  expect_identical(c_only$n_studies, 0L)
+  with_ipd <- run(list(pat("A", "Trial A"), pat("B", "Trial B"),
+                       pat("C", "Trial C patients")))
+  expect_true(with_ipd$identified)
+  expect_identical(with_ipd$basis, "patient-level")
+})

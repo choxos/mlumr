@@ -167,6 +167,8 @@
 #' rows of one intercept (`"row distributions"`), and through binary rows
 #' paired with counts at different follow-up times (`"follow-up times"`); a
 #' study whose rows enter several of these has them all, joined by " and ".
+#' Under the identity link of the normal family the likelihood reads the row
+#' means, so none of these applies.
 #' A slope aliased at the integration points (`.realized_alias_test()`) is
 #' borrowed by every study. Otherwise the study borrows the parameter.
 #' @noRd
@@ -174,7 +176,16 @@
   arms <- data$arms
   map <- layout$slope_map
   n_ipd <- sum(design$is_ipd)
-  beyond <- .agd_rows_beyond_means(data, layout)
+  # Under the identity link of the normal family the likelihood reads the
+  # row means, so no row informs a slope beyond its mean.
+  identity <- identical(data$family %||% "binomial", "normal") &&
+    identical(check_link("normal", link)$link, "identity")
+  beyond <- if (identity) {
+    function(p) list(variances = integer(0), distributions = integer(0),
+                     times = integer(0))
+  } else {
+    .agd_rows_beyond_means(data, layout)
+  }
   realized <- .realized_alias_test(data, layout, design, link)
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
