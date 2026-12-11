@@ -382,3 +382,22 @@ test_that("rows on one set of profiles with other counts stay distinct", {
   plain <- combine_data(src$ipd, agd)
   expect_length(unique(.agd_declared_keys(plain)), 1L)
 })
+
+test_that("a distribution has one key as strata or as a grid", {
+  pts <- rbind(c(0, 0), c(1, 0.25), c(1, 0.25), c(1, 0.25))
+  x_int <- aperm(array(c(pts, pts, pts), c(4L, 2L, 3L)), c(3L, 1L, 2L))
+  # Row 1 as strata 25:75 (padding repeats its last profile), row 2 a grid
+  # with a quarter of its points at the first profile, row 3 strata 75:25.
+  counts <- rbind(c(25L, 75L, 0L, 0L), NA, c(75L, 25L, 0L, 0L))
+  key <- .agd_grid_keys(x_int, counts)
+  expect_identical(key[1L], key[2L])
+  expect_false(key[3L] == key[1L])
+  # Before the points are drawn, a row given as strata reads its table: an
+  # age that is one value in every stratum does not vary, whatever its SD.
+  src <- .strata_sources()
+  flat <- data.frame(row = 1, male = c(0, 1), age = 0.1, count = c(60, 40))
+  dat <- combine_data(src$ipd, suppressWarnings(set_strata(src$agd, flat)))
+  spread <- .agd_row_spread(dat, x_int = NULL)
+  expect_identical(unname(spread[1L, ]), c(TRUE, FALSE))
+  expect_identical(unname(spread[2L, ]), c(TRUE, TRUE))
+})

@@ -352,19 +352,17 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   counts
 }
 
-#' One string per aggregate row from its strata: its profiles and counts in
-#' a canonical order, empty for a row without strata
+#' One string per aggregate row from its strata: the key of its profiles
+#' and their shares (`.profile_share_key()`), empty for a row without strata
 #' @noRd
 .strata_keys <- function(data) {
   s <- data$agd$strata
   out <- rep("", nrow(data$agd$data))
   if (is.null(s)) return(out)
-  cols <- c(data$covariates, ".count")
   for (k in unique(s$.row)) {
-    sk <- as.matrix(s[s$.row == k, cols, drop = FALSE]) + 0
-    sk <- sk[do.call(order, as.data.frame(sk)), , drop = FALSE]
-    out[k] <- paste0("\r\rstrata\r",
-                     paste(sprintf("%.17g", sk), collapse = "\r"))
+    sk <- s[s$.row == k, , drop = FALSE]
+    x <- as.matrix(sk[, data$covariates, drop = FALSE])
+    out[k] <- paste0("\r\rstrata\r", .profile_share_key(x, sk$.count))
   }
   out
 }

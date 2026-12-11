@@ -7,9 +7,10 @@
 #' Which covariates vary within each aggregate row
 #'
 #' A covariate varies within a row when the row's integration points differ
-#' in it. Before [add_integration()] the declared distribution decides: it
-#' cannot vary when its SD is 0, or when the covariate is binary
-#' (`cov_types` in [set_agd()]) with a mean of 0 or 1; otherwise it can.
+#' in it. Before [add_integration()] a row given as strata reads its table,
+#' and for the others the declared distribution decides: it cannot vary when
+#' its SD is 0, or when the covariate is binary (`cov_types` in [set_agd()])
+#' with a mean of 0 or 1; otherwise it can.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
 #'   for the declared distributions.
 #' @return A logical matrix, one row per aggregate row and one column per
@@ -34,7 +35,15 @@
     if (!is.null(s)) fixed <- fixed | as.numeric(s) %in% 0
     !fixed
   }, logical(nrow(agd)))
-  matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
+  out <- matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
+  st <- data$agd$strata
+  for (k in unique(st$.row)) {
+    out[k, ] <- vapply(covs, function(cv) {
+      v <- st[[cv]][st$.row == k]
+      any(v != v[1L])
+    }, logical(1))
+  }
+  out
 }
 
 #' One key per aggregate row from its declared distribution

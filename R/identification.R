@@ -495,9 +495,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' every row, so rows equal before centering are equal after it, and rows
 #' that centering would merge are refused there. `-0` and `0` are one value,
 #' as `==` treats them: a signed zero is not a different covariate value.
-#' A row given as strata is keyed by its profiles of positive count and the
-#' share of the row at each, so two rows on one set of profiles with other
-#' counts differ, and the padding of its grid does not count.
+#' A row is keyed by its profiles of positive weight, equal profiles
+#' coalesced, and the share of the row at each: the counts of a row given as
+#' strata, one per point otherwise. Two rows with one distribution of
+#' patients get one key whether either is given as strata or as a grid, two
+#' rows on one set of profiles with other shares differ, and the padding of
+#' a grid does not count.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
 #' @param counts The rows' counts per point (`.grid_counts()`), or `NULL`.
 #' @return A character vector, one key per row.
@@ -506,14 +509,28 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   vapply(seq_len(dim(x_int)[[1L]]), function(i) {
     grid <- x_int[i, , , drop = FALSE]
     dim(grid) <- dim(x_int)[2:3]
-    grid <- grid + 0
-    if (!is.null(counts) && !is.na(counts[i, 1L])) {
-      c_i <- counts[i, ]
-      grid <- cbind(grid, c_i / sum(c_i))[c_i > 0, , drop = FALSE]
+    w <- if (!is.null(counts) && !is.na(counts[i, 1L])) {
+      counts[i, ]
+    } else {
+      rep(1, nrow(grid))
     }
-    ord <- do.call(order, as.data.frame(grid))
-    paste(sprintf("%.17g", grid[ord, , drop = FALSE]), collapse = "\r")
+    .profile_share_key(grid, w)
   }, character(1))
+}
+
+#' The key of one distribution of patients: its profiles of positive weight
+#' `w`, equal profiles coalesced, each with its share of the total, in a
+#' canonical order
+#' @noRd
+.profile_share_key <- function(x, w) {
+  x <- x[w > 0, , drop = FALSE] + 0
+  w <- w[w > 0]
+  id <- apply(x, 1L, function(v) paste(sprintf("%.17g", v), collapse = "\r"))
+  first <- !duplicated(id)
+  total <- vapply(id[first], function(k) sum(w[id == k]), numeric(1))
+  key <- cbind(x[first, , drop = FALSE], unname(total) / sum(w))
+  key <- key[do.call(order, as.data.frame(key)), , drop = FALSE]
+  paste(sprintf("%.17g", key), collapse = "\r")
 }
 
 
