@@ -43,8 +43,10 @@ test_that("the help says what informs the dispersion of a Poisson and NB pair", 
                      fixed = TRUE))
   expect_true(grepl("accepts) the patients carry no information on it", agd,
                     fixed = TRUE))
+  expect_false(grepl("adds little", agd, fixed = TRUE))
   fit <- .squash(.text("man", "mlumr.Rd"))
   expect_false(grepl("rests almost entirely", fit, fixed = TRUE))
+  expect_false(grepl("on which it rests", paste(agd, fit), fixed = TRUE))
   expect_true(grepl("is informed only by the aggregate rows", fit,
                     fixed = TRUE))
 })

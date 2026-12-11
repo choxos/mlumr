@@ -261,7 +261,7 @@ test_that("the link of a binary and count pair is the log rate or the cloglog", 
                "Link 'cloglog' is not valid for family 'negbinomial'")
 })
 
-test_that("only aggregate negative binomial rows say the dispersion rests on its prior", {
+test_that("only aggregate negative binomial rows say what informs the dispersion", {
   f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
   testthat::local_mocked_bindings(
     .mlumr_fit_backend = function(...) stop("captured"),
@@ -281,15 +281,18 @@ test_that("only aggregate negative binomial rows say the dispersion rests on its
     )
     out
   }
+  one <- fit_messages("poisson", "negbinomial")
   expect_true(any(grepl(paste("is informed only by the 1 negative binomial",
-                              "aggregate row:"),
-                        fit_messages("poisson", "negbinomial"))))
+                              "aggregate row, through"), one)))
+  # One row can be informative; the message says what informs it, not how
+  # much.
+  expect_false(any(grepl("mostly|few rows", one)))
   expect_false(any(grepl("is informed only by",
                          fit_messages("negbinomial", "poisson"))))
   g <- f
   g$agd <- rbind(g$agd, g$agd, g$agd)
   g$agd$r <- c(10L, 30L, 50L)
-  expect_true(any(grepl("only by the 3 negative binomial aggregate rows:",
+  expect_true(any(grepl("only by the 3 negative binomial aggregate rows,",
                         fit_messages("poisson", "negbinomial", g))))
 })
 

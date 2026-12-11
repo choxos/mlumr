@@ -124,12 +124,11 @@ row's total exposure is taken to be divided equally among its patients;
 unequal follow-up can make the total more variable than the model allows,
 and the comparator is then estimated with too little uncertainty. And one
 \code{phi} is shared by the patient-level and the aggregate data. With negative
-binomial patient-level data it is learned mostly from the patients, and a
-single aggregate row adds little. With Poisson patient-level data (a pair
-\code{\link[=combine_data]{combine_data()}} accepts) the patients carry no information on it: it is
-informed only by the aggregate rows, by how many there are and how far
-their totals spread around the fitted means, and by \code{prior_aux}, on which
-it rests when the rows are few.
+binomial patient-level data the patients and the aggregate rows inform
+it. With Poisson patient-level data (a pair \code{\link[=combine_data]{combine_data()}} accepts) the
+patients carry no information on it: it is informed only by the aggregate
+rows, through how far their totals fall from the fitted means, and by
+\code{prior_aux}.
 }
 \examples{
 \dontrun{
