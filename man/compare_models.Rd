@@ -90,7 +90,9 @@ study intercepts an aggregate arm of one row is held out with its
 intercept left to its prior, even under \code{unit = "observation"}, while
 under treatment intercepts the treatment's other studies inform it. A LOO
 ranking of study against treatment intercepts therefore mixes such
-predictions; read the Pareto k of those units with it. A fit to
+predictions; read the Pareto k of those units with it. LOO and WAIC
+comparisons of fits with different intercept modes say so in a note. A
+fit to
 two-treatment data and a fit to data of this shape are refused by name:
 they are different data sets.
 

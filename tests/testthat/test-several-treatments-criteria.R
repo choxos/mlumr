@@ -238,6 +238,38 @@ test_that("compare_models ranks fits of one data set of the second shape", {
                "the arm of each row", fixed = TRUE)
 })
 
+test_that("LOO and WAIC across intercept modes carry a note", {
+  skip_if_not_installed("loo")
+  sim <- .sim_several("binomial", "treatment")
+  trt <- .estimand_fit("binomial", "treatment", sim = sim, n_draws = 100L)
+  study <- .estimand_fit("binomial", "study", sim = sim, n_draws = 100L)
+  relaxed <- .estimand_fit("binomial", "treatment", model = "relaxed",
+                           relax = "x1", slope_class = .criteria_classes,
+                           sim = sim, n_draws = 100L)
+  note <- "compares different predictions"
+  messages_of <- function(...) {
+    out <- character(0)
+    withCallingHandlers(
+      utils::capture.output(suppressWarnings(compare_models(...))),
+      message = function(m) {
+        out <<- c(out, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    out
+  }
+  for (criterion in c("loo", "waic")) {
+    got <- messages_of(trt = trt, study = study, criterion = criterion)
+    expect_true(any(grepl(note, got, fixed = TRUE)), info = criterion)
+    expect_true(any(grepl("(study, treatment)", got, fixed = TRUE)),
+                info = criterion)
+    same <- messages_of(trt = trt, relaxed = relaxed, criterion = criterion)
+    expect_false(any(grepl(note, same, fixed = TRUE)), info = criterion)
+  }
+  dic <- messages_of(trt = trt, study = study)
+  expect_false(any(grepl(note, dic, fixed = TRUE)))
+})
+
 test_that("compare_models keeps the rules of the aggregate likelihoods", {
   sim <- .sim_several("binomial", "treatment")
   plain <- .estimand_fit("binomial", "treatment", sim = sim)

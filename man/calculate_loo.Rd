@@ -88,9 +88,10 @@ realized intercepts, and PSIS would have to move them from their
 posterior back to that distribution. For a normal outcome with known SD
 \code{sigma}, \code{n_j} patients and between-study SD \code{tau}, the importance ratio
 \code{1 / p(y_j | mu_j)} has a Pareto tail index \verb{k = n_j tau^2 / (n_j tau^2 + sigma^2)}, so its variance is infinite (\code{k > 0.5})
-whenever \verb{n_j tau^2 > sigma^2}, which is nearly always. Integrating the
-intercepts out per draw would fix this, but needs each aggregate row's
-likelihood as a function of its intercept, which the fit does not store;
+whenever \verb{n_j tau^2 > sigma^2}, which is nearly always. The unit with
+the intercepts integrated out per draw is not offered: it needs each
+aggregate row's likelihood as a function of its intercept, which the fit
+does not store;
 \item a treatment with one study leaves its intercept to its prior when that
 study is held out;
 \item two-treatment data always give two units, one per source, and leaving

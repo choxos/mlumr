@@ -338,9 +338,10 @@ print.mlumr_dic <- function(x, ...) {
 #'   `sigma`, `n_j` patients and between-study SD `tau`, the importance ratio
 #'   `1 / p(y_j | mu_j)` has a Pareto tail index `k = n_j tau^2 /
 #'   (n_j tau^2 + sigma^2)`, so its variance is infinite (`k > 0.5`)
-#'   whenever `n_j tau^2 > sigma^2`, which is nearly always. Integrating the
-#'   intercepts out per draw would fix this, but needs each aggregate row's
-#'   likelihood as a function of its intercept, which the fit does not store;
+#'   whenever `n_j tau^2 > sigma^2`, which is nearly always. The unit with
+#'   the intercepts integrated out per draw is not offered: it needs each
+#'   aggregate row's likelihood as a function of its intercept, which the fit
+#'   does not store;
 #' * a treatment with one study leaves its intercept to its prior when that
 #'   study is held out;
 #' * two-treatment data always give two units, one per source, and leaving
@@ -535,7 +536,7 @@ calculate_loo <- function(object,
       "under intercepts = \"study\" each study's intercepts are informed by ",
       "that study alone, so leaving it out leaves them to their prior and ",
       "the criterion would score a prediction from the prior, not from the ",
-      "other studies. Leave-one-study-out is defined under intercepts = ",
+      "other studies. The study unit is offered under intercepts = ",
       "\"treatment\"."
     ))
   }
@@ -546,9 +547,10 @@ calculate_loo <- function(object,
       "posterior back to the between-study distribution: the importance ",
       "ratios have infinite variance whenever a study informs its intercept ",
       "more than the between-study SD does, which is nearly always. ",
-      "Integrating the intercepts out needs each aggregate row's likelihood ",
-      "as a function of its intercept, which the fit does not store. ",
-      "Leave-one-study-out is defined under intercepts = \"treatment\"."
+      "The unit with those intercepts integrated out is not offered: it ",
+      "needs each aggregate row's likelihood as a function of its ",
+      "intercept, which the fit does not store. The study unit is offered ",
+      "under intercepts = \"treatment\"."
     ))
   }
   arms <- view$data$arms
@@ -1168,7 +1170,9 @@ rstantools::loo_R2
 #' intercept left to its prior, even under `unit = "observation"`, while
 #' under treatment intercepts the treatment's other studies inform it. A LOO
 #' ranking of study against treatment intercepts therefore mixes such
-#' predictions; read the Pareto k of those units with it. A fit to
+#' predictions; read the Pareto k of those units with it. LOO and WAIC
+#' comparisons of fits with different intercept modes say so in a note. A
+#' fit to
 #' two-treatment data and a fit to data of this shape are refused by name:
 #' they are different data sets.
 #'
@@ -1239,6 +1243,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   approx <- vapply(models, .scores_binomial2, logical(1))
   .note_count_row_models(models)
   .note_flagged_rows(models, model_names)
+  if (criterion != "dic") .note_intercept_modes(models)
   if (any(approx) && !all(approx)) {
     stop(sprintf(paste0(
       "compare_models() cannot compare %s, whose aggregate rows are scored ",
@@ -1292,6 +1297,31 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   cat(.model_comparison_interpretation(), sep = "\n")
   cat("\n")
   invisible(cmp)
+}
+
+
+#' Note that LOO and WAIC across intercept modes compare different predictions
+#'
+#' Fits of the second shape with different intercept modes hold out an
+#' aggregate arm with its intercept predicted differently: from its prior
+#' under study intercepts, from the treatment's other studies under treatment
+#' intercepts, from the between-study distribution under hierarchical ones.
+#' @param models A list of fits.
+#' @noRd
+.note_intercept_modes <- function(models) {
+  modes <- vapply(models, function(m) {
+    if (.is_network_data(m$data)) m$layout$intercepts %||% NA_character_
+    else NA_character_
+  }, character(1))
+  modes <- unique(modes[!is.na(modes)])
+  if (length(modes) < 2L) return(invisible(FALSE))
+  message("These fits have different intercept modes (",
+          paste(sort(modes), collapse = ", "), "). A held-out aggregate arm's ",
+          "intercept is predicted from its prior under study intercepts, from ",
+          "the treatment's other studies under treatment intercepts and from ",
+          "the between-study distribution under hierarchical ones, so the ",
+          "ranking across these modes compares different predictions.")
+  invisible(TRUE)
 }
 
 
