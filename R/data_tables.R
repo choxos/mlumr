@@ -6,13 +6,23 @@
 # reserved in every set_*() function so that no covariate is overwritten.
 .network_columns <- c(".arm", ".source", ".table")
 
-# Every column the set_*() functions and combine_data() write into the data,
-# and unnest_integration() beside the integration points: no covariate may
-# have one of these names, so that none is overwritten.
-.reserved_columns <- c(".study", ".trt", ".outcome", ".exposure", ".follow_up",
-                       ".n", ".r", ".y", ".se", ".E", ".time", ".start_time",
-                       ".delay_time", ".status", ".int_id", ".agd_row",
-                       .network_columns)
+# Every column the package writes beside the covariates, by the constructor
+# whose data reach the write: the set_*() functions and combine_data();
+# unnest_integration() beside the integration points of aggregate rows; the
+# arm factor of the network negative binomial stc() in patient rows; and the
+# event indicator of the survival stc() in patient and reconstructed rows.
+# A covariate of one of these names is refused by that constructor, so that
+# none is overwritten. tests/repo/test-reserved-columns.R holds this list to
+# the writes in R/.
+.reserved_columns <- lapply(list(
+  ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
+  agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
+          ".int_id", ".agd_row"),
+  ipd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
+                   ".status", ".stc_event"),
+  agd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
+                   ".status", ".stc_event", ".int_id", ".agd_row")
+), c, .network_columns)
 
 #' Normalize one source object, a list of them, or NULL to a list
 #' @noRd

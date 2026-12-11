@@ -50,30 +50,64 @@ test_that("set_ipd() and set_agd() take a follow-up time for binary data only", 
 test_that("every constructor refuses a covariate named as a column it writes", {
   f <- .sim_exponential(n_ipd = 20L, n_agd = 20L)
   msg <- "Covariate name\\(s\\) collide with reserved internal columns: %s\\."
-  # A covariate keeps its name beside the internal columns and the columns
-  # unnest_integration() writes, so those names are refused.
-  for (nm in c(".int_id", ".agd_row", ".follow_up")) {
+  ipd_with <- function(nm) {
     ipd <- f$ipd
     ipd[[nm]] <- ipd$x1
-    expect_error(set_ipd(ipd, "trt", "event", nm), sprintf(msg, nm))
+    function() set_ipd(ipd, "trt", "event", nm)
+  }
+  agd_with <- function(nm) {
     agd <- f$agd
     agd[[paste0(nm, "_mean")]] <- 0.5
-    expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
-                         cov_means = paste0(nm, "_mean")),
-                 sprintf(msg, nm))
+    function() {
+      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = paste0(nm, "_mean"))
+    }
   }
-  # The survival constructors take the same names.
+  # A covariate keeps its name beside the columns the package writes into
+  # the data that reach it, so those names are refused: the follow-up of
+  # both constructors, the arm factor the network negative binomial stc()
+  # writes beside the patients' covariates, and the columns
+  # unnest_integration() writes beside the aggregate rows' points.
+  for (nm in c(".follow_up", ".arm_f")) {
+    expect_error(ipd_with(nm)(), sprintf(msg, nm))
+  }
+  for (nm in c(".follow_up", ".int_id", ".agd_row")) {
+    expect_error(agd_with(nm)(), sprintf(msg, nm))
+  }
+  # Names written only into other kinds of data are free.
+  for (nm in c(".int_id", ".agd_row", ".time", ".stc_event")) {
+    expect_identical(ipd_with(nm)()$covariates, nm)
+  }
+  expect_identical(agd_with(".arm_f")()$covariates, ".arm_f")
+
+  # Survival data: the survival columns, the event indicator of the survival
+  # stc(), and for aggregate rows the columns of unnest_integration().
   s <- data.frame(trt = "A", time = c(1, 2, 3), status = c(1L, 0L, 1L),
-                  .follow_up = c(0.1, 0.2, 0.3), check.names = FALSE)
-  expect_error(set_ipd(s, "trt", covariates = ".follow_up",
-                       family = "survival", time = "time", status = "status"),
-               sprintf(msg, ".follow_up"))
+                  z = c(0.1, 0.2, 0.3))
+  surv_ipd <- function(nm) {
+    names(s)[4L] <- nm
+    set_ipd(s, "trt", covariates = nm, family = "survival", time = "time",
+            status = "status")
+  }
   a <- data.frame(trt = "B", time = c(1, 2, 3), status = c(1L, 0L, 1L),
-                  .follow_up_mean = 0.2, check.names = FALSE)
-  expect_error(set_agd_surv(a, "trt", time = "time", status = "status",
-                            cov_means = ".follow_up_mean",
-                            cov_types = "continuous"),
-               sprintf(msg, ".follow_up"))
+                  z_mean = 0.2)
+  surv_agd <- function(nm) {
+    names(a)[4L] <- paste0(nm, "_mean")
+    set_agd_surv(a, "trt", time = "time", status = "status",
+                 cov_means = paste0(nm, "_mean"), cov_types = "continuous")
+  }
+  for (nm in c(".time", ".stc_event")) {
+    expect_error(surv_ipd(nm), sprintf(msg, nm))
+    expect_error(surv_agd(nm), sprintf(msg, nm))
+  }
+  expect_error(surv_agd(".int_id"), sprintf(msg, ".int_id"))
+  # The survival paths never write these beside the covariates.
+  for (nm in c(".n", ".int_id", ".follow_up", ".outcome")) {
+    expect_identical(surv_ipd(nm)$covariates, nm)
+  }
+  for (nm in c(".n", ".follow_up")) {
+    expect_identical(surv_agd(nm)$covariates, nm)
+  }
 })
 
 test_that("names that only begin with an internal column are free", {
@@ -89,6 +123,13 @@ test_that("names that only begin with an internal column are free", {
   expect_identical(out$data[[".outcome"]], as.integer(f$ipd$event))
   expect_identical(out$data[[".follow_up_rate"]], f$ipd$x1)
   expect_null(out$data[[".follow_up"]])
+  # An aggregate summary loses one suffix, once: `.int_id_prop_mean` is the
+  # mean of a covariate named `.int_id_prop`, not of `.int_id`.
+  agd <- f$agd
+  agd$.int_id_prop_mean <- 0.4
+  out <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = ".int_id_prop_mean", cov_types = "binary")
+  expect_identical(out$covariates, ".int_id_prop")
 })
 
 test_that("the prior summary reads a prior's fields by exact name", {

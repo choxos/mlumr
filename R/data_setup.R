@@ -115,7 +115,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_ipd_outcome(data, outcome, family, exposure)
-  .validate_reserved_internal_names(covariates, "Covariate name(s)")
+  .validate_reserved_internal_names(covariates, "Covariate name(s)",
+                                    .reserved_columns$ipd)
   .validate_ipd_covariates(data, covariates)
   .validate_ipd_finite_columns(data, outcome, exposure, family)
   if (!is.null(follow_up)) {
@@ -295,14 +296,13 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' Reject covariate names that a column the package writes would overwrite
 #'
 #' Covariates keep their names in the data, beside the columns the package
-#' writes (`.reserved_columns`), so a covariate of one of those names is
-#' refused. The treatment, outcome and other columns are read into the
-#' internal columns and not kept under their own names, so they may be named
-#' anything. Internal columns are read by exact name (`[[`), so a name that
+#' writes for that kind of data (an element of `.reserved_columns`), so a
+#' covariate of one of those names is refused. The treatment, outcome and
+#' other columns are read into the internal columns and not kept under their
+#' own names, so they may be named anything. Internal columns are read by exact name (`[[`), so a name that
 #' only begins with an internal one is not read in its place.
 #' @noRd
-.validate_reserved_internal_names <- function(user_names, label,
-                                              reserved = .reserved_columns) {
+.validate_reserved_internal_names <- function(user_names, label, reserved) {
   user_names <- unique(as.character(user_names))
   hit <- user_names[user_names %in% reserved]
   if (length(hit)) {
@@ -660,7 +660,8 @@ set_agd <- function(data, treatment,
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
-  .validate_reserved_internal_names(cov_names, "Covariate name(s)")
+  .validate_reserved_internal_names(cov_names, "Covariate name(s)",
+                                    .reserved_columns$agd)
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)
@@ -774,9 +775,12 @@ set_agd <- function(data, treatment,
 }
 
 #' Strip AgD covariate suffixes
+#'
+#' One summary suffix, `_mean` or `_prop`, once: `x_prop_mean` is the mean
+#' of a covariate named `x_prop`.
 #' @noRd
 .strip_agd_cov_suffix <- function(cov_means) {
-  sub("_prop$", "", sub("_mean$", "", cov_means))
+  sub("_(mean|prop)$", "", cov_means)
 }
 
 #' Validate AgD covariate names after suffix stripping

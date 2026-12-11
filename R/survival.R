@@ -178,7 +178,8 @@
   surv_cols <- if (is.null(Surv)) c(time, status, entry_time) else character(0)
   required_cols <- c(treatment, covariates, surv_cols, study)
   .check_required_columns(data, required_cols)
-  .validate_reserved_internal_names(covariates, "Covariate name(s)")
+  .validate_reserved_internal_names(covariates, "Covariate name(s)",
+                                    .reserved_columns$ipd_survival)
   .validate_ipd_covariates(data, covariates)
 
   surv_df <- .get_surv_data(data, Surv = Surv, time = time, status = status,
@@ -323,7 +324,8 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   trt_vec <- .require_identity(data[[treatment]], "treatment", treatment)
   # Several treatments are several arms; the arm check below names the fix.
   .validate_treatment_labels(data, treatment, "AgD survival", TRUE)
-  .validate_reserved_internal_names(cov_names, "Covariate name(s)")
+  .validate_reserved_internal_names(cov_names, "Covariate name(s)",
+                                    .reserved_columns$agd_survival)
   .validate_agd_covariate_names(cov_means)
   .validate_agd_covariates(data, cov_means, cov_sds)
   .validate_agd_cov_types(cov_types)
