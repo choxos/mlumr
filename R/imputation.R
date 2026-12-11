@@ -970,7 +970,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' The package's intervals are Wald intervals with normal quantiles, so the
 #' complete-data degrees of freedom are infinite, and the Barnard and Rubin
 #' (1999) degrees of freedom reduce to Rubin's (1987),
-#' `(m - 1) * (1 + 1 / r)^2` with `r = (1 + 1 / m) * B / W`; infinite when
+#' `(m - 1) * (1 + 1 / r)^2`, the ratio `r` being `(1 + 1 / m) * B / W`; infinite when
 #' `B = 0`, which gives the normal interval.
 #' A missing estimate leaves nothing to pool. A missing standard error, as
 #' with the bootstrap off, leaves the estimate and its spread between
@@ -1007,7 +1007,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' with `x_se`) is pooled; its interval is replaced by the pooled one where
 #' it is the Wald interval `x -/+ z se` in every imputation. The standardized
 #' risk `p_hat_index` of a binomial stc() gets the interval of one fit, from
-#' [.risk_interval()], on the pooled risk and standard error and the t
+#' `.risk_interval()`, on the pooled risk and standard error and the t
 #' quantile, so identical imputations give the complete-data interval. The
 #' table's `lower` and `upper` are the limits the result reports. A field that is
 #' the same in every imputation is kept; a number equal to a pooled estimate

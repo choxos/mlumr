@@ -206,8 +206,8 @@
 #' the mean of the `m` estimates, its variance the total
 #' `T = W + (1 + 1/m) B` of the mean within-imputation variance `W` and the
 #' between-imputation variance `B`, and its interval uses the t distribution
-#' with Rubin's (1987) degrees of freedom `(m - 1) (1 + 1/r)^2`,
-#' `r = (1 + 1/m) B / W`. The intervals here use normal quantiles, so the
+#' with Rubin's (1987) degrees of freedom `(m - 1) (1 + 1/r)^2`, where
+#' the ratio `r` is `(1 + 1/m) B / W`. The intervals here use normal quantiles, so the
 #' complete-data degrees of freedom are infinite and the Barnard and Rubin
 #' (1999) degrees of freedom are Rubin's. Every estimate with a standard
 #' error is pooled this way, and its interval is replaced where it is a Wald
@@ -721,7 +721,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' against the reconstructed comparator pseudo-IPD, plus Kaplan-Meier median
 #' survival per arm. The partial likelihood needs exact event times, so data
 #' with left- or interval-censored records (internal status 2/3) go to
-#' [.naive_survival_pexp()].
+#' `.naive_survival_pexp()`.
 #' @noRd
 .naive_survival <- function(data, conf_level, z) {
   ipd <- data$ipd$data
@@ -834,7 +834,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #'
 #' The proportional-hazards model of the Cox comparison, the treatment its
 #' only covariate, with a piecewise-constant baseline hazard so that its full
-#' likelihood exists: [.surv_ml_fit()] maximizes it over events, right, left
+#' likelihood exists: `.surv_ml_fit()` maximizes it over events, right, left
 #' and interval censoring, and delayed entry. On exact times it approaches
 #' the Cox model as its knots multiply. The baseline is not smoothed: the
 #' knots follow the events, so most pieces have events to estimate their

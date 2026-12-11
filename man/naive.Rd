@@ -240,8 +240,8 @@ computed in each imputation and pooled by Rubin's rules: the estimate is
 the mean of the \code{m} estimates, its variance the total
 \verb{T = W + (1 + 1/m) B} of the mean within-imputation variance \code{W} and the
 between-imputation variance \code{B}, and its interval uses the t distribution
-with Rubin's (1987) degrees of freedom \code{(m - 1) (1 + 1/r)^2},
-\verb{r = (1 + 1/m) B / W}. The intervals here use normal quantiles, so the
+with Rubin's (1987) degrees of freedom \code{(m - 1) (1 + 1/r)^2}, where
+the ratio \code{r} is \verb{(1 + 1/m) B / W}. The intervals here use normal quantiles, so the
 complete-data degrees of freedom are infinite and the Barnard and Rubin
 (1999) degrees of freedom are Rubin's. Every estimate with a standard
 error is pooled this way, and its interval is replaced where it is a Wald
