@@ -976,12 +976,11 @@ test_that("fits are compared on the inputs their likelihoods read", {
                       agd_family = 3L))$family, 0L)
 })
 
-test_that("naive() and stc() refuse data of two families by name", {
+test_that("stc() refuses data of two families by name", {
   f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
   for (p in list(c("binomial", "poisson"), c("poisson", "negbinomial"))) {
     dat <- .mixed_data(p[1L], p[2L], f)
     msg <- sprintf("not available yet .* \\(IPD '%s', AgD '%s'\\)", p[1L], p[2L])
-    expect_error(naive(dat), paste0("naive\\(\\) is ", msg))
     expect_error(stc(dat), paste0("stc\\(\\) is ", msg))
   }
   imps <- lapply(1:2, function(k) {
@@ -993,7 +992,6 @@ test_that("naive() and stc() refuse data of two families by name", {
   agd <- set_agd(f$agd, "trt", family = "poisson", outcome_r = "r",
                  outcome_E = "pyears", cov_means = "x1_mean", cov_sds = "x1_sd")
   dat <- combine_data(ipd, agd)
-  expect_error(naive(dat), "naive\\(\\) is not available yet")
   expect_error(stc(dat), "stc\\(\\) is not available yet")
 })
 
@@ -1181,7 +1179,7 @@ test_that("a one-treatment mixed dataset is not sent to mlumr()", {
   # mlumr() refuses one treatment too, so the message does not send the
   # user there.
   one <- combine_data(.mixed_count_patients("A"), .mixed_count_rows("A"))
-  expect_error(naive(one), "needs two or more treatments", fixed = TRUE)
+  expect_error(stc(one), "needs two or more treatments", fixed = TRUE)
 })
 
 test_that("print and summary of mixed data name both likelihoods", {

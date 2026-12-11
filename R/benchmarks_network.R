@@ -45,8 +45,11 @@
 #'
 #' The layout of a fit with one intercept per arm gives the arms (as the
 #' units of marginal_effects()) and the study populations.
+#' @param family The family the benchmark reports, whose effects the rows
+#'   take: for a pair of families the count family of the rate they share
+#'   ([.resolve_likelihoods()]).
 #' @noRd
-.bench_setup <- function(data, pool, weights) {
+.bench_setup <- function(data, pool, weights, family) {
   layout <- .layout_skeleton(data, model = "spfa", intercepts = "study")
   units <- .network_units(list(layout = layout))
   units$type <- data$arms$type
@@ -56,7 +59,6 @@
   if (pool == "none" && !is.null(weights)) {
     stop("`weights` apply with pool = \"treatment\".", call. = FALSE)
   }
-  family <- data$family
   w <- if (pool == "treatment") .pool_weights(units, weights)
   # Every row is pooled or every row is per arm, so an arm of weight zero
   # under pooling is read by no row: nothing of it is estimated.
@@ -109,7 +111,11 @@
 #' As [naive()] forms them for its two arms: the boundary pseudo-count for
 #' binomial scores, `outcome_n` weights over normal strata, the 0.5
 #' continuity correction of a zero count, and for the negative binomial the
-#' variation of the arm's patients beyond the Poisson at `1 / phi`.
+#' variation of the arm's patients beyond the Poisson at `1 / phi`. Each arm
+#' is read with its own side's family: in a pair of families a binary arm
+#' has the log rate of [.timed_binary_arm()], and Poisson arms beside
+#' negative binomial ones have no extra variation.
+#' @param family The family the benchmark reports.
 #' @param inv_phi The estimate of `1 / phi`; zero or `NA` adds nothing.
 #' @return A list: `summary` (a one-row data frame) and one element per
 #'   effect, each a list of `score` and `se` on the effect's scale.
@@ -118,6 +124,23 @@
   ipd <- .bench_arm_rows(data, layout, arm, "ipd")
   is_ipd <- !is.null(ipd) && nrow(ipd) > 0L
   agd <- if (!is_ipd) .bench_arm_rows(data, layout, arm, "agd")
+  side <- if (is_ipd) data$family %||% "binomial" else .agd_row_likelihood(data)
+  if (side == "binomial" && family != "binomial") {
+    fit <- if (is_ipd) {
+      .timed_binary_arm(rep(1, nrow(ipd)), ipd[[".outcome"]],
+                        ipd[[".follow_up"]], FALSE)
+    } else {
+      .timed_binary_arm(agd[[".n"]], agd[[".r"]], agd[[".follow_up"]], TRUE)
+    }
+    n <- if (is_ipd) rep(1, nrow(ipd)) else agd[[".n"]]
+    t <- if (is_ipd) ipd[[".follow_up"]] else agd[[".follow_up"]]
+    r <- if (is_ipd) ipd[[".outcome"]] else agd[[".r"]]
+    # The exposure of binary rows is their planned person-time.
+    return(list(summary = data.frame(n = sum(n), events = sum(r),
+                                     exposure = sum(n * t),
+                                     outcome = fit$rate),
+                rr = list(score = fit$score, se = sqrt(fit$var))))
+  }
   if (family == "binomial") {
     if (is_ipd) {
       n <- nrow(ipd)
@@ -172,7 +195,7 @@
     per_patient <- agd[[".n"]]
   }
   extra <- 0
-  if (isTRUE(inv_phi > 0)) {
+  if (side == "negbinomial" && isTRUE(inv_phi > 0)) {
     # A row's exposure divided equally among its patients.
     share <- exposure / sum(exposure)
     extra <- inv_phi * sum(share^2 / per_patient)
@@ -389,14 +412,18 @@
 #' naive() for data of the second shape
 #' @noRd
 .naive_network <- function(data, link, conf_level, pool, weights) {
-  family <- data$family %||% "binomial"
-  check_link(family, link)
+  family <- .resolve_likelihoods(data, link, verbose = FALSE)$family
+  ipd_nb <- identical(data$family, "negbinomial")
+  agd_nb <- .agd_row_likelihood(data) == "negbinomial"
   .z_from_conf_level(conf_level)
-  setup <- .bench_setup(data, pool, weights)
+  setup <- .bench_setup(data, pool, weights, family)
   units <- setup$units
-  inv_phi <- if (family == "negbinomial") {
-    .bench_naive_dispersion(data, setup$layout,
-                            which(units$type == "ipd" & setup$in_rows))
+  ipd_arms <- which(units$type == "ipd" & setup$in_rows)
+  agd_arms <- which(units$type == "agd" & setup$in_rows)
+  # The dispersion of negative binomial patients; Poisson aggregate arms
+  # beside them do not need it.
+  inv_phi <- if (ipd_nb && (agd_nb || length(ipd_arms))) {
+    .bench_naive_dispersion(data, setup$layout, ipd_arms)
   } else {
     0
   }
@@ -405,6 +432,12 @@
       .bench_crude(data, setup$layout, a, family, inv_phi)
     }
   })
+  # Negative binomial aggregate arms beside Poisson patients: nothing
+  # estimates their dispersion.
+  if (agd_nb && !ipd_nb && length(agd_arms)) {
+    .warn_agd_dispersion(units$label[agd_arms])
+    for (a in agd_arms) crude[[a]]$rr$se <- NA_real_
+  }
   n_comp <- nrow(units)
   term <- function(a, eff) {
     cr <- crude[[a]][[eff]]
@@ -424,7 +457,9 @@
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
-                phi = if (family == "negbinomial") 1 / inv_phi)
+                phi = if (family == "negbinomial") {
+                  if (ipd_nb) 1 / inv_phi else NA_real_
+                })
 }
 
 #' Covariate rows of a target population and their weights, for stc()
@@ -600,7 +635,7 @@
   family <- data$family %||% "binomial"
   link <- check_link(family, link)$link
   .z_from_conf_level(conf_level)
-  setup <- .bench_setup(data, pool, weights)
+  setup <- .bench_setup(data, pool, weights, family)
   layout <- setup$layout
   units <- setup$units
   pops <- layout$populations
@@ -812,7 +847,10 @@ print.mlumr_naive_network <- function(x, ...) {
                           "upper"))
   phi <- attr(x, "phi")
   if (!is.null(phi)) {
-    cat(if (is.na(phi)) {
+    cat(if (is.na(phi) && anyNA(x$se)) {
+      paste("\nDispersion of the aggregate arms: not estimated (the",
+            "patient-level counts are Poisson); no standard error\n")
+    } else if (is.na(phi)) {
       "\nDispersion: not estimated; Poisson standard errors\n"
     } else if (is.finite(phi)) {
       sprintf("\nDispersion (from the patient-level arms): phi = %.4g\n", phi)
