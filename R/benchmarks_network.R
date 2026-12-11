@@ -421,9 +421,12 @@
   ipd_arms <- which(units$type == "ipd" & setup$in_rows)
   agd_arms <- which(units$type == "agd" & setup$in_rows)
   # The dispersion of negative binomial patients; Poisson aggregate arms
-  # beside them do not need it.
+  # beside them do not need it, and with no patient arm in the rows nothing
+  # estimates it.
   inv_phi <- if (ipd_nb && (agd_nb || length(ipd_arms))) {
     .bench_naive_dispersion(data, setup$layout, ipd_arms)
+  } else if (ipd_nb) {
+    NA_real_
   } else {
     0
   }

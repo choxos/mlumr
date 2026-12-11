@@ -657,6 +657,14 @@ test_that("Poisson aggregate arms with no modeled arm need no dispersion", {
   row <- res[res$effect == "RR" & res$population %in% "S2", ]
   expect_identical(row$adjustment, "observed")
   expect_equal(row$se, sqrt(1 / 30 + 1 / 20))
+  # naive() likewise: no patient arm enters, so nothing estimated phi.
+  expect_no_warning(crude <- suppressMessages(
+    naive(dat, pool = "treatment", weights = w)
+  ))
+  expect_true(is.na(attr(crude, "phi")))
+  expect_equal(crude$se[crude$effect == "RR"], sqrt(1 / 30 + 1 / 20))
+  expect_no_match(paste(utils::capture.output(print(crude)), collapse = "\n"),
+                  "none beyond the Poisson model", fixed = TRUE)
 })
 
 test_that("imputed data of several treatments of a pair stay refused", {
