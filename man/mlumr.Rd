@@ -476,8 +476,9 @@ populations, and holds the identification table. \code{print()}, \code{summary()
 target population) and \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
 over the studies of each treatment with stated weights, as the paper
 defines them), \code{\link[=posterior_ranks]{posterior_ranks()}} and \code{\link[=posterior_rank_probs]{posterior_rank_probs()}} take such
-a fit; the other functions that read a fit refuse
-it for now.
+a fit, and so do \code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}},
+\code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}} and \code{\link[=loo_R2]{loo_R2()}}; the other functions that
+read a fit refuse it for now.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and

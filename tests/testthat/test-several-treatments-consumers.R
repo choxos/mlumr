@@ -8,16 +8,6 @@
 .consumers_refusing <- list(
   conditional_effects = function(fit) conditional_effects(fit),
   conditional_predict = function(fit) conditional_predict(fit),
-  calculate_dic = function(fit) calculate_dic(fit),
-  calculate_loo = function(fit) calculate_loo(fit),
-  calculate_waic = function(fit) calculate_waic(fit),
-  compare_models = function(fit) compare_models(fit, fit),
-  bayes_R2 = function(fit) bayes_R2(fit),
-  bayes_R2.mlumr_fit = function(fit) bayes_R2(fit),
-  bayes_R2.mlumr_mi_fit = function(fit) bayes_R2(fit),
-  loo_R2 = function(fit) loo_R2(fit),
-  loo_R2.mlumr_fit = function(fit) loo_R2(fit),
-  loo_R2.mlumr_mi_fit = function(fit) loo_R2(fit),
   prior_sensitivity = function(fit) prior_sensitivity(fit),
   integration_sensitivity = function(fit) integration_sensitivity(fit),
   plot_prior_posterior = function(fit) plot_prior_posterior(fit)
@@ -44,8 +34,56 @@
   prior_summary.mlumr_mi_fit = function(fit) prior_summary(fit),
   check_diagnostics = function(fit) check_diagnostics(fit),
   check_binomial2 = function(fit) check_binomial2(fit),
-  check_identification = function(fit) check_identification(fit)
+  check_identification = function(fit) check_identification(fit),
+  calculate_dic = function(fit) calculate_dic(.consumer_draws(fit)),
+  calculate_loo = function(fit) {
+    suppressWarnings(calculate_loo(.consumer_draws(fit)))
+  },
+  calculate_waic = function(fit) {
+    suppressWarnings(calculate_waic(.consumer_draws(fit)))
+  },
+  compare_models = function(fit) {
+    fit <- .consumer_draws(fit)
+    suppressWarnings(compare_models(fit, fit))
+  },
+  bayes_R2 = function(fit) suppressMessages(bayes_R2(.consumer_draws(fit))),
+  bayes_R2.mlumr_fit = function(fit) {
+    suppressMessages(bayes_R2(.consumer_draws(fit)))
+  },
+  bayes_R2.mlumr_mi_fit = function(fit) {
+    suppressMessages(bayes_R2(.consumer_draws(fit)))
+  },
+  loo_R2 = function(fit) {
+    suppressMessages(suppressWarnings(loo_R2(.consumer_draws(fit))))
+  },
+  loo_R2.mlumr_fit = function(fit) {
+    suppressMessages(suppressWarnings(loo_R2(.consumer_draws(fit))))
+  },
+  loo_R2.mlumr_mi_fit = function(fit) {
+    suppressMessages(suppressWarnings(loo_R2(.consumer_draws(fit))))
+  }
 )
+
+# Working entries that take one fit of the second shape and refuse a fit to
+# imputed data of it as they refuse one of two-treatment data, naming
+# `fit$fits[[k]]`.
+.consumers_imputed_refused <- c(
+  "calculate_dic", "calculate_loo", "calculate_waic", "compare_models",
+  "bayes_R2", "bayes_R2.mlumr_fit", "bayes_R2.mlumr_mi_fit", "loo_R2",
+  "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit"
+)
+
+# A mocked fit has one draw of zeros; the criteria need draws whose pointwise
+# log likelihood is the program's, and real fits carry `phi[1]`. A fit to
+# imputed data is passed on as it is.
+.consumer_draws <- function(fit) {
+  if (!inherits(fit, "mlumr_fit")) return(fit)
+  fit <- .estimand_draws(fit, 200L)
+  if (!is.null(fit$draws[["inv_sqrt_phi[1]"]])) {
+    fit$draws[["phi[1]"]] <- 1 / fit$draws[["inv_sqrt_phi[1]"]]^2
+  }
+  fit
+}
 
 # A fit object of the second shape: its data are what the refusals read.
 .network_consumer_fit <- function() {
@@ -199,9 +237,16 @@ test_that("the same consumers take a fit to imputed second-shape data", {
   )
   expect_s3_class(fit, "mlumr_mi_fit")
   expect_identical(env$calls, 2L)
-  for (name in names(.consumers_working)) {
+  for (name in setdiff(names(.consumers_working),
+                       .consumers_imputed_refused)) {
     expect_no_error(utils::capture.output(.consumers_working[[name]](fit)),
                     message = name)
+  }
+  for (name in .consumers_imputed_refused) {
+    what <- sub("\\.mlumr_(mi_)?fit$", "", name)
+    expect_error(.consumers_working[[name]](fit), paste0(
+      what, "() does not take a fit to multiply imputed data"
+    ), fixed = TRUE, info = name)
   }
 })
 

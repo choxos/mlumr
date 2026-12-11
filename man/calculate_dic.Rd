@@ -36,6 +36,20 @@ to rounding, not exactly: the two formulas round differently, and at 32
 equal logits of -35 and \code{n = 1e9} a row's log scores differ by 2e-7. Two
 fits differ further by Monte Carlo error, as any two fits do.
 \code{\link[=compare_models]{compare_models()}} refuses the pair either way, by the likelihood's name.
+
+The deviance of a draw is \code{D = -2 * sum(log_lik)} over every stored
+pointwise term, the patients' and the aggregate rows', so \code{D_bar} is its
+posterior mean and \code{DIC = D_bar + pD}. For a fit to data with more than two
+treatments or studies the terms are those of every patient-level study and
+every aggregate row, each conditional on its own intercept \code{mu[a]}. Under
+hierarchical intercepts that is the realized intercept
+\code{mu_0 + d_trt + tau * z} of the draw, not the hyperparameters: the focus of
+the criterion is the study intercepts, and \code{pD} counts them as far as the
+between-study distribution leaves them free. \code{pD = 0.5 * Var(D)} reads the
+draws of \code{D} only, so it needs no plug-in estimate and does not depend on
+how the parameters are written; this is why fits with study, treatment and
+hierarchical intercepts, or with different slope groups, are on one
+footing when they score the same data.
 }
 \examples{
 \dontrun{

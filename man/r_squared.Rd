@@ -69,7 +69,20 @@ from this one by a term of order \code{1 / n}.
 Only the index patients enter: the aggregate rows have no patient-level
 outcomes, so both functions say so in a message, and only the index
 intercept, the index slopes and the patients' pointwise log likelihood
-(\code{log_lik_ipd}) are read. Survival fits are refused:
+(\code{log_lik_ipd}) are read.
+
+For a fit to data with more than two treatments or studies, the patients
+of every patient-level study enter together, as one statistic: patient
+\code{i} has the fitted mean of its own intercept and slope group,
+\verb{mu[a] + x_i' beta[g, ]} on the link scale, with the realized intercept
+of each draw under hierarchical intercepts. \code{var(mu)} is then taken over
+all these patients, so differences between the intercepts of the
+patient-level arms count as explained variation, and the value is larger
+than an R squared within one study would be. No breakdown by study is
+given. The residual variance of each family and the leave-one-out steps
+are as above, over the same patients.
+
+Survival fits are refused:
 compare the predicted survival curves with the observed Kaplan-Meier curves
 instead, \code{plot(predict(fit, type = "survival")) + geom_km(data)}.
 }

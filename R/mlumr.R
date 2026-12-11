@@ -454,8 +454,9 @@
 #' target population) and [marginal_effects()] (each pair of arms, or pooled
 #' over the studies of each treatment with stated weights, as the paper
 #' defines them), [posterior_ranks()] and [posterior_rank_probs()] take such
-#' a fit; the other functions that read a fit refuse
-#' it for now.
+#' a fit, and so do [calculate_dic()], [calculate_loo()], [calculate_waic()],
+#' [compare_models()], [bayes_R2()] and [loo_R2()]; the other functions that
+#' read a fit refuse it for now.
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and

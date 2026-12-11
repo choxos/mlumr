@@ -136,13 +136,26 @@
   invisible(TRUE)
 }
 
+#' Functions that take one fit of the second shape
+#'
+#' Called through `.refuse_imputed()` too, which reaches
+#' `.require_classic_fit()` for a fit to imputed data; such a fit is then
+#' refused as a two-treatment one is, pointing to one imputation's fit.
+#' @noRd
+.second_shape_fit_functions <- c(
+  "calculate_dic", "calculate_loo", "calculate_waic", "compare_models",
+  "bayes_R2", "loo_R2"
+)
+
 #' Refuse a fit of the second shape in a function that does not take it yet
 #'
 #' @param x Any object; only an `mlumr_fit` whose data have the second shape,
-#'   or an `mlumr_mi_fit` of such fits, is refused.
+#'   or an `mlumr_mi_fit` of such fits, is refused, unless `what` is in
+#'   `.second_shape_fit_functions`.
 #' @param what Name of the calling function, for the message.
 #' @noRd
 .require_classic_fit <- function(x, what) {
+  if (what %in% .second_shape_fit_functions) return(invisible(TRUE))
   if (inherits(x, "mlumr_mi_fit")) x <- x$fits[[1L]]
   if (!inherits(x, "mlumr_fit") || !.is_network_data(x$data)) {
     return(invisible(TRUE))
@@ -152,7 +165,9 @@
     "treatments or studies; it follows in a later version. print(), ",
     "summary(), prior_summary(), check_diagnostics(), check_identification(), ",
     "predict(), marginal_effects(), posterior_ranks() and ",
-    "posterior_rank_probs() take this fit."
+    "posterior_rank_probs() take this fit, ",
+    "and so do calculate_dic(), calculate_loo(), calculate_waic(), ",
+    "compare_models(), bayes_R2() and loo_R2()."
   ), what), call. = FALSE)
 }
 

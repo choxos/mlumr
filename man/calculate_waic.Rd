@@ -6,7 +6,7 @@
 \usage{
 calculate_waic(
   object,
-  unit = c("observation", "arm", "aggregate"),
+  unit = c("observation", "arm", "aggregate", "study"),
   ...,
   survival_unit = NULL
 )
@@ -15,7 +15,9 @@ calculate_waic(
 \item{object}{An \code{mlumr_fit} object.}
 
 \item{unit}{The pointwise unit, for every family: \code{"observation"}
-(default), \code{"arm"}, or \code{"aggregate"} (see \code{\link[=calculate_loo]{calculate_loo()}} for details).}
+(default), \code{"arm"}, or \code{"aggregate"}, and for fits to data with more
+than two treatments or studies \code{"study"} (see \code{\link[=calculate_loo]{calculate_loo()}} for
+details).}
 
 \item{...}{Further arguments passed to \code{\link[loo:waic]{loo::waic()}}.}
 

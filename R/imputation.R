@@ -101,6 +101,12 @@
 #' relaxed fit. Every function that refuses one such fit, or such data,
 #' refuses the imputed fit or data in the same words, before anything is
 #' computed; so do [naive()] and [stc()].
+#' [calculate_dic()], [calculate_loo()], [calculate_waic()],
+#' [compare_models()], [bayes_R2()] and [loo_R2()] take one fit of this shape
+#' and refuse the imputed fit as they refuse one of two-treatment data,
+#' pointing to `fit$fits[[k]]`: the criteria are not defined for the mixed
+#' draws, and R squared for imputed data would need a pooling rule of its
+#' own.
 #'
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are
@@ -487,9 +493,11 @@ print.mlumr_mi_data <- function(x, ...) {
 
 #' Refuse imputed data or a fit to them, naming the function
 #'
-#' Every function that refuses a fit to imputed data also refuses one fit of
-#' the second shape, so a fit to imputed data of that shape is refused as one
-#' imputation's fit is: calling it on `fit$fits[[k]]` would not help.
+#' A function that refuses one fit of the second shape refuses a fit to
+#' imputed data of that shape as one imputation's fit is, since calling it on
+#' `fit$fits[[k]]` would not help. A function that takes one such fit
+#' (`.second_shape_fit_functions`) refuses the imputed fit as it refuses one
+#' of two-treatment data, pointing to `fit$fits[[k]]`.
 #' @noRd
 .refuse_imputed <- function(x, what) {
   if (inherits(x, "mlumr_mi_fit")) {

@@ -6,7 +6,7 @@
 \usage{
 calculate_loo(
   object,
-  unit = c("observation", "arm", "aggregate"),
+  unit = c("observation", "arm", "aggregate", "study"),
   ...,
   survival_unit = NULL
 )
@@ -18,11 +18,15 @@ calculate_loo(
 one index patient or one aggregate row, or for a survival fit one
 reconstructed comparator pseudo-individual), \code{"arm"} (the aggregate terms
 summed within each comparator arm, so each arm is one held-out unit), or
-\code{"aggregate"} (all aggregate terms summed into one unit). The index
-patients always stay one unit each. Every fit has one comparator arm, so
-\code{"arm"} and \code{"aggregate"} give the same result. A grouped aggregate unit
-usually has a Pareto k above 0.7, because leaving out the comparator
-evidence moves the posterior far; read the criterion as a rough check.}
+\code{"aggregate"} (all aggregate terms summed into one unit). The patients
+stay one unit each. A two-treatment fit has one comparator arm, so \code{"arm"}
+and \code{"aggregate"} give the same result. A grouped aggregate unit usually
+has a Pareto k above 0.7, because leaving out the comparator evidence
+moves the posterior far; read the criterion as a rough check. For fits to
+data with more than two treatments or studies, also \code{"study"} (each
+study's patients and aggregate rows summed into one unit), under
+treatment intercepts with two or more studies of every treatment (see the
+note on such data).}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}
@@ -54,6 +58,51 @@ warnings understated; corroborate with \code{\link[=prior_sensitivity]{prior_sen
 without suspect rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
 comparator arm or all of the aggregate evidence instead, while the index
 patients stay one unit each.
+
+\strong{Data with more than two treatments or studies.} Every patient of every
+patient-level study, and every aggregate row, has a stored term, which
+conditions on the row's own intercept (\code{mu[a]}, under hierarchical
+intercepts the realized \code{mu_0 + d_trt + tau * z}). \code{"arm"} sums the
+aggregate rows of each arm, a study by treatment cell, whatever the
+intercepts; \code{"aggregate"} sums all of them. An arm whose intercept no other
+arm informs (every aggregate arm under study intercepts) is then left to its
+prior when held out, as the comparator arm of two-treatment data is, and
+its Pareto k is usually above 0.7. This holds under \code{"observation"} too
+for an aggregate arm of one row.
+
+\code{unit = "study"} holds out each study, its patients and its aggregate rows,
+as one unit, the sum \verb{l_j = sum_i log p(y_i | mu_a(i), beta, ...)} over the
+study's rows. PSIS-LOO of \code{l_j} estimates \verb{log p(y_j | y_-j)}, the
+predictive density of the study's data from the posterior without it, and
+that integrates the study's intercepts over what the other studies say
+about them. This is a prediction from the other studies only under
+\code{intercepts = "treatment"} and only when every treatment has arms in two or
+more studies, so \code{"study"} is offered there and refused otherwise, by name:
+\itemize{
+\item under \code{intercepts = "study"} a study's intercepts are informed by that
+study alone, so the target is a prediction from the intercept prior;
+\item under \code{intercepts = "hierarchical"} the target is the prediction for a
+new study of the same treatments, with intercepts drawn from
+\code{N(mu_0 + d_trt, tau^2)}, but the stored terms condition on the study's
+realized intercepts, and PSIS would have to move them from their
+posterior back to that distribution. For a normal outcome with known SD
+\code{sigma}, \code{n_j} patients and between-study SD \code{tau}, the importance ratio
+\code{1 / p(y_j | mu_j)} has a Pareto tail index \verb{k = n_j tau^2 / (n_j tau^2 + sigma^2)}, so its variance is infinite (\code{k > 0.5})
+whenever \verb{n_j tau^2 > sigma^2}, which is nearly always. Integrating the
+intercepts out per draw would fix this, but needs each aggregate row's
+likelihood as a function of its intercept, which the fit does not store;
+\item a treatment with one study leaves its intercept to its prior when that
+study is held out;
+\item two-treatment data always give two units, one per source, and leaving
+one out leaves that treatment's intercept to its prior.
+}
+
+Under treatment intercepts the same normal calculation gives
+\code{k = n_j / n_t}, the study's share of its treatment's patients, so a study
+that holds most of a treatment's data still has a high k. A slope that
+mainly the held-out study informs, a relaxed slope of its group or a
+shared slope when it is the only patient-level study, is then informed by
+the aggregate rows and its prior alone; its Pareto k shows it.
 
 \strong{Survival fits.} The comparator enters as reconstructed pseudo-IPD, so
 under \code{unit = "observation"} each comparator unit is one pseudo-individual
