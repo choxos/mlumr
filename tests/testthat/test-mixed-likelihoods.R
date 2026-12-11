@@ -1110,7 +1110,7 @@ test_that("a refit reads the names of a call forwarded through `...`", {
                            "cor_scale"))
   # Through an S3 method and through do.call() of the wrapper.
   sens <- function(x, ...) UseMethod("sens")
-  sens.mlumr_fit <- function(x, ...) prior_sensitivity(x, ...)
+  sens.mlumr_fit <- function(x, ...) prior_sensitivity(x, ...) # nolint: object_name_linter.
   expect_identical(run(sens(fit, prior_beta_scales = 1, prior_b = 7,
                             verbose = FALSE)),
                    sprintf(full, "prior_sensitivity", "prior_b",
