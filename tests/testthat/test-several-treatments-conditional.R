@@ -548,3 +548,37 @@ test_that("the link value and link effect at a profile are the linear predictor"
                  tolerance = 1e-15)
   }
 })
+
+test_that("arguments after `probs` are matched by their full names only", {
+  fit <- .estimand_fit("binomial", "hierarchical")
+  nd <- .profiles[1L, ]
+  # A partial name or a further positional argument is refused, not
+  # matched to `pool`, `weights`, `study_effect` or `seed`.
+  expect_error(conditional_effects(fit, newdata = nd, st = "mean"),
+               "Unused argument of conditional_effects(): `st`.",
+               fixed = TRUE)
+  expect_error(conditional_effects(fit, nd, "all", TRUE, c(0.1, 0.9),
+                                   "treatment"),
+               "Unused argument of conditional_effects(): an unnamed",
+               fixed = TRUE)
+  expect_error(conditional_predict(fit, newdata = nd, stu = "new", se = 1),
+               "Unused arguments of conditional_predict(): `stu`, `se`.",
+               fixed = TRUE)
+  # In full they are taken.
+  expect_identical(
+    conditional_predict(fit, newdata = nd, study_effect = "mean")$study_effect,
+    rep("mean", 3L)
+  )
+  # The abbreviations of 0.2.2 still reach `summary` and `probs`.
+  draws <- conditional_predict(fit, newdata = nd, s = FALSE)
+  expect_identical(draws, conditional_predict(fit, newdata = nd,
+                                              summary = FALSE))
+  expect_identical(conditional_effects(fit, newdata = nd, p = c(0.1, 0.9)),
+                   conditional_effects(fit, newdata = nd,
+                                       probs = c(0.1, 0.9)))
+  # A fit to imputed data refuses them before any imputation is evaluated.
+  mi <- structure(list(fits = list(fit, fit)), class = "mlumr_mi_fit")
+  expect_error(conditional_effects(mi, newdata = nd, weight = "n"),
+               "Unused argument of conditional_effects(): `weight`.",
+               fixed = TRUE)
+})

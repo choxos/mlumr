@@ -33,6 +33,8 @@
 #' @param summary Return summary statistics (`TRUE`) or full posterior draws
 #'   (`FALSE`)
 #' @param probs Quantiles for summary (default `c(0.025, 0.5, 0.975)`)
+#' @param ... Not used: an argument it would take is an error. The arguments
+#'   after it are matched by their full names only.
 #' @param pool,weights For a fit to data with more than two treatments or
 #'   studies: `pool = "none"` (default) gives one contrast per pair of arms,
 #'   `pool = "treatment"` pools the arms of each treatment with `weights`,
@@ -143,11 +145,12 @@ conditional_effects <- function(object,
                                 effect = "all",
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975),
+                                ...,
                                 pool = c("none", "treatment"),
                                 weights = NULL,
                                 study_effect = c("typical", "mean",
                                                  "observed")) {
-
+  .refuse_dots("conditional_effects", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), environment()))
   }
@@ -548,6 +551,8 @@ conditional_effects <- function(object,
 #'   use [predict.mlumr_fit()] with the profile as a one-row `newdata`.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
 #' @param probs Quantiles for summary
+#' @param ... Not used: an argument it would take is an error. The arguments
+#'   after it are matched by their full names only.
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"`, `"new"`, `"new_shared"` or
 #'   `"observed"`, as in [predict.mlumr_fit()], evaluated at each profile.
@@ -600,10 +605,11 @@ conditional_predict <- function(object,
                                 type = NULL,
                                 summary = TRUE,
                                 probs = c(0.025, 0.5, 0.975),
+                                ...,
                                 study_effect = c("typical", "mean", "new",
                                                  "new_shared", "observed"),
                                 seed = 2026) {
-
+  .refuse_dots("conditional_predict", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_predict, match.call(), environment()))
   }
@@ -1004,4 +1010,21 @@ conditional_predict <- function(object,
     0.5 * log(a2[keep]) * (1 - 2 * a2[keep]) +
     a2[keep] * z[keep] - exp(log_w[keep]) - lgamma(a2[keep])
   out
+}
+
+
+#' Refuse the arguments that reach `...` of a function that uses none
+#'
+#' The arguments after `...` take full names only, so a partial name or a
+#' further positional argument lands here.
+#' @param caller The function's name, for the message.
+#' @noRd
+.refuse_dots <- function(caller, ...) {
+  if (...length() == 0L) return(invisible(TRUE))
+  nm <- names(list(...)) %||% rep("", ...length())
+  shown <- ifelse(nzchar(nm), paste0("`", nm, "`"), "an unnamed argument")
+  stop(sprintf(paste0("Unused argument%s of %s(): %s. The arguments after ",
+                      "`probs` are matched by their full names only."),
+               if (...length() > 1L) "s" else "", caller,
+               paste(shown, collapse = ", ")), call. = FALSE)
 }

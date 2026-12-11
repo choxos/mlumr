@@ -10,6 +10,7 @@ conditional_predict(
   type = NULL,
   summary = TRUE,
   probs = c(0.025, 0.5, 0.975),
+  ...,
   study_effect = c("typical", "mean", "new", "new_shared", "observed"),
   seed = 2026
 )
@@ -34,6 +35,9 @@ use \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with the profile as a 
 \item{summary}{Return summary (\code{TRUE}) or full draws (\code{FALSE})}
 
 \item{probs}{Quantiles for summary}
+
+\item{...}{Not used: an argument it would take is an error. The arguments
+after it are matched by their full names only.}
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"}, \code{"new"}, \code{"new_shared"} or

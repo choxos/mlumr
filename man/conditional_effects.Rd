@@ -10,6 +10,7 @@ conditional_effects(
   effect = "all",
   summary = TRUE,
   probs = c(0.025, 0.5, 0.975),
+  ...,
   pool = c("none", "treatment"),
   weights = NULL,
   study_effect = c("typical", "mean", "observed")
@@ -48,6 +49,9 @@ the label \code{"EXP_ETA_CONTRAST"} with a warning. The RMST effects from
 (\code{FALSE})}
 
 \item{probs}{Quantiles for summary (default \code{c(0.025, 0.5, 0.975)})}
+
+\item{...}{Not used: an argument it would take is an error. The arguments
+after it are matched by their full names only.}
 
 \item{pool, weights}{For a fit to data with more than two treatments or
 studies: \code{pool = "none"} (default) gives one contrast per pair of arms,
