@@ -139,3 +139,39 @@
   warning(msg, " Sampling can be slow.", call. = FALSE)
   invisible(total)
 }
+
+#' @section Likelihoods of binary aggregate rows:
+#' A binary aggregate row reports `r` events among `n` patients whose
+#' covariates differ. `agd_likelihood` chooses how the count is read.
+#'
+#' * `NULL` (the default): the binomial at the event probability averaged
+#'   over the row's covariate distribution. It is the law of the count when
+#'   the row's patients are drawn independently from a common population.
+#' * `"binomial_moments"`: the count of a fixed case mix, the row's patients
+#'   at the risks of its integration points (at the strata's counts when the
+#'   row has strata), approximated by a law with its mean and variance. It
+#'   approximates the exact count of that case mix from the risks at the
+#'   row's points. On test rows the total variation distance from the exact
+#'   count law had a median of 6.1e-4 on rows of 50 to 1000 patients and
+#'   1.1e-3 over all rows; the worst was .144, at 75 patients and risk .01
+#'   with a strongly right-skewed covariate. On rows of 8 to 30 patients with
+#'   strongly skewed covariates the worst was .19 (8 patients), and widely
+#'   separated risks at 8 patients reached .14 to .17. These are examples,
+#'   not bounds; for such rows use `"binomial_exact"` when the strata are
+#'   known. The guarantees of the law (every count possible, a continuous
+#'   gradient) hold where the variance is above the least an integer count
+#'   of that mean can have. At or below it the row is read as that
+#'   least-variance law, a repair that [check_binomial2()] reports.
+#' * `"binomial_exact"`: the exact Poisson binomial of a row given as strata
+#'   ([set_strata()]). It is for a cohort whose joint profile counts are
+#'   known: a count from the same cohort for one binary predictor qualifies;
+#'   rounded means, separate margins or a table from another sample do not.
+#'   Conditioning on a composition rebuilt from summaries leaves out the
+#'   variance of the composition and is anti-conservative: in one example
+#'   the count's variance was 1.8 under the fixed composition against 5.0
+#'   when the patients were drawn at random.
+#' * `"binomial2"`: the two-parameter binomial of `multinma`, kept for
+#'   comparison with that package. It is not a normalized distribution.
+#' @name mlumr
+#' @rdname mlumr
+NULL
