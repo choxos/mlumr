@@ -43,7 +43,8 @@
 #'   named as an internal column. Treatment and study labels are stored
 #'   as character, whatever the class of their columns: a factor or numeric
 #'   label enters as the text it prints as, and its level order plays no
-#'   part.
+#'   part. A column of class `integer64` is read as the doubles it converts
+#'   to, also where it labels studies or treatments.
 #' @export
 #'
 #' @examples
@@ -95,8 +96,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
          "or a `mids` object from mice", call. = FALSE)
   }
   data <- .as_double_columns(data, c(outcome, covariates, exposure,
-                                     follow_up, time, status, entry_time),
-                             labels = c(treatment, study))
+                                     follow_up, time, status, entry_time))
 
   if (family == "survival") {
     return(.set_ipd_survival(data, treatment, covariates, study,
@@ -470,9 +470,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     ipd_data[[".exposure"]] <- as.numeric(data[[exposure]])
   }
 
-  # A covariate that is also a label column is still integer64 here.
   for (cov in covariates) {
-    ipd_data[[cov]] <- .as_double_columns(data[cov], cov)[[cov]]
+    ipd_data[[cov]] <- data[[cov]]
   }
   ipd_data
 }
@@ -585,8 +584,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' `prior_aux`.
 #'
 #' @return An object of class `mlumr_agd`. As for [set_ipd()], treatment and
-#'   study labels are stored as character, and a covariate cannot be named
-#'   as an internal column.
+#'   study labels are stored as character, a column of class `integer64` is
+#'   read as the doubles it converts to (also where it labels studies or
+#'   treatments), and a covariate cannot be named as an internal column.
 #' @export
 #'
 #' @examples
@@ -790,12 +790,10 @@ set_agd <- function(data, treatment,
 #' survives the conversion (read back as `integer64`, it is the value given):
 #' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
 #' @param cols Names of the columns the constructor reads.
-#' @param labels Names of the columns also read as treatment or study
-#'   labels. They are checked but left as given, so a label is read from the
-#'   column as given; the constructor converts the numeric role where it
-#'   stores it.
+#' A column also read as a study or treatment label is converted too, and
+#' the label is read from the doubles.
 #' @noRd
-.as_double_columns <- function(data, cols, labels = NULL) {
+.as_double_columns <- function(data, cols) {
   for (cl in intersect(unlist(cols), names(data))) {
     x <- data[[cl]]
     if (!inherits(x, "integer64")) next
@@ -814,7 +812,7 @@ set_agd <- function(data, treatment,
       stop(sprintf(paste("Column `%s` holds whole numbers a double cannot",
                          "hold exactly."), cl), call. = FALSE)
     }
-    if (!cl %in% labels) data[[cl]] <- dbl
+    data[[cl]] <- dbl
   }
   data
 }

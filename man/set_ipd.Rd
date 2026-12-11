@@ -69,7 +69,8 @@ and the covariates under their own names, so a covariate cannot be
 named as an internal column. Treatment and study labels are stored
 as character, whatever the class of their columns: a factor or numeric
 label enters as the text it prints as, and its level order plays no
-part.
+part. A column of class \code{integer64} is read as the doubles it converts
+to, also where it labels studies or treatments.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.

@@ -196,10 +196,7 @@
     stringsAsFactors = FALSE
   )
   ipd_data <- cbind(ipd_data, surv_df)
-  # A covariate that is also a label column is still integer64 here.
-  for (cov in covariates) {
-    ipd_data[[cov]] <- .as_double_columns(data[cov], cov)[[cov]]
-  }
+  for (cov in covariates) ipd_data[[cov]] <- data[[cov]]
 
   # Drop incomplete rows with a warning, as the non-survival path does.
   keep <- stats::complete.cases(ipd_data[, c(".study", ".trt", ".time",
@@ -289,7 +286,9 @@
 #' entry in the individual arm is unaffected.
 #'
 #' @return An object of class `mlumr_agd_surv` (also inheriting `mlumr_agd`).
-#'   A covariate cannot be named as an internal column.
+#'   A covariate cannot be named as an internal column, and a column of class
+#'   `integer64` is read as the doubles it converts to, also where it labels
+#'   studies or treatments.
 #' @seealso [set_agd()] for non-survival aggregate data;
 #'   `multinma::set_agd_surv()` is the ML-NMR equivalent.
 #' @export

@@ -54,7 +54,9 @@ fitted.}
 }
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).
-A covariate cannot be named as an internal column.
+A covariate cannot be named as an internal column, and a column of class
+\code{integer64} is read as the doubles it converts to, also where it labels
+studies or treatments.
 }
 \description{
 Prepare comparator aggregate survival data for an unanchored indirect

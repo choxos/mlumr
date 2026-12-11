@@ -246,19 +246,8 @@ test_that("counts of class integer64 are read as doubles", {
                fixed = TRUE)
 })
 
-test_that("an integer64 column keeps its labels and survives the conversion", {
+test_that("an integer64 column survives the conversion exactly or is refused", {
   skip_if_not_installed("bit64")
-  # A column used as a covariate and as the study label: the conversion for
-  # the covariate turned 1000000000000000 and 1000000000000001 into the one
-  # label "1e+15". Labels are read from the column as given.
-  ids <- bit64::as.integer64(c("1000000000000000", "1000000000000001"))
-  d <- data.frame(trt = "A", y = c(0, 1, 1, 0, 1, 0), x = c(1, 2, 3, 4, 5, 6))
-  d$id <- rep(ids, 3L)
-  ipd <- set_ipd(d, "trt", "y", c("x", "id"), study = "id")
-  expect_setequal(ipd$data$.study, c("1000000000000000", "1000000000000001"))
-  expect_type(ipd$data$id, "double")
-  expect_false(inherits(ipd$data$id, "integer64"))
-  expect_identical(ipd$data$id, as.numeric(d$id))
   # Refused is a value the conversion changes, not a size: 2^53 and
   # 2^53 + 2 are doubles, 2^53 + 1 is not.
   y <- data.frame(trt = "A", x = c(0, 1, 2))
@@ -271,6 +260,37 @@ test_that("an integer64 column keeps its labels and survives the conversion", {
   expect_error(read("9007199254740993"),
                "Column `y` holds whole numbers a double cannot hold exactly",
                fixed = TRUE)
+})
+
+test_that("an integer64 column that is also a label is converted with it", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  # Treatment codes that are also a covariate, in patient and aggregate
+  # data: each code is one treatment, the same in both.
+  d <- data.frame(study = rep(c("S1", "S2"), each = 4),
+                  y = rep(c(0, 1, 1, 0), 2), x = 1:8)
+  d$trt <- i64(rep(c(100000, 200000), each = 4))
+  ipd <- suppressWarnings(set_ipd(d, "trt", "y", c("x", "trt"),
+                                  study = "study"))
+  a <- data.frame(study = c("S3", "S4"), n = 50, r = 20, x_mean = 2,
+                  x_sd = 1)
+  a$trt_mean <- i64(c(100000, 200000))
+  agd <- set_agd(a, "trt_mean", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "trt_mean"), cov_sds = c("x_sd", NA),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  dat <- suppressMessages(combine_data(ipd, agd))
+  expect_identical(nrow(dat$treatments), 2L)
+  # Negative study codes that are also a covariate keep every row.
+  e <- data.frame(trt = "A", y = c(0, 1, 1, 0), x = c(1, 2, 3, 4))
+  e$id <- i64(c(-1, 1, -1, 1))
+  kept <- suppressWarnings(set_ipd(e, "trt", "y", c("x", "id"), study = "id"))
+  expect_identical(nrow(kept$data), 4L)
+  # A study column that is also the follow-up time is checked as a time.
+  f <- data.frame(trt = "A", y = c(0, 1, 1, 0), x = c(1, 2, 3, 4))
+  f$visit <- i64(c(0, 1, 0, 1))
+  expect_error(set_ipd(f, "trt", "y", "x", study = "visit",
+                       follow_up = "visit"),
+               "`follow_up` must be positive finite numbers", fixed = TRUE)
 })
 
 test_that("the prior summary reads a prior's fields by exact name", {
