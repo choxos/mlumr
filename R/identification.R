@@ -714,6 +714,23 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     if (identified && !is.null(realized) && realized(p)) {
       identified <- FALSE
       reason <- .realized_alias_reason(data, layout, p, j)
+    } else if (identified && !is.null(design$z_realized) &&
+                 !.identified_on(design$z_realized, p, design$tol_realized)) {
+      # The declared means separate the slope and the realized means do
+      # not: the points may, but that is not established.
+      identified <- NA
+      reason <- sprintf(paste(
+        "The declared means separate the `%s` slope%s, but the means of the",
+        "rows' integration points do not, as when a coarse grid realizes one",
+        "proportion of a binary covariate in rows declared with different",
+        "ones. The points may still separate it, weakly; increase `n_int`,",
+        "or check how the slope and the transported treatment effect change",
+        "under other priors or a shared slope."
+      ), covs[[j]], if (one_label) {
+        paste(" for group", rownames(map)[groups[[1L]]])
+      } else {
+        ""
+      })
     } else if (!identified) {
       merged <- .merged_reason(design, p, j, covs, groups)
       if (aliased(p)) {
@@ -770,7 +787,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'   the largest singular value of `z`; per row `mu` (intercept), `arm`,
 #'   `group` (slope group) and `is_ipd`; and, when the profiles differ from
 #'   the declared means, `z_declared` and `tol_declared`, the same design on
-#'   the declared means, and `profiles` (`.agd_likelihood_profiles()`).
+#'   the declared means, and `profiles` (`.agd_likelihood_profiles()`);
+#'   with points under a link other than the normal identity link,
+#'   `z_realized` and `tol_realized`, the design on the means of each row's
+#'   points, which a slope the declared means identify must also be
+#'   identified on.
 #' @noRd
 .identification_design <- function(data, layout, link = NULL) {
   covs <- data$covariates
@@ -808,6 +829,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)
     out$profiles <- profiles
+  }
+  if (!is.null(profiles) && !profiles$linear) {
+    # The means the points realize, which a coarse grid of a binary
+    # covariate can make equal where the declared means differ.
+    out$z_realized <- spread(stack(profiles$realized), mu)
+    out$tol_realized <- tol_of(out$z_realized)
   }
   out
 }
@@ -1029,6 +1056,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 .design_singular_values <- function(m) {
   if (!length(m)) return(numeric(0))
   svd(m, nu = 0L, nv = 0L)$d
+}
+
+#' Is parameter `p` identified in design `z`?
+#' @noRd
+.identified_on <- function(z, p, tol) {
+  .design_rank(z, tol) - .design_rank(z[, -p, drop = FALSE], tol) == 1L
 }
 
 #' The numerical rank of `m`: its singular values above `tol`

@@ -86,3 +86,36 @@ test_that("two-treatment data get the table without an error", {
   expect_identical(tab$identified, c(TRUE, TRUE, FALSE, FALSE))
   expect_null(lay$identification)
 })
+
+test_that("a slope the realized means do not separate is not established", {
+  # Three Poisson rows of C declare different proportions of the binary b,
+  # but 16 points realize four ones in each: the means of the points vary in
+  # x alone, so only the declared means separate b's slope.
+  withr::local_seed(2026)
+  ipd <- function(trt, st) {
+    set_ipd(data.frame(trt = trt, st = st, y = stats::rpois(60, 2), E = 1,
+                       b = stats::rbinom(60, 1, 0.4), x = stats::rnorm(60)),
+            "trt", "y", c("b", "x"), family = "poisson", exposure = "E",
+            study = "st")
+  }
+  agd <- set_agd(data.frame(trt = "C", st = "S3", n = 100, r = c(30, 50, 40),
+                            E = 100, b_mean = c(0.30, 0.305, 0.31),
+                            x_mean = c(-0.5, 0.5, 0), x_sd = 1),
+                 "trt", family = "poisson", outcome_n = "n", outcome_r = "r",
+                 outcome_E = "E", cov_means = c("b_mean", "x_mean"),
+                 cov_sds = c(NA, "x_sd"), cov_types = c("binary", "continuous"),
+                 study = "st")
+  dat <- suppressWarnings(add_integration(
+    combine_data(list(ipd("A", "S1"), ipd("B", "S2")), agd), n_int = 16,
+    verbose = FALSE, b = distr(qbern, prob = b_mean),
+    x = distr(qnorm, mean = x_mean, sd = x_sd)
+  ))
+  expect_identical(rowSums(dat$integration_points[, , 1L]), c(4, 4, 4))
+  skeleton <- mlumr:::.layout_skeleton(dat, model = "relaxed",
+                                       intercepts = "study")
+  tab <- mlumr:::.identification_table(dat, skeleton)
+  c_rows <- tab$label %in% "C"
+  expect_identical(tab$identified[c_rows], c(NA, TRUE))
+  expect_match(tab$reason[c_rows][[1L]],
+               "means of the rows' integration points do not", fixed = TRUE)
+})
