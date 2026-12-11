@@ -327,8 +327,9 @@ program per family and model.
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times, whose exposures `n * t` weight them in a
   population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
-  0.2.2 program. Six families end in `_strata` (`binomial`, `binomial2`,
-  `binomial_poisson`, `poisson`, `negbinomial`, `poisson_binomial2`): the
+  0.2.2 program. Nine families end in `_strata`. Six of them (`binomial`,
+  `binomial2`, `binomial_poisson`, `poisson`, `negbinomial`,
+  `poisson_binomial2`) are the
   same fixtures with the first, third, ... aggregate rows given as strata
   (`set_strata()`), their patients in whole counts `c_int` at the points, a
   third of the points with count 0, so that every average over a stratified
@@ -339,7 +340,7 @@ program per family and model.
   `binomial_exact` (the binary program under every link, the second reading
   every row without strata at the averaged probability),
   `poisson_binomial_moments` (the count program), and
-  `binomial_moments_strata`, `binomial_exact_strata` and
+  the other three, `binomial_moments_strata`, `binomial_exact_strata` and
   `poisson_binomial_exact_strata`, whose stratified rows are read at their
   weights or, exactly, at their counts. `binomial_moments` adds one fixture,
   `floor_row_spfa_logit`: a row of two patients whose first point lies far
