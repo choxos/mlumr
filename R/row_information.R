@@ -58,7 +58,9 @@
 #'
 #' Called for the aggregate rows of a slope parameter's groups. A row that
 #' matches its variance (`.agd_rows_match_variance()`) may inform the slope
-#' when its covariate varies within the row. Every other row reads its mean
+#' when its covariate varies within the row, and through follow-up times as
+#' below when it is a binary row paired with counts. Every other row reads
+#' its mean
 #' outcome over its points, which is not a function of the mean covariate
 #' alone when the covariate varies over the points, so rows of one intercept
 #' may inform the slope together in two ways:
@@ -86,9 +88,10 @@
   variance <- .agd_rows_match_variance(
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
-  timed <- !variance && .agd_rows_timed(data)
+  # Binary rows paired with counts, whether or not they match their variance.
+  timed <- .agd_rows_timed(data)
   # The declared distributions of rows read at one time are left aside.
-  differ <- points || timed
+  differ <- !variance && (points || timed)
   spread <- .agd_row_spread(data, if (points) x_int)
   key <- if (points) .agd_grid_keys(x_int) else .agd_declared_keys(data)
   t <- data$agd$data[[".follow_up"]]
@@ -100,10 +103,7 @@
     rows <- which(layout$slope_of_mu[mu] %in% groups)
     out <- list(variances = integer(0), distributions = integer(0),
                 times = integer(0))
-    if (variance) {
-      out$variances <- rows[spread[rows, j]]
-      return(out)
-    }
+    if (variance) out$variances <- rows[spread[rows, j]]
     for (a in unique(mu[rows])) {
       r <- rows[mu[rows] == a]
       vary <- r[spread[r, j]]

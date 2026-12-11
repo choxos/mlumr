@@ -625,3 +625,34 @@ test_that("a network without aggregate rows gets its table", {
     plain$parameters
   )
 })
+
+test_that("paired two-parameter rows at two times have both bases", {
+  # The basis is a set: rows that match their variance and are read at
+  # follow-up times 1 and 3 over one varying grid inform the slope both ways.
+  set.seed(2026)
+  pat <- function(trt) {
+    x <- rep(c(-1, 0, 1), 8)
+    set_ipd(data.frame(study = paste("Trial", trt), trt = trt, x = x,
+                       n = rpois(24, 2), t = 1),
+            "trt", "n", "x", family = "poisson", exposure = "t",
+            study = "study")
+  }
+  agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 50,
+                            r = c(10, 20), fu = c(1, 3), x_mean = 0,
+                            x_sd = 1),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "study",
+                 follow_up = "fu")
+  d <- suppressWarnings(add_integration(
+    combine_data(list(pat("A"), pat("B")), agd), n_int = 32L,
+    verbose = FALSE, x = distr(qnorm, mean = x_mean, sd = x_sd)
+  ))
+  basis <- function(lik) {
+    p <- check_identification(d, verbose = FALSE, model = "relaxed",
+                              relax = "x", agd_likelihood = lik)$parameters
+    p$basis[p$label == "C"]
+  }
+  expect_identical(basis(NULL), "aggregate follow-up times")
+  expect_identical(basis("binomial2"),
+                   "aggregate row variances and aggregate follow-up times")
+})
