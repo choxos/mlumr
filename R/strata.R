@@ -56,6 +56,16 @@
 #' One count likelihood belongs to one reported row: an overall row beside
 #' its own subgroup rows counts its patients twice.
 #'
+#' Rows can be given in several calls: each call gives the strata of the
+#' rows it names, replacing any strata those rows had, and keeps the strata
+#' of the others.
+#'
+#' The exact likelihood (`agd_likelihood = "binomial_exact"` in [mlumr()])
+#' reads each stratum as patients with exactly its profile. A continuous
+#' covariate must then be given by the patients' own values; a table that
+#' puts the patients of a band at its midpoint can match every summary the
+#' row reports and still give another count distribution.
+#'
 #' A target population given as strata for `newdata` is passed as patient
 #' rows, one row per patient.
 #'
@@ -111,6 +121,12 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     }
   }
   covs <- agd$covariates
+  roles <- c(row, count, covs)
+  if (anyDuplicated(roles)) {
+    stop(sprintf(paste("Column `%s` of the strata cannot give two of the",
+                       "row, the count and the covariates."),
+                 roles[duplicated(roles)][1L]), call. = FALSE)
+  }
   .check_required_columns(strata, c(row, covs, count))
   strata <- .as_double_columns(strata, c(row, count, covs))
   rows <- .strata_rows(strata[[row]], nrow(agd$data), row)
@@ -118,6 +134,18 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   x <- .strata_profiles(strata, covs, agd$cov_info)
 
   merged <- .merge_strata(rows, x, counts, covs)
+  # Counts are stored as integers: a merged count or a row's total beyond
+  # the integer range would become NA, and the row would lose its strata.
+  total <- vapply(split(merged$.count, merged$.row), sum, numeric(1))
+  if (any(merged$.count > .Machine$integer.max) ||
+        any(total > .Machine$integer.max)) {
+    big <- unique(c(merged$.row[merged$.count > .Machine$integer.max],
+                    as.integer(names(total))[total > .Machine$integer.max]))
+    stop(sprintf(paste("The strata of row(s) %s count more patients than",
+                       "an integer can hold (%s)."),
+                 paste(sort(big), collapse = ", "),
+                 format(.Machine$integer.max, big.mark = ",")), call. = FALSE)
+  }
   n <- agd$data[[".n"]]
   if (!is.null(n)) {
     total <- vapply(split(merged$.count, merged$.row), sum, numeric(1))
@@ -132,6 +160,14 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     }
   }
   .check_strata_summaries(agd, merged, covs, tolerance)
+  # A later call replaces the strata of the rows it names and keeps the
+  # others.
+  old <- agd$strata
+  if (!is.null(old)) {
+    merged <- rbind(old[!old$.row %in% merged$.row, , drop = FALSE], merged)
+    merged <- merged[order(merged$.row), , drop = FALSE]
+    rownames(merged) <- NULL
+  }
   agd$strata <- merged
   agd
 }

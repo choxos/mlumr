@@ -65,6 +65,16 @@ difference larger than it is an error.
 One count likelihood belongs to one reported row: an overall row beside
 its own subgroup rows counts its patients twice.
 
+Rows can be given in several calls: each call gives the strata of the
+rows it names, replacing any strata those rows had, and keeps the strata
+of the others.
+
+The exact likelihood (\code{agd_likelihood = "binomial_exact"} in \code{\link[=mlumr]{mlumr()}})
+reads each stratum as patients with exactly its profile. A continuous
+covariate must then be given by the patients' own values; a table that
+puts the patients of a band at its midpoint can match every summary the
+row reports and still give another count distribution.
+
 A target population given as strata for \code{newdata} is passed as patient
 rows, one row per patient.
 }

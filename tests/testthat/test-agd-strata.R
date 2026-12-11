@@ -452,3 +452,34 @@ test_that("a study given wholly as strata has the covariance of its patients", {
   expect_equal(cov_of(one), 1 / 3, tolerance = 1e-14)
   expect_equal(cov_of(two), 1 / 3, tolerance = 1e-14)
 })
+
+test_that("set_strata() keeps other rows, refuses shared names and bounds counts", {
+  src <- .strata_sources()
+  row2 <- data.frame(row = 2, male = c(0, 1), age = c(0, 0.4),
+                     count = c(25, 25))
+  agd <- suppressWarnings(set_strata(set_strata(src$agd, .strata_table()),
+                                     row2))
+  expect_identical(sort(unique(agd$strata$.row)), c(1L, 2L))
+  expect_identical(agd$strata$.count[agd$strata$.row == 1L], c(60, 40))
+  # A repeated call for a row replaces its strata.
+  again <- suppressWarnings(set_strata(agd, transform(row2, row = 1,
+                                                      count = c(50, 50)),
+                                       tolerance = Inf))
+  expect_identical(again$strata$.count, c(50, 50, 25, 25))
+  # One column cannot give two roles.
+  tab <- .strata_table()
+  tab$n <- tab$count
+  expect_error(set_strata(src$agd, tab, count = "age"),
+               "cannot give two of")
+  expect_error(set_strata(src$agd, tab, row = "count"), "cannot give two of")
+  # Counts that merge beyond the integer range are refused, not lost.
+  pois <- set_agd(data.frame(trt = "B", r = 3, E = 10, male_prop = 0.5),
+                  "trt", family = "poisson", outcome_r = "r",
+                  outcome_E = "E", cov_means = "male_prop",
+                  cov_types = "binary")
+  for (male in list(c(0, 0), c(0, 1))) {
+    big <- data.frame(row = 1, male = male, count = c(2^30, 2^30))
+    expect_error(set_strata(pois, big, tolerance = Inf),
+                 "more patients than an integer can hold")
+  }
+})
