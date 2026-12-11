@@ -289,7 +289,7 @@ test_that("under the identity link no study is credited through row spread", {
                  "trt", family = "normal", outcome_mean = "y",
                  outcome_se = "se", cov_means = "x_mean", cov_sds = "x_sd",
                  study = "study")
-  run <- function(ipd) {
+  run <- function(ipd, link = "identity") {
     d <- suppressWarnings(add_integration(
       combine_data(ipd, agd), n_int = 16L, verbose = FALSE,
       x = distr(qnorm, mean = x_mean, sd = x_sd)
@@ -298,13 +298,19 @@ test_that("under the identity link no study is credited through row spread", {
     d$integration_points[2L, , "x"] <- d$integration_points[2L, , "x"] -
       mean(d$integration_points[2L, , "x"])
     p <- .sources_quiet(d, model = "relaxed", relax = "x",
-                        intercepts = "treatment", link = "identity")$parameters
+                        intercepts = "treatment", link = link)$parameters
     p[p$label == "C", ]
   }
   c_only <- run(list(pat("A", "Trial A"), pat("B", "Trial B")))
   expect_false(c_only$identified)
   expect_identical(c_only$basis, "none")
   expect_identical(c_only$n_studies, 0L)
+  # A link picked from a named vector is the same link.
+  named <- run(list(pat("A", "Trial A"), pat("B", "Trial B")),
+               link = c(normal = "identity")["normal"])
+  expect_false(named$identified)
+  expect_identical(named$basis, "none")
+  expect_identical(named$n_studies, 0L)
   with_ipd <- run(list(pat("A", "Trial A"), pat("B", "Trial B"),
                        pat("C", "Trial C patients")))
   expect_true(with_ipd$identified)

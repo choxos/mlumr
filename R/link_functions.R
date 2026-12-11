@@ -378,13 +378,16 @@ mlumr_message <- function(..., verbose = TRUE) {
 
 
 #' Validate a scalar link/family string
+#'
+#' Returned without its name, so that a link picked from a named vector is
+#' compared as the bare string everywhere after.
 #' @noRd
 .validate_link_string <- function(x, name) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !nzchar(x)) {
     stop(sprintf("`%s` must be a single non-missing string.", name),
          call. = FALSE)
   }
-  x
+  unname(x)
 }
 
 
