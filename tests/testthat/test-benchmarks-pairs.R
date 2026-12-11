@@ -797,3 +797,159 @@ test_that("prediction sets only the offset the fitted model uses", {
     expect_error(set_ipd(bad, "trt", "y", name, follow_up = "fu"))
   }
 })
+
+# Rows given as strata (set_strata()) -------------------------------------
+
+# Row `row` of a pair's aggregate data given as strata, three patients in
+# four at the lower profile, on a grid of four points; and the same data
+# unweighted, that row's points set to the patients themselves. A binary
+# row of four patients takes x = -0.5 thrice and 0.5 once, a count row of
+# forty patients x = 0 thirty times and 1 ten times. The padding repeats
+# the last stratum at count 0, so equal weights would read one patient in
+# four at the lower profile.
+.strata_pair <- function(ipd, agd, combine, row = 1L) {
+  binary <- (agd$family %||% "binomial") == "binomial"
+  tab <- if (binary) {
+    data.frame(row = row, x = c(-0.5, 0.5), count = c(3, 1))
+  } else {
+    data.frame(row = row, x = c(0, 1), count = c(30, 10))
+  }
+  # Four points are few for a drawn row, and the strata are not the
+  # declared summaries; neither matters to these comparisons.
+  grid <- function(a) {
+    suppressWarnings(suppressMessages(.pair_grid(combine(ipd, a),
+                                                 n_int = 4L)))
+  }
+  weighted <- grid(suppressWarnings(set_strata(agd, tab)))
+  expanded <- grid(agd)
+  expanded$integration_points[row, , "x"] <- if (binary) {
+    c(-0.5, -0.5, -0.5, 0.5)
+  } else {
+    c(0, 0, 0, 1)
+  }
+  list(weighted = weighted, expanded = expanded,
+       plain = grid(agd))
+}
+
+.two_shapes <- list(
+  classic = combine_data,
+  network = function(ipd, agd) .combine_network(list(ipd), list(agd))
+)
+
+# The log rate ratio and its standard error of a pair's result, in either
+# shape.
+.pair_contrast <- function(res, label = "S1 (A) vs S2 (B)") {
+  if (inherits(res, "mlumr_naive_network") ||
+        inherits(res, "mlumr_stc_network")) {
+    row <- .bench_row(res, "rr", label, if (all(is.na(res$population))) {
+      NA
+    } else {
+      "S2"
+    })
+    return(c(log(row$estimate), row$se))
+  }
+  c(res$estimate, res$se)
+}
+
+test_that("stc() of Poisson patients reads binary rows given as strata by their counts", {
+  src <- .pair_sources("poisson", "binomial")
+  common <- set_agd(data.frame(trt = "B", study = "S2", n = .two_rows$n,
+                               r = .two_rows$r, fu = 1, x_mean = c(0.1, 0.3),
+                               x_sd = 1),
+                    "trt", outcome_n = "n", outcome_r = "r", follow_up = "fu",
+                    cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  # At unequal times, the grouped fit on the schedule; at one time, the
+  # pooled survival.
+  for (agd in list(src$agd, common)) {
+    for (shape in names(.two_shapes)) {
+      d <- .strata_pair(src$ipd, agd, .two_shapes[[shape]])
+      run <- function(dat) {
+        .pair_contrast(if (shape == "classic") {
+          stc(dat)
+        } else {
+          stc(dat, population = "S2")
+        })
+      }
+      expect_equal(run(d$weighted), run(d$expanded), tolerance = 1e-10,
+                   info = shape)
+    }
+  }
+  # A modeled arm meets the binary arm of the second row: that row's
+  # counts, not the first row's.
+  rows <- data.frame(trt = c("B", "C"), study = "S2", n = c(10, 8),
+                     r = c(4, 5), fu = c(1, 3), x_mean = c(0.2, -0.1),
+                     x_sd = 1)
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 follow_up = "fu", cov_means = "x_mean", cov_sds = "x_sd",
+                 study = "study")
+  tab <- data.frame(row = 2, x = c(-0.5, 0.5), count = c(6, 2))
+  grid <- function(a) {
+    suppressWarnings(suppressMessages(.pair_grid(combine_data(src$ipd, a),
+                                                 n_int = 4L)))
+  }
+  weighted <- grid(suppressWarnings(set_strata(agd, tab)))
+  expanded <- grid(agd)
+  expanded$integration_points[2L, , "x"] <- c(-0.5, -0.5, -0.5, 0.5)
+  for (trt in c("B", "C")) {
+    label <- sprintf("S1 (A) vs S2 (%s)", trt)
+    expect_equal(
+      .pair_contrast(suppressMessages(stc(weighted, population = "S2")),
+                     label),
+      .pair_contrast(suppressMessages(stc(expanded, population = "S2")),
+                     label),
+      tolerance = 1e-10, info = trt
+    )
+  }
+})
+
+test_that("stc() of the other pairs weighs rows given as strata as patients", {
+  # Pins behavior that held before: these pairs reach the weighted
+  # standardization of single-family count rows.
+  for (p in .pairs[-2L]) {
+    src <- .pair_sources(p[1L], p[2L])
+    for (shape in names(.two_shapes)) {
+      d <- .strata_pair(src$ipd, src$agd, .two_shapes[[shape]])
+      run <- function(dat) {
+        .pair_contrast(suppressWarnings(if (shape == "classic") {
+          stc(dat)
+        } else {
+          stc(dat, population = "S2")
+        }))
+      }
+      expect_equal(run(d$weighted), run(d$expanded), tolerance = 1e-10,
+                   info = paste(p[1L], p[2L], shape))
+    }
+  }
+})
+
+test_that("naive() of a pair reads rows given as strata by their totals", {
+  # Pins behavior that held before: the crude rates read each row's events,
+  # patients, exposure and follow-up, which strata do not change.
+  for (p in .pairs) {
+    src <- .pair_sources(p[1L], p[2L])
+    for (shape in names(.two_shapes)) {
+      d <- .strata_pair(src$ipd, src$agd, .two_shapes[[shape]])
+      expect_identical(
+        .pair_contrast(suppressWarnings(naive(d$weighted))),
+        .pair_contrast(suppressWarnings(naive(d$plain))),
+        info = paste(p[1L], p[2L], shape)
+      )
+    }
+  }
+})
+
+test_that("modeled arms over binary rows given as strata weigh their counts", {
+  # Pins behavior that held before: the target rows of two modeled arms
+  # compared in a population of binary rows paired with counts.
+  src <- .pair_sources("poisson", "binomial")
+  d <- .strata_pair(src$ipd, src$agd, .two_shapes$network)
+  layout <- .build_layout(d$weighted, model = "spfa")
+  pop <- layout$pop_agd[[1L]]
+  mass <- function(dat) {
+    t <- .bench_target_rows(dat, layout, pop, "poisson", "log")
+    tapply(t$w, t$newdata$x, sum)
+  }
+  m_w <- mass(d$weighted)
+  m_e <- mass(d$expanded)
+  expect_equal(m_w[names(m_e)], m_e, tolerance = 1e-14)
+})

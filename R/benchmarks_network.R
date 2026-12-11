@@ -519,9 +519,11 @@
   agd <- data$agd$data[rows, , drop = FALSE]
   newdata <- .bench_points(data, rows)
   newdata <- .stc_unit_offset(newdata, data)
+  pw <- .point_weights(data$integration_counts)
   s <- .stc_timed_projection(model$fit, newdata, model$params$beta_hat,
                              agd[[".n"]], agd[[".follow_up"]],
-                             dim(data$integration_points)[2L])
+                             dim(data$integration_points)[2L],
+                             pw[rows, , drop = FALSE])
   list(rr = s)
 }
 
