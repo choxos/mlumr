@@ -1004,8 +1004,11 @@ summary.mlumr_stc_network <- function(object, ...) {
   print(attr(object, "arms"), row.names = FALSE)
   phi <- attr(object, "phi")
   if (!is.null(phi)) {
-    cat(sprintf("\nDispersion shared by the outcome models: phi = %.4g\n",
-                phi))
+    cat(if (is.na(phi)) {
+      "\nDispersion: not estimated\n"
+    } else {
+      sprintf("\nDispersion shared by the outcome models: phi = %.4g\n", phi)
+    })
   }
   for (arm in names(attr(object, "models"))) {
     cat(sprintf("\nOutcome model of %s:\n", arm))

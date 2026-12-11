@@ -333,6 +333,8 @@ test_that("stc() of Poisson patients and binary rows compares cumulative hazards
   expect_equal(res$rate_comparator, -log(3 / 8))
   expect_identical(res$family, "poisson")
   expect_identical(res$follow_up, 1)
+  expect_match(paste(utils::capture.output(print(res)), collapse = "\n"),
+               "comparator's follow-up (t = 1)", fixed = TRUE)
   # Near t = 0 the projected index rate is the mean rate less t Var / 2.
   small <- stc(.heterogeneous_null(t = 1e-3))
   expect_equal(small$rate_hat_index,
@@ -523,10 +525,12 @@ test_that("stc() of a pair has the same contrast in either shape", {
                     "S1 (A) vs S2 (B)", "S2")
   expect_match(row$note, "follow-up of S2 (B) (t = 1, 2)", fixed = TRUE)
   expect_warning(
-    stc(.pair_network_grid("poisson", "negbinomial")$network,
-        population = "S2"),
+    four <- stc(.pair_network_grid("poisson", "negbinomial")$network,
+                population = "S2"),
     "aggregate rows of S2 \\(B\\) is not estimated"
   )
+  expect_match(paste(utils::capture.output(summary(four)), collapse = "\n"),
+               "Dispersion: not estimated", fixed = TRUE)
 })
 
 test_that("stc() reads a modeled arm on the schedule of the binary arm it meets", {
