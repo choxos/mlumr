@@ -434,6 +434,122 @@ test_that("follow-up times count only where the covariate varies", {
   expect_identical(after$p$basis, "aggregate follow-up times")
 })
 
+test_that("a slope is not identified where its points realize one value", {
+  patients <- function(trt) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L), z = i %% 3L,
+                     y = (i * 7L) %% 5L, E = 1)
+    set_ipd(df, "trt", "y", c("x", "z"), family = "poisson", exposure = "E",
+            study = "study")
+  }
+  # Three rows of C with rare binary x and a second covariate fixed within
+  # each row at different values: the grids differ through z, while every
+  # realized x is 0, so the intercept absorbs C's x slope.
+  m <- c(0.001, 0.002, 0.003)
+  agd <- set_agd(data.frame(study = "Trial C", trt = "C", n = 10, r = 2,
+                            fu = 1:3, x_mean = m, x_sd = sqrt(m * (1 - m)),
+                            z_mean = c(0, 1, 3), z_sd = 0),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "z_mean"),
+                 cov_sds = c("x_sd", "z_sd"),
+                 cov_types = c(x = "binary", z = "continuous"),
+                 study = "study", follow_up = "fu")
+  d <- suppressWarnings(add_integration(
+    combine_data(list(patients("A"), patients("B")), agd), n_int = 64L,
+    verbose = FALSE, x = distr(stats::qbinom, size = 1, prob = x_mean),
+    z = distr(stats::qnorm, mean = z_mean, sd = z_sd)
+  ))
+  expect_true(all(d$integration_points[, , 1L] == 0))
+  out <- check_identification(d, model = "relaxed", verbose = FALSE)
+  p <- out$parameters[out$parameters$label %in% "C", ]
+  expect_false(p$identified[p$covariate == "x"])
+  expect_match(p$reason[p$covariate == "x"],
+               "realize one value of `x` within each intercept", fixed = TRUE)
+  expect_identical(p$basis[p$covariate == "x"], "none")
+  expect_true(p$identified[p$covariate == "z"])
+  s <- out$sources
+  expect_identical(s$role[s$label %in% "C" & s$covariate == "x"], "borrows")
+})
+
+test_that("every basis beyond the means is reported, for every study", {
+  patients <- function(trt) {
+    i <- seq_len(60)
+    df <- data.frame(study = paste("Trial", trt), trt = trt,
+                     x = as.integer(i %% 4L == 0L), y = (i * 7L) %% 5L,
+                     E = 1)
+    set_ipd(df, "trt", "y", "x", family = "poisson", exposure = "E",
+            study = "study")
+  }
+  normal_rows <- function(sd, fu, study = "Trial C") {
+    set_agd(data.frame(study = study, trt = "C", n = 100, r = c(20L, 35L),
+                       fu = fu, x_mean = 0, x_sd = sd),
+            "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+            cov_sds = "x_sd", study = "study", follow_up = "fu")
+  }
+  integrate <- function(d) {
+    add_integration(d, n_int = 64L, verbose = FALSE,
+                    x = distr(stats::qnorm, mean = x_mean, sd = x_sd))
+  }
+  report <- function(d, ...) {
+    out <- check_identification(d, model = "relaxed", verbose = FALSE, ...)
+    printed <- paste(utils::capture.output(
+      check_identification(d, model = "relaxed", ...)
+    ), collapse = " ")
+    p <- out$parameters[out$parameters$label %in% "C", ]
+    list(p = p[, c("identified", "basis", "n_studies", "studies")],
+         role = out$sources$role[out$sources$label %in% "C"],
+         printed = gsub("\\s+", " ", printed))
+  }
+  ipd <- list(patients("A"), patients("B"))
+  # A row with no spread fixes the intercept; the other row's spread may
+  # then read the slope: not established before integration as after.
+  pre <- combine_data(ipd, normal_rows(c(0, 1), c(1, 1)))
+  before <- report(pre)
+  expect_identical(before$p, report(integrate(pre))$p)
+  expect_true(is.na(before$p$identified))
+  expect_identical(before$p$basis, "aggregate row distributions")
+  expect_identical(before$role, "row distributions")
+
+  # Different spreads and different follow-up times: both bases.
+  pre <- combine_data(ipd, normal_rows(c(0.5, 2), c(1, 2)))
+  for (v in list(report(pre), report(integrate(pre)))) {
+    expect_true(is.na(v$p$identified))
+    expect_identical(v$p$basis, paste("aggregate row distributions and",
+                                      "aggregate follow-up times"))
+    expect_identical(v$role, "row distributions and follow-up times")
+    expect_match(v$printed, paste(
+      "possibly informed by the differing covariate distributions of",
+      "Trial C (agd, 2 rows); possibly informed by the follow-up times of",
+      "Trial C (agd, 2 rows)"
+    ), fixed = TRUE)
+  }
+
+  # One varying grid at times 1 and 2, split between two studies of C that
+  # share the treatment's intercept: the time contrast belongs to both.
+  split_rows <- set_agd(
+    data.frame(study = c("Trial C1", "Trial C2"), trt = "C", n = 100,
+               r = c(20L, 35L), fu = c(1, 2), x_mean = 0.25),
+    "trt", outcome_n = "n", outcome_r = "r", cov_means = "x_mean",
+    cov_types = c(x = "binary"), study = "study", follow_up = "fu"
+  )
+  pre <- combine_data(ipd, split_rows)
+  post <- add_integration(pre, n_int = 64L, verbose = FALSE,
+                          x = distr(stats::qbinom, size = 1, prob = x_mean))
+  for (d in list(pre, post)) {
+    v <- report(d, intercepts = "treatment")
+    expect_true(is.na(v$p$identified))
+    expect_identical(v$p$basis, "aggregate follow-up times")
+    expect_identical(v$p$n_studies, 2L)
+    expect_identical(v$role, rep("follow-up times", 2L))
+    expect_match(v$printed, paste(
+      "possibly informed by the follow-up times of Trial C1 (agd, 1 row),",
+      "Trial C2 (agd, 1 row)"
+    ), fixed = TRUE)
+    expect_no_match(v$printed, "borrowed by Trial C", fixed = TRUE)
+  }
+})
+
 test_that("binary rows paired with counts differ by their follow-up time", {
   patients <- function(trt) {
     i <- seq_len(60)

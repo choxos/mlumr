@@ -115,17 +115,22 @@
 .slope_sources <- function(data, layout, link) {
   design <- .identification_design(data, layout, link)
   params <- .identification_table(data, layout, link, design)
-  sources <- .slope_source_rows(data, layout, design)
+  sources <- .slope_source_rows(data, layout, design, link)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
   by_par <- split(informing, factor(informing$parameter,
                                     levels = params$parameter))
-  beyond <- c("row variances", "follow-up times")
+  # Every basis that applies, in this order.
+  bases <- c("patient-level", "aggregate rows", "aggregate row variances",
+             "aggregate row distributions", "aggregate follow-up times")
   params$basis <- vapply(by_par, function(s) {
-    if (any(s$type == "ipd")) "patient-level"
-    else if (any(!s$role %in% beyond)) "aggregate rows"
-    else if (any(s$role == "row variances")) "aggregate row variances"
-    else if (nrow(s)) "aggregate follow-up times" else "none"
+    roles <- unlist(strsplit(s$role, " and ", fixed = TRUE))
+    agd <- s$type != "ipd"
+    have <- c(any(!agd),
+              any(agd & s$role %in% c("within-study", "between-study")),
+              c("row variances", "row distributions",
+                "follow-up times") %in% roles)
+    if (any(have)) paste(bases[have], collapse = " and ") else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
                              integer(1), USE.NAMES = FALSE)
@@ -155,29 +160,22 @@
 #'
 #' A study informs a parameter within the study when its rows vary in that
 #' covariate around their own mean; between studies when they vary only
-#' around the mean of an intercept they share with other studies. Aggregate
-#' rows whose likelihood also matches their variance may inform it through
-#' the covariate's spread within a row (`"row variances"`): when the
-#' covariate varies over a row's integration points, or before there are
-#' points when its declared distribution can vary (`.agd_row_spread()`).
-#' Binary rows paired with counts may inform it through rows at different
-#' follow-up times over which the covariate varies (`"follow-up times"`,
-#' `.agd_rows_differ_in_time()`). Otherwise the study borrows the parameter.
+#' around the mean of an intercept they share with other studies. Beyond
+#' their means (`.agd_rows_beyond_means()`), aggregate rows may inform it
+#' through the covariate's spread within a row whose variance is matched
+#' (`"row variances"`), through the differing covariate distributions of
+#' rows of one intercept (`"row distributions"`), and through binary rows
+#' paired with counts at different follow-up times (`"follow-up times"`); a
+#' study whose rows enter several of these has them all, joined by " and ".
+#' A slope aliased at the integration points (`.realized_alias_test()`) is
+#' borrowed by every study. Otherwise the study borrows the parameter.
 #' @noRd
-.slope_source_rows <- function(data, layout, design) {
+.slope_source_rows <- function(data, layout, design, link) {
   arms <- data$arms
   map <- layout$slope_map
-  variance <- .agd_rows_match_variance(
-    .agd_row_likelihood(data, layout$agd_likelihood)
-  )
-  timed <- !variance && .agd_rows_timed(data)
-  spread <- .agd_row_spread(data)
   n_ipd <- sum(design$is_ipd)
-  spreads <- function(r, j) any(spread[which(r & !design$is_ipd) - n_ipd, j])
-  times <- function(r, j) {
-    k <- which(r & !design$is_ipd)
-    .agd_rows_differ_in_time(data, k - n_ipd, design$mu[k], j, spread)
-  }
+  beyond <- .agd_rows_beyond_means(data, layout)
+  realized <- .realized_alias_test(data, layout, design, link)
   ident_label <- function(groups) {
     if (length(groups) == nrow(map) && nrow(map) > 1L) NA_character_
     else rownames(map)[groups[[1L]]]
@@ -187,13 +185,18 @@
     j <- which(apply(map == p, 2L, any))
     use <- design$group %in% groups
     codes <- sort(unique(design$arm[use]))
+    aliased <- !is.null(realized) && realized(p)
+    extra <- beyond(p)
     role <- vapply(codes, function(a) {
       r <- use & design$arm == a
+      if (aliased) return("borrows")
       if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
       if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
-      if (variance && spreads(r, j)) return("row variances")
-      if (timed && times(r, j)) return("follow-up times")
-      "borrows"
+      k <- which(r & !design$is_ipd) - n_ipd
+      hit <- vapply(extra, function(rows) any(k %in% rows), logical(1))
+      if (!any(hit)) return("borrows")
+      paste(c("row variances", "row distributions",
+              "follow-up times")[hit], collapse = " and ")
     }, character(1))
     arm <- arms[match(codes, arms$arm), , drop = FALSE]
     data.frame(
@@ -235,7 +238,8 @@
                       diagnostic_scope = character(0), flagged = logical(0),
                       verdict = character(0), stringsAsFactors = FALSE)
   empty$parameters <- list()
-  own <- params[!params$shared & params$basis == "aggregate rows", ,
+  own <- params[!params$shared & .has_basis(params$basis, "aggregate rows") &
+                  !.has_basis(params$basis, "patient-level"), ,
                 drop = FALSE]
   if (!nrow(own)) return(empty)
   covs <- data$covariates
@@ -400,6 +404,16 @@
   out
 }
 
+#' Does a basis, possibly several joined by " and ", include each of `what`?
+#' @noRd
+.has_basis <- function(basis, what) {
+  if (length(basis) == 1L && length(what) > 1L) {
+    return(what %in% strsplit(basis, " and ", fixed = TRUE)[[1L]])
+  }
+  vapply(strsplit(basis, " and ", fixed = TRUE), function(v) what %in% v,
+         logical(1))
+}
+
 #' "1 row", "3 rows"
 #' @noRd
 .count_noun <- function(n, noun) {
@@ -425,10 +439,13 @@
     roles <- c("within-study" = "informed within study by",
                "between-study" = "informed between studies by",
                "row variances" = "possibly informed by the row variances of",
+               "row distributions" = paste("possibly informed by the differing",
+                                           "covariate distributions of"),
                "follow-up times" = "possibly informed by the follow-up times of",
                borrows = "borrowed by")
+    has_role <- strsplit(s$role, " and ", fixed = TRUE)
     lines <- vapply(names(roles), function(r) {
-      hit <- s$role == r
+      hit <- vapply(has_role, function(v) r %in% v, logical(1))
       if (!any(hit)) return(NA_character_)
       noun <- ifelse(s$type[hit] == "ipd", "patient", "row")
       sprintf("%s %s", roles[[r]],
@@ -449,13 +466,16 @@
                           p$reason), width = 78, indent = 2, exdent = 4),
           sep = "\n")
     } else if (isTRUE(p$caution)) {
+      alone <- c("aggregate rows" = "the means of aggregate rows",
+                 "aggregate row variances" = "the variances of aggregate rows",
+                 "aggregate row distributions" = paste(
+                   "the differing covariate distributions of aggregate rows"
+                 ),
+                 "aggregate follow-up times" = "the follow-up times of aggregate rows")
+      on <- names(alone)[.has_basis(p$basis, names(alone))]
       why <- c(if (p$n_studies == 1L) "a single study",
-               if (p$basis == "aggregate rows") "aggregate rows alone",
-               if (p$basis == "aggregate row variances") {
-                 "the variances of aggregate rows alone"
-               },
-               if (p$basis == "aggregate follow-up times") {
-                 "the follow-up times of aggregate rows alone"
+               if (!.has_basis(p$basis, "patient-level") && length(on)) {
+                 paste(.and_list(alone[on]), "alone")
                })
       cat(strwrap(sprintf("CAUTION: this slope rests on %s.",
                           paste(why, collapse = " and on ")),

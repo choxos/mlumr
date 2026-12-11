@@ -60,10 +60,17 @@
 #' varies over the points of its rows or, before [add_integration()], when
 #' its declared distribution can vary (an SD above 0, or a binary covariate
 #' with a mean strictly between 0 and 1). Otherwise a study borrows the
-#' slope: its intercept absorbs its rows. Binary rows paired with counts may
-#' inform a slope through rows of one study at different follow-up times
-#' over which the covariate varies (or, before [add_integration()], can
-#' vary); such a study has the role `"follow-up times"`.
+#' slope: its intercept absorbs its rows. Under a nonlinear link, rows of
+#' one intercept whose covariate distributions differ (a row that fixes the
+#' intercept beside a row over which the covariate varies, for example) may
+#' inform a slope through the means the likelihood integrates over their
+#' points; their studies have the role `"row distributions"`. Binary rows
+#' paired with counts may inform a slope through rows of one intercept at
+#' different follow-up times over which the covariate varies (or, before
+#' [add_integration()], can vary); their studies have the role
+#' `"follow-up times"`. A contrast between rows that share an intercept
+#' belongs to every study whose rows enter it, and a study whose rows enter
+#' several such contrasts has their roles joined by "and".
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -84,6 +91,14 @@
 #' different follow-up times. [mlumr()] fits such a layout with a warning. Under
 #' the identity link of the normal family the row means are what the
 #' likelihood reads, so there a parameter is either identified or not.
+#'
+#' Without integration points the verdict is for the declared summaries:
+#' the check cannot know what a grid will realize. A grid with few points
+#' can realize less variation than declared, in particular for a rare binary
+#' covariate, whose points can all be 0; a slope whose covariate takes one
+#' value over the points of the rows that would inform it is then not
+#' identified. The verdict after [add_integration()] is the one that
+#' describes the fit.
 #'
 #' An aggregate row enters as the likelihood sees it once the data have
 #' integration points. Under the identity link of the normal family that is
@@ -157,16 +172,19 @@
 #'       and `label` (its slope group; `NA` for a slope every group shares),
 #'       `covariate`, `shared`, `n_ipd` and `n_agd` (patients and aggregate
 #'       rows of the groups that use it), `identified` and `reason`; `basis`
-#'       (`"patient-level"`, `"aggregate rows"`, `"aggregate row variances"`,
-#'       `"aggregate follow-up times"` or `"none"`), `n_studies` and `studies` (the studies that inform it
+#'       (every one that applies of `"patient-level"`, `"aggregate rows"`,
+#'       `"aggregate row variances"`, `"aggregate row distributions"` and
+#'       `"aggregate follow-up times"`, joined by "and", or `"none"`),
+#'       `n_studies` and `studies` (the studies that inform it
 #'       or may), `between_study_only`,
 #'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
 #'       or `NA`).}
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
-#'       `"between-study"`, `"row variances"`, `"follow-up times"` or
-#'       `"borrows"`).}
+#'       `"between-study"`, `"row variances"`, `"row distributions"`,
+#'       `"follow-up times"`, the last two joined by "and" when both apply,
+#'       or `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -650,6 +668,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   rank_of <- function(m) .design_rank(m, tol)
   full <- rank_of(z)
   aliased <- .slope_alias_test(data, layout, design, link)
+  realized <- .realized_alias_test(data, layout, design, link)
   rows_likelihood <- .agd_row_likelihood(data, layout$agd_likelihood)
 
   rows <- lapply(seq_len(n_par), function(p) {
@@ -660,7 +679,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     identified <- full - rank_of(z[, -p, drop = FALSE]) == 1L
     reason <- NA_character_
     one_label <- !shared || nrow(map) == 1L
-    if (!identified) {
+    if (identified && !is.null(realized) && realized(p)) {
+      identified <- FALSE
+      reason <- .realized_alias_reason(data, layout, p, j)
+    } else if (!identified) {
       merged <- .merged_reason(design, p, j, covs, groups)
       if (aliased(p)) {
         reason <- merged %||%
@@ -1000,29 +1022,47 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' intercept with no patients whose rows all share one point set gives one
 #' mean constraint, which the intercept absorbs whatever the slopes; its
 #' points are left out first. Where the row's variance is also matched, its
-#' points stay: their spread can constrain the slope.
+#' points stay: their spread can constrain the slope. Before there are
+#' points, the declared distributions stand for them
+#' (`.declared_alias_test()`).
 #' @return A function of a parameter number, `TRUE` when the parameter is
 #'   aliased.
 #' @noRd
 .slope_alias_test <- function(data, layout, design, link) {
-  x_int <- data$integration_points
+  realized <- .realized_alias_test(data, layout, design, link)
+  if (!is.null(realized)) return(realized)
   family <- data$family %||% "binomial"
-  mu_agd <- layout$mu_agd
-  variance <- .agd_rows_match_variance(
-    .agd_row_likelihood(data, layout$agd_likelihood)
-  )
-  no_points <- is.null(x_int) || length(dim(x_int)) != 3L
-  # Before their points exist, the declared distributions say whether rows
-  # that also match their variance, or binary rows at several follow-up
-  # times, can constrain a slope beyond their means.
-  if (no_points && (variance || .agd_rows_timed(data)) && length(mu_agd)) {
-    return(.declared_alias_test(data, layout))
-  }
-  if (no_points || !length(mu_agd) ||
+  if (!length(layout$mu_agd) ||
         (family == "normal" &&
            identical(check_link(family, link)$link, "identity"))) {
     return(function(p) TRUE)
   }
+  .declared_alias_test(data, layout)
+}
+
+#' The alias test at the patients and integration points
+#'
+#' See `.slope_alias_test()`. It is exact whenever there are integration
+#' points and a link other than the identity link of the normal family, so
+#' it also overrules a slope the declared row means identify: a covariate
+#' that takes one value over the realized points of the rows that would
+#' inform its slope cannot be identified on those rows.
+#' @return `NULL` without integration points or aggregate rows, or under the
+#'   identity link of the normal family; else a function of a parameter
+#'   number, `TRUE` when the parameter is aliased.
+#' @noRd
+.realized_alias_test <- function(data, layout, design, link) {
+  x_int <- data$integration_points
+  family <- data$family %||% "binomial"
+  mu_agd <- layout$mu_agd
+  if (length(dim(x_int)) != 3L || !length(mu_agd) ||
+        (family == "normal" &&
+           identical(check_link(family, link)$link, "identity"))) {
+    return(NULL)
+  }
+  variance <- .agd_rows_match_variance(
+    .agd_row_likelihood(data, layout$agd_likelihood)
+  )
   covs <- data$covariates
   keep <- rep(TRUE, length(mu_agd))
   if (!variance) {
@@ -1044,6 +1084,41 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     max(c(.design_singular_values(z), 0))
   full <- .design_rank(z, tol)
   function(p) full - .design_rank(z[, -p, drop = FALSE], tol) != 1L
+}
+
+#' Why a slope the declared means identify is aliased at the points
+#'
+#' The integration points of the rows that inform the slope, with the
+#' patients of their intercepts, realize one value of its covariate within
+#' each intercept, as a rare binary covariate on a coarse grid does; or the
+#' covariate is a combination of the others over them.
+#' @return A character reason.
+#' @noRd
+.realized_alias_reason <- function(data, layout, p, j) {
+  x_int <- data$integration_points
+  map <- layout$slope_map
+  groups <- which(apply(map == p, 1L, any))
+  mu <- c(layout$mu_ipd, layout$mu_agd)
+  n_ipd <- length(layout$mu_ipd)
+  x <- c(if (n_ipd) as.numeric(data$ipd$data[[data$covariates[[j]]]]),
+         as.vector(t(x_int[, , j, drop = TRUE])))
+  at <- c(seq_len(n_ipd),
+          rep(n_ipd + seq_along(layout$mu_agd), each = dim(x_int)[[2L]]))
+  use <- layout$slope_of_mu[mu[at]] %in% groups
+  one_value <- all(tapply(x[use], mu[at][use],
+                          function(v) all(v == v[[1L]])))
+  if (one_value) {
+    sprintf(paste0("the integration points of its rows realize one value ",
+                   "of `%s` within each intercept (%d points a row), so the ",
+                   "intercepts absorb the slope whatever the declared means; ",
+                   "use more integration points (`n_int` in ",
+                   "add_integration()), or share this slope"),
+            data$covariates[[j]], dim(x_int)[[2L]])
+  } else {
+    paste0("over the patients and integration points the covariate is a ",
+           "combination of the intercepts and the other covariates, so the ",
+           "slope is aliased whatever the declared means")
+  }
 }
 
 #' Does an aggregate row's likelihood also match its variance?

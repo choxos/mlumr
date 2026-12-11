@@ -56,16 +56,19 @@ with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
 and \code{label} (its slope group; \code{NA} for a slope every group shares),
 \code{covariate}, \code{shared}, \code{n_ipd} and \code{n_agd} (patients and aggregate
 rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
-(\code{"patient-level"}, \code{"aggregate rows"}, \code{"aggregate row variances"},
-\code{"aggregate follow-up times"} or \code{"none"}), \code{n_studies} and \code{studies} (the studies that inform it
+(every one that applies of \code{"patient-level"}, \code{"aggregate rows"},
+\code{"aggregate row variances"}, \code{"aggregate row distributions"} and
+\code{"aggregate follow-up times"}, joined by "and", or \code{"none"}),
+\code{n_studies} and \code{studies} (the studies that inform it
 or may), \code{between_study_only},
 \code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
 or \code{NA}).}
 \item{\code{sources}}{One row per slope parameter and study of the groups
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 \code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
-\code{"between-study"}, \code{"row variances"}, \code{"follow-up times"} or
-\code{"borrows"}).}
+\code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
+\code{"follow-up times"}, the last two joined by "and" when both apply,
+or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -141,10 +144,17 @@ do not; such a study has the role \code{"row variances"} when the covariate
 varies over the points of its rows or, before \code{\link[=add_integration]{add_integration()}}, when
 its declared distribution can vary (an SD above 0, or a binary covariate
 with a mean strictly between 0 and 1). Otherwise a study borrows the
-slope: its intercept absorbs its rows. Binary rows paired with counts may
-inform a slope through rows of one study at different follow-up times
-over which the covariate varies (or, before \code{\link[=add_integration]{add_integration()}}, can
-vary); such a study has the role \code{"follow-up times"}.
+slope: its intercept absorbs its rows. Under a nonlinear link, rows of
+one intercept whose covariate distributions differ (a row that fixes the
+intercept beside a row over which the covariate varies, for example) may
+inform a slope through the means the likelihood integrates over their
+points; their studies have the role \code{"row distributions"}. Binary rows
+paired with counts may inform a slope through rows of one intercept at
+different follow-up times over which the covariate varies (or, before
+\code{\link[=add_integration]{add_integration()}}, can vary); their studies have the role
+\code{"follow-up times"}. A contrast between rows that share an intercept
+belongs to every study whose rows enter it, and a study whose rows enter
+several such contrasts has their roles joined by "and".
 Hierarchical intercepts are judged as one fixed intercept per study arm, so
 the information their prior shares between studies is not credited. A
 parameter is identified when the rows that inform it are not explained by
@@ -164,6 +174,14 @@ separate it, weakly, and so may binary rows paired with counts at
 different follow-up times. \code{\link[=mlumr]{mlumr()}} fits such a layout with a warning. Under
 the identity link of the normal family the row means are what the
 likelihood reads, so there a parameter is either identified or not.
+
+Without integration points the verdict is for the declared summaries:
+the check cannot know what a grid will realize. A grid with few points
+can realize less variation than declared, in particular for a rare binary
+covariate, whose points can all be 0; a slope whose covariate takes one
+value over the points of the rows that would inform it is then not
+identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that
+describes the fit.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is
