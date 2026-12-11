@@ -40,9 +40,12 @@
 #'   not change the effects, which are those of [marginal_effects()].
 #'   For survival: ignored (an unadjusted proportional-hazards log hazard
 #'   ratio is returned; see the section on survival outcomes). For
-#'   patient-level and aggregate data of two families: `NULL`, `"log"` or
-#'   `"cloglog"`, which name the same reading on the shared rate; `"logit"`
-#'   and `"probit"` are refused. If `NULL`, uses the canonical default.
+#'   patient-level and aggregate data of two families: `NULL` or `"log"`;
+#'   where one side is binary, also `"cloglog"`, which names the same
+#'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
+#'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
+#'   Poisson patients beside negative binomial rows. If `NULL`, uses the
+#'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param pool,weights For data with more than two treatments or studies:
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
@@ -100,8 +103,10 @@
 #' rows with a follow-up, negative binomial patients against Poisson rows,
 #' and Poisson patients against negative binomial rows. The result is that
 #' of the count family, `"poisson"` for the first two and `"negbinomial"`
-#' for the last two: `exp(result$estimate)` is a rate ratio, and the
-#' standard error is that of its log.
+#' for the last two. With two treatments `result$estimate` is the log rate
+#' ratio, so `exp(result$estimate)` is the rate ratio; with several, the
+#' table's `RR` rows are already rate ratios, and `se` is that of the log
+#' ratio in both.
 #'
 #' A binary side is read under a constant hazard. An arm of rows of `n_k`
 #' patients, `r_k` of them with the event by the time `t_k`, has the log
@@ -113,7 +118,9 @@
 #' variance of fixed strata, each row's proportion observed independently;
 #' the two agree for a single row. An arm with no events, or with the event
 #' in every patient, is read once at `(r + 0.5) / (n + 1)` of its pooled
-#' counts, and its crude rate is reported as 0 or `Inf`. The interval of a
+#' counts, and its crude rate is reported as 0 or `Inf`; with an infinite
+#' crude rate the rate difference and its standard error and interval are
+#' `NA`, while the rate ratio uses the corrected rate. The interval of a
 #' binary arm's rate is the exact Clopper-Pearson interval carried to the
 #' rate at one time, and the Wald interval of the log rate at several. Each
 #' aggregate row enters through its `r` events of `n` patients and its

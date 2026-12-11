@@ -23,9 +23,12 @@ For data with more than two treatments or studies it is checked and does
 not change the effects, which are those of \code{\link[=marginal_effects]{marginal_effects()}}.
 For survival: ignored (an unadjusted proportional-hazards log hazard
 ratio is returned; see the section on survival outcomes). For
-patient-level and aggregate data of two families: \code{NULL}, \code{"log"} or
-\code{"cloglog"}, which name the same reading on the shared rate; \code{"logit"}
-and \code{"probit"} are refused. If \code{NULL}, uses the canonical default.}
+patient-level and aggregate data of two families: \code{NULL} or \code{"log"};
+where one side is binary, also \code{"cloglog"}, which names the same
+reading on the shared rate. \code{"logit"} and \code{"probit"} are refused, and
+so is \code{"cloglog"} for negative binomial patients beside Poisson rows or
+Poisson patients beside negative binomial rows. If \code{NULL}, uses the
+canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
@@ -126,8 +129,10 @@ time \code{follow_up} against Poisson rows, Poisson patients against binary
 rows with a follow-up, negative binomial patients against Poisson rows,
 and Poisson patients against negative binomial rows. The result is that
 of the count family, \code{"poisson"} for the first two and \code{"negbinomial"}
-for the last two: \code{exp(result$estimate)} is a rate ratio, and the
-standard error is that of its log.
+for the last two. With two treatments \code{result$estimate} is the log rate
+ratio, so \code{exp(result$estimate)} is the rate ratio; with several, the
+table's \code{RR} rows are already rate ratios, and \code{se} is that of the log
+ratio in both.
 
 A binary side is read under a constant hazard. An arm of rows of \code{n_k}
 patients, \code{r_k} of them with the event by the time \code{t_k}, has the log
@@ -139,7 +144,9 @@ rows take the model variance of the log rate, and aggregate rows the
 variance of fixed strata, each row's proportion observed independently;
 the two agree for a single row. An arm with no events, or with the event
 in every patient, is read once at \code{(r + 0.5) / (n + 1)} of its pooled
-counts, and its crude rate is reported as 0 or \code{Inf}. The interval of a
+counts, and its crude rate is reported as 0 or \code{Inf}; with an infinite
+crude rate the rate difference and its standard error and interval are
+\code{NA}, while the rate ratio uses the corrected rate. The interval of a
 binary arm's rate is the exact Clopper-Pearson interval carried to the
 rate at one time, and the Wald interval of the log rate at several. Each
 aggregate row enters through its \code{r} events of \code{n} patients and its

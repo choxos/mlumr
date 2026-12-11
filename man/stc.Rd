@@ -32,9 +32,12 @@ rules (see the section on multiple imputation).}
 \item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
 or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
 poisson and negbinomial: \code{"log"} (default). Ignored for survival. For
-patient-level and aggregate data of two families: \code{NULL}, \code{"log"} or
-\code{"cloglog"}, which name the same reading on the shared rate; \code{"logit"}
-and \code{"probit"} are refused. If \code{NULL}, uses the canonical default.}
+patient-level and aggregate data of two families: \code{NULL} or \code{"log"};
+where one side is binary, also \code{"cloglog"}, which names the same
+reading on the shared rate. \code{"logit"} and \code{"probit"} are refused, and
+so is \code{"cloglog"} for negative binomial patients beside Poisson rows or
+Poisson patients beside negative binomial rows. If \code{NULL}, uses the
+canonical default.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
@@ -314,9 +317,13 @@ The patient-level and the aggregate data may be of two families that
 share one rate, the pairs \code{\link[=mlumr]{mlumr()}} fits (see \code{\link[=naive]{naive()}}). The outcome
 model has the family of the patients: binary patients take the binomial
 model with the complementary log-log link and offset \code{log(follow_up)},
-whose linear predictor is the log rate, and count patients their own
-count model with the exposure offset. The result is that of the count
-family, and \code{exp(result$estimate)} is a rate ratio.
+whose linear predictor is \verb{log(t rate)}, the log cumulative hazard
+through the follow-up \code{t}, and without the offset the log rate; count
+patients take their own count model with the exposure offset. Only the
+offset of the fitted model is set to \code{log(1)} when the model predicts at
+the comparator's covariates. The result is that of the count family:
+with two treatments \code{exp(result$estimate)} is the rate ratio, and with
+several the table's \code{RR} rows are already rate ratios.
 
 Against count rows (binary patients against Poisson rows, negative
 binomial patients against Poisson rows, and Poisson patients against
@@ -351,7 +358,10 @@ patients. The result holds the schedule as \code{follow_up}. The limits of
 scope of \code{\link[=naive]{naive()}} apply: the rows are disjoint groups of patients, and
 \verb{n t} is the planned person-time. Each aggregate binary row enters
 through its \code{r} events of \code{n} patients and its \code{t}, with the ordinary
-binomial working variance.
+binomial working variance. Rows with every event have an infinite crude
+rate, and the rate difference and its standard error and interval are
+\code{NA}. At unequal times a row whose standardized survival through \code{t}
+underflows to zero is refused by name.
 
 With several treatments, each modeled arm has the model of its patients'
 family. Standardized over binary rows, a modeled arm weighs the rows by

@@ -73,9 +73,12 @@
 #' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
 #'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
 #'   poisson and negbinomial: `"log"` (default). Ignored for survival. For
-#'   patient-level and aggregate data of two families: `NULL`, `"log"` or
-#'   `"cloglog"`, which name the same reading on the shared rate; `"logit"`
-#'   and `"probit"` are refused. If `NULL`, uses the canonical default.
+#'   patient-level and aggregate data of two families: `NULL` or `"log"`;
+#'   where one side is binary, also `"cloglog"`, which names the same
+#'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
+#'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
+#'   Poisson patients beside negative binomial rows. If `NULL`, uses the
+#'   canonical default.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param distribution For `family = "survival"`: the distribution of the
 #'   survival G-computation (default `"weibull"`), any of those [mlumr()]
@@ -247,9 +250,13 @@
 #' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
 #' model has the family of the patients: binary patients take the binomial
 #' model with the complementary log-log link and offset `log(follow_up)`,
-#' whose linear predictor is the log rate, and count patients their own
-#' count model with the exposure offset. The result is that of the count
-#' family, and `exp(result$estimate)` is a rate ratio.
+#' whose linear predictor is `log(t rate)`, the log cumulative hazard
+#' through the follow-up `t`, and without the offset the log rate; count
+#' patients take their own count model with the exposure offset. Only the
+#' offset of the fitted model is set to `log(1)` when the model predicts at
+#' the comparator's covariates. The result is that of the count family:
+#' with two treatments `exp(result$estimate)` is the rate ratio, and with
+#' several the table's `RR` rows are already rate ratios.
 #'
 #' Against count rows (binary patients against Poisson rows, negative
 #' binomial patients against Poisson rows, and Poisson patients against
@@ -284,7 +291,10 @@
 #' scope of [naive()] apply: the rows are disjoint groups of patients, and
 #' `n t` is the planned person-time. Each aggregate binary row enters
 #' through its `r` events of `n` patients and its `t`, with the ordinary
-#' binomial working variance.
+#' binomial working variance. Rows with every event have an infinite crude
+#' rate, and the rate difference and its standard error and interval are
+#' `NA`. At unequal times a row whose standardized survival through `t`
+#' underflows to zero is refused by name.
 #'
 #' With several treatments, each modeled arm has the model of its patients'
 #' family. Standardized over binary rows, a modeled arm weighs the rows by
