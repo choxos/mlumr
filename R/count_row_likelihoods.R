@@ -235,16 +235,23 @@
 #'   at the risks of its integration points (at the strata's counts when the
 #'   row has strata), approximated by a law with its mean and variance. It
 #'   approximates the exact count of that case mix from the risks at the
-#'   row's points. On test rows the total variation distance from the exact
-#'   count law had a median of 6.1e-4 on rows of 50 to 1000 patients and
-#'   1.1e-3 over all rows; the worst was .144, at 75 patients and risk .01
-#'   with a strongly right-skewed covariate. On rows of 8 to 30 patients with
-#'   strongly skewed covariates the worst was .19 (8 patients), and widely
-#'   separated risks at 8 patients reached .14 to .17. These are examples,
-#'   not bounds; for such rows use `"binomial_exact"` when the strata are
+#'   row's points. On a first set of 8,670 test rows (8 to 1000 patients;
+#'   skewed, bimodal and point-mass covariates, binary and ordinal splits,
+#'   three links, risks .01 to .95) the total variation distance from the
+#'   exact count law had a median of 6.1e-4 on its 5,040 rows of 50 to 1000
+#'   patients and 1.1e-3 over all of them. Its worst on rows of 50 or more
+#'   was .144, at 75 patients and risk .01 with a strongly right-skewed
+#'   covariate; its worst over all rows was .19, on a row of 8 patients with
+#'   strongly skewed covariates. On a second set of 3,000 random rows of 2 to
+#'   6 whole strata (8 to 150 patients) the worst was .14 under the probit
+#'   link and .17 under the complementary log-log link. These are examples,
+#'   not bounds; for small rows use `"binomial_exact"` when the strata are
 #'   known. The guarantees of the law (every count possible, a continuous
 #'   gradient) hold where the variance is above the least an integer count
-#'   of that mean can have. At or below it the row is read as that
+#'   of that mean can have, and in floating point down to the smallest
+#'   probabilities the arithmetic represents. The gradient is continuous but
+#'   its curvature jumps where a row's expected count on either tail is a
+#'   whole number. At or below that least variance the row is read as the
 #'   least-variance law, a repair that [check_binomial2()] reports.
 #' * `"binomial_exact"`: the exact Poisson binomial of a row given as strata
 #'   ([set_strata()]). It is for a cohort whose joint profile counts are

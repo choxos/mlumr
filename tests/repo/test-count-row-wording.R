@@ -11,10 +11,16 @@ test_that("the help says how to choose a likelihood of binary rows", {
   expect_true(grepl("Likelihoods of binary aggregate rows", rd, fixed = TRUE))
   # The accuracy of the two-moment count model, worst cases included, read
   # as examples and not bounds.
-  for (s in c("median of 6.1e-4 on rows of 50 to 1000 patients",
-              "1.1e-3 over all rows", "the worst was .144, at 75 patients",
-              "the worst was .19 (8 patients)", "reached .14 to .17",
-              "These are examples, not bounds")) {
+  # Each number names the set of rows it was measured on.
+  for (s in c("On a first set of 8,670 test rows",
+              "median of 6.1e-4 on its 5,040 rows of 50 to 1000 patients",
+              "1.1e-3 over all of them",
+              "Its worst on rows of 50 or more was .144, at 75 patients",
+              "its worst over all rows was .19, on a row of 8 patients",
+              "On a second set of 3,000 random rows",
+              ".14 under the probit link and .17 under the complementary",
+              "These are examples, not bounds",
+              "its curvature jumps where a row's expected count")) {
     expect_true(grepl(s, rd, fixed = TRUE), info = s)
   }
   # Exact only for known joint counts of the same cohort, and conditioning
@@ -43,4 +49,11 @@ test_that("the programs refuse code 4 in the binary program and match sums", {
   exact <- .squash(.text("inst", "stan", "include",
                          "binomial_exact_functions.stan"))
   expect_true(grepl("int swap = r > n - r;", exact, fixed = TRUE))
+})
+
+test_that("the strata help says an exact fit reads patients' own values", {
+  rd <- .squash(.text("man", "set_strata.Rd"))
+  expect_true(grepl("must then be given by the patients' own values", rd,
+                    fixed = TRUE))
+  expect_true(grepl("at its midpoint", rd, fixed = TRUE))
 })
