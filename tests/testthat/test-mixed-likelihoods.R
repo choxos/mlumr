@@ -172,8 +172,11 @@ test_that("aggregate counts are compared as the whole numbers they become", {
   expect_error(agd(1e-9, 0), "`outcome_n` must be positive", fixed = TRUE)
   expect_error(agd(1e-9, 0, "negbinomial"), "`outcome_n` must be positive",
                fixed = TRUE)
-  # A count a rounding below zero converts to 0.
+  # A count a rounding below zero converts to 0, for every family.
   expect_identical(.as_count_integer(agd(5, -1e-12)[[".r"]]), 0L)
+  for (family in c("poisson", "negbinomial")) {
+    expect_identical(.as_count_integer(agd(5, -1e-12, family)[[".r"]]), 0L)
+  }
   # Both convert to 5.
   rows <- agd(5 - 1e-9, 5)
   expect_identical(.as_count_integer(rows[[".n"]]), 5L)

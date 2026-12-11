@@ -957,7 +957,7 @@ set_agd <- function(data, treatment,
   if (!.is_whole_number_count(r_vals)) {
     stop("`outcome_r` must be integer counts", call. = FALSE)
   }
-  if (any(r_vals < 0)) {
+  if (any(.as_count_integer(r_vals) < 0)) {
     stop("`outcome_r` must be non-negative", call. = FALSE)
   }
   # Matches the `<lower=1e-12>` bound the poisson Stan models declare.
