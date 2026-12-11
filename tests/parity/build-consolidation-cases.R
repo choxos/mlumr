@@ -46,13 +46,12 @@
 # bound does not apply, and the shape points that group adds keep their
 # designed values and need only be finite.
 #
-# The two-treatment fixtures are captured with the test option
-# `mlumr.survival_layout_data`, so each also carries the fields R sends
-# mlumr_survival.stan and mlumr_survival_mspline.stan (the layout, the shape
-# groups, the populations and their arm weights, and for the flexible
-# baselines the prediction and RMST bases by shape group); the builder checks
-# that they are what survival_layout() and group_bases() derive from the
-# two-treatment fields.
+# Each two-treatment fixture carries the fields R sends mlumr_survival.stan
+# and mlumr_survival_mspline.stan, which fit every survival model (the
+# layout, the shape groups, the populations and their arm weights, and for
+# the flexible baselines the prediction and RMST bases by shape group); the
+# builder checks that they are what survival_layout() and group_bases()
+# derive from the two-treatment fields.
 #
 # * networks: data with three or four treatments written directly in the
 #   layout's terms, since mlumr() does not yet fit survival networks: one
@@ -83,7 +82,6 @@ source(file.path(parity_dir, "layout-reference.R"))
 source(file.path(parity_dir, "survival-reference.R"))
 # The package internals that build the flexible baselines' knots and bases.
 ns <- asNamespace("mlumr")
-options(mlumr.survival_layout_data = TRUE)
 
 registry <- new.env()
 registry$specs <- list()

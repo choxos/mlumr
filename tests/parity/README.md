@@ -119,9 +119,8 @@ new ones are compared with what the package fitted before.
   and minus 4; the generalized gamma extremes add second shapes of 1e3, 1e4
   and 1e5. Outside the extremes, a point at which the model is not finite
   or its log density exceeds 1e6 in size is halved until it is not, and the
-  case records the factor. The script sets the internal option
-  `mlumr.survival_layout_data`, so the captured data also carry the fields
-  the layout programs read (the layout, the shape groups, the AgD arm
+  case records the factor. The captured data carry the fields the layout
+  programs read (the layout, the shape groups, the AgD arm
   weights and, for the flexible baselines, the prediction and RMST bases by
   shape group), and it checks that R's layout fields are those the reference
   derives from the two-treatment fields. It then builds 23 network cases

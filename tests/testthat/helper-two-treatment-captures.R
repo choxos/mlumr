@@ -346,6 +346,32 @@ regenerate_two_treatment_captures <- function() {
   invisible(dir)
 }
 
+# Rewrite the two fields of one group's references that a change of program
+# changes by construction, the program a fit is sent to and the names that
+# program reports, and nothing else: every other field is read back from the
+# frozen file as it is. Legitimate only for a change that moves fits to
+# another program without changing what they store, stated in NEWS.md, and
+# only after the comparison has shown every other field passing against the
+# frozen file. Run, from the package root:
+#
+#   pkgload::load_all(".")
+#   regenerate_two_treatment_program_fields("survival")
+regenerate_two_treatment_program_fields <- function(group) {
+  dir <- .two_treatment_capture_dir()
+  frozen <- .read_two_treatment_captures(group)
+  data <- .two_treatment_capture_data()
+  cases <- .two_treatment_capture_cases()
+  fields <- c("program", "program_variables")
+  for (id in names(frozen)) {
+    case <- cases[[id]]
+    now <- .two_treatment_capture_fit(data[[case$data]]$integrated, case$args)
+    frozen[[id]][fields] <- now[fields]
+  }
+  saveRDS(frozen, file.path(dir, paste0(group, ".rds")), version = 3,
+          compress = "xz")
+  invisible(dir)
+}
+
 .read_two_treatment_captures <- function(name) {
   readRDS(file.path(.two_treatment_capture_dir(), paste0(name, ".rds")))
 }

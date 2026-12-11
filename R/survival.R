@@ -641,3 +641,90 @@ print.mlumr_agd_surv <- function(x, ...) {
          ". Request `effect = \"", scalar_effect, "\"`, `effect = \"rmstd\"` ",
          "or \"rmstr\", or conditional_effects() for profile-specific effects.")
 }
+
+#' Two-treatment names of the survival layout programs' output
+#'
+#' What [.two_treatment_names()] adds for survival, after the rules every
+#' family shares: a prediction indexed by intercept, population and time
+#' (`surv_pop[1,2,7]` is `surv_index_comparator[7]`, and likewise `haz_pop`
+#' and `cumhaz_pop`), a marginal log hazard ratio indexed by effect and time
+#' (`loghr[2,7]` is `loghr_comparator[7]`), the shapes of each intercept
+#' (`aux_of_mu[2]` is `aux_val_cmp`, `aux2_of_mu[1]` is `aux2_val`,
+#' `scoef_of_mu[1,3]` is `scoef_idx[3]`) and the first intercept contrast
+#' (`delta_conditional[1]` is `delta_conditional`). The second contrast is
+#' the first again, in the other population; it keeps its program name and
+#' is not stored ([.two_treatment_survival_order()]).
+#' @noRd
+.two_treatment_survival_names <- function(x) {
+  arm <- c("index", "comparator")
+  rename <- function(x, pattern, make) {
+    hit <- regmatches(x, regexec(pattern, x))
+    found <- lengths(hit) > 0L
+    x[found] <- vapply(hit[found], make, character(1))
+    x
+  }
+  x <- rename(x, "^(surv|haz|cumhaz)_pop\\[([12]),([12]),([0-9]+)\\]$",
+              function(m) {
+                sprintf("%s_%s_%s[%s]", m[2], arm[as.integer(m[3])],
+                        arm[as.integer(m[4])], m[5])
+              })
+  x <- rename(x, "^loghr\\[([12]),([0-9]+)\\]$", function(m) {
+    sprintf("loghr_%s[%s]", arm[as.integer(m[2])], m[3])
+  })
+  x <- rename(x, "^(aux2?)_of_mu\\[([12])\\]$", function(m) {
+    paste0(m[2], c("_val", "_val_cmp")[as.integer(m[3])])
+  })
+  x <- rename(x, "^scoef_of_mu\\[([12]),([0-9]+)\\]$", function(m) {
+    sprintf("scoef_%s[%s]", c("idx", "cmp")[as.integer(m[2])], m[3])
+  })
+  x[x == "delta_conditional[1]"] <- "delta_conditional"
+  x
+}
+
+#' Survival layout program variable that holds a two-treatment variable
+#'
+#' What [.two_treatment_native()] adds for survival: `aux_of_mu` for
+#' `aux_val` and `aux_val_cmp`, `aux2_of_mu` for the second shapes,
+#' `scoef_of_mu` for `scoef_idx` and `scoef_cmp`, `loghr` for `loghr_index`
+#' and `loghr_comparator`.
+#' @noRd
+.two_treatment_survival_native <- function(x) {
+  x <- sub("^(aux2?)_val(_cmp)?$", "\\1_of_mu", x)
+  x <- sub("^scoef_(idx|cmp)$", "scoef_of_mu", x)
+  sub("^loghr_(index|comparator)$", "loghr", x)
+}
+
+#' Stored order of a two-treatment survival fit's variables
+#'
+#' The order the four two-treatment survival programs reported in, which
+#' every survival fit has stored: the parameters, the coefficients and the
+#' patients' linear predictor, the shapes of each treatment (or the spline
+#' coefficients and the patients' log likelihood), the effects, the
+#' differences of the relaxed slopes, the survival, hazard and cumulative
+#' hazard of every treatment in every population, the log hazard ratios, the
+#' restricted mean survival times and their differences, and the pointwise
+#' log likelihood. The layout programs' second `delta_conditional`, the first
+#' contrast again, is left out. Returns positions in `x`; names it does not
+#' know, such as `lp__`, keep their places.
+#' @noRd
+.two_treatment_survival_order <- function(x) {
+  arm <- c("_index", "_comparator")
+  cell <- c("_index_index", "_comparator_index", "_index_comparator",
+            "_comparator_comparator")
+  known <- c(
+    "beta_tilde", "aux_raw", "aux2_raw", "u_lscoef", "sigma_smooth",
+    "allbeta", "mu_index", "mu_comparator", "beta", "beta_index",
+    "beta_comparator", "eta_ipd", "aux_val", "aux_val_cmp", "aux2_val",
+    "aux2_val_cmp", "lscoef", "scoef", "scoef_idx", "scoef_cmp", "log_L_ipd",
+    "delta_conditional", paste0("delta", arm), "delta_beta",
+    paste0("surv", cell), paste0("haz", cell), paste0("cumhaz", cell),
+    paste0("loghr", arm), paste0("rmst", cell), paste0("rmst_diff", arm),
+    "log_lik_ipd", "log_lik_agd"
+  )
+  rank <- match(sub("\\[.*$", "", x), known)
+  perm <- seq_along(x)
+  slots <- which(!is.na(rank))
+  # order() is stable, so the elements of a vector keep their sequence.
+  perm[slots] <- slots[order(rank[slots])]
+  perm[x[perm] != "delta_conditional[2]"]
+}

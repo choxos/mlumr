@@ -1,11 +1,11 @@
-# The Stan data of mlumr_survival.stan and mlumr_survival_mspline.stan. Until
-# the survival fits switch to them, R builds their fields only under the
-# internal option
-# `mlumr.survival_layout_data`, for the parity gate and these tests. They are
-# additions: every field the two-treatment survival programs receive is sent
-# unchanged, `identical()` to the last bit, so the two programs read the same
-# doubles wherever they read the same field (the first condition for the same
-# draws from the same seed). Pure R: the sampler is replaced by a capture.
+# The Stan data of mlumr_survival.stan and mlumr_survival_mspline.stan, which
+# fit every survival model. The fields .mlumr_survival_layout() builds are
+# additions: every field the two-treatment survival programs received is sent
+# unchanged, `identical()` to the last bit, so the layout programs read the
+# same doubles wherever they read the same field (the first condition for the
+# same draws from the same seed). The data without the additions are made by
+# replacing .mlumr_survival_layout() with a function that adds nothing. Pure
+# R: the sampler is replaced by a capture.
 
 .layout_data_fields <- c(
   "n_mu", "n_slope", "slope_of_mu", "mu_ipd", "mu_agd", "prior_slope_mean",
@@ -21,8 +21,8 @@
                          pred_ibasis_group = "pred_ibasis",
                          rmst_ibasis_group = "rmst_ibasis")
 
-# The Stan data and program mlumr() hands the sampler, with the option set
-# or not.
+# The Stan data and program mlumr() hands the sampler, with the layout fields
+# or without them.
 .sent_survival_data <- function(data, args, layout) {
   sent <- new.env(parent = emptyenv())
   local_mocked_bindings(
@@ -34,7 +34,12 @@
     },
     .package = "mlumr"
   )
-  withr::local_options(mlumr.survival_layout_data = layout)
+  if (!layout) {
+    local_mocked_bindings(
+      .mlumr_survival_layout = function(stan_data, layout) stan_data,
+      .package = "mlumr"
+    )
+  }
   tryCatch(
     suppressMessages(suppressWarnings(do.call(mlumr, c(
       list(data), args,

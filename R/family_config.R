@@ -104,6 +104,10 @@ family_config <- list(
     # the flexible-baseline distributions ("mspline", "pexp"); see
     # .survival_distribution_info().
     stan_prefix          = "mlumr_survival",
+    general_layout       = TRUE,
+    # Each also indexed by prediction time, except the RMST.
+    program_estimands    = c(surv_pop = "surv", haz_pop = "haz",
+                             cumhaz_pop = "cumhaz", rmst_pop = "rmst"),
     predict_prefix       = "surv",
     link_default         = "log",
     links                = c("log"),
