@@ -36,9 +36,9 @@ canonical default.}
 \code{pool = "none"} (default) gives one contrast per pair of arms, and
 \code{pool = "treatment"} pools the arms of each treatment with \code{weights},
 as \code{\link[=marginal_effects]{marginal_effects()}} takes them: \code{"n"}, numbers named by study, or a
-data frame with columns \code{treatment}, \code{study} and \code{weight}. Weights are
-required when a treatment has several arms. See the section on several
-treatments.}
+data frame with columns \code{treatment}, \code{study} and a numeric \code{weight}.
+Weights are required when a treatment has several arms. See the section
+on several treatments.}
 }
 \value{
 An object of class \code{mlumr_naive}; for data with more than two

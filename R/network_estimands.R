@@ -533,6 +533,12 @@
       stop("A data frame of `weights` needs the columns `treatment`, ",
            "`study` and `weight`.", call. = FALSE)
     }
+    if (!is.numeric(weights$weight)) {
+      stop(sprintf(paste0("The `weight` column of `weights` must be numeric, ",
+                          "not %s: a factor would be read as its level ",
+                          "codes."), class(weights$weight)[[1L]]),
+           call. = FALSE)
+    }
     key <- paste(weights$treatment, weights$study, sep = "\r")
     unit_key <- paste(units$treatment, units$study, sep = "\r")
     if (anyDuplicated(key)) {

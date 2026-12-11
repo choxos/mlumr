@@ -77,9 +77,9 @@ arms of each treatment pooled with \code{weights}. See Details.}
 \item{weights}{With \code{pool = "treatment"}, required when a treatment has
 several arms: \code{"n"}, the analyzed patients of each arm (patient rows, or
 the aggregate \code{n} summed over the arm's rows); a numeric vector named by
-study; or a data frame with columns \code{treatment}, \code{study} and \code{weight},
-for a study with arms of several treatments that need different
-weights. A treatment with one arm takes weight one. Weights are
+study; or a data frame with columns \code{treatment}, \code{study} and a numeric
+\code{weight}, for a study with arms of several treatments that need
+different weights. A treatment with one arm takes weight one. Weights are
 normalized within each treatment. For count data, \code{"n"} is known for a
 patient-level arm (its rows), a negative binomial aggregate arm, and a
 Poisson aggregate arm whose rows were given \code{outcome_n} in \code{\link[=set_agd]{set_agd()}};

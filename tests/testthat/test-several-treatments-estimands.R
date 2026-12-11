@@ -370,6 +370,14 @@ test_that("pooling weights are checked and normalized within treatment", {
   expect_error(me(pool = "treatment", weights = table[c(1, 1:6), ]),
                "names an arm twice")
   expect_error(me(pool = "treatment", weights = list(1)), "must be \"n\"")
+  # A factor or text column is refused, not read as its level codes.
+  for (column in list(factor(table$weight), as.character(table$weight))) {
+    coded <- table
+    coded$weight <- column
+    expect_error(me(pool = "treatment", weights = coded),
+                 "The `weight` column of `weights` must be numeric",
+                 fixed = TRUE)
+  }
   # A treatment with one arm takes weight one; "n" needs every pooled size.
   units <- data.frame(treatment = c("A", "B", "B"), trt = c(1L, 2L, 2L),
                       study = c("S1", "S2", "S3"), n = c(NA, 10, 30),

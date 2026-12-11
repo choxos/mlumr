@@ -865,9 +865,9 @@ predict.mlumr_fit <- function(object,
 #' @param weights With `pool = "treatment"`, required when a treatment has
 #'   several arms: `"n"`, the analyzed patients of each arm (patient rows, or
 #'   the aggregate `n` summed over the arm's rows); a numeric vector named by
-#'   study; or a data frame with columns `treatment`, `study` and `weight`,
-#'   for a study with arms of several treatments that need different
-#'   weights. A treatment with one arm takes weight one. Weights are
+#'   study; or a data frame with columns `treatment`, `study` and a numeric
+#'   `weight`, for a study with arms of several treatments that need
+#'   different weights. A treatment with one arm takes weight one. Weights are
 #'   normalized within each treatment. For count data, `"n"` is known for a
 #'   patient-level arm (its rows), a negative binomial aggregate arm, and a
 #'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];
