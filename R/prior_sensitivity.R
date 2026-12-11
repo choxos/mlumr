@@ -22,19 +22,22 @@
 #' or `"none"`, the computation it used.
 #'
 #' @param fit A fitted `mlumr_fit` object to re-fit under alternative priors.
-#'   A fit to data with more than two treatments or studies is refused for
-#'   now.
+#'   A fit to multiply imputed data is refused; call this function on one
+#'   imputation's fit, `fit$fits[[k]]`.
 #' @param prior_beta_scales Numeric vector of scales for `prior_beta`.
 #'   Default `c(0.5, 1, 2.5, 5, 10)`. For a normal identity-link fit whose
 #'   `prior_beta` is the package default or autoscaled, each scale is in
 #'   units of the IPD outcome SD, as the fit's own prior is (see
 #'   [prior_normal()]). The intercept and `sigma` priors are held at the
-#'   fit's own.
+#'   fit's own. `NULL` sweeps no coefficient prior, which is allowed when
+#'   `prior_trt_scales` or `prior_het_scales` is given.
 #' @param prior_beta_comparator_scales (Relaxed fits only.) Numeric vector of
 #'   scales for `prior_beta_comparator`, paired elementwise with
 #'   `prior_beta_scales`. `NULL` (default) sweeps the comparator prior in
 #'   parallel with `prior_beta_scales`; the scale used is reported in the
-#'   `scale_comparator` column. Ignored, with a warning, for SPFA fits.
+#'   `scale_comparator` column. Ignored, with a warning, for SPFA fits, and
+#'   refused for a fit to data with more than two treatments or studies,
+#'   which has one `prior_beta` for the slopes of every group.
 #' @param probs Quantiles for summarizing each posterior
 #'   (default `c(0.025, 0.5, 0.975)`).
 #' @param verbose Logical; if `FALSE`, suppresses progress messages and final
@@ -42,6 +45,20 @@
 #' @param ... Additional arguments forwarded to [mlumr()] on each refit
 #'   (e.g. `chains`, `iter`, `refresh`). Sampling defaults otherwise inherit
 #'   from the original fit.
+#' @param prior_trt_scales,prior_het_scales For a fit with
+#'   `intercepts = "hierarchical"` only (see [mlumr()]): numeric vectors of
+#'   scales for `prior_trt`, the prior of the treatment differences `d_trt`,
+#'   and for `prior_het`, the prior of the between-study SD `tau`. `NULL`
+#'   (default) holds the prior at the fit's own. Refused for any other fit.
+#' @param estimand For a fit to data with more than two treatments or
+#'   studies: a named list of arguments of [marginal_effects()] that define
+#'   the effects summarized for each refit, such as `population`, `effect`,
+#'   `pool`, `weights`, `study_effect`, `newdata` and `standardize_by`. They
+#'   are passed as given, so marginal_effects() applies its own defaults and
+#'   requirements: `population` (or `newdata`) is required when the fit has
+#'   several study populations. They are checked on the fit itself before
+#'   any refit. Refused for a two-treatment fit, which is summarized by its
+#'   effects in both populations.
 #'
 #' @details
 #' Only the scale of `prior_beta` is varied; its family and mean, and every
@@ -53,6 +70,23 @@
 #' comparator coefficients; holding their prior fixed would report a flat curve
 #' for exactly the quantity most exposed to the prior.
 #'
+#' **Several treatments or studies.** For a fit to data with more than two
+#' treatments or studies (see [mlumr()]) the layout of the fit (`intercepts`,
+#' `relax`, `slope_class`) and every prior are replayed. Each prior swept is
+#' swept on its own, with the others at the fit's own: one refit per scale in
+#' `prior_beta_scales` (`prior_beta` for the slopes of every group), then one
+#' per scale in `prior_trt_scales`, then one per scale in `prior_het_scales`.
+#' The scale of a normal, Student t or Cauchy `prior_beta` or `prior_trt` is
+#' its `sd`, its location and degrees of freedom kept; a default
+#' `prior_trt` of a normal identity-link fit is in units of the IPD outcome
+#' SD, as the fit's own is, so the scale `10` reproduces the default. The
+#' scale of a half normal, half Student t or half Cauchy `prior_het` is its
+#' `sd`, and that of an exponential `prior_het` its mean `1 / rate`, so
+#' `prior_exponential(rate)` at scale `s` becomes `prior_exponential(1 / s)`;
+#' `prior_het` is on the linear predictor scale and is used as given. Each
+#' refit is summarized by the rows [marginal_effects()] gives for it with the
+#' arguments in `estimand`.
+#'
 #' @return A data frame with one row per (prior scale, summarized parameter)
 #'   pair, and columns `scale`, `scale_comparator` (dropped when the model has
 #'   no comparator coefficient prior), `parameter`, `effect`, `at_time` (present
@@ -61,6 +95,17 @@
 #'   `mean`, `sd`, and one column per requested quantile, named `q` followed by
 #'   the percentage (the default `probs` give `q2.5`, `q50`, `q97.5`), matching
 #'   [marginal_effects()]. Quantiles are columns, not a row dimension.
+#'   For a fit to data with more than two treatments or studies the data
+#'   frame has one block of rows per refit, in the order described in
+#'   Details, and columns `prior` (`"beta"`, `"trt"` or `"het"`, the prior
+#'   swept), `scale`, and then the columns of the summary
+#'   [marginal_effects()] returns with the arguments in `estimand`
+#'   (`variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`,
+#'   `study_b`, `contrast`, `population`, `averaged_on` when pooled,
+#'   `study_effect` under hierarchical intercepts, `mean`, `sd` and the
+#'   quantiles); each block has the rows marginal_effects() gives. Pooling
+#'   weights, which do not change between refits, are returned in the
+#'   `weights` attribute.
 #'   Side effect: prints a summary table at the end when `verbose = TRUE`,
 #'   which is the default; `verbose = FALSE` returns the same data frame and
 #'   prints nothing.
@@ -71,26 +116,46 @@
 #' @examples
 #' \dontrun{
 #' sens <- prior_sensitivity(fit_spfa, prior_beta_scales = c(1, 2.5, 5))
+#'
+#' # Hierarchical intercepts of data with more than two treatments: sweep the
+#' # between-study SD prior alone, in the first patient-level study's
+#' # population.
+#' sens <- prior_sensitivity(fit_hier, prior_beta_scales = NULL,
+#'                           prior_het_scales = c(0.25, 0.5, 1),
+#'                           estimand = list(population = "S1"))
 #' }
 prior_sensitivity <- function(fit,
                               prior_beta_scales = c(0.5, 1, 2.5, 5, 10),
                               prior_beta_comparator_scales = NULL,
                               probs = c(0.025, 0.5, 0.975),
                               verbose = TRUE,
-                              ...) {
+                              ...,
+                              prior_trt_scales = NULL,
+                              prior_het_scales = NULL,
+                              estimand = list()) {
   .refit_full_names(sys.call(), sys.function(), names(list(...)),
                     "prior_sensitivity", parent.frame())
   .refuse_imputed(fit, "prior_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
   }
-  .require_classic_fit(fit, "prior_sensitivity")
-  is_relaxed <- identical(fit$model, "relaxed")
+  network <- .is_network_data(fit$data)
+  # The comparator prior is a prior of two-treatment data.
+  is_relaxed <- identical(fit$model, "relaxed") && !network
+  hier <- list(trt = .validate_hierarchical_scales(prior_trt_scales,
+                                                   "prior_trt_scales", fit),
+               het = .validate_hierarchical_scales(prior_het_scales,
+                                                   "prior_het_scales", fit))
+  # The coefficient prior need not be swept when a hierarchical one is.
+  sweep_beta <- !is.null(prior_beta_scales) ||
+    !length(unlist(hier, use.names = FALSE))
   # `any()` of an empty vector is FALSE, so the length check is needed.
-  invalid_prior_scales <- !is.numeric(prior_beta_scales) ||
-    length(prior_beta_scales) < 1L ||
-    any(!is.finite(prior_beta_scales)) ||
-    any(prior_beta_scales <= 0)
+  invalid_prior_scales <- sweep_beta && (
+    !is.numeric(prior_beta_scales) ||
+      length(prior_beta_scales) < 1L ||
+      any(!is.finite(prior_beta_scales)) ||
+      any(prior_beta_scales <= 0)
+  )
   if (invalid_prior_scales) {
     stop("`prior_beta_scales` must be one or more positive finite numbers",
          call. = FALSE)
@@ -99,6 +164,12 @@ prior_sensitivity <- function(fit,
   .validate_flag(verbose, "verbose")
 
   if (!is.null(prior_beta_comparator_scales)) {
+    if (network) {
+      stop("`prior_beta_comparator_scales` applies to two-treatment data. ",
+           "A fit to data with more than two treatments or studies has one ",
+           "`prior_beta` for the slopes of every group, which ",
+           "`prior_beta_scales` sweeps.", call. = FALSE)
+    }
     if (!is_relaxed) {
       warning("`prior_beta_comparator_scales` is ignored for the ",
               fit$model, " model (which has a single shared `beta`); only the ",
@@ -125,6 +196,9 @@ prior_sensitivity <- function(fit,
     stop("Original `prior_beta` not found on the fit. ",
          "Was the model fitted with an older version of mlumr?", call. = FALSE)
   }
+  # The effects each refit is summarized by, checked on the fit itself so
+  # that a missing `population` stops before any refit.
+  weights <- .sensitivity_estimand(fit, estimand, probs)
 
   # The comparator prior is swept from the fit's own comparator prior.
   base_beta_cmp <- fit$priors$beta_comparator %||% base_beta
@@ -146,12 +220,23 @@ prior_sensitivity <- function(fit,
   )
   .warn_replayed_center(fit)
 
-  results <- vector("list", length(prior_beta_scales))
+  # One refit per scale of each prior swept, the others at the fit's own.
+  sweep_of <- function(prior, scales) {
+    lapply(scales, function(s) list(prior = prior, scale = s))
+  }
+  sweeps <- c(if (sweep_beta) sweep_of("beta", prior_beta_scales),
+              sweep_of("trt", hier$trt), sweep_of("het", hier$het))
+  results <- vector("list", length(sweeps))
   once <- new.env()
 
-  for (i in seq_along(prior_beta_scales)) {
-    s <- prior_beta_scales[[i]]
-    prior_beta_i <- .rescale_prior_beta(base_beta, s)
+  for (i in seq_along(sweeps)) {
+    s <- sweeps[[i]]$scale
+    what <- sweeps[[i]]$prior
+    prior_beta_i <- if (what == "beta") {
+      .rescale_prior_beta(base_beta, s)
+    } else {
+      base_beta
+    }
     prior_beta_cmp_i <- if (is_relaxed) {
       .rescale_prior_beta(base_beta_cmp, cmp_scales[[i]])
     } else {
@@ -159,23 +244,35 @@ prior_sensitivity <- function(fit,
     }
     s_cmp <- if (is_relaxed) cmp_scales[[i]] else NA_real_
 
-    msg <- if (is_relaxed) {
+    msg <- if (network) {
+      sprintf("Prior sensitivity: refit %d/%d with prior_%s scale %g",
+              i, length(sweeps), what, s)
+    } else if (is_relaxed) {
       sprintf("Prior sensitivity: refit %d/%d with scale %g (comparator %g)",
-              i, length(prior_beta_scales), s, s_cmp)
+              i, length(sweeps), s, s_cmp)
     } else {
       sprintf("Prior sensitivity: refit %d/%d with scale %g",
-              i, length(prior_beta_scales), s)
+              i, length(sweeps), s)
     }
     mlumr_message(msg, verbose = verbose)
 
     args <- .prior_sensitivity_args(fit, prior_beta_i, verbose,
                                     prior_beta_cmp_i)
+    if (what == "trt") args$prior_trt <- .rescale_prior_beta(fit$priors$trt, s)
+    if (what == "het") args$prior_het <- .rescale_prior_het(fit$priors$het, s)
 
     fit_i <- .refit(args, dots, once)
 
-    results[[i]] <- .summarize_sensitivity(
-      fit_i, scale = s, scale_comparator = s_cmp, probs = probs
+    rows <- .summarize_sensitivity(
+      fit_i, scale = s, scale_comparator = s_cmp, probs = probs,
+      what = sprintf("at prior_%s scale %g", what, s), estimand = estimand
     )
+    results[[i]] <- if (network) {
+      data.frame(prior = what, scale = s, rows, stringsAsFactors = FALSE,
+                 check.names = FALSE)
+    } else {
+      rows
+    }
   }
 
   out <- do.call(rbind, results)
@@ -186,12 +283,22 @@ prior_sensitivity <- function(fit,
   if (!is.null(out$scale_comparator) && all(is.na(out$scale_comparator))) {
     out$scale_comparator <- NULL
   }
+  attr(out, "weights") <- weights
 
   if (verbose) {
     cat("\nPrior sensitivity: posterior of marginal treatment effects\n")
     cat("=========================================================\n\n")
     print(out, row.names = FALSE)
-    cat(.prior_sensitivity_interpretation(), sep = "\n")
+    if (network) {
+      cat("",
+          "Each block varies the prior named in `prior` to the scale shown,",
+          "with every other prior at the fit's own. Summaries that move little",
+          "within a prior's blocks show that these effects depend little on its",
+          "scale; its family and location, and the model structure, are not",
+          "varied here.", sep = "\n")
+    } else {
+      cat(.prior_sensitivity_interpretation(), sep = "\n")
+    }
     cat("\n")
   }
 
@@ -246,12 +353,91 @@ prior_sensitivity <- function(fit,
   })
 }
 
+#' Rescale a prior of the between-study SD, preserving its family
+#'
+#' The scale of a half normal, half Student t or half Cauchy prior is its
+#' `sd`; that of an exponential prior is its mean, `1 / rate`. The prior is
+#' used as given, never in outcome units.
+#' @noRd
+.rescale_prior_het <- function(prior, new_scale) {
+  if (identical(prior$distribution, "exponential")) {
+    prior$rate <- 1 / new_scale
+  }
+  prior$sd <- new_scale
+  prior
+}
+
+#' Check the scales of a prior of hierarchical intercepts
+#'
+#' @return `scales`, or `NULL` when none is given.
+#' @noRd
+.validate_hierarchical_scales <- function(scales, name, fit) {
+  if (is.null(scales)) return(NULL)
+  if (!isTRUE((fit$layout %||% list())$hierarchical)) {
+    stop(sprintf(paste0("`%s` sweeps a prior of hierarchical intercepts, ",
+                        "and this fit has none: it was not fitted with ",
+                        "intercepts = \"hierarchical\"."), name),
+         call. = FALSE)
+  }
+  if (!is.numeric(scales) || !length(scales) || any(!is.finite(scales)) ||
+        any(scales <= 0)) {
+    stop(sprintf("`%s` must be one or more positive finite numbers.", name),
+         call. = FALSE)
+  }
+  scales
+}
+
+#' Check the arguments of marginal_effects() that summarize each refit
+#'
+#' For a fit to data with more than two treatments or studies, the effects
+#' are computed on the fit itself first, so that what marginal_effects()
+#' refuses (a missing `population`, unknown weights) stops the call before
+#' any refit.
+#' @param estimand A named list of arguments of marginal_effects().
+#' @return The pooling weights of the effects, or `NULL`.
+#' @noRd
+.sensitivity_estimand <- function(fit, estimand, probs) {
+  if (!is.list(estimand) || is.data.frame(estimand) ||
+        (length(estimand) && (is.null(names(estimand)) ||
+                                any(!nzchar(names(estimand)))))) {
+    stop("`estimand` must be a named list of arguments of ",
+         "marginal_effects().", call. = FALSE)
+  }
+  own <- intersect(names(estimand), c("object", "summary", "probs"))
+  if (length(own)) {
+    stop(sprintf(paste0("`estimand` cannot set %s: the refits are summarized ",
+                        "with `probs`."),
+                 paste0("`", own, "`", collapse = ", ")), call. = FALSE)
+  }
+  if (!.is_network_data(fit$data)) {
+    if (length(estimand)) {
+      stop("`estimand` applies to fits of data with more than two treatments ",
+           "or studies; a two-treatment fit is summarized by its marginal ",
+           "effects in both populations.", call. = FALSE)
+    }
+    return(NULL)
+  }
+  attr(.sensitivity_effects(fit, estimand, probs), "weights")
+}
+
+#' The marginal effects of a refit of the second shape
+#' @noRd
+.sensitivity_effects <- function(fit, estimand, probs) {
+  do.call(marginal_effects, c(list(fit, probs = probs), estimand))
+}
+
 #' Summarize a sensitivity refit
 #'
-#' `what` names the refit in the message for missing draws.
+#' `what` names the refit in the message for missing draws. A fit to data
+#' with more than two treatments or studies is summarized by the rows
+#' marginal_effects() gives with the arguments in `estimand`.
 #' @noRd
 .summarize_sensitivity <- function(fit, scale, scale_comparator = NA_real_,
-                                   probs, what = sprintf("at scale %g", scale)) {
+                                   probs, what = sprintf("at scale %g", scale),
+                                   estimand = list()) {
+  if (.is_network_data(fit$data)) {
+    return(as.data.frame(.sensitivity_effects(fit, estimand, probs)))
+  }
   draws <- fit$draws
   family <- fit$family %||% "binomial"
 

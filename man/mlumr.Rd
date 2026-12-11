@@ -375,7 +375,8 @@ or \code{\link[=prior_exponential]{prior_exponential()}}. Required there, with n
 study on one treatment, what separates the treatment differences from
 the variation between studies is this prior, and the paper warns that
 inference can be highly sensitive to it. Refit with others to see how
-far the results move. \code{prior_trt} and \code{prior_het} warn and are ignored
+far the results move, as \code{\link[=prior_sensitivity]{prior_sensitivity()}} does with
+\code{prior_het_scales}. \code{prior_trt} and \code{prior_het} warn and are ignored
 for other intercepts.}
 
 \item{agd_likelihood}{The likelihood of binary aggregate rows. \code{NULL}

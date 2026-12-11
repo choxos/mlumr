@@ -1,9 +1,8 @@
 # A refit replays the layout of a fit to data with more than two treatments or
 # studies, and the priors of its hierarchical intercepts, so the replayed call
-# sends the Stan data of the original fit. prior_sensitivity() and
-# integration_sensitivity() refuse such fits for now
-# (test-several-treatments-consumers.R); the replay they will use is checked
-# here directly.
+# sends the Stan data of the original fit. The replay is checked here
+# directly; prior_sensitivity() and integration_sensitivity(), which refit
+# through it, are tested in test-several-treatments-sensitivity.R.
 
 .layout_args <- c("intercepts", "relax", "slope_class", "prior_trt",
                   "prior_het")

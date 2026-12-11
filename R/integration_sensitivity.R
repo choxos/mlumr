@@ -12,8 +12,8 @@
 #'
 #' @param fit A fitted `mlumr_fit` object whose data were integrated by this
 #'   version of [add_integration()], which stores the specification the
-#'   points are rebuilt from. A fit to data with more than two treatments or
-#'   studies is refused for now.
+#'   points are rebuilt from. A fit to multiply imputed data is refused; call
+#'   this function on one imputation's fit, `fit$fits[[k]]`.
 #' @param cor A list of correlation scenarios, named or labeled
 #'   automatically (`cor[[1]]`, `cor[[2]]`, ...). Each scenario is one
 #'   correlation matrix for every aggregate study, or a list of matrices
@@ -32,6 +32,11 @@
 #' @param ... Sampler and backend controls forwarded to [mlumr()] on each
 #'   refit (e.g. `chains`, `iter`, `refresh`). Everything else, the seed
 #'   included, comes from the original fit.
+#' @param estimand For a fit to data with more than two treatments or
+#'   studies: a named list of arguments of [marginal_effects()] that define
+#'   the effects summarized for each refit, as in [prior_sensitivity()].
+#'   `population` (or `newdata`) is required when the fit has several study
+#'   populations. Refused for a two-treatment fit.
 #'
 #' @details
 #' Each matrix is a correlation on the covariate scale, read the way the
@@ -57,6 +62,18 @@
 #' so the rows differ only in the correlation. The points of the original
 #' scenario are rebuilt first and must equal the fit's own.
 #'
+#' For data with more than two treatments or studies each aggregate study
+#' has its own specification, and a scenario given as a list of matrices
+#' named by study rebuilds the points of the studies it names only; the
+#' others keep their points. Rows given as strata ([set_strata()]) have no
+#' points to rebuild: their strata and counts are kept in every scenario, a
+#' study whose rows are all strata is passed by when one matrix is given for
+#' every study and refused when a scenario names it, and a fit whose
+#' aggregate rows are all strata is refused. The layout of the fit
+#' (`intercepts`, `relax`, `slope_class`) and its priors are replayed, and
+#' each refit is summarized by the rows [marginal_effects()] gives for it
+#' with the arguments in `estimand`.
+#'
 #' @return A data frame with one row per (scenario, summarized parameter)
 #'   pair, the original correlation first, and columns `scenario`
 #'   (`"original"`, the scenario's name, or `cor_scale` with its
@@ -64,7 +81,11 @@
 #'   copula-scale matrix of some study was repaired), `parameter`, `effect`,
 #'   `at_time` (present only when the summarized effect has an evaluation
 #'   time), `mean`, `sd`, and one column per requested quantile, named as in
-#'   [prior_sensitivity()]. Side effect: prints the table when
+#'   [prior_sensitivity()]. For a fit to data with more than two treatments
+#'   or studies the columns after `copula_repaired` are those of the summary
+#'   [marginal_effects()] returns with the arguments in `estimand`, one block
+#'   of its rows per scenario, and pooling weights are returned in the
+#'   `weights` attribute. Side effect: prints the table when
 #'   `verbose = TRUE`.
 #' @seealso [prior_sensitivity()] for the same analysis of the coefficient
 #'   prior; [add_integration()] for the integration points and their
@@ -80,14 +101,13 @@
 #' }
 integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
                                     probs = c(0.025, 0.5, 0.975),
-                                    verbose = TRUE, ...) {
+                                    verbose = TRUE, ..., estimand = list()) {
   .refit_full_names(sys.call(), sys.function(), names(list(...)),
                     "integration_sensitivity", parent.frame())
   .refuse_imputed(fit, "integration_sensitivity")
   if (!inherits(fit, "mlumr_fit")) {
     stop("`fit` must be an mlumr_fit object", call. = FALSE)
   }
-  .require_classic_fit(fit, "integration_sensitivity")
   .validate_probs(probs)
   .validate_flag(verbose, "verbose")
   data <- fit$data
@@ -106,6 +126,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     stop("This fit has one covariate, so there is no correlation to vary.",
          call. = FALSE)
   }
+  weights <- .sensitivity_estimand(fit, estimand, probs)
   base <- .refit_args(fit, verbose)
   dots <- .refit_dots(list(...), "integration_sensitivity", names(base))
   scenarios <- .integration_scenarios(data$integration_specs, cor, cor_scale)
@@ -149,7 +170,8 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     args$data <- rebuilt[[nm]]$data
     fit_i <- .refit(args, dots, once)
     rows <- .summarize_sensitivity(fit_i, scale = NA_real_, probs = probs,
-                                   what = sprintf("for scenario `%s`", nm))
+                                   what = sprintf("for scenario `%s`", nm),
+                                   estimand = estimand)
     rows$scale <- rows$scale_comparator <- NULL
     results[[i]] <- data.frame(scenario = nm,
                                description = scenarios[[nm]]$description,
@@ -161,14 +183,20 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   out <- do.call(rbind, results)
   rownames(out) <- NULL
   if (!is.null(out$at_time) && all(is.na(out$at_time))) out$at_time <- NULL
+  attr(out, "weights") <- weights
 
   if (verbose) {
     cat("\nIntegration sensitivity: posterior of marginal treatment effects\n")
     cat("================================================================\n\n")
     print(out, row.names = FALSE)
-    cat("",
-        "Each scenario rebuilds the integration points of every aggregate",
-        "study at its correlation, with the margins unchanged, and refits.",
+    cat("", if (.is_network_data(data)) {
+      c("Each scenario rebuilds the integration points of the aggregate",
+        "studies it gives a correlation, with the margins unchanged, and",
+        "refits; rows given as strata keep their strata.")
+    } else {
+      c("Each scenario rebuilds the integration points of every aggregate",
+        "study at its correlation, with the margins unchanged, and refits.")
+    },
         "Summaries that move little show that these estimates depend little",
         "on the correlation assumed for the aggregate populations, which the",
         "data cannot check.", "", sep = "\n")

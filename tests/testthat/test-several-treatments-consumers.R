@@ -7,10 +7,7 @@
 # entry calls the function on `fit`, which is either.
 .consumers_refusing <- list(
   conditional_effects = function(fit) conditional_effects(fit),
-  conditional_predict = function(fit) conditional_predict(fit),
-  prior_sensitivity = function(fit) prior_sensitivity(fit),
-  integration_sensitivity = function(fit) integration_sensitivity(fit),
-  plot_prior_posterior = function(fit) plot_prior_posterior(fit)
+  conditional_predict = function(fit) conditional_predict(fit)
 )
 
 # The ones that take such a fit in this version. An estimand needs its target
@@ -61,16 +58,30 @@
   },
   loo_R2.mlumr_mi_fit = function(fit) {
     suppressMessages(suppressWarnings(loo_R2(.consumer_draws(fit))))
-  }
+  },
+  # The refits repeat the warnings the fit gave.
+  prior_sensitivity = function(fit) {
+    suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 1,
+                                       verbose = FALSE,
+                                       estimand = list(population = ".all")))
+  },
+  integration_sensitivity = function(fit) {
+    suppressWarnings(integration_sensitivity(
+      fit, cor_scale = 0, verbose = FALSE,
+      estimand = list(population = ".all")
+    ))
+  },
+  # Built, not drawn: the mocked fit has one draw, too few for a density.
+  plot_prior_posterior = function(fit) invisible(plot_prior_posterior(fit))
 )
 
-# Working entries that take one fit of the second shape and refuse a fit to
-# imputed data of it as they refuse one of two-treatment data, naming
+# Working entries that refuse a fit to imputed data in either shape, naming
 # `fit$fits[[k]]`.
 .consumers_imputed_refused <- c(
   "calculate_dic", "calculate_loo", "calculate_waic", "compare_models",
   "bayes_R2", "bayes_R2.mlumr_fit", "bayes_R2.mlumr_mi_fit", "loo_R2",
-  "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit"
+  "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit", "prior_sensitivity",
+  "integration_sensitivity", "plot_prior_posterior"
 )
 
 # A mocked fit has one draw of zeros; the criteria need draws whose pointwise

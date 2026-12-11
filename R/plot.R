@@ -635,7 +635,13 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' Prior a fitted parameter was actually given
 #'
 #' Each parameter is mapped to the prior the fit records for it, with the
-#' Stan `<lower=0>` constraint carried along for the truncated density.
+#' Stan `<lower=0>` constraint carried along for the truncated density. For
+#' a fit to data with more than two treatments or studies these are the
+#' priors prior_summary() prints: `mu[a]` takes the intercept prior under
+#' study and treatment intercepts; under hierarchical intercepts `mu_0` takes
+#' it, `d_trt` the treatment difference prior and `tau` the between-study SD
+#' prior, and `mu[a]`, being `mu_0 + d_trt + tau * z_mu[a]`, has none of its
+#' own. `beta[g, c]` takes the coefficient prior of covariate `c`.
 #'
 #' @param object An `mlumr_fit`.
 #' @param par One draw column name.
@@ -644,13 +650,25 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' @noRd
 .parameter_prior <- function(object, par) {
   priors <- object$priors %||% list()
-  base <- sub("\\[[0-9]+\\]$", "", par)
-  idx <- suppressWarnings(as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1", par)))
+  base <- sub("\\[[0-9,]+\\]$", "", par)
+  # The last index: the covariate of `beta[g,c]`.
+  idx <- suppressWarnings(as.integer(sub("^.*[,[]([0-9]+)\\]$", "\\1", par)))
+  hierarchical <- isTRUE((object$layout %||% list())$hierarchical)
   # The priors the model used, which for a normal fit can be a default
   # rescaled to the outcome.
-  if (base %in% c("mu_index", "mu_comparator")) {
+  intercept <- c("mu_index", "mu_comparator",
+                 if (.is_network_data(object$data)) {
+                   if (hierarchical) "mu_0" else "mu"
+                 })
+  if (base %in% intercept) {
     return(list(prior = priors$intercept_resolved %||% priors$intercept,
                 lower = -Inf))
+  }
+  if (hierarchical && base == "d_trt") {
+    return(list(prior = priors$trt_resolved %||% priors$trt, lower = -Inf))
+  }
+  if (hierarchical && base == "tau") {
+    return(list(prior = priors$het, lower = 0))
   }
   # Stan declares these <lower=0>, which truncates rather than folds.
   if (base == "sigma") {
@@ -758,6 +776,22 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   sort(q)
 }
 
+#' The parameters plot_prior_posterior() draws by default
+#'
+#' The intercepts: `mu_index` and `mu_comparator` for two-treatment data; for
+#' data with more than two treatments or studies every `mu[a]`, or under
+#' hierarchical intercepts `mu_0`, every `d_trt` and `tau`.
+#' @noRd
+.default_prior_pars <- function(object) {
+  if (!.is_network_data(object$data)) return(c("mu_index", "mu_comparator"))
+  layout <- object$layout
+  if (!isTRUE(layout$hierarchical)) {
+    return(sprintf("mu[%d]", seq_len(layout$n_mu)))
+  }
+  c("mu_0[1]", sprintf("d_trt[%d]", seq_len(nrow(object$data$treatments) - 1L)),
+    "tau[1]")
+}
+
 #' Prior-versus-posterior overlay
 #'
 #' Plots the posterior density of the named parameters with their prior density
@@ -766,9 +800,23 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' un-autoscaled prior (the treatment intercepts `mu_index` / `mu_comparator`
 #' under the default `prior_intercept`).
 #'
-#' @param object An `mlumr_fit`.
+#' For a fit to data with more than two treatments or studies (see [mlumr()])
+#' each parameter is drawn against the prior [prior_summary()] prints for it,
+#' as the model used it: with `intercepts = "study"` or `"treatment"`, each
+#' intercept `mu[a]` against `prior_intercept`; with
+#' `intercepts = "hierarchical"`, `mu_0` against `prior_intercept`, each
+#' `d_trt` against `prior_trt` and `tau` against `prior_het` (truncated at
+#' zero), while the study intercepts `mu[a] = mu_0 + d_trt + tau * z_mu[a]`
+#' have no prior of their own and are refused; each slope `beta[g, c]`, of
+#' slope group `g` and covariate `c`, against the `prior_beta` of covariate
+#' `c`; `sigma` and the negative binomial `inv_sqrt_phi` against theirs.
+#'
+#' @param object An `mlumr_fit`. A fit to multiply imputed data is refused;
+#'   call this function on one imputation's fit, `fit$fits[[k]]`.
 #' @param pars Character vector of parameter (draw column) names. Default the
-#'   treatment intercepts `c("mu_index", "mu_comparator")`.
+#'   treatment intercepts `c("mu_index", "mu_comparator")`; for a fit to data
+#'   with more than two treatments or studies, every `mu[a]`, or under
+#'   hierarchical intercepts `mu_0[1]`, every `d_trt` and `tau[1]`.
 #' @param ... Unused.
 #' @return A `ggplot` object.
 #' @seealso [prior_summary()], [mlumr()]
@@ -781,7 +829,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                                  ...) {
   .validate_mlumr_fit_object(object)
-  .require_classic_fit(object, "plot_prior_posterior")
+  if (missing(pars)) pars <- .default_prior_pars(object)
   draws <- object$draws
   # Every name has to be in the draws.
   missing_pars <- setdiff(pars, colnames(draws))
@@ -800,11 +848,18 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
   unknown <- pars[vapply(resolved, function(r) is.null(r) || is.null(r$prior),
                          logical(1))]
   if (length(unknown)) {
+    hier_mu <- isTRUE(object$layout$hierarchical) &&
+      any(grepl("^(mu|z_mu)\\[", unknown))
     stop("No prior is recorded on the fit for parameter(s) ",
          paste(unknown, collapse = ", "),
          ". plot_prior_posterior() draws each parameter against its own prior ",
          "and will not substitute another one; use prior_summary() to see ",
-         "which priors this fit carries.", call. = FALSE)
+         "which priors this fit carries.",
+         if (hier_mu) {
+           paste0(" Under hierarchical intercepts each study intercept is ",
+                  "mu[a] = mu_0 + d_trt + tau * z_mu[a], whose priors are ",
+                  "those of mu_0, d_trt and tau; plot those.")
+         }, call. = FALSE)
   }
 
   long <- do.call(rbind, lapply(pars, function(p) {

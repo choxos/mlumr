@@ -349,7 +349,8 @@
 #'   study on one treatment, what separates the treatment differences from
 #'   the variation between studies is this prior, and the paper warns that
 #'   inference can be highly sensitive to it. Refit with others to see how
-#'   far the results move. `prior_trt` and `prior_het` warn and are ignored
+#'   far the results move, as [prior_sensitivity()] does with
+#'   `prior_het_scales`. `prior_trt` and `prior_het` warn and are ignored
 #'   for other intercepts.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)

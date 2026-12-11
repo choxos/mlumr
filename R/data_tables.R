@@ -164,12 +164,21 @@
     "%s() is not available yet for fits to data with more than two ",
     "treatments or studies; it follows in a later version. print(), ",
     "summary(), prior_summary(), check_diagnostics(), check_identification(), ",
-    "predict(), marginal_effects(), posterior_ranks() and ",
-    "posterior_rank_probs() take this fit, ",
+    "predict(), marginal_effects(), posterior_ranks(), ",
+    "posterior_rank_probs(), prior_sensitivity(), integration_sensitivity() ",
+    "and plot_prior_posterior() take this fit, ",
     "and so do calculate_dic(), calculate_loo(), calculate_waic(), ",
     "compare_models(), bayes_R2() and loo_R2()."
   ), what), call. = FALSE)
 }
+
+#' Functions that take one fit of the second shape but no fit to imputed data
+#'
+#' A fit to imputed data is refused by them as a fit to imputed data, in
+#' either shape.
+#' @noRd
+.refuse_imputed_only <- c("prior_sensitivity", "integration_sensitivity",
+                          "plot_prior_posterior")
 
 #' Refuse data in which every study has patient-level data
 #'

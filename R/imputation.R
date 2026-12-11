@@ -496,12 +496,13 @@ print.mlumr_mi_data <- function(x, ...) {
 #' A function that refuses one fit of the second shape refuses a fit to
 #' imputed data of that shape as one imputation's fit is, since calling it on
 #' `fit$fits[[k]]` would not help. A function that takes one such fit
-#' (`.second_shape_fit_functions`) refuses the imputed fit as it refuses one
-#' of two-treatment data, pointing to `fit$fits[[k]]`.
+#' (`.second_shape_fit_functions`, `.refuse_imputed_only`) refuses the
+#' imputed fit as it refuses one of two-treatment data, pointing to
+#' `fit$fits[[k]]`.
 #' @noRd
 .refuse_imputed <- function(x, what) {
   if (inherits(x, "mlumr_mi_fit")) {
-    .require_classic_fit(x, what)
+    if (!what %in% .refuse_imputed_only) .require_classic_fit(x, what)
     stop(sprintf(paste0(
       "%s() does not take a fit to multiply imputed data: each imputation's ",
       "fit has its own patient rows and integration points, and this ",
