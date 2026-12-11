@@ -34,8 +34,10 @@ as the model used it: with \code{intercepts = "study"} or \code{"treatment"}, ea
 intercept \code{mu[a]} against \code{prior_intercept}; with
 \code{intercepts = "hierarchical"}, \code{mu_0} against \code{prior_intercept}, each
 \code{d_trt} against \code{prior_trt} and \code{tau} against \code{prior_het} (truncated at
-zero), while the study intercepts \code{mu[a] = mu_0 + d_trt + tau * z_mu[a]}
-have no prior of their own and are refused; each slope \code{beta[g, c]}, of
+zero) and each standardized residual \code{z_mu[a]} against the standard
+normal, while the study intercepts \code{mu[a] = mu_0 + d_trt + tau * z_mu[a]}
+have no prior of their own and are refused: their prior is the one
+induced by those of \code{mu_0}, \code{d_trt}, \code{tau} and \code{z_mu}; each slope \code{beta[g, c]}, of
 slope group \code{g} and covariate \code{c}, against the \code{prior_beta} of covariate
 \code{c}; \code{sigma} and the negative binomial \code{inv_sqrt_phi} against theirs.
 }

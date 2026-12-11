@@ -663,8 +663,8 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' priors prior_summary() prints: `mu[a]` takes the intercept prior under
 #' study and treatment intercepts; under hierarchical intercepts `mu_0` takes
 #' it, `d_trt` the treatment difference prior and `tau` the between-study SD
-#' prior, and `mu[a]`, being `mu_0 + d_trt + tau * z_mu[a]`, has none of its
-#' own. `beta[g, c]` takes the coefficient prior of covariate `c`.
+#' prior, `z_mu[a]` the standard normal, and `mu[a]`, being `mu_0 + d_trt +
+#' tau * z_mu[a]`, has none of its own. `beta[g, c]` takes the coefficient prior of covariate `c`.
 #'
 #' @param object An `mlumr_fit`.
 #' @param par One draw column name.
@@ -692,6 +692,12 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   if (hierarchical && base == "tau") {
     return(list(prior = priors$het, lower = 0))
+  }
+  # The standardized residual of each study intercept: the program's own
+  # std_normal().
+  if (hierarchical && base == "z_mu") {
+    return(list(prior = list(distribution = "normal", mean = 0, sd = 1),
+                lower = -Inf))
   }
   # Stan declares these <lower=0>, which truncates rather than folds.
   if (base == "sigma") {
@@ -829,8 +835,10 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' intercept `mu[a]` against `prior_intercept`; with
 #' `intercepts = "hierarchical"`, `mu_0` against `prior_intercept`, each
 #' `d_trt` against `prior_trt` and `tau` against `prior_het` (truncated at
-#' zero), while the study intercepts `mu[a] = mu_0 + d_trt + tau * z_mu[a]`
-#' have no prior of their own and are refused; each slope `beta[g, c]`, of
+#' zero) and each standardized residual `z_mu[a]` against the standard
+#' normal, while the study intercepts `mu[a] = mu_0 + d_trt + tau * z_mu[a]`
+#' have no prior of their own and are refused: their prior is the one
+#' induced by those of `mu_0`, `d_trt`, `tau` and `z_mu`; each slope `beta[g, c]`, of
 #' slope group `g` and covariate `c`, against the `prior_beta` of covariate
 #' `c`; `sigma` and the negative binomial `inv_sqrt_phi` against theirs.
 #'
@@ -872,7 +880,7 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                          logical(1))]
   if (length(unknown)) {
     hier_mu <- isTRUE(object$layout$hierarchical) &&
-      any(grepl("^(mu|z_mu)\\[", unknown))
+      any(grepl("^mu\\[", unknown))
     stop("No prior is recorded on the fit for parameter(s) ",
          paste(unknown, collapse = ", "),
          ". plot_prior_posterior() draws each parameter against its own prior ",
@@ -880,8 +888,9 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
          "which priors this fit carries.",
          if (hier_mu) {
            paste0(" Under hierarchical intercepts each study intercept is ",
-                  "mu[a] = mu_0 + d_trt + tau * z_mu[a], whose priors are ",
-                  "those of mu_0, d_trt and tau; plot those.")
+                  "mu[a] = mu_0 + d_trt + tau * z_mu[a], whose prior is ",
+                  "induced by those of mu_0, d_trt, tau and z_mu; plot ",
+                  "those.")
          }, call. = FALSE)
   }
 

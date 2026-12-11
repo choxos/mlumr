@@ -481,8 +481,10 @@ test_that("plot_prior_posterior() draws the priors prior_summary() prints", {
       .expect_prior_curve(p, "tau[1]", priors$het, lower = 0)
       expect_error(plot_prior_posterior(fit, pars = "mu[2]"),
                    "mu[a] = mu_0 + d_trt + tau * z_mu[a]", fixed = TRUE)
-      expect_error(plot_prior_posterior(fit, pars = "z_mu[1]"),
-                   "No prior is recorded", fixed = TRUE)
+      # The standardized residual of a study has the standard normal prior
+      # the program gives it.
+      .expect_prior_curve(plot_prior_posterior(fit, pars = "z_mu[1]"),
+                          "z_mu[1]", prior_normal(0, 1))
     } else {
       expect_error(plot_prior_posterior(fit, pars = "mu_0[1]"),
                    "Not in the fit's posterior draws", fixed = TRUE)
