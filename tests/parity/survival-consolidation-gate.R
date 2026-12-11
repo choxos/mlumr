@@ -73,8 +73,9 @@
 # serves, and every row of `coverage_rows` must hold a mutation rejected by
 # value; the table is written to OUTPUT_DIR/coverage.csv.
 #
-# Before each compilation the script waits while the one-minute load average
-# is above 6.
+# Before compiling a program the script waits while the one-minute load
+# average is above 6; a program whose executable is cached is reused without
+# waiting.
 
 args <- commandArgs(trailingOnly = TRUE)
 do_mutations <- "--mutations" %in% args
@@ -138,7 +139,7 @@ models <- new.env()
 model <- function(file, include_dir, dir) {
   key <- paste(file, dir)
   if (is.null(models[[key]])) {
-    wait_for_load()
+    if (!compiled_already(file, include_dir, dir)) wait_for_load()
     models[[key]] <- compile_model(file, include_dir, dir)
   }
   models[[key]]
@@ -148,12 +149,17 @@ frozen <- function(stem) {
         file.path(exe_dir, "frozen"))
 }
 # The program in inst/stan that fits a stem's model: mlumr_survival.stan for
-# the nine parametric distributions, SPFA and relaxed; the M-spline programs
-# are still their own.
-layout_program <- "mlumr_survival"
+# the nine parametric distributions and mlumr_survival_mspline.stan for the
+# M-spline and piecewise exponential baselines, each SPFA and relaxed.
+layout_programs <- c(parametric = "mlumr_survival",
+                     flexible = "mlumr_survival_mspline")
 parametric_stems <- c("mlumr_survival_spfa", "mlumr_survival_relaxed")
+flexible_stems <- c("mlumr_survival_mspline_spfa",
+                    "mlumr_survival_mspline_relaxed")
 candidate_of <- function(stem) {
-  if (stem %in% c(parametric_stems, layout_program)) layout_program else stem
+  if (stem %in% parametric_stems) return(layout_programs[["parametric"]])
+  if (stem %in% flexible_stems) return(layout_programs[["flexible"]])
+  stem
 }
 candidate <- function(stem) {
   model(file.path(stan_dir, paste0(candidate_of(stem), ".stan")), stan_dir,
@@ -228,7 +234,7 @@ coefficient <- c("beta_tilde", "allbeta", "mu_index", "mu_comparator", "beta",
                  "aux2_raw", "aux_val", "aux_val_cmp", "aux2_val",
                  "aux2_val_cmp", "u_lscoef", "sigma_smooth", "lscoef",
                  "scoef", "scoef_idx", "scoef_cmp", "mu", "aux_of_mu",
-                 "aux2_of_mu", "mu_0", "d_trt", "tau", "z_mu")
+                 "aux2_of_mu", "scoef_of_mu", "mu_0", "d_trt", "tau", "z_mu")
 group_of <- function(name) {
   if (name %in% pointwise) return("pointwise_log_lik")
   if (name %in% coefficient) return("coefficients")
@@ -471,15 +477,17 @@ above_cap <- function(case, u) {
   any(shape > 500)
 }
 
-# The outputs of mlumr_survival.stan for two-treatment data under the names
-# the frozen programs give them. Every variable must be used, except the
-# second effect's `delta_conditional` (the first again) and variables of size
-# zero; anything else comes back under its own name, which no frozen program
+# The outputs of a layout program for two-treatment data under the names the
+# frozen programs give them. Every variable must be used, except the second
+# effect's `delta_conditional` (the first again) and variables of size zero;
+# anything else comes back under its own name, which no frozen program
 # reports, so the name check fails.
 two_treatment_view <- function(v, d) {
   arm <- c("index", "comparator")
-  out <- v[intersect(c("beta_tilde", "aux_raw", "aux2_raw", "allbeta",
-                       "eta_ipd", "log_lik_ipd", "log_lik_agd"), names(v))]
+  out <- v[intersect(c("beta_tilde", "aux_raw", "aux2_raw", "u_lscoef",
+                       "sigma_smooth", "allbeta", "eta_ipd", "lscoef",
+                       "scoef", "log_L_ipd", "log_lik_ipd", "log_lik_agd"),
+                     names(v))]
   out$mu_index <- v$mu[[1L]]
   out$mu_comparator <- v$mu[[2L]]
   beta <- matrix(v$beta, nrow = dim(v$beta)[1L])
@@ -490,10 +498,16 @@ two_treatment_view <- function(v, d) {
     out$beta_comparator <- beta[2L, ]
     out$delta_beta <- matrix(v$delta_beta, 1L)[1L, ]
   }
-  out$aux_val <- v$aux_of_mu[[1L]]
-  out$aux_val_cmp <- v$aux_of_mu[[2L]]
-  out$aux2_val <- v$aux2_of_mu[[1L]]
-  out$aux2_val_cmp <- v$aux2_of_mu[[2L]]
+  if (is.null(v$scoef_of_mu)) {
+    out$aux_val <- v$aux_of_mu[[1L]]
+    out$aux_val_cmp <- v$aux_of_mu[[2L]]
+    out$aux2_val <- v$aux2_of_mu[[1L]]
+    out$aux2_val_cmp <- v$aux2_of_mu[[2L]]
+  } else {
+    scoef_of_mu <- matrix(v$scoef_of_mu, 2L)
+    out$scoef_idx <- scoef_of_mu[1L, ]
+    out$scoef_cmp <- scoef_of_mu[2L, ]
+  }
   out$delta_conditional <- v$delta_conditional[[1L]]
   n_t <- d$n_pred_times
   loghr <- matrix(v$loghr, 2L, n_t)
@@ -511,7 +525,7 @@ two_treatment_view <- function(v, d) {
     }
   }
   used <- c(names(out), "mu", "beta", "delta_beta", "aux_of_mu", "aux2_of_mu",
-            "delta_conditional", "loghr", "delta", "rmst_diff", "surv_pop",
+            "scoef_of_mu", "delta_conditional", "loghr", "delta", "rmst_diff", "surv_pop",
             "haz_pop", "cumhaz_pop", "rmst_pop")
   left <- setdiff(names(v), used)
   c(out, v[left[lengths(v[left]) > 0L]])
@@ -527,7 +541,7 @@ compare <- function(case, seat = NULL, side = "frozen") {
   old_seat <- if (side == "frozen" && !is.null(seat)) seat else frozen(case$stem)
   old <- skeleton(old_seat, d)
   new <- skeleton(if (side == "candidate") seat else candidate(case$stem), d)
-  layout <- candidate_of(case$stem) == layout_program
+  layout <- candidate_of(case$stem) %in% layout_programs
   view <- function(v) if (layout) two_treatment_view(v, d) else v
   judged_new <- side == "candidate"
   passed <- logical(0)
@@ -605,7 +619,7 @@ compare <- function(case, seat = NULL, side = "frozen") {
   vapply(split(passed, names(passed)), all, logical(1))
 }
 
-# A network case has no frozen program: mlumr_survival.stan (or a mutant of
+# A network case has no frozen program: its layout program (or a mutant of
 # it in `seat`) against the reference, its log density and every variable
 # under its own name, and its gradient against finite differences.
 compare_network <- function(case, seat = NULL) {
@@ -655,14 +669,14 @@ for (case in cases) {
 # with `file`, of one of its includes (the frozen include directory is copied
 # next to the mutant and only that file edited). The line must be the only
 # one holding `pattern`, unless `occurrence` picks one of several (the model
-# block comes before the generated quantities). The layout program
-# (`layout_program`) is copied from inst/stan with its includes instead.
+# block comes before the generated quantities). A layout program
+# (`layout_programs`) is copied from inst/stan with its includes instead.
 mutant <- function(stem, name, pattern, replacement, occurrence = NULL,
                    file = NULL) {
   dir <- file.path(exe_dir, "mutants", stem, name)
   dir.create(file.path(dir, "include"), recursive = TRUE, showWarnings = FALSE)
   program <- file.path(dir, paste0(stem, ".stan"))
-  from <- if (stem == layout_program) stan_dir else frozen_dir
+  from <- if (stem %in% layout_programs) stan_dir else frozen_dir
   texts <- list()
   for (f in list.files(file.path(from, "include"))) {
     texts[[file.path("include", f)]] <- readLines(file.path(from, "include", f))
@@ -708,10 +722,12 @@ coverage_rows <- c(
   "program: mlumr_survival_spfa", "program: mlumr_survival_relaxed",
   "program: mlumr_survival_mspline_spfa",
   "program: mlumr_survival_mspline_relaxed",
-  "program: mlumr_survival",
+  "program: mlumr_survival", "program: mlumr_survival_mspline",
   "layout: shape groups", "layout: population weights",
   "layout: weighted averages", "layout: hierarchical intercepts",
-  "layout: slope map", "layout: effects"
+  "layout: slope map", "layout: effects",
+  "layout (spline): knots by group", "layout (spline): hazard basis",
+  "layout (spline): integrated basis", "layout (spline): smoothing prior"
 )
 
 # `reject` names, for each case the mutant must fail, the comparison that
@@ -732,7 +748,7 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
   mod <- mutant(stem, name, pattern, replacement, occurrence, file)
   for (id in names(reject)) {
     keep <- length(state$records)
-    side <- if (stem == layout_program) "candidate" else "frozen"
+    side <- if (stem %in% layout_programs) "candidate" else "frozen"
     threw <- tryCatch({
       compare(cases[[id]], mod, side)
       FALSE
@@ -1041,7 +1057,7 @@ if (do_mutations) {
 
   # mlumr_survival.stan: rejected against the reference, and on
   # two-treatment cases against the frozen programs.
-  lay <- layout_program
+  lay <- layout_programs[["parametric"]]
   shape_inc <- "include/survival_shape_functions.stan"
   pop_inc <- "include/survival_population_data.stan"
   layout_inc <- "include/layout_transformed_data.stan"
@@ -1111,6 +1127,161 @@ if (do_mutations) {
          reject = c(weibull_spfa_study = "estimands",
                     net_weibull_spfa_study = "estimands"),
          covers = "layout: effects")
+
+  # mlumr_survival_mspline.stan: the same, and the spline's own parts.
+  flex <- layout_programs[["flexible"]]
+  # Every aggregate row's hazard under the first intercept's coefficients.
+  mutate(flex, "agd_rows_first_group",
+         "real h0 = dot_product(b_agd[j], scoef_of_mu[mu_agd[a]]);",
+         "real h0 = dot_product(b_agd[j], scoef_of_mu[1]);",
+         reject = c(mspline_spfa_study = "log_prob",
+                    net_mspline_spfa_study = "log_prob"),
+         covers = c("shape: spline one per study", "layout: shape groups"))
+  # Every patient's cumulative hazard, and the baseline hazard of every
+  # patient group, under the first group's coefficients (patients in two
+  # studies with knots each).
+  mutate(flex, "ipd_rows_first_group",
+         "real dH_et = fmax(dot_product(ib_ipd[i] - ib_ipd_delay[i], scoef_of_mu[mu_ipd[i]]), 0);",
+         "real dH_et = fmax(dot_product(ib_ipd[i] - ib_ipd_delay[i], scoef_of_mu[1]), 0);",
+         reject = c(net_mspline_two_ipd_mixed_entry = "log_prob"),
+         covers = "layout: shape groups")
+  mutate(flex, "ipd_hazard_first_group",
+         "h0[ipd_of_group[g, 1:n]] = b_ipd[ipd_of_group[g, 1:n]] * col(scoef, g);",
+         "h0[ipd_of_group[g, 1:n]] = b_ipd[ipd_of_group[g, 1:n]] * col(scoef, 1);",
+         reject = c(net_mspline_two_ipd_mixed_entry = "log_prob"),
+         covers = "layout: shape groups")
+  mutate(flex, "heterogeneity_prior_dropped",
+         "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+         "target += 0 * log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
+         reject = c(net_mspline_hierarchical = "log_prob"),
+         covers = "layout: hierarchical intercepts")
+  mutate(flex, "multiplicities_dropped",
+         "target += dot_product(to_vector(agd_count), agd_ll);",
+         "target += sum(agd_ll);",
+         reject = c(mspline_spfa_tied = "log_prob",
+                    net_mspline_tied_kept = "log_prob"))
+  mutate(flex, "integration_points_minus_one",
+         "agd_ll[j] = log_sum_exp(ll) - log(n_int);",
+         "agd_ll[j] = log_sum_exp(ll) - log(n_int - 1);",
+         reject = c(mspline_spfa_none = "log_prob",
+                    net_pexp_no_ipd = "log_prob"))
+  mutate(flex, "slope_map_first_column",
+         "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
+         "coef_of_slope[s, c] = n_mu + slope_map[s, 1];", file = layout_inc,
+         reject = c(net_mspline_relax_one = "coefficients",
+                    mspline_relaxed_none = "coefficients"),
+         covers = "layout: slope map")
+  mutate(flex, "population_arms_equal",
+         "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
+         "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
+         reject = c(net_pexp_two_arm_population = "estimands"),
+         covers = "layout: population weights")
+  # The weighted averages: the hazard's denominator unweighted, the
+  # survival's points weighted equally, and the effect at the start of
+  # follow-up unweighted.
+  mutate(flex, "weighted_hazard_denominator",
+         "- log_sum_exp(log_w + log_s_relative);",
+         "- log_sum_exp(log_s_relative);",
+         reject = c(net_pexp_two_arm_population = "estimands"),
+         covers = "layout: weighted averages")
+  mutate(flex, "weighted_survival_equal",
+         "return exp(log_sum_exp(log_w + log_s));",
+         "return exp(log_sum_exp(log_s) - log(n));",
+         reject = c(net_pexp_two_arm_population = "estimands"),
+         covers = "layout: weighted averages")
+  mutate(flex, "weighted_effect_unweighted",
+         "delta[e] = log_sum_exp(lw + eta_a) - log_sum_exp(lw + eta_r);",
+         "delta[e] = log_sum_exp(eta_a) - log_sum_exp(eta_r);",
+         reject = c(net_pexp_two_arm_population = "estimands"),
+         covers = "layout: weighted averages")
+  mutate(flex, "effect_intercepts_swapped",
+         "loghr[e] = log_haz_pop[a, p] - log_haz_pop[r, p];",
+         "loghr[e] = log_haz_pop[r, p] - log_haz_pop[a, p];",
+         reject = c(mspline_spfa_none = "estimands",
+                    net_mspline_spfa_study = "estimands"),
+         covers = "layout: effects")
+  mutate(flex, "closed_form_effect_kept",
+         "if (aux_group_of_mu[a] != aux_group_of_mu[r]) {", "if (0) {",
+         reject = c(mspline_spfa_study = "estimands",
+                    net_mspline_spfa_study = "estimands"),
+         covers = "layout: effects")
+  # Knots: predictions on the first group's bases, and the random-walk
+  # anchor of the first group's knots, for every group.
+  mutate(flex, "predictions_first_group_knots",
+         "real H0 = dot_product(pred_ibasis_group[g][r], scoef_of_mu[a]);",
+         "real H0 = dot_product(pred_ibasis_group[1][r], scoef_of_mu[a]);",
+         reject = c(mspline_spfa_study = "estimands",
+                    net_mspline_spfa_study = "estimands"),
+         covers = "layout (spline): knots by group")
+  mutate(flex, "anchor_first_group_knots",
+         "* sigma_smooth[g] + col(lscoef_prior_mean, g);",
+         "* sigma_smooth[g] + col(lscoef_prior_mean, 1);",
+         reject = c(mspline_spfa_study = "log_prob",
+                    net_mspline_spfa_study = "log_prob"),
+         covers = "layout (spline): knots by group")
+  # The hazard basis replaced by the integrated basis, for the patients and
+  # for the predictions.
+  mutate(flex, "ipd_hazard_integrated_basis",
+         "h0 = b_ipd * col(scoef, g);", "h0 = ib_ipd * col(scoef, g);",
+         reject = c(mspline_spfa_none = "log_prob",
+                    net_mspline_relax_one = "log_prob"),
+         covers = "layout (spline): hazard basis")
+  mutate(flex, "prediction_hazard_integrated_basis",
+         "real h0 = dot_product(pred_basis_group[g][r], scoef_of_mu[a]);",
+         "real h0 = dot_product(pred_ibasis_group[g][r], scoef_of_mu[a]);",
+         reject = c(pexp_relaxed_none = "estimands",
+                    net_pexp_relaxed_trt = "estimands"),
+         covers = "layout (spline): hazard basis")
+  # The integrated basis: the restricted mean on the first group's grid
+  # basis, the entry and the interval's lower bound dropped from the
+  # increments.
+  mutate(flex, "rmst_first_group_basis",
+         "rmst_pop[a, p] = mspline_rmst(rmst_ibasis_group[g], rmst_grid_times,",
+         "rmst_pop[a, p] = mspline_rmst(rmst_ibasis_group[1], rmst_grid_times,",
+         occurrence = 1L,
+         reject = c(mspline_spfa_study = "estimands",
+                    net_mspline_spfa_study = "estimands"),
+         covers = "layout (spline): integrated basis")
+  mutate(flex, "agd_entry_ignored",
+         "real dH_et = fmax(dot_product(ib_agd[j] - ib_agd_delay[j], scoef_of_mu[mu_agd[a]]), 0);",
+         "real dH_et = fmax(dot_product(ib_agd[j], scoef_of_mu[mu_agd[a]]), 0);",
+         reject = c(mspline_spfa_mixed_entry = "log_prob",
+                    net_mspline_two_ipd_mixed_entry = "log_prob"),
+         covers = c("delayed entry (M-spline): aggregate data",
+                    "layout (spline): integrated basis"))
+  mutate(flex, "ipd_entry_ignored",
+         "real dH_et = fmax(dot_product(ib_ipd[i] - ib_ipd_delay[i], scoef_of_mu[mu_ipd[i]]), 0);",
+         "real dH_et = fmax(dot_product(ib_ipd[i], scoef_of_mu[mu_ipd[i]]), 0);",
+         reject = c(pexp_relaxed_mixed_entry = "log_prob",
+                    net_mspline_two_ipd_mixed_entry = "log_prob"),
+         covers = c("delayed entry (M-spline): individual data",
+                    "layout (spline): integrated basis"))
+  mutate(flex, "interval_increment_from_entry",
+         "real dH_st = fmax(dot_product(ib_agd[j] - ib_agd_start[j], scoef_of_mu[mu_agd[a]]), 0);",
+         "real dH_st = fmax(dot_product(ib_agd[j] - ib_agd_delay[j], scoef_of_mu[mu_agd[a]]), 0);",
+         reject = c(mspline_spfa_mixed_entry = "log_prob",
+                    net_mspline_two_ipd_mixed_entry = "log_prob"),
+         covers = c("status (M-spline): interval censored",
+                    "layout (spline): integrated basis"))
+  # The random walk and its smoothing SD.
+  mutate(flex, "random_walk_dropped",
+         "lscoef[, g] = cumulative_sum(col(u_lscoef, g) .* col(lscoef_weights, g))",
+         "lscoef[, g] = (col(u_lscoef, g) .* col(lscoef_weights, g))",
+         reject = c(mspline_spfa_none = "log_prob",
+                    net_mspline_spfa_study = "log_prob"),
+         covers = "shape: spline random walk")
+  mutate(flex, "smoothing_prior_first_group",
+         "target += log_prior_sigma(sigma_smooth[g], prior_sigma_smooth_location,",
+         "target += log_prior_sigma(sigma_smooth[1], prior_sigma_smooth_location,",
+         reject = c(mspline_spfa_study = "log_prob",
+                    net_mspline_hierarchical = "log_prob"),
+         covers = "layout (spline): smoothing prior")
+  mutate(flex, "smoothing_prior_scale_shifted",
+         "prior_sigma_smooth_scale,",
+         "prior_sigma_smooth_scale + 0.5,",
+         reject = c(pexp_relaxed_study = "log_prob",
+                    net_mspline_hierarchical = "log_prob"),
+         covers = "layout (spline): smoothing prior")
 }
 
 # ---- outputs -----------------------------------------------------------------

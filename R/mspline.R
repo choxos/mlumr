@@ -204,6 +204,37 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 }
 
 
+#' Each shape group's bases on the prediction and RMST grids
+#'
+#' The flexible layout program (`mlumr_survival_mspline.stan`) reads the
+#' prediction and RMST bases by shape group, as arrays whose first index is
+#' the group. For two-treatment data group 1 is the index study's and group
+#' `n_strata` the comparator's, so the arrays hold `pred_basis` and
+#' `pred_basis_cmp` (and their integrated and RMST companions) in that order,
+#' or `pred_basis` alone when the studies share a baseline.
+#' @param stan_data Two-treatment flexible survival Stan data.
+#' @return A list of `pred_basis_group`, `pred_ibasis_group` and
+#'   `rmst_ibasis_group`, each `[n_strata, rows, n_scoef]`.
+#' @noRd
+.survival_group_bases <- function(stan_data) {
+  source_of_group <- c(1L, rep(2L, stan_data$n_strata - 1L))
+  by_group <- function(index, comparator) {
+    out <- array(0, c(length(source_of_group), dim(index)))
+    for (g in seq_along(source_of_group)) {
+      out[g, , ] <- list(index, comparator)[[source_of_group[[g]]]]
+    }
+    out
+  }
+  list(
+    pred_basis_group = by_group(stan_data$pred_basis, stan_data$pred_basis_cmp),
+    pred_ibasis_group = by_group(stan_data$pred_ibasis,
+                                 stan_data$pred_ibasis_cmp),
+    rmst_ibasis_group = by_group(stan_data$rmst_ibasis,
+                                 stan_data$rmst_ibasis_cmp)
+  )
+}
+
+
 #' Knot-spacing-aware RW1 step weights for the spline coefficients
 #'
 #' Returns `sqrt` of the normalized knot gaps (length `n_scoef - 1`) so the RW1

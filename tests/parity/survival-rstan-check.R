@@ -1,5 +1,7 @@
 #!/usr/bin/env Rscript
-# The four survival programs as the package compiles them, through rstan.
+# The survival programs as the package compiles them, through rstan: the four
+# two-treatment programs on the two-treatment fixtures and the layout
+# programs on the network fixtures.
 #
 # Usage:
 #   Rscript tests/parity/survival-rstan-check.R CASES.rds

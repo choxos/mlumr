@@ -154,12 +154,17 @@ survival_layout <- function(d) {
   utils::modifyList(d, fields)
 }
 
-# Each shape group's bases on the prediction and RMST grids. In two-treatment
-# data group 1 has the index study's and the last group the comparator's.
+# Each shape group's bases on the prediction and RMST grids, as a list of
+# matrices by group. The layout program's data carry them as arrays whose
+# first index is the group (`pred_basis_group` and its companions); in
+# two-treatment data without them group 1 has the index study's and the last
+# group the comparator's.
 group_bases <- function(d) {
   if (!is.null(d$pred_basis_group)) {
-    return(list(pred = d$pred_basis_group, pred_i = d$pred_ibasis_group,
-                rmst_i = d$rmst_ibasis_group))
+    by_group <- function(a) lapply(seq_len(dim(a)[1L]), function(g) slice(a, g))
+    return(list(pred = by_group(d$pred_basis_group),
+                pred_i = by_group(d$pred_ibasis_group),
+                rmst_i = by_group(d$rmst_ibasis_group)))
   }
   pick <- function(index, comparator) {
     list(index, comparator)[c(1L, rep(2L, d$n_aux_group - 1L))]
@@ -497,9 +502,9 @@ two_treatment_outputs <- function(d, u) {
   out
 }
 
-# The same quantities under the layout program's own names
-# (mlumr_survival.stan): what each of its variables must hold, for any
-# number of treatments.
+# The same quantities under the layout programs' own names
+# (mlumr_survival.stan, mlumr_survival_mspline.stan): what each of their
+# variables must hold, for any number of treatments.
 layout_outputs <- function(d, u) {
   d <- survival_layout(d)
   est <- survival_estimands(d, u)
@@ -523,10 +528,20 @@ layout_outputs <- function(d, u) {
     rmst_diff = est$rmst_diff,
     log_lik_ipd = est$log_lik_ipd, log_lik_agd = est$log_lik_agd
   )
-  out$aux_raw <- if (nonexp(d)) parts$aux else numeric(0)
-  out$aux2_raw <- if (is_gengamma(d)) parts$aux2 else numeric(0)
-  out$aux_of_mu <- parts$aux[g]
-  out$aux2_of_mu <- parts$aux2[g]
+  if (is_mspline(d)) {
+    out$u_lscoef <- parts$u_lscoef
+    out$sigma_smooth <- parts$sigma_smooth
+    out$lscoef <- parts$lscoef
+    out$scoef <- parts$scoef
+    # [intercept, coefficient], as the program's array of vectors flattens.
+    out$scoef_of_mu <- t(parts$scoef[, g, drop = FALSE])
+    out$log_L_ipd <- est$log_lik_ipd
+  } else {
+    out$aux_raw <- if (nonexp(d)) parts$aux else numeric(0)
+    out$aux2_raw <- if (is_gengamma(d)) parts$aux2 else numeric(0)
+    out$aux_of_mu <- parts$aux[g]
+    out$aux2_of_mu <- parts$aux2[g]
+  }
   hier <- hierarchical(d)
   out$mu_0 <- if (hier) parts$mu_0 else numeric(0)
   out$d_trt <- if (hier) parts$d_trt else numeric(0)

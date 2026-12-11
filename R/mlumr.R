@@ -1688,11 +1688,13 @@ mlumr <- function(data,
 
 #' Stan data fields of the survival layout program
 #'
-#' Adds what `mlumr_survival.stan` reads besides the two-treatment survival
-#' fields: the layout, as [.mlumr_general_layout()] sends it to the other
-#' families, the shape groups, and the weight of each AgD arm within its
-#' population. Shape group 1 is the index study's and group `n_strata` the
-#' comparator's, so intercept 2 has its own shapes exactly when the
+#' Adds what `mlumr_survival.stan` and `mlumr_survival_mspline.stan` read
+#' besides the two-treatment survival fields: the layout, as
+#' [.mlumr_general_layout()] sends it to the other families, the shape groups,
+#' the weight of each AgD arm within its population and, for the flexible
+#' baselines, the prediction and RMST bases by shape group
+#' ([.survival_group_bases()]). Shape group 1 is the index study's and group
+#' `n_strata` the comparator's, so intercept 2 has its own shapes exactly when the
 #' two-treatment programs give the comparator its own; the comparator arms are
 #' weighted equally, as the two-treatment programs average them. Nothing
 #' already in `stan_data` changes.
@@ -1708,6 +1710,7 @@ mlumr <- function(data,
   out$n_aux_group <- stan_data$n_strata
   out$aux_group_of_mu <- as.array(c(1L, stan_data$n_strata))
   out$agd_row_weight <- as.array(rep(1, stan_data$n_agd_rows))
+  if (!is.null(stan_data$n_scoef)) out <- c(out, .survival_group_bases(stan_data))
   out
 }
 

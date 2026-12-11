@@ -1,5 +1,6 @@
-# The Stan data of mlumr_survival.stan. Until the survival fits switch to it,
-# R builds its fields only under the internal option
+# The Stan data of mlumr_survival.stan and mlumr_survival_mspline.stan. Until
+# the survival fits switch to them, R builds their fields only under the
+# internal option
 # `mlumr.survival_layout_data`, for the parity gate and these tests. They are
 # additions: every field the two-treatment survival programs receive is sent
 # unchanged, `identical()` to the last bit, so the two programs read the same
@@ -15,6 +16,10 @@
   "prior_trt_df", "prior_het_location", "prior_het_scale", "prior_het_dist",
   "prior_het_df", "n_aux_group", "aux_group_of_mu", "agd_row_weight"
 )
+# The flexible baselines' prediction and RMST bases, by shape group.
+.group_basis_fields <- c(pred_basis_group = "pred_basis",
+                         pred_ibasis_group = "pred_ibasis",
+                         rmst_ibasis_group = "rmst_ibasis")
 
 # The Stan data and program mlumr() hands the sampler, with the option set
 # or not.
@@ -57,8 +62,27 @@ test_that("the layout program's fields are additions to the survival data", {
     expect_identical(anyDuplicated(names(new$stan_data)), 0L, label = id)
     expect_identical(new$stan_data[names(old$stan_data)], old$stan_data,
                      label = paste0(id, ": fields both programs receive"))
+    flexible <- !is.null(old$stan_data$n_scoef)
     expect_setequal(setdiff(names(new$stan_data), names(old$stan_data)),
-                    .layout_data_fields)
+                    c(.layout_data_fields,
+                      if (flexible) names(.group_basis_fields)))
+    # A renamed field is not seen by the comparison above: each group's
+    # bases are the two-treatment matrices themselves, group 1 the index
+    # study's and the last group the comparator's.
+    if (flexible) {
+      groups <- new$stan_data$n_aux_group
+      for (f in names(.group_basis_fields)) {
+        stem <- .group_basis_fields[[f]]
+        arr <- new$stan_data[[f]]
+        expect_identical(dim(arr),
+                         c(groups, dim(old$stan_data[[stem]])), label = id)
+        for (g in seq_len(groups)) {
+          want <- old$stan_data[[if (g == 1L) stem else paste0(stem, "_cmp")]]
+          expect_identical(matrix(arr[g, , ], nrow(want)), want,
+                           label = paste(id, f, g))
+        }
+      }
+    }
   }
 })
 
@@ -66,7 +90,8 @@ test_that("two-treatment survival data get the two-treatment layout", {
   data <- .two_treatment_capture_data()
   cases <- .two_treatment_capture_cases()
   for (id in c("survival_weibull_spfa", "survival_gengamma_relaxed",
-               "survival_weibull_spfa_aux_none")) {
+               "survival_weibull_spfa_aux_none", "survival_mspline_relaxed",
+               "survival_pexp_spfa_aux_none")) {
     case <- cases[[id]]
     sd <- .sent_survival_data(data[[case$data]]$integrated, case$args,
                               layout = TRUE)$stan_data
