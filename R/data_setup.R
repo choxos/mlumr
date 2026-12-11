@@ -1394,39 +1394,6 @@ combine_data <- function(ipd = NULL, agd = NULL) {
     .is_likelihood_pair(ipd, "binomial")
 }
 
-#' Refuse data whose two sides differ in family, for a function that does not
-#' fit such pairs yet
-#'
-#' Only the pairs of `.likelihood_pairs`, which mlumr() fits, are refused
-#' here, so the message can point to mlumr().
-#'
-#' Imputed data are judged by their first imputation, whose families every
-#' imputation shares.
-#' @noRd
-.refuse_paired_likelihoods <- function(data, fun) {
-  first <- if (inherits(data, "mlumr_mi_data")) data$imputations[[1L]] else data
-  ipd <- first$family %||% "binomial"
-  agd <- .agd_row_likelihood(first)
-  # Only the pairs mlumr() fits; any other difference is left to the
-  # function's own family checks.
-  if (!.is_likelihood_pair(ipd, agd)) return(invisible(TRUE))
-  msg <- paste0(
-    "%s() is not available yet for patient-level and aggregate data of ",
-    "different families (IPD '%s', AgD '%s'). Fit them with mlumr(), which ",
-    "puts both on the rate they share."
-  )
-  # mlumr() fits such data with two or more treatments only.
-  n_trt <- if (.is_network_data(first)) nrow(first$treatments) else 2L
-  if (n_trt < 2L) {
-    msg <- paste0(
-      "%s() is not available yet for patient-level and aggregate data of ",
-      "different families (IPD '%s', AgD '%s'), and mlumr(), which puts ",
-      "both on the rate they share, needs two or more treatments."
-    )
-  }
-  stop(sprintf(msg, fun, ipd, agd), call. = FALSE)
-}
-
 #' Check the families of the patient-level and the aggregate sources
 #'
 #' The sources of one kind share one family. The two kinds share it too, or

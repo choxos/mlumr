@@ -195,6 +195,28 @@ test_that("pairs 3 and 4 have the Poisson estimates at the Poisson limit", {
   expect_no_match(printed, "Poisson standard errors", fixed = TRUE)
 })
 
+test_that("a homogeneous negative binomial row adds 1 / (n phi)", {
+  # One comparator row of n patients sharing one rate and splitting its
+  # exposure equally: the extra variance of its log rate is 1 / (n phi),
+  # which the Poisson rows of pair 3 do not carry.
+  withr::local_seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rnbinom(80, mu = 2,
+                                                          size = 1.5),
+                            x = stats::rnorm(80), E = 1),
+                 "trt", "y", "x", family = "negbinomial", exposure = "E")
+  rows <- data.frame(trt = "B", n = 40, r = 30, E = 50, x_mean = 0,
+                     x_sd = 1)
+  agd <- function(family) {
+    set_agd(rows, "trt", family = family, outcome_n = "n", outcome_r = "r",
+            outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+  }
+  same <- naive(combine_data(ipd, agd("negbinomial")))
+  three <- naive(combine_data(ipd, agd("poisson")))
+  expect_true(is.finite(same$phi))
+  expect_equal(same$se^2 - three$se^2, 1 / (40 * same$phi))
+  expect_equal(three$phi, same$phi)
+})
+
 test_that("a pair with a binary side takes the log or cloglog link only", {
   dat <- .pair_data("binomial", "poisson")
   ref <- naive(dat)
@@ -472,4 +494,99 @@ test_that("stc() pools imputed data of a pair", {
   expect_equal(res$estimate, mean(each))
   expect_length(each, 2L)
   expect_false(each[[1L]] == each[[2L]])
+})
+
+# stc() for data of the second shape ----------------------------------------
+
+.pair_network_grid <- function(ipd_family, agd_family, ...) {
+  classic <- .pair_grid(.pair_data(ipd_family, agd_family, ...))
+  network <- .attach_integration_points(
+    .pair_network(ipd_family, agd_family, ...), classic$integration_points,
+    classic$n_int, NULL, NULL, NULL
+  )
+  list(classic = classic, network = network)
+}
+
+test_that("stc() of a pair has the same contrast in either shape", {
+  for (p in .pairs) {
+    d <- .pair_network_grid(p[1L], p[2L])
+    classic <- suppressWarnings(stc(d$classic))
+    network <- suppressWarnings(stc(d$network, population = "S2"))
+    row <- .bench_row(network, "rr", "S1 (A) vs S2 (B)", "S2")
+    expect_identical(attr(network, "family"), classic$family)
+    expect_equal(log(row$estimate), classic$estimate, tolerance = 1e-8)
+    expect_equal(row$se, classic$se, tolerance = 1e-8)
+    expect_equal(attr(network, "phi"), classic$phi)
+  }
+  d <- .pair_network_grid("poisson", "binomial")
+  row <- .bench_row(stc(d$network, population = "S2"), "rr",
+                    "S1 (A) vs S2 (B)", "S2")
+  expect_match(row$note, "follow-up of S2 (B) (t = 1, 2)", fixed = TRUE)
+  expect_warning(
+    stc(.pair_network_grid("poisson", "negbinomial")$network,
+        population = "S2"),
+    "aggregate rows of S2 \\(B\\) is not estimated"
+  )
+})
+
+test_that("stc() reads a modeled arm on the schedule of the binary arm it meets", {
+  src <- .pair_sources("poisson", "binomial")
+  binary_rows <- function(rows) {
+    set_agd(rows, "trt", outcome_n = "n", outcome_r = "r", follow_up = "fu",
+            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  }
+  rows <- data.frame(trt = c("B", "C"), study = "S2", n = c(10, 8),
+                     r = c(4, 5), fu = c(1, 3), x_mean = c(0.2, -0.1),
+                     x_sd = 1)
+  dat <- suppressMessages(.pair_grid(combine_data(src$ipd,
+                                                  binary_rows(rows))))
+  res <- suppressMessages(stc(dat, population = "S2"))
+  # Each row is the two-treatment stc() of the patients against that arm,
+  # on its own follow-up: the projections of A differ by schedule.
+  for (k in 1:2) {
+    classic <- .pair_grid(combine_data(src$ipd, binary_rows(rows[k, ])))
+    classic$integration_points[1L, , ] <- dat$integration_points[k, , ]
+    two <- stc(classic)
+    row <- .bench_row(res, "rr", sprintf("S1 (A) vs S2 (%s)", rows$trt[[k]]),
+                      "S2")
+    expect_equal(log(row$estimate), two$estimate, tolerance = 1e-8)
+    expect_equal(row$se, two$se, tolerance = 1e-8)
+    expect_match(row$note, sprintf("follow-up of S2 (%s) (t = %d)",
+                                   rows$trt[[k]], rows$fu[[k]]),
+                 fixed = TRUE)
+  }
+  # A pooled with its own binary arm meets two binary arms of their own
+  # schedules, and no one schedule reads the modeled arm.
+  rows$trt <- c("A", "B")
+  dat <- suppressMessages(.pair_grid(combine_data(src$ipd,
+                                                  binary_rows(rows))))
+  pooled <- suppressMessages(stc(dat, population = "S2", pool = "treatment",
+                                 weights = "n"))
+  row <- pooled[pooled$effect == "RR" & pooled$population %in% "S2", ]
+  expect_identical(row$adjustment, "not available")
+  expect_match(row$note, "binary aggregate arms S2 (A), S2 (B)",
+               fixed = TRUE)
+})
+
+test_that("stc() with several treatments of a pair weighs binary rows by person-time", {
+  # Two modeled arms compared in the population of binary rows: the rows
+  # enter by n t, as the fit weighs them, and the ratio is of mean rates.
+  src <- .pair_sources("poisson", "binomial")
+  ipd_c <- set_ipd(data.frame(trt = "C", study = "S3",
+                              y = c(1, 1, 2, 0, 3, 1, 0, 2),
+                              x = seq(-1, 1, length.out = 8), E = 1.5),
+                   "trt", "y", "x", family = "poisson", study = "study",
+                   exposure = "E")
+  dat <- .pair_grid(combine_data(list(src$ipd, ipd_c), src$agd))
+  res <- stc(dat, population = "S2")
+  row <- .bench_row(res, "rr", "S1 (A) vs S3 (C)", "S2")
+  expect_identical(row$note, "ratio of mean rates")
+  w <- rep(.two_rows$n * .two_rows$t, each = dim(dat$integration_points)[2L])
+  x <- c(t(dat$integration_points[, , "x"]))
+  fit_a <- attr(res, "models")[["S1 (A)"]]
+  fit_c <- attr(res, "models")[["S3 (C)"]]
+  mean_rate <- function(fit) {
+    sum(w * exp(stats::coef(fit)[[1L]] + stats::coef(fit)[[2L]] * x)) / sum(w)
+  }
+  expect_equal(log(row$estimate), log(mean_rate(fit_a) / mean_rate(fit_c)))
 })

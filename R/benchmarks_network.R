@@ -467,8 +467,10 @@
 #' As marginal_effects() standardizes: a patient-level population is its
 #' patients, equally weighted; an aggregate one the integration points of
 #' its rows, each row weighted by the family's comparator weight and its
-#' points equally. Without integration points, the identity-link normal
-#' model takes the rows' covariate means, as the two-treatment [stc()] does.
+#' points equally; binary rows paired with counts weigh by their planned
+#' person-time `n * t`, as the fit weighs them. Without integration points,
+#' the identity-link normal model takes the rows' covariate means, as the
+#' two-treatment [stc()] does.
 #' @return A list: `newdata` and `w` (weights that sum to one).
 #' @noRd
 .bench_target_rows <- function(data, layout, pop, family, link) {
@@ -480,7 +482,11 @@
   } else {
     rows <- which(layout$pop_agd == pop)
     agd <- data$agd$data[rows, , drop = FALSE]
-    row_w <- .bench_row_weights(agd, family)
+    row_w <- if (.agd_rows_timed(data)) {
+      .agd_row_shares(agd, "binomial", timed = TRUE)
+    } else {
+      .bench_row_weights(agd, family)
+    }
     if (isTRUE(data$has_integration)) {
       newdata <- .bench_points(data, rows)
       w <- rep(row_w, each = dim(data$integration_points)[2L])
@@ -491,8 +497,30 @@
       .bench_refuse_no_points()
     }
   }
-  if (.is_count_family(family)) newdata[[".exposure"]] <- 1
+  # Unit rates: the offset of the fitted formula, a count model's exposure
+  # or a binary one's follow-up, is log(1).
+  if (.is_count_family(family)) newdata[c(".exposure", ".follow_up")] <- 1
   list(newdata = newdata, w = .normalize_weights(w))
+}
+
+#' A modeled arm's log rate on the follow-up schedule of a binary
+#' aggregate arm
+#'
+#' The arm's model projected on the rows of the aggregate arm `sched`, each
+#' at its own follow-up time and over its own integration points, as the
+#' two-treatment [stc()] projects its index arm
+#' ([.stc_timed_projection()]).
+#' @return A list over effects (`rr`) of a list of `score` and `grad`.
+#' @noRd
+.bench_timed_projection <- function(data, layout, model, sched) {
+  rows <- which(layout$arm_agd == sched)
+  agd <- data$agd$data[rows, , drop = FALSE]
+  newdata <- .bench_points(data, rows)
+  newdata[c(".exposure", ".follow_up")] <- 1
+  s <- .stc_timed_projection(model$fit, newdata, model$params$beta_hat,
+                             agd[[".n"]], agd[[".follow_up"]],
+                             dim(data$integration_points)[2L])
+  list(rr = s)
 }
 
 #' The integration points of some aggregate rows, stacked by row
@@ -632,8 +660,18 @@
 #' stc() for data of the second shape
 #' @noRd
 .stc_network <- function(data, link, conf_level, population, pool, weights) {
-  family <- data$family %||% "binomial"
-  link <- check_link(family, link)$link
+  # Each side is read with its own family; a pair of families reports the
+  # count family of the rate they share.
+  likelihoods <- .resolve_likelihoods(data, link, verbose = FALSE)
+  family <- likelihoods$family
+  link <- likelihoods$link_info$link
+  ipd_family <- data$family %||% "binomial"
+  agd_nb <- .agd_row_likelihood(data) == "negbinomial"
+  # Binary patients paired with counts: the complementary log-log model with
+  # the follow-up offset. Binary aggregate arms paired with counts: compared
+  # on their own follow-up schedule.
+  timed_ipd <- ipd_family == "binomial" && family != "binomial"
+  timed_agd <- .agd_rows_timed(data)
   .z_from_conf_level(conf_level)
   setup <- .bench_setup(data, pool, weights, family)
   layout <- setup$layout
@@ -649,11 +687,14 @@
   # arm for its observed summary.
   is_ipd <- units$type == "ipd"
   fitted <- which(is_ipd & setup$in_rows)
-  nb <- family == "negbinomial"
+  # The models share a dispersion when the patients are negative binomial.
+  nb <- ipd_family == "negbinomial"
   fit_arm <- function(a, inv_phi = NULL) {
     tryCatch(
       .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
-                         data$covariates, family, link, inv_phi),
+                         data$covariates, ipd_family,
+                         if (timed_ipd) "cloglog" else link, inv_phi,
+                         timed = timed_ipd),
       error = function(e) {
         stop(sprintf("The outcome model of %s: %s", units$label[[a]],
                      conditionMessage(e)), call. = FALSE)
@@ -667,9 +708,18 @@
     inv_phi <- models[[fitted]]$inv_phi
   } else if (nb && length(fitted)) {
     inv_phi <- .bench_shared_dispersion(data, layout, fitted)
-  } else if (nb) {
+  } else if (nb && agd_nb) {
     # No modeled arm: the rule of naive(), Poisson errors with a warning.
     inv_phi <- .bench_naive_dispersion(data, layout, fitted)
+  } else if (nb) {
+    # No modeled arm, and the aggregate arms are Poisson: none needs it.
+    inv_phi <- NA_real_
+  }
+  # Negative binomial aggregate arms beside Poisson patients: nothing
+  # estimates their dispersion.
+  no_dispersion <- agd_nb && !nb
+  if (no_dispersion && any(!is_ipd & setup$in_rows)) {
+    .warn_agd_dispersion(units$label[!is_ipd & setup$in_rows])
   }
   size <- rep(1L, nrow(units))
   for (a in fitted) {
@@ -690,14 +740,22 @@
     if (is.null(cache[[key]])) cache[[key]] <- value()
     cache[[key]]
   }
-  model_term <- function(a, eff, t) {
-    target <- cached(paste("target", t), function() {
-      .bench_target_rows(data, layout, targets$pop[[t]], family, link)
-    })
-    s <- cached(paste("arm", a, t), function() {
-      .bench_standardize(models[[a]]$fit, target, family, link,
-                         models[[a]]$params$beta_hat)
-    })[[eff]]
+  model_term <- function(a, eff, t, sched = NULL) {
+    s <- if (is.null(sched)) {
+      target <- cached(paste("target", t), function() {
+        .bench_target_rows(data, layout, targets$pop[[t]], family, link)
+      })
+      cached(paste("arm", a, t), function() {
+        .bench_standardize(models[[a]]$fit, target, family, link,
+                           models[[a]]$params$beta_hat)
+      })
+    } else {
+      # On the follow-up schedule of a binary aggregate arm, part of the key.
+      cached(paste("arm", a, "schedule", sched), function() {
+        .bench_timed_projection(data, layout, models[[a]], sched)
+      })
+    }
+    s <- s[[eff]]
     load <- numeric(n_comp)
     load[first[[a]] - 1L + seq_len(size[[a]])] <- s$grad
     list(score = s$score, log = s$log, load = load)
@@ -713,7 +771,9 @@
   agg_term <- function(a, eff) {
     cr <- observed[[a]][[eff]]
     se <- cr$se
-    if (nb && length(fitted) && inv_phi > 0) {
+    if (no_dispersion) {
+      se <- NA_real_
+    } else if (nb && agd_nb && length(fitted) && inv_phi > 0) {
       slopes <- cached("slopes", function() {
         .bench_common_slopes(data, layout, fitted, models, inv_phi)
       })
@@ -729,8 +789,8 @@
     }
     out
   }
-  term <- function(a, eff, t) {
-    if (is_ipd[[a]]) model_term(a, eff, t) else agg_term(a, eff)
+  term <- function(a, eff, t, sched = NULL) {
+    if (is_ipd[[a]]) model_term(a, eff, t, sched) else agg_term(a, eff)
   }
   missing <- function(note) {
     list(estimate = NA_real_, load = rep(NA_real_, n_comp),
@@ -770,11 +830,38 @@
         ), P)
       }))
     }
+    # Beside a binary aggregate arm paired with counts, a modeled arm is
+    # read on that arm's follow-up schedule, which needs one schedule for
+    # every arm of the row; a row of modeled arms alone compares mean rates.
+    sched <- NULL
+    note <- NA_character_
+    if (timed_agd && any(is_ipd[arms])) {
+      timed <- arms[!is_ipd[arms]]
+      if (length(timed) > 1L) {
+        return(missing(sprintf(paste0(
+          "not available: the binary aggregate arms %s are observed at ",
+          "follow-up schedules of their own, and a finite-time comparison ",
+          "reads every arm on one schedule; weight zero on all but one of ",
+          "them, or pool = \"none\", gives the rows that can be formed"
+        ), paste(units$label[timed], collapse = ", "))))
+      }
+      if (length(timed)) {
+        sched <- timed
+        follow_up <- data$agd$data[[".follow_up"]][layout$arm_agd == sched]
+        note <- sprintf(
+          "ratio of constant rates fitted to the follow-up of %s (t = %s)",
+          units$label[[sched]], paste(format(unique(follow_up)),
+                                      collapse = ", ")
+        )
+      } else {
+        note <- "ratio of mean rates"
+      }
+    }
     row <- .bench_combine(ia, ib, setup$w, function(a, b) {
-      .bench_pair(term(a, eff, t), term(b, eff, t))
+      .bench_pair(term(a, eff, t, sched), term(b, eff, t, sched))
     })
     if (any(is_ipd[arms])) {
-      return(c(row, list(adjustment = "adjusted", note = NA_character_)))
+      return(c(row, list(adjustment = "adjusted", note = note)))
     }
     c(row, list(adjustment = "observed", note = if (setup$pooled) {
       paste0("every arm pooled is observed in this population; no ",
@@ -813,7 +900,9 @@
   .mlumr_result(tab$table, "mlumr_stc_network", family = family, link = link,
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
-                phi = if (nb) 1 / inv_phi,
+                phi = if (family == "negbinomial") {
+                  if (nb) 1 / inv_phi else NA_real_
+                },
                 models = stats::setNames(lapply(models[fitted], `[[`, "fit"),
                                          units$label[fitted]),
                 separation = stats::setNames(
