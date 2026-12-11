@@ -347,6 +347,42 @@ test_that("data of more treatments or studies take the pairs too", {
   expect_identical(sd$n_mu, 3L)
 })
 
+test_that("stacked sources keep their follow-up and combine again", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  g <- f
+  g$ipd$trt <- "C"
+  g$ipd$study <- "S2"
+  g$agd$trt <- "C"
+  g$agd$study <- "S3"
+  # Binary patients of two studies with Poisson rows, and Poisson patients
+  # with binary rows of two studies.
+  binary <- list(set_ipd(f$ipd, "trt", "event", "x1", follow_up = "fu"),
+                 set_ipd(g$ipd, "trt", "event", "x1", study = "study",
+                         follow_up = "fu"))
+  counts <- set_agd(f$agd, "trt", family = "poisson", outcome_r = "r_count",
+                    outcome_E = "pyears", cov_means = "x1_mean",
+                    cov_sds = "x1_sd")
+  rows <- lapply(list(f$agd, g$agd), function(a) {
+    set_agd(a, "trt", outcome_n = "n", outcome_r = "r", cov_means = "x1_mean",
+            cov_sds = "x1_sd", study = if (!is.null(a$study)) "study",
+            follow_up = "fu")
+  })
+  patients <- set_ipd(f$ipd, "trt", "count", "x1", family = "poisson",
+                      exposure = "pyears")
+  for (net in list(combine_data(binary, counts),
+                   combine_data(patients, rows))) {
+    again <- tryCatch(combine_data(net$ipd, net$agd), error = conditionMessage)
+    expect_s3_class(again, "mlumr_data")
+    if (is.character(again)) next
+    expect_identical(c(again$family, again$agd$family),
+                     c(net$family, net$agd$family))
+    expect_identical(again$ipd$data[[".follow_up"]],
+                     net$ipd$data[[".follow_up"]])
+    expect_identical(again$agd$data[[".follow_up"]],
+                     net$agd$data[[".follow_up"]])
+  }
+})
+
 test_that("a refit replays the two-parameter binomial", {
   fit <- list(data = NULL, model = "spfa", link = "logit", family = "binomial",
               priors = list(intercept = default_prior_intercept(),

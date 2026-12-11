@@ -428,6 +428,9 @@
     family = first$family,
     type = "ipd"
   )
+  # The follow-up flag of set_ipd(), so that the stacked source can be
+  # combined again (`.check_source_families()`).
+  out$follow_up <- first[["follow_up"]]
   out <- c(out, if (first$family == "survival") {
     list(n_events = sum(data[[".status"]] != 0L))
   } else {
@@ -449,6 +452,7 @@
     family = first$family,
     type = "agd"
   )
+  out$follow_up <- first[["follow_up"]]
   if (!inherits(first, "mlumr_agd_surv")) {
     class(out) <- c("mlumr_agd", "list")
     return(out)
