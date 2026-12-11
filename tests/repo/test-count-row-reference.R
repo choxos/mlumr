@@ -187,6 +187,19 @@ test_that("the three-piece law is symmetric and ignores how a point is split", {
   expect_equal(one, split, tolerance = 1e-12)
 })
 
+test_that("the three-piece law is mirrored once when both means round high", {
+  # Eight patients at -0.5 and 0.5 on the logit scale: n u and n (1 - u)
+  # are each 4 in exact arithmetic, and as computed both can exceed n / 2.
+  L <- logs(c(-0.5, 0.5))
+  lw <- rep(-log(2), 2)
+  mo <- .cr$row_moments(8, L$p, L$q, lw)
+  expect_true(mo$mu > 4 && mo$abar > 4)
+  law <- vapply(0:8, function(r) .cr$moments_row(r, 8, L$p, L$q, lw),
+                numeric(1))
+  expect_equal(sum(exp(law)), 1, tolerance = 1e-12)
+  expect_equal(law, rev(law), tolerance = 1e-12)
+})
+
 test_that("the three-piece law at its floor is k + Bernoulli(h)", {
   # Points at 0 and 1 with weights .3 and .7 in a row of 5: the mean 3.5 has
   # no spread left, so the law is 3 + Bernoulli(.5).

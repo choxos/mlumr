@@ -90,10 +90,11 @@ log_binomial_masses <- function(k, lp, lq) {
 # mean mu and variance V. `d0` is V0 - V and `abar` is n - mu, given without
 # cancellation. Above n / 2 the law is built on the non-events and reversed.
 # At or below the floor (V <= Vmin) it is k + Bernoulli(h); `deficit` is how
-# far below.
-three_piece_masses <- function(n, mu, V, d0, abar) {
-  if (mu > n / 2) {
-    out <- three_piece_masses(n, abar, V, d0, mu)
+# far below. The law is mirrored once, on the mean given, as the program
+# does: both means can round above n / 2.
+three_piece_masses <- function(n, mu, V, d0, abar, mirrored = FALSE) {
+  if (!mirrored && mu > n / 2) {
+    out <- three_piece_masses(n, abar, V, d0, mu, mirrored = TRUE)
     out$log_mass <- rev(out$log_mass)
     return(out)
   }
