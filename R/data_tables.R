@@ -9,8 +9,9 @@
 # Every column the package writes beside the covariates, by the constructor
 # whose data reach the write: the set_*() functions and combine_data();
 # unnest_integration() beside the integration points of aggregate rows; the
-# exposure the count stc() writes into its prediction data; the arm factor of the network negative binomial stc() in patient rows; and the
-# event indicator of the survival stc() in patient and reconstructed rows.
+# exposure the count stc() writes into its prediction data; the arm factor
+# of the network negative binomial stc() in patient rows; and the event
+# indicator of the survival stc() in patient and reconstructed rows.
 # A covariate of one of these names is refused by that constructor, so that
 # none is overwritten. tests/repo/test-reserved-columns.R holds this list to
 # the writes in R/.
