@@ -216,7 +216,7 @@ generated quantities {
   // With Poisson AgD rows: `rate_pop[a, p]` is the rate under intercept a
   // standardized to population p, with its log, as the count program gives
   // it (patients equally weighted, AgD rows by their exposures), and `delta`
-  // the rate ratios of the reported effects, marginal hazard ratios rarely.
+  // the rate ratios of the reported effects, marginal hazard ratios at zero.
   matrix[rate ? n_mu : 0, n_pop] rate_pop;
   matrix[rate ? n_mu : 0, n_pop] log_rate_pop;
   vector[rate ? n_effect : 0] delta;

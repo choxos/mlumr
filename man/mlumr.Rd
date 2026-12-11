@@ -511,10 +511,12 @@ and Poisson pair, \code{fit$link} is \code{"log"}, and the predictions and
 contrasts of \code{\link[=predict]{predict()}} and \code{\link[=marginal_effects]{marginal_effects()}} are rates per unit time
 and rate ratios, whichever side is binary. Under constant hazards a rate
 ratio at given covariates is the conditional hazard ratio. A ratio of
-standardized rates equals the marginal hazard ratio only in special cases,
-such as constant hazards with no covariate effect, where it does so at
-every time; otherwise the marginal hazard ratio changes over time as
-patients with higher hazards have their events. A binary aggregate row
+standardized rates equals the marginal hazard ratio under the same
+weights at time zero; later the populations at risk change as patients
+with higher hazards have their events, so the marginal hazard ratio moves
+away from it (hazards 2 and 4 against 1 and 2, equally weighted, give 2
+at time zero and 1.764 at time 1), except in special cases such as no
+covariate effect. A binary aggregate row
 weighs in its population by \code{n * t}, its person-time under the
 follow-up. \code{fit$likelihood} records the likelihood of each side, and the
 pointwise log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} and the fitted means of

@@ -13,8 +13,16 @@ test_that("a binary and count fit reports rate ratios, not hazard ratios", {
   # rates is the marginal hazard ratio at every time, so neither the help nor
   # the program rules that out.
   expect_false(grepl("hazard ratio only conditionally", rd, fixed = TRUE))
-  expect_true(grepl(paste("equals the marginal hazard ratio only in special",
-                          "cases"), rd, fixed = TRUE))
+  # It is the marginal hazard ratio at time zero, under the same weights:
+  # hazards (2, 4) against (1, 2) give 2 there and 1.764 at time 1.
+  expect_false(grepl("only in special cases", rd, fixed = TRUE))
+  expect_true(grepl(paste("equals the marginal hazard ratio under the same",
+                          "weights at time zero"), rd, fixed = TRUE))
+  h <- function(t, rates) sum(rates * exp(-rates * t)) / sum(exp(-rates * t))
+  expect_equal(h(0, c(2, 4)) / h(0, c(1, 2)), 2)
+  expect_equal(h(1, c(2, 4)) / h(1, c(1, 2)), 1.764, tolerance = 1e-3)
+  expect_true(grepl("give 2 at time zero and 1.764 at time 1", rd,
+                    fixed = TRUE))
   stan <- .squash(.text("inst", "stan", "mlumr_binary.stan"))
   expect_false(grepl("the hazard ratios of the reported effects", stan,
                      fixed = TRUE))
