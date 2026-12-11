@@ -76,6 +76,14 @@ programs <- c(binomial = "mlumr_binary", normal = "mlumr_normal",
               poisson_binomial2 = "mlumr_poisson",
               negbinomial_poisson = "mlumr_poisson",
               poisson_negbinomial = "mlumr_poisson")
+# The families with some aggregate rows given as strata: the program of the
+# family without the suffix.
+strata_families <- c("binomial_strata", "binomial2_strata",
+                     "binomial_poisson_strata", "poisson_strata",
+                     "negbinomial_strata", "poisson_binomial2_strata")
+base_family <- function(f) sub("_strata$", "", f)
+programs <- c(programs, stats::setNames(programs[base_family(strata_families)],
+                                        strata_families))
 links <- list(binomial = c("logit", "probit", "cloglog"),
               normal = c("identity", "log"), poisson = "log",
               negbinomial = "log")
@@ -84,6 +92,8 @@ links <- c(links, list(binomial2 = links$binomial,
                         poisson_binomial = "log", poisson_binomial2 = "log",
                         negbinomial_poisson = "log",
                         poisson_negbinomial = "log"))
+links <- c(links, stats::setNames(links[base_family(strata_families)],
+                                  strata_families))
 # The families a 0.2.2 program fits.
 has_frozen <- function() family %in% c("binomial", "normal", "poisson")
 start_family <- function(name) {
@@ -224,6 +234,7 @@ design <- function(mu_idx, slope_idx, X, n_mu, n_slope) {
 # events below a third of each row, so that no row has more events than the
 # size of its binomial at the gate's points.
 outcome_fields <- function(n_ipd, n_agd_rows, student) {
+  family <- base_family(family)
   n_agd <- as.integer(60L + 15L * seq_len(n_agd_rows))
   if (family %in% c("binomial", "binomial2")) {
     two <- family == "binomial2"
@@ -290,6 +301,35 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
     fields$E_agd <- as.array(n_agd * follow_up)
   }
   fields
+}
+
+# The strata of the aggregate rows: none, unless the family is one of
+# `strata_families`. There the first, third, ... rows are given as strata:
+# the row's patients (n_agd, the negative binomial's n_agd_patients, or the
+# size outcome_fields() gave the row) in whole counts at its points, a third
+# of the points with count 0. The other rows keep equal weights.
+strata_fields <- function(d) {
+  if (family == "normal") return(list())
+  n_rows <- d$n_agd_rows
+  if (!family %in% strata_families) {
+    return(list(weighted = 0L, stratified = as.array(integer(0)),
+                c_int = matrix(integer(0), 0L, d$n_int)))
+  }
+  sizes <- if (length(d$n_agd)) {
+    d$n_agd
+  } else if (length(d$n_agd_patients)) {
+    d$n_agd_patients
+  } else {
+    60L + 15L * seq_len(n_rows)
+  }
+  stratified <- as.integer(seq_len(n_rows) %% 2L == 1L)
+  c_int <- matrix(0L, n_rows, d$n_int)
+  for (k in which(stratified == 1L)) {
+    p <- stats::runif(d$n_int)
+    p[seq(2L, d$n_int, by = 3L)] <- 0
+    c_int[k, ] <- as.integer(stats::rmultinom(1L, sizes[k], p))
+  }
+  list(weighted = 1L, stratified = as.array(stratified), c_int = c_int)
 }
 
 # spec fields: K (treatments), trt_of_mu (treatment of each intercept), relaxed,
@@ -373,6 +413,7 @@ build_layout <- function(id, spec) {
       n_delta = n_slope - 1L, delta_slope = as.array(seq_len(n_slope)[-1L]),
       delta_ref = as.array(rep(1L, n_slope - 1L))),
     hierarchical_fields(spec$K, spec$trt_of_mu))
+  data <- c(data, strata_fields(data))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
@@ -541,6 +582,7 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
                  n_delta = n_slope - 1L,
                  delta_slope = as.array(seq_len(n_slope)[-1L]),
                  delta_ref = as.array(rep(1L, n_slope - 1L))))
+  data <- c(data, strata_fields(data))
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
@@ -624,6 +666,30 @@ for (f in c("poisson_binomial", "poisson_binomial2", "negbinomial_poisson",
   start_family(f)
   layout_cases(rep("log", 9L))
   network_cases(rep("log", 6L))
+  end_family()
+}
+
+# Some aggregate rows given as strata, under the links of the family
+# without them.
+strata_links <- list(
+  binomial_strata = list(
+    c("logit", "logit", "probit", "cloglog", "cloglog", "logit", "probit",
+      "logit", "logit"),
+    c("logit", "cloglog", "logit", "logit", "logit", "logit")
+  ),
+  binomial2_strata = list(
+    c("logit", "logit", "probit", "cloglog", "cloglog", "logit", "probit",
+      "logit", "cloglog"),
+    c("logit", "cloglog", "probit", "logit", "cloglog", "logit")
+  ),
+  binomial_poisson_strata = list(rep("cloglog", 9L), rep("cloglog", 6L))
+)
+for (f in strata_families) {
+  start_family(f)
+  l <- strata_links[[f]]
+  if (is.null(l)) l <- list(rep("log", 9L), rep("log", 6L))
+  layout_cases(l[[1L]])
+  network_cases(l[[2L]])
   end_family()
 }
 

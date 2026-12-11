@@ -137,9 +137,19 @@ eta_under <- function(d, co, a, X) {
   co$mu[a] + drop(X %*% co$beta[[d$slope_of_mu[a]]])
 }
 
+# Aggregate rows given as strata (set_strata()): with `weighted = 1`, a row
+# with `stratified[k] = 1` has the whole counts `c_int[k, ]` of its patients
+# at its integration points, which weight every average over them. Other
+# rows weight their points equally.
+stratified_row <- function(d, k) {
+  isTRUE(d$weighted == 1L) && d$stratified[k] == 1L
+}
+point_weights <- function(d, k) {
+  if (stratified_row(d, k)) d$c_int[k, ] else rep(1, dim(d$X_int)[2L])
+}
 # `value(eta)` under every intercept, averaged over every population:
 # patients equally weighted; aggregate rows averaged over their integration
-# points and then across rows with `weight`. `average` is `weighted_mean`, or
+# points (see `point_weights()`) and then across rows with `weight`. `average` is `weighted_mean`, or
 # `log_mean_exp` for the logarithm of an average of `exp(value)`.
 standardized <- function(d, co, value, average, weight) {
   out <- matrix(NA_real_, d$n_mu, d$n_pop)
@@ -151,7 +161,8 @@ standardized <- function(d, co, value, average, weight) {
         average(value(eta_under(d, co, a, d$X_ipd[patients, , drop = FALSE])))
       } else {
         by_row <- vapply(rows, function(k) {
-          average(value(eta_under(d, co, a, slice(d$X_int, k))))
+          average(value(eta_under(d, co, a, slice(d$X_int, k))),
+                  point_weights(d, k))
         }, numeric(1))
         average(by_row, weight[rows])
       }
@@ -380,6 +391,58 @@ families$poisson_negbinomial <- utils::modifyList(families$negbinomial, list(
   ipd = families$poisson$ipd,
   dropped = function(d) -sum(lgamma(d$y_ipd + 1))
 ))
+
+# The families again with some aggregate rows given as strata. `row` is the
+# log likelihood of a stratified row given the log weights of its points;
+# the weighted kernels are those of count-row-reference.R, which the gate
+# scripts source beside this file. Unstratified rows keep the family's own.
+with_strata <- function(fam, row) {
+  plain <- fam$agd
+  utils::modifyList(fam, list(agd = function(d, eta, k, aux) {
+    if (!stratified_row(d, k)) return(plain(d, eta, k, aux))
+    c <- d$c_int[k, ]
+    row(d, eta, k, aux, log(c) - log(sum(c)))
+  }))
+}
+binary_strata <- function(two, link = function(d) d$link,
+                          offset = function(d, k) 0) {
+  function(d, eta, k, aux, log_w) {
+    eta <- eta + offset(d, k)
+    log_p <- log_event(eta, link(d))
+    log_q <- log_nonevent(eta, link(d))
+    if (two) {
+      binomial2_row_weighted(d$r_agd[k], d$n_agd[k], log_p, log_q,
+                             d$c_int[k, ])
+    } else {
+      binomial_row_weighted(d$r_agd[k], d$n_agd[k], log_p, log_q, log_w)
+    }
+  }
+}
+poisson_strata <- function(d, eta, k, aux, log_w) {
+  stats::dpois(d$r_agd[k], d$E_agd[k] * exp(log_wmean_exp(eta, log_w)),
+               log = TRUE)
+}
+follow_up <- function(d, k) log(d$follow_up_agd[k])
+negbinomial_strata <- function(d, eta, k, aux, log_w) {
+  log_mean <- log_wmean_exp(eta, log_w)
+  size <- d$n_agd_patients[k] * exp(-2 * aux) *
+    exp(2 * log_mean - log_wmean_exp(2 * eta, log_w))
+  stats::dnbinom(d$r_agd[k], size = size, mu = d$E_agd[k] * exp(log_mean),
+                 log = TRUE)
+}
+families$binomial_strata <- with_strata(families$binomial,
+                                        binary_strata(FALSE))
+families$binomial2_strata <- with_strata(families$binomial2,
+                                         binary_strata(TRUE))
+families$binomial_poisson_strata <- with_strata(families$binomial_poisson,
+                                                poisson_strata)
+families$poisson_strata <- with_strata(families$poisson, poisson_strata)
+families$negbinomial_strata <- with_strata(families$negbinomial,
+                                           negbinomial_strata)
+families$poisson_binomial2_strata <- with_strata(
+  families$poisson_binomial2,
+  binary_strata(TRUE, link = function(d) 3L, offset = follow_up)
+)
 
 # Terms of the log density at unconstrained point u (see `split_point()`):
 # the priors, then one entry per patient and per

@@ -35,6 +35,7 @@ functions {
 #include include/numerical_functions.stan
 #include include/binary_functions.stan
 #include include/binomial2_functions.stan
+#include include/strata_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
 
@@ -71,6 +72,29 @@ functions {
     for (k in 1:size(r_agd))
       r_agd[k] ~ nb2_arm_total(log(E_agd[k]), Xq_int[k] * coef,
                                n_agd_patients[k], phi);
+  }
+
+  // The same over weighted points, for a row with strata; a row without
+  // strata is nb2_arm_total_lpmf() itself.
+  real nb2_arm_total_weighted_lpmf(int r, real log_exposure, vector log_rate,
+                                   real n, real phi, int row_weighted,
+                                   vector log_w) {
+    if (!row_weighted)
+      return nb2_arm_total_lupmf(r | log_exposure, log_rate, n, phi);
+    real log_mean_rate = log_wmean_exp(log_rate, log_w);
+    real ratio = exp(2 * log_mean_rate - log_wmean_exp(2 * log_rate, log_w));
+    return neg_binomial_2_log_lupmf(r | log_exposure + log_mean_rate,
+                                    n * phi * ratio);
+  }
+  void nb2_rows_weighted_lp(vector coef, data array[] matrix Xq_int,
+                            data array[] int r_agd, data array[] real E_agd,
+                            data vector n_agd_patients, real phi,
+                            data array[] int row_weighted,
+                            data array[] vector log_w) {
+    for (k in 1:size(r_agd))
+      r_agd[k] ~ nb2_arm_total_weighted(log(E_agd[k]), Xq_int[k] * coef,
+                                        n_agd_patients[k], phi,
+                                        row_weighted[k], log_w[k]);
   }
 
   // The Poisson rows are poisson_agd_lp() of count_functions.stan.
@@ -134,6 +158,12 @@ data {
   // Row-specific integration points approximate each AgD covariate distribution.
   int<lower=1> n_int;
   array[n_agd_rows] matrix[n_int, n_cov] X_int;   // centered covariates
+  // Strata (set_strata()): whole counts of a stratified row's patients at
+  // its points, 0 on padding. With `weighted = 0` no row has strata and
+  // every aggregate site keeps its unweighted expression.
+  int<lower=0,upper=1> weighted;
+  array[weighted ? n_agd_rows : 0] int<lower=0,upper=1> stratified;
+  array[weighted ? n_agd_rows : 0, n_int] int<lower=0> c_int;
 
 #include include/layout_data.stan
 
@@ -146,6 +176,10 @@ data {
 transformed data {
 #include include/layout_transformed_data.stan
   vector[agd_family <= 2 ? n_agd_rows : 0] log_follow_up_agd = log(follow_up_agd);
+  array[n_agd_rows] int row_weighted = strata_rows(n_agd_rows, weighted,
+                                                   stratified);
+  array[n_agd_rows] vector[n_int] log_w_int
+    = point_log_weights(n_agd_rows, row_weighted, c_int, n_int);
   if (overdispersed != (ipd_overdispersed || agd_family == 4))
     reject("`overdispersed` must say whether either likelihood is the ",
            "negative binomial.");
@@ -248,7 +282,22 @@ model {
     else
       y_ipd ~ poisson_log_glm(X_ipd, mu[mu_ipd] + log(E_ipd), beta[ipd_slope]);
   }
-  if (agd_family == 4) {
+  if (weighted) {
+    // Rows with strata read their weights; the others are unchanged.
+    vector[hierarchical ? nB : 0] coef_h;
+    if (hierarchical) coef_h = append_row(mu, beta_tilde);
+    if (agd_family == 4)
+      nb2_rows_weighted_lp(hierarchical ? coef_h : beta_tilde, Xq_int, r_agd,
+                           E_agd, n_agd_patients, phi[1], row_weighted,
+                           log_w_int);
+    else if (agd_family == 3)
+      poisson_rows_weighted_lp(hierarchical ? coef_h : beta_tilde, Xq_int,
+                               r_agd, E_agd, row_weighted, log_w_int);
+    else
+      binary_rows_weighted_lp(hierarchical ? coef_h : beta_tilde, Xq_int,
+                              r_agd, n_agd, log_follow_up_agd, 3, agd_family,
+                              row_weighted, log_w_int, c_int);
+  } else if (agd_family == 4) {
     if (hierarchical)
       nb2_agd_lp(append_row(mu, beta_tilde), Xq_int, r_agd, E_agd,
                  n_agd_patients, phi[1]);
@@ -294,8 +343,12 @@ generated quantities {
     vector[n_ipd] log_rate_i = mu[a] + X_ipd * b;
     // AgD rows: the average over each row's integration points.
     vector[n_agd_rows] log_rate_k;
-    for (k in 1:n_agd_rows)
-      log_rate_k[k] = log_mean_exp_vec(mu[a] + X_int[k] * b);
+    for (k in 1:n_agd_rows) {
+      if (row_weighted[k])
+        log_rate_k[k] = log_wmean_exp(mu[a] + X_int[k] * b, log_w_int[k]);
+      else
+        log_rate_k[k] = log_mean_exp_vec(mu[a] + X_int[k] * b);
+    }
     for (p in 1:n_pop) {
       if (n_ipd_pop[p] > 0) {
         array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
@@ -327,7 +380,22 @@ generated quantities {
   for (k in 1:n_agd_rows) {
     vector[n_int] log_lambda_agd_int = mu[mu_agd[k]] +
                                        X_int[k] * beta[slope_of_mu[mu_agd[k]]];
-    if (agd_family == 4) {
+    if (row_weighted[k]) {
+      // A row given as strata.
+      if (agd_family == 4)
+        log_lik_agd[k] = nb2_arm_total_weighted_lpmf(r_agd[k] | log(E_agd[k]),
+                                                     log_lambda_agd_int,
+                                                     n_agd_patients[k], phi[1],
+                                                     1, log_w_int[k]);
+      else if (agd_family == 3)
+        log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log(E_agd[k]) +
+                                                     log_wmean_exp(log_lambda_agd_int,
+                                                                   log_w_int[k]));
+      else
+        log_lik_agd[k] = binary_row_lpmf(r_agd[k] | n_agd[k],
+                                         log_lambda_agd_int + log_follow_up_agd[k],
+                                         3, agd_family, 1, log_w_int[k], c_int[k]);
+    } else if (agd_family == 4) {
       log_lik_agd[k] = nb2_arm_total_lpmf(r_agd[k] | log(E_agd[k]),
                                           log_lambda_agd_int,
                                           n_agd_patients[k], phi[1]);

@@ -24,6 +24,7 @@ script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)
 if (length(script) != 1L) stop("Run this script with Rscript.")
 parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 pkgload::load_all(normalizePath(file.path(parity_dir, "..", "..")), quiet = TRUE)
+source(file.path(parity_dir, "count-row-reference.R"))
 source(file.path(parity_dir, "layout-reference.R"))
 cases <- readRDS(args[[1L]])
 compiled <- function(fam) {
@@ -43,7 +44,8 @@ for (f in names(families)) {
   worst <- c(log_prob = 0, gradient = 0)
   for (case in mine) {
     d <- case$data
-    probit <- f %in% c("binomial", "binomial2") && d$link == 2L
+    probit <- sub("_strata$", "", f) %in% c("binomial", "binomial2") &&
+      d$link == 2L
     # chains = 0 loads the data and returns a fit to evaluate; rstan says so.
     utils::capture.output(
       fit <- suppressWarnings(rstan::sampling(compiled(fam), data = d,

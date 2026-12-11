@@ -1446,6 +1446,11 @@ mlumr <- function(data,
     stan_data$reuse_arm_eta <- as.integer(optimization)
   }
 
+  # The binary and count programs read the strata of aggregate rows.
+  if (!family %in% c("normal", "survival")) {
+    stan_data <- c(stan_data, .strata_stan_fields(data))
+  }
+
   # Centering leaves the likelihood unchanged but not the intercept prior;
   # QR is an affine reparameterization for HMC.
   agd_means <- as.matrix(agd_data[, paste0(data$covariates, "_mean"),

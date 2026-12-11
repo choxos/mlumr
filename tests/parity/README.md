@@ -327,7 +327,13 @@ program per family and model.
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times, whose exposures `n * t` weight them in a
   population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
-  0.2.2 program.
+  0.2.2 program. Six families end in `_strata` (`binomial`, `binomial2`,
+  `binomial_poisson`, `poisson`, `negbinomial`, `poisson_binomial2`): the
+  same fixtures with the first, third, ... aggregate rows given as strata
+  (`set_strata()`), their patients in whole counts `c_int` at the points, a
+  third of the points with count 0, so that every average over a stratified
+  row's points is weighted by `c / n` (the kernels of
+  `count-row-reference.R`). Every other fixture sends `weighted = 0`.
 * `layout-parity-gate.R` compares, at the origin and six seeded unconstrained
   points, within `1e-8 + 1e-10 * max(|x|, |y|)`:
   * for a two-treatment fixture of a family 0.2.2 fitted, the 0.2.2 program
@@ -379,7 +385,12 @@ program per family and model.
   first intercept for every row, equal weights, and the plain binomial in
   place of the two-parameter one; for the negative binomial on one side:
   each side under the other side's likelihood, in the density and in the
-  pointwise terms, and no dispersion prior.
+  pointwise terms, and no dispersion prior. For rows given as strata: the
+  counts ignored, the points weighted equally, the model block's unweighted
+  functions, the pointwise terms and the populations read unweighted, and
+  for the two-parameter binomial the size `n` and the plain binomial in its
+  place, for the negative binomial the size `n * phi`, and for the count
+  program's binary rows the follow-up times dropped.
   In every program, the slope map read from the first group, a shared slope
   given its prior once per group, every group given the prior of all its
   slopes, one prior for every group that takes only the slopes it is first

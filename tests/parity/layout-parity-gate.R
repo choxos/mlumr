@@ -100,6 +100,7 @@ if (is.null(exe_dir)) {
                        paste0("cmdstan-", cmdstanr::cmdstan_version()))
 }
 source(file.path(parity_dir, "reuse-cmdstan.R"))
+source(file.path(parity_dir, "count-row-reference.R"))
 source(file.path(parity_dir, "layout-reference.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
@@ -249,7 +250,8 @@ compare_public <- function(case, candidate = NULL) {
 # under the other two links, where the comparison is exact.
 probit_slack <- 5e-5
 is_probit <- function(case) {
-  case$family %in% c("binomial", "binomial2") && case$data$link == 2L
+  sub("_strata$", "", case$family) %in% c("binomial", "binomial2") &&
+    case$data$link == 2L
 }
 
 compare_layout <- function(case, candidate = NULL) {
@@ -813,7 +815,7 @@ if (do_mutations) {
   # The aggregate rows sent to the binomial branch, which has no sample sizes
   # for them: the mutant throws.
   mutate("binomial_poisson", "rows_not_poisson",
-         "  if (rate) {", "  if (0) {", occurrence = 1L,
+         "} else if (rate) {", "} else if (0) {",
          reject = c(three_treatments_spfa_cloglog = "log_prob"))
   mutate("binomial_poisson", "hier_poisson_first_intercept",
          "poisson_agd_lp(append_row(mu, beta_tilde),",
@@ -887,6 +889,79 @@ if (do_mutations) {
   mutate("poisson_negbinomial", "pointwise_patients_negbinomial",
          "if (ipd_overdispersed)", "if (1)", occurrence = 2L,
          reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+
+  # ---- aggregate rows given as strata ----
+  # In every family with strata: the rows' counts ignored, the points of a
+  # stratified row weighted equally, the model block's unweighted functions,
+  # and the pointwise terms of a stratified row unweighted. The first row of
+  # each case is stratified.
+  strata_case <- c(binomial_strata = "three_treatments_spfa_logit",
+                   binomial2_strata = "three_treatments_spfa_logit",
+                   binomial_poisson_strata = "three_treatments_spfa_cloglog",
+                   poisson_strata = "three_treatments_spfa_log",
+                   negbinomial_strata = "three_treatments_spfa_log",
+                   poisson_binomial2_strata = "three_treatments_spfa_log")
+  for (f in names(strata_case)) {
+    one <- function(what) stats::setNames(what, strata_case[[f]])
+    mutate(f, "strata_ignored",
+           "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
+           "for (k in 1:n_rows) out[k] = 0;",
+           include = "strata_functions.stan", reject = one("log_prob"))
+    mutate(f, "strata_equal_weights",
+           "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
+           "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
+           include = "strata_functions.stan", reject = one("log_prob"))
+    mutate(f, "strata_model_unweighted", "  if (weighted) {", "  if (0) {",
+           reject = one("log_prob"))
+  }
+  # The pointwise terms of a stratified row, and its populations, read
+  # unweighted.
+  for (f in c("binomial_strata", "binomial2_strata")) {
+    mutate(f, "strata_pointwise_unweighted", "else if (row_weighted[k])",
+           "else if (0)", reject = c(three_treatments_spfa_logit = "pointwise_log_lik"))
+    mutate(f, "strata_population_unweighted", "if (row_weighted[k]) {",
+           "if (0) {", reject = c(three_treatments_spfa_logit = "estimands"))
+  }
+  for (f in c("poisson_strata", "negbinomial_strata",
+              "poisson_binomial2_strata")) {
+    mutate(f, "strata_pointwise_unweighted", "if (row_weighted[k]) {",
+           "if (0) {", reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+    mutate(f, "strata_population_unweighted",
+           "log_rate_k[k] = log_wmean_exp(mu[a] + X_int[k] * b, log_w_int[k]);",
+           "log_rate_k[k] = log_mean_exp_vec(mu[a] + X_int[k] * b);",
+           reject = c(three_treatments_spfa_log = "estimands"))
+  }
+  mutate("binomial_poisson_strata", "strata_rate_unweighted",
+         "if (row_weighted) return log_wmean_exp(log_rate, log_w);",
+         "if (0) return log_wmean_exp(log_rate, log_w);",
+         include = "strata_functions.stan",
+         reject = c(three_treatments_spfa_cloglog = "log_prob",
+                    net_hier_spfa_cloglog = "pointwise_log_lik"))
+  mutate("binomial_poisson_strata", "strata_rate_population_unweighted",
+         "if (row_weighted[rows[j]])", "if (0)",
+         reject = c(pooled_aggregate_population_spfa_cloglog = "estimands"))
+  # The two-parameter binomial of a stratified row: the size n, and the
+  # binomial at the averaged probability in its place.
+  mutate("binomial2_strata", "strata_binomial2_size_n",
+         "n_star = n * exp(2 * log_p_bar - log_p2_bar);", "n_star = n;",
+         include = "strata_functions.stan",
+         reject = c(three_treatments_spfa_logit = "log_prob",
+                    four_treatments_relaxed_probit = "log_prob"))
+  for (f in c("binomial2_strata", "poisson_binomial2_strata")) {
+    mutate(f, "strata_binomial2_as_binomial",
+           "return integrated_binomial2_weighted_lpmf(r | n, eta, link_code, log_w, c);",
+           "return integrated_binomial_weighted_lpmf(r | n, eta, link_code, log_w);",
+           include = "strata_functions.stan",
+           reject = stats::setNames("log_prob", strata_case[[f]]))
+  }
+  # The negative binomial's size without the spread of the weighted rates.
+  mutate("negbinomial_strata", "strata_total_size_n_phi", "n * phi * ratio);",
+         "n * phi);", reject = c(three_treatments_spfa_log = "log_prob"))
+  # The binary rows of the count program without their follow-up times.
+  mutate("poisson_binomial2_strata", "strata_rows_no_follow_up",
+         "r_agd, n_agd, log_follow_up_agd, 3, agd_family,",
+         "r_agd, n_agd, rep_vector(0, n_agd_rows), 3, agd_family,",
+         reject = c(three_treatments_spfa_log = "log_prob"))
 }
 
 # ---- outputs -----------------------------------------------------------------
