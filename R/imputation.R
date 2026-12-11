@@ -192,6 +192,10 @@ print.mlumr_imputations <- function(x, ...) {
   }
   m <- length(imps)
   if (m == 1L) return(one(imps[[1L]]))
+  # Read as set_ipd() reads them, so the checks below see the numbers.
+  imps <- lapply(imps, .as_double_columns,
+                 c(outcome, covariates, exposure, follow_up, time, status,
+                   entry_time))
   .validate_required_covariates(covariates, "covariates")
   first <- imps[[1L]]
   shared <- c(treatment, outcome, exposure, study, time, status, entry_time,

@@ -797,10 +797,12 @@ set_agd <- function(data, treatment,
 #' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
 #' @param cols Names of the columns the constructor reads.
 #' A column also read as a study or treatment label is converted too, and
-#' the label is read from the doubles.
+#' the label is read from the doubles. A column of class `integer64` read
+#' only as a label is not converted, but bit64's namespace is loaded for it
+#' too, so its labels are its digits and not its raw bits.
 #' @noRd
 .as_double_columns <- function(data, cols) {
-  for (cl in intersect(unlist(cols), names(data))) {
+  for (cl in names(data)) {
     x <- data[[cl]]
     if (!inherits(x, "integer64")) next
     # bit64's methods are registered when its namespace loads; without them
@@ -809,6 +811,7 @@ set_agd <- function(data, treatment,
       stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
                    cl), call. = FALSE)
     }
+    if (!cl %in% unlist(cols)) next
     # bit64 warns of lost precision at 2^53 and above, where it is checked
     # here: compared as 64-bit integers, so exactly; a double past the range
     # of integer64 reads back as NA.

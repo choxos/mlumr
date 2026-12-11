@@ -299,6 +299,46 @@ test_that("an integer64 column that is also a label is converted with it", {
                "`follow_up` must be positive finite numbers", fixed = TRUE)
 })
 
+test_that("integer64 labels are read as their digits, never as raw bits", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  # A fresh R session without bit64 loaded, as after readRDS(): the shared
+  # conversion loads bit64 for a column it does not convert, so a label-only
+  # column prints as its digits.
+  frame <- data.frame(y = c(0, 1), sid = i64(c(7, 8)))
+  rds <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(list(frame = frame, convert = .as_double_columns), rds)
+  code <- sprintf(paste0(
+    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
+    "d <- o$convert(o$frame, 'y'); cat(as.character(d$sid))"
+  ), rds)
+  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
+                 stdout = TRUE, stderr = FALSE)
+  expect_identical(out, "7 8")
+  # The survival arm labels and the imputation check read the frame through
+  # the same conversion; with bit64 loaded here, as it is now, they pass
+  # either way, so the subprocess above is the check.
+})
+
+test_that("distinct values that print as one label are refused", {
+  skip_if_not_installed("bit64")
+  d <- data.frame(trt = "A", y = c(0, 1, 1, 0, 1, 0), x = 1:6)
+  d$id <- bit64::as.integer64(rep(c("1000000000000000", "1000000000000001"),
+                                  each = 3))
+  # The column is also a covariate, so it is read as doubles, which print as
+  # "1e+15" both.
+  expect_error(suppressWarnings(set_ipd(d, "trt", "y", c("x", "id"),
+                                        study = "id")),
+               "column 'id' holds distinct values that print as one label",
+               fixed = TRUE)
+  d$id <- rep(c(1e15, 1e15 + 1), each = 3)
+  expect_error(set_ipd(d, "trt", "y", "x", study = "id"),
+               "print as one label")
+  d$id <- c("1000000000000000", "1000000000000001")[rep(1:2, each = 3)]
+  expect_identical(unique(set_ipd(d, "trt", "y", "x", study = "id")$data$.study),
+                   c("1000000000000000", "1000000000000001"))
+})
+
 test_that("the prior summary reads a prior's fields by exact name", {
   # A prior list whose names begin with an element the summary reads.
   withr::local_options(warnPartialMatchDollar = TRUE)
