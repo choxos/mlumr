@@ -26,3 +26,21 @@ test_that("the help says how to choose a likelihood of binary rows", {
                     fixed = TRUE))
   expect_false(grepl("binomial_moments\" is exact", rd, fixed = TRUE))
 })
+
+test_that("the programs refuse code 4 in the binary program and match sums", {
+  binary <- .squash(.text("inst", "stan", "mlumr_binary.stan"))
+  expect_true(grepl("if (agd_family == 4) reject(", binary, fixed = TRUE))
+  # The generated quantities read a count row's averaged rate with the
+  # model's grouping, log(E) + (log mean rate).
+  for (f in list(c("inst", "stan", "mlumr_poisson.stan"),
+                 c("inst", "stan", "include", "count_functions.stan"))) {
+    stan <- .squash(do.call(.text, as.list(f)))
+    expect_true(grepl(paste("log_lambda_agd_bar = log(E_agd[k]) +",
+                            "(log_sum_exp(log_lambda_agd_int) - log(n_int));"),
+                      stan, fixed = TRUE), info = f[length(f)])
+  }
+  # The exact likelihood swaps without forming 2 r, which can overflow.
+  exact <- .squash(.text("inst", "stan", "include",
+                         "binomial_exact_functions.stan"))
+  expect_true(grepl("int swap = r > n - r;", exact, fixed = TRUE))
+})

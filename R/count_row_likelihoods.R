@@ -173,26 +173,47 @@
 
 #' Warn or stop when the exact likelihood is costly
 #'
-#' Above `2e5` terms per evaluation of the log density a warning, above
-#' `getOption("mlumr.exact_max_terms", 5e6)` an error; both name the
-#' heaviest rows. The limits are provisional: they are not yet timed.
+#' The cost of a stratified row per evaluation of the log density is the
+#' terms of its convolution (`.exact_row_terms()`) and the values the
+#' program stores for it: its share of the table of log binomial
+#' coefficients (`c + 1` per point, padding included) and three work
+#' vectors of `t + 1`. Above `getOption("mlumr.exact_max_terms", 5e6)` an
+#' error, above `2e5` a warning; both name the heaviest rows. A table
+#' beyond the integer range, which the program cannot index, is refused
+#' whatever the option. The limits are provisional: they are not yet timed.
 #' @noRd
 .check_exact_cost <- function(data) {
   s <- data$agd$strata
   if (is.null(s)) return(invisible(0))
   r <- .as_count_integer(data$agd$data[[".r"]])
   rows <- sort(unique(s$.row))
+  n_int <- max(data$n_int %||% 0, tabulate(s$.row))
   terms <- vapply(rows, function(k) {
     .exact_row_terms(s$.count[s$.row == k], r[k])
   }, numeric(1))
-  total <- sum(terms)
+  stored <- vapply(rows, function(k) {
+    cc <- s$.count[s$.row == k]
+    t <- max(0, min(r[k], sum(cc) - r[k]))
+    sum(cc) + n_int + 3 * (t + 1)
+  }, numeric(1))
+  if (sum(s$.count) + n_int * length(rows) > .Machine$integer.max) {
+    stop("`agd_likelihood = \"binomial_exact\"` would store a table of log ",
+         "binomial coefficients longer than the integer range for the ",
+         "strata of ", .binomial2_row_names(data, rows), "; ",
+         "\"binomial_moments\" reads the same rows without it.",
+         call. = FALSE)
+  }
+  cost <- terms + stored
+  total <- sum(cost)
   limit <- getOption("mlumr.exact_max_terms", 5e6)
-  if (total <= 2e5) return(invisible(total))
-  heavy <- rows[order(terms, decreasing = TRUE)][seq_len(min(3L, length(rows)))]
+  if (total <= min(2e5, limit)) return(invisible(total))
+  heavy <- rows[order(cost, decreasing = TRUE)][seq_len(min(3L, length(rows)))]
   msg <- sprintf(paste0(
-    "`agd_likelihood = \"binomial_exact\"` takes about %s terms per ",
-    "evaluation of the log density, most in %s."
-  ), format(total, big.mark = ","), .binomial2_row_names(data, heavy))
+    "`agd_likelihood = \"binomial_exact\"` takes about %s terms and %s ",
+    "stored values per evaluation of the log density, most in %s."
+  ), format(sum(terms), big.mark = ",", scientific = FALSE),
+  format(sum(stored), big.mark = ",", scientific = FALSE),
+  .binomial2_row_names(data, heavy))
   if (total > limit) {
     stop(msg, " That is above the limit of ", format(limit, big.mark = ","),
          " (options(mlumr.exact_max_terms = ...) raises it); ",

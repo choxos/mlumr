@@ -91,6 +91,34 @@ test_that("the exact likelihood counts its terms and guards its cost", {
   expect_warning(.check_exact_cost(dat), "502,503 terms.*row 1")
   withr::local_options(mlumr.exact_max_terms = 1e5)
   expect_error(.check_exact_cost(dat), "above the limit of 1e\\+05|100,000")
+  # The limit holds below the warning's threshold too: 11 terms.
+  small <- data.frame(row = 1, male = c(0, 1, 0), age = c(0, 0, 0.2),
+                      count = c(1, 3, 3))
+  agd6 <- set_agd(data.frame(trt = "B", n = 7, r = 3, male_prop = 3 / 7,
+                             age_mean = 0.6 / 7, age_sd = 0.1),
+                  "trt", outcome_n = "n", outcome_r = "r",
+                  cov_means = c("male_prop", "age_mean"),
+                  cov_sds = c(NA, "age_sd"))
+  dat6 <- combine_data(src$ipd, suppressWarnings(set_strata(agd6, small)))
+  expect_identical(.exact_row_terms(small$count, 3), 11)
+  withr::local_options(mlumr.exact_max_terms = 10)
+  expect_error(.check_exact_cost(dat6), "above the limit of 10")
+  # One stratum of 1e8 patients has no convolution, but its table of
+  # coefficients is stored; near the integer range it cannot be indexed.
+  withr::local_options(mlumr.exact_max_terms = 5e6)
+  one <- function(n) {
+    a <- set_agd(data.frame(trt = "B", n = n, r = 5, male_prop = 0,
+                            age_mean = 0, age_sd = 0),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("male_prop", "age_mean"),
+                 cov_sds = c(NA, "age_sd"))
+    table <- data.frame(row = 1, male = 0, age = 0, count = n)
+    combine_data(src$ipd, suppressWarnings(set_strata(a, table)))
+  }
+  expect_error(.check_exact_cost(one(1e8)), "0 terms and 100,000,0")
+  withr::local_options(mlumr.exact_max_terms = Inf)
+  expect_error(.check_exact_cost(one(.Machine$integer.max)),
+               "longer than the integer range")
 })
 
 test_that("survival data reach no binary code", {

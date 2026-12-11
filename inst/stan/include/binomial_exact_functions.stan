@@ -56,7 +56,7 @@ real integrated_binomial_exact_lpmf(int r, vector eta, int link_code,
                                     data array[] int start) {
   int J = num_elements(eta);
   int n = sum(c);
-  int swap = 2 * r > n;
+  int swap = r > n - r;
   int t = swap ? n - r : r;
   array[J] int live;
   int n_live = 0;

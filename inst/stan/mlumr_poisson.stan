@@ -419,7 +419,10 @@ generated quantities {
                                           log_lambda_agd_int,
                                           n_agd_patients[k], phi[1]);
     } else if (agd_family == 3) {
-      real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);
+      // The model block's expression, poisson_agd_lp() and
+      // row_log_mean_rate() alike: log(E) + (log mean rate).
+      real log_lambda_agd_bar = log(E_agd[k])
+                                + (log_sum_exp(log_lambda_agd_int) - log(n_int));
       log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);
     } else {
       vector[n_int] eta_int = log_lambda_agd_int + log_follow_up_agd[k];

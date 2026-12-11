@@ -121,6 +121,9 @@ transformed data {
                                                          exact_rows, c_all);
   if (rate && link != 3)
     reject("Poisson AgD rows pair with the complementary log-log link only.");
+  if (agd_family == 4)
+    reject("Negative binomial AgD rows (agd_family = 4) are read by the ",
+           "count program only.");
 }
 
 parameters {
