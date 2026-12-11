@@ -182,6 +182,32 @@ test_that("aggregate counts are compared as the whole numbers they become", {
   # Both convert to 5.
   rows <- agd(5 - 1e-9, 5)
   expect_identical(.as_count_integer(rows[[".n"]]), 5L)
+  # The object stores the whole numbers the fit receives, so every consumer
+  # reads the same counts: the exposure from n and follow-up, the negative
+  # binomial sizes, the normal weights, naive() and stc().
+  expect_identical(rows[[".n"]], 5)
+  expect_identical(agd(5, -1e-12)[[".r"]], 0)
+  expect_identical(agd(1 - 1e-9, 0, "negbinomial")[[".n"]], 1)
+  normal <- set_agd(data.frame(trt = "B", y = 1, se = 0.5, n = 3 - 1e-9,
+                               x1_mean = 0, x1_sd = 1), "trt",
+                    family = "normal", outcome_mean = "y", outcome_se = "se",
+                    outcome_n = "n", cov_means = "x1_mean",
+                    cov_sds = "x1_sd")$data
+  expect_identical(normal[[".n"]], 3)
+  set.seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = rbinom(30, 1, 0.4),
+                            x1 = rnorm(30)), "trt", "y", "x1")
+  whole <- set_agd(data.frame(trt = "B", n = 5 - 1e-9, r = 5, x1_mean = 0,
+                              x1_sd = 1), "trt", outcome_n = "n",
+                   outcome_r = "r", cov_means = "x1_mean", cov_sds = "x1_sd")
+  expect_no_error(naive(combine_data(ipd, whole)))
+  # A binary row beside Poisson patients: n of 1 - 1e-9 at a follow-up of
+  # 1e-12 gave an exposure below the program's lower bound of 1e-12.
+  timed <- set_agd(data.frame(trt = "B", n = 1 - 1e-9, r = 0, fu = 1e-12,
+                              x1_mean = 0, x1_sd = 1), "trt",
+                   outcome_n = "n", outcome_r = "r", cov_means = "x1_mean",
+                   cov_sds = "x1_sd", follow_up = "fu")$data
+  expect_identical(timed[[".n"]] * timed[[".follow_up"]], 1e-12)
 })
 
 test_that("counts of class integer64 are read as doubles", {
