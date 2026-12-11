@@ -690,8 +690,8 @@ if (do_mutations) {
   # The rate at the average predictor, in the rows' likelihood the binary
   # program shares.
   mutate("poisson", "average_predictor",
-         "real log_lambda_agd_bar = log(E_agd[k]) + log_sum_exp(log_lambda_agd_int) - log(n_int);",
-         "real log_lambda_agd_bar = log(E_agd[k]) + mean(log_lambda_agd_int);",
+         "+ (log_sum_exp(log_lambda_agd_int) - log(n_int));",
+         "+ mean(log_lambda_agd_int);",
          include = "count_functions.stan",
          reject = c(log_spfa = "log_prob", three_treatments_spfa_log = "log_prob"))
   mutate("poisson", "pointwise_only",
