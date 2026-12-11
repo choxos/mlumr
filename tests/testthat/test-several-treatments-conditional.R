@@ -519,3 +519,32 @@ test_that("a fit to imputed data mixes the conditional estimands", {
     expect_identical(summ$profile[cell], 2L)
   }
 })
+
+test_that("the link value and link effect at a profile are the linear predictor", {
+  # A cloglog fit whose linear predictor at the first profile is -20 for A
+  # and 3 for B: the probability of A is about 2e-9, of B nearly one, and
+  # the link read back from a probability loses digits at both ends.
+  for (intercepts in c("treatment", "hierarchical")) {
+    fit <- .estimand_fit("binomial", intercepts, link = "cloglog")
+    x <- .centered_profiles(fit, .profiles)[1L, ]
+    lp <- .eta_at(fit, 0, 1L, x)
+    if (intercepts == "treatment") {
+      fit$draws[["mu[1]"]] <- -20 - lp
+      fit$draws[["mu[2]"]] <- 3 - lp
+      a <- list(fit$draws[["mu[1]"]], fit$draws[["mu[2]"]])
+    } else {
+      fit$draws[["mu_0[1]"]] <- -20 - lp
+      fit$draws[["d_trt[1]"]] <- rep(23, nrow(fit$draws))
+      a <- list(.typical(fit, 1L), .typical(fit, 2L))
+    }
+    eta <- lapply(a, function(ak) .eta_at(fit, ak, 1L, x))
+    pred <- conditional_predict(fit, newdata = .profiles[1L, ], type = "link",
+                                summary = FALSE)
+    expect_equal(pred[["p[A, 1]"]], eta[[1]], tolerance = 1e-15)
+    expect_equal(pred[["p[B, 1]"]], eta[[2]], tolerance = 1e-15)
+    le <- conditional_effects(fit, newdata = .profiles[1L, ],
+                              effect = "link_effect", summary = FALSE)
+    expect_equal(le[["link_effect[A vs B, 1]"]], eta[[1]] - eta[[2]],
+                 tolerance = 1e-15)
+  }
+})

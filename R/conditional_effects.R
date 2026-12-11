@@ -184,7 +184,8 @@ conditional_effects <- function(object,
     targets <- .profile_targets(object, newdata)
     set <- .contrast_units(object, opts$study_effect, opts$pooled, weights)
     means <- lapply(
-      .network_means(object, set$units, targets, newdata, opts$study_effect),
+      .network_means(object, set$units, targets, newdata, opts$study_effect,
+                     eta = TRUE),
       lapply, function(m) c(m, list(link = .link_scale(object, m)))
     )
     effects <- if (effect == "all") setdiff(valid_effects, "all") else effect
@@ -618,7 +619,7 @@ conditional_predict <- function(object,
                                 if (!missing(study_effect)) study_effect, seed)
     out <- .prediction_draws(object, .profile_targets(object, newdata),
                              newdata, opts$type, opts$study_effect, seed,
-                             c(profile = "row"))
+                             c(profile = "row"), eta = TRUE)
     if (!summary) return(out$draws)
     return(cbind(out$labels, .summarize_draw_matrix(out$draws, probs),
                  row.names = NULL))

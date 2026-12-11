@@ -361,11 +361,14 @@
 #'   (one new study per treatment) or `"new_shared"` (one new study in which
 #'   every treatment is given).
 #' @param seed The seed of the residuals of a new study.
+#' @param eta `TRUE` to add the linear predictor `eta` of a target of one
+#'   row, a profile, under a fixed or drawn intercept, so that the link scale
+#'   is read exactly (`.link_scale()`). The conditional functions set it.
 #' @return A list over targets of lists over units of `.standardize_rows()`
 #'   lists.
 #' @noRd
 .network_means <- function(object, units, targets, newdata,
-                           study_effect = NULL, seed = NULL) {
+                           study_effect = NULL, seed = NULL, eta = FALSE) {
   u <- NULL
   if (isTRUE(study_effect %in% c("new", "new_shared"))) {
     .require_draw_columns(object$draws, "tau[1]", "between-study SD")
@@ -391,7 +394,11 @@
         return(.between_study_mean(object, a, beta, rows))
       }
       if (!is.null(u)) a <- a + u[, j]
-      .standardize_rows(object, a, beta, rows)
+      m <- .standardize_rows(object, a, beta, rows)
+      if (eta && nrow(rows$x) == 1L) {
+        m$eta <- as.vector(a + beta %*% t(rows$x))
+      }
+      m
     })
   })
 }
@@ -417,10 +424,12 @@
 #' The link of the mean, `g(m)`: the log odds, probit or complementary
 #' log-log of a probability from its two logs, the log of a mean or rate
 #' under the log link, the mean itself under the identity link. At one
-#' covariate profile and a fixed intercept this is the linear predictor.
+#' covariate profile and a fixed or drawn intercept this is the linear
+#' predictor, which `m$eta` then carries exactly.
 #' @param m A `.standardize_rows()` list.
 #' @noRd
 .link_scale <- function(object, m) {
+  if (!is.null(m$eta)) return(m$eta)
   if (object$family == "binomial") {
     return(.binary_link_from_logs(m$log, m$log_q, object$link))
   }
@@ -454,13 +463,14 @@
 #' @param by The column of the labels that names each target, and the
 #'   column of `targets` it is read from: `c(population = "label")` or
 #'   `c(profile = "row")`.
+#' @param eta As in `.network_means()`.
 #' @return A list: `draws` (one column per unit and target) and `labels`.
 #' @noRd
 .prediction_draws <- function(object, targets, newdata, type, study_effect,
-                              seed, by) {
+                              seed, by, eta = FALSE) {
   units <- .network_units(object, study_effect)
   means <- .network_means(object, units, targets, newdata, study_effect,
-                          seed %||% 2026)
+                          seed %||% 2026, eta)
   value <- function(m) if (type == "response") m$mean else .link_scale(object, m)
   j <- rep(seq_len(nrow(units)), nrow(targets))
   t <- rep(seq_len(nrow(targets)), each = nrow(units))
