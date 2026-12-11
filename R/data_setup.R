@@ -1133,20 +1133,22 @@ set_agd <- function(data, treatment,
   )
 
   # Counts and sizes are stored as the whole numbers the fit receives (the
-  # checks allow a rounding off them), so every consumer reads those.
+  # checks allow a rounding off them), so every consumer reads those. An
+  # integer column is kept as it is: round() would return doubles.
+  whole <- function(x) if (is.integer(x)) x else round(x)
   if (family == "binomial") {
-    agd_data[[".n"]] <- round(data[[outcome_n]])
-    agd_data[[".r"]] <- round(data[[outcome_r]])
+    agd_data[[".n"]] <- whole(data[[outcome_n]])
+    agd_data[[".r"]] <- whole(data[[outcome_r]])
   } else if (family == "normal") {
     agd_data[[".y"]] <- data[[outcome_mean]]
     agd_data[[".se"]] <- data[[outcome_se]]
-    if (!is.null(outcome_n)) agd_data[[".n"]] <- round(data[[outcome_n]])
+    if (!is.null(outcome_n)) agd_data[[".n"]] <- whole(data[[outcome_n]])
   } else {
-    agd_data[[".r"]] <- round(data[[outcome_r]])
+    agd_data[[".r"]] <- whole(data[[outcome_r]])
     agd_data[[".E"]] <- data[[outcome_E]]
     # Required for the negative binomial; for the Poisson it is kept when
     # given, as the patient count of the data tables.
-    if (!is.null(outcome_n)) agd_data[[".n"]] <- round(data[[outcome_n]])
+    if (!is.null(outcome_n)) agd_data[[".n"]] <- whole(data[[outcome_n]])
   }
 
   for (i in seq_along(cov_means)) {
