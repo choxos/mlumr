@@ -117,9 +117,17 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     return(.add_integration_imputations(data, n_int, cor, cor_adjust,
                                         verbose, list(...), by_study))
   }
+  if (inherits(data, "mlumr_data")) {
+    # Rows given as strata take their strata as points (set_strata()).
+    if (!...length() && .all_rows_stratified(data)) {
+      return(.strata_grid(data, verbose))
+    }
+    n_int <- .strata_n_int(data, n_int, verbose)
+  }
   if (inherits(data, "mlumr_data") && .is_network_data(data)) {
-    return(.add_integration_network(data, n_int, cor, cor_adjust, verbose,
-                                    list(...), by_study))
+    return(.apply_strata(.add_integration_network(data, n_int, cor, cor_adjust,
+                                                  verbose, list(...),
+                                                  by_study)))
   }
   if (!is.null(by_study)) {
     stop("`by_study` applies to data with more treatments, studies or ",
@@ -178,6 +186,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   data$integration_specs <- .two_treatment_integration_specs(
     data$agd$data, ds, n_int, cor_info, source
   )
+  data <- .apply_strata(data)
 
   mlumr_message(sprintf("Added %d integration points for AgD", n_int),
                 verbose = verbose)
@@ -1300,6 +1309,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
   data$integration_points <- points
+  data <- .apply_strata(data)
   if (any(!vapply(given, is.null, logical(1)))) {
     data$integration_specs <- specs
     if (!network) {

@@ -470,10 +470,10 @@
 #' As marginal_effects() standardizes: a patient-level population is its
 #' patients, equally weighted; an aggregate one the integration points of
 #' its rows, each row weighted by the family's comparator weight and its
-#' points equally; binary rows paired with counts weigh by their planned
-#' person-time `n * t`, as the fit weighs them. Without integration points,
-#' the identity-link normal model takes the rows' covariate means, as the
-#' two-treatment [stc()] does.
+#' points equally (by their counts on a row given as strata); binary rows
+#' paired with counts weigh by their planned person-time `n * t`, as the fit
+#' weighs them. Without integration points, the identity-link normal model
+#' takes the rows' covariate means, as the two-treatment [stc()] does.
 #' @return A list: `newdata` and `w` (weights that sum to one).
 #' @noRd
 .bench_target_rows <- function(data, layout, pop, family, link) {
@@ -492,7 +492,8 @@
     }
     if (isTRUE(data$has_integration)) {
       newdata <- .bench_points(data, rows)
-      w <- rep(row_w, each = dim(data$integration_points)[2L])
+      w <- .stacked_point_weights(data, row_w,
+                                  dim(data$integration_points)[2L], rows)
     } else if (family == "normal" && link == "identity") {
       newdata <- .stc_agd_mean_newdata(agd, cov_names)
       w <- row_w
@@ -654,8 +655,8 @@
   eta <- as.vector(as.matrix(points[data$covariates]) %*% slopes)
   log_mean <- eta + rep(log(agd[[".E"]]), each = n_int)
   mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-  inv_phi * sum(colMeans(mean_rows^2) / agd[[".n"]]) /
-    sum(colMeans(mean_rows))^2
+  inv_phi * sum(.point_col_means(data, mean_rows^2, rows) / agd[[".n"]]) /
+    sum(.point_col_means(data, mean_rows, rows))^2
 }
 
 #' stc() for data of the second shape

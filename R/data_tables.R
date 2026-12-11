@@ -18,7 +18,7 @@
 .reserved_columns <- lapply(list(
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
-          ".int_id", ".agd_row", ".exposure"),
+          ".int_id", ".agd_row", ".exposure", ".row", ".count"),
   ipd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
                    ".status", ".stc_event"),
   agd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
@@ -377,6 +377,7 @@
   agd <- if (length(agd_list)) {
     .network_agd(agd_list[[1L]], labeled[type == "agd"])
   }
+  if (!is.null(agd)) agd$strata <- .stack_strata(agd_list)
   covariates <- sources[[1L]]$covariates
 
   out <- list(

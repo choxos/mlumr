@@ -101,9 +101,11 @@ overlap and its effective sample size weight them by patients
 classifies patients. Those patient shares are unknown, and both overlap
 measures of the study's pairs are \code{NA}, when a study with several rows
 does not give \code{outcome_n} for every row. Each of a row's
-\code{n_int} points has mass \code{w_r / sum(w) / n_int}. The masses of every study sum to
-1, and the moments of an aggregate study are those of the mixture of its
-rows: mean \verb{sum_r a_r mu_r} and covariance
+\code{n_int} points has mass \code{w_r / sum(w) / n_int}; on a row given as strata
+(\code{\link[=set_strata]{set_strata()}}) a point's mass is \code{w_r / sum(w)} times its stratum's
+share of the row's patients, and the row's mean and covariance are those
+of its strata. The masses of every study sum to 1, and the moments of an
+aggregate study are those of the mixture of its rows: mean \verb{sum_r a_r mu_r} and covariance
 \verb{sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')}, with \code{a_r} the shares, so
 the spread between subgroups counts. Splitting a row into identical rows
 whose sizes add up to the original changes nothing. The columns \code{n1} and

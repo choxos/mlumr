@@ -334,11 +334,18 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 
 #' Mean covariate profile realized by each row's integration points
+#'
+#' On a row given as strata the points are weighted by their counts.
 #' @noRd
 .agd_realized_profiles <- function(data, covs) {
   x_int <- data$integration_points
   if (is.null(x_int)) return(NULL)
-  means <- apply(x_int, c(1L, 3L), mean)
+  pw <- .point_weights(data$integration_counts)
+  means <- if (is.null(pw)) {
+    apply(x_int, c(1L, 3L), mean)
+  } else {
+    apply(x_int, 3L, function(x) rowSums(x * pw))
+  }
   means <- matrix(means, nrow = dim(x_int)[1L], ncol = dim(x_int)[3L])
   colnames(means) <- covs
   means

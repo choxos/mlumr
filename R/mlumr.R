@@ -607,6 +607,9 @@ mlumr <- function(data,
   # Asked before the integration points, which add_integration() cannot add
   # to data without aggregate rows.
   if (network && is.null(data$agd)) .stop_patient_level_only()
+  if (!data$has_integration && .all_rows_stratified(data)) {
+    data <- .strata_grid(data, verbose = FALSE)
+  }
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
   }

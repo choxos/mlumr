@@ -57,9 +57,11 @@
 #' classifies patients. Those patient shares are unknown, and both overlap
 #' measures of the study's pairs are `NA`, when a study with several rows
 #' does not give `outcome_n` for every row. Each of a row's
-#' `n_int` points has mass `w_r / sum(w) / n_int`. The masses of every study sum to
-#' 1, and the moments of an aggregate study are those of the mixture of its
-#' rows: mean `sum_r a_r mu_r` and covariance
+#' `n_int` points has mass `w_r / sum(w) / n_int`; on a row given as strata
+#' ([set_strata()]) a point's mass is `w_r / sum(w)` times its stratum's
+#' share of the row's patients, and the row's mean and covariance are those
+#' of its strata. The masses of every study sum to 1, and the moments of an
+#' aggregate study are those of the mixture of its rows: mean `sum_r a_r mu_r` and covariance
 #' `sum_r a_r (S_r + (mu_r - mu) (mu_r - mu)')`, with `a_r` the shares, so
 #' the spread between subgroups counts. Splitting a row into identical rows
 #' whose sizes add up to the original changes nothing. The columns `n1` and
@@ -435,15 +437,25 @@ compare_populations <- function(data,
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
   })
+  # A row given as strata weighs its points by their counts (set_strata()).
+  pw <- .point_weights(data$integration_counts)
+  stratified <- if (is.null(pw)) {
+    rep(FALSE, length(idx))
+  } else {
+    !is.na(data$integration_counts[idx, 1L])
+  }
+  masses <- function(share) {
+    if (is.null(pw)) return(rep(share / n_int, each = n_int))
+    as.vector(t(pw[idx, , drop = FALSE] * share))
+  }
   if (!moments) {
     share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share,
                                  timed = timed)
-    return(list(x = do.call(rbind, points),
-                q = rep(share / n_int, each = n_int)))
+    return(list(x = do.call(rbind, points), q = masses(share)))
   }
-  q <- rep(share / n_int, each = n_int)
+  q <- masses(share)
   ds <- data$integration_specs$studies[[study]]$ds
-  if (is.null(ds)) {
+  if (is.null(ds) && !all(stratified)) {
     stop("These data store no integration specification to read the ",
          "declared distributions from; they were integrated by an earlier ",
          "version of mlumr. Rerun add_integration() on the data, then call ",
@@ -451,13 +463,19 @@ compare_populations <- function(data,
   }
   # Each row's means and SDs are those of its declared distributions; the
   # points supply only the correlation, a joint quantity.
-  rows <- Map(function(r, x) {
+  rows <- Map(function(r, x, strat) {
+    # The strata are the row's patients: their own mean and covariance.
+    if (strat) {
+      w <- pw[r, ]
+      m <- colSums(w * x)
+      return(list(mean = m, cov = crossprod(sqrt(w) * sweep(x, 2L, m))))
+    }
     row <- as.list(agd[r, , drop = FALSE])
     m <- vapply(covariates, function(k) {
       .distr_moments(ds[[k]], row, k, study)
     }, numeric(2))
     list(mean = m[1L, ], cov = .grid_correlation(x) * outer(m[2L, ], m[2L, ]))
-  }, idx, points)
+  }, idx, points, stratified)
   # The study is the mixture of its rows: the spread between the row means
   # adds to the covariance within them.
   mean <- Reduce(`+`, Map(`*`, lapply(rows, `[[`, "mean"), share))

@@ -1022,7 +1022,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 .stc_binomial <- function(data, fit, ipd, agd, newdata, link_resolved,
                           conf_level, z, beta_hat, V, n_int) {
   weights <- if (data$has_integration) {
-    rep(agd[[".n"]], each = n_int)
+    .stacked_point_weights(data, agd[[".n"]], n_int)
   } else {
     agd[[".n"]]
   }
@@ -1348,7 +1348,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # A variance that needs an unknown dispersion has no square root.
   root <- function(v, name) if (is.na(v)) NA_real_ else .sqrt_variance(v, name)
   weights <- if (data$has_integration) {
-    rep(agd[[".E"]], each = n_int)
+    .stacked_point_weights(data, agd[[".E"]], n_int)
   } else {
     agd[[".E"]]
   }
@@ -1379,8 +1379,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # leave every square below the smallest double.
     log_mean <- eta_comp + rep(log(agd[[".E"]]), each = n_int)
     mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
-    extra_B <- inv_phi * sum(colMeans(mean_rows^2) / agd[[".n"]]) /
-      sum(colMeans(mean_rows))^2
+    extra_B <- inv_phi * sum(.point_col_means(data, mean_rows^2) /
+                               agd[[".n"]]) /
+      sum(.point_col_means(data, mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
   se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
