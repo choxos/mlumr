@@ -69,7 +69,9 @@ same data; \code{\link[=compare_models]{compare_models()}} checks that on the fi
 The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
 binomial approximation and not comparable with binomial rows, applies to
 its scores taken out of the package too, ranked by hand or by
-\code{\link[loo:loo_compare]{loo::loo_compare()}}.
+\code{\link[loo:loo_compare]{loo::loo_compare()}}. Where every aggregate row has equal integration
+points, the approximation is that binomial and the scores agree;
+\code{\link[=compare_models]{compare_models()}} refuses the pair either way, by the likelihood's name.
 }
 \examples{
 \dontrun{

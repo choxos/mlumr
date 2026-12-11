@@ -213,8 +213,10 @@ extract_log_lik <- function(object) {
 #' The message these functions give for a fit with `agd_likelihood =
 #' "binomial2"`, that its aggregate rows are scored by the two-parameter
 #' binomial approximation and not comparable with binomial rows, applies to
-#' its scores taken out of the package too, ranked by hand or by
-#' [loo::loo_compare()].
+#' its scores taken out of the package too, ranked by hand. Where every
+#' aggregate row has equal integration points, the approximation is that
+#' binomial and the scores agree; [compare_models()] refuses the pair either
+#' way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object
 #'
@@ -306,7 +308,9 @@ print.mlumr_dic <- function(x, ...) {
 #' "binomial2"`, that its aggregate rows are scored by the two-parameter
 #' binomial approximation and not comparable with binomial rows, applies to
 #' its scores taken out of the package too, ranked by hand or by
-#' [loo::loo_compare()].
+#' [loo::loo_compare()]. Where every aggregate row has equal integration
+#' points, the approximation is that binomial and the scores agree;
+#' [compare_models()] refuses the pair either way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"` (default;
@@ -546,7 +550,9 @@ calculate_loo <- function(object,
 #' "binomial2"`, that its aggregate rows are scored by the two-parameter
 #' binomial approximation and not comparable with binomial rows, applies to
 #' its scores taken out of the package too, ranked by hand or by
-#' [loo::loo_compare()].
+#' [loo::loo_compare()]. Where every aggregate row has equal integration
+#' points, the approximation is that binomial and the scores agree;
+#' [compare_models()] refuses the pair either way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
@@ -899,7 +905,10 @@ rstantools::loo_R2
 #' by the two-parameter binomial approximation, whose count probabilities can
 #' sum to less than one. Its scores are not on the footing of a fit whose
 #' rows are `binomial`, so a comparison of the two is refused; fits that all
-#' use the approximation are compared, with a note.
+#' use the approximation are compared, with a note. The refusal goes by the
+#' likelihood's name: where every aggregate row has equal integration points
+#' the approximation is that binomial and the scores agree, and the pair is
+#' still refused.
 #'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model

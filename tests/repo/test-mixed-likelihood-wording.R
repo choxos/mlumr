@@ -80,3 +80,18 @@ test_that("the help does not say no binomial has the moments when n* < r", {
   expect_true(grepl(paste("the matched binomial gives the observed count",
                           "zero probability"), rd, fixed = TRUE))
 })
+
+test_that("the score help says when the two binomials agree", {
+  # DIC objects are not loo objects, so loo_compare() cannot rank them.
+  dic <- .squash(.text("man", "calculate_dic.Rd"))
+  expect_false(grepl("loo_compare", dic, fixed = TRUE))
+  for (page in c("calculate_dic", "calculate_loo", "calculate_waic",
+                 "compare_models")) {
+    rd <- .squash(.text("man", paste0(page, ".Rd")))
+    expect_true(grepl("equal integration points", rd, fixed = TRUE),
+                info = page)
+    expect_true(grepl("by the likelihood's name", rd, fixed = TRUE) ||
+                  grepl("goes by the likelihood's name", rd, fixed = TRUE),
+                info = page)
+  }
+})
