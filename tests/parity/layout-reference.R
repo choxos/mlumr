@@ -459,7 +459,8 @@ count_row <- function(exact, link = function(d) d$link,
     n <- d$n_agd[k]
     if (!exact) {
       w <- point_weights(d, k)
-      return(moments_row(r, n, log_p, log_q, log(w) - log(sum(w))))
+      return(moments_row(r, n, log_p, log_q, log(w) - log(sum(w)),
+                         n * w / sum(w)))
     }
     if (!stratified_row(d, k)) return(binomial_row(r, n, log_p, log_q))
     as.numeric(exact_row(r, log_p, log_q, d$c_int[k, ]))
@@ -529,4 +530,23 @@ ref_estimands <- function(fam, d, u) {
 points_for <- function(n) {
   set.seed(2026)
   c(list(numeric(n)), replicate(6L, stats::rnorm(n, 0, 0.6), simplify = FALSE))
+}
+# The points a case is evaluated at: the shared ones, then any the case
+# adds in `case$points` to reach a branch the shared ones do not.
+case_points <- function(fam, case) {
+  c(points_for(n_unconstrained(fam, case$data)), case$points)
+}
+
+# Stan's derivative of std_normal_lcdf(), which the probit helpers call, is
+# itself inexact: the gradient of a probit case differs from central
+# differences of the same program's own log density by up to 6.2e-6 of the
+# largest gradient component, while the logit and cloglog cases agree to
+# 1e-10. The log density is unaffected. The probit gradient is therefore
+# compared within this fraction of the largest component, by the gate and by
+# layout-rstan-check.R alike.
+probit_slack <- 5e-5
+is_probit <- function(case) {
+  sub("_strata$", "", case$family) %in%
+    c("binomial", "binomial2", "binomial_moments", "binomial_exact") &&
+    case$data$link == 2L
 }

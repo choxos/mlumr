@@ -354,7 +354,7 @@ strata_fields <- function(d) {
 # default is one population of all patients and one per distinct aggregate
 # intercept), effects (rows of intercept, reference, population), link, qr,
 # student (Student t priors), edit (a function of the data list, applied
-# last).
+# last), points (unconstrained points the case is also evaluated at).
 build_layout <- function(id, spec) {
   set.seed(2026 + length(cases))
   n_cov <- spec$n_cov
@@ -433,7 +433,8 @@ build_layout <- function(id, spec) {
   data <- c(data, strata_fields(data))
   if (!is.null(spec$edit)) data <- spec$edit(data)
   cases[[id]] <<- list(type = "layout", family = family,
-                       id = paste0(family, "_", id), data = data)
+                       id = paste0(family, "_", id), data = data,
+                       points = spec$points)
 }
 
 # The hierarchical intercept fields: placeholders that are not read, unless
@@ -707,6 +708,32 @@ floor_case <- function(link) {
                     edit = edit))
 }
 
+# A row of two patients, given as strata at x = 1 and x = -1 (padding
+# repeats the second), with both events, read at three more points of
+# (intercept of treatment A, intercept of treatment B, slope): risks of
+# logit -0.75 and 0.75, whose expected count 1 is whole (h = 0); two risks
+# near zero (logit -21 and -31); and one risk near one beside one near zero
+# (logit 10 and -30). Two moments fix the law of two patients, so the model
+# is the exact law there.
+two_patient_case <- function() {
+  edit <- function(d) {
+    x <- c(1, rep(-1, d$n_int - 1L))
+    d$X_int[1L, , 1L] <- x
+    d$Xq_int[1L, , d$n_mu + 1L] <- x
+    d$n_agd[1L] <- 2L
+    d$r_agd[1L] <- 2L
+    c(d[setdiff(names(d), c("weighted", "stratified", "c_int"))],
+      list(weighted = 1L, stratified = as.array(1L),
+           c_int = matrix(c(1L, 1L, integer(d$n_int - 2L)), 1L)))
+  }
+  build_layout("two_patients_spfa_logit",
+               list(link = "logit", K = 2L, trt_of_mu = 1:2,
+                    relaxed = FALSE, n_cov = 1L, ipd_mu = rep(1L, 30L),
+                    agd_mu = 2L, edit = edit,
+                    points = list(c(0, 0, 0.75), c(0, -26, 5),
+                                  c(0, -10, 20))))
+}
+
 # The two-moment count model and the exact likelihood without strata (every
 # row then reads the binomial at its averaged probability), under every link.
 for (f in c("binomial_moments", "binomial_exact")) {
@@ -714,7 +741,10 @@ for (f in c("binomial_moments", "binomial_exact")) {
   layout_cases(c("logit", "logit", "probit", "cloglog", "cloglog", "logit",
                  "probit", "logit", "cloglog"))
   network_cases(c("logit", "cloglog", "probit", "logit", "cloglog", "logit"))
-  if (f == "binomial_moments") floor_case("logit")
+  if (f == "binomial_moments") {
+    floor_case("logit")
+    two_patient_case()
+  }
   end_family()
 }
 

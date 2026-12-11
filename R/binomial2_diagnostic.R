@@ -235,24 +235,59 @@ check_binomial2 <- function(fit, reference = NULL) {
 
 #' The slack `V - h (1 - h)` of a row per draw; `Inf` where the program
 #' does not reach the floor (equal risks, one patient, no spread).
+#'
+#' Formed as the program forms it (`integrated_binomial_moments_lpmf()`):
+#' each point on its smaller tail, so that a slack of patients with small
+#' risks is not the difference of two nearly equal variances.
 #' @noRd
 .moments_slack <- function(lp, w, n) {
   keep <- w > 0
+  ev <- lp$event[, keep, drop = FALSE]
+  ne <- lp$nonevent[, keep, drop = FALSE]
+  w <- w[keep] / sum(w[keep])
+  # Patients per point: whole on a stratified row.
+  m <- n * w
+  whole <- abs(m - round(m)) < 1e-9 * n
+  m[whole] <- round(m[whole])
   same <- function(v) all(v == v[1L])
-  equal <- apply(lp$event[, keep, drop = FALSE], 1L, same) &
-    apply(lp$nonevent[, keep, drop = FALSE], 1L, same)
-  p <- exp(lp$event)
-  pq <- exp(lp$event + lp$nonevent)
-  u <- as.vector(p %*% w)
-  mu <- n * u
-  abar <- n * as.vector(exp(lp$nonevent) %*% w)
-  V <- n * as.vector(pq %*% w)
-  d0 <- n * as.vector((p - u)^2 %*% w)
-  m <- ifelse(mu > n / 2, abar, mu)
-  h <- m - floor(m)
-  g <- V - h * (1 - h)
-  g[equal | d0 <= 0 | m <= 0 | n == 1] <- Inf
+  equal <- apply(ev, 1L, same) & apply(ne, 1L, same)
+  p <- exp(ev)
+  d0 <- n * as.vector((p - as.vector(p %*% w))^2 %*% w)
+  g <- vapply(seq_len(nrow(ev)), function(i) {
+    .row_moments_slack(ev[i, ], ne[i, ], m)
+  }, numeric(1))
+  g[equal | d0 <= 0 | apply(ev == -Inf, 1L, all) | n == 1] <- Inf
   g
+}
+
+#' The slack of one row at one draw: see `moments_slack()` in
+#' tests/parity/count-row-reference.R, which this follows line by line.
+#' @noRd
+.row_moments_slack <- function(log_p, log_q, m) {
+  low <- log_p <= log_q
+  xs <- ifelse(low, exp(log_p), 0)
+  yb <- ifelse(low, 0, exp(log_q))
+  A <- sum(m * xs)
+  B <- sum(m * yb)
+  M <- sum(m[!low])
+  k <- floor(M + (A - B))
+  e <- M - k
+  if (A <= 1 && B <= 1 && e %in% c(0, 1)) {
+    return(.pair_sum(m, xs, A) + .pair_sum(m, yb, B) +
+             (if (e == 0) 2 * B * (1 - A) else 2 * A * (1 - B)))
+  }
+  sum(m * exp(log_p + log_q)) - (e + (A - B)) * ((1 - e) - (A - B))
+}
+
+#' `sum(m x (A - x))`, `A = sum(m x)`, without subtracting nearly equal
+#' numbers at the one point holding more than half of `A`
+#' @noRd
+.pair_sum <- function(m, x, A) {
+  gap <- A - x
+  for (i in which(m >= 1 & 2 * x > A)) {
+    gap[i] <- (m[i] - 1) * x[i] + sum(m[-i] * x[-i])
+  }
+  sum(m * x * gap)
 }
 
 #' @export

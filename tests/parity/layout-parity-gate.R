@@ -240,20 +240,10 @@ compare_public <- function(case, candidate = NULL) {
   ok
 }
 
-# Stan's derivative of std_normal_lcdf(), which the probit helpers call, is
-# itself inexact: the gradient of a probit case differs from central
-# differences of the same program's own log density by up to 6.2e-6 of the
-# largest gradient component, while the logit and cloglog cases agree to
-# 1e-10. The log density is unaffected. The probit gradient is therefore
-# compared within this fraction of the largest component; the layouts with
-# three or more treatments, study intercepts, both models and QR also run
-# under the other two links, where the comparison is exact.
-probit_slack <- 5e-5
-is_probit <- function(case) {
-  sub("_strata$", "", case$family) %in%
-    c("binomial", "binomial2", "binomial_moments", "binomial_exact") &&
-    case$data$link == 2L
-}
+# A probit gradient is compared within `probit_slack` of its largest
+# component (layout-reference.R); the layouts with three or more treatments,
+# study intercepts, both models and QR also run under the other two links,
+# where the comparison is exact.
 
 compare_layout <- function(case, candidate = NULL) {
   fam <- families[[case$family]]
@@ -261,7 +251,7 @@ compare_layout <- function(case, candidate = NULL) {
   cand <- skeleton(candidate %||% current(fam), d)
   ok <- c(log_prob = TRUE, gradient = TRUE, estimands = TRUE,
           pointwise_log_lik = TRUE)
-  pts <- points_for(n_unconstrained(fam, d))
+  pts <- case_points(fam, case)
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     terms <- ref_terms(fam, d, u)
@@ -989,6 +979,18 @@ if (do_mutations) {
   mutate("binomial_moments", "moments_floor_not_applied", "if (g <= 0) {",
          "if (0) {", include = "binomial_moments_functions.stan",
          reject = c(floor_row_spfa_logit = "log_prob"))
+  # The Bernoulli piece's log probability through log(h), whose derivative
+  # is not finite at a whole expected count; and the slack as V - h (1 - h),
+  # which loses the pair sums of two patients of small risk.
+  mutate("binomial_moments", "moments_log_h_at_whole_mean",
+         "else lph = l1s + lu + h * exp(ls - l1s - lu);",
+         "else lph = log_sum_exp(l1s + lu, ls + log(h));",
+         include = "binomial_moments_functions.stan",
+         reject = c(two_patients_spfa_logit = "gradient"))
+  mutate("binomial_moments", "moments_slack_subtracted",
+         "if (A <= 1 && B <= 1 && (e == 0 || e == 1)) {", "if (0) {",
+         include = "binomial_moments_functions.stan",
+         reject = c(two_patients_spfa_logit = "log_prob"))
   mutate("poisson_binomial_moments", "moments_rows_as_binomial",
          "  if (code == 5)", "  if (0)", include = "strata_functions.stan",
          reject = c(three_treatments_spfa_log = "log_prob"))

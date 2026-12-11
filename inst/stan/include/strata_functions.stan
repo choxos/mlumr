@@ -125,7 +125,10 @@ real binary_row_lpmf(int r, int n, vector eta, int link_code, int code,
                      int row_weighted, vector log_w, data array[] int c,
                      data vector lch, data array[] int lch_start) {
   if (code == 5)
-    return integrated_binomial_moments_lpmf(r | n, eta, link_code, log_w);
+    return integrated_binomial_moments_lpmf(
+      r | n, eta, link_code, log_w,
+      row_weighted ? to_vector(c)
+                   : rep_vector(n * 1.0 / num_elements(eta), num_elements(eta)));
   if (code == 6 && row_weighted)
     return integrated_binomial_exact_lpmf(r | eta, link_code, c, lch,
                                           lch_start);

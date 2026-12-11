@@ -63,6 +63,18 @@ test_that("moment rows report the draws at the floor", {
   expect_warning(.warn_flagged_rows(fit), "row 1.*binomial_moments")
 })
 
+test_that("the floor check reads the slack of small risks without cancellation", {
+  # Two patients: the slack V - h (1 - h) is 2 p1 p2 below one expected
+  # event, far below the rounding of V when both risks are small or one
+  # is near one.
+  for (eta in list(c(-21, -31), c(10, -30))) {
+    lp <- list(event = matrix(stats::plogis(eta, log.p = TRUE), 1L),
+               nonevent = matrix(stats::plogis(-eta, log.p = TRUE), 1L))
+    expect_equal(.moments_slack(lp, c(0.5, 0.5), 2),
+                 2 * prod(stats::plogis(eta)), tolerance = 1e-12)
+  }
+})
+
 test_that("a check without the draws it needs is unavailable", {
   fit <- .row_fit("binomial_moments", 2, 0, c(-1, 1), 0, 1)
   fit$draws[["beta[1,1]"]] <- NULL

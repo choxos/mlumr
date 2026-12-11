@@ -13,372 +13,372 @@ namespace model_mlumr_poisson_namespace {
 using stan::model::model_base_crtp;
 using namespace stan::math;
 stan::math::profile_map profiles__;
-static constexpr std::array<const char*, 919> locations_array__ =
+static constexpr std::array<const char*, 956> locations_array__ =
   {" (found before start of program)",
-  " (in 'mlumr_poisson', line 1099, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 1101, column 2 to column 46)",
-  " (in 'mlumr_poisson', line 1105, column 2 to column 28)",
-  " (in 'mlumr_poisson', line 1106, column 2 to column 45)",
-  " (in 'mlumr_poisson', line 1107, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 1108, column 2 to column 39)",
-  " (in 'mlumr_poisson', line 1113, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 1114, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 1115, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 1117, column 2 to column 31)",
-  " (in 'mlumr_poisson', line 1119, column 2 to column 64)",
-  " (in 'mlumr_poisson', line 1229, column 2 to column 25)",
-  " (in 'mlumr_poisson', line 1232, column 2 to column 31)",
-  " (in 'mlumr_poisson', line 1233, column 2 to column 35)",
-  " (in 'mlumr_poisson', line 1235, column 2 to column 42)",
-  " (in 'mlumr_poisson', line 1238, column 2 to column 28)",
-  " (in 'mlumr_poisson', line 1239, column 2 to column 33)",
-  " (in 'mlumr_poisson', line 1130, column 6 to column 27)",
-  " (in 'mlumr_poisson', line 1128, column 6 to column 35)",
-  " (in 'mlumr_poisson', line 1127, column 4 to line 1130, column 27)",
-  " (in 'mlumr_poisson', line 1131, column 4 to column 54)",
-  " (in 'mlumr_poisson', line 1125, column 9 to line 1132, column 3)",
-  " (in 'mlumr_poisson', line 1121, column 11 to column 13)",
-  " (in 'mlumr_poisson', line 1121, column 4 to line 1122, column 71)",
-  " (in 'mlumr_poisson', line 1123, column 4 to column 39)",
-  " (in 'mlumr_poisson', line 1124, column 4 to column 48)",
-  " (in 'mlumr_poisson', line 1120, column 20 to line 1125, column 3)",
-  " (in 'mlumr_poisson', line 1120, column 2 to line 1132, column 3)",
-  " (in 'mlumr_poisson', line 1133, column 2 to column 27)",
-  " (in 'mlumr_poisson', line 1134, column 2 to column 66)",
-  " (in 'mlumr_poisson', line 1241, column 11 to column 16)",
-  " (in 'mlumr_poisson', line 1241, column 4 to column 43)",
-  " (in 'mlumr_poisson', line 1243, column 11 to column 16)",
-  " (in 'mlumr_poisson', line 1243, column 4 to column 49)",
-  " (in 'mlumr_poisson', line 1245, column 11 to column 21)",
-  " (in 'mlumr_poisson', line 1245, column 4 to column 34)",
-  " (in 'mlumr_poisson', line 1250, column 8 to column 63)",
-  " (in 'mlumr_poisson', line 1248, column 8 to column 74)",
-  " (in 'mlumr_poisson', line 1247, column 6 to line 1250, column 63)",
-  " (in 'mlumr_poisson', line 1246, column 28 to line 1251, column 5)",
-  " (in 'mlumr_poisson', line 1246, column 4 to line 1251, column 5)",
-  " (in 'mlumr_poisson', line 1258, column 14 to column 26)",
-  " (in 'mlumr_poisson', line 1258, column 8 to column 69)",
-  " (in 'mlumr_poisson', line 1259, column 8 to line 1260, column 79)",
-  " (in 'mlumr_poisson', line 1256, column 13 to line 1261, column 7)",
-  " (in 'mlumr_poisson', line 1254, column 14 to column 26)",
-  " (in 'mlumr_poisson', line 1254, column 8 to column 69)",
-  " (in 'mlumr_poisson', line 1255, column 8 to column 64)",
-  " (in 'mlumr_poisson', line 1253, column 28 to line 1256, column 7)",
-  " (in 'mlumr_poisson', line 1253, column 6 to line 1261, column 7)",
-  " (in 'mlumr_poisson', line 1262, column 6 to column 47)",
-  " (in 'mlumr_poisson', line 1252, column 23 to line 1263, column 5)",
-  " (in 'mlumr_poisson', line 1252, column 4 to line 1263, column 5)",
-  " (in 'mlumr_poisson', line 1240, column 20 to line 1264, column 3)",
-  " (in 'mlumr_poisson', line 1240, column 2 to line 1264, column 3)",
-  " (in 'mlumr_poisson', line 1266, column 4 to line 1267, column 63)",
-  " (in 'mlumr_poisson', line 1265, column 2 to line 1267, column 63)",
-  " (in 'mlumr_poisson', line 1269, column 4 to column 62)",
-  " (in 'mlumr_poisson', line 1268, column 2 to line 1269, column 62)",
-  " (in 'mlumr_poisson', line 1274, column 6 to column 70)",
-  " (in 'mlumr_poisson', line 1272, column 6 to column 85)",
-  " (in 'mlumr_poisson', line 1271, column 4 to line 1274, column 70)",
-  " (in 'mlumr_poisson', line 1270, column 21 to line 1275, column 3)",
-  " (in 'mlumr_poisson', line 1270, column 2 to line 1275, column 3)",
-  " (in 'mlumr_poisson', line 1277, column 11 to column 16)",
-  " (in 'mlumr_poisson', line 1277, column 4 to line 1278, column 79)",
-  " (in 'mlumr_poisson', line 1304, column 13 to column 18)",
-  " (in 'mlumr_poisson', line 1304, column 6 to column 72)",
-  " (in 'mlumr_poisson', line 1308, column 8 to column 83)",
-  " (in 'mlumr_poisson', line 1306, column 8 to column 84)",
-  " (in 'mlumr_poisson', line 1305, column 6 to line 1308, column 83)",
-  " (in 'mlumr_poisson', line 1303, column 11 to line 1309, column 5)",
-  " (in 'mlumr_poisson', line 1301, column 6 to column 93)",
-  " (in 'mlumr_poisson', line 1302, column 6 to column 71)",
-  " (in 'mlumr_poisson', line 1300, column 32 to line 1303, column 5)",
-  " (in 'mlumr_poisson', line 1300, column 11 to line 1309, column 5)",
-  " (in 'mlumr_poisson', line 1297, column 6 to line 1299, column 69)",
-  " (in 'mlumr_poisson', line 1296, column 32 to line 1300, column 5)",
-  " (in 'mlumr_poisson', line 1296, column 11 to line 1309, column 5)",
-  " (in 'mlumr_poisson', line 1291, column 8 to line 1295, column 55)",
-  " (in 'mlumr_poisson', line 1287, column 8 to line 1289, column 82)",
-  " (in 'mlumr_poisson', line 1286, column 11 to line 1295, column 55)",
-  " (in 'mlumr_poisson', line 1282, column 8 to line 1285, column 70)",
-  " (in 'mlumr_poisson', line 1281, column 6 to line 1295, column 55)",
-  " (in 'mlumr_poisson', line 1279, column 44 to line 1296, column 5)",
-  " (in 'mlumr_poisson', line 1279, column 4 to line 1309, column 5)",
-  " (in 'mlumr_poisson', line 1276, column 26 to line 1310, column 3)",
-  " (in 'mlumr_poisson', line 1276, column 2 to line 1310, column 3)",
-  " (in 'mlumr_poisson', line 1150, column 6 to line 1151, column 75)",
-  " (in 'mlumr_poisson', line 1149, column 4 to line 1151, column 75)",
-  " (in 'mlumr_poisson', line 1148, column 9 to line 1152, column 3)",
-  " (in 'mlumr_poisson', line 1139, column 4 to line 1141, column 51)",
-  " (in 'mlumr_poisson', line 1142, column 4 to line 1144, column 61)",
-  " (in 'mlumr_poisson', line 1145, column 4 to line 1146, column 60)",
-  " (in 'mlumr_poisson', line 1147, column 4 to column 36)",
-  " (in 'mlumr_poisson', line 1138, column 20 to line 1148, column 3)",
-  " (in 'mlumr_poisson', line 1138, column 2 to line 1152, column 3)",
-  " (in 'mlumr_poisson', line 1162, column 12 to column 20)",
-  " (in 'mlumr_poisson', line 1162, column 6 to column 55)",
-  " (in 'mlumr_poisson', line 1163, column 6 to line 1165, column 52)",
-  " (in 'mlumr_poisson', line 1161, column 11 to line 1166, column 5)",
-  " (in 'mlumr_poisson', line 1158, column 6 to line 1160, column 52)",
-  " (in 'mlumr_poisson', line 1157, column 27 to line 1161, column 5)",
-  " (in 'mlumr_poisson', line 1157, column 4 to line 1166, column 5)",
-  " (in 'mlumr_poisson', line 1156, column 23 to line 1167, column 3)",
-  " (in 'mlumr_poisson', line 1156, column 2 to line 1167, column 3)",
-  " (in 'mlumr_poisson', line 1171, column 4 to line 1173, column 44)",
-  " (in 'mlumr_poisson', line 1170, column 21 to line 1174, column 3)",
-  " (in 'mlumr_poisson', line 1170, column 2 to line 1174, column 3)",
-  " (in 'mlumr_poisson', line 1187, column 6 to column 79)",
-  " (in 'mlumr_poisson', line 1185, column 6 to column 79)",
-  " (in 'mlumr_poisson', line 1184, column 9 to line 1187, column 79)",
-  " (in 'mlumr_poisson', line 1183, column 6 to column 42)",
-  " (in 'mlumr_poisson', line 1182, column 4 to line 1187, column 79)",
-  " (in 'mlumr_poisson', line 1180, column 9 to line 1188, column 3)",
-  " (in 'mlumr_poisson', line 1179, column 4 to column 55)",
-  " (in 'mlumr_poisson', line 1175, column 25 to line 1180, column 3)",
-  " (in 'mlumr_poisson', line 1175, column 2 to line 1188, column 3)",
-  " (in 'mlumr_poisson', line 1222, column 6 to line 1223, column 46)",
-  " (in 'mlumr_poisson', line 1219, column 6 to line 1220, column 65)",
-  " (in 'mlumr_poisson', line 1218, column 4 to line 1223, column 46)",
-  " (in 'mlumr_poisson', line 1217, column 9 to line 1224, column 3)",
-  " (in 'mlumr_poisson', line 1216, column 6 to column 62)",
-  " (in 'mlumr_poisson', line 1214, column 6 to column 78)",
-  " (in 'mlumr_poisson', line 1213, column 4 to line 1216, column 62)",
-  " (in 'mlumr_poisson', line 1211, column 30 to line 1217, column 3)",
-  " (in 'mlumr_poisson', line 1211, column 9 to line 1224, column 3)",
-  " (in 'mlumr_poisson', line 1210, column 6 to column 75)",
-  " (in 'mlumr_poisson', line 1207, column 6 to line 1208, column 41)",
-  " (in 'mlumr_poisson', line 1206, column 4 to line 1210, column 75)",
-  " (in 'mlumr_poisson', line 1205, column 30 to line 1211, column 3)",
-  " (in 'mlumr_poisson', line 1205, column 9 to line 1224, column 3)",
-  " (in 'mlumr_poisson', line 1191, column 11 to column 32)",
-  " (in 'mlumr_poisson', line 1191, column 4 to column 41)",
-  " (in 'mlumr_poisson', line 1192, column 22 to column 58)",
-  " (in 'mlumr_poisson', line 1192, column 4 to column 58)",
-  " (in 'mlumr_poisson', line 1201, column 6 to line 1204, column 41)",
-  " (in 'mlumr_poisson', line 1198, column 6 to line 1199, column 70)",
-  " (in 'mlumr_poisson', line 1197, column 9 to line 1204, column 41)",
-  " (in 'mlumr_poisson', line 1194, column 6 to line 1196, column 38)",
-  " (in 'mlumr_poisson', line 1193, column 4 to line 1204, column 41)",
-  " (in 'mlumr_poisson', line 1189, column 35 to line 1205, column 3)",
-  " (in 'mlumr_poisson', line 1189, column 2 to line 1224, column 3)",
-  " (in 'mlumr_poisson', line 869, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 870, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 870, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 873, column 22 to column 27)",
-  " (in 'mlumr_poisson', line 873, column 2 to column 35)",
-  " (in 'mlumr_poisson', line 874, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 875, column 9 to column 14)",
-  " (in 'mlumr_poisson', line 875, column 16 to column 21)",
-  " (in 'mlumr_poisson', line 875, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 878, column 2 to column 26)",
-  " (in 'mlumr_poisson', line 879, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 879, column 2 to column 39)",
-  " (in 'mlumr_poisson', line 882, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 882, column 2 to column 44)",
-  " (in 'mlumr_poisson', line 885, column 2 to column 37)",
-  " (in 'mlumr_poisson', line 887, column 2 to column 41)",
-  " (in 'mlumr_poisson', line 891, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 892, column 8 to column 59)",
-  " (in 'mlumr_poisson', line 892, column 2 to column 80)",
-  " (in 'mlumr_poisson', line 893, column 22 to column 73)",
-  " (in 'mlumr_poisson', line 893, column 2 to line 894, column 18)",
-  " (in 'mlumr_poisson', line 897, column 18 to column 50)",
-  " (in 'mlumr_poisson', line 897, column 2 to column 67)",
-  " (in 'mlumr_poisson', line 899, column 2 to column 26)",
-  " (in 'mlumr_poisson', line 900, column 2 to column 32)",
-  " (in 'mlumr_poisson', line 901, column 2 to column 38)",
-  " (in 'mlumr_poisson', line 902, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 904, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 905, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 905, column 27 to column 32)",
-  " (in 'mlumr_poisson', line 905, column 34 to column 39)",
-  " (in 'mlumr_poisson', line 905, column 2 to column 47)",
-  " (in 'mlumr_poisson', line 909, column 2 to column 32)",
-  " (in 'mlumr_poisson', line 910, column 8 to column 33)",
-  " (in 'mlumr_poisson', line 910, column 2 to column 67)",
-  " (in 'mlumr_poisson', line 911, column 8 to column 33)",
-  " (in 'mlumr_poisson', line 911, column 35 to column 40)",
-  " (in 'mlumr_poisson', line 911, column 2 to column 61)",
-  " (in 'mlumr_poisson', line 918, column 2 to column 20)",
-  " (in 'mlumr_poisson', line 919, column 2 to column 23)",
-  " (in 'mlumr_poisson', line 920, column 8 to column 12)",
-  " (in 'mlumr_poisson', line 920, column 2 to column 53)",
-  " (in 'mlumr_poisson', line 921, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 921, column 2 to column 46)",
-  " (in 'mlumr_poisson', line 922, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 922, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 928, column 2 to column 26)",
-  " (in 'mlumr_poisson', line 929, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 1154, column 2 to column 51)",
+  " (in 'mlumr_poisson', line 1156, column 2 to column 46)",
+  " (in 'mlumr_poisson', line 1160, column 2 to column 28)",
+  " (in 'mlumr_poisson', line 1161, column 2 to column 45)",
+  " (in 'mlumr_poisson', line 1162, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 1163, column 2 to column 39)",
+  " (in 'mlumr_poisson', line 1168, column 2 to column 21)",
+  " (in 'mlumr_poisson', line 1169, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 1170, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 1172, column 2 to column 31)",
+  " (in 'mlumr_poisson', line 1174, column 2 to column 64)",
+  " (in 'mlumr_poisson', line 1284, column 2 to column 25)",
+  " (in 'mlumr_poisson', line 1287, column 2 to column 31)",
+  " (in 'mlumr_poisson', line 1288, column 2 to column 35)",
+  " (in 'mlumr_poisson', line 1290, column 2 to column 42)",
+  " (in 'mlumr_poisson', line 1293, column 2 to column 28)",
+  " (in 'mlumr_poisson', line 1294, column 2 to column 33)",
+  " (in 'mlumr_poisson', line 1185, column 6 to column 27)",
+  " (in 'mlumr_poisson', line 1183, column 6 to column 35)",
+  " (in 'mlumr_poisson', line 1182, column 4 to line 1185, column 27)",
+  " (in 'mlumr_poisson', line 1186, column 4 to column 54)",
+  " (in 'mlumr_poisson', line 1180, column 9 to line 1187, column 3)",
+  " (in 'mlumr_poisson', line 1176, column 11 to column 13)",
+  " (in 'mlumr_poisson', line 1176, column 4 to line 1177, column 71)",
+  " (in 'mlumr_poisson', line 1178, column 4 to column 39)",
+  " (in 'mlumr_poisson', line 1179, column 4 to column 48)",
+  " (in 'mlumr_poisson', line 1175, column 20 to line 1180, column 3)",
+  " (in 'mlumr_poisson', line 1175, column 2 to line 1187, column 3)",
+  " (in 'mlumr_poisson', line 1188, column 2 to column 27)",
+  " (in 'mlumr_poisson', line 1189, column 2 to column 66)",
+  " (in 'mlumr_poisson', line 1296, column 11 to column 16)",
+  " (in 'mlumr_poisson', line 1296, column 4 to column 43)",
+  " (in 'mlumr_poisson', line 1298, column 11 to column 16)",
+  " (in 'mlumr_poisson', line 1298, column 4 to column 49)",
+  " (in 'mlumr_poisson', line 1300, column 11 to column 21)",
+  " (in 'mlumr_poisson', line 1300, column 4 to column 34)",
+  " (in 'mlumr_poisson', line 1305, column 8 to column 63)",
+  " (in 'mlumr_poisson', line 1303, column 8 to column 74)",
+  " (in 'mlumr_poisson', line 1302, column 6 to line 1305, column 63)",
+  " (in 'mlumr_poisson', line 1301, column 28 to line 1306, column 5)",
+  " (in 'mlumr_poisson', line 1301, column 4 to line 1306, column 5)",
+  " (in 'mlumr_poisson', line 1313, column 14 to column 26)",
+  " (in 'mlumr_poisson', line 1313, column 8 to column 69)",
+  " (in 'mlumr_poisson', line 1314, column 8 to line 1315, column 79)",
+  " (in 'mlumr_poisson', line 1311, column 13 to line 1316, column 7)",
+  " (in 'mlumr_poisson', line 1309, column 14 to column 26)",
+  " (in 'mlumr_poisson', line 1309, column 8 to column 69)",
+  " (in 'mlumr_poisson', line 1310, column 8 to column 64)",
+  " (in 'mlumr_poisson', line 1308, column 28 to line 1311, column 7)",
+  " (in 'mlumr_poisson', line 1308, column 6 to line 1316, column 7)",
+  " (in 'mlumr_poisson', line 1317, column 6 to column 47)",
+  " (in 'mlumr_poisson', line 1307, column 23 to line 1318, column 5)",
+  " (in 'mlumr_poisson', line 1307, column 4 to line 1318, column 5)",
+  " (in 'mlumr_poisson', line 1295, column 20 to line 1319, column 3)",
+  " (in 'mlumr_poisson', line 1295, column 2 to line 1319, column 3)",
+  " (in 'mlumr_poisson', line 1321, column 4 to line 1322, column 63)",
+  " (in 'mlumr_poisson', line 1320, column 2 to line 1322, column 63)",
+  " (in 'mlumr_poisson', line 1324, column 4 to column 62)",
+  " (in 'mlumr_poisson', line 1323, column 2 to line 1324, column 62)",
+  " (in 'mlumr_poisson', line 1329, column 6 to column 70)",
+  " (in 'mlumr_poisson', line 1327, column 6 to column 85)",
+  " (in 'mlumr_poisson', line 1326, column 4 to line 1329, column 70)",
+  " (in 'mlumr_poisson', line 1325, column 21 to line 1330, column 3)",
+  " (in 'mlumr_poisson', line 1325, column 2 to line 1330, column 3)",
+  " (in 'mlumr_poisson', line 1332, column 11 to column 16)",
+  " (in 'mlumr_poisson', line 1332, column 4 to line 1333, column 79)",
+  " (in 'mlumr_poisson', line 1359, column 13 to column 18)",
+  " (in 'mlumr_poisson', line 1359, column 6 to column 72)",
+  " (in 'mlumr_poisson', line 1363, column 8 to column 83)",
+  " (in 'mlumr_poisson', line 1361, column 8 to column 84)",
+  " (in 'mlumr_poisson', line 1360, column 6 to line 1363, column 83)",
+  " (in 'mlumr_poisson', line 1358, column 11 to line 1364, column 5)",
+  " (in 'mlumr_poisson', line 1356, column 6 to column 93)",
+  " (in 'mlumr_poisson', line 1357, column 6 to column 71)",
+  " (in 'mlumr_poisson', line 1355, column 32 to line 1358, column 5)",
+  " (in 'mlumr_poisson', line 1355, column 11 to line 1364, column 5)",
+  " (in 'mlumr_poisson', line 1352, column 6 to line 1354, column 69)",
+  " (in 'mlumr_poisson', line 1351, column 32 to line 1355, column 5)",
+  " (in 'mlumr_poisson', line 1351, column 11 to line 1364, column 5)",
+  " (in 'mlumr_poisson', line 1346, column 8 to line 1350, column 55)",
+  " (in 'mlumr_poisson', line 1342, column 8 to line 1344, column 82)",
+  " (in 'mlumr_poisson', line 1341, column 11 to line 1350, column 55)",
+  " (in 'mlumr_poisson', line 1337, column 8 to line 1340, column 70)",
+  " (in 'mlumr_poisson', line 1336, column 6 to line 1350, column 55)",
+  " (in 'mlumr_poisson', line 1334, column 44 to line 1351, column 5)",
+  " (in 'mlumr_poisson', line 1334, column 4 to line 1364, column 5)",
+  " (in 'mlumr_poisson', line 1331, column 26 to line 1365, column 3)",
+  " (in 'mlumr_poisson', line 1331, column 2 to line 1365, column 3)",
+  " (in 'mlumr_poisson', line 1205, column 6 to line 1206, column 75)",
+  " (in 'mlumr_poisson', line 1204, column 4 to line 1206, column 75)",
+  " (in 'mlumr_poisson', line 1203, column 9 to line 1207, column 3)",
+  " (in 'mlumr_poisson', line 1194, column 4 to line 1196, column 51)",
+  " (in 'mlumr_poisson', line 1197, column 4 to line 1199, column 61)",
+  " (in 'mlumr_poisson', line 1200, column 4 to line 1201, column 60)",
+  " (in 'mlumr_poisson', line 1202, column 4 to column 36)",
+  " (in 'mlumr_poisson', line 1193, column 20 to line 1203, column 3)",
+  " (in 'mlumr_poisson', line 1193, column 2 to line 1207, column 3)",
+  " (in 'mlumr_poisson', line 1217, column 12 to column 20)",
+  " (in 'mlumr_poisson', line 1217, column 6 to column 55)",
+  " (in 'mlumr_poisson', line 1218, column 6 to line 1220, column 52)",
+  " (in 'mlumr_poisson', line 1216, column 11 to line 1221, column 5)",
+  " (in 'mlumr_poisson', line 1213, column 6 to line 1215, column 52)",
+  " (in 'mlumr_poisson', line 1212, column 27 to line 1216, column 5)",
+  " (in 'mlumr_poisson', line 1212, column 4 to line 1221, column 5)",
+  " (in 'mlumr_poisson', line 1211, column 23 to line 1222, column 3)",
+  " (in 'mlumr_poisson', line 1211, column 2 to line 1222, column 3)",
+  " (in 'mlumr_poisson', line 1226, column 4 to line 1228, column 44)",
+  " (in 'mlumr_poisson', line 1225, column 21 to line 1229, column 3)",
+  " (in 'mlumr_poisson', line 1225, column 2 to line 1229, column 3)",
+  " (in 'mlumr_poisson', line 1242, column 6 to column 79)",
+  " (in 'mlumr_poisson', line 1240, column 6 to column 79)",
+  " (in 'mlumr_poisson', line 1239, column 9 to line 1242, column 79)",
+  " (in 'mlumr_poisson', line 1238, column 6 to column 42)",
+  " (in 'mlumr_poisson', line 1237, column 4 to line 1242, column 79)",
+  " (in 'mlumr_poisson', line 1235, column 9 to line 1243, column 3)",
+  " (in 'mlumr_poisson', line 1234, column 4 to column 55)",
+  " (in 'mlumr_poisson', line 1230, column 25 to line 1235, column 3)",
+  " (in 'mlumr_poisson', line 1230, column 2 to line 1243, column 3)",
+  " (in 'mlumr_poisson', line 1277, column 6 to line 1278, column 46)",
+  " (in 'mlumr_poisson', line 1274, column 6 to line 1275, column 65)",
+  " (in 'mlumr_poisson', line 1273, column 4 to line 1278, column 46)",
+  " (in 'mlumr_poisson', line 1272, column 9 to line 1279, column 3)",
+  " (in 'mlumr_poisson', line 1271, column 6 to column 62)",
+  " (in 'mlumr_poisson', line 1269, column 6 to column 78)",
+  " (in 'mlumr_poisson', line 1268, column 4 to line 1271, column 62)",
+  " (in 'mlumr_poisson', line 1266, column 30 to line 1272, column 3)",
+  " (in 'mlumr_poisson', line 1266, column 9 to line 1279, column 3)",
+  " (in 'mlumr_poisson', line 1265, column 6 to column 75)",
+  " (in 'mlumr_poisson', line 1262, column 6 to line 1263, column 41)",
+  " (in 'mlumr_poisson', line 1261, column 4 to line 1265, column 75)",
+  " (in 'mlumr_poisson', line 1260, column 30 to line 1266, column 3)",
+  " (in 'mlumr_poisson', line 1260, column 9 to line 1279, column 3)",
+  " (in 'mlumr_poisson', line 1246, column 11 to column 32)",
+  " (in 'mlumr_poisson', line 1246, column 4 to column 41)",
+  " (in 'mlumr_poisson', line 1247, column 22 to column 58)",
+  " (in 'mlumr_poisson', line 1247, column 4 to column 58)",
+  " (in 'mlumr_poisson', line 1256, column 6 to line 1259, column 41)",
+  " (in 'mlumr_poisson', line 1253, column 6 to line 1254, column 70)",
+  " (in 'mlumr_poisson', line 1252, column 9 to line 1259, column 41)",
+  " (in 'mlumr_poisson', line 1249, column 6 to line 1251, column 38)",
+  " (in 'mlumr_poisson', line 1248, column 4 to line 1259, column 41)",
+  " (in 'mlumr_poisson', line 1244, column 35 to line 1260, column 3)",
+  " (in 'mlumr_poisson', line 1244, column 2 to line 1279, column 3)",
+  " (in 'mlumr_poisson', line 924, column 2 to column 21)",
+  " (in 'mlumr_poisson', line 925, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 925, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 928, column 22 to column 27)",
+  " (in 'mlumr_poisson', line 928, column 2 to column 35)",
+  " (in 'mlumr_poisson', line 929, column 2 to column 21)",
   " (in 'mlumr_poisson', line 930, column 9 to column 14)",
-  " (in 'mlumr_poisson', line 930, column 16 to column 18)",
-  " (in 'mlumr_poisson', line 930, column 2 to column 27)",
-  " (in 'mlumr_poisson', line 931, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 931, column 27 to column 32)",
-  " (in 'mlumr_poisson', line 931, column 34 to column 36)",
-  " (in 'mlumr_poisson', line 931, column 2 to column 45)",
-  " (in 'mlumr_poisson', line 932, column 9 to column 11)",
-  " (in 'mlumr_poisson', line 932, column 13 to column 15)",
-  " (in 'mlumr_poisson', line 932, column 2 to column 23)",
-  " (in 'mlumr_poisson', line 938, column 2 to column 28)",
-  " (in 'mlumr_poisson', line 939, column 2 to column 35)",
-  " (in 'mlumr_poisson', line 940, column 2 to column 44)",
-  " (in 'mlumr_poisson', line 941, column 2 to column 35)",
-  " (in 'mlumr_poisson', line 942, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 942, column 24 to column 29)",
-  " (in 'mlumr_poisson', line 942, column 2 to column 48)",
-  " (in 'mlumr_poisson', line 943, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 943, column 33 to column 38)",
-  " (in 'mlumr_poisson', line 943, column 2 to column 55)",
-  " (in 'mlumr_poisson', line 944, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 944, column 2 to column 55)",
-  " (in 'mlumr_poisson', line 945, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 945, column 2 to column 46)",
-  " (in 'mlumr_poisson', line 951, column 2 to column 27)",
-  " (in 'mlumr_poisson', line 952, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 952, column 17 to column 22)",
-  " (in 'mlumr_poisson', line 952, column 2 to column 65)",
-  " (in 'mlumr_poisson', line 962, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 963, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 964, column 8 to column 12)",
-  " (in 'mlumr_poisson', line 964, column 2 to column 49)",
-  " (in 'mlumr_poisson', line 965, column 2 to column 22)",
-  " (in 'mlumr_poisson', line 966, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 967, column 2 to column 38)",
-  " (in 'mlumr_poisson', line 968, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 969, column 2 to column 26)",
-  " (in 'mlumr_poisson', line 970, column 2 to column 32)",
-  " (in 'mlumr_poisson', line 971, column 2 to column 38)",
-  " (in 'mlumr_poisson', line 972, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 973, column 2 to column 28)",
-  " (in 'mlumr_poisson', line 980, column 2 to column 21)",
-  " (in 'mlumr_poisson', line 981, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 981, column 2 to column 48)",
-  " (in 'mlumr_poisson', line 982, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 982, column 2 to column 53)",
-  " (in 'mlumr_poisson', line 986, column 2 to column 24)",
-  " (in 'mlumr_poisson', line 987, column 8 to column 16)",
-  " (in 'mlumr_poisson', line 987, column 2 to column 52)",
-  " (in 'mlumr_poisson', line 988, column 8 to column 16)",
-  " (in 'mlumr_poisson', line 988, column 2 to column 53)",
-  " (in 'mlumr_poisson', line 989, column 8 to column 16)",
-  " (in 'mlumr_poisson', line 989, column 2 to column 54)",
-  " (in 'mlumr_poisson', line 993, column 2 to column 23)",
-  " (in 'mlumr_poisson', line 994, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 994, column 2 to column 56)",
-  " (in 'mlumr_poisson', line 995, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 995, column 2 to column 54)",
-  " (in 'mlumr_poisson', line 1003, column 2 to column 57)",
-  " (in 'mlumr_poisson', line 1004, column 2 to column 41)",
-  " (in 'mlumr_poisson', line 1008, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1008, column 17 to column 22)",
-  " (in 'mlumr_poisson', line 1008, column 2 to column 42)",
-  " (in 'mlumr_poisson', line 1009, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1009, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 1010, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1010, column 17 to column 22)",
-  " (in 'mlumr_poisson', line 1010, column 2 to column 67)",
-  " (in 'mlumr_poisson', line 1013, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1013, column 2 to column 57)",
-  " (in 'mlumr_poisson', line 1015, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 1015, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 1016, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 1016, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 1017, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 1017, column 15 to column 20)",
-  " (in 'mlumr_poisson', line 1017, column 2 to column 66)",
-  " (in 'mlumr_poisson', line 1018, column 8 to column 13)",
-  " (in 'mlumr_poisson', line 1018, column 15 to column 25)",
-  " (in 'mlumr_poisson', line 1018, column 2 to column 76)",
-  " (in 'mlumr_poisson', line 1021, column 4 to column 48)",
-  " (in 'mlumr_poisson', line 1020, column 2 to line 1021, column 48)",
-  " (in 'mlumr_poisson', line 1023, column 10 to column 21)",
-  " (in 'mlumr_poisson', line 1023, column 4 to column 60)",
-  " (in 'mlumr_poisson', line 1026, column 8 to column 53)",
-  " (in 'mlumr_poisson', line 1028, column 10 to column 36)",
-  " (in 'mlumr_poisson', line 1029, column 10 to column 24)",
-  " (in 'mlumr_poisson', line 1030, column 10 to column 35)",
-  " (in 'mlumr_poisson', line 1027, column 40 to line 1031, column 9)",
-  " (in 'mlumr_poisson', line 1027, column 8 to line 1031, column 9)",
-  " (in 'mlumr_poisson', line 1025, column 25 to line 1032, column 7)",
-  " (in 'mlumr_poisson', line 1025, column 6 to line 1032, column 7)",
-  " (in 'mlumr_poisson', line 1024, column 25 to line 1033, column 5)",
-  " (in 'mlumr_poisson', line 1024, column 4 to line 1033, column 5)",
-  " (in 'mlumr_poisson', line 1035, column 6 to column 69)",
-  " (in 'mlumr_poisson', line 1034, column 4 to line 1035, column 69)",
-  " (in 'mlumr_poisson', line 1037, column 6 to column 43)",
-  " (in 'mlumr_poisson', line 1040, column 10 to column 29)",
-  " (in 'mlumr_poisson', line 1039, column 8 to line 1040, column 29)",
-  " (in 'mlumr_poisson', line 1038, column 25 to line 1041, column 7)",
-  " (in 'mlumr_poisson', line 1038, column 6 to line 1041, column 7)",
-  " (in 'mlumr_poisson', line 1036, column 25 to line 1042, column 5)",
-  " (in 'mlumr_poisson', line 1036, column 4 to line 1042, column 5)",
-  " (in 'mlumr_poisson', line 1022, column 2 to line 1043, column 3)",
-  " (in 'mlumr_poisson', line 1050, column 10 to line 1051, column 74)",
-  " (in 'mlumr_poisson', line 1049, column 8 to line 1051, column 74)",
-  " (in 'mlumr_poisson', line 1048, column 24 to line 1052, column 7)",
-  " (in 'mlumr_poisson', line 1048, column 6 to line 1052, column 7)",
-  " (in 'mlumr_poisson', line 1047, column 20 to line 1053, column 5)",
-  " (in 'mlumr_poisson', line 1047, column 4 to line 1053, column 5)",
-  " (in 'mlumr_poisson', line 1046, column 26 to line 1054, column 3)",
-  " (in 'mlumr_poisson', line 1046, column 2 to line 1054, column 3)",
-  " (in 'mlumr_poisson', line 1056, column 45 to column 59)",
-  " (in 'mlumr_poisson', line 1056, column 4 to column 59)",
-  " (in 'mlumr_poisson', line 1057, column 29 to column 40)",
-  " (in 'mlumr_poisson', line 1057, column 4 to column 40)",
-  " (in 'mlumr_poisson', line 1059, column 6 to column 33)",
-  " (in 'mlumr_poisson', line 1060, column 6 to column 56)",
-  " (in 'mlumr_poisson', line 1058, column 24 to line 1061, column 5)",
-  " (in 'mlumr_poisson', line 1058, column 4 to line 1061, column 5)",
-  " (in 'mlumr_poisson', line 1055, column 21 to line 1062, column 3)",
-  " (in 'mlumr_poisson', line 1055, column 2 to line 1062, column 3)",
-  " (in 'mlumr_poisson', line 1065, column 6 to column 33)",
-  " (in 'mlumr_poisson', line 1066, column 6 to column 56)",
-  " (in 'mlumr_poisson', line 1064, column 24 to line 1067, column 5)",
-  " (in 'mlumr_poisson', line 1064, column 4 to line 1067, column 5)",
-  " (in 'mlumr_poisson', line 1063, column 26 to line 1068, column 3)",
-  " (in 'mlumr_poisson', line 1063, column 2 to line 1068, column 3)",
-  " (in 'mlumr_poisson', line 1071, column 6 to column 81)",
-  " (in 'mlumr_poisson', line 1070, column 4 to line 1071, column 81)",
-  " (in 'mlumr_poisson', line 1069, column 21 to line 1072, column 3)",
-  " (in 'mlumr_poisson', line 1069, column 2 to line 1072, column 3)",
-  " (in 'mlumr_poisson', line 1073, column 9 to column 60)",
-  " (in 'mlumr_poisson', line 1073, column 2 to line 1074, column 25)",
-  " (in 'mlumr_poisson', line 1075, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 1075, column 2 to line 1076, column 63)",
-  " (in 'mlumr_poisson', line 1077, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 1077, column 27 to column 32)",
-  " (in 'mlumr_poisson', line 1077, column 2 to line 1078, column 64)",
-  " (in 'mlumr_poisson', line 1082, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 1082, column 2 to line 1084, column 61)",
-  " (in 'mlumr_poisson', line 1085, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 1085, column 20 to column 25)",
-  " (in 'mlumr_poisson', line 1085, column 2 to line 1086, column 66)",
-  " (in 'mlumr_poisson', line 1087, column 2 to column 58)",
-  " (in 'mlumr_poisson', line 1088, column 9 to column 14)",
-  " (in 'mlumr_poisson', line 1088, column 2 to column 78)",
-  " (in 'mlumr_poisson', line 1089, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 1089, column 20 to column 25)",
-  " (in 'mlumr_poisson', line 1089, column 2 to line 1090, column 76)",
-  " (in 'mlumr_poisson', line 1092, column 4 to line 1093, column 33)",
-  " (in 'mlumr_poisson', line 1091, column 2 to line 1093, column 33)",
-  " (in 'mlumr_poisson', line 1099, column 9 to column 38)",
-  " (in 'mlumr_poisson', line 1101, column 18 to column 31)",
-  " (in 'mlumr_poisson', line 1105, column 9 to column 21)",
-  " (in 'mlumr_poisson', line 1106, column 9 to column 37)",
-  " (in 'mlumr_poisson', line 1107, column 18 to column 30)",
-  " (in 'mlumr_poisson', line 1108, column 9 to column 32)",
-  " (in 'mlumr_poisson', line 1113, column 9 to column 11)",
-  " (in 'mlumr_poisson', line 1114, column 9 to column 13)",
-  " (in 'mlumr_poisson', line 1115, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1115, column 24 to column 29)",
-  " (in 'mlumr_poisson', line 1117, column 9 to column 14)",
-  " (in 'mlumr_poisson', line 1119, column 18 to column 31)",
-  " (in 'mlumr_poisson', line 1229, column 9 to column 17)",
-  " (in 'mlumr_poisson', line 1232, column 9 to column 13)",
-  " (in 'mlumr_poisson', line 1232, column 15 to column 20)",
-  " (in 'mlumr_poisson', line 1233, column 9 to column 13)",
-  " (in 'mlumr_poisson', line 1233, column 15 to column 20)",
-  " (in 'mlumr_poisson', line 1235, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 1235, column 24 to column 29)",
-  " (in 'mlumr_poisson', line 1238, column 9 to column 14)",
-  " (in 'mlumr_poisson', line 1239, column 9 to column 19)",
+  " (in 'mlumr_poisson', line 930, column 16 to column 21)",
+  " (in 'mlumr_poisson', line 930, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 933, column 2 to column 26)",
+  " (in 'mlumr_poisson', line 934, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 934, column 2 to column 39)",
+  " (in 'mlumr_poisson', line 937, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 937, column 2 to column 44)",
+  " (in 'mlumr_poisson', line 940, column 2 to column 37)",
+  " (in 'mlumr_poisson', line 942, column 2 to column 41)",
+  " (in 'mlumr_poisson', line 946, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 947, column 8 to column 59)",
+  " (in 'mlumr_poisson', line 947, column 2 to column 80)",
+  " (in 'mlumr_poisson', line 948, column 22 to column 73)",
+  " (in 'mlumr_poisson', line 948, column 2 to line 949, column 18)",
+  " (in 'mlumr_poisson', line 952, column 18 to column 50)",
+  " (in 'mlumr_poisson', line 952, column 2 to column 67)",
+  " (in 'mlumr_poisson', line 954, column 2 to column 26)",
+  " (in 'mlumr_poisson', line 955, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 956, column 2 to column 38)",
+  " (in 'mlumr_poisson', line 957, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 959, column 2 to column 21)",
+  " (in 'mlumr_poisson', line 960, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 960, column 27 to column 32)",
+  " (in 'mlumr_poisson', line 960, column 34 to column 39)",
+  " (in 'mlumr_poisson', line 960, column 2 to column 47)",
+  " (in 'mlumr_poisson', line 964, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 965, column 8 to column 33)",
+  " (in 'mlumr_poisson', line 965, column 2 to column 67)",
+  " (in 'mlumr_poisson', line 966, column 8 to column 33)",
+  " (in 'mlumr_poisson', line 966, column 35 to column 40)",
+  " (in 'mlumr_poisson', line 966, column 2 to column 61)",
+  " (in 'mlumr_poisson', line 973, column 2 to column 20)",
+  " (in 'mlumr_poisson', line 974, column 2 to column 23)",
+  " (in 'mlumr_poisson', line 975, column 8 to column 12)",
+  " (in 'mlumr_poisson', line 975, column 2 to column 53)",
+  " (in 'mlumr_poisson', line 976, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 976, column 2 to column 46)",
+  " (in 'mlumr_poisson', line 977, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 977, column 2 to column 51)",
+  " (in 'mlumr_poisson', line 983, column 2 to column 26)",
+  " (in 'mlumr_poisson', line 984, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 985, column 9 to column 14)",
+  " (in 'mlumr_poisson', line 985, column 16 to column 18)",
+  " (in 'mlumr_poisson', line 985, column 2 to column 27)",
+  " (in 'mlumr_poisson', line 986, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 986, column 27 to column 32)",
+  " (in 'mlumr_poisson', line 986, column 34 to column 36)",
+  " (in 'mlumr_poisson', line 986, column 2 to column 45)",
+  " (in 'mlumr_poisson', line 987, column 9 to column 11)",
+  " (in 'mlumr_poisson', line 987, column 13 to column 15)",
+  " (in 'mlumr_poisson', line 987, column 2 to column 23)",
+  " (in 'mlumr_poisson', line 993, column 2 to column 28)",
+  " (in 'mlumr_poisson', line 994, column 2 to column 35)",
+  " (in 'mlumr_poisson', line 995, column 2 to column 44)",
+  " (in 'mlumr_poisson', line 996, column 2 to column 35)",
+  " (in 'mlumr_poisson', line 997, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 997, column 24 to column 29)",
+  " (in 'mlumr_poisson', line 997, column 2 to column 48)",
+  " (in 'mlumr_poisson', line 998, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 998, column 33 to column 38)",
+  " (in 'mlumr_poisson', line 998, column 2 to column 55)",
+  " (in 'mlumr_poisson', line 999, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 999, column 2 to column 55)",
+  " (in 'mlumr_poisson', line 1000, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1000, column 2 to column 46)",
+  " (in 'mlumr_poisson', line 1006, column 2 to column 27)",
+  " (in 'mlumr_poisson', line 1007, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1007, column 17 to column 22)",
+  " (in 'mlumr_poisson', line 1007, column 2 to column 65)",
+  " (in 'mlumr_poisson', line 1017, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 1018, column 2 to column 21)",
+  " (in 'mlumr_poisson', line 1019, column 8 to column 12)",
+  " (in 'mlumr_poisson', line 1019, column 2 to column 49)",
+  " (in 'mlumr_poisson', line 1020, column 2 to column 22)",
+  " (in 'mlumr_poisson', line 1021, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 1022, column 2 to column 38)",
+  " (in 'mlumr_poisson', line 1023, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 1024, column 2 to column 26)",
+  " (in 'mlumr_poisson', line 1025, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 1026, column 2 to column 38)",
+  " (in 'mlumr_poisson', line 1027, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 1028, column 2 to column 28)",
+  " (in 'mlumr_poisson', line 1035, column 2 to column 21)",
+  " (in 'mlumr_poisson', line 1036, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 1036, column 2 to column 48)",
+  " (in 'mlumr_poisson', line 1037, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1037, column 2 to column 53)",
+  " (in 'mlumr_poisson', line 1041, column 2 to column 24)",
+  " (in 'mlumr_poisson', line 1042, column 8 to column 16)",
+  " (in 'mlumr_poisson', line 1042, column 2 to column 52)",
+  " (in 'mlumr_poisson', line 1043, column 8 to column 16)",
+  " (in 'mlumr_poisson', line 1043, column 2 to column 53)",
+  " (in 'mlumr_poisson', line 1044, column 8 to column 16)",
+  " (in 'mlumr_poisson', line 1044, column 2 to column 54)",
+  " (in 'mlumr_poisson', line 1048, column 2 to column 23)",
+  " (in 'mlumr_poisson', line 1049, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1049, column 2 to column 56)",
+  " (in 'mlumr_poisson', line 1050, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1050, column 2 to column 54)",
+  " (in 'mlumr_poisson', line 1058, column 2 to column 57)",
+  " (in 'mlumr_poisson', line 1059, column 2 to column 41)",
+  " (in 'mlumr_poisson', line 1063, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1063, column 17 to column 22)",
+  " (in 'mlumr_poisson', line 1063, column 2 to column 42)",
+  " (in 'mlumr_poisson', line 1064, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1064, column 2 to column 51)",
+  " (in 'mlumr_poisson', line 1065, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1065, column 17 to column 22)",
+  " (in 'mlumr_poisson', line 1065, column 2 to column 67)",
+  " (in 'mlumr_poisson', line 1068, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1068, column 2 to column 57)",
+  " (in 'mlumr_poisson', line 1070, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 1070, column 2 to column 51)",
+  " (in 'mlumr_poisson', line 1071, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 1071, column 2 to column 51)",
+  " (in 'mlumr_poisson', line 1072, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 1072, column 15 to column 20)",
+  " (in 'mlumr_poisson', line 1072, column 2 to column 66)",
+  " (in 'mlumr_poisson', line 1073, column 8 to column 13)",
+  " (in 'mlumr_poisson', line 1073, column 15 to column 25)",
+  " (in 'mlumr_poisson', line 1073, column 2 to column 76)",
+  " (in 'mlumr_poisson', line 1076, column 4 to column 48)",
+  " (in 'mlumr_poisson', line 1075, column 2 to line 1076, column 48)",
+  " (in 'mlumr_poisson', line 1078, column 10 to column 21)",
+  " (in 'mlumr_poisson', line 1078, column 4 to column 60)",
+  " (in 'mlumr_poisson', line 1081, column 8 to column 53)",
+  " (in 'mlumr_poisson', line 1083, column 10 to column 36)",
+  " (in 'mlumr_poisson', line 1084, column 10 to column 24)",
+  " (in 'mlumr_poisson', line 1085, column 10 to column 35)",
+  " (in 'mlumr_poisson', line 1082, column 40 to line 1086, column 9)",
+  " (in 'mlumr_poisson', line 1082, column 8 to line 1086, column 9)",
+  " (in 'mlumr_poisson', line 1080, column 25 to line 1087, column 7)",
+  " (in 'mlumr_poisson', line 1080, column 6 to line 1087, column 7)",
+  " (in 'mlumr_poisson', line 1079, column 25 to line 1088, column 5)",
+  " (in 'mlumr_poisson', line 1079, column 4 to line 1088, column 5)",
+  " (in 'mlumr_poisson', line 1090, column 6 to column 69)",
+  " (in 'mlumr_poisson', line 1089, column 4 to line 1090, column 69)",
+  " (in 'mlumr_poisson', line 1092, column 6 to column 43)",
+  " (in 'mlumr_poisson', line 1095, column 10 to column 29)",
+  " (in 'mlumr_poisson', line 1094, column 8 to line 1095, column 29)",
+  " (in 'mlumr_poisson', line 1093, column 25 to line 1096, column 7)",
+  " (in 'mlumr_poisson', line 1093, column 6 to line 1096, column 7)",
+  " (in 'mlumr_poisson', line 1091, column 25 to line 1097, column 5)",
+  " (in 'mlumr_poisson', line 1091, column 4 to line 1097, column 5)",
+  " (in 'mlumr_poisson', line 1077, column 2 to line 1098, column 3)",
+  " (in 'mlumr_poisson', line 1105, column 10 to line 1106, column 74)",
+  " (in 'mlumr_poisson', line 1104, column 8 to line 1106, column 74)",
+  " (in 'mlumr_poisson', line 1103, column 24 to line 1107, column 7)",
+  " (in 'mlumr_poisson', line 1103, column 6 to line 1107, column 7)",
+  " (in 'mlumr_poisson', line 1102, column 20 to line 1108, column 5)",
+  " (in 'mlumr_poisson', line 1102, column 4 to line 1108, column 5)",
+  " (in 'mlumr_poisson', line 1101, column 26 to line 1109, column 3)",
+  " (in 'mlumr_poisson', line 1101, column 2 to line 1109, column 3)",
+  " (in 'mlumr_poisson', line 1111, column 45 to column 59)",
+  " (in 'mlumr_poisson', line 1111, column 4 to column 59)",
+  " (in 'mlumr_poisson', line 1112, column 29 to column 40)",
+  " (in 'mlumr_poisson', line 1112, column 4 to column 40)",
+  " (in 'mlumr_poisson', line 1114, column 6 to column 33)",
+  " (in 'mlumr_poisson', line 1115, column 6 to column 56)",
+  " (in 'mlumr_poisson', line 1113, column 24 to line 1116, column 5)",
+  " (in 'mlumr_poisson', line 1113, column 4 to line 1116, column 5)",
+  " (in 'mlumr_poisson', line 1110, column 21 to line 1117, column 3)",
+  " (in 'mlumr_poisson', line 1110, column 2 to line 1117, column 3)",
+  " (in 'mlumr_poisson', line 1120, column 6 to column 33)",
+  " (in 'mlumr_poisson', line 1121, column 6 to column 56)",
+  " (in 'mlumr_poisson', line 1119, column 24 to line 1122, column 5)",
+  " (in 'mlumr_poisson', line 1119, column 4 to line 1122, column 5)",
+  " (in 'mlumr_poisson', line 1118, column 26 to line 1123, column 3)",
+  " (in 'mlumr_poisson', line 1118, column 2 to line 1123, column 3)",
+  " (in 'mlumr_poisson', line 1126, column 6 to column 81)",
+  " (in 'mlumr_poisson', line 1125, column 4 to line 1126, column 81)",
+  " (in 'mlumr_poisson', line 1124, column 21 to line 1127, column 3)",
+  " (in 'mlumr_poisson', line 1124, column 2 to line 1127, column 3)",
+  " (in 'mlumr_poisson', line 1128, column 9 to column 60)",
+  " (in 'mlumr_poisson', line 1128, column 2 to line 1129, column 25)",
+  " (in 'mlumr_poisson', line 1130, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1130, column 2 to line 1131, column 63)",
+  " (in 'mlumr_poisson', line 1132, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1132, column 27 to column 32)",
+  " (in 'mlumr_poisson', line 1132, column 2 to line 1133, column 64)",
+  " (in 'mlumr_poisson', line 1137, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1137, column 2 to line 1139, column 61)",
+  " (in 'mlumr_poisson', line 1140, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1140, column 20 to column 25)",
+  " (in 'mlumr_poisson', line 1140, column 2 to line 1141, column 66)",
+  " (in 'mlumr_poisson', line 1142, column 2 to column 58)",
+  " (in 'mlumr_poisson', line 1143, column 9 to column 14)",
+  " (in 'mlumr_poisson', line 1143, column 2 to column 78)",
+  " (in 'mlumr_poisson', line 1144, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 1144, column 20 to column 25)",
+  " (in 'mlumr_poisson', line 1144, column 2 to line 1145, column 76)",
+  " (in 'mlumr_poisson', line 1147, column 4 to line 1148, column 33)",
+  " (in 'mlumr_poisson', line 1146, column 2 to line 1148, column 33)",
+  " (in 'mlumr_poisson', line 1154, column 9 to column 38)",
+  " (in 'mlumr_poisson', line 1156, column 18 to column 31)",
+  " (in 'mlumr_poisson', line 1160, column 9 to column 21)",
+  " (in 'mlumr_poisson', line 1161, column 9 to column 37)",
+  " (in 'mlumr_poisson', line 1162, column 18 to column 30)",
+  " (in 'mlumr_poisson', line 1163, column 9 to column 32)",
+  " (in 'mlumr_poisson', line 1168, column 9 to column 11)",
+  " (in 'mlumr_poisson', line 1169, column 9 to column 13)",
+  " (in 'mlumr_poisson', line 1170, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1170, column 24 to column 29)",
+  " (in 'mlumr_poisson', line 1172, column 9 to column 14)",
+  " (in 'mlumr_poisson', line 1174, column 18 to column 31)",
+  " (in 'mlumr_poisson', line 1284, column 9 to column 17)",
+  " (in 'mlumr_poisson', line 1287, column 9 to column 13)",
+  " (in 'mlumr_poisson', line 1287, column 15 to column 20)",
+  " (in 'mlumr_poisson', line 1288, column 9 to column 13)",
+  " (in 'mlumr_poisson', line 1288, column 15 to column 20)",
+  " (in 'mlumr_poisson', line 1290, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 1290, column 24 to column 29)",
+  " (in 'mlumr_poisson', line 1293, column 9 to column 14)",
+  " (in 'mlumr_poisson', line 1294, column 9 to column 19)",
   " (in 'mlumr_poisson', line 50, column 7 to column 54)",
   " (in 'mlumr_poisson', line 49, column 17 to column 57)",
   " (in 'mlumr_poisson', line 49, column 2 to line 50, column 54)",
@@ -534,405 +534,442 @@ static constexpr std::array<const char*, 919> locations_array__ =
   " (in 'mlumr_poisson', line 327, column 2 to column 36)",
   " (in 'mlumr_poisson', line 328, column 2 to column 13)",
   " (in 'mlumr_poisson', line 324, column 63 to line 329, column 1)",
-  " (in 'mlumr_poisson', line 336, column 2 to column 31)",
-  " (in 'mlumr_poisson', line 337, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 338, column 2 to column 37)",
-  " (in 'mlumr_poisson', line 339, column 2 to column 39)",
-  " (in 'mlumr_poisson', line 340, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 337, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 338, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 339, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 340, column 2 to column 11)",
   " (in 'mlumr_poisson', line 341, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 342, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 343, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 344, column 2 to column 10)",
-  " (in 'mlumr_poisson', line 345, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 346, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 347, column 2 to column 10)",
-  " (in 'mlumr_poisson', line 348, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 349, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 350, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 351, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 352, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 353, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 354, column 2 to column 11)",
-  " (in 'mlumr_poisson', line 355, column 2 to column 10)",
-  " (in 'mlumr_poisson', line 356, column 15 to column 57)",
-  " (in 'mlumr_poisson', line 356, column 2 to column 57)",
-  " (in 'mlumr_poisson', line 357, column 2 to column 24)",
-  " (in 'mlumr_poisson', line 358, column 2 to column 27)",
-  " (in 'mlumr_poisson', line 359, column 2 to column 16)",
-  " (in 'mlumr_poisson', line 360, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 361, column 2 to column 20)",
-  " (in 'mlumr_poisson', line 362, column 14 to column 39)",
-  " (in 'mlumr_poisson', line 362, column 2 to column 39)",
-  " (in 'mlumr_poisson', line 363, column 15 to column 55)",
-  " (in 'mlumr_poisson', line 363, column 2 to column 55)",
-  " (in 'mlumr_poisson', line 364, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 368, column 18 to column 33)",
-  " (in 'mlumr_poisson', line 368, column 6 to column 33)",
-  " (in 'mlumr_poisson', line 369, column 22 to column 36)",
-  " (in 'mlumr_poisson', line 369, column 6 to column 36)",
-  " (in 'mlumr_poisson', line 370, column 6 to column 33)",
-  " (in 'mlumr_poisson', line 367, column 15 to line 371, column 5)",
-  " (in 'mlumr_poisson', line 367, column 4 to line 371, column 5)",
-  " (in 'mlumr_poisson', line 372, column 4 to column 46)",
-  " (in 'mlumr_poisson', line 365, column 14 to line 373, column 3)",
-  " (in 'mlumr_poisson', line 365, column 2 to line 373, column 3)",
-  " (in 'mlumr_poisson', line 376, column 2 to column 15)",
-  " (in 'mlumr_poisson', line 377, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 378, column 2 to column 43)",
-  " (in 'mlumr_poisson', line 379, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 380, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 381, column 2 to column 43)",
-  " (in 'mlumr_poisson', line 382, column 2 to column 45)",
-  " (in 'mlumr_poisson', line 383, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 384, column 2 to column 35)",
-  " (in 'mlumr_poisson', line 385, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 389, column 11 to column 22)",
-  " (in 'mlumr_poisson', line 389, column 4 to column 77)",
-  " (in 'mlumr_poisson', line 391, column 17 to column 23)",
-  " (in 'mlumr_poisson', line 391, column 6 to column 23)",
-  " (in 'mlumr_poisson', line 392, column 6 to column 50)",
-  " (in 'mlumr_poisson', line 393, column 23 to line 394, column 83)",
-  " (in 'mlumr_poisson', line 393, column 6 to line 394, column 83)",
-  " (in 'mlumr_poisson', line 396, column 8 to column 81)",
-  " (in 'mlumr_poisson', line 395, column 6 to line 396, column 81)",
-  " (in 'mlumr_poisson', line 390, column 19 to line 397, column 5)",
-  " (in 'mlumr_poisson', line 390, column 4 to line 397, column 5)",
-  " (in 'mlumr_poisson', line 398, column 4 to column 30)",
-  " (in 'mlumr_poisson', line 386, column 2 to line 399, column 3)",
-  " (in 'mlumr_poisson', line 335, column 36 to line 400, column 1)",
-  " (in 'mlumr_poisson', line 407, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 408, column 69 to column 76)",
-  " (in 'mlumr_poisson', line 408, column 33 to column 76)",
-  " (in 'mlumr_poisson', line 408, column 2 to column 76)",
-  " (in 'mlumr_poisson', line 409, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 409, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 410, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 410, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 411, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 411, column 2 to column 15)",
-  " (in 'mlumr_poisson', line 412, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 413, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 414, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 415, column 2 to column 10)",
-  " (in 'mlumr_poisson', line 416, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 419, column 6 to column 13)",
-  " (in 'mlumr_poisson', line 420, column 6 to column 58)",
-  " (in 'mlumr_poisson', line 421, column 6 to column 61)",
-  " (in 'mlumr_poisson', line 422, column 6 to column 23)",
-  " (in 'mlumr_poisson', line 418, column 40 to line 423, column 5)",
-  " (in 'mlumr_poisson', line 418, column 4 to line 423, column 5)",
-  " (in 'mlumr_poisson', line 417, column 33 to line 424, column 3)",
-  " (in 'mlumr_poisson', line 417, column 2 to line 424, column 3)",
-  " (in 'mlumr_poisson', line 426, column 4 to column 70)",
-  " (in 'mlumr_poisson', line 427, column 15 to column 49)",
-  " (in 'mlumr_poisson', line 427, column 4 to column 49)",
-  " (in 'mlumr_poisson', line 428, column 15 to column 55)",
-  " (in 'mlumr_poisson', line 428, column 4 to column 55)",
-  " (in 'mlumr_poisson', line 429, column 4 to column 14)",
-  " (in 'mlumr_poisson', line 425, column 60 to line 430, column 3)",
-  " (in 'mlumr_poisson', line 425, column 2 to line 430, column 3)",
-  " (in 'mlumr_poisson', line 431, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 432, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 433, column 2 to column 51)",
-  " (in 'mlumr_poisson', line 434, column 2 to column 56)",
-  " (in 'mlumr_poisson', line 435, column 2 to column 81)",
-  " (in 'mlumr_poisson', line 406, column 52 to line 436, column 1)",
-  " (in 'mlumr_poisson', line 450, column 2 to column 14)",
-  " (in 'mlumr_poisson', line 452, column 25 to column 63)",
-  " (in 'mlumr_poisson', line 452, column 4 to column 63)",
-  " (in 'mlumr_poisson', line 451, column 22 to line 453, column 3)",
-  " (in 'mlumr_poisson', line 451, column 2 to line 453, column 3)",
-  " (in 'mlumr_poisson', line 454, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 449, column 75 to line 455, column 1)",
-  " (in 'mlumr_poisson', line 460, column 8 to column 14)",
-  " (in 'mlumr_poisson', line 460, column 16 to column 21)",
-  " (in 'mlumr_poisson', line 460, column 2 to column 61)",
-  " (in 'mlumr_poisson', line 461, column 2 to column 14)",
-  " (in 'mlumr_poisson', line 465, column 8 to column 24)",
-  " (in 'mlumr_poisson', line 466, column 8 to column 31)",
-  " (in 'mlumr_poisson', line 464, column 25 to line 467, column 7)",
-  " (in 'mlumr_poisson', line 464, column 6 to line 467, column 7)",
-  " (in 'mlumr_poisson', line 463, column 25 to line 468, column 5)",
-  " (in 'mlumr_poisson', line 463, column 4 to line 468, column 5)",
-  " (in 'mlumr_poisson', line 462, column 22 to line 469, column 3)",
-  " (in 'mlumr_poisson', line 462, column 2 to line 469, column 3)",
-  " (in 'mlumr_poisson', line 470, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 459, column 47 to line 471, column 1)",
-  " (in 'mlumr_poisson', line 476, column 9 to column 17)",
-  " (in 'mlumr_poisson', line 476, column 2 to column 23)",
-  " (in 'mlumr_poisson', line 477, column 2 to column 14)",
-  " (in 'mlumr_poisson', line 481, column 8 to column 28)",
-  " (in 'mlumr_poisson', line 482, column 23 to column 56)",
-  " (in 'mlumr_poisson', line 482, column 8 to column 56)",
-  " (in 'mlumr_poisson', line 483, column 8 to column 21)",
-  " (in 'mlumr_poisson', line 480, column 34 to line 484, column 7)",
-  " (in 'mlumr_poisson', line 480, column 6 to line 484, column 7)",
-  " (in 'mlumr_poisson', line 479, column 25 to line 485, column 5)",
-  " (in 'mlumr_poisson', line 479, column 4 to line 485, column 5)",
-  " (in 'mlumr_poisson', line 478, column 22 to line 486, column 3)",
-  " (in 'mlumr_poisson', line 478, column 2 to line 486, column 3)",
-  " (in 'mlumr_poisson', line 487, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 475, column 41 to line 488, column 1)",
-  " (in 'mlumr_poisson', line 494, column 2 to column 28)",
-  " (in 'mlumr_poisson', line 495, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 496, column 2 to column 23)",
-  " (in 'mlumr_poisson', line 497, column 2 to column 27)",
-  " (in 'mlumr_poisson', line 498, column 8 to column 9)",
-  " (in 'mlumr_poisson', line 498, column 2 to column 20)",
-  " (in 'mlumr_poisson', line 499, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 500, column 2 to column 16)",
-  " (in 'mlumr_poisson', line 501, column 2 to column 19)",
-  " (in 'mlumr_poisson', line 502, column 22 to column 49)",
-  " (in 'mlumr_poisson', line 502, column 2 to column 49)",
-  " (in 'mlumr_poisson', line 504, column 4 to column 16)",
-  " (in 'mlumr_poisson', line 506, column 6 to column 56)",
-  " (in 'mlumr_poisson', line 507, column 6 to column 59)",
-  " (in 'mlumr_poisson', line 508, column 6 to column 29)",
-  " (in 'mlumr_poisson', line 509, column 6 to column 29)",
-  " (in 'mlumr_poisson', line 513, column 8 to column 20)",
-  " (in 'mlumr_poisson', line 514, column 8 to column 20)",
-  " (in 'mlumr_poisson', line 515, column 8 to column 22)",
-  " (in 'mlumr_poisson', line 512, column 43 to line 516, column 7)",
-  " (in 'mlumr_poisson', line 512, column 13 to line 516, column 7)",
-  " (in 'mlumr_poisson', line 511, column 8 to column 18)",
-  " (in 'mlumr_poisson', line 510, column 37 to line 512, column 7)",
-  " (in 'mlumr_poisson', line 510, column 6 to line 516, column 7)",
-  " (in 'mlumr_poisson', line 505, column 18 to line 517, column 5)",
-  " (in 'mlumr_poisson', line 505, column 4 to line 517, column 5)",
-  " (in 'mlumr_poisson', line 503, column 17 to line 518, column 3)",
-  " (in 'mlumr_poisson', line 503, column 2 to line 518, column 3)",
-  " (in 'mlumr_poisson', line 519, column 26 to column 53)",
-  " (in 'mlumr_poisson', line 519, column 2 to column 53)",
-  " (in 'mlumr_poisson', line 521, column 10 to column 16)",
-  " (in 'mlumr_poisson', line 521, column 4 to column 26)",
-  " (in 'mlumr_poisson', line 522, column 11 to column 17)",
-  " (in 'mlumr_poisson', line 522, column 4 to column 22)",
-  " (in 'mlumr_poisson', line 523, column 11 to column 17)",
-  " (in 'mlumr_poisson', line 523, column 4 to column 22)",
-  " (in 'mlumr_poisson', line 524, column 10 to column 16)",
-  " (in 'mlumr_poisson', line 524, column 4 to column 25)",
-  " (in 'mlumr_poisson', line 525, column 10 to column 16)",
-  " (in 'mlumr_poisson', line 525, column 4 to column 28)",
-  " (in 'mlumr_poisson', line 526, column 4 to column 14)",
-  " (in 'mlumr_poisson', line 529, column 8 to column 58)",
-  " (in 'mlumr_poisson', line 530, column 8 to column 61)",
-  " (in 'mlumr_poisson', line 531, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 532, column 8 to column 19)",
-  " (in 'mlumr_poisson', line 533, column 8 to column 29)",
-  " (in 'mlumr_poisson', line 534, column 8 to column 29)",
+  " (in 'mlumr_poisson', line 342, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 343, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 344, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 345, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 346, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 347, column 33 to column 75)",
+  " (in 'mlumr_poisson', line 347, column 2 to column 75)",
+  " (in 'mlumr_poisson', line 348, column 14 to column 39)",
+  " (in 'mlumr_poisson', line 348, column 2 to column 39)",
+  " (in 'mlumr_poisson', line 349, column 15 to column 55)",
+  " (in 'mlumr_poisson', line 349, column 2 to column 55)",
+  " (in 'mlumr_poisson', line 353, column 18 to column 33)",
+  " (in 'mlumr_poisson', line 353, column 6 to column 33)",
+  " (in 'mlumr_poisson', line 354, column 22 to column 36)",
+  " (in 'mlumr_poisson', line 354, column 6 to column 36)",
+  " (in 'mlumr_poisson', line 355, column 6 to column 33)",
+  " (in 'mlumr_poisson', line 352, column 15 to line 356, column 5)",
+  " (in 'mlumr_poisson', line 352, column 4 to line 356, column 5)",
+  " (in 'mlumr_poisson', line 357, column 4 to column 46)",
+  " (in 'mlumr_poisson', line 350, column 14 to line 358, column 3)",
+  " (in 'mlumr_poisson', line 350, column 2 to line 358, column 3)",
+  " (in 'mlumr_poisson', line 361, column 2 to column 15)",
+  " (in 'mlumr_poisson', line 362, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 363, column 2 to column 43)",
+  " (in 'mlumr_poisson', line 364, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 365, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 369, column 7 to column 47)",
+  " (in 'mlumr_poisson', line 368, column 13 to column 54)",
+  " (in 'mlumr_poisson', line 368, column 2 to line 369, column 47)",
+  " (in 'mlumr_poisson', line 370, column 2 to column 45)",
+  " (in 'mlumr_poisson', line 371, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 372, column 2 to column 35)",
+  " (in 'mlumr_poisson', line 373, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 377, column 11 to column 22)",
+  " (in 'mlumr_poisson', line 377, column 4 to column 77)",
+  " (in 'mlumr_poisson', line 379, column 17 to column 23)",
+  " (in 'mlumr_poisson', line 379, column 6 to column 23)",
+  " (in 'mlumr_poisson', line 380, column 6 to column 50)",
+  " (in 'mlumr_poisson', line 381, column 23 to line 382, column 83)",
+  " (in 'mlumr_poisson', line 381, column 6 to line 382, column 83)",
+  " (in 'mlumr_poisson', line 384, column 8 to column 81)",
+  " (in 'mlumr_poisson', line 383, column 6 to line 384, column 81)",
+  " (in 'mlumr_poisson', line 378, column 19 to line 385, column 5)",
+  " (in 'mlumr_poisson', line 378, column 4 to line 385, column 5)",
+  " (in 'mlumr_poisson', line 386, column 4 to column 30)",
+  " (in 'mlumr_poisson', line 374, column 2 to line 387, column 3)",
+  " (in 'mlumr_poisson', line 336, column 47 to line 388, column 1)",
+  " (in 'mlumr_poisson', line 396, column 2 to column 15)",
+  " (in 'mlumr_poisson', line 398, column 4 to column 24)",
+  " (in 'mlumr_poisson', line 400, column 6 to column 30)",
+  " (in 'mlumr_poisson', line 401, column 47 to column 66)",
+  " (in 'mlumr_poisson', line 401, column 35 to column 66)",
+  " (in 'mlumr_poisson', line 401, column 6 to column 66)",
+  " (in 'mlumr_poisson', line 399, column 35 to line 402, column 5)",
+  " (in 'mlumr_poisson', line 399, column 4 to line 402, column 5)",
+  " (in 'mlumr_poisson', line 403, column 4 to column 29)",
+  " (in 'mlumr_poisson', line 397, column 31 to line 404, column 3)",
+  " (in 'mlumr_poisson', line 397, column 2 to line 404, column 3)",
+  " (in 'mlumr_poisson', line 405, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 395, column 42 to line 406, column 1)",
+  " (in 'mlumr_poisson', line 421, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 422, column 69 to column 76)",
+  " (in 'mlumr_poisson', line 422, column 33 to column 76)",
+  " (in 'mlumr_poisson', line 422, column 2 to column 76)",
+  " (in 'mlumr_poisson', line 423, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 423, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 424, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 424, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 425, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 425, column 2 to column 15)",
+  " (in 'mlumr_poisson', line 426, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 426, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 427, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 427, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 428, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 428, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 429, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 430, column 2 to column 11)",
+  " (in 'mlumr_poisson', line 431, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 432, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 433, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 434, column 2 to column 9)",
+  " (in 'mlumr_poisson', line 435, column 2 to column 9)",
+  " (in 'mlumr_poisson', line 436, column 2 to column 9)",
+  " (in 'mlumr_poisson', line 437, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 438, column 2 to column 9)",
+  " (in 'mlumr_poisson', line 439, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 440, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 443, column 6 to column 13)",
+  " (in 'mlumr_poisson', line 444, column 6 to column 58)",
+  " (in 'mlumr_poisson', line 445, column 6 to column 61)",
+  " (in 'mlumr_poisson', line 446, column 6 to column 23)",
+  " (in 'mlumr_poisson', line 447, column 6 to column 22)",
+  " (in 'mlumr_poisson', line 442, column 40 to line 448, column 5)",
+  " (in 'mlumr_poisson', line 442, column 4 to line 448, column 5)",
+  " (in 'mlumr_poisson', line 441, column 33 to line 449, column 3)",
+  " (in 'mlumr_poisson', line 441, column 2 to line 449, column 3)",
+  " (in 'mlumr_poisson', line 451, column 4 to column 70)",
+  " (in 'mlumr_poisson', line 452, column 15 to column 49)",
+  " (in 'mlumr_poisson', line 452, column 4 to column 49)",
+  " (in 'mlumr_poisson', line 453, column 15 to column 55)",
+  " (in 'mlumr_poisson', line 453, column 4 to column 55)",
+  " (in 'mlumr_poisson', line 454, column 4 to column 14)",
+  " (in 'mlumr_poisson', line 450, column 60 to line 455, column 3)",
+  " (in 'mlumr_poisson', line 450, column 2 to line 455, column 3)",
+  " (in 'mlumr_poisson', line 456, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 457, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 463, column 6 to column 28)",
+  " (in 'mlumr_poisson', line 464, column 6 to column 24)",
+  " (in 'mlumr_poisson', line 465, column 6 to column 16)",
+  " (in 'mlumr_poisson', line 462, column 11 to line 466, column 5)",
+  " (in 'mlumr_poisson', line 460, column 6 to column 28)",
+  " (in 'mlumr_poisson', line 461, column 6 to column 24)",
+  " (in 'mlumr_poisson', line 459, column 30 to line 462, column 5)",
+  " (in 'mlumr_poisson', line 459, column 4 to line 466, column 5)",
+  " (in 'mlumr_poisson', line 458, column 17 to line 467, column 3)",
+  " (in 'mlumr_poisson', line 458, column 2 to line 467, column 3)",
+  " (in 'mlumr_poisson', line 468, column 2 to column 25)",
+  " (in 'mlumr_poisson', line 469, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 470, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 471, column 2 to column 25)",
+  " (in 'mlumr_poisson', line 476, column 4 to column 52)",
+  " (in 'mlumr_poisson', line 475, column 9 to line 477, column 3)",
+  " (in 'mlumr_poisson', line 473, column 4 to line 474, column 55)",
+  " (in 'mlumr_poisson', line 472, column 46 to line 475, column 3)",
+  " (in 'mlumr_poisson', line 472, column 2 to line 477, column 3)",
+  " (in 'mlumr_poisson', line 480, column 4 to column 65)",
+  " (in 'mlumr_poisson', line 481, column 15 to column 85)",
+  " (in 'mlumr_poisson', line 481, column 4 to column 85)",
+  " (in 'mlumr_poisson', line 484, column 4 to column 74)",
+  " (in 'mlumr_poisson', line 478, column 17 to line 485, column 3)",
+  " (in 'mlumr_poisson', line 478, column 2 to line 485, column 3)",
+  " (in 'mlumr_poisson', line 486, column 2 to column 63)",
+  " (in 'mlumr_poisson', line 487, column 2 to column 60)",
+  " (in 'mlumr_poisson', line 420, column 66 to line 488, column 1)",
+  " (in 'mlumr_poisson', line 502, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 504, column 25 to column 63)",
+  " (in 'mlumr_poisson', line 504, column 4 to column 63)",
+  " (in 'mlumr_poisson', line 503, column 22 to line 505, column 3)",
+  " (in 'mlumr_poisson', line 503, column 2 to line 505, column 3)",
+  " (in 'mlumr_poisson', line 506, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 501, column 75 to line 507, column 1)",
+  " (in 'mlumr_poisson', line 512, column 8 to column 14)",
+  " (in 'mlumr_poisson', line 512, column 16 to column 21)",
+  " (in 'mlumr_poisson', line 512, column 2 to column 61)",
+  " (in 'mlumr_poisson', line 513, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 517, column 8 to column 24)",
+  " (in 'mlumr_poisson', line 518, column 8 to column 31)",
+  " (in 'mlumr_poisson', line 516, column 25 to line 519, column 7)",
+  " (in 'mlumr_poisson', line 516, column 6 to line 519, column 7)",
+  " (in 'mlumr_poisson', line 515, column 25 to line 520, column 5)",
+  " (in 'mlumr_poisson', line 515, column 4 to line 520, column 5)",
+  " (in 'mlumr_poisson', line 514, column 22 to line 521, column 3)",
+  " (in 'mlumr_poisson', line 514, column 2 to line 521, column 3)",
+  " (in 'mlumr_poisson', line 522, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 511, column 47 to line 523, column 1)",
+  " (in 'mlumr_poisson', line 528, column 9 to column 17)",
+  " (in 'mlumr_poisson', line 528, column 2 to column 23)",
+  " (in 'mlumr_poisson', line 529, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 533, column 8 to column 28)",
+  " (in 'mlumr_poisson', line 534, column 23 to column 56)",
+  " (in 'mlumr_poisson', line 534, column 8 to column 56)",
   " (in 'mlumr_poisson', line 535, column 8 to column 21)",
-  " (in 'mlumr_poisson', line 528, column 19 to line 536, column 7)",
-  " (in 'mlumr_poisson', line 528, column 6 to line 536, column 7)",
-  " (in 'mlumr_poisson', line 527, column 19 to line 537, column 5)",
-  " (in 'mlumr_poisson', line 527, column 4 to line 537, column 5)",
-  " (in 'mlumr_poisson', line 538, column 21 to column 63)",
-  " (in 'mlumr_poisson', line 538, column 4 to column 63)",
-  " (in 'mlumr_poisson', line 539, column 16 to column 54)",
-  " (in 'mlumr_poisson', line 539, column 4 to column 54)",
-  " (in 'mlumr_poisson', line 540, column 4 to column 22)",
-  " (in 'mlumr_poisson', line 541, column 30 to line 542, column 69)",
-  " (in 'mlumr_poisson', line 541, column 4 to line 542, column 69)",
-  " (in 'mlumr_poisson', line 544, column 13 to column 18)",
-  " (in 'mlumr_poisson', line 544, column 6 to column 65)",
-  " (in 'mlumr_poisson', line 545, column 6 to column 22)",
-  " (in 'mlumr_poisson', line 547, column 8 to line 548, column 43)",
-  " (in 'mlumr_poisson', line 546, column 6 to line 548, column 43)",
-  " (in 'mlumr_poisson', line 550, column 15 to column 20)",
-  " (in 'mlumr_poisson', line 550, column 8 to column 69)",
-  " (in 'mlumr_poisson', line 551, column 8 to column 56)",
-  " (in 'mlumr_poisson', line 552, column 8 to column 55)",
-  " (in 'mlumr_poisson', line 554, column 10 to column 37)",
-  " (in 'mlumr_poisson', line 555, column 10 to column 35)",
-  " (in 'mlumr_poisson', line 556, column 17 to column 32)",
-  " (in 'mlumr_poisson', line 556, column 10 to column 40)",
-  " (in 'mlumr_poisson', line 558, column 12 to line 559, column 68)",
-  " (in 'mlumr_poisson', line 557, column 10 to line 559, column 68)",
-  " (in 'mlumr_poisson', line 560, column 10 to column 44)",
-  " (in 'mlumr_poisson', line 553, column 25 to line 561, column 9)",
-  " (in 'mlumr_poisson', line 553, column 8 to line 561, column 9)",
-  " (in 'mlumr_poisson', line 562, column 8 to column 20)",
-  " (in 'mlumr_poisson', line 563, column 8 to column 21)",
-  " (in 'mlumr_poisson', line 549, column 26 to line 564, column 7)",
-  " (in 'mlumr_poisson', line 549, column 6 to line 564, column 7)",
-  " (in 'mlumr_poisson', line 565, column 6 to column 24)",
-  " (in 'mlumr_poisson', line 543, column 4 to line 566, column 5)",
-  " (in 'mlumr_poisson', line 520, column 2 to line 567, column 3)",
-  " (in 'mlumr_poisson', line 493, column 60 to line 568, column 1)",
-  " (in 'mlumr_poisson', line 579, column 8 to column 14)",
-  " (in 'mlumr_poisson', line 579, column 2 to column 24)",
-  " (in 'mlumr_poisson', line 580, column 22 to column 60)",
-  " (in 'mlumr_poisson', line 580, column 2 to column 60)",
-  " (in 'mlumr_poisson', line 581, column 2 to column 13)",
-  " (in 'mlumr_poisson', line 578, column 74 to line 582, column 1)",
-  " (in 'mlumr_poisson', line 589, column 8 to column 14)",
-  " (in 'mlumr_poisson', line 589, column 23 to column 28)",
-  " (in 'mlumr_poisson', line 589, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 595, column 6 to column 48)",
-  " (in 'mlumr_poisson', line 594, column 11 to line 596, column 5)",
-  " (in 'mlumr_poisson', line 592, column 6 to column 38)",
-  " (in 'mlumr_poisson', line 593, column 25 to column 64)",
-  " (in 'mlumr_poisson', line 593, column 6 to column 64)",
-  " (in 'mlumr_poisson', line 591, column 25 to line 594, column 5)",
-  " (in 'mlumr_poisson', line 591, column 4 to line 596, column 5)",
-  " (in 'mlumr_poisson', line 590, column 22 to line 597, column 3)",
-  " (in 'mlumr_poisson', line 590, column 2 to line 597, column 3)",
-  " (in 'mlumr_poisson', line 598, column 2 to column 15)",
-  " (in 'mlumr_poisson', line 588, column 64 to line 599, column 1)",
-  " (in 'mlumr_poisson', line 604, column 2 to column 32)",
-  " (in 'mlumr_poisson', line 603, column 43 to line 605, column 1)",
-  " (in 'mlumr_poisson', line 610, column 2 to column 68)",
-  " (in 'mlumr_poisson', line 612, column 4 to column 78)",
-  " (in 'mlumr_poisson', line 611, column 2 to line 612, column 78)",
-  " (in 'mlumr_poisson', line 614, column 4 to line 615, column 41)",
-  " (in 'mlumr_poisson', line 613, column 2 to line 615, column 41)",
-  " (in 'mlumr_poisson', line 616, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 609, column 68 to line 617, column 1)",
-  " (in 'mlumr_poisson', line 627, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 628, column 47 to column 54)",
-  " (in 'mlumr_poisson', line 628, column 33 to column 54)",
-  " (in 'mlumr_poisson', line 628, column 2 to column 54)",
-  " (in 'mlumr_poisson', line 629, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 629, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 630, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 630, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 631, column 9 to column 10)",
-  " (in 'mlumr_poisson', line 631, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 632, column 2 to column 19)",
-  " (in 'mlumr_poisson', line 633, column 2 to column 15)",
-  " (in 'mlumr_poisson', line 634, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 635, column 2 to column 9)",
-  " (in 'mlumr_poisson', line 636, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 637, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 638, column 2 to column 18)",
-  " (in 'mlumr_poisson', line 639, column 2 to column 20)",
-  " (in 'mlumr_poisson', line 640, column 2 to column 14)",
-  " (in 'mlumr_poisson', line 641, column 2 to column 10)",
-  " (in 'mlumr_poisson', line 644, column 6 to column 13)",
-  " (in 'mlumr_poisson', line 645, column 6 to column 58)",
-  " (in 'mlumr_poisson', line 646, column 6 to column 61)",
-  " (in 'mlumr_poisson', line 647, column 6 to column 30)",
-  " (in 'mlumr_poisson', line 649, column 47 to column 60)",
-  " (in 'mlumr_poisson', line 649, column 11 to column 60)",
-  " (in 'mlumr_poisson', line 648, column 43 to column 56)",
-  " (in 'mlumr_poisson', line 648, column 6 to line 649, column 60)",
-  " (in 'mlumr_poisson', line 643, column 18 to line 650, column 5)",
-  " (in 'mlumr_poisson', line 643, column 4 to line 650, column 5)",
-  " (in 'mlumr_poisson', line 642, column 33 to line 651, column 3)",
-  " (in 'mlumr_poisson', line 642, column 2 to line 651, column 3)",
-  " (in 'mlumr_poisson', line 652, column 16 to column 61)",
-  " (in 'mlumr_poisson', line 652, column 2 to column 61)",
-  " (in 'mlumr_poisson', line 654, column 4 to column 65)",
-  " (in 'mlumr_poisson', line 655, column 15 to column 56)",
-  " (in 'mlumr_poisson', line 655, column 4 to column 56)",
-  " (in 'mlumr_poisson', line 656, column 15 to column 62)",
-  " (in 'mlumr_poisson', line 656, column 4 to column 62)",
-  " (in 'mlumr_poisson', line 657, column 4 to column 14)",
-  " (in 'mlumr_poisson', line 653, column 60 to line 658, column 3)",
-  " (in 'mlumr_poisson', line 653, column 2 to line 658, column 3)",
-  " (in 'mlumr_poisson', line 659, column 2 to column 17)",
-  " (in 'mlumr_poisson', line 660, column 2 to column 46)",
-  " (in 'mlumr_poisson', line 661, column 2 to column 53)",
-  " (in 'mlumr_poisson', line 662, column 2 to column 47)",
-  " (in 'mlumr_poisson', line 664, column 4 to column 31)",
-  " (in 'mlumr_poisson', line 663, column 56 to line 665, column 3)",
-  " (in 'mlumr_poisson', line 663, column 2 to line 665, column 3)",
-  " (in 'mlumr_poisson', line 666, column 14 to column 56)",
-  " (in 'mlumr_poisson', line 666, column 2 to column 56)",
-  " (in 'mlumr_poisson', line 667, column 2 to column 42)",
-  " (in 'mlumr_poisson', line 668, column 18 to column 40)",
-  " (in 'mlumr_poisson', line 668, column 2 to column 40)",
-  " (in 'mlumr_poisson', line 672, column 4 to column 71)",
-  " (in 'mlumr_poisson', line 671, column 9 to line 673, column 3)",
-  " (in 'mlumr_poisson', line 670, column 4 to column 41)",
-  " (in 'mlumr_poisson', line 669, column 28 to line 671, column 3)",
-  " (in 'mlumr_poisson', line 669, column 2 to line 673, column 3)",
-  " (in 'mlumr_poisson', line 674, column 2 to column 69)",
-  " (in 'mlumr_poisson', line 675, column 13 to column 34)",
-  " (in 'mlumr_poisson', line 675, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 676, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 677, column 2 to column 12)",
-  " (in 'mlumr_poisson', line 626, column 60 to line 678, column 1)",
-  " (in 'mlumr_poisson', line 684, column 16 to column 29)",
-  " (in 'mlumr_poisson', line 684, column 2 to column 29)",
-  " (in 'mlumr_poisson', line 685, column 2 to column 37)",
-  " (in 'mlumr_poisson', line 683, column 37 to line 686, column 1)",
-  " (in 'mlumr_poisson', line 697, column 4 to column 74)",
-  " (in 'mlumr_poisson', line 696, column 2 to line 697, column 74)",
-  " (in 'mlumr_poisson', line 699, column 4 to line 700, column 53)",
-  " (in 'mlumr_poisson', line 698, column 2 to line 700, column 53)",
-  " (in 'mlumr_poisson', line 702, column 19 to column 75)",
-  " (in 'mlumr_poisson', line 702, column 4 to column 75)",
-  " (in 'mlumr_poisson', line 703, column 4 to column 59)",
-  " (in 'mlumr_poisson', line 701, column 21 to line 704, column 3)",
-  " (in 'mlumr_poisson', line 701, column 2 to line 704, column 3)",
-  " (in 'mlumr_poisson', line 706, column 4 to column 79)",
-  " (in 'mlumr_poisson', line 705, column 2 to line 706, column 79)",
-  " (in 'mlumr_poisson', line 707, column 2 to column 73)",
-  " (in 'mlumr_poisson', line 695, column 66 to line 708, column 1)",
-  " (in 'mlumr_poisson', line 722, column 11 to column 26)",
-  " (in 'mlumr_poisson', line 722, column 4 to column 71)",
-  " (in 'mlumr_poisson', line 723, column 4 to line 725, column 59)",
-  " (in 'mlumr_poisson', line 721, column 27 to line 726, column 3)",
-  " (in 'mlumr_poisson', line 721, column 2 to line 726, column 3)",
-  " (in 'mlumr_poisson', line 720, column 58 to line 727, column 1)",
-  " (in 'mlumr_poisson', line 732, column 20 to column 58)",
-  " (in 'mlumr_poisson', line 732, column 2 to column 58)",
-  " (in 'mlumr_poisson', line 733, column 2 to column 61)",
-  " (in 'mlumr_poisson', line 731, column 72 to line 734, column 1)",
-  " (in 'mlumr_poisson', line 742, column 4 to line 744, column 73)",
-  " (in 'mlumr_poisson', line 741, column 27 to line 745, column 3)",
-  " (in 'mlumr_poisson', line 741, column 2 to line 745, column 3)",
-  " (in 'mlumr_poisson', line 740, column 57 to line 746, column 1)",
-  " (in 'mlumr_poisson', line 759, column 11 to column 16)",
-  " (in 'mlumr_poisson', line 759, column 4 to column 56)",
-  " (in 'mlumr_poisson', line 760, column 4 to column 91)",
-  " (in 'mlumr_poisson', line 761, column 4 to column 47)",
-  " (in 'mlumr_poisson', line 758, column 27 to line 762, column 3)",
-  " (in 'mlumr_poisson', line 758, column 2 to line 762, column 3)",
-  " (in 'mlumr_poisson', line 757, column 36 to line 763, column 1)",
-  " (in 'mlumr_poisson', line 773, column 2 to column 34)",
-  " (in 'mlumr_poisson', line 774, column 8 to column 15)",
-  " (in 'mlumr_poisson', line 774, column 24 to column 29)",
-  " (in 'mlumr_poisson', line 774, column 2 to column 36)",
-  " (in 'mlumr_poisson', line 779, column 6 to column 42)",
-  " (in 'mlumr_poisson', line 777, column 6 to column 56)",
-  " (in 'mlumr_poisson', line 776, column 4 to line 779, column 42)",
-  " (in 'mlumr_poisson', line 775, column 23 to line 780, column 3)",
-  " (in 'mlumr_poisson', line 775, column 2 to line 780, column 3)",
-  " (in 'mlumr_poisson', line 781, column 2 to column 14)",
-  " (in 'mlumr_poisson', line 772, column 64 to line 782, column 1)",
-  " (in 'mlumr_poisson', line 790, column 21 to column 39)",
-  " (in 'mlumr_poisson', line 790, column 2 to column 39)",
-  " (in 'mlumr_poisson', line 791, column 9 to column 32)",
-  " (in 'mlumr_poisson', line 791, column 2 to column 76)",
-  " (in 'mlumr_poisson', line 792, column 2 to column 69)",
-  " (in 'mlumr_poisson', line 789, column 50 to line 793, column 1)",
-  " (in 'mlumr_poisson', line 809, column 4 to column 31)",
-  " (in 'mlumr_poisson', line 810, column 4 to column 60)",
-  " (in 'mlumr_poisson', line 811, column 4 to column 66)",
-  " (in 'mlumr_poisson', line 812, column 4 to column 67)",
-  " (in 'mlumr_poisson', line 813, column 4 to column 76)",
-  " (in 'mlumr_poisson', line 808, column 36 to line 814, column 3)",
-  " (in 'mlumr_poisson', line 824, column 6 to line 825, column 55)",
-  " (in 'mlumr_poisson', line 823, column 4 to line 825, column 55)",
-  " (in 'mlumr_poisson', line 822, column 56 to line 826, column 3)",
-  " (in 'mlumr_poisson', line 833, column 6 to column 69)",
-  " (in 'mlumr_poisson', line 832, column 4 to line 833, column 69)",
-  " (in 'mlumr_poisson', line 834, column 4 to column 56)",
-  " (in 'mlumr_poisson', line 835, column 4 to column 77)",
-  " (in 'mlumr_poisson', line 836, column 4 to line 837, column 53)",
-  " (in 'mlumr_poisson', line 831, column 49 to line 838, column 3)",
-  " (in 'mlumr_poisson', line 845, column 6 to line 847, column 67)",
-  " (in 'mlumr_poisson', line 844, column 4 to line 847, column 67)",
-  " (in 'mlumr_poisson', line 843, column 55 to line 848, column 3)",
-  " (in 'mlumr_poisson', line 859, column 13 to column 18)",
-  " (in 'mlumr_poisson', line 859, column 6 to column 70)",
-  " (in 'mlumr_poisson', line 863, column 8 to column 76)",
-  " (in 'mlumr_poisson', line 861, column 8 to column 77)",
-  " (in 'mlumr_poisson', line 860, column 6 to line 863, column 76)",
-  " (in 'mlumr_poisson', line 858, column 29 to line 864, column 5)",
-  " (in 'mlumr_poisson', line 858, column 4 to line 864, column 5)",
-  " (in 'mlumr_poisson', line 857, column 47 to line 865, column 3)"};
+  " (in 'mlumr_poisson', line 532, column 34 to line 536, column 7)",
+  " (in 'mlumr_poisson', line 532, column 6 to line 536, column 7)",
+  " (in 'mlumr_poisson', line 531, column 25 to line 537, column 5)",
+  " (in 'mlumr_poisson', line 531, column 4 to line 537, column 5)",
+  " (in 'mlumr_poisson', line 530, column 22 to line 538, column 3)",
+  " (in 'mlumr_poisson', line 530, column 2 to line 538, column 3)",
+  " (in 'mlumr_poisson', line 539, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 527, column 41 to line 540, column 1)",
+  " (in 'mlumr_poisson', line 546, column 2 to column 28)",
+  " (in 'mlumr_poisson', line 547, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 548, column 2 to column 23)",
+  " (in 'mlumr_poisson', line 549, column 2 to column 27)",
+  " (in 'mlumr_poisson', line 550, column 8 to column 9)",
+  " (in 'mlumr_poisson', line 550, column 2 to column 20)",
+  " (in 'mlumr_poisson', line 551, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 552, column 2 to column 16)",
+  " (in 'mlumr_poisson', line 553, column 2 to column 19)",
+  " (in 'mlumr_poisson', line 554, column 22 to column 49)",
+  " (in 'mlumr_poisson', line 554, column 2 to column 49)",
+  " (in 'mlumr_poisson', line 556, column 4 to column 16)",
+  " (in 'mlumr_poisson', line 558, column 6 to column 56)",
+  " (in 'mlumr_poisson', line 559, column 6 to column 59)",
+  " (in 'mlumr_poisson', line 560, column 6 to column 29)",
+  " (in 'mlumr_poisson', line 561, column 6 to column 29)",
+  " (in 'mlumr_poisson', line 565, column 8 to column 20)",
+  " (in 'mlumr_poisson', line 566, column 8 to column 20)",
+  " (in 'mlumr_poisson', line 567, column 8 to column 22)",
+  " (in 'mlumr_poisson', line 564, column 43 to line 568, column 7)",
+  " (in 'mlumr_poisson', line 564, column 13 to line 568, column 7)",
+  " (in 'mlumr_poisson', line 563, column 8 to column 18)",
+  " (in 'mlumr_poisson', line 562, column 37 to line 564, column 7)",
+  " (in 'mlumr_poisson', line 562, column 6 to line 568, column 7)",
+  " (in 'mlumr_poisson', line 557, column 18 to line 569, column 5)",
+  " (in 'mlumr_poisson', line 557, column 4 to line 569, column 5)",
+  " (in 'mlumr_poisson', line 555, column 17 to line 570, column 3)",
+  " (in 'mlumr_poisson', line 555, column 2 to line 570, column 3)",
+  " (in 'mlumr_poisson', line 571, column 26 to column 53)",
+  " (in 'mlumr_poisson', line 571, column 2 to column 53)",
+  " (in 'mlumr_poisson', line 573, column 10 to column 16)",
+  " (in 'mlumr_poisson', line 573, column 4 to column 26)",
+  " (in 'mlumr_poisson', line 574, column 11 to column 17)",
+  " (in 'mlumr_poisson', line 574, column 4 to column 22)",
+  " (in 'mlumr_poisson', line 575, column 11 to column 17)",
+  " (in 'mlumr_poisson', line 575, column 4 to column 22)",
+  " (in 'mlumr_poisson', line 576, column 10 to column 16)",
+  " (in 'mlumr_poisson', line 576, column 4 to column 25)",
+  " (in 'mlumr_poisson', line 577, column 10 to column 16)",
+  " (in 'mlumr_poisson', line 577, column 4 to column 28)",
+  " (in 'mlumr_poisson', line 578, column 4 to column 14)",
+  " (in 'mlumr_poisson', line 581, column 8 to column 58)",
+  " (in 'mlumr_poisson', line 582, column 8 to column 61)",
+  " (in 'mlumr_poisson', line 583, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 584, column 8 to column 19)",
+  " (in 'mlumr_poisson', line 585, column 8 to column 29)",
+  " (in 'mlumr_poisson', line 586, column 8 to column 29)",
+  " (in 'mlumr_poisson', line 587, column 8 to column 21)",
+  " (in 'mlumr_poisson', line 580, column 19 to line 588, column 7)",
+  " (in 'mlumr_poisson', line 580, column 6 to line 588, column 7)",
+  " (in 'mlumr_poisson', line 579, column 19 to line 589, column 5)",
+  " (in 'mlumr_poisson', line 579, column 4 to line 589, column 5)",
+  " (in 'mlumr_poisson', line 590, column 21 to column 63)",
+  " (in 'mlumr_poisson', line 590, column 4 to column 63)",
+  " (in 'mlumr_poisson', line 591, column 16 to column 54)",
+  " (in 'mlumr_poisson', line 591, column 4 to column 54)",
+  " (in 'mlumr_poisson', line 592, column 4 to column 22)",
+  " (in 'mlumr_poisson', line 593, column 30 to line 594, column 69)",
+  " (in 'mlumr_poisson', line 593, column 4 to line 594, column 69)",
+  " (in 'mlumr_poisson', line 596, column 13 to column 18)",
+  " (in 'mlumr_poisson', line 596, column 6 to column 65)",
+  " (in 'mlumr_poisson', line 597, column 6 to column 22)",
+  " (in 'mlumr_poisson', line 599, column 8 to line 600, column 43)",
+  " (in 'mlumr_poisson', line 598, column 6 to line 600, column 43)",
+  " (in 'mlumr_poisson', line 602, column 15 to column 20)",
+  " (in 'mlumr_poisson', line 602, column 8 to column 69)",
+  " (in 'mlumr_poisson', line 603, column 8 to column 56)",
+  " (in 'mlumr_poisson', line 604, column 8 to column 55)",
+  " (in 'mlumr_poisson', line 606, column 10 to column 37)",
+  " (in 'mlumr_poisson', line 607, column 10 to column 35)",
+  " (in 'mlumr_poisson', line 608, column 17 to column 32)",
+  " (in 'mlumr_poisson', line 608, column 10 to column 40)",
+  " (in 'mlumr_poisson', line 610, column 12 to line 611, column 68)",
+  " (in 'mlumr_poisson', line 609, column 10 to line 611, column 68)",
+  " (in 'mlumr_poisson', line 612, column 10 to column 44)",
+  " (in 'mlumr_poisson', line 605, column 25 to line 613, column 9)",
+  " (in 'mlumr_poisson', line 605, column 8 to line 613, column 9)",
+  " (in 'mlumr_poisson', line 614, column 8 to column 20)",
+  " (in 'mlumr_poisson', line 615, column 8 to column 21)",
+  " (in 'mlumr_poisson', line 601, column 26 to line 616, column 7)",
+  " (in 'mlumr_poisson', line 601, column 6 to line 616, column 7)",
+  " (in 'mlumr_poisson', line 617, column 6 to column 24)",
+  " (in 'mlumr_poisson', line 595, column 4 to line 618, column 5)",
+  " (in 'mlumr_poisson', line 572, column 2 to line 619, column 3)",
+  " (in 'mlumr_poisson', line 545, column 60 to line 620, column 1)",
+  " (in 'mlumr_poisson', line 631, column 8 to column 14)",
+  " (in 'mlumr_poisson', line 631, column 2 to column 24)",
+  " (in 'mlumr_poisson', line 632, column 22 to column 60)",
+  " (in 'mlumr_poisson', line 632, column 2 to column 60)",
+  " (in 'mlumr_poisson', line 633, column 2 to column 13)",
+  " (in 'mlumr_poisson', line 630, column 74 to line 634, column 1)",
+  " (in 'mlumr_poisson', line 641, column 8 to column 14)",
+  " (in 'mlumr_poisson', line 641, column 23 to column 28)",
+  " (in 'mlumr_poisson', line 641, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 647, column 6 to column 48)",
+  " (in 'mlumr_poisson', line 646, column 11 to line 648, column 5)",
+  " (in 'mlumr_poisson', line 644, column 6 to column 38)",
+  " (in 'mlumr_poisson', line 645, column 25 to column 64)",
+  " (in 'mlumr_poisson', line 645, column 6 to column 64)",
+  " (in 'mlumr_poisson', line 643, column 25 to line 646, column 5)",
+  " (in 'mlumr_poisson', line 643, column 4 to line 648, column 5)",
+  " (in 'mlumr_poisson', line 642, column 22 to line 649, column 3)",
+  " (in 'mlumr_poisson', line 642, column 2 to line 649, column 3)",
+  " (in 'mlumr_poisson', line 650, column 2 to column 15)",
+  " (in 'mlumr_poisson', line 640, column 64 to line 651, column 1)",
+  " (in 'mlumr_poisson', line 656, column 2 to column 32)",
+  " (in 'mlumr_poisson', line 655, column 43 to line 657, column 1)",
+  " (in 'mlumr_poisson', line 662, column 2 to column 68)",
+  " (in 'mlumr_poisson', line 664, column 4 to column 78)",
+  " (in 'mlumr_poisson', line 663, column 2 to line 664, column 78)",
+  " (in 'mlumr_poisson', line 666, column 4 to line 667, column 41)",
+  " (in 'mlumr_poisson', line 665, column 2 to line 667, column 41)",
+  " (in 'mlumr_poisson', line 668, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 661, column 68 to line 669, column 1)",
+  " (in 'mlumr_poisson', line 679, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 680, column 47 to column 54)",
+  " (in 'mlumr_poisson', line 680, column 33 to column 54)",
+  " (in 'mlumr_poisson', line 680, column 2 to column 54)",
+  " (in 'mlumr_poisson', line 681, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 681, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 682, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 682, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 683, column 9 to column 10)",
+  " (in 'mlumr_poisson', line 683, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 684, column 2 to column 19)",
+  " (in 'mlumr_poisson', line 685, column 2 to column 15)",
+  " (in 'mlumr_poisson', line 686, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 687, column 2 to column 9)",
+  " (in 'mlumr_poisson', line 688, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 689, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 690, column 2 to column 18)",
+  " (in 'mlumr_poisson', line 691, column 2 to column 20)",
+  " (in 'mlumr_poisson', line 692, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 693, column 2 to column 10)",
+  " (in 'mlumr_poisson', line 696, column 6 to column 13)",
+  " (in 'mlumr_poisson', line 697, column 6 to column 58)",
+  " (in 'mlumr_poisson', line 698, column 6 to column 61)",
+  " (in 'mlumr_poisson', line 699, column 6 to column 30)",
+  " (in 'mlumr_poisson', line 701, column 47 to column 60)",
+  " (in 'mlumr_poisson', line 701, column 11 to column 60)",
+  " (in 'mlumr_poisson', line 700, column 43 to column 56)",
+  " (in 'mlumr_poisson', line 700, column 6 to line 701, column 60)",
+  " (in 'mlumr_poisson', line 695, column 18 to line 702, column 5)",
+  " (in 'mlumr_poisson', line 695, column 4 to line 702, column 5)",
+  " (in 'mlumr_poisson', line 694, column 33 to line 703, column 3)",
+  " (in 'mlumr_poisson', line 694, column 2 to line 703, column 3)",
+  " (in 'mlumr_poisson', line 704, column 16 to column 61)",
+  " (in 'mlumr_poisson', line 704, column 2 to column 61)",
+  " (in 'mlumr_poisson', line 706, column 4 to column 65)",
+  " (in 'mlumr_poisson', line 707, column 15 to column 56)",
+  " (in 'mlumr_poisson', line 707, column 4 to column 56)",
+  " (in 'mlumr_poisson', line 708, column 15 to column 62)",
+  " (in 'mlumr_poisson', line 708, column 4 to column 62)",
+  " (in 'mlumr_poisson', line 709, column 4 to column 14)",
+  " (in 'mlumr_poisson', line 705, column 60 to line 710, column 3)",
+  " (in 'mlumr_poisson', line 705, column 2 to line 710, column 3)",
+  " (in 'mlumr_poisson', line 711, column 2 to column 17)",
+  " (in 'mlumr_poisson', line 712, column 2 to column 46)",
+  " (in 'mlumr_poisson', line 713, column 2 to column 53)",
+  " (in 'mlumr_poisson', line 714, column 2 to column 47)",
+  " (in 'mlumr_poisson', line 716, column 4 to column 31)",
+  " (in 'mlumr_poisson', line 715, column 56 to line 717, column 3)",
+  " (in 'mlumr_poisson', line 715, column 2 to line 717, column 3)",
+  " (in 'mlumr_poisson', line 718, column 14 to column 56)",
+  " (in 'mlumr_poisson', line 718, column 2 to column 56)",
+  " (in 'mlumr_poisson', line 719, column 2 to column 42)",
+  " (in 'mlumr_poisson', line 720, column 18 to column 40)",
+  " (in 'mlumr_poisson', line 720, column 2 to column 40)",
+  " (in 'mlumr_poisson', line 724, column 4 to column 71)",
+  " (in 'mlumr_poisson', line 723, column 9 to line 725, column 3)",
+  " (in 'mlumr_poisson', line 722, column 4 to column 41)",
+  " (in 'mlumr_poisson', line 721, column 28 to line 723, column 3)",
+  " (in 'mlumr_poisson', line 721, column 2 to line 725, column 3)",
+  " (in 'mlumr_poisson', line 726, column 2 to column 69)",
+  " (in 'mlumr_poisson', line 727, column 13 to column 34)",
+  " (in 'mlumr_poisson', line 727, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 728, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 729, column 2 to column 12)",
+  " (in 'mlumr_poisson', line 678, column 60 to line 730, column 1)",
+  " (in 'mlumr_poisson', line 736, column 16 to column 29)",
+  " (in 'mlumr_poisson', line 736, column 2 to column 29)",
+  " (in 'mlumr_poisson', line 737, column 2 to column 37)",
+  " (in 'mlumr_poisson', line 735, column 37 to line 738, column 1)",
+  " (in 'mlumr_poisson', line 749, column 4 to line 752, column 81)",
+  " (in 'mlumr_poisson', line 748, column 2 to line 752, column 81)",
+  " (in 'mlumr_poisson', line 754, column 4 to line 755, column 53)",
+  " (in 'mlumr_poisson', line 753, column 2 to line 755, column 53)",
+  " (in 'mlumr_poisson', line 757, column 19 to column 75)",
+  " (in 'mlumr_poisson', line 757, column 4 to column 75)",
+  " (in 'mlumr_poisson', line 758, column 4 to column 59)",
+  " (in 'mlumr_poisson', line 756, column 21 to line 759, column 3)",
+  " (in 'mlumr_poisson', line 756, column 2 to line 759, column 3)",
+  " (in 'mlumr_poisson', line 761, column 4 to column 79)",
+  " (in 'mlumr_poisson', line 760, column 2 to line 761, column 79)",
+  " (in 'mlumr_poisson', line 762, column 2 to column 73)",
+  " (in 'mlumr_poisson', line 747, column 66 to line 763, column 1)",
+  " (in 'mlumr_poisson', line 777, column 11 to column 26)",
+  " (in 'mlumr_poisson', line 777, column 4 to column 71)",
+  " (in 'mlumr_poisson', line 778, column 4 to line 780, column 59)",
+  " (in 'mlumr_poisson', line 776, column 27 to line 781, column 3)",
+  " (in 'mlumr_poisson', line 776, column 2 to line 781, column 3)",
+  " (in 'mlumr_poisson', line 775, column 58 to line 782, column 1)",
+  " (in 'mlumr_poisson', line 787, column 20 to column 58)",
+  " (in 'mlumr_poisson', line 787, column 2 to column 58)",
+  " (in 'mlumr_poisson', line 788, column 2 to column 61)",
+  " (in 'mlumr_poisson', line 786, column 72 to line 789, column 1)",
+  " (in 'mlumr_poisson', line 797, column 4 to line 799, column 73)",
+  " (in 'mlumr_poisson', line 796, column 27 to line 800, column 3)",
+  " (in 'mlumr_poisson', line 796, column 2 to line 800, column 3)",
+  " (in 'mlumr_poisson', line 795, column 57 to line 801, column 1)",
+  " (in 'mlumr_poisson', line 814, column 11 to column 16)",
+  " (in 'mlumr_poisson', line 814, column 4 to column 56)",
+  " (in 'mlumr_poisson', line 815, column 4 to column 91)",
+  " (in 'mlumr_poisson', line 816, column 4 to column 47)",
+  " (in 'mlumr_poisson', line 813, column 27 to line 817, column 3)",
+  " (in 'mlumr_poisson', line 813, column 2 to line 817, column 3)",
+  " (in 'mlumr_poisson', line 812, column 36 to line 818, column 1)",
+  " (in 'mlumr_poisson', line 828, column 2 to column 34)",
+  " (in 'mlumr_poisson', line 829, column 8 to column 15)",
+  " (in 'mlumr_poisson', line 829, column 24 to column 29)",
+  " (in 'mlumr_poisson', line 829, column 2 to column 36)",
+  " (in 'mlumr_poisson', line 834, column 6 to column 42)",
+  " (in 'mlumr_poisson', line 832, column 6 to column 56)",
+  " (in 'mlumr_poisson', line 831, column 4 to line 834, column 42)",
+  " (in 'mlumr_poisson', line 830, column 23 to line 835, column 3)",
+  " (in 'mlumr_poisson', line 830, column 2 to line 835, column 3)",
+  " (in 'mlumr_poisson', line 836, column 2 to column 14)",
+  " (in 'mlumr_poisson', line 827, column 64 to line 837, column 1)",
+  " (in 'mlumr_poisson', line 845, column 21 to column 39)",
+  " (in 'mlumr_poisson', line 845, column 2 to column 39)",
+  " (in 'mlumr_poisson', line 846, column 9 to column 32)",
+  " (in 'mlumr_poisson', line 846, column 2 to column 76)",
+  " (in 'mlumr_poisson', line 847, column 2 to column 69)",
+  " (in 'mlumr_poisson', line 844, column 50 to line 848, column 1)",
+  " (in 'mlumr_poisson', line 864, column 4 to column 31)",
+  " (in 'mlumr_poisson', line 865, column 4 to column 60)",
+  " (in 'mlumr_poisson', line 866, column 4 to column 66)",
+  " (in 'mlumr_poisson', line 867, column 4 to column 67)",
+  " (in 'mlumr_poisson', line 868, column 4 to column 76)",
+  " (in 'mlumr_poisson', line 863, column 36 to line 869, column 3)",
+  " (in 'mlumr_poisson', line 879, column 6 to line 880, column 55)",
+  " (in 'mlumr_poisson', line 878, column 4 to line 880, column 55)",
+  " (in 'mlumr_poisson', line 877, column 56 to line 881, column 3)",
+  " (in 'mlumr_poisson', line 888, column 6 to column 69)",
+  " (in 'mlumr_poisson', line 887, column 4 to line 888, column 69)",
+  " (in 'mlumr_poisson', line 889, column 4 to column 56)",
+  " (in 'mlumr_poisson', line 890, column 4 to column 77)",
+  " (in 'mlumr_poisson', line 891, column 4 to line 892, column 53)",
+  " (in 'mlumr_poisson', line 886, column 49 to line 893, column 3)",
+  " (in 'mlumr_poisson', line 900, column 6 to line 902, column 67)",
+  " (in 'mlumr_poisson', line 899, column 4 to line 902, column 67)",
+  " (in 'mlumr_poisson', line 898, column 55 to line 903, column 3)",
+  " (in 'mlumr_poisson', line 914, column 13 to column 18)",
+  " (in 'mlumr_poisson', line 914, column 6 to column 70)",
+  " (in 'mlumr_poisson', line 918, column 8 to column 76)",
+  " (in 'mlumr_poisson', line 916, column 8 to column 77)",
+  " (in 'mlumr_poisson', line 915, column 6 to line 918, column 76)",
+  " (in 'mlumr_poisson', line 913, column 29 to line 919, column 5)",
+  " (in 'mlumr_poisson', line 913, column 4 to line 919, column 5)",
+  " (in 'mlumr_poisson', line 912, column 47 to line 920, column 3)"};
 template <typename T0__, typename T1__, typename T2__, typename T3__,
           typename T4__,
           stan::require_all_t<stan::math::disjunction<stan::is_autodiff_scalar<T0__>,
@@ -1109,7 +1146,8 @@ stan::return_type_t<T0__, T1__, T2__, T3__>
 binomial_log_mass(const T0__& i, const T1__& m, const T2__& log_p,
                   const T3__& log_q, std::ostream* pstream__);
 template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__,
+          typename T3__, typename T4__, typename T5__, typename T6__,
+          typename T7__, typename T8__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_integral<T1__>,
                               stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
@@ -1119,25 +1157,45 @@ template <bool propto__, typename T0__, typename T1__, typename T2__,
                               stan::math::disjunction<stan::is_autodiff_scalar<T4__>,
                                 stan::is_floating_point<T4__>>,
                               stan::math::disjunction<stan::is_autodiff_scalar<T5__>,
-                                stan::is_floating_point<T5__>>>* = nullptr>
-stan::return_type_t<T2__, T3__, T4__, T5__>
-three_piece_lpmf(const T0__& r, const T1__& n, const T2__& mu_in, const T3__&
-                 V, const T4__& d0, const T5__& abar_in, std::ostream*
-                 pstream__);
+                                stan::is_floating_point<T5__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T6__>,
+                                stan::is_floating_point<T6__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T7__>,
+                                stan::is_floating_point<T7__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T8__>,
+                                stan::is_floating_point<T8__>>>* = nullptr>
+stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
+  stan::return_type_t<T7__, T8__>>
+three_piece_lpmf(const T0__& t, const T1__& n, const T2__& lu, const T3__&
+                 l1u, const T4__& d0, const T5__& g, const T6__& k,
+                 const T7__& h, const T8__& hb, std::ostream* pstream__);
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>,
+                              stan::is_col_vector<T1__>,
+                              stan::is_vt_not_complex<T1__>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>* = nullptr>
+stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>, T2__>
+pair_sum(const T0__& m_arg__, const T1__& x_arg__, const T2__& A,
+         std::ostream* pstream__);
 template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
+          typename T3__, typename T4__, typename T5__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_integral<T1__>,
                               stan::is_col_vector<T2__>,
                               stan::is_vt_not_complex<T2__>,
                               stan::is_integral<T3__>,
                               stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>* = nullptr>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
+                              stan::is_vt_not_complex<T4__>,
+                              stan::is_col_vector<T5__>,
+                              stan::is_vt_not_complex<T5__>>* = nullptr>
+stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>,
+  stan::base_type_t<T5__>>
 integrated_binomial_moments_lpmf(const T0__& r, const T1__& n, const T2__&
                                  eta_arg__, const T3__& link_code,
-                                 const T4__& log_w_arg__, std::ostream*
-                                 pstream__);
+                                 const T4__& log_w_arg__, const T5__&
+                                 m_all_arg__, std::ostream* pstream__);
 template <typename T0__, typename T1__, typename T2__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_std_vector<T1__>,
@@ -2316,9 +2374,10 @@ binomial_log_mass(const T0__& i, const T1__& m, const T2__& log_p,
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
-// real three_piece_lpmf(int, int, real, real, real, real)
+// real three_piece_lpmf(int, int, real, real, real, real, real, real, real)
 template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__, typename T5__,
+          typename T3__, typename T4__, typename T5__, typename T6__,
+          typename T7__, typename T8__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_integral<T1__>,
                               stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
@@ -2328,12 +2387,20 @@ template <bool propto__, typename T0__, typename T1__, typename T2__,
                               stan::math::disjunction<stan::is_autodiff_scalar<T4__>,
                                 stan::is_floating_point<T4__>>,
                               stan::math::disjunction<stan::is_autodiff_scalar<T5__>,
-                                stan::is_floating_point<T5__>>>*>
-stan::return_type_t<T2__, T3__, T4__, T5__>
-three_piece_lpmf(const T0__& r, const T1__& n, const T2__& mu_in, const T3__&
-                 V, const T4__& d0, const T5__& abar_in, std::ostream*
-                 pstream__) {
-  using local_scalar_t__ = stan::return_type_t<T2__, T3__, T4__, T5__>;
+                                stan::is_floating_point<T5__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T6__>,
+                                stan::is_floating_point<T6__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T7__>,
+                                stan::is_floating_point<T7__>>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T8__>,
+                                stan::is_floating_point<T8__>>>*>
+stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
+  stan::return_type_t<T7__, T8__>>
+three_piece_lpmf(const T0__& t, const T1__& n, const T2__& lu, const T3__&
+                 l1u, const T4__& d0, const T5__& g, const T6__& k,
+                 const T7__& h, const T8__& hb, std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<T2__, T3__, T4__, T5__, T6__,
+                             stan::return_type_t<T7__, T8__>>;
   int current_statement__ = 0;
   // suppress unused var warning
   (void) current_statement__;
@@ -2341,24 +2408,6 @@ three_piece_lpmf(const T0__& r, const T1__& n, const T2__& mu_in, const T3__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    int mirror = std::numeric_limits<int>::min();
-    current_statement__ = 520;
-    mirror = stan::math::logical_gt(mu_in, (n / 2.0));
-    int t = std::numeric_limits<int>::min();
-    current_statement__ = 521;
-    t = (mirror ? (n - r) : r);
-    local_scalar_t__ mu = DUMMY_VAR__;
-    current_statement__ = 522;
-    mu = (mirror ? abar_in : mu_in);
-    local_scalar_t__ abar = DUMMY_VAR__;
-    current_statement__ = 523;
-    abar = (mirror ? mu_in : abar_in);
-    local_scalar_t__ lu = DUMMY_VAR__;
-    local_scalar_t__ l1u = DUMMY_VAR__;
-    local_scalar_t__ k = DUMMY_VAR__;
-    local_scalar_t__ h = DUMMY_VAR__;
-    local_scalar_t__ hb = DUMMY_VAR__;
-    local_scalar_t__ g = DUMMY_VAR__;
     local_scalar_t__ den = DUMMY_VAR__;
     local_scalar_t__ ls = DUMMY_VAR__;
     local_scalar_t__ l1s = DUMMY_VAR__;
@@ -2369,214 +2418,315 @@ three_piece_lpmf(const T0__& r, const T1__& n, const T2__& mu_in, const T3__&
     local_scalar_t__ lp0 = DUMMY_VAR__;
     local_scalar_t__ lq0 = DUMMY_VAR__;
     local_scalar_t__ m0 = DUMMY_VAR__;
-    current_statement__ = 541;
-    if (stan::math::logical_lte(mu, 0)) {
-      current_statement__ = 540;
+    current_statement__ = 531;
+    if (stan::math::logical_eq(lu, stan::math::negative_infinity())) {
+      current_statement__ = 530;
       return stan::math::promote_scalar<local_scalar_t__>(
                (stan::math::logical_eq(t, 0) ? 0.0 : stan::math::negative_infinity(
                                                        )));
     }
-    current_statement__ = 542;
-    lu = (stan::math::log(mu) - stan::math::log(n));
-    current_statement__ = 543;
-    l1u = (stan::math::log(abar) - stan::math::log(n));
-    current_statement__ = 544;
-    k = stan::math::floor(mu);
-    current_statement__ = 545;
-    h = (mu - k);
-    current_statement__ = 546;
-    hb = ((k + 1) - mu);
-    current_statement__ = 548;
+    current_statement__ = 533;
     if (stan::math::logical_eq(n, 1)) {
-      current_statement__ = 547;
+      current_statement__ = 532;
       return (stan::math::logical_eq(t, 1) ? lu : l1u);
     }
-    current_statement__ = 550;
+    current_statement__ = 535;
     if (stan::math::logical_lte(d0, 0)) {
-      current_statement__ = 549;
+      current_statement__ = 534;
       return binomial_log_mass(static_cast<double>(t),
                static_cast<double>(n), lu, l1u, pstream__);
     }
-    current_statement__ = 551;
-    g = (V - (h * hb));
-    current_statement__ = 561;
+    current_statement__ = 545;
     if (stan::math::logical_lte(g, 0)) {
-      current_statement__ = 558;
+      current_statement__ = 542;
       if (stan::math::logical_gt(h, 0)) {
-        current_statement__ = 553;
+        current_statement__ = 537;
         if (stan::math::logical_eq(t, k)) {
-          current_statement__ = 552;
+          current_statement__ = 536;
           return stan::math::log(hb);
         }
-        current_statement__ = 555;
+        current_statement__ = 539;
         if (stan::math::logical_eq(t, (k + 1))) {
-          current_statement__ = 554;
+          current_statement__ = 538;
           return stan::math::log(h);
         }
-        current_statement__ = 556;
+        current_statement__ = 540;
         return stan::math::promote_scalar<local_scalar_t__>(
                  stan::math::negative_infinity());
       }
-      current_statement__ = 559;
+      current_statement__ = 543;
       return (stan::math::logical_eq(t, k) ? stan::math::promote_scalar<
                                                local_scalar_t__>(0.0) : 
              stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity()));
     }
-    current_statement__ = 562;
+    current_statement__ = 546;
     den = (d0 + g);
-    current_statement__ = 563;
+    current_statement__ = 547;
     ls = (0.5 * (stan::math::log(d0) - stan::math::log(den)));
-    current_statement__ = 564;
+    current_statement__ = 548;
     l1s = ((stan::math::log(g) - stan::math::log(den)) -
       stan::math::log1p(stan::math::exp(ls)));
-    current_statement__ = 565;
+    current_statement__ = 549;
     lp1 = stan::math::log_sum_exp((l1s + lu), ls);
-    current_statement__ = 566;
+    current_statement__ = 550;
     lq1 = (l1s + l1u);
-    current_statement__ = 567;
-    lph = stan::math::log_sum_exp((l1s + lu), (ls + stan::math::log(h)));
-    current_statement__ = 568;
+    current_statement__ = 553;
+    if (stan::math::logical_gt(h, 0)) {
+      current_statement__ = 552;
+      lph = stan::math::log_sum_exp((l1s + lu), (ls + stan::math::log(h)));
+    } else {
+      current_statement__ = 551;
+      lph = ((l1s + lu) + (h * stan::math::exp(((ls - l1s) - lu))));
+    }
+    current_statement__ = 554;
     lqh = stan::math::log_sum_exp((l1s + l1u), (ls + stan::math::log(hb)));
-    current_statement__ = 569;
+    current_statement__ = 555;
     lp0 = (l1s + lu);
-    current_statement__ = 570;
+    current_statement__ = 556;
     lq0 = stan::math::log_sum_exp((l1s + l1u), ls);
-    current_statement__ = 571;
+    current_statement__ = 557;
     m0 = ((n - k) - 1);
     {
-      current_statement__ = 572;
+      current_statement__ = 558;
       stan::math::validate_non_negative_index("terms", "2 * (t + 1)", (2 * (t
         + 1)));
       Eigen::Matrix<local_scalar_t__,-1,1> terms =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant((2 * (t + 1)),
           DUMMY_VAR__);
-      current_statement__ = 573;
+      current_statement__ = 559;
       stan::model::assign(terms,
         stan::math::rep_vector(stan::math::negative_infinity(), (2 * (t + 1))),
         "assigning variable terms");
-      current_statement__ = 582;
+      current_statement__ = 568;
       for (int i = 0; i <= t; ++i) {
-        current_statement__ = 575;
+        current_statement__ = 561;
         if (stan::math::logical_gt(i, k)) {
           break;
         }
         local_scalar_t__ b1 = DUMMY_VAR__;
-        current_statement__ = 576;
+        current_statement__ = 562;
         b1 = binomial_log_mass(static_cast<double>(i), k, lp1, lq1, pstream__);
-        current_statement__ = 578;
+        current_statement__ = 564;
         if (stan::math::logical_lte((t - i), m0)) {
-          current_statement__ = 577;
+          current_statement__ = 563;
           stan::model::assign(terms, ((b1 + lqh) +
             binomial_log_mass(static_cast<double>((t - i)), m0, lp0, lq0,
               pstream__)), "assigning variable terms",
             stan::model::index_uni(((2 * i) + 1)));
         }
-        current_statement__ = 580;
+        current_statement__ = 566;
         if ((stan::math::primitive_value(
                stan::math::logical_gte(((t - i) - 1), 0))
             &&
             stan::math::primitive_value(
               stan::math::logical_lte(((t - i) - 1), m0)))) {
-          current_statement__ = 579;
+          current_statement__ = 565;
           stan::model::assign(terms, ((b1 + lph) +
             binomial_log_mass(static_cast<double>(((t - i) - 1)), m0, lp0,
               lq0, pstream__)), "assigning variable terms",
             stan::model::index_uni(((2 * i) + 2)));
         }
       }
-      current_statement__ = 583;
+      current_statement__ = 569;
       return stan::math::log_sum_exp(terms);
     }
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
 }
-// real integrated_binomial_moments_lpmf(int, int, vector, int, vector)
+// real pair_sum(vector, vector, real)
+template <typename T0__, typename T1__, typename T2__,
+          stan::require_all_t<stan::is_col_vector<T0__>,
+                              stan::is_vt_not_complex<T0__>,
+                              stan::is_col_vector<T1__>,
+                              stan::is_vt_not_complex<T1__>,
+                              stan::math::disjunction<stan::is_autodiff_scalar<T2__>,
+                                stan::is_floating_point<T2__>>>*>
+stan::return_type_t<stan::base_type_t<T0__>, stan::base_type_t<T1__>, T2__>
+pair_sum(const T0__& m_arg__, const T1__& x_arg__, const T2__& A,
+         std::ostream* pstream__) {
+  using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T0__>,
+                             stan::base_type_t<T1__>, T2__>;
+  int current_statement__ = 0;
+  // suppress unused var warning
+  (void) current_statement__;
+  const auto& m = stan::math::to_ref(m_arg__);
+  const auto& x = stan::math::to_ref(x_arg__);
+  static constexpr bool propto__ = true;
+  // suppress unused var warning
+  (void) propto__;
+  local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
+  // suppress unused var warning
+  (void) DUMMY_VAR__;
+  try {
+    local_scalar_t__ out = DUMMY_VAR__;
+    current_statement__ = 572;
+    out = stan::math::promote_scalar<local_scalar_t__>(0);
+    current_statement__ = 582;
+    for (int i = 1; i <= stan::math::num_elements(x); ++i) {
+      local_scalar_t__ gap = DUMMY_VAR__;
+      current_statement__ = 573;
+      gap = (A - stan::model::rvalue(x, "x", stan::model::index_uni(i)));
+      current_statement__ = 579;
+      if ((stan::math::primitive_value(
+             stan::math::logical_gte(
+               stan::model::rvalue(m, "m", stan::model::index_uni(i)), 1))
+          &&
+          stan::math::primitive_value(
+            stan::math::logical_gt((2 *
+              stan::model::rvalue(x, "x", stan::model::index_uni(i))), A)))) {
+        current_statement__ = 574;
+        gap = ((stan::model::rvalue(m, "m", stan::model::index_uni(i)) - 1) *
+          stan::model::rvalue(x, "x", stan::model::index_uni(i)));
+        current_statement__ = 577;
+        for (int j = 1; j <= stan::math::num_elements(x); ++j) {
+          current_statement__ = 576;
+          if (stan::math::logical_neq(j, i)) {
+            current_statement__ = 575;
+            gap = (gap +
+              (stan::model::rvalue(m, "m", stan::model::index_uni(j)) *
+              stan::model::rvalue(x, "x", stan::model::index_uni(j))));
+          }
+        }
+      }
+      current_statement__ = 580;
+      out = (out + ((stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
+        stan::model::rvalue(x, "x", stan::model::index_uni(i))) * gap));
+    }
+    current_statement__ = 583;
+    return out;
+  } catch (const std::exception& e) {
+    stan::lang::rethrow_located(e, locations_array__[current_statement__]);
+  }
+}
+// real integrated_binomial_moments_lpmf(int, int, vector, int, vector, vector)
 template <bool propto__, typename T0__, typename T1__, typename T2__,
-          typename T3__, typename T4__,
+          typename T3__, typename T4__, typename T5__,
           stan::require_all_t<stan::is_integral<T0__>,
                               stan::is_integral<T1__>,
                               stan::is_col_vector<T2__>,
                               stan::is_vt_not_complex<T2__>,
                               stan::is_integral<T3__>,
                               stan::is_col_vector<T4__>,
-                              stan::is_vt_not_complex<T4__>>*>
-stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>>
+                              stan::is_vt_not_complex<T4__>,
+                              stan::is_col_vector<T5__>,
+                              stan::is_vt_not_complex<T5__>>*>
+stan::return_type_t<stan::base_type_t<T2__>, stan::base_type_t<T4__>,
+  stan::base_type_t<T5__>>
 integrated_binomial_moments_lpmf(const T0__& r, const T1__& n, const T2__&
                                  eta_arg__, const T3__& link_code,
-                                 const T4__& log_w_arg__, std::ostream*
-                                 pstream__) {
+                                 const T4__& log_w_arg__, const T5__&
+                                 m_all_arg__, std::ostream* pstream__) {
   using local_scalar_t__ = stan::return_type_t<stan::base_type_t<T2__>,
-                             stan::base_type_t<T4__>>;
+                             stan::base_type_t<T4__>,
+                             stan::base_type_t<T5__>>;
   int current_statement__ = 0;
   // suppress unused var warning
   (void) current_statement__;
   const auto& eta = stan::math::to_ref(eta_arg__);
   const auto& log_w = stan::math::to_ref(log_w_arg__);
+  const auto& m_all = stan::math::to_ref(m_all_arg__);
   local_scalar_t__ DUMMY_VAR__(std::numeric_limits<double>::quiet_NaN());
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
     int N = std::numeric_limits<int>::min();
-    current_statement__ = 586;
+    current_statement__ = 585;
     N = 0;
-    current_statement__ = 589;
+    current_statement__ = 588;
     for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 588;
+      current_statement__ = 587;
       if (stan::math::logical_gt(
             stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
             stan::math::negative_infinity())) {
-        current_statement__ = 587;
+        current_statement__ = 586;
         N = (N + 1);
       }
     }
-    current_statement__ = 590;
+    current_statement__ = 589;
     stan::math::validate_non_negative_index("log_p", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> log_p =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 592;
+    current_statement__ = 591;
     stan::math::validate_non_negative_index("log_q", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> log_q =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 594;
+    current_statement__ = 593;
     stan::math::validate_non_negative_index("lw", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> lw =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    local_scalar_t__ log_u = DUMMY_VAR__;
-    local_scalar_t__ u = DUMMY_VAR__;
-    local_scalar_t__ V = DUMMY_VAR__;
+    current_statement__ = 595;
+    stan::math::validate_non_negative_index("m", "N", N);
+    Eigen::Matrix<local_scalar_t__,-1,1> m =
+      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
+    current_statement__ = 597;
+    stan::math::validate_non_negative_index("xs", "N", N);
+    Eigen::Matrix<local_scalar_t__,-1,1> xs =
+      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
+    current_statement__ = 598;
+    stan::model::assign(xs,
+      stan::math::rep_vector(static_cast<double>(0), N),
+      "assigning variable xs");
+    current_statement__ = 599;
+    stan::math::validate_non_negative_index("yb", "N", N);
+    Eigen::Matrix<local_scalar_t__,-1,1> yb =
+      Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
+    current_statement__ = 600;
+    stan::model::assign(yb,
+      stan::math::rep_vector(static_cast<double>(0), N),
+      "assigning variable yb");
+    local_scalar_t__ lmp = DUMMY_VAR__;
+    local_scalar_t__ lmq = DUMMY_VAR__;
+    local_scalar_t__ A = DUMMY_VAR__;
+    current_statement__ = 603;
+    A = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ B = DUMMY_VAR__;
+    current_statement__ = 604;
+    B = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ M = DUMMY_VAR__;
+    current_statement__ = 605;
+    M = stan::math::promote_scalar<local_scalar_t__>(0);
+    local_scalar_t__ k = DUMMY_VAR__;
+    local_scalar_t__ e = DUMMY_VAR__;
+    local_scalar_t__ h = DUMMY_VAR__;
+    local_scalar_t__ hb = DUMMY_VAR__;
+    local_scalar_t__ g = DUMMY_VAR__;
     local_scalar_t__ d0 = DUMMY_VAR__;
     int j = std::numeric_limits<int>::min();
-    current_statement__ = 600;
+    current_statement__ = 612;
     j = 0;
-    current_statement__ = 608;
+    current_statement__ = 621;
     for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 606;
+      current_statement__ = 619;
       if (stan::math::logical_gt(
             stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
             stan::math::negative_infinity())) {
-        current_statement__ = 601;
+        current_statement__ = 613;
         j = (j + 1);
-        current_statement__ = 602;
+        current_statement__ = 614;
         stan::model::assign(log_p,
           log_event_prob_binary(
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             link_code, pstream__), "assigning variable log_p",
           stan::model::index_uni(j));
-        current_statement__ = 603;
+        current_statement__ = 615;
         stan::model::assign(log_q,
           log_nonevent_prob_binary(
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             link_code, pstream__), "assigning variable log_q",
           stan::model::index_uni(j));
-        current_statement__ = 604;
+        current_statement__ = 616;
         stan::model::assign(lw,
           stan::model::rvalue(log_w, "log_w", stan::model::index_uni(i)),
           "assigning variable lw", stan::model::index_uni(j));
+        current_statement__ = 617;
+        stan::model::assign(m,
+          stan::model::rvalue(m_all, "m_all", stan::model::index_uni(i)),
+          "assigning variable m", stan::model::index_uni(j));
       }
     }
-    current_statement__ = 616;
+    current_statement__ = 629;
     if ((stan::math::primitive_value(
            stan::math::logical_eq(stan::math::max(log_p),
              stan::math::min(log_p)))
@@ -2585,41 +2735,105 @@ integrated_binomial_moments_lpmf(const T0__& r, const T1__& n, const T2__&
           stan::math::logical_eq(stan::math::max(log_q),
             stan::math::min(log_q))))) {
       local_scalar_t__ lp = DUMMY_VAR__;
-      current_statement__ = 609;
+      current_statement__ = 622;
       lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
         stan::math::lgamma(((n - r) + 1.0)));
-      current_statement__ = 611;
+      current_statement__ = 624;
       if (stan::math::logical_gt(r, 0)) {
-        current_statement__ = 610;
+        current_statement__ = 623;
         lp = (lp + (r *
           stan::math::log_sum_exp(stan::math::add(log_p, lw))));
       }
-      current_statement__ = 613;
+      current_statement__ = 626;
       if (stan::math::logical_lt(r, n)) {
-        current_statement__ = 612;
+        current_statement__ = 625;
         lp = (lp + ((n - r) *
           stan::math::log_sum_exp(stan::math::add(log_q, lw))));
       }
-      current_statement__ = 614;
+      current_statement__ = 627;
       return lp;
     }
-    current_statement__ = 617;
-    log_u = stan::math::log_sum_exp(stan::math::add(log_p, lw));
-    current_statement__ = 618;
-    u = stan::math::exp(log_u);
-    current_statement__ = 619;
-    V = (n *
-      stan::math::dot_product(stan::math::exp(lw),
-        stan::math::exp(stan::math::add(log_p, log_q))));
-    current_statement__ = 620;
+    current_statement__ = 630;
+    lmp = stan::math::log_sum_exp(stan::math::add(log_p, lw));
+    current_statement__ = 631;
+    lmq = stan::math::log_sum_exp(stan::math::add(log_q, lw));
+    current_statement__ = 641;
+    for (int i = 1; i <= N; ++i) {
+      current_statement__ = 639;
+      if (stan::math::logical_lte(
+            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i)),
+            stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i)))) {
+        current_statement__ = 636;
+        stan::model::assign(xs,
+          stan::math::exp(
+            stan::model::rvalue(log_p, "log_p", stan::model::index_uni(i))),
+          "assigning variable xs", stan::model::index_uni(i));
+        current_statement__ = 637;
+        A = (A + (stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
+          stan::model::rvalue(xs, "xs", stan::model::index_uni(i))));
+      } else {
+        current_statement__ = 632;
+        stan::model::assign(yb,
+          stan::math::exp(
+            stan::model::rvalue(log_q, "log_q", stan::model::index_uni(i))),
+          "assigning variable yb", stan::model::index_uni(i));
+        current_statement__ = 633;
+        B = (B + (stan::model::rvalue(m, "m", stan::model::index_uni(i)) *
+          stan::model::rvalue(yb, "yb", stan::model::index_uni(i))));
+        current_statement__ = 634;
+        M = (M + stan::model::rvalue(m, "m", stan::model::index_uni(i)));
+      }
+    }
+    current_statement__ = 642;
+    k = stan::math::floor((M + (A - B)));
+    current_statement__ = 643;
+    e = (M - k);
+    current_statement__ = 644;
+    h = (e + (A - B));
+    current_statement__ = 645;
+    hb = ((1 - e) - (A - B));
+    current_statement__ = 650;
+    if ((stan::math::primitive_value(
+           (stan::math::primitive_value(stan::math::logical_lte(A, 1)) &&
+           stan::math::primitive_value(stan::math::logical_lte(B, 1))))
+        &&
+        stan::math::primitive_value(
+          (stan::math::primitive_value(stan::math::logical_eq(e, 0)) ||
+          stan::math::primitive_value(stan::math::logical_eq(e, 1)))))) {
+      current_statement__ = 648;
+      g = ((pair_sum(m, xs, A, pstream__) + pair_sum(m, yb, B, pstream__)) +
+        (stan::math::logical_eq(e, 0) ? ((2 * B) * (1 - A)) : ((2 * A) * (1 -
+        B))));
+    } else {
+      current_statement__ = 646;
+      g = (stan::math::dot_product(m,
+             stan::math::exp(stan::math::add(log_p, log_q)))
+        - (h * hb));
+    }
+    current_statement__ = 656;
+    if (stan::math::logical_gt(lmp, lmq)) {
+      current_statement__ = 651;
+      d0 = (n *
+        stan::math::dot_product(stan::math::exp(lw),
+          stan::math::square(
+            stan::math::subtract(stan::math::exp(log_q), stan::math::exp(lmq)))));
+      current_statement__ = 653;
+      if (stan::math::logical_gt(h, 0)) {
+        current_statement__ = 652;
+        return three_piece_lpmf<false>((n - r), n, lmq, lmp, d0, g, ((n - k)
+                 - 1), hb, h, pstream__);
+      }
+      current_statement__ = 654;
+      return three_piece_lpmf<false>((n - r), n, lmq, lmp, d0, g, (n - k),
+               -(h), (1 + h), pstream__);
+    }
+    current_statement__ = 657;
     d0 = (n *
       stan::math::dot_product(stan::math::exp(lw),
-        stan::math::square(stan::math::subtract(stan::math::exp(log_p), u))));
-    current_statement__ = 621;
-    return three_piece_lpmf<false>(r, n, (n * u), V, d0, (n *
-             stan::math::exp(
-               stan::math::log_sum_exp(stan::math::add(log_q, lw)))),
-             pstream__);
+        stan::math::square(
+          stan::math::subtract(stan::math::exp(log_p), stan::math::exp(lmp)))));
+    current_statement__ = 658;
+    return three_piece_lpmf<false>(r, n, lmp, lmq, d0, g, k, h, hb, pstream__);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
   }
@@ -2647,14 +2861,14 @@ lchoose_size(const T0__& n_rows, const T1__& row_weighted, const T2__& c_all,
   (void) DUMMY_VAR__;
   try {
     int out = std::numeric_limits<int>::min();
-    current_statement__ = 623;
+    current_statement__ = 660;
     out = 0;
-    current_statement__ = 627;
+    current_statement__ = 664;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 625;
+      current_statement__ = 662;
       if (stan::model::rvalue(row_weighted, "row_weighted",
             stan::model::index_uni(k))) {
-        current_statement__ = 624;
+        current_statement__ = 661;
         out = (out +
           (stan::math::sum(
              stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k)))
@@ -2663,7 +2877,7 @@ lchoose_size(const T0__& n_rows, const T1__& row_weighted, const T2__& c_all,
             stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k)))));
       }
     }
-    current_statement__ = 628;
+    current_statement__ = 665;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2692,30 +2906,30 @@ lchoose_start(const T0__& n_rows, const T1__& n_int, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 630;
+    current_statement__ = 667;
     stan::math::validate_non_negative_index("out", "n_rows", n_rows);
-    current_statement__ = 631;
+    current_statement__ = 668;
     stan::math::validate_non_negative_index("out", "n_int", n_int);
     std::vector<std::vector<int>> out =
       std::vector<std::vector<int>>(n_rows,
         std::vector<int>(n_int, std::numeric_limits<int>::min()));
-    current_statement__ = 632;
+    current_statement__ = 669;
     stan::model::assign(out, stan::math::rep_array(0, n_rows, n_int),
       "assigning variable out");
     int pos = std::numeric_limits<int>::min();
-    current_statement__ = 633;
+    current_statement__ = 670;
     pos = 0;
-    current_statement__ = 641;
+    current_statement__ = 678;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 639;
+      current_statement__ = 676;
       if (stan::model::rvalue(row_weighted, "row_weighted",
             stan::model::index_uni(k))) {
-        current_statement__ = 637;
+        current_statement__ = 674;
         for (int i = 1; i <= n_int; ++i) {
-          current_statement__ = 634;
+          current_statement__ = 671;
           stan::model::assign(out, pos, "assigning variable out",
             stan::model::index_uni(k), stan::model::index_uni(i));
-          current_statement__ = 635;
+          current_statement__ = 672;
           pos = (pos +
             (stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k),
                stan::model::index_uni(i))
@@ -2723,7 +2937,7 @@ lchoose_start(const T0__& n_rows, const T1__& n_int, const T2__&
         }
       }
     }
-    current_statement__ = 642;
+    current_statement__ = 679;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2752,40 +2966,40 @@ lchoose_table(const T0__& size_out, const T1__& n_rows, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 644;
+    current_statement__ = 681;
     stan::math::validate_non_negative_index("out", "size_out", size_out);
     Eigen::Matrix<local_scalar_t__,-1,1> out =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(size_out, DUMMY_VAR__);
     int pos = std::numeric_limits<int>::min();
-    current_statement__ = 646;
+    current_statement__ = 683;
     pos = 0;
-    current_statement__ = 656;
+    current_statement__ = 693;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 654;
+      current_statement__ = 691;
       if (stan::model::rvalue(row_weighted, "row_weighted",
             stan::model::index_uni(k))) {
-        current_statement__ = 652;
+        current_statement__ = 689;
         for (int i = 1; i <=
              stan::math::size(
                stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k))); ++i) {
           int c = std::numeric_limits<int>::min();
-          current_statement__ = 647;
+          current_statement__ = 684;
           c = stan::model::rvalue(c_all, "c_all", stan::model::index_uni(k),
                 stan::model::index_uni(i));
-          current_statement__ = 649;
+          current_statement__ = 686;
           for (int s = 0; s <= c; ++s) {
-            current_statement__ = 648;
+            current_statement__ = 685;
             stan::model::assign(out,
               stan::math::binomial_coefficient_log(c, s),
               "assigning variable out",
               stan::model::index_uni(((pos + s) + 1)));
           }
-          current_statement__ = 650;
+          current_statement__ = 687;
           pos = (pos + (c + 1));
         }
       }
     }
-    current_statement__ = 657;
+    current_statement__ = 694;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -2821,160 +3035,160 @@ integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
   (void) DUMMY_VAR__;
   try {
     int J = std::numeric_limits<int>::min();
-    current_statement__ = 659;
+    current_statement__ = 696;
     J = stan::math::num_elements(eta);
     int n = std::numeric_limits<int>::min();
-    current_statement__ = 660;
+    current_statement__ = 697;
     n = stan::math::sum(c);
     int swap = std::numeric_limits<int>::min();
-    current_statement__ = 661;
+    current_statement__ = 698;
     swap = stan::math::logical_gt((2 * r), n);
     int t = std::numeric_limits<int>::min();
-    current_statement__ = 662;
+    current_statement__ = 699;
     t = (swap ? (n - r) : r);
-    current_statement__ = 663;
+    current_statement__ = 700;
     stan::math::validate_non_negative_index("live", "J", J);
     std::vector<int> live =
       std::vector<int>(J, std::numeric_limits<int>::min());
     int n_live = std::numeric_limits<int>::min();
-    current_statement__ = 665;
+    current_statement__ = 702;
     n_live = 0;
     int total = std::numeric_limits<int>::min();
-    current_statement__ = 666;
+    current_statement__ = 703;
     total = 0;
     local_scalar_t__ lp_dead = DUMMY_VAR__;
-    current_statement__ = 667;
+    current_statement__ = 704;
     lp_dead = stan::math::promote_scalar<local_scalar_t__>(0);
-    current_statement__ = 669;
+    current_statement__ = 706;
     if ((stan::math::primitive_value(stan::math::logical_lt(r, 0)) ||
         stan::math::primitive_value(stan::math::logical_gt(r, n)))) {
-      current_statement__ = 668;
+      current_statement__ = 705;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 686;
+    current_statement__ = 723;
     for (int i = 1; i <= J; ++i) {
-      current_statement__ = 670;
+      current_statement__ = 707;
       stan::model::assign(live, 0, "assigning variable live",
         stan::model::index_uni(i));
-      current_statement__ = 684;
+      current_statement__ = 721;
       if (stan::math::logical_gt(
             stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
         local_scalar_t__ a = DUMMY_VAR__;
-        current_statement__ = 671;
+        current_statement__ = 708;
         a = log_event_prob_binary(
               stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
               link_code, pstream__);
         local_scalar_t__ b = DUMMY_VAR__;
-        current_statement__ = 672;
+        current_statement__ = 709;
         b = log_nonevent_prob_binary(
               stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
               link_code, pstream__);
         local_scalar_t__ lp = DUMMY_VAR__;
-        current_statement__ = 673;
+        current_statement__ = 710;
         lp = (swap ? b : a);
         local_scalar_t__ lq = DUMMY_VAR__;
-        current_statement__ = 674;
+        current_statement__ = 711;
         lq = (swap ? a : b);
-        current_statement__ = 682;
+        current_statement__ = 719;
         if (stan::math::logical_eq(lq, stan::math::negative_infinity())) {
-          current_statement__ = 680;
+          current_statement__ = 717;
           t = (t - stan::model::rvalue(c, "c", stan::model::index_uni(i)));
         } else {
-          current_statement__ = 679;
+          current_statement__ = 716;
           if (stan::math::logical_gt(lp, stan::math::negative_infinity())) {
-            current_statement__ = 675;
+            current_statement__ = 712;
             stan::model::assign(live, 1, "assigning variable live",
               stan::model::index_uni(i));
-            current_statement__ = 676;
+            current_statement__ = 713;
             n_live = (n_live + 1);
-            current_statement__ = 677;
+            current_statement__ = 714;
             total = (total +
               stan::model::rvalue(c, "c", stan::model::index_uni(i)));
           }
         }
       }
     }
-    current_statement__ = 688;
+    current_statement__ = 725;
     if ((stan::math::primitive_value(stan::math::logical_lt(t, 0)) ||
         stan::math::primitive_value(stan::math::logical_gt(t, total)))) {
-      current_statement__ = 687;
+      current_statement__ = 724;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
     {
-      current_statement__ = 689;
+      current_statement__ = 726;
       stan::math::validate_non_negative_index("idx", "n_live", n_live);
       std::vector<int> idx =
         std::vector<int>(n_live, std::numeric_limits<int>::min());
-      current_statement__ = 691;
+      current_statement__ = 728;
       stan::math::validate_non_negative_index("lp", "n_live", n_live);
       Eigen::Matrix<local_scalar_t__,-1,1> lp =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_live, DUMMY_VAR__);
-      current_statement__ = 693;
+      current_statement__ = 730;
       stan::math::validate_non_negative_index("lq", "n_live", n_live);
       Eigen::Matrix<local_scalar_t__,-1,1> lq =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_live, DUMMY_VAR__);
-      current_statement__ = 695;
+      current_statement__ = 732;
       stan::math::validate_non_negative_index("cc", "n_live", n_live);
       std::vector<int> cc =
         std::vector<int>(n_live, std::numeric_limits<int>::min());
-      current_statement__ = 697;
+      current_statement__ = 734;
       stan::math::validate_non_negative_index("after", "n_live", n_live);
       std::vector<int> after =
         std::vector<int>(n_live, std::numeric_limits<int>::min());
       int j = std::numeric_limits<int>::min();
-      current_statement__ = 699;
+      current_statement__ = 736;
       j = 0;
-      current_statement__ = 710;
+      current_statement__ = 747;
       for (int i = 1; i <= J; ++i) {
-        current_statement__ = 708;
+        current_statement__ = 745;
         if (stan::model::rvalue(live, "live", stan::model::index_uni(i))) {
           local_scalar_t__ a = DUMMY_VAR__;
-          current_statement__ = 700;
+          current_statement__ = 737;
           a = log_event_prob_binary(
                 stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
                 link_code, pstream__);
           local_scalar_t__ b = DUMMY_VAR__;
-          current_statement__ = 701;
+          current_statement__ = 738;
           b = log_nonevent_prob_binary(
                 stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
                 link_code, pstream__);
-          current_statement__ = 702;
+          current_statement__ = 739;
           j = (j + 1);
-          current_statement__ = 703;
+          current_statement__ = 740;
           stan::model::assign(idx, i, "assigning variable idx",
             stan::model::index_uni(j));
-          current_statement__ = 704;
+          current_statement__ = 741;
           stan::model::assign(lp, (swap ? b : a), "assigning variable lp",
             stan::model::index_uni(j));
-          current_statement__ = 705;
+          current_statement__ = 742;
           stan::model::assign(lq, (swap ? a : b), "assigning variable lq",
             stan::model::index_uni(j));
-          current_statement__ = 706;
+          current_statement__ = 743;
           stan::model::assign(cc,
             stan::model::rvalue(c, "c", stan::model::index_uni(i)),
             "assigning variable cc", stan::model::index_uni(j));
         }
       }
-      current_statement__ = 712;
+      current_statement__ = 749;
       if (stan::math::logical_eq(n_live, 0)) {
-        current_statement__ = 711;
+        current_statement__ = 748;
         return stan::math::promote_scalar<local_scalar_t__>(
                  (stan::math::logical_eq(t, 0) ? 0.0 : stan::math::negative_infinity(
                                                          )));
       }
-      current_statement__ = 714;
+      current_statement__ = 751;
       if (stan::math::logical_eq(t, 0)) {
-        current_statement__ = 713;
+        current_statement__ = 750;
         return stan::math::dot_product(stan::math::to_vector(cc), lq);
       }
-      current_statement__ = 715;
+      current_statement__ = 752;
       stan::model::assign(after, 0, "assigning variable after",
         stan::model::index_uni(n_live));
-      current_statement__ = 717;
+      current_statement__ = 754;
       for (int m = 1; m <= (n_live - 1); ++m) {
-        current_statement__ = 716;
+        current_statement__ = 753;
         stan::model::assign(after,
           (stan::model::rvalue(after, "after",
              stan::model::index_uni(((n_live - m) + 1))) +
@@ -2983,26 +3197,26 @@ integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
           "assigning variable after", stan::model::index_uni((n_live - m)));
       }
       {
-        current_statement__ = 718;
+        current_statement__ = 755;
         stan::math::validate_non_negative_index("acc", "t + 1", (t + 1));
         Eigen::Matrix<local_scalar_t__,-1,1> acc =
           Eigen::Matrix<local_scalar_t__,-1,1>::Constant((t + 1),
             DUMMY_VAR__);
-        current_statement__ = 719;
+        current_statement__ = 756;
         stan::model::assign(acc,
           stan::math::rep_vector(stan::math::negative_infinity(), (t + 1)),
           "assigning variable acc");
         int cum = std::numeric_limits<int>::min();
-        current_statement__ = 720;
+        current_statement__ = 757;
         cum = stan::model::rvalue(cc, "cc", stan::model::index_uni(1));
-        current_statement__ = 722;
+        current_statement__ = 759;
         for (int s =
                stan::math::max(0, (t -
                  stan::model::rvalue(after, "after",
                    stan::model::index_uni(1)))); s <=
              stan::math::min(t,
                stan::model::rvalue(cc, "cc", stan::model::index_uni(1))); ++s) {
-          current_statement__ = 721;
+          current_statement__ = 758;
           stan::model::assign(acc,
             ((stan::model::rvalue(lch, "lch",
                 stan::model::index_uni(
@@ -3015,19 +3229,19 @@ integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
             stan::model::rvalue(lq, "lq", stan::model::index_uni(1)))),
             "assigning variable acc", stan::model::index_uni((s + 1)));
         }
-        current_statement__ = 739;
+        current_statement__ = 776;
         for (int m = 2; m <= n_live; ++m) {
-          current_statement__ = 723;
+          current_statement__ = 760;
           stan::math::validate_non_negative_index("fresh", "t + 1", (t + 1));
           Eigen::Matrix<local_scalar_t__,-1,1> fresh =
             Eigen::Matrix<local_scalar_t__,-1,1>::Constant((t + 1),
               DUMMY_VAR__);
-          current_statement__ = 724;
+          current_statement__ = 761;
           stan::model::assign(fresh,
             stan::math::rep_vector(stan::math::negative_infinity(), (t + 1)),
             "assigning variable fresh");
           int lo = std::numeric_limits<int>::min();
-          current_statement__ = 725;
+          current_statement__ = 762;
           lo = (stan::math::logical_eq(m, n_live) ? t : stan::math::max(0, (t
                                                           -
                                                           stan::model::rvalue(
@@ -3035,32 +3249,32 @@ integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
                                                             stan::model::index_uni(
                                                               m)))));
           int hi = std::numeric_limits<int>::min();
-          current_statement__ = 726;
+          current_statement__ = 763;
           hi = (stan::math::logical_eq(m, n_live) ? t : stan::math::min(t,
                                                           (cum +
                                                           stan::model::rvalue(
                                                             cc, "cc",
                                                             stan::model::index_uni(
                                                               m)))));
-          current_statement__ = 735;
+          current_statement__ = 772;
           for (int s = lo; s <= hi; ++s) {
             int i_lo = std::numeric_limits<int>::min();
-            current_statement__ = 727;
+            current_statement__ = 764;
             i_lo = stan::math::max(0, (s - cum));
             int i_hi = std::numeric_limits<int>::min();
-            current_statement__ = 728;
+            current_statement__ = 765;
             i_hi = stan::math::min(
                      stan::model::rvalue(cc, "cc", stan::model::index_uni(m)),
                      s);
-            current_statement__ = 729;
+            current_statement__ = 766;
             stan::math::validate_non_negative_index("terms",
               "i_hi - i_lo + 1", ((i_hi - i_lo) + 1));
             Eigen::Matrix<local_scalar_t__,-1,1> terms =
               Eigen::Matrix<local_scalar_t__,-1,1>::Constant(((i_hi - i_lo) +
                 1), DUMMY_VAR__);
-            current_statement__ = 732;
+            current_statement__ = 769;
             for (int i = i_lo; i <= i_hi; ++i) {
-              current_statement__ = 731;
+              current_statement__ = 768;
               stan::model::assign(terms,
                 (((stan::model::rvalue(acc, "acc",
                      stan::model::index_uni(((s - i) + 1))) +
@@ -3077,17 +3291,17 @@ integrated_binomial_exact_lpmf(const T0__& r, const T1__& eta_arg__,
                 "assigning variable terms",
                 stan::model::index_uni(((i - i_lo) + 1)));
             }
-            current_statement__ = 733;
+            current_statement__ = 770;
             stan::model::assign(fresh, stan::math::log_sum_exp(terms),
               "assigning variable fresh", stan::model::index_uni((s + 1)));
           }
-          current_statement__ = 736;
+          current_statement__ = 773;
           stan::model::assign(acc, fresh, "assigning variable acc");
-          current_statement__ = 737;
+          current_statement__ = 774;
           cum = (cum +
             stan::model::rvalue(cc, "cc", stan::model::index_uni(m)));
         }
-        current_statement__ = 740;
+        current_statement__ = 777;
         return stan::model::rvalue(acc, "acc",
                  stan::model::index_uni((t + 1)));
       }
@@ -3116,19 +3330,19 @@ strata_rows(const T0__& n_rows, const T1__& weighted, const T2__& stratified,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 744;
+    current_statement__ = 781;
     stan::math::validate_non_negative_index("out", "n_rows", n_rows);
     std::vector<int> out =
       std::vector<int>(n_rows, std::numeric_limits<int>::min());
-    current_statement__ = 747;
+    current_statement__ = 784;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 746;
+      current_statement__ = 783;
       stan::model::assign(out,
         (weighted ? stan::model::rvalue(stratified, "stratified",
                       stan::model::index_uni(k)) : 0),
         "assigning variable out", stan::model::index_uni(k));
     }
-    current_statement__ = 748;
+    current_statement__ = 785;
     return out;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3157,27 +3371,27 @@ point_log_weights(const T0__& n_rows, const T1__& row_weighted, const T2__&
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 750;
+    current_statement__ = 787;
     stan::math::validate_non_negative_index("log_w", "n_rows", n_rows);
-    current_statement__ = 751;
+    current_statement__ = 788;
     stan::math::validate_non_negative_index("log_w", "n_int", n_int);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> log_w =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_rows,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__));
-    current_statement__ = 761;
+    current_statement__ = 798;
     for (int k = 1; k <= n_rows; ++k) {
-      current_statement__ = 759;
+      current_statement__ = 796;
       if (stan::model::rvalue(row_weighted, "row_weighted",
             stan::model::index_uni(k))) {
         local_scalar_t__ log_n = DUMMY_VAR__;
-        current_statement__ = 755;
+        current_statement__ = 792;
         log_n = stan::math::log(
                   stan::math::sum(
                     stan::model::rvalue(c_int, "c_int",
                       stan::model::index_uni(k))));
-        current_statement__ = 757;
+        current_statement__ = 794;
         for (int i = 1; i <= n_int; ++i) {
-          current_statement__ = 756;
+          current_statement__ = 793;
           stan::model::assign(log_w,
             (stan::math::log(
                stan::model::rvalue(c_int, "c_int", stan::model::index_uni(k),
@@ -3186,13 +3400,13 @@ point_log_weights(const T0__& n_rows, const T1__& row_weighted, const T2__&
             stan::model::index_uni(i));
         }
       } else {
-        current_statement__ = 753;
+        current_statement__ = 790;
         stan::model::assign(log_w,
           stan::math::rep_vector(-(stan::math::log(n_int)), n_int),
           "assigning variable log_w", stan::model::index_uni(k));
       }
     }
-    current_statement__ = 762;
+    current_statement__ = 799;
     return log_w;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3221,7 +3435,7 @@ log_wmean_exp(const T0__& x_arg__, const T1__& log_w_arg__, std::ostream*
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 764;
+    current_statement__ = 801;
     return stan::math::log_sum_exp(stan::math::add(x, log_w));
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3254,25 +3468,25 @@ integrated_binomial_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
   (void) DUMMY_VAR__;
   try {
     local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 766;
+    current_statement__ = 803;
     lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
       stan::math::lgamma(((n - r) + 1.0)));
-    current_statement__ = 768;
+    current_statement__ = 805;
     if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 767;
+      current_statement__ = 804;
       lp = (lp + (r *
         log_wmean_exp(log_event_prob_binary_vec(eta, link_code, pstream__),
           log_w, pstream__)));
     }
-    current_statement__ = 770;
+    current_statement__ = 807;
     if (stan::math::logical_lt(r, n)) {
-      current_statement__ = 769;
+      current_statement__ = 806;
       lp = (lp + ((n - r) *
         log_wmean_exp(
           log_nonevent_prob_binary_vec(eta, link_code, pstream__), log_w,
           pstream__)));
     }
-    current_statement__ = 771;
+    current_statement__ = 808;
     return lp;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3309,37 +3523,37 @@ integrated_binomial2_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
   (void) DUMMY_VAR__;
   try {
     int N = std::numeric_limits<int>::min();
-    current_statement__ = 773;
+    current_statement__ = 810;
     N = 0;
-    current_statement__ = 776;
+    current_statement__ = 813;
     for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 775;
+      current_statement__ = 812;
       if (stan::math::logical_gt(
             stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
-        current_statement__ = 774;
+        current_statement__ = 811;
         N = (N + 1);
       }
     }
-    current_statement__ = 777;
+    current_statement__ = 814;
     stan::math::validate_non_negative_index("log_p", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> log_p =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 779;
+    current_statement__ = 816;
     stan::math::validate_non_negative_index("log_q", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> log_q =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
-    current_statement__ = 781;
+    current_statement__ = 818;
     stan::math::validate_non_negative_index("log_w", "N", N);
     Eigen::Matrix<local_scalar_t__,-1,1> log_w =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant(N, DUMMY_VAR__);
     int all_ends = std::numeric_limits<int>::min();
-    current_statement__ = 783;
+    current_statement__ = 820;
     all_ends = 1;
     int sure = std::numeric_limits<int>::min();
-    current_statement__ = 784;
+    current_statement__ = 821;
     sure = 0;
     int j = std::numeric_limits<int>::min();
-    current_statement__ = 785;
+    current_statement__ = 822;
     j = 0;
     local_scalar_t__ m = DUMMY_VAR__;
     local_scalar_t__ log_p_bar = DUMMY_VAR__;
@@ -3348,56 +3562,56 @@ integrated_binomial2_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
     local_scalar_t__ log1m_p_star = DUMMY_VAR__;
     local_scalar_t__ n_star = DUMMY_VAR__;
     local_scalar_t__ lp = DUMMY_VAR__;
-    current_statement__ = 804;
+    current_statement__ = 841;
     for (int i = 1; i <= stan::math::num_elements(eta); ++i) {
-      current_statement__ = 802;
+      current_statement__ = 839;
       if (stan::math::logical_gt(
             stan::model::rvalue(c, "c", stan::model::index_uni(i)), 0)) {
-        current_statement__ = 793;
+        current_statement__ = 830;
         j = (j + 1);
-        current_statement__ = 794;
+        current_statement__ = 831;
         stan::model::assign(log_p,
           log_event_prob_binary(
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             link_code, pstream__), "assigning variable log_p",
           stan::model::index_uni(j));
-        current_statement__ = 795;
+        current_statement__ = 832;
         stan::model::assign(log_q,
           log_nonevent_prob_binary(
             stan::model::rvalue(eta, "eta", stan::model::index_uni(i)),
             link_code, pstream__), "assigning variable log_q",
           stan::model::index_uni(j));
-        current_statement__ = 796;
+        current_statement__ = 833;
         stan::model::assign(log_w,
           stan::model::rvalue(log_w_all, "log_w_all",
             stan::model::index_uni(i)), "assigning variable log_w",
           stan::model::index_uni(j));
-        current_statement__ = 800;
+        current_statement__ = 837;
         if (stan::math::logical_eq(
               stan::model::rvalue(log_q, "log_q", stan::model::index_uni(j)),
               stan::math::negative_infinity())) {
-          current_statement__ = 799;
+          current_statement__ = 836;
           sure = (sure +
             stan::model::rvalue(c, "c", stan::model::index_uni(i)));
         } else {
-          current_statement__ = 798;
+          current_statement__ = 835;
           if (stan::math::logical_gt(
                 stan::model::rvalue(log_p, "log_p", stan::model::index_uni(j)),
                 stan::math::negative_infinity())) {
-            current_statement__ = 797;
+            current_statement__ = 834;
             all_ends = 0;
           }
         }
       }
     }
-    current_statement__ = 806;
+    current_statement__ = 843;
     if (all_ends) {
-      current_statement__ = 805;
+      current_statement__ = 842;
       return stan::math::promote_scalar<local_scalar_t__>(
                (stan::math::logical_eq(r, sure) ? 0.0 : stan::math::negative_infinity(
                                                           )));
     }
-    current_statement__ = 814;
+    current_statement__ = 851;
     if ((stan::math::primitive_value(
            stan::math::logical_eq(stan::math::max(log_p),
              stan::math::min(log_p)))
@@ -3405,76 +3619,76 @@ integrated_binomial2_weighted_lpmf(const T0__& r, const T1__& n, const T2__&
         stan::math::primitive_value(
           stan::math::logical_eq(stan::math::max(log_q),
             stan::math::min(log_q))))) {
-      current_statement__ = 807;
+      current_statement__ = 844;
       lp = ((stan::math::lgamma((n + 1.0)) - stan::math::lgamma((r + 1.0))) -
         stan::math::lgamma(((n - r) + 1.0)));
-      current_statement__ = 809;
+      current_statement__ = 846;
       if (stan::math::logical_gt(r, 0)) {
-        current_statement__ = 808;
+        current_statement__ = 845;
         lp = (lp + (r *
           stan::math::dot_product(stan::math::exp(log_w), log_p)));
       }
-      current_statement__ = 811;
+      current_statement__ = 848;
       if (stan::math::logical_lt(r, n)) {
-        current_statement__ = 810;
+        current_statement__ = 847;
         lp = (lp + ((n - r) *
           stan::math::dot_product(stan::math::exp(log_w), log_q)));
       }
-      current_statement__ = 812;
+      current_statement__ = 849;
       return lp;
     }
-    current_statement__ = 815;
+    current_statement__ = 852;
     m = stan::math::max(log_p);
-    current_statement__ = 816;
+    current_statement__ = 853;
     log_p_bar = log_wmean_exp(stan::math::subtract(log_p, m), log_w,
                   pstream__);
-    current_statement__ = 817;
+    current_statement__ = 854;
     log_p2_bar = log_wmean_exp(
                    stan::math::multiply(static_cast<double>(2),
                      stan::math::subtract(log_p, m)), log_w, pstream__);
-    current_statement__ = 818;
+    current_statement__ = 855;
     n_star = (n * stan::math::exp(((2 * log_p_bar) - log_p2_bar)));
-    current_statement__ = 821;
+    current_statement__ = 858;
     if (stan::math::logical_lt(n_star, (r * (1 - ((4.0 * N) *
           stan::math::machine_precision()))))) {
-      current_statement__ = 819;
+      current_statement__ = 856;
       return stan::math::promote_scalar<local_scalar_t__>(
                stan::math::negative_infinity());
     }
-    current_statement__ = 823;
+    current_statement__ = 860;
     if (stan::math::logical_eq(r, n)) {
-      current_statement__ = 822;
+      current_statement__ = 859;
       return (n * stan::math::dot_product(stan::math::exp(log_w), log_p));
     }
-    current_statement__ = 824;
+    current_statement__ = 861;
     log_p_star = ((log_p2_bar - log_p_bar) + m);
-    current_statement__ = 826;
+    current_statement__ = 863;
     if (stan::math::logical_lt(n_star, r)) {
-      current_statement__ = 825;
+      current_statement__ = 862;
       return (r * log_p_star);
     }
-    current_statement__ = 831;
+    current_statement__ = 868;
     if (stan::math::logical_lt(log_p_star, -(stan::math::log2()))) {
-      current_statement__ = 829;
+      current_statement__ = 866;
       log1m_p_star = stan::math::log1m_exp(log_p_star);
     } else {
-      current_statement__ = 827;
+      current_statement__ = 864;
       log1m_p_star = (log_wmean_exp(
                         stan::math::subtract(stan::math::add(log_p, log_q), m),
                         log_w, pstream__)
         - log_p_bar);
     }
-    current_statement__ = 832;
+    current_statement__ = 869;
     lp = ((stan::math::lgamma((n_star + 1)) - stan::math::lgamma((r + 1.0)))
       - stan::math::lgamma(((n_star - r) + 1)));
-    current_statement__ = 834;
+    current_statement__ = 871;
     if (stan::math::logical_gt(r, 0)) {
-      current_statement__ = 833;
+      current_statement__ = 870;
       lp = (lp + (r * log_p_star));
     }
-    current_statement__ = 835;
+    current_statement__ = 872;
     lp = (lp + ((n_star - r) * log1m_p_star));
-    current_statement__ = 836;
+    current_statement__ = 873;
     return lp;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3502,12 +3716,12 @@ point_counts(const T0__& n_rows, const T1__& weighted, const T2__& c_int,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 839;
+    current_statement__ = 876;
     if (weighted) {
-      current_statement__ = 838;
+      current_statement__ = 875;
       return c_int;
     }
-    current_statement__ = 840;
+    current_statement__ = 877;
     return stan::math::rep_array(0, n_rows, n_int);
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3551,37 +3765,42 @@ binary_row_lpmf(const T0__& r, const T1__& n, const T2__& eta_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 843;
+    current_statement__ = 880;
     if (stan::math::logical_eq(code, 5)) {
-      current_statement__ = 842;
+      current_statement__ = 879;
       return integrated_binomial_moments_lpmf<false>(r, n, eta, link_code,
-               log_w, pstream__);
+               log_w,
+               (row_weighted ? stan::math::eval(stan::math::to_vector(c)) : 
+               stan::math::eval(
+                 stan::math::rep_vector(((n * 1.0) /
+                   stan::math::num_elements(eta)),
+                   stan::math::num_elements(eta)))), pstream__);
     }
-    current_statement__ = 845;
+    current_statement__ = 882;
     if ((stan::math::primitive_value(stan::math::logical_eq(code, 6)) &&
         stan::math::primitive_value(row_weighted))) {
-      current_statement__ = 844;
+      current_statement__ = 881;
       return integrated_binomial_exact_lpmf<false>(r, eta, link_code, c, lch,
                lch_start, pstream__);
     }
-    current_statement__ = 850;
+    current_statement__ = 887;
     if (stan::math::logical_negation(row_weighted)) {
-      current_statement__ = 847;
+      current_statement__ = 884;
       if (stan::math::logical_eq(code, 2)) {
-        current_statement__ = 846;
+        current_statement__ = 883;
         return integrated_binomial2_lpmf<false>(r, n, eta, link_code,
                  pstream__);
       }
-      current_statement__ = 848;
+      current_statement__ = 885;
       return integrated_binomial_lpmf<false>(r, n, eta, link_code, pstream__);
     }
-    current_statement__ = 852;
+    current_statement__ = 889;
     if (stan::math::logical_eq(code, 2)) {
-      current_statement__ = 851;
+      current_statement__ = 888;
       return integrated_binomial2_weighted_lpmf<false>(r, n, eta, link_code,
                log_w, c, pstream__);
     }
-    current_statement__ = 853;
+    current_statement__ = 890;
     return integrated_binomial_weighted_lpmf<false>(r, n, eta, link_code,
              log_w, pstream__);
   } catch (const std::exception& e) {
@@ -3628,9 +3847,9 @@ binary_rows_weighted_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 859;
+    current_statement__ = 896;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 855;
+      current_statement__ = 892;
       stan::math::validate_non_negative_index("eta_int", "rows(Xq_int[k])",
         stan::math::rows(
           stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k))));
@@ -3641,7 +3860,7 @@ binary_rows_weighted_lp(const T0__& coef_arg__,
                                                            stan::model::index_uni(
                                                              k))),
           DUMMY_VAR__);
-      current_statement__ = 856;
+      current_statement__ = 893;
       stan::model::assign(eta_int,
         stan::math::add(
           stan::math::multiply(
@@ -3649,7 +3868,7 @@ binary_rows_weighted_lp(const T0__& coef_arg__,
             coef),
           stan::model::rvalue(log_offset, "log_offset",
             stan::model::index_uni(k))), "assigning variable eta_int");
-      current_statement__ = 857;
+      current_statement__ = 894;
       lp_accum__.add(binary_row_lpmf<false>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)),
@@ -3693,12 +3912,12 @@ row_log_mean_rate(const T0__& log_rate_arg__, const T1__& row_weighted,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 862;
+    current_statement__ = 899;
     if (row_weighted) {
-      current_statement__ = 861;
+      current_statement__ = 898;
       return log_wmean_exp(log_rate, log_w, pstream__);
     }
-    current_statement__ = 863;
+    current_statement__ = 900;
     return (stan::math::log_sum_exp(log_rate) -
            stan::math::log(stan::math::num_elements(log_rate)));
   } catch (const std::exception& e) {
@@ -3732,9 +3951,9 @@ poisson_rows_weighted_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 867;
+    current_statement__ = 904;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 865;
+      current_statement__ = 902;
       lp_accum__.add(stan::math::poisson_log_lpmf<propto__>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)),
@@ -3777,26 +3996,26 @@ poisson_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 874;
+    current_statement__ = 911;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 869;
+      current_statement__ = 906;
       stan::math::validate_non_negative_index("log_lambda_agd_int", "n_int",
         n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> log_lambda_agd_int =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 870;
+      current_statement__ = 907;
       stan::model::assign(log_lambda_agd_int,
         stan::math::multiply(
           stan::model::rvalue(Xq_int, "Xq_int", stan::model::index_uni(k)),
           coef), "assigning variable log_lambda_agd_int");
       local_scalar_t__ log_lambda_agd_bar = DUMMY_VAR__;
-      current_statement__ = 871;
+      current_statement__ = 908;
       log_lambda_agd_bar = ((stan::math::log(
                                stan::model::rvalue(E_agd, "E_agd",
                                  stan::model::index_uni(k)))
         + stan::math::log_sum_exp(log_lambda_agd_int)) -
         stan::math::log(n_int));
-      current_statement__ = 872;
+      current_statement__ = 909;
       lp_accum__.add(stan::math::poisson_log_lpmf<propto__>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)), log_lambda_agd_bar));
@@ -3832,29 +4051,29 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
   (void) DUMMY_VAR__;
   try {
     int n_slope = std::numeric_limits<int>::min();
-    current_statement__ = 876;
+    current_statement__ = 913;
     n_slope = stan::math::size(slope_start);
-    current_statement__ = 877;
+    current_statement__ = 914;
     stan::math::validate_non_negative_index("beta", "n_slope", n_slope);
-    current_statement__ = 878;
+    current_statement__ = 915;
     stan::math::validate_non_negative_index("beta", "n_cov", n_cov);
     std::vector<Eigen::Matrix<local_scalar_t__,-1,1>> beta =
       std::vector<Eigen::Matrix<local_scalar_t__,-1,1>>(n_slope,
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_cov, DUMMY_VAR__));
-    current_statement__ = 884;
+    current_statement__ = 921;
     for (int s = 1; s <= n_slope; ++s) {
-      current_statement__ = 882;
+      current_statement__ = 919;
       if (stan::math::logical_gt(
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), 0)) {
-        current_statement__ = 881;
+        current_statement__ = 918;
         stan::model::assign(beta,
           stan::math::segment(allbeta,
             stan::model::rvalue(slope_start, "slope_start",
               stan::model::index_uni(s)), n_cov), "assigning variable beta",
           stan::model::index_uni(s));
       } else {
-        current_statement__ = 880;
+        current_statement__ = 917;
         stan::model::assign(beta,
           stan::model::rvalue(allbeta, "allbeta",
             stan::model::index_multi(
@@ -3863,7 +4082,7 @@ slope_groups(const T0__& allbeta_arg__, const T1__& coef_of_slope,
           stan::model::index_uni(s));
       }
     }
-    current_statement__ = 885;
+    current_statement__ = 922;
     return beta;
   } catch (const std::exception& e) {
     stan::lang::rethrow_located(e, locations_array__[current_statement__]);
@@ -3915,25 +4134,25 @@ design_coefficients(const T0__& beta_tilde_arg__, const T1__& hierarchical,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 888;
+    current_statement__ = 925;
     if (stan::math::logical_negation(hierarchical)) {
-      current_statement__ = 887;
+      current_statement__ = 924;
       return beta_tilde;
     }
-    current_statement__ = 889;
+    current_statement__ = 926;
     stan::math::validate_non_negative_index("mean_trt",
       "num_elements(d_trt) + 1", (stan::math::num_elements(d_trt) + 1));
     Eigen::Matrix<local_scalar_t__,-1,1> mean_trt =
       Eigen::Matrix<local_scalar_t__,-1,1>::Constant((stan::math::num_elements(
                                                         d_trt) + 1),
         DUMMY_VAR__);
-    current_statement__ = 890;
+    current_statement__ = 927;
     stan::model::assign(mean_trt,
       stan::math::add(
         stan::model::rvalue(mu_0, "mu_0", stan::model::index_uni(1)),
         stan::math::append_row(static_cast<double>(0), d_trt)),
       "assigning variable mean_trt");
-    current_statement__ = 891;
+    current_statement__ = 928;
     return stan::math::append_row(
              stan::math::add(
                stan::model::rvalue(mean_trt, "mean_trt",
@@ -3972,23 +4191,23 @@ nb2_arm_total_lpmf(const T0__& r, const T1__& log_exposure, const T2__&
   (void) DUMMY_VAR__;
   try {
     int n_int = std::numeric_limits<int>::min();
-    current_statement__ = 893;
+    current_statement__ = 930;
     n_int = stan::math::rows(log_rate);
     local_scalar_t__ log_mean_rate = DUMMY_VAR__;
-    current_statement__ = 894;
+    current_statement__ = 931;
     log_mean_rate = (stan::math::log_sum_exp(log_rate) -
       stan::math::log(n_int));
     local_scalar_t__ log_mean_square = DUMMY_VAR__;
-    current_statement__ = 895;
+    current_statement__ = 932;
     log_mean_square = (stan::math::log_sum_exp(
                          stan::math::multiply(static_cast<double>(2),
                            log_rate))
       - stan::math::log(n_int));
     local_scalar_t__ size = DUMMY_VAR__;
-    current_statement__ = 896;
+    current_statement__ = 933;
     size = ((n * phi) *
       stan::math::exp(((2 * log_mean_rate) - log_mean_square)));
-    current_statement__ = 897;
+    current_statement__ = 934;
     return stan::math::neg_binomial_2_log_lpmf<propto__>(r, (log_exposure +
              log_mean_rate), size);
   } catch (const std::exception& e) {
@@ -4025,9 +4244,9 @@ nb2_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 900;
+    current_statement__ = 937;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 899;
+      current_statement__ = 936;
       lp_accum__.add(nb2_arm_total_lpmf<propto__>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)),
@@ -4076,22 +4295,22 @@ nb2_arm_total_weighted_lpmf(const T0__& r, const T1__& log_exposure,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 903;
+    current_statement__ = 940;
     if (stan::math::logical_negation(row_weighted)) {
-      current_statement__ = 902;
+      current_statement__ = 939;
       return nb2_arm_total_lpmf<propto__>(r, log_exposure, log_rate, n, phi,
                pstream__);
     }
     local_scalar_t__ log_mean_rate = DUMMY_VAR__;
-    current_statement__ = 904;
+    current_statement__ = 941;
     log_mean_rate = log_wmean_exp(log_rate, log_w, pstream__);
     local_scalar_t__ ratio = DUMMY_VAR__;
-    current_statement__ = 905;
+    current_statement__ = 942;
     ratio = stan::math::exp(((2 * log_mean_rate) -
               log_wmean_exp(
                 stan::math::multiply(static_cast<double>(2), log_rate),
                 log_w, pstream__)));
-    current_statement__ = 906;
+    current_statement__ = 943;
     return stan::math::neg_binomial_2_log_lpmf<propto__>(r, (log_exposure +
              log_mean_rate), ((n * phi) * ratio));
   } catch (const std::exception& e) {
@@ -4133,9 +4352,9 @@ nb2_rows_weighted_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 909;
+    current_statement__ = 946;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 908;
+      current_statement__ = 945;
       lp_accum__.add(nb2_arm_total_weighted_lpmf<propto__>(
                        stan::model::rvalue(r_agd, "r_agd",
                          stan::model::index_uni(k)),
@@ -4184,13 +4403,13 @@ binomial_agd_lp(const T0__& coef_arg__,
   // suppress unused var warning
   (void) DUMMY_VAR__;
   try {
-    current_statement__ = 917;
+    current_statement__ = 954;
     for (int k = 1; k <= stan::math::size(r_agd); ++k) {
-      current_statement__ = 911;
+      current_statement__ = 948;
       stan::math::validate_non_negative_index("eta_int", "n_int", n_int);
       Eigen::Matrix<local_scalar_t__,-1,1> eta_int =
         Eigen::Matrix<local_scalar_t__,-1,1>::Constant(n_int, DUMMY_VAR__);
-      current_statement__ = 912;
+      current_statement__ = 949;
       stan::model::assign(eta_int,
         stan::math::add(
           stan::math::multiply(
@@ -4198,16 +4417,16 @@ binomial_agd_lp(const T0__& coef_arg__,
             coef),
           stan::model::rvalue(log_follow_up_agd, "log_follow_up_agd",
             stan::model::index_uni(k))), "assigning variable eta_int");
-      current_statement__ = 915;
+      current_statement__ = 952;
       if (two_parameter) {
-        current_statement__ = 914;
+        current_statement__ = 951;
         lp_accum__.add(integrated_binomial2_lpmf<false>(
                          stan::model::rvalue(r_agd, "r_agd",
                            stan::model::index_uni(k)),
                          stan::model::rvalue(n_agd, "n_agd",
                            stan::model::index_uni(k)), eta_int, 3, pstream__));
       } else {
-        current_statement__ = 913;
+        current_statement__ = 950;
         lp_accum__.add(integrated_binomial_lpmf<false>(
                          stan::model::rvalue(r_agd, "r_agd",
                            stan::model::index_uni(k)),

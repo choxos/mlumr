@@ -87,29 +87,17 @@ log_binomial_masses <- function(k, lp, lq) {
 # Binomial(k, p1) + Bernoulli(ph) + Binomial(n - k - 1, p0) with k = floor(mu),
 # h = mu - k, u = mu / n, p_x = (1 - s) u + s x and
 # s = sqrt((V0 - V) / (V0 - Vmin)), V0 = n u (1 - u), Vmin = h (1 - h). It has
-# mean mu and variance V. `d0` is V0 - V and `abar` is n - mu, given without
-# cancellation. Above n / 2 the law is built on the non-events and reversed.
-# At or below the floor (V <= Vmin) it is k + Bernoulli(h); `deficit` is how
-# far below. The law is mirrored once, on the mean given, as the program
-# does: both means can round above n / 2.
-three_piece_masses <- function(n, mu, V, d0, abar, mirrored = FALSE) {
-  if (!mirrored && mu > n / 2) {
-    out <- three_piece_masses(n, abar, V, d0, mu, mirrored = TRUE)
-    out$log_mass <- rev(out$log_mass)
-    return(out)
-  }
+# mean mu and variance V. It is built on the row's smaller tail (see
+# row_moments()): `lu` is the log mean of that tail and `l1u` of the other;
+# `d0` is V0 - V, `g` is V - Vmin, and `k`, `h` and `hb` = 1 - h are those of
+# the tail, each given without cancellation. At or below the floor (g <= 0)
+# it is k + Bernoulli(h); `deficit` is how far below.
+three_piece_masses <- function(n, lu, l1u, d0, g, k, h, hb) {
   point <- function(at) replace(rep(-Inf, n + 1L), at + 1L, 0)
-  if (mu <= 0) return(list(log_mass = point(0), deficit = 0))
-  lu <- log(mu) - log(n)
-  l1u <- log(abar) - log(n)
-  k <- floor(mu)
-  h <- mu - k
-  hb <- (k + 1) - mu
-  v_min <- h * hb
-  if (n == 1) return(list(log_mass = c(l1u, lu), deficit = max(0, v_min - V)))
+  if (lu == -Inf) return(list(log_mass = point(0), deficit = 0))
+  if (n == 1) return(list(log_mass = c(l1u, lu), deficit = max(0, -g)))
   if (d0 <= 0) return(list(log_mass = log_binomial_masses(n, lu, l1u),
                            deficit = 0))
-  g <- V - v_min
   if (g <= 0) {
     out <- point(k)
     if (h > 0) {
@@ -128,7 +116,8 @@ three_piece_masses <- function(n, mu, V, d0, abar, mirrored = FALSE) {
   lae <- function(a, b) log_sum_exp_ref(c(a, b))
   lp1 <- lae(l1s + lu, ls)
   lq1 <- l1s + l1u
-  lph <- lae(l1s + lu, ls + log(h))
+  # (1 - s) u + s h, linear in h at h = 0 (an expected count that is whole).
+  lph <- if (h > 0) lae(l1s + lu, ls + log(h)) else l1s + lu
   lqh <- lae(l1s + l1u, ls + log(hb))
   lp0 <- l1s + lu
   lq0 <- lae(l1s + l1u, ls)
@@ -138,26 +127,81 @@ three_piece_masses <- function(n, mu, V, d0, abar, mirrored = FALSE) {
   }
   list(log_mass = out[seq_len(n + 1L)], deficit = 0)
 }
-# The row's moments from its profiles: mean, n - mean, variance, and V0 - V
-# as n sum w (p - u)^2.
-row_moments <- function(n, log_p, log_q, log_w) {
-  w <- exp(log_w)
-  p <- exp(log_p)
-  q <- exp(log_q)
-  u <- exp(log_wmean_exp(log_p, log_w))
-  list(mu = n * u, abar = n * exp(log_wmean_exp(log_q, log_w)),
-       V = n * sum(w * p * q), d0 = n * sum(w * (p - u)^2))
+# sum m x (A - x) over points of patients `m` and probabilities `x`, with
+# A = sum m x: on whole counts, the sum of x_a x_b over ordered pairs of
+# distinct patients. A - x of the one point holding more than half of A with
+# m >= 1 is formed from the other points, so that two nearly equal numbers
+# are never subtracted.
+pair_sum <- function(m, x, A) {
+  gap <- A - x
+  for (i in which(m >= 1 & 2 * x > A)) {
+    gap[i] <- (m[i] - 1) * x[i] + sum(m[-i] * x[-i])
+  }
+  sum(m * x * gap)
 }
-# The moment likelihood of a row: T at the row's moments, read at r. Equal
-# risks give the weighted plain binomial, the same law.
-moments_row <- function(r, n, log_p, log_q, log_w) {
+# The mean's whole part k, its fraction h and 1 - h, and the slack
+# g = V - h (1 - h), on the scale of events. A point is read on its smaller
+# tail: A sums m p over points with p <= 1 / 2, B sums m (1 - p) over the
+# others and M their patients, so the mean is M + (A - B) and its fraction
+# never comes from subtracting nearly equal numbers. When A and B are at most
+# one and M - k is 0 or 1 (whole counts), g is a sum of nonnegative terms:
+# the pair sums of both sides and 2 B (1 - A), or 2 A (1 - B) when M - k is
+# 1. Otherwise V > 1 / 2 or the row has no whole counts, and g = V - h hb.
+moments_slack <- function(log_p, log_q, m) {
+  low <- log_p <= log_q
+  xs <- ifelse(low, exp(log_p), 0)
+  yb <- ifelse(low, 0, exp(log_q))
+  A <- sum(m * xs)
+  B <- sum(m * yb)
+  M <- sum(m[!low])
+  k <- floor(M + (A - B))
+  e <- M - k
+  h <- e + (A - B)
+  hb <- (1 - e) - (A - B)
+  g <- if (A <= 1 && B <= 1 && e %in% c(0, 1)) {
+    pair_sum(m, xs, A) + pair_sum(m, yb, B) +
+      (if (e == 0) 2 * B * (1 - A) else 2 * A * (1 - B))
+  } else {
+    sum(m * exp(log_p + log_q)) - h * hb
+  }
+  list(k = k, h = h, hb = hb, g = g)
+}
+# The row's moments, the law built on its smaller tail: the non-events when
+# their mean is the smaller (`mirror`), the events otherwise. `lu` and `l1u`
+# are the log means of that tail and the other, d0 = V0 - V as
+# n sum w (x - u)^2 on that tail, V the variance, g the slack and k, h and
+# hb those of the tail (moments_slack()). `m` are the patients per point,
+# n w, whole on a stratified row.
+row_moments <- function(n, log_p, log_q, log_w, m = n * exp(log_w)) {
+  lmp <- log_wmean_exp(log_p, log_w)
+  lmq <- log_wmean_exp(log_q, log_w)
+  mirror <- lmp > lmq
+  lx <- if (mirror) log_q else log_p
+  lu <- if (mirror) lmq else lmp
+  sl <- moments_slack(log_p, log_q, m)
+  if (mirror) {
+    sl[c("k", "h", "hb")] <- if (sl$h > 0) {
+      list(n - sl$k - 1, sl$hb, sl$h)
+    } else {
+      list(n - sl$k, -sl$h, 1 + sl$h)
+    }
+  }
+  c(list(mirror = mirror, lu = lu, l1u = if (mirror) lmp else lmq,
+         V = sum(m * exp(log_p + log_q)),
+         d0 = n * sum(exp(log_w) * (exp(lx) - exp(lu))^2)), sl)
+}
+# The moment likelihood of a row: T at the row's moments, read at r (at
+# n - r when built on the non-events). Equal risks give the weighted plain
+# binomial, the same law. `m` as in row_moments().
+moments_row <- function(r, n, log_p, log_q, log_w, m = n * exp(log_w)) {
   keep <- log_w > -Inf
   if (all(log_p[keep] == log_p[keep][1L]) &&
         all(log_q[keep] == log_q[keep][1L])) {
     return(binomial_row_weighted(r, n, log_p, log_q, log_w))
   }
-  mo <- row_moments(n, log_p, log_q, log_w)
-  three_piece_masses(n, mo$mu, mo$V, mo$d0, mo$abar)$log_mass[r + 1L]
+  mo <- row_moments(n, log_p[keep], log_q[keep], log_w[keep], m[keep])
+  law <- with(mo, three_piece_masses(n, lu, l1u, d0, g, k, h, hb))$log_mass
+  law[(if (mo$mirror) n - r else r) + 1L]
 }
 
 # The exact likelihood of a stratified row: the Poisson binomial of whole

@@ -133,12 +133,14 @@ test_that("the three-piece law has the row's mass, mean and variance", {
     eta <- stats::rnorm(N, stats::rnorm(1), stats::runif(1, 0, 3))
     L <- logs(eta)
     mo <- .cr$row_moments(n, L$p, L$q, log(w))
-    law <- .cr$three_piece_masses(n, mo$mu, mo$V, mo$d0, mo$abar)
+    law <- with(mo, .cr$three_piece_masses(n, lu, l1u, d0, g, k, h, hb))
     if (law$deficit > 0) next
     m <- exp(law$log_mass)
     x <- seq(0, n)
-    worst <- pmax(worst, c(abs(sum(m) - 1), abs(sum(x * m) - mo$mu) / n,
-                           abs(sum((x - mo$mu)^2 * m) - mo$V) / max(1, mo$V)))
+    # The law is built on the smaller tail, whose mean is n exp(lu).
+    mu <- n * exp(mo$lu)
+    worst <- pmax(worst, c(abs(sum(m) - 1), abs(sum(x * m) - mu) / n,
+                           abs(sum((x - mu)^2 * m) - mo$V) / max(1, mo$V)))
   }
   expect_lt(worst[["mass"]], 1e-11)
   expect_lt(worst[["mean"]], 1e-11)
@@ -192,12 +194,36 @@ test_that("the three-piece law is mirrored once when both means round high", {
   # are each 4 in exact arithmetic, and as computed both can exceed n / 2.
   L <- logs(c(-0.5, 0.5))
   lw <- rep(-log(2), 2)
-  mo <- .cr$row_moments(8, L$p, L$q, lw)
-  expect_true(mo$mu > 4 && mo$abar > 4)
+  expect_true(8 * exp(.cr$log_wmean_exp(L$p, lw)) > 4 &&
+                8 * exp(.cr$log_wmean_exp(L$q, lw)) > 4)
   law <- vapply(0:8, function(r) .cr$moments_row(r, 8, L$p, L$q, lw),
                 numeric(1))
   expect_equal(sum(exp(law)), 1, tolerance = 1e-12)
   expect_equal(law, rev(law), tolerance = 1e-12)
+})
+
+test_that("two patients read the exact law out to risks of 1e-15", {
+  # Two moments fix the law of two patients, whose risks go to 1e-15 at a
+  # logit of 34.5; beyond 36.7 one minus the risk rounds to one.
+  grid <- seq(-34.5, 34.5, by = 1.5)
+  lae <- function(a, b) max(a, b) + log1p(exp(-abs(a - b)))
+  worst <- 0
+  for (a in grid) {
+    for (b in grid[grid >= a]) {
+      L <- logs(c(a, b))
+      want <- c(L$q[1] + L$q[2], lae(L$p[1] + L$q[2], L$q[1] + L$p[2]),
+                L$p[1] + L$p[2])
+      got <- vapply(0:2, function(r) {
+        .cr$moments_row(r, 2, L$p, L$q, rep(-log(2), 2), c(1, 1))
+      }, numeric(1))
+      worst <- max(worst, abs(got - want))
+    }
+  }
+  expect_lt(worst, 1e-10)
+  # An expected count that is whole: risks summing to one.
+  L <- logs(c(-0.75, 0.75))
+  expect_equal(.cr$moments_row(1, 2, L$p, L$q, rep(-log(2), 2), c(1, 1)),
+               lae(L$p[1] + L$q[2], L$q[1] + L$p[2]), tolerance = 1e-13)
 })
 
 test_that("the three-piece law at its floor is k + Bernoulli(h)", {

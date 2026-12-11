@@ -33,10 +33,6 @@ compiled <- function(fam) {
   program
 }
 
-# Same allowance as the gate: Stan's derivative of std_normal_lcdf() is
-# inexact, so a probit gradient is compared within a fraction of its largest
-# component.
-probit_slack <- 5e-5
 failures <- character()
 for (f in names(families)) {
   fam <- families[[f]]
@@ -44,13 +40,13 @@ for (f in names(families)) {
   worst <- c(log_prob = 0, gradient = 0)
   for (case in mine) {
     d <- case$data
-    probit <- sub("_strata$", "", f) %in% c("binomial", "binomial2") &&
-      d$link == 2L
+    # The gate's allowance (`probit_slack`, layout-reference.R).
+    probit <- is_probit(case)
     # chains = 0 loads the data and returns a fit to evaluate; rstan says so.
     utils::capture.output(
       fit <- suppressWarnings(rstan::sampling(compiled(fam), data = d,
                                               chains = 0)))
-    for (u in points_for(n_unconstrained(fam, d))) {
+    for (u in case_points(fam, case)) {
       lp <- rstan::log_prob(fit, u, adjust_transform = FALSE, gradient = TRUE)
       grad <- attr(lp, "gradient")
       ref <- ref_lp(fam, d, u)
