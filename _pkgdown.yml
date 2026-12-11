@@ -148,6 +148,7 @@ reference:
   desc: Compare SPFA against relaxed, and the information criteria behind it.
   contents:
   - check_diagnostics
+  - check_binomial2
   - compare_models
   - calculate_dic
   - calculate_loo

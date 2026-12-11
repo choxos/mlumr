@@ -1,0 +1,387 @@
+#' Check binary aggregate rows draw by draw
+#'
+#' Two of the likelihoods of binary aggregate rows (`agd_likelihood` of
+#' [mlumr()]) can misread a row in part of the posterior, and the sampler
+#' does not say so. `check_binomial2()` rebuilds each row's event
+#' probabilities at its integration points for every saved draw, from the
+#' stored design, the points' weights and the coefficient draws, and reports
+#' per row:
+#'
+#' * `"binomial2"`: the share of draws whose count probabilities fall short
+#'   of one by more than 1% (`missing_share`), and the share in which the
+#'   observed count gets zero probability (`zero_share`). A row can pass the
+#'   first and fail the second.
+#' * `"binomial_moments"`: the share of draws whose variance is at or below
+#'   the least an integer count of that mean can have, where the row is read
+#'   as that least-variance law (`floor_share`), and the largest shortfall
+#'   (`max_deficit`). A share of 0 among the saved draws cannot show that the
+#'   region was negligible: a proposal there is accepted or rejected before
+#'   any draw is saved.
+#'
+#' Other likelihoods have nothing to check, and the result says so.
+#'
+#' @param fit An `mlumr_fit`, or an `mlumr_mi_fit`, whose imputations are
+#'   each checked against their own design and whose shares are averaged with
+#'   equal weights.
+#' @param reference Optional `mlumr_fit` of the same data under another
+#'   likelihood (for example the plain binomial). The same check is made on
+#'   its draws, after its rows, counts, offsets and populations are checked
+#'   to be the fit's.
+#' @return An object of class `mlumr_binomial2_check`: a list with
+#'   `likelihood`, `status` (`"checked"`, `"not applicable"` or
+#'   `"unavailable"`), `reason` (why it is unavailable), `draws` (the number
+#'   of draws read) and `rows`, a data frame with one row per aggregate row
+#'   (`row`, `n`, `r` and the shares above, with `reference_` columns when a
+#'   reference is given).
+#' @seealso [check_diagnostics()], which calls it.
+#' @export
+check_binomial2 <- function(fit, reference = NULL) {
+  if (inherits(fit, "mlumr_mi_fit")) return(.mi_check_binomial2(fit, reference))
+  .validate_mlumr_fit_object(fit)
+  lik <- fit$likelihood[["agd"]] %||% ""
+  out <- structure(list(likelihood = lik, status = "not applicable",
+                        reason = NULL, draws = 0L, rows = NULL),
+                   class = "mlumr_binomial2_check")
+  if (!lik %in% c("binomial2", "binomial_moments")) return(out)
+  own <- .row_draw_checks(fit, fit, lik)
+  if (is.character(own)) {
+    out$status <- "unavailable"
+    out$reason <- own
+    return(out)
+  }
+  out$status <- "checked"
+  out$draws <- attr(own, "draws")
+  if (!is.null(reference)) {
+    .validate_mlumr_fit_object(reference)
+    .check_same_rows(fit, reference)
+    ref <- .row_draw_checks(reference, fit, lik)
+    if (is.character(ref)) {
+      out$reason <- paste("The reference is unavailable:", ref)
+    } else {
+      shares <- setdiff(names(ref), c("row", "n", "r"))
+      own[paste0("reference_", shares)] <- ref[shares]
+    }
+  }
+  out$rows <- own
+  out
+}
+
+#' The check of an imputed fit: each imputation on its own design
+#' @noRd
+.mi_check_binomial2 <- function(fit, reference) {
+  each <- lapply(fit$fits, check_binomial2, reference = reference)
+  out <- each[[1L]]
+  done <- vapply(each, function(e) e$status == "checked", logical(1))
+  if (out$status != "checked" || !all(done)) {
+    if (out$status == "checked") {
+      out$status <- "unavailable"
+      out$reason <- "Some imputations could not be checked."
+    }
+    out$rows <- NULL
+    return(out)
+  }
+  cols <- setdiff(names(out$rows), c("row", "n", "r"))
+  for (cl in cols) {
+    vals <- vapply(each, function(e) e$rows[[cl]], numeric(nrow(out$rows)))
+    vals <- matrix(vals, nrow = nrow(out$rows))
+    out$rows[[cl]] <- if (grepl("deficit", cl)) {
+      apply(vals, 1L, max)
+    } else {
+      rowMeans(vals)
+    }
+  }
+  out$draws <- sum(vapply(each, `[[`, numeric(1), "draws"))
+  out
+}
+
+#' Refuse a reference fit of other rows
+#' @noRd
+.check_same_rows <- function(fit, reference) {
+  a <- fit$stan_data
+  b <- reference$stan_data
+  fields <- c("n_agd", "r_agd", "follow_up_agd", "pop_agd", "mu_agd")
+  same <- vapply(fields, function(f) {
+    isTRUE(all.equal(as.numeric(a[[f]]), as.numeric(b[[f]])))
+  }, logical(1))
+  if (!all(same)) {
+    stop("`reference` is not a fit of the same aggregate rows: its ",
+         paste0("`", fields[!same], "`", collapse = ", "),
+         " differ from the fit's.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Per-row shares from one fit's draws, under the kernel of `lik`
+#'
+#' The probabilities come from `source`'s draws and design; the rows (sizes,
+#' events, offsets and weights) from `rows_of`.
+#' @return A data frame, or a character string saying why the draws cannot
+#'   be read.
+#' @noRd
+.row_draw_checks <- function(source, rows_of, lik) {
+  sd <- source$stan_data
+  need <- c("X_int", "mu_agd", "slope_of_mu", "n_cov")
+  if (!all(need %in% names(sd))) {
+    return("the fit does not store the layout of its aggregate rows.")
+  }
+  coef <- .row_coefficient_draws(source)
+  if (is.character(coef)) return(coef)
+  rd <- rows_of$stan_data
+  n <- as.numeric(rd$n_agd)
+  r <- as.numeric(rd$r_agd)
+  link <- if (length(rd$follow_up_agd)) "cloglog" else source$link
+  offset <- if (length(rd$follow_up_agd)) log(rd$follow_up_agd) else 0 * n
+  pw <- .fit_point_weights(rd)
+  n_int <- sd$n_int
+  rows <- lapply(seq_along(n), function(k) {
+    a <- sd$mu_agd[k]
+    s <- sd$slope_of_mu[a]
+    x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+    eta <- coef$mu[, a] + coef$beta[[s]] %*% t(x) + offset[k]
+    w <- if (is.null(pw)) rep(1 / n_int, n_int) else pw[k, ]
+    lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
+    if (lik == "binomial2") {
+      .binomial2_draw_shares(lp, w, n[k], r[k])
+    } else {
+      .moments_draw_shares(lp, w, n[k])
+    }
+  })
+  out <- data.frame(row = seq_along(n), n = n, r = r,
+                    do.call(rbind, lapply(rows, as.data.frame)))
+  attr(out, "draws") <- nrow(coef$mu)
+  out
+}
+
+#' Intercept and slope draws in the program's indexing
+#'
+#' A two-treatment fit stores them under the index and comparator names;
+#' they are found by the same renaming.
+#' @noRd
+.row_coefficient_draws <- function(fit) {
+  sd <- fit$stan_data
+  d <- fit$draws
+  n_mu <- sd$n_mu
+  n_slope <- sd$n_slope
+  mu_cols <- sprintf("mu[%d]", seq_len(n_mu))
+  beta_cols <- lapply(seq_len(n_slope), function(s) {
+    sprintf("beta[%d,%d]", s, seq_len(sd$n_cov))
+  })
+  stored <- function(x) {
+    if (is.null(fit$layout)) {
+      .two_treatment_names(x, fit$family, fit$model)
+    } else {
+      x
+    }
+  }
+  wanted <- stored(c(mu_cols, unlist(beta_cols)))
+  missing <- setdiff(wanted, names(d))
+  if (length(missing)) {
+    return(paste0("the fit did not save ",
+                  paste0("`", utils::head(missing, 3L), "`", collapse = ", "),
+                  if (length(missing) > 3L) " and others",
+                  ", which the check needs."))
+  }
+  list(mu = as.matrix(d[stored(mu_cols)]),
+       beta = lapply(beta_cols, function(b) as.matrix(d[stored(b)])))
+}
+
+#' Shares of the two-parameter binomial for one row
+#'
+#' Mirrors the cases of `integrated_binomial2_lpmf()`: equal risks (the
+#' plain binomial, nothing missing), every point at an endpoint, and the
+#' size `n* = n mean(p)^2 / mean(p^2)` below `r` beyond its rounding
+#' allowance. The missing probability of the binomial of real size `n*` and
+#' probability `q` is `pbeta(q, floor(n*) + 1, n* - floor(n*))`, taken
+#' through the complementary tail.
+#' @noRd
+.binomial2_draw_shares <- function(lp, w, n, r) {
+  keep <- w > 0
+  ev <- lp$event[, keep, drop = FALSE]
+  ne <- lp$nonevent[, keep, drop = FALSE]
+  w <- w[keep] / sum(w[keep])
+  p <- exp(ev)
+  N <- ncol(p)
+  equal <- apply(ev, 1L, function(v) all(v == v[1L])) &
+    apply(ne, 1L, function(v) all(v == v[1L]))
+  ends <- apply(ev == -Inf | ne == -Inf, 1L, all)
+  mp <- as.vector(p %*% w)
+  mp2 <- as.vector(p^2 %*% w)
+  n_star <- n * mp^2 / mp2
+  q <- mp2 / mp
+  one_minus_q <- as.vector(exp(ev + ne) %*% w) / mp
+  zero <- n_star < r * (1 - 4 * N * .Machine$double.eps)
+  whole <- floor(n_star)
+  frac <- n_star - whole
+  missing <- ifelse(frac > 0,
+                    stats::pbeta(one_minus_q, frac, whole + 1,
+                                 lower.tail = FALSE), 0)
+  sure <- as.vector((ne == -Inf) %*% w)
+  zero[ends] <- abs(r - n * sure[ends]) > 1e-9 * n
+  zero[equal & !ends] <- FALSE
+  missing[equal | ends] <- 0
+  list(missing_share = mean(missing > 0.01), zero_share = mean(zero))
+}
+
+#' Shares of the two-moment count model for one row
+#'
+#' The row's mean `mu`, variance `V` and the floor `h (1 - h)`, `h` the
+#' fraction of `mu` (of `n - mu` above `n / 2`), per draw; at or below the
+#' floor the program reads the least-variance law.
+#' @noRd
+.moments_draw_shares <- function(lp, w, n) {
+  g <- .moments_slack(lp, w, n)
+  list(floor_share = mean(g <= 0), max_deficit = max(0, -g))
+}
+
+#' The slack `V - h (1 - h)` of a row per draw; `Inf` where the program
+#' does not reach the floor (equal risks, one patient, no spread).
+#' @noRd
+.moments_slack <- function(lp, w, n) {
+  keep <- w > 0
+  same <- function(v) all(v == v[1L])
+  equal <- apply(lp$event[, keep, drop = FALSE], 1L, same) &
+    apply(lp$nonevent[, keep, drop = FALSE], 1L, same)
+  p <- exp(lp$event)
+  pq <- exp(lp$event + lp$nonevent)
+  u <- as.vector(p %*% w)
+  mu <- n * u
+  abar <- n * as.vector(exp(lp$nonevent) %*% w)
+  V <- n * as.vector(pq %*% w)
+  d0 <- n * as.vector((p - u)^2 %*% w)
+  m <- ifelse(mu > n / 2, abar, mu)
+  h <- m - floor(m)
+  g <- V - h * (1 - h)
+  g[equal | d0 <= 0 | m <= 0 | n == 1] <- Inf
+  g
+}
+
+#' @export
+print.mlumr_binomial2_check <- function(x, ...) {
+  cat("Check of binary aggregate rows (agd_likelihood = \"",
+      x$likelihood, "\")\n", sep = "")
+  if (x$status != "checked") {
+    cat("Status:", x$status, if (!is.null(x$reason)) paste0("; ", x$reason),
+        "\n")
+    return(invisible(x))
+  }
+  cat("Draws read:", x$draws, "\n")
+  print(x$rows, row.names = FALSE)
+  if (x$likelihood == "binomial_moments") {
+    cat("A share of 0 among the saved draws cannot show that the floor",
+        "region was negligible.\n")
+  }
+  if (!is.null(x$reason)) cat(x$reason, "\n")
+  invisible(x)
+}
+
+#' Rows a check flags
+#' @noRd
+.flagged_rows <- function(check) {
+  rows <- check$rows
+  if (is.null(rows)) return(integer(0))
+  hit <- if (check$likelihood == "binomial2") {
+    rows$missing_share > 0 | rows$zero_share > 0
+  } else {
+    rows$floor_share > 0
+  }
+  rows$row[hit]
+}
+
+#' Warn about the rows a fit's check flags (from [check_diagnostics()])
+#' @noRd
+.warn_flagged_rows <- function(fit) {
+  # A check that fails for an unforeseen reason must not discard the fit.
+  check <- tryCatch(check_binomial2(fit), error = function(e) NULL)
+  if (is.null(check)) return(invisible(NULL))
+  rows <- .flagged_rows(check)
+  if (!length(rows)) return(invisible(check))
+  what <- if (check$likelihood == "binomial2") {
+    paste("draws whose count probabilities fall short of one or give the",
+          "observed count zero probability")
+  } else {
+    paste("draws at or below the floor of the variance, read as the",
+          "least-variance law")
+  }
+  warning(sprintf(paste0(
+    "Aggregate row%s %s of agd_likelihood = \"%s\" %s %s; see ",
+    "check_binomial2(). Consider a refit without %s, or another likelihood."
+  ), if (length(rows) == 1L) "" else "s", paste(rows, collapse = ", "),
+  check$likelihood, if (length(rows) == 1L) "has" else "have", what,
+  if (length(rows) == 1L) "the row" else "the rows"), call. = FALSE)
+  invisible(check)
+}
+
+#' Stop when a stratified moment row falls materially below its floor
+#'
+#' With whole strata the moments of a row are always feasible, so its slack
+#' `V - h (1 - h)` is negative only by rounding. Recomputed from the counts
+#' for the retained draws, a slack below `-1e-9 n` is a gross error (counts
+#' that are not the row's patients). A backstop after sampling: a proposal
+#' read at the floor is never retained when its mass at the count is zero.
+#' @noRd
+.stop_on_strata_deficit <- function(fit) {
+  if (!identical(fit$likelihood[["agd"]], "binomial_moments")) {
+    return(invisible(TRUE))
+  }
+  sd <- fit$stan_data
+  pw <- .fit_point_weights(sd)
+  if (is.null(pw)) return(invisible(TRUE))
+  coef <- .row_coefficient_draws(fit)
+  if (is.character(coef)) return(invisible(TRUE))
+  link <- if (length(sd$follow_up_agd)) "cloglog" else fit$link
+  deficit <- function(k) {
+    a <- sd$mu_agd[k]
+    x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+    eta <- coef$mu[, a] + coef$beta[[sd$slope_of_mu[a]]] %*% t(x)
+    if (length(sd$follow_up_agd)) eta <- eta + log(sd$follow_up_agd[k])
+    lp <- lapply(.binary_log_probs(eta, link), matrix, nrow = nrow(eta))
+    any(.moments_slack(lp, pw[k, ], sd$n_agd[k]) < -1e-9 * sd$n_agd[k])
+  }
+  # Only the deliberate stop below may discard a finished fit.
+  bad <- tryCatch(
+    Filter(deficit, which(sd$stratified == 1L)),
+    error = function(e) integer(0)
+  )
+  if (length(bad)) {
+    stop(sprintf(paste0(
+      "Aggregate row%s %s, given as strata, fell below the variance floor in ",
+      "retained draws, which whole strata cannot do: the strata's counts ",
+      "are not the row's patients. Check set_strata()."
+    ), if (length(bad) == 1L) "" else "s", paste(bad, collapse = ", ")),
+    call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' The summary() line of rows the check flags; nothing when none is
+#' @noRd
+.cat_binomial2_line <- function(fit) {
+  rows <- tryCatch(.flagged_rows(check_binomial2(fit)),
+                   error = function(e) integer(0))
+  if (length(rows)) {
+    cat(sprintf("  Rows flagged by check_binomial2(): %s\n",
+                paste(rows, collapse = ", ")))
+  }
+  invisible()
+}
+
+#' Note the fits of a comparison whose rows the check flags
+#'
+#' PSIS-LOO and WAIC read the saved draws, which cannot show what a floor or
+#' a missing probability left out, so the ranking is read with that caveat.
+#' @noRd
+.note_flagged_rows <- function(models, model_names) {
+  hit <- vapply(models, function(m) {
+    rows <- tryCatch(.flagged_rows(check_binomial2(m)),
+                     error = function(e) integer(0))
+    length(rows) > 0L
+  }, logical(1))
+  if (!any(hit)) return(invisible(FALSE))
+  message(sprintf(paste0(
+    "%s %s binary aggregate rows flagged by check_binomial2(). The scores ",
+    "read the saved draws, which cannot show what the flagged region left ",
+    "out; a refit without those rows is the check."
+  ), paste(model_names[hit], collapse = ", "),
+  if (sum(hit) == 1L) "has" else "have"))
+  invisible(TRUE)
+}

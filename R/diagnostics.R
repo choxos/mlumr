@@ -931,6 +931,7 @@ rstantools::loo_R2
 #' says which reading predicts the counts better, not which composition is
 #' true. PSIS-LOO reads the saved draws, and a proposal the moment model's
 #' floor would have excluded leaves no draw, so it can miss that region; a
+#' fit with draws at the floor is named (see [check_binomial2()]), and a
 #' refit without the row is the check.
 #'
 #' DIC is the default for backward compatibility and because it has no
@@ -988,6 +989,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   # ranking it prints has no reading.
   approx <- vapply(models, .scores_binomial2, logical(1))
   .note_count_row_models(models)
+  .note_flagged_rows(models, model_names)
   if (any(approx) && !all(approx)) {
     stop(sprintf(paste0(
       "compare_models() cannot compare %s, whose aggregate rows are scored ",
@@ -1312,6 +1314,9 @@ check_diagnostics <- function(fit) {
     }
   }
 
+  # Binary aggregate rows read in part of the posterior by a repair or an
+  # incomplete law (check_binomial2()).
+  .warn_flagged_rows(fit)
   invisible(NULL)
 }
 

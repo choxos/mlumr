@@ -1182,6 +1182,7 @@ mlumr <- function(data,
   if (network) out$layout <- layout
   class(out) <- c("mlumr_fit", "list")
 
+  .stop_on_strata_deficit(out)
   check_diagnostics(out)
 
   mlumr_message("Fitting complete!", verbose = verbose)

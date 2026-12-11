@@ -190,6 +190,7 @@ summary.mlumr_fit <- function(object, ...) {
         "unavailable"
       },
       .missing_suffix(ess), "\n")
+  .cat_binomial2_line(object)
   cat("\n")
 
   # Intercepts
@@ -496,7 +497,9 @@ summary.mlumr_fit <- function(object, ...) {
       .format_diagnostic(max(rhat$values))
     } else {
       "unavailable"
-    }, .missing_suffix(rhat), "\n\n")
+    }, .missing_suffix(rhat), "\n")
+    .cat_binomial2_line(x)
+    cat("\n")
   }
 
   mu <- layout$mu

@@ -73,6 +73,7 @@ a known composition answer different predictive questions, so the ranking
 says which reading predicts the counts better, not which composition is
 true. PSIS-LOO reads the saved draws, and a proposal the moment model's
 floor would have excluded leaves no draw, so it can miss that region; a
+fit with draws at the floor is named (see \code{\link[=check_binomial2]{check_binomial2()}}), and a
 refit without the row is the check.
 
 DIC is the default for backward compatibility and because it has no
