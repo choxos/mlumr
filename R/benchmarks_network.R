@@ -831,18 +831,20 @@
       }))
     }
     # Beside a binary aggregate arm paired with counts, a modeled arm is
-    # read on that arm's follow-up schedule, which needs one schedule for
-    # every arm of the row; a row of modeled arms alone compares mean rates.
+    # read on that arm's follow-up schedule, so a row takes one binary
+    # aggregate arm only, even where two share a schedule; a row of modeled
+    # arms alone compares mean rates.
     sched <- NULL
     note <- NA_character_
     if (timed_agd && any(is_ipd[arms])) {
       timed <- arms[!is_ipd[arms]]
       if (length(timed) > 1L) {
         return(missing(sprintf(paste0(
-          "not available: the binary aggregate arms %s are observed at ",
-          "follow-up schedules of their own, and a finite-time comparison ",
-          "reads every arm on one schedule; weight zero on all but one of ",
-          "them, or pool = \"none\", gives the rows that can be formed"
+          "not available: the row meets the binary aggregate arms %s, and ",
+          "a modeled arm is read on the follow-up schedule of one binary ",
+          "aggregate arm only, even where two share a schedule; weight zero ",
+          "on all but one of them, or pool = \"none\", gives the rows that ",
+          "can be formed"
         ), paste(units$label[timed], collapse = ", "))))
       }
       if (length(timed)) {

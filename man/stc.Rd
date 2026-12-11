@@ -358,9 +358,9 @@ family. Standardized over binary rows, a modeled arm weighs the rows by
 their planned person-time \verb{n t}, as the fit weighs them, and two modeled
 arms compare mean rates. A modeled arm compared with a binary aggregate
 arm is read on that arm's follow-up schedule, which the row's note gives.
-A row in which a modeled arm meets two or more binary aggregate arms of
-positive weight has no one schedule: it is not available, and its note
-names them.
+A row takes one binary aggregate arm of positive weight only: a row in
+which a modeled arm meets two or more of them is not available, even when
+they share a schedule, and its note names them.
 }
 
 \section{Multiple imputation}{

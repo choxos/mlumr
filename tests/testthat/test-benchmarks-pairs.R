@@ -570,6 +570,7 @@ test_that("stc() reads a modeled arm on the schedule of the binary arm it meets"
   expect_identical(row$adjustment, "not available")
   expect_match(row$note, "binary aggregate arms S2 (A), S2 (B)",
                fixed = TRUE)
+  expect_match(row$note, "one binary aggregate arm only", fixed = TRUE)
 })
 
 test_that("stc() with several treatments of a pair weighs binary rows by person-time", {
