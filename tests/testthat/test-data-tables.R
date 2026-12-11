@@ -417,3 +417,39 @@ test_that("the refusal describes data with two treatments in two sources", {
     "any layout other than one patient-level source.*treatments: 2; sources: 2; studies: 2; arms: 2"
   )
 })
+
+test_that("labels that would give two contrasts one name are refused", {
+  # Treatments A, "B vs C", "A vs B" and C: the contrasts of A with "B vs C"
+  # and of "A vs B" with C would both be named "A vs B vs C".
+  expect_error(
+    combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("A vs B", "S2")),
+                 list(.tables_agd("B vs C", "S3"), .tables_agd("C", "S4"))),
+    "`A vs B`, `B vs C`", fixed = TRUE
+  )
+  # A study label gives the arm labels of unpooled contrasts.
+  expect_error(
+    combine_data(list(.tables_ipd("A", "Smith vs Jones"),
+                      .tables_ipd("C", "S3")), .tables_agd("B", "S2")),
+    "`Smith vs Jones (A)`", fixed = TRUE
+  )
+  expect_error(
+    combine_data(list(.tables_ipd("A", "S1 vs"), .tables_ipd("C", "S3")),
+                 .tables_agd("B", "S2")),
+    "`S1 vs (A)`", fixed = TRUE
+  )
+  # Two arms whose labels read alike: study "S1 (A)" of treatment B, and
+  # study S1 of treatment "A) (B".
+  expect_error(
+    combine_data(list(.tables_ipd("B", "S1 (A)"), .tables_ipd("C", "S3")),
+                 .tables_agd("A) (B", "S1")),
+    "`S1 (A) (B)`", fixed = TRUE
+  )
+  # Labels with "vs" inside a word, or without the spaces, are kept.
+  expect_no_error(combine_data(
+    list(.tables_ipd("A", "Vsevolod"), .tables_ipd("C", "S3")),
+    .tables_agd("Bvs", "S2 vs3")
+  ))
+  # Two-treatment data name their one contrast from the two labels and are
+  # left alone.
+  expect_no_error(combine_data(.tables_ipd("A vs B"), .tables_agd("C")))
+})
