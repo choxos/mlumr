@@ -104,7 +104,11 @@ test_that("the score help says when the two binomials agree", {
 test_that("the two-parameter binomial help states its bound in effective non-events", {
   rd <- .squash(.text("man", "mlumr.Rd"))
   expect_true(grepl("effective non-events", rd, fixed = TRUE))
-  expect_true(grepl("up to the rounding of the computed", rd, fixed = TRUE))
+  # Within the rounding allowance the row is read at n* = r; beyond it a
+  # count above n* has zero weight.
+  expect_true(grepl(paste("gets zero weight, except within the rounding",
+                          "allowance of \\verb{n*}, where the row is read at",
+                          "\\verb{n* = r}"), rd, fixed = TRUE))
   expect_true(grepl("is a screen and cannot see such a row", rd,
                     fixed = TRUE))
   # The help's example: n = 101, risks .001 and .999. The patients expect

@@ -114,6 +114,25 @@ test_that("the reference allows only the rounding of n*", {
                tolerance = 1e-12)
 })
 
+test_that("the reference reads a row inside the allowance at n* = r", {
+  # The 32 points of the refused row above repeated 2,048 times: the same
+  # distribution, with an allowance 2,048 times wider that now holds the
+  # 0.03125-event shortfall. The general expression gave +2.458544; at
+  # n* = r the log weight is at most 0.
+  eta <- rep(c(-100, rep(100, 31)), 2048L)
+  got <- .row(968750001L, 1000000001L, eta)
+  expect_true(is.finite(got))
+  expect_lte(got, 0)
+  # A shortfall of one event at N = 2^20: n* - r + 1 = 0 was a pole of
+  # lgamma(). Finite on both sides of a perturbation of a quarter of the
+  # points from 0 to 4e-5.
+  N <- 2^20
+  eta <- c(rep(-800, N / 4), rep(0, 3 * N / 4))
+  expect_true(is.finite(.row(1500000001L, 2000000000L, eta)))
+  eta[(N / 4 + 1):(N / 2)] <- 4e-5
+  expect_true(is.finite(.row(1500000001L, 2000000000L, eta)))
+})
+
 test_that("the reference takes the complementary log-log high tail", {
   # log(1 - exp(-40)) as the programs' log1m_exp(-40) gives it, not 0; as a
   # ratio, since expect_equal() compares numbers below its tolerance

@@ -392,8 +392,8 @@ It reproduces the published approximation and is not a normalized
 distribution. Its count probabilities can sum to less than one, by an
 amount that moves with the fitted risks and is negligible when the
 matched binomial has more than a handful of effective non-events; a
-count above \verb{n*} gets zero weight, up to the rounding of the computed
-\verb{n*}. The missing probability is at most \code{q^(k + 1)}, where \code{k} is the
+count above \verb{n*} gets zero weight, except within the rounding allowance
+of \verb{n*}, where the row is read at \verb{n* = r}. The missing probability is at most \code{q^(k + 1)}, where \code{k} is the
 whole part of \verb{n*}, and so at most \verb{exp(-n* * (1 - q))}: below 1\% once
 the effective non-events \verb{n* * (1 - q)} reach 4.61. These are not the
 patients' expected non-events: with \code{n = 101} and risks .001 and .999

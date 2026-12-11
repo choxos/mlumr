@@ -173,6 +173,36 @@ test_that("the two-parameter binomial allows only the rounding of n*", {
                n * stats::plogis(30, log.p = TRUE), tolerance = 1e-12)
 })
 
+test_that("the two-parameter binomial reads a row inside the allowance at n* = r", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  # 32 points repeated 2,048 times: the allowance now holds the
+  # 0.03125-event shortfall, and the general expression gave +2.458544.
+  got <- env$integrated_binomial2_lpmf(968750001L, 1000000001L,
+                                       rep(c(-100, rep(100, 31)), 2048L), 1L)
+  expect_true(is.finite(got))
+  expect_lte(got, 0)
+  # A shortfall of one event at N = 2^20 was the pole of lgamma(n* - r + 1);
+  # finite on both sides of a perturbation of a quarter of the points.
+  N <- 2^20
+  eta <- c(rep(-800, N / 4), rep(0, 3 * N / 4))
+  expect_true(is.finite(env$integrated_binomial2_lpmf(1500000001L,
+                                                      2000000000L, eta, 1L)))
+  eta[(N / 4 + 1):(N / 2)] <- 4e-5
+  expect_true(is.finite(env$integrated_binomial2_lpmf(1500000001L,
+                                                      2000000000L, eta, 1L)))
+})
+
+test_that("the plain binomial row takes its sizes in reals", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  # n + 1 overflows an int at n = 2147483647. Even risks, since the plain
+  # row's log mean loses the digits of a rare risk.
+  n <- .Machine$integer.max
+  expect_equal(env$integrated_binomial_lpmf(0L, n, rep(0, 4L), 1L),
+               -n * log(2), tolerance = 1e-12)
+})
+
 test_that("the two-parameter binomial takes its endpoints exactly", {
   skip_on_cran()
   env <- expose_family_numerical_functions()

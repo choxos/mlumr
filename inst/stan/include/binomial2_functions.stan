@@ -21,8 +21,8 @@ real binomial2_log_mean_exp(vector x) {
 // probabilities. n* is real, so the term is written out with lgamma(). It is
 // the published approximation, not a normalized distribution: its terms over
 // the counts 0 to floor(n*) sum to 1 - pbeta(p*, floor(n*) + 1, n* -
-// floor(n*)), and a count above n* gets none, up to the rounding allowance
-// below. n* is never above n, but it can fall below r; the term is then
+// floor(n*)), and a count above n* gets none, except within the rounding
+// allowance below, where the row is read at n* = r. n* is never above n, but it can fall below r; the term is then
 // negative infinity and the draw is rejected.
 //
 // Cases taken before the ratios are formed:
@@ -38,11 +38,11 @@ real binomial2_log_mean_exp(vector x) {
 // The means are taken relative to the largest log probability, m, which
 // cancels from the ratio n* / n exactly, so n* and p* keep their digits when
 // every risk is rare. n* = r is allowed and keeps the whole expression, whose
-// value is then r log(p*), so that the derivative in n* is kept; only n* < r
-// is rejected, beyond the rounding of the computed n*. r = n is no exception:
-// probabilities that differ give n* < n, refused, unless the spread is so
-// small that n* falls short of n only by rounding, when the row takes the
-// value of equal points.
+// value is then r log(p*), so that the derivative in n* is kept; n* < r is
+// rejected beyond the rounding allowance of the computed n*, and inside it
+// the row is read at n* = r. r = n is no exception: probabilities that
+// differ give n* < n, refused, unless the spread is so small that n* falls
+// short of n only by rounding, when the row takes the value of equal points.
 real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
   int N = num_elements(eta);
   vector[N] log_p = log_event_prob_binary_vec(eta, link_code);
@@ -86,16 +86,24 @@ real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
   // (3.999999999999997 for 4), so n* is rejected only when it is below r by
   // more than the rounding of its computation: a relative 4 N machine
   // epsilons bounds the rounding of the two means of N terms in (0, 1],
-  // taken about the largest, and of the ratio formed of them. Inside it
-  // the general expression continues; a shortfall of n* that is real, as
-  // 0.03125 events at r = 968750001 over 32 points, is refused.
-  if (n_star < r * (1 - 4 * N * machine_precision())) {
+  // taken about the largest, and of the ratio formed of them; the product
+  // is formed in reals, as 4 N overflows an int at N = 2^29. A shortfall
+  // of n* beyond it, as 0.03125 events at r = 968750001 over 32 points, is
+  // refused. The allowance bounds rounding; it does not prove that a
+  // shortfall inside it is rounding, and it reaches one event where r N is
+  // near 1e15.
+  if (n_star < r * (1 - 4.0 * N * machine_precision())) {
     return negative_infinity();
   }
   // r = n with n* short of n by rounding alone: the equal points' value,
   // since the means about m round the spread away.
   if (r == n) return n * mean(log_p);
   log_p_star = log_p2_bar - log_p_bar + m;
+  // Inside the allowance the row is read at n* = r: r log(p*), a weight of
+  // at most one, continuous with n* >= r. The general expression would go on
+  // with n* - r negative, past the pole of lgamma(n* - r + 1) at a
+  // shortfall of one event, and above a weight of one.
+  if (n_star < r) return r * log_p_star;
   // log(1 - p*) as log1m of p* when p* is below one half, where the
   // difference of the log means would lose the complement to rounding (at
   // rare risks it rounds to 0), and as that difference above, where 1 - p*

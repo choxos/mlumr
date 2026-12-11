@@ -379,8 +379,8 @@
 #'   distribution. Its count probabilities can sum to less than one, by an
 #'   amount that moves with the fitted risks and is negligible when the
 #'   matched binomial has more than a handful of effective non-events; a
-#'   count above `n*` gets zero weight, up to the rounding of the computed
-#'   `n*`. The missing probability is at most `q^(k + 1)`, where `k` is the
+#'   count above `n*` gets zero weight, except within the rounding allowance
+#'   of `n*`, where the row is read at `n* = r`. The missing probability is at most `q^(k + 1)`, where `k` is the
 #'   whole part of `n*`, and so at most `exp(-n* * (1 - q))`: below 1% once
 #'   the effective non-events `n* * (1 - q)` reach 4.61. These are not the
 #'   patients' expected non-events: with `n = 101` and risks .001 and .999

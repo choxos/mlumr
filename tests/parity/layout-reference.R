@@ -323,6 +323,8 @@ binomial2_row <- function(r, n, log_p, log_q) {
   if (n_star < r * (1 - 4 * N * .Machine$double.eps)) return(-Inf)
   if (r == n) return(n * mean(log_p))
   log_p_star <- b - a + m
+  # Inside the allowance the row is read at n* = r.
+  if (n_star < r) return(r * log_p_star)
   log1m_p_star <- if (log_p_star < -log(2)) {
     log1p(-exp(log_p_star))
   } else {
