@@ -99,7 +99,8 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     stop("This fit has one covariate, so there is no correlation to vary.",
          call. = FALSE)
   }
-  dots <- .refit_dots(list(...), "integration_sensitivity")
+  base <- .refit_args(fit, verbose)
+  dots <- .refit_dots(list(...), "integration_sensitivity", names(base))
   scenarios <- .integration_scenarios(data$integration_specs, cor, cor_scale)
 
   # Every scenario is rebuilt before any refit, so a bad one stops the call
@@ -131,7 +132,6 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     (fit$sampling_args %||% list())$extra_backend_args, names(dots)
   )
   .warn_replayed_center(fit)
-  base <- .refit_args(fit, verbose)
   results <- vector("list", length(scenarios))
   once <- new.env()
   for (i in seq_along(scenarios)) {

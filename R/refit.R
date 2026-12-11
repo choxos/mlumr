@@ -20,15 +20,20 @@
 
 #' Check the `...` a caller passes to every refit
 #'
-#' The names are first resolved against the arguments of mlumr() as R
-#' matches them when the refit calls it: an exact name, else a unique
-#' partial match among the arguments before `...`. So an abbreviation of a
-#' protected argument is refused like the full name.
+#' The names are resolved against the arguments of mlumr() as the refit
+#' calls it. A name that is an argument, or a unique partial match among the
+#' arguments before `...`, replaces the replayed argument it names, so an
+#' abbreviated sampler control reaches its argument. The replayed arguments
+#' with these merged in are then matched as R matches the call: a name still
+#' unresolved matches an argument the replay leaves free, such as `i` for
+#' `intercepts` once `iter` is replayed. An argument that lands on a
+#' protected one is refused like the full name.
 #' @param dots `list(...)` of the caller.
 #' @param caller Name of the calling function, for the message.
+#' @param replay Names of the arguments the refit replays.
 #' @return `dots`, named by the arguments of mlumr() they match.
 #' @noRd
-.refit_dots <- function(dots, caller) {
+.refit_dots <- function(dots, caller, replay = character(0)) {
   if (!length(dots)) return(dots)
   if (is.null(names(dots)) || any(!nzchar(names(dots)))) {
     stop(sprintf("All `...` arguments to %s() must be named.", caller),
@@ -40,6 +45,23 @@
   partial <- !given %in% formal
   hit <- pmatch(given[partial], before_dots, duplicates.ok = TRUE)
   names(dots)[partial][!is.na(hit)] <- before_dots[hit[!is.na(hit)]]
+  # Where each argument lands in the call: the replay, with the arguments
+  # resolved so far replacing it, matched against the formals by R.
+  slots <- stats::setNames(as.list(rep(0, length(replay))), replay)
+  tags <- sprintf(".refit_dot_%d", seq_along(dots))
+  slots[names(dots)] <- lapply(tags, as.name)
+  matched <- tryCatch(
+    as.list(match.call(mlumr, as.call(c(quote(mlumr), slots))))[-1L],
+    error = function(e) {
+      stop(sprintf("The `...` of %s() do not match the arguments of mlumr(): %s",
+                   caller, conditionMessage(e)), call. = FALSE)
+    }
+  )
+  landed <- vapply(tags, function(tag) {
+    at <- vapply(matched, identical, logical(1), as.name(tag))
+    names(matched)[at][1L]
+  }, character(1))
+  names(dots) <- ifelse(landed %in% formal, landed, names(dots))
   clash <- names(dots) %in% .refit_protected
   if (any(clash)) {
     shown <- ifelse(given == names(dots), given,

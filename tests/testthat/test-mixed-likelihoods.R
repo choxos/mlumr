@@ -747,6 +747,42 @@ test_that("an abbreviated protected argument is refused by both refits", {
   expect_identical(.refit_dots(list(chai = 2), "x"), list(chains = 2))
 })
 
+test_that("a refit matches its `...` against the arguments the replay leaves", {
+  # R matches an abbreviation against the arguments the call leaves free:
+  # with `iter` replayed, `i` is `intercepts`; with `prior_beta` replayed
+  # and no comparator prior given, `prior_b` is `prior_beta_comparator`.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .two_treatment_capture_data()$binomial_rows2$integrated
+  fit <- suppressWarnings(.several_fit(dat, model = "relaxed"))
+  expect_null(.refit_comparator_prior(fit))
+  refused <- "cannot override the scenario-defining argument(s): %s"
+  # The message of the error a call stops with, or "no error".
+  run <- function(expr) {
+    tryCatch({
+      force(expr)
+      "no error"
+    }, error = conditionMessage)
+  }
+  expect_match(run(prior_sensitivity(fit, prior_beta_scales = 1, i = "study",
+                                     verbose = FALSE)),
+               sprintf(refused, "i (matching intercepts)"), fixed = TRUE)
+  expect_match(run(integration_sensitivity(fit, cor_scale = 0,
+                                           prior_b = prior_normal(7, 1),
+                                           verbose = FALSE)),
+               sprintf(refused, "prior_b (matching prior_beta_comparator)"),
+               fixed = TRUE)
+  # A sampler control still reaches its argument, replacing the replay's.
+  replay <- names(.refit_args(fit, verbose = FALSE))
+  expect_identical(.refit_dots(list(chai = 2), "x", replay),
+                   list(chains = 2))
+  env$calls <- 0L
+  suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 1, chai = 2,
+                                     verbose = FALSE))
+  expect_identical(env$calls, 1L)
+})
+
 test_that("every mlumr() argument is replayed by a refit or set by its caller", {
   # A refit's `...` may set these sampler and backend controls; every other
   # argument defines the fit, so a refit replays it and `...` cannot set it.
