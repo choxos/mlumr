@@ -229,7 +229,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     )), reference))
   }
   .refuse_network_args(c(layout_args, list(reference = reference)))
-  .require_classic_fit(x, "check_identification")
   is_fit <- inherits(x, "mlumr_fit")
   if (is_fit && !is.null(link)) {
     stop("`link` is determined by the fitted object and cannot be overridden.",

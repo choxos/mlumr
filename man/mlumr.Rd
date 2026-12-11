@@ -471,16 +471,18 @@ in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under hie
 intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
 mean outcome of intercept \code{a} standardized to study population \code{p}.
 \code{fit$layout} maps them to arms, studies, treatments, slope groups and
-populations, and holds the identification table. \code{print()}, \code{summary()},
+populations, and holds the identification table. Every function that
+reads a fit takes such a fit, among them \code{print()}, \code{summary()},
 \code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}}, \code{\link[=check_identification]{check_identification()}},
 \code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
-target population) and \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
+target population), \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
 over the studies of each treatment with stated weights, as the paper
 defines them), \code{\link[=conditional_effects]{conditional_effects()}} and \code{\link[=conditional_predict]{conditional_predict()}} (the
-means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{posterior_ranks()}} and
-\code{\link[=posterior_rank_probs]{posterior_rank_probs()}} take such a fit, and so do \code{\link[=calculate_dic]{calculate_dic()}},
-\code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}}, \code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}} and
-\code{\link[=loo_R2]{loo_R2()}}; the other functions that read a fit refuse it for now.
+means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{posterior_ranks()}},
+\code{\link[=posterior_rank_probs]{posterior_rank_probs()}}, the model criteria \code{\link[=calculate_dic]{calculate_dic()}},
+\code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}},
+\code{\link[=loo_R2]{loo_R2()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=integration_sensitivity]{integration_sensitivity()}} and
+\code{\link[=plot_prior_posterior]{plot_prior_posterior()}}.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and

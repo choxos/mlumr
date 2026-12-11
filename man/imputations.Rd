@@ -189,18 +189,16 @@ fit; call them on \code{fit$fits[[k]]} to see one imputation.
 call them on \code{data$imputations[[k]]}.
 
 \strong{More than two treatments or studies.} A fit to imputed data of this
-shape takes what one fit of the shape takes: \code{print()}, \code{summary()},
-\code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}} and \code{\link[=check_identification]{check_identification()}},
-which mixes the draws of every imputation for the interactions of a
-relaxed fit. Every function that refuses one such fit, or such data,
-refuses the imputed fit or data in the same words, before anything is
-computed; so do \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}}.
-\code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}},
-\code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}} and \code{\link[=loo_R2]{loo_R2()}} take one fit of this shape
-and refuse the imputed fit as they refuse one of two-treatment data,
-pointing to \code{fit$fits[[k]]}: the criteria are not defined for the mixed
-draws, and R squared for imputed data would need a pooling rule of its
-own.
+shape is taken or refused as one of two-treatment data is: the estimands
+are mixed as above, \code{print()}, \code{summary()}, \code{\link[=prior_summary]{prior_summary()}} and
+\code{\link[=check_diagnostics]{check_diagnostics()}} take it, and the functions listed under \strong{Refused}
+refuse it in the same words and take \code{fit$fits[[k]]}. The one difference
+is \code{\link[=check_identification]{check_identification()}}, which takes it and mixes the draws of every
+imputation for the interactions of a relaxed fit. R squared of imputed
+data would need a pooling rule of its own. A function that refuses data
+of this shape refuses imputed data of it in the same words, before
+anything is computed, and \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} refuse imputed data of
+this shape.
 }
 \examples{
 \dontrun{

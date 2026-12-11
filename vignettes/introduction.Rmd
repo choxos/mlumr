@@ -42,20 +42,21 @@ fits data with more than two treatments or studies, built by `combine_data()`
 from several sources, for the binomial, normal, Poisson and negative binomial
 families, when the data hold two or more treatments, patient-level data and
 aggregate rows; its `intercepts`, `model`, `relax` and `slope_class` arguments
-set what the studies and treatments share. Such a fit can be read with
-`print()`, `summary()`, `prior_summary()`, `check_diagnostics()` and
-`check_identification()`, and `predict()`, `marginal_effects()`,
-`posterior_ranks()` and `posterior_rank_probs()` give its estimands in a target
-population, by arm or pooled over the studies of each treatment with
-stated weights; `conditional_effects()` and `conditional_predict()` give
-them at covariate profiles. `naive()` and `stc()` compare the arms of the
-same data, and `compare_populations()` compares the study populations.
-`calculate_dic()`, `calculate_loo()`, `calculate_waic()`, `compare_models()`,
-`bayes_R2()` and `loo_R2()` take such a fit, and LOO and WAIC can hold out a
-whole study (`unit = "study"`) under treatment intercepts. The sensitivity
-analyses do not take such a fit yet;
-`naive()` and `stc()` refuse multiply imputed data of that shape; and none of
-the three fits survival data with more than two treatments or studies.
+set what the studies and treatments share. Every function that reads a fit
+takes such a fit. `print()`, `summary()`, `prior_summary()`,
+`check_diagnostics()` and `check_identification()` read it;
+`predict()`, `marginal_effects()`, `posterior_ranks()` and
+`posterior_rank_probs()` give its estimands in a target population, by arm or
+pooled over the studies of each treatment with stated weights, and
+`conditional_effects()` and `conditional_predict()` give them at covariate
+profiles. `calculate_dic()`, `calculate_loo()`, `calculate_waic()`,
+`compare_models()`, `bayes_R2()` and `loo_R2()` take it, and LOO and WAIC can
+hold out a whole study (`unit = "study"`) under treatment intercepts;
+`prior_sensitivity()`, `integration_sensitivity()` and
+`plot_prior_posterior()` take it too. `naive()` and `stc()` compare the arms
+of the same data, and `compare_populations()` compares the study populations.
+`naive()` and `stc()` refuse multiply imputed data of that shape, and neither
+they nor `mlumr()` fit survival data with more than two treatments or studies.
 
 ML-UMR should only be used for fully unanchored, single-arm comparisons. The
 worked examples in these vignettes use data from randomized trials, and to

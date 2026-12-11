@@ -1,15 +1,15 @@
-# Every exported function that takes a fit either works on a fit of data with
-# more than two treatments or studies, or refuses it by name. The inventory is
-# read from NAMESPACE, so a new export fails here until it is classified.
+# Every exported function that takes a fit works on a fit of data with more
+# than two treatments or studies. The inventory is read from NAMESPACE, so a
+# new export fails here until it is classified.
 
 # Exports and registered methods that take an mlumr_fit, or an mlumr_mi_fit
 # of fits to imputed data, by what they do with one of the second shape. Each
-# entry calls the function on `fit`, which is either.
-.consumers_refusing <- list(
-)
+# entry calls the function on `fit`, which is either. None refuses one fit of
+# that shape.
+.consumers_refusing <- list()
 
-# The ones that take such a fit in this version. An estimand needs its target
-# population named when the fit has several.
+# The ones that take such a fit. An estimand needs its target population
+# named when the fit has several.
 .consumers_working <- list(
   predict.mlumr_fit = function(fit) predict(fit, population = ".all"),
   predict.mlumr_mi_fit = function(fit) predict(fit, population = ".all"),
@@ -100,21 +100,6 @@
   fit
 }
 
-# A fit object of the second shape: its data are what the refusals read.
-.network_consumer_fit <- function() {
-  d <- .net_distr()
-  dat <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2)
-  structure(list(data = dat, family = "binomial", model = "spfa"),
-            class = c("mlumr_fit", "list"))
-}
-
-# The same fit twice, as the fits to two imputations.
-.network_consumer_mi_fit <- function() {
-  fit <- .network_consumer_fit()
-  structure(list(fits = list(fit, fit), m = 2L, family = "binomial",
-                 model = "spfa"), class = "mlumr_mi_fit")
-}
-
 # Exports that take data, priors, distribution parameters, or the output of a
 # function above, and never an mlumr_fit.
 .consumers_no_fit <- c(
@@ -154,40 +139,12 @@
   c(exports, methods)
 }
 
-# Each call is caught on its own, so every function is checked.
-.expect_not_available <- function(expr, what) {
-  msg <- tryCatch({
-    force(expr)
-    "returned without an error"
-  }, error = conditionMessage)
-  expect_match(msg, paste0(
-    "^", what, "\\(\\) is not available yet for fits to data with more than ",
-    "two treatments or studies"
-  ), label = what)
-}
-
 test_that("every export is classified for fits of the second shape", {
   known <- c(names(.consumers_refusing), names(.consumers_working),
              .consumers_no_fit)
   entries <- .namespace_entries()
   expect_identical(setdiff(entries, known), character(0))
   expect_identical(setdiff(known, entries), character(0))
-})
-
-test_that("the consumers not converted yet refuse a second-shape fit by name", {
-  fit <- .network_consumer_fit()
-  mi_fit <- .network_consumer_mi_fit()
-  message_of <- function(expr) tryCatch(force(expr), error = conditionMessage)
-  for (name in names(.consumers_refusing)) {
-    what <- sub("\\.mlumr_(mi_)?fit$", "", name)
-    .expect_not_available(.consumers_refusing[[name]](fit), what)
-    # A fit to imputed data is refused in the words of one fit, not as an
-    # imputed fit to be taken apart by imputation.
-    .expect_not_available(.consumers_refusing[[name]](mi_fit), what)
-    expect_identical(message_of(.consumers_refusing[[name]](mi_fit)),
-                     message_of(.consumers_refusing[[name]](fit)),
-                     label = name)
-  }
 })
 
 test_that("print, summary, prior_summary, the checks and the estimands take a second-shape fit", {

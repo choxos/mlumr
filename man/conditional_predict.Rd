@@ -50,7 +50,11 @@ as it was.}
 A data frame with predictions for each treatment at each profile.
 For survival fits the summary has one row per profile, treatment, and
 time; with \code{summary = FALSE} the draws are rows and the prediction times
-are \verb{t_*} columns.
+are \verb{t_*} columns. Otherwise, with \code{summary = FALSE}, a fit of two
+treatments gives the draws stacked by profile, with \code{profile}, \code{index}
+and \code{comparator} columns, and a fit to data with more than two
+treatments or studies one column per unit and profile, as
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} returns them.
 }
 \description{
 Generate absolute predictions at specific covariate values for both

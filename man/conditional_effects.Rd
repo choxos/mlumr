@@ -71,7 +71,9 @@ summary has one row per effect, contrast and profile, with \code{variable}
 \code{treatment_b}, \code{study_b}, \code{contrast} and \code{profile}, plus \code{averaged_on}
 when pooled and \code{study_effect} under hierarchical intercepts; with
 \code{summary = FALSE} the draws have one column per such row, named as its
-\code{variable}.
+\code{variable}, as \code{\link[=marginal_effects]{marginal_effects()}} returns them. The layout of the draws
+thus differs by shape: stacked by profile for two treatments, one column
+per contrast and profile for more.
 }
 \description{
 Compute conditional (individual-level) treatment effects at specific

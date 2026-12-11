@@ -117,7 +117,9 @@
 #'   `treatment_b`, `study_b`, `contrast` and `profile`, plus `averaged_on`
 #'   when pooled and `study_effect` under hierarchical intercepts; with
 #'   `summary = FALSE` the draws have one column per such row, named as its
-#'   `variable`.
+#'   `variable`, as [marginal_effects()] returns them. The layout of the draws
+#'   thus differs by shape: stacked by profile for two treatments, one column
+#'   per contrast and profile for more.
 #' @seealso [marginal_effects()] for population-averaged treatment effects;
 #'   [conditional_predict()] for absolute predictions at specific profiles;
 #'   [predict.mlumr_fit()] for population-level predictions.
@@ -577,7 +579,11 @@ conditional_effects <- function(object,
 #' @return A data frame with predictions for each treatment at each profile.
 #'   For survival fits the summary has one row per profile, treatment, and
 #'   time; with `summary = FALSE` the draws are rows and the prediction times
-#'   are `t_*` columns.
+#'   are `t_*` columns. Otherwise, with `summary = FALSE`, a fit of two
+#'   treatments gives the draws stacked by profile, with `profile`, `index`
+#'   and `comparator` columns, and a fit to data with more than two
+#'   treatments or studies one column per unit and profile, as
+#'   [predict.mlumr_fit()] returns them.
 #' @seealso [conditional_effects()] for covariate-conditional treatment
 #'   *effects*; [predict.mlumr_fit()] for population-level predictions.
 #' @export
