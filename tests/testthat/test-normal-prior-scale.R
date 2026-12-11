@@ -186,3 +186,14 @@ test_that("default priors no longer pull a normal-outcome effect toward zero", {
   # against STC's -1.35.
   expect_lt(abs(md - stc(dat)$md), 0.5)
 })
+
+test_that("only a prior marked outcome_scale by that exact name is rescaled", {
+  # `prior$outcome_scale` completed `outcome_scale_extra`, so a prior the user
+  # extended with an entry of that name had its SD multiplied by the outcome SD.
+  p <- default_prior_intercept()
+  p$default <- NULL
+  p$outcome_scale_extra <- TRUE
+  expect_identical(.outcome_scaled_prior(p, 10)$sd, p$sd)
+  p$outcome_scale <- TRUE
+  expect_identical(.outcome_scaled_prior(p, 10)$sd, p$sd * 10)
+})

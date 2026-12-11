@@ -141,6 +141,8 @@
 #' @noRd
 .refit_args <- function(fit, verbose, prior_beta = fit$priors$beta,
                         prior_beta_comparator = .refit_comparator_prior(fit)) {
+  # Read by exact name: `$` would complete a name the record does not hold
+  # to one it does, as `control` to `control_extra`.
   sa <- fit$sampling_args %||% list()
   # Design-matrix controls; fits from earlier versions used the old defaults.
   mc <- fit$model_controls %||% list()
@@ -162,20 +164,20 @@
     # optimization; 0.2.1 fits record a logical. The computations can give
     # different draws under one seed, so the replay repeats the one used.
     optimization = .resolve_optimization(mc$optimization %||% "none"),
-    chains       = sa$chains       %||% 4,
-    iter         = sa$iter         %||% 2000,
-    warmup       = sa$warmup       %||% 1000,
-    seed         = sa$seed,
-    adapt_delta  = sa$adapt_delta  %||% 0.95,
-    max_treedepth = sa$max_treedepth %||% 15,
+    chains       = sa[["chains"]]       %||% 4,
+    iter         = sa[["iter"]]         %||% 2000,
+    warmup       = sa[["warmup"]]       %||% 1000,
+    seed         = sa[["seed"]],
+    adapt_delta  = sa[["adapt_delta"]]  %||% 0.95,
+    max_treedepth = sa[["max_treedepth"]] %||% 15,
     refresh = 0,
     engine = fit$engine,
     verbose = verbose
   )
 
   # Recorded by the rstan backend only.
-  if (!is.null(sa$control)) {
-    args$control <- sa$control
+  if (!is.null(sa[["control"]])) {
+    args$control <- sa[["control"]]
   }
 
   if (!is.null(prior_beta_comparator)) {

@@ -284,3 +284,16 @@ test_that("prior_sensitivity does not forward aux_by to non-survival refits", {
   # SPFA has no comparator coefficient prior, so the paired column is dropped.
   expect_null(out$scale_comparator)
 })
+
+test_that("a refit reads the recorded sampler control by its exact name", {
+  # `sa$control` completed `control_extra` to `control`, so a list that
+  # extends the record with its own entry was replayed as the sampler control.
+  fit <- list(model = "spfa", link = "logit", data = NULL, engine = "cmdstanr",
+              priors = list(intercept = default_prior_intercept(),
+                            beta = default_prior_beta()),
+              sampling_args = list(chains = 2,
+                                   control_extra = list(adapt_delta = 0.51)))
+  args <- .refit_args(fit, verbose = FALSE)
+  expect_null(args$control)
+  expect_identical(args$chains, 2)
+})

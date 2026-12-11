@@ -474,7 +474,7 @@ print.mlumr_mi_data <- function(x, ...) {
   structure(list(fits = fits, m = length(fits), family = first$family,
                  model = first$model, link = first$link,
                  likelihood = first$likelihood, engine = first$engine,
-                 seed = first$sampling_args$seed),
+                 seed = first$sampling_args[["seed"]]),
             class = "mlumr_mi_fit")
 }
 

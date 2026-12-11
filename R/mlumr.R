@@ -801,7 +801,7 @@ mlumr <- function(data,
               "autoscaling is only applied to prior_beta and ",
               "prior_beta_comparator.", call. = FALSE)
     }
-  } else if (!is.null(prior_sigma) && !isTRUE(prior_sigma$default)) {
+  } else if (!is.null(prior_sigma) && !isTRUE(prior_sigma[["default"]])) {
     warning("`prior_sigma` is ignored for non-normal families.",
             call. = FALSE)
   }

@@ -164,10 +164,10 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     return("<missing prior>")
   }
   # A bare TRUE is shown as written; it means "standardized".
-  tag <- if (isTRUE(prior$autoscale)) {
+  tag <- if (isTRUE(prior[["autoscale"]])) {
     " [autoscale]"
-  } else if (is.character(prior$autoscale)) {
-    sprintf(" [autoscale: %s]", prior$autoscale)
+  } else if (is.character(prior[["autoscale"]])) {
+    sprintf(" [autoscale: %s]", prior[["autoscale"]])
   } else {
     ""
   }
@@ -401,7 +401,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
 #' @noRd
 .constrained_prior_label <- function(prior) {
   dist <- prior$distribution %||% ""
-  loc <- suppressWarnings(as.numeric(prior$mean %||% NA_real_))
+  loc <- suppressWarnings(as.numeric(prior[["mean"]] %||% NA_real_))
   centered <- isTRUE(is.finite(loc) && loc == 0)
   if (identical(dist, "exponential")) {
     "already positive; <lower=0> truncates nothing"
