@@ -94,6 +94,9 @@ test_that("the score help says when the two binomials agree", {
     # rounding: at 32 equal logits of -35 and n = 1e9 they differ in the
     # seventh decimal place, by 2e-7.
     expect_true(grepl("agree to rounding", rd, fixed = TRUE), info = page)
+    # They agree at the same parameter draws; two fits differ further.
+    expect_true(grepl("at the same parameter draws", rd, fixed = TRUE),
+                info = page)
     expect_false(grepl("scores agree;", rd, fixed = TRUE), info = page)
     expect_true(grepl("by the likelihood's name", rd, fixed = TRUE) ||
                   grepl("goes by the likelihood's name", rd, fixed = TRUE),

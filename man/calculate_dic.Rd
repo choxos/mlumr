@@ -31,10 +31,11 @@ The message these functions give for a fit with \code{agd_likelihood = "binomial
 binomial approximation and not comparable with binomial rows, applies to
 its scores taken out of the package too, ranked by hand. Where every
 aggregate row has equal integration points, the two likelihoods are the
-same function and the saved scores agree to rounding, not exactly: the
-two formulas round differently, and at 32 equal logits of -35 and
-\code{n = 1e9} a row's log scores differ by 2e-7. \code{\link[=compare_models]{compare_models()}} refuses
-the pair either way, by the likelihood's name.
+same function and, at the same parameter draws, the saved scores agree
+to rounding, not exactly: the two formulas round differently, and at 32
+equal logits of -35 and \code{n = 1e9} a row's log scores differ by 2e-7. Two
+fits differ further by Monte Carlo error, as any two fits do.
+\code{\link[=compare_models]{compare_models()}} refuses the pair either way, by the likelihood's name.
 }
 \examples{
 \dontrun{
