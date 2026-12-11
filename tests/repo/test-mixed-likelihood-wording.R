@@ -90,6 +90,11 @@ test_that("the score help says when the two binomials agree", {
     rd <- .squash(.text("man", paste0(page, ".Rd")))
     expect_true(grepl("equal integration points", rd, fixed = TRUE),
                 info = page)
+    # The two formulas round differently, so saved scores agree only to
+    # rounding: at 32 equal logits of -35 and n = 1e9 they differ in the
+    # seventh decimal place, by 2e-7.
+    expect_true(grepl("agree to rounding", rd, fixed = TRUE), info = page)
+    expect_false(grepl("scores agree;", rd, fixed = TRUE), info = page)
     expect_true(grepl("by the likelihood's name", rd, fixed = TRUE) ||
                   grepl("goes by the likelihood's name", rd, fixed = TRUE),
                 info = page)

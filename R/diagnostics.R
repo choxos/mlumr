@@ -214,9 +214,11 @@ extract_log_lik <- function(object) {
 #' "binomial2"`, that its aggregate rows are scored by the two-parameter
 #' binomial approximation and not comparable with binomial rows, applies to
 #' its scores taken out of the package too, ranked by hand. Where every
-#' aggregate row has equal integration points, the approximation is that
-#' binomial and the scores agree; [compare_models()] refuses the pair either
-#' way, by the likelihood's name.
+#' aggregate row has equal integration points, the two likelihoods are the
+#' same function and the saved scores agree to rounding, not exactly: the
+#' two formulas round differently, and at 32 equal logits of -35 and
+#' `n = 1e9` a row's log scores differ by 2e-7. [compare_models()] refuses
+#' the pair either way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object
 #'
@@ -309,7 +311,9 @@ print.mlumr_dic <- function(x, ...) {
 #' binomial approximation and not comparable with binomial rows, applies to
 #' its scores taken out of the package too, ranked by hand or by
 #' [loo::loo_compare()]. Where every aggregate row has equal integration
-#' points, the approximation is that binomial and the scores agree;
+#' points, the two likelihoods are the same function and the saved scores
+#' agree to rounding, not exactly: the two formulas round differently, and
+#' at 32 equal logits of -35 and `n = 1e9` a row's log scores differ by 2e-7.
 #' [compare_models()] refuses the pair either way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object.
@@ -551,7 +555,9 @@ calculate_loo <- function(object,
 #' binomial approximation and not comparable with binomial rows, applies to
 #' its scores taken out of the package too, ranked by hand or by
 #' [loo::loo_compare()]. Where every aggregate row has equal integration
-#' points, the approximation is that binomial and the scores agree;
+#' points, the two likelihoods are the same function and the saved scores
+#' agree to rounding, not exactly: the two formulas round differently, and
+#' at 32 equal logits of -35 and `n = 1e9` a row's log scores differ by 2e-7.
 #' [compare_models()] refuses the pair either way, by the likelihood's name.
 #'
 #' @param object An `mlumr_fit` object.
@@ -907,8 +913,8 @@ rstantools::loo_R2
 #' rows are `binomial`, so a comparison of the two is refused; fits that all
 #' use the approximation are compared, with a note. The refusal goes by the
 #' likelihood's name: where every aggregate row has equal integration points
-#' the approximation is that binomial and the scores agree, and the pair is
-#' still refused.
+#' the two likelihoods are the same function and the saved scores agree to
+#' rounding, and the pair is still refused.
 #'
 #' DIC is the default for backward compatibility and because it has no
 #' additional package dependencies. For principled Bayesian model
