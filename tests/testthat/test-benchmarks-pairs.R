@@ -712,6 +712,17 @@ test_that("the projection on a binary schedule holds at long follow-up", {
                                 c(2, 2), s$n_int)
   expect_equal(proj$score, 800)
   expect_equal(proj$grad[[1L]], 1)
+  # Small cumulative hazards: rates 1e-6 and 2e-6 at equal weight give the
+  # marginal rate 1.5e-6 and intercept derivative 1, at one time and at two.
+  small <- s$newdata[c(1L, 2L, 1L, 2L), , drop = FALSE]
+  small$x <- c(0, log(2), 0, log(2))
+  for (t in list(1e-12, c(1e-12, 2e-12))) {
+    k <- seq_len(2L * length(t))
+    proj <- .stc_timed_projection(s$fit, small[k, , drop = FALSE],
+                                  c(log(1e-6), 1), rep(1, length(t)), t, 2L)
+    expect_equal(exp(proj$score), 1.5e-6, tolerance = 1e-9)
+    expect_equal(proj$grad[[1L]], 1, tolerance = 1e-9)
+  }
   # At unequal times a survival that underflows to zero is refused by name.
   expect_error(.stc_timed_projection(s$fit, s$newdata, c(7, 0), c(4, 4),
                                      c(1, 2), s$n_int),

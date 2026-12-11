@@ -1487,7 +1487,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #'
 #' The model's survival through `t_k`, `exp(-t_k rate)`, averaged over row
 #' k's grid, is the row's survival `s_k`, and the log rate is that of
-#' `.grouped_cloglog()` for `(n_k, t_k, s_k)`; a row whose survival
+#' `.grouped_cloglog()` for `(n_k, t_k, s_k)`, with the event proportions
+#' formed alongside; a row whose survival
 #' underflows to zero is refused. Its gradient in the coefficients is
 #' `sum(b_k dq_k)`, with `dq_k` the row mean of `t_k rate exp(-t_k rate) x`.
 #' At one common `t` it is `log(-log(S)) - log(t)` for the survival `S`
@@ -1506,13 +1507,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # survival S = sum(w exp(-exp(h))) formed around the smallest h, so that
     # neither the hazard nor the survival is rounded away:
     # -log(S) = exp(h_min) - L, with L = log(sum(w exp(-e))) and
-    # e = exp(h) - exp(h_min).
+    # e = exp(h) - exp(h_min). L is formed from the deficits expm1(-e), as
+    # exp(-e) rounds to one when the hazards are small.
     h <- eta + log(t[[1L]])
     w <- rep(n, each = n_int)
     w <- w / sum(w)
     h_min <- min(h)
     e <- exp(h_min + log(expm1(h - h_min)))
-    big_l <- log(sum(w * exp(-e)))
+    big_l <- log1p(sum(w * expm1(-e)))
     log_hazard <- h_min + log1p(-big_l / exp(h_min))
     # The gradient sum(w z exp(-z) x) / (S H), each weight on the log scale.
     omega <- exp(log(w) + h - log_hazard - e - big_l)
@@ -1521,9 +1523,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   row <- rep(seq_along(n), each = n_int)
   h <- eta + log(rep(t, each = n_int))
-  # Each row's survival through its t, and the derivative of its event
-  # probability, z exp(-z) = exp(h - exp(h)), neither rounded through 1 - S.
+  # Each row's survival through its t and its event probability, each
+  # formed directly so that neither is rounded through the other, and the
+  # derivative of the event probability, z exp(-z) = exp(h - exp(h)).
   s <- as.vector(rowsum(exp(-exp(h)), row)) / n_int
+  q <- as.vector(rowsum(-expm1(-exp(h)), row)) / n_int
   if (any(s == 0)) {
     stop(sprintf(paste0(
       "The comparison through the comparator's follow-up cannot be formed: ",
@@ -1533,7 +1537,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     paste(format(t[s == 0]), collapse = ", ")), call. = FALSE)
   }
   dq <- rowsum(exp(h - exp(h)) * X, row) / n_int
-  fit_t <- .grouped_cloglog(n, t, s)
+  fit_t <- .grouped_cloglog(n, t, s, q)
   list(score = fit_t$log_rate, grad = colSums(fit_t$b * dq))
 }
 

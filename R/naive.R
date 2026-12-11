@@ -605,7 +605,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   n_total <- sum(n)
   events <- sum(r)
   if (events > 0 && events < n_total) {
-    fit <- .grouped_cloglog(n, t, (n - r) / n)
+    fit <- .grouped_cloglog(n, t, (n - r) / n, r / n)
     q <- bound_probability(r / n, n_total)
     return(list(rate = exp(fit$log_rate), score = fit$log_rate,
                 var = if (strata) sum(fit$b^2 * q * (1 - q) / n) else
@@ -616,7 +616,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     log(-log1p(-p)) - log(t[[1L]])
   } else {
     stats::uniroot(function(a) sum(n * -expm1(-t * exp(a))) - n_total * p,
-                   .cloglog_start(n, t, 1 - p), extendInt = "upX",
+                   .cloglog_start(n, t, -log1p(-p)), extendInt = "upX",
                    tol = 1e-12)$root
   }
   z <- t * exp(a)
@@ -626,46 +626,56 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 
 #' The grouped complementary log-log fit with an intercept only
 #'
-#' For rows of `n_k` patients with survival proportions `s_k` (event
-#' proportions `q_k = 1 - s_k`; any numbers in \[0, 1\], neither all 1 nor
+#' For rows of `n_k` patients with survival proportions `s_k` and event
+#' proportions `q_k = 1 - s_k` (any numbers in \[0, 1\], neither all 1 nor
 #' all 0) by follow-up times `t_k`, the log rate `a` solving the score
 #' equation `sum(n_k t_k (q_k / P_k(a) - 1)) = 0`, `P_k(a) = 1 - exp(-z_k)`,
-#' `z_k = t_k exp(a)`: at one common time `log(-log(s)) - log(t)` for the
-#' pooled survival `s`. The survivals are taken rather than `q_k` so that
-#' the residual `q_k / P_k - 1 = (exp(-z_k) - s_k) / P_k` is a difference of
-#' two survivals, kept when both are near zero. Its information is
+#' `z_k = t_k exp(a)`: at one common time `log(H) - log(t)` for the pooled
+#' cumulative hazard `H = -log(s)`. Both proportions are taken, each formed
+#' by the caller without going through the other, so that the residual
+#' `q_k / P_k - 1` is a difference of two event probabilities,
+#' `(q_k - P_k) / P_k`, where `q_k` is at most one half, and of two
+#' survivals, `(exp(-z_k) - s_k) / P_k`, where it is above: neither rounds
+#' away at a very short or a very long follow-up. Its information is
 #' `I(a) = sum(n_k z_k^2 (1 - P_k) / P_k)`, and its derivative in `q_k` is
 #' `b_k = n_k t_k / (P_k J)`, `J = sum(n_k t_k q_k z_k (1 - P_k) / P_k^2)`.
 #' Scaling every time by `c` moves `a` by `-log(c)` and leaves `I` and
 #' `b_k` as they are.
 #' @return A list of `log_rate`, `info` and `b`.
 #' @noRd
-.grouped_cloglog <- function(n, t, s) {
-  s_pooled <- sum(n * s) / sum(n)
+.grouped_cloglog <- function(n, t, s, q) {
+  q_pooled <- sum(n * q) / sum(n)
+  hazard <- if (q_pooled <= 0.5) {
+    -log1p(-q_pooled)
+  } else {
+    -log(sum(n * s) / sum(n))
+  }
+  short <- q <= 0.5
   log_rate <- if (all(t == t[[1L]])) {
-    log(-log(s_pooled)) - log(t[[1L]])
+    log(hazard) - log(t[[1L]])
   } else {
     stats::uniroot(function(a) {
       z <- t * exp(a)
-      sum(n * t * (exp(-z) - s) / -expm1(-z))
-    }, .cloglog_start(n, t, s_pooled), extendInt = "downX",
+      big_p <- -expm1(-z)
+      sum(n * t * ifelse(short, q - big_p, exp(-z) - s) / big_p)
+    }, .cloglog_start(n, t, hazard), extendInt = "downX",
     tol = 1e-12)$root
   }
   z <- t * exp(log_rate)
   # (1 - P) / P, and P, from z without cancellation.
   odds <- 1 / expm1(z)
   big_p <- -expm1(-z)
-  j <- sum(n * t * (1 - s) * z * odds / big_p)
+  j <- sum(n * t * q * z * odds / big_p)
   list(log_rate = log_rate, info = sum(n * z^2 * odds),
        b = n * t / (big_p * j))
 }
 
 #' A bracket for the log rate of binary rows: the common-time answer at
-#' their mean follow-up for the pooled survival `s`, widened by one on each
-#' side
+#' their mean follow-up for the pooled cumulative hazard, widened by one on
+#' each side
 #' @noRd
-.cloglog_start <- function(n, t, s) {
-  log(-log(s)) - log(sum(n * t) / sum(n)) + c(-1, 1)
+.cloglog_start <- function(n, t, hazard) {
+  log(hazard) - log(sum(n * t) / sum(n)) + c(-1, 1)
 }
 
 #' Warn that negative binomial aggregate rows have no standard error
