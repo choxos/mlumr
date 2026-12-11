@@ -100,3 +100,27 @@ test_that("the reference compares the endpoints in doubles", {
   expect_identical(.ref$binomial2_row(65537L, 65537L, rep(0, 65536L),
                                       rep(-Inf, 65536L)), 0)
 })
+
+test_that("the reference allows only the rounding of n*", {
+  # n* short of r by 0.03125 events, a relative 3.2e-11: refused. A relative
+  # 1e-10 gave a log weight of +2.46.
+  expect_identical(.row(968750001L, 1000000001L, c(-100, rep(100, 31))),
+                   -Inf)
+  # r = n with probabilities that differ only at rounding level: the value
+  # of equal points.
+  eta <- c(40, 41)
+  expect_equal(.row(10L, 10L, eta) /
+                 (10 * mean(stats::plogis(eta, log.p = TRUE))), 1,
+               tolerance = 1e-12)
+})
+
+test_that("the reference takes the complementary log-log high tail", {
+  # log(1 - exp(-40)) as the programs' log1m_exp(-40) gives it, not 0; as a
+  # ratio, since expect_equal() compares numbers below its tolerance
+  # absolutely.
+  expect_equal(.ref$log_event(log(40), 3L) / -4.248354255291589e-18, 1,
+               tolerance = 1e-12)
+  expect_identical(.ref$log_event(Inf, 3L), 0)
+  expect_equal(.ref$log_event(c(-800, 0.1), 3L),
+               c(-800, log(-expm1(-exp(0.1)))), tolerance = 1e-15)
+})

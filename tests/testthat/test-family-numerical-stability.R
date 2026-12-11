@@ -149,6 +149,30 @@ test_that("the two-parameter binomial takes an exact n* = r and rare risks", {
                                                  rep(Inf, 65536L), 1L), -Inf)
 })
 
+test_that("the two-parameter binomial allows only the rounding of n*", {
+  skip_on_cran()
+  env <- expose_family_numerical_functions()
+  # n* short of r by 0.03125 events, a relative 3.2e-11: a real shortfall,
+  # refused. A relative 1e-10 let it through with log weight +2.46.
+  eta <- c(-100, rep(100, 31))
+  p <- stats::plogis(eta)
+  expect_lt(1000000001 * mean(p)^2 / mean(p^2), 968750001 - 0.03)
+  expect_identical(env$integrated_binomial2_lpmf(968750001L, 1000000001L,
+                                                 eta, 1L), -Inf)
+  # r = n with a spread of the probabilities at rounding level, all of
+  # them 1 in double precision: equal points, not a rejection.
+  eta <- c(40, 41)
+  expect_equal(env$integrated_binomial2_lpmf(10L, 10L, eta, 1L) /
+                 (10 * mean(stats::plogis(eta, log.p = TRUE))), 1,
+               tolerance = 1e-12)
+  # The sizes enter lgamma() as reals: n + 1 overflows an int.
+  n <- .Machine$integer.max
+  expect_equal(env$integrated_binomial2_lpmf(0L, n, rep(-30, 4L), 1L),
+               n * stats::plogis(30, log.p = TRUE), tolerance = 1e-12)
+  expect_equal(env$integrated_binomial2_lpmf(n, n, rep(30, 4L), 1L),
+               n * stats::plogis(30, log.p = TRUE), tolerance = 1e-12)
+})
+
 test_that("the two-parameter binomial takes its endpoints exactly", {
   skip_on_cran()
   env <- expose_family_numerical_functions()

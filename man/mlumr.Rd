@@ -390,16 +390,23 @@ points. With no spread in \code{p} it is the plain binomial.
 
 It reproduces the published approximation and is not a normalized
 distribution. Its count probabilities can sum to less than one, by an
-amount that moves with the fitted risks and is negligible when the row
-has more than a handful of expected non-events; a count above \verb{n*} gets
-zero weight. The missing probability is at most \code{q^(k + 1)}, where \code{k}
-is the whole part of \verb{n*}, and so at most \verb{exp(-n* * (1 - q))}: below
-1\% once the expected non-events \verb{n* * (1 - q)} reach 4.61. \code{mlumr()}
-warns before sampling for each row with fewer than 5 observed
-non-events whose event probabilities can differ. The size can also
-fall below the number of events, where the matched binomial gives the
-observed count zero probability; such a draw has log density minus
-infinity and the sampler rejects it. A row whose every patient had the
+amount that moves with the fitted risks and is negligible when the
+matched binomial has more than a handful of effective non-events; a
+count above \verb{n*} gets zero weight, up to the rounding of the computed
+\verb{n*}. The missing probability is at most \code{q^(k + 1)}, where \code{k} is the
+whole part of \verb{n*}, and so at most \verb{exp(-n* * (1 - q))}: below 1\% once
+the effective non-events \verb{n* * (1 - q)} reach 4.61. These are not the
+patients' expected non-events: with \code{n = 101} and risks .001 and .999
+the patients expect 50.5 non-events, the matched binomial 0.101, and 73\%
+of the probability is missing. \code{mlumr()} warns before sampling for each
+row with fewer than 5 observed non-events whose event probabilities can
+differ; a strong spread of the risks within a row reduces the effective
+non-events, so that warning, which sees only the counts, is a screen
+and cannot see such a row. The size can also fall below the number of
+events, where the matched binomial gives the observed count zero
+probability; such a draw, short of it by more than the rounding of the
+computed \verb{n*}, has log density minus infinity and the sampler rejects
+it. A row whose every patient had the
 event is refused when its event probabilities can differ, since its
 size is then below \code{n}; fit those data with the plain binomial.
 

@@ -21,8 +21,9 @@ real binomial2_log_mean_exp(vector x) {
 // probabilities. n* is real, so the term is written out with lgamma(). It is
 // the published approximation, not a normalized distribution: its terms over
 // the counts 0 to floor(n*) sum to 1 - pbeta(p*, floor(n*) + 1, n* -
-// floor(n*)), and a count above n* gets none. n* is never above n, but it can
-// fall below r; the term is then negative infinity and the draw is rejected.
+// floor(n*)), and a count above n* gets none, up to the rounding allowance
+// below. n* is never above n, but it can fall below r; the term is then
+// negative infinity and the draw is rejected.
 //
 // Cases taken before the ratios are formed:
 // * every probability exactly 0 or 1, j of them 1 among N points: the count
@@ -34,13 +35,14 @@ real binomial2_log_mean_exp(vector x) {
 //   points, which is the common value to the last digit and gives every
 //   point's predictor its share 1 / N of the derivative, as the log of the
 //   mean probability does there;
-// * r = n with probabilities that differ: n* < n, negative infinity, decided
-//   on the spread rather than on n* rounding to n.
 // The means are taken relative to the largest log probability, m, which
 // cancels from the ratio n* / n exactly, so n* and p* keep their digits when
 // every risk is rare. n* = r is allowed and keeps the whole expression, whose
 // value is then r log(p*), so that the derivative in n* is kept; only n* < r
-// is rejected.
+// is rejected, beyond the rounding of the computed n*. r = n is no exception:
+// probabilities that differ give n* < n, refused, unless the spread is so
+// small that n* falls short of n only by rounding, when the row takes the
+// value of equal points.
 real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
   int N = num_elements(eta);
   vector[N] log_p = log_event_prob_binary_vec(eta, link_code);
@@ -63,25 +65,36 @@ real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
     }
   }
   if (n_ends == N) {
+    // Exact while r N and n j stay below 2^53, past which the product is
+    // rounded as a real: with n below 2^31, for rows of up to 2^22 points.
     return 1.0 * r * N == 1.0 * n * n_ones ? 0.0 : negative_infinity();
   }
+  // The sizes in reals before they are incremented: n + 1 overflows an int
+  // at n = 2147483647.
   if (max(log_p) == min(log_p) && max(log_q) == min(log_q)) {
-    lp = lgamma(n + 1) - lgamma(r + 1) - lgamma(n - r + 1);
+    lp = lgamma(n + 1.0) - lgamma(r + 1.0) - lgamma(n - r + 1.0);
     if (r > 0) lp += r * mean(log_p);
     if (r < n) lp += (n - r) * mean(log_q);
     return lp;
   }
-  if (r == n) return negative_infinity();
   // log mean(p) - m and log mean(p^2) - 2 m.
   m = max(log_p);
   log_p_bar = binomial2_log_mean_exp(log_p - m);
   log_p2_bar = binomial2_log_mean_exp(2 * (log_p - m));
   n_star = n * exp(2 * log_p_bar - log_p2_bar);
   // An exact n* = r can be computed a few units in the last place below r
-  // (3.999999999999997 for 4), so only n* below r by more than a relative
-  // 1e-10 is rejected: far above that rounding; a shortfall up to r * 1e-10
-  // events, 0.1 at r = 1e9, is let through.
-  if (n_star < r * (1 - 1e-10)) return negative_infinity();
+  // (3.999999999999997 for 4), so n* is rejected only when it is below r by
+  // more than the rounding of its computation: a relative 4 N machine
+  // epsilons bounds the rounding of the two means of N terms in (0, 1],
+  // taken about the largest, and of the ratio formed of them. Inside it
+  // the general expression continues; a shortfall of n* that is real, as
+  // 0.03125 events at r = 968750001 over 32 points, is refused.
+  if (n_star < r * (1 - 4 * N * machine_precision())) {
+    return negative_infinity();
+  }
+  // r = n with n* short of n by rounding alone: the equal points' value,
+  // since the means about m round the spread away.
+  if (r == n) return n * mean(log_p);
   log_p_star = log_p2_bar - log_p_bar + m;
   // log(1 - p*) as log1m of p* when p* is below one half, where the
   // difference of the log means would lose the complement to rounding (at
@@ -92,7 +105,7 @@ real integrated_binomial2_lpmf(int r, int n, vector eta, int link_code) {
   } else {
     log1m_p_star = binomial2_log_mean_exp(log_p + log_q - m) - log_p_bar;
   }
-  lp = lgamma(n_star + 1) - lgamma(r + 1) - lgamma(n_star - r + 1);
+  lp = lgamma(n_star + 1) - lgamma(r + 1.0) - lgamma(n_star - r + 1);
   if (r > 0) lp += r * log_p_star;
   lp += (n_star - r) * log1m_p_star;
   return lp;

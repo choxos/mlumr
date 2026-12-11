@@ -377,16 +377,23 @@
 #'
 #'   It reproduces the published approximation and is not a normalized
 #'   distribution. Its count probabilities can sum to less than one, by an
-#'   amount that moves with the fitted risks and is negligible when the row
-#'   has more than a handful of expected non-events; a count above `n*` gets
-#'   zero weight. The missing probability is at most `q^(k + 1)`, where `k`
-#'   is the whole part of `n*`, and so at most `exp(-n* * (1 - q))`: below
-#'   1% once the expected non-events `n* * (1 - q)` reach 4.61. `mlumr()`
-#'   warns before sampling for each row with fewer than 5 observed
-#'   non-events whose event probabilities can differ. The size can also
-#'   fall below the number of events, where the matched binomial gives the
-#'   observed count zero probability; such a draw has log density minus
-#'   infinity and the sampler rejects it. A row whose every patient had the
+#'   amount that moves with the fitted risks and is negligible when the
+#'   matched binomial has more than a handful of effective non-events; a
+#'   count above `n*` gets zero weight, up to the rounding of the computed
+#'   `n*`. The missing probability is at most `q^(k + 1)`, where `k` is the
+#'   whole part of `n*`, and so at most `exp(-n* * (1 - q))`: below 1% once
+#'   the effective non-events `n* * (1 - q)` reach 4.61. These are not the
+#'   patients' expected non-events: with `n = 101` and risks .001 and .999
+#'   the patients expect 50.5 non-events, the matched binomial 0.101, and 73%
+#'   of the probability is missing. `mlumr()` warns before sampling for each
+#'   row with fewer than 5 observed non-events whose event probabilities can
+#'   differ; a strong spread of the risks within a row reduces the effective
+#'   non-events, so that warning, which sees only the counts, is a screen
+#'   and cannot see such a row. The size can also fall below the number of
+#'   events, where the matched binomial gives the observed count zero
+#'   probability; such a draw, short of it by more than the rounding of the
+#'   computed `n*`, has log density minus infinity and the sampler rejects
+#'   it. A row whose every patient had the
 #'   event is refused when its event probabilities can differ, since its
 #'   size is then below `n`; fit those data with the plain binomial.
 #'
@@ -1249,11 +1256,13 @@ mlumr <- function(data,
 #'
 #' The approximation's count probabilities sum to `1 - M`, with
 #' `M <= q^(k + 1) <= exp(-n* * (1 - q))` (`n*` its size, `k` the whole part
-#' of `n*`, `q` its probability), so `M` is below 1% once the expected
+#' of `n*`, `q` its probability), so `M` is below 1% once the effective
 #' non-events `n* * (1 - q)` reach 4.61; hence the threshold of 5. Those
-#' expected non-events are unknown before the fit, so the observed
+#' effective non-events are unknown before the fit, so the observed
 #' non-events `n - r` stand in for them, and the warning says only that the
-#' probabilities can fall short. A row whose probabilities cannot differ is
+#' probabilities can fall short. A strong spread of the risks makes the
+#' effective non-events fewer than the observed ones, which the warning
+#' cannot see: it is a screen. A row whose probabilities cannot differ is
 #' the plain binomial, whose probabilities sum to one, and is not named.
 #' @noRd
 .warn_binomial2_few_nonevents <- function(data) {

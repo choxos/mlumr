@@ -9,12 +9,18 @@
 # describe the same model.
 
 log_event <- function(eta, link) {
-  # The complementary log-log low tail as the programs take it: below -37,
+  # The complementary log-log tails as the programs take them: below -37,
   # log(1 - exp(-exp(eta))) is eta to double precision, and the formula
-  # would round to log(0) once exp(eta) underflows.
-  switch(link, stats::plogis(eta, log.p = TRUE),
-         stats::pnorm(eta, log.p = TRUE),
-         ifelse(eta < -37, eta, log(-expm1(-exp(eta)))))
+  # would round to log(0) once exp(eta) underflows; above, it is
+  # log1m_exp(-exp(eta)), the complement taken as log1p(-exp(-x)) once
+  # x = exp(eta) passes log(2), where 1 - exp(-x) would round to 1.
+  if (link != 3L) {
+    return(switch(link, stats::plogis(eta, log.p = TRUE),
+                  stats::pnorm(eta, log.p = TRUE)))
+  }
+  x <- exp(eta)
+  ifelse(eta < -37, eta,
+         ifelse(x > log(2), log1p(-exp(-x)), log(-expm1(-x))))
 }
 log_nonevent <- function(eta, link) {
   switch(link, stats::plogis(-eta, log.p = TRUE),
@@ -308,12 +314,14 @@ binomial2_row <- function(r, n, log_p, log_q) {
     return(lchoose(n, r) + (if (r > 0) r * mean(log_p) else 0) +
              (if (r < n) (n - r) * mean(log_q) else 0))
   }
-  if (r == n) return(-Inf)
   m <- max(log_p)
   a <- log_mean_exp(log_p - m)
   b <- log_mean_exp(2 * (log_p - m))
   n_star <- n * exp(2 * a - b)
-  if (n_star < r * (1 - 1e-10)) return(-Inf)
+  # The program's allowance for the rounding of n*, which also takes r = n
+  # with a spread at rounding level as equal points.
+  if (n_star < r * (1 - 4 * N * .Machine$double.eps)) return(-Inf)
+  if (r == n) return(n * mean(log_p))
   log_p_star <- b - a + m
   log1m_p_star <- if (log_p_star < -log(2)) {
     log1p(-exp(log_p_star))
