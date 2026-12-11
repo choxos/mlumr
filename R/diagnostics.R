@@ -1063,7 +1063,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
         all(is.finite(stored))) {
     return(as.integer(stored))
   }
-  chains <- object$sampling_args$chains %||% 1L
+  chains <- object$sampling_args[["chains"]] %||% 1L
   valid_chains <- is.numeric(chains) &&
     length(chains) == 1L &&
     is.finite(chains) &&
@@ -1187,7 +1187,7 @@ check_diagnostics <- function(fit) {
   } else if (n_divergent > 0) {
     warning(sprintf(
       "%d divergent transitions detected. Consider increasing adapt_delta (currently %s).",
-      n_divergent, .diagnostic_value(sampling_args$adapt_delta)
+      n_divergent, .diagnostic_value(sampling_args[["adapt_delta"]])
     ), call. = FALSE)
   }
 
@@ -1198,7 +1198,7 @@ check_diagnostics <- function(fit) {
   } else if (n_max_treedepth > 0) {
     warning(sprintf(
       "%d iterations hit max treedepth. Consider increasing max_treedepth (currently %s).",
-      n_max_treedepth, .diagnostic_value(sampling_args$max_treedepth)
+      n_max_treedepth, .diagnostic_value(sampling_args[["max_treedepth"]])
     ), call. = FALSE)
   }
 

@@ -415,12 +415,12 @@ print.mlumr_mi_data <- function(x, ...) {
 #' @noRd
 .mlumr_imputations <- function(call, frame) {
   args <- .call_args(call, frame)
-  data <- args$data
+  data <- args[["data"]]
   # Data that one fit refuses are refused before any fit, in the same words.
   .require_classic_shape(data$imputations[[1L]], "mlumr")
-  verbose <- args$verbose %||% TRUE
+  verbose <- args[["verbose"]] %||% TRUE
   .validate_flag(verbose, "verbose")
-  if (is.null(args$seed)) args$seed <- .resolve_mlumr_seed(NULL)$value
+  if (is.null(args[["seed"]])) args$seed <- .resolve_mlumr_seed(NULL)$value
   if (!isTRUE(data$has_integration)) {
     stop("Integration points not found. Use add_integration() first.",
          call. = FALSE)
@@ -429,30 +429,30 @@ print.mlumr_mi_data <- function(x, ...) {
   # Named coefficient priors are put in model order once, so the warning
   # about a reordered list belongs to the call, not to imputation 1. The
   # comparator prior is read only by the relaxed model.
-  relaxed <- identical(match.arg(args$model, c("spfa", "relaxed")), "relaxed")
+  relaxed <- identical(match.arg(args[["model"]], c("spfa", "relaxed")), "relaxed")
   resolved <- .resolve_prior_names(
-    args$prior_beta, if (relaxed) args$prior_beta_comparator,
+    args[["prior_beta"]], if (relaxed) args[["prior_beta_comparator"]],
     data$imputations[[1L]]$covariates
   )
-  if (!is.null(args$prior_beta)) args$prior_beta <- resolved$prior_beta
-  if (relaxed && !is.null(args$prior_beta_comparator)) {
+  if (!is.null(args[["prior_beta"]])) args$prior_beta <- resolved$prior_beta
+  if (relaxed && !is.null(args[["prior_beta_comparator"]])) {
     args$prior_beta_comparator <- resolved$prior_beta_comparator
   }
   # A bare `autoscale = TRUE` is warned about once for the call, and each fit
   # gets the mode stated. The default prior_beta has a zero mean.
-  if (!is.null(args$prior_beta) || !is.null(args$prior_beta_comparator)) {
+  if (!is.null(args[["prior_beta"]]) || !is.null(args[["prior_beta_comparator"]])) {
     first <- data$imputations[[1L]]
     family <- first$family %||% "binomial"
     .warn_bare_autoscale(
-      args$prior_beta, if (relaxed) args$prior_beta_comparator, first,
-      family, check_link(family, args$link)$link,
+      args[["prior_beta"]], if (relaxed) args[["prior_beta_comparator"]], first,
+      family, check_link(family, args[["link"]])$link,
       note = paste("These are the values in imputation 1;",
                    "a standardized prior follows each imputation's",
                    "covariate SD.")
     )
-    args$prior_beta <- .state_autoscale_mode(args$prior_beta)
+    args$prior_beta <- .state_autoscale_mode(args[["prior_beta"]])
     args$prior_beta_comparator <- .state_autoscale_mode(
-      args$prior_beta_comparator
+      args[["prior_beta_comparator"]]
     )
   }
   fits <- .mi_lapply(seq_len(data$m), function(k) {
@@ -594,9 +594,9 @@ print.mlumr_mi_data <- function(x, ...) {
 #' @noRd
 .mi_estimand <- function(fun, call, frame) {
   args <- .call_args(call, frame)
-  object <- args$object
-  summary <- .validate_flag(args$summary %||% TRUE, "summary")
-  probs <- args$probs %||% eval(formals(fun)$probs)
+  object <- args[["object"]]
+  summary <- .validate_flag(args[["summary"]] %||% TRUE, "summary")
+  probs <- args[["probs"]] %||% eval(formals(fun)$probs)
   .validate_probs(probs)
   run <- function(fit, summarize) {
     a <- args
@@ -931,13 +931,13 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' @noRd
 .mi_benchmark <- function(fun, call, frame) {
   args <- .call_args(call, frame)
-  data <- args$data
+  data <- args[["data"]]
   what <- if (identical(fun, stc)) "stc" else "naive"
   .require_classic_shape(data$imputations[[1L]], what)
   .refuse_imputed_network(data$imputations[[1L]], what)
-  conf_level <- args$conf_level %||% 0.95
+  conf_level <- args[["conf_level"]] %||% 0.95
   .z_from_conf_level(conf_level)
-  if (identical(fun, stc) && data$family == "survival" && is.null(args$seed)) {
+  if (identical(fun, stc) && data$family == "survival" && is.null(args[["seed"]])) {
     # One bootstrap seed for every imputation, drawn from the session's
     # stream so that set.seed() still makes the result reproducible.
     args$seed <- sample.int(.Machine$integer.max, 1L)

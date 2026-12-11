@@ -575,8 +575,8 @@ compare_populations <- function(data,
   # The exponential of a t variable has no finite moment at any finite df,
   # which its quantiles cannot show when df is large. distr() has already
   # named positional and partial arguments after the formals they match.
-  if (identical(d$qfun, qlogt) && !is.null(d$args$df) &&
-        all(is.finite(eval_distr_arg(d$args$df, row, d$envir)))) {
+  if (identical(d$qfun, qlogt) && !is.null(d$args[["df"]]) &&
+        all(is.finite(eval_distr_arg(d$args[["df"]], row, d$envir)))) {
     return("infinite")
   }
   lower <- .tail_reader(d, row, TRUE)

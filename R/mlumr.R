@@ -987,8 +987,8 @@ mlumr <- function(data,
   dots <- list(...)
   selection <- NULL
   if (general_layout && !network && engine == "rstan" &&
-        .is_pars_selection(dots$pars, dots$include)) {
-    selection <- list(pars = dots$pars, include = !isFALSE(dots$include))
+        .is_pars_selection(dots[["pars"]], dots[["include"]])) {
+    selection <- list(pars = dots[["pars"]], include = !isFALSE(dots[["include"]]))
     dots <- .two_treatment_pars(dots, family)
   }
 
@@ -2045,9 +2045,9 @@ mlumr <- function(data,
 #' it.
 #' @noRd
 .two_treatment_pars <- function(dots, family) {
-  native <- .two_treatment_native(dots$pars, family)
-  if (isFALSE(dots$include)) {
-    whole <- dots$pars[which(native == dots$pars)]
+  native <- .two_treatment_native(dots[["pars"]], family)
+  if (isFALSE(dots[["include"]])) {
+    whole <- dots[["pars"]][which(native == dots[["pars"]])]
     if (length(whole)) {
       dots$pars <- whole
     } else {

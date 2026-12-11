@@ -132,6 +132,33 @@ test_that("names that only begin with an internal column are free", {
   expect_identical(out$covariates, ".int_id_prop")
 })
 
+test_that("refits and the survival selection read caller lists exactly", {
+  withr::local_options(warnPartialMatchDollar = TRUE)
+  # A caller's `control_extra` is not their `control`.
+  merged <- expect_silent(.refit_merge_dots(
+    list(engine = "rstan"), list(control_extra = list(adapt_delta = 0.6))
+  ))
+  expect_null(merged[["control"]])
+  expect_identical(merged[["control_extra"]], list(adapt_delta = 0.6))
+  # A caller's `pars_extra` is not a selection of variables, so the sampler
+  # is asked for no `pars`.
+  sent <- NULL
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      sent <<- list(...)
+      stop("captured")
+    },
+    .package = "mlumr"
+  )
+  dat <- .capture_survival_data("right")$integrated
+  expect_error(mlumr(dat, distribution = "weibull", engine = "rstan",
+                     pars_extra = "mu_index", chains = 1, iter = 2,
+                     warmup = 1, refresh = 0, verbose = FALSE, seed = 2026),
+               "captured")
+  expect_null(sent[["pars"]])
+  expect_identical(sent[["pars_extra"]], "mu_index")
+})
+
 test_that("the prior summary reads a prior's fields by exact name", {
   # A prior list whose names begin with an element the summary reads.
   withr::local_options(warnPartialMatchDollar = TRUE)

@@ -363,7 +363,7 @@ get_distribution_type <- function(..., data = list()) {
       out[i] <- "binary"
     } else if (di$qfun_name == "qbinom") {
       # Evaluated in the specification's own scope, like every other argument.
-      size_val <- eval_distr_arg(di$args$size, data, di$envir)
+      size_val <- eval_distr_arg(di$args[["size"]], data, di$envir)
       out[i] <- if (all(size_val == 1)) "binary" else "discrete"
     } else {
       # Test distribution on a grid

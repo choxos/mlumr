@@ -192,10 +192,10 @@
   }
   # A bare `autoscale = TRUE`, as a fit saved by 0.2.2 stores it, is replayed
   # as the "standardized" prior it was fitted with.
-  args$prior_beta <- .state_autoscale_mode(args$prior_beta)
-  if (!is.null(args$prior_beta_comparator)) {
+  args$prior_beta <- .state_autoscale_mode(args[["prior_beta"]])
+  if (!is.null(args[["prior_beta_comparator"]])) {
     args$prior_beta_comparator <- .state_autoscale_mode(
-      args$prior_beta_comparator
+      args[["prior_beta_comparator"]]
     )
   }
 
@@ -337,22 +337,22 @@
   if (!length(dots)) return(call_args)
   # A caller's scalar beats the recorded entry; their `control` beats their
   # scalar.
-  ctl <- call_args$control
+  ctl <- call_args[["control"]]
   if (!is.null(ctl)) {
     for (nm in intersect(names(dots), c("adapt_delta", "max_treedepth"))) {
       ctl[[nm]] <- dots[[nm]]
     }
   }
-  if (!is.null(dots$control)) {
-    ctl <- if (is.null(ctl)) dots$control else
-      utils::modifyList(ctl, dots$control)
+  if (!is.null(dots[["control"]])) {
+    ctl <- if (is.null(ctl)) dots[["control"]] else
+      utils::modifyList(ctl, dots[["control"]])
   }
-  fit_engine <- call_args$engine
+  fit_engine <- call_args[["engine"]]
   call_args[names(dots)] <- dots
   # `control` is rstan's argument, so it is kept only when the engine that
   # will run is rstan; `engine = NULL` means the configured default.
   engine_used <- .validate_engine_name(
-    (if ("engine" %in% names(dots)) dots$engine else fit_engine) %||%
+    (if ("engine" %in% names(dots)) dots[["engine"]] else fit_engine) %||%
       get_engine()
   )
   if (identical(engine_used, "rstan")) {
@@ -362,7 +362,7 @@
   } else {
     # An inherited control is dropped; a control the caller passed is refused
     # rather than silently dropped. `control = NULL` means nothing was asked.
-    if (!is.null(dots$control)) {
+    if (!is.null(dots[["control"]])) {
       stop(
         sprintf(paste(
           "`control` is an rstan setting and these refits run on %s, which",

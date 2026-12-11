@@ -54,9 +54,9 @@ print.mlumr_fit <- function(x, ...) {
   cat("  Integration points:", x$stan_data$n_int, "\n\n")
 
   cat("Sampling:\n")
-  cat("  Chains:", x$sampling_args$chains, "\n")
-  cat("  Iterations:", x$sampling_args$iter,
-      "(warmup:", x$sampling_args$warmup, ")\n\n")
+  cat("  Chains:", x$sampling_args[["chains"]], "\n")
+  cat("  Iterations:", x$sampling_args[["iter"]],
+      "(warmup:", x$sampling_args[["warmup"]], ")\n\n")
 
   # Key parameters depend on family
   if (family == "binomial") {
