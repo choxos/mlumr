@@ -514,3 +514,36 @@ test_that("plot_prior_posterior() draws the dispersion of a negative binomial fi
   expect_error(plot_prior_posterior(fit, pars = "phi[1]"),
                "No prior is recorded", fixed = TRUE)
 })
+
+test_that("`estimand` takes the full names of marginal_effects() arguments only", {
+  sent <- .sensitivity_mock("binomial")
+  sim <- .sim_several("binomial", "study")
+  fit <- suppressWarnings(.several_fit(sim$data, model = "spfa",
+                                       center = FALSE))
+  nd <- data.frame(x1 = c(0, 1), x2 = c(0.5, -0.5))
+  # Without an abbreviation, the refits under two scales differ.
+  out <- suppressWarnings(prior_sensitivity(
+    fit, prior_beta_scales = c(0.1, 2), verbose = FALSE,
+    estimand = list(newdata = nd, effect = "rd")
+  ))
+  blocks <- split(out$mean, out$scale)
+  expect_false(isTRUE(all.equal(blocks[[1L]], blocks[[2L]])))
+  calls <- length(sent$calls)
+  # `obj` would match `object` and `summ` `summary` by partial matching.
+  for (fun in list(prior_sensitivity, integration_sensitivity)) {
+    expect_error(fun(fit, verbose = FALSE,
+                     estimand = list(obj = fit, newdata = nd, effect = "rd")),
+                 "`estimand` takes the arguments of marginal_effects() by",
+                 fixed = TRUE)
+    expect_error(fun(fit, verbose = FALSE,
+                     estimand = list(newdata = nd, summ = FALSE)),
+                 "not arguments of marginal_effects(): `summ`", fixed = TRUE)
+    expect_error(fun(fit, verbose = FALSE,
+                     estimand = list(newdata = nd, newdata = nd)),
+                 "`estimand` names `newdata` more than once", fixed = TRUE)
+    expect_error(fun(fit, verbose = FALSE,
+                     estimand = list(object = fit, newdata = nd)),
+                 "`estimand` cannot set `object`", fixed = TRUE)
+  }
+  expect_identical(length(sent$calls), calls)
+})

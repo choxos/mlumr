@@ -59,9 +59,11 @@ the effects summarized for each refit, such as \code{population}, \code{effect},
 \code{pool}, \code{weights}, \code{study_effect}, \code{newdata} and \code{standardize_by}. They
 are passed as given, so marginal_effects() applies its own defaults and
 requirements: \code{population} (or \code{newdata}) is required when the fit has
-several study populations. They are checked on the fit itself before
-any refit. Refused for a two-treatment fit, which is summarized by its
-effects in both populations.}
+several study populations. Each is named once and in full (a partial
+name is refused, not matched); \code{object}, \code{summary} and \code{probs} are set
+by this function. They are checked on the fit itself before any refit.
+Refused for a two-treatment fit, which is summarized by its effects in
+both populations.}
 }
 \value{
 A data frame with one row per (prior scale, summarized parameter)

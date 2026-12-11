@@ -56,9 +56,11 @@
 #'   `pool`, `weights`, `study_effect`, `newdata` and `standardize_by`. They
 #'   are passed as given, so marginal_effects() applies its own defaults and
 #'   requirements: `population` (or `newdata`) is required when the fit has
-#'   several study populations. They are checked on the fit itself before
-#'   any refit. Refused for a two-treatment fit, which is summarized by its
-#'   effects in both populations.
+#'   several study populations. Each is named once and in full (a partial
+#'   name is refused, not matched); `object`, `summary` and `probs` are set
+#'   by this function. They are checked on the fit itself before any refit.
+#'   Refused for a two-treatment fit, which is summarized by its effects in
+#'   both populations.
 #'
 #' @details
 #' Only the scale of `prior_beta` is varied; its family and mean, and every
@@ -403,11 +405,26 @@ prior_sensitivity <- function(fit,
     stop("`estimand` must be a named list of arguments of ",
          "marginal_effects().", call. = FALSE)
   }
-  own <- intersect(names(estimand), c("object", "summary", "probs"))
+  given <- names(estimand)
+  twice <- unique(given[duplicated(given)])
+  if (length(twice)) {
+    stop(sprintf("`estimand` names %s more than once.",
+                 paste0("`", twice, "`", collapse = ", ")), call. = FALSE)
+  }
+  own <- intersect(given, c("object", "summary", "probs"))
   if (length(own)) {
     stop(sprintf(paste0("`estimand` cannot set %s: the refits are summarized ",
                         "with `probs`."),
                  paste0("`", own, "`", collapse = ", ")), call. = FALSE)
+  }
+  # By exact name only: a partial name such as `obj` would otherwise match
+  # `object` in the call and summarize the fit given in place of each refit.
+  unknown <- setdiff(given, names(formals(marginal_effects)))
+  if (length(unknown)) {
+    stop(sprintf(paste0("`estimand` takes the arguments of marginal_effects() ",
+                        "by their full names; these are not arguments of ",
+                        "marginal_effects(): %s."),
+                 paste0("`", unknown, "`", collapse = ", ")), call. = FALSE)
   }
   if (!.is_network_data(fit$data)) {
     if (length(estimand)) {
@@ -423,7 +440,8 @@ prior_sensitivity <- function(fit,
 #' The marginal effects of a refit of the second shape
 #' @noRd
 .sensitivity_effects <- function(fit, estimand, probs) {
-  do.call(marginal_effects, c(list(fit, probs = probs), estimand))
+  do.call(marginal_effects, c(list(object = fit, summary = TRUE,
+                                   probs = probs), estimand))
 }
 
 #' Summarize a sensitivity refit
