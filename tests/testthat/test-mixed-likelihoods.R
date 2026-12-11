@@ -208,6 +208,12 @@ test_that("aggregate counts are compared as the whole numbers they become", {
                    outcome_n = "n", outcome_r = "r", cov_means = "x1_mean",
                    cov_sds = "x1_sd", follow_up = "fu")$data
   expect_identical(timed[[".n"]] * timed[[".follow_up"]], 1e-12)
+  # The summaries of the object read the stored numbers too: no fractional
+  # or negative count of events is reported.
+  tiny <- set_agd(data.frame(trt = "B", n = 5 + 1e-9, r = -1e-9, x1_mean = 0,
+                             x1_sd = 1), "trt", outcome_n = "n",
+                  outcome_r = "r", cov_means = "x1_mean", cov_sds = "x1_sd")
+  expect_identical(c(tiny$n, tiny$n_events), c(5, 0))
 })
 
 test_that("counts of class integer64 are read as doubles", {

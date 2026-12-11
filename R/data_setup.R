@@ -705,8 +705,8 @@ set_agd <- function(data, treatment,
       family = family,
       type = "agd"
     ),
-    .agd_outcome_summary(data, family, outcome_n, outcome_r,
-                         outcome_mean, outcome_se, outcome_E)
+    .agd_outcome_summary(data, agd_data, family, outcome_mean, outcome_se,
+                         outcome_E)
   )
 
   if (!is.null(follow_up)) out$follow_up <- follow_up
@@ -1175,17 +1175,20 @@ set_agd <- function(data, treatment,
 }
 
 #' Summarize AgD outcomes
+#'
+#' Sizes and event counts are read from the stored whole numbers
+#' (`stored`, the standardized rows), which the fit also receives; the
+#' other summaries from the columns given.
 #' @noRd
-.agd_outcome_summary <- function(data, family, outcome_n, outcome_r,
-                                 outcome_mean, outcome_se, outcome_E) {
+.agd_outcome_summary <- function(data, stored, family, outcome_mean,
+                                 outcome_se, outcome_E) {
+  n <- stored[[".n"]]
+  r <- stored[[".r"]]
   switch(family,
-    binomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]]),
-    normal = list(y = data[[outcome_mean]], se = data[[outcome_se]],
-                  n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL),
-    poisson = list(n = if (!is.null(outcome_n)) data[[outcome_n]] else NULL,
-                   n_events = data[[outcome_r]],
-                   total_exposure = data[[outcome_E]]),
-    negbinomial = list(n = data[[outcome_n]], n_events = data[[outcome_r]],
+    binomial = list(n = n, n_events = r),
+    normal = list(y = data[[outcome_mean]], se = data[[outcome_se]], n = n),
+    poisson = list(n = n, n_events = r, total_exposure = data[[outcome_E]]),
+    negbinomial = list(n = n, n_events = r,
                        total_exposure = data[[outcome_E]])
   )
 }
