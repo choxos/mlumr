@@ -880,10 +880,13 @@ set_agd <- function(data, treatment,
   if (!.is_whole_number_count(n_vals)) {
     stop("`outcome_n` must be integer sample sizes", call. = FALSE)
   }
+  # Compared as the whole numbers the fit receives.
+  r_vals <- .as_count_integer(r_vals)
+  n_vals <- .as_count_integer(n_vals)
   if (any(r_vals < 0)) {
     stop("`outcome_r` must be non-negative", call. = FALSE)
   }
-  if (any(n_vals <= 0)) {
+  if (any(n_vals < 1)) {
     stop("`outcome_n` must be positive", call. = FALSE)
   }
   if (any(r_vals > n_vals)) {
@@ -907,7 +910,7 @@ set_agd <- function(data, treatment,
   if (!.is_whole_number_count(n_vals)) {
     stop("`outcome_n` must be integer sample sizes", call. = FALSE)
   }
-  if (any(n_vals <= 0)) {
+  if (any(.as_count_integer(n_vals) < 1)) {
     stop("`outcome_n` must be positive", call. = FALSE)
   }
   invisible(TRUE)
@@ -973,9 +976,10 @@ set_agd <- function(data, treatment,
   if (length(vals) == 0L) {
     return(TRUE)
   }
+  # The range is that of the whole numbers the values convert to.
   all(is.finite(vals) &
-        vals >= 0 &
-        vals <= .Machine$integer.max &
+        round(vals) >= 0 &
+        round(vals) <= .Machine$integer.max &
         abs(vals - round(vals)) <= sqrt(.Machine$double.eps))
 }
 

@@ -159,6 +159,26 @@ test_that("refits and the survival selection read caller lists exactly", {
   expect_identical(sent[["pars_extra"]], "mu_index")
 })
 
+test_that("aggregate counts are compared as the whole numbers they become", {
+  agd <- function(n, r, family = "binomial") {
+    frame <- data.frame(trt = "B", n = n, r = r, E = 10, x1_mean = 0,
+                        x1_sd = 1)
+    args <- list(frame, "trt", family = family, outcome_n = "n",
+                 outcome_r = "r", cov_means = "x1_mean", cov_sds = "x1_sd")
+    if (family != "binomial") args$outcome_E <- "E"
+    do.call(set_agd, args)$data
+  }
+  # n converts to 0, below the one patient the fit requires.
+  expect_error(agd(1e-9, 0), "`outcome_n` must be positive", fixed = TRUE)
+  expect_error(agd(1e-9, 0, "negbinomial"), "`outcome_n` must be positive",
+               fixed = TRUE)
+  # A count a rounding below zero converts to 0.
+  expect_identical(.as_count_integer(agd(5, -1e-12)[[".r"]]), 0L)
+  # Both convert to 5.
+  rows <- agd(5 - 1e-9, 5)
+  expect_identical(.as_count_integer(rows[[".n"]]), 5L)
+})
+
 test_that("counts of class integer64 are read as doubles", {
   skip_if_not_installed("bit64")
   # Binary rows with counts beside them weigh by n * t: the sizes (1, 3) at
