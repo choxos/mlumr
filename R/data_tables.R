@@ -79,15 +79,27 @@
         nrow(x$treatments) >= 2L) {
     return(invisible(TRUE))
   }
+  # naive() and stc() do not take a pair of families
+  # (`.refuse_paired_likelihoods()`).
+  paired <- .is_likelihood_pair(x$family %||% "binomial",
+                                .agd_row_likelihood(x))
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
     "functions accept such data. mlumr() takes those with two or more ",
     "treatments and both patient-level and aggregate data, ",
-    "check_identification() those with two or more treatments and ",
-    "patient-level data, and naive() and stc() those with two or more ",
-    "treatments, in the binomial, normal, poisson and negbinomial families. ",
+    if (paired) {
+      paste0("and check_identification() those with two or more treatments ",
+             "and patient-level data, in the binomial, normal, poisson and ",
+             "negbinomial families; naive() and stc() do not take ",
+             "patient-level and aggregate data of different families yet. ")
+    } else {
+      paste0("check_identification() those with two or more treatments and ",
+             "patient-level data, and naive() and stc() those with two or ",
+             "more treatments, in the binomial, normal, poisson and ",
+             "negbinomial families. ")
+    },
     "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, x$family %||% "binomial", nrow(x$treatments),

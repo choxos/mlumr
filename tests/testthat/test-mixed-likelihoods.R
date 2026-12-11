@@ -386,6 +386,28 @@ test_that("stacked sources keep their follow-up and combine again", {
   }
 })
 
+test_that("the generic refusal does not send mixed data to naive() or stc()", {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  g <- f
+  g$ipd$trt <- "C"
+  g$ipd$study <- "S2"
+  net <- combine_data(
+    list(set_ipd(f$ipd, "trt", "event", "x1", follow_up = "fu"),
+         set_ipd(g$ipd, "trt", "event", "x1", study = "study",
+                 follow_up = "fu")),
+    set_agd(f$agd, "trt", family = "poisson", outcome_r = "r_count",
+            outcome_E = "pyears", cov_means = "x1_mean", cov_sds = "x1_sd")
+  )
+  net <- add_integration(net, n_int = 32L, verbose = FALSE,
+                         x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
+  msg <- tryCatch(unnest_integration(net), error = conditionMessage)
+  expect_match(msg, "unnest_integration() does not yet support", fixed = TRUE)
+  expect_match(msg, paste("naive() and stc() do not take patient-level and",
+                          "aggregate data of different families yet"),
+               fixed = TRUE)
+  expect_false(grepl("naive() and stc() those", msg, fixed = TRUE))
+})
+
 test_that("a refit replays the two-parameter binomial", {
   fit <- list(data = NULL, model = "spfa", link = "logit", family = "binomial",
               priors = list(intercept = default_prior_intercept(),
