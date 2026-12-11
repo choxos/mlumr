@@ -143,7 +143,8 @@ test_that("unit = \"study\" is refused where it predicts from a prior", {
                fixed = TRUE)
   expect_error(calculate_loo(.criteria_strata_fit("hierarchical"),
                              unit = "study"),
-               "importance ratios have infinite variance", fixed = TRUE)
+               "does not reliably move them back to the between-study",
+               fixed = TRUE)
   # A has one study (S1), B three, C two.
   dat <- suppressMessages(combine_data(
     ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S3", 20)),
@@ -176,7 +177,8 @@ test_that("a two-treatment fit keeps its units and has no study unit", {
                    c(as.list(seq_len(n_ipd)),
                      list(n_ipd + seq_along(fit$stan_data$mu_agd))))
   expect_error(calculate_loo(fit, unit = "study"),
-               "would always give two units", fixed = TRUE)
+               "give each study to combine_data() as its own source",
+               fixed = TRUE)
 })
 
 test_that("DIC is the mean deviance plus half its variance, per family", {
@@ -256,6 +258,13 @@ test_that("LOO and WAIC across intercept modes carry a note", {
   for (criterion in c("loo", "waic")) {
     got <- messages_of(trt = trt, study = study, criterion = criterion)
     expect_true(any(grepl(note, got, fixed = TRUE)), info = criterion)
+    # What is left of a held-out arm's intercept depends on the unit.
+    for (unit in c("observation", "arm", "aggregate")) {
+      said <- messages_of(trt = trt, study = study, criterion = criterion,
+                          unit = unit)
+      expect_true(any(grepl(sprintf("Under unit = \"%s\"", unit), said,
+                            fixed = TRUE)), info = paste(criterion, unit))
+    }
     expect_true(any(grepl("(study, treatment)", got, fixed = TRUE)),
                 info = criterion)
     same <- messages_of(trt = trt, relaxed = relaxed, criterion = criterion)

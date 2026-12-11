@@ -77,9 +77,11 @@ of every patient-level study enter together, as one statistic: patient
 \verb{mu[a] + x_i' beta[g, ]} on the link scale, with the realized intercept
 of each draw under hierarchical intercepts. \code{var(mu)} is then taken over
 all these patients, so differences between the intercepts of the
-patient-level arms count as explained variation, and the value is larger
-than an R squared within one study would be. No breakdown by study is
-given. The residual variance of each family and the leave-one-out steps
+patient-level arms count as explained variation: the value includes
+between-arm variation and can be lower or higher than an R squared
+within one study. With fitted means -1 and 1 in one study, 0 and 0 in
+another and residual variance 1, the pooled value is 0.40 and that of the
+first study 2/3. No breakdown by study is given. The residual variance of each family and the leave-one-out steps
 are as above, over the same patients.
 
 Survival fits are refused:

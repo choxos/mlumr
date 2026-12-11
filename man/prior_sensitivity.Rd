@@ -128,13 +128,16 @@ swept on its own, with the others at the fit's own: one refit per scale in
 \code{prior_beta_scales} (\code{prior_beta} for the slopes of every group), then one
 per scale in \code{prior_trt_scales}, then one per scale in \code{prior_het_scales}.
 The scale of a normal, Student t or Cauchy \code{prior_beta} or \code{prior_trt} is
-its \code{sd}, its location and degrees of freedom kept; a default
+its \code{sd}, its location and degrees of freedom kept; for a Student t or
+Cauchy prior that is its scale parameter, not its standard deviation; a default
 \code{prior_trt} of a normal identity-link fit is in units of the IPD outcome
 SD, as the fit's own is, so the scale \code{10} reproduces the default. The
 scale of a half normal, half Student t or half Cauchy \code{prior_het} is its
 \code{sd}, and that of an exponential \code{prior_het} its mean \code{1 / rate}, so
 \code{prior_exponential(rate)} at scale \code{s} becomes \code{prior_exponential(1 / s)};
-\code{prior_het} is on the linear predictor scale and is used as given. Each
+\code{prior_het} is on the linear predictor scale and is used as given. A prior
+on a positive parameter such as \code{tau} is truncated at zero, so with a
+location other than zero its \code{sd} is not the SD of the prior used. Each
 refit is summarized by the rows \code{\link[=marginal_effects]{marginal_effects()}} gives for it with the
 arguments in \code{estimand}.
 }

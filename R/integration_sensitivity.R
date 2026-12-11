@@ -72,7 +72,10 @@
 #' aggregate rows are all strata is refused. The layout of the fit
 #' (`intercepts`, `relax`, `slope_class`) and its priors are replayed, and
 #' each refit is summarized by the rows [marginal_effects()] gives for it
-#' with the arguments in `estimand`.
+#' with the arguments in `estimand`. When the target is an aggregate study
+#' whose points a scenario rebuilds, the scenario changes both the fitted
+#' model and the population standardized over; a fixed `newdata` target
+#' isolates the change in the fitted model.
 #'
 #' @return A data frame with one row per (scenario, summarized parameter)
 #'   pair, the original correlation first, and columns `scenario`

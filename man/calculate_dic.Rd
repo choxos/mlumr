@@ -49,7 +49,12 @@ between-study distribution leaves them free. \code{pD = 0.5 * Var(D)} reads the
 draws of \code{D} only, so it needs no plug-in estimate and does not depend on
 how the parameters are written; this is why fits with study, treatment and
 hierarchical intercepts, or with different slope groups, are on one
-footing when they score the same data.
+footing when they score the same data. Under hierarchical intercepts this
+is conditional DIC, on the realized intercepts: it describes how well a
+fit describes the arms it was fitted to, and is not a rule for choosing
+the model that best predicts a new study; \code{pD} is a heuristic count of
+effective parameters. Under \code{agd_likelihood = "binomial2"} the deviance
+inherits the approximation's unnormalized score.
 }
 \examples{
 \dontrun{

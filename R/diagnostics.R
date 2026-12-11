@@ -233,7 +233,12 @@ extract_log_lik <- function(object) {
 #' draws of `D` only, so it needs no plug-in estimate and does not depend on
 #' how the parameters are written; this is why fits with study, treatment and
 #' hierarchical intercepts, or with different slope groups, are on one
-#' footing when they score the same data.
+#' footing when they score the same data. Under hierarchical intercepts this
+#' is conditional DIC, on the realized intercepts: it describes how well a
+#' fit describes the arms it was fitted to, and is not a rule for choosing
+#' the model that best predicts a new study; `pD` is a heuristic count of
+#' effective parameters. Under `agd_likelihood = "binomial2"` the deviance
+#' inherits the approximation's unnormalized score.
 #'
 #' @param object An `mlumr_fit` object
 #'
@@ -302,10 +307,11 @@ print.mlumr_dic <- function(x, ...) {
 #' @note
 #' **The pointwise unit.** By default every index patient and every aggregate
 #' row is one held-out unit, so the criterion mixes leaving out one patient
-#' with leaving out one aggregate row. Aggregate rows from one study share no
-#' clustering term, so their effective sample sizes are inflated and Pareto-k
-#' warnings understated; corroborate with [prior_sensitivity()] or by refitting
-#' without suspect rows. `unit = "arm"` or `"aggregate"` holds out a whole
+#' with leaving out one aggregate row. Rows that share an intercept, the rows
+#' of one arm, are then held out one at a time while the others still inform
+#' it, so a row's score says little about leaving out its arm or study;
+#' corroborate with [prior_sensitivity()] or by refitting without suspect
+#' rows. `unit = "arm"` or `"aggregate"` holds out a whole
 #' comparator arm or all of the aggregate evidence instead, while the index
 #' patients stay one unit each.
 #'
@@ -327,19 +333,26 @@ print.mlumr_dic <- function(x, ...) {
 #' that integrates the study's intercepts over what the other studies say
 #' about them. This is a prediction from the other studies only under
 #' `intercepts = "treatment"` and only when every treatment has arms in two or
-#' more studies, so `"study"` is offered there and refused otherwise, by name:
+#' more studies: the target is a study of a treatment that other studies
+#' have already seen, a choice that sets the replication requirement. So
+#' `"study"` is offered there and refused otherwise, by name:
 #' * under `intercepts = "study"` a study's intercepts are informed by that
 #'   study alone, so the target is a prediction from the intercept prior;
 #' * under `intercepts = "hierarchical"` the target is the prediction for a
 #'   new study of the same treatments, with intercepts drawn from
 #'   `N(mu_0 + d_trt, tau^2)`, but the stored terms condition on the study's
-#'   realized intercepts, and PSIS would have to move them from their
-#'   posterior back to that distribution. For a normal outcome with known SD
-#'   `sigma`, `n_j` patients and between-study SD `tau`, the importance ratio
-#'   `1 / p(y_j | mu_j)` has a Pareto tail index `k = n_j tau^2 /
-#'   (n_j tau^2 + sigma^2)`, so its variance is infinite (`k > 0.5`)
-#'   whenever `n_j tau^2 > sigma^2`, which is nearly always. The unit with
-#'   the intercepts integrated out per draw is not offered: it needs each
+#'   realized intercepts, and importance sampling from the full posterior
+#'   does not reliably move them back to that distribution, in any family:
+#'   the more a study informs its own intercepts, the heavier the tail of the
+#'   importance ratios. As an example, for a normal outcome with known SD
+#'   `sigma`, `n_j` patients and between-study SD `tau`, with the slopes and
+#'   hyperparameters held fixed, the ratio `1 / p(y_j | mu_j)` has the Pareto
+#'   tail index `k = I_j / (I_j + 1 / tau^2)`, with `I_j = n_j / sigma^2` the
+#'   study's information and `1 / tau^2` that of the between-study
+#'   distribution, so its variance is infinite (`k` at or above 0.5) when
+#'   `n_j tau^2` is at or above `sigma^2`: from 16 patients at `tau = 0.25`
+#'   and `sigma = 1`. Other families have other tails. The unit with the
+#'   intercepts integrated out per draw is not offered: it needs each
 #'   aggregate row's likelihood as a function of its intercept, which the fit
 #'   does not store;
 #' * a treatment with one study leaves its intercept to its prior when that
@@ -351,15 +364,30 @@ print.mlumr_dic <- function(x, ...) {
 #'   such values positive probability and the full posterior does not,
 #'   `E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)`,
 #'   so the score overstates the predictive density whatever the Pareto k;
-#' * two-treatment data always give two units, one per source, and leaving
-#'   one out leaves that treatment's intercept to its prior.
+#' * for two-treatment data the study unit is not implemented. These data
+#'   are scored by source, the index and the comparator, although a source
+#'   may hold several studies (a `study` column of [set_ipd()] or
+#'   [set_agd()]). To get the study unit, give each study to
+#'   [combine_data()] as its own source, which gives data of the second
+#'   shape, and refit.
 #'
-#' Under treatment intercepts the same normal calculation gives
-#' `k = n_j / n_t`, the study's share of its treatment's patients, so a study
-#' that holds most of a treatment's data still has a high k. A slope that
-#' mainly the held-out study informs, a relaxed slope of its group or a
-#' shared slope when it is the only patient-level study, is then informed by
-#' the aggregate rows and its prior alone; its Pareto k shows it.
+#' Under treatment intercepts, with the intercept prior `N(m, s^2)`, the same
+#' normal calculation gives `k = n_j / (n_t + sigma^2 / s^2)`, with `n_t` the
+#' patients of the study's treatment; its limit under a flat prior is
+#' `n_j / n_t`, the study's share of its treatment's patients, so a study
+#' that holds most of a treatment's data still has a high k. Replication
+#' does not bound k: with the slopes estimated jointly, a study with few
+#' patients can still have high leverage on a slope. A slope that mainly the
+#' held-out study informs, a relaxed slope of its group or a shared slope
+#' when it is the only patient-level study, is then informed by the
+#' aggregate rows and its prior alone; its Pareto k shows it.
+#'
+#' Every unit scores the model with its priors as they were resolved on the
+#' full data. A default prior of a normal fit is scaled by the outcome SD of
+#' all the patient-level data, the held-out study's included, so the score is
+#' not that of refitting the whole procedure without the study; to evaluate
+#' the procedure, refit each fold with the priors resolved on its own
+#' training data.
 #'
 #' **Survival fits.** The comparator enters as reconstructed pseudo-IPD, so
 #' under `unit = "observation"` each comparator unit is one pseudo-individual
@@ -531,10 +559,11 @@ calculate_loo <- function(object,
 .study_unit_refusal <- function(view) {
   if (!.is_network_data(view$data)) {
     return(paste0(
-      "a fit to two-treatment data has two sources, so `unit = \"study\"` ",
-      "would always give two units, and leaving one out leaves that ",
-      "treatment's intercept to its prior: the criterion would score a ",
-      "prediction from the prior. Use `unit = \"arm\"` or `\"aggregate\"`."
+      "the study unit is not implemented for two-treatment data, which are ",
+      "scored by source (the index and the comparator) although a source ",
+      "may hold several studies. To score by study, give each study to ",
+      "combine_data() as its own source and refit. Here use ",
+      "`unit = \"arm\"` or `\"aggregate\"`."
     ))
   }
   code <- view$stan_data$agd_family
@@ -569,11 +598,11 @@ calculate_loo <- function(object,
   if (identical(intercepts, "hierarchical")) {
     return(paste0(
       "under intercepts = \"hierarchical\" the stored terms condition on the ",
-      "study's own intercepts, and PSIS would have to move them from their ",
-      "posterior back to the between-study distribution: the importance ",
-      "ratios have infinite variance whenever a study informs its intercept ",
-      "more than the between-study SD does, which is nearly always. ",
-      "The unit with those intercepts integrated out is not offered: it ",
+      "study's own realized intercepts, and importance sampling from the ",
+      "full posterior does not reliably move them back to the between-study ",
+      "distribution, the target for a held-out study: the more a study ",
+      "informs its intercepts, the heavier the tail of the importance ",
+      "ratios. The unit with those intercepts integrated out is not offered: it ",
       "needs each aggregate row's likelihood as a function of its ",
       "intercept, which the fit does not store. The study unit is offered ",
       "under intercepts = \"treatment\"."
@@ -833,9 +862,11 @@ calculate_waic <- function(object,
 #' `mu[a] + x_i' beta[g, ]` on the link scale, with the realized intercept
 #' of each draw under hierarchical intercepts. `var(mu)` is then taken over
 #' all these patients, so differences between the intercepts of the
-#' patient-level arms count as explained variation, and the value is larger
-#' than an R squared within one study would be. No breakdown by study is
-#' given. The residual variance of each family and the leave-one-out steps
+#' patient-level arms count as explained variation: the value includes
+#' between-arm variation and can be lower or higher than an R squared
+#' within one study. With fitted means -1 and 1 in one study, 0 and 0 in
+#' another and residual variance 1, the pooled value is 0.40 and that of the
+#' first study 2/3. No breakdown by study is given. The residual variance of each family and the leave-one-out steps
 #' are as above, over the same patients.
 #'
 #' Survival fits are refused:
@@ -1278,7 +1309,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   approx <- vapply(models, .scores_binomial2, logical(1))
   .note_count_row_models(models)
   .note_flagged_rows(models, model_names)
-  if (criterion != "dic") .note_intercept_modes(models)
+  if (criterion != "dic") .note_intercept_modes(models, unit)
   if (any(approx) && !all(approx)) {
     stop(sprintf(paste0(
       "compare_models() cannot compare %s, whose aggregate rows are scored ",
@@ -1337,24 +1368,47 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 
 #' Note that LOO and WAIC across intercept modes compare different predictions
 #'
-#' Fits of the second shape with different intercept modes hold out an
-#' aggregate arm with its intercept predicted differently: from its prior
-#' under study intercepts, from the treatment's other studies under treatment
-#' intercepts, from the between-study distribution under hierarchical ones.
+#' Fits of the second shape with different intercept modes leave different
+#' information about a held-out aggregate arm's intercept, and what remains
+#' depends on the unit held out.
 #' @param models A list of fits.
+#' @param unit The held-out unit of the comparison.
 #' @noRd
-.note_intercept_modes <- function(models) {
+.note_intercept_modes <- function(models, unit) {
   modes <- vapply(models, function(m) {
     if (.is_network_data(m$data)) m$layout$intercepts %||% NA_character_
     else NA_character_
   }, character(1))
   modes <- unique(modes[!is.na(modes)])
   if (length(modes) < 2L) return(invisible(FALSE))
+  remains <- switch(
+    unit,
+    observation = paste0(
+      "Under unit = \"observation\" a held-out patient or aggregate row ",
+      "leaves the rest of its arm, which still informs the arm's intercept; ",
+      "an aggregate arm of one row leaves nothing of its own, and its ",
+      "intercept is then informed by its prior alone under study ",
+      "intercepts, by the treatment's other studies under treatment ",
+      "intercepts and by the other studies through the between-study ",
+      "distribution under hierarchical ones"
+    ),
+    arm = paste0(
+      "Under unit = \"arm\" a held-out aggregate arm's intercept is ",
+      "informed by its prior alone under study intercepts, by the ",
+      "treatment's other studies under treatment intercepts and by the other ",
+      "studies through the between-study distribution under hierarchical ",
+      "ones"
+    ),
+    paste0(
+      "Under unit = \"aggregate\" every aggregate row is held out at once, ",
+      "so an aggregate arm's intercept is informed by its prior alone under ",
+      "study intercepts, by the patient-level studies of its treatment under ",
+      "treatment intercepts and by the patient-level studies through the ",
+      "between-study distribution under hierarchical ones"
+    )
+  )
   message("These fits have different intercept modes (",
-          paste(sort(modes), collapse = ", "), "). A held-out aggregate arm's ",
-          "intercept is predicted from its prior under study intercepts, from ",
-          "the treatment's other studies under treatment intercepts and from ",
-          "the between-study distribution under hierarchical ones, so the ",
+          paste(sort(modes), collapse = ", "), "). ", remains, ", so the ",
           "ranking across these modes compares different predictions.")
   invisible(TRUE)
 }
@@ -1373,9 +1427,10 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   stop(sprintf(paste0(
     "compare_models() cannot compare %s, fitted to two-treatment data, with ",
     "%s, fitted to data with more than two treatments or studies: the two ",
-    "shapes are different data sets, which name the studies and arms of their ",
-    "rows differently, so no criterion ranks them. Refit the models to one ",
-    "data set."
+    "shapes identify their rows differently (by source, or by study and ",
+    "arm), and matching the rows of one with those of the other is not ",
+    "implemented. Refit the models to one data set; data given with each ",
+    "study as its own source have the second shape."
   ), paste(model_names[!network], collapse = ", "),
   paste(model_names[network], collapse = ", ")), call. = FALSE)
 }

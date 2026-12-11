@@ -48,11 +48,12 @@
 #' @details
 #' For SPFA models, the conditional link-scale treatment effect is constant
 #' across all covariate values because the shared beta cancels in the treatment
-#' contrast on the fitted link scale. However, risk difference (RD) and risk
+#' contrast on the fitted link scale (the intercepts of two-treatment data
+#' are fixed, not averaged over studies). However, risk difference (RD) and risk
 #' ratio (RR) still vary with covariates because they depend on absolute
 #' probability levels. For relaxed models, all conditional effects vary with
 #' covariate values because the index and comparator treatments have different
-#' regression coefficients.
+#' regression coefficients, for every covariate whose slopes differ.
 #'
 #' For binomial, normal and count fits the conditional link-scale effect is
 #' `eta_index - eta_comparator`; for survival the contrast is exponentiated
@@ -85,11 +86,16 @@
 #' `h`: the fitted link for `"link_effect"`, the probability for `"rd"`, the
 #' log probability or log rate for `"rr"` (reported as the ratio), the mean
 #' for `"md"`. On the link scale `eta_A(x) - eta_B(x) = (a_A - a_B) +
-#' (x - c)' (beta_g(A) - beta_g(B))`: under SPFA, and between treatments of
-#' one slope group, the slopes cancel and the link effect does not depend on
+#' (x - c)' (beta_g(A) - beta_g(B))`: with fixed intercepts (every
+#' `study_effect` but `"mean"`), under SPFA and between treatments of one
+#' slope group, the slopes cancel and the link effect does not depend on
 #' `x`, while the RD, the RR of a binary outcome and the MD under a log link
-#' still do. Under `study_effect = "mean"` the link effect is the difference
-#' of the links of the two means over studies; with shared slopes it stays
+#' still do. At one profile the link effect of fixed intercepts is the
+#' difference of the linear predictors themselves, not read back from the
+#' means. Under `study_effect = "mean"` the link effect is not the effect in
+#' any one study: it is a contrast of the study-averaged responses at the
+#' profile, `g(M_A(x)) - g(M_B(x))`, each mean taken over the between-study
+#' distribution and then to the link scale. With shared slopes it stays
 #' constant in `x` under the identity and log links, and under the probit
 #' link (where it is `(a_A - a_B) / sqrt(1 + tau^2)`), but not under the
 #' logit or complementary log-log link.
@@ -558,7 +564,9 @@ conditional_effects <- function(object,
 #'   `"observed"`, as in [predict.mlumr_fit()], evaluated at each profile.
 #'   The residual of a new study is drawn once per draw (and per treatment
 #'   under `"new"`) and is the same at every profile: the profiles are
-#'   patients of one new study.
+#'   patients of one new study. `"new_shared"` assumes one residual for every
+#'   treatment of the new study, which the fitted model, with independent
+#'   residuals for the arms of a study, does not.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study. The session's random number stream is left
 #'   as it was.
@@ -574,7 +582,8 @@ conditional_effects <- function(object,
 #' under `study_effect = "mean"` its average over the between-study
 #' distribution; under `"new"` and `"new_shared"` its value at `mu_0 + d_k +
 #' tau u` with `u` drawn. `type = "link"` gives the link of that mean, which
-#' is the linear predictor except under `"mean"`. A covariate profile is not
+#' is the linear predictor except under `"mean"`, and is then reported as the
+#' linear predictor itself, not read back from the mean. A covariate profile is not
 #' a population, so `newdata` is required: these fits have several study
 #' populations and none is the default. The summary has one row per unit and
 #' profile, with `variable`, `study`, `treatment` and `profile`, and

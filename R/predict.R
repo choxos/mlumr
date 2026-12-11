@@ -60,6 +60,9 @@
 #'   and treatment, independently between treatments. `"new_shared"`: one
 #'   new study in which every treatment is given, so the treatments share the
 #'   residual of each draw (this matters for joint draws, `summary = FALSE`).
+#'   This adds an assumption the model does not make: the fitted model gives
+#'   the arms of one study independent residuals, while `"new_shared"` gives
+#'   every treatment of the new study one residual.
 #'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
 #'   a like-for-like comparison with a fit of study intercepts.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the

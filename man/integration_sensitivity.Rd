@@ -109,7 +109,10 @@ every study and refused when a scenario names it, and a fit whose
 aggregate rows are all strata is refused. The layout of the fit
 (\code{intercepts}, \code{relax}, \code{slope_class}) and its priors are replayed, and
 each refit is summarized by the rows \code{\link[=marginal_effects]{marginal_effects()}} gives for it
-with the arguments in \code{estimand}.
+with the arguments in \code{estimand}. When the target is an aggregate study
+whose points a scenario rebuilds, the scenario changes both the fitted
+model and the population standardized over; a fixed \code{newdata} target
+isolates the change in the fitted model.
 }
 \examples{
 \dontrun{

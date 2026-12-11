@@ -44,7 +44,9 @@ after it are matched by their full names only.}
 \code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}, evaluated at each profile.
 The residual of a new study is drawn once per draw (and per treatment
 under \code{"new"}) and is the same at every profile: the profiles are
-patients of one new study.}
+patients of one new study. \code{"new_shared"} assumes one residual for every
+treatment of the new study, which the fitted model, with independent
+residuals for the arms of a study, does not.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study. The session's random number stream is left
@@ -74,7 +76,8 @@ treatment under \code{"treatment"}, each treatment or observed arm under
 covariate center of the fit and \code{beta_g} the slopes of its slope group;
 under \code{study_effect = "mean"} its average over the between-study
 distribution; under \code{"new"} and \code{"new_shared"} its value at \verb{mu_0 + d_k + tau u} with \code{u} drawn. \code{type = "link"} gives the link of that mean, which
-is the linear predictor except under \code{"mean"}. A covariate profile is not
+is the linear predictor except under \code{"mean"}, and is then reported as the
+linear predictor itself, not read back from the mean. A covariate profile is not
 a population, so \code{newdata} is required: these fits have several study
 populations and none is the default. The summary has one row per unit and
 profile, with \code{variable}, \code{study}, \code{treatment} and \code{profile}, and

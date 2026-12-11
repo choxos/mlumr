@@ -88,11 +88,12 @@ effects evaluate the treatment effect at a particular covariate profile.
 \details{
 For SPFA models, the conditional link-scale treatment effect is constant
 across all covariate values because the shared beta cancels in the treatment
-contrast on the fitted link scale. However, risk difference (RD) and risk
+contrast on the fitted link scale (the intercepts of two-treatment data
+are fixed, not averaged over studies). However, risk difference (RD) and risk
 ratio (RR) still vary with covariates because they depend on absolute
 probability levels. For relaxed models, all conditional effects vary with
 covariate values because the index and comparator treatments have different
-regression coefficients.
+regression coefficients, for every covariate whose slopes differ.
 
 For binomial, normal and count fits the conditional link-scale effect is
 \code{eta_index - eta_comparator}; for survival the contrast is exponentiated
@@ -122,11 +123,16 @@ For each pair of treatments, the earlier in the data (A) against the
 later (B), the effect is \code{h(m_A(x)) - h(m_B(x))} on the effect's scale
 \code{h}: the fitted link for \code{"link_effect"}, the probability for \code{"rd"}, the
 log probability or log rate for \code{"rr"} (reported as the ratio), the mean
-for \code{"md"}. On the link scale \verb{eta_A(x) - eta_B(x) = (a_A - a_B) + (x - c)' (beta_g(A) - beta_g(B))}: under SPFA, and between treatments of
-one slope group, the slopes cancel and the link effect does not depend on
+for \code{"md"}. On the link scale \verb{eta_A(x) - eta_B(x) = (a_A - a_B) + (x - c)' (beta_g(A) - beta_g(B))}: with fixed intercepts (every
+\code{study_effect} but \code{"mean"}), under SPFA and between treatments of one
+slope group, the slopes cancel and the link effect does not depend on
 \code{x}, while the RD, the RR of a binary outcome and the MD under a log link
-still do. Under \code{study_effect = "mean"} the link effect is the difference
-of the links of the two means over studies; with shared slopes it stays
+still do. At one profile the link effect of fixed intercepts is the
+difference of the linear predictors themselves, not read back from the
+means. Under \code{study_effect = "mean"} the link effect is not the effect in
+any one study: it is a contrast of the study-averaged responses at the
+profile, \code{g(M_A(x)) - g(M_B(x))}, each mean taken over the between-study
+distribution and then to the link scale. With shared slopes it stays
 constant in \code{x} under the identity and log links, and under the probit
 link (where it is \code{(a_A - a_B) / sqrt(1 + tau^2)}), but not under the
 logit or complementary log-log link.

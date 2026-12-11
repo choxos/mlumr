@@ -84,6 +84,9 @@ both its log tails move by less than \code{1e-9}, an error otherwise.
 and treatment, independently between treatments. \code{"new_shared"}: one
 new study in which every treatment is given, so the treatments share the
 residual of each draw (this matters for joint draws, \code{summary = FALSE}).
+This adds an assumption the model does not make: the fitted model gives
+the arms of one study independent residuals, while \code{"new_shared"} gives
+every treatment of the new study one residual.
 \code{"observed"}: each observed arm with its fitted (shrunken) intercept, for
 a like-for-like comparison with a fit of study intercepts.}
 

@@ -52,10 +52,11 @@ model rather than a log-likelihood matrix, so \code{moment_match} is refused.
 \note{
 \strong{The pointwise unit.} By default every index patient and every aggregate
 row is one held-out unit, so the criterion mixes leaving out one patient
-with leaving out one aggregate row. Aggregate rows from one study share no
-clustering term, so their effective sample sizes are inflated and Pareto-k
-warnings understated; corroborate with \code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting
-without suspect rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
+with leaving out one aggregate row. Rows that share an intercept, the rows
+of one arm, are then held out one at a time while the others still inform
+it, so a row's score says little about leaving out its arm or study;
+corroborate with \code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting without suspect
+rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
 comparator arm or all of the aggregate evidence instead, while the index
 patients stay one unit each.
 
@@ -77,19 +78,27 @@ predictive density of the study's data from the posterior without it, and
 that integrates the study's intercepts over what the other studies say
 about them. This is a prediction from the other studies only under
 \code{intercepts = "treatment"} and only when every treatment has arms in two or
-more studies, so \code{"study"} is offered there and refused otherwise, by name:
+more studies: the target is a study of a treatment that other studies
+have already seen, a choice that sets the replication requirement. So
+\code{"study"} is offered there and refused otherwise, by name:
 \itemize{
 \item under \code{intercepts = "study"} a study's intercepts are informed by that
 study alone, so the target is a prediction from the intercept prior;
 \item under \code{intercepts = "hierarchical"} the target is the prediction for a
 new study of the same treatments, with intercepts drawn from
 \code{N(mu_0 + d_trt, tau^2)}, but the stored terms condition on the study's
-realized intercepts, and PSIS would have to move them from their
-posterior back to that distribution. For a normal outcome with known SD
-\code{sigma}, \code{n_j} patients and between-study SD \code{tau}, the importance ratio
-\code{1 / p(y_j | mu_j)} has a Pareto tail index \verb{k = n_j tau^2 / (n_j tau^2 + sigma^2)}, so its variance is infinite (\code{k > 0.5})
-whenever \verb{n_j tau^2 > sigma^2}, which is nearly always. The unit with
-the intercepts integrated out per draw is not offered: it needs each
+realized intercepts, and importance sampling from the full posterior
+does not reliably move them back to that distribution, in any family:
+the more a study informs its own intercepts, the heavier the tail of the
+importance ratios. As an example, for a normal outcome with known SD
+\code{sigma}, \code{n_j} patients and between-study SD \code{tau}, with the slopes and
+hyperparameters held fixed, the ratio \code{1 / p(y_j | mu_j)} has the Pareto
+tail index \code{k = I_j / (I_j + 1 / tau^2)}, with \code{I_j = n_j / sigma^2} the
+study's information and \code{1 / tau^2} that of the between-study
+distribution, so its variance is infinite (\code{k} at or above 0.5) when
+\verb{n_j tau^2} is at or above \code{sigma^2}: from 16 patients at \code{tau = 0.25}
+and \code{sigma = 1}. Other families have other tails. The unit with the
+intercepts integrated out per draw is not offered: it needs each
 aggregate row's likelihood as a function of its intercept, which the fit
 does not store;
 \item a treatment with one study leaves its intercept to its prior when that
@@ -101,16 +110,31 @@ for the two-moment model). Where the posterior without the study gives
 such values positive probability and the full posterior does not,
 \code{E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)},
 so the score overstates the predictive density whatever the Pareto k;
-\item two-treatment data always give two units, one per source, and leaving
-one out leaves that treatment's intercept to its prior.
+\item for two-treatment data the study unit is not implemented. These data
+are scored by source, the index and the comparator, although a source
+may hold several studies (a \code{study} column of \code{\link[=set_ipd]{set_ipd()}} or
+\code{\link[=set_agd]{set_agd()}}). To get the study unit, give each study to
+\code{\link[=combine_data]{combine_data()}} as its own source, which gives data of the second
+shape, and refit.
 }
 
-Under treatment intercepts the same normal calculation gives
-\code{k = n_j / n_t}, the study's share of its treatment's patients, so a study
-that holds most of a treatment's data still has a high k. A slope that
-mainly the held-out study informs, a relaxed slope of its group or a
-shared slope when it is the only patient-level study, is then informed by
-the aggregate rows and its prior alone; its Pareto k shows it.
+Under treatment intercepts, with the intercept prior \code{N(m, s^2)}, the same
+normal calculation gives \code{k = n_j / (n_t + sigma^2 / s^2)}, with \code{n_t} the
+patients of the study's treatment; its limit under a flat prior is
+\code{n_j / n_t}, the study's share of its treatment's patients, so a study
+that holds most of a treatment's data still has a high k. Replication
+does not bound k: with the slopes estimated jointly, a study with few
+patients can still have high leverage on a slope. A slope that mainly the
+held-out study informs, a relaxed slope of its group or a shared slope
+when it is the only patient-level study, is then informed by the
+aggregate rows and its prior alone; its Pareto k shows it.
+
+Every unit scores the model with its priors as they were resolved on the
+full data. A default prior of a normal fit is scaled by the outcome SD of
+all the patient-level data, the held-out study's included, so the score is
+not that of refitting the whole procedure without the study; to evaluate
+the procedure, refit each fold with the priors resolved on its own
+training data.
 
 \strong{Survival fits.} The comparator enters as reconstructed pseudo-IPD, so
 under \code{unit = "observation"} each comparator unit is one pseudo-individual
