@@ -309,6 +309,8 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame", call. = FALSE)
   }
+  data <- .as_double_columns(data, c(time, status, entry_time, cov_means,
+                                     cov_sds))
   .validate_non_empty_data(data, "AgD survival")
   .validate_required_covariates(cov_means, "cov_means")
 

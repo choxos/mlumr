@@ -159,6 +159,41 @@ test_that("refits and the survival selection read caller lists exactly", {
   expect_identical(sent[["pars_extra"]], "mu_index")
 })
 
+test_that("counts of class integer64 are read as doubles", {
+  skip_if_not_installed("bit64")
+  # Binary rows with counts beside them weigh by n * t: the sizes (1, 3) at
+  # follow-up times (0.25, 0.5) give the exposures (0.25, 1.5), not the
+  # integer64 products (0, 2).
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 40L)
+  agd <- f$agd[c(1L, 1L), ]
+  agd$n <- bit64::as.integer64(c(1, 3))
+  agd$r <- bit64::as.integer64(c(0, 1))
+  agd$fu <- c(0.25, 0.5)
+  rows <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                  cov_means = "x1_mean", cov_sds = "x1_sd", follow_up = "fu")
+  expect_type(rows$data[[".n"]], "double")
+  expect_false(inherits(rows$data[[".n"]], "integer64"))
+  ipd <- set_ipd(f$ipd, "trt", "count", "x1", family = "poisson",
+                 exposure = "pyears")
+  dat <- add_integration(combine_data(ipd, rows), n_int = 8L, verbose = FALSE,
+                         x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
+  got <- suppressWarnings(.mixed_capture(dat))
+  expect_equal(as.numeric(got$stan_data$E_agd), c(0.25, 1.5))
+  # Patient counts too, and a count past 2^53 is refused.
+  ipd_frame <- f$ipd
+  ipd_frame$count <- bit64::as.integer64(ipd_frame$count)
+  expect_identical(
+    set_ipd(ipd_frame, "trt", "count", "x1", family = "poisson",
+            exposure = "pyears")$data,
+    ipd$data
+  )
+  agd$n <- bit64::as.integer64("9007199254740993")
+  expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = "x1_mean", cov_sds = "x1_sd",
+                       follow_up = "fu"),
+               "Column `n` holds whole numbers of 2^53 or more", fixed = TRUE)
+})
+
 test_that("the prior summary reads a prior's fields by exact name", {
   # A prior list whose names begin with an element the summary reads.
   withr::local_options(warnPartialMatchDollar = TRUE)

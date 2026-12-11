@@ -94,6 +94,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
     stop("`data` must be a data frame, or imputed data from imputations() ",
          "or a `mids` object from mice", call. = FALSE)
   }
+  data <- .as_double_columns(data, c(outcome, covariates, exposure,
+                                     follow_up, time, status, entry_time))
 
   if (family == "survival") {
     return(.set_ipd_survival(data, treatment, covariates, study,
@@ -633,6 +635,9 @@ set_agd <- function(data, treatment,
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame", call. = FALSE)
   }
+  data <- .as_double_columns(data, c(outcome_n, outcome_r, outcome_mean,
+                                     outcome_se, outcome_E, follow_up,
+                                     cov_means, cov_sds))
   .validate_non_empty_data(data, "AgD")
   .validate_required_covariates(cov_means, "cov_means")
 
@@ -772,6 +777,30 @@ set_agd <- function(data, treatment,
   if (length(sd_cols) > 0L) cols <- c(cols, sd_cols)
   if (!is.null(study)) cols <- c(cols, study)
   cols
+}
+
+#' Columns of 64-bit integers as doubles
+#'
+#' A column of class `integer64` (from bit64) keeps its class through
+#' arithmetic, so a size times a follow-up of 0.25 is truncated to a whole
+#' number and a product past its range is NA. The constructors read such
+#' columns as doubles before any check, after checking that every value is
+#' below 2^53 in size, below which a double holds each whole number exactly.
+#' @param cols Names of the columns the constructor reads.
+#' @noRd
+.as_double_columns <- function(data, cols) {
+  for (cl in intersect(unlist(cols), names(data))) {
+    x <- data[[cl]]
+    if (!inherits(x, "integer64")) next
+    # Compared as 64-bit integers, so exactly.
+    if (any(abs(x) >= 2^53, na.rm = TRUE)) {
+      stop(sprintf(paste("Column `%s` holds whole numbers of 2^53 or more,",
+                         "which a double cannot hold exactly."), cl),
+           call. = FALSE)
+    }
+    data[[cl]] <- as.numeric(x)
+  }
+  data
 }
 
 #' Strip AgD covariate suffixes
