@@ -1396,3 +1396,78 @@ test_that("binomial2 scores are noted once and not ranked against binomial", {
   expect_no_message(try(calculate_dic(fits$binomial), silent = TRUE),
                     message = "scores of the approximation")
 })
+
+test_that("each kind of data refuses exactly the names reserved for it", {
+  every <- unique(unlist(.reserved_columns))
+  # The constructor of each kind, given one covariate of the name; TRUE when
+  # it refuses the name as reserved.
+  refuses <- function(make) {
+    function(nm) {
+      msg <- tryCatch({
+        make(nm)
+        ""
+      }, error = conditionMessage)
+      grepl("collide with reserved internal columns", msg, fixed = TRUE)
+    }
+  }
+  ipd <- function(family, ...) {
+    function(nm) {
+      d <- data.frame(trt = "A", y = c(0, 1, 1), time = c(1, 2, 3),
+                      status = c(1L, 0L, 1L), z = c(0.1, 0.2, 0.3))
+      names(d)[5L] <- nm
+      if (family == "survival") {
+        set_ipd(d, "trt", covariates = nm, family = "survival",
+                time = "time", status = "status")
+      } else {
+        set_ipd(d, "trt", "y", nm)
+      }
+    }
+  }
+  agd <- function(family) {
+    function(nm) {
+      d <- data.frame(trt = "B", n = 10, r = 3, y = 1, se = 0.2, z = 0.5)
+      names(d)[6L] <- paste0(nm, "_mean")
+      if (family == "normal") {
+        set_agd(d, "trt", family = "normal", outcome_mean = "y",
+                outcome_se = "se", outcome_n = "n",
+                cov_means = paste0(nm, "_mean"))
+      } else {
+        set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+                cov_means = paste0(nm, "_mean"))
+      }
+    }
+  }
+  agd_surv <- function(nm) {
+    d <- data.frame(trt = "B", time = c(1, 2, 3), status = c(1L, 0L, 1L),
+                    z = 0.2)
+    names(d)[4L] <- paste0(nm, "_mean")
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 cov_means = paste0(nm, "_mean"), cov_types = "continuous")
+  }
+  # Where each name is written: the stacked rows of combine_data() for every
+  # kind; the outcome and the arm factor of stc() beside patients; the
+  # outcome columns, unnest_integration() and the count stc() beside
+  # aggregate rows; set_strata() beside strata; the survival times and the
+  # event indicator of the survival stc() beside survival data.
+  stacked <- c(".arm", ".source", ".table")
+  rows <- c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
+            ".int_id", ".agd_row", ".exposure", stacked)
+  surv <- c(".study", ".trt", ".time", ".start_time", ".delay_time",
+            ".status", ".stc_event", stacked)
+  kinds <- list(
+    patients = list(make = ipd("binomial"),
+                    names = c(".study", ".trt", ".outcome", ".exposure",
+                              ".follow_up", ".arm_f", stacked)),
+    # Normal rows take no strata, so only the names of aggregate rows.
+    `aggregate rows` = list(make = agd("normal"), names = rows),
+    strata = list(make = agd("binomial"), names = c(rows, ".row", ".count")),
+    `survival patients` = list(make = ipd("survival"), names = surv),
+    `survival rows` = list(make = agd_surv,
+                           names = c(surv, ".int_id", ".agd_row"))
+  )
+  expect_setequal(every, unlist(lapply(kinds, `[[`, "names")))
+  for (k in names(kinds)) {
+    got <- every[vapply(every, refuses(kinds[[k]]$make), logical(1))]
+    expect_identical(sort(got), sort(kinds[[k]]$names), label = k)
+  }
+})
