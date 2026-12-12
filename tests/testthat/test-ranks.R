@@ -533,6 +533,25 @@ test_that("weights given where every treatment has one arm are said to be unused
   pooled <- .estimand_fit("binomial", "study")
   expect_no_message(posterior_ranks(pooled, FALSE, population = "S1",
                                     weights = "n", effect = "lor"))
+  # marginal_effects(), naive() and stc() pool through the same weights and
+  # say the same.
+  expect_message(
+    me <- marginal_effects(fit, population = "S1", pool = "treatment",
+                           weights = w),
+    "each treatment has one arm, so `weights` are not used", fixed = TRUE
+  )
+  expect_identical(me, marginal_effects(fit, population = "S1",
+                                        pool = "treatment"))
+  expect_message(naive(fit$data, pool = "treatment", weights = "n"),
+                 "are not used")
+  expect_message(stc(fit$data, population = "S1", pool = "treatment",
+                     weights = w), "are not used")
+  # Once per call, whatever the number of effects.
+  said <- testthat::capture_messages(
+    marginal_effects(fit, population = "S1", effect = "all",
+                     pool = "treatment", weights = w)
+  )
+  expect_identical(sum(grepl("are not used", said, fixed = TRUE)), 1L)
 })
 
 # The geoms of a plot's layers, in order.

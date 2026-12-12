@@ -192,6 +192,10 @@ print.mlumr_imputations <- function(x, ...) {
   }
   m <- length(imps)
   if (m == 1L) return(one(imps[[1L]]))
+  # Read as set_ipd() reads them, so the checks below see the numbers.
+  imps <- lapply(imps, .as_double_columns,
+                 c(outcome, covariates, exposure, follow_up, time, status,
+                   entry_time))
   .validate_required_covariates(covariates, "covariates")
   first <- imps[[1L]]
   shared <- c(treatment, outcome, exposure, study, time, status, entry_time,
@@ -724,8 +728,9 @@ print.mlumr_mi_data <- function(x, ...) {
     s <- f$summary
     data.frame(
       imputation = k,
-      chains = .diagnostic_count(d$n_chains_returned),
-      chains_requested = .diagnostic_count(d$n_chains_requested),
+      # NA where the count is unknown, as for the transitions.
+      chains = .transition_count(d$n_chains_returned),
+      chains_requested = .transition_count(d$n_chains_requested),
       divergent = .transition_count(d$n_divergent),
       max_treedepth = .transition_count(d$n_max_treedepth),
       max_rhat = extreme(s$Rhat, max),
@@ -799,9 +804,13 @@ print.mlumr_mi_fit <- function(x, ...) {
 #' @noRd
 .cat_mi_divergences <- function(diag) {
   rhat <- diag$max_rhat[!is.na(diag$max_rhat)]
-  cat(sprintf(paste0("Divergent transitions: %s in total; max Rhat over ",
+  cat(sprintf(paste0("Divergent transitions: %s; max Rhat over ",
                      "imputations: %s\n"),
-              format(sum(diag$divergent)),
+              if (anyNA(diag$divergent)) {
+                "unknown"
+              } else {
+                paste(sum(diag$divergent), "in total")
+              },
               if (length(rhat)) .format_diagnostic(max(rhat)) else "unavailable"))
 }
 
@@ -966,7 +975,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' The package's intervals are Wald intervals with normal quantiles, so the
 #' complete-data degrees of freedom are infinite, and the Barnard and Rubin
 #' (1999) degrees of freedom reduce to Rubin's (1987),
-#' `(m - 1) * (1 + 1 / r)^2` with `r = (1 + 1 / m) * B / W`; infinite when
+#' `(m - 1) * (1 + 1 / r)^2`, the ratio `r` being `(1 + 1 / m) * B / W`; infinite when
 #' `B = 0`, which gives the normal interval.
 #' A missing estimate leaves nothing to pool. A missing standard error, as
 #' with the bootstrap off, leaves the estimate and its spread between
@@ -1003,7 +1012,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' with `x_se`) is pooled; its interval is replaced by the pooled one where
 #' it is the Wald interval `x -/+ z se` in every imputation. The standardized
 #' risk `p_hat_index` of a binomial stc() gets the interval of one fit, from
-#' [.risk_interval()], on the pooled risk and standard error and the t
+#' `.risk_interval()`, on the pooled risk and standard error and the t
 #' quantile, so identical imputations give the complete-data interval. The
 #' table's `lower` and `upper` are the limits the result reports. A field that is
 #' the same in every imputation is kept; a number equal to a pooled estimate
@@ -1048,16 +1057,23 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
       done <- c(done, p[3:4])
       next
     }
+    # A binomial risk difference has its Wald interval bounded to [-1, 1].
+    bound <- if (p[1L] == "rd" && identical(first$family, "binomial")) {
+      c(-1, 1)
+    } else {
+      c(-Inf, Inf)
+    }
     wald <- all(vapply(results, function(r) {
       lim <- c(r[[p[3L]]], r[[p[4L]]])
-      at <- r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]]
+      at <- pmin(pmax(r[[p[1L]]] + c(-1, 1) * z * r[[p[2L]]], bound[1L]),
+                 bound[2L])
       length(lim) == 2L &&
         (all(is.na(lim) & is.na(at)) ||
            isTRUE(all.equal(lim, at, tolerance = 1e-10)))
     }, logical(1)))
     if (wald) {
-      out[[p[3L]]] <- rr$lower
-      out[[p[4L]]] <- rr$upper
+      out[[p[3L]]] <- max(rr$lower, bound[1L])
+      out[[p[4L]]] <- min(rr$upper, bound[2L])
       done <- c(done, p[3:4])
     }
   }

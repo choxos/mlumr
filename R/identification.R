@@ -69,8 +69,10 @@
 #' different follow-up times over which the covariate varies (or, before
 #' [add_integration()], can vary); their studies have the role
 #' `"follow-up times"`. A contrast between rows that share an intercept
-#' belongs to every study whose rows enter it, and a study whose rows enter
-#' several such contrasts has their roles joined by "and".
+#' belongs to every study whose rows or patients enter it, and a study whose
+#' rows enter several such contrasts has their roles joined by "and". Row
+#' variances and follow-up times are also joined to `"within-study"` or
+#' `"between-study"`, as sources beside the rows' means.
 #' Hierarchical intercepts are judged as one fixed intercept per study arm, so
 #' the information their prior shares between studies is not credited. A
 #' parameter is identified when the rows that inform it are not explained by
@@ -183,8 +185,8 @@
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
 #'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
-#'       `"follow-up times"`, the last two joined by "and" when both apply,
-#'       or `"borrows"`).}
+#'       `"follow-up times"`, joined by "and" when several apply, or
+#'       `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -714,6 +716,23 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     if (identified && !is.null(realized) && realized(p)) {
       identified <- FALSE
       reason <- .realized_alias_reason(data, layout, p, j)
+    } else if (identified && !is.null(design$z_realized) &&
+                 !.identified_on(design$z_realized, p, design$tol_realized)) {
+      # The declared means separate the slope and the realized means do
+      # not: the points may, but that is not established.
+      identified <- NA
+      reason <- sprintf(paste(
+        "The declared means separate the `%s` slope%s, but the means of the",
+        "rows' integration points do not, as when a coarse grid realizes one",
+        "proportion of a binary covariate in rows declared with different",
+        "ones. The points may still separate it, weakly; increase `n_int`,",
+        "or check how the slope and the transported treatment effect change",
+        "under other priors or a shared slope."
+      ), covs[[j]], if (one_label) {
+        paste(" for group", rownames(map)[groups[[1L]]])
+      } else {
+        ""
+      })
     } else if (!identified) {
       merged <- .merged_reason(design, p, j, covs, groups)
       if (aliased(p)) {
@@ -770,7 +789,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #'   the largest singular value of `z`; per row `mu` (intercept), `arm`,
 #'   `group` (slope group) and `is_ipd`; and, when the profiles differ from
 #'   the declared means, `z_declared` and `tol_declared`, the same design on
-#'   the declared means, and `profiles` (`.agd_likelihood_profiles()`).
+#'   the declared means, and `profiles` (`.agd_likelihood_profiles()`);
+#'   with points under a link other than the normal identity link,
+#'   `z_realized` and `tol_realized`, the design on the means of each row's
+#'   points, which a slope the declared means identify must also be
+#'   identified on.
 #' @noRd
 .identification_design <- function(data, layout, link = NULL) {
   covs <- data$covariates
@@ -808,6 +831,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)
     out$profiles <- profiles
+  }
+  if (!is.null(profiles) && !profiles$linear) {
+    # The means the points realize, which a coarse grid of a binary
+    # covariate can make equal where the declared means differ.
+    out$z_realized <- spread(stack(profiles$realized), mu)
+    out$tol_realized <- tol_of(out$z_realized)
   }
   out
 }
@@ -1029,6 +1058,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 .design_singular_values <- function(m) {
   if (!length(m)) return(numeric(0))
   svd(m, nu = 0L, nv = 0L)$d
+}
+
+#' Is parameter `p` identified in design `z`?
+#' @noRd
+.identified_on <- function(z, p, tol) {
+  .design_rank(z, tol) - .design_rank(z[, -p, drop = FALSE], tol) == 1L
 }
 
 #' The numerical rank of `m`: its singular values above `tol`

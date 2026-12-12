@@ -15,7 +15,9 @@
 #' an arm has zero or all events, or 0.5 events for a zero Poisson count; the
 #' reported crude proportions and rates are unchanged. The link-scale
 #' contrast, the log risk ratio and the risk difference get Wald intervals,
-#' whose coverage is approximate.
+#' whose coverage is approximate. A risk difference lies in \[-1, 1\], so
+#' its interval is bounded there; that leaves its coverage as it is, since
+#' the bounds cut off only values no risk difference takes.
 #'
 #' Scale note: `$estimate` is the contrast on the scale of the link, where
 #' the null is 0. For a binomial outcome it is the difference of the
@@ -81,8 +83,8 @@
 #' `vcov`. For the negative binomial family the dispersion is estimated
 #' once from every patient-level arm, with one rate per arm and the exposure
 #' offset, which is the two-treatment model when there is one such arm; with
-#' none it is not estimated, and the standard errors are the Poisson ones,
-#' with a warning.
+#' none, or none with events, it is not estimated, and the standard errors
+#' and intervals that need it are `NA`, with a warning.
 #'
 #' The result has class `mlumr_naive_network`: a data frame with columns
 #' `variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`, `study_b`,
@@ -193,7 +195,9 @@
 #' and the result is the Poisson one. With no events in the index IPD, or
 #' where no maximum of the likelihood over the dispersion is found, the
 #' dispersion is not estimated: `phi` is `NA`, a warning says so, and the
-#' standard errors are the Poisson ones. The result holds `phi`; each limit
+#' standard errors and intervals that need it are `NA`, as are those of
+#' Poisson patients beside negative binomial rows; the point estimates are
+#' reported. The result holds `phi`; each limit
 #' of an arm interval is the wider of the exact Poisson limit and the Wald
 #' limit on the log scale, since the exact Poisson interval does not allow
 #' for the extra variation. The comparator rows are taken to share one
@@ -206,8 +210,8 @@
 #' the mean of the `m` estimates, its variance the total
 #' `T = W + (1 + 1/m) B` of the mean within-imputation variance `W` and the
 #' between-imputation variance `B`, and its interval uses the t distribution
-#' with Rubin's (1987) degrees of freedom `(m - 1) (1 + 1/r)^2`,
-#' `r = (1 + 1/m) B / W`. The intervals here use normal quantiles, so the
+#' with Rubin's (1987) degrees of freedom `(m - 1) (1 + 1/r)^2`, where
+#' the ratio `r` is `(1 + 1/m) B / W`. The intervals here use normal quantiles, so the
 #' complete-data degrees of freedom are infinite and the Barnard and Rubin
 #' (1999) degrees of freedom are Rubin's. Every estimate with a standard
 #' error is pooled this way, and its interval is replaced where it is a Wald
@@ -357,8 +361,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     p_comparator_upper = p_comparator_ci$upper,
     rd = rd,
     rd_se = rd_se,
-    rd_lower = rd - z * rd_se,
-    rd_upper = rd + z * rd_se,
+    rd_lower = max(rd - z * rd_se, -1),
+    rd_upper = min(rd + z * rd_se, 1),
     log_rr = log_rr,
     log_rr_se = log_rr_se,
     log_rr_lower = log_rr - z * log_rr_se,
@@ -445,13 +449,16 @@ naive <- function(data, link = NULL, conf_level = 0.95,
               } else {
                 count_fit$reason %||% "its intercept-only fit did not converge"
               },
-              "), so the standard errors and intervals are the Poisson ",
-              "ones, which are too narrow for overdispersed counts.",
-              call. = FALSE)
+              "), so the standard errors and intervals that need it are ",
+              "NA; the point estimates are reported.", call. = FALSE)
     }
   }
   extra_index <- extra_comparator <- 0
-  if (isTRUE(inv_phi > 0)) {
+  if (is.na(inv_phi)) {
+    # Unknown, not zero: the Poisson errors would be too narrow.
+    extra_index <- NA_real_
+    if (agd_family == "negbinomial") extra_comparator <- NA_real_
+  } else if (inv_phi > 0) {
     # Shares of the exposure: its square need not be representable.
     share_index <- ipd[[".exposure"]] / sum(ipd[[".exposure"]])
     extra_index <- inv_phi * sum(share_index^2)
@@ -721,7 +728,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' against the reconstructed comparator pseudo-IPD, plus Kaplan-Meier median
 #' survival per arm. The partial likelihood needs exact event times, so data
 #' with left- or interval-censored records (internal status 2/3) go to
-#' [.naive_survival_pexp()].
+#' `.naive_survival_pexp()`.
 #' @noRd
 .naive_survival <- function(data, conf_level, z) {
   ipd <- data$ipd$data
@@ -834,7 +841,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #'
 #' The proportional-hazards model of the Cox comparison, the treatment its
 #' only covariate, with a piecewise-constant baseline hazard so that its full
-#' likelihood exists: [.surv_ml_fit()] maximizes it over events, right, left
+#' likelihood exists: `.surv_ml_fit()` maximizes it over events, right, left
 #' and interval censoring, and delayed entry. On exact times it approaches
 #' the Cox model as its knots multiply. The baseline is not smoothed: the
 #' knots follow the events, so most pieces have events to estimate their

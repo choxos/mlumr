@@ -299,6 +299,81 @@ test_that("an integer64 column that is also a label is converted with it", {
                "`follow_up` must be positive finite numbers", fixed = TRUE)
 })
 
+test_that("integer64 labels are read as their digits, never as raw bits", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  # A fresh R session without bit64 loaded, as after readRDS(): the shared
+  # conversion loads bit64 for a column it does not convert, so a label-only
+  # column prints as its digits.
+  frame <- data.frame(y = c(0, 1), sid = i64(c(7, 8)))
+  rds <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(list(frame = frame, convert = .as_double_columns), rds)
+  code <- sprintf(paste0(
+    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
+    "d <- o$convert(o$frame, 'y'); cat(as.character(d$sid))"
+  ), rds)
+  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
+                 stdout = TRUE, stderr = FALSE)
+  expect_identical(out, "7 8")
+  # The survival arm labels and the imputation check read the frame through
+  # the same conversion; with bit64 loaded here, as it is now, they pass
+  # either way, so the subprocess above is the check.
+})
+
+test_that("integer64 pooling weights are read as their values, never as raw bits", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  units <- data.frame(treatment = c("A", "B", "B"), trt = c(1L, 2L, 2L),
+                      study = c("S1", "S2", "S3"), n = NA_real_,
+                      label = c("S1 (A)", "S2 (B)", "S3 (B)"))
+  # 2^52 and 3 * 2^52: read as raw bits they are 2^-1022 and 2^-1020, one to
+  # four and not one to three.
+  big <- i64(c("4503599627370496", "13510798882111488"))
+  table <- data.frame(treatment = "B", study = c("S2", "S3"), weight = big)
+  named <- stats::setNames(big, c("S2", "S3"))
+  expect_identical(.pool_weights(units, table), c(1, 0.25, 0.75))
+  expect_identical(.pool_weights(units, named), c(1, 0.25, 0.75))
+  # A fresh R session without bit64 loaded, as after readRDS().
+  fns <- list(pool = .pool_weights, convert = .as_double_columns)
+  fns <- lapply(fns, function(f) {
+    environment(f) <- globalenv()
+    f
+  })
+  rds <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(c(fns, list(units = units, table = table, named = named)), rds)
+  code <- sprintf(paste0(
+    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
+    ".pool_weights <- o$pool; .as_double_columns <- o$convert; ",
+    "cat(.pool_weights(o$units, o$table), .pool_weights(o$units, o$named))"
+  ), rds)
+  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
+                 stdout = TRUE, stderr = FALSE)
+  expect_identical(out, "1 0.25 0.75 1 0.25 0.75")
+  # A weight a double cannot hold exactly is refused.
+  table$weight <- i64(c("9007199254740993", "1"))
+  expect_error(.pool_weights(units, table),
+               "holds whole numbers a double cannot hold exactly")
+})
+
+test_that("distinct values that print as one label are refused", {
+  skip_if_not_installed("bit64")
+  d <- data.frame(trt = "A", y = c(0, 1, 1, 0, 1, 0), x = 1:6)
+  d$id <- bit64::as.integer64(rep(c("1000000000000000", "1000000000000001"),
+                                  each = 3))
+  # The column is also a covariate, so it is read as doubles, which print as
+  # "1e+15" both.
+  expect_error(suppressWarnings(set_ipd(d, "trt", "y", c("x", "id"),
+                                        study = "id")),
+               "column 'id' holds distinct values that print as one label",
+               fixed = TRUE)
+  d$id <- rep(c(1e15, 1e15 + 1), each = 3)
+  expect_error(set_ipd(d, "trt", "y", "x", study = "id"),
+               "print as one label")
+  d$id <- c("1000000000000000", "1000000000000001")[rep(1:2, each = 3)]
+  expect_identical(unique(set_ipd(d, "trt", "y", "x", study = "id")$data$.study),
+                   c("1000000000000000", "1000000000000001"))
+})
+
 test_that("the prior summary reads a prior's fields by exact name", {
   # A prior list whose names begin with an element the summary reads.
   withr::local_options(warnPartialMatchDollar = TRUE)
@@ -1355,4 +1430,79 @@ test_that("binomial2 scores are noted once and not ranked against binomial", {
   withr::local_options(mlumr.binomial2_scores_noted = NULL)
   expect_no_message(try(calculate_dic(fits$binomial), silent = TRUE),
                     message = "scores of the approximation")
+})
+
+test_that("each kind of data refuses exactly the names reserved for it", {
+  every <- unique(unlist(.reserved_columns))
+  # The constructor of each kind, given one covariate of the name; TRUE when
+  # it refuses the name as reserved.
+  refuses <- function(make) {
+    function(nm) {
+      msg <- tryCatch({
+        make(nm)
+        ""
+      }, error = conditionMessage)
+      grepl("collide with reserved internal columns", msg, fixed = TRUE)
+    }
+  }
+  ipd <- function(family, ...) {
+    function(nm) {
+      d <- data.frame(trt = "A", y = c(0, 1, 1), time = c(1, 2, 3),
+                      status = c(1L, 0L, 1L), z = c(0.1, 0.2, 0.3))
+      names(d)[5L] <- nm
+      if (family == "survival") {
+        set_ipd(d, "trt", covariates = nm, family = "survival",
+                time = "time", status = "status")
+      } else {
+        set_ipd(d, "trt", "y", nm)
+      }
+    }
+  }
+  agd <- function(family) {
+    function(nm) {
+      d <- data.frame(trt = "B", n = 10, r = 3, y = 1, se = 0.2, z = 0.5)
+      names(d)[6L] <- paste0(nm, "_mean")
+      if (family == "normal") {
+        set_agd(d, "trt", family = "normal", outcome_mean = "y",
+                outcome_se = "se", outcome_n = "n",
+                cov_means = paste0(nm, "_mean"))
+      } else {
+        set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+                cov_means = paste0(nm, "_mean"))
+      }
+    }
+  }
+  agd_surv <- function(nm) {
+    d <- data.frame(trt = "B", time = c(1, 2, 3), status = c(1L, 0L, 1L),
+                    z = 0.2)
+    names(d)[4L] <- paste0(nm, "_mean")
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 cov_means = paste0(nm, "_mean"), cov_types = "continuous")
+  }
+  # Where each name is written: the stacked rows of combine_data() for every
+  # kind; the outcome and the arm factor of stc() beside patients; the
+  # outcome columns, unnest_integration() and the count stc() beside
+  # aggregate rows; set_strata() beside strata; the survival times and the
+  # event indicator of the survival stc() beside survival data.
+  stacked <- c(".arm", ".source", ".table")
+  rows <- c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
+            ".int_id", ".agd_row", ".exposure", stacked)
+  surv <- c(".study", ".trt", ".time", ".start_time", ".delay_time",
+            ".status", ".stc_event", stacked)
+  kinds <- list(
+    patients = list(make = ipd("binomial"),
+                    names = c(".study", ".trt", ".outcome", ".exposure",
+                              ".follow_up", ".arm_f", stacked)),
+    # Normal rows take no strata, so only the names of aggregate rows.
+    `aggregate rows` = list(make = agd("normal"), names = rows),
+    strata = list(make = agd("binomial"), names = c(rows, ".row", ".count")),
+    `survival patients` = list(make = ipd("survival"), names = surv),
+    `survival rows` = list(make = agd_surv,
+                           names = c(surv, ".int_id", ".agd_row"))
+  )
+  expect_setequal(every, unlist(lapply(kinds, `[[`, "names")))
+  for (k in names(kinds)) {
+    got <- every[vapply(every, refuses(kinds[[k]]$make), logical(1))]
+    expect_identical(sort(got), sort(kinds[[k]]$names), label = k)
+  }
 })

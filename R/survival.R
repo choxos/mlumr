@@ -393,13 +393,21 @@ set_agd_surv <- function(data, treatment, Surv = NULL,
 #'
 #' A missing identifier matches no rows, so the arm summary would be all NA,
 #' and an aggregate row without a study gets no integration specification.
+#' Distinct values that print as one label (doubles 1e15 and 1e15 + 1 both
+#' print as "1e+15") would merge their rows, so they are refused.
 #' @param x The identifier column.
 #' @param arg Name of the argument that named the column, for the message.
 #' @param col Name of the column.
 #' @return `as.character(x)`.
 #' @noRd
 .require_identity <- function(x, arg, col) {
+  values <- x
   x <- as.character(x)
+  if (length(unique(x)) < length(unique(values))) {
+    stop(sprintf(paste0("`%s`: column '%s' holds distinct values that print ",
+                        "as one label, so their rows would be merged. Give ",
+                        "the labels as character."), arg, col), call. = FALSE)
+  }
   bad <- which(is.na(x) | !nzchar(trimws(x)))
   if (length(bad)) {
     shown <- paste(utils::head(bad, 10L), collapse = ", ")

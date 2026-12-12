@@ -316,3 +316,59 @@ test_that("under the identity link no study is credited through row spread", {
   expect_true(with_ipd$identified)
   expect_identical(with_ipd$basis, "patient-level")
 })
+
+test_that("a basis names every source beside the means of the rows", {
+  withr::local_seed(2026)
+  ipd <- function(trt, st, family, x = stats::rnorm(60)) {
+    d <- data.frame(trt = trt, st = st, y = stats::rpois(60, 2), E = 1,
+                    x = x)
+    if (family == "binomial") d$y <- stats::rbinom(60, 1, 0.4)
+    set_ipd(d, "trt", "y", "x", family = family,
+            exposure = if (family != "binomial") "E", study = "st")
+  }
+  rows <- data.frame(trt = "C", st = "S3", n = 100, r = c(30, 50, 40),
+                     E = 100, x_mean = c(-0.5, 0.5, 0), x_sd = 1)
+  c_of <- function(out) {
+    list(basis = out$parameters$basis[out$parameters$label %in% "C"],
+         role = out$sources$role[out$sources$study == "S3"])
+  }
+  # Negative binomial rows whose means differ also match their variances.
+  nb <- set_agd(rows, "trt", family = "negbinomial", outcome_n = "n",
+                outcome_r = "r", outcome_E = "E", cov_means = "x_mean",
+                cov_sds = "x_sd", study = "st")
+  out <- check_identification(
+    combine_data(list(ipd("A", "S1", "negbinomial"),
+                      ipd("B", "S2", "negbinomial")), nb),
+    model = "relaxed", verbose = FALSE
+  )
+  expect_identical(c_of(out), list(
+    basis = "aggregate rows and aggregate row variances",
+    role = "within-study and row variances"
+  ))
+  # So do rows of the two-parameter binomial.
+  bin <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "st")
+  out <- check_identification(
+    combine_data(list(ipd("A", "S1", "binomial"), ipd("B", "S2", "binomial")),
+                 bin),
+    model = "relaxed", agd_likelihood = "binomial2", verbose = FALSE
+  )
+  expect_identical(c_of(out)$basis,
+                   "aggregate rows and aggregate row variances")
+  # Patients at one value fix the intercept B shares with one aggregate row,
+  # whose spread then reads the slope: the patients' study enters that
+  # contrast, though the basis stays the aggregate row's.
+  one <- set_agd(data.frame(trt = "B", st = "S3", n = 100, r = 40,
+                            x_mean = 0.3, x_sd = 1),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "st")
+  out <- suppressWarnings(check_identification(
+    combine_data(list(ipd("A", "S1", "binomial"),
+                      ipd("B", "S2", "binomial", x = rep(0.3, 60))), one),
+    model = "relaxed", intercepts = "treatment", verbose = FALSE
+  ))
+  b <- out$sources[out$sources$treatment == "B", ]
+  expect_identical(b$role, rep("row distributions", 2L))
+  expect_identical(out$parameters$basis[out$parameters$label %in% "B"],
+                   "aggregate row distributions")
+})

@@ -124,10 +124,14 @@
   bases <- c("patient-level", "aggregate rows", "aggregate row variances",
              "aggregate row distributions", "aggregate follow-up times")
   params$basis <- vapply(by_par, function(s) {
-    roles <- unlist(strsplit(s$role, " and ", fixed = TRUE))
+    parts <- strsplit(s$role, " and ", fixed = TRUE)
+    roles <- unlist(parts)
+    # A study's rows inform through their means when its role begins so.
+    means <- vapply(parts, function(v) {
+      any(v %in% c("within-study", "between-study"))
+    }, logical(1))
     agd <- s$type != "ipd"
-    have <- c(any(!agd),
-              any(agd & s$role %in% c("within-study", "between-study")),
+    have <- c(any(!agd & means), any(agd & means),
               c("row variances", "row distributions",
                 "follow-up times") %in% roles)
     if (any(have)) paste(bases[have], collapse = " and ") else "none"
@@ -166,7 +170,11 @@
 #' (`"row variances"`), through the differing covariate distributions of
 #' rows of one intercept (`"row distributions"`), and through binary rows
 #' paired with counts at different follow-up times (`"follow-up times"`); a
-#' study whose rows enter several of these has them all, joined by " and ".
+#' study whose rows enter several of these has them all, joined by " and ",
+#' after `"within-study"` or `"between-study"` when its rows' means also
+#' inform it. Rows whose means differ differ in distribution too, so
+#' `"row distributions"` is not joined to those; the patients of an
+#' intercept whose rows' distributions are contrasted enter the contrast.
 #' Under the identity link of the normal family the likelihood reads the row
 #' means, so none of these applies.
 #' A slope aliased at the integration points (`.realized_alias_test()`) is
@@ -200,16 +208,29 @@
     codes <- sort(unique(design$arm[use]))
     aliased <- !is.null(realized) && realized(p)
     extra <- beyond(p)
+    # Intercepts whose rows' distributions differ from each other or from
+    # the intercept's patients: their patients enter the contrast too.
+    contrasted <- layout$mu_agd[extra$distributions]
     role <- vapply(codes, function(a) {
       r <- use & design$arm == a
       if (aliased) return("borrows")
-      if (any(abs(design$z_arm[r, p]) > design$tol)) return("within-study")
-      if (any(abs(design$z[r, p]) > design$tol)) return("between-study")
+      main <- if (any(abs(design$z_arm[r, p]) > design$tol)) {
+        "within-study"
+      } else if (any(abs(design$z[r, p]) > design$tol)) {
+        "between-study"
+      }
       k <- which(r & !design$is_ipd) - n_ipd
       hit <- vapply(extra, function(rows) any(k %in% rows), logical(1))
-      if (!any(hit)) return("borrows")
-      paste(c("row variances", "row distributions",
-              "follow-up times")[hit], collapse = " and ")
+      # Rows whose means differ differ in distribution too, so that adds
+      # nothing to a role through the means; variances and follow-up times
+      # are sources of their own.
+      patients <- any(design$mu[r & design$is_ipd] %in% contrasted)
+      hit[["distributions"]] <- is.null(main) &&
+        (hit[["distributions"]] || patients)
+      roles <- c(main, c("row variances", "row distributions",
+                         "follow-up times")[hit])
+      if (!length(roles)) return("borrows")
+      paste(roles, collapse = " and ")
     }, character(1))
     arm <- arms[match(codes, arms$arm), , drop = FALSE]
     data.frame(

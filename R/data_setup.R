@@ -510,7 +510,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   more than one row (without `study`, every row belongs to one study),
 #'   because the study's population is the size-weighted mixture of its rows
 #'   and they cannot be combined without knowing how large each is; optional
-#'   for a study of one row, a population of its own whose weight cancels. A
+#'   for a study of one row, a population of its own whose weight cancels,
+#'   whose entry may then be `NA` beside the sizes of other studies. A
 #'   two-treatment fit takes all aggregate rows as one comparator population,
 #'   so [mlumr()], [naive()] and [stc()] need it there whenever there are
 #'   several rows. Optional for poisson,
@@ -796,10 +797,12 @@ set_agd <- function(data, treatment,
 #' 2^53 and 2^53 + 2 do, 2^53 + 1 does not.
 #' @param cols Names of the columns the constructor reads.
 #' A column also read as a study or treatment label is converted too, and
-#' the label is read from the doubles.
+#' the label is read from the doubles. A column of class `integer64` read
+#' only as a label is not converted, but bit64's namespace is loaded for it
+#' too, so its labels are its digits and not its raw bits.
 #' @noRd
 .as_double_columns <- function(data, cols) {
-  for (cl in intersect(unlist(cols), names(data))) {
+  for (cl in names(data)) {
     x <- data[[cl]]
     if (!inherits(x, "integer64")) next
     # bit64's methods are registered when its namespace loads; without them
@@ -808,6 +811,7 @@ set_agd <- function(data, treatment,
       stop(sprintf("Column `%s` is of class integer64; install bit64 to read it.",
                    cl), call. = FALSE)
     }
+    if (!cl %in% unlist(cols)) next
     # bit64 warns of lost precision at 2^53 and above, where it is checked
     # here: compared as 64-bit integers, so exactly; a double past the range
     # of integer64 reads back as NA.
@@ -835,6 +839,13 @@ set_agd <- function(data, treatment,
 #' @noRd
 .validate_agd_covariate_names <- function(cov_means) {
   stripped <- .strip_agd_cov_suffix(cov_means)
+  empty <- cov_means[!nzchar(stripped)]
+  if (length(empty) > 0L) {
+    stop(sprintf(paste0(
+      "`cov_means` entry %s names no covariate: the name is what remains ",
+      "after the _mean or _prop suffix."
+    ), paste0("'", empty, "'", collapse = ", ")), call. = FALSE)
+  }
   dup_stripped <- unique(stripped[duplicated(stripped)])
   if (length(dup_stripped) > 0L) {
     msg <- sprintf(
@@ -872,7 +883,10 @@ set_agd <- function(data, treatment,
         sprintf(" (%s)", paste(strata, collapse = ", "))), call. = FALSE)
     }
     if (!is.null(outcome_n)) {
-      .validate_agd_sample_size(data[[outcome_n]])
+      # So a study of one row may leave its size missing, as its own source.
+      n_vals <- data[[outcome_n]]
+      n_vals <- n_vals[labels %in% strata | !is.na(n_vals)]
+      if (length(n_vals)) .validate_agd_sample_size(n_vals)
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
@@ -1145,7 +1159,10 @@ set_agd <- function(data, treatment,
   } else if (family == "normal") {
     agd_data[[".y"]] <- data[[outcome_mean]]
     agd_data[[".se"]] <- data[[outcome_se]]
-    if (!is.null(outcome_n)) agd_data[[".n"]] <- whole(data[[outcome_n]])
+    # Sizes all missing (studies of one row each) are sizes not given.
+    if (!is.null(outcome_n) && !all(is.na(data[[outcome_n]]))) {
+      agd_data[[".n"]] <- whole(data[[outcome_n]])
+    }
   } else {
     agd_data[[".r"]] <- whole(data[[outcome_r]])
     agd_data[[".E"]] <- data[[outcome_E]]

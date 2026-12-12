@@ -160,7 +160,9 @@ the index population.
 For binomial outcomes the result carries the link-scale effect, the
 standardized and observed event probabilities, the risk difference and the
 log risk ratio. The link-scale effect, the risk difference and the log
-risk ratio get delta-method Wald intervals. The standardized probability
+risk ratio get delta-method Wald intervals; that of the risk difference
+is bounded to [-1, 1], which leaves its coverage as it is. The
+standardized probability
 \verb{$p_hat_index} has a delta-method standard error on the probability scale
 and an interval formed on its logit,
 \verb{plogis(qlogis(p) -/+ z se / (p (1 - p)))}, so the interval stays inside
@@ -300,8 +302,9 @@ distributions, which comes from the regression of the modeled arms with
 one intercept per arm and common slopes (the shape of the model
 \code{mlumr(model = "spfa")} fits) at the shared dispersion. With one modeled
 arm that is the two-treatment calculation. The \code{phi} attribute holds the
-shared dispersion. With no modeled arm, the standard errors are the
-Poisson ones of \code{\link[=naive]{naive()}}, with a warning.
+shared dispersion. With no modeled arm, the standard errors of the
+negative binomial aggregate arms are \code{NA}, as in \code{\link[=naive]{naive()}}, with a
+warning.
 
 The result has class \code{mlumr_stc_network}: a data frame with the columns
 of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,

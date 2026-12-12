@@ -431,10 +431,6 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   }
   w <- .pool_weights(units, weights)
   pooled <- anyDuplicated(units$trt) > 0L
-  if (!is.null(weights) && !pooled) {
-    mlumr_message("Here each treatment has one arm, so `weights` are not ",
-                  "used.")
-  }
   scales <- setdiff(get_family_config(object$family)$effect_measures, "smd")
   if (!is.null(effect)) {
     effect <- .validate_choice(effect, scales, "effect")
