@@ -84,7 +84,9 @@ profile, with \code{variable}, \code{study}, \code{treatment} and \code{profile}
 \code{study_effect} under hierarchical intercepts; with \code{summary = FALSE} the
 draws have one column per such row, named as its \code{variable}. At one
 profile the result equals that of \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with the profile
-as a one-row \code{newdata}.
+as a one-row \code{newdata}, except that with \code{type = "link"} this function
+reports the linear predictor itself where predict() reads the link back
+from the mean, so the two can differ by rounding.
 }
 \examples{
 \dontrun{

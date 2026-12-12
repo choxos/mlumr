@@ -579,9 +579,10 @@ test_that("the study unit of LOO agrees with study deletion in a conjugate norma
     list(mean = drop(cov %*% crossprod(A[keep, , drop = FALSE],
                                        y[keep] / s[keep]^2)), cov = cov)
   }
-  # The exact elpd of each study held out: log p(y_j | y_-j).
-  study <- .study_columns(fit, length(sd$y_ipd), length(sd$y_agd))
-  exact <- vapply(sort(unique(study)), function(j) {
+  # The exact elpd of each study held out: log p(y_j | y_-j). The studies
+  # are read from the data, not from the helper the unit uses.
+  study <- c(fit$data$ipd$data$.study, fit$data$agd$data$.study)
+  exact <- vapply(fit$data$studies$study, function(j) {
     out <- study == j
     p <- posterior(!out)
     m <- drop(A[out, , drop = FALSE] %*% p$mean)

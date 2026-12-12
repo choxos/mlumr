@@ -590,7 +590,9 @@ conditional_effects <- function(object,
 #' `study_effect` under hierarchical intercepts; with `summary = FALSE` the
 #' draws have one column per such row, named as its `variable`. At one
 #' profile the result equals that of [predict.mlumr_fit()] with the profile
-#' as a one-row `newdata`.
+#' as a one-row `newdata`, except that with `type = "link"` this function
+#' reports the linear predictor itself where predict() reads the link back
+#' from the mean, so the two can differ by rounding.
 #'
 #' @return A data frame with predictions for each treatment at each profile.
 #'   For survival fits the summary has one row per profile, treatment, and
