@@ -607,7 +607,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' or for normal rows the sums of the outcomes and of their squares, that
 #' differ between the tables and the overall row of an arm; tables of one
 #' covariate that do not nest; and more than one overall row. Every row of a
-#' table arm needs `outcome_n`. Not supported: a second table in the
+#' table arm needs `outcome_n`, and with `follow_up` the rows of an arm share
+#' one follow-up time. Not supported: a second table in the
 #' likelihood, a table of a nominal variable or of an ordered variable of
 #' three or more levels (a discrete distribution in [add_integration()]),
 #' tables of several variables, [set_strata()] on an arm with tables,
@@ -759,7 +760,8 @@ set_agd <- function(data, treatment,
     .subgroup_declare(data, subgroup, subgroup_table, subgroup_primary,
                       subgroup_tolerance, family, treatment, study,
                       outcome_n, outcome_r, outcome_mean, outcome_se,
-                      outcome_E, cov_means, cov_sds, cov_names, cov_types)
+                      outcome_E, cov_means, cov_sds, cov_names, cov_types,
+                      follow_up)
   }
   if (!is.null(sg)) data <- sg$data
   .validate_agd_covariates(data, cov_means, cov_sds)

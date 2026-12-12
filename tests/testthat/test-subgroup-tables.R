@@ -551,3 +551,54 @@ test_that("criteria do not compare fits of two tables of one arm", {
                                          c("x1 table", "x2 table")),
                "x1 table and x2 table differ in", fixed = TRUE)
 })
+
+test_that("count tables nest by patients and events and are fitted", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  withr::local_seed(2026)
+  for (fam in c("poisson", "negbinomial")) {
+    d <- data.frame(trt = "B", sub = c("x < 0", "x >= 0", "x < 1", "x >= 1"),
+                    tab = c("a", "a", "b", "b"), n = c(40, 60, 70, 30),
+                    r = c(10, 20, 15, 15), E = c(40, 60, 70, 30),
+                    x_mean = 0, x_sd = 1)
+    counts <- function(d) {
+      set_agd(d, "trt", family = fam, outcome_n = "n", outcome_r = "r",
+              outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+              subgroup = "sub", subgroup_table = "tab",
+              subgroup_primary = "a")
+    }
+    # Events below 0 (10) cannot exceed events below 1 (15).
+    agd <- counts(d)
+    expect_identical(agd$data[[".subgroup"]], c("x < 0", "x >= 0"))
+    d$r[3:4] <- c(5, 25)
+    expect_error(counts(d), "counts 10 events below 0", fixed = TRUE)
+    ipd <- set_ipd(data.frame(trt = "A", y = stats::rpois(100, 2),
+                              x = stats::rnorm(100), t = 1),
+                   "trt", "y", "x", family = fam, exposure = "t")
+    dat <- suppressWarnings(add_integration(
+      combine_data(ipd, agd), n_int = 64L, verbose = FALSE,
+      x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+    ))
+    x <- dat$integration_points
+    expect_true(all(x[1, , 1L] < 0) && all(x[2, , 1L] >= 0))
+    fit <- suppressMessages(suppressWarnings(
+      mlumr(dat, model = "spfa", seed = 2026)
+    ))
+    expect_identical(fit$stan_data$n_agd_rows, 2L)
+    expect_match(paste(capture.output(print(fit)), collapse = "\n"),
+                 "left out: table `b` (x < 1, x >= 1)", fixed = TRUE)
+  }
+})
+
+test_that("the binary rows of a table arm share one follow-up time", {
+  d <- data.frame(trt = "B", sub = c("x < 0", "x >= 0"), n = c(40, 60),
+                  r = c(10, 20), t = c(1, 2), x_mean = 0, x_sd = 1)
+  binary <- function(d) {
+    set_agd(d, "trt", outcome_n = "n", outcome_r = "r", follow_up = "t",
+            cov_means = "x_mean", cov_sds = "x_sd", subgroup = "sub")
+  }
+  expect_error(binary(d), "give the follow-up times 1, 2", fixed = TRUE)
+  d$t <- 2
+  expect_identical(nrow(binary(d)$data), 2L)
+})

@@ -163,7 +163,8 @@ covariates; patients or events (beyond \code{subgroup_tolerance}), exposures,
 or for normal rows the sums of the outcomes and of their squares, that
 differ between the tables and the overall row of an arm; tables of one
 covariate that do not nest; and more than one overall row. Every row of a
-table arm needs \code{outcome_n}. Not supported: a second table in the
+table arm needs \code{outcome_n}, and with \code{follow_up} the rows of an arm share
+one follow-up time. Not supported: a second table in the
 likelihood, a table of a nominal variable or of an ordered variable of
 three or more levels (a discrete distribution in \code{\link[=add_integration]{add_integration()}}),
 tables of several variables, \code{\link[=set_strata]{set_strata()}} on an arm with tables,

@@ -173,7 +173,8 @@
                               subgroup_primary, subgroup_tolerance, family,
                               treatment, study, outcome_n, outcome_r,
                               outcome_mean, outcome_se, outcome_E, cov_means,
-                              cov_sds, cov_names, cov_types) {
+                              cov_sds, cov_names, cov_types,
+                              follow_up = NULL) {
   one_column <- function(x, name) {
     if (!is.null(x) && (!is.character(x) || length(x) != 1L || is.na(x))) {
       stop(sprintf("`%s` must be one column name.", name), call. = FALSE)
@@ -282,6 +283,13 @@
                           "`outcome_n` on every row: the rows of a table ",
                           "share the arm's patients by their sizes."),
                    label), call. = FALSE)
+    }
+    fu <- if (!is.null(follow_up)) unique(data[[follow_up]][rows])
+    if (length(fu) > 1L) {
+      stop(sprintf(paste0("Arm %s declares subgroup tables, and its rows ",
+                          "give the follow-up times %s: the rows of a table ",
+                          "follow the arm's patients for one time."),
+                   label, paste(fu, collapse = ", ")), call. = FALSE)
     }
     overall <- rows[is.na(cond[rows])]
     if (length(overall) > 1L) {
@@ -502,8 +510,8 @@
     pts$m <- pts$n - pts$r
     pts <- pts[order(pts$cut, pts$closed), , drop = FALSE]
     counts <- c(n = "patients", r = "events", m = "non-events")
-    if (family != "binomial") counts <- counts["n"]
-    if (family %in% c("poisson", "negbinomial")) counts <- counts[c("n", "r")]
+    counts <- counts[switch(family, binomial = c("n", "r", "m"),
+                            poisson = , negbinomial = c("n", "r"), "n")]
     for (i in seq_len(nrow(pts) - 1L)) {
       a <- pts[i, ]
       b <- pts[i + 1L, ]
