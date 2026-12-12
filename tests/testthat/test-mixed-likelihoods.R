@@ -299,6 +299,19 @@ test_that("an integer64 column that is also a label is converted with it", {
                "`follow_up` must be positive finite numbers", fixed = TRUE)
 })
 
+# What `lines` print in a fresh R session that has read `objects` as `o` and
+# has not loaded bit64. The paths go as arguments, so no path is written
+# into R code, where the backslashes of a Windows path would be escapes.
+.without_bit64 <- function(objects, lines) {
+  rds <- withr::local_tempfile(fileext = ".rds")
+  script <- withr::local_tempfile(fileext = ".R")
+  saveRDS(objects, rds)
+  writeLines(c("o <- readRDS(commandArgs(TRUE)[[1L]])",
+               "stopifnot(!'bit64' %in% loadedNamespaces())", lines), script)
+  system2(file.path(R.home("bin"), "Rscript"), shQuote(c(script, rds)),
+          stdout = TRUE, stderr = FALSE)
+}
+
 test_that("integer64 labels are read as their digits, never as raw bits", {
   skip_if_not_installed("bit64")
   i64 <- bit64::as.integer64
@@ -306,14 +319,10 @@ test_that("integer64 labels are read as their digits, never as raw bits", {
   # conversion loads bit64 for a column it does not convert, so a label-only
   # column prints as its digits.
   frame <- data.frame(y = c(0, 1), sid = i64(c(7, 8)))
-  rds <- withr::local_tempfile(fileext = ".rds")
-  saveRDS(list(frame = frame, convert = .as_double_columns), rds)
-  code <- sprintf(paste0(
-    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
+  out <- .without_bit64(
+    list(frame = frame, convert = .as_double_columns),
     "d <- o$convert(o$frame, 'y'); cat(as.character(d$sid))"
-  ), rds)
-  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
-                 stdout = TRUE, stderr = FALSE)
+  )
   expect_identical(out, "7 8")
   # The survival arm labels and the imputation check read the frame through
   # the same conversion; with bit64 loaded here, as it is now, they pass
@@ -339,15 +348,11 @@ test_that("integer64 pooling weights are read as their values, never as raw bits
     environment(f) <- globalenv()
     f
   })
-  rds <- withr::local_tempfile(fileext = ".rds")
-  saveRDS(c(fns, list(units = units, table = table, named = named)), rds)
-  code <- sprintf(paste0(
-    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
-    ".pool_weights <- o$pool; .as_double_columns <- o$convert; ",
-    "cat(.pool_weights(o$units, o$table), .pool_weights(o$units, o$named))"
-  ), rds)
-  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
-                 stdout = TRUE, stderr = FALSE)
+  out <- .without_bit64(
+    c(fns, list(units = units, table = table, named = named)),
+    c(".pool_weights <- o$pool; .as_double_columns <- o$convert",
+      "cat(.pool_weights(o$units, o$table), .pool_weights(o$units, o$named))")
+  )
   expect_identical(out, "1 0.25 0.75 1 0.25 0.75")
   # A weight a double cannot hold exactly is refused.
   table$weight <- i64(c("9007199254740993", "1"))
