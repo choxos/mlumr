@@ -264,6 +264,46 @@ Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
 `--only PATTERN` keeps the cases whose name matches; a mutation control then
 runs only on the cases the pattern kept.
 
+## Survival consolidation timing
+
+`benchmark-survival-consolidation/` times the two layout programs against
+the four frozen programs they replace, on 26 two-treatment fixtures, with
+the frozen programs compiled a second time from a copy as a control (base
+against base). Each side's Stan data are written once per fixture: the old
+data by the R code of the pinned base commit (extracted with `git archive`
+and loaded with `pkgload::load_all(compile = FALSE)`), the new data by this
+checkout's. Before anything is timed, every fixture's old data must be a
+subset of its new data, field by field `identical()`, and the old program
+on the old data must equal the new program on the new data in log density
+and gradient, and in every output under the gate's two-treatment view.
+
+* `fixtures.R` builds the fixtures of one tree, and times its `mlumr()` up
+  to the sampler (the capture of `reuse-fixtures.R`); it is the only script
+  of the study that loads mlumr.
+* `timing.R` prepares (fixtures, compilation of the ten executables with
+  their build times and sizes, the equivalence check), and runs the pilot,
+  the study, the fixed point series and the R preparation timing. A run is
+  one chain run by the CmdStan executable itself; its measure is warmup
+  plus sampling seconds over the leapfrog steps of both phases. Every run,
+  compile, replicate and R process waits until the one-minute load is 6 or
+  less. Each run is appended to `results/` as it ends and a rerun skips
+  what is recorded.
+* `judge.R` reads `results/` and writes `RESULTS.md`: the pooled ratio of
+  ratios from a mixed model with a random intercept per fixture, the
+  control on its own, the same without runs that ended above a load of 6,
+  and the verdict against 1.03. `--selftest DIR` checks it on simulated
+  studies with ratios 1.00 and 1.05.
+
+```sh
+Rscript tests/parity/benchmark-survival-consolidation/timing.R prepare
+Rscript tests/parity/benchmark-survival-consolidation/timing.R pilot
+Rscript tests/parity/benchmark-survival-consolidation/timing.R study 4
+Rscript tests/parity/benchmark-survival-consolidation/timing.R fixed
+Rscript tests/parity/benchmark-survival-consolidation/timing.R rprep
+Rscript tests/parity/benchmark-survival-consolidation/judge.R \
+  tests/parity/benchmark-survival-consolidation
+```
+
 ## Layout parity gate
 
 `inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
