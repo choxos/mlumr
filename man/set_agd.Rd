@@ -111,6 +111,12 @@ person-level moments stand in for that only when exposure carries no
 information about the rate within the row. For \code{family = "binomial"},
 \code{outcome_r} and \code{outcome_n} are counts of events and trials.
 
+\strong{Strata.} A row whose patients are known in whole counts per covariate
+profile can be given as those profiles with \code{\link[=set_strata]{set_strata()}}, in every
+family of \code{set_agd()}. A normal row given as strata keeps its reported
+\code{outcome_mean} and \code{outcome_se}; its mean is then modeled as the mean of
+its patients' means, the strata weighted by their counts.
+
 \strong{Negative binomial counts.} \code{family = "negbinomial"} takes the data of
 \code{family = "poisson"} plus \code{outcome_n}, the number of patients in each row.
 A patient's count then has variance \code{mean + mean^2 / phi} (the NB2 form):

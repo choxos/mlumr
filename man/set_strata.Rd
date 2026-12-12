@@ -7,9 +7,9 @@
 set_strata(agd, strata, row = "row", count = "count", tolerance = NULL)
 }
 \arguments{
-\item{agd}{An object from \code{\link[=set_agd]{set_agd()}} with binomial, Poisson or negative
-binomial rows. Survival aggregate data are refused: their rows are
-reconstructed patients, not counts of a profile.}
+\item{agd}{An object from \code{\link[=set_agd]{set_agd()}}: binomial, normal, Poisson or
+negative binomial rows. Survival aggregate data are refused: their rows
+are reconstructed patients, not counts of a profile.}
 
 \item{strata}{A data frame with one row per stratum: the column \code{row}, a
 column per covariate of the model named as in \code{agd}, and the column
@@ -45,16 +45,36 @@ points.
 }
 \details{
 Every likelihood of binary rows reads the weights, as do the Poisson and
-negative binomial totals of count rows, the predictions, marginal
-effects and populations of the fit, \code{\link[=compare_populations]{compare_populations()}} and
-\code{\link[=stc]{stc()}}. A table of the margins of several covariates is not a joint
-table, and a table from another sample is not the row's patients: give
-such rows by their summaries.
+negative binomial totals of count rows, the means of normal rows, the
+predictions, marginal effects and populations of the fit,
+\code{\link[=compare_populations]{compare_populations()}} and \code{\link[=stc]{stc()}}. A table of the margins of several
+covariates is not a joint table, and a table from another sample is not
+the row's patients: give such rows by their summaries.
+
+\strong{Normal rows.} A patient with profile \code{x} has mean \code{g^-1(eta(x))},
+with \verb{eta(x) = mu + x' beta} and \code{g} the link, and outcome variance
+\code{sigma^2}. A row whose \code{n} patients are \code{c_j} at profile \code{x_j} then has
+mean \verb{sum_j (c_j / n) g^-1(eta(x_j))}, the mean of its patients, and its
+reported mean has variance \code{sigma^2 / n} given the strata. The fit reads
+the row as \verb{y ~ normal(sum_j (c_j / n) g^-1(eta(x_j)), se)} with \code{se} the
+reported standard error, as it reads a row without strata, where the
+mean is over the row's integration points with equal weights. The
+reported \code{se} is the sample SD of the row's outcomes over \code{sqrt(n)}, and
+that SD also holds the spread of the patients' means between strata, so
+\code{se^2} estimates \code{sigma^2 / n + V / (n - 1)}, where
+\code{V = sum_j (c_j / n) (g^-1(eta(x_j)) - m)^2} is the variance of the
+patients' means between strata and \code{m} the row's mean. Where \code{V} is not
+small against \code{sigma^2}, the row is read with less precision than its
+strata would allow. The fit takes \code{se} as reported, with strata as
+without, and does not subtract \code{V / (n - 1)} from it: that would make
+the variance depend on the parameters and could leave it negative.
 
 \strong{Checks.} Every stratum gives every covariate of the model; binary
 covariates are 0 or 1, and a factor is given as the indicator columns of
 the patient-level data. Counts are positive whole numbers that sum to
-the row's \code{outcome_n}. Profiles that are equal within a row are merged.
+the row's \code{outcome_n}; a normal row of a study of one row may leave
+\code{outcome_n} missing (\code{\link[=set_agd]{set_agd()}}), and its counts are then its patients.
+Profiles that are equal within a row are merged.
 The means and SDs \code{set_agd()} declared for the row are compared with
 those of its strata (SDs with the \code{n - 1} denominator, skipped for a row
 of one patient). A number does not carry its reporting precision, so

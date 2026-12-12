@@ -36,16 +36,36 @@
 #' points.
 #'
 #' Every likelihood of binary rows reads the weights, as do the Poisson and
-#' negative binomial totals of count rows, the predictions, marginal
-#' effects and populations of the fit, [compare_populations()] and
-#' [stc()]. A table of the margins of several covariates is not a joint
-#' table, and a table from another sample is not the row's patients: give
-#' such rows by their summaries.
+#' negative binomial totals of count rows, the means of normal rows, the
+#' predictions, marginal effects and populations of the fit,
+#' [compare_populations()] and [stc()]. A table of the margins of several
+#' covariates is not a joint table, and a table from another sample is not
+#' the row's patients: give such rows by their summaries.
+#'
+#' **Normal rows.** A patient with profile `x` has mean `g^-1(eta(x))`,
+#' with `eta(x) = mu + x' beta` and `g` the link, and outcome variance
+#' `sigma^2`. A row whose `n` patients are `c_j` at profile `x_j` then has
+#' mean `sum_j (c_j / n) g^-1(eta(x_j))`, the mean of its patients, and its
+#' reported mean has variance `sigma^2 / n` given the strata. The fit reads
+#' the row as `y ~ normal(sum_j (c_j / n) g^-1(eta(x_j)), se)` with `se` the
+#' reported standard error, as it reads a row without strata, where the
+#' mean is over the row's integration points with equal weights. The
+#' reported `se` is the sample SD of the row's outcomes over `sqrt(n)`, and
+#' that SD also holds the spread of the patients' means between strata, so
+#' `se^2` estimates `sigma^2 / n + V / (n - 1)`, where
+#' `V = sum_j (c_j / n) (g^-1(eta(x_j)) - m)^2` is the variance of the
+#' patients' means between strata and `m` the row's mean. Where `V` is not
+#' small against `sigma^2`, the row is read with less precision than its
+#' strata would allow. The fit takes `se` as reported, with strata as
+#' without, and does not subtract `V / (n - 1)` from it: that would make
+#' the variance depend on the parameters and could leave it negative.
 #'
 #' **Checks.** Every stratum gives every covariate of the model; binary
 #' covariates are 0 or 1, and a factor is given as the indicator columns of
 #' the patient-level data. Counts are positive whole numbers that sum to
-#' the row's `outcome_n`. Profiles that are equal within a row are merged.
+#' the row's `outcome_n`; a normal row of a study of one row may leave
+#' `outcome_n` missing ([set_agd()]), and its counts are then its patients.
+#' Profiles that are equal within a row are merged.
 #' The means and SDs `set_agd()` declared for the row are compared with
 #' those of its strata (SDs with the `n - 1` denominator, skipped for a row
 #' of one patient). A number does not carry its reporting precision, so
@@ -69,9 +89,9 @@
 #' A target population given as strata for `newdata` is passed as patient
 #' rows, one row per patient.
 #'
-#' @param agd An object from [set_agd()] with binomial, Poisson or negative
-#'   binomial rows. Survival aggregate data are refused: their rows are
-#'   reconstructed patients, not counts of a profile.
+#' @param agd An object from [set_agd()]: binomial, normal, Poisson or
+#'   negative binomial rows. Survival aggregate data are refused: their rows
+#'   are reconstructed patients, not counts of a profile.
 #' @param strata A data frame with one row per stratum: the column `row`, a
 #'   column per covariate of the model named as in `agd`, and the column
 #'   `count`.
@@ -107,9 +127,10 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   if (!inherits(agd, "mlumr_agd")) {
     stop("`agd` must be created with set_agd().", call. = FALSE)
   }
-  if (!agd$family %in% c("binomial", "poisson", "negbinomial")) {
-    stop("Strata are read by binomial, Poisson and negative binomial ",
-         "aggregate rows; these rows are ", agd$family, ".", call. = FALSE)
+  if (!agd$family %in% c("binomial", "normal", "poisson", "negbinomial")) {
+    stop("Strata are read by binomial, normal, Poisson and negative ",
+         "binomial aggregate rows; these rows are ", agd$family, ".",
+         call. = FALSE)
   }
   if (!is.data.frame(strata)) {
     stop("`strata` must be a data frame.", call. = FALSE)
@@ -150,7 +171,9 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   if (!is.null(n)) {
     total <- vapply(split(merged$.count, merged$.row), sum, numeric(1))
     rows_n <- as.integer(names(total))
-    off <- total != n[rows_n]
+    # A normal row of a study of one row may have no size; its counts are
+    # its patients.
+    off <- !is.na(n[rows_n]) & total != n[rows_n]
     if (any(off)) {
       stop(sprintf(paste("The counts of the strata of row(s) %s sum to %s,",
                          "not to the row's outcome_n %s."),

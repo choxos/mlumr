@@ -563,6 +563,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' information about the rate within the row. For `family = "binomial"`,
 #' `outcome_r` and `outcome_n` are counts of events and trials.
 #'
+#' **Strata.** A row whose patients are known in whole counts per covariate
+#' profile can be given as those profiles with [set_strata()], in every
+#' family of `set_agd()`. A normal row given as strata keeps its reported
+#' `outcome_mean` and `outcome_se`; its mean is then modeled as the mean of
+#' its patients' means, the strata weighted by their counts.
+#'
 #' **Negative binomial counts.** `family = "negbinomial"` takes the data of
 #' `family = "poisson"` plus `outcome_n`, the number of patients in each row.
 #' A patient's count then has variance `mean + mean^2 / phi` (the NB2 form):
@@ -670,10 +676,7 @@ set_agd <- function(data, treatment,
   .validate_treatment_labels(data, treatment, "AgD", !is.null(study))
   .validate_reserved_internal_names(
     cov_names, "Covariate name(s)",
-    c(.reserved_columns$agd,
-      if (family %in% c("binomial", "poisson", "negbinomial")) {
-        .reserved_columns$agd_strata
-      })
+    c(.reserved_columns$agd, .reserved_columns$agd_strata)
   )
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,

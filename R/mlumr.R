@@ -470,7 +470,16 @@
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and
 #' `y_agd ~ normal(E[eta], se_agd)` under `link = "identity"`; in both cases
 #' [set_agd()] expects `outcome_mean` and `outcome_se` on the arithmetic
-#' scale.
+#' scale. `E` is the mean over the row's integration points, equally
+#' weighted, or on a row given as strata ([set_strata()]) the mean over its
+#' strata weighted by their counts, `sum_j (c_j / n) g^-1(eta(x_j))`.
+#' `se_agd` is the reported standard error with or without strata.
+#'
+#' **Which aggregate rows read strata.** Binary rows under every
+#' `agd_likelihood`, Poisson and negative binomial count rows, and normal
+#' rows read the counts of a row given as strata, in the likelihood, the
+#' pointwise log likelihood and the population estimands; survival
+#' aggregate data cannot be given as strata.
 #'
 #' **The comparator population is the size-weighted mixture of its aggregate
 #' rows.** Comparator-population predictions weight each row by the
@@ -1483,8 +1492,8 @@ mlumr <- function(data,
     stan_data$reuse_arm_eta <- as.integer(optimization)
   }
 
-  # The binary and count programs read the strata of aggregate rows.
-  if (!family %in% c("normal", "survival")) {
+  # The binary, normal and count programs read the strata of aggregate rows.
+  if (family != "survival") {
     stan_data <- c(stan_data, .strata_stan_fields(data))
     .check_exact_stan_data(data, stan_data)
   }

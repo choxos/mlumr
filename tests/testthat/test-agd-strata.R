@@ -25,17 +25,40 @@ test_that("set_strata() merges equal profiles and checks the row's patients", {
                "age")
 })
 
-test_that("set_strata() refuses survival and normal aggregate data", {
+test_that("set_strata() refuses survival aggregate data", {
   surv <- structure(list(family = "survival"),
                     class = c("mlumr_agd_surv", "mlumr_agd", "list"))
   expect_error(set_strata(surv, .strata_table()), "reconstructed patients")
-  normal <- set_agd(data.frame(trt = "B", y = 1, se = 0.2, n = 100,
-                               male_prop = 0.4), "trt", family = "normal",
-                    outcome_mean = "y", outcome_se = "se", outcome_n = "n",
-                    cov_means = "male_prop", cov_types = "binary")
-  expect_error(set_strata(normal, data.frame(row = 1, male = c(0, 1),
-                                             count = c(60, 40))),
-               "binomial, Poisson and negative binomial")
+})
+
+test_that("set_strata() takes normal rows, with or without their size", {
+  normal <- function(n) {
+    d <- data.frame(trt = "B", y = 1, se = 0.2, male_prop = 0.4)
+    if (!missing(n)) d$n <- n
+    set_agd(d, "trt", family = "normal", outcome_mean = "y",
+            outcome_se = "se", outcome_n = if (!missing(n)) "n",
+            cov_means = "male_prop", cov_types = "binary")
+  }
+  strata <- data.frame(row = 1, male = c(0, 1), count = c(60, 40))
+  got <- set_strata(normal(100), strata)
+  expect_identical(got$strata$.count, c(60, 40))
+  expect_error(set_strata(normal(90), strata), "sum to 100, not to the row's")
+  # A study of one row may leave its size missing, beside the sizes of other
+  # studies; its counts are its patients, and the size is left as given.
+  two <- set_agd(data.frame(study = c("S1", "S2"), trt = "B", y = 1,
+                            se = 0.2, n = c(NA, 50), male_prop = 0.4),
+                 "trt", family = "normal", outcome_mean = "y",
+                 outcome_se = "se", outcome_n = "n", study = "study",
+                 cov_means = "male_prop", cov_types = "binary")
+  na_n <- set_strata(two, rbind(strata, data.frame(row = 2, male = c(0, 1),
+                                                   count = c(30, 20))))
+  expect_identical(na_n$strata$.count, c(60, 40, 30, 20))
+  expect_identical(na_n$data$.n, c(NA, 50))
+  expect_error(set_strata(two, data.frame(row = 2, male = 0, count = 49)),
+               "sum to 49, not to the row's")
+  no_n <- set_strata(normal(), strata)
+  expect_identical(no_n$strata$.count, c(60, 40))
+  expect_null(no_n$data$.n)
 })
 
 test_that("declared summaries are compared with the strata", {
@@ -247,6 +270,86 @@ test_that("count and negative binomial stc() weigh strata as patients", {
   }
 })
 
+# Normal sources: a positive outcome, so that both links apply.
+.strata_normal_sources <- function() {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+                    age = stats::rnorm(80, 0, 0.2))
+  ipd$y <- exp(1 + 0.3 * ipd$male - 0.4 * ipd$age + stats::rnorm(80, 0, 0.1))
+  agd <- data.frame(trt = "B", n = c(100, 50), y = c(2.6, 2.9),
+                    se = c(0.05, 0.08), male_prop = c(0.4, 0.5),
+                    age_mean = c(0.1, 0.2), age_sd = c(0.1231, 0.3))
+  list(
+    ipd = set_ipd(ipd, "trt", "y", c("male", "age"), family = "normal"),
+    agd = set_agd(agd, "trt", family = "normal", outcome_n = "n",
+                  outcome_mean = "y", outcome_se = "se",
+                  cov_means = c("male_prop", "age_mean"),
+                  cov_sds = c(NA, "age_sd"))
+  )
+}
+
+test_that("a normal fit sends the strata of its rows", {
+  src <- .strata_normal_sources()
+  weighted <- combine_data(src$ipd, set_strata(src$agd, .strata_table()))
+  sd <- .mixed_capture(.strata_integrate(weighted, n_int = 8L))$stan_data
+  expect_identical(sd$weighted, 1L)
+  expect_identical(as.integer(sd$stratified), c(1L, 0L))
+  expect_identical(sd$c_int[1L, ], c(60L, 40L, rep(0L, 6L)))
+  expect_equal(.fit_point_weights(sd)[1L, ], c(0.6, 0.4, rep(0, 6L)),
+               tolerance = 1e-15)
+  # The covariates are centered on the declared means, so the padding of a
+  # row given as strata does not move the center.
+  sd16 <- .mixed_capture(.strata_integrate(weighted, n_int = 16L))$stan_data
+  expect_identical(sd16$cov_center, sd$cov_center)
+  plain <- .mixed_capture(.strata_integrate(
+    combine_data(src$ipd, src$agd), n_int = 8L
+  ))$stan_data
+  expect_identical(plain$weighted, 0L)
+  expect_length(plain$stratified, 0L)
+  expect_identical(plain$cov_center, sd$cov_center)
+})
+
+test_that("normal stc() weighs strata as patients under both links", {
+  src <- .strata_normal_sources()
+  weighted <- .strata_integrate(
+    combine_data(src$ipd, set_strata(src$agd, .strata_table()))
+  )
+  expanded <- .strata_expanded(src)
+  for (link in c("identity", "log")) {
+    s_w <- suppressWarnings(stc(weighted, link = link))
+    s_e <- suppressWarnings(stc(expanded, link = link))
+    expect_equal(s_w$estimate, s_e$estimate, tolerance = 1e-12, info = link)
+    expect_equal(s_w$se, s_e$se, tolerance = 1e-12, info = link)
+  }
+})
+
+test_that("the comparator SMD weighs a stratified row's points by counts", {
+  src <- .strata_normal_sources()
+  population <- function(dat) {
+    sd <- .mixed_capture(dat)$stan_data
+    seen <- new.env()
+    testthat::local_mocked_bindings(
+      .smd_from_md = function(object, md, x, w, standardize_by, ...) {
+        seen$x <- x
+        seen$w <- w / sum(w)
+        md
+      }
+    )
+    object <- list(draws = data.frame(delta_comparator = 0),
+                   stan_data = sd, data = list(covariates = c("male", "age")))
+    .marginal_effects_smd(object, "comparator", FALSE, NULL, "outcome")
+    keep <- seen$w > 0
+    key <- paste(seen$x[keep, 1L], seen$x[keep, 2L])
+    tapply(seen$w[keep], key, sum)
+  }
+  m_w <- population(.strata_integrate(
+    combine_data(src$ipd, set_strata(src$agd, .strata_table()))
+  ))
+  m_e <- population(.strata_expanded(src))
+  expect_identical(sort(names(m_w)), sort(names(m_e)))
+  expect_equal(m_w[names(m_e)], m_e, tolerance = 1e-14)
+})
+
 test_that("the network benchmarks weigh strata as patients", {
   src <- .strata_count_sources("negbinomial")
   ipd <- set_ipd(cbind(src$ipd$data[, c("male", "age")], study = "S1",
@@ -334,6 +437,41 @@ test_that("correlation scenarios keep the strata of stratified rows", {
   dat <- add_integration(combine_data(src$ipd, agd), verbose = FALSE)
   fit <- structure(list(data = dat), class = "mlumr_fit")
   expect_error(integration_sensitivity(fit), "is given as strata")
+})
+
+test_that("normal strata reach every imputation and correlation scenario", {
+  src <- .strata_normal_sources()
+  # The same row as 60 and 40 points at its two profiles.
+  expand <- function(d) {
+    d$integration_counts <- NULL
+    d$integration_points[1L, , "male"] <- rep(c(0, 1), c(60L, 40L))
+    d$integration_points[1L, , "age"] <- rep(c(0, 0.25), c(60L, 40L))
+    d
+  }
+  agd <- set_strata(src$agd, .strata_table())
+  withr::local_seed(2026)
+  y <- src$ipd$data$.outcome
+  one <- function() {
+    data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+               age = stats::rnorm(80, 0, 0.2), y = y)
+  }
+  ipd <- set_ipd(imputations(one(), one()), "trt", "y", c("male", "age"),
+                 family = "normal")
+  dat <- .strata_integrate(combine_data(ipd, agd))
+  for (k in 1:2) {
+    imp <- dat$imputations[[k]]
+    expect_identical(imp$integration_counts[1L, 1:2], c(60L, 40L))
+    expect_equal(stc(imp, link = "log")$estimate,
+                 stc(expand(imp), link = "log")$estimate, tolerance = 1e-12)
+  }
+  weighted <- .strata_integrate(combine_data(src$ipd, agd))
+  scenario <- suppressWarnings(.regenerate_integration(
+    weighted, cor = matrix(c(1, 0.5, 0.5, 1), 2L)
+  ))$data
+  expect_identical(scenario$integration_counts, weighted$integration_counts)
+  expect_equal(stc(scenario, link = "log")$estimate,
+               stc(expand(scenario), link = "log")$estimate,
+               tolerance = 1e-12)
 })
 
 test_that("exported points and the grid check read the strata's counts", {
@@ -544,15 +682,19 @@ test_that("rows given as strata are left out before any point is drawn", {
   expect_identical(nrow(chk$marginals), 4L)
 })
 
-test_that("the names of strata are reserved only where strata are taken", {
-  d <- data.frame(trt = "B", n = 10, r = 3, y = 1, se = 0.2,
+test_that("the names of strata are reserved in every family of set_agd()", {
+  d <- data.frame(trt = "B", n = 10, r = 3, E = 5, y = 1, se = 0.2,
                   .count_mean = 0.5, .count_sd = 0.1)
-  normal <- set_agd(d, "trt", family = "normal", outcome_mean = "y",
-                    outcome_se = "se", outcome_n = "n",
-                    cov_means = ".count_mean", cov_sds = ".count_sd")
-  expect_identical(normal$covariates, ".count")
+  expect_error(set_agd(d, "trt", family = "normal", outcome_mean = "y",
+                       outcome_se = "se", outcome_n = "n",
+                       cov_means = ".count_mean", cov_sds = ".count_sd"),
+               "\\.count")
   expect_error(set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
                        cov_means = ".count_mean", cov_sds = ".count_sd"),
+               "\\.count")
+  expect_error(set_agd(d, "trt", family = "poisson", outcome_r = "r",
+                       outcome_E = "E", cov_means = ".count_mean",
+                       cov_sds = ".count_sd"),
                "\\.count")
 })
 

@@ -327,9 +327,9 @@ program per family and model.
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times, whose exposures `n * t` weight them in a
   population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
-  0.2.2 program. Nine families end in `_strata`. Six of them (`binomial`,
+  0.2.2 program. Ten families end in `_strata`. Seven of them (`binomial`,
   `binomial2`, `binomial_poisson`, `poisson`, `negbinomial`,
-  `poisson_binomial2`) are the
+  `poisson_binomial2`, `normal`) are the
   same fixtures with the first, third, ... aggregate rows given as strata
   (`set_strata()`), their patients in whole counts `c_int` at the points, a
   third of the points with count 0, so that every average over a stratified
@@ -401,8 +401,11 @@ program per family and model.
   counts ignored, the points weighted equally, the model block's unweighted
   functions, the pointwise terms and the populations read unweighted, and
   for the two-parameter binomial the size `n` and the plain binomial in its
-  place, for the negative binomial the size `n * phi`, and for the count
-  program's binary rows the follow-up times dropped. For the two-moment
+  place, for the negative binomial the size `n * phi`, for the count
+  program's binary rows the follow-up times dropped, and for the normal
+  program the weighted mean of each link read unweighted, a stratified row
+  at twice its standard error, and the coefficients of hierarchical
+  intercepts not formed for the weighted rows. For the two-moment
   count model: `s = 0` (the binomial at the averaged probability), the
   Bernoulli piece dropped, the floor not applied, and the count program's
   rows read by the plain binomial. For the exact likelihood: the count

@@ -443,6 +443,15 @@ families$poisson_binomial2_strata <- with_strata(
   families$poisson_binomial2,
   binary_strata(TRUE, link = function(d) 3L, offset = follow_up)
 )
+# A normal row given as strata: the mean of its patients' means, the points
+# weighted by c / n, at the reported standard error.
+normal_strata <- function(d, eta, k, aux, log_w) {
+  stats::dnorm(d$y_agd[k],
+               if (d$link == 1L) sum(exp(log_w) * eta) else
+                 exp(log_wmean_exp(eta, log_w)),
+               d$se_agd[k], log = TRUE)
+}
+families$normal_strata <- with_strata(families$normal, normal_strata)
 
 # The two-moment count model (`agd_family = 5`) and the exact Poisson binomial
 # of the strata (`agd_family = 6`), by the kernels of count-row-reference.R.
