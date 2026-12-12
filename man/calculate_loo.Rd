@@ -160,10 +160,11 @@ scored outcomes, or the survival times and event indicators; remove it with
 \code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
 same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
 
-The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
-binomial approximation and not comparable with binomial rows, applies to
-its scores taken out of the package too, ranked by hand or by
-\code{\link[loo:loo_compare]{loo::loo_compare()}}. Where every aggregate row has equal integration
+A fit with \code{agd_likelihood = "binomial2"} is refused here (see above).
+The message \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} give for it, that
+its aggregate rows are scored by the two-parameter binomial approximation
+and not comparable with binomial rows, applies to its scores taken out of
+the package too, ranked by hand or by \code{\link[loo:loo_compare]{loo::loo_compare()}}. Where every aggregate row has equal integration
 points, the two likelihoods are the same function and, at the same
 parameter draws, the saved scores agree to rounding, not exactly: the two
 formulas round differently, and at 32 equal logits of -35 and \code{n = 1e9} a

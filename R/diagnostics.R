@@ -414,11 +414,11 @@ print.mlumr_dic <- function(x, ...) {
 #' [loo::loo_compare()] gets no check from mlumr that two objects score the
 #' same data; [compare_models()] checks that on the fits.
 #'
-#' The message these functions give for a fit with `agd_likelihood =
-#' "binomial2"`, that its aggregate rows are scored by the two-parameter
-#' binomial approximation and not comparable with binomial rows, applies to
-#' its scores taken out of the package too, ranked by hand or by
-#' [loo::loo_compare()]. Where every aggregate row has equal integration
+#' A fit with `agd_likelihood = "binomial2"` is refused here (see above).
+#' The message [calculate_waic()] and [calculate_dic()] give for it, that
+#' its aggregate rows are scored by the two-parameter binomial approximation
+#' and not comparable with binomial rows, applies to its scores taken out of
+#' the package too, ranked by hand or by [loo::loo_compare()]. Where every aggregate row has equal integration
 #' points, the two likelihoods are the same function and, at the same
 #' parameter draws, the saved scores agree to rounding, not exactly: the two
 #' formulas round differently, and at 32 equal logits of -35 and `n = 1e9` a
@@ -470,7 +470,6 @@ calculate_loo <- function(object,
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .refuse_zero_support_loo(object, "calculate_loo()")
-  .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
   loo::loo(log_lik, r_eff = r_eff, ...)
