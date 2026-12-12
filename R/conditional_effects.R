@@ -77,7 +77,8 @@
 #' between-study distribution at the profile, `E_U[g^{-1}(mu_0 + d_k +
 #' tau U + (x - c)' beta_g)]` with `U ~ N(0, 1)`, an integral over `U`
 #' within each draw (in closed form under the identity, log and probit links,
-#' otherwise by quadrature to a relative `1e-9`, as in [predict.mlumr_fit()]);
+#' otherwise by quadrature to a relative `1e-9` of the smaller of the event
+#' and nonevent probabilities, as in [predict.mlumr_fit()]);
 #' it equals the typical study only under the identity link. `"observed"`: each observed
 #' arm with its fitted (shrunken) intercept.
 #'

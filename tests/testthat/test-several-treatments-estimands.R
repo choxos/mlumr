@@ -1069,3 +1069,81 @@ test_that("the mean over studies is accurate where it has no closed form", {
     expect_equal(got$log_q[i], peak + log(rest), tolerance = 1e-9)
   }
 })
+
+# The log of E[t(eta + tau u)], u ~ N(0, 1), for the event (`event`) or the
+# nonevent probability `t`, by a dense trapezoid sum of 400,001 nodes over
+# the range where the integrand is within exp(-60) of its mode: an oracle
+# that shares no step with the package's rule.
+.dense_tail_log_mean <- function(link, event, eta, tau) {
+  lt <- function(w) {
+    if (link == "logit") {
+      return(stats::plogis(if (event) w else -w, log.p = TRUE))
+    }
+    if (!event) return(-exp(w))
+    ifelse(w < -30, w - exp(w) / 2, log(-expm1(-exp(w))))
+  }
+  if (tau == 0) return(lt(eta))
+  g <- function(u) stats::dnorm(u, log = TRUE) + lt(eta + tau * u)
+  span <- (abs(eta) + 60) / tau + tau + 20
+  m <- suppressWarnings(stats::optimize(g, c(-span, span), maximum = TRUE,
+                                        tol = 1e-12)$maximum)
+  top <- g(m)
+  drop <- function(u) max(g(u) - top, -1e10) + 60
+  ends <- c(stats::uniroot(drop, c(m - 40, m), tol = 1e-12)$root,
+            stats::uniroot(drop, c(m, m + 40), tol = 1e-12)$root)
+  u <- seq(ends[[1L]], ends[[2L]], length.out = 400001L)
+  top + log(sum(exp(g(u) - top)) * (u[[2L]] - u[[1L]]))
+}
+
+test_that("the mean over studies keeps the digits of the smaller probability", {
+  # Every pair of a link, a linear predictor and a between-study SD, the SDs
+  # of one predictor as draws of one call (from 0 and 1e-8 to 20): each
+  # log tail against the oracle, to 1e-9 relative on the smaller of the two
+  # probabilities. These include the event tail of the logit at -45 and SD
+  # 4.2, the nonevent tail of the cloglog at 4.5 and SD 0.2, and the
+  # cloglog at 12 and SD 0.05, whose nonevent integrand peaks at u = -90.
+  taus <- c(0, 1e-8, 0.05, 0.2, 1, 4.2, 20)
+  rows <- list(x = matrix(0, 1L, 1L), w = 1)
+  for (link in c("logit", "cloglog")) {
+    for (eta in c(-45, -12, -4.5, 0, 4.5, 12, 45)) {
+      got <- .between_study_quadrature(
+        list(family = "binomial", link = link), rep(eta, length(taus)),
+        matrix(0, length(taus), 1L), rows, taus
+      )
+      for (j in seq_along(taus)) {
+        p <- .dense_tail_log_mean(link, TRUE, eta, taus[j])
+        q <- .dense_tail_log_mean(link, FALSE, eta, taus[j])
+        info <- sprintf("%s, eta %g, tau %g", link, eta, taus[j])
+        # Above 1e-300; below it, a log that is finite or -Inf.
+        if (min(p, q) > log(1e-300)) {
+          expect_lt(abs(expm1(got$log[j] - p)), 1e-9, label = info)
+          expect_lt(abs(expm1(got$log_q[j] - q)), 1e-9, label = info)
+        } else {
+          expect_false(anyNA(c(got$log[j], got$log_q[j])), label = info)
+        }
+      }
+    }
+  }
+  # Below 1e-300 the log is still kept: the cloglog at 12 and SD 0.05, where
+  # the typical study's nonevent log is -exp(12), and at 1000 and SD 20,
+  # where it is -Inf. Predictors no data give return their limits without
+  # an error.
+  far <- .between_study_quadrature(
+    list(family = "binomial", link = "cloglog"), c(1000, -1000, 12),
+    matrix(0, 3L, 1L), rows, c(20, 20, 0.05)
+  )
+  expect_identical(far$log[[1L]], 0)
+  expect_equal(far$log_q[[1L]],
+               .dense_tail_log_mean("cloglog", FALSE, 1000, 20),
+               tolerance = 1e-12)
+  expect_equal(far$log_q[[3L]],
+               .dense_tail_log_mean("cloglog", FALSE, 12, 0.05),
+               tolerance = 1e-12)
+  expect_true(all(is.finite(far$log)) && all(far$log_q <= 0))
+  logit <- .between_study_quadrature(
+    list(family = "binomial", link = "logit"), c(1000, -1000),
+    matrix(0, 2L, 1L), rows, c(0.05, 20)
+  )
+  expect_identical(logit$log_q[[1L]] < -900, TRUE)
+  expect_identical(logit$log[[2L]] < -500, TRUE)
+})

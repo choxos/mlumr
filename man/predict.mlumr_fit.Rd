@@ -77,9 +77,13 @@ intercept \code{mu_0 + d_k} with the study's residual effect at zero.
 averaged over \code{mu_0 + d_k + tau * u}, \code{u ~ N(0, 1)}, within each draw
 and at each covariate row before the rows are averaged. In closed form
 under the identity link (the typical study), the log link
-(\code{exp(eta + tau^2 / 2)}) and the probit link (\code{pnorm(eta / sqrt(1 + tau^2))}); under the logit and cloglog links by a trapezoid rule whose
-range is widened and whose step is halved until each draw's mean and
-both its log tails move by less than \code{1e-9}, an error otherwise.
+(\code{exp(eta + tau^2 / 2)}) and the probit link (\code{pnorm(eta / sqrt(1 + tau^2))}); under the logit and cloglog links by a trapezoid rule
+sized for each draw's \code{tau}, whose error is bounded in advance, with
+a probability below 1e-4 computed again around the peak of its
+integrand on the log scale. Each row's event and nonevent probabilities
+are then within a relative \code{1e-9} of the smaller of the two, wherever
+that is above about 1e-300; below, the log is kept, or the limit where
+it is zero in double precision.
 \code{"new"}: a new study of each treatment, with one residual drawn per draw
 and treatment, independently between treatments. \code{"new_shared"}: one
 new study in which every treatment is given, so the treatments share the

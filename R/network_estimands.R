@@ -262,90 +262,309 @@
   .between_study_quadrature(object, a, beta, rows, tau)
 }
 
-#' The mean over the between-study distribution by a checked trapezoid rule
+#' The mean over the between-study distribution under the logit and cloglog
+#' links
 #'
-#' `E[g^{-1}(eta + tau u)]` for `u ~ N(0, 1)` as the ratio of the sums of
-#' `phi(u_k) p(u_k)` and `phi(u_k)` over equally spaced nodes on
-#' `[-U, U]`, on the log scale for both tails of a binary mean. For an
-#' integrand analytic in a strip, the trapezoid rule converges geometrically
-#' in the number of nodes once the integrand is negligible at the ends, and
-#' its nodes are nested. The range starts at `U = 10` and is doubled while
-#' the end nodes carry `tol` or more of a tail's sum; the step then starts at
-#' `0.7 / max(1, tau)` and is halved until no log tail of any draw moves by
-#' more than `tol`. The logistic curve has poles at `Im(u) = pi / tau`, so
-#' that step is accurate to about `exp(-2 pi^2 / 0.7)`, 6e-13, and one
-#' halving usually confirms it. One grid serves every draw, so the
-#' draw with the largest `tau` sets its size.
+#' Per draw and row, `A = E[p(eta + tau u)]` and `B = E[q(eta + tau u)]` for
+#' `u ~ N(0, 1)`, with `p` the event and `q` the nonevent probability, so
+#' that `A + B = 1`; the rows are then averaged on the log scale. The
+#' linear predictor matrix is formed once.
+#'
+#' The draws are grouped by `tau` into buckets whose upper ends `T` grow by a
+#' factor 1.25, and each bucket gets its own trapezoid rule in `u`, nodes `k
+#' h` for `|k h| <= 8.6`. Both probabilities are analytic and bounded in the
+#' strip `|Im(eta + tau u)| <= c`, `c = 0.9 pi` for the logit (bound `1 /
+#' cos(c / 2)`, below 6.4, short of the poles at `pi`) and `pi / 2` for the
+#' cloglog (bound 2), so in `|Im(u)| <= d = min(sqrt(72), c / T)` for every
+#' draw of the bucket. With `h = 2 pi d / (38 + d^2 / 2)` the discretization
+#' error of either probability is at most about `2 * 6.4 * exp(d^2 / 2 - 2 pi
+#' d / h) = 12.8 exp(-38)`, 4e-16 (Trefethen and Weideman 2014, Theorem
+#' 5.1), and the mass outside `|u| <= 8.6` is at most `2 pnorm(-8.6)`, 1e-17,
+#' since both probabilities are at most one. Both are absolute bounds, so a
+#' row whose smaller probability falls below 1e-4 is computed again by
+#' `.small_tail_log_mean()`, which is accurate relative to that probability,
+#' and the larger one is then one minus it. Every row is thus within a
+#' relative error of 1e-9 of the smaller of `A` and `B`, and its logarithm
+#' is kept where the probability itself underflows. Where `tau * 8.6`
+#' exceeds 700 the probabilities are evaluated directly, not as the product
+#' of `exp(eta)` and `exp(tau u)`, which could overflow. The number of nodes
+#' grows with `T`: 25 up to `T = 0.33` (logit) or 0.19 (cloglog), about 37
+#' `T` (logit) and 66 `T` (cloglog) above.
+#'
+#' Trefethen LN, Weideman JAC (2014). The exponentially convergent
+#' trapezoidal rule. *SIAM Review*, 56(3), 385-458.
 #' @param tau Between-study SD draws.
 #' @return The list `.standardize_rows()` returns.
 #' @noRd
-.between_study_quadrature <- function(object, a, beta, rows, tau,
-                                      tol = 1e-9, max_halvings = 10L,
-                                      max_widenings = 3L) {
-  tails <- c("log", "log_q")
-  # Elementwise log(exp(x) + exp(y)), keeping -Inf.
-  lse <- function(x, y) {
-    m <- pmax(x, y)
-    out <- m + log1p(exp(-abs(x - y)))
-    out[m == -Inf] <- -Inf
-    out
+.between_study_quadrature <- function(object, a, beta, rows, tau) {
+  link <- object$link
+  eta <- a + beta %*% t(rows$x)
+  c0 <- if (identical(link, "logit")) 0.9 * pi else pi / 2
+  t0 <- c0 / sqrt(72)
+  bucket <- ifelse(tau <= t0, 0, ceiling(log(tau / t0) / log(1.25)))
+  log_p <- log_q <- matrix(NA_real_, nrow(eta), ncol(eta))
+  small <- matrix(TRUE, nrow(eta), ncol(eta))
+  for (b in unique(bucket)) {
+    i <- which(bucket == b)
+    m <- .between_study_trapezoid(eta[i, , drop = FALSE], tau[i],
+                                  t0 * 1.25^b, c0, link)
+    log_p[i, ] <- log(pmax(m$p, 0))
+    log_q[i, ] <- log(pmax(m$q, 0))
+    small[i, ] <- !(pmin(m$p, m$q) >= 1e-4)
   }
-  # The log terms log phi(u) + log p(u) of the nodes `u`, summed per draw.
-  sums <- function(u) {
-    out <- list(den = -Inf, log = rep(-Inf, length(a)),
-                log_q = rep(-Inf, length(a)), ends = NULL)
-    for (v in u) {
-      m <- .standardize_rows(object, a + tau * v, beta, rows)
-      w <- stats::dnorm(v, log = TRUE)
-      out$den <- lse(out$den, w)
-      for (tl in tails) out[[tl]] <- lse(out[[tl]], w + m[[tl]])
-    }
-    out
+  if (any(small)) {
+    tau_m <- matrix(tau, nrow(eta), ncol(eta))
+    # The smaller probability carries the digits.
+    event <- log_p[small] < log_q[small]
+    unknown <- is.na(event)
+    event[unknown] <- eta[small][unknown] < 0
+    log_s <- .small_tail_log_mean(eta[small], tau_m[small], event, link)
+    log_l <- log1p(-exp(log_s))
+    log_p[small] <- ifelse(event, log_s, log_l)
+    log_q[small] <- ifelse(event, log_l, log_s)
   }
-  ratio <- function(acc) lapply(acc[tails], function(l) l - acc$den)
-  moved <- function(x, y) {
-    d <- abs(unlist(x) - unlist(y))
-    max(c(0, d[is.finite(d)]))
-  }
-  big <- max(c(0, tau[is.finite(tau)]))
-  # The share of a tail's sum that its two end nodes carry, on the log scale.
-  end_share <- function(u, acc) {
-    ends <- sums(range(u))
-    max(unlist(lapply(tails, function(tl) {
-      d <- ends[[tl]] - acc[[tl]]
-      d[is.finite(d)]
-    })), -Inf)
-  }
-  for (widening in 0:max_widenings) {
-    half <- 10 * 2^widening
-    h <- 0.7 / max(1, big)
-    u <- seq(-half, half, by = h)
-    acc <- sums(u)
-    # A tail cut off at the ends converges only as h^2: widen first.
-    if (end_share(u, acc) >= log(tol) && widening < max_widenings) next
-    est <- ratio(acc)
-    for (i in seq_len(max_halvings)) {
-      mids <- u[-length(u)] + h / 2
-      more <- sums(mids)
-      acc$den <- lse(acc$den, more$den)
-      for (tl in tails) acc[[tl]] <- lse(acc[[tl]], more[[tl]])
-      u <- sort(c(u, mids))
-      h <- h / 2
-      new <- ratio(acc)
-      step <- moved(new, est)
-      est <- new
-      if (step < tol) {
-        if (end_share(u, acc) >= log(tol)) break
-        return(list(mean = exp(est$log), log = est$log, log_q = est$log_q))
+  lp <- .log_wmean_exp_rows(log_p, rows$w)
+  list(mean = exp(lp), log = lp, log_q = .log_wmean_exp_rows(log_q, rows$w))
+}
+
+#' The trapezoid rule of one bucket of draws
+#' @param eta Linear predictors, draws by rows.
+#' @param tau The draws' between-study SDs, all at most `upper`.
+#' @param c0 The half-width of the strip on the link scale.
+#' @return A list of matrices `p` and `q`, each within 1e-15 of its value.
+#' @noRd
+.between_study_trapezoid <- function(eta, tau, upper, c0, link) {
+  d <- min(sqrt(72), c0 / upper)
+  h <- 2 * pi * d / (38 + d^2 / 2)
+  z <- h * seq(-ceiling(8.6 / h), ceiling(8.6 / h))
+  om <- h * stats::dnorm(z)
+  acc <- matrix(0, nrow(eta), ncol(eta))
+  # The product of exp(eta) and exp(tau z) cannot overflow to Inf times 0
+  # while every exp(tau z) lies within exp(-700) and exp(700).
+  product <- upper * max(z) <= 700
+  if (identical(link, "logit")) {
+    if (product) {
+      e <- exp(-eta)
+      for (k in seq_along(z)) acc <- acc + om[k] / (1 + e * exp(-tau * z[k]))
+    } else {
+      for (k in seq_along(z)) {
+        acc <- acc + om[k] * stats::plogis(eta + tau * z[k])
       }
     }
-    break
+    return(list(p = acc, q = sum(om) - acc))
   }
-  stop(sprintf(paste0(
-    "The mean over the between-study distribution did not reach a relative ",
-    "accuracy of %g within %d nodes (largest between-study SD of the draws: ",
-    "%.3g). Use study_effect = \"typical\" or \"observed\"."
-  ), tol, length(u), big), call. = FALSE)
+  if (product) {
+    e <- -exp(eta)
+    for (k in seq_along(z)) acc <- acc + om[k] * exp(e * exp(tau * z[k]))
+  } else {
+    for (k in seq_along(z)) acc <- acc + om[k] * exp(-exp(eta + tau * z[k]))
+  }
+  list(p = sum(om) - acc, q = acc)
+}
+
+#' The mode of `log phi(u) + log t(eta + tau u)`
+#'
+#' Newton steps kept inside the bracket, with every fourth step a bisection,
+#' so the bracket shrinks however slowly Newton moves. The cloglog nonevent
+#' is in closed form: the mode solves `-u = tau exp(eta + tau u)`, so `-tau
+#' u = W(tau^2 exp(eta))`, Lambert's W, found from `s + log(s) = log(tau^2)
+#' + eta` (or `s exp(s) = tau^2 exp(eta)` where that is at most `e`). From
+#' the bracket's midpoint, Newton alone would move by about `1 / tau` per
+#' step there.
+#' @param event `TRUE` for the event probability, `FALSE` for the nonevent.
+#' @param tail The log tail and its derivatives, as a function of `w`.
+#' @return The modes.
+#' @noRd
+.small_tail_mode <- function(eta, tau, event, link, tail) {
+  if (!event && !identical(link, "logit")) {
+    lw <- 2 * log(tau) + eta
+    x <- exp(pmin(lw, 1))
+    big <- lw > 1
+    s <- log1p(x)
+    s[big] <- lw[big] - log(lw[big])
+    for (i in seq_len(60L)) {
+      s[big] <- s[big] - (s[big] + log(s[big]) - lw[big]) /
+        (1 + 1 / s[big])
+      s[!big] <- s[!big] - (s[!big] * exp(s[!big]) - x[!big]) /
+        (exp(s[!big]) * (1 + s[!big]))
+    }
+    return(-s / tau)
+  }
+  lo <- if (event) 0 * tau else -tau
+  hi <- if (event) tau else 0 * tau
+  u <- (lo + hi) / 2
+  for (i in seq_len(200L)) {
+    f <- tail(eta + tau * u)
+    g1 <- -u + tau * f$d1
+    g2 <- -1 + tau^2 * f$d2
+    lo[g1 > 0] <- u[g1 > 0]
+    hi[g1 < 0] <- u[g1 < 0]
+    step <- u - g1 / g2
+    newton <- !is.na(step) & step > lo & step < hi & i %% 4L != 0L
+    step[!newton] <- ((lo + hi) / 2)[!newton]
+    done <- abs(step - u) <= 1e-14 * (1 + abs(u)) | g1 == 0
+    step[g1 == 0] <- u[g1 == 0]
+    u <- step
+    if (all(done)) break
+  }
+  u
+}
+
+#' The log of a small mean probability, relative to itself
+#'
+#' `log E[t(eta + tau u)]`, `u ~ N(0, 1)`, with `t` the event (`event`) or
+#' nonevent probability, for vectors of pairs. The log integrand
+#' `g(u) = log phi(u) + log t(eta + tau u)` is strictly concave, since both
+#' inverse links and their complements are log-concave, with `g'' <= -1`.
+#' Its mode `u*` is found by `.small_tail_mode()`, and the
+#' integral is taken in `s = (u - u*) / sigma`, `sigma = (-g''(u*))^(-1/2)`,
+#' by the trapezoid rule on the log scale, relative to the mode's term. Each
+#' end of the range moves out until the mass beyond it, at most
+#' `exp(G(s)) / |G'(s)|` by concavity, is below 1e-14 of the sum; the step
+#' starts at 0.5 and is halved until the log of the sum moves by less than
+#' 1e-12.
+#' @return Log means, one per pair.
+#' @noRd
+.small_tail_log_mean <- function(eta, tau, event, link) {
+  out <- numeric(length(eta))
+  # One tail at a time, so that every step below is of one function.
+  if (length(unique(event)) > 1L) {
+    out[event] <- .small_tail_log_mean(eta[event], tau[event], TRUE, link)
+    out[!event] <- .small_tail_log_mean(eta[!event], tau[!event], FALSE,
+                                        link)
+    return(out)
+  }
+  event <- event[[1L]]
+  pick <- function(lp) if (event) lp$event else lp$nonevent
+  # tau = 0: the probability at eta.
+  flat <- tau == 0
+  if (any(flat)) out[flat] <- pick(.binary_log_probs(eta[flat], link))
+  if (all(flat)) return(out)
+  keep <- !flat
+  eta <- eta[keep]
+  tau <- tau[keep]
+  logit <- identical(link, "logit")
+  # log t and its first two derivatives at w.
+  tail <- function(w) {
+    lp <- .binary_log_probs(w, link)
+    if (logit) {
+      p <- exp(lp$event)
+      q <- exp(lp$nonevent)
+      return(list(l = pick(lp), d1 = if (event) q else -p, d2 = -p * q))
+    }
+    u <- exp(w)
+    if (!event) return(list(l = lp$nonevent, d1 = -u, d2 = -u))
+    # u / expm1(u), the slope of log p, without 0 / 0 or Inf / Inf.
+    r <- u / expm1(pmin(u, 700))
+    r[u < 1e-10] <- 1 - u[u < 1e-10] / 2
+    r[u > 700] <- 0
+    d2 <- r * (1 - u - r)
+    d2[u > 700] <- 0
+    list(l = lp$event, d1 = r, d2 = d2)
+  }
+  # log t(w) - log t(ws) for w = ws + dw, without the cancellation of two
+  # large logs: their parts linear in w are differenced as `dw`.
+  ldiff <- function(w, ws, dw) {
+    if (logit) {
+      soft <- log1p(exp(-abs(w))) - log1p(exp(-abs(ws)))
+      if (event) {
+        lin <- pmin(w, 0) - pmin(ws, 0)
+        both <- w < 0 & ws < 0
+      } else {
+        lin <- pmax(ws, 0) - pmax(w, 0)
+        both <- w > 0 & ws > 0
+      }
+      lin[both] <- if (event) dw[both] else -dw[both]
+      return(lin - soft)
+    }
+    out <- .binary_log_probs(w, link)$event - .binary_log_probs(ws, link)$event
+    both <- w < -18 & ws < -18
+    if (any(both)) {
+      x <- exp(w[both])
+      xs <- exp(ws[both])
+      out[both] <- dw[both] + log1p(-x / 2 + x^2 / 6) -
+        log1p(-xs / 2 + xs^2 / 6)
+    }
+    out
+  }
+  z <- .small_tail_mode(eta, tau, event, link, tail)
+  ws <- eta + tau * z
+  f <- tail(ws)
+  sigma <- 1 / sqrt(1 - tau^2 * f$d2)
+  g0 <- -z^2 / 2 - log(2 * pi) / 2 + f$l
+  # A probability that is zero in double precision at the mode is zero.
+  gone <- f$l == -Inf
+  # exp(G(s)), G(s) = g(z + sigma s) - g(z), for the pairs `j`, and with
+  # `slope` also G'(s).
+  # The cloglog nonevent's mode solves z = -tau exp(ws), so its terms
+  # linear in v cancel exactly: G = -v^2 / 2 - exp(ws) (expm1(x) - x),
+  # x = tau v, with the series of expm1(x) - x where it would cancel.
+  closed <- !event && !logit
+  big_g <- function(s, j, slope = FALSE) {
+    v <- sigma[j] * s
+    w <- eta[j] + tau[j] * (z[j] + v)
+    e <- if (closed) {
+      x <- tau[j] * v
+      rest <- expm1(x) - x
+      near <- abs(x) < 1e-3
+      rest[near] <- (x^2 / 2 + x^3 / 6 + x^4 / 24)[near]
+      exp(-v^2 / 2 - exp(ws[j]) * rest)
+    } else {
+      exp(-v * (2 * z[j] + v) / 2 + ldiff(w, ws[j], tau[j] * v))
+    }
+    if (!slope) return(list(e = e))
+    list(e = e, d = sigma[j] * (-(z[j] + v) + tau[j] * tail(w)$d1))
+  }
+  h <- 0.5
+  sum0 <- rep(1, length(z))
+  reach <- list()
+  # Move each end out until the mass beyond it, at most exp(G) / |G'| by
+  # concavity, is below 1e-14 of the sum.
+  for (side in c(-1, 1)) {
+    k <- rep(0L, length(z))
+    open <- which(!gone)
+    while (length(open)) {
+      if (max(k[open]) >= 1e6) {
+        stop("The mean over the between-study distribution could not ",
+             "bound the mass beyond its range.", call. = FALSE)
+      }
+      k[open] <- k[open] + 1L
+      gk <- big_g(side * k[open] * h, open, slope = TRUE)
+      sum0[open] <- sum0[open] + gk$e
+      inward <- side * gk$d < 0 | gk$e == 0
+      bound <- gk$e / abs(gk$d)
+      bound[gk$e == 0] <- 0
+      open <- open[!(inward & bound <= 1e-14 * h * sum0[open])]
+    }
+    reach[[if (side < 0) "left" else "right"]] <- k
+  }
+  # Halve the step, adding the midpoints, until the log sum settles.
+  est <- log(h * sum0)
+  todo <- which(!gone)
+  for (halving in seq_len(12L)) {
+    if (!length(todo)) break
+    h <- h / 2
+    for (side in c(-1, 1)) {
+      kmax <- 2L * reach[[if (side < 0) "left" else "right"]]
+      for (k in seq(1L, max(kmax[todo]), by = 2L)) {
+        j <- todo[k <= kmax[todo]]
+        sum0[j] <- sum0[j] + big_g(side * k * h, j)$e
+      }
+    }
+    reach <- lapply(reach, function(r) 2L * r)
+    new <- log(h * sum0[todo])
+    settled <- abs(new - est[todo]) < 1e-12
+    est[todo] <- new
+    todo <- todo[!settled]
+  }
+  if (length(todo)) {
+    stop("The mean over the between-study distribution did not converge.",
+         call. = FALSE)
+  }
+  res <- g0 + log(sigma) + est
+  res[gone] <- -Inf
+  out[keep] <- res
+  out
 }
 
 #' Standardized means of every unit in every target
