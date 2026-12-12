@@ -64,6 +64,13 @@ skip_on_cran()
 
 # What a user reads from a survival fit.
 .switch_outputs <- function(fit) {
+  # Some notes are shown once per session. Clear their flags here and again
+  # on return, so that the outputs of each fit carry the same notes whichever
+  # fit is read first.
+  shown <- options(mlumr.survival_loo_warned = NULL,
+                   mlumr.marginal_hr_note = NULL,
+                   mlumr.transport_baseline_note = NULL)
+  on.exit(options(shown), add = TRUE)
   newdata <- fit$data$ipd$data[1:4, ]
   out <- list(
     fit = fit[setdiff(names(fit), "stanfit")],
@@ -132,6 +139,10 @@ test_that("a survival fit is the two-treatment program's fit, output by output",
                                            model = "relaxed")),
     lognormal_relaxed = list(right, list(distribution = "lognormal",
                                          model = "relaxed")),
+    lognormal_spfa = list(right, list(distribution = "lognormal",
+                                      model = "spfa")),
+    gengamma_relaxed = list(right, list(distribution = "gengamma",
+                                        model = "relaxed")),
     weibull_spfa_censoring = list(interval, list(distribution = "weibull",
                                                  model = "spfa")),
     mspline_spfa = list(right, list(distribution = "mspline", model = "spfa")),
