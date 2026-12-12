@@ -1092,7 +1092,8 @@ test_that("the mean over studies is accurate where it has no closed form", {
   ends <- c(stats::uniroot(drop, c(m - 40, m), tol = 1e-12)$root,
             stats::uniroot(drop, c(m, m + 40), tol = 1e-12)$root)
   u <- seq(ends[[1L]], ends[[2L]], length.out = 400001L)
-  top + log(sum(exp(g(u) - top)) * (u[[2L]] - u[[1L]]))
+  # The step from the ends: u[2] - u[1] would lose digits to rounding.
+  top + log(sum(exp(g(u) - top)) * (ends[[2L]] - ends[[1L]]) / 400000)
 }
 
 test_that("the mean over studies keeps the digits of the smaller probability", {
@@ -1146,4 +1147,54 @@ test_that("the mean over studies keeps the digits of the smaller probability", {
   )
   expect_identical(logit$log_q[[1L]] < -900, TRUE)
   expect_identical(logit$log[[2L]] < -500, TRUE)
+})
+
+test_that("the mean over studies is certified where linear predictors stay within 800 and tau within 100", {
+  rows <- list(x = matrix(0, 1L, 1L), w = 1)
+  one <- function(link, eta, tau) {
+    .between_study_quadrature(list(family = "binomial", link = link), eta,
+                              matrix(0, length(eta), 1L), rows, tau)
+  }
+  # Inside the domain: tails whose integrand has a feature of width
+  # 1 / (tau sigma) where the link saturates, which a step halved from 0.5
+  # missed (errors 1.9e-3, 1.1e-3, 1.1e-3 and 6.4e-7), and the predictor
+  # 1e-9 below the last, on the other side of the switch to the
+  # small-tail rule.
+  cases <- list(
+    list("cloglog", TRUE, -797.6371138927454, 28),
+    list("logit", TRUE, -799.5255317159351, 27.9),
+    list("logit", FALSE, 799.5255317159351, 27.9),
+    list("cloglog", FALSE, 273.70161716911144, 73.73946179363782),
+    list("cloglog", FALSE, 273.70161716911144 - 1e-9, 73.73946179363782)
+  )
+  for (cs in cases) {
+    m <- one(cs[[1L]], cs[[3L]], cs[[4L]])
+    got <- if (cs[[2L]]) m$log else m$log_q
+    ref <- .dense_tail_log_mean(cs[[1L]], cs[[2L]], cs[[3L]], cs[[4L]])
+    expect_lt(abs(expm1(got - ref)), 1e-9,
+              label = sprintf("%s, eta %.17g, tau %g", cs[[1L]], cs[[3L]],
+                              cs[[4L]]))
+  }
+  # A draw's value does not depend on the other draws of the call.
+  alone <- one("cloglog", -777.58216049153827, 28)
+  both <- one("cloglog", c(-777.58216049153827, -100), c(28, 7))
+  expect_identical(both$log[[1L]], alone$log)
+  expect_identical(both$log_q[[1L]], alone$log_q)
+  # Every SD lies at or below the upper end of its bucket, including those
+  # whose logarithm rounds the bucket down.
+  for (c0 in c(0.9 * pi, pi / 2)) {
+    t0 <- c0 / sqrt(72)
+    tau <- t0 * 1.25^(1:300)
+    tau <- c(tau, tau * (1 + 2^-52), tau * (1 - 2^-52), 0, t0 / 2)
+    expect_true(all(t0 * 1.25^.tau_bucket(tau, t0) >= tau))
+  }
+  # Outside the domain: a finite probability, without an error.
+  set.seed(2026)
+  for (link in c("logit", "cloglog")) {
+    eta <- c(runif(50, -1e5, 1e5), -1e5, 1e5)
+    tau <- c(exp(runif(50, log(1e-30), log(1e4))), 1e4, 1e-30)
+    m <- one(link, eta, tau)
+    expect_true(all(m$log <= 0 & m$log_q <= 0 & !is.na(m$log) &
+                      !is.na(m$log_q)))
+  }
 })

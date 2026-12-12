@@ -80,10 +80,13 @@ under the identity link (the typical study), the log link
 (\code{exp(eta + tau^2 / 2)}) and the probit link (\code{pnorm(eta / sqrt(1 + tau^2))}); under the logit and cloglog links by a trapezoid rule
 sized for each draw's \code{tau}, whose error is bounded in advance, with
 a probability below 1e-4 computed again around the peak of its
-integrand on the log scale. Each row's event and nonevent probabilities
-are then within a relative \code{1e-9} of the smaller of the two, wherever
-that is above about 1e-300; below, the log is kept, or the limit where
-it is zero in double precision.
+integrand on the log scale, with a step also bounded in advance. For
+linear predictors within 800 of zero and \code{tau} up to 100, each row's
+event and nonevent probabilities are then within a relative \code{1e-9} of
+the smaller of the two, wherever that is above about 1e-300; below, the
+log is kept, or the limit where it is zero in double precision. Outside
+that domain, which data do not reach, the result is a finite
+probability, without that guarantee.
 \code{"new"}: a new study of each treatment, with one residual drawn per draw
 and treatment, independently between treatments. \code{"new_shared"}: one
 new study in which every treatment is given, so the treatments share the
