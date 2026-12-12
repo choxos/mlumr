@@ -62,7 +62,9 @@ and the contrasts use the boundary pseudo-count \code{(r + 0.5) / (n + 1)} when
 an arm has zero or all events, or 0.5 events for a zero Poisson count; the
 reported crude proportions and rates are unchanged. The link-scale
 contrast, the log risk ratio and the risk difference get Wald intervals,
-whose coverage is approximate.
+whose coverage is approximate. A risk difference lies in [-1, 1], so
+its interval is bounded there; that leaves its coverage as it is, since
+the bounds cut off only values no risk difference takes.
 
 Scale note: \verb{$estimate} is the contrast on the scale of the link, where
 the null is 0. For a binomial outcome it is the difference of the
@@ -105,8 +107,8 @@ interval are ratios and \code{se} is that of the log ratio, the scale of
 \code{vcov}. For the negative binomial family the dispersion is estimated
 once from every patient-level arm, with one rate per arm and the exposure
 offset, which is the two-treatment model when there is one such arm; with
-none it is not estimated, and the standard errors are the Poisson ones,
-with a warning.
+none, or none with events, it is not estimated, and the standard errors
+and intervals that need it are \code{NA}, with a warning.
 
 The result has class \code{mlumr_naive_network}: a data frame with columns
 \code{variable}, \code{effect}, \code{treatment_a}, \code{study_a}, \code{treatment_b}, \code{study_b},
@@ -225,7 +227,9 @@ variable than a Poisson model allows, the estimate of \code{1 / phi} is zero
 and the result is the Poisson one. With no events in the index IPD, or
 where no maximum of the likelihood over the dispersion is found, the
 dispersion is not estimated: \code{phi} is \code{NA}, a warning says so, and the
-standard errors are the Poisson ones. The result holds \code{phi}; each limit
+standard errors and intervals that need it are \code{NA}, as are those of
+Poisson patients beside negative binomial rows; the point estimates are
+reported. The result holds \code{phi}; each limit
 of an arm interval is the wider of the exact Poisson limit and the Wald
 limit on the log scale, since the exact Poisson interval does not allow
 for the extra variation. The comparator rows are taken to share one
@@ -240,8 +244,8 @@ computed in each imputation and pooled by Rubin's rules: the estimate is
 the mean of the \code{m} estimates, its variance the total
 \verb{T = W + (1 + 1/m) B} of the mean within-imputation variance \code{W} and the
 between-imputation variance \code{B}, and its interval uses the t distribution
-with Rubin's (1987) degrees of freedom \code{(m - 1) (1 + 1/r)^2},
-\verb{r = (1 + 1/m) B / W}. The intervals here use normal quantiles, so the
+with Rubin's (1987) degrees of freedom \code{(m - 1) (1 + 1/r)^2}, where
+the ratio \code{r} is \verb{(1 + 1/m) B / W}. The intervals here use normal quantiles, so the
 complete-data degrees of freedom are infinite and the Barnard and Rubin
 (1999) degrees of freedom are Rubin's. Every estimate with a standard
 error is pooled this way, and its interval is replaced where it is a Wald

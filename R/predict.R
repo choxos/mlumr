@@ -877,7 +877,9 @@ predict.mlumr_fit <- function(object,
 #'   the aggregate `n` summed over the arm's rows); a numeric vector named by
 #'   study; or a data frame with columns `treatment`, `study` and a numeric
 #'   `weight`, for a study with arms of several treatments that need
-#'   different weights. A treatment with one arm takes weight one. Weights are
+#'   different weights. A treatment with one arm takes weight one; where
+#'   every treatment has one arm, a message says that `weights` are not
+#'   used, as in [posterior_ranks()], [naive()] and [stc()]. Weights are
 #'   normalized within each treatment. For count data, `"n"` is known for a
 #'   patient-level arm (its rows), a negative binomial aggregate arm, and a
 #'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];

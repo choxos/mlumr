@@ -321,6 +321,22 @@ test_that("diagnostics, Rhat and priors are reported per imputation", {
   expect_output(summary(fit), "Intercepts per imputation")
 })
 
+test_that("an unknown count of chains or divergences reads as unknown", {
+  sent <- .mi_mock()
+  fit <- .mi_fit(.mi_data(.mi_three()))
+  # As the backend records them when it cannot label the draws by chain or
+  # read the sampler's divergences.
+  fit$fits[[2L]]$diagnostics$n_chains_returned <- NA_integer_
+  fit$fits[[2L]]$diagnostics$n_divergent <- NA_integer_
+  tab <- suppressWarnings(check_diagnostics(fit))
+  expect_identical(tab$chains[[2L]], NA_integer_)
+  expect_identical(tab$divergent[[2L]], NA_integer_)
+  expect_false(anyNA(tab$chains[-2L]))
+  printed <- utils::capture.output(print(fit))
+  expect_true(any(grepl("^Divergent transitions: unknown;", printed)))
+  expect_false(any(grepl("NA in total", printed, fixed = TRUE)))
+})
+
 test_that("imputations that differ outside the covariates are refused", {
   base <- .mi_frame(1)
   rows <- .mi_frame(2)[-1, ]

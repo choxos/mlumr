@@ -350,6 +350,42 @@ test_that("known strata keep their sizes next to a study of unknown size", {
   expect_identical(as.integer(sd$pop_agd), c(2L, 2L, 3L))
 })
 
+test_that("a study of one row may leave its size missing in one frame", {
+  one_frame <- combine_data(
+    .normal_ipd(),
+    .normal_agd(c("B", "B", "C"), c("S2", "S2", "S3"), n = c(20, 80, NA),
+                x_mean = c(-0.3, 0.4, 0.2), y = c(0.2, 0.5, 0.6))
+  )
+  expect_identical(one_frame$agd$data$.n, c(20, 80, NA))
+  sd <- .normal_sent(one_frame, model = "spfa")
+  expect_identical(as.numeric(sd$agd_weight), c(20, 80, 1))
+  expect_identical(as.integer(sd$pop_agd), c(2L, 2L, 3L))
+  # A row of a study of several rows still needs its size.
+  expect_error(.normal_agd(c("B", "B", "C"), c("S2", "S2", "S3"),
+                           n = c(20, NA, 30)),
+               "`outcome_n` must not contain NA values", fixed = TRUE)
+  # A missing size on the one row of two-treatment data is no size given:
+  # the data, naive() and stc() are those of the row without `outcome_n`.
+  row <- function(n) {
+    df <- data.frame(trt = "B", y = 0.4, se = 0.2, x_mean = 0.2, x_sd = 1)
+    if (!missing(n)) df$n <- n
+    set_agd(df, "trt", family = "normal", outcome_mean = "y",
+            outcome_se = "se", outcome_n = if (!missing(n)) "n",
+            cov_means = "x_mean", cov_sds = "x_sd")
+  }
+  ipd <- set_ipd(data.frame(trt = "A", y = sin(1:30), x = cos(1:30)),
+                 "trt", "y", "x", family = "normal")
+  with_na <- combine_data(ipd, row(NA_real_))
+  without <- combine_data(ipd, row())
+  expect_identical(with_na, without)
+  points <- function(d) {
+    add_integration(d, n_int = 32, verbose = FALSE,
+                    x = distr(qnorm, mean = x_mean, sd = x_sd))
+  }
+  expect_identical(naive(with_na), naive(without))
+  expect_identical(stc(points(with_na)), stc(points(without)))
+})
+
 test_that("a population of several normal rows still needs their sizes", {
   # A study whose strata lost their sizes after set_agd().
   dat <- combine_data(

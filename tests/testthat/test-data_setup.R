@@ -565,6 +565,25 @@ test_that("set_agd rejects duplicate cov_names after suffix-stripping", {
   )
 })
 
+test_that("a summary suffix alone names no covariate", {
+  for (bad in c("_mean", "_prop")) {
+    df <- data.frame(trt = "B", n_total = 200, n_events = 60, x = 0.4)
+    names(df)[4] <- bad
+    expect_error(
+      set_agd(df, "trt", outcome_n = "n_total", outcome_r = "n_events",
+              cov_means = bad),
+      "names no covariate"
+    )
+    sdf <- data.frame(trt = "B", time = c(1, 2), status = c(1, 0), x = 0.4)
+    names(sdf)[4] <- bad
+    expect_error(
+      set_agd_surv(sdf, "trt", time = "time", status = "status",
+                   cov_means = bad),
+      "names no covariate"
+    )
+  }
+})
+
 
 test_that("set_ipd accepts ordinary covariate names (sanity check)", {
   df <- data.frame(trt = "A", outcome = c(0, 1, 1, 0),

@@ -482,3 +482,19 @@ test_that("not_applicable names the test that does not apply, not a verdict", {
   expect_identical(got$status, "not_applicable")
   expect_match(got$reason, "separation test does not apply")
 })
+
+test_that("an unrun separation check of several arms names each arm", {
+  local_mocked_bindings(
+    .stc_separation_status = function(fit) {
+      list(status = "unknown", reason = "the linear program was not run")
+    },
+    .package = "mlumr"
+  )
+  said <- testthat::capture_warnings(
+    stc(.sim_several("binomial")$data, population = "S1")
+  )
+  said <- said[grepl("exact separation check did not run", said)]
+  expect_length(said, 2L)
+  expect_true(any(startsWith(said, "The outcome model of S1 (A): ")))
+  expect_true(any(startsWith(said, "The outcome model of S3 (B): ")))
+})

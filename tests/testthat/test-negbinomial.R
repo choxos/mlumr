@@ -652,10 +652,16 @@ test_that("stc() refuses a negative binomial model with no events", {
   # The crude comparison still has its continuity correction, and says that
   # nothing estimates the dispersion rather than calling it Poisson.
   expect_warning(crude <- naive(dat$negbinomial),
-                 "could not be estimated from the index IPD \\(it has no events")
+                 paste("could not be estimated from the index IPD \\(it has",
+                       "no events\\), so the standard errors and intervals",
+                       "that need it are NA"))
   expect_identical(crude$phi, NA_real_)
-  expect_identical(crude$se, suppressWarnings(naive(dat$poisson))$se)
-  expect_output(print(crude), "Dispersion: not estimated")
+  expect_identical(crude$estimate,
+                   suppressWarnings(naive(dat$poisson))$estimate)
+  expect_true(is.na(crude$se) && is.na(crude$ci_lower) &&
+                is.na(crude$ci_upper))
+  expect_true(is.na(crude$rate_index_se) && is.na(crude$rate_index_upper))
+  expect_output(print(crude), "Dispersion: not estimated; no standard error")
 })
 
 test_that("a count model whose finite maximum cannot be checked is refused", {

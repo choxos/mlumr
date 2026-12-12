@@ -1693,7 +1693,8 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' @return `NULL`, invisibly; called for its warnings and messages. For an
 #'   `mlumr_mi_fit`, a data frame with one row per imputation: `imputation`,
 #'   `chains` (returned), `chains_requested`, `divergent`, `max_treedepth`,
-#'   `max_rhat`, `min_ess_bulk` and `min_ess_tail`.
+#'   `max_rhat`, `min_ess_bulk` and `min_ess_tail`. A count the backend did
+#'   not supply is `NA`.
 #' @seealso [mlumr()], [prior_sensitivity()].
 #' @export
 check_diagnostics <- function(fit) {

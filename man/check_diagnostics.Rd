@@ -15,7 +15,8 @@ its imputation.}
 \code{NULL}, invisibly; called for its warnings and messages. For an
 \code{mlumr_mi_fit}, a data frame with one row per imputation: \code{imputation},
 \code{chains} (returned), \code{chains_requested}, \code{divergent}, \code{max_treedepth},
-\code{max_rhat}, \code{min_ess_bulk} and \code{min_ess_tail}.
+\code{max_rhat}, \code{min_ess_bulk} and \code{min_ess_tail}. A count the backend did
+not supply is \code{NA}.
 }
 \description{
 Warns about divergent transitions, iterations that hit the maximum tree

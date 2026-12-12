@@ -116,7 +116,9 @@
 #' has the log rate of `.timed_binary_arm()`, and Poisson arms beside
 #' negative binomial ones have no extra variation.
 #' @param family The family the benchmark reports.
-#' @param inv_phi The estimate of `1 / phi`; zero or `NA` adds nothing.
+#' @param inv_phi The estimate of `1 / phi`; zero adds nothing, and `NA`
+#'   (not estimated) leaves the standard error of a negative binomial arm
+#'   `NA`.
 #' @return A list: `summary` (a one-row data frame) and one element per
 #'   effect, each a list of `score` and `se` on the effect's scale.
 #' @noRd
@@ -195,7 +197,9 @@
     per_patient <- agd[[".n"]]
   }
   extra <- 0
-  if (side == "negbinomial" && isTRUE(inv_phi > 0)) {
+  if (side == "negbinomial" && is.na(inv_phi)) {
+    extra <- NA_real_
+  } else if (side == "negbinomial" && inv_phi > 0) {
     # A row's exposure divided equally among its patients.
     share <- exposure / sum(exposure)
     extra <- inv_phi * sum(share^2 / per_patient)
@@ -241,8 +245,8 @@
   }
   warning("The dispersion of the negative binomial model could not be ",
           "estimated from the patient-level arms (", reason, "), so the ",
-          "standard errors and intervals are the Poisson ones, which are too ",
-          "narrow for overdispersed counts.", call. = FALSE)
+          "standard errors and intervals that need it are NA; the point ",
+          "estimates are reported.", call. = FALSE)
   NA_real_
 }
 
@@ -398,8 +402,13 @@
   }
   out$estimate <- shown(estimate)
   out$se <- se
-  out$lower <- shown(estimate - z * se)
-  out$upper <- shown(estimate + z * se)
+  # A risk difference lies in [-1, 1]; bounding its Wald interval there
+  # keeps the coverage, since only values it cannot take are cut off.
+  bounded <- eff == "rd"
+  out$lower <- ifelse(bounded, pmax(estimate - z * se, -1),
+                      shown(estimate - z * se))
+  out$upper <- ifelse(bounded, pmin(estimate + z * se, 1),
+                      shown(estimate + z * se))
   out$adjustment <- get("adjustment", character(1))
   out$note <- get("note", character(1))
   weight_table <- if (setup$pooled) {
@@ -694,11 +703,19 @@
   # The models share a dispersion when the patients are negative binomial.
   nb <- ipd_family == "negbinomial"
   fit_arm <- function(a, inv_phi = NULL) {
+    # Errors and warnings name the arm whose model raised them.
     tryCatch(
-      .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
-                         data$covariates, ipd_family,
-                         if (timed_ipd) "cloglog" else link, inv_phi,
-                         timed = timed_ipd),
+      withCallingHandlers(
+        .stc_outcome_model(.bench_arm_rows(data, layout, a, "ipd"),
+                           data$covariates, ipd_family,
+                           if (timed_ipd) "cloglog" else link, inv_phi,
+                           timed = timed_ipd),
+        warning = function(w) {
+          warning(sprintf("The outcome model of %s: %s", units$label[[a]],
+                          conditionMessage(w)), call. = FALSE)
+          invokeRestart("muffleWarning")
+        }
+      ),
       error = function(e) {
         stop(sprintf("The outcome model of %s: %s", units$label[[a]],
                      conditionMessage(e)), call. = FALSE)
@@ -713,7 +730,8 @@
   } else if (nb && length(fitted)) {
     inv_phi <- .bench_shared_dispersion(data, layout, fitted)
   } else if (nb && agd_nb) {
-    # No modeled arm: the rule of naive(), Poisson errors with a warning.
+    # No modeled arm: the rule of naive(), no standard error for the
+    # negative binomial arms, with a warning.
     inv_phi <- .bench_naive_dispersion(data, layout, fitted)
   } else if (nb) {
     # No modeled arm, and the aggregate arms are Poisson: none needs it.
@@ -775,7 +793,7 @@
   agg_term <- function(a, eff) {
     cr <- observed[[a]][[eff]]
     se <- cr$se
-    if (no_dispersion) {
+    if (no_dispersion || (agd_nb && is.na(inv_phi))) {
       se <- NA_real_
     } else if (nb && agd_nb && length(fitted) && inv_phi > 0) {
       slopes <- cached("slopes", function() {
@@ -943,8 +961,7 @@ print.mlumr_naive_network <- function(x, ...) {
   phi <- attr(x, "phi")
   if (!is.null(phi)) {
     cat(if (is.na(phi) && anyNA(x$se)) {
-      paste("\nDispersion of the aggregate arms: not estimated (the",
-            "patient-level counts are Poisson); no standard error\n")
+      "\nDispersion: not estimated; no standard error where it is needed\n"
     } else if (is.na(phi)) {
       "\nDispersion: not estimated; Poisson standard errors\n"
     } else if (is.finite(phi)) {
