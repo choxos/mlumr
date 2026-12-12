@@ -588,9 +588,9 @@
       h <- pmax(h, try_h, na.rm = TRUE)
     }
   }
-  # ponytail: beyond tau of about 240 (cloglog) or 440 (logit) the step
-  # in u is held at 1e-3, which bounds the work of a pair but not its error;
-  # no such tau is in the certified domain.
+  # Beyond tau of about 240 (cloglog) or 440 (logit) the step in u is held
+  # at 1e-3, which bounds the work of a pair but not its error; no such tau
+  # is in the certified domain.
   h <- pmax(h, 1e-3 / sigma)
   # Move each end out, node by node, until the mass beyond it, at most
   # exp(G) / |G'| by concavity, is below 1e-15 of the sum; that bounds the
