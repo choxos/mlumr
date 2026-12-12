@@ -247,10 +247,12 @@
   .require_draw_columns(object$draws, "tau[1]", "between-study SD")
   tau <- object$draws[["tau[1]"]]
   link <- object$link
-  if (identical(link, "identity")) {
-    return(.standardize_rows(object, a, beta, rows))
-  }
-  if (identical(link, "log")) {
+  # The branches of .standardize_rows(): a mean that is not a probability
+  # is the linear predictor or its exponential.
+  if (!identical(object$family, "binomial")) {
+    if (identical(link, "identity")) {
+      return(.standardize_rows(object, a, beta, rows))
+    }
     return(.standardize_rows(object, a + tau^2 / 2, beta, rows))
   }
   if (identical(link, "probit")) {
