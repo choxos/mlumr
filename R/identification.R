@@ -308,8 +308,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   agd <- data$agd$data
   realized <- .agd_realized_profiles(data, covs)
   if (all(mean_cols %in% names(agd))) {
-    means <- as.matrix(agd[, mean_cols, drop = FALSE])
-    storage.mode(means) <- "double"
+    means <- .agd_declared_means(data, covs)
     if (all(is.finite(means))) {
       colnames(means) <- covs
       ipd_cov <- data$ipd$data[, covs, drop = FALSE]
@@ -799,9 +798,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   covs <- data$covariates
   n_ipd <- length(layout$mu_ipd)
   ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
-  declared <- if (length(layout$mu_agd)) {
-    as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
-  }
+  declared <- if (length(layout$mu_agd)) .agd_declared_means(data, covs)
   mu <- c(layout$mu_ipd, layout$mu_agd)
   arm <- c(layout$arm_ipd, layout$arm_agd)
   group <- layout$slope_of_mu[mu]
@@ -986,8 +983,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
         !all(mean_cols %in% names(agd))) {
     return(NULL)
   }
-  declared <- as.matrix(agd[, mean_cols, drop = FALSE])
-  storage.mode(declared) <- "double"
+  declared <- .agd_declared_means(data, covs)
   if (!all(is.finite(declared))) return(NULL)
   colnames(declared) <- covs
   realized <- .agd_realized_profiles(data, covs)

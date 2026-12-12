@@ -467,6 +467,7 @@
   arms <- .bench_arm_table(units, setup$in_rows,
                            lapply(crude, `[[`, "summary"))
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
+                left_out = .subgroup_left_out(data),
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
                 phi = if (family == "negbinomial") {
@@ -922,6 +923,7 @@
     }
   ))
   .mlumr_result(tab$table, "mlumr_stc_network", family = family, link = link,
+                left_out = .subgroup_left_out(data),
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
                 phi = if (family == "negbinomial") {
@@ -951,6 +953,7 @@ print.mlumr_naive_network <- function(x, ...) {
   if (is.null(attr(x, "family"))) return(NextMethod())
   cat("Naive Unadjusted Comparison of Arms\n")
   cat("===================================\n\n")
+  .print_left_out_lines(attr(x, "left_out"))
   cat(sprintf("Family: %s.\n", .family_label(attr(x, "family"))))
   cat("Each contrast compares the crude outcomes of two arms, or of the",
       "pooled arms of two\ntreatments, each in its own study population",
@@ -991,6 +994,7 @@ print.mlumr_stc_network <- function(x, ...) {
   if (is.null(attr(x, "family"))) return(NextMethod())
   cat("Simulated Treatment Comparison of Arms (G-computation)\n")
   cat("======================================================\n\n")
+  .print_left_out_lines(attr(x, "left_out"))
   cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
               attr(x, "link")))
   cat("Each row with a population is the contrast in that target population:\n",

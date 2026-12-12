@@ -487,8 +487,13 @@ compare_populations <- function(data,
     return(list(x = x, q = q, mean = m, cov = cov))
   }
   # Each row's means and SDs are those of its declared distributions; the
-  # points supply only the correlation, a joint quantity.
-  rows <- Map(function(r, x, strat) {
+  # points supply only the correlation, a joint quantity. The rows of a
+  # subgroup table carry their arm's distribution and hold its points given
+  # their conditions: each takes the correlation of the arm's points, its
+  # rows' points weighted by their shares, so their mixture is the arm.
+  table_cor <- .subgroup_arm_correlations(agd[idx, , drop = FALSE], points,
+                                          share)
+  rows <- Map(function(r, x, strat, tc) {
     # The strata are the row's patients: their own mean and covariance,
     # with the n - 1 denominator of a patient-level study.
     if (strat) {
@@ -502,8 +507,9 @@ compare_populations <- function(data,
     m <- vapply(covariates, function(k) {
       .distr_moments(ds[[k]], row, k, study)
     }, numeric(2))
-    list(mean = m[1L, ], cov = .grid_correlation(x) * outer(m[2L, ], m[2L, ]))
-  }, idx, points, stratified)
+    corr <- if (is.null(tc)) .grid_correlation(x) else tc
+    list(mean = m[1L, ], cov = corr * outer(m[2L, ], m[2L, ]))
+  }, idx, points, stratified, table_cor)
   # The study is the mixture of its rows: the spread between the row means
   # adds to the covariance within them.
   mean <- Reduce(`+`, Map(`*`, lapply(rows, `[[`, "mean"), share))

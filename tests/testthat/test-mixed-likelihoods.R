@@ -1486,12 +1486,14 @@ test_that("each kind of data refuses exactly the names reserved for it", {
   }
   # Where each name is written: the stacked rows of combine_data() for every
   # kind; the outcome and the arm factor of stc() beside patients; the
-  # outcome columns, unnest_integration() and the count stc() beside
-  # aggregate rows; set_strata() beside strata; the survival times and the
-  # event indicator of the survival stc() beside survival data.
+  # outcome columns, unnest_integration(), the count stc() and the subgroup
+  # tables of set_agd() beside aggregate rows; set_strata() beside strata;
+  # the survival times and the event indicator of the survival stc() beside
+  # survival data.
   stacked <- c(".arm", ".source", ".table")
   rows <- c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
-            ".int_id", ".agd_row", ".exposure", stacked)
+            ".int_id", ".agd_row", ".exposure", ".subgroup",
+            ".subgroup_table", ".fitted", ".input_row", stacked)
   surv <- c(".study", ".trt", ".time", ".start_time", ".delay_time",
             ".status", ".stc_event", stacked)
   kinds <- list(

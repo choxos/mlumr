@@ -165,7 +165,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     cov_names = cov_names,
     n_int = n_int,
     n_cov = n_cov,
-    skip = .strata_rows_of(data)
+    skip = .strata_rows_of(data),
+    copula_cor = cor_info$copula_cor
   )
   .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
                                    skip = data$agd$strata$.row)
@@ -300,6 +301,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     return(invisible())
   }
   if (is.null(agd_data) || is.null(dim(X_int_array))) return(invisible())
+  # A row of a subgroup table carries its arm's summaries and is drawn given
+  # its condition; the shares of its arm are checked where it is drawn.
+  skip <- union(skip, .subgroup_rows(agd_data))
   n_agd_rows <- dim(X_int_array)[1]
   issues <- character(0)
   for (j in setdiff(seq_len(n_agd_rows), skip)) {
@@ -573,11 +577,21 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 
 
 #' Transform uniform integration points to covariate scales
+#'
+#' A row of a subgroup table (set_agd()) takes the uniforms of the copula
+#' `copula_cor` given its condition (`.subgroup_row_uniforms()`); every
+#' other row takes `u_cor`.
 #' @noRd
 .transform_integration_points <- function(u_cor, data, ds, cov_names, n_int,
-                                          n_cov, skip = integer(0)) {
+                                          n_cov, skip = integer(0),
+                                          copula_cor = NULL) {
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
+  condition <- agd_data[[".subgroup"]]
+  share <- rep(NA_real_, n_agd_rows)
+  where <- sprintf("Aggregate row %d (%s)", seq_len(n_agd_rows),
+                   .subgroup_arm_label(agd_data[[".study"]],
+                                       agd_data[[".trt"]]))
 
   # Rows given as strata (`skip`) are not drawn: their strata replace their
   # points, and their declared distributions are never evaluated.
@@ -587,11 +601,20 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 
   for (j in setdiff(seq_len(n_agd_rows), skip)) {
     row_data <- as.list(agd_data[j, , drop = FALSE])
+    u_row <- u_cor
+    if (!is.null(condition) && !is.na(condition[[j]])) {
+      u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds, cov_names,
+                                      n_int, copula_cor, where[[j]])
+      share[[j]] <- attr(u_row, "share")
+    }
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
-      u_i <- as.vector(u_cor[, i])
+      u_i <- as.vector(u_row[, i])
       X_int_array[j, , i] <- eval_distr(ds[[cov]], u_i, row_data)
     }
+  }
+  if (!is.null(condition)) {
+    .check_subgroup_points(X_int_array, agd_data, cov_names, share, where)
   }
 
   if (any(is.na(X_int_array) | is.infinite(X_int_array) | is.nan(X_int_array))) {
@@ -768,6 +791,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       NA_real_
     }
   }
+  # A row of a subgroup table carries its arm's summaries and is drawn given
+  # its condition, so they are not its targets; its resolution is compared.
+  conditional <- stats_orig$agd_row %in% .subgroup_rows(agd)
+  target_mean[conditional] <- NA_real_
+  target_sd[conditional] <- NA_real_
   target_scale <- abs(target_mean) +
     ifelse(is.finite(target_sd), abs(target_sd), 0) + 1e-8
   target_diff_mean <- abs(stats_orig$mean - target_mean) / target_scale
@@ -820,6 +848,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         cat("Resolution stable within the package's 1% heuristic.\n")
       }
     }
+    if (any(conditional)) {
+      cat("Rows of subgroup tables are drawn given their conditions: their",
+          "declared arm\nsummaries are not their targets, and only their",
+          "resolution is compared.\n")
+    }
     if (is.na(max_target_diff)) {
       cat("Declared-target fidelity: not available; the AgD declares no",
           "comparable moments for these covariates.\n")
@@ -866,6 +899,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                  cor_method = target_method,
                                  counts = data$integration_counts,
                                  counts_double = data_doubled$integration_counts)
+    if (!is.null(cor_result$diff$abs_diff_target)) {
+      cor_result$diff$abs_diff_target[
+        cor_result$diff$agd_row %in% .subgroup_rows(agd)
+      ] <- NA_real_
+    }
     # The maxima run over the pairs with a correlation to realize; the rest
     # are counted and named.
     pairs <- .int_cor_pair_status(cor_result$diff, stats_orig, target_sd)
@@ -1235,7 +1273,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
     points[st$rows, , ] <- .transform_integration_points(
-      u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip)
+      u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip),
+      copula_cor = st$copula_cor
     )
   }
   .warn_integration_vs_agd_moments(points, agd, covs,
@@ -1433,7 +1472,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
     points[st$rows, , ] <- .transform_integration_points(
       u, one, st$ds, covs, specs$n_int, n_cov,
-      skip = which(st$rows %in% skip)
+      skip = which(st$rows %in% skip), copula_cor = copula
     )
     if (changed) {
       st$copula_cor <- copula

@@ -150,6 +150,8 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   }
   .check_required_columns(strata, c(row, covs, count))
   strata <- .as_double_columns(strata, c(row, count, covs))
+  # Positions in the data as given, which subgroup tables can move.
+  strata[[row]] <- .subgroup_strata_rows(agd, strata[[row]], row)
   rows <- .strata_rows(strata[[row]], nrow(agd$data), row)
   counts <- .strata_counts(strata[[count]], count)
   x <- .strata_profiles(strata, covs, agd$cov_info)

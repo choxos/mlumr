@@ -15,7 +15,8 @@ set_agd_surv(
   cov_sds = NULL,
   cov_types = NULL,
   study = NULL,
-  arm = NULL
+  arm = NULL,
+  subgroup = NULL
 )
 }
 \arguments{
@@ -51,6 +52,10 @@ study and one treatment, and no two arm labels may share both. Without
 \code{arm}, each study is one arm; without either, all rows are one arm. Data
 with more than one arm are accepted by \code{\link[=combine_data]{combine_data()}} but not yet
 fitted.}
+
+\item{subgroup}{Not supported: subgroup tables (\code{\link[=set_agd]{set_agd()}}) are declared
+for binomial, normal, Poisson and negative binomial rows, and survival
+aggregate data are refused by name. Must be \code{NULL}.}
 }
 \value{
 An object of class \code{mlumr_agd_surv} (also inheriting \code{mlumr_agd}).

@@ -18,7 +18,8 @@
 .reserved_columns <- lapply(list(
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
-          ".int_id", ".agd_row", ".exposure"),
+          ".int_id", ".agd_row", ".exposure", ".subgroup", ".subgroup_table",
+          ".fitted", ".input_row"),
   # Written for strata (set_strata()), which take every family of set_agd()
   # and not survival aggregate data; reserved in set_agd() alone.
   agd_strata = c(".row", ".count"),
@@ -361,7 +362,14 @@
   agd <- if (length(agd_list)) {
     .network_agd(agd_list[[1L]], labeled[type == "agd"])
   }
-  if (!is.null(agd)) agd$strata <- .stack_strata(agd_list)
+  if (!is.null(agd)) {
+    agd$strata <- .stack_strata(agd_list)
+    tables <- lapply(agd_list, `[[`, "subgroups")
+    if (any(lengths(tables) > 0L)) {
+      agd$subgroups <- .stack_rows(Filter(Negate(is.null), tables))
+      agd$subgroups[[".input_row"]] <- NULL
+    }
+  }
   covariates <- sources[[1L]]$covariates
 
   out <- list(
@@ -552,7 +560,8 @@ summary.mlumr_data <- function(object, ...) {
   out <- c(list(family = object$family,
                 agd_family = .agd_row_likelihood(object),
                 covariates = object$covariates,
-                has_integration = object$has_integration), tabs)
+                has_integration = object$has_integration), tabs,
+           list(left_out = .subgroup_left_out(object)))
   class(out) <- "summary.mlumr_data"
   out
 }
@@ -572,5 +581,9 @@ print.summary.mlumr_data <- function(x, ...) {
   cat("\nArms:\n")
   print(x$arms, row.names = FALSE)
   cat("\nCovariates:", paste(x$covariates, collapse = ", "), "\n")
+  if (length(x$left_out)) {
+    cat("\nSubgroup tables (rows left out are reported, not fitted):\n")
+    cat(paste0("  ", x$left_out, "\n"), sep = "")
+  }
   invisible(x)
 }

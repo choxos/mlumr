@@ -615,6 +615,17 @@ when the patients were drawn at random.
 \item \code{"binomial2"}: the two-parameter binomial of \code{multinma}, kept for
 comparison with that package. It is not a normalized distribution.
 }
+
+The rows of a subgroup table (\code{\link[=set_agd]{set_agd()}}, \code{subgroup}) are rows like
+any other: each is read under the law chosen here, at its own size and
+events and over its own integration points, the arm's covariate
+distribution given the row's condition, each point weighted equally.
+\code{NULL}, \code{"binomial_moments"} and \code{"binomial2"} read nothing else of a
+row, so they read the rows of the fitted table as they read other rows.
+\code{"binomial_exact"} reads rows given as strata, which the rows of a table
+cannot be, and is refused with tables. The other tables and the overall
+row of an arm are not in the likelihood: the fit says which, by table and
+row, when it starts and when it is printed.
 }
 
 \examples{

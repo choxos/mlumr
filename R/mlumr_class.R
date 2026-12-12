@@ -14,6 +14,7 @@ print.mlumr_fit <- function(x, ...) {
   if (.is_network_data(x$data)) return(.print_network_fit(x, full = FALSE))
   cat("ML-UMR Fit\n")
   cat("==========\n\n")
+  .print_subgroup_left_out(x$data)
 
   family <- x$family %||% "binomial"
   family_label <- switch(family,
@@ -130,6 +131,7 @@ summary.mlumr_fit <- function(object, ...) {
 
   cat("ML-UMR Model Summary\n")
   cat("====================\n\n")
+  .print_subgroup_left_out(object$data)
 
   family <- object$family %||% "binomial"
   model_label <- if (object$model == "spfa") "SPFA" else "Relaxed SPFA"
@@ -414,6 +416,7 @@ summary.mlumr_fit <- function(object, ...) {
 #' @return `x`, invisibly.
 #' @noRd
 .print_network_fit <- function(x, full, mi = NULL) {
+  .print_subgroup_left_out(x$data)
   layout <- x$layout
   family <- x$family %||% "binomial"
   tab <- if (is.null(mi)) x$summary else mi$parameters
@@ -584,6 +587,7 @@ print.mlumr_naive <- function(x, ...) {
   family <- x$family %||% "binomial"
   cat("Naive Unadjusted Indirect Comparison\n")
   cat("=====================================\n\n")
+  .print_subgroup_left_out(x$data)
   cat("Treatments:", paste(.treatment_labels(x$data), collapse = " vs "),
       "\n\n")
   .print_mi_pooled(x)
@@ -684,6 +688,7 @@ print.mlumr_stc <- function(x, ...) {
   family <- x$family %||% "binomial"
   cat("Simulated Treatment Comparison (G-computation)\n")
   cat("===============================================\n\n")
+  .print_subgroup_left_out(x$data)
   cat("Treatments:", paste(.treatment_labels(x$data), collapse = " vs "),
       "\n\n")
   .print_mi_pooled(x)

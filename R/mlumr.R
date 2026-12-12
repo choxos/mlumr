@@ -685,6 +685,7 @@ mlumr <- function(data,
          "is the prior of the slopes of every group.", call. = FALSE)
   }
   if (!network) .note_pooled_studies(data, verbose)
+  .note_subgroup_tables(data, verbose)
 
   validate_prior(prior_intercept, "intercept")
   if (prior_intercept$distribution == "exponential") {

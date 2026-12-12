@@ -393,13 +393,13 @@ slopes. Therefore</p>
 S \geq K + 1
 \]</span></p>
 <p>is a necessary counting condition. It is not sufficient.</p>
-<p>The negative binomial family is different. A row’s total has the
-mean of the Poisson family, but its size, <span class="math inline">\(n_s \phi\, \mathbb{E}[\lambda]^2 /
-\mathbb{E}[\lambda^2]\)</span> for a patient rate <span class="math inline">\(\lambda\)</span> over the row’s
-covariate distribution, also depends on the comparator coefficients.
-With <span class="math inline">\(\phi\)</span> learned from the IPD,
-one row can then inform two functions of the coefficients, so <span class="math inline">\(S \geq K + 1\)</span> is necessary only for what the
-row means identify. How much the size adds depends on the data, and
+<p>The negative binomial family is different. A row’s total has the mean
+of the Poisson family, but its size, <span class="math inline">\(n_s
+\phi\, \mathbb{E}[\lambda]^2 /
+\mathbb{E}[\lambda^2]\)</span> for a patient rate <span class="math inline">\(\lambda\)</span> over the row’s covariate
+distribution, also depends on the comparator coefficients. With <span class="math inline">\(\phi\)</span> learned from the IPD, one row can
+then inform two functions of the coefficients, so <span class="math inline">\(S \geq K + 1\)</span> is necessary only for what
+the row means identify. How much the size adds depends on the data, and
 <code>check_identification()</code> applies the same row count to
 negative binomial data, so its row-count verdict there describes the
 means alone.</p>
@@ -432,12 +432,17 @@ Chandler and Ishak 2026)</span>.</p>
 </div>
 <div id="rows-must-describe-one-population" class="section level2">
 <h2>Rows must describe one population</h2>
-<p>Multiple <code>set_agd()</code> rows are assumed to be mutually
-exclusive, collectively exhaustive strata of one comparator population.
-They are not separate, overlapping subgroup analyses. Population
-summaries are combined with <code>outcome_n</code> for binomial and
-normal outcomes and with person-time exposure for Poisson outcomes. For
-a normal comparator mean,</p>
+<p>The aggregate rows a fit reads are assumed to be mutually exclusive,
+collectively exhaustive strata of one comparator population. They are
+not separate, overlapping subgroup analyses. An arm that reports
+overlapping one-way subgroup tables can declare them with the
+<code>subgroup</code> argument of <code>set_agd()</code>: each table is
+checked to partition the arm, the fit reads the one table per arm that
+the analyst names, and the other tables and the overall row are reported
+without being fitted. Population summaries are combined with
+<code>outcome_n</code> for binomial and normal outcomes and with
+person-time exposure for Poisson outcomes. For a normal comparator
+mean,</p>
 <p><span class="math display">\[
 \bar y_c=\sum_s w_s\bar y_s,\qquad
 \operatorname{Var}(\bar y_c)=\sum_s w_s^2 SE_s^2,

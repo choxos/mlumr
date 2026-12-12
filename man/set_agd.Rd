@@ -17,7 +17,11 @@ set_agd(
   cov_sds = NULL,
   cov_types = NULL,
   study = NULL,
-  follow_up = NULL
+  follow_up = NULL,
+  subgroup = NULL,
+  subgroup_table = NULL,
+  subgroup_primary = NULL,
+  subgroup_tolerance = 0
 )
 }
 \arguments{
@@ -78,6 +82,22 @@ to the row's patients. Required when the patient-level data are counts
 over person-time (\code{family = "poisson"} in \code{\link[=set_ipd]{set_ipd()}}) and refused
 otherwise; see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}.
 Positive and finite, in the time unit of the patients' exposures.}
+
+\item{subgroup}{Column name of each row's subgroup condition, which
+declares the arm's one-way subgroup tables (see "Subgroup tables"
+below); \code{NA} or empty for the arm's overall row. \code{NULL} (the default)
+declares none, and the rows are read as before.}
+
+\item{subgroup_table}{Column name of each conditioned row's table name.
+Without it a row's table is the covariate its condition names, so it is
+needed only for two tables of one covariate.}
+
+\item{subgroup_primary}{Table names: for each arm that reports more than
+one table, the one the likelihood fits. Exactly one of the arm's tables
+must be named; an arm with one table fits it.}
+
+\item{subgroup_tolerance}{How many patients, and how many events, the
+tables of an arm and its overall row may differ by: 0 by default.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
@@ -96,10 +116,65 @@ arm tables.
 likelihood factor, as if the rows were disjoint sets of patients. One arm,
 or one set of mutually exclusive subgroup cells, is right; several
 overlapping subgroup tables of the same participants count every patient
-once per table and overstate the precision. Nothing in the data reveals
-the overlap, so it is not checked. See
+once per table and overstate the precision. Rows given without
+\code{subgroup} are taken to be such a partition, which nothing in the data
+can confirm; tables declared with \code{subgroup} are checked as below. See
 \code{vignette("subgroup-identification", "mlumr")} for how many rows the
 relaxed model needs.
+
+\strong{Subgroup tables.} An arm (one treatment in one study) often reports its
+outcome overall and in one-way subgroup tables, each splitting the same
+patients by one covariate. \code{subgroup} declares them: each row of a table
+gives its condition, such as \code{"age < 65"} and \code{"age >= 65"}, or
+\code{"male == 0"} and \code{"male == 1"}. A condition compares one covariate of
+the model with a number: a binary covariate (\code{cov_types}) by \verb{== 0} and
+\verb{== 1}, a continuous one by a cut (\code{<}, \code{<=}, \code{>}, \code{>=}, the covariate on
+either side) or by a band of two cuts joined by \code{&}
+(\code{"65 <= age & age < 75"}). Declaring rows as subgroups of one arm says
+that they count the arm's patients and its outcome; equal totals are never
+taken to mean that.
+
+The likelihood fits one table per arm: its rows are the arm's aggregate
+rows in \code{agd$data}. The rows of a second table count the same patients
+again, so the other tables and the overall row are kept in
+\code{agd$subgroups} (with \code{.fitted}, and \code{.input_row}, the row's position in
+\code{data}) and left out of the likelihood; every fit and every \code{print()}
+names them by table and row. An arm with one table fits it; an arm with
+several fits the one \code{subgroup_primary} names, which the analyst chooses
+before seeing the outcomes: no table is chosen from the data, and there
+is no default.
+
+Each row of the fitted table is integrated over the arm's covariate
+distribution given its condition: \code{\link[=add_integration]{add_integration()}} draws the arm's
+Gaussian copula restricted to the condition on the latent scale of the
+table's covariate, with equal weights and the full \code{n_int}, and every
+point meets the condition. The rows therefore carry the arm's covariate
+summaries, read from the overall row or from the rows that give them
+(they must agree); a row may leave them empty, and summaries particular
+to a subgroup are refused. The probability of each row's condition under
+the arm's distribution is compared with its share of the arm's patients,
+and a difference beyond three binomial standard errors is a warning.
+
+Checks, each refused by name with the row and the reason: a condition
+that cannot be parsed, names a variable outside the model or a text
+value, or does not suit its covariate's type; rows of a table that
+overlap or leave a gap (a table must be complete); a table of several
+covariates; patients or events (beyond \code{subgroup_tolerance}), exposures,
+or for normal rows the sums of the outcomes and of their squares, that
+differ between the tables and the overall row of an arm; tables of one
+covariate that do not nest; and more than one overall row. Every row of a
+table arm needs \code{outcome_n}. Not supported: a second table in the
+likelihood, a table of a nominal variable or of an ordered variable of
+three or more levels (a discrete distribution in \code{\link[=add_integration]{add_integration()}}),
+tables of several variables, \code{\link[=set_strata]{set_strata()}} on an arm with tables,
+\code{agd_likelihood = "binomial_exact"} in \code{\link[=mlumr]{mlumr()}} with tables, and
+survival aggregate data (\code{\link[=set_agd_surv]{set_agd_surv()}}).
+
+\code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} read the fitted table's rows as strata of the arm:
+the comparator estimate is the arm's whichever table is fitted, and its
+variance is that of the size-weighted mean of the rows,
+\verb{sum(w_k^2 p_k (1 - p_k) / n_k)} for binary rows, which conditions on the
+row sizes and so depends on the table fitted.
 
 \strong{Scales.} For \code{family = "normal"}, \code{outcome_mean} and \code{outcome_se} are on
 the arithmetic scale under both links; a geometric mean or a log-scale
