@@ -283,7 +283,8 @@
 #' since both probabilities are at most one. Rounding adds at most `(n +
 #' 8.6 T + 8) 2^-53` for `n` nodes. These are absolute bounds, so a row
 #' whose smaller probability falls below 1e-4, or below 2e9 times the bound
-#' where that is larger (from `T` near 7 on), is computed again by
+#' where that is larger (from `T = 6.6` for the cloglog and 11.8 for the
+#' logit on; 0.12 and 0.17 at `T` near 1e4), is computed again by
 #' `.small_tail_log_mean()`, whose step and range are bounded relative to
 #' that probability, and the larger one is then one minus it. Every row is
 #' thus within a relative error of 1e-9 of the smaller of `A` and `B`, for
@@ -291,8 +292,10 @@
 #' against a dense sum centered at the mode, and on both sides of the
 #' switch), and its logarithm is kept where the probability itself
 #' underflows. Outside that domain the value is finite and a probability,
-#' with no error; the step and range are bounded there too, but the
-#' rounding of terms of that size is not. Where `tau * 8.6`
+#' with no error, but the rounding of terms of that size is not bounded,
+#' and beyond `tau` of about 240 (cloglog) or 440 (logit) the small-tail
+#' step is held at 1e-3 in `u`, which bounds the work but not the error.
+#' Where `tau * 8.6`
 #' exceeds 700 the probabilities are evaluated directly, not as the product
 #' of `exp(eta)` and `exp(tau u)`, which could overflow. The number of nodes
 #' grows with `T`: 25 up to `T = 0.33` (logit) or 0.19 (cloglog), about 37
@@ -566,19 +569,29 @@
   # Y is the best of a few strips the link allows.
   ts <- tau * sigma
   b_max <- if (logit) 0.9 * pi else if (event) pi / 2 else 1.5
-  log_k <- function(b) {
+  log_k <- function(yy) {
+    b <- ts * yy
     if (logit) return(-log(cos(b / 2)))
     if (event) return(rep(log(-2 / expm1(-2)), length(b)))
-    -log(cos(b)) * (exp(ws) + sqrt(3) / tau)
+    # -log(cos(b)) / b^2, and b^2 sqrt(3) / tau as tau (sigma yy)^2
+    # sqrt(3), which stays finite where tau underflows.
+    lc <- -log(cos(b)) / b^2
+    near <- which(b < 1e-4)
+    lc[near] <- 0.5 + b[near]^2 / 12
+    lc * (b^2 * exp(ws) + tau * (sigma * yy)^2 * sqrt(3))
   }
   h <- numeric(length(z))
   for (y in c(0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, sqrt(72))) {
     for (f in c(1, 0.75, 0.5)) {
       yy <- pmin(y, f * b_max / ts)
-      try_h <- 2 * pi * yy / (38 + sigma^2 * yy^2 / 2 + log_k(ts * yy))
+      try_h <- 2 * pi * yy / (38 + sigma^2 * yy^2 / 2 + log_k(yy))
       h <- pmax(h, try_h, na.rm = TRUE)
     }
   }
+  # ponytail: beyond tau of about 240 (cloglog) or 440 (logit) the step
+  # in u is held at 1e-3, which bounds the work of a pair but not its error;
+  # no such tau is in the certified domain.
+  h <- pmax(h, 1e-3 / sigma)
   # Move each end out, node by node, until the mass beyond it, at most
   # exp(G) / |G'| by concavity, is below 1e-15 of the sum; that bounds the
   # nodes left out too, since beyond the end the terms decrease.

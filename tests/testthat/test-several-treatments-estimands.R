@@ -1197,4 +1197,13 @@ test_that("the mean over studies is certified where linear predictors stay withi
     expect_true(all(m$log <= 0 & m$log_q <= 0 & !is.na(m$log) &
                       !is.na(m$log_q)))
   }
+  # An SD so small that sqrt(3) / tau overflows: the nonevent tail of the
+  # cloglog at 5 is exp(-exp(5)).
+  tiny <- one("cloglog", c(5, 5), c(1e-310, 5e-324))
+  expect_equal(tiny$log_q, rep(-exp(5), 2L), tolerance = 1e-12)
+  mixed <- one("cloglog",
+               c(-299.54, -157.89, 747.45, -189.33, -119.91, -692.97, 625.26),
+               c(4e-67, 1.2e-8, 5.4e-275, 9.2e-211, 4.8e-47, 8.1e-273, 1.9e-39))
+  expect_true(all(mixed$log <= 0 & mixed$log_q <= 0 & !is.na(mixed$log) &
+                    !is.na(mixed$log_q)))
 })
