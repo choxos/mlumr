@@ -370,6 +370,14 @@ test_that("pooling weights are checked and normalized within treatment", {
   expect_error(me(pool = "treatment", weights = table[c(1, 1:6), ]),
                "names an arm twice")
   expect_error(me(pool = "treatment", weights = list(1)), "must be \"n\"")
+  # A factor or text column is refused, not read as its level codes.
+  for (column in list(factor(table$weight), as.character(table$weight))) {
+    coded <- table
+    coded$weight <- column
+    expect_error(me(pool = "treatment", weights = coded),
+                 "The `weight` column of `weights` must be numeric",
+                 fixed = TRUE)
+  }
   # A treatment with one arm takes weight one; "n" needs every pooled size.
   units <- data.frame(treatment = c("A", "B", "B"), trt = c(1L, 2L, 2L),
                       study = c("S1", "S2", "S3"), n = c(NA, 10, 30),
@@ -1014,24 +1022,188 @@ test_that("a study with arms of two treatments has one population and two arms",
   expect_identical(attr(named, "weights")$weight[5:6], c(0.5, 2 / 3))
 })
 
-test_that("the mean over studies has the stated quadrature accuracy", {
-  fit <- .estimand_fit("binomial", "hierarchical", n_draws = 3L)
-  # Relative error of the 40 point rule: rounding at tau = 1, about 1e-5 at
-  # tau = 3 and 6e-4 at tau = 5, where the logistic curve is a near step on
-  # the scale of the nodes.
-  fit$draws[["tau[1]"]] <- c(1, 3, 5)
-  tolerance <- c(1e-12, 5e-5, 2e-3)
-  pred <- predict(fit, population = "S1", study_effect = "mean",
-                  summary = FALSE)
-  x <- .pop_covariates(fit, "S1")
-  for (i in 1:3) {
-    a <- fit$draws[["mu_0[1]"]][i]
-    lp <- as.vector(x %*% .slopes_of(fit, 1L)[i, ])
-    tau <- fit$draws[["tau[1]"]][i]
-    exact <- stats::integrate(function(u) {
-      vapply(u, function(v) mean(stats::plogis(a + tau * v + lp)),
-             numeric(1)) * stats::dnorm(u)
-    }, -Inf, Inf, rel.tol = 1e-12)$value
-    expect_equal(pred[[1]][i], exact, tolerance = tolerance[i])
+test_that("the mean over studies is accurate where it has no closed form", {
+  # Logit and cloglog, at between-study SDs to 20 and far into both tails:
+  # the mean and both log tails against integrate() per draw, to a relative
+  # 1e-9.
+  for (link in c("logit", "cloglog")) {
+    fit <- .estimand_fit("binomial", "hierarchical", link = link,
+                         n_draws = 6L)
+    fit$draws[["tau[1]"]] <- c(0.2, 1, 5, 5, 10, 20)
+    fit$draws[["mu_0[1]"]] <- c(0, -2, -8, 8, 3, -1)
+    pred <- predict(fit, population = "S1", study_effect = "mean",
+                    summary = FALSE)
+    x <- .pop_covariates(fit, "S1")
+    w <- rep(1 / nrow(x), nrow(x))
+    inv <- switch(link, logit = stats::plogis,
+                  cloglog = function(e) -expm1(-exp(e)))
+    for (i in 1:6) {
+      a <- fit$draws[["mu_0[1]"]][i]
+      lp <- as.vector(x %*% .slopes_of(fit, 1L)[i, ])
+      tau <- fit$draws[["tau[1]"]][i]
+      exact <- stats::integrate(function(u) {
+        vapply(u, function(v) sum(w * inv(a + tau * v + lp)), numeric(1)) *
+          stats::dnorm(u)
+      }, -Inf, Inf, rel.tol = 1e-12, abs.tol = 0)$value
+      expect_equal(pred[[1]][i], exact, tolerance = 1e-9,
+                   label = paste(link, i))
+    }
   }
+  # The nonevent tail of a cloglog row whose events are nearly certain is
+  # held on the log scale: exp(-exp(eta)) of a typical study underflows.
+  fit <- .estimand_fit("binomial", "hierarchical", link = "cloglog",
+                       n_draws = 2L)
+  rows <- list(x = matrix(0, 1L, ncol(.slopes_of(fit, 1L))), w = 1)
+  zero <- matrix(0, 2L, ncol(rows$x))
+  fit$draws[["tau[1]"]] <- c(0.2, 1)
+  got <- .between_study_mean(fit, c(8, 20), zero, rows)
+  for (i in 1:2) {
+    tau <- fit$draws[["tau[1]"]][i]
+    e <- c(8, 20)[i]
+    # The log of integral exp(-exp(e + tau u)) phi(u) du, by integrate()
+    # after taking out the peak.
+    f <- function(u) -exp(e + tau * u) + stats::dnorm(u, log = TRUE)
+    peak <- stats::optimize(f, c(-200, 50), maximum = TRUE)$objective
+    rest <- stats::integrate(function(u) exp(f(u) - peak), -Inf, Inf,
+                             rel.tol = 1e-12, abs.tol = 0)$value
+    expect_equal(got$log_q[i], peak + log(rest), tolerance = 1e-9)
+  }
+})
+
+# The log of E[t(eta + tau u)], u ~ N(0, 1), for the event (`event`) or the
+# nonevent probability `t`, by a dense trapezoid sum of 400,001 nodes over
+# the range where the integrand is within exp(-60) of its mode: an oracle
+# that shares no step with the package's rule.
+.dense_tail_log_mean <- function(link, event, eta, tau) {
+  lt <- function(w) {
+    if (link == "logit") {
+      return(stats::plogis(if (event) w else -w, log.p = TRUE))
+    }
+    if (!event) return(-exp(w))
+    ifelse(w < -30, w - exp(w) / 2, log(-expm1(-exp(w))))
+  }
+  if (tau == 0) return(lt(eta))
+  g <- function(u) stats::dnorm(u, log = TRUE) + lt(eta + tau * u)
+  span <- (abs(eta) + 60) / tau + tau + 20
+  m <- suppressWarnings(stats::optimize(g, c(-span, span), maximum = TRUE,
+                                        tol = 1e-12)$maximum)
+  top <- g(m)
+  drop <- function(u) max(g(u) - top, -1e10) + 60
+  ends <- c(stats::uniroot(drop, c(m - 40, m), tol = 1e-12)$root,
+            stats::uniroot(drop, c(m, m + 40), tol = 1e-12)$root)
+  u <- seq(ends[[1L]], ends[[2L]], length.out = 400001L)
+  # The step from the ends: u[2] - u[1] would lose digits to rounding.
+  top + log(sum(exp(g(u) - top)) * (ends[[2L]] - ends[[1L]]) / 400000)
+}
+
+test_that("the mean over studies keeps the digits of the smaller probability", {
+  # Every pair of a link, a linear predictor and a between-study SD, the SDs
+  # of one predictor as draws of one call (from 0 and 1e-8 to 20): each
+  # log tail against the oracle, to 1e-9 relative on the smaller of the two
+  # probabilities. These include the event tail of the logit at -45 and SD
+  # 4.2, the nonevent tail of the cloglog at 4.5 and SD 0.2, and the
+  # cloglog at 12 and SD 0.05, whose nonevent integrand peaks at u = -90.
+  taus <- c(0, 1e-8, 0.05, 0.2, 1, 4.2, 20)
+  rows <- list(x = matrix(0, 1L, 1L), w = 1)
+  for (link in c("logit", "cloglog")) {
+    for (eta in c(-45, -12, -8, -4.5, 0, 4.5, 8, 12, 45)) {
+      got <- .between_study_quadrature(
+        list(family = "binomial", link = link), rep(eta, length(taus)),
+        matrix(0, length(taus), 1L), rows, taus
+      )
+      for (j in seq_along(taus)) {
+        p <- .dense_tail_log_mean(link, TRUE, eta, taus[j])
+        q <- .dense_tail_log_mean(link, FALSE, eta, taus[j])
+        info <- sprintf("%s, eta %g, tau %g", link, eta, taus[j])
+        # Above 1e-300; below it, a log that is finite or -Inf.
+        if (min(p, q) > log(1e-300)) {
+          expect_lt(abs(expm1(got$log[j] - p)), 1e-9, label = info)
+          expect_lt(abs(expm1(got$log_q[j] - q)), 1e-9, label = info)
+        } else {
+          expect_false(anyNA(c(got$log[j], got$log_q[j])), label = info)
+        }
+      }
+    }
+  }
+  # Below 1e-300 the log is still kept: the cloglog at 12 and SD 0.05, where
+  # the typical study's nonevent log is -exp(12), and at 1000 and SD 20,
+  # where it is -Inf. Predictors no data give, and an SD of 4e-25 whose
+  # mode lies at u = -1.8e22, return without an error.
+  far <- .between_study_quadrature(
+    list(family = "binomial", link = "cloglog"), c(1000, -1000, 12, 107.4),
+    matrix(0, 4L, 1L), rows, c(20, 20, 0.05, 4e-25)
+  )
+  expect_identical(far$log[[1L]], 0)
+  expect_equal(far$log_q[[1L]],
+               .dense_tail_log_mean("cloglog", FALSE, 1000, 20),
+               tolerance = 1e-12)
+  expect_equal(far$log_q[[3L]],
+               .dense_tail_log_mean("cloglog", FALSE, 12, 0.05),
+               tolerance = 1e-12)
+  expect_true(all(is.finite(far$log)) && all(far$log_q <= 0))
+  logit <- .between_study_quadrature(
+    list(family = "binomial", link = "logit"), c(1000, -1000),
+    matrix(0, 2L, 1L), rows, c(0.05, 20)
+  )
+  expect_identical(logit$log_q[[1L]] < -900, TRUE)
+  expect_identical(logit$log[[2L]] < -500, TRUE)
+})
+
+test_that("the mean over studies is certified where linear predictors stay within 800 and tau within 100", {
+  rows <- list(x = matrix(0, 1L, 1L), w = 1)
+  one <- function(link, eta, tau) {
+    .between_study_quadrature(list(family = "binomial", link = link), eta,
+                              matrix(0, length(eta), 1L), rows, tau)
+  }
+  # Inside the domain: tails whose integrand has a feature of width
+  # 1 / (tau sigma) where the link saturates, which a step halved from 0.5
+  # missed (errors 1.9e-3, 1.1e-3, 1.1e-3 and 6.4e-7), and the predictor
+  # 1e-9 below the last, on the other side of the switch to the
+  # small-tail rule.
+  cases <- list(
+    list("cloglog", TRUE, -797.6371138927454, 28),
+    list("logit", TRUE, -799.5255317159351, 27.9),
+    list("logit", FALSE, 799.5255317159351, 27.9),
+    list("cloglog", FALSE, 273.70161716911144, 73.73946179363782),
+    list("cloglog", FALSE, 273.70161716911144 - 1e-9, 73.73946179363782)
+  )
+  for (cs in cases) {
+    m <- one(cs[[1L]], cs[[3L]], cs[[4L]])
+    got <- if (cs[[2L]]) m$log else m$log_q
+    ref <- .dense_tail_log_mean(cs[[1L]], cs[[2L]], cs[[3L]], cs[[4L]])
+    expect_lt(abs(expm1(got - ref)), 1e-9,
+              label = sprintf("%s, eta %.17g, tau %g", cs[[1L]], cs[[3L]],
+                              cs[[4L]]))
+  }
+  # A draw's value does not depend on the other draws of the call.
+  alone <- one("cloglog", -777.58216049153827, 28)
+  both <- one("cloglog", c(-777.58216049153827, -100), c(28, 7))
+  expect_identical(both$log[[1L]], alone$log)
+  expect_identical(both$log_q[[1L]], alone$log_q)
+  # Every SD lies at or below the upper end of its bucket, including those
+  # whose logarithm rounds the bucket down.
+  for (c0 in c(0.9 * pi, pi / 2)) {
+    t0 <- c0 / sqrt(72)
+    tau <- t0 * 1.25^(1:300)
+    tau <- c(tau, tau * (1 + 2^-52), tau * (1 - 2^-52), 0, t0 / 2)
+    expect_true(all(t0 * 1.25^.tau_bucket(tau, t0) >= tau))
+  }
+  # Outside the domain: a finite probability, without an error.
+  set.seed(2026)
+  for (link in c("logit", "cloglog")) {
+    eta <- c(runif(50, -1e5, 1e5), -1e5, 1e5)
+    tau <- c(exp(runif(50, log(1e-30), log(1e4))), 1e4, 1e-30)
+    m <- one(link, eta, tau)
+    expect_true(all(m$log <= 0 & m$log_q <= 0 & !is.na(m$log) &
+                      !is.na(m$log_q)))
+  }
+  # An SD so small that sqrt(3) / tau overflows: the nonevent tail of the
+  # cloglog at 5 is exp(-exp(5)).
+  tiny <- one("cloglog", c(5, 5), c(1e-310, 5e-324))
+  expect_equal(tiny$log_q, rep(-exp(5), 2L), tolerance = 1e-12)
+  mixed <- one("cloglog",
+               c(-299.54, -157.89, 747.45, -189.33, -119.91, -692.97, 625.26),
+               c(4e-67, 1.2e-8, 5.4e-275, 9.2e-211, 4.8e-47, 8.1e-273, 1.9e-39))
+  expect_true(all(mixed$log <= 0 & mixed$log_q <= 0 & !is.na(mixed$log) &
+                    !is.na(mixed$log_q)))
 })

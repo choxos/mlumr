@@ -49,15 +49,27 @@
 #'   is predicted for a treatment. `"typical"` (default): the typical study,
 #'   intercept `mu_0 + d_k` with the study's residual effect at zero.
 #'   `"mean"`: the mean over the between-study distribution, the prediction
-#'   averaged over `mu_0 + d_k + tau * u`, `u ~ N(0, 1)`, within each draw,
-#'   by 40 point Gauss-Hermite quadrature. Under the identity link it equals
-#'   the typical study. Under a logit link its relative error is at rounding
-#'   level for `tau` up to 1, about `1e-5` at `tau = 3` and `6e-4` at
-#'   `tau = 5`.
+#'   averaged over `mu_0 + d_k + tau * u`, `u ~ N(0, 1)`, within each draw
+#'   and at each covariate row before the rows are averaged. In closed form
+#'   under the identity link (the typical study), the log link
+#'   (`exp(eta + tau^2 / 2)`) and the probit link (`pnorm(eta / sqrt(1 +
+#'   tau^2))`); under the logit and cloglog links by a trapezoid rule
+#'   sized for each draw's `tau`, whose error is bounded in advance, with
+#'   a probability below 1e-4 computed again around the peak of its
+#'   integrand on the log scale, with a step also bounded in advance. For
+#'   linear predictors within 800 of zero and `tau` up to 100, each row's
+#'   event and nonevent probabilities are then within a relative `1e-9` of
+#'   the smaller of the two, wherever that is above about 1e-300; below, the
+#'   log is kept, or the limit where it is zero in double precision. Outside
+#'   that domain, which data do not reach, the result is a finite
+#'   probability, without that guarantee.
 #'   `"new"`: a new study of each treatment, with one residual drawn per draw
 #'   and treatment, independently between treatments. `"new_shared"`: one
 #'   new study in which every treatment is given, so the treatments share the
 #'   residual of each draw (this matters for joint draws, `summary = FALSE`).
+#'   This adds an assumption the model does not make: the fitted model gives
+#'   the arms of one study independent residuals, while `"new_shared"` gives
+#'   every treatment of the new study one residual.
 #'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
 #'   a like-for-like comparison with a fit of study intercepts.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
@@ -863,9 +875,9 @@ predict.mlumr_fit <- function(object,
 #' @param weights With `pool = "treatment"`, required when a treatment has
 #'   several arms: `"n"`, the analyzed patients of each arm (patient rows, or
 #'   the aggregate `n` summed over the arm's rows); a numeric vector named by
-#'   study; or a data frame with columns `treatment`, `study` and `weight`,
-#'   for a study with arms of several treatments that need different
-#'   weights. A treatment with one arm takes weight one. Weights are
+#'   study; or a data frame with columns `treatment`, `study` and a numeric
+#'   `weight`, for a study with arms of several treatments that need
+#'   different weights. A treatment with one arm takes weight one. Weights are
 #'   normalized within each treatment. For count data, `"n"` is known for a
 #'   patient-level arm (its rows), a negative binomial aggregate arm, and a
 #'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];

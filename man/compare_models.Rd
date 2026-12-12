@@ -7,7 +7,7 @@
 compare_models(
   ...,
   criterion = c("dic", "loo", "waic"),
-  unit = c("observation", "arm", "aggregate"),
+  unit = c("observation", "arm", "aggregate", "study"),
   survival_unit = NULL
 )
 }
@@ -23,6 +23,9 @@ LOO and WAIC require the optional \code{loo} package.}
 comparator pseudo-individual for a survival fit), \code{"arm"}, or
 \code{"aggregate"}. Choose \code{"arm"} or \code{"aggregate"} to select on how well the
 models predict a whole comparator arm or all of the aggregate evidence.
+For fits to data with more than two treatments or studies, also
+\code{"study"}, where every fit compared has it (see \code{\link[=calculate_loo]{calculate_loo()}}); a
+fit without it is refused by name.
 Ignored for \code{criterion = "dic"}.}
 
 \item{survival_unit}{Deprecated; use \code{unit}.}
@@ -44,7 +47,9 @@ fits must score the same data in the same row order: the outcomes, the
 aggregate summaries and their sample sizes, exposures or standard errors,
 and for survival the times and event indicators are compared exactly, and
 for LOO and WAIC also the observations each pointwise unit holds. A
-difference stops the comparison and names the fields that differ. An input
+difference stops the comparison and names the fields that differ. Rows are
+paired by position, so fit the models to the same data in the same row
+order. An input
 only some likelihoods read, such as the patients behind each negative
 binomial aggregate row, is compared only when both fits read it, so a
 negative binomial fit still ranks against a Poisson fit of the same counts.
@@ -71,10 +76,31 @@ different observation models of one count, each a normalized
 distribution. A row read exactly given its strata and a row read without
 a known composition answer different predictive questions, so the ranking
 says which reading predicts the counts better, not which composition is
-true. PSIS-LOO reads the saved draws, and a proposal the moment model's
-floor would have excluded leaves no draw, so it can miss that region; a
-fit with draws at the floor is named (see \code{\link[=check_binomial2]{check_binomial2()}}), and a
-refit without the row is the check.
+true. With \code{criterion = "loo"}, a fit whose rows are read by the
+two-parameter binomial or the two-moment model is refused, since a row's
+likelihood can be zero on part of the posterior without it (see
+\code{\link[=calculate_loo]{calculate_loo()}}); with \code{"waic"} each such fit gets a warning that WAIC
+is not a leave-one-out estimate for those rows. A fit with draws at the
+moment model's floor is named (see \code{\link[=check_binomial2]{check_binomial2()}}), and a refit
+without the row is the check.
+
+Fits to data with more than two treatments or studies are ranked against
+each other on the same checks: SPFA against relaxed, different \code{relax} or
+\code{slope_class}, and study, treatment or hierarchical intercepts, as long as
+they score the same data with the same rows in the same arms, each row
+of the same study and treatment in both fits. Every
+criterion reads terms conditional on each row's intercept, so DIC compares
+the intercept modes on one likelihood (see \code{\link[=calculate_dic]{calculate_dic()}}). LOO and WAIC
+do too, but what a held-out unit predicts from depends on the mode: under
+study intercepts an aggregate arm of one row is held out with its
+intercept left to its prior, even under \code{unit = "observation"}, while
+under treatment intercepts the treatment's other studies inform it. A LOO
+ranking of study against treatment intercepts therefore mixes such
+predictions; read the Pareto k of those units with it. LOO and WAIC
+comparisons of fits with different intercept modes say so in a note. A
+fit to
+two-treatment data and a fit to data of this shape are refused by name:
+they are different data sets.
 
 DIC is the default for backward compatibility and because it has no
 additional package dependencies. For principled Bayesian model

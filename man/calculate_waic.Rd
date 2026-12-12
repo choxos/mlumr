@@ -6,7 +6,7 @@
 \usage{
 calculate_waic(
   object,
-  unit = c("observation", "arm", "aggregate"),
+  unit = c("observation", "arm", "aggregate", "study"),
   ...,
   survival_unit = NULL
 )
@@ -15,7 +15,9 @@ calculate_waic(
 \item{object}{An \code{mlumr_fit} object.}
 
 \item{unit}{The pointwise unit, for every family: \code{"observation"}
-(default), \code{"arm"}, or \code{"aggregate"} (see \code{\link[=calculate_loo]{calculate_loo()}} for details).}
+(default), \code{"arm"}, or \code{"aggregate"}, and for fits to data with more
+than two treatments or studies \code{"study"} (see \code{\link[=calculate_loo]{calculate_loo()}} for
+details).}
 
 \item{...}{Further arguments passed to \code{\link[loo:waic]{loo::waic()}}.}
 
@@ -36,6 +38,14 @@ aggregate rows that share a study (see the note on \code{calculate_loo()}). For
 \strong{survival} fits each aggregate unit is then a reconstructed
 pseudo-individual, so WAIC is at the pseudo-individual level (see the
 survival note on \code{\link[=calculate_loo]{calculate_loo()}}).
+
+For a fit whose binary aggregate rows are read with \code{agd_likelihood = "binomial2"} or \code{"binomial_moments"}, every call warns that WAIC is not an
+estimate of leave-one-out prediction for those rows: their likelihood is
+zero for some parameter values, and the posterior without a row can reach
+values at which the row cannot occur, which the full posterior that WAIC
+reads does not contain. The study unit is refused for such a fit for the
+same reason. PSIS-LOO is refused for it on every unit (see
+\code{\link[=calculate_loo]{calculate_loo()}}).
 
 The returned object holds the scores only; remove the \code{yhash} attribute
 from objects made with mlumr 0.2.2 before sharing them, and compare fits

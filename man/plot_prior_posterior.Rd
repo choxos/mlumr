@@ -7,10 +7,13 @@
 plot_prior_posterior(object, pars = c("mu_index", "mu_comparator"), ...)
 }
 \arguments{
-\item{object}{An \code{mlumr_fit}.}
+\item{object}{An \code{mlumr_fit}. A fit to multiply imputed data is refused;
+call this function on one imputation's fit, \code{fit$fits[[k]]}.}
 
 \item{pars}{Character vector of parameter (draw column) names. Default the
-treatment intercepts \code{c("mu_index", "mu_comparator")}.}
+treatment intercepts \code{c("mu_index", "mu_comparator")}; for a fit to data
+with more than two treatments or studies, every \code{mu[a]}, or under
+hierarchical intercepts \code{mu_0[1]}, every \code{d_trt} and \code{tau[1]}.}
 
 \item{...}{Unused.}
 }
@@ -23,6 +26,20 @@ overlaid, reading the prior from the fit. The mlumr analogue of
 \code{multinma::plot_prior_posterior()}. Intended for parameters with a known,
 un-autoscaled prior (the treatment intercepts \code{mu_index} / \code{mu_comparator}
 under the default \code{prior_intercept}).
+}
+\details{
+For a fit to data with more than two treatments or studies (see \code{\link[=mlumr]{mlumr()}})
+each parameter is drawn against the prior \code{\link[=prior_summary]{prior_summary()}} prints for it,
+as the model used it: with \code{intercepts = "study"} or \code{"treatment"}, each
+intercept \code{mu[a]} against \code{prior_intercept}; with
+\code{intercepts = "hierarchical"}, \code{mu_0} against \code{prior_intercept}, each
+\code{d_trt} against \code{prior_trt} and \code{tau} against \code{prior_het} (truncated at
+zero) and each standardized residual \code{z_mu[a]} against the standard
+normal, while the study intercepts \code{mu[a] = mu_0 + d_trt + tau * z_mu[a]}
+have no prior of their own and are refused: their prior is the one
+induced by those of \code{mu_0}, \code{d_trt}, \code{tau} and \code{z_mu}; each slope \code{beta[g, c]}, of
+slope group \code{g} and covariate \code{c}, against the \code{prior_beta} of covariate
+\code{c}; \code{sigma} and the negative binomial \code{inv_sqrt_phi} against theirs.
 }
 \examples{
 \dontrun{

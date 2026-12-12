@@ -473,19 +473,20 @@ test_that("every stacked draw of an imputed fit has its own baseline draw", {
 test_that("ranks without a baseline are those of the uncalibrated fit", {
   fit <- .estimand_fit("binomial", "hierarchical", n_draws = 10L)
   # The ranks of a new study, with its seed and with the default one, as
-  # they were before ranks took a baseline: nothing else is drawn.
+  # they were before ranks took a baseline: nothing else is drawn. (The
+  # values are those of the fixture's between-study SDs of 0.2 to 6.)
   rank_draws <- function(x) unname(as.matrix(x[grep("^rank", names(x))]))
   plain <- posterior_ranks(fit, FALSE, population = "S1",
                            study_effect = "new", seed = 5, summary = FALSE)
   expect_identical(rank_draws(plain), matrix(c(
-    3L, 2L, 3L, 3L, 1L, 3L, 3L, 2L, 3L, 1L, 1L, 3L, 2L, 2L, 3L, 2L, 2L, 3L,
-    1L, 3L, 2L, 1L, 1L, 1L, 2L, 1L, 1L, 1L, 2L, 2L
+    3L, 1L, 3L, 3L, 1L, 3L, 2L, 2L, 2L, 1L, 1L, 3L, 2L, 2L, 3L, 1L, 3L, 3L,
+    1L, 2L, 2L, 2L, 1L, 1L, 2L, 2L, 1L, 1L, 3L, 3L
   ), 10L))
   default <- posterior_ranks(fit, FALSE, population = "S1",
                              study_effect = "new", summary = FALSE)
   expect_identical(rank_draws(default), matrix(c(
-    1L, 3L, 2L, 3L, 2L, 3L, 3L, 3L, 3L, 3L, 2L, 2L, 1L, 2L, 3L, 2L, 2L, 2L,
-    2L, 2L, 3L, 1L, 3L, 1L, 1L, 1L, 1L, 1L, 1L, 1L
+    1L, 3L, 1L, 3L, 2L, 3L, 3L, 3L, 2L, 3L, 2L, 2L, 2L, 2L, 3L, 2L, 2L, 1L,
+    3L, 2L, 3L, 1L, 3L, 1L, 1L, 1L, 1L, 2L, 1L, 1L
   ), 10L))
   expect_identical(posterior_ranks(fit, FALSE, population = "S1",
                                    study_effect = "new", seed = 5,

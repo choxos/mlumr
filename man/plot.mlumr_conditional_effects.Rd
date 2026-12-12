@@ -21,7 +21,10 @@ value to override for all panels.}
 A \code{ggplot} object.
 }
 \description{
-Point-interval of the conditional effect at each covariate profile.
+Point-interval of the conditional effect at each covariate profile. For a
+fit to data with more than two treatments or studies the contrasts are on
+the axis, one panel per effect, and several profiles are told apart by
+color.
 }
 \seealso{
 \code{\link[=conditional_effects]{conditional_effects()}}

@@ -9,7 +9,11 @@ conditional_effects(
   newdata = NULL,
   effect = "all",
   summary = TRUE,
-  probs = c(0.025, 0.5, 0.975)
+  probs = c(0.025, 0.5, 0.975),
+  ...,
+  pool = c("none", "treatment"),
+  weights = NULL,
+  study_effect = c("typical", "mean", "observed")
 )
 }
 \arguments{
@@ -19,7 +23,8 @@ per-imputation draws are mixed (see \code{\link[=imputations]{imputations()}})}
 \item{newdata}{Data frame of covariate values at which to compute effects.
 Each row defines one covariate profile. Column names must match the
 covariates used in fitting. If \code{NULL} (default), uses the covariate means
-from the IPD as a single reference profile.}
+from the IPD as a single reference profile; for a fit to data with more
+than two treatments or studies it is required.}
 
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"link_effect"},
 \code{"rd"}, or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For a count: \code{"all"}
@@ -44,13 +49,35 @@ the label \code{"EXP_ETA_CONTRAST"} with a warning. The RMST effects from
 (\code{FALSE})}
 
 \item{probs}{Quantiles for summary (default \code{c(0.025, 0.5, 0.975)})}
+
+\item{...}{Not used: an argument it would take is an error. The arguments
+after it are matched by their full names only.}
+
+\item{pool, weights}{For a fit to data with more than two treatments or
+studies: \code{pool = "none"} (default) gives one contrast per pair of arms,
+\code{pool = "treatment"} pools the arms of each treatment with \code{weights},
+with the meaning, checks and normalization of \code{\link[=marginal_effects]{marginal_effects()}}. See
+Details.}
+
+\item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
+\code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}, evaluated at each profile. A new study is a
+prediction, so it is offered by \code{\link[=conditional_predict]{conditional_predict()}} only.}
 }
 \value{
 A data frame. If \code{summary = TRUE}, contains columns \code{profile},
 \code{effect}, \code{mean}, \code{sd} and quantile columns. If \code{summary = FALSE},
 returns a single combined data frame of full posterior draws with a
 \code{profile} column indicating which covariate profile each draw belongs
-to.
+to. For a fit to data with more than two treatments or studies the
+summary has one row per effect, contrast and profile, with \code{variable}
+(\code{effect[contrast, profile]}), \code{effect}, \code{treatment_a}, \code{study_a},
+\code{treatment_b}, \code{study_b}, \code{contrast} and \code{profile}, plus \code{averaged_on}
+when pooled and \code{study_effect} under hierarchical intercepts; with
+\code{summary = FALSE} the draws have one column per such row, named as its
+\code{variable}, as \code{\link[=marginal_effects]{marginal_effects()}} returns them. The layout of the draws
+thus differs by shape: stacked by profile for two treatments, one column
+per contrast and profile for more.
 }
 \description{
 Compute conditional (individual-level) treatment effects at specific
@@ -61,11 +88,12 @@ effects evaluate the treatment effect at a particular covariate profile.
 \details{
 For SPFA models, the conditional link-scale treatment effect is constant
 across all covariate values because the shared beta cancels in the treatment
-contrast on the fitted link scale. However, risk difference (RD) and risk
+contrast on the fitted link scale (the intercepts of two-treatment data
+are fixed, not averaged over studies). However, risk difference (RD) and risk
 ratio (RR) still vary with covariates because they depend on absolute
 probability levels. For relaxed models, all conditional effects vary with
 covariate values because the index and comparator treatments have different
-regression coefficients.
+regression coefficients, for every covariate whose slopes differ.
 
 For binomial, normal and count fits the conditional link-scale effect is
 \code{eta_index - eta_comparator}; for survival the contrast is exponentiated
@@ -73,6 +101,59 @@ For binomial, normal and count fits the conditional link-scale effect is
 differ. A conditional effect is evaluated at one profile, so unlike
 \code{\link[=marginal_effects]{marginal_effects()}} and \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} there is no averaging over
 a population and no gap between \code{E[g^{-1}(eta)]} and \code{g^{-1}(E[eta])}.
+
+\strong{Several treatments or studies.} For a fit to data with more than two
+treatments or studies (see \code{\link[=mlumr]{mlumr()}}) the linear predictor of an
+intercept \code{a} at a profile \code{x} is \verb{eta(x) = a + (x - c)' beta_g}, with \code{c}
+the covariate center of the fit and \code{beta_g} the slopes of the
+intercept's slope group: one group under \code{model = "spfa"}; under
+\code{model = "relaxed"} one per treatment, or per class of \code{slope_class}, for
+the covariates in \code{relax}. The conditional mean is \code{m(x) = g^{-1}(eta(x))}, and the units compared are those of
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}: each study arm under \code{intercepts = "study"}, each
+treatment under \code{"treatment"}, and under \code{"hierarchical"} each treatment
+as \code{study_effect} says. \code{"typical"}: the typical study, \code{a = mu_0 + d_k}
+with the residual study effect at zero. \code{"mean"}: the mean over the
+between-study distribution at the profile, \verb{E_U[g^\{-1\}(mu_0 + d_k + tau U + (x - c)' beta_g)]} with \code{U ~ N(0, 1)}, an integral over \code{U}
+within each draw (in closed form under the identity, log and probit links,
+otherwise by quadrature to a relative \code{1e-9} of the smaller of the event
+and nonevent probabilities, for the linear predictors and \code{tau} given in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}});
+it equals the typical study only under the identity link. \code{"observed"}: each observed
+arm with its fitted (shrunken) intercept.
+
+For each pair of treatments, the earlier in the data (A) against the
+later (B), the effect is \code{h(m_A(x)) - h(m_B(x))} on the effect's scale
+\code{h}: the fitted link for \code{"link_effect"}, the probability for \code{"rd"}, the
+log probability or log rate for \code{"rr"} (reported as the ratio), the mean
+for \code{"md"}. On the link scale \verb{eta_A(x) - eta_B(x) = (a_A - a_B) + (x - c)' (beta_g(A) - beta_g(B))}: with fixed intercepts (every
+\code{study_effect} but \code{"mean"}), under SPFA and between treatments of one
+slope group, the slopes cancel and the link effect does not depend on
+\code{x}, while the RD, the RR of a binary outcome and the MD under a log link
+still do. At one profile the link effect of fixed intercepts is the
+difference of the linear predictors themselves, not read back from the
+means. Under \code{study_effect = "mean"} the link effect is not the effect in
+any one study: it is a contrast of the study-averaged responses at the
+profile, \code{g(M_A(x)) - g(M_B(x))}, each mean taken over the between-study
+distribution and then to the link scale. With shared slopes it stays
+constant in \code{x} under the identity and log links, and under the probit
+link (where it is \code{(a_A - a_B) / sqrt(1 + tau^2)}), but not under the
+logit or complementary log-log link.
+
+With \code{intercepts = "study"} and \code{pool = "none"} there is one contrast per
+pair of an A arm and a B arm, both study labels kept (\code{study_a},
+\code{study_b}). With \code{pool = "treatment"} the arms of each treatment are
+pooled with one weight vector per treatment, as in \code{\link[=marginal_effects]{marginal_effects()}}:
+per draw \verb{sum_j a_j h(m_j(x)) - sum_l b_l h(m_l(x))}, so a pooled ratio
+is a weighted geometric mean of the pairwise ratios, the \code{averaged_on}
+column says which scale was averaged, and the normalized weights are
+returned in the \code{weights} attribute. With \code{intercepts = "treatment"}, and
+under the typical study and the mean over studies, there is one contrast
+per pair of treatments. A covariate profile is not a population, so
+\code{newdata} is required: these fits have several study populations and
+none is the default. At one profile the result equals that of
+\code{\link[=marginal_effects]{marginal_effects()}} with the profile as a one-row \code{newdata} (whose
+\code{"lor"} is \code{"link_effect"} under the logit link). The SMD, whose pooled
+divisor is an outcome SD over a population, is not offered here.
 }
 \examples{
 \dontrun{

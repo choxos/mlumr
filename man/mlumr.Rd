@@ -375,7 +375,8 @@ or \code{\link[=prior_exponential]{prior_exponential()}}. Required there, with n
 study on one treatment, what separates the treatment differences from
 the variation between studies is this prior, and the paper warns that
 inference can be highly sensitive to it. Refit with others to see how
-far the results move. \code{prior_trt} and \code{prior_het} warn and are ignored
+far the results move, as \code{\link[=prior_sensitivity]{prior_sensitivity()}} does with
+\code{prior_het_scales}. \code{prior_trt} and \code{prior_het} warn and are ignored
 for other intercepts.}
 
 \item{agd_likelihood}{The likelihood of binary aggregate rows. \code{NULL}
@@ -434,10 +435,14 @@ longer than the integer range is refused.
 
 Only for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
 \code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used. The pointwise log
-likelihoods of \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
-\code{\link[=calculate_dic]{calculate_dic()}} score the approximation for \code{"binomial2"} rows, so do
-not compare them with those of a fit whose rows are read by another
-likelihood; \code{\link[=compare_models]{compare_models()}} refuses that comparison.}
+likelihoods of \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} score the
+approximation for \code{"binomial2"} rows, so do not compare them with those
+of a fit whose rows are read by another likelihood; \code{\link[=compare_models]{compare_models()}}
+refuses that comparison. The likelihood of \code{"binomial2"} and
+\code{"binomial_moments"} rows is zero for some parameter values, so
+\code{\link[=calculate_loo]{calculate_loo()}} refuses such a fit on every unit and
+\code{\link[=calculate_waic]{calculate_waic()}} warns that it is then not a leave-one-out estimate
+for those rows.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,
@@ -470,14 +475,18 @@ in slope group \code{s}, with \code{mu_0}, \code{d_trt} and \code{tau} under hie
 intercepts, and \code{p_pop[a,p]} (and the other estimands of the family) the
 mean outcome of intercept \code{a} standardized to study population \code{p}.
 \code{fit$layout} maps them to arms, studies, treatments, slope groups and
-populations, and holds the identification table. \code{print()}, \code{summary()},
+populations, and holds the identification table. Every function that
+reads a fit takes such a fit, among them \code{print()}, \code{summary()},
 \code{\link[=prior_summary]{prior_summary()}}, \code{\link[=check_diagnostics]{check_diagnostics()}}, \code{\link[=check_identification]{check_identification()}},
 \code{\link[=predict]{predict()}} (each arm's, or each treatment's, standardized mean in a named
-target population) and \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
+target population), \code{\link[=marginal_effects]{marginal_effects()}} (each pair of arms, or pooled
 over the studies of each treatment with stated weights, as the paper
-defines them), \code{\link[=posterior_ranks]{posterior_ranks()}} and \code{\link[=posterior_rank_probs]{posterior_rank_probs()}} take such
-a fit; the other functions that read a fit refuse
-it for now.
+defines them), \code{\link[=conditional_effects]{conditional_effects()}} and \code{\link[=conditional_predict]{conditional_predict()}} (the
+means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{posterior_ranks()}},
+\code{\link[=posterior_rank_probs]{posterior_rank_probs()}}, the model criteria \code{\link[=calculate_dic]{calculate_dic()}},
+\code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}},
+\code{\link[=loo_R2]{loo_R2()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=integration_sensitivity]{integration_sensitivity()}} and
+\code{\link[=plot_prior_posterior]{plot_prior_posterior()}}.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and

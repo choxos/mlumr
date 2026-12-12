@@ -136,26 +136,6 @@
   invisible(TRUE)
 }
 
-#' Refuse a fit of the second shape in a function that does not take it yet
-#'
-#' @param x Any object; only an `mlumr_fit` whose data have the second shape,
-#'   or an `mlumr_mi_fit` of such fits, is refused.
-#' @param what Name of the calling function, for the message.
-#' @noRd
-.require_classic_fit <- function(x, what) {
-  if (inherits(x, "mlumr_mi_fit")) x <- x$fits[[1L]]
-  if (!inherits(x, "mlumr_fit") || !.is_network_data(x$data)) {
-    return(invisible(TRUE))
-  }
-  stop(sprintf(paste0(
-    "%s() is not available yet for fits to data with more than two ",
-    "treatments or studies; it follows in a later version. print(), ",
-    "summary(), prior_summary(), check_diagnostics(), check_identification(), ",
-    "predict(), marginal_effects(), posterior_ranks() and ",
-    "posterior_rank_probs() take this fit."
-  ), what), call. = FALSE)
-}
-
 #' Refuse data in which every study has patient-level data
 #'
 #' Such data can be combined and checked, but mlumr() combines patient-level
@@ -358,6 +338,7 @@
   tabs <- .network_tables(sources, type, position)
   arms <- tabs$arms
   .check_network_studies(tabs$studies, label, type, position)
+  .check_contrast_labels(arms)
   .inform_multi_arm_studies(tabs$studies)
 
   offsets <- cumsum(c(0L, lengths(tabs$keys)))
@@ -412,6 +393,40 @@
                         "shared."),
                  paste(sQuote(dup), collapse = ", "),
                  paste(unique(where), collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Labels that keep every contrast name distinct
+#'
+#' A contrast is named `"A vs B"`, where each side is a treatment or, for an
+#' unpooled contrast, an arm labeled `"study (treatment)"`. The rule: no
+#' treatment label and no arm label contains `"vs"` as a word of its own
+#' (`" vs "` once the label is padded with a space at each end, which also
+#' catches a label that starts with `"vs "` or ends with `" vs"`), and no
+#' two arms have the same label. Then every name contains `" vs "` once and
+#' splits there into the two labels it was made from, so two contrasts never
+#' share a name.
+#' @param arms The arms table of the second shape.
+#' @noRd
+.check_contrast_labels <- function(arms) {
+  arm <- sprintf("%s (%s)", arms$study, arms$treatment)
+  labels <- unique(c(arms$treatment, arm))
+  bad <- labels[grepl(" vs ", paste0(" ", labels, " "), fixed = TRUE)]
+  if (length(bad)) {
+    stop(sprintf(paste0(
+      "Treatment and arm labels may not contain \"vs\" as a word, which ",
+      "separates the two sides of a contrast name: %s. An arm is labeled ",
+      "\"study (treatment)\". Rename the treatments or studies."
+    ), paste0("`", bad, "`", collapse = ", ")), call. = FALSE)
+  }
+  twice <- unique(arm[duplicated(arm)])
+  if (length(twice)) {
+    stop(sprintf(paste0(
+      "Two arms have the label %s (\"study (treatment)\"), so their ",
+      "contrasts would have the same names. Rename the treatments or ",
+      "studies."
+    ), paste0("`", twice, "`", collapse = ", ")), call. = FALSE)
   }
   invisible(TRUE)
 }

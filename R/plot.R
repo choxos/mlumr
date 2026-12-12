@@ -570,7 +570,10 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
 
 #' Plot covariate-conditional treatment effects
 #'
-#' Point-interval of the conditional effect at each covariate profile.
+#' Point-interval of the conditional effect at each covariate profile. For a
+#' fit to data with more than two treatments or studies the contrasts are on
+#' the axis, one panel per effect, and several profiles are told apart by
+#' color.
 #'
 #' @param x A `conditional_effects()` result.
 #' @param ref_line Numeric null-effect reference line. By default it is chosen
@@ -586,7 +589,17 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   df <- as.data.frame(x)
   ci <- .ci_cols(df)
   yvar <- if ("profile" %in% names(df)) "profile" else names(df)[1]
+  # A fit of several treatments has one row per contrast and profile: the
+  # contrasts go on the axis and several profiles are told apart by color.
+  by_contrast <- "contrast" %in% names(df)
+  colored <- by_contrast && length(unique(df[[yvar]])) > 1L
   df[[yvar]] <- factor(df[[yvar]], levels = unique(df[[yvar]]))
+  if (by_contrast) {
+    df$contrast <- factor(df$contrast, levels = unique(df$contrast))
+    yvar <- "contrast"
+  }
+  fixed <- if (colored) list() else list(color = "#3B6B9A")
+  pos <- if (colored) ggplot2::position_dodge(width = 0.5) else "identity"
   # Per-facet null line.
   has_effect <- "effect" %in% names(df)
   ref_df <- if (has_effect) {
@@ -601,7 +614,12 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   } else {
     0
   }
-  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$mean, y = .data[[yvar]]))
+  base_aes <- if (colored) {
+    ggplot2::aes(x = .data$mean, y = .data[[yvar]], color = .data$profile)
+  } else {
+    ggplot2::aes(x = .data$mean, y = .data[[yvar]])
+  }
+  p <- ggplot2::ggplot(df, base_aes)
   p <- p + if (has_effect) {
     ggplot2::geom_vline(data = ref_df, ggplot2::aes(xintercept = .data$ref),
                         linetype = "dashed", color = "gray55")
@@ -611,19 +629,24 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   if (!is.null(ci)) {
     # Mapped to the quantile columns directly: ggplot() has captured `df`.
-    p <- p + ggplot2::geom_errorbar(
+    p <- p + do.call(ggplot2::geom_errorbar, c(list(
       ggplot2::aes(xmin = .data[[ci$lo]], xmax = .data[[ci$hi]]),
-      orientation = "y", width = 0.16, color = "#3B6B9A"
-    )
+      orientation = "y", width = 0.16, position = pos
+    ), fixed))
   }
   if ("effect" %in% names(df) && length(unique(df$effect)) > 1) {
     p <- p + ggplot2::facet_wrap(~ .data$effect, scales = "free_x")
   }
-  p <- p + ggplot2::geom_point(size = 2.6, color = "#3B6B9A") +
+  p <- p + do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos),
+                                          fixed)) +
     ggplot2::labs(x = sprintf("Conditional effect (%s)",
                               if (is.null(ci)) "point estimate" else .ci_label(ci)),
-                  y = "Covariate profile") +
+                  y = if (by_contrast) NULL else "Covariate profile") +
     ggplot2::theme_minimal(base_size = 11)
+  if (colored) {
+    p <- p + ggplot2::labs(color = "Covariate profile") +
+      ggplot2::theme(legend.position = "bottom")
+  }
   # Same log-axis rule as the marginal forest.
   ci_vals <- if (is.null(ci)) NULL else c(df[[ci$lo]], df[[ci$hi]])
   if (has_effect && .all_ratio_measures(df$effect, c(df$mean, ci_vals))) {
@@ -635,7 +658,13 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' Prior a fitted parameter was actually given
 #'
 #' Each parameter is mapped to the prior the fit records for it, with the
-#' Stan `<lower=0>` constraint carried along for the truncated density.
+#' Stan `<lower=0>` constraint carried along for the truncated density. For
+#' a fit to data with more than two treatments or studies these are the
+#' priors prior_summary() prints: `mu[a]` takes the intercept prior under
+#' study and treatment intercepts; under hierarchical intercepts `mu_0` takes
+#' it, `d_trt` the treatment difference prior and `tau` the between-study SD
+#' prior, `z_mu[a]` the standard normal, and `mu[a]`, being `mu_0 + d_trt +
+#' tau * z_mu[a]`, has none of its own. `beta[g, c]` takes the coefficient prior of covariate `c`.
 #'
 #' @param object An `mlumr_fit`.
 #' @param par One draw column name.
@@ -644,12 +673,30 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' @noRd
 .parameter_prior <- function(object, par) {
   priors <- object$priors %||% list()
-  base <- sub("\\[[0-9]+\\]$", "", par)
-  idx <- suppressWarnings(as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1", par)))
+  base <- sub("\\[[0-9,]+\\]$", "", par)
+  # The last index: the covariate of `beta[g,c]`.
+  idx <- suppressWarnings(as.integer(sub("^.*[,[]([0-9]+)\\]$", "\\1", par)))
+  hierarchical <- isTRUE((object$layout %||% list())$hierarchical)
   # The priors the model used, which for a normal fit can be a default
   # rescaled to the outcome.
-  if (base %in% c("mu_index", "mu_comparator")) {
+  intercept <- c("mu_index", "mu_comparator",
+                 if (.is_network_data(object$data)) {
+                   if (hierarchical) "mu_0" else "mu"
+                 })
+  if (base %in% intercept) {
     return(list(prior = priors$intercept_resolved %||% priors$intercept,
+                lower = -Inf))
+  }
+  if (hierarchical && base == "d_trt") {
+    return(list(prior = priors$trt_resolved %||% priors$trt, lower = -Inf))
+  }
+  if (hierarchical && base == "tau") {
+    return(list(prior = priors$het, lower = 0))
+  }
+  # The standardized residual of each study intercept: the program's own
+  # std_normal().
+  if (hierarchical && base == "z_mu") {
+    return(list(prior = list(distribution = "normal", mean = 0, sd = 1),
                 lower = -Inf))
   }
   # Stan declares these <lower=0>, which truncates rather than folds.
@@ -758,6 +805,22 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   sort(q)
 }
 
+#' The parameters plot_prior_posterior() draws by default
+#'
+#' The intercepts: `mu_index` and `mu_comparator` for two-treatment data; for
+#' data with more than two treatments or studies every `mu[a]`, or under
+#' hierarchical intercepts `mu_0`, every `d_trt` and `tau`.
+#' @noRd
+.default_prior_pars <- function(object) {
+  if (!.is_network_data(object$data)) return(c("mu_index", "mu_comparator"))
+  layout <- object$layout
+  if (!isTRUE(layout$hierarchical)) {
+    return(sprintf("mu[%d]", seq_len(layout$n_mu)))
+  }
+  c("mu_0[1]", sprintf("d_trt[%d]", seq_len(nrow(object$data$treatments) - 1L)),
+    "tau[1]")
+}
+
 #' Prior-versus-posterior overlay
 #'
 #' Plots the posterior density of the named parameters with their prior density
@@ -766,9 +829,25 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' un-autoscaled prior (the treatment intercepts `mu_index` / `mu_comparator`
 #' under the default `prior_intercept`).
 #'
-#' @param object An `mlumr_fit`.
+#' For a fit to data with more than two treatments or studies (see [mlumr()])
+#' each parameter is drawn against the prior [prior_summary()] prints for it,
+#' as the model used it: with `intercepts = "study"` or `"treatment"`, each
+#' intercept `mu[a]` against `prior_intercept`; with
+#' `intercepts = "hierarchical"`, `mu_0` against `prior_intercept`, each
+#' `d_trt` against `prior_trt` and `tau` against `prior_het` (truncated at
+#' zero) and each standardized residual `z_mu[a]` against the standard
+#' normal, while the study intercepts `mu[a] = mu_0 + d_trt + tau * z_mu[a]`
+#' have no prior of their own and are refused: their prior is the one
+#' induced by those of `mu_0`, `d_trt`, `tau` and `z_mu`; each slope `beta[g, c]`, of
+#' slope group `g` and covariate `c`, against the `prior_beta` of covariate
+#' `c`; `sigma` and the negative binomial `inv_sqrt_phi` against theirs.
+#'
+#' @param object An `mlumr_fit`. A fit to multiply imputed data is refused;
+#'   call this function on one imputation's fit, `fit$fits[[k]]`.
 #' @param pars Character vector of parameter (draw column) names. Default the
-#'   treatment intercepts `c("mu_index", "mu_comparator")`.
+#'   treatment intercepts `c("mu_index", "mu_comparator")`; for a fit to data
+#'   with more than two treatments or studies, every `mu[a]`, or under
+#'   hierarchical intercepts `mu_0[1]`, every `d_trt` and `tau[1]`.
 #' @param ... Unused.
 #' @return A `ggplot` object.
 #' @seealso [prior_summary()], [mlumr()]
@@ -781,7 +860,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                                  ...) {
   .validate_mlumr_fit_object(object)
-  .require_classic_fit(object, "plot_prior_posterior")
+  if (missing(pars)) pars <- .default_prior_pars(object)
   draws <- object$draws
   # Every name has to be in the draws.
   missing_pars <- setdiff(pars, colnames(draws))
@@ -800,11 +879,19 @@ plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
   unknown <- pars[vapply(resolved, function(r) is.null(r) || is.null(r$prior),
                          logical(1))]
   if (length(unknown)) {
+    hier_mu <- isTRUE(object$layout$hierarchical) &&
+      any(grepl("^mu\\[", unknown))
     stop("No prior is recorded on the fit for parameter(s) ",
          paste(unknown, collapse = ", "),
          ". plot_prior_posterior() draws each parameter against its own prior ",
          "and will not substitute another one; use prior_summary() to see ",
-         "which priors this fit carries.", call. = FALSE)
+         "which priors this fit carries.",
+         if (hier_mu) {
+           paste0(" Under hierarchical intercepts each study intercept is ",
+                  "mu[a] = mu_0 + d_trt + tau * z_mu[a], whose prior is ",
+                  "induced by those of mu_0, d_trt, tau and z_mu; plot ",
+                  "those.")
+         }, call. = FALSE)
   }
 
   long <- do.call(rbind, lapply(pars, function(p) {

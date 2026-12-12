@@ -10,26 +10,32 @@ prior_sensitivity(
   prior_beta_comparator_scales = NULL,
   probs = c(0.025, 0.5, 0.975),
   verbose = TRUE,
-  ...
+  ...,
+  prior_trt_scales = NULL,
+  prior_het_scales = NULL,
+  estimand = list()
 )
 }
 \arguments{
 \item{fit}{A fitted \code{mlumr_fit} object to re-fit under alternative priors.
-A fit to data with more than two treatments or studies is refused for
-now.}
+A fit to multiply imputed data is refused; call this function on one
+imputation's fit, \code{fit$fits[[k]]}.}
 
 \item{prior_beta_scales}{Numeric vector of scales for \code{prior_beta}.
 Default \code{c(0.5, 1, 2.5, 5, 10)}. For a normal identity-link fit whose
 \code{prior_beta} is the package default or autoscaled, each scale is in
 units of the IPD outcome SD, as the fit's own prior is (see
 \code{\link[=prior_normal]{prior_normal()}}). The intercept and \code{sigma} priors are held at the
-fit's own.}
+fit's own. \code{NULL} sweeps no coefficient prior, which is allowed when
+\code{prior_trt_scales} or \code{prior_het_scales} is given.}
 
 \item{prior_beta_comparator_scales}{(Relaxed fits only.) Numeric vector of
 scales for \code{prior_beta_comparator}, paired elementwise with
 \code{prior_beta_scales}. \code{NULL} (default) sweeps the comparator prior in
 parallel with \code{prior_beta_scales}; the scale used is reported in the
-\code{scale_comparator} column. Ignored, with a warning, for SPFA fits.}
+\code{scale_comparator} column. Ignored, with a warning, for SPFA fits, and
+refused for a fit to data with more than two treatments or studies,
+which has one \code{prior_beta} for the slopes of every group.}
 
 \item{probs}{Quantiles for summarizing each posterior
 (default \code{c(0.025, 0.5, 0.975)}).}
@@ -40,6 +46,24 @@ printed summary table.}
 \item{...}{Additional arguments forwarded to \code{\link[=mlumr]{mlumr()}} on each refit
 (e.g. \code{chains}, \code{iter}, \code{refresh}). Sampling defaults otherwise inherit
 from the original fit.}
+
+\item{prior_trt_scales, prior_het_scales}{For a fit with
+\code{intercepts = "hierarchical"} only (see \code{\link[=mlumr]{mlumr()}}): numeric vectors of
+scales for \code{prior_trt}, the prior of the treatment differences \code{d_trt},
+and for \code{prior_het}, the prior of the between-study SD \code{tau}. \code{NULL}
+(default) holds the prior at the fit's own. Refused for any other fit.}
+
+\item{estimand}{For a fit to data with more than two treatments or
+studies: a named list of arguments of \code{\link[=marginal_effects]{marginal_effects()}} that define
+the effects summarized for each refit, such as \code{population}, \code{effect},
+\code{pool}, \code{weights}, \code{study_effect}, \code{newdata} and \code{standardize_by}. They
+are passed as given, so marginal_effects() applies its own defaults and
+requirements: \code{population} (or \code{newdata}) is required when the fit has
+several study populations. Each is named once and in full (a partial
+name is refused, not matched); \code{object}, \code{summary} and \code{probs} are set
+by this function. They are checked on the fit itself before any refit.
+Refused for a two-treatment fit, which is summarized by its effects in
+both populations.}
 }
 \value{
 A data frame with one row per (prior scale, summarized parameter)
@@ -50,6 +74,17 @@ non-survival family and for survival scalars that carry none),
 \code{mean}, \code{sd}, and one column per requested quantile, named \code{q} followed by
 the percentage (the default \code{probs} give \code{q2.5}, \code{q50}, \code{q97.5}), matching
 \code{\link[=marginal_effects]{marginal_effects()}}. Quantiles are columns, not a row dimension.
+For a fit to data with more than two treatments or studies the data
+frame has one block of rows per refit, in the order described in
+Details, and columns \code{prior} (\code{"beta"}, \code{"trt"} or \code{"het"}, the prior
+swept), \code{scale}, and then the columns of the summary
+\code{\link[=marginal_effects]{marginal_effects()}} returns with the arguments in \code{estimand}
+(\code{variable}, \code{effect}, \code{treatment_a}, \code{study_a}, \code{treatment_b},
+\code{study_b}, \code{contrast}, \code{population}, \code{averaged_on} when pooled,
+\code{study_effect} under hierarchical intercepts, \code{mean}, \code{sd} and the
+quantiles); each block has the rows marginal_effects() gives. Pooling
+weights, which do not change between refits, are returned in the
+\code{weights} attribute.
 Side effect: prints a summary table at the end when \code{verbose = TRUE},
 which is the default; \code{verbose = FALSE} returns the same data frame and
 prints nothing.
@@ -85,10 +120,37 @@ informativeness per refit; an exponential \code{prior_beta} is swapped for
 alongside, because the index-population estimand is driven by the
 comparator coefficients; holding their prior fixed would report a flat curve
 for exactly the quantity most exposed to the prior.
+
+\strong{Several treatments or studies.} For a fit to data with more than two
+treatments or studies (see \code{\link[=mlumr]{mlumr()}}) the layout of the fit (\code{intercepts},
+\code{relax}, \code{slope_class}) and every prior are replayed. Each prior swept is
+swept on its own, with the others at the fit's own: one refit per scale in
+\code{prior_beta_scales} (\code{prior_beta} for the slopes of every group), then one
+per scale in \code{prior_trt_scales}, then one per scale in \code{prior_het_scales}.
+The scale of a normal, Student t or Cauchy \code{prior_beta} or \code{prior_trt} is
+its \code{sd}, its location and degrees of freedom kept; for a Student t or
+Cauchy prior that is its scale parameter, not its standard deviation; a default
+\code{prior_trt} of a normal identity-link fit is in units of the IPD outcome
+SD, as the fit's own is, so the scale \code{10} reproduces the default. The
+scale of a half normal, half Student t or half Cauchy \code{prior_het} is its
+\code{sd}, and that of an exponential \code{prior_het} its mean \code{1 / rate}, so
+\code{prior_exponential(rate)} at scale \code{s} becomes \code{prior_exponential(1 / s)};
+\code{prior_het} is on the linear predictor scale and is used as given. A prior
+on a positive parameter such as \code{tau} is truncated at zero, so with a
+location other than zero its \code{sd} is not the SD of the prior used. Each
+refit is summarized by the rows \code{\link[=marginal_effects]{marginal_effects()}} gives for it with the
+arguments in \code{estimand}.
 }
 \examples{
 \dontrun{
 sens <- prior_sensitivity(fit_spfa, prior_beta_scales = c(1, 2.5, 5))
+
+# Hierarchical intercepts of data with more than two treatments: sweep the
+# between-study SD prior alone, in the first patient-level study's
+# population.
+sens <- prior_sensitivity(fit_hier, prior_beta_scales = NULL,
+                          prior_het_scales = c(0.25, 0.5, 1),
+                          estimand = list(population = "S1"))
 }
 }
 \seealso{

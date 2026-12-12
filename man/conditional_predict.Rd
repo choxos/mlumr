@@ -9,7 +9,10 @@ conditional_predict(
   newdata = NULL,
   type = NULL,
   summary = TRUE,
-  probs = c(0.025, 0.5, 0.975)
+  probs = c(0.025, 0.5, 0.975),
+  ...,
+  study_effect = c("typical", "mean", "new", "new_shared", "observed"),
+  seed = 2026
 )
 }
 \arguments{
@@ -17,7 +20,8 @@ conditional_predict(
 per-imputation draws are mixed (see \code{\link[=imputations]{imputations()}})}
 
 \item{newdata}{Data frame of covariate values. If \code{NULL}, uses IPD covariate
-means.}
+means; for a fit to data with more than two treatments or studies it is
+required.}
 
 \item{type}{\code{"response"} for probabilities, means, or rates; \code{"link"} for
 the fitted linear-predictor scale. \code{NULL}, the default, resolves to
@@ -31,16 +35,58 @@ use \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with the profile as a 
 \item{summary}{Return summary (\code{TRUE}) or full draws (\code{FALSE})}
 
 \item{probs}{Quantiles for summary}
+
+\item{...}{Not used: an argument it would take is an error. The arguments
+after it are matched by their full names only.}
+
+\item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
+\code{"typical"} (default), \code{"mean"}, \code{"new"}, \code{"new_shared"} or
+\code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}, evaluated at each profile.
+The residual of a new study is drawn once per draw (and per treatment
+under \code{"new"}) and is the same at every profile: the profiles are
+patients of one new study. \code{"new_shared"} assumes one residual for every
+treatment of the new study, which the fitted model, with independent
+residuals for the arms of a study, does not.}
+
+\item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
+residuals of the new study. The session's random number stream is left
+as it was.}
 }
 \value{
 A data frame with predictions for each treatment at each profile.
 For survival fits the summary has one row per profile, treatment, and
 time; with \code{summary = FALSE} the draws are rows and the prediction times
-are \verb{t_*} columns.
+are \verb{t_*} columns. Otherwise, with \code{summary = FALSE}, a fit of two
+treatments gives the draws stacked by profile, with \code{profile}, \code{index}
+and \code{comparator} columns, and a fit to data with more than two
+treatments or studies one column per unit and profile, as
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} returns them.
 }
 \description{
 Generate absolute predictions at specific covariate values for both
 treatments.
+}
+\details{
+For a fit to data with more than two treatments or studies (see
+\code{\link[=mlumr]{mlumr()}}) the prediction at a profile \code{x} is, for each unit of
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} (each study arm under \code{intercepts = "study"}, each
+treatment under \code{"treatment"}, each treatment or observed arm under
+\code{"hierarchical"} as \code{study_effect} says), the conditional mean
+\verb{g^\{-1\}(a + (x - c)' beta_g)}, with \code{a} the unit's intercept, \code{c} the
+covariate center of the fit and \code{beta_g} the slopes of its slope group;
+under \code{study_effect = "mean"} its average over the between-study
+distribution; under \code{"new"} and \code{"new_shared"} its value at \verb{mu_0 + d_k + tau u} with \code{u} drawn. \code{type = "link"} gives the link of that mean, which
+is the linear predictor except under \code{"mean"}, and is then reported as the
+linear predictor itself, not read back from the mean. A covariate profile is not
+a population, so \code{newdata} is required: these fits have several study
+populations and none is the default. The summary has one row per unit and
+profile, with \code{variable}, \code{study}, \code{treatment} and \code{profile}, and
+\code{study_effect} under hierarchical intercepts; with \code{summary = FALSE} the
+draws have one column per such row, named as its \code{variable}. At one
+profile the result equals that of \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with the profile
+as a one-row \code{newdata}, except that with \code{type = "link"} this function
+reports the linear predictor itself where predict() reads the link back
+from the mean, so the two can differ by rounding.
 }
 \examples{
 \dontrun{

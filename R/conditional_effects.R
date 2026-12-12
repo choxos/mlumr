@@ -10,7 +10,8 @@
 #' @param newdata Data frame of covariate values at which to compute effects.
 #'   Each row defines one covariate profile. Column names must match the
 #'   covariates used in fitting. If `NULL` (default), uses the covariate means
-#'   from the IPD as a single reference profile.
+#'   from the IPD as a single reference profile; for a fit to data with more
+#'   than two treatments or studies it is required.
 #' @param effect Which effect measure. For binomial: `"all"`, `"link_effect"`,
 #'   `"rd"`, or `"rr"`. For normal: `"all"` or `"md"`. For a count: `"all"`
 #'   or `"rr"`. The legacy value `"lor"` is accepted as an alias for
@@ -32,15 +33,27 @@
 #' @param summary Return summary statistics (`TRUE`) or full posterior draws
 #'   (`FALSE`)
 #' @param probs Quantiles for summary (default `c(0.025, 0.5, 0.975)`)
+#' @param ... Not used: an argument it would take is an error. The arguments
+#'   after it are matched by their full names only.
+#' @param pool,weights For a fit to data with more than two treatments or
+#'   studies: `pool = "none"` (default) gives one contrast per pair of arms,
+#'   `pool = "treatment"` pools the arms of each treatment with `weights`,
+#'   with the meaning, checks and normalization of [marginal_effects()]. See
+#'   Details.
+#' @param study_effect For a fit with `intercepts = "hierarchical"` only:
+#'   `"typical"` (default), `"mean"` or `"observed"`, as in
+#'   [predict.mlumr_fit()], evaluated at each profile. A new study is a
+#'   prediction, so it is offered by [conditional_predict()] only.
 #'
 #' @details
 #' For SPFA models, the conditional link-scale treatment effect is constant
 #' across all covariate values because the shared beta cancels in the treatment
-#' contrast on the fitted link scale. However, risk difference (RD) and risk
+#' contrast on the fitted link scale (the intercepts of two-treatment data
+#' are fixed, not averaged over studies). However, risk difference (RD) and risk
 #' ratio (RR) still vary with covariates because they depend on absolute
 #' probability levels. For relaxed models, all conditional effects vary with
 #' covariate values because the index and comparator treatments have different
-#' regression coefficients.
+#' regression coefficients, for every covariate whose slopes differ.
 #'
 #' For binomial, normal and count fits the conditional link-scale effect is
 #' `eta_index - eta_comparator`; for survival the contrast is exponentiated
@@ -49,11 +62,75 @@
 #' [marginal_effects()] and [predict.mlumr_fit()] there is no averaging over
 #' a population and no gap between `E[g^{-1}(eta)]` and `g^{-1}(E[eta])`.
 #'
+#' **Several treatments or studies.** For a fit to data with more than two
+#' treatments or studies (see [mlumr()]) the linear predictor of an
+#' intercept `a` at a profile `x` is `eta(x) = a + (x - c)' beta_g`, with `c`
+#' the covariate center of the fit and `beta_g` the slopes of the
+#' intercept's slope group: one group under `model = "spfa"`; under
+#' `model = "relaxed"` one per treatment, or per class of `slope_class`, for
+#' the covariates in `relax`. The conditional mean is `m(x) =
+#' g^{-1}(eta(x))`, and the units compared are those of
+#' [predict.mlumr_fit()]: each study arm under `intercepts = "study"`, each
+#' treatment under `"treatment"`, and under `"hierarchical"` each treatment
+#' as `study_effect` says. `"typical"`: the typical study, `a = mu_0 + d_k`
+#' with the residual study effect at zero. `"mean"`: the mean over the
+#' between-study distribution at the profile, `E_U[g^{-1}(mu_0 + d_k +
+#' tau U + (x - c)' beta_g)]` with `U ~ N(0, 1)`, an integral over `U`
+#' within each draw (in closed form under the identity, log and probit links,
+#' otherwise by quadrature to a relative `1e-9` of the smaller of the event
+#' and nonevent probabilities, for the linear predictors and `tau` given in
+#' [predict.mlumr_fit()]);
+#' it equals the typical study only under the identity link. `"observed"`: each observed
+#' arm with its fitted (shrunken) intercept.
+#'
+#' For each pair of treatments, the earlier in the data (A) against the
+#' later (B), the effect is `h(m_A(x)) - h(m_B(x))` on the effect's scale
+#' `h`: the fitted link for `"link_effect"`, the probability for `"rd"`, the
+#' log probability or log rate for `"rr"` (reported as the ratio), the mean
+#' for `"md"`. On the link scale `eta_A(x) - eta_B(x) = (a_A - a_B) +
+#' (x - c)' (beta_g(A) - beta_g(B))`: with fixed intercepts (every
+#' `study_effect` but `"mean"`), under SPFA and between treatments of one
+#' slope group, the slopes cancel and the link effect does not depend on
+#' `x`, while the RD, the RR of a binary outcome and the MD under a log link
+#' still do. At one profile the link effect of fixed intercepts is the
+#' difference of the linear predictors themselves, not read back from the
+#' means. Under `study_effect = "mean"` the link effect is not the effect in
+#' any one study: it is a contrast of the study-averaged responses at the
+#' profile, `g(M_A(x)) - g(M_B(x))`, each mean taken over the between-study
+#' distribution and then to the link scale. With shared slopes it stays
+#' constant in `x` under the identity and log links, and under the probit
+#' link (where it is `(a_A - a_B) / sqrt(1 + tau^2)`), but not under the
+#' logit or complementary log-log link.
+#'
+#' With `intercepts = "study"` and `pool = "none"` there is one contrast per
+#' pair of an A arm and a B arm, both study labels kept (`study_a`,
+#' `study_b`). With `pool = "treatment"` the arms of each treatment are
+#' pooled with one weight vector per treatment, as in [marginal_effects()]:
+#' per draw `sum_j a_j h(m_j(x)) - sum_l b_l h(m_l(x))`, so a pooled ratio
+#' is a weighted geometric mean of the pairwise ratios, the `averaged_on`
+#' column says which scale was averaged, and the normalized weights are
+#' returned in the `weights` attribute. With `intercepts = "treatment"`, and
+#' under the typical study and the mean over studies, there is one contrast
+#' per pair of treatments. A covariate profile is not a population, so
+#' `newdata` is required: these fits have several study populations and
+#' none is the default. At one profile the result equals that of
+#' [marginal_effects()] with the profile as a one-row `newdata` (whose
+#' `"lor"` is `"link_effect"` under the logit link). The SMD, whose pooled
+#' divisor is an outcome SD over a population, is not offered here.
+#'
 #' @return A data frame. If `summary = TRUE`, contains columns `profile`,
 #'   `effect`, `mean`, `sd` and quantile columns. If `summary = FALSE`,
 #'   returns a single combined data frame of full posterior draws with a
 #'   `profile` column indicating which covariate profile each draw belongs
-#'   to.
+#'   to. For a fit to data with more than two treatments or studies the
+#'   summary has one row per effect, contrast and profile, with `variable`
+#'   (`effect[contrast, profile]`), `effect`, `treatment_a`, `study_a`,
+#'   `treatment_b`, `study_b`, `contrast` and `profile`, plus `averaged_on`
+#'   when pooled and `study_effect` under hierarchical intercepts; with
+#'   `summary = FALSE` the draws have one column per such row, named as its
+#'   `variable`, as [marginal_effects()] returns them. The layout of the draws
+#'   thus differs by shape: stacked by profile for two treatments, one column
+#'   per contrast and profile for more.
 #' @seealso [marginal_effects()] for population-averaged treatment effects;
 #'   [conditional_predict()] for absolute predictions at specific profiles;
 #'   [predict.mlumr_fit()] for population-level predictions.
@@ -75,9 +152,13 @@ conditional_effects <- function(object,
                                 newdata = NULL,
                                 effect = "all",
                                 summary = TRUE,
-                                probs = c(0.025, 0.5, 0.975)) {
-
-  .require_classic_fit(object, "conditional_effects")
+                                probs = c(0.025, 0.5, 0.975),
+                                ...,
+                                pool = c("none", "treatment"),
+                                weights = NULL,
+                                study_effect = c("typical", "mean",
+                                                 "observed")) {
+  .refuse_dots("conditional_effects", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), environment()))
   }
@@ -105,6 +186,36 @@ conditional_effects <- function(object,
   if (!effect %in% valid_effects) {
     stop(sprintf("For %s family, `effect` must be one of: %s",
                  family, paste(valid_effects, collapse = ", ")), call. = FALSE)
+  }
+  # Each profile is a target of one row, so the contrasts are those of
+  # marginal_effects() at that row.
+  if (.is_network_data(object$data)) {
+    opts <- .contrast_options(object, if (!missing(study_effect)) study_effect,
+                              pool, weights, "conditional_predict")
+    targets <- .profile_targets(object, newdata)
+    set <- .contrast_units(object, opts$study_effect, opts$pooled, weights)
+    means <- lapply(
+      .network_means(object, set$units, targets, newdata, opts$study_effect,
+                     eta = TRUE),
+      lapply, function(m) c(m, list(link = .link_scale(object, m)))
+    )
+    effects <- if (effect == "all") setdiff(valid_effects, "all") else effect
+    out <- .contrast_draws(object, set$units, targets, means, effects, set$w,
+                           opts$study_effect, c(profile = "row"),
+                           function(eff, t, ia, ib, diff) {
+                             if (eff == "rr") exp(diff) else diff
+                           })
+    attr(out$draws, "weights") <- set$table
+    if (!summary) return(out$draws)
+    return(.mlumr_result(cbind(out$labels,
+                               .summarize_draw_matrix(out$draws, probs),
+                               row.names = NULL),
+                         "mlumr_conditional_effects", family = family,
+                         weights = set$table))
+  }
+  if (!missing(pool) || !missing(weights) || !missing(study_effect)) {
+    stop("`pool`, `weights` and `study_effect` apply to fits of data with ",
+         "more than two treatments or studies.", call. = FALSE)
   }
   # Only one of `hr` and `tr` exists as a scalar for a given fit.
   if (identical(family, "survival") && effect %in% c("hr", "tr")) {
@@ -344,6 +455,24 @@ conditional_effects <- function(object,
   )
 }
 
+#' Covariate profiles of a fit of the second shape, as targets of one row
+#'
+#' Such a fit has several study populations and no default profile, so
+#' `newdata` is required.
+#' @return A data frame in the form of `.network_targets()`, one row per
+#'   profile, with `row`, the row of `newdata` that is the target.
+#' @noRd
+.profile_targets <- function(object, newdata) {
+  if (is.null(newdata)) {
+    stop("A fit to data with more than two treatments or studies has ",
+         "several study populations and no default covariate profile. Give ",
+         "the profiles in `newdata`.", call. = FALSE)
+  }
+  n <- nrow(.conditional_profiles(object, newdata)$X)
+  data.frame(label = as.character(seq_len(n)), pop = NA_integer_,
+             row = seq_len(n), stringsAsFactors = FALSE)
+}
+
 #' Extract posterior parameter draws for conditional summaries
 #' @noRd
 .conditional_parameters <- function(object, covariates) {
@@ -418,7 +547,8 @@ conditional_effects <- function(object,
 #' @param object An `mlumr_fit` object, or an `mlumr_mi_fit`, whose
 #'   per-imputation draws are mixed (see [imputations()])
 #' @param newdata Data frame of covariate values. If `NULL`, uses IPD covariate
-#'   means.
+#'   means; for a fit to data with more than two treatments or studies it is
+#'   required.
 #' @param type `"response"` for probabilities, means, or rates; `"link"` for
 #'   the fitted linear-predictor scale. `NULL`, the default, resolves to
 #'   `"response"` for binomial, normal and count fits. For survival fits,
@@ -429,11 +559,51 @@ conditional_effects <- function(object,
 #'   use [predict.mlumr_fit()] with the profile as a one-row `newdata`.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
 #' @param probs Quantiles for summary
+#' @param ... Not used: an argument it would take is an error. The arguments
+#'   after it are matched by their full names only.
+#' @param study_effect For a fit with `intercepts = "hierarchical"` only:
+#'   `"typical"` (default), `"mean"`, `"new"`, `"new_shared"` or
+#'   `"observed"`, as in [predict.mlumr_fit()], evaluated at each profile.
+#'   The residual of a new study is drawn once per draw (and per treatment
+#'   under `"new"`) and is the same at every profile: the profiles are
+#'   patients of one new study. `"new_shared"` assumes one residual for every
+#'   treatment of the new study, which the fitted model, with independent
+#'   residuals for the arms of a study, does not.
+#' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
+#'   residuals of the new study. The session's random number stream is left
+#'   as it was.
+#'
+#' @details
+#' For a fit to data with more than two treatments or studies (see
+#' [mlumr()]) the prediction at a profile `x` is, for each unit of
+#' [predict.mlumr_fit()] (each study arm under `intercepts = "study"`, each
+#' treatment under `"treatment"`, each treatment or observed arm under
+#' `"hierarchical"` as `study_effect` says), the conditional mean
+#' `g^{-1}(a + (x - c)' beta_g)`, with `a` the unit's intercept, `c` the
+#' covariate center of the fit and `beta_g` the slopes of its slope group;
+#' under `study_effect = "mean"` its average over the between-study
+#' distribution; under `"new"` and `"new_shared"` its value at `mu_0 + d_k +
+#' tau u` with `u` drawn. `type = "link"` gives the link of that mean, which
+#' is the linear predictor except under `"mean"`, and is then reported as the
+#' linear predictor itself, not read back from the mean. A covariate profile is not
+#' a population, so `newdata` is required: these fits have several study
+#' populations and none is the default. The summary has one row per unit and
+#' profile, with `variable`, `study`, `treatment` and `profile`, and
+#' `study_effect` under hierarchical intercepts; with `summary = FALSE` the
+#' draws have one column per such row, named as its `variable`. At one
+#' profile the result equals that of [predict.mlumr_fit()] with the profile
+#' as a one-row `newdata`, except that with `type = "link"` this function
+#' reports the linear predictor itself where predict() reads the link back
+#' from the mean, so the two can differ by rounding.
 #'
 #' @return A data frame with predictions for each treatment at each profile.
 #'   For survival fits the summary has one row per profile, treatment, and
 #'   time; with `summary = FALSE` the draws are rows and the prediction times
-#'   are `t_*` columns.
+#'   are `t_*` columns. Otherwise, with `summary = FALSE`, a fit of two
+#'   treatments gives the draws stacked by profile, with `profile`, `index`
+#'   and `comparator` columns, and a fit to data with more than two
+#'   treatments or studies one column per unit and profile, as
+#'   [predict.mlumr_fit()] returns them.
 #' @seealso [conditional_effects()] for covariate-conditional treatment
 #'   *effects*; [predict.mlumr_fit()] for population-level predictions.
 #' @export
@@ -447,15 +617,37 @@ conditional_predict <- function(object,
                                 newdata = NULL,
                                 type = NULL,
                                 summary = TRUE,
-                                probs = c(0.025, 0.5, 0.975)) {
-
-  .require_classic_fit(object, "conditional_predict")
+                                probs = c(0.025, 0.5, 0.975),
+                                ...,
+                                study_effect = c("typical", "mean", "new",
+                                                 "new_shared", "observed"),
+                                seed = 2026) {
+  .refuse_dots("conditional_predict", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_predict, match.call(), environment()))
   }
   .validate_mlumr_fit_object(object)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
+
+  # Each profile is a target of one row, so the predictions are those of
+  # predict() at that row.
+  if (.is_network_data(object$data)) {
+    seed <- if (!missing(seed)) seed
+    opts <- .prediction_options(object, type,
+                                if (!missing(study_effect)) study_effect, seed)
+    out <- .prediction_draws(object, .profile_targets(object, newdata),
+                             newdata, opts$type, opts$study_effect, seed,
+                             c(profile = "row"), eta = TRUE)
+    if (!summary) return(out$draws)
+    return(cbind(out$labels, .summarize_draw_matrix(out$draws, probs),
+                 row.names = NULL))
+  }
+  if (!missing(study_effect) || !missing(seed)) {
+    stop("`study_effect` and `seed` apply to fits with hierarchical ",
+         "intercepts, of data with more than two treatments or studies.",
+         call. = FALSE)
+  }
 
   family <- object$family %||% "binomial"
   if (family == "survival") {
@@ -831,4 +1023,21 @@ conditional_predict <- function(object,
     0.5 * log(a2[keep]) * (1 - 2 * a2[keep]) +
     a2[keep] * z[keep] - exp(log_w[keep]) - lgamma(a2[keep])
   out
+}
+
+
+#' Refuse the arguments that reach `...` of a function that uses none
+#'
+#' The arguments after `...` take full names only, so a partial name or a
+#' further positional argument lands here.
+#' @param caller The function's name, for the message.
+#' @noRd
+.refuse_dots <- function(caller, ...) {
+  if (...length() == 0L) return(invisible(TRUE))
+  nm <- names(list(...)) %||% rep("", ...length())
+  shown <- ifelse(nzchar(nm), paste0("`", nm, "`"), "an unnamed argument")
+  stop(sprintf(paste0("Unused argument%s of %s(): %s. The arguments after ",
+                      "`probs` are matched by their full names only."),
+               if (...length() > 1L) "s" else "", caller,
+               paste(shown, collapse = ", ")), call. = FALSE)
 }

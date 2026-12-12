@@ -51,9 +51,9 @@
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
 #'   `pool = "treatment"` pools the arms of each treatment with `weights`,
 #'   as [marginal_effects()] takes them: `"n"`, numbers named by study, or a
-#'   data frame with columns `treatment`, `study` and `weight`. Weights are
-#'   required when a treatment has several arms. See the section on several
-#'   treatments.
+#'   data frame with columns `treatment`, `study` and a numeric `weight`.
+#'   Weights are required when a treatment has several arms. See the section
+#'   on several treatments.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies (see [combine_data()]) in

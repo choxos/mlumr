@@ -349,7 +349,8 @@
 #'   study on one treatment, what separates the treatment differences from
 #'   the variation between studies is this prior, and the paper warns that
 #'   inference can be highly sensitive to it. Refit with others to see how
-#'   far the results move. `prior_trt` and `prior_het` warn and are ignored
+#'   far the results move, as [prior_sensitivity()] does with
+#'   `prior_het_scales`. `prior_trt` and `prior_het` warn and are ignored
 #'   for other intercepts.
 #' @param chains Number of MCMC chains (default 4)
 #' @param iter Total iterations per chain (default 2000)
@@ -421,10 +422,14 @@
 #'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log
-#'   likelihoods of [calculate_loo()], [calculate_waic()] and
-#'   [calculate_dic()] score the approximation for `"binomial2"` rows, so do
-#'   not compare them with those of a fit whose rows are read by another
-#'   likelihood; [compare_models()] refuses that comparison.
+#'   likelihoods of [calculate_waic()] and [calculate_dic()] score the
+#'   approximation for `"binomial2"` rows, so do not compare them with those
+#'   of a fit whose rows are read by another likelihood; [compare_models()]
+#'   refuses that comparison. The likelihood of `"binomial2"` and
+#'   `"binomial_moments"` rows is zero for some parameter values, so
+#'   [calculate_loo()] refuses such a fit on every unit and
+#'   [calculate_waic()] warns that it is then not a leave-one-out estimate
+#'   for those rows.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -448,14 +453,18 @@
 #' intercepts, and `p_pop[a,p]` (and the other estimands of the family) the
 #' mean outcome of intercept `a` standardized to study population `p`.
 #' `fit$layout` maps them to arms, studies, treatments, slope groups and
-#' populations, and holds the identification table. `print()`, `summary()`,
+#' populations, and holds the identification table. Every function that
+#' reads a fit takes such a fit, among them `print()`, `summary()`,
 #' [prior_summary()], [check_diagnostics()], [check_identification()],
 #' [predict()] (each arm's, or each treatment's, standardized mean in a named
-#' target population) and [marginal_effects()] (each pair of arms, or pooled
+#' target population), [marginal_effects()] (each pair of arms, or pooled
 #' over the studies of each treatment with stated weights, as the paper
-#' defines them), [posterior_ranks()] and [posterior_rank_probs()] take such
-#' a fit; the other functions that read a fit refuse
-#' it for now.
+#' defines them), [conditional_effects()] and [conditional_predict()] (the
+#' means and contrasts at given covariate profiles), [posterior_ranks()],
+#' [posterior_rank_probs()], the model criteria [calculate_dic()],
+#' [calculate_loo()], [calculate_waic()] and [compare_models()], [bayes_R2()],
+#' [loo_R2()], [prior_sensitivity()], [integration_sensitivity()] and
+#' [plot_prior_posterior()].
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and

@@ -95,12 +95,16 @@
 #' call them on `data$imputations[[k]]`.
 #'
 #' **More than two treatments or studies.** A fit to imputed data of this
-#' shape takes what one fit of the shape takes: `print()`, `summary()`,
-#' [prior_summary()], [check_diagnostics()] and [check_identification()],
-#' which mixes the draws of every imputation for the interactions of a
-#' relaxed fit. Every function that refuses one such fit, or such data,
-#' refuses the imputed fit or data in the same words, before anything is
-#' computed; so do [naive()] and [stc()].
+#' shape is taken or refused as one of two-treatment data is: the estimands
+#' are mixed as above, `print()`, `summary()`, [prior_summary()] and
+#' [check_diagnostics()] take it, and the functions listed under **Refused**
+#' refuse it in the same words and take `fit$fits[[k]]`. The one difference
+#' is [check_identification()], which takes it and mixes the draws of every
+#' imputation for the interactions of a relaxed fit. R squared of imputed
+#' data would need a pooling rule of its own. A function that refuses data
+#' of this shape refuses imputed data of it in the same words, before
+#' anything is computed, and [naive()] and [stc()] refuse imputed data of
+#' this shape.
 #'
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are
@@ -487,13 +491,12 @@ print.mlumr_mi_data <- function(x, ...) {
 
 #' Refuse imputed data or a fit to them, naming the function
 #'
-#' Every function that refuses a fit to imputed data also refuses one fit of
-#' the second shape, so a fit to imputed data of that shape is refused as one
-#' imputation's fit is: calling it on `fit$fits[[k]]` would not help.
+#' Every function that reads a fit takes one fit of either shape, so a fit to
+#' imputed data is refused in the same words in both, pointing to
+#' `fit$fits[[k]]`.
 #' @noRd
 .refuse_imputed <- function(x, what) {
   if (inherits(x, "mlumr_mi_fit")) {
-    .require_classic_fit(x, what)
     stop(sprintf(paste0(
       "%s() does not take a fit to multiply imputed data: each imputation's ",
       "fit has its own patient rows and integration points, and this ",

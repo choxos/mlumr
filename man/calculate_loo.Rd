@@ -6,7 +6,7 @@
 \usage{
 calculate_loo(
   object,
-  unit = c("observation", "arm", "aggregate"),
+  unit = c("observation", "arm", "aggregate", "study"),
   ...,
   survival_unit = NULL
 )
@@ -18,11 +18,15 @@ calculate_loo(
 one index patient or one aggregate row, or for a survival fit one
 reconstructed comparator pseudo-individual), \code{"arm"} (the aggregate terms
 summed within each comparator arm, so each arm is one held-out unit), or
-\code{"aggregate"} (all aggregate terms summed into one unit). The index
-patients always stay one unit each. Every fit has one comparator arm, so
-\code{"arm"} and \code{"aggregate"} give the same result. A grouped aggregate unit
-usually has a Pareto k above 0.7, because leaving out the comparator
-evidence moves the posterior far; read the criterion as a rough check.}
+\code{"aggregate"} (all aggregate terms summed into one unit). The patients
+stay one unit each. A two-treatment fit has one comparator arm, so \code{"arm"}
+and \code{"aggregate"} give the same result. A grouped aggregate unit usually
+has a Pareto k above 0.7, because leaving out the comparator evidence
+moves the posterior far; read the criterion as a rough check. For fits to
+data with more than two treatments or studies, also \code{"study"} (each
+study's patients and aggregate rows summed into one unit), under
+treatment intercepts with two or more studies of every treatment (see the
+note on such data).}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}
@@ -48,12 +52,102 @@ model rather than a log-likelihood matrix, so \code{moment_match} is refused.
 \note{
 \strong{The pointwise unit.} By default every index patient and every aggregate
 row is one held-out unit, so the criterion mixes leaving out one patient
-with leaving out one aggregate row. Aggregate rows from one study share no
-clustering term, so their effective sample sizes are inflated and Pareto-k
-warnings understated; corroborate with \code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting
-without suspect rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
+with leaving out one aggregate row. Rows that share an intercept, the rows
+of one arm, are then held out one at a time while the others still inform
+it, so a row's score says little about leaving out its arm or study;
+corroborate with \code{\link[=prior_sensitivity]{prior_sensitivity()}} or by refitting without suspect
+rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
 comparator arm or all of the aggregate evidence instead, while the index
 patients stay one unit each.
+
+\strong{Aggregate rows whose likelihood can be zero.} PSIS-LOO is refused, on
+every unit and for both data shapes, for a fit whose binary aggregate rows
+are read with \code{agd_likelihood = "binomial2"} or \code{"binomial_moments"}. The
+two-parameter binomial is zero where the effective number of patients
+falls below the events, and the two-moment model at its variance floor
+for every count but two. A row's likelihood is then zero on part of the
+posterior without it, a region the full posterior does not contain: for a
+held-out block \code{B}, \code{E_full[1 / p(y_B | theta)] = Pr_-B(p(y_B | theta) > 0) / p(y_B | y_-B)}, so the estimate overstates the predictive density,
+and the Pareto k, read on the full posterior's draws, does not flag it.
+Fit the rows with the plain binomial (\code{agd_likelihood = NULL}), or with
+\code{"binomial_exact"} for rows given as strata; or use \code{\link[=calculate_waic]{calculate_waic()}} or
+\code{\link[=calculate_dic]{calculate_dic()}}, which read the full posterior and so do not estimate
+leave-one-out prediction for these rows; or refit without the row.
+
+\strong{Data with more than two treatments or studies.} Every patient of every
+patient-level study, and every aggregate row, has a stored term, which
+conditions on the row's own intercept (\code{mu[a]}, under hierarchical
+intercepts the realized \code{mu_0 + d_trt + tau * z}). \code{"arm"} sums the
+aggregate rows of each arm, a study by treatment cell, whatever the
+intercepts; \code{"aggregate"} sums all of them. An arm whose intercept no other
+arm informs (every aggregate arm under study intercepts) is then left to its
+prior when held out, as the comparator arm of two-treatment data is, and
+its Pareto k is usually above 0.7. This holds under \code{"observation"} too
+for an aggregate arm of one row.
+
+\code{unit = "study"} holds out each study, its patients and its aggregate rows,
+as one unit, the sum \verb{l_j = sum_i log p(y_i | mu_a(i), beta, ...)} over the
+study's rows. PSIS-LOO of \code{l_j} estimates \verb{log p(y_j | y_-j)}, the
+predictive density of the study's data from the posterior without it, and
+that integrates the study's intercepts over what the other studies say
+about them. This is a prediction from the other studies only under
+\code{intercepts = "treatment"} and only when every treatment has arms in two or
+more studies: the target is a study of a treatment that other studies
+have already seen, a choice that sets the replication requirement. So
+\code{"study"} is offered there and refused otherwise, by name:
+\itemize{
+\item under \code{intercepts = "study"} a study's intercepts are informed by that
+study alone, so the target is a prediction from the intercept prior;
+\item under \code{intercepts = "hierarchical"} the target is the prediction for a
+new study of the same treatments, with intercepts drawn from
+\code{N(mu_0 + d_trt, tau^2)}, but the stored terms condition on the study's
+realized intercepts, and importance sampling from the full posterior
+does not reliably move them back to that distribution, in any family:
+the more a study informs its own intercepts, the heavier the tail of the
+importance ratios. As an example, for a normal outcome with known SD
+\code{sigma}, \code{n_j} patients and between-study SD \code{tau}, with the slopes and
+hyperparameters held fixed, the ratio \code{1 / p(y_j | mu_j)} has the Pareto
+tail index \code{k = I_j / (I_j + 1 / tau^2)}, with \code{I_j = n_j / sigma^2} the
+study's information and \code{1 / tau^2} that of the between-study
+distribution, so its variance is infinite (\code{k} at or above 0.5) when
+\verb{n_j tau^2} is at or above \code{sigma^2}: from 16 patients at \code{tau = 0.25}
+and \code{sigma = 1}. Other families have other tails. The unit with the
+intercepts integrated out per draw is not offered: it needs each
+aggregate row's likelihood as a function of its intercept, which the fit
+does not store;
+\item a treatment with one study leaves its intercept to its prior when that
+study is held out;
+\item aggregate rows read with \code{agd_likelihood = "binomial2"} or
+\code{"binomial_moments"} have likelihood zero for some parameter values, so
+PSIS-LOO is refused on every unit (see above); \code{\link[=calculate_waic]{calculate_waic()}}
+refuses the study unit too, since WAIC reads the full posterior only
+and the posterior without a study can reach values at which its rows
+cannot occur;
+\item for two-treatment data the study unit is not implemented. These data
+are scored by source, the index and the comparator, although a source
+may hold several studies (a \code{study} column of \code{\link[=set_ipd]{set_ipd()}} or
+\code{\link[=set_agd]{set_agd()}}). To get the study unit, give each study to
+\code{\link[=combine_data]{combine_data()}} as its own source, which gives data of the second
+shape, and refit.
+}
+
+Under treatment intercepts, with the intercept prior \code{N(m, s^2)}, the same
+normal calculation gives \code{k = n_j / (n_t + sigma^2 / s^2)}, with \code{n_t} the
+patients of the study's treatment; its limit under a flat prior is
+\code{n_j / n_t}, the study's share of its treatment's patients, so a study
+that holds most of a treatment's data still has a high k. Replication
+does not bound k: with the slopes estimated jointly, a study with few
+patients can still have high leverage on a slope. A slope that mainly the
+held-out study informs, a relaxed slope of its group or a shared slope
+when it is the only patient-level study, is then informed by the
+aggregate rows and its prior alone; its Pareto k shows it.
+
+Every unit scores the model with its priors as they were resolved on the
+full data. A default prior of a normal fit is scaled by the outcome SD of
+all the patient-level data, the held-out study's included, so the score is
+not that of refitting the whole procedure without the study; to evaluate
+the procedure, refit each fold with the priors resolved on its own
+training data.
 
 \strong{Survival fits.} The comparator enters as reconstructed pseudo-IPD, so
 under \code{unit = "observation"} each comparator unit is one pseudo-individual
@@ -66,10 +160,11 @@ scored outcomes, or the survival times and event indicators; remove it with
 \code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
 same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
 
-The message these functions give for a fit with \code{agd_likelihood = "binomial2"}, that its aggregate rows are scored by the two-parameter
-binomial approximation and not comparable with binomial rows, applies to
-its scores taken out of the package too, ranked by hand or by
-\code{\link[loo:loo_compare]{loo::loo_compare()}}. Where every aggregate row has equal integration
+A fit with \code{agd_likelihood = "binomial2"} is refused here (see above).
+The message \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} give for it, that
+its aggregate rows are scored by the two-parameter binomial approximation
+and not comparable with binomial rows, applies to its scores taken out of
+the package too, ranked by hand or by \code{\link[loo:loo_compare]{loo::loo_compare()}}. Where every aggregate row has equal integration
 points, the two likelihoods are the same function and, at the same
 parameter draws, the saved scores agree to rounding, not exactly: the two
 formulas round differently, and at 32 equal logits of -35 and \code{n = 1e9} a
