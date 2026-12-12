@@ -918,6 +918,36 @@ test_that("the R mirror holds with slope groups and aggregate strata", {
   .expect_mirror(fit, "normal hierarchical strata")
 })
 
+test_that("the R mirror weighs normal rows given as strata by their counts", {
+  sim <- .sim_strata("normal", strata = TRUE)
+  expect_identical(sim$data$integration_counts[c(1L, 6L), 1:3],
+                   rbind(c(10L, 30L, 20L), c(50L, 25L, 15L)))
+  for (intercepts in c("study", "hierarchical")) {
+    fit <- .estimand_fit("normal", intercepts, model = "relaxed",
+                         relax = "x1", sim = sim)
+    expect_identical(fit$stan_data$weighted, 1L)
+    .expect_mirror(fit, paste("normal strata", intercepts))
+  }
+  fit <- .estimand_fit("normal", "study", sim = sim, link = "log")
+  .expect_mirror(fit, "normal strata log")
+  # The program's own aggregate log likelihood of a stratified row: the
+  # normal density at the count-weighted mean of its points.
+  sd <- fit$stan_data
+  d <- fit$draws
+  for (k in c(1L, 6L)) {
+    x <- matrix(sd$X_int[k, , ], ncol = sd$n_cov)
+    w <- sd$c_int[k, ] / sum(sd$c_int[k, ])
+    a <- sd$mu_agd[k]
+    g <- sd$slope_of_mu[a]
+    b <- as.matrix(d[sprintf("beta[%d,%d]", g, seq_len(sd$n_cov))])
+    eta <- d[[sprintf("mu[%d]", a)]] + b %*% t(x)
+    m <- as.vector(exp(eta) %*% w)
+    expect_equal(d[[sprintf("log_lik_agd[%d]", k)]],
+                 stats::dnorm(sd$y_agd[k], m, sd$se_agd[k], log = TRUE),
+                 tolerance = 1e-12, label = paste("log_lik_agd", k))
+  }
+})
+
 test_that("a typical study of a treatment uses its slope group", {
   fit <- .estimand_fit("binomial", "hierarchical", model = "relaxed",
                        relax = "x1", slope_class = .two_classes)

@@ -15,10 +15,24 @@
 // design when qr = 0, scaled thin-QR factor Q when qr = 1); coefficients are
 // recovered as `allbeta = R_inv * beta_tilde`. See R/mlumr.R
 // (.mlumr_qr_design()) for the centering and QR design construction.
+//
+// A row given as strata (set_strata()) has whole counts c of its n patients
+// at its points. Its mean is the average over its points weighted by c / n,
+// sum c g^-1(eta) / n, which is the mean of the row's patients written out
+// one point each. The variance of its reported mean is se_agd^2, as reported,
+// as for every row: the program reads no spread of the predictor over a
+// row's points into it, with or without strata.
 
 functions {
 #include include/priors_functions.stan
 #include include/numerical_functions.stan
+// The strata functions read the binary functions, which this program does
+// not otherwise call.
+#include include/binary_functions.stan
+#include include/binomial2_functions.stan
+#include include/binomial_moments_functions.stan
+#include include/binomial_exact_functions.stan
+#include include/strata_functions.stan
 #include include/layout_functions.stan
 
   // One body for the aggregate rows whatever the coefficients are; the
@@ -38,6 +52,34 @@ functions {
         real mu_agd_bar = exp(log_mean_exp_vec(theta_agd_int));
         y_agd[k] ~ normal(mu_agd_bar, se_agd[k]);
       }
+    }
+  }
+
+  // The mean of a row's points on the link scale: the mean of the predictor
+  // under the identity link, the log of the mean of exp(predictor) under the
+  // log link; weighted by c / n on a row given as strata, unweighted
+  // otherwise, as in normal_agd_lp().
+  real normal_row_link_mean(vector theta, int link, int row_weighted,
+                            vector log_w) {
+    if (link == 1) {
+      if (row_weighted) return dot_product(exp(log_w), theta);
+      return mean(theta);
+    }
+    if (row_weighted) return log_wmean_exp(theta, log_w);
+    return log_mean_exp_vec(theta);
+  }
+
+  // The aggregate rows of a fit with strata, one body whatever the
+  // coefficients are (see normal_agd_lp()).
+  void normal_rows_weighted_lp(vector coef, data array[] matrix Xq_int,
+                               data array[] real y_agd,
+                               data array[] real se_agd, data int link,
+                               data array[] int row_weighted,
+                               data array[] vector log_w) {
+    for (k in 1:size(y_agd)) {
+      real m = normal_row_link_mean(Xq_int[k] * coef, link, row_weighted[k],
+                                    log_w[k]);
+      y_agd[k] ~ normal(link == 1 ? m : exp(m), se_agd[k]);
     }
   }
 }
@@ -65,6 +107,12 @@ data {
   // Row-specific integration points approximate each AgD covariate distribution.
   int<lower=1> n_int;
   array[n_agd_rows] matrix[n_int, n_cov] X_int;   // centered covariates
+  // Strata (set_strata()): whole counts of a stratified row's patients at
+  // its points, 0 on padding. With `weighted = 0` no row has strata and
+  // every aggregate site keeps its unweighted expression.
+  int<lower=0,upper=1> weighted;
+  array[weighted ? n_agd_rows : 0] int<lower=0,upper=1> stratified;
+  array[weighted ? n_agd_rows : 0, n_int] int<lower=0> c_int;
 
 #include include/layout_data.stan
 
@@ -78,6 +126,10 @@ data {
 
 transformed data {
 #include include/layout_transformed_data.stan
+  array[n_agd_rows] int row_weighted = strata_rows(n_agd_rows, weighted,
+                                                   stratified);
+  array[n_agd_rows] vector[n_int] log_w_int
+    = point_log_weights(n_agd_rows, row_weighted, c_int, n_int);
 }
 
 parameters {
@@ -171,11 +223,18 @@ model {
 
   // AgD likelihood matches the reported mean and standard error on the
   // original outcome scale after marginalizing over the row's covariates.
-  if (hierarchical)
+  if (weighted) {
+    // Rows with strata read their weights; the others are unchanged.
+    vector[hierarchical ? nB : 0] coef_h;
+    if (hierarchical) coef_h = append_row(mu, beta_tilde);
+    normal_rows_weighted_lp(hierarchical ? coef_h : beta_tilde, Xq_int, y_agd,
+                            se_agd, link, row_weighted, log_w_int);
+  } else if (hierarchical) {
     normal_agd_lp(append_row(mu, beta_tilde), Xq_int, y_agd, se_agd, link,
                   n_int);
-  else
+  } else {
     normal_agd_lp(beta_tilde, Xq_int, y_agd, se_agd, link, n_int);
+  }
 }
 
 generated quantities {
@@ -203,11 +262,12 @@ generated quantities {
     vector[n_ipd] theta_a = mu[a] + X_ipd * b;
     // AgD rows: the average over each row's integration points, on the
     // outcome scale under the identity link and its logarithm under the log
-    // link.
+    // link, weighted on a row given as strata.
     vector[n_agd_rows] row_a;
     for (k in 1:n_agd_rows) {
       vector[n_int] theta_k = mu[a] + X_int[k] * b;
-      row_a[k] = link == 1 ? mean(theta_k) : log_mean_exp_vec(theta_k);
+      row_a[k] = normal_row_link_mean(theta_k, link, row_weighted[k],
+                                      log_w_int[k]);
     }
     for (p in 1:n_pop) {
       if (n_ipd_pop[p] > 0) {
@@ -249,7 +309,11 @@ generated quantities {
   for (k in 1:n_agd_rows) {
     vector[n_int] theta_agd_int = mu[mu_agd[k]] +
                                   X_int[k] * beta[slope_of_mu[mu_agd[k]]];
-    if (link == 1) {
+    if (row_weighted[k]) {
+      real m = normal_row_link_mean(theta_agd_int, link, 1, log_w_int[k]);
+      log_lik_agd[k] = normal_lpdf(y_agd[k] | link == 1 ? m : exp(m),
+                                   se_agd[k]);
+    } else if (link == 1) {
       real theta_agd_bar = mean(theta_agd_int);
       log_lik_agd[k] = normal_lpdf(y_agd[k] | theta_agd_bar, se_agd[k]);
     } else {

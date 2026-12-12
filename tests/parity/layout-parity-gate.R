@@ -892,10 +892,11 @@ if (do_mutations) {
          reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
 
   # ---- aggregate rows given as strata ----
-  # In every family with strata: the rows' counts ignored, the points of a
-  # stratified row weighted equally, the model block's unweighted functions,
-  # and the pointwise terms of a stratified row unweighted. The first row of
-  # each case is stratified.
+  # In every family with strata of the binary and count programs: the rows'
+  # counts ignored, the points of a stratified row weighted equally, the
+  # model block's unweighted functions, and the pointwise terms of a
+  # stratified row unweighted. The first row of each case is stratified. The
+  # normal program's controls follow below.
   strata_case <- c(binomial_strata = "three_treatments_spfa_logit",
                    binomial2_strata = "three_treatments_spfa_logit",
                    binomial_poisson_strata = "three_treatments_spfa_cloglog",
@@ -942,6 +943,56 @@ if (do_mutations) {
            "log_rate_k[k] = log_mean_exp_vec(mu[a] + X_int[k] * b);",
            reject = c(three_treatments_spfa_log = "estimands"))
   }
+  # The normal program: the identity and the log link each, and a case with
+  # hierarchical intercepts, whose model block forms its coefficients first.
+  normal_one <- function(what) {
+    c(three_treatments_spfa_identity = what, four_treatments_relaxed_log = what)
+  }
+  mutate("normal_strata", "strata_ignored",
+         "for (k in 1:n_rows) out[k] = weighted ? stratified[k] : 0;",
+         "for (k in 1:n_rows) out[k] = 0;",
+         include = "strata_functions.stan", reject = normal_one("log_prob"))
+  mutate("normal_strata", "strata_equal_weights",
+         "for (i in 1:n_int) log_w[k][i] = log(c_int[k, i]) - log_n;",
+         "for (i in 1:n_int) log_w[k][i] = -log(n_int);",
+         include = "strata_functions.stan", reject = normal_one("log_prob"))
+  mutate("normal_strata", "strata_model_unweighted", "  if (weighted) {",
+         "  if (0) {",
+         reject = c(normal_one("log_prob"),
+                    net_hier_spfa_identity = "log_prob"))
+  mutate("normal_strata", "strata_pointwise_unweighted",
+         "if (row_weighted[k]) {", "if (0) {",
+         reject = normal_one("pointwise_log_lik"))
+  mutate("normal_strata", "strata_population_unweighted",
+         "row_a[k] = normal_row_link_mean(theta_k, link, row_weighted[k],",
+         "row_a[k] = normal_row_link_mean(theta_k, link, 0,",
+         reject = normal_one("estimands"))
+  # Each link's weighted mean replaced by the unweighted one: the identity
+  # link's in every site, then the log link's.
+  mutate("normal_strata", "strata_identity_mean_unweighted",
+         "if (row_weighted) return dot_product(exp(log_w), theta);",
+         "if (row_weighted) return mean(theta);",
+         reject = c(three_treatments_spfa_identity = "log_prob",
+                    three_treatments_relaxed_identity = "pointwise_log_lik",
+                    study_intercepts_relaxed_identity = "estimands"))
+  mutate("normal_strata", "strata_log_mean_unweighted",
+         "if (row_weighted) return log_wmean_exp(theta, log_w);",
+         "if (row_weighted) return log_mean_exp_vec(theta);",
+         reject = c(four_treatments_relaxed_log = "log_prob",
+                    net_slope_class_qr_log = "pointwise_log_lik",
+                    net_hier_class_log = "estimands"))
+  # A stratified row read at twice its standard error.
+  mutate("normal_strata", "strata_row_se",
+         "y_agd[k] ~ normal(link == 1 ? m : exp(m), se_agd[k]);",
+         "y_agd[k] ~ normal(link == 1 ? m : exp(m), 2 * se_agd[k]);",
+         reject = normal_one("log_prob"))
+  # The hierarchical coefficients not formed for the weighted rows.
+  mutate("normal_strata", "strata_hierarchical_coefficients",
+         "if (hierarchical) coef_h = append_row(mu, beta_tilde);",
+         "if (0) coef_h = append_row(mu, beta_tilde);",
+         reject = c(net_hier_spfa_identity = "log_prob",
+                    net_hier_class_log = "log_prob"))
+
   mutate("binomial_poisson_strata", "strata_rate_unweighted",
          "if (row_weighted) return log_wmean_exp(log_rate, log_w);",
          "if (0) return log_wmean_exp(log_rate, log_w);",

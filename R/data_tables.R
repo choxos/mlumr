@@ -19,8 +19,8 @@
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
           ".int_id", ".agd_row", ".exposure"),
-  # Written for strata (set_strata()), which take binomial, Poisson and
-  # negative binomial aggregate rows only; reserved in those alone.
+  # Written for strata (set_strata()), which take every family of set_agd()
+  # and not survival aggregate data; reserved in set_agd() alone.
   agd_strata = c(".row", ".count"),
   ipd_survival = c(".study", ".trt", ".time", ".start_time", ".delay_time",
                    ".status", ".stc_event"),

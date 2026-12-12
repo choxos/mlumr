@@ -1498,9 +1498,11 @@ test_that("each kind of data refuses exactly the names reserved for it", {
     patients = list(make = ipd("binomial"),
                     names = c(".study", ".trt", ".outcome", ".exposure",
                               ".follow_up", ".arm_f", stacked)),
-    # Normal rows take no strata, so only the names of aggregate rows.
-    `aggregate rows` = list(make = agd("normal"), names = rows),
-    strata = list(make = agd("binomial"), names = c(rows, ".row", ".count")),
+    # Every family of set_agd() takes strata.
+    `normal rows` = list(make = agd("normal"),
+                         names = c(rows, ".row", ".count")),
+    `binomial rows` = list(make = agd("binomial"),
+                           names = c(rows, ".row", ".count")),
     `survival patients` = list(make = ipd("survival"), names = surv),
     `survival rows` = list(make = agd_surv,
                            names = c(surv, ".int_id", ".agd_row"))

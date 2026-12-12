@@ -492,7 +492,16 @@ means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and
 \code{y_agd ~ normal(E[eta], se_agd)} under \code{link = "identity"}; in both cases
 \code{\link[=set_agd]{set_agd()}} expects \code{outcome_mean} and \code{outcome_se} on the arithmetic
-scale.
+scale. \code{E} is the mean over the row's integration points, equally
+weighted, or on a row given as strata (\code{\link[=set_strata]{set_strata()}}) the mean over its
+strata weighted by their counts, \verb{sum_j (c_j / n) g^-1(eta(x_j))}.
+\code{se_agd} is the reported standard error with or without strata.
+
+\strong{Which aggregate rows read strata.} Binary rows under every
+\code{agd_likelihood}, Poisson and negative binomial count rows, and normal
+rows read the counts of a row given as strata, in the likelihood, the
+pointwise log likelihood and the population estimands; survival
+aggregate data cannot be given as strata.
 
 \strong{The comparator population is the size-weighted mixture of its aggregate
 rows.} Comparator-population predictions weight each row by the

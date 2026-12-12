@@ -8,7 +8,8 @@
 # only (negbinomial_poisson, poisson_negbinomial), named <IPD>_<AgD>; the
 # two-moment count model and the exact likelihood of binary rows
 # (binomial_moments, binomial_exact, poisson_binomial_moments); and families
-# ending in _strata, whose odd rows are given as strata.
+# ending in _strata, whose odd rows are given as strata (the normal program's
+# among them).
 #
 # Usage:
 #   Rscript tests/parity/build-layout-cases.R OUTPUT.rds
@@ -89,7 +90,7 @@ strata_families <- c("binomial_strata", "binomial2_strata",
                      "binomial_poisson_strata", "poisson_strata",
                      "negbinomial_strata", "poisson_binomial2_strata",
                      "binomial_moments_strata", "binomial_exact_strata",
-                     "poisson_binomial_exact_strata")
+                     "poisson_binomial_exact_strata", "normal_strata")
 base_family <- function(f) sub("_strata$", "", f)
 programs <- c(programs, stats::setNames(programs[base_family(strata_families)],
                                         strata_families))
@@ -321,20 +322,21 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
 
 # The strata of the aggregate rows: none, unless the family is one of
 # `strata_families`. There the first, third, ... rows are given as strata:
-# the row's patients (n_agd, the negative binomial's n_agd_patients, or the
-# size outcome_fields() gave the row) in whole counts at its points, a third
+# the row's patients (n_agd, the negative binomial's n_agd_patients, or
+# 60 + 15 k, the size outcome_fields() gave row k) in whole counts at its
+# points, a third
 # of the points with count 0. The other rows keep equal weights.
 strata_fields <- function(d) {
-  if (family == "normal") return(list())
   n_rows <- d$n_agd_rows
   if (!family %in% strata_families) {
     return(list(weighted = 0L, stratified = as.array(integer(0)),
                 c_int = matrix(integer(0), 0L, d$n_int)))
   }
-  sizes <- if (length(d$n_agd)) {
-    d$n_agd
-  } else if (length(d$n_agd_patients)) {
-    d$n_agd_patients
+  # Exact names: `d$n_agd` would match `n_agd_rows` where `n_agd` is absent.
+  sizes <- if (length(d[["n_agd"]])) {
+    d[["n_agd"]]
+  } else if (length(d[["n_agd_patients"]])) {
+    d[["n_agd_patients"]]
   } else {
     60L + 15L * seq_len(n_rows)
   }
@@ -782,7 +784,12 @@ strata_links <- list(
       "logit", "cloglog"),
     c("logit", "cloglog", "probit", "logit", "cloglog", "logit")
   ),
-  binomial_poisson_strata = list(rep("cloglog", 9L), rep("cloglog", 6L))
+  binomial_poisson_strata = list(rep("cloglog", 9L), rep("cloglog", 6L)),
+  normal_strata = list(
+    c("identity", "identity", "log", "log", "identity", "identity", "log",
+      "identity", "log"),
+    c("identity", "log", "identity", "identity", "identity", "log")
+  )
 )
 # The two-moment count model and the exact likelihood with strata: the
 # links of the two-parameter binomial's.

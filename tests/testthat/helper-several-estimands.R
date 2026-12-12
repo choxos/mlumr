@@ -116,8 +116,11 @@
 # Data of the second shape with aggregate studies of several rows: S2 and S6
 # report two strata of one arm each, of unequal sizes and exposures, and S5
 # has an arm of B and an arm of C. A is in S1 and S2, B in S3, S4 and S5, C
-# in S5 and S6.
-.sim_strata <- function(family = "binomial", outcome_n = FALSE) {
+# in S5 and S6. With `strata = TRUE` the first row of S2 (60 patients) and
+# the first of S6 (90) are given as strata (set_strata()), three profiles
+# each in unequal counts.
+.sim_strata <- function(family = "binomial", outcome_n = FALSE,
+                        strata = FALSE) {
   withr::local_seed(2026)
   ipd <- lapply(list(c("A", "S1", 0), c("B", "S3", -0.3)), function(s) {
     n <- 150
@@ -164,6 +167,15 @@
     list(source_of(df$study != "S6", TRUE), source_of(df$study == "S6", FALSE))
   } else {
     list(source_of(seq_len(nrow(df)), isTRUE(outcome_n)))
+  }
+  if (strata) {
+    # Whole patients whose summaries are not those declared, which
+    # set_strata() notes in a warning.
+    table <- data.frame(row = c(1, 1, 1, 6, 6, 6),
+                        x1 = c(-1, 0.2, 1.1, -0.5, 0.6, 1.5),
+                        x2 = c(0.4, -0.3, 0.1, 0, 0.8, -0.6),
+                        count = c(10, 30, 20, 50, 25, 15))
+    agd[[1L]] <- suppressWarnings(set_strata(agd[[1L]], table))
   }
   dat <- suppressMessages(combine_data(ipd = ipd, agd = agd))
   list(data = add_integration(

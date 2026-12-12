@@ -1,6 +1,6 @@
 # Aggregate rows given as strata: the Stan data -------------------------------
 
-test_that("binary and count programs receive no strata unless rows have them", {
+test_that("programs receive no strata unless their rows have them", {
   for (pair in list(c("binomial", "binomial"), c("poisson", "poisson"),
                     c("negbinomial", "negbinomial"), c("binomial", "poisson"),
                     c("poisson", "binomial"))) {
@@ -10,9 +10,11 @@ test_that("binary and count programs receive no strata unless rows have them", {
     expect_length(sd$stratified, 0L)
     expect_identical(dim(sd$c_int), c(0L, dat$n_int))
   }
-  normal <- .mixed_capture(.sim_several("normal")$data,
-                           model = "spfa")$stan_data
-  expect_null(normal$weighted)
+  dat <- .sim_several("normal")$data
+  normal <- .mixed_capture(dat, model = "spfa")$stan_data
+  expect_identical(normal$weighted, 0L)
+  expect_length(normal$stratified, 0L)
+  expect_identical(dim(normal$c_int), c(0L, dat$n_int))
 })
 
 test_that("strata fields mark stratified rows and zero the others", {

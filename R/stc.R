@@ -1256,7 +1256,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   agd_weights <- agd[[".n"]] %||% 1
   weights <- if (data$has_integration) {
-    rep(agd_weights, each = n_int)
+    .stacked_point_weights(data, agd_weights, n_int)
   } else {
     agd_weights
   }

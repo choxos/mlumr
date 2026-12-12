@@ -1431,7 +1431,8 @@ marginal_effects <- function(object,
 #' reports. The population rows are the centered IPD covariates (equal
 #' weights) for the index population, and every integration point of every
 #' AgD row for the comparator population, each weighted by its row's
-#' `agd_weight` as the Stan program weights the comparator marginal mean.
+#' `agd_weight` as the Stan program weights the comparator marginal mean,
+#' and on a row given as strata also by its count (`c / n` of the row).
 #' @noRd
 .marginal_effects_smd <- function(object, population, summary, probs,
                                   standardize_by) {
@@ -1453,6 +1454,10 @@ marginal_effects <- function(object,
       w_row <- sd[[get_family_config("normal")$comp_weight_field]] %||%
         rep(1, dim(sd$X_int)[1])
       w <- rep(as.numeric(w_row), times = n_int)
+      # A row given as strata weighs its points by their counts; `pw` is
+      # [n_agd_rows, n_int] and flattens row fastest, as `X_int` does.
+      pw <- .fit_point_weights(sd)
+      if (!is.null(pw)) w <- w * as.vector(pw) * n_int
     }
     effect_draws[[paste0("smd_", p)]] <- .smd_from_md(
       object, object$draws[[paste0("delta_", p)]], x, w, standardize_by
