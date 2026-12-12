@@ -320,6 +320,41 @@ test_that("integer64 labels are read as their digits, never as raw bits", {
   # either way, so the subprocess above is the check.
 })
 
+test_that("integer64 pooling weights are read as their values, never as raw bits", {
+  skip_if_not_installed("bit64")
+  i64 <- bit64::as.integer64
+  units <- data.frame(treatment = c("A", "B", "B"), trt = c(1L, 2L, 2L),
+                      study = c("S1", "S2", "S3"), n = NA_real_,
+                      label = c("S1 (A)", "S2 (B)", "S3 (B)"))
+  # 2^52 and 3 * 2^52: read as raw bits they are 2^-1022 and 2^-1020, one to
+  # four and not one to three.
+  big <- i64(c("4503599627370496", "13510798882111488"))
+  table <- data.frame(treatment = "B", study = c("S2", "S3"), weight = big)
+  named <- stats::setNames(big, c("S2", "S3"))
+  expect_identical(.pool_weights(units, table), c(1, 0.25, 0.75))
+  expect_identical(.pool_weights(units, named), c(1, 0.25, 0.75))
+  # A fresh R session without bit64 loaded, as after readRDS().
+  fns <- list(pool = .pool_weights, convert = .as_double_columns)
+  fns <- lapply(fns, function(f) {
+    environment(f) <- globalenv()
+    f
+  })
+  rds <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(c(fns, list(units = units, table = table, named = named)), rds)
+  code <- sprintf(paste0(
+    "o <- readRDS('%s'); stopifnot(!'bit64' %%in%% loadedNamespaces()); ",
+    ".pool_weights <- o$pool; .as_double_columns <- o$convert; ",
+    "cat(.pool_weights(o$units, o$table), .pool_weights(o$units, o$named))"
+  ), rds)
+  out <- system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
+                 stdout = TRUE, stderr = FALSE)
+  expect_identical(out, "1 0.25 0.75 1 0.25 0.75")
+  # A weight a double cannot hold exactly is refused.
+  table$weight <- i64(c("9007199254740993", "1"))
+  expect_error(.pool_weights(units, table),
+               "holds whole numbers a double cannot hold exactly")
+})
+
 test_that("distinct values that print as one label are refused", {
   skip_if_not_installed("bit64")
   d <- data.frame(trt = "A", y = c(0, 1, 1, 0, 1, 0), x = 1:6)
