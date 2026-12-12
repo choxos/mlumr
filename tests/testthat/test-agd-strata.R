@@ -439,6 +439,41 @@ test_that("correlation scenarios keep the strata of stratified rows", {
   expect_error(integration_sensitivity(fit), "is given as strata")
 })
 
+test_that("normal strata reach every imputation and correlation scenario", {
+  src <- .strata_normal_sources()
+  # The same row as 60 and 40 points at its two profiles.
+  expand <- function(d) {
+    d$integration_counts <- NULL
+    d$integration_points[1L, , "male"] <- rep(c(0, 1), c(60L, 40L))
+    d$integration_points[1L, , "age"] <- rep(c(0, 0.25), c(60L, 40L))
+    d
+  }
+  agd <- set_strata(src$agd, .strata_table())
+  withr::local_seed(2026)
+  y <- src$ipd$data$.outcome
+  one <- function() {
+    data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+               age = stats::rnorm(80, 0, 0.2), y = y)
+  }
+  ipd <- set_ipd(imputations(one(), one()), "trt", "y", c("male", "age"),
+                 family = "normal")
+  dat <- .strata_integrate(combine_data(ipd, agd))
+  for (k in 1:2) {
+    imp <- dat$imputations[[k]]
+    expect_identical(imp$integration_counts[1L, 1:2], c(60L, 40L))
+    expect_equal(stc(imp, link = "log")$estimate,
+                 stc(expand(imp), link = "log")$estimate, tolerance = 1e-12)
+  }
+  weighted <- .strata_integrate(combine_data(src$ipd, agd))
+  scenario <- suppressWarnings(.regenerate_integration(
+    weighted, cor = matrix(c(1, 0.5, 0.5, 1), 2L)
+  ))$data
+  expect_identical(scenario$integration_counts, weighted$integration_counts)
+  expect_equal(stc(scenario, link = "log")$estimate,
+               stc(expand(scenario), link = "log")$estimate,
+               tolerance = 1e-12)
+})
+
 test_that("exported points and the grid check read the strata's counts", {
   src <- .strata_sources()
   weighted <- .strata_integrate(
