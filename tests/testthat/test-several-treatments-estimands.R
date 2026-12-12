@@ -1105,7 +1105,7 @@ test_that("the mean over studies keeps the digits of the smaller probability", {
   taus <- c(0, 1e-8, 0.05, 0.2, 1, 4.2, 20)
   rows <- list(x = matrix(0, 1L, 1L), w = 1)
   for (link in c("logit", "cloglog")) {
-    for (eta in c(-45, -12, -4.5, 0, 4.5, 12, 45)) {
+    for (eta in c(-45, -12, -8, -4.5, 0, 4.5, 8, 12, 45)) {
       got <- .between_study_quadrature(
         list(family = "binomial", link = link), rep(eta, length(taus)),
         matrix(0, length(taus), 1L), rows, taus
@@ -1126,11 +1126,11 @@ test_that("the mean over studies keeps the digits of the smaller probability", {
   }
   # Below 1e-300 the log is still kept: the cloglog at 12 and SD 0.05, where
   # the typical study's nonevent log is -exp(12), and at 1000 and SD 20,
-  # where it is -Inf. Predictors no data give return their limits without
-  # an error.
+  # where it is -Inf. Predictors no data give, and an SD of 4e-25 whose
+  # mode lies at u = -1.8e22, return without an error.
   far <- .between_study_quadrature(
-    list(family = "binomial", link = "cloglog"), c(1000, -1000, 12),
-    matrix(0, 3L, 1L), rows, c(20, 20, 0.05)
+    list(family = "binomial", link = "cloglog"), c(1000, -1000, 12, 107.4),
+    matrix(0, 4L, 1L), rows, c(20, 20, 0.05, 4e-25)
   )
   expect_identical(far$log[[1L]], 0)
   expect_equal(far$log_q[[1L]],

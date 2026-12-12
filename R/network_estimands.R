@@ -498,20 +498,23 @@
   # `slope` also G'(s).
   # The cloglog nonevent's mode solves z = -tau exp(ws), so its terms
   # linear in v cancel exactly: G = -v^2 / 2 - exp(ws) (expm1(x) - x),
-  # x = tau v, with the series of expm1(x) - x where it would cancel.
+  # x = tau v, with the series of expm1(x) - x where it would cancel, and
+  # G' / sigma = -v - tau exp(ws) expm1(x).
   closed <- !event && !logit
   big_g <- function(s, j, slope = FALSE) {
     v <- sigma[j] * s
     w <- eta[j] + tau[j] * (z[j] + v)
-    e <- if (closed) {
+    if (closed) {
       x <- tau[j] * v
       rest <- expm1(x) - x
       near <- abs(x) < 1e-3
       rest[near] <- (x^2 / 2 + x^3 / 6 + x^4 / 24)[near]
-      exp(-v^2 / 2 - exp(ws[j]) * rest)
-    } else {
-      exp(-v * (2 * z[j] + v) / 2 + ldiff(w, ws[j], tau[j] * v))
+      e <- exp(-v^2 / 2 - exp(ws[j]) * rest)
+      if (!slope) return(list(e = e))
+      return(list(e = e, d = sigma[j] * (-v - tau[j] * exp(ws[j]) *
+                                           expm1(x))))
     }
+    e <- exp(-v * (2 * z[j] + v) / 2 + ldiff(w, ws[j], tau[j] * v))
     if (!slope) return(list(e = e))
     list(e = e, d = sigma[j] * (-(z[j] + v) + tau[j] * tail(w)$d1))
   }
