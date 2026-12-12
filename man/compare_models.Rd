@@ -76,10 +76,13 @@ different observation models of one count, each a normalized
 distribution. A row read exactly given its strata and a row read without
 a known composition answer different predictive questions, so the ranking
 says which reading predicts the counts better, not which composition is
-true. PSIS-LOO reads the saved draws, and a proposal the moment model's
-floor would have excluded leaves no draw, so it can miss that region; a
-fit with draws at the floor is named (see \code{\link[=check_binomial2]{check_binomial2()}}), and a
-refit without the row is the check.
+true. With \code{criterion = "loo"}, a fit whose rows are read by the
+two-parameter binomial or the two-moment model is refused, since a row's
+likelihood can be zero on part of the posterior without it (see
+\code{\link[=calculate_loo]{calculate_loo()}}); with \code{"waic"} each such fit gets a warning that WAIC
+is not a leave-one-out estimate for those rows. A fit with draws at the
+moment model's floor is named (see \code{\link[=check_binomial2]{check_binomial2()}}), and a refit
+without the row is the check.
 
 Fits to data with more than two treatments or studies are ranked against
 each other on the same checks: SPFA against relaxed, different \code{relax} or

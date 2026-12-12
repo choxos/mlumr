@@ -196,3 +196,33 @@ test_that("compare_models() ranks the binary row likelihoods with a note", {
                         silent = TRUE),
                     message = "different observation models")
 })
+
+test_that("PSIS-LOO of two-treatment two-moment rows is refused on every unit", {
+  skip_if_not_installed("loo")
+  dat <- .strata_integrate(.count_row_data(fixed = TRUE))
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stan_data$agd_family <- 1L
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    },
+    .package = "mlumr"
+  )
+  fit <- function(...) {
+    suppressWarnings(mlumr(dat, ..., chains = 1, iter = 2, warmup = 1,
+                           seed = 2026, refresh = 0, verbose = FALSE))
+  }
+  moments <- fit(agd_likelihood = "binomial_moments")
+  for (unit in c("observation", "arm", "aggregate", "study")) {
+    expect_error(calculate_loo(moments, unit = unit),
+                 "agd_likelihood = \"binomial_moments\", whose likelihood",
+                 fixed = TRUE)
+  }
+  expect_error(compare_models(plain = fit(), moments = moments,
+                              criterion = "loo"),
+               "compare_models() cannot compute PSIS-LOO for moments",
+               fixed = TRUE)
+  moments$draws <- moments$draws[rep(1L, 4L), , drop = FALSE]
+  moments$chain_ids <- rep(1L, 4L)
+  expect_warning(calculate_waic(moments),
+                 "only two counts are possible", fixed = TRUE)
+})

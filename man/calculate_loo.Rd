@@ -60,6 +60,20 @@ rows. \code{unit = "arm"} or \code{"aggregate"} holds out a whole
 comparator arm or all of the aggregate evidence instead, while the index
 patients stay one unit each.
 
+\strong{Aggregate rows whose likelihood can be zero.} PSIS-LOO is refused, on
+every unit and for both data shapes, for a fit whose binary aggregate rows
+are read with \code{agd_likelihood = "binomial2"} or \code{"binomial_moments"}. The
+two-parameter binomial is zero where the effective number of patients
+falls below the events, and the two-moment model at its variance floor
+for every count but two. A row's likelihood is then zero on part of the
+posterior without it, a region the full posterior does not contain: for a
+held-out block \code{B}, \code{E_full[1 / p(y_B | theta)] = Pr_-B(p(y_B | theta) > 0) / p(y_B | y_-B)}, so the estimate overstates the predictive density,
+and the Pareto k, read on the full posterior's draws, does not flag it.
+Fit the rows with the plain binomial (\code{agd_likelihood = NULL}), or with
+\code{"binomial_exact"} for rows given as strata; or use \code{\link[=calculate_waic]{calculate_waic()}} or
+\code{\link[=calculate_dic]{calculate_dic()}}, which read the full posterior and so do not estimate
+leave-one-out prediction for these rows; or refit without the row.
+
 \strong{Data with more than two treatments or studies.} Every patient of every
 patient-level study, and every aggregate row, has a stored term, which
 conditions on the row's own intercept (\code{mu[a]}, under hierarchical
@@ -104,12 +118,11 @@ does not store;
 \item a treatment with one study leaves its intercept to its prior when that
 study is held out;
 \item aggregate rows read with \code{agd_likelihood = "binomial2"} or
-\code{"binomial_moments"} have likelihood zero for some parameter values
-(below the events for the two-parameter binomial, at the variance floor
-for the two-moment model). Where the posterior without the study gives
-such values positive probability and the full posterior does not,
-\code{E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)},
-so the score overstates the predictive density whatever the Pareto k;
+\code{"binomial_moments"} have likelihood zero for some parameter values, so
+PSIS-LOO is refused on every unit (see above); \code{\link[=calculate_waic]{calculate_waic()}}
+refuses the study unit too, since WAIC reads the full posterior only
+and the posterior without a study can reach values at which its rows
+cannot occur;
 \item for two-treatment data the study unit is not implemented. These data
 are scored by source, the index and the comparator, although a source
 may hold several studies (a \code{study} column of \code{\link[=set_ipd]{set_ipd()}} or

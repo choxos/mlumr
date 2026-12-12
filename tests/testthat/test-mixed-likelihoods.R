@@ -1228,6 +1228,29 @@ test_that("the fixture's aggregate row agrees with its covariate summary", {
        binomial2 = fit(agd_likelihood = "binomial2"))
 }
 
+test_that("PSIS-LOO of two-treatment binomial2 rows is refused on every unit", {
+  skip_if_not_installed("loo")
+  fits <- .binomial2_pair_fits(.sim_exponential(n_ipd = 40L, n_agd = 40L))
+  withr::local_options(mlumr.binomial2_scores_noted = TRUE)
+  for (unit in c("observation", "arm", "aggregate", "study")) {
+    expect_error(calculate_loo(fits$binomial2, unit = unit),
+                 "calculate_loo() cannot compute PSIS-LOO for this fit",
+                 fixed = TRUE)
+  }
+  expect_error(compare_models(fits$binomial2, fits$binomial2,
+                              criterion = "loo"),
+               "agd_likelihood = \"binomial2\", whose likelihood is zero",
+               fixed = TRUE)
+  # WAIC is kept, with a warning on every call.
+  fit <- fits$binomial2
+  fit$draws <- fit$draws[rep(1L, 4L), , drop = FALSE]
+  fit$chain_ids <- rep(1L, 4L)
+  for (time in 1:2) {
+    expect_warning(calculate_waic(fit),
+                   "not an estimate of leave-one-out prediction", fixed = TRUE)
+  }
+})
+
 test_that("binomial2 rows with few non-events warn before sampling", {
   f <- .sim_exponential(n_ipd = 40L, n_agd = 40L)
   for (r in c(36L, 35L)) {
@@ -1322,7 +1345,7 @@ test_that("binomial2 scores are noted once and not ranked against binomial", {
                "scored by the two-parameter binomial approximation",
                fixed = TRUE)
   expect_error(compare_models(fits$binomial2, fits$binomial,
-                              criterion = "loo"),
+                              criterion = "waic"),
                "not on one footing", fixed = TRUE)
   withr::local_options(mlumr.binomial2_scores_noted = NULL)
   expect_message(try(calculate_dic(fits$binomial2), silent = TRUE),

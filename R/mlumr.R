@@ -422,10 +422,14 @@
 #'
 #'   Only for aggregate data of `family = "binomial"`. [print()] and
 #'   [prior_summary()] say which likelihood the fit used. The pointwise log
-#'   likelihoods of [calculate_loo()], [calculate_waic()] and
-#'   [calculate_dic()] score the approximation for `"binomial2"` rows, so do
-#'   not compare them with those of a fit whose rows are read by another
-#'   likelihood; [compare_models()] refuses that comparison.
+#'   likelihoods of [calculate_waic()] and [calculate_dic()] score the
+#'   approximation for `"binomial2"` rows, so do not compare them with those
+#'   of a fit whose rows are read by another likelihood; [compare_models()]
+#'   refuses that comparison. The likelihood of `"binomial2"` and
+#'   `"binomial_moments"` rows is zero for some parameter values, so
+#'   [calculate_loo()] refuses such a fit on every unit and
+#'   [calculate_waic()] warns that it is then not a leave-one-out estimate
+#'   for those rows.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives

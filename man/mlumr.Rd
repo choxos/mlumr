@@ -435,10 +435,14 @@ longer than the integer range is refused.
 
 Only for aggregate data of \code{family = "binomial"}. \code{\link[=print]{print()}} and
 \code{\link[=prior_summary]{prior_summary()}} say which likelihood the fit used. The pointwise log
-likelihoods of \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and
-\code{\link[=calculate_dic]{calculate_dic()}} score the approximation for \code{"binomial2"} rows, so do
-not compare them with those of a fit whose rows are read by another
-likelihood; \code{\link[=compare_models]{compare_models()}} refuses that comparison.}
+likelihoods of \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} score the
+approximation for \code{"binomial2"} rows, so do not compare them with those
+of a fit whose rows are read by another likelihood; \code{\link[=compare_models]{compare_models()}}
+refuses that comparison. The likelihood of \code{"binomial2"} and
+\code{"binomial_moments"} rows is zero for some parameter values, so
+\code{\link[=calculate_loo]{calculate_loo()}} refuses such a fit on every unit and
+\code{\link[=calculate_waic]{calculate_waic()}} warns that it is then not a leave-one-out estimate
+for those rows.}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,

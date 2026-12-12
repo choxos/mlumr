@@ -519,11 +519,23 @@ test_that("compare_models() keeps the study and the treatment of a row apart", {
                "the study and treatment of each row", fixed = TRUE)
 })
 
-test_that("the study unit is refused for rows whose likelihood can be zero", {
+# The warnings an expression gives, muffled.
+.warnings_of <- function(expr) {
+  seen <- character()
+  withCallingHandlers(expr, warning = function(w) {
+    seen <<- c(seen, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  seen
+}
+
+test_that("PSIS-LOO is refused for rows whose likelihood can be zero", {
   skip_if_not_installed("loo")
   # Binary aggregate rows read by the two-parameter binomial (code 2) or the
   # two-moment model (code 5): a held-out row can have likelihood zero where
-  # the posterior without its study goes but the full posterior does not.
+  # the posterior without it goes but the full posterior does not, on every
+  # unit, and the Pareto k does not show it.
+  units <- c("observation", "arm", "aggregate", "study")
   for (agd_likelihood in c("binomial2", "binomial_moments")) {
     sim <- .sim_several("binomial", "treatment")
     fit <- .estimand_fit("binomial", "treatment", sim = sim, n_draws = 100L,
@@ -531,14 +543,42 @@ test_that("the study unit is refused for rows whose likelihood can be zero", {
     code <- .binary_agd_codes[[agd_likelihood]]
     expect_identical(as.integer(fit$stan_data$agd_family), code)
     why <- sprintf("agd_likelihood = \"%s\"", agd_likelihood)
-    for (fun in list(calculate_loo, calculate_waic)) {
-      expect_error(suppressWarnings(suppressMessages(fun(fit, unit = "study"))),
-                   why, fixed = TRUE)
+    for (unit in units) {
+      err <- expect_error(suppressMessages(calculate_loo(fit, unit = unit)),
+                          "cannot compute PSIS-LOO", fixed = TRUE)
+      expect_match(conditionMessage(err), why, fixed = TRUE)
+      expect_match(conditionMessage(err), "does not flag", fixed = TRUE)
+      expect_error(suppressMessages(compare_models(
+        a = fit, b = fit, criterion = "loo", unit = unit
+      )), "compare_models() cannot compute PSIS-LOO for a", fixed = TRUE)
     }
+    # WAIC is kept on the three released units, with a warning every time,
+    # and refused on the study unit with its own reason.
+    for (unit in units[1:3]) {
+      for (time in 1:2) {
+        seen <- .warnings_of(suppressMessages(calculate_waic(fit,
+                                                             unit = unit)))
+        expect_identical(sum(grepl("not an estimate of leave-one-out", seen)),
+                         1L)
+      }
+    }
+    err <- expect_error(suppressMessages(calculate_waic(fit, unit = "study")),
+                        "WAIC reads the full posterior only", fixed = TRUE)
+    expect_match(conditionMessage(err), why, fixed = TRUE)
+    expect_false(grepl("importance", conditionMessage(err)))
     expect_error(suppressWarnings(suppressMessages(compare_models(
-      a = fit, b = fit, criterion = "loo", unit = "study"
-    ))), why, fixed = TRUE)
+      a = fit, b = fit, criterion = "waic", unit = "study"
+    ))), "WAIC reads the full posterior only", fixed = TRUE)
+    seen <- .warnings_of(utils::capture.output(suppressMessages(
+      compare_models(a = fit, b = fit, criterion = "waic")
+    )))
+    expect_identical(sum(grepl("not an estimate of leave-one-out", seen)), 2L)
   }
+  # The plain binomial is scored.
+  plain <- .estimand_fit("binomial", "treatment", n_draws = 100L)
+  expect_s3_class(suppressWarnings(calculate_loo(plain)), "psis_loo")
+  seen <- .warnings_of(calculate_waic(plain))
+  expect_false(any(grepl("not an estimate of leave-one-out", seen)))
 })
 
 # Normal data in two treatments of five studies each, three with patients

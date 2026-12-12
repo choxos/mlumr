@@ -315,6 +315,21 @@ print.mlumr_dic <- function(x, ...) {
 #' comparator arm or all of the aggregate evidence instead, while the index
 #' patients stay one unit each.
 #'
+#' **Aggregate rows whose likelihood can be zero.** PSIS-LOO is refused, on
+#' every unit and for both data shapes, for a fit whose binary aggregate rows
+#' are read with `agd_likelihood = "binomial2"` or `"binomial_moments"`. The
+#' two-parameter binomial is zero where the effective number of patients
+#' falls below the events, and the two-moment model at its variance floor
+#' for every count but two. A row's likelihood is then zero on part of the
+#' posterior without it, a region the full posterior does not contain: for a
+#' held-out block `B`, `E_full[1 / p(y_B | theta)] = Pr_-B(p(y_B | theta) >
+#' 0) / p(y_B | y_-B)`, so the estimate overstates the predictive density,
+#' and the Pareto k, read on the full posterior's draws, does not flag it.
+#' Fit the rows with the plain binomial (`agd_likelihood = NULL`), or with
+#' `"binomial_exact"` for rows given as strata; or use [calculate_waic()] or
+#' [calculate_dic()], which read the full posterior and so do not estimate
+#' leave-one-out prediction for these rows; or refit without the row.
+#'
 #' **Data with more than two treatments or studies.** Every patient of every
 #' patient-level study, and every aggregate row, has a stored term, which
 #' conditions on the row's own intercept (`mu[a]`, under hierarchical
@@ -358,12 +373,11 @@ print.mlumr_dic <- function(x, ...) {
 #' * a treatment with one study leaves its intercept to its prior when that
 #'   study is held out;
 #' * aggregate rows read with `agd_likelihood = "binomial2"` or
-#'   `"binomial_moments"` have likelihood zero for some parameter values
-#'   (below the events for the two-parameter binomial, at the variance floor
-#'   for the two-moment model). Where the posterior without the study gives
-#'   such values positive probability and the full posterior does not,
-#'   `E_full[1 / p(y_j | theta)] = Pr_-j(p(y_j | theta) > 0) / p(y_j | y_-j)`,
-#'   so the score overstates the predictive density whatever the Pareto k;
+#'   `"binomial_moments"` have likelihood zero for some parameter values, so
+#'   PSIS-LOO is refused on every unit (see above); [calculate_waic()]
+#'   refuses the study unit too, since WAIC reads the full posterior only
+#'   and the posterior without a study can reach values at which its rows
+#'   cannot occur;
 #' * for two-treatment data the study unit is not implemented. These data
 #'   are scored by source, the index and the comparator, although a source
 #'   may hold several studies (a `study` column of [set_ipd()] or
@@ -455,6 +469,7 @@ calculate_loo <- function(object,
          call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .refuse_zero_support_loo(object, "calculate_loo()")
   .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
   r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
@@ -503,6 +518,80 @@ calculate_loo <- function(object,
           "those of a fit whose rows are binomial.")
   options(mlumr.binomial2_scores_noted = TRUE)
   invisible()
+}
+
+#' The aggregate likelihood of a fit whose rows can have likelihood zero
+#'
+#' The two-parameter binomial (code 2) is zero where the effective number of
+#' patients falls below the events, and the two-moment count model (code 5)
+#' at its variance floor for every count but two. A held-out row's
+#' likelihood is then zero on part of the posterior without it, a region the
+#' full posterior does not contain.
+#' @param object An `mlumr_fit` object.
+#' @return `"binomial2"`, `"binomial_moments"` or `NULL`.
+#' @noRd
+.zero_support_likelihood <- function(object) {
+  code <- object$stan_data$agd_family
+  if (length(code) == 1L && !is.na(code) && code %in% c(2L, 5L)) {
+    return(names(.binary_agd_codes)[match(code, .binary_agd_codes)])
+  }
+  lik <- object$likelihood[["agd"]]
+  if (length(lik) == 1L && lik %in% c("binomial2", "binomial_moments")) {
+    return(lik)
+  }
+  NULL
+}
+
+#' Where the likelihood of `.zero_support_likelihood()` is zero
+#' @noRd
+.zero_support_where <- function(name) {
+  if (identical(name, "binomial2")) {
+    "where the effective number of patients falls below the events"
+  } else {
+    "at the variance floor, where only two counts are possible"
+  }
+}
+
+#' Stop PSIS-LOO of a fit whose aggregate rows can have likelihood zero
+#'
+#' On every unit and for both data shapes: `E_full[1 / p(y_B | theta)]`
+#' equals `Pr_-B(p(y_B | theta) > 0) / p(y_B | y_-B)` for a held-out block
+#' `B`, so where the posterior without `B` reaches values at which `B`
+#' cannot occur the estimate overstates the predictive density, and the
+#' importance ratios, read on the full posterior's draws, do not show it.
+#' @param object An `mlumr_fit` object.
+#' @param caller The function refusing, as `"name()"`.
+#' @param label How to name the fit in the message.
+#' @noRd
+.refuse_zero_support_loo <- function(object, caller, label = "this fit") {
+  name <- .zero_support_likelihood(object)
+  if (is.null(name)) return(invisible())
+  stop(sprintf(paste0(
+    "%s cannot compute PSIS-LOO for %s: its aggregate rows are read with ",
+    "agd_likelihood = \"%s\", whose likelihood is zero %s. A row's ",
+    "likelihood is then zero on part of the posterior without it, which ",
+    "importance sampling from the full posterior cannot see and the Pareto ",
+    "diagnostic does not flag. Fit the rows with the plain binomial ",
+    "(agd_likelihood = NULL), or with agd_likelihood = \"binomial_exact\" ",
+    "for rows given as strata; use WAIC or DIC, which read the full ",
+    "posterior and so do not estimate leave-one-out prediction for these ",
+    "rows; or refit without the row."
+  ), caller, label, name, .zero_support_where(name)), call. = FALSE)
+}
+
+#' Warn that WAIC of such a fit is not a leave-one-out estimate for its rows
+#' @param object An `mlumr_fit` object.
+#' @noRd
+.warn_zero_support_waic <- function(object) {
+  name <- .zero_support_likelihood(object)
+  if (is.null(name)) return(invisible())
+  warning(sprintf(paste0(
+    "WAIC of this fit is not an estimate of leave-one-out prediction for its ",
+    "aggregate rows: they are read with agd_likelihood = \"%s\", whose ",
+    "likelihood is zero %s, and the posterior without a row can reach ",
+    "values at which the row cannot occur, which the full posterior that ",
+    "WAIC reads does not contain."
+  ), name, .zero_support_where(name)), call. = FALSE)
 }
 
 #' Does a fit score its aggregate rows by the two-parameter binomial?
@@ -566,24 +655,19 @@ calculate_loo <- function(object,
       "`unit = \"arm\"` or `\"aggregate\"`."
     ))
   }
-  code <- view$stan_data$agd_family
-  if (length(code) == 1L && !is.na(code) && code %in% c(2L, 5L)) {
-    name <- names(.binary_agd_codes)[match(code, .binary_agd_codes)]
+  # PSIS-LOO of such a fit is refused on every unit before this is reached,
+  # so the reason is that of WAIC.
+  name <- .zero_support_likelihood(view)
+  if (!is.null(name)) {
     return(sprintf(paste0(
       "the aggregate rows are read with agd_likelihood = \"%s\", whose ",
-      "likelihood is zero for some parameter values (%s). Where the ",
-      "posterior without a study reaches such values and the full posterior ",
-      "does not, importance sampling from the full posterior cannot see the ",
-      "mass it lost, and the score overstates the predictive density ",
-      "whatever the Pareto k. For the study unit, fit the rows with the ",
-      "default binomial likelihood or agd_likelihood = \"binomial_exact\", ",
-      "or hold each study out by refitting."
-    ), name, if (code == 2L) {
-      paste0("when the effective number of patients falls below the events; ",
-             "its pointwise terms are also an unnormalized score")
-    } else {
-      "at the variance floor, where only two counts are possible"
-    }))
+      "likelihood is zero %s. WAIC reads the full posterior only, and the ",
+      "posterior without a study can reach values at which the study's rows ",
+      "cannot occur, so WAIC is not an estimate of the held-out study's ",
+      "predictive density. For the study unit, fit the rows with the plain ",
+      "binomial or agd_likelihood = \"binomial_exact\", or hold each study ",
+      "out by refitting."
+    ), name, .zero_support_where(name)))
   }
   intercepts <- view$layout$intercepts
   if (identical(intercepts, "study")) {
@@ -770,6 +854,15 @@ calculate_loo <- function(object,
 #' pseudo-individual, so WAIC is at the pseudo-individual level (see the
 #' survival note on [calculate_loo()]).
 #'
+#' For a fit whose binary aggregate rows are read with `agd_likelihood =
+#' "binomial2"` or `"binomial_moments"`, every call warns that WAIC is not an
+#' estimate of leave-one-out prediction for those rows: their likelihood is
+#' zero for some parameter values, and the posterior without a row can reach
+#' values at which the row cannot occur, which the full posterior that WAIC
+#' reads does not contain. The study unit is refused for such a fit for the
+#' same reason. PSIS-LOO is refused for it on every unit (see
+#' [calculate_loo()]).
+#'
 #' The returned object holds the scores only; remove the `yhash` attribute
 #' from objects made with mlumr 0.2.2 before sharing them, and compare fits
 #' with [compare_models()] (see the note on [calculate_loo()]).
@@ -812,6 +905,7 @@ calculate_waic <- function(object,
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit)
+  .warn_zero_support_waic(object)
   loo::waic(log_lik, ...)
 }
 
@@ -1221,10 +1315,13 @@ rstantools::loo_R2
 #' distribution. A row read exactly given its strata and a row read without
 #' a known composition answer different predictive questions, so the ranking
 #' says which reading predicts the counts better, not which composition is
-#' true. PSIS-LOO reads the saved draws, and a proposal the moment model's
-#' floor would have excluded leaves no draw, so it can miss that region; a
-#' fit with draws at the floor is named (see [check_binomial2()]), and a
-#' refit without the row is the check.
+#' true. With `criterion = "loo"`, a fit whose rows are read by the
+#' two-parameter binomial or the two-moment model is refused, since a row's
+#' likelihood can be zero on part of the posterior without it (see
+#' [calculate_loo()]); with `"waic"` each such fit gets a warning that WAIC
+#' is not a leave-one-out estimate for those rows. A fit with draws at the
+#' moment model's floor is named (see [check_binomial2()]), and a refit
+#' without the row is the check.
 #'
 #' Fits to data with more than two treatments or studies are ranked against
 #' each other on the same checks: SPFA against relaxed, different `relax` or
@@ -1294,6 +1391,12 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     vapply(models, .mlumr_model_label, character(1))
   )
   .assert_same_shape(models, model_names)
+  if (criterion == "loo") {
+    for (k in seq_along(models)) {
+      .refuse_zero_support_loo(models[[k]], "compare_models()",
+                               model_names[[k]])
+    }
+  }
   if (criterion != "dic" && unit == "study") {
     for (k in seq_along(models)) {
       why <- .study_unit_refusal(models[[k]])
