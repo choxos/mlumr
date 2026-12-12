@@ -401,19 +401,22 @@
 #'
 #' A contrast is named `"A vs B"`, where each side is a treatment or, for an
 #' unpooled contrast, an arm labeled `"study (treatment)"`. The rule: no
-#' treatment label and no arm label contains `" vs "`, and no two arms have
-#' the same label. Then every name splits at its one `" vs "` into the two
-#' labels it was made from, so two contrasts never share a name.
+#' treatment label and no arm label contains `"vs"` as a word of its own
+#' (`" vs "` once the label is padded with a space at each end, which also
+#' catches a label that starts with `"vs "` or ends with `" vs"`), and no
+#' two arms have the same label. Then every name contains `" vs "` once and
+#' splits there into the two labels it was made from, so two contrasts never
+#' share a name.
 #' @param arms The arms table of the second shape.
 #' @noRd
 .check_contrast_labels <- function(arms) {
   arm <- sprintf("%s (%s)", arms$study, arms$treatment)
   labels <- unique(c(arms$treatment, arm))
-  bad <- labels[grepl(" vs ", labels, fixed = TRUE)]
+  bad <- labels[grepl(" vs ", paste0(" ", labels, " "), fixed = TRUE)]
   if (length(bad)) {
     stop(sprintf(paste0(
-      "Treatment and arm labels may not contain \" vs \", which separates ",
-      "the two sides of a contrast name: %s. An arm is labeled ",
+      "Treatment and arm labels may not contain \"vs\" as a word, which ",
+      "separates the two sides of a contrast name: %s. An arm is labeled ",
       "\"study (treatment)\". Rename the treatments or studies."
     ), paste0("`", bad, "`", collapse = ", ")), call. = FALSE)
   }

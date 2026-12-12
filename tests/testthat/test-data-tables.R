@@ -426,6 +426,13 @@ test_that("labels that would give two contrasts one name are refused", {
                  list(.tables_agd("B vs C", "S3"), .tables_agd("C", "S4"))),
     "`A vs B`, `B vs C`", fixed = TRUE
   )
+  # Treatments "A vs", B, A and "vs B": the contrasts of "A vs" with "vs B"
+  # and of A with "vs B" would both be named "A vs vs B".
+  expect_error(
+    combine_data(list(.tables_ipd("A vs", "S1"), .tables_ipd("B", "S2")),
+                 list(.tables_agd("A", "S3"), .tables_agd("vs B", "S4"))),
+    "`A vs`, `vs B`", fixed = TRUE
+  )
   # A study label gives the arm labels of unpooled contrasts.
   expect_error(
     combine_data(list(.tables_ipd("A", "Smith vs Jones"),

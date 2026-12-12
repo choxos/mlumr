@@ -73,8 +73,8 @@ with patient-level data first and then the aggregate sources, each in the
 order given; labels are never sorted. A study label may appear in one
 source only. Contrasts are named \code{"A vs B"}, from treatment labels or arm
 labels \code{"study (treatment)"}, so no treatment or arm label may contain
-\code{" vs "} and no two arms may share a label; such labels are refused by
-name. A study with several arms (the arms of a randomized trial)
+\code{"vs"} as a word (a label \code{"A vs"} or \code{"vs B"} included) and no two arms
+may share a label; such labels are refused by name. A study with several arms (the arms of a randomized trial)
 enters as separate single-arm evidence: this ignores the randomization and
 the dependence between the arms, and a message says so once per call.
 Multilevel network meta-regression (ML-NMR), with bridging (ML-NMR-B) when
