@@ -47,7 +47,9 @@ fits must score the same data in the same row order: the outcomes, the
 aggregate summaries and their sample sizes, exposures or standard errors,
 and for survival the times and event indicators are compared exactly, and
 for LOO and WAIC also the observations each pointwise unit holds. A
-difference stops the comparison and names the fields that differ. An input
+difference stops the comparison and names the fields that differ. Rows are
+paired by position, so fit the models to the same data in the same row
+order. An input
 only some likelihoods read, such as the patients behind each negative
 binomial aggregate row, is compared only when both fits read it, so a
 negative binomial fit still ranks against a Poisson fit of the same counts.

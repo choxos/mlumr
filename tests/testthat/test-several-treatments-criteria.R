@@ -490,6 +490,35 @@ test_that("compare_models() refuses fits whose rows belong to other study arms",
   expect_identical(nrow(cmp), 2L)
 })
 
+test_that("compare_models() keeps the study and the treatment of a row apart", {
+  skip_if_not_installed("loo")
+  # A carriage return is a legal label character. Study "G\rX" given
+  # treatment A and study "G" given treatment "X\rA" are different arms
+  # with the same outcomes; joined by that character they would read alike.
+  build <- function(study, trt) {
+    dat <- combine_data(
+      ipd = list(.net_ipd("A", "P1", 30),
+                 .net_ipd("X\rA", "P2", 20, shift = 0.3)),
+      agd = list(.net_agd(.net_agd_frame(trt, study, 0.2, 0.4, n = 70,
+                                         r = 25)))
+    )
+    d <- .net_distr()
+    dat <- .net_integrate(dat, x1 = d$x1, x2 = d$x2)
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    .estimand_draws(suppressWarnings(.several_fit(
+      dat, model = "spfa", intercepts = "study"
+    )), 100L)
+  }
+  one <- build("G\rX", "A")
+  other <- build("G", "X\rA")
+  expect_identical(one$layout$arm_agd, other$layout$arm_agd)
+  expect_identical(one$stan_data$r_agd, other$stan_data$r_agd)
+  expect_error(compare_models(one = one, other = other),
+               "the study and treatment of each row", fixed = TRUE)
+})
+
 test_that("the study unit is refused for rows whose likelihood can be zero", {
   skip_if_not_installed("loo")
   # Binary aggregate rows read by the two-parameter binomial (code 2) or the

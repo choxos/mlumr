@@ -1192,7 +1192,9 @@ rstantools::loo_R2
 #' aggregate summaries and their sample sizes, exposures or standard errors,
 #' and for survival the times and event indicators are compared exactly, and
 #' for LOO and WAIC also the observations each pointwise unit holds. A
-#' difference stops the comparison and names the fields that differ. An input
+#' difference stops the comparison and names the fields that differ. Rows are
+#' paired by position, so fit the models to the same data in the same row
+#' order. An input
 #' only some likelihoods read, such as the patients behind each negative
 #' binomial aggregate row, is compared only when both fits read it, so a
 #' negative binomial fit still ranks against a Poisson fit of the same counts.
@@ -1457,12 +1459,14 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     attr(id, "family_fields") <- label(attr(raw, "family_fields"))
     # The second shape: the same outcomes in other arms are other data. An
     # arm number is local to its data, so the study and treatment it names
-    # are compared.
+    # are compared, as two vectors: no separator joins them, so no label can
+    # carry part of the other.
     if (.is_network_data(m$data)) {
       arms <- m$data$arms
       at <- function(a) {
         i <- match(a, arms$arm)
-        paste(arms$study[i], arms$treatment[i], sep = "\r")
+        list(study = as.character(arms$study[i]),
+             treatment = as.character(arms$treatment[i]))
       }
       id[["the study and treatment of each row"]] <-
         lapply(m$layout[c("arm_ipd", "arm_agd")], at)
