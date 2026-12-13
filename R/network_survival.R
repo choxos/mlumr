@@ -58,27 +58,30 @@
 #' @param shapes `.surv_group_shapes()`.
 #' @param basis For the flexible baselines: the group's M-spline and
 #'   I-spline bases at `times` (`m` and `i`, times by coefficients).
-#' @return A list of two arrays `[draws, rows, times]`: `log_s`, `log_h`;
-#'   and `log_f`, the log density, where the hazard and the survival alone
-#'   give no finite product.
+#' @param hazard Whether the log hazard is needed besides the log survival.
+#' @return A list of arrays `[draws, rows, times]`: `log_s`; with `hazard`,
+#'   `log_h`, and for the parametric distributions `log_f`, the log density,
+#'   formed only where the hazard or the survival is infinite (elsewhere
+#'   `NA`), where the two alone give no finite product.
 #' @noRd
-.surv_conditional_logs <- function(object, eta, shapes, times, basis = NULL) {
+.surv_conditional_logs <- function(object, eta, shapes, times, basis = NULL,
+                                   hazard = TRUE) {
   n_d <- nrow(eta)
   n_r <- ncol(eta)
   n_t <- length(times)
   dims <- c(n_d, n_r, n_t)
-  log_s <- log_h <- array(NA_real_, dims)
-  log_f <- NULL
+  log_s <- array(NA_real_, dims)
+  log_h <- log_f <- NULL
+  if (hazard) log_h <- array(NA_real_, dims)
   if (!is.null(shapes$scoef)) {
     H0 <- shapes$scoef %*% t(basis$i)
-    # Without the M-spline basis only the survival is asked for.
-    h0 <- if (!is.null(basis$m)) shapes$scoef %*% t(basis$m)
+    h0 <- if (hazard) shapes$scoef %*% t(basis$m)
     for (r in seq_len(n_t)) {
       # H0 exp(eta), zero where H0 is, without forming 0 * Inf.
       ch <- exp(log(H0[, r]) + eta)
       ch[H0[, r] == 0, ] <- 0
       log_s[, , r] <- -ch
-      if (!is.null(h0)) log_h[, , r] <- log(h0[, r]) + eta
+      if (hazard) log_h[, , r] <- log(h0[, r]) + eta
     }
     return(list(log_s = log_s, log_h = log_h))
   }
@@ -86,13 +89,28 @@
   e <- as.vector(eta)
   aux <- rep(shapes$aux, n_r)
   aux2 <- rep(shapes$aux2, n_r)
-  log_f <- array(NA_real_, dims)
+  if (hazard) log_f <- array(NA_real_, dims)
   for (r in seq_len(n_t)) {
-    log_s[, , r] <- .r_log_surv(dist, times[r], e, aux, aux2)
-    log_h[, , r] <- .r_log_haz(dist, times[r], e, aux, aux2)
-    log_f[, , r] <- .r_log_density(dist, times[r], e, aux, aux2)
+    ls <- .r_log_surv(dist, times[r], e, aux, aux2)
+    log_s[, , r] <- ls
+    if (!hazard) next
+    lh <- .r_log_haz(dist, times[r], e, aux, aux2)
+    log_h[, , r] <- lh
+    need <- is.infinite(lh) | is.infinite(ls)
+    if (any(need)) {
+      lf <- rep(NA_real_, length(e))
+      lf[need] <- .r_log_density(dist, times[r], e[need], aux[need],
+                                 aux2[need])
+      log_f[, , r] <- lf
+    }
   }
   list(log_s = log_s, log_h = log_h, log_f = log_f)
+}
+
+#' Row maxima of a matrix, without apply()
+#' @noRd
+.row_max <- function(m) {
+  do.call(pmax, lapply(seq_len(ncol(m)), function(k) m[, k]))
 }
 
 #' Standardized log survival and log hazard over weighted rows
@@ -106,34 +124,39 @@
 #' `mean_surv()` and `log_mean_haz()` compute the same.
 #' @param logs `.surv_conditional_logs()`.
 #' @param w Row weights that sum to one.
-#' @return A list of draws by times matrices: `log_s`, `log_h`.
+#' @return A list of draws by times matrices: `log_s`, and `log_h` when
+#'   `logs` has the hazard.
 #' @noRd
 .surv_standardize_logs <- function(logs, eta, w, ph) {
   dims <- dim(logs$log_s)
-  lw <- log(w)
-  out_s <- out_h <- matrix(NA_real_, dims[1L], dims[3L])
-  best <- if (ph) apply(eta, 1L, which.min) else apply(eta, 1L, which.max)
-  idx <- cbind(seq_len(dims[1L]), best)
+  lw <- matrix(log(w), dims[1L], dims[2L], byrow = TRUE)
+  hazard <- !is.null(logs$log_h)
+  out_s <- matrix(NA_real_, dims[1L], dims[3L])
+  out_h <- if (hazard) out_s
+  lse <- function(m) {
+    mx <- .row_max(m)
+    mx[!is.finite(mx)] <- 0
+    mx + log(rowSums(exp(m - mx)))
+  }
+  if (hazard) {
+    best <- if (ph) max.col(-eta, "first") else max.col(eta, "first")
+    idx <- cbind(seq_len(dims[1L]), best)
+  }
   for (r in seq_len(dims[3L])) {
     ls <- matrix(logs$log_s[, , r], dims[1L])
-    lh <- matrix(logs$log_h[, , r], dims[1L])
-    top <- apply(ls, 1L, max)
+    top <- .row_max(ls)
     rel <- ls - top
+    ws <- lse(rel + lw)
+    out_s[, r] <- top + ws
+    if (!hazard) next
+    lh <- matrix(logs$log_h[, , r], dims[1L])
     num <- lh + rel
     bad <- is.nan(num)
     if (any(bad) && !is.null(logs$log_f)) {
       lf <- matrix(logs$log_f[, , r], dims[1L])
       num[bad] <- (lf - top)[bad]
     }
-    ws <- sweep(rel, 2L, lw, `+`)
-    wn <- sweep(num, 2L, lw, `+`)
-    lse <- function(m) {
-      mx <- apply(m, 1L, max)
-      mx[!is.finite(mx)] <- 0
-      mx + log(rowSums(exp(m - mx)))
-    }
-    out_s[, r] <- top + lse(ws)
-    h <- lse(wn) - lse(ws)
+    h <- lse(num + lw) - ws
     tail <- top == -Inf
     h[tail] <- lh[idx][tail]
     out_h[, r] <- h
@@ -172,7 +195,8 @@
   std <- .surv_standardize_logs(pred, eta, rows$w, ph)
   grid <- sd$rmst_grid_times
   on_grid <- .surv_conditional_logs(object, eta, shapes, grid,
-                                    basis_at(NULL, sd$rmst_ibasis_group))
+                                    basis_at(NULL, sd$rmst_ibasis_group),
+                                    hazard = FALSE)
   s_grid <- exp(.surv_standardize_logs(on_grid, eta, rows$w, ph)$log_s)
   dt <- diff(grid)
   rmst <- as.vector(((s_grid[, -ncol(s_grid), drop = FALSE] +
@@ -221,7 +245,8 @@
                     ncol = object$stan_data$n_scoef))
   }
   logs <- .surv_conditional_logs(object, eta, shapes,
-                                 object$stan_data$rmst_grid_times, basis)
+                                 object$stan_data$rmst_grid_times, basis,
+                                 hazard = FALSE)
   .surv_grid_share(logs$log_s, w)
 }
 
@@ -473,7 +498,10 @@
     list(d = .log_wmean_exp_rows(mj$eta, mj$w) -
            .log_wmean_exp_rows(ml$eta, ml$w), at = 0)
   }
-  at_times <- list()
+  # The time of each contrast, in the order .contrast_draws() calls
+  # `finish`, which is the order of its rows.
+  record <- new.env(parent = emptyenv())
+  record$at <- list()
   finish <- function(eff, t, ia, ib, diff) {
     wa <- if (is.null(set$w)) 1 else set$w[ia]
     wb <- if (is.null(set$w)) 1 else set$w[ib]
@@ -495,13 +523,13 @@
     })
     d <- Reduce(`+`, lapply(parts, `[[`, "d"))
     at <- unique(vapply(parts, `[[`, numeric(1), "at"))
-    at_times[[length(at_times) + 1L]] <<- if (length(at) == 1L) at else NA_real_
+    record$at[[length(record$at) + 1L]] <- if (length(at) == 1L) at else NA_real_
     if (eff == "rmstd") d else exp(d)
   }
   out <- .contrast_draws(object, units, targets, means, effs, set$w,
                          study_effect, c(population = "label"), finish)
   draws <- out$draws
-  at <- unlist(at_times)
+  at <- unlist(record$at)
   labels <- out$labels
   horizon <- max(object$stan_data$rmst_grid_times)
   scalar_row <- tolower(labels$effect) == scalar_effect

@@ -2507,14 +2507,16 @@ marginal_effects <- function(object,
     return(invisible(FALSE))
   }
   by_trt <- identical(object$surv_controls$aux_by, ".trt")
-  message(sprintf(paste0(
+  fmt <- paste0(
     "Note: this fit gives each %s its own baseline shape (`aux_by = ",
     "\"%s\"`). With one arm per study that shape is aliased with the ",
     "treatment and the study, so predicting a treatment in another ",
     "population carries its own shape with it. Compare against `aux_by = ",
     "\"none\"` and prefer the RMST estimands for headline numbers. Suppress ",
-    "with options(mlumr.transport_baseline_note = TRUE)."),
-    if (by_trt) "treatment" else "study", if (by_trt) ".trt" else ".study"))
+    "with options(mlumr.transport_baseline_note = TRUE)."
+  )
+  message(sprintf(fmt, if (by_trt) "treatment" else "study",
+                  if (by_trt) ".trt" else ".study"))
   options(mlumr.transport_baseline_note = TRUE)
   invisible(TRUE)
 }

@@ -2179,15 +2179,16 @@ mlumr <- function(data,
   }, logical(1))
   curve_only <- curve_only[relaxed]
   if (!length(curve_only)) return(invisible(FALSE))
-  warning(sprintf(paste0(
+  fmt <- paste0(
     "Relaxed survival model: the slopes of group%s %s are informed only ",
     "through reconstructed survival curves, which may leave some directions ",
     "weakly determined. Inspect their posterior and run prior_sensitivity() ",
     "with `prior_beta_scales`; `prior_beta` regularizes them, and ",
-    "`slope_class`, `relax` or model = \"spfa\" share them."),
-    if (length(curve_only) > 1L) "s" else "",
-    paste0("'", layout$groups$label[curve_only], "'", collapse = ", ")
-  ), call. = FALSE)
+    "`slope_class`, `relax` or model = \"spfa\" share them."
+  )
+  warning(sprintf(fmt, if (length(curve_only) > 1L) "s" else "",
+                  paste0("'", layout$groups$label[curve_only], "'",
+                         collapse = ", ")), call. = FALSE)
   invisible(TRUE)
 }
 
