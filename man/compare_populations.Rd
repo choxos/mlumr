@@ -266,7 +266,13 @@ specification in \code{integration_specs}, so those replaced through
 \code{by_study} count. An aggregate study enters through all its rows,
 whatever their treatment, each row weighted by its share of the study as
 above. Rows of one arm that are subgroups mix in proportion to their
-sizes. The arms of a randomized study share its population: arms that
+sizes. An arm reported by subgroup tables (\code{\link[=set_agd]{set_agd()}}) enters as its
+fitted table's rows, each drawn from the arm's distribution given its
+condition and weighted by its patients: its masses, means and
+covariance are all those of that mixture of points, which differs from
+the declared distribution when the rows' shares differ from the shares
+the declared distribution gives their conditions. The arms of a
+randomized study share its population: arms that
 report the same covariate summaries carry identical points, so the study
 enters as that one population however many arms it has and whatever
 their sizes, and arms that report their own summaries enter as their

@@ -158,6 +158,23 @@ test_that("patients and events agree across the tables of one arm", {
   expect_error(.sg_agd(d, subgroup_primary = "x1"),
                "table `x2` counts 61 events and the overall row counts 60",
                fixed = TRUE)
+  # The range over every reporting unit: 200, 199 and 201 patients differ
+  # by 2, beyond a tolerance of 1, though each table is within 1 of the
+  # overall row.
+  d <- .sg_rows()
+  d$n <- c(200, 100, 99, 121, 80)
+  expect_error(.sg_agd(d, subgroup_primary = "x1", subgroup_tolerance = 1),
+               paste0("In arm AgD_Study (B), table `x2` counts 201 patients ",
+                      "and table `x1` counts 199."), fixed = TRUE)
+  expect_silent(.sg_agd(d, subgroup_primary = "x1", subgroup_tolerance = 2))
+})
+
+test_that("counts are whole numbers before the tables are checked", {
+  d <- .sg_rows()
+  d$n[[2]] <- 100 + 1e-9
+  agd <- expect_silent(.sg_agd(d, subgroup_primary = "x1"))
+  expect_identical(agd$data[[".n"]], c(100, 100))
+  expect_identical(agd$subgroups[[".n"]], c(200, 100, 100, 120, 80))
 })
 
 test_that("tables of one covariate must nest", {
@@ -173,6 +190,9 @@ test_that("tables of one covariate must nest", {
   d$n[4:5] <- c(150, 50)
   d$r[4:5] <- c(25, 35)
   expect_silent(.sg_agd(d, subgroup_table = "tab", subgroup_primary = "a"))
+  # The rows of a table may come in any order.
+  expect_silent(.sg_agd(d[c(1, 3, 2, 5, 4), ], subgroup_table = "tab",
+                        subgroup_primary = "a"))
   # On a continuous margin, add_integration() asks nothing more, even of
   # cuts at one value (`x1 < 0` and `x1 <= 0`).
   expect_no_error(.sg_data(.sg_agd(d, subgroup_table = "tab",
@@ -224,10 +244,28 @@ test_that("the rows of a table carry the arm's covariate summaries", {
   d <- .sg_rows()
   d$x1_mean[[2]] <- -0.8
   expect_error(.sg_agd(d, subgroup_primary = "x1"), paste0(
-    "Row 2 of arm AgD_Study (B) gives `x1_mean` = -0.8, and row 1 gives 0."
+    "Arm AgD_Study (B) gives `x1_mean` = 0 and -0.8 on rows 1 and 2. Every ",
+    "row of a table arm carries the arm's covariate summaries"
   ), fixed = TRUE)
   d$x1_mean[[2]] <- 0
   expect_silent(.sg_agd(d, subgroup_primary = "x1"))
+  # Given once or identically: no allowance for rounding is inferred, with
+  # or without the overall row, in either order.
+  d <- .sg_rows()
+  d$x2_mean <- c(0, 0.41, NA, NA, NA)
+  expect_error(.sg_agd(d, subgroup_primary = "x1"),
+               "gives `x2_mean` = 0 and 0.41 on rows 1 and 2", fixed = TRUE)
+  expect_error(.sg_agd(d[c(2, 1, 3:5), ], subgroup_primary = "x1"),
+               "gives `x2_mean` = 0.41 and 0 on rows 1 and 2", fixed = TRUE)
+  d <- d[-1L, ]
+  d$x1_mean[[1]] <- 0
+  d$x1_sd[[1]] <- 1
+  d$x2_mean[[3]] <- 0.4
+  expect_error(.sg_agd(d, subgroup_primary = "x1"),
+               "gives `x2_mean` = 0.41 and 0.4 on rows 1 and 3", fixed = TRUE)
+  d$x2_mean[[1]] <- 0.4
+  agd <- .sg_agd(d, subgroup_primary = "x1")
+  expect_identical(agd$data$x2_mean, c(0.4, 0.4))
   d <- .sg_rows()[2:3, ]
   expect_error(.sg_agd(d), "Arm AgD_Study (B) gives no value of `x1_mean`",
                fixed = TRUE)
@@ -569,8 +607,22 @@ test_that("compare_populations() describes a table arm as the arm", {
   overall <- .sg_data(plain, n_int = 1024L, cor = cor, cor_adjust = "none")
   a <- .agd_population_rows(table, "AgD_Study", table$covariates)
   b <- .agd_population_rows(overall, "AgD_Study", overall$covariates)
-  expect_equal(a$mean, b$mean, tolerance = 1e-8)
+  # Sizes at the declared shares: the rows as fitted are the arm.
+  .sg_close(a$mean, b$mean, 0.01)
   .sg_close(a$cov, b$cov, 0.02)
+  # One population: the moments are those of the masses and points.
+  m <- colSums(a$q * a$x)
+  expect_equal(a$mean, m, tolerance = 1e-12)
+  expect_equal(a$cov, crossprod(sqrt(a$q) * sweep(a$x, 2L, m)),
+               tolerance = 1e-12, ignore_attr = TRUE)
+  # Rows of 120 and 80 patients by `x2` against a declared prevalence of
+  # 0.5: the arm as fitted holds 0.4, and its mean says so.
+  rows <- .sg_rows()[c(1, 4, 5), ]
+  rows$x2_mean[[1]] <- 0.5
+  dat <- .sg_data(.sg_agd(rows))
+  a <- .agd_population_rows(dat, "AgD_Study", dat$covariates)
+  expect_equal(a$mean[["x2"]], 0.4, tolerance = 1e-12)
+  expect_equal(sum(a$q * a$x[, "x2"]), 0.4, tolerance = 1e-12)
 })
 
 test_that("check_integration() compares the resolution of table rows only", {
@@ -986,6 +1038,47 @@ test_that("tables of an ordered covariate tie where they hold one level", {
     "agree (`subgroup_tolerance` = 0)."
   ), fixed = TRUE)
   expect_silent(.sg_ordered_data(tables(c(84, 16), c(21, 4))))
+  # Equivalent boundaries `k <= 0` and `k < 1`: 36 against 40 patients.
+  agd <- .sg_ordered(c("k <= 0", "k > 0", "k < 1", "k >= 1"),
+                     c(36, 64, 40, 60), tab = rep(c("a", "b"), each = 2),
+                     primary = "a", r = c(9, 16, 10, 15))
+  expect_error(.sg_ordered_data(agd), paste0(
+    "table `a` counts 36 patients up to its row `k <= 0`, and table `b` ",
+    "counts 40 up to its row `k < 1`."
+  ), fixed = TRUE)
+})
+
+test_that("tables nest whatever the order of their rows", {
+  # `k > 0` and `k == 0` share the lower end 0; the closed one comes first.
+  for (o in list(1:4, c(2, 1, 3, 4))) {
+    agd <- .sg_ordered(c("k == 0", "k > 0", "k <= 1", "k > 1")[o],
+                       c(36, 64, 84, 16)[o], tab = c("a", "a", "b", "b"),
+                       primary = "a")
+    expect_identical(agd$data[[".subgroup"]], c("k == 0", "k > 0")[o[1:2]])
+    expect_silent(.sg_ordered_data(agd))
+  }
+})
+
+test_that("the rows of a table arm share one distribution", {
+  rows <- .sg_rows()
+  rows$n <- c(200, 90, 110, 120, 80)
+  integrate <- function(x2) {
+    add_integration(
+      combine_data(.sg_ipd(), .sg_agd(rows, subgroup_primary = "x1")),
+      n_int = 64L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd), x2 = x2
+    )
+  }
+  expect_error(integrate(distr(qbern, prob = .n / 200)), paste0(
+    "In arm AgD_Study (B), the argument `prob` of the distribution of `x2` ",
+    "given to add_integration() is 0.45 on row 2 and 0.55 on row 3. The ",
+    "rows of a table share the arm's distribution"
+  ), fixed = TRUE)
+  # The rows left out are read too: their sizes differ from the fitted ones.
+  rows$n <- c(200, 100, 100, 120, 80)
+  expect_error(integrate(distr(qbern, prob = .n / 250)),
+               "is 0.4 on row 2 and 0.8 on row 1.", fixed = TRUE)
+  expect_no_error(suppressWarnings(integrate(distr(qbern, prob = x2_mean))))
 })
 
 test_that("rows of data of the second shape are named with their source", {

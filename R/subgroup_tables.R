@@ -121,9 +121,7 @@
 #' @return `NULL`, or a character string naming the gap or the overlap.
 #' @noRd
 .subgroup_partition_gap <- function(iv, text, levels = FALSE) {
-  lo <- vapply(iv, `[[`, numeric(1), "lo")
-  lo_closed <- vapply(iv, `[[`, logical(1), "lo_closed")
-  o <- order(lo, !lo_closed)
+  o <- .subgroup_order(iv)
   iv <- iv[o]
   text <- text[o]
   k <- length(iv)
@@ -147,6 +145,18 @@
     return(sprintf("no row holds values above %s", .fmt_cut(iv[[k]]$hi)))
   }
   NULL
+}
+
+#' The order of a table's rows on the real line
+#'
+#' By lower end, a closed end before an open one at the same value, so
+#' `k == 0` comes before `k > 0` whatever order the rows are given in.
+#' @param iv The rows' intervals (`.subgroup_interval()`).
+#' @noRd
+.subgroup_order <- function(iv) {
+  lo <- vapply(iv, `[[`, numeric(1), "lo")
+  lo_closed <- vapply(iv, `[[`, logical(1), "lo_closed")
+  order(lo, !lo_closed)
 }
 
 #' Whether the gap between two intervals holds no whole number
@@ -396,14 +406,16 @@
 #'
 #' The declaration says the tables split one cohort and one outcome; the
 #' totals are checked against it. Patients and events agree across tables
-#' and the overall row within `tol`. Tables of one covariate must nest:
+#' and the overall row within `tol`: over every reporting unit of the arm,
+#' the largest total less the smallest is at most `tol`, the patients and
+#' the events each on their own. Tables of one covariate must nest:
 #' the patients, events and (for binary rows) non-events below each cut
 #' cannot fall as the cut rises. Exposures agree within their rounding, and
 #' for normal rows the sum of the outcomes and of their squares, which every
 #' partition of the cohort shares, agree within the rounding of the reported
-#' means and standard errors. The last two are checked only between tables
-#' with the same patients, since the outcomes of patients one table lost are
-#' unknown.
+#' means and standard errors. The last two are checked between every two
+#' units with the same patients, since the outcomes of patients one table
+#' lost are unknown.
 #' @param v The outcome columns as numbers: `n`, `r`, `E`, `ybar`, `se`.
 #' @noRd
 .check_subgroup_totals <- function(v, rows, overall, in_table, tab, iv, tol,
@@ -415,36 +427,43 @@
                     rows = in_table[tab[in_table] == t])
              }))
   sum_of <- function(x, r) if (is.null(x)) NA_real_ else sum(x[r])
-  ref <- units[[1L]]
-  for (u in units[-1L]) {
-    for (what in c("n", "r")) {
-      if (what == "r" && family == "normal") next
-      a <- sum_of(v[[what]], ref$rows)
-      b <- sum_of(v[[what]], u$rows)
-      if (abs(a - b) > tol) {
-        stop(sprintf(paste0("In arm %s, %s counts %s %s and %s counts %s. ",
-                            "The rows of a table split the arm's patients, ",
-                            "so every table and the overall row count the ",
-                            "same patients and events (`subgroup_tolerance` ",
-                            "= %s)."),
-                     label, u$name, .fmt_cut(b),
-                     if (what == "n") "patients" else "events", ref$name,
-                     .fmt_cut(a), .fmt_cut(tol)), call. = FALSE)
-      }
+  for (what in c("n", "r")) {
+    if (what == "r" && family == "normal") next
+    tot <- vapply(units, function(u) sum_of(v[[what]], u$rows), numeric(1))
+    lo <- which.min(tot)
+    hi <- which.max(tot)
+    if (tot[[hi]] - tot[[lo]] > tol) {
+      # The two units that differ most, the later one named first.
+      pair <- sort(c(lo, hi), decreasing = TRUE)
+      stop(sprintf(paste0("In arm %s, %s counts %s %s and %s counts %s. ",
+                          "The rows of a table split the arm's patients, ",
+                          "so every table and the overall row count the ",
+                          "same patients and events (`subgroup_tolerance` ",
+                          "= %s)."),
+                   label, units[[pair[[1L]]]]$name, .fmt_cut(tot[[pair[[1L]]]]),
+                   if (what == "n") "patients" else "events",
+                   units[[pair[[2L]]]]$name, .fmt_cut(tot[[pair[[2L]]]]),
+                   .fmt_cut(tol)), call. = FALSE)
     }
-    same_n <- sum_of(v$n, ref$rows) == sum_of(v$n, u$rows)
-    if (same_n && !is.null(v$E)) {
-      allow <- sum(.rounding_allowance(v$E[c(ref$rows, u$rows)])) + 1e-9
-      if (abs(sum(v$E[ref$rows]) - sum(v$E[u$rows])) > allow) {
-        stop(sprintf(paste0("In arm %s, %s has a total exposure of %s and ",
-                            "%s of %s; the rows of a table split the arm's ",
-                            "person-time."),
-                     label, u$name, .fmt_cut(sum(v$E[u$rows])), ref$name,
-                     .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
+  }
+  for (j in seq_along(units)[-1L]) {
+    for (i in seq_len(j - 1L)) {
+      ref <- units[[i]]
+      u <- units[[j]]
+      same_n <- sum_of(v$n, ref$rows) == sum_of(v$n, u$rows)
+      if (same_n && !is.null(v$E)) {
+        allow <- sum(.rounding_allowance(v$E[c(ref$rows, u$rows)])) + 1e-9
+        if (abs(sum(v$E[ref$rows]) - sum(v$E[u$rows])) > allow) {
+          stop(sprintf(paste0("In arm %s, %s has a total exposure of %s and ",
+                              "%s of %s; the rows of a table split the ",
+                              "arm's person-time."),
+                       label, u$name, .fmt_cut(sum(v$E[u$rows])), ref$name,
+                       .fmt_cut(sum(v$E[ref$rows]))), call. = FALSE)
+        }
       }
-    }
-    if (same_n && family == "normal") {
-      .check_subgroup_normal_sums(v, ref, u, label)
+      if (same_n && family == "normal") {
+        .check_subgroup_normal_sums(v, ref, u, label)
+      }
     }
   }
   .check_subgroup_nesting(v, in_table, tab, iv, tol, family, label)
@@ -513,8 +532,7 @@
     if (length(tables) < 2L) next
     pts <- do.call(rbind, lapply(tables, function(t) {
       tr <- in_table[tab[in_table] == t]
-      lo <- vapply(iv[tr], `[[`, numeric(1), "lo")
-      tr <- tr[order(lo)]
+      tr <- tr[.subgroup_order(iv[tr])]
       if (length(tr) < 2L) return(NULL)
       b <- tr[-length(tr)]
       data.frame(
@@ -557,16 +575,14 @@
 #'
 #' The rows of a table carry the arm's summaries: a row is integrated over
 #' the arm's distribution given its condition, so it has no summaries of its
-#' own. A summary is read from the overall row, else from the rows that give
-#' it, which must agree within half a unit of their last decimal; empty
-#' cells take it.
+#' own. Within an arm a summary is given once or identically (equal up to
+#' floating point, with no rounding allowance); empty cells take it.
 #' @noRd
 .subgroup_fill_summaries <- function(data, arm, table_arms, cond, cols,
                                      study_lab, trt_lab) {
   for (a in table_arms) {
     rows <- which(arm == a)
     label <- .subgroup_arm_label(study_lab[rows[[1L]]], trt_lab[rows[[1L]]])
-    overall <- rows[is.na(cond[rows])]
     for (col in cols) {
       x <- as.numeric(data[[col]][rows])
       given <- rows[!is.na(x)]
@@ -575,23 +591,19 @@
                             "rows of a table carry the arm's covariate ",
                             "summaries."), label, col), call. = FALSE)
       }
-      from <- given[[1L]]
-      if (length(overall) && overall %in% given) from <- overall
-      ref <- as.numeric(data[[col]][from])
       vals <- as.numeric(data[[col]][given])
-      allow <- pmax(.rounding_allowance(vals), .rounding_allowance(ref)) +
-        1e-12 * max(1, abs(ref))
-      off <- given[abs(vals - ref) > allow]
-      if (length(off)) {
-        stop(sprintf(paste0("Row %d of arm %s gives `%s` = %s, and row %d ",
-                            "gives %s. The rows of a subgroup table carry ",
-                            "the arm's covariate summaries (or leave them ",
+      # Whatever the order of the rows, the arm takes one value.
+      ref <- max(vals)
+      if (diff(range(vals)) > sqrt(.Machine$double.eps) * max(1, abs(vals))) {
+        stop(sprintf(paste0("Arm %s gives `%s` = %s on rows %s. Every row ",
+                            "of a table arm carries the arm's covariate ",
+                            "summaries, given once or identically (or left ",
                             "empty): a row is integrated over the arm's ",
-                            "distribution given its condition, so ",
-                            "summaries of a subgroup are not read."),
-                     off[[1L]], label, col,
-                     .fmt_cut(as.numeric(data[[col]][off[[1L]]])), from,
-                     .fmt_cut(ref)), call. = FALSE)
+                            "distribution given its condition, so a ",
+                            "subgroup's own covariate summaries are not ",
+                            "read."),
+                     label, col, .and_list(vapply(vals, .fmt_cut, "")),
+                     .and_list(as.character(given))), call. = FALSE)
       }
       data[[col]][rows] <- ref
     }
@@ -745,6 +757,7 @@
   slot <- data$agd$subgroups
   if (is.null(slot)) return(invisible(TRUE))
   agd <- data$agd$data
+  .check_subgroup_arm_distr(agd, slot, ds, ds_by_study)
   slot <- slot[!is.na(slot[[".subgroup"]]), , drop = FALSE]
   arm_agd <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
   arm_slot <- paste(slot[[".study"]], slot[[".trt"]], sep = "\r")
@@ -797,15 +810,78 @@
   invisible(TRUE)
 }
 
+#' The rows of a table arm share one covariate distribution
+#'
+#' Each fitted row is drawn with its distributions' arguments evaluated on
+#' its own data, so an argument that reads a column differing between the
+#' rows of an arm (a size or an outcome) would draw them from different
+#' laws. The arguments of every covariate's distribution are evaluated on
+#' every row of each table arm, the fitted rows and the others (read with
+#' the arm's summaries), and must agree up to floating point.
+#' @noRd
+.check_subgroup_arm_distr <- function(agd, slot, ds, ds_by_study) {
+  arm_agd <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
+  arm_slot <- paste(slot[[".study"]], slot[[".trt"]], sep = "\r")
+  for (a in unique(arm_slot)) {
+    fit <- which(arm_agd == a)
+    base <- as.list(agd[fit[[1L]], , drop = FALSE])
+    others <- which(arm_slot == a & !slot[[".fitted"]])
+    rows <- c(lapply(fit, function(k) as.list(agd[k, , drop = FALSE])),
+              lapply(others, function(k) {
+                utils::modifyList(base, as.list(slot[k, , drop = FALSE]))
+              }))
+    where <- c(.agd_row_text(agd, fit), .agd_row_text(slot, others))
+    study <- agd[[".study"]][[fit[[1L]]]]
+    label <- .subgroup_arm_label(study, agd[[".trt"]][[fit[[1L]]]])
+    d_all <- ds %||% ds_by_study[[study]]
+    as_text <- function(v) {
+      paste(format(unlist(v), digits = 6L), collapse = ", ")
+    }
+    for (cov in names(d_all)) {
+      d <- d_all[[cov]]
+      enc <- if (is.environment(d$envir)) d$envir else globalenv()
+      for (arg in names(d$args)) {
+        vals <- lapply(rows, function(row) {
+          tryCatch(eval(d$args[[arg]], envir = row, enclos = enc),
+                   error = function(e) NULL)
+        })
+        ok <- !vapply(vals, is.null, logical(1))
+        if (!any(ok)) next
+        ref <- vals[ok][[1L]]
+        same <- vapply(vals[ok], function(v) {
+          isTRUE(all.equal(v, ref, tolerance = sqrt(.Machine$double.eps),
+                           check.attributes = FALSE))
+        }, logical(1))
+        if (all(same)) next
+        j <- which(ok)[!same][[1L]]
+        i <- which(ok)[[1L]]
+        stop(sprintf(paste0(
+          "In arm %s, the argument `%s` of the distribution of `%s` given to ",
+          "add_integration() is %s on row %s and %s on row %s. The rows of a ",
+          "table share the arm's distribution, so its arguments cannot read ",
+          "a column that differs between them (a row's size or outcome)."
+        ), label, arg, cov, as_text(vals[[i]]), where[[i]], as_text(vals[[j]]),
+        where[[j]]), call. = FALSE)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
 #' The boundaries between the rows of one table on the latent scale
 #'
 #' Each boundary is the upper end of a row (`.subgroup_latent_ends()`), the
 #' rows ordered by their lower ends, with the patients, events and
-#' non-events of the rows up to it.
-#' @return A data frame, `NULL` for a table of one row.
+#' non-events of the rows up to it. The rows of a table do not overlap, so
+#' two rows share a lower end only when one holds nothing; such a row has
+#' no latent interval (`NA` ends), is left out here, and the share warning
+#' names it when it counts patients.
+#' @return A data frame, `NULL` for a table of fewer than two rows that
+#'   hold something.
 #' @noRd
 .subgroup_latent_bounds <- function(st, ends, table, cov) {
-  o <- order(ends[1L, ])
+  held <- which(!is.na(ends[1L, ]))
+  o <- held[order(ends[1L, held])]
   if (length(o) < 2L) return(NULL)
   n <- cumsum(as.numeric(st[[".n"]][o]))
   r <- if (is.null(st[[".r"]])) NA_real_ else cumsum(as.numeric(st[[".r"]][o]))
@@ -1052,30 +1128,4 @@
     share[r] <- sum(share[r]) * n / sum(n)
   }
   share
-}
-
-#' The correlation of each table arm's points, per aggregate row
-#'
-#' @param agd The aggregate rows of one study.
-#' @param points Their points, one matrix per row.
-#' @return A list, one element per row: the correlation matrix of the
-#'   points of the row's arm, each row's points weighted by its patients
-#'   (`outcome_n`), for a row of a subgroup table; `NULL` for the other
-#'   rows.
-#' @noRd
-.subgroup_arm_correlations <- function(agd, points) {
-  out <- vector("list", nrow(agd))
-  sub <- .subgroup_rows(agd)
-  if (!length(sub)) return(out)
-  arm <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
-  for (a in unique(arm[sub])) {
-    r <- sub[arm[sub] == a]
-    x <- do.call(rbind, points[r])
-    w <- rep(as.numeric(agd[[".n"]][r]), vapply(points[r], nrow, integer(1)))
-    corr <- .grid_cor(x, w, "pearson")
-    corr[is.na(corr)] <- 0
-    diag(corr) <- 1
-    out[r] <- list(corr)
-  }
-  out
 }

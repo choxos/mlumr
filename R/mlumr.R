@@ -486,9 +486,10 @@
 #' population it represents: `n_agd` for binomial, `outcome_n` for normal
 #' (required for a population of more than one row) and `E_agd` for poisson
 #' and negbinomial. These are
-#' mixing weights, separate from the likelihood's precision weights, so
+#' mixing weights, separate from the likelihood's precision weights:
 #' splitting a comparator population into subgroup rows leaves the estimand
-#' unchanged.
+#' unchanged only when the rows' weights match the shares of the population
+#' that the subgroups hold.
 #'
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]

@@ -769,6 +769,12 @@ set_agd <- function(data, treatment,
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)
+  # Counts that pass the whole-count checks are whole numbers from here on,
+  # so the subgroup checks and every reader see the integers the fit
+  # receives. An integer column is kept as it is.
+  for (col in c(outcome_n, outcome_r)) {
+    if (!is.integer(data[[col]])) data[[col]] <- round(data[[col]])
+  }
   sg <- if (!is.null(subgroup)) {
     .subgroup_declare(data, subgroup, subgroup_table, subgroup_primary,
                       subgroup_tolerance, family, treatment, study,

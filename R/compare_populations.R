@@ -222,7 +222,13 @@
 #' `by_study` count. An aggregate study enters through all its rows,
 #' whatever their treatment, each row weighted by its share of the study as
 #' above. Rows of one arm that are subgroups mix in proportion to their
-#' sizes. The arms of a randomized study share its population: arms that
+#' sizes. An arm reported by subgroup tables ([set_agd()]) enters as its
+#' fitted table's rows, each drawn from the arm's distribution given its
+#' condition and weighted by its patients: its masses, means and
+#' covariance are all those of that mixture of points, which differs from
+#' the declared distribution when the rows' shares differ from the shares
+#' the declared distribution gives their conditions. The arms of a
+#' randomized study share its population: arms that
 #' report the same covariate summaries carry identical points, so the study
 #' enters as that one population however many arms it has and whatever
 #' their sizes, and arms that report their own summaries enter as their
@@ -488,12 +494,12 @@ compare_populations <- function(data,
     return(list(x = x, q = q, mean = m, cov = cov))
   }
   # Each row's means and SDs are those of its declared distributions; the
-  # points supply only the correlation, a joint quantity. The rows of a
-  # subgroup table carry their arm's distribution and hold its points given
-  # their conditions: each takes the correlation of the arm's points, its
-  # rows' points weighted by their patients, so their mixture is the arm.
-  table_cor <- .subgroup_arm_correlations(agd[idx, , drop = FALSE], points)
-  rows <- Map(function(r, x, strat, tc) {
+  # points supply only the correlation, a joint quantity. A row of a
+  # subgroup table holds its arm's points given its condition: its moments
+  # are those of its points, so the arm's are those of the mixture of its
+  # rows' points weighted by their patients, the masses `q` above.
+  table_row <- !is.na(agd[[".subgroup"]] %||% rep(NA, nrow(agd)))[idx]
+  rows <- Map(function(r, x, strat, sub) {
     # The strata are the row's patients: their own mean and covariance,
     # with the n - 1 denominator of a patient-level study.
     if (strat) {
@@ -503,13 +509,17 @@ compare_populations <- function(data,
       cov <- crossprod(sqrt(w) * sweep(x, 2L, m)) * n / max(n - 1, 1)
       return(list(mean = m, cov = cov))
     }
+    if (sub) {
+      m <- colMeans(x)
+      return(list(mean = m, cov = crossprod(sweep(x, 2L, m)) / nrow(x)))
+    }
     row <- as.list(agd[r, , drop = FALSE])
     m <- vapply(covariates, function(k) {
       .distr_moments(ds[[k]], row, k, study)
     }, numeric(2))
-    corr <- if (is.null(tc)) .grid_correlation(x) else tc
+    corr <- .grid_correlation(x)
     list(mean = m[1L, ], cov = corr * outer(m[2L, ], m[2L, ]))
-  }, idx, points, stratified, table_cor)
+  }, idx, points, stratified, table_row)
   # The study is the mixture of its rows: the spread between the row means
   # adds to the covariance within them.
   mean <- Reduce(`+`, Map(`*`, lapply(rows, `[[`, "mean"), share))

@@ -508,9 +508,10 @@ rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
 (required for a population of more than one row) and \code{E_agd} for poisson
 and negbinomial. These are
-mixing weights, separate from the likelihood's precision weights, so
+mixing weights, separate from the likelihood's precision weights:
 splitting a comparator population into subgroup rows leaves the estimand
-unchanged.
+unchanged only when the rows' weights match the shares of the population
+that the subgroups hold.
 
 \strong{Identifying the relaxed model.} \code{beta_comparator} is informed only by
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}
