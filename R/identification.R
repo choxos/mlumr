@@ -823,7 +823,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
               scale_sd = scale_sd,
-              study_agd = as.character(data$agd$data[[".study"]]))
+              study_agd = as.character(data$agd$data[[".study"]]),
+              input_agd = .agd_input_rows(
+                data$agd$data, seq_along(data$agd$data[[".study"]])
+              ))
   if (!is.null(profiles) && !identical(profiles$x, declared)) {
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)
@@ -901,7 +904,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     r <- rows[set[rows] == s]
     if (length(unique(prof$declared[r, j])) < 2L) next
     what <- c(what, .merged_rows_text(
-      r, paste(unique(design$study_agd[r]), collapse = ", "), covs[[j]],
+      design$input_agd[r], paste(unique(design$study_agd[r]), collapse = ", "),
+      covs[[j]],
       prof$declared[r, j, drop = FALSE], prof$realized[r, j, drop = FALSE],
       prof$n_int, same_points = !prof$linear
     ))
@@ -1003,7 +1007,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                     function(v) length(unique(v)) > 1L)
     if (!any(differ)) next
     what <- c(what, .merged_rows_text(
-      r, NULL, covs[differ], declared[r, differ, drop = FALSE],
+      .agd_input_rows(agd, r), NULL, covs[differ],
+      declared[r, differ, drop = FALSE],
       realized[r, differ, drop = FALSE], dim(x_int)[[2L]],
       same_points = FALSE
     ))

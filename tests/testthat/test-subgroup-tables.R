@@ -98,8 +98,7 @@ test_that("conditions that cannot be read are refused by row and reason", {
     "names `age`, which is not a covariate of the model (x1, x2)"
   ), fixed = TRUE)
   expect_error(.sg_agd(bad("x1 == 0")),
-               "is an equality on the continuous covariate `x1`",
-               fixed = TRUE)
+               "rows `x1 == 0` and `x1 >= 0` overlap", fixed = TRUE)
   expect_error(.sg_agd(bad("x2 > 0", 5L)),
                "cuts the binary covariate `x2`", fixed = TRUE)
   expect_error(.sg_agd(bad("x2 == 2", 5L)),
@@ -356,8 +355,24 @@ test_that("shares the declared distribution does not give are a warning", {
       x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
       x2 = distr(qbern, prob = x2_mean)
     ),
-    "AgD_Study (B) `x1 < 0`: 0.5 of the declared distribution", fixed = TRUE
+    paste0("AgD_Study (B), table `x1`, row 2 `x1 < 0`: 0.5 of the declared ",
+           "distribution, 0.2 of the patients"), fixed = TRUE
   )
+  # The rows of a table left out are checked the same way.
+  d <- .sg_rows()
+  d$n[4:5] <- c(180, 20)
+  d$r[4:5] <- c(40, 20)
+  w <- expect_warning(
+    add_integration(
+      combine_data(.sg_ipd(), .sg_agd(d, subgroup_primary = "x1")),
+      n_int = 64L, verbose = FALSE,
+      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+      x2 = distr(qbern, prob = x2_mean)
+    ),
+    paste0("AgD_Study (B), table `x2`, row 4 `x2 == 0`: 0.6 of the declared ",
+           "distribution, 0.9 of the patients"), fixed = TRUE
+  )
+  expect_false(grepl("table `x1`", conditionMessage(w), fixed = TRUE))
   # A condition the distribution cannot meet is refused.
   d <- .sg_rows()
   d$x1_sd[[1]] <- 0
@@ -365,19 +380,110 @@ test_that("shares the declared distribution does not give are a warning", {
                "puts no patients in `x1 < 0`", fixed = TRUE)
 })
 
-test_that("an ordered covariate of several levels cannot split a table", {
-  d <- data.frame(trt = "B", sub = c("k < 2", "k >= 2"), n = c(50, 50),
-                  r = c(10, 20), k_mean = 2, k_sd = 1)
-  agd <- set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
-                 cov_means = "k_mean", cov_sds = "k_sd", subgroup = "sub")
+# An arm reporting an ordered covariate `k` of three levels, 0, 1 and 2,
+# by level and grouped, and a continuous `x1`.
+.sg_ordered <- function(sub, n, tab = NULL, primary = NULL) {
+  d <- data.frame(trt = "B", sub = sub, n = n, r = round(n / 4),
+                  x1_mean = 0.1, x1_sd = 1, k_mean = 0.8, k_sd = sqrt(0.48))
+  if (!is.null(tab)) d$tab <- tab
+  set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x1_mean", "k_mean"), cov_sds = c("x1_sd", "k_sd"),
+          subgroup = "sub", subgroup_table = if (!is.null(tab)) "tab",
+          subgroup_primary = primary)
+}
+
+.sg_ordered_data <- function(agd, n_int = 64L, rho = 0.5) {
   withr::local_seed(2026)
-  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(50, 1, 0.4),
-                            k = stats::rpois(50, 2)), "trt", "y", "k")
-  expect_error(add_integration(combine_data(ipd, agd), n_int = 64L,
-                               verbose = FALSE,
-                               k = distr(stats::qpois, lambda = k_mean)),
-               paste0("Tables of an ordered variable of three or more ",
-                      "levels are not supported"), fixed = TRUE)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(100, 1, 0.4),
+                            x1 = stats::rnorm(100),
+                            k = stats::rbinom(100, 2, 0.4)),
+                 "trt", "y", c("x1", "k"))
+  add_integration(combine_data(ipd, agd), n_int = n_int, verbose = FALSE,
+                  cor = matrix(c(1, rho, rho, 1), 2), cor_adjust = "none",
+                  x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+                  k = distr(stats::qbinom, size = 2, prob = k_mean / 2))
+}
+
+test_that("rows of an ordered covariate's levels reproduce the arm (oracle)", {
+  rho <- 0.5
+  p <- stats::dbinom(0:2, 2, 0.4)
+  withr::local_seed(2026)
+  z1 <- stats::rnorm(4e5)
+  z2 <- rho * z1 + sqrt(1 - rho^2) * stats::rnorm(4e5)
+  x1 <- 0.1 + z1
+  k <- stats::qbinom(stats::pnorm(z2), 2, 0.4)
+  N <- 10000
+  dat <- .sg_ordered_data(.sg_ordered(c("k == 0", "k == 1", "k == 2"), N * p),
+                          n_int = 4096L)
+  x <- dat$integration_points
+  # Each row holds its level at every point.
+  for (l in 0:2) expect_true(all(x[l + 1L, , 2L] == l))
+  w <- rep(p, each = dim(x)[[2L]]) / dim(x)[[2L]]
+  pooled <- cbind(as.vector(t(x[, , 1L])), as.vector(t(x[, , 2L])))
+  wmean <- colSums(w * pooled)
+  wcov <- crossprod(sqrt(w) * sweep(pooled, 2L, wmean))
+  .sg_close(wmean, c(mean(x1), mean(k)), 0.01)
+  .sg_close(sqrt(diag(wcov)), c(stats::sd(x1), stats::sd(k)), 0.01)
+  .sg_close(wcov[1, 2] / sqrt(wcov[1, 1] * wcov[2, 2]), stats::cor(x1, k),
+            0.01)
+  for (l in 0:2) .sg_close(mean(x[l + 1L, , 1L]), mean(x1[k == l]), 0.01)
+})
+
+test_that("a table of an ordered covariate covers its levels", {
+  p <- stats::dbinom(0:2, 2, 0.4)
+  # Adjacent levels grouped; the gap between 0 and 1 holds no level.
+  dat <- .sg_ordered_data(.sg_ordered(c("k <= 0", "k >= 1"),
+                                      c(36, 64)))
+  x <- dat$integration_points
+  expect_true(all(x[1, , 2L] == 0) && all(x[2, , 2L] %in% 1:2))
+  # A gap that holds a whole number is refused as soon as it is declared.
+  expect_error(.sg_ordered(c("k == 0", "k == 2"), c(36, 64)),
+               "rows `k == 0` and `k == 2` leave a gap", fixed = TRUE)
+  # A level no row holds at an end is refused once the margin is known.
+  agd <- .sg_ordered(c("k == 0", "k == 1"), c(36, 64))
+  expect_error(.sg_ordered_data(agd), paste0(
+    "Table `k` of arm AgD_Study (B) does not partition the arm's patients: ",
+    "the distribution of `k` in add_integration() puts probability 0.16 on ",
+    "`k` = 2, which no row holds."
+  ), fixed = TRUE)
+  # So is a level counted twice, as soon as it is declared.
+  expect_error(.sg_ordered(c("k == 0", "k == 1", "k == 1", "k == 2"),
+                           c(36, 24, 24, 16)),
+               "rows `k == 1` and `k == 1` overlap", fixed = TRUE)
+  # A table of levels and one of grouped levels of the same arm nest.
+  agd <- .sg_ordered(c("k == 0", "k == 1", "k == 2", "k <= 1", "k >= 2"),
+                     c(36, 48, 16, 84, 16), tab = rep(c("a", "b"), c(3, 2)),
+                     primary = "a")
+  expect_identical(agd$data[[".subgroup"]], c("k == 0", "k == 1", "k == 2"))
+  expect_silent(.sg_ordered_data(agd))
+  # A gap between whole cuts of a continuous covariate is refused there too.
+  d <- .sg_rows()[1:3, ]
+  d$sub[2:3] <- c("x1 <= 0", "x1 >= 1")
+  expect_error(.sg_data(.sg_agd(d)), paste0(
+    "puts probability 0.341 on values of `x1` around 0.441771, which no row ",
+    "holds"
+  ), fixed = TRUE)
+  # A level of a covariate whose margin is continuous holds no patients.
+  d$sub[2:3] <- c("x1 == 0", "x1 == 1")
+  expect_error(.sg_data(.sg_agd(d)), paste0(
+    "names the level `x1 == 0` of `x1`, whose distribution in ",
+    "add_integration() is continuous"
+  ), fixed = TRUE)
+})
+
+test_that("a nominal variable stays refused as a table variable", {
+  # A region of three levels given as indicators `a` and `b`.
+  d <- data.frame(trt = "B", sub = c("a == 1", "b == 1", "a == 0"),
+                  tab = "region", n = c(30, 30, 40), r = c(10, 10, 10),
+                  a_mean = 0.3, b_mean = 0.3)
+  expect_error(
+    set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("a_mean", "b_mean"),
+            cov_types = c("binary", "binary"), subgroup = "sub",
+            subgroup_table = "tab"),
+    "of a nominal variable given as indicator columns, are not supported",
+    fixed = TRUE
+  )
 })
 
 test_that("each law of binary rows reads the row's own points and size", {
@@ -484,6 +590,11 @@ test_that("fits and prints name what the likelihood leaves out", {
   expect_output(print(dat), line, fixed = TRUE)
   expect_output(print(summary(dat)), line, fixed = TRUE)
   expect_message(nv <- naive(dat), line, fixed = TRUE)
+  # Before the points, a table's partition is not yet checked in full.
+  expect_error(
+    naive(combine_data(.sg_ipd(), .sg_agd(subgroup_primary = "x1"))),
+    "Run add_integration() first.", fixed = TRUE
+  )
   expect_output(print(nv), line, fixed = TRUE)
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
@@ -601,4 +712,223 @@ test_that("the binary rows of a table arm share one follow-up time", {
   expect_error(binary(d), "give the follow-up times 1, 2", fixed = TRUE)
   d$t <- 2
   expect_identical(nrow(binary(d)$data), 2L)
+})
+
+test_that("a count table arm is the mixture of its rows by patients", {
+  withr::local_seed(2026)
+  rho <- 0.5
+  cor <- matrix(c(1, rho, rho, 1), 2)
+  rows <- data.frame(trt = "B", sub = c("x1 < 0", "x1 >= 0"),
+                     n = c(500, 500), r = c(20, 80), E = c(100, 900),
+                     x1_mean = 0, x1_sd = 1, x2_mean = 0.4)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rpois(200, 1), t = 1,
+                            x1 = stats::rnorm(200),
+                            x2 = stats::rbinom(200, 1, 0.5)),
+                 "trt", "y", c("x1", "x2"), family = "poisson",
+                 exposure = "t")
+  agd <- function(sub) {
+    set_agd(rows, "trt", family = "poisson", outcome_n = "n",
+            outcome_r = "r", outcome_E = "E",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+            cov_types = c("continuous", "binary"), subgroup = sub)
+  }
+  integrate <- function(a) {
+    suppressWarnings(add_integration(
+      combine_data(ipd, a), n_int = 1024L, verbose = FALSE, cor = cor,
+      cor_adjust = "none",
+      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+      x2 = distr(qbern, prob = x2_mean)
+    ))
+  }
+  table <- integrate(agd("sub"))
+  pooled <- .agd_population_rows(table, "AgD_Study", table$covariates)
+  # The rows hold half the arm's patients each, whatever their exposure.
+  expect_equal(sum(pooled$q[seq_len(1024L)]), 0.5)
+  # The overall arm, one row of the same distribution.
+  plain <- rows[1, ]
+  plain$sub <- NULL
+  overall <- integrate(set_agd(
+    plain, "trt", family = "poisson", outcome_n = "n", outcome_r = "r",
+    outcome_E = "E", cov_means = c("x1_mean", "x2_mean"),
+    cov_sds = c("x1_sd", NA), cov_types = c("continuous", "binary")
+  ))
+  arm <- .agd_population_rows(overall, "AgD_Study", overall$covariates)
+  .sg_close(pooled$cov, arm$cov, 0.02)
+})
+
+test_that("messages name aggregate rows by their positions as given", {
+  # Rows 1 to 5 report arm B overall and by two tables; row 6 is arm C.
+  d <- rbind(.sg_rows(), data.frame(
+    trt = "C", sub = NA, n = 50, r = 10, x1_mean = 3, x1_sd = 1,
+    x2_mean = 0.4
+  ))
+  d$study <- c(rep("S1", 5), "S2")
+  agd <- set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"), study = "study",
+                 subgroup = "sub", subgroup_primary = "x1")
+  expect_identical(agd$data[[".input_row"]], c(2L, 3L, 6L))
+  # Strata whose counts miss the row's size, after their rows are mapped.
+  expect_error(
+    set_strata(agd, data.frame(row = 6, x1 = c(0, 1), x2 = c(0, 1),
+                               count = c(30, 10)), tolerance = 10),
+    "The counts of the strata of row(s) 6 sum to 40", fixed = TRUE
+  )
+  # A declared mean the distribution does not give, on row 6.
+  expect_warning(
+    add_integration(combine_data(.sg_ipd(), agd), n_int = 64L,
+                    verbose = FALSE, x1 = distr(stats::qnorm, mean = 0, sd = 1),
+                    x2 = distr(qbern, prob = x2_mean)),
+    "x1 (AgD row 6): declared mean=3", fixed = TRUE
+  )
+  dat <- .sg_data(agd)
+  expect_match(.binomial2_row_names(dat, 3L), "row 6 (treatment C",
+               fixed = TRUE)
+  layout <- .build_layout(dat, model = "spfa")
+  expect_identical(.identification_design(dat, layout)$input_agd,
+                   c(2L, 3L, 6L))
+  # A condition the distribution cannot meet, on row 2.
+  d$x1_sd[[1]] <- 0
+  expect_error(.sg_data(.sg_agd(d[1:5, ], subgroup_primary = "x1")),
+               "Aggregate row 2 (AgD_Study (B)): ", fixed = TRUE)
+  # Centering that merges points names the row as given.
+  pts <- array(c(0, 1), c(1, 2, 1))
+  expect_error(.check_grid_nodes_kept(pts, pts * 0, "x1", rows = 6L),
+               "on aggregate row 6,", fixed = TRUE)
+})
+
+# Three treatments in four studies (helper-network-fixtures.R), with study
+# S3's arm C reported overall and by tables of `x1` and `x2`; the likelihood
+# fits the `x1` table.
+.sg_network <- function(n_x2 = c(72, 48)) {
+  c_rows <- data.frame(
+    trt = "C", study = "S3",
+    sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = c(120, 60, 60, n_x2), r = c(40, 15, 25, 30, 10),
+    x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(0.4, NA, NA, NA, NA)
+  )
+  tables <- set_agd(c_rows, "trt", outcome_n = "n", outcome_r = "r",
+                    cov_means = c("x1_mean", "x2_mean"),
+                    cov_sds = c("x1_sd", NA), study = "study",
+                    subgroup = "sub", subgroup_primary = "x1")
+  dat <- combine_data(
+    ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3)),
+    agd = list(tables,
+               .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30)))
+  )
+  d <- .net_distr()
+  .net_integrate(dat, x1 = d$x1, x2 = d$x2)
+}
+
+test_that("a fit of several treatments and studies reads one table", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .sg_network()
+  agd <- dat$agd$data
+  expect_identical(agd[[".subgroup"]], c("x1 < 0", "x1 >= 0", NA))
+  expect_identical(agd[[".input_row"]], c(2L, 3L, 1L))
+  fit <- suppressWarnings(.several_fit(dat, model = "spfa"))
+  sd <- env$stan_data
+  expect_identical(as.numeric(sd$n_agd), c(60, 60, 80))
+  expect_identical(as.numeric(sd$r_agd), c(15, 25, 30))
+  # The points reach the backend centered; the conditions hold before.
+  x <- dat$integration_points
+  expect_true(all(x[1, , "x1"] < 0) && all(x[2, , "x1"] >= 0))
+  center <- as.numeric(sd$X_int[1, 1, 1] - x[1, 1, "x1"])
+  expect_equal(as.numeric(sd$X_int[1:2, , 1]) - center,
+               as.numeric(x[1:2, , "x1"]), tolerance = 1e-12)
+  line <- paste0("S3 (C): fits table `x1` (x1 < 0, x1 >= 0); left out: ",
+                 "table `x2` (x2 == 0, x2 == 1), the overall row")
+  expect_identical(.subgroup_left_out(fit$data), line)
+  expect_output(print(fit), line, fixed = TRUE)
+  # The tables of data of this shape are checked against each study's
+  # distribution too.
+  expect_warning(.sg_network(n_x2 = c(108, 12)), paste0(
+    "S3 (C), table `x2`, row 4 `x2 == 0`: 0.6 of the declared distribution, ",
+    "0.9 of the patients"
+  ), fixed = TRUE)
+})
+
+test_that("integration_sensitivity() redraws table rows given conditions", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .sg_network()
+  fit <- suppressWarnings(.several_fit(dat, model = "spfa"))
+  base <- env$stan_data$X_int
+  sent <- list()
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      sent[[length(sent) + 1L]] <<- stan_data
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    },
+    .package = "mlumr"
+  )
+  out <- suppressWarnings(integration_sensitivity(
+    fit, cor_scale = 0, verbose = FALSE, chains = 1, iter = 2, warmup = 1,
+    estimand = list(population = "S3")
+  ))
+  expect_s3_class(out, "data.frame")
+  # The original and the scenario of independent covariates.
+  expect_length(sent, 2L)
+  expect_identical(sent[[1L]]$X_int, base)
+  indep <- sent[[2L]]
+  expect_identical(as.numeric(indep$n_agd), c(60, 60, 80))
+  # The table's covariate is drawn given each row's condition; with the
+  # covariates independent, `x2` of the rows is the arm's own margin.
+  center <- as.numeric(base[1, 1, 1] - dat$integration_points[1, 1, "x1"])
+  expect_true(all(indep$X_int[1, , 1] - center < 0))
+  expect_true(all(indep$X_int[2, , 1] - center >= 0))
+  expect_false(identical(indep$X_int[1:2, , 2], base[1:2, , 2]))
+  expect_identical(indep$X_int[1, , 2], indep$X_int[2, , 2])
+  # A prior sensitivity refit reads the same rows and points.
+  sent <- list()
+  suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 1,
+                                     verbose = FALSE, chains = 1, iter = 2,
+                                     warmup = 1,
+                                     estimand = list(population = "S3")))
+  expect_identical(sent[[1L]]$X_int, base)
+  expect_identical(sent[[1L]]$n_agd, env$stan_data$n_agd)
+})
+
+test_that("each imputation keeps the tables and draws given the conditions", {
+  frame <- function(k) {
+    i <- seq_len(40)
+    data.frame(trt = "A", y = rep(c(0, 1, 1, 0, 1), length.out = 40),
+               x1 = round(sin(1.3 * i) + 0.1 * k, 3),
+               x2 = as.numeric(sin(1.3 * i + k) > 0))
+  }
+  ipd <- set_ipd(imputations(frame(1), frame(2)), "trt", "y", c("x1", "x2"))
+  integrate <- function(ipd) {
+    suppressWarnings(add_integration(
+      combine_data(ipd, .sg_agd(subgroup_primary = "x1")), n_int = 64L,
+      verbose = FALSE, x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+      x2 = distr(qbern, prob = x2_mean)
+    ))
+  }
+  dat <- integrate(ipd)
+  expect_s3_class(dat, "mlumr_mi_data")
+  one <- .sg_agd(subgroup_primary = "x1")
+  for (k in 1:2) {
+    imp <- dat$imputations[[k]]
+    expect_identical(imp$agd$data[[".subgroup"]], c("x1 < 0", "x1 >= 0"))
+    expect_identical(imp$agd$subgroups, one$subgroups)
+    x <- imp$integration_points
+    expect_true(all(x[1, , "x1"] < 0) && all(x[2, , "x1"] >= 0))
+    # The points are those of that imputation's own data.
+    own <- integrate(set_ipd(frame(k), "trt", "y", c("x1", "x2")))
+    expect_identical(x, own$integration_points)
+  }
+  # Each imputation's correlation moves its points.
+  expect_false(identical(dat$imputations[[1L]]$integration_points,
+                         dat$imputations[[2L]]$integration_points))
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(mlumr(dat, chains = 1, iter = 2, warmup = 1,
+                                seed = 2026, refresh = 0, verbose = FALSE))
+  expect_identical(as.numeric(env$stan_data$n_agd), c(100, 100))
+  expect_output(print(fit), "left out: table `x2`", fixed = TRUE)
 })

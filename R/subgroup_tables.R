@@ -10,11 +10,10 @@
 
 #' Parse one subgroup condition into an interval of one covariate
 #'
-#' Accepted: `x == 0` and `x == 1` for a binary covariate; a cut `x < c`,
-#' `x <= c`, `x > c` or `x >= c`, the covariate on either side; and a band,
-#' a lower and an upper cut of one covariate joined by `&`. `x == 0` is the
-#' interval `(-Inf, 0]` and `x == 1` is `(0, Inf)`, so one check of
-#' partitions serves binary and continuous tables.
+#' Accepted: a level `x == v` of a binary or ordered covariate; a cut
+#' `x < c`, `x <= c`, `x > c` or `x >= c`, the covariate on either side; and
+#' a band, a lower and an upper cut of one covariate joined by `&`. A level
+#' is the closed interval `[v, v]`.
 #' @param text One condition.
 #' @return A list: `cov`, `lo`, `hi`, `lo_closed`, `hi_closed` and
 #'   `equality`; or a character string saying why `text` is refused.
@@ -83,16 +82,8 @@
               hi_closed = FALSE, equality = FALSE)
   if (length(cmp) == 1L && cmp[[1L]]$op == "==") {
     v <- cmp[[1L]]$v
-    if (!v %in% c(0, 1)) {
-      return("an equality names a level of a binary covariate, 0 or 1")
-    }
-    out$equality <- TRUE
-    if (v == 0) {
-      out$hi <- 0
-      out$hi_closed <- TRUE
-    } else {
-      out$lo <- 0
-    }
+    out[c("lo", "hi", "lo_closed", "hi_closed", "equality")] <-
+      list(v, v, TRUE, TRUE, TRUE)
     return(out)
   }
   if (any(vapply(cmp, function(p) p$op == "==", logical(1)))) {
@@ -120,10 +111,16 @@
 
 #' Check that the intervals of a table partition the real line
 #'
+#' For a covariate that may be ordered (`levels`), whose levels are known
+#' only from its margin in add_integration(), a gap between two whole
+#' numbers that holds no whole number (`x <= 2` and `x >= 3`) is left to
+#' `.check_subgroup_tables()`, and so are the ends of a table of levels.
+#' Overlaps are refused here in every case.
 #' @param iv A list of intervals from `.subgroup_interval()`.
+#' @param levels Whether the covariate may be ordered.
 #' @return `NULL`, or a character string naming the gap or the overlap.
 #' @noRd
-.subgroup_partition_gap <- function(iv, text) {
+.subgroup_partition_gap <- function(iv, text, levels = FALSE) {
   lo <- vapply(iv, `[[`, numeric(1), "lo")
   lo_closed <- vapply(iv, `[[`, logical(1), "lo_closed")
   o <- order(lo, !lo_closed)
@@ -138,9 +135,11 @@
       return(sprintf("rows %s overlap", pair))
     }
     if (a$hi < b$lo || (a$hi == b$lo && !a$hi_closed && !b$lo_closed)) {
+      if (levels && .subgroup_gap_holds_no_level(a, b)) next
       return(sprintf("rows %s leave a gap", pair))
     }
   }
+  if (levels && any(vapply(iv, `[[`, logical(1), "equality"))) return(NULL)
   if (is.finite(iv[[1L]]$lo)) {
     return(sprintf("no row holds values below %s", .fmt_cut(iv[[1L]]$lo)))
   }
@@ -148,6 +147,16 @@
     return(sprintf("no row holds values above %s", .fmt_cut(iv[[k]]$hi)))
   }
   NULL
+}
+
+#' Whether the gap between two intervals holds no whole number
+#' @noRd
+.subgroup_gap_holds_no_level <- function(a, b) {
+  whole <- function(x) x == round(x)
+  if (!whole(a$hi) || !whole(b$lo)) return(FALSE)
+  first <- if (a$hi_closed) a$hi + 1 else a$hi
+  last <- if (b$lo_closed) b$lo - 1 else b$lo
+  first > last
 }
 
 #' A cut point as text
@@ -245,16 +254,24 @@
                    where, v$cov, paste(cov_names, collapse = ", ")),
            call. = FALSE)
     }
-    if (types[[v$cov]] == "binary" && !v$equality) {
-      stop(sprintf(paste0("%s cuts the binary covariate `%s`: its rows ",
-                          "are `%s == 0` and `%s == 1`."),
-                   where, v$cov, v$cov, v$cov), call. = FALSE)
-    }
-    if (types[[v$cov]] == "continuous" && v$equality) {
-      stop(sprintf(paste0("%s is an equality on the continuous covariate ",
-                          "`%s`: its rows are cuts or bands, such as ",
-                          "`%s < 65` and `%s >= 65`."),
-                   where, v$cov, v$cov, v$cov), call. = FALSE)
+    if (types[[v$cov]] == "binary") {
+      if (!v$equality) {
+        stop(sprintf(paste0("%s cuts the binary covariate `%s`: its rows ",
+                            "are `%s == 0` and `%s == 1`."),
+                     where, v$cov, v$cov, v$cov), call. = FALSE)
+      }
+      if (!v$lo %in% c(0, 1)) {
+        stop(sprintf(paste0("%s is refused: an equality names a level of a ",
+                            "binary covariate, 0 or 1."), where),
+             call. = FALSE)
+      }
+      # The two levels as half lines, so that the real line check of a
+      # table's partition finds a missing level.
+      v[c("lo", "hi", "lo_closed", "hi_closed")] <- if (v$lo == 0) {
+        list(-Inf, 0, FALSE, TRUE)
+      } else {
+        list(0, Inf, FALSE, FALSE)
+      }
     }
     iv[[k]] <- v
     if (is.na(tab[[k]])) tab[[k]] <- v$cov
@@ -309,11 +326,13 @@
                             "splits by one covariate. Name the tables in ",
                             "`subgroup_table`, one per covariate, or give ",
                             "one-way tables only; tables of several ",
-                            "variables are not supported."),
+                            "variables, and of a nominal variable given as ",
+                            "indicator columns, are not supported."),
                      t, label, paste0("`", covs_t, "`", collapse = " and ")),
              call. = FALSE)
       }
-      gap <- .subgroup_partition_gap(iv[tr], cond[tr])
+      gap <- .subgroup_partition_gap(iv[tr], cond[tr],
+                                     levels = types[[covs_t]] != "binary")
       if (!is.null(gap)) {
         hint <- if (is.null(subgroup_table) && length(tr) > 2L) {
           paste0(" Two tables of one covariate need `subgroup_table` to ",
@@ -611,19 +630,15 @@
   d <- ds[[iv$cov]]
   type <- do.call(get_distribution_type,
                   c(stats::setNames(list(d), iv$cov), list(data = row)))
-  if (type == "discrete") {
-    stop(sprintf(paste0("%s splits by `%s`, whose distribution in ",
-                        "add_integration() is discrete with more than two ",
-                        "levels. Tables of an ordered variable of three or ",
-                        "more levels are not supported."), where, iv$cov),
-         call. = FALSE)
-  }
-  if ((type == "binary") != iv$equality) {
-    stop(sprintf(paste0("%s splits `%s` as a %s covariate, and its ",
-                        "distribution in add_integration() is %s."),
-                 where, iv$cov,
-                 if (iv$equality) "binary" else "continuous", type),
-         call. = FALSE)
+  # A level is a condition on a binary or ordered margin; a continuous one
+  # gives a single value no probability.
+  if (type == "continuous" && iv$equality) {
+    stop(sprintf(paste0("%s names the level `%s` of `%s`, whose ",
+                        "distribution in add_integration() is continuous: ",
+                        "its rows are cuts or bands, such as `%s < %s` and ",
+                        "`%s >= %s`."),
+                 where, text, iv$cov, iv$cov, .fmt_cut(iv$lo), iv$cov,
+                 .fmt_cut(iv$lo)), call. = FALSE)
   }
   ends <- .subgroup_latent_ends(iv, d, row)
   if (is.null(ends) || ends[[2L]] <= ends[[1L]]) {
@@ -690,17 +705,12 @@
   stats::pnorm(z)
 }
 
-#' Check a table row's points and the shares of its arm
+#' Check that every point of a table row meets its condition
 #'
-#' Every point of a row meets its condition (by construction; checked).
-#' The probability of each row's condition under the arm's distribution is
-#' compared with the row's share of the arm's patients, `n_k / N`; a
-#' difference beyond three binomial standard errors, `3 sqrt(P (1 - P) /
-#' N)`, is a warning: the size-weighted mixture of the rows is then not the
-#' arm's declared distribution.
+#' By construction; a failure is an internal error.
 #' @noRd
-.check_subgroup_points <- function(X, agd, cov_names, share, where) {
-  rows <- which(!is.na(share))
+.check_subgroup_points <- function(X, agd, skip, where) {
+  rows <- setdiff(.subgroup_rows(agd), skip)
   for (k in rows) {
     iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
     x <- X[k, , iv$cov]
@@ -711,31 +721,102 @@
                    where[[k]]), call. = FALSE)
     }
   }
-  arm <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
+  invisible(TRUE)
+}
+
+#' Check every subgroup table against its arm's covariate distribution
+#'
+#' For each table of each arm, the fitted one and those left out, the
+#' uniforms of the margin of the table's covariate at which each row's
+#' condition holds (`.subgroup_latent_ends()`) are computed on the arm's
+#' summaries. A table must cover (0, 1): a stretch no row holds is a level
+#' or a range of values the arm's distribution gives and no row counts, and
+#' it is refused. This completes the partition check of set_agd() for a
+#' covariate whose margin is discrete, whose levels set_agd() cannot see.
+#' The probability `P` of each row's condition is compared with its share
+#' of the table's patients, `n / N`; a difference beyond three binomial
+#' standard errors, `3 sqrt(P (1 - P) / N)`, a screening rule, is a warning
+#' naming table and row.
+#' @param ds The distributions, or `NULL` with `ds_by_study`, those of each
+#'   study by name (data of the second shape).
+#' @noRd
+.check_subgroup_tables <- function(data, ds = NULL, ds_by_study = NULL) {
+  slot <- data$agd$subgroups
+  if (is.null(slot)) return(invisible(TRUE))
+  agd <- data$agd$data
+  slot <- slot[!is.na(slot[[".subgroup"]]), , drop = FALSE]
+  arm_agd <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
+  arm_slot <- paste(slot[[".study"]], slot[[".trt"]], sep = "\r")
   off <- character(0)
-  for (a in unique(arm[rows])) {
-    r <- rows[arm[rows] == a]
-    n <- as.numeric(agd[[".n"]][r])
-    N <- sum(n)
-    P <- share[r]
-    big <- abs(P - n / N) > 3 * sqrt(P * (1 - P) / N)
-    off <- c(off, sprintf(paste0("%s `%s`: %.3g of the declared ",
-                                 "distribution, %.3g of the patients"),
-                          .subgroup_arm_label(agd[[".study"]][r[big]],
-                                              agd[[".trt"]][r[big]]),
-                          agd[[".subgroup"]][r[big]], P[big], (n / N)[big]))
+  for (a in unique(arm_slot)) {
+    # The rows of an arm carry its summaries: any fitted row gives them.
+    row <- as.list(agd[match(a, arm_agd), , drop = FALSE])
+    s <- slot[arm_slot == a, , drop = FALSE]
+    label <- .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]])
+    for (t in unique(s[[".subgroup_table"]])) {
+      st <- s[s[[".subgroup_table"]] == t, , drop = FALSE]
+      iv <- lapply(st[[".subgroup"]], .subgroup_interval)
+      d <- (ds %||% ds_by_study[[s[[".study"]][[1L]]]])[[iv[[1L]]$cov]]
+      ends <- vapply(iv, function(v) {
+        .subgroup_latent_ends(v, d, row) %||% c(NA_real_, NA_real_)
+      }, numeric(2))
+      .check_subgroup_coverage(ends, d, row, iv[[1L]]$cov, t, label)
+      P <- ends[2L, ] - ends[1L, ]
+      P[is.na(P)] <- 0
+      n <- as.numeric(st[[".n"]])
+      N <- sum(n)
+      big <- abs(P - n / N) > 3 * sqrt(P * (1 - P) / N)
+      off <- c(off, sprintf(paste0("%s, table `%s`, row %s `%s`: %.3g of ",
+                                   "the declared distribution, %.3g of the ",
+                                   "patients"),
+                            label, t, st[[".input_row"]][big],
+                            st[[".subgroup"]][big], P[big], (n / N)[big]))
+    }
   }
   if (length(off)) {
     warning(paste0(
-      "The rows of a subgroup table hold shares of their arm's patients ",
-      "that the arm's covariate distribution in add_integration() does not ",
-      "give:\n  ", paste(off, collapse = "\n  "), "\nThe rows are fitted ",
-      "at their reported sizes, so the population the fit integrates over ",
-      "departs from the declared one. Check the declared summaries and the ",
-      "distr() of the table's covariate."
+      "Rows of subgroup tables hold shares of their arm's patients that ",
+      "the arm's covariate distribution in add_integration() does not ",
+      "give (beyond three binomial standard errors):\n  ",
+      paste(off, collapse = "\n  "), "\nThe rows of a fitted table are ",
+      "fitted at their reported sizes, so the population the fit integrates ",
+      "over departs from the declared one. Check the declared summaries and ",
+      "the distr() of the table's covariate."
     ), call. = FALSE)
   }
   invisible(TRUE)
+}
+
+#' Refuse a table that leaves part of its arm's distribution uncovered
+#'
+#' @param ends The latent ends of the table's rows, one column per row,
+#'   `NA` for a row whose condition holds nowhere.
+#' @noRd
+.check_subgroup_coverage <- function(ends, d, row, cov, table, label) {
+  held <- !is.na(ends[1L, ])
+  lo <- ends[1L, held]
+  hi <- ends[2L, held]
+  o <- order(lo)
+  from <- c(0, hi[o])
+  to <- c(lo[o], 1)
+  gap <- which(to - from > 1e-10)
+  if (!length(gap)) return(invisible(TRUE))
+  g <- gap[[1L]]
+  value <- eval_distr(d, (from[[g]] + to[[g]]) / 2, row)
+  type <- do.call(get_distribution_type,
+                  c(stats::setNames(list(d), cov), list(data = row)))
+  what <- if (type == "continuous") {
+    sprintf("values of `%s` around %s", cov, signif(value, 6L))
+  } else {
+    sprintf("`%s` = %s", cov, .fmt_cut(value))
+  }
+  stop(sprintf(paste0("Table `%s` of arm %s does not partition the arm's ",
+                      "patients: the distribution of `%s` in ",
+                      "add_integration() puts probability %.3g on %s, which ",
+                      "no row holds. A table must be complete, every ",
+                      "patient in exactly one of its rows; incomplete tables ",
+                      "are not supported."),
+               table, label, cov, to[[g]] - from[[g]], what), call. = FALSE)
 }
 
 #' What the likelihood leaves out of the declared subgroup tables
@@ -763,6 +844,19 @@
             fit[[".subgroup_table"]][[1L]], rows_of(fit),
             if (length(left)) paste(left, collapse = ", ") else "nothing")
   }, character(1), USE.NAMES = FALSE)
+}
+
+#' Positions of aggregate rows in the data as given to set_agd()
+#'
+#' Data with subgroup tables keep only the fitted table's rows in
+#' `agd$data`, so a row's index there is not its position in the data the
+#' user gave; `.input_row` holds that position. Messages name rows by it.
+#' @param agd The aggregate rows (`data$agd$data`).
+#' @param rows Indices into them.
+#' @noRd
+.agd_input_rows <- function(agd, rows) {
+  pos <- agd[[".input_row"]]
+  if (is.null(pos)) rows else pos[rows]
 }
 
 #' Print what the likelihood leaves out of the subgroup tables
@@ -807,6 +901,14 @@
 .note_subgroup_tables <- function(data, verbose = TRUE) {
   lines <- .subgroup_left_out(data)
   if (!length(lines)) return(invisible())
+  # add_integration() completes the check that each table partitions its
+  # arm (the levels of an ordered covariate are known only there).
+  if (!isTRUE(data$has_integration)) {
+    stop("These data declare subgroup tables, whose partition of each arm ",
+         "is completed by add_integration(), where the levels of each ",
+         "table's covariate are known. Run add_integration() first.",
+         call. = FALSE)
+  }
   mlumr_message(paste0("Subgroup tables: each arm's likelihood fits one ",
                        "table; the other rows are reported, not fitted.\n  ",
                        paste(lines, collapse = "\n  ")), verbose = verbose)
@@ -839,16 +941,35 @@
   means
 }
 
+#' Split each table arm's share of a study among its rows by their patients
+#'
+#' The rows of a subgroup table divide the arm's patients, so the arm's
+#' covariate distribution is the mixture of its rows by `outcome_n`, whatever
+#' weight the family gives the arm (its exposure, for counts).
+#' @param agd The aggregate rows of one study.
+#' @param share Their shares of the study.
+#' @noRd
+.subgroup_patient_shares <- function(agd, share) {
+  sub <- .subgroup_rows(agd)
+  arm <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
+  for (a in unique(arm[sub])) {
+    r <- sub[arm[sub] == a]
+    n <- as.numeric(agd[[".n"]][r])
+    share[r] <- sum(share[r]) * n / sum(n)
+  }
+  share
+}
+
 #' The correlation of each table arm's points, per aggregate row
 #'
 #' @param agd The aggregate rows of one study.
 #' @param points Their points, one matrix per row.
-#' @param share Their shares of the study.
 #' @return A list, one element per row: the correlation matrix of the
-#'   points of the row's arm, each row's points weighted by its share, for
-#'   a row of a subgroup table; `NULL` for the other rows.
+#'   points of the row's arm, each row's points weighted by its patients
+#'   (`outcome_n`), for a row of a subgroup table; `NULL` for the other
+#'   rows.
 #' @noRd
-.subgroup_arm_correlations <- function(agd, points, share) {
+.subgroup_arm_correlations <- function(agd, points) {
   out <- vector("list", nrow(agd))
   sub <- .subgroup_rows(agd)
   if (!length(sub)) return(out)
@@ -856,7 +977,7 @@
   for (a in unique(arm[sub])) {
     r <- sub[arm[sub] == a]
     x <- do.call(rbind, points[r])
-    w <- rep(share[r], vapply(points[r], nrow, integer(1)))
+    w <- rep(as.numeric(agd[[".n"]][r]), vapply(points[r], nrow, integer(1)))
     corr <- .grid_cor(x, w, "pearson")
     corr[is.na(corr)] <- 0
     diag(corr) <- 1

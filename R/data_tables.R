@@ -363,11 +363,19 @@
     .network_agd(agd_list[[1L]], labeled[type == "agd"])
   }
   if (!is.null(agd)) {
+    # Rows of data with subgroup tables are named by their positions in the
+    # data each source was given as; rows of the other sources keep theirs.
+    pos <- agd$data[[".input_row"]]
+    if (!is.null(pos)) {
+      within <- stats::ave(seq_along(pos), agd$data[[".source"]],
+                           FUN = seq_along)
+      pos[is.na(pos)] <- within[is.na(pos)]
+      agd$data[[".input_row"]] <- pos
+    }
     agd$strata <- .stack_strata(agd_list)
     tables <- lapply(agd_list, `[[`, "subgroups")
     if (any(lengths(tables) > 0L)) {
       agd$subgroups <- .stack_rows(Filter(Negate(is.null), tables))
-      agd$subgroups[[".input_row"]] <- NULL
     }
   }
   covariates <- sources[[1L]]$covariates

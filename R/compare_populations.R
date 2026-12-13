@@ -439,6 +439,7 @@ compare_populations <- function(data,
   timed <- .agd_rows_timed(data)
   share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms,
                            timed = timed)
+  share <- .subgroup_patient_shares(agd[idx, , drop = FALSE], share)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
            dimnames = list(NULL, covariates))
@@ -490,9 +491,8 @@ compare_populations <- function(data,
   # points supply only the correlation, a joint quantity. The rows of a
   # subgroup table carry their arm's distribution and hold its points given
   # their conditions: each takes the correlation of the arm's points, its
-  # rows' points weighted by their shares, so their mixture is the arm.
-  table_cor <- .subgroup_arm_correlations(agd[idx, , drop = FALSE], points,
-                                          share)
+  # rows' points weighted by their patients, so their mixture is the arm.
+  table_cor <- .subgroup_arm_correlations(agd[idx, , drop = FALSE], points)
   rows <- Map(function(r, x, strat, tc) {
     # The strata are the row's patients: their own mean and covariance,
     # with the n - 1 denominator of a patient-level study.

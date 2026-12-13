@@ -168,6 +168,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     skip = .strata_rows_of(data),
     copula_cor = cor_info$copula_cor
   )
+  .check_subgroup_tables(data, ds)
   .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
                                    skip = data$agd$strata$.row)
 
@@ -332,7 +333,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
         sd_dec <- if (has_sd) sprintf("%.3g", declared_sd) else "NA"
         sd_grid <- if (has_sd) sprintf("%.3g", grid_sd) else "NA"
         fmt <- "%s (AgD row %d): declared mean=%.3g, sd=%s; grid mean=%.3g, sd=%s"
-        one <- sprintf(fmt, cov, j, declared_mean, sd_dec, grid_mean, sd_grid)
+        one <- sprintf(fmt, cov, .agd_input_rows(agd_data, j), declared_mean,
+                       sd_dec, grid_mean, sd_grid)
         issues <- c(issues, one)
       }
     }
@@ -588,8 +590,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
   condition <- agd_data[[".subgroup"]]
-  share <- rep(NA_real_, n_agd_rows)
-  where <- sprintf("Aggregate row %d (%s)", seq_len(n_agd_rows),
+  where <- sprintf("Aggregate row %d (%s)",
+                   .agd_input_rows(agd_data, seq_len(n_agd_rows)),
                    .subgroup_arm_label(agd_data[[".study"]],
                                        agd_data[[".trt"]]))
 
@@ -605,7 +607,6 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     if (!is.null(condition) && !is.na(condition[[j]])) {
       u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds, cov_names,
                                       n_int, copula_cor, where[[j]])
-      share[[j]] <- attr(u_row, "share")
     }
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -614,7 +615,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     }
   }
   if (!is.null(condition)) {
-    .check_subgroup_points(X_int_array, agd_data, cov_names, share, where)
+    .check_subgroup_points(X_int_array, agd_data, skip, where)
   }
 
   if (any(is.na(X_int_array) | is.infinite(X_int_array) | is.nan(X_int_array))) {
@@ -941,7 +942,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                     pairs$measured, pairs$expected,
                     pairs$measured_resolution, pairs$expected,
                     paste(sprintf("%s (row %d, %s)", pairs$omitted$pair,
-                                  pairs$omitted$agd_row,
+                                  .agd_input_rows(agd, pairs$omitted$agd_row),
                                   pairs$omitted$reason),
                           collapse = "; ")))
       }
@@ -949,7 +950,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         cat(sprintf(paste0("Pairs with a margin declared without variance, ",
                            "which have no correlation to realize: %s.\n"),
                     paste(sprintf("%s (row %d)", pairs$not_applicable$pair,
-                                  pairs$not_applicable$agd_row),
+                                  .agd_input_rows(
+                                    agd, pairs$not_applicable$agd_row
+                                  )),
                           collapse = "; ")))
       }
     }
@@ -1277,6 +1280,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       copula_cor = st$copula_cor
     )
   }
+  .check_subgroup_tables(data, ds_by_study = lapply(studies, `[[`, "ds"))
   .warn_integration_vs_agd_moments(points, agd, covs,
                                    skip = data$agd$strata$.row)
 

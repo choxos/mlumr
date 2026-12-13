@@ -172,7 +172,10 @@ check_binomial2 <- function(fit, reference = NULL) {
       .moments_draw_shares(lp, w, n[k])
     }
   })
-  out <- data.frame(row = seq_along(n), n = n, r = r,
+  # Rows are named by their positions in the data as given to set_agd().
+  out <- data.frame(row = .agd_input_rows(rows_of$data$agd$data,
+                                          seq_along(n)),
+                    n = n, r = r,
                     do.call(rbind, lapply(rows, as.data.frame)))
   attr(out, "draws") <- nrow(coef$mu)
   out
@@ -408,7 +411,8 @@ print.mlumr_binomial2_check <- function(x, ...) {
       "The check that the strata of aggregate row%s %s are the row's ",
       "patients could not run after sampling: %s The fit is kept; run ",
       "check_binomial2() on a fit that saves the intercepts and slopes."
-    ), if (length(rows) == 1L) "" else "s", paste(rows, collapse = ", "),
+    ), if (length(rows) == 1L) "" else "s",
+    paste(.agd_input_rows(fit$data$agd$data, rows), collapse = ", "),
     why), call. = FALSE)
     invisible(FALSE)
   }
@@ -434,7 +438,8 @@ print.mlumr_binomial2_check <- function(x, ...) {
       "Aggregate row%s %s, given as strata, fell below the variance floor in ",
       "retained draws, which whole strata cannot do: the strata's counts ",
       "are not the row's patients. Check set_strata()."
-    ), if (length(bad) == 1L) "" else "s", paste(bad, collapse = ", ")),
+    ), if (length(bad) == 1L) "" else "s",
+    paste(.agd_input_rows(fit$data$agd$data, bad), collapse = ", ")),
     call. = FALSE)
   }
   invisible(TRUE)

@@ -572,9 +572,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' gives its condition, such as `"age < 65"` and `"age >= 65"`, or
 #' `"male == 0"` and `"male == 1"`. A condition compares one covariate of
 #' the model with a number: a binary covariate (`cov_types`) by `== 0` and
-#' `== 1`, a continuous one by a cut (`<`, `<=`, `>`, `>=`, the covariate on
-#' either side) or by a band of two cuts joined by `&`
-#' (`"65 <= age & age < 75"`). Declaring rows as subgroups of one arm says
+#' `== 1`; any other by a cut (`<`, `<=`, `>`, `>=`, the covariate on either
+#' side) or a band of two cuts joined by `&` (`"65 <= age & age < 75"`); and
+#' an ordered covariate, one whose distribution in [add_integration()] is
+#' discrete, also by its levels (`"grade == 2"`), alone or with cuts that
+#' group adjacent levels (`"grade <= 1"`, `"grade == 2"`, `"grade >= 3"`).
+#' A table of levels must hold every level of that distribution once; its
+#' coverage is checked by [add_integration()], where the levels are known.
+#' Declaring rows as subgroups of one arm says
 #' that they count the arm's patients and its outcome; equal totals are never
 #' taken to mean that.
 #'
@@ -595,9 +600,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' point meets the condition. The rows therefore carry the arm's covariate
 #' summaries, read from the overall row or from the rows that give them
 #' (they must agree); a row may leave them empty, and summaries particular
-#' to a subgroup are refused. The probability of each row's condition under
-#' the arm's distribution is compared with its share of the arm's patients,
-#' and a difference beyond three binomial standard errors is a warning.
+#' to a subgroup are refused. For every row of every table, fitted or left
+#' out, the probability `P` of its condition under the arm's distribution is
+#' compared with its share of the table's `N` patients, and a warning gives
+#' both when they differ by more than three binomial standard errors,
+#' `3 sqrt(P (1 - P) / N)`: a screening rule for gross disagreement, not a
+#' test.
 #'
 #' Checks, each refused by name with the row and the reason: a condition
 #' that cannot be parsed, names a variable outside the model or a text
@@ -609,13 +617,15 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' covariate that do not nest; and more than one overall row. Every row of a
 #' table arm needs `outcome_n`, and with `follow_up` the rows of an arm share
 #' one follow-up time. Not supported: a second table in the
-#' likelihood, a table of a nominal variable or of an ordered variable of
-#' three or more levels (a discrete distribution in [add_integration()]),
-#' tables of several variables, [set_strata()] on an arm with tables,
+#' likelihood, a table of a nominal variable (text values, or levels given
+#' as indicator columns), tables of several variables, [set_strata()] on an
+#' arm with tables,
 #' `agd_likelihood = "binomial_exact"` in [mlumr()] with tables, and
 #' survival aggregate data ([set_agd_surv()]).
 #'
-#' [naive()] and [stc()] read the fitted table's rows as strata of the arm:
+#' [naive()] and [stc()] need the points of [add_integration()], which
+#' completes the checks of each table, and read the fitted table's rows as
+#' strata of the arm:
 #' the comparator estimate is the arm's whichever table is fitted, and its
 #' variance is that of the size-weighted mean of the rows,
 #' `sum(w_k^2 p_k (1 - p_k) / n_k)` for binary rows, which conditions on the
@@ -796,6 +806,7 @@ set_agd <- function(data, treatment,
     rownames(subgroups) <- NULL
     agd_data <- agd_data[sg$keep, , drop = FALSE]
     agd_data[[".subgroup"]] <- sg$condition[sg$keep]
+    agd_data[[".input_row"]] <- which(sg$keep)
     rownames(agd_data) <- NULL
     data <- data[sg$keep, , drop = FALSE]
   }

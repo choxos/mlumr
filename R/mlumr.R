@@ -1509,7 +1509,8 @@ mlumr <- function(data,
   # Asked before the QR rank check, which would refuse a collapsed grid for
   # a different reason.
   .check_grid_nodes_kept(data$integration_points, stan_data$X_int,
-                         covariates = data$covariates)
+                         covariates = data$covariates,
+                         rows = agd_data[[".input_row"]])
   stan_data <- .mlumr_qr_design(stan_data, layout, qr = qr)
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
     stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
@@ -1678,9 +1679,12 @@ mlumr <- function(data,
 #' @param fitted The grid the sampler receives, centered as the model centers
 #'   it, with the same dimensions.
 #' @param covariates The covariate names, in the grid's order.
+#' @param rows The rows' positions in the data as given to set_agd(), when
+#'   subgroup tables moved them; `NULL` names rows by their index.
 #' @return `TRUE` invisibly; stops otherwise.
 #' @noRd
-.check_grid_nodes_kept <- function(declared, fitted, covariates = NULL) {
+.check_grid_nodes_kept <- function(declared, fitted, covariates = NULL,
+                                   rows = NULL) {
   if (is.null(declared) || is.null(fitted)) return(invisible(TRUE))
   d <- dim(fitted)
   if (length(d) != 3L || any(d == 0L) || !identical(dim(declared), d)) {
@@ -1694,7 +1698,7 @@ mlumr <- function(data,
       name <- if (length(covariates) >= j) paste0("`", covariates[[j]], "`") else paste("covariate", j)
       stop(errorCondition(paste0(
         "Centering the covariates merged integration points: on aggregate row ",
-        k, ", ", name, " has ", before, " distinct values as declared and ",
+        if (is.null(rows)) k else rows[[k]], ", ", name, " has ", before, " distinct values as declared and ",
         after, " on the centered grid, so the sampler would integrate over a ",
         "distribution other than the one declared. Re-express the covariates ",
         "near a common origin before `set_ipd()` and `set_agd()`, or fit with ",

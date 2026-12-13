@@ -128,9 +128,14 @@ patients by one covariate. \code{subgroup} declares them: each row of a table
 gives its condition, such as \code{"age < 65"} and \code{"age >= 65"}, or
 \code{"male == 0"} and \code{"male == 1"}. A condition compares one covariate of
 the model with a number: a binary covariate (\code{cov_types}) by \verb{== 0} and
-\verb{== 1}, a continuous one by a cut (\code{<}, \code{<=}, \code{>}, \code{>=}, the covariate on
-either side) or by a band of two cuts joined by \code{&}
-(\code{"65 <= age & age < 75"}). Declaring rows as subgroups of one arm says
+\verb{== 1}; any other by a cut (\code{<}, \code{<=}, \code{>}, \code{>=}, the covariate on either
+side) or a band of two cuts joined by \code{&} (\code{"65 <= age & age < 75"}); and
+an ordered covariate, one whose distribution in \code{\link[=add_integration]{add_integration()}} is
+discrete, also by its levels (\code{"grade == 2"}), alone or with cuts that
+group adjacent levels (\code{"grade <= 1"}, \code{"grade == 2"}, \code{"grade >= 3"}).
+A table of levels must hold every level of that distribution once; its
+coverage is checked by \code{\link[=add_integration]{add_integration()}}, where the levels are known.
+Declaring rows as subgroups of one arm says
 that they count the arm's patients and its outcome; equal totals are never
 taken to mean that.
 
@@ -151,9 +156,12 @@ table's covariate, with equal weights and the full \code{n_int}, and every
 point meets the condition. The rows therefore carry the arm's covariate
 summaries, read from the overall row or from the rows that give them
 (they must agree); a row may leave them empty, and summaries particular
-to a subgroup are refused. The probability of each row's condition under
-the arm's distribution is compared with its share of the arm's patients,
-and a difference beyond three binomial standard errors is a warning.
+to a subgroup are refused. For every row of every table, fitted or left
+out, the probability \code{P} of its condition under the arm's distribution is
+compared with its share of the table's \code{N} patients, and a warning gives
+both when they differ by more than three binomial standard errors,
+\verb{3 sqrt(P (1 - P) / N)}: a screening rule for gross disagreement, not a
+test.
 
 Checks, each refused by name with the row and the reason: a condition
 that cannot be parsed, names a variable outside the model or a text
@@ -165,13 +173,15 @@ differ between the tables and the overall row of an arm; tables of one
 covariate that do not nest; and more than one overall row. Every row of a
 table arm needs \code{outcome_n}, and with \code{follow_up} the rows of an arm share
 one follow-up time. Not supported: a second table in the
-likelihood, a table of a nominal variable or of an ordered variable of
-three or more levels (a discrete distribution in \code{\link[=add_integration]{add_integration()}}),
-tables of several variables, \code{\link[=set_strata]{set_strata()}} on an arm with tables,
+likelihood, a table of a nominal variable (text values, or levels given
+as indicator columns), tables of several variables, \code{\link[=set_strata]{set_strata()}} on an
+arm with tables,
 \code{agd_likelihood = "binomial_exact"} in \code{\link[=mlumr]{mlumr()}} with tables, and
 survival aggregate data (\code{\link[=set_agd_surv]{set_agd_surv()}}).
 
-\code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} read the fitted table's rows as strata of the arm:
+\code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need the points of \code{\link[=add_integration]{add_integration()}}, which
+completes the checks of each table, and read the fitted table's rows as
+strata of the arm:
 the comparator estimate is the arm's whichever table is fitted, and its
 variance is that of the size-weighted mean of the rows,
 \verb{sum(w_k^2 p_k (1 - p_k) / n_k)} for binary rows, which conditions on the
