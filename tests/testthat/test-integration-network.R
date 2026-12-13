@@ -20,7 +20,8 @@ test_that("one specification for every study gives one set per study", {
   expect_named(specs$studies, c("S3", "S4"))
   s3 <- specs$studies$S3
   expect_named(s3, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
-                     "copula_cor"))
+                     "copula_cor", "cor_mapping", "copula_cor_unrepaired",
+                     "repairs", "cor_repair", "source"))
   expect_identical(s3$cor_adjust, "spearman")
   expect_identical(s3$rows, 1:3)
   expect_identical(specs$studies$S4$rows, 4L)
@@ -49,6 +50,7 @@ test_that("a study can have its own correlation and its own margins", {
       .net_data(), x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
       x2 = distr(qbern, prob = x2_mean),
       cor = list(S4 = user_cor), cor_adjust = "spearman",
+      cor_margins = list(x2 = distr(qbern, prob = 0.5)),
       by_study = list(S4 = list(x1 = distr(qgamma, shape = 4, rate = 4)))
     ),
     "x1 \\(AgD row 4\\)"
@@ -111,14 +113,20 @@ test_that("two-treatment integration is unchanged and stores its specification",
                       "has_integration", "integration_points", "n_int",
                       "int_cor", "int_copula_cor", "int_cor_adjust",
                       "integration_specs"))
-  # The points the two-treatment path has always drawn: the IPD Spearman
-  # correlation through the copula, then each margin's quantile function.
+  # The points the two-treatment path draws: the IPD Spearman correlation
+  # inverted at the observed margins (the binary x2 at its observed
+  # frequencies), then each margin's quantile function. An oracle that does
+  # not use the engine checks the inversion in
+  # test-copula-integration-exact.R.
   ipd <- dat$ipd$data[, c("x1", "x2")]
   expect_identical(dat$int_cor, stats::cor(ipd, method = "spearman"))
   expect_identical(dat$int_cor_adjust, "spearman")
-  expect_identical(dat$int_copula_cor,
-                   mlumr:::cor_adjust_spearman(dat$int_cor,
-                                               c("continuous", "binary")))
+  freq <- as.numeric(table(ipd$x2)) / nrow(ipd)
+  rho <- mlumr:::.copula_cor_inverse(
+    dat$int_cor[1, 2], mlumr:::.copula_margin(continuous = TRUE, gaussian = TRUE),
+    mlumr:::.copula_margin(c(0, 1), freq), "spearman"
+  )$rho
+  expect_identical(unname(dat$int_copula_cor), matrix(c(1, rho, rho, 1), 2))
   u <- stats::pnorm(stats::qnorm(randtoolbox::sobol(64L, 2L)) %*%
                       chol(dat$int_copula_cor))
   agd <- dat$agd$data
@@ -133,7 +141,8 @@ test_that("two-treatment integration is unchanged and stores its specification",
   expect_named(specs$studies, "S4")
   s4 <- specs$studies$S4
   expect_named(s4, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
-                     "copula_cor"))
+                     "copula_cor", "cor_mapping", "copula_cor_unrepaired",
+                     "repairs", "cor_repair", "source"))
   expect_identical(s4$rows, 1L)
   expect_identical(s4$ds, d)
   expect_identical(s4$cor_source, "ipd")

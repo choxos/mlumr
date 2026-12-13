@@ -10,7 +10,10 @@ check_integration(
   cor = NULL,
   cor_adjust = NULL,
   check_joint = TRUE,
-  verbose = TRUE
+  verbose = TRUE,
+  cor_mapping = NULL,
+  cor_margins = NULL,
+  cor_repair = NULL
 )
 }
 \arguments{
@@ -19,7 +22,10 @@ check_integration(
 \item{...}{Distribution specifications (same as passed to
 \code{\link[=add_integration]{add_integration()}})}
 
-\item{cor}{Correlation matrix (same as passed to \code{\link[=add_integration]{add_integration()}})}
+\item{cor}{Correlation matrix (same as passed to \code{\link[=add_integration]{add_integration()}}).
+Under the exact maps with \code{cor = NULL} the doubled grid is drawn from the
+stored latent matrix, so it is the grid \code{\link[=add_integration]{add_integration()}} would draw
+at twice the points.}
 
 \item{cor_adjust}{Adjustment method (same as passed to \code{\link[=add_integration]{add_integration()}})}
 
@@ -31,6 +37,12 @@ dependence structure does not (rare in practice for QMC with sensible
 \code{cor_adjust} but worth flagging when \code{n_int} is small).}
 
 \item{verbose}{Logical; if \code{FALSE}, suppresses printed diagnostic messages.}
+
+\item{cor_mapping, cor_margins, cor_repair}{As in \code{\link[=add_integration]{add_integration()}}.
+\code{cor_mapping = NULL} (the default) takes the mapping stored with the
+points, \code{"legacy"} for points stored by an earlier version; the others
+matter only with a supplied \code{cor}, and \code{cor_repair = NULL} takes the
+stored one.}
 }
 \value{
 A list with \code{marginals}, a data frame of grid means and SDs at the
@@ -54,6 +66,21 @@ at all, in the means, the SDs and the correlations (Spearman's from the
 patients' mid-ranks); its SD of a continuous covariate is compared with
 the declared one as a sample SD, with denominator \code{N - 1} for its \code{N}
 patients, and reported as a population SD.
+
+Under the exact maps the target of a drawn row's pair is the correlation
+the latent matrix implies at that row's own margins, the forward map of
+\code{\link[=add_integration]{add_integration()}} on the scale of \code{cor_adjust}, so rows with different
+prevalences have different targets. \code{correlations} then also holds
+\code{cor_latent}, the latent value of the pair, and \code{cor_implied}, the
+implied correlation, and \code{abs_diff_target} compares the doubled grid
+with \code{cor_implied}. A row given as strata is compared with \code{cor_target},
+as before. A row of a subgroup table, whose points are drawn from a
+conditional distribution, has no target to compare (\code{NA}). A drawn row
+whose margin cannot be read as support and masses (a discrete
+quantile function whose levels or tail cannot be resolved) is listed in
+\code{correlation_pairs$unresolved} with the reason, is not compared, and
+leaves the target verdict \code{"partial"}. Under the legacy maps the target
+is the supplied or estimated \code{cor}, as before.
 }
 \description{
 Compare integration results at the current \code{n_int} against a doubled

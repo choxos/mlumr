@@ -1,5 +1,34 @@
 # mlumr (development version)
 
+* `add_integration()` maps covariate correlations to the Gaussian copula
+  exactly. The correlation of a pair with a binary or discrete member
+  depends on both margins, and the default `cor_mapping = "exact"` inverts
+  it at the margins of the population in which it was observed: the
+  observed frequencies of the patient-level data with `cor = NULL`, or the
+  `distr()` calls of the new `cor_margins` for a supplied `cor`. Several
+  patient-level studies are pooled by pair after the inversion. Two
+  continuous covariates keep the maps they had. This changes the default
+  integration points, and so the estimates, for data with a binary, ordered
+  or count covariate correlated with another covariate; results obtained
+  before can be reproduced exactly with `cor_mapping = "legacy"`, which is
+  also how points stored by earlier versions are rebuilt. Under the exact
+  maps a supplied `cor` with a nonzero correlation of a binary or discrete
+  covariate needs `cor_margins`; `cor_adjust = "none"` needs a supplied
+  `cor`; an estimate at a bound of what a Gaussian copula can reach (an
+  empty cell of a table of two binaries), a supplied target at or outside
+  that range, and a latent matrix that is not positive definite are errors
+  that name the pair, where the legacy maps clamped and repaired them
+  silently. The new `cor_repair = "regularize"` estimates a pair of two
+  discrete covariates at a bound from its table with one half added to
+  every cell and replaces a matrix that is not positive definite by the
+  nearest correlation matrix, each with a warning and a record in the
+  stored specification. The warning that a nonbinary discrete margin is
+  treated as continuous is gone under the exact maps. `check_integration()`
+  compares each row with the correlation the latent matrix implies at that
+  row's own margins (new columns `cor_latent` and `cor_implied`), and
+  `integration_sensitivity()` maps each scenario at the stored source
+  margins.
+
 * `naive()` and `stc()` take multiply imputed data: each is computed in
   every imputation, with the same arguments, and pooled by Rubin's rules.
   Every estimate with a standard error is the mean of the imputations'

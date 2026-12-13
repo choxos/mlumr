@@ -10,8 +10,12 @@
 # sets are exactly the ones under test.
 .arm_timed_data <- function(index_time, index_status,
                             comparator_time, comparator_status) {
+  # Two patients have a sample correlation of 1 in magnitude, where the
+  # copula correlation is not identified; the points play no part here, so
+  # the covariates are taken as independent.
   dat <- sim_survival_data(seed = 2026, n_ipd = length(index_time),
-                           n_agd = length(comparator_time), n_int = 8)
+                           n_agd = length(comparator_time), n_int = 8,
+                           cor = diag(2))
   dat$ipd$data$.time <- index_time
   dat$ipd$data$.status <- as.integer(index_status)
   dat$agd$pseudo_ipd$.time <- comparator_time

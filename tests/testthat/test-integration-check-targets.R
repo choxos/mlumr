@@ -106,7 +106,8 @@ test_that("a correlation summary counts the pairs it could not measure", {
 test_that("check_integration() reports a partial correlation verdict", {
   # A binary covariate with prevalence 1e-6 never varies on a grid of 64
   # or 128 points, so its two pairs cannot be measured.
-  make <- function(cor_ab = 0, n_int = 64, a_mean = 0.5, b_mean = 0.5) {
+  make <- function(cor_ab = 0, n_int = 64, a_mean = 0.5, b_mean = 0.5,
+                   mapping = "exact") {
     set.seed(2026)
     ip <- set_ipd(data.frame(trt = "A", y = rbinom(40, 1, 0.5),
                              a = rbinom(40, 1, 0.5), b = rbinom(40, 1, 0.5),
@@ -124,7 +125,11 @@ test_that("check_integration() reports a partial correlation verdict", {
     d <- suppressWarnings(add_integration(
       combine_data(ip, ag), n_int = n_int, cor = cor, cor_adjust = "pearson",
       a = distr(qbern, prob = a_mean), b = distr(qbern, prob = b_mean),
-      rare = distr(qbern, prob = rare_mean), verbose = FALSE
+      rare = distr(qbern, prob = rare_mean), verbose = FALSE,
+      cor_mapping = mapping,
+      cor_margins = if (mapping == "exact" && cor_ab != 0) {
+        list(a = distr(qbern, prob = 0.1), b = distr(qbern, prob = 0.9))
+      }
     ))
     list(data = d, cor = cor)
   }
@@ -149,8 +154,11 @@ test_that("check_integration() reports a partial correlation verdict", {
   expect_true(any(grepl("a~rare", out)))
   # A measured pair that misses the heuristic is `review`, whatever else is
   # missing: a requested a~b correlation of 0.9 between margins of 0.1 and
-  # 0.9, whose Frechet bound is 0.11.
-  ck <- run(make(cor_ab = 0.9, a_mean = 0.1, b_mean = 0.9))
+  # 0.9, whose Frechet bound is 0.11. The exact maps refuse that target, so
+  # the legacy maps, which drew it anyway, build the points.
+  expect_error(make(cor_ab = 0.9, a_mean = 0.1, b_mean = 0.9),
+               "`a` and `b`, 0.9, lies outside the interval")
+  ck <- run(make(cor_ab = 0.9, a_mean = 0.1, b_mean = 0.9, mapping = "legacy"))
   expect_gt(max(ck$correlations$abs_diff_target, na.rm = TRUE), 0.05)
   expect_identical(ck$verdict$target_correlation, "review")
 })
@@ -242,6 +250,11 @@ test_that("a tilde in a covariate name cannot hide a failed correlation", {
                 a = distr(qbern, prob = a_mean))
   base <- list(combine_data(ip, ag), n_int = 256, cor = cor,
                cor_adjust = "pearson", verbose = FALSE)
+  # The exact maps refuse a target no copula gives; the legacy maps drew it.
+  expect_error(suppressWarnings(do.call(add_integration, c(base, specs, list(
+    cor_margins = list(`a~b` = distr(qbern, prob = 0.1), c = distr(qbern, prob = 0.9))
+  )))), "`a~b` and `c`, 0.9, lies outside the interval")
+  base$cor_mapping <- "legacy"
   d <- suppressWarnings(do.call(add_integration, c(base, specs)))
   recheck <- list(d, cor = cor, cor_adjust = "pearson", verbose = FALSE)
   ck <- suppressWarnings(do.call(check_integration, c(recheck, specs)))

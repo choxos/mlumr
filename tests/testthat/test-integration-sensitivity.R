@@ -7,6 +7,27 @@
   matrix(c(1, r, r, 1), 2, dimnames = list(c("x1", "x2"), c("x1", "x2")))
 }
 
+# The source margin of the binary x2 for a supplied correlation.
+.sens_margins <- list(x2 = distr(qbern, prob = 0.5))
+
+# The copula correlation the exact maps give a Spearman correlation `r` of
+# x1 and x2 at the observed margins of the patient-level studies `studies`
+# of `dat`: the inversion at each study's observed frequencies of x2,
+# averaged with the studies' sizes as weights (one study: used as it is).
+.sens_latent <- function(dat, r, studies = NULL) {
+  ipd <- dat$ipd$data
+  groups <- if (is.null(studies)) list(ipd) else split(ipd, ipd$.study)[studies]
+  gauss <- mlumr:::.copula_margin(continuous = TRUE, gaussian = TRUE)
+  rho <- vapply(groups, function(g) {
+    freq <- as.numeric(table(factor(g$x2, 0:1))) / nrow(g)
+    mlumr:::.copula_cor_inverse(r, gauss, mlumr:::.copula_margin(c(0, 1), freq),
+                                "spearman")$rho
+  }, numeric(1))
+  if (is.null(studies)) return(rho)
+  w <- vapply(groups, nrow, integer(1))
+  Reduce(`+`, rho * w) / sum(w)
+}
+
 # Two-treatment data integrated quietly; `...` goes to add_integration().
 .sens_classic <- function(...) {
   d <- .net_distr()
@@ -49,11 +70,11 @@ test_that("the stored correlations rebuild the stored points in both shapes", {
   d <- .net_distr()
   shapes <- list(
     ipd = .sens_classic(),
-    user = .sens_classic(cor = .sens_cor(0.6)),
+    user = .sens_classic(cor = .sens_cor(0.6), cor_margins = .sens_margins),
     network = .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2),
     network_own = suppressWarnings(.net_integrate(
       .net_data(), x1 = d$x1, x2 = d$x2, cor = list(S4 = .sens_cor(0.3)),
-      cor_adjust = "spearman",
+      cor_adjust = "spearman", cor_margins = .sens_margins,
       by_study = list(S4 = list(x1 = distr(qgamma, shape = 4, rate = 4)))
     ))
   )
@@ -78,11 +99,17 @@ test_that("a correlation for one study changes its points and no others", {
   new_pts <- new$integration_points
   expect_identical(new_pts[1:3, , ], old_pts[1:3, , ])
   expect_false(identical(new_pts[4, , ], old_pts[4, , ]))
-  # The points add_integration() draws when given the correlation, under the
-  # study's own Spearman reading.
+  # The points add_integration() draws from the copula correlation the
+  # scenario has at the study's stored source margins: those of the two
+  # patient-level studies, under its own Spearman reading.
+  latent <- .sens_latent(net, 0.6, c("S1", "S2"))
+  expect_identical(new$integration_specs$studies$S4$copula_cor[1, 2], latent)
+  # `cor_adjust = "none"` reads every study's matrix as latent, so S3 is
+  # given its own.
   direct <- .net_integrate(.net_data(), x1 = d$x1, x2 = d$x2,
-                           cor = list(S4 = .sens_cor(0.6)),
-                           cor_adjust = "spearman")
+                           cor = list(S3 = net$integration_specs$studies$S3$copula_cor,
+                                      S4 = .sens_cor(latent)),
+                           cor_adjust = "none")
   expect_identical(new_pts, direct$integration_points)
   expect_identical(new$integration_specs$studies$S4$cor, .sens_cor(0.6))
   expect_identical(new$integration_specs$studies$S3,
@@ -102,7 +129,8 @@ test_that("a correlation for one study changes its points and no others", {
   # Two-treatment data: the one specification, also at the top level.
   dat <- .sens_classic()
   one <- mlumr:::.regenerate_integration(dat, .sens_cor(0.6))$data
-  direct <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman")
+  direct <- .sens_classic(cor = .sens_cor(.sens_latent(dat, 0.6)),
+                          cor_adjust = "none")
   expect_identical(one$integration_points, direct$integration_points)
   expect_identical(one$int_cor, .sens_cor(0.6))
   expect_identical(one$int_copula_cor, direct$int_copula_cor)
@@ -132,7 +160,8 @@ test_that("cor_scale 1 is the fit's correlation and 0 is independence", {
 
 test_that("a multiplier that leaves a matrix not positive definite is refused", {
   sent <- .sens_mock()
-  fit <- .sens_fit(.sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman"))
+  fit <- .sens_fit(.sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman",
+                                 cor_margins = .sens_margins))
   expect_length(sent$calls, 1L)
   expect_error(
     integration_sensitivity(fit, cor_scale = c(0.5, 2), verbose = FALSE),
@@ -143,9 +172,10 @@ test_that("a multiplier that leaves a matrix not positive definite is refused", 
 })
 
 test_that("a copula matrix the binary map breaks is repaired and reported", {
-  # A valid covariate-scale matrix whose binary pairs the Spearman map raises
-  # to 0.999 while the continuous pair stays at 0.67: not positive definite
-  # on the copula scale, which add_integration() repairs with nearPD.
+  # A valid covariate-scale matrix whose binary pairs the legacy Spearman map
+  # raises to 0.999 while the continuous pair stays at 0.67: not positive
+  # definite on the copula scale, which add_integration() repairs with
+  # nearPD under the legacy maps.
   i <- seq_len(40)
   ipd <- data.frame(trt = "A", y = rep(0:1, 20), b = rep(0:1, 20), x = sin(i),
                     z = cos(i))
@@ -160,7 +190,8 @@ test_that("a copula matrix the binary map breaks is repaired and reported", {
             cov_means = paste0(covs, "_mean"), cov_sds = c(NA, "x_sd", "z_sd"))
   )
   integrate <- function(...) {
-    do.call(add_integration, c(list(combined, n_int = 128L, verbose = FALSE),
+    do.call(add_integration, c(list(combined, n_int = 128L, verbose = FALSE,
+                                    cor_mapping = "legacy"),
                                margins, list(...)))
   }
   dat <- integrate()
@@ -181,6 +212,112 @@ test_that("a copula matrix the binary map breaks is repaired and reported", {
                  "nearPD")
   expect_identical(sent$calls[[3L]]$stan_data$X_int,
                    .sens_fit(direct)$stan_data$X_int)
+
+  # Under the exact maps the same scenario asks a Spearman correlation of
+  # 0.9 between the balanced binary b and the continuous x, beyond the
+  # sqrt(3) / 2 that their margins allow: no copula gives it, and the
+  # scenario is named.
+  exact <- suppressWarnings(do.call(add_integration, c(
+    list(combined, n_int = 128L, verbose = FALSE), margins
+  )))
+  calls <- length(sent$calls)
+  fit_exact <- .sens_fit(exact)
+  expect_error(
+    integration_sensitivity(fit_exact, cor = list(bent = bent), cor_scale = NULL,
+                            verbose = FALSE),
+    paste0("Scenario `bent`, study AgD_Study: The correlation of `b` and `x` ",
+           "at the margins of the patient-level data, 0.9, lies outside the ",
+           "interval \\[-0.866, 0.866\\]")
+  )
+  expect_length(sent$calls, calls + 1L)
+})
+
+test_that("a scenario is repaired only when the fit asked for repairs", {
+  # Four balanced binaries: a scenario with every phi -0.30 has the latent
+  # value sin(-0.3 pi / 2) = -0.454 in every pair, a matrix with least
+  # eigenvalue 1 - 3 * 0.454 = -0.362.
+  covs <- paste0("b", 1:4)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 20), b1 = rep(0:1, 20),
+                    b2 = rep(c(0, 0, 1, 1), 10), b3 = rep(c(0, 1, 1, 0), 10),
+                    b4 = rep(c(0, 0, 0, 0, 1, 1, 1, 1), 5))
+  agd <- data.frame(trt = "B", n = 80, r = 30, b1_mean = 0.5, b2_mean = 0.5,
+                    b3_mean = 0.5, b4_mean = 0.5)
+  combined <- combine_data(set_ipd(ipd, "trt", "y", covs),
+                           set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                                   cov_means = paste0(covs, "_mean")))
+  ds <- list(b1 = distr(qbern, prob = b1_mean), b2 = distr(qbern, prob = b2_mean),
+             b3 = distr(qbern, prob = b3_mean), b4 = distr(qbern, prob = b4_mean))
+  scenario <- matrix(-0.3, 4, 4, dimnames = list(covs, covs))
+  diag(scenario) <- 1
+  sent <- .sens_mock()
+  for (repair in c("none", "regularize")) {
+    dat <- suppressWarnings(do.call(add_integration, c(
+      list(combined, n_int = 64L, verbose = FALSE, cor_repair = repair), ds
+    )))
+    fit <- .sens_fit(dat)
+    if (repair == "none") {
+      expect_error(
+        integration_sensitivity(fit, cor = list(negative = scenario),
+                                cor_scale = NULL, verbose = FALSE),
+        "Scenario `negative`, study AgD_Study: .*least eigenvalue -0.362"
+      )
+    } else {
+      expect_warning(
+        out <- integration_sensitivity(fit, cor = list(negative = scenario),
+                                       cor_scale = NULL, verbose = FALSE),
+        "repaired with nearPD, as add_integration() does, in scenario `negative`",
+        fixed = TRUE
+      )
+      expect_identical(unique(out$copula_repaired[out$scenario == "negative"]), TRUE)
+      expect_false(any(out$copula_repaired[out$scenario == "original"]))
+    }
+  }
+})
+
+test_that("a repair is read from the record, also for data stored earlier", {
+  # The binary pair of `bent` maps to a copula matrix that is not positive
+  # definite; the repair is a classed warning and a record in the study's
+  # specification, and the rebuild reads it from there.
+  i <- seq_len(40)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 20), b = rep(0:1, 20), x = sin(i),
+                    z = cos(i))
+  agd <- data.frame(trt = "B", n = 80, r = 30, b_mean = 0.4, x_mean = 0.1,
+                    x_sd = 1, z_mean = 0, z_sd = 1)
+  covs <- c("b", "x", "z")
+  combined <- combine_data(
+    set_ipd(ipd, "trt", "y", covs),
+    set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = paste0(covs, "_mean"), cov_sds = c(NA, "x_sd", "z_sd"))
+  )
+  bent <- matrix(c(1, 0.9, 0.9, 0.9, 1, 0.65, 0.9, 0.65, 1), 3,
+                 dimnames = list(covs, covs))
+  expect_warning(
+    dat <- add_integration(combined, n_int = 128L, verbose = FALSE, cor = bent,
+                           cor_adjust = "spearman", cor_mapping = "legacy",
+                           b = distr(qbern, b_mean), x = distr(qnorm, x_mean, x_sd),
+                           z = distr(qnorm, z_mean, z_sd)),
+    class = "mlumr_copula_repair"
+  )
+  st <- dat$integration_specs$studies$AgD_Study
+  expect_identical(st$cor_mapping, "legacy")
+  expect_length(st$repairs, 1L)
+  expect_identical(st$repairs[[1L]]$type, "nearest_pd")
+  expect_lt(st$repairs[[1L]]$least_eigenvalue_before, 0)
+  expect_gt(st$repairs[[1L]]$least_eigenvalue_after, 0)
+  expect_equal(st$repairs[[1L]]$largest_change,
+               max(abs(st$copula_cor - st$copula_cor_unrepaired)))
+  rebuilt <- mlumr:::.regenerate_integration(dat)
+  expect_identical(rebuilt$repaired, "AgD_Study")
+  expect_identical(rebuilt$data, dat)
+  # Stored by an earlier version: no record, so the stored correlation is
+  # mapped again to read the repair; the points come from the stored matrix.
+  old <- dat
+  old$integration_specs$studies$AgD_Study[
+    c("cor_mapping", "copula_cor_unrepaired", "repairs")
+  ] <- NULL
+  rebuilt_old <- mlumr:::.regenerate_integration(old)
+  expect_identical(rebuilt_old$repaired, "AgD_Study")
+  expect_identical(rebuilt_old$data$integration_points, dat$integration_points)
 })
 
 test_that("each refit replays the original fit with the scenario's points", {
@@ -213,10 +350,12 @@ test_that("each refit replays the original fit with the scenario's points", {
     expect_false(identical(call$stan_data$X_int, original$stan_data$X_int))
     expect_true(all(points_fields %in% names(call$stan_data)))
   }
-  # The strong scenario sends the points of data integrated at that
-  # correlation, under the same priors and settings.
+  # The strong scenario sends the points of data integrated at the copula
+  # correlation it has at the stored source margins, under the same priors
+  # and settings.
   direct <- do.call(.sens_fit, c(list(
-    .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman"),
+    .sens_classic(cor = .sens_cor(.sens_latent(fit$data, 0.6)),
+                  cor_adjust = "none"),
     model = "relaxed", adapt_delta = 0.9, max_treedepth = 11
   ), priors))
   expect_identical(refits[[2L]], sent$calls[[5L]])
@@ -342,7 +481,8 @@ test_that("the rebuild covers every aggregate row exactly once", {
 
 test_that("a refit with the original correlation reproduces the fit", {
   skip_on_cran()
-  dat <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman")
+  dat <- .sens_classic(cor = .sens_cor(0.6), cor_adjust = "spearman",
+                       cor_margins = .sens_margins)
   fit <- suppressWarnings(mlumr(dat, engine = "rstan", chains = 1, iter = 300,
                                 warmup = 150, seed = 2026, refresh = 0,
                                 verbose = FALSE))
