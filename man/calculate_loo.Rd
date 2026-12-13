@@ -35,9 +35,10 @@ from the fit's chains.}
 \item{survival_unit}{Deprecated; use \code{unit}.}
 
 \item{moment_match}{\code{FALSE} (default), \code{TRUE}, or a named list of settings
-for \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}}, which means \code{TRUE} with them:
-\code{k_threshold} (the Pareto k above which a unit is matched), \code{max_iters}
-(30), \code{split} (\code{TRUE}) and \code{cov} (\code{TRUE}). See the note on moment
+of moment matching, which means \code{TRUE} with them: \code{k_threshold} (the
+Pareto k above which a unit is matched and at which matching stops;
+\code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws), \code{max_iters} (30), \code{split}
+(\code{TRUE}) and \code{cov} (\code{TRUE}). See the note on moment
 matching. Given after \code{...}, by its full name.}
 }
 \value{
@@ -160,12 +161,19 @@ under \code{unit = "observation"} each comparator unit is one pseudo-individual
 and the criteria are optimistic relative to leaving out the comparator arm.
 
 \strong{Moment matching.} With \code{moment_match = TRUE} the PSIS-LOO above is
-computed first; then \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}} (Paananen, Piironen,
-Buerkner and Vehtari 2021) takes each unit whose Pareto k is above the
-threshold, \code{min(1 - 1 / log10(S), 0.7)} for \code{S} draws unless set, moves
-the draws toward the posterior without that unit by matching their means,
-scales and covariances in the unconstrained space, and weights the moved
-draws by the posterior density and the unit's likelihood there. Both are
+computed first; then each unit whose Pareto k is above the threshold,
+\code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws unless \code{k_threshold} sets it,
+is matched by implicitly adaptive importance sampling (Paananen, Piironen,
+Buerkner and Vehtari 2021, Statistics and Computing 31, 16), as mlumr
+implements it. The draws are moved toward the posterior without that unit
+by affine steps that give them the importance weighted mean, scales or
+covariance, in the unconstrained space; a step is kept when it lowers the
+Pareto k of the moved draws. With \code{split}, the estimate reads half of the
+draws moved and half as they are, weighted by the mixture of the two
+densities. Matching stops when the k of the weights the estimate uses is
+at or below the threshold, when no step lowers the k, or after
+\code{max_iters} kept steps. The weights need the posterior density and the
+unit's likelihood at the moved draws. Both are
 evaluated by the fit's own Stan program as mlumr installs it, bound to the
 data stored on the fit without sampling: its log density, with the log
 Jacobian of the parameter transforms, and its generated quantities
@@ -178,8 +186,9 @@ Before matching, the program must reproduce the pointwise log likelihood
 and the log density (\code{lp__}) stored on the fit at its stored draws, to a
 relative error of 1e-8; a fit made by another version of the program, a
 fit whose stored data lack a field the installed program declares, a fit
-sampled from a program the package no longer installs, and a fit that
-does not store the draws of every parameter are refused by name.
+sampled from a program the package no longer installs, a fit that does
+not store the draws of every parameter, and a fit that does not store
+\code{lp__} are refused by name.
 
 Moment matching repairs the importance weights of influential units, whose
 posterior without them is close to the full posterior but away from its
@@ -190,11 +199,21 @@ predicted from that parameter's prior when held out, and matching can at
 best estimate that prediction, often with a Pareto k that stays high. Nor
 does it apply to rows whose likelihood can be zero, which are refused
 above. A message gives the number of units above the threshold before and
-after matching and names those still above it; refit without each of them
-for its exact leave-one-out density. The Monte Carlo SE that loo 2.10
-computes for a matched unit exponentiates its estimate twice, so the
-\code{mcse_elpd_loo} of matched units is \code{NA}, and so is the total Monte Carlo
-SE that \code{print()} shows.
+after matching and names those still above it; a refit without each of
+them estimates its leave-one-out density directly. It also names any unit
+whose split estimate failed, whose estimate is then that of the moved
+draws alone. A matched unit's Pareto k is that of the weights its
+estimate uses: the split weights when the split is used. Its
+\code{mcse_elpd_loo} is \code{NA}, and so is the total Monte Carlo SE that \code{print()}
+shows: on the studied fits the delta-method SE of a matched unit described
+its error only when the unit's Pareto k after matching was at most 0.5,
+and understated it above. The result has an element \code{moment_match}, a data
+frame with one row per matched unit: \code{unit} (its index) and \code{label},
+\code{k_before} (its Pareto k before matching), \code{k} (the reported k),
+\code{k_last_move} (the k of the last kept move of all draws), \code{split_used},
+\code{n_eff} and \code{n_eff_numerator} (the effective sizes of the weights and of
+the weights times the unit's likelihood), \code{steps} (the steps kept, in
+order) and \code{mcse_delta} (the delta-method SE).
 
 Each matched unit costs up to \code{max_iters} iterations, and each iteration
 evaluates the program's log density and its generated quantities at

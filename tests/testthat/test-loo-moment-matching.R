@@ -94,11 +94,10 @@
 
 .toy_run <- function(toy) {
   ll <- toy$ll
-  loo0 <- suppressWarnings(loo::loo(
-    ll, r_eff = .relative_eff_from_log_lik(ll, .toy_chain)
-  ))
+  r_eff <- .relative_eff_from_log_lik(ll, .toy_chain)
+  loo0 <- suppressWarnings(loo::loo(ll, r_eff = r_eff))
   loo1 <- suppressWarnings(.loo_mm_run(loo0, toy$engine,
-                                       as.list(seq_len(ncol(ll))), .toy_chain,
+                                       as.list(seq_len(ncol(ll))), r_eff,
                                        list(), .toy_threshold))
   list(before = loo0, after = loo1)
 }
@@ -115,10 +114,12 @@ test_that("moment matching moves an outlier's PSIS estimate to the exact value",
   err_mm <- abs(r$after$pointwise[out, "elpd_loo"] - toy$exact[out])
   expect_lt(err_mm, 0.05)
   expect_lt(err_mm, err_psis)
-  # Units below the threshold are not touched; the Monte Carlo SE loo gives
-  # a matched unit is not reported.
+  # Units below the threshold are not touched; the matched unit has no
+  # Monte Carlo SE in the table and a row of diagnostics.
   expect_identical(r$after$pointwise[-out, ], r$before$pointwise[-out, ])
   expect_true(is.na(r$after$pointwise[out, "mcse_elpd_loo"]))
+  expect_identical(r$after$moment_match$unit, out)
+  expect_identical(r$after$moment_match$k, r$after$diagnostics$pareto_k[out])
   expect_equal(r$after$estimates["elpd_loo", "Estimate"],
                sum(r$after$pointwise[, "elpd_loo"]))
 })
@@ -157,6 +158,162 @@ test_that("a unit far below log density zero is matched without underflow", {
                base$after$diagnostics$pareto_k[out])
   expect_equal(shifted$after$pointwise[out, "p_loo"],
                base$after$pointwise[out, "p_loo"], tolerance = 1e-8)
+})
+
+test_that("a matched unit reports the Pareto k of the weights its estimate uses", {
+  skip_if_not_installed("loo")
+  toy <- .toy_known_variance()
+  r <- .toy_run(toy)
+  out <- length(.toy_y)
+  mm <- r$after$moment_match
+  expect_identical(r$after$diagnostics$pareto_k[out], mm$k)
+  expect_true(mm$split_used)
+  # The k of the split weights, from the unit's map, against the k of the
+  # last move of all draws, which differs from it here.
+  e <- toy$engine
+  u <- e$unconstrain(e$draws)
+  ll0 <- toy$ll[, out]
+  r_eff <- .relative_eff_from_log_lik(toy$ll, .toy_chain)[out]
+  m <- .loo_mm_unit(u, e$log_prob(u), ll0, e$log_prob,
+                    function(x) e$log_lik(x)[, out], r_eff, .toy_threshold,
+                    list())
+  s <- .loo_mm_split_ratios(u, m$map, seq_len(nrow(u) %/% 2L), e$log_prob,
+                            function(x) e$log_lik(x)[, out] - max(ll0))
+  k_split <- .loo_mm_psis(s$lr, r_eff)$k
+  expect_gt(abs(k_split - mm$k_last_move), 0.01)
+  expect_equal(mm$k, k_split, tolerance = 1e-12)
+})
+
+test_that("matching goes on while the k of the split weights is above the threshold", {
+  skip_if_not_installed("loo")
+  toy <- .toy_known_variance()
+  ll <- toy$ll
+  r_eff <- .relative_eff_from_log_lik(ll, .toy_chain)
+  loo0 <- suppressWarnings(loo::loo(ll, r_eff = r_eff))
+  # At 0.2 only the outlier is matched. Two shifts bring the k of the moved
+  # draws to 0.14, where the split weights still have a k of 0.26; matching
+  # goes on until the split weights are below the threshold too.
+  res <- .loo_mm_run(loo0, toy$engine, as.list(seq_along(.toy_y)), r_eff,
+                     list(), 0.2)
+  mm <- res$moment_match
+  expect_identical(mm$unit, length(.toy_y))
+  expect_true(mm$split_used)
+  expect_lte(mm$k, 0.2)
+  expect_lte(mm$k_last_move, 0.2)
+})
+
+test_that("a unit is matched with the relative efficiency of its own chains", {
+  skip_if_not_installed("loo")
+  # Two chains whose draws alternate, the second the mirror image of the
+  # first about the posterior mean. Within a chain the draws are
+  # independent; read as one chain, neighbors are antithetic and the
+  # relative efficiency is well above one.
+  y <- .toy_y
+  p <- length(y) + 1 / 100
+  withr::local_seed(2026)
+  z <- stats::rnorm(2000L) / sqrt(p)
+  mu <- as.vector(rbind(sum(y) / p + z, sum(y) / p - z))
+  chain <- rep(1:2, 2000L)
+  lik <- function(m) {
+    vapply(y, function(yi) stats::dnorm(yi, m, 1, log = TRUE), numeric(length(m)))
+  }
+  ll <- lik(mu)
+  engine <- list(
+    draws = cbind(mu = mu), unconstrain = function(p) p,
+    log_prob = function(u) {
+      stats::dnorm(u[, 1], 0, 10, log = TRUE) + rowSums(lik(u[, 1]))
+    },
+    log_lik = function(u) lik(u[, 1]), ll = ll
+  )
+  r_eff <- .relative_eff_from_log_lik(ll, chain)
+  one <- suppressWarnings(.relative_eff_from_log_lik(ll, rep(1L, 4000L)))
+  expect_true(all(one / r_eff > 1.15))
+  loo0 <- suppressWarnings(loo::loo(ll, r_eff = r_eff))
+  # Without the split, and matched past every k, the moved draws are the
+  # posterior without the unit and their weights are close to equal, so
+  # the effective size is the number of draws times the relative
+  # efficiency the unit was matched with.
+  res <- .loo_mm_run(loo0, engine, as.list(seq_along(y)), r_eff,
+                     list(split = FALSE), -1)
+  expect_identical(res$moment_match$unit, seq_along(y))
+  expect_equal(res$diagnostics$n_eff / 4000, r_eff, tolerance = 1e-3)
+})
+
+# The split step and the composed map against closed forms. Draws are
+# normal quantiles, so the checks are deterministic. With f = N(0, I) and a
+# map T(u) = A u + b, the moved draws have density p = N(b, A A'); taking
+# the unit's likelihood as L = f / p makes p the posterior without the
+# unit, and the split proposal (f + p) / 2 gives the oracle log ratios
+# log p - log(f + p) up to a constant.
+.mm_dmvn <- function(x, mu, Sigma) {
+  L <- t(chol(Sigma))
+  z <- forwardsolve(L, t(sweep(x, 2L, mu)))
+  -0.5 * colSums(z^2) - sum(log(diag(L))) - ncol(x) / 2 * log(2 * pi)
+}
+
+.mm_split_check <- function(map, n = 200L) {
+  q <- stats::qnorm((seq_len(n) - 0.5) / n)
+  grid <- if (ncol(map$A) == 1L) matrix(q) else as.matrix(expand.grid(q, q))
+  dimnames(grid) <- NULL
+  u <- rbind(grid, grid)
+  moved <- seq_len(nrow(grid))
+  d <- ncol(map$A)
+  Sp <- map$A %*% t(map$A)
+  log_f <- function(x) .mm_dmvn(x, rep(0, d), diag(d))
+  log_lik <- function(x) log_f(x) - .mm_dmvn(x, map$b, Sp)
+  own <- .loo_mm_split_ratios(u, map, moved, log_f, log_lik)
+  v <- u
+  v[moved, ] <- .loo_mm_affine(grid, map)
+  lp <- .mm_dmvn(v, map$b, Sp)
+  oracle <- lp - log(exp(log_f(v)) + exp(lp))
+  dev <- own$lr - oracle
+  w <- .loo_mm_psis(own$lr, 1)
+  list(spread = max(dev) - min(dev),
+       elpd = matrixStats::logSumExp(own$ll + w$lw))
+}
+
+test_that("the split step weighs draws by the mixture of the two densities", {
+  skip_if_not_installed("loo")
+  map_of <- function(A, b) {
+    list(A = A, b = b, logdet = as.numeric(determinant(A)$modulus))
+  }
+  # One dimension: a shift with a scale. The exact leave-one-out density of
+  # L = f / p under p is log 1 = 0.
+  one <- .mm_split_check(map_of(matrix(2), 1), n = 20000L)
+  expect_lt(one$spread, 1e-10)
+  expect_lt(abs(one$elpd), 1e-4)
+  # Two dimensions: a covariance map followed by a scale that does not
+  # commute with it, and a shift.
+  M <- matrix(c(1.2, 0.8, 0, 0.6), 2)
+  S <- diag(c(1.5, 0.7))
+  two <- .mm_split_check(map_of(S %*% M, c(0.8, -0.6)))
+  expect_lt(two$spread, 1e-10)
+  expect_lt(abs(two$elpd), 1e-3)
+})
+
+test_that("steps compose in the order they are kept and the map inverts", {
+  withr::local_seed(2026)
+  x <- matrix(stats::rnorm(4000), ncol = 2) %*% matrix(c(1, 0.5, 0, 0.8), 2)
+  w <- exp(-0.5 * rowSums((x - 1)^2))
+  w <- w / sum(w)
+  id <- list(A = diag(2), b = c(0, 0), logdet = 0)
+  s1 <- .loo_mm_step("cov", x, w)
+  map1 <- .loo_mm_compose(id, s1)
+  x1 <- .loo_mm_affine(x, map1)
+  # The covariance step gives the draws the weighted mean and covariance.
+  xw <- colSums(w * x)
+  expect_equal(colMeans(x1), xw, tolerance = 1e-12)
+  expect_equal(crossprod(sweep(x1, 2L, colMeans(x1))) / nrow(x1),
+               crossprod(sqrt(w) * sweep(x, 2L, xw)), tolerance = 1e-12)
+  w1 <- exp(-0.5 * rowSums((x1 - 0.5)^2))
+  w1 <- w1 / sum(w1)
+  s2 <- .loo_mm_step("scale", x1, w1)
+  map2 <- .loo_mm_compose(map1, s2)
+  # The composed map equals the two steps applied one after the other.
+  x2 <- sweep(x1 %*% t(s2$M), 2L, s2$b, "+")
+  expect_equal(.loo_mm_affine(x, map2), x2, tolerance = 1e-12)
+  expect_equal(.loo_mm_affine_inverse(x2, map2), x, tolerance = 1e-12)
+  expect_equal(map2$logdet, log(abs(det(s2$M %*% s1$M))), tolerance = 1e-12)
 })
 
 test_that("moment_match settings are checked", {
@@ -214,7 +371,7 @@ test_that("with no unit above the threshold the PSIS result is returned, with a 
   skip_if_not_installed("loo")
   fit <- .mm_scored_fit(wild = FALSE)
   expect_message(res <- calculate_loo(fit, moment_match = TRUE),
-                 "no unit has a Pareto k above 0.616")
+                 "no unit has a Pareto k above 0.5,")
   expect_identical(res, calculate_loo(fit))
   expect_message(calculate_loo(fit, moment_match = list(k_threshold = 0.9)),
                  "above 0.9")
@@ -241,6 +398,20 @@ test_that("the refusals in front of moment matching keep their texts", {
   study$layout$intercepts <- "hierarchical"
   expect_error(calculate_loo(study, unit = "study", moment_match = TRUE),
                "under intercepts = \"hierarchical\"", fixed = TRUE)
+})
+
+test_that("moment matching refuses other importance sampling and saved weights", {
+  skip_if_not_installed("loo")
+  fit <- .mm_scored_fit()
+  for (m in c("sis", "tis")) {
+    expect_error(suppressWarnings(calculate_loo(fit, is_method = m,
+                                                moment_match = TRUE)),
+                 sprintf("and is_method = \"%s\" was given", m), fixed = TRUE)
+  }
+  expect_error(suppressWarnings(calculate_loo(fit, save_psis = TRUE,
+                                              moment_match = TRUE)),
+               "save_psis = TRUE would return weights that fit no stored draws",
+               fixed = TRUE)
 })
 
 test_that("a fit whose stored data lack a field the program declares is refused", {
@@ -342,6 +513,11 @@ test_that("the installed program reproduces terms it wrote, and refuses others",
                paste0("the installed program mlumr_binary gives 122 pointwise ",
                       "log-likelihood column(s) where the fit stores 121"),
                fixed = TRUE)
+  # A fit without lp__, whose log density cannot be checked.
+  bare <- fit
+  bare$draws$lp__ <- NULL
+  expect_error(.loo_mm_stan_engine(bare, units$log_lik),
+               "the fit does not store the log density lp__", fixed = TRUE)
   # Parameter draws that were not kept.
   gone <- fit
   gone$draws[["beta_tilde[2]"]] <- NULL
@@ -381,6 +557,33 @@ test_that("moment matching runs on the installed program and reports the units",
                all = FALSE)
   # The patients were below the threshold and keep their terms.
   expect_identical(res$pointwise[1:120, ], plain$pointwise[1:120, ])
+})
+
+test_that("a unit whose split fails keeps the estimate of its moved draws, and is named", {
+  skip_if_not_installed("loo")
+  fit <- .mm_program_fit()
+  run <- function(...) {
+    msgs <- character(0)
+    res <- withCallingHandlers(
+      suppressWarnings(calculate_loo(fit, unit = "aggregate",
+                                     moment_match = list(max_iters = 3L, ...))),
+      message = function(m) {
+        msgs <<- c(msgs, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(res = res, msg = paste(msgs, collapse = " "))
+  }
+  plain <- run(split = FALSE)
+  local_mocked_bindings(.loo_mm_split_ratios = function(...) stop("no split"),
+                        .package = "mlumr")
+  failed <- run()
+  expect_false(failed$res$moment_match$split_used)
+  expect_identical(failed$res$pointwise, plain$res$pointwise)
+  expect_match(failed$msg, paste0("The split estimate failed for all aggregate ",
+                                  "rows, whose estimates use the moved draws alone"),
+               fixed = TRUE)
+  expect_no_match(plain$msg, "split estimate failed", fixed = TRUE)
 })
 
 test_that("compare_models() passes moment_match to LOO only", {

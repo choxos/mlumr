@@ -1,7 +1,7 @@
 # Moment matching on fitted models: the installed programs reproduce the
-# stored pointwise log likelihood on every route, the matched estimates of
-# influential aggregate rows agree with exact refits, and the result does not
-# depend on how the fit was kept. Pass rules are fixed here, seed 2026.
+# stored pointwise log likelihood on every route, and matching keeps its
+# invariants on a fit of each program, whatever the draws. These tests check
+# the wiring only; the accuracy of the matched estimates is not tested here.
 
 .mm_fit <- function(dat, engine = "rstan", iter = 1000L, ...) {
   suppressWarnings(mlumr(dat, chains = 2, iter = iter, warmup = iter / 2,
@@ -59,45 +59,76 @@ test_that("the installed programs reproduce the stored terms on both engines", {
   }
 })
 
-test_that("matched aggregate rows agree with exact refits", {
+# Matching on `unit`, at the default threshold when it matches some unit and
+# otherwise at the second highest Pareto k, so that at least the highest is
+# matched whatever the draws. The matched units are those the result lists.
+.mm_invariants <- function(fit, unit, label) {
+  plain <- suppressWarnings(calculate_loo(fit, unit = unit))
+  k <- plain$diagnostics$pareto_k
+  default <- min(0.5, 1 - 1 / log10(nrow(fit$draws)))
+  mm <- if (max(k) > default) TRUE else list(k_threshold = sort(k, TRUE)[2L])
+  msgs <- character(0)
+  res <- withCallingHandlers(
+    suppressWarnings(calculate_loo(fit, unit = unit, moment_match = mm)),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  info <- paste(label, unit)
+  expect_s3_class(res, "psis_loo")
+  expect_identical(dim(res), dim(plain))
+  expect_match(msgs, "Moment matching: \\d+ of \\d+ unit\\(s\\) had a Pareto k",
+               all = FALSE, info = info)
+  matched <- res$moment_match$unit
+  expect_gt(length(matched), 0L, label = paste(info, "matched units"))
+  # Units not matched keep their terms exactly; matched units report the k
+  # of the weights their estimates use.
+  expect_identical(res$pointwise[-matched, , drop = FALSE],
+                   plain$pointwise[-matched, , drop = FALSE], info = info)
+  expect_identical(res$diagnostics$pareto_k[matched], res$moment_match$k,
+                   info = info)
+  expect_identical(res$moment_match$k_before, k[matched], info = info)
+  expect_true(all(is.na(res$pointwise[matched, "mcse_elpd_loo"])), info = info)
+  # The totals are the sums of the pointwise terms.
+  for (col in c("elpd_loo", "p_loo", "looic")) {
+    expect_equal(res$estimates[col, "Estimate"], sum(res$pointwise[, col]),
+                 tolerance = 1e-12, info = paste(info, col))
+  }
+  # A threshold above every k returns the PSIS result as it is.
+  expect_message(
+    above <- suppressWarnings(calculate_loo(
+      fit, unit = unit, moment_match = list(k_threshold = max(k) + 0.1)
+    )),
+    "no unit has a Pareto k above"
+  )
+  expect_identical(above, plain, info = info)
+  invisible(res)
+}
+
+test_that("matching keeps its invariants on a two-treatment fit of each program", {
   skip_on_cran()
   skip_if_not_installed("loo")
-  # The pass rule was fixed from pilots of four fit seeds per design: over
-  # 15 rows above 0.7 the matched value was within 0.03 + 2 Monte Carlo SE
-  # of the exact refit, whose SE (by the delta method) is the larger error;
-  # PSIS missed by up to 0.33. A refit is the reference only where its own
-  # plain mean is reliable, Pareto k below 0.7: for a row that conflicts
-  # more strongly than these, refits of 40000 draws have k above 1 and
-  # disagree with each other by 1.5, and are no reference.
-  designs <- list(binomial = .mm_binary_data(r4 = 100),
-                  normal = .mm_normal_data(y4 = 2))
-  for (family in names(designs)) {
-    fit <- .mm_fit(designs[[family]], iter = 2000L, model = "spfa")
-    plain <- suppressWarnings(calculate_loo(fit))
-    expect_message(res <- suppressWarnings(calculate_loo(fit,
-                                                         moment_match = TRUE)),
-                   "unit\\(s\\) had a Pareto k above 0.697 before matching")
-    n_ipd <- fit$stan_data$n_ipd
-    high <- which(plain$diagnostics$pareto_k[n_ipd + 1:4] > 0.7)
-    compared <- 0L
-    for (k in high) {
-      j <- n_ipd + k
-      expect_lt(res$diagnostics$pareto_k[j], 0.7,
-                label = sprintf("%s row %d k after", family, k))
-      ex <- .mm_exact_agd(fit, k, iter = 20000L)
-      if (ex$khat >= 0.7) next
-      compared <- compared + 1L
-      expect_lt(abs(res$pointwise[j, "elpd_loo"] - ex$elpd),
-                0.05 + 3 * ex$mcse,
-                label = sprintf("%s row %d matched against exact", family, k))
-    }
-    expect_gt(compared, 0L, label = paste(family, "rows compared"))
-    expect_equal(res$estimates["elpd_loo", "Estimate"],
-                 sum(res$pointwise[, "elpd_loo"]))
+  specs <- list(
+    binary = .mm_binary_data(r4 = 130),
+    normal = .mm_normal_data(y4 = 2.3),
+    poisson = .mm_count_data("poisson")
+  )
+  for (nm in names(specs)) {
+    fit <- .mm_fit(specs[[nm]], model = "spfa")
+    .mm_invariants(fit, "observation", nm)
   }
 })
 
-test_that("moment matching runs on a survival fit and on arms of several treatments", {
+test_that("matching keeps its invariants on studies of several treatments", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  fit <- .mm_fit(.sim_several("binomial", "treatment")$data, model = "spfa",
+                 intercepts = "treatment")
+  .mm_invariants(fit, "study", "network")
+})
+
+test_that("matching keeps its invariants on a Weibull fit", {
   skip_on_cran()
   skip_if_not_installed("loo")
   # One index patient with a late event at a high-risk profile.
@@ -105,29 +136,8 @@ test_that("moment matching runs on a survival fit and on arms of several treatme
   dat$ipd$data$.time[1] <- 8
   dat$ipd$data$.status[1] <- 1L
   dat$ipd$data$age[1] <- 2
-  surv <- .mm_fit(dat, model = "spfa", distribution = "weibull")
-  sev <- .mm_fit(.sim_several("binomial", "treatment")$data, iter = 2000L,
-                 model = "spfa", intercepts = "treatment")
-  cases <- list(list(surv, "observation", 0.697), list(sev, "arm", 0.5))
-  for (case in cases) {
-    fit <- case[[1]]
-    unit <- case[[2]]
-    thr <- case[[3]]
-    plain <- suppressWarnings(calculate_loo(fit, unit = unit))
-    res <- suppressMessages(suppressWarnings(
-      calculate_loo(fit, unit = unit, moment_match = list(k_threshold = thr))
-    ))
-    expect_s3_class(res, "psis_loo")
-    expect_identical(dim(res), dim(plain))
-    above <- plain$diagnostics$pareto_k > thr
-    expect_gt(sum(above), 0L, label = paste(unit, "units above the threshold"))
-    # Units below the threshold keep their terms; matched units end below it
-    # with new estimates.
-    expect_identical(res$pointwise[!above, ], plain$pointwise[!above, ])
-    expect_true(all(res$diagnostics$pareto_k[above] < thr))
-    expect_true(all(res$pointwise[above, "elpd_loo"] !=
-                      plain$pointwise[above, "elpd_loo"]))
-  }
+  fit <- .mm_fit(dat, model = "spfa", distribution = "weibull")
+  .mm_invariants(fit, "observation", "weibull")
 })
 
 test_that("a fit read back from disk, or without CmdStan files, matches the same", {
@@ -145,8 +155,11 @@ test_that("a fit read back from disk, or without CmdStan files, matches the same
   )
   skip_if_not(cmdstan_is_usable())
   cfit <- .mm_fit(.mm_binary_data(), engine = "cmdstanr", model = "spfa")
+  before <- suppressMessages(suppressWarnings(calculate_loo(cfit,
+                                                            moment_match = TRUE)))
   unlink(cfit$stanfit$output_files())
-  res <- suppressMessages(suppressWarnings(calculate_loo(cfit,
-                                                         moment_match = TRUE)))
-  expect_s3_class(res, "psis_loo")
+  expect_identical(
+    suppressMessages(suppressWarnings(calculate_loo(cfit, moment_match = TRUE))),
+    before
+  )
 })

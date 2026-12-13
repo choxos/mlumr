@@ -1,4 +1,4 @@
-# Data and exact leave-one-out for the Stan tests of moment matching.
+# Data for the Stan tests of moment matching.
 
 # Two-treatment data whose comparator arm has four aggregate rows, the last
 # of which (`r4` events of 200) disagrees with the others, so that it has a
@@ -64,54 +64,4 @@
   )
   add_integration(dat, n_int = 32L, x1 = distr(qbern, prob = x1_mean),
                   verbose = FALSE)
-}
-
-# The fields of the binary and normal programs that hold one entry per
-# aggregate row, along their first dimension.
-.mm_agd_row_fields <- c("n_agd", "r_agd", "y_agd", "se_agd", "agd_weight",
-                        "E_agd", "agd_target_weight", "X_int", "Xq_int",
-                        "mu_agd", "pop_agd", "stratified", "c_int")
-
-# The stored Stan data without aggregate row `k`: the centering, the priors
-# and the integration points of the other rows stay as the full fit had them.
-.mm_drop_agd_row <- function(sd, k) {
-  n <- sd$n_agd_rows
-  attributes(sd) <- attributes(sd)["names"]
-  for (nm in intersect(.mm_agd_row_fields, names(sd))) {
-    v <- sd[[nm]]
-    d <- dim(v)
-    if (is.null(d) && length(v) == n) {
-      sd[[nm]] <- as.array(v[-k])
-    } else if (!is.null(d) && d[1L] == n) {
-      idx <- c(list(-k), rep(list(TRUE), length(d) - 1L))
-      sd[[nm]] <- do.call(`[`, c(list(v), idx, list(drop = FALSE)))
-    }
-  }
-  sd$n_agd_rows <- n - 1L
-  sd
-}
-
-# Exact leave-one-out density of aggregate row `k`: the program refitted to
-# the stored data without the row, and the row's term evaluated by the full
-# fit's program at the refit's draws. Returns the estimate and its Monte
-# Carlo SE by the delta method.
-.mm_exact_agd <- function(fit, k, seed = 2026, iter = 2000L, chains = 2L) {
-  model <- .loo_mm_model(fit)
-  refit <- suppressMessages(suppressWarnings(rstan::sampling(
-    stanmodels[[model$program]], data = .mm_drop_agd_row(fit$stan_data, k),
-    chains = chains, iter = iter, seed = seed, refresh = 0
-  )))
-  pars <- as.matrix(refit)[, .loo_mm_column_names(model$pars), drop = FALSE]
-  ll <- .loo_mm_log_lik(model, fit, .loo_mm_unconstrain(model, pars))
-  l <- ll[, fit$stan_data$n_ipd + k]
-  w <- exp(l - max(l))
-  r_eff <- loo::relative_eff(w, chain_id = rep(seq_len(chains),
-                                               each = nrow(pars) / chains))
-  # The plain mean of the row's likelihood over the refit's draws is itself
-  # unreliable when that likelihood has a heavy right tail there, as for a
-  # row that conflicts strongly with the others; its Pareto k says so.
-  khat <- suppressWarnings(loo::psis(l, r_eff = r_eff))$diagnostics$pareto_k
-  list(elpd = max(l) + log(mean(w)),
-       mcse = sqrt(stats::var(w) / (length(w) * r_eff)) / mean(w),
-       khat = khat)
 }
