@@ -268,3 +268,127 @@ test_that("the results print and summarize", {
   expect_output(print(stc(dat, population = "S2", n_boot = 0)),
                 "baseline shapes: one per arm")
 })
+
+test_that("the default horizon is the fit's under every aux_by with several arms", {
+  # Under intercepts = "study" the fit and the benchmarks read the study arms.
+  # Under "treatment" the fit reads its intercepts (?stc says so).
+  dat <- .sim_survival_several("replicated")
+  for (a in c(".study", ".trt", "none")) {
+    fit <- .surv_several_fit(dat, aux_by = a)
+    expect_equal(attr(stc(dat, population = "S2", n_boot = 0, aux_by = a),
+                      "rmst_horizon"),
+                 max(fit$sent$rmst_grid_times), info = a)
+    expect_equal(attr(naive(dat), "rmst_horizon"),
+                 max(fit$sent$rmst_grid_times), info = a)
+  }
+})
+
+test_that("left- and interval-censored arms take the piecewise baseline", {
+  two <- .sim_survival_several("two")
+  two$agd$pseudo_ipd$.status[1:3] <- 3L
+  two$agd$pseudo_ipd$.start_time[1:3] <- two$agd$pseudo_ipd$.time[1:3] / 2
+  two$ipd$data$.status[1] <- 2L
+  net <- .surv_two_network(two)
+  classic <- naive(two)
+  res <- naive(net)
+  expect_identical(classic$method, "pexp")
+  expect_identical(attr(res, "method"), "pexp")
+  expect_identical(attr(res, "knots"), classic$knots)
+  hr <- res[res$effect == "HR", ]
+  expect_equal(log(hr$estimate), classic$log_hr, tolerance = 1e-8)
+  expect_equal(hr$se, unname(classic$se), tolerance = 1e-8)
+  # The RMST of the interval-censored arm is Turnbull's.
+  rows <- net$agd$pseudo_ipd
+  lower <- ifelse(rows$.status == 3L, rows$.start_time, rows$.time)
+  upper <- ifelse(rows$.status == 0L, NA, rows$.time)
+  tb <- survival::survfit(survival::Surv(lower, upper, type = "interval2") ~ 1)
+  arms <- attr(res, "arms")
+  turnbull <- summary(tb, rmean = attr(res, "rmst_horizon"))$table[["rmean"]]
+  expect_equal(arms$rmst[[2L]], turnbull, tolerance = 1e-10)
+  # An arm with both interval censoring and delayed entry has no RMST.
+  both <- net
+  both$agd$pseudo_ipd$.delay_time[4] <- 0.01
+  res <- suppressWarnings(naive(both))
+  expect_true(all(is.na(res$estimate[res$effect != "HR"])))
+  expect_true(all(is.finite(res$estimate[res$effect == "HR"])))
+})
+
+test_that("stc() pools arms with weights as marginal_effects() does", {
+  dat <- .sim_survival_several("replicated")
+  fit <- .estimand_draws(.surv_several_fit(dat), 4L)
+  me <- marginal_effects(fit, population = "S2", pool = "treatment",
+                         weights = "n")
+  pooled <- stc(dat, population = "S2", pool = "treatment", weights = "n",
+                n_boot = 0)
+  targeted <- pooled[!is.na(pooled$population), ]
+  expect_identical(targeted$variable, me$variable)
+  per_arm <- stc(dat, population = "S2", n_boot = 0)
+  w <- attr(pooled, "weights")
+  a <- setNames(w$weight[w$treatment == "A"], w$study[w$treatment == "A"])
+  b <- setNames(w$weight[w$treatment == "B"], w$study[w$treatment == "B"])
+  pair <- function(sa, sb) {
+    per_arm$estimate[per_arm$variable ==
+                       sprintf("rmstd[%s (A) vs %s (B), S2]", sa, sb)]
+  }
+  mix <- 0
+  for (sa in names(a)) for (sb in names(b)) mix <- mix + a[[sa]] * b[[sb]] *
+    pair(sa, sb)
+  expect_equal(pooled$estimate[pooled$variable == "rmstd[A vs B, S2]"], mix,
+               tolerance = 1e-10)
+})
+
+test_that("two aggregate arms with one shape are one flexsurvreg() fit", {
+  skip_if_not_installed("flexsurv")
+  dat <- .sim_survival_several("two_arm")
+  st <- stc(dat, population = "S3", aux_by = "none", n_boot = 0)
+  rows <- dat$agd$pseudo_ipd
+  rows$second <- as.numeric(rows$.trt == "C")
+  fs <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ second,
+                              data = rows, dist = "weibull")
+  e <- fs$res[, "est"]
+  h <- attr(st, "rmst_horizon")
+  rmst_of <- function(second) {
+    stats::integrate(function(t) {
+      stats::pweibull(t, e[["shape"]], e[["scale"]] * exp(second * e[["second"]]),
+                      lower.tail = FALSE)
+    }, 0, h, rel.tol = 1e-10)$value
+  }
+  row <- function(v) st$estimate[st$variable == v]
+  expect_equal(log(row("hr[S3 (B) vs S3 (C), S3]")),
+               e[["shape"]] * e[["second"]], tolerance = 1e-4)
+  expect_equal(row("rmstd[S3 (B) vs S3 (C), S3]"), rmst_of(0) - rmst_of(1),
+               tolerance = 1e-4)
+})
+
+test_that("every distribution and aux_by runs on three treatments", {
+  dat <- .sim_survival_several("three")
+  for (d in .surv_dists) {
+    for (a in c(".study", ".trt", "none")) {
+      st <- suppressWarnings(stc(dat, population = ".all", n_boot = 0,
+                                 distribution = d, aux_by = a))
+      targeted <- st[!is.na(st$population), ]
+      formed <- targeted$adjustment != "not available"
+      expect_true(any(formed) && all(is.finite(targeted$estimate[formed])),
+                  info = paste(d, a))
+      # An AFT distribution without a shape has one time ratio, as in mlumr().
+      ratio <- if (d %in% c("exponential", "weibull", "gompertz", "mspline",
+                            "pexp")) "HR" else
+        if (a == "none" || d == "exponential-aft") "TR" else "EXP_DELTA_ETA"
+      expect_identical(unique(targeted$effect), c(ratio, "RMSTD", "RMSTR"),
+                       info = paste(d, a))
+    }
+  }
+})
+
+test_that("the bootstrap of three arms gives the covariance of every row", {
+  dat <- .sim_survival_several("three")
+  st <- stc(dat, population = "S2", n_boot = 20, seed = 2026)
+  V <- attr(st, "vcov")
+  targeted <- !is.na(st$population) & st$adjustment != "not available"
+  expect_true(all(is.finite(V[targeted, targeted])))
+  expect_equal(st$se[targeted], unname(sqrt(diag(V)[targeted])))
+  expect_identical(attr(st, "n_boot"), 20L)
+  # The same seed gives the same resamples.
+  again <- stc(dat, population = "S2", n_boot = 20, seed = 2026)
+  expect_identical(again$se, st$se)
+})
