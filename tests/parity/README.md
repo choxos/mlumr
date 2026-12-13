@@ -79,10 +79,13 @@ Rscript tests/parity/reuse-parity-gate.R /tmp/parity/cases.rds /tmp/parity/out \
 ```
 
 The gate never loads mlumr: cmdstanr's model methods link their own copy of
-TBB, which cannot share a process with the package's. CI runs the gate without
-`--mutations` on every pull request, in the "Parity gates" job, and with them
-in the "Mutation controls" jobs: weekly, on dispatch, and on a pull request
-that touches `inst/stan`, `tests/parity`, `src` or the workflow.
+TBB, which cannot share a process with the package's. Both sides of the gate
+are frozen, so it judges nothing the package installs; what it still guards
+is that the includes of `survival-baseline-6a366a0/` equal the shipped ones.
+CI runs it without `--mutations` in the "Survival reuse gate (frozen copies)"
+job: weekly, on dispatch, and on a pull request that touches `inst/stan`,
+`tests/parity`, `src` or the workflow, the only changes that can alter its
+result. Its mutation controls edit only the frozen copies and run locally.
 
 ## Survival consolidation baseline
 
@@ -271,6 +274,33 @@ Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
 
 `--only PATTERN` keeps the cases whose name matches; a mutation control then
 runs only on the cases the pattern kept.
+
+`--program NAME` keeps the cases whose stem is one of the six programs (the
+four frozen programs and the two layout programs) and, with `--mutations`,
+runs exactly that program's controls, each on every case it names. It relaxes
+nothing: the run stops on an unknown program, on a case of no known program,
+on a missing case that any control names, and on a row of the coverage table
+that no control of any program serves; a row the program's own controls
+serve must hold one of them rejected by value. `--list` prints the cases and
+the controls a run would take, compiling nothing, which shows that the six
+runs together compare every case and run every control:
+
+```sh
+for p in mlumr_survival_spfa mlumr_survival_relaxed \
+         mlumr_survival_mspline_spfa mlumr_survival_mspline_relaxed \
+         mlumr_survival mlumr_survival_mspline; do
+  Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
+    /tmp/survival/out --mutations --list --program "$p"
+done | sort > /tmp/survival/programs.txt
+Rscript tests/parity/survival-consolidation-gate.R /tmp/survival/cases.rds \
+  /tmp/survival/out --mutations --list | sort | diff - /tmp/survival/programs.txt
+```
+
+CI runs the gate without `--mutations` on every pull request, in the "Parity
+gates" job, and with them as one job per program, the programs read from the
+gate's coverage rows: weekly, on dispatch, and on a pull request that touches
+`inst/stan`, `tests/parity`, `src` or the workflow. The rstan check and the
+draw identity script run locally only.
 
 ## Survival consolidation timing
 

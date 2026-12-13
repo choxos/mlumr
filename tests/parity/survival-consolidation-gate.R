@@ -5,7 +5,18 @@
 #
 # Usage:
 #   Rscript tests/parity/survival-consolidation-gate.R CASES.rds OUTPUT_DIR
-#          [--mutations] [--exe-dir DIR] [--only PATTERN]
+#          [--mutations] [--exe-dir DIR] [--only PATTERN | --program NAME]
+#          [--list]
+#
+# --program NAME runs the cases whose stem is NAME, one of the six programs of
+# `programs` (the four frozen programs and the two in inst/stan), and, with
+# --mutations, exactly the mutation controls of that program, each on every
+# case it names; the six runs together compare every case and run every
+# control. Unlike --only it relaxes no check: the cases file must hold every
+# case a control names, every row of the coverage table must be served by
+# some control of some program, and every row the program's own controls
+# serve must hold one of them rejected by value. --list prints the cases and
+# the controls a run would compare, then stops without compiling.
 #
 # CASES.rds comes from build-consolidation-cases.R. This script must not load
 # mlumr: cmdstanr's model methods link their own copy of TBB, which cannot
@@ -81,15 +92,22 @@
 
 args <- commandArgs(trailingOnly = TRUE)
 do_mutations <- "--mutations" %in% args
-at <- match(c("--exe-dir", "--only"), args)
+list_only <- "--list" %in% args
+at <- match(c("--exe-dir", "--only", "--program"), args)
 option <- function(i) if (is.na(i)) NULL else args[i + 1L]
 exe_dir <- option(at[1L])
 only <- option(at[2L])
-used <- c(which(args == "--mutations"), at[!is.na(at)], at[!is.na(at)] + 1L)
+program <- option(at[3L])
+used <- c(which(args %in% c("--mutations", "--list")), at[!is.na(at)],
+          at[!is.na(at)] + 1L)
 args <- args[!seq_along(args) %in% used]
 if (length(args) != 2L) {
   stop("Usage: Rscript survival-consolidation-gate.R CASES.rds OUTPUT_DIR ",
-       "[--mutations] [--exe-dir DIR] [--only PATTERN]")
+       "[--mutations] [--exe-dir DIR] [--only PATTERN | --program NAME] ",
+       "[--list]")
+}
+if (!is.null(only) && !is.null(program)) {
+  stop("--only and --program cannot be combined.")
 }
 cases_file <- args[[1L]]
 out <- args[[2L]]
@@ -167,6 +185,21 @@ candidate <- function(stem) {
   model(file.path(stan_dir, paste0(candidate_of(stem), ".stan")), stan_dir,
         file.path(exe_dir, "candidate"))
 }
+# The six programs. Every case belongs to the program of its stem, so that
+# the runs of --program NAME split the cases between them.
+programs <- c(parametric_stems, flexible_stems, unname(layout_programs))
+stems <- vapply(cases, function(x) x$stem, character(1))
+if (!all(stems %in% programs)) {
+  stop("Cases of no known program: ",
+       paste(names(cases)[!stems %in% programs], collapse = ", "))
+}
+if (!is.null(program) && !program %in% programs) {
+  stop("Unknown program: ", program, "; one of ",
+       paste(programs, collapse = ", "), ".")
+}
+# The cases this run compares; a mutation control may name any case.
+base_cases <- if (is.null(program)) cases else cases[stems == program]
+if (!length(base_cases)) stop("No cases selected.")
 
 # ---- comparison rule ---------------------------------------------------------
 
@@ -658,18 +691,6 @@ compare_network <- function(case, seat = NULL) {
   vapply(split(passed, names(passed)), all, logical(1))
 }
 
-cat(sprintf("Frozen baseline pin %s; %d cases\n", pin, length(cases)))
-started <- Sys.time()
-for (case in cases) {
-  t0 <- Sys.time()
-  ok <- c(compare(case), against_flexsurv(case))
-  ok <- vapply(split(ok, names(ok)), all, logical(1))
-  verdict <- "pass"
-  if (!all(ok)) verdict <- paste("FAIL:", paste(names(ok)[!ok], collapse = ", "))
-  seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
-  cat(sprintf("%-46s %s (%.0f s)\n", case$id, verdict, seconds))
-}
-
 # ---- mutation controls -------------------------------------------------------
 
 # A copy of a frozen program with one line changed, of the program itself or,
@@ -742,9 +763,12 @@ coverage_rows <- c(
 # inst/stan program for a frozen mutant, the frozen program for a mutant of
 # the layout program). A network case has no other program, so there the
 # reference comparison is both. `covers` names the coverage rows the mutation
-# serves.
+# serves, and its program's row. While `state$planning` is set a control is
+# only recorded in `state$plan`; under --program only that program's
+# controls are compiled and run.
 mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
                    file = NULL, covers = character(0)) {
+  covers <- c(covers, paste("program:", stem))
   stopifnot(all(covers %in% coverage_rows))
   absent <- !names(reject) %in% names(cases)
   if (any(absent) && is.null(only)) {
@@ -752,6 +776,15 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
   }
   reject <- reject[!absent]
   if (!length(reject)) return(invisible())
+  if (isTRUE(state$planning)) {
+    state$plan[[length(state$plan) + 1L]] <- data.frame(
+      program = stem, mutation = name, case = names(reject),
+      must_fail = unname(reject), covers = paste(covers, collapse = "; "),
+      stringsAsFactors = FALSE
+    )
+    return(invisible())
+  }
+  if (!is.null(program) && stem != program) return(invisible())
   mod <- mutant(stem, name, pattern, replacement, occurrence, file)
   for (id in names(reject)) {
     keep <- length(state$records)
@@ -784,15 +817,14 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
       rejected_by_reference = threw || failed("reference"),
       rejected_by_candidate = threw || failed(other),
       rejected_by_value = failed("reference", TRUE) && failed(other, TRUE),
-      threw = threw, covers = paste(c(covers, paste("program:", stem)),
-                                    collapse = "; "),
+      threw = threw, covers = paste(covers, collapse = "; "),
       stringsAsFactors = FALSE
     )
     state$mutations[[length(state$mutations) + 1L]] <- row
   }
 }
 
-if (do_mutations) {
+define_mutations <- function() {
   par_spfa <- "mlumr_survival_spfa"
   par_relaxed <- "mlumr_survival_relaxed"
   spl <- "mlumr_survival_mspline_spfa"
@@ -1291,18 +1323,62 @@ if (do_mutations) {
          covers = "layout (spline): smoothing prior")
 }
 
+# ---- run ---------------------------------------------------------------------
+
+# Every control is declared first, without compiling, so that a run of one
+# program still checks that every coverage row is served by some control.
+plan <- NULL
+if (do_mutations) {
+  state$plan <- list()
+  state$planning <- TRUE
+  define_mutations()
+  state$planning <- FALSE
+  if (length(state$plan)) plan <- do.call(rbind, state$plan)
+  served <- unique(unlist(strsplit(plan$covers, "; ", fixed = TRUE)))
+  unserved <- setdiff(coverage_rows, served)
+  if (is.null(only) && length(unserved)) {
+    stop("Coverage rows no mutation control serves: ",
+         paste(unserved, collapse = ", "))
+  }
+  if (!is.null(program) && !is.null(plan)) {
+    plan <- plan[plan$program == program, , drop = FALSE]
+  }
+}
+if (list_only) {
+  cat(sprintf("case %s %s\n", names(base_cases),
+              vapply(base_cases, function(x) x$stem, character(1))), sep = "")
+  if (!is.null(plan)) {
+    cat(sprintf("control %s %s %s %s\n", plan$program, plan$mutation,
+                plan$case, plan$must_fail), sep = "")
+  }
+  quit(save = "no")
+}
+
+cat(sprintf("Frozen baseline pin %s; %d cases\n", pin, length(base_cases)))
+started <- Sys.time()
+for (case in base_cases) {
+  t0 <- Sys.time()
+  ok <- c(compare(case), against_flexsurv(case))
+  ok <- vapply(split(ok, names(ok)), all, logical(1))
+  verdict <- "pass"
+  if (!all(ok)) verdict <- paste("FAIL:", paste(names(ok)[!ok], collapse = ", "))
+  seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
+  cat(sprintf("%-46s %s (%.0f s)\n", case$id, verdict, seconds))
+}
+if (do_mutations) define_mutations()
+
 # ---- outputs -----------------------------------------------------------------
 
 parity <- do.call(rbind, state$records)
 # An allowance that passed no nonfinite value is a stale entry, not a pass.
-# With --only it may name a case that did not run.
+# With --only or --program it may name a case that did not run.
 used <- vapply(seq_len(nrow(nonfinite_allowed)), function(i) {
   any(parity$case == nonfinite_allowed$case[i] &
         parity$point == nonfinite_allowed$point[i] &
         parity$quantity == nonfinite_allowed$quantity[i] &
         parity$reason == "allowed nonfinite")
 }, logical(1))
-unused <- !used & nonfinite_allowed$case %in% names(cases)
+unused <- !used & nonfinite_allowed$case %in% names(base_cases)
 for (i in which(unused)) {
   parity <- rbind(parity, data.frame(
     case = nonfinite_allowed$case[i], side = "allowance",
@@ -1342,13 +1418,13 @@ writeLines(c(paste("Frozen baseline pin:", pin),
 largest <- function(rows, column) {
   if (any(rows)) max(parity[[column]][rows], na.rm = TRUE) else 0
 }
-n_points <- sum(vapply(cases, function(x) length(x$points), 1L))
+n_points <- sum(vapply(base_cases, function(x) length(x$points), 1L))
 exact_rows <- parity$side == "candidate" &
   parity$quantity %in% c("log_prob", "gradient")
 fd_rows <- parity$side == "finite_difference"
 summary_lines <- c(
   sprintf("%d cases, %d points, %d comparisons, %d failures",
-          length(cases), n_points, nrow(parity), nrow(failed)),
+          length(base_cases), n_points, nrow(parity), nrow(failed)),
   sprintf(paste("frozen and inst/stan programs: %d of %d log density and",
                 "gradient comparisons exactly equal"),
           sum(parity$exact[exact_rows]), sum(exact_rows)),
@@ -1391,8 +1467,11 @@ if (!is.null(mutation_table)) {
                   sum(rejected), length(rejected), sum(mutation_table$threw),
                   sum(mutation_table$rejected_by_value))
   # With --only a row may lack its cases; the full run must fill every row.
+  # Under --program a row this program's controls do not serve is served by
+  # another program's (checked when the controls were declared), and that
+  # run must fill it.
   covered <- coverage$rejected_by_value > 0 |
-    (!is.null(only) & coverage$mutations == 0)
+    ((!is.null(only) | !is.null(program)) & coverage$mutations == 0)
   summary_lines <- c(summary_lines, line,
                      sprintf("%d of %d coverage rows hold a mutation rejected by value",
                              sum(coverage$rejected_by_value > 0), nrow(coverage)))
