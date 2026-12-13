@@ -12,6 +12,20 @@
     (identical(family, "binomial") && !is.null(follow_up))
 }
 
+#' Are the aggregate rows of combined data rates?
+#'
+#' Count rows, or binary rows paired with counts (`.agd_rows_timed()`).
+#' Decided by the likelihood of the rows themselves (`.agd_row_likelihood()`),
+#' never by the family of a fit, which is the count family of a pair of
+#' families whichever side holds the counts. The two-parameter binomial
+#' (`agd_likelihood`) is a likelihood of binary rows only, so it needs no
+#' separate reading here.
+#' @noRd
+.agd_rows_rate <- function(data) {
+  !is.null(data) && !inherits(data$agd, "mlumr_agd_surv") &&
+    (.agd_rows_timed(data) || .is_count_family(.agd_row_likelihood(data)))
+}
+
 #' The declared weighting of each aggregate row
 #'
 #' `"patients"` or `"exposure"`. Rows without a stored declaration, from
@@ -175,12 +189,13 @@
 
 #' The count population table of a fit
 #'
-#' Stored by mlumr() since the declaration existed; for a count fit made
-#' before, rebuilt from its data, whose rows read as `"exposure"`.
+#' Stored by mlumr() since the declaration existed; for a fit made before,
+#' rebuilt from its data, whose rows read as `"exposure"`. Only for rows that
+#' are rates (`.agd_rows_rate()`), whatever the family of the fit.
 #' @noRd
 .fit_rate_row_table <- function(object) {
   if (!is.null(object$rate_row_weights)) return(object$rate_row_weights)
-  if (!.is_count_family(object$family %||% "binomial")) return(NULL)
+  if (!.agd_rows_rate(object$data)) return(NULL)
   agd <- object$data$agd$data
   if (is.null(agd) || !nrow(agd)) return(NULL)
   layout <- object$layout
@@ -200,9 +215,8 @@
 #' @noRd
 .data_rate_row_table <- function(data) {
   rows <- data$agd$data
-  if (is.null(rows) || inherits(data$agd, "mlumr_agd_surv")) return(NULL)
+  if (is.null(rows) || !.agd_rows_rate(data)) return(NULL)
   timed <- .agd_rows_timed(data)
-  if (!timed && !.is_count_family(.agd_row_likelihood(data))) return(NULL)
   study <- as.character(rows[[".study"]])
   .rate_row_table(rows, study, study, timed = timed)
 }

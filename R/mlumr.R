@@ -1206,8 +1206,9 @@ mlumr <- function(data,
   )
 
   # The weighting of each count population of several aggregate rows, as
-  # this fit read it (`rate_row_weights` of set_agd()).
-  if (.is_count_family(family)) {
+  # this fit read it (`rate_row_weights` of set_agd()): decided by the rows'
+  # likelihood, not by the family of the fit.
+  if (.agd_rows_rate(data)) {
     out$rate_row_weights <- .rate_row_table(
       data$agd$data, layout$pop_agd,
       layout$populations$label[layout$pop_agd], timed = .agd_rows_timed(data)

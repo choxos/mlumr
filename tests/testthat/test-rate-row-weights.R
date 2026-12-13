@@ -400,3 +400,151 @@ test_that("a result names only the weighting of the populations it holds", {
   s2 <- attr(predict(fit, population = "S2"), "rate_row_weights")
   expect_identical(s2$population, "S2")
 })
+
+# ---- binary patients with Poisson rows ---------------------------------------
+
+# mlumr() gives such a fit the count family, and the binary program fits it;
+# the readers decide from the rows, so an object carrying the patient-level
+# family ("binomial", whose field `n_agd` the binary program sends empty)
+# reads the same weights.
+
+# Two Poisson rows of one comparator population: 100 patients each,
+# exposures 50 and 400.
+.binary_poisson_frames <- function() {
+  f <- .sim_exponential(n_ipd = 40L, n_agd = 60L)
+  f$agd <- rbind(f$agd, f$agd)
+  f$agd$n <- c(100, 100)
+  f$agd$r_count <- c(9, 60)
+  f$agd$pyears <- c(50, 400)
+  f$agd$x1_mean <- c(-0.2, 0.3)
+  f
+}
+
+test_that("binary patients read the weights of their Poisson rows", {
+  f <- .binary_poisson_frames()
+  for (weights in c("patients", "exposure")) {
+    dat <- .mixed_data("binomial", "poisson", f, outcome_n = "n",
+                       rate_row_weights = weights)
+    cap <- suppressMessages(.mixed_capture(dat))
+    expect_identical(cap$model_name, "mlumr_binary")
+    sd <- cap$stan_data
+    expect_identical(as.numeric(sd$agd_target_weight),
+                     if (weights == "patients") c(100, 100) else c(50, 400))
+    data_tab <- mlumr:::.data_rate_row_table(dat)
+    expect_equal(data_tab$discrepancy, 1 / 2 - 50 / 450, tolerance = 1e-14)
+    for (family in c("poisson", dat$family)) {
+      info <- paste(weights, family)
+      obj <- list(family = family, stan_data = sd, data = dat)
+      expect_identical(mlumr:::.fit_row_target_weights(obj),
+                       sd$agd_target_weight, info = info)
+      tab <- mlumr:::.fit_rate_row_table(obj)
+      expect_identical(tab$population, "Comparator", info = info)
+      cols <- c("rows", "weighting", "discrepancy")
+      expect_identical(tab[cols], data_tab[cols], info = info)
+    }
+  }
+  # A fit made before the declaration existed reads its exposures.
+  for (family in c("poisson", dat$family)) {
+    old <- list(family = family, stan_data = sd, data = dat)
+    old$stan_data$agd_target_weight <- NULL
+    old$data$agd$data$.rate_row_weights <- NULL
+    expect_identical(mlumr:::.fit_row_target_weights(old), sd$E_agd,
+                     info = family)
+    expect_identical(mlumr:::.fit_rate_row_table(old)$weighting, "exposure",
+                     info = family)
+  }
+  # A fit stores and prints the table.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(suppressMessages(.several_fit(
+    .mixed_data("binomial", "poisson", f, outcome_n = "n")
+  )))
+  expect_identical(fit$rate_row_weights$weighting, "patients")
+  expect_output(print(fit), "Rates of aggregate count populations",
+                fixed = TRUE)
+})
+
+# Binary patients (studies S1 and S3) with Poisson rows: study S2 holds two
+# rows of 100 patients each, exposures 50 and 400; S4 holds one row.
+.binary_poisson_network <- function(...) {
+  withr::local_seed(2026)
+  ipd <- lapply(list(c("A", "S1", 0), c("C", "S3", 0.2)), function(s) {
+    x1 <- round(stats::rnorm(120, as.numeric(s[[3L]])), 2)
+    y <- stats::rbinom(120, 1, 1 - exp(-2 * exp(-1 + 0.4 * x1)))
+    set_ipd(data.frame(trt = s[[1L]], study = s[[2L]], y = y, x1 = x1,
+                       fu = 2),
+            "trt", "y", "x1", family = "binomial", follow_up = "fu",
+            study = "study")
+  })
+  agd <- set_agd(data.frame(trt = c("B", "B", "C"),
+                            study = c("S2", "S2", "S4"),
+                            n = c(100, 100, 150), r = c(9, 60, 40),
+                            E = c(50, 400, 300),
+                            x1_mean = c(-0.2, 0.3, 0.1), x1_sd = 1),
+                 "trt", family = "poisson", outcome_r = "r", outcome_E = "E",
+                 outcome_n = "n", cov_means = "x1_mean", cov_sds = "x1_sd",
+                 study = "study", ...)
+  add_integration(combine_data(ipd, agd), n_int = 32L, verbose = FALSE,
+                  x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
+}
+
+test_that("a population of Poisson rows weighs them as declared in R", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (weights in c("patients", "exposure")) {
+    dat <- .binary_poisson_network(rate_row_weights = weights)
+    fit <- suppressWarnings(suppressMessages(
+      .several_fit(dat, model = "spfa", intercepts = "hierarchical",
+                   prior_het = prior_normal(0, 0.5))
+    ))
+    expect_identical(env$model_name, "mlumr_binary")
+    pops <- fit$layout$populations
+    pop <- pops$pop[pops$label == "S2"]
+    rows <- which(fit$layout$pop_agd == pop)
+    sd <- fit$stan_data
+    n_int <- sd$n_int
+    declared <- if (weights == "patients") c(100, 100) else c(50, 400)
+    share <- declared / sum(declared)
+    for (family in c("poisson", dat$family)) {
+      info <- paste(weights, family)
+      obj <- fit
+      obj$family <- family
+      tr <- mlumr:::.target_rows(obj, pop)
+      expect_true(all(is.finite(tr$w)), info = info)
+      expect_equal(sum(tr$w), 1, tolerance = 1e-14, info = info)
+      expect_equal(c(sum(tr$w[seq_len(n_int)]),
+                     sum(tr$w[n_int + seq_len(n_int)])),
+                   share, tolerance = 1e-14, info = info)
+    }
+    # The mirror of the program's population rate, at one draw: the
+    # declared weights times each row's mean rate over its points.
+    a <- -1.1
+    beta <- matrix(0.4, 1L, 1L)
+    got <- mlumr:::.standardize_rows(fit, a, beta,
+                                     mlumr:::.target_rows(fit, pop))$mean
+    row_rate <- vapply(rows, function(k) {
+      mean(exp(a + 0.4 * as.numeric(sd$X_int[k, , 1L])))
+    }, numeric(1))
+    expect_equal(got, sum(share * row_rate), tolerance = 1e-13,
+                 info = weights)
+    # The program's own rates of the population, its generated quantities
+    # at draws of the parameters, agree with the mirror for every arm.
+    gq_fit <- .estimand_fit(intercepts = "hierarchical", sim = list(data = dat))
+    units <- mlumr:::.network_units(gq_fit, "observed")
+    gq_rows <- mlumr:::.target_rows(gq_fit, pop)
+    for (j in seq_len(nrow(units))) {
+      mirror <- mlumr:::.standardize_rows(
+        gq_fit, mlumr:::.unit_intercept(gq_fit, units[j, ]),
+        mlumr:::.group_slopes(gq_fit, units$group[j]), gq_rows
+      )
+      program <- mlumr:::.program_means(gq_fit, units$mu[j], pop)
+      expect_identical(names(mirror), names(program))
+      for (f in names(program)) {
+        expect_equal(mirror[[f]], program[[f]], tolerance = 1e-12,
+                     info = paste(weights, j, f))
+      }
+    }
+  }
+})

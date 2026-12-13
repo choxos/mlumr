@@ -36,9 +36,10 @@
 #'     patients or their exposures, as `rate_row_weights` of [set_agd()]
 #'     declares (`.rate_target_weights()`), and for binary rows fitted
 #'     with counts their patients or `n * t`; the binomial program reads it
-#'     for its Poisson rows. A count fit made before `agd_target_weight`
-#'     existed weighted its rows by `E_agd`, which `.target_rows()` reads
-#'     for it.}
+#'     for its Poisson rows, and those rows' weights are read from it
+#'     whichever family the fit has. `.fit_row_target_weights()` gives the
+#'     order in which the fields are read, the `E_agd` of a fit made before
+#'     `agd_target_weight` existed included.}
 #' }
 #'
 #' @noRd

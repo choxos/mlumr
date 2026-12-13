@@ -80,9 +80,8 @@
 #'
 #' A patient-level population is its patients, equally weighted; an
 #' aggregate one is the integration points of its rows, each row weighted as
-#' the family's program weights it (`n_agd`, `agd_weight` or
-#' `agd_target_weight`; `E_agd` for a count fit made before that field) and
-#' its points equally, or by their counts on a row given as strata;
+#' the fit's program weights it (`.fit_row_target_weights()`) and its
+#' points equally, or by their counts on a row given as strata;
 #' `newdata` is its rows, equally weighted, centered as the fit centered the
 #' covariates.
 #' @param pop The population code, or `NA` for `newdata`.
@@ -119,19 +118,35 @@
 #' The weight of each aggregate row in its population, as the fit's program
 #' read it
 #'
-#' The family's `comp_weight_field` of the Stan data. A count fit made
-#' before that field existed weighted its rows by their exposures, `E_agd`
-#' (person-time `n * t` for binary rows paired with counts), and is read
-#' with them: never with the equal weights a fit without any weight field
-#' falls back to.
+#' The first field of the Stan data that holds a weight for every row, in
+#' this order, each tested by its length (a field the program does not use
+#' is sent empty):
+#'
+#' 1. `agd_target_weight`, the weights of count rows and of binary rows
+#'    paired with counts, in either program: Poisson or negative binomial
+#'    rows under the count program, binary rows (by `n` or `n * t`) under
+#'    the count program, and Poisson rows under the binary program. Binary
+#'    rows alone send it empty.
+#' 2. The family's `comp_weight_field`: `n_agd` for binary rows, empty when
+#'    the binary program fits Poisson rows; `agd_weight` for normal rows;
+#'    none for survival.
+#' 3. `E_agd`: a fit made before `agd_target_weight` existed weighted its
+#'    count rows, and binary rows paired with counts, by their exposures
+#'    (person-time `n * t` for binary rows), and is read with them: never
+#'    with the equal weights of the last step.
+#' 4. Equal weights: survival, whose arms are populations of one row each.
+#'
+#' The family of the fit is not asked whether the rows are counts.
 #' @return One weight per aggregate row.
 #' @noRd
 .fit_row_target_weights <- function(object) {
   sd <- object$stan_data
   field <- get_family_config(object$family)$comp_weight_field
-  w <- if (!is.null(field)) sd[[field]]
-  if (is.null(w) && .is_count_family(object$family)) w <- sd$E_agd
-  w %||% rep(1, sd$n_agd_rows)
+  for (w in list(sd$agd_target_weight, if (!is.null(field)) sd[[field]],
+                 sd$E_agd)) {
+    if (length(w)) return(w)
+  }
+  rep(1, sd$n_agd_rows)
 }
 
 #' Weighted log mean of exponentiated values, one per row (draw)
