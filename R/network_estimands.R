@@ -134,7 +134,10 @@
 #'    count rows, and binary rows paired with counts, by their exposures
 #'    (person-time `n * t` for binary rows), and is read with them: never
 #'    with the equal weights of the last step.
-#' 4. Equal weights: survival, whose arms are populations of one row each.
+#' 4. `agd_row_weight`: the pseudo-individuals of each reconstructed
+#'    survival arm, by which the survival programs weigh the arms of a
+#'    population.
+#' 5. Equal weights: a fit that sends none of these.
 #'
 #' The family of the fit is not asked whether the rows are counts.
 #' @return One weight per aggregate row.
@@ -143,7 +146,7 @@
   sd <- object$stan_data
   field <- get_family_config(object$family)$comp_weight_field
   for (w in list(sd$agd_target_weight, if (!is.null(field)) sd[[field]],
-                 sd$E_agd)) {
+                 sd$E_agd, sd$agd_row_weight)) {
     if (length(w)) return(w)
   }
   rep(1, sd$n_agd_rows)
@@ -1068,6 +1071,9 @@
                    rr = if (object$family == "binomial") "log probability" else
                      "log rate",
                    md = "mean", smd = "mean",
+                   hr = "log hazard ratio", tr = "log time ratio",
+                   exp_delta_eta = "linear predictor",
+                   rmstd = "RMST", rmstr = "log RMST",
                    link_effect = if (identical(object$link, "logit")) {
                      "log odds"
                    } else {

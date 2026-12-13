@@ -36,7 +36,7 @@
   )
   if (!layout) {
     local_mocked_bindings(
-      .mlumr_survival_layout = function(stan_data, layout) stan_data,
+      .mlumr_survival_layout = function(stan_data, ...) stan_data,
       .package = "mlumr"
     )
   }

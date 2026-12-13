@@ -22,8 +22,9 @@ test_that("an invalid aux_by fails loudly rather than silently sharing", {
   expect_error(mlumr:::.resolve_aux_strata("shared"), "aux_by")
   expect_error(mlumr:::.resolve_aux_strata(c(".study", "none")), "aux_by")
   expect_error(mlumr:::.resolve_aux_strata(2), "aux_by")
-  # .trt is rejected with an explanation rather than silently aliased
-  expect_error(mlumr:::.resolve_aux_strata(".trt"), "same as")
+  # With two treatments ".trt" gives the two groups of ".study".
+  expect_identical(mlumr:::.resolve_aux_strata(".trt"),
+                   mlumr:::.resolve_aux_strata(".study"))
 })
 
 test_that("the simplex pins H0(T) = 1, which is what identifies the intercepts", {

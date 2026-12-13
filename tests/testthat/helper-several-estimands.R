@@ -46,6 +46,8 @@
   if (fit$family == "negbinomial") {
     pars$`inv_sqrt_phi[1]` <- stats::runif(n_draws, 0.2, 0.6)
   }
+  shapes <- if (fit$family == "survival") .survival_shape_draws(sd, n_draws)
+  pars <- c(pars, shapes$pars)
   pars <- as.data.frame(pars, check.names = FALSE)
   # The program mlumr() ran, which is that of the patients' likelihood: for
   # binary patients beside count rows the binary program, not the one of
@@ -65,8 +67,65 @@
   }
   mu <- stats::setNames(as.data.frame(p$mu),
                         sprintf("mu[%d]", seq_len(ncol(p$mu))))
-  fit$draws <- cbind(pars, mu, as.data.frame(beta, check.names = FALSE), gq)
+  fit$draws <- do.call(cbind, c(
+    list(pars, mu, as.data.frame(beta, check.names = FALSE)),
+    if (!is.null(shapes)) list(shapes$transformed), list(gq)
+  ))
   fit
+}
+
+# Shape parameters of the survival programs at random, with the transformed
+# parameters the readers take from them: the parametric shapes of each
+# group (`aux_raw[1,g]`, `aux2_raw[1,g]`) and of each intercept
+# (`aux_of_mu[a]`), or the spline innovations and smoothing SDs of each
+# group with the simplex of each group (`scoef[j,g]`) and intercept.
+.survival_shape_draws <- function(sd, n_draws) {
+  n_g <- sd$n_aux_group
+  grp <- sd$aux_group_of_mu
+  pars <- list()
+  tr <- list()
+  if (is.null(sd$n_scoef)) {
+    nonexp <- !(sd$dist %in% c(1L, 4L))
+    gengamma <- sd$dist == 9L
+    aux <- matrix(stats::runif(n_draws * n_g, 0.7, 1.5), n_draws)
+    aux2 <- matrix(stats::runif(n_draws * n_g, 0.6, 1.4), n_draws)
+    for (g in seq_len(n_g)) {
+      if (nonexp) pars[[sprintf("aux_raw[1,%d]", g)]] <- aux[, g]
+      if (gengamma) pars[[sprintf("aux2_raw[1,%d]", g)]] <- aux2[, g]
+    }
+    for (a in seq_along(grp)) {
+      tr[[sprintf("aux_of_mu[%d]", a)]] <- if (nonexp) aux[, grp[a]] else 1
+      tr[[sprintf("aux2_of_mu[%d]", a)]] <- if (gengamma) aux2[, grp[a]] else 1
+    }
+  } else {
+    k <- sd$n_scoef
+    lmean <- matrix(sd$lscoef_prior_mean, k - 1L, n_g)
+    lw <- matrix(sd$lscoef_weights, k - 1L, n_g)
+    for (g in seq_len(n_g)) {
+      u <- matrix(stats::rnorm(n_draws * (k - 1L)), n_draws)
+      sig <- stats::runif(n_draws, 0.2, 1)
+      for (j in seq_len(k - 1L)) {
+        pars[[sprintf("u_lscoef[%d,%d]", j, g)]] <- u[, j]
+      }
+      pars[[sprintf("sigma_smooth[%d]", g)]] <- sig
+      l <- t(apply(u, 1L, function(v) cumsum(v * lw[, g]))) * sig +
+        matrix(lmean[, g], n_draws, k - 1L, byrow = TRUE)
+      s <- exp(cbind(0, l))
+      s <- s / rowSums(s)
+      for (j in seq_len(k)) tr[[sprintf("scoef[%d,%d]", j, g)]] <- s[, j]
+    }
+    for (a in seq_along(grp)) {
+      for (j in seq_len(k)) {
+        tr[[sprintf("scoef_of_mu[%d,%d]", a, j)]] <-
+          tr[[sprintf("scoef[%d,%d]", j, grp[a])]]
+      }
+    }
+  }
+  # The parameters in the programs' order: every group's, column by column.
+  list(pars = pars[order(match(sub(",.*|\\[.*", "", names(pars)),
+                               c("aux_raw", "aux2_raw", "u_lscoef",
+                                 "sigma_smooth")))],
+       transformed = as.data.frame(tr, check.names = FALSE))
 }
 
 # A fit of simulated data of the second shape with consistent draws.

@@ -196,6 +196,14 @@ predict.mlumr_fit <- function(object,
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
 
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    return(.predict_network_survival(
+      object, population, !missing(population), type, summary, probs, times,
+      newdata, if (!missing(study_effect)) study_effect,
+      if (!missing(seed)) seed
+    ))
+  }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.predict_network(
       object, population, !missing(population), type, summary, probs, newdata,
@@ -379,7 +387,9 @@ predict.mlumr_fit <- function(object,
 .surv_result_frame <- function(values, cells, type, summary, probs,
                                times_out = NULL, origin = NA_real_,
                                horizon = NULL, requested_times = NULL) {
-  label_names <- intersect(c("treatment", "population"), names(cells))
+  # Fits of the second shape name the study of each arm too.
+  label_names <- intersect(c("study", "treatment", "population"),
+                           names(cells))
 
   # A missing median is an expected outcome with its own diagnostic
   # (`p_not_reached`), not a dropped draw.
@@ -994,6 +1004,14 @@ marginal_effects <- function(object,
     }
   }
 
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    return(.marginal_effects_network_survival(
+      object, population, !missing(population), effect, summary, probs,
+      newdata, pool, weights, if (!missing(study_effect)) study_effect,
+      at_time
+    ))
+  }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.marginal_effects_network(
       object, population, !missing(population), effect, summary, probs,
@@ -2467,12 +2485,24 @@ marginal_effects <- function(object,
   if (isTRUE(getOption("mlumr.transport_baseline_note"))) {
     return(invisible(FALSE))
   }
-  message("Note: this fit gives each study its own baseline shape ",
-          "(`aux_by = \".study\"`). With one arm per study that shape is ",
-          "aliased with the treatment, so predicting a treatment in the other ",
-          "population carries the study's shape with it. Compare against ",
-          "`aux_by = \"none\"` and prefer the RMST estimands for headline ",
-          "numbers. Suppress with options(mlumr.transport_baseline_note = TRUE).")
+  .transported_baseline_message(object)
+}
+
+#' The aliasing note itself, naming the setting in use, once per session
+#' @noRd
+.transported_baseline_message <- function(object) {
+  if (isTRUE(getOption("mlumr.transport_baseline_note"))) {
+    return(invisible(FALSE))
+  }
+  by_trt <- identical(object$surv_controls$aux_by, ".trt")
+  message(sprintf(paste0(
+    "Note: this fit gives each %s its own baseline shape (`aux_by = ",
+    "\"%s\"`). With one arm per study that shape is aliased with the ",
+    "treatment and the study, so predicting a treatment in another ",
+    "population carries its own shape with it. Compare against `aux_by = ",
+    "\"none\"` and prefer the RMST estimands for headline numbers. Suppress ",
+    "with options(mlumr.transport_baseline_note = TRUE)."),
+    if (by_trt) "treatment" else "study", if (by_trt) ".trt" else ".study"))
   options(mlumr.transport_baseline_note = TRUE)
   invisible(TRUE)
 }

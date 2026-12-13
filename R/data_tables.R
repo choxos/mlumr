@@ -69,11 +69,19 @@
 #' studies is not a comparison.
 #' @noRd
 .second_shape_families <- list(
-  mlumr = c("binomial", "normal", "poisson", "negbinomial"),
+  mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival"),
   check_identification = c("binomial", "normal", "poisson", "negbinomial"),
   naive = c("binomial", "normal", "poisson", "negbinomial"),
   stc = c("binomial", "normal", "poisson", "negbinomial")
 )
+
+#' The families of `.second_shape_families`, as words
+#' @noRd
+.second_shape_family_text <- function(what) {
+  fam <- .second_shape_families[[what]]
+  paste0(paste(utils::head(fam, -1L), collapse = ", "), " and ",
+         utils::tail(fam, 1L))
+}
 
 #' Refuse the second shape in a function that does not take it yet
 #'
@@ -100,14 +108,16 @@
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
     "functions accept such data. mlumr() takes those with two or more ",
-    "treatments and both patient-level and aggregate data, ",
-    "check_identification() those with two or more treatments and ",
+    "treatments and both patient-level and aggregate data, in the %s ",
+    "families; check_identification() those with two or more treatments and ",
     "patient-level data, and naive() and stc() those with two or more ",
-    "treatments, in the binomial, normal, poisson and negbinomial families. ",
+    "treatments, in the %s families. ",
     "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
-  stop(sprintf(msg, what, x$family %||% "binomial", nrow(x$treatments),
-               .n_sources(x$studies), nrow(x$studies), nrow(x$arms)),
+  stop(sprintf(msg, what, .second_shape_family_text("mlumr"),
+               .second_shape_family_text("naive"), x$family %||% "binomial",
+               nrow(x$treatments), .n_sources(x$studies), nrow(x$studies),
+               nrow(x$arms)),
        call. = FALSE)
 }
 
@@ -543,11 +553,13 @@
   cat("\n")
   .print_covariates_and_integration(x)
   cat("\nmlumr() fits data of this shape with two or more treatments and",
-      "both patient-level and aggregate data,\nfor the binomial, normal,",
-      "poisson and negbinomial families (see `intercepts` in ?mlumr);\n")
-  cat("naive() and stc() compare its arms for the same families with two",
-      "or more treatments\n(see the sections on several treatments in",
-      "?naive and ?stc).\n")
+      "both patient-level and aggregate data,\nfor the",
+      .second_shape_family_text("mlumr"), "families (see `intercepts` in",
+      "?mlumr);\n")
+  cat("naive() and stc() compare its arms for the",
+      .second_shape_family_text("naive"), "families\nwith two or more",
+      "treatments (see the sections on several treatments in ?naive and",
+      "?stc).\n")
   invisible(x)
 }
 

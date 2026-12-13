@@ -561,17 +561,20 @@ print.mlumr_agd_surv <- function(x, ...) {
 
 #' Does the baseline shape differ between strata?
 #'
-#' `n_strata > 1` alone is not the question: the exponential has no shape
-#' parameter to stratify, so `aux_by = ".study"` changes nothing there. This
-#' mirrors the Stan gate `n_strata > 1 && nonexp && dist <= 3`; the flexible
-#' models stratify their whole baseline.
+#' Several shape groups alone are not the question: the exponential has no
+#' shape parameter to stratify, so `aux_by = ".study"` changes nothing there.
+#' This mirrors the Stan gate `aux_group_of_mu[a] != aux_group_of_mu[r] &&
+#' nonexp && dist <= 3`; the flexible models stratify their whole baseline.
+#' Two-treatment fits made before the shape groups were sent carry
+#' `n_strata` alone.
 #'
 #' @param object An `mlumr_fit` (survival family).
-#' @return `TRUE` when the strata have different baseline shapes.
+#' @return `TRUE` when the intercepts have different baseline shapes.
 #' @noRd
 .aux_shapes_differ <- function(object) {
-  n_strata <- object$stan_data$n_strata %||% 1L
-  if (n_strata <= 1L) return(FALSE)
+  sd <- object$stan_data
+  groups <- sd$aux_group_of_mu %||% c(1L, sd$n_strata %||% 1L)
+  if (length(unique(groups)) <= 1L) return(FALSE)
   info <- object$surv_info
   if (is.null(info)) return(FALSE)
   identical(info$kind, "flexible") || (info$n_aux %||% 0L) > 0L

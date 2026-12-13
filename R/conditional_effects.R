@@ -189,6 +189,14 @@ conditional_effects <- function(object,
   }
   # Each profile is a target of one row, so the contrasts are those of
   # marginal_effects() at that row.
+  if (.is_network_data(object$data) && identical(family, "survival")) {
+    return(.conditional_network_survival(
+      object, newdata, summary, .marginal_effects_network_survival,
+      population = NULL, chosen = FALSE, effect = effect, probs = probs,
+      pool = pool, weights = weights,
+      study_effect = if (!missing(study_effect)) study_effect, at_time = NULL
+    ))
+  }
   if (.is_network_data(object$data)) {
     opts <- .contrast_options(object, if (!missing(study_effect)) study_effect,
                               pool, weights, "conditional_predict")
@@ -632,6 +640,23 @@ conditional_predict <- function(object,
 
   # Each profile is a target of one row, so the predictions are those of
   # predict() at that row.
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    type <- type %||% "survival"
+    if (!(is.character(type) && length(type) == 1L &&
+            type %in% c("survival", "hazard", "cumhaz"))) {
+      stop("For survival fits, `type` must be \"survival\", \"hazard\" or ",
+           "\"cumhaz\", not ", deparse1(type), ". For RMST or the median at ",
+           "a profile, use `predict()` with the profile as a one-row ",
+           "`newdata`.", call. = FALSE)
+    }
+    return(.conditional_network_survival(
+      object, newdata, summary, .predict_network_survival,
+      population = NULL, chosen = FALSE, type = type, probs = probs,
+      times = NULL, study_effect = if (!missing(study_effect)) study_effect,
+      seed = if (!missing(seed)) seed
+    ))
+  }
   if (.is_network_data(object$data)) {
     seed <- if (!missing(seed)) seed
     opts <- .prediction_options(object, type,

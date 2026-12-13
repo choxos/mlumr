@@ -42,7 +42,7 @@
 .aw_one_arm <- function(...) {
   sent <- new.env(parent = emptyenv())
   local_mocked_bindings(
-    .mlumr_survival_layout = function(stan_data, layout) {
+    .mlumr_survival_layout = function(stan_data, layout, ...) {
       sent$stan_data <- stan_data
       sent$layout <- layout
       stop(structure(class = c("aw_sent", "condition"),

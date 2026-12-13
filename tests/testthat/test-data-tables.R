@@ -390,15 +390,20 @@ test_that("check_identification() takes the second shape but not survival", {
   # Past the shape check, the data still need the slope rule.
   expect_error(check_identification(.tables_three_treatments()),
                "^Data with more than two treatments or more than two sources need `model`")
-  .expect_shape_refusal(check_identification(.tables_survival_network()),
-                        "check_identification")
-  # The refusal names the functions that take such data.
+  # Survival data of the second shape get the text of two-treatment survival
+  # data.
+  expect_error(check_identification(.tables_survival_network()),
+               "not valid for reconstructed survival curves", fixed = TRUE)
+  # The refusal names the functions that take such data, and their families.
   expect_error(geom_km(.tables_three_treatments()),
                paste("mlumr() takes those with two or more treatments and",
-                     "both patient-level and aggregate data,",
-                     "check_identification() those with two or more",
+                     "both patient-level and aggregate data, in the",
+                     "binomial, normal, poisson, negbinomial and survival",
+                     "families; check_identification() those with two or more",
                      "treatments and patient-level data, and naive() and",
-                     "stc() those with two or more treatments"), fixed = TRUE)
+                     "stc() those with two or more treatments, in the",
+                     "binomial, normal, poisson and negbinomial families."),
+               fixed = TRUE)
 })
 
 test_that("geom_km() refuses the second shape", {

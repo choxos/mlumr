@@ -294,7 +294,9 @@ test_that("every likelihood row has an arm, for survival data too", {
   expect_identical(lay$mu_agd, 2:3)
   expect_identical(lay$arm_agd_lik, c(2L, 2L, 2L, 3L, 3L))
   expect_identical(lay$arm_agd_lik, net$agd$pseudo_ipd$.arm)
-  expect_identical(lay$identification$n_agd, 2L)
+  # Reconstructed curves are not rows whose means identify slopes, so
+  # survival data have no identification table.
+  expect_null(lay$identification)
 
   classic <- combine_data(surv_ipd(ipd_df), surv_agd(agd_df[1:3, ]))
   lay2 <- mlumr:::.build_layout(classic, model = "relaxed")

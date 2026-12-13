@@ -1,0 +1,566 @@
+# Survival estimands of fits to data with more than two treatments or
+# studies. The program reports the standardized survival, hazard and
+# cumulative hazard of every intercept in every study population at the
+# prediction times, and its RMST to the horizon (`surv_pop`, `haz_pop`,
+# `cumhaz_pop`, `rmst_pop`); the rest is formed here from the draws: the
+# same quantities in a `newdata` target or for a typical or new study of
+# hierarchical intercepts, by the R mirrors of the program's functions, and
+# the contrasts between treatments.
+
+#' The shape group of a unit of `.network_units()`
+#'
+#' An intercept's own group; for a treatment of hierarchical intercepts, the
+#' group every intercept of the treatment shares, which a typical or new
+#' study of the treatment then has. Under `aux_by = ".study"` the studies of
+#' a treatment have shapes of their own and such a study has none.
+#' @noRd
+.surv_unit_group <- function(object, unit) {
+  group_of_mu <- object$stan_data$aux_group_of_mu
+  if (!is.na(unit$mu)) return(group_of_mu[[unit$mu]])
+  g <- unique(group_of_mu[object$stan_data$trt_of_mu == unit$trt])
+  if (length(g) != 1L) {
+    stop(sprintf(paste0(
+      "Each study of %s has a baseline shape of its own (aux_by = ",
+      "\".study\"), so a typical or new study of it has none. Use ",
+      "study_effect = \"observed\", or refit with aux_by = \".trt\" or ",
+      "\"none\"."
+    ), unit$treatment), call. = FALSE)
+  }
+  g
+}
+
+#' Shape draws of a shape group
+#' @return A list: `aux` and `aux2` (parametric; one per draw) or `scoef`
+#'   (flexible; draws by coefficients).
+#' @noRd
+.surv_group_shapes <- function(object, g) {
+  d <- object$draws
+  info <- object$surv_info
+  if (identical(info$kind, "flexible")) {
+    cols <- sprintf("scoef[%d,%d]", seq_len(object$stan_data$n_scoef), g)
+    .require_draw_columns(d, cols, "spline coefficient")
+    return(list(scoef = as.matrix(d[cols])))
+  }
+  shape <- function(raw, fixed) {
+    if (fixed) return(rep(1, nrow(d)))
+    col <- sprintf("%s[1,%d]", raw, g)
+    .require_draw_columns(d, col, "shape")
+    d[[col]]
+  }
+  dist <- info$dist_code
+  list(aux = shape("aux_raw", dist %in% c(1L, 4L)),
+       aux2 = shape("aux2_raw", dist != 9L))
+}
+
+#' Log survival and log hazard of every draw and row at times `times`
+#'
+#' @param eta Linear predictors, draws by rows.
+#' @param shapes `.surv_group_shapes()`.
+#' @param basis For the flexible baselines: the group's M-spline and
+#'   I-spline bases at `times` (`m` and `i`, times by coefficients).
+#' @return A list of two arrays `[draws, rows, times]`: `log_s`, `log_h`;
+#'   and `log_f`, the log density, where the hazard and the survival alone
+#'   give no finite product.
+#' @noRd
+.surv_conditional_logs <- function(object, eta, shapes, times, basis = NULL) {
+  n_d <- nrow(eta)
+  n_r <- ncol(eta)
+  n_t <- length(times)
+  dims <- c(n_d, n_r, n_t)
+  log_s <- log_h <- array(NA_real_, dims)
+  log_f <- NULL
+  if (!is.null(shapes$scoef)) {
+    H0 <- shapes$scoef %*% t(basis$i)
+    # Without the M-spline basis only the survival is asked for.
+    h0 <- if (!is.null(basis$m)) shapes$scoef %*% t(basis$m)
+    for (r in seq_len(n_t)) {
+      # H0 exp(eta), zero where H0 is, without forming 0 * Inf.
+      ch <- exp(log(H0[, r]) + eta)
+      ch[H0[, r] == 0, ] <- 0
+      log_s[, , r] <- -ch
+      if (!is.null(h0)) log_h[, , r] <- log(h0[, r]) + eta
+    }
+    return(list(log_s = log_s, log_h = log_h))
+  }
+  dist <- object$surv_info$dist_code
+  e <- as.vector(eta)
+  aux <- rep(shapes$aux, n_r)
+  aux2 <- rep(shapes$aux2, n_r)
+  log_f <- array(NA_real_, dims)
+  for (r in seq_len(n_t)) {
+    log_s[, , r] <- .r_log_surv(dist, times[r], e, aux, aux2)
+    log_h[, , r] <- .r_log_haz(dist, times[r], e, aux, aux2)
+    log_f[, , r] <- .r_log_density(dist, times[r], e, aux, aux2)
+  }
+  list(log_s = log_s, log_h = log_h, log_f = log_f)
+}
+
+#' Standardized log survival and log hazard over weighted rows
+#'
+#' `log S = log sum_i w_i S_i` and `log h = log sum_i w_i h_i S_i - log S`,
+#' with each survival taken relative to the largest before the hazard is
+#' added, and the density where a hazard is infinite on a zero survival;
+#' where every survival is zero, the hazard of the profile that survives
+#' longest (the lowest linear predictor under proportional hazards, the
+#' highest otherwise), the limit of the standardized hazard. The program's
+#' `mean_surv()` and `log_mean_haz()` compute the same.
+#' @param logs `.surv_conditional_logs()`.
+#' @param w Row weights that sum to one.
+#' @return A list of draws by times matrices: `log_s`, `log_h`.
+#' @noRd
+.surv_standardize_logs <- function(logs, eta, w, ph) {
+  dims <- dim(logs$log_s)
+  lw <- log(w)
+  out_s <- out_h <- matrix(NA_real_, dims[1L], dims[3L])
+  best <- if (ph) apply(eta, 1L, which.min) else apply(eta, 1L, which.max)
+  idx <- cbind(seq_len(dims[1L]), best)
+  for (r in seq_len(dims[3L])) {
+    ls <- matrix(logs$log_s[, , r], dims[1L])
+    lh <- matrix(logs$log_h[, , r], dims[1L])
+    top <- apply(ls, 1L, max)
+    rel <- ls - top
+    num <- lh + rel
+    bad <- is.nan(num)
+    if (any(bad) && !is.null(logs$log_f)) {
+      lf <- matrix(logs$log_f[, , r], dims[1L])
+      num[bad] <- (lf - top)[bad]
+    }
+    ws <- sweep(rel, 2L, lw, `+`)
+    wn <- sweep(num, 2L, lw, `+`)
+    lse <- function(m) {
+      mx <- apply(m, 1L, max)
+      mx[!is.finite(mx)] <- 0
+      mx + log(rowSums(exp(m - mx)))
+    }
+    out_s[, r] <- top + lse(ws)
+    h <- lse(wn) - lse(ws)
+    tail <- top == -Inf
+    h[tail] <- lh[idx][tail]
+    out_h[, r] <- h
+  }
+  list(log_s = out_s, log_h = out_h)
+}
+
+#' Survival estimands of one intercept or treatment over weighted rows
+#'
+#' The R mirror of the program's population estimands: the standardized
+#' survival and hazard at the prediction times, and the RMST, the trapezoid
+#' integral of the standardized survival on the RMST grid.
+#' @param a Intercept draws.
+#' @param beta Slope draws of the unit's slope group, draws by covariates.
+#' @param g The unit's shape group.
+#' @param rows `.target_rows()` output.
+#' @return A list: `log_s`, `log_h` (draws by prediction times), `rmst`,
+#'   `eta` (draws by rows), `w`, and `share` (the resolution share of the
+#'   RMST grid per draw, from the decay of the rows; see
+#'   [.decay_share()]).
+#' @noRd
+.surv_rows_estimands <- function(object, a, beta, g, rows) {
+  sd <- object$stan_data
+  eta <- a + beta %*% t(rows$x)
+  shapes <- .surv_group_shapes(object, g)
+  flexible <- !is.null(shapes$scoef)
+  ph <- flexible || isTRUE(object$surv_info$is_ph)
+  basis_at <- function(m, i) {
+    if (!flexible) return(NULL)
+    list(m = if (!is.null(m)) matrix(m[g, , ], ncol = sd$n_scoef),
+         i = matrix(i[g, , ], ncol = sd$n_scoef))
+  }
+  pred <- .surv_conditional_logs(object, eta, shapes, sd$pred_times,
+                                 basis_at(sd$pred_basis_group,
+                                          sd$pred_ibasis_group))
+  std <- .surv_standardize_logs(pred, eta, rows$w, ph)
+  grid <- sd$rmst_grid_times
+  on_grid <- .surv_conditional_logs(object, eta, shapes, grid,
+                                    basis_at(NULL, sd$rmst_ibasis_group))
+  s_grid <- exp(.surv_standardize_logs(on_grid, eta, rows$w, ph)$log_s)
+  dt <- diff(grid)
+  rmst <- as.vector(((s_grid[, -ncol(s_grid), drop = FALSE] +
+                        s_grid[, -1L, drop = FALSE]) / 2) %*% dt)
+  # The decay of each row, weighted, for the resolution of the RMST grid.
+  s_rows <- exp(on_grid$log_s)
+  n_t <- length(grid)
+  drop_max <- 0
+  drop_total <- 0
+  for (i in seq_len(ncol(eta))) {
+    parts <- .decay_parts(matrix(s_rows[, i, ], ncol = n_t))
+    drop_max <- drop_max + rows$w[[i]] * parts$max
+    drop_total <- drop_total + rows$w[[i]] * parts$total
+  }
+  list(log_s = std$log_s, log_h = std$log_h, rmst = rmst, eta = eta,
+       w = rows$w, share = .decay_share(drop_max, drop_total))
+}
+
+#' The program's survival estimands of an intercept in a study population
+#' @noRd
+.surv_program_estimands <- function(object, mu, pop) {
+  d <- object$draws
+  r <- seq_along(object$stan_data$pred_times)
+  read <- function(stem) {
+    cols <- sprintf("%s[%d,%d,%d]", stem, mu, pop, r)
+    .require_draw_columns(d, cols, "prediction")
+    as.matrix(d[cols])
+  }
+  rmst_col <- sprintf("rmst_pop[%d,%d]", mu, pop)
+  .require_draw_columns(d, rmst_col, "prediction")
+  list(log_s = -read("cumhaz_pop"), log_h = log(read("haz_pop")),
+       s = read("surv_pop"), rmst = d[[rmst_col]])
+}
+
+#' Survival estimands of every unit in every target
+#'
+#' As `.network_means()`: the program's estimands of an intercept in a study
+#' population; otherwise the R mirror over the target's rows, for a
+#' treatment of hierarchical intercepts at the intercept `study_effect`
+#' asks for. Each element also holds the linear predictors and weights of
+#' its rows, which the scalar effects read, and `mean`, the RMST.
+#' @param scalar Whether the linear predictors of program estimands are
+#'   needed (for the scalar effect).
+#' @return A list over targets of lists over units.
+#' @noRd
+.surv_network_means <- function(object, units, targets, newdata,
+                                study_effect = NULL, seed = NULL,
+                                scalar = FALSE) {
+  if (identical(study_effect, "mean")) {
+    stop("The survival curve averaged over the between-study distribution ",
+         "is not formed for survival fits. Use study_effect = \"typical\", ",
+         "\"new\" or \"observed\".", call. = FALSE)
+  }
+  u <- NULL
+  if (isTRUE(study_effect %in% c("new", "new_shared"))) {
+    .require_draw_columns(object$draws, "tau[1]", "between-study SD")
+    n <- nrow(object$draws)
+    k <- if (study_effect == "new") nrow(units) else 1L
+    u <- .with_local_seed(seed, matrix(stats::rnorm(n * k), n, k))
+    u <- u[, if (k == 1L) rep(1L, nrow(units)) else seq_len(k), drop = FALSE]
+    u <- u * object$draws[["tau[1]"]]
+  }
+  lapply(seq_len(nrow(targets)), function(t) {
+    pop <- targets$pop[[t]]
+    rows <- .target_rows(object, pop, newdata)
+    lapply(seq_len(nrow(units)), function(j) {
+      unit <- units[j, ]
+      a <- .unit_intercept(object, unit)
+      beta <- .group_slopes(object, unit$group)
+      if (!is.na(unit$mu) && !is.na(pop)) {
+        m <- .surv_program_estimands(object, unit$mu, pop)
+        if (scalar) m$eta <- a + beta %*% t(rows$x)
+        m$w <- rows$w
+        m$mean <- m$rmst
+        return(m)
+      }
+      if (!is.null(u)) a <- a + u[, j]
+      m <- .surv_rows_estimands(object, a, beta,
+                                .surv_unit_group(object, unit), rows)
+      m$mean <- m$rmst
+      m
+    })
+  })
+}
+
+#' predict() for a survival fit of the second shape
+#' @noRd
+.predict_network_survival <- function(object, population, chosen, type,
+                                      summary, probs, times, newdata,
+                                      study_effect, seed) {
+  valid <- c("survival", "hazard", "cumhaz", "rmst", "median")
+  type <- type %||% "survival"
+  if (identical(type, "loghr")) {
+    stop("`type = \"loghr\"` is the log hazard ratio of two treatments, a ",
+         "contrast: with more than two treatments use marginal_effects(), ",
+         "whose `at_time` reads the marginal hazard ratio at a time.",
+         call. = FALSE)
+  }
+  type <- .validate_choice(type, valid, "type")
+  study_effect <- .resolve_study_effect(
+    object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
+  )
+  if (!is.null(seed) && !isTRUE(study_effect %in% c("new", "new_shared"))) {
+    stop("`seed` sets the residuals of a new study; it applies to ",
+         "study_effect = \"new\" or \"new_shared\".", call. = FALSE)
+  }
+  scalar <- type %in% c("rmst", "median")
+  if (scalar && !is.null(times)) {
+    stop("`times` selects curve times; the RMST integrates to the fitted ",
+         "horizon and the median is searched over `pred_times`; change ",
+         "either by refitting.", call. = FALSE)
+  }
+  targets <- .network_targets(object, population, chosen, newdata)
+  units <- .network_units(object, study_effect)
+  means <- .surv_network_means(object, units, targets, newdata, study_effect,
+                               seed %||% 2026)
+  .transported_baseline_note(object)
+  pred_times <- object$stan_data$pred_times
+  idx <- .surv_time_selection(times, pred_times)
+  j <- rep(seq_len(nrow(units)), nrow(targets))
+  t <- rep(seq_len(nrow(targets)), each = nrow(units))
+  values <- Map(function(j, t) {
+    m <- means[[t]][[j]]
+    switch(type,
+           survival = exp(m$log_s)[, idx, drop = FALSE],
+           hazard = exp(m$log_h)[, idx, drop = FALSE],
+           cumhaz = (-m$log_s)[, idx, drop = FALSE],
+           rmst = matrix(m$rmst, ncol = 1L),
+           median = matrix(.surv_median_from_draws(exp(m$log_s), pred_times),
+                           ncol = 1L))
+  }, j, t)
+  if (type == "rmst") {
+    .warn_interval_share(lapply(seq_along(j), function(i) {
+      means[[t[i]]][[j[i]]]$share
+    }))
+  }
+  cells <- data.frame(study = units$study[j], treatment = units$treatment[j],
+                      population = targets$label[t],
+                      stringsAsFactors = FALSE)
+  out <- .surv_result_frame(
+    values, cells, type, summary, probs,
+    times_out = if (!scalar) pred_times[idx],
+    origin = if (!scalar) .surv_origin(type, times, pred_times) else NA_real_,
+    horizon = if (type == "rmst") max(object$stan_data$rmst_grid_times),
+    requested_times = attr(idx, "requested")
+  )
+  if (!summary) return(out)
+  if (!is.null(study_effect)) out$study_effect <- study_effect
+  .mlumr_result(out, "mlumr_prediction", ptype = type, family = "survival")
+}
+
+#' Label of the scalar survival effect of a fit of the second shape
+#'
+#' As `.surv_scalar_label()`: the marginal hazard ratio under proportional
+#' hazards; a time ratio for an SPFA AFT fit whose intercepts share one
+#' shape; otherwise the exponentiated location contrast.
+#' @noRd
+.network_surv_label <- function(object) {
+  info <- object$surv_info
+  if (isTRUE(info$is_ph)) return("HR")
+  shapes <- (info$n_aux %||% 0L) > 0L &&
+    length(unique(object$stan_data$aux_group_of_mu)) > 1L
+  if (shapes || identical(object$model, "relaxed")) "EXP_DELTA_ETA" else "TR"
+}
+
+#' marginal_effects() for a survival fit of the second shape
+#'
+#' For each target and pair of treatments, as for the other families: the
+#' scalar effect, the RMST difference and the RMST ratio of each pair of
+#' units, or pooled over the arms of each treatment with weights `a_j` and
+#' `b_l` the pair-weighted average `sum_jl a_j b_l d_jl` of the unit
+#' contrasts `d_jl` on the scale the effect is averaged on (the log hazard
+#' or time ratio, the RMST, the log RMST). The scalar effect of units `j`
+#' and `l` is the program's: under proportional hazards, between intercepts
+#' of one shape group, the marginal log hazard ratio at the start of
+#' follow-up, `log sum_i w_i exp(eta_ji) - log sum_i w_i exp(eta_li)`, and
+#' between intercepts of different groups the difference of the log
+#' standardized hazards at `at_time` (by default the first prediction time);
+#' for an AFT distribution the location contrast `sum_i w_i (eta_ji -
+#' eta_li)`.
+#' @noRd
+.marginal_effects_network_survival <- function(object, population, chosen,
+                                               effect, summary, probs,
+                                               newdata, pool, weights,
+                                               study_effect, at_time) {
+  label <- .network_surv_label(object)
+  scalar_effect <- .surv_scalar_effect_name(label)
+  valid <- c("all", scalar_effect, "rmstd", "rmstr")
+  if (!effect %in% valid) {
+    stop(.surv_effect_scale_error(effect, label, scalar_effect,
+                                  label == "EXP_DELTA_ETA" &&
+                                    !identical(object$model, "relaxed"),
+                                  valid), call. = FALSE)
+  }
+  ph <- label == "HR"
+  pred_times <- object$stan_data$pred_times
+  t_index <- 1L
+  if (!is.null(at_time)) {
+    if (!ph) {
+      stop("`at_time` applies only to the marginal hazard ratio of a ",
+           "proportional-hazards distribution. This fit is AFT, whose scalar ",
+           "effect is a location contrast with no evaluation time.",
+           call. = FALSE)
+    }
+    if (!is.numeric(at_time) || length(at_time) != 1L ||
+          !is.finite(at_time) || at_time <= 0) {
+      stop("`at_time` must be a single finite positive time.", call. = FALSE)
+    }
+    t_index <- which.min(abs(pred_times - at_time))
+    if (!isTRUE(all.equal(pred_times[t_index], at_time))) {
+      message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
+              "fitted prediction time; using the nearest one, t = ",
+              format(pred_times[t_index], digits = 4L),
+              ". Refit with that time in `pred_times` for an exact match.")
+    }
+  }
+  opts <- .contrast_options(object, study_effect, pool, weights, "predict")
+  study_effect <- opts$study_effect
+  targets <- .network_targets(object, population, chosen, newdata)
+  set <- .contrast_units(object, study_effect, opts$pooled, weights)
+  units <- set$units
+  effs <- if (effect == "all") c(scalar_effect, "rmstd", "rmstr") else effect
+  means <- .surv_network_means(object, units, targets, newdata, study_effect,
+                               scalar = scalar_effect %in% effs)
+  if (any(c("rmstd", "rmstr") %in% effs)) {
+    .warn_interval_share(unlist(lapply(means, function(m) {
+      lapply(m, `[[`, "share")
+    }), recursive = FALSE))
+  }
+  shape <- identical(object$surv_info$kind, "flexible") ||
+    (object$surv_info$n_aux %||% 0L) > 0L
+  group <- vapply(seq_len(nrow(units)), function(j) {
+    .surv_unit_group(object, units[j, ])
+  }, integer(1))
+  # The scalar contrast of units j and l in target t, and its time.
+  scalar_of <- function(t, j, l) {
+    mj <- means[[t]][[j]]
+    ml <- means[[t]][[l]]
+    if (!ph) {
+      return(list(d = as.vector((mj$eta - ml$eta) %*% mj$w), at = NA_real_))
+    }
+    if (shape && group[[j]] != group[[l]]) {
+      return(list(d = mj$log_h[, t_index] - ml$log_h[, t_index],
+                  at = pred_times[[t_index]]))
+    }
+    list(d = .log_wmean_exp_rows(mj$eta, mj$w) -
+           .log_wmean_exp_rows(ml$eta, ml$w), at = 0)
+  }
+  at_times <- list()
+  finish <- function(eff, t, ia, ib, diff) {
+    wa <- if (is.null(set$w)) 1 else set$w[ia]
+    wb <- if (is.null(set$w)) 1 else set$w[ib]
+    pairs <- expand.grid(l = seq_along(ib), j = seq_along(ia))
+    parts <- lapply(seq_len(nrow(pairs)), function(k) {
+      j <- ia[[pairs$j[k]]]
+      l <- ib[[pairs$l[k]]]
+      wt <- wa[[pairs$j[k]]] * wb[[pairs$l[k]]]
+      if (eff == "rmstd") {
+        return(list(d = wt * (means[[t]][[j]]$rmst - means[[t]][[l]]$rmst),
+                    at = NA_real_))
+      }
+      if (eff == "rmstr") {
+        return(list(d = wt * (log(means[[t]][[j]]$rmst) -
+                                log(means[[t]][[l]]$rmst)), at = NA_real_))
+      }
+      s <- scalar_of(t, j, l)
+      list(d = wt * s$d, at = s$at)
+    })
+    d <- Reduce(`+`, lapply(parts, `[[`, "d"))
+    at <- unique(vapply(parts, `[[`, numeric(1), "at"))
+    at_times[[length(at_times) + 1L]] <<- if (length(at) == 1L) at else NA_real_
+    if (eff == "rmstd") d else exp(d)
+  }
+  out <- .contrast_draws(object, units, targets, means, effs, set$w,
+                         study_effect, c(population = "label"), finish)
+  draws <- out$draws
+  at <- unlist(at_times)
+  labels <- out$labels
+  horizon <- max(object$stan_data$rmst_grid_times)
+  scalar_row <- tolower(labels$effect) == scalar_effect
+  if (any(scalar_row)) labels$at_time <- ifelse(scalar_row, at, NA_real_)
+  if (any(!scalar_row)) labels$horizon <- ifelse(scalar_row, NA_real_, horizon)
+  attr(draws, "weights") <- set$table
+  if (!summary) return(draws)
+  .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
+                      row.names = NULL),
+                "mlumr_marginal_effects", family = "survival",
+                weights = set$table, rmst_horizon = horizon)
+}
+
+#' conditional_predict() and conditional_effects() for a survival fit of the
+#' second shape
+#'
+#' Each profile is a target of one row, so the curves and contrasts are those
+#' of predict() and marginal_effects() with that row as `newdata`.
+#' @param fun `.predict_network_survival` or
+#'   `.marginal_effects_network_survival`.
+#' @param ... Its other arguments, except `newdata`.
+#' @noRd
+.conditional_network_survival <- function(object, newdata, summary, fun, ...) {
+  rows <- .profile_targets(object, newdata)$row
+  parts <- lapply(rows, function(i) {
+    out <- fun(object, newdata = newdata[i, , drop = FALSE],
+               summary = summary, ...)
+    if (!summary && !is.null(attr(out, "weights"))) {
+      names(out) <- sub(", Target]", sprintf(", %d]", i), names(out),
+                        fixed = TRUE)
+      return(out)
+    }
+    out$population <- NULL
+    if (!is.null(out$variable)) {
+      out$variable <- sub(", Target]", sprintf(", %d]", i), out$variable,
+                          fixed = TRUE)
+    }
+    cbind(profile = i, as.data.frame(out), stringsAsFactors = FALSE)
+  })
+  if (!summary && !is.null(attr(parts[[1L]], "weights"))) {
+    out <- do.call(cbind, parts)
+    attr(out, "weights") <- attr(parts[[1L]], "weights")
+    return(out)
+  }
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
+#' Treatment scores of a survival fit of the second shape, per draw and target
+#'
+#' As `.network_rank_scores()`: the log of the marginal survival at one time
+#' (kept as a log, so survival that rounds to one still orders the
+#' treatments), or the RMST; the arms of a treatment averaged with the
+#' weights of `.pool_weights()`, on the RMST scale the pooled `rmstd` of
+#' marginal_effects() uses, or on the log survival.
+#' @noRd
+.network_survival_rank_scores <- function(object, population, newdata, effect,
+                                          weights, study_effect, seed, type,
+                                          times) {
+  if (!is.null(effect)) {
+    stop("`effect` sets the scale of pooled means; a survival fit is ranked ",
+         "on `type`, and its arms are averaged on that scale.", call. = FALSE)
+  }
+  type <- .validate_choice(type %||% "survival", c("survival", "rmst"),
+                           "type")
+  if (type == "survival" && length(times) != 1L) {
+    stop("Ranking on survival needs one time: give `times` a single value, ",
+         "or rank on type = \"rmst\".", call. = FALSE)
+  }
+  if (type == "rmst" && !is.null(times)) {
+    stop("`times` applies to type = \"survival\"; the RMST integrates to the ",
+         "fitted horizon.", call. = FALSE)
+  }
+  study_effect <- .resolve_study_effect(
+    object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
+  )
+  if (!is.null(seed) && !isTRUE(study_effect %in% c("new", "new_shared"))) {
+    stop("`seed` sets the residuals of a new study; it applies to ",
+         "study_effect = \"new\" or \"new_shared\".", call. = FALSE)
+  }
+  targets <- .network_targets(object, population, !is.null(population),
+                              newdata)
+  units <- .network_units(object, study_effect)
+  if (!is.null(weights) && anyNA(units$study)) {
+    stop("`weights` pool the arms of each treatment's studies, but these ",
+         "estimands have one value per treatment already.", call. = FALSE)
+  }
+  w <- .pool_weights(units, weights)
+  pooled <- anyDuplicated(units$trt) > 0L
+  means <- .surv_network_means(object, units, targets, newdata, study_effect,
+                               seed %||% 2026)
+  idx <- if (type == "survival") {
+    .surv_time_selection(times, object$stan_data$pred_times)
+  }
+  trt <- object$data$treatments
+  n <- nrow(object$draws)
+  values <- lapply(means, function(m) {
+    matrix(vapply(trt$trt, function(k) {
+      i <- which(units$trt == k)
+      v <- vapply(m[i], function(u) {
+        if (type == "rmst") u$rmst else u$log_s[, idx]
+      }, numeric(n))
+      as.vector(matrix(v, nrow = n) %*% w[i])
+    }, numeric(n)), nrow = n)
+  })
+  list(values = values, treatments = as.character(trt$treatment),
+       targets = targets$label, study_effect = study_effect,
+       effect = if (pooled) c(survival = "log survival", rmst = "RMST")[[type]],
+       weights = if (pooled) {
+         data.frame(treatment = units$treatment, study = units$study,
+                    weight = w, stringsAsFactors = FALSE)
+       })
+}

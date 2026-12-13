@@ -96,12 +96,15 @@
 #' `"new"` or `"new_shared"` each treatment has one value; with
 #' `"observed"` the observed arms are pooled with `weights` and `effect`.
 #'
-#' **Survival.** Survival fits are taken in the two-treatment shape. They
-#' are ranked on the marginal survival at one time, read as minus the
-#' marginal cumulative hazard of `predict(type = "cumhaz", times =)` (minus
-#' the log of the marginal survival, kept as a log, so survival that rounds
-#' to one still orders the treatments), or on `predict(type = "rmst")`; the
-#' median, whose draws can be missing, and the hazard are not offered.
+#' **Survival.** Survival fits are ranked on the marginal survival at one
+#' time, read as minus the marginal cumulative hazard of `predict(type =
+#' "cumhaz", times =)` (minus the log of the marginal survival, kept as a
+#' log, so survival that rounds to one still orders the treatments), or on
+#' `predict(type = "rmst")`; the median, whose draws can be missing, and the
+#' hazard are not offered. For a fit to data with more than two treatments
+#' or studies, the arms of a treatment are averaged with `weights` on that
+#' scale (the log survival, or the RMST as the pooled `"rmstd"` of
+#' [marginal_effects()] averages it), and `effect` does not apply.
 #'
 #' **Calibrated means.** With `baseline` the fit is calibrated as
 #' [predict.mlumr_fit()] calibrates it, one baseline draw per posterior
@@ -368,7 +371,11 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   if (!inherits(object, "mlumr_fit")) {
     stop("`object` must be an mlumr_fit object.", call. = FALSE)
   }
-  scores <- if (.is_network_data(object$data)) {
+  scores <- if (.is_network_data(object$data) &&
+                  identical(object$family, "survival")) {
+    .network_survival_rank_scores(object, population, newdata, effect,
+                                  weights, study_effect, seed, type, times)
+  } else if (.is_network_data(object$data)) {
     if (!is.null(type) || !is.null(times)) {
       stop("`type` and `times` apply to survival fits; other fits are ranked ",
            "on the standardized mean outcome.", call. = FALSE)

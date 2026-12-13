@@ -89,7 +89,7 @@
 #'       differences to report. One for relaxed two-treatment data; none
 #'       otherwise.}
 #'     \item{`identification`}{The table of `.identification_table()` for the
-#'       second shape; `NULL` for two-treatment data.}
+#'       second shape; `NULL` for two-treatment data and for survival data.}
 #'     \item{`agd_likelihood`}{The argument, when given.}
 #'   }
 #' @noRd
@@ -99,7 +99,11 @@
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
                              slope_class = slope_class, relax = relax,
                              agd_likelihood = agd_likelihood)
-  if (identical(layout$shape, "network")) {
+  # Reconstructed survival curves are not rows whose means identify slopes
+  # (see check_identification()); mlumr() warns about the slope groups they
+  # alone inform instead.
+  if (identical(layout$shape, "network") &&
+        !identical(data$family, "survival")) {
     layout$identification <- .identification_table(data, layout, link)
     .stop_unidentified(layout$identification)
     .warn_not_established(layout$identification)
