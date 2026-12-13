@@ -71,7 +71,12 @@
 #'   the arms of one study independent residuals, while `"new_shared"` gives
 #'   every treatment of the new study one residual.
 #'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
-#'   a like-for-like comparison with a fit of study intercepts.
+#'   a like-for-like comparison with a fit of study intercepts. For a survival
+#'   fit whose studies of a treatment have baseline shapes of their own
+#'   (`aux_by = ".study"`), a typical or new study has none: when
+#'   `study_effect` is not given, the studies as fitted (`"observed"`) are
+#'   used, with a message, and `"typical"`, `"new"` or `"new_shared"` given
+#'   explicitly is refused.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study. With `baseline`: the seed of the baseline
 #'   draws. The session's random number stream is left as it was.
@@ -914,7 +919,9 @@ predict.mlumr_fit <- function(object,
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by
-#'   `predict()` only.
+#'   `predict()` only. For a survival fit whose studies of a treatment have
+#'   baseline shapes of their own, `"observed"` is used when `study_effect` is
+#'   not given, with a message, as in [predict.mlumr_fit()].
 #' @param baseline,baseline_trt,baseline_type Calibrate the effects to an
 #'   external mean outcome on one treatment in the `newdata` target, as in
 #'   [predict.mlumr_fit()]: the effects are those of the calibrated means.

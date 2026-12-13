@@ -46,7 +46,10 @@ The residual of a new study is drawn once per draw (and per treatment
 under \code{"new"}) and is the same at every profile: the profiles are
 patients of one new study. \code{"new_shared"} assumes one residual for every
 treatment of the new study, which the fitted model, with independent
-residuals for the arms of a study, does not.}
+residuals for the arms of a study, does not. For a survival fit whose
+studies of a treatment have baseline shapes of their own, \code{"observed"} is
+used when \code{study_effect} is not given, with a message, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study. The session's random number stream is left

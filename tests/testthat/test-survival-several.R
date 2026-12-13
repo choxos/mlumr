@@ -76,17 +76,66 @@ test_that("each shape group has its own knots, with one coefficient count", {
   for (aux_by in c(".study", ".trt", "none")) {
     sd <- .surv_several_fit(dat, distribution = "mspline", aux_by = aux_by,
                             n_knots = 3)$sent
-    tops <- boundary_check(sd, aux_by)
+    boundary_check(sd, aux_by)
     expect_identical(dim(sd$pred_ibasis_group),
                      c(sd$n_aux_group, length(sd$pred_times), sd$n_scoef))
-    # The default RMST horizon is the smallest largest time of the groups.
-    expect_equal(max(sd$rmst_grid_times), min(tops), info = aux_by)
+    # The default RMST horizon is the smallest largest time of the study
+    # arms, whatever the shape groups.
+    time <- c(sd$ipd_time, sd$agd_time)
+    mu <- c(sd$mu_ipd, sd$mu_agd[sd$agd_arm])
+    expect_equal(max(sd$rmst_grid_times), min(tapply(time, mu, max)),
+                 info = aux_by)
   }
   # ".trt" pools the times of a treatment's studies.
   sd <- .surv_several_fit(dat, distribution = "pexp", aux_by = ".trt",
                           n_knots = 3)$sent
   expect_identical(sd$n_aux_group, 3L)
   boundary_check(sd, "pexp .trt")
+})
+
+test_that("the default RMST horizon is the same under every aux_by", {
+  dat <- .sim_survival_several("replicated")
+  horizon <- vapply(c(".study", ".trt", "none"), function(a) {
+    max(.surv_several_fit(dat, aux_by = a)$sent$rmst_grid_times)
+  }, numeric(1))
+  expect_equal(horizon[[".trt"]], horizon[[".study"]])
+  expect_equal(horizon[["none"]], horizon[[".study"]])
+  # The default never warns, under any setting.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (a in c(".study", ".trt", "none")) {
+    expect_no_warning(suppressMessages(
+      .several_fit(dat, model = "spfa", distribution = "weibull", aux_by = a)
+    ))
+  }
+})
+
+test_that("a horizon past an arm's follow-up names it and its group's reach", {
+  dat <- .sim_survival_several("replicated")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  warned <- function(...) {
+    tryCatch(suppressMessages(.several_fit(dat, model = "spfa",
+                                           rmst_horizon = 5, ...)),
+             mlumr_rmst_extrapolation = function(w) conditionMessage(w))
+  }
+  # S2 (B), S4 (A) and S5 (B) end before 5; another study of A goes past
+  # it, and none of B.
+  msg <- warned(distribution = "mspline", aux_by = ".trt")
+  expect_type(msg, "character")
+  expect_match(msg, "S2 (B) (2.52): treatment B has no rows past", fixed = TRUE)
+  expect_match(msg, "S4 (A) (3.163): treatment A has rows past", fixed = TRUE)
+  expect_match(msg, "past the data and knots of the group", fixed = TRUE)
+  expect_no_match(msg, "S1 (A)", fixed = TRUE)
+  msg <- warned(distribution = "weibull", aux_by = "none")
+  expect_match(msg, "S5 (B) (3.546): the shared baseline has rows past",
+               fixed = TRUE)
+  expect_match(warned(distribution = "weibull", aux_by = ".study"),
+               paste("study S4 has no rows past the horizon, so its",
+                     "baseline is extrapolated past the data of the group"),
+               fixed = TRUE)
 })
 
 test_that("arms of different shape groups may share an event time", {
@@ -392,10 +441,74 @@ test_that("hierarchical intercepts give typical and new studies their group's sh
   by_study <- .estimand_draws(do.call(.surv_several_fit, c(
     list(dat, distribution = "weibull"), het
   )), 4L)
-  expect_error(predict(by_study, population = "S2"),
-               "a typical or new study of it has none")
+  for (se in c("typical", "new", "new_shared")) {
+    expect_error(predict(by_study, population = "S2", study_effect = se),
+                 "a typical or new study of it has none")
+  }
   expect_no_error(predict(by_study, population = "S2",
                           study_effect = "observed"))
+})
+
+test_that("a default call reads a hierarchical fit with a shape per study", {
+  dat <- .sim_survival_several("replicated")
+  fit <- .estimand_draws(.surv_several_fit(
+    dat, distribution = "weibull", intercepts = "hierarchical",
+    prior_het = prior_normal(0, 0.5), prior_trt = prior_normal(0, 3)
+  ), 4L)
+  said <- "using study_effect = \"observed\", each study arm as fitted"
+  # Every reader falls back to the studies as fitted, says so once, and
+  # gives what the explicit "observed" gives.
+  same <- function(call) {
+    observed <- call
+    observed$study_effect <- "observed"
+    # The coarse RMST grid of random draws warns; that is not tested here.
+    expect_message(out <- suppressWarnings(eval(call)), said, fixed = TRUE)
+    expect_identical(out, suppressWarnings(suppressMessages(eval(observed))))
+    out
+  }
+  out <- same(quote(predict(fit, population = "S2", type = "rmst")))
+  expect_true(all(out$study_effect == "observed"))
+  expect_identical(nrow(out), 6L)
+  expect_s3_class(plot(out), "ggplot")
+  out <- same(quote(marginal_effects(fit, population = "S2",
+                                     effect = "rmstd")))
+  expect_true(all(out$study_effect == "observed"))
+  expect_s3_class(plot(out), "ggplot")
+  profile <- data.frame(x1 = c(0, 1), x2 = c(0, 1))
+  messages <- character(0)
+  out <- withCallingHandlers(
+    conditional_predict(fit, newdata = profile),
+    message = function(m) {
+      messages <<- c(messages, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(sum(grepl(said, messages, fixed = TRUE)), 1L)
+  expect_true(all(out$study_effect == "observed"))
+  expect_identical(out, suppressMessages(
+    conditional_predict(fit, newdata = profile, study_effect = "observed")
+  ))
+  out <- same(quote(conditional_effects(fit, newdata = profile,
+                                        effect = "rmstd")))
+  expect_true(all(out$study_effect == "observed"))
+  out <- same(quote(posterior_ranks(fit, population = "S2", type = "rmst",
+                                    lower_better = FALSE, weights = "n")))
+  expect_true(all(out$study_effect == "observed"))
+  expect_s3_class(plot(out), "ggplot")
+  out <- same(quote(posterior_rank_probs(fit, population = "S2",
+                                         type = "rmst", lower_better = FALSE,
+                                         weights = "n")))
+  expect_s3_class(plot(out), "ggplot")
+  # With a shape per treatment the typical study stays the default.
+  by_trt <- .estimand_draws(.surv_several_fit(
+    dat, distribution = "weibull", aux_by = ".trt",
+    intercepts = "hierarchical", prior_het = prior_normal(0, 0.5),
+    prior_trt = prior_normal(0, 3)
+  ), 4L)
+  expect_no_message(out <- suppressWarnings(
+    predict(by_trt, population = "S2", type = "rmst")
+  ))
+  expect_true(all(out$study_effect == "typical"))
 })
 
 test_that("the fit's readers refuse what survival does not have, by name", {
@@ -413,4 +526,67 @@ test_that("the fit's readers refuse what survival does not have, by name", {
   expect_match(printed, "Baseline shapes: one per study (aux_by = \".study\")",
                fixed = TRUE)
   expect_match(printed, "rmst_pop[a,p] its RMST", fixed = TRUE)
+})
+
+test_that("imputed patient-level data are fitted once per imputation", {
+  withr::local_seed(2026)
+  arm <- function(n, trt, study, shift) {
+    data.frame(trt = trt, study = study, time = stats::rexp(n, 0.3),
+               status = stats::rbinom(n, 1, 0.7), x1 = stats::rnorm(n, shift),
+               x2 = stats::rbinom(n, 1, 0.4))
+  }
+  d1 <- arm(60, "A", "S1", 0)
+  d2 <- d1
+  d2$x1 <- d1$x1 + stats::rnorm(60, 0, 0.3)
+  ipd <- set_ipd(imputations(d1, d2), "trt", covariates = c("x1", "x2"),
+                 family = "survival", time = "time", status = "status",
+                 study = "study")
+  agd <- lapply(list(arm(50, "B", "S2", 0.3), arm(40, "C", "S3", -0.3)),
+                function(a) {
+                  a$x1_mean <- mean(a$x1)
+                  a$x1_sd <- stats::sd(a$x1)
+                  a$x2_mean <- mean(a$x2)
+                  set_agd_surv(a, "trt", time = "time", status = "status",
+                               cov_means = c("x1_mean", "x2_mean"),
+                               cov_sds = c("x1_sd", NA),
+                               cov_types = c("continuous", "binary"),
+                               study = "study")
+                })
+  dat <- suppressWarnings(add_integration(
+    suppressMessages(combine_data(ipd, agd)), n_int = 16, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  env <- new.env()
+  sent <- list()
+  backend <- .several_backend(env)
+  local_mocked_bindings(.mlumr_fit_backend = function(...) {
+    out <- backend(...)
+    sent[[length(sent) + 1L]] <<- env$stan_data
+    out
+  }, .package = "mlumr")
+  fit <- suppressWarnings(suppressMessages(
+    mlumr(dat, model = "spfa", distribution = "weibull")
+  ))
+  expect_s3_class(fit, "mlumr_mi_fit")
+  expect_length(sent, 2L)
+  # Each imputation's patients, one shape map.
+  expect_false(identical(sent[[1L]]$X_ipd, sent[[2L]]$X_ipd))
+  expect_identical(sent[[1L]]$aux_group_of_mu, sent[[2L]]$aux_group_of_mu)
+  expect_identical(sent[[1L]]$agd_row_weight, sent[[2L]]$agd_row_weight)
+  # The pooled readers stack each imputation's draws.
+  fit$fits <- lapply(fit$fits, .estimand_draws, 6L)
+  withr::local_options(mlumr.transport_baseline_note = TRUE)
+  pooled <- suppressWarnings(predict(fit, population = "S2", type = "rmst",
+                                     summary = FALSE))
+  each <- lapply(fit$fits, function(f) {
+    suppressWarnings(predict(f, population = "S2", type = "rmst",
+                             summary = FALSE))
+  })
+  expect_identical(attr(pooled, "imputation"), rep(1:2, each = 18L))
+  expect_equal(pooled$value, c(each[[1L]]$value, each[[2L]]$value))
+  me <- suppressWarnings(marginal_effects(fit, population = "S2",
+                                          effect = "rmstd"))
+  expect_identical(nrow(me), 3L)
+  expect_true(all(c("between_var", "between_share") %in% names(me)))
 })

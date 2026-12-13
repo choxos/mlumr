@@ -44,6 +44,9 @@
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()], evaluated at each profile. A new study is a
 #'   prediction, so it is offered by [conditional_predict()] only.
+#'   For a survival fit whose studies of a treatment have baseline shapes
+#'   of their own, `"observed"` is used when `study_effect` is not given,
+#'   with a message, as in [predict.mlumr_fit()].
 #'
 #' @details
 #' For SPFA models, the conditional link-scale treatment effect is constant
@@ -577,7 +580,10 @@ conditional_effects <- function(object,
 #'   under `"new"`) and is the same at every profile: the profiles are
 #'   patients of one new study. `"new_shared"` assumes one residual for every
 #'   treatment of the new study, which the fitted model, with independent
-#'   residuals for the arms of a study, does not.
+#'   residuals for the arms of a study, does not. For a survival fit whose
+#'   studies of a treatment have baseline shapes of their own, `"observed"` is
+#'   used when `study_effect` is not given, with a message, as in
+#'   [predict.mlumr_fit()].
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study. The session's random number stream is left
 #'   as it was.

@@ -29,6 +29,36 @@
   g
 }
 
+#' The study effect a survival reader uses when none is given
+#'
+#' Under hierarchical intercepts the default study effect is the typical
+#' study, which has a baseline shape only when the studies of its treatment
+#' share one. When `study_effect` is not given and some treatment's studies
+#' have shapes of their own, the readers use the studies as fitted
+#' (`"observed"`) and say so, so that a default call reads a default fit. A
+#' study effect given explicitly is kept, and refused later where it has no
+#' shape.
+#' @return `study_effect`, or `"observed"`.
+#' @noRd
+.surv_default_study_effect <- function(object, study_effect) {
+  if (!is.null(study_effect) || !isTRUE(object$layout$hierarchical)) {
+    return(study_effect)
+  }
+  sd <- object$stan_data
+  split <- tapply(sd$aux_group_of_mu, sd$trt_of_mu,
+                  function(g) length(unique(g)) > 1L)
+  if (!any(split)) return(study_effect)
+  units <- .network_units(object, "observed")
+  trts <- unique(units$treatment[units$trt %in% as.integer(names(split))[split]])
+  message(sprintf(paste0(
+    "The studies of %s have baseline shapes of their own (aux_by = ",
+    "\".study\"), so a typical or new study has none: using study_effect = ",
+    "\"observed\", each study arm as fitted. Refit with aux_by = \".trt\" ",
+    "or \"none\" for typical and new studies."
+  ), paste(trts, collapse = ", ")))
+  "observed"
+}
+
 #' Shape draws of a shape group
 #' @return A list: `aux` and `aux2` (parametric; one per draw) or `scoef`
 #'   (flexible; draws by coefficients).
@@ -337,6 +367,7 @@
          call. = FALSE)
   }
   type <- .validate_choice(type, valid, "type")
+  study_effect <- .surv_default_study_effect(object, study_effect)
   study_effect <- .resolve_study_effect(
     object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
   )
@@ -434,6 +465,7 @@
   }
   ph <- label == "HR"
   pred_times <- object$stan_data$pred_times
+  study_effect <- .surv_default_study_effect(object, study_effect)
   opts <- .contrast_options(object, study_effect, pool, weights, "predict")
   study_effect <- opts$study_effect
   targets <- .network_targets(object, population, chosen, newdata)
@@ -557,9 +589,13 @@
   # The draws of a contrast are one column per contrast, and those of a
   # prediction one row per cell.
   contrast <- identical(fun, .marginal_effects_network_survival)
+  # Resolved once, so the profiles share the study effect and its message.
+  args <- list(...)
+  args["study_effect"] <- list(.surv_default_study_effect(object,
+                                                          args$study_effect))
   parts <- lapply(rows, function(i) {
-    out <- fun(object, newdata = newdata[i, , drop = FALSE],
-               summary = summary, ...)
+    out <- do.call(fun, c(list(object, newdata = newdata[i, , drop = FALSE],
+                               summary = summary), args))
     if (!summary && contrast) {
       names(out) <- sub(", Target]", sprintf(", %d]", i), names(out),
                         fixed = TRUE)
@@ -607,6 +643,7 @@
     stop("`times` applies to type = \"survival\"; the RMST integrates to the ",
          "fitted horizon.", call. = FALSE)
   }
+  study_effect <- .surv_default_study_effect(object, study_effect)
   study_effect <- .resolve_study_effect(
     object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
   )

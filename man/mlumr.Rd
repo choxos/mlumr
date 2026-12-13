@@ -168,11 +168,16 @@ observed: the smaller of the two studies' largest observed times,
 censored or not, for every \code{distribution} and \code{aux_by}, since the
 horizon is part of the estimand. For data with more than two
 treatments or studies, the smallest largest observed time over the
-shape groups of \code{aux_by} (over every arm under \code{"none"}). All follow-up is still used for the
-fit. A horizon given past a study's follow-up warns and names the
-study, as the RMST then extrapolates its curve; with a shared baseline
-that study's tail is borrowed from the other through the baseline and
-the fitted relationship between them. Refits such as
+study arms, the same for every \code{aux_by}. All follow-up is still used
+for the fit. A horizon given past a study's follow-up warns and names
+the study, as the RMST then extrapolates its curve; with a shared
+baseline that study's tail is borrowed from the other through the
+baseline and the fitted relationship between them. With more than two
+treatments or studies the warning names each study arm the horizon
+passes and says whether its shape group has rows past the horizon (its
+curve is then read from a baseline other studies inform) or not (its
+baseline is extrapolated past the data, and for a flexible baseline
+past its knots). Refits such as
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} keep the horizon of the fit.}
 
 \item{n_rmst_grid}{For \code{family = "survival"}: number of equally spaced nodes
@@ -519,10 +524,12 @@ standardized survival, hazard and cumulative hazard of intercept \code{a} in
 study population \code{p} at prediction time \code{r}, and \code{rmst_pop[a,p]}, its
 RMST to the horizon; \code{\link[=predict]{predict()}} and \code{\link[=marginal_effects]{marginal_effects()}} read these,
 and form the same quantities in a \code{newdata} target or for a typical or
-new study of hierarchical intercepts from the posterior draws (a typical
+new study of hierarchical intercepts from the posterior draws. A typical
 study has a shape only when the studies of its treatment share one, so
-under hierarchical intercepts use \code{aux_by = ".trt"} or \code{"none"}, or
-\code{study_effect = "observed"}). \code{\link[=check_identification]{check_identification()}} does not assess
+under hierarchical intercepts with \code{aux_by = ".study"} the readers use
+the studies as fitted (\code{study_effect = "observed"}) when \code{study_effect}
+is not given, and say so; \code{aux_by = ".trt"} or \code{"none"} gives typical
+and new studies. \code{\link[=check_identification]{check_identification()}} does not assess
 survival data: reconstructed curves identify model-dependent
 combinations of the slopes, so a relaxed fit warns when a slope group is
 seen only through such curves. These fits store the curves of every

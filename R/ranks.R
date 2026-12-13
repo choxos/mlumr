@@ -32,7 +32,11 @@
 #'   `study` and `weight`. Required when a treatment has several arms.
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"`, `"new"`, `"new_shared"` or
-#'   `"observed"`, as in [predict.mlumr_fit()].
+#'   `"observed"`, as in [predict.mlumr_fit()]. For a survival fit whose
+#'   studies of a treatment have baseline shapes of their own, `"observed"` is
+#'   used when `study_effect` is not given, with a message, as in
+#'   [predict.mlumr_fit()]. Ranks of observed arms pool each treatment's arms
+#'   with `weights`.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study (2026 when not given). With `baseline`: the
 #'   seed of the baseline draws. The session's random number stream is left

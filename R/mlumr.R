@@ -189,11 +189,16 @@
 #'   censored or not, for every `distribution` and `aux_by`, since the
 #'   horizon is part of the estimand. For data with more than two
 #'   treatments or studies, the smallest largest observed time over the
-#'   shape groups of `aux_by` (over every arm under `"none"`). All follow-up is still used for the
-#'   fit. A horizon given past a study's follow-up warns and names the
-#'   study, as the RMST then extrapolates its curve; with a shared baseline
-#'   that study's tail is borrowed from the other through the baseline and
-#'   the fitted relationship between them. Refits such as
+#'   study arms, the same for every `aux_by`. All follow-up is still used
+#'   for the fit. A horizon given past a study's follow-up warns and names
+#'   the study, as the RMST then extrapolates its curve; with a shared
+#'   baseline that study's tail is borrowed from the other through the
+#'   baseline and the fitted relationship between them. With more than two
+#'   treatments or studies the warning names each study arm the horizon
+#'   passes and says whether its shape group has rows past the horizon (its
+#'   curve is then read from a baseline other studies inform) or not (its
+#'   baseline is extrapolated past the data, and for a flexible baseline
+#'   past its knots). Refits such as
 #'   [prior_sensitivity()] keep the horizon of the fit.
 #' @param n_rmst_grid For `family = "survival"`: number of equally spaced nodes
 #'   (default `100`) on `[0, rmst_horizon]` for the trapezoidal RMST integral.
@@ -497,10 +502,12 @@
 #' study population `p` at prediction time `r`, and `rmst_pop[a,p]`, its
 #' RMST to the horizon; [predict()] and [marginal_effects()] read these,
 #' and form the same quantities in a `newdata` target or for a typical or
-#' new study of hierarchical intercepts from the posterior draws (a typical
+#' new study of hierarchical intercepts from the posterior draws. A typical
 #' study has a shape only when the studies of its treatment share one, so
-#' under hierarchical intercepts use `aux_by = ".trt"` or `"none"`, or
-#' `study_effect = "observed"`). [check_identification()] does not assess
+#' under hierarchical intercepts with `aux_by = ".study"` the readers use
+#' the studies as fitted (`study_effect = "observed"`) when `study_effect`
+#' is not given, and say so; `aux_by = ".trt"` or `"none"` gives typical
+#' and new studies. [check_identification()] does not assess
 #' survival data: reconstructed curves identify model-dependent
 #' combinations of the slopes, so a relaxed fit warns when a slope group is
 #' seen only through such curves. These fits store the curves of every
@@ -2736,10 +2743,13 @@ mlumr <- function(data,
 #' (`.survival_shape_groups()`). The rows of a group are the patients and
 #' pseudo-individuals of its intercepts.
 #'
-#' * RMST horizon: by default the smallest of the groups' largest times
-#'   (censored or not), since every pair of intercepts is compared, so no
-#'   group's baseline is extrapolated; a horizon past a group's largest time
-#'   warns, naming the group.
+#' * RMST horizon: by default the smallest, over the intercepts (study
+#'   arms), of the largest time of the intercept's rows (censored or not),
+#'   since every pair of intercepts is compared. It is the same under every
+#'   `aux_by`, so it is part of the estimand rather than of the model, and
+#'   no group's baseline is extrapolated by it. A horizon past an
+#'   intercept's largest time warns, naming the intercept and whether its
+#'   group has rows past the horizon.
 #' * Flexible baselines: under `".study"` and `".trt"` each group gets knots
 #'   on its own rows' times (a treatment's over its studies' pooled times),
 #'   with one number of coefficients for every group; under `"none"` one set
@@ -2763,10 +2773,18 @@ mlumr <- function(data,
   words <- .shape_group_words(groups)
 
   followup <- vapply(parts, function(p) max(p[[".time"]]), numeric(1))
-  horizon <- rmst_horizon %||% min(followup)
-  horizon_warned <- .warn_rmst_extrapolation(horizon,
-                                             stats::setNames(followup, words),
-                                             shared = FALSE, by_group = TRUE)
+  mu_rows <- c(layout$mu_ipd, layout$mu_agd[stan_data$agd_arm])
+  by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
+  names(by_mu) <- .layout_mu_labels(layout)
+  followup_mu <- vapply(by_mu, function(p) max(p[[".time"]]), numeric(1))
+  horizon <- rmst_horizon %||% min(followup_mu)
+  .warn_rmst_extrapolation(
+    horizon, followup_mu, shared = FALSE,
+    groups = list(followup = followup[groups$of_mu],
+                  words = words[groups$of_mu],
+                  flexible = surv_info$kind != "parametric")
+  )
+  horizon_warned <- followup < horizon
   rmst_grid <- seq(0, horizon, length.out = n_rmst_grid)
   stan_data$n_rmst_grid <- length(rmst_grid)
   stan_data$rmst_grid_times <- rmst_grid
@@ -2778,9 +2796,6 @@ mlumr <- function(data,
   degree <- surv_info$mspline_degree
   specs <- if (groups$n == 1L) {
     # One baseline: the intercepts must overlap on some column.
-    mu_rows <- c(layout$mu_ipd, layout$mu_agd[stan_data$agd_arm])
-    by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
-    names(by_mu) <- .layout_mu_labels(layout)
     list(.shared_basis(data, ipd, pseudo, knots, n_knots, degree,
                        parts = by_mu))
   } else if (is.null(knots)) {
@@ -2873,23 +2888,34 @@ mlumr <- function(data,
 #' @param followup The largest observed time of each arm, censored or not,
 #'   named `index` and `comparator`.
 #' @param shared Whether the arms share one baseline.
-#' @param by_group For data of the second shape: `followup` holds the largest
-#'   time of each shape group, named by the group in words, and the warning
-#'   names the groups whose baselines the horizon extrapolates.
+#' @param groups For data of the second shape: `followup` then holds the
+#'   largest time of each intercept, named by its label, and `groups` a list
+#'   of the intercept's shape group in words (`words`), that group's largest
+#'   time (`followup`) and whether the baseline is flexible (`flexible`). The
+#'   warning names each intercept the horizon passes and says whether its
+#'   curve beyond its own data is read from a baseline other studies inform
+#'   or extrapolates the baseline past every row of its group.
 #' @return Whether the warning named each arm, invisibly, as a logical vector
 #'   in the order of `followup`.
 #' @noRd
 .warn_rmst_extrapolation <- function(horizon, followup, shared,
-                                     by_group = FALSE) {
+                                     groups = NULL) {
   short <- followup < horizon
   if (!any(short)) return(invisible(short))
   lead <- sprintf("`rmst_horizon` = %.4g is beyond the follow-up of ", horizon)
-  msg <- if (by_group) {
-    sprintf(paste0("%s%s, so the RMST extrapolates the fitted survival of ",
-                   "the intercepts of %s past the data."), lead,
-            paste(sprintf("%s (%.4g)", names(followup)[short],
-                          followup[short]), collapse = ", "),
-            if (sum(short) == 1L) "that baseline" else "those baselines")
+  msg <- if (!is.null(groups)) {
+    past <- if (groups$flexible) "the data and knots" else "the data"
+    why <- ifelse(
+      groups$followup >= horizon,
+      sprintf(paste0("%s has rows past the horizon, so beyond its own data ",
+                     "the curve is read from a baseline that other studies ",
+                     "inform"), groups$words),
+      sprintf(paste0("%s has no rows past the horizon, so its baseline is ",
+                     "extrapolated past %s of the group"), groups$words, past)
+    )
+    items <- sprintf("%s (%.4g): %s", names(followup), followup, why)
+    paste0(lead, "these intercepts. ", paste(items[short], collapse = "; "),
+           ".")
   } else if (all(short)) {
     sprintf(paste0("%sboth arms (index %.4g, comparator %.4g), so both ",
                    "curves extrapolate the fitted survival past the data."),

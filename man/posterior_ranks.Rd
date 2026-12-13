@@ -72,7 +72,11 @@ numeric vector named by study, or a data frame with columns \code{treatment},
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"}, \code{"new"}, \code{"new_shared"} or
-\code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
+\code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. For a survival fit whose
+studies of a treatment have baseline shapes of their own, \code{"observed"} is
+used when \code{study_effect} is not given, with a message, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. Ranks of observed arms pool each treatment's arms
+with \code{weights}.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study (2026 when not given). With \code{baseline}: the

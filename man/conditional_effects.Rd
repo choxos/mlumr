@@ -62,7 +62,10 @@ Details.}
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}, evaluated at each profile. A new study is a
-prediction, so it is offered by \code{\link[=conditional_predict]{conditional_predict()}} only.}
+prediction, so it is offered by \code{\link[=conditional_predict]{conditional_predict()}} only.
+For a survival fit whose studies of a treatment have baseline shapes
+of their own, \code{"observed"} is used when \code{study_effect} is not given,
+with a message, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
 }
 \value{
 A data frame. If \code{summary = TRUE}, contains columns \code{profile},

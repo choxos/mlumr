@@ -95,7 +95,12 @@ This adds an assumption the model does not make: the fitted model gives
 the arms of one study independent residuals, while \code{"new_shared"} gives
 every treatment of the new study one residual.
 \code{"observed"}: each observed arm with its fitted (shrunken) intercept, for
-a like-for-like comparison with a fit of study intercepts.}
+a like-for-like comparison with a fit of study intercepts. For a survival
+fit whose studies of a treatment have baseline shapes of their own
+(\code{aux_by = ".study"}), a typical or new study has none: when
+\code{study_effect} is not given, the studies as fitted (\code{"observed"}) are
+used, with a message, and \code{"typical"}, \code{"new"} or \code{"new_shared"} given
+explicitly is refused.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study. With \code{baseline}: the seed of the baseline
