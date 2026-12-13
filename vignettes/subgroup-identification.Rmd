@@ -85,8 +85,11 @@ one-way subgroup tables can declare them with the `subgroup` argument of
 `set_agd()`: each table is checked to partition the arm, the fit reads the one
 table per arm that the analyst names, and the other tables and the overall row
 are reported without being fitted. Population summaries are combined with
-`outcome_n` for binomial and normal outcomes and with person-time exposure for
-Poisson outcomes. For a normal comparator mean,
+`outcome_n` for binomial and normal outcomes. Poisson strata are combined with
+`outcome_n` as well under `rate_row_weights = "patients"`, the default of
+`set_agd()`, which standardizes the population's rate to its patients, and with
+person-time exposure under `rate_row_weights = "exposure"`. For a normal
+comparator mean,
 
 $$
 \bar y_c=\sum_s w_s\bar y_s,\qquad
@@ -101,7 +104,9 @@ comparator population.
 If Poisson exposure varies with covariates, reported covariate summaries must
 match the person-time distribution relevant to the rate. Ordinary participant
 means are justified only under a fixed-exposure or suitable independence
-assumption [@RemiroAzocar2022].
+assumption [@RemiroAzocar2022]. Patient weights across strata need the same
+condition within each stratum: exposure that carries no information about the
+covariates there.
 
 ## Mean-profile geometry
 

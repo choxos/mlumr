@@ -214,7 +214,11 @@ strata of the arm:
 the comparator estimate is the arm's whichever table is fitted, and its
 variance is that of the size-weighted mean of the rows,
 \verb{sum(w_k^2 p_k (1 - p_k) / n_k)} for binary rows, which conditions on the
-row sizes and so depends on the table fitted.
+row sizes and so depends on the table fitted. For count rows that holds
+under \code{rate_row_weights = "exposure"}, whose crude rate is the same for
+every table; under \code{"patients"} the comparator rate is standardized to
+the patients of the fitted table's rows, and it depends on the table
+fitted, as its variance does.
 
 \strong{Scales.} For \code{family = "normal"}, \code{outcome_mean} and \code{outcome_se} are on
 the arithmetic scale under both links; a geometric mean or a log-scale
@@ -223,7 +227,9 @@ method. For \code{family = "poisson"}, \code{outcome_r} is the total count and
 \code{outcome_E} the total person-time, and the covariate distribution the rate
 is averaged over has to describe the covariates weighted by exposure;
 person-level moments stand in for that only when exposure carries no
-information about the rate within the row. For \code{family = "binomial"},
+information about the rate within the row. The rows of one population
+are weighed against each other by their patients or by their exposures,
+as \code{rate_row_weights} declares. For \code{family = "binomial"},
 \code{outcome_r} and \code{outcome_n} are counts of events and trials.
 
 \strong{Strata.} A row whose patients are known in whole counts per covariate

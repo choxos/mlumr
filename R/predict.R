@@ -98,7 +98,8 @@
 #' `newdata`. With several study populations `population` (or `newdata`) is
 #' required. A patient-level population is its patients, equally weighted;
 #' an aggregate one is its integration points, each row weighted by its
-#' sample size (binomial and normal) or exposure (counts). The result has one
+#' sample size (binomial and normal) or, for counts, by its patients or its
+#' exposure as `rate_row_weights` of [set_agd()] declares. The result has one
 #' row per arm (or treatment) and population, with `study`, `treatment` and
 #' `population` columns, and `study_effect` under hierarchical intercepts.
 #'
@@ -886,8 +887,8 @@ predict.mlumr_fit <- function(object,
 #'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];
 #'   pooling an arm whose count is not known is refused, naming the arm, and
 #'   its weights are then given as numbers. The count sets only these
-#'   pooling weights: an aggregate target population is still weighted by
-#'   exposure.
+#'   pooling weights: an aggregate target population keeps the weights its
+#'   rows declare (`rate_row_weights` of [set_agd()]).
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by

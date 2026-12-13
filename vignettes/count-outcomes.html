@@ -610,7 +610,14 @@ population</caption>
 column; <code>set_agd()</code> takes the comparator total count
 (<code>outcome_r</code>), total exposure (<code>outcome_E</code>), and
 the covariate summaries. Covariate column suffixes (<code>_mean</code>,
-<code>_sd</code>) are stripped to match the IPD names.</p>
+<code>_sd</code>) are stripped to match the IPD names. The comparator
+here is one row. A comparator reported in several rows, strata of one
+trial, is one population whose rows are weighed against each other as
+<code>rate_row_weights</code> in <code>set_agd()</code> declares: by
+their patients (<code>outcome_n</code>), the default, which standardizes
+its rate to its patients, or by their exposure
+(<code>&quot;exposure&quot;</code>); see
+<code>vignette(&quot;data-preparation&quot;)</code>.</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a>ipd <span class="ot">&lt;-</span> <span class="fu">set_ipd</span>(caries_ipd, <span class="at">treatment =</span> <span class="st">&quot;treatment&quot;</span>, <span class="at">outcome =</span> <span class="st">&quot;dmft&quot;</span>,</span>
 <span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a>               <span class="at">family =</span> <span class="st">&quot;poisson&quot;</span>, <span class="at">exposure =</span> <span class="st">&quot;exposure&quot;</span>,</span>
 <span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a>               <span class="at">covariates =</span> covariates)</span>

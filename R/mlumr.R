@@ -217,7 +217,9 @@
 #'   time. That is planned person-time, the follow-up as scheduled, not the
 #'   time at risk up to a first event, which binary data do not record.
 #'   These weights set the center only; the population-standardized
-#'   estimands keep their own weights.
+#'   estimands keep their own weights, which for counts are the rows'
+#'   patients or their exposures, as `rate_row_weights` of [set_agd()]
+#'   declares.
 #'
 #'   A numeric vector is the profile itself. Unnamed, it is read in the order
 #'   of the model's covariates; named, every covariate must be named exactly
@@ -537,8 +539,9 @@
 #' away from it (hazards 2 and 4 against 1 and 2, equally weighted, give 2
 #' at time zero and 1.764 at time 1), except in special cases such as no
 #' covariate effect. A binary aggregate row
-#' weighs in its population by `n * t`, its person-time under the
-#' follow-up. `fit$likelihood` records the likelihood of each side, and the
+#' weighs in its population by its patients `n` under `rate_row_weights =
+#' "patients"`, the default of [set_agd()], and by `n * t`, its person-time
+#' under the follow-up, under `"exposure"`. `fit$likelihood` records the likelihood of each side, and the
 #' pointwise log likelihoods of [calculate_loo()] and the fitted means of
 #' [bayes_R2()] use each row's own. The program is the one of the
 #' patient-level family. With Poisson patient-level data and negative

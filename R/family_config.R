@@ -32,7 +32,11 @@
 #'     marginal predictions are weighted by, which must match the field the
 #'     family's `generated quantities` block uses: `n_agd` (binomial),
 #'     `agd_target_weight` (poisson and negbinomial), `agd_weight` (normal)
-#'     and `NULL` for survival. A count fit made before `agd_target_weight`
+#'     and `NULL` for survival. `agd_target_weight` holds the rows'
+#'     patients or their exposures, as `rate_row_weights` of [set_agd()]
+#'     declares (`.rate_target_weights()`), and for binary rows fitted
+#'     with counts their patients or `n * t`; the binomial program reads it
+#'     for its Poisson rows. A count fit made before `agd_target_weight`
 #'     existed weighted its rows by `E_agd`, which `.target_rows()` reads
 #'     for it.}
 #' }

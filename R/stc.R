@@ -24,7 +24,13 @@
 #' observed comparator arm with zero or all events uses the pseudo-count
 #' `(r + 0.5) / (n + 1)` in transformed measures. For Poisson outcomes `$rd`
 #' is a rate difference per unit exposure and `$estimate` the log rate ratio,
-#' with a 0.5 continuity correction for a zero comparator count.
+#' with a 0.5 continuity correction for a zero comparator count. The
+#' comparator rows of a count arm are weighted as `rate_row_weights` of
+#' [set_agd()] declares: under `"patients"`, the default, the model's rate is
+#' standardized to the rows' patients and the observed rate of several rows
+#' is their rates weighted by their patients, as in [naive()]; under
+#' `"exposure"` both weigh the rows by their exposures, and the observed
+#' rate is the crude rate.
 #'
 #' Negative binomial counts: for `family = "negbinomial"` the outcome model
 #' is the negative binomial (NB2) regression, fitted by maximum likelihood
@@ -184,8 +190,9 @@
 #' its model's prediction standardized over that population as
 #' [marginal_effects()] standardizes: a patient-level population's patients,
 #' equally weighted, or an aggregate population's integration points, each
-#' row weighted by `outcome_n` (binomial and normal) or its exposure
-#' (counts). An aggregate arm has no model, so its outcome is known in its
+#' row weighted by `outcome_n` (binomial and normal) or, for counts, by its
+#' patients or its exposure as `rate_row_weights` of [set_agd()] declares.
+#' An aggregate arm has no model, so its outcome is known in its
 #' own study's population only. A row under a target population is a
 #' contrast in that population, and its `adjustment` says how it is formed:
 #'
@@ -264,8 +271,8 @@
 #' Against count rows (binary patients against Poisson rows, negative
 #' binomial patients against Poisson rows, and Poisson patients against
 #' negative binomial rows) the model's rate is standardized over the rows'
-#' integration points with the exposure weights of the count families and
-#' compared with the rows' crude rate, as for counts. The dispersion of a
+#' integration points with the rows' weights (`rate_row_weights` of
+#' [set_agd()]) and compared with the rows' observed rate, as for counts. The dispersion of a
 #' negative binomial model adds nothing to Poisson rows. Poisson patients
 #' carry no information on the dispersion of negative binomial rows, and
 #' `stc()` does not estimate it from the rows' totals: the point estimates
@@ -301,7 +308,8 @@
 #'
 #' With several treatments, each modeled arm has the model of its patients'
 #' family. Standardized over binary rows, a modeled arm weighs the rows by
-#' their planned person-time `n t`, as the fit weighs them, and two modeled
+#' their patients `n`, or under `rate_row_weights = "exposure"` by their
+#' planned person-time `n t`, as the fit weighs them, and two modeled
 #' arms compare mean rates. A modeled arm compared with a binary aggregate
 #' arm is read on that arm's follow-up schedule, which the row's note gives.
 #' A row takes one binary aggregate arm of positive weight only: a row in

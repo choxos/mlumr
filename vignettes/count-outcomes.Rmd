@@ -165,6 +165,11 @@ For a Poisson IPD outcome use `set_ipd()` with `family = "poisson"`, the count,
 and an `exposure` column; `set_agd()` takes the comparator total count
 (`outcome_r`), total exposure (`outcome_E`), and the covariate summaries.
 Covariate column suffixes (`_mean`, `_sd`) are stripped to match the IPD names.
+The comparator here is one row. A comparator reported in several rows, strata
+of one trial, is one population whose rows are weighed against each other as
+`rate_row_weights` in `set_agd()` declares: by their patients (`outcome_n`),
+the default, which standardizes its rate to its patients, or by their exposure
+(`"exposure"`); see `vignette("data-preparation")`.
 
 
 ``` r
