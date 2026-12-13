@@ -362,10 +362,7 @@ run_design <- function(design_name, family, rep_id, seed) {
     } else if (family == "binomial") {
       out$r <- sum(ys); out$nn <- n_s
     } else {
-      # Every subject has the same person-time, so the rows' patient and
-      # exposure shares agree; the sizes are what rate_row_weights =
-      # "patients", the default of set_agd(), reads for several rows.
-      out$r <- sum(ys); out$EE <- n_s * EXPO; out$nn <- n_s
+      out$r <- sum(ys); out$EE <- n_s * EXPO
     }
     as.data.frame(out)
   })
@@ -392,7 +389,7 @@ run_design <- function(design_name, family, rep_id, seed) {
                        cov_sds = c("age_sd", NA, NA),
                        cov_types = c("continuous", "binary", "binary")),
     poisson = set_agd(agd_df, treatment = "trt", family = family,
-                      outcome_r = "r", outcome_E = "EE", outcome_n = "nn",
+                      outcome_r = "r", outcome_E = "EE",
                       cov_means = c("age_mean", "sex_mean", "prior_mean"),
                       cov_sds = c("age_sd", NA, NA),
                       cov_types = c("continuous", "binary", "binary")))

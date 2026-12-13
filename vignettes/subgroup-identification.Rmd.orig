@@ -97,7 +97,9 @@ are reported without being fitted. Population summaries are combined with
 `outcome_n` for binomial and normal outcomes. Poisson strata are combined with
 `outcome_n` as well under `rate_row_weights = "patients"`, the default of
 `set_agd()`, which standardizes the population's rate to its patients, and with
-person-time exposure under `rate_row_weights = "exposure"`. For a normal
+person-time exposure under `rate_row_weights = "exposure"`. The simulation
+study below weighted its Poisson rows by person-time, and every subject in it
+has the same person-time, so the two weightings agree there. For a normal
 comparator mean,
 
 $$
