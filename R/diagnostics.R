@@ -451,7 +451,8 @@ print.mlumr_dic <- function(x, ...) {
 #' draws alone. A matched unit's Pareto k is that of the weights its
 #' estimate uses: the split weights when the split is used. Its
 #' `mcse_elpd_loo` is `NA`, and so is the total Monte Carlo SE that `print()`
-#' shows: on the studied fits the delta-method SE of a matched unit described
+#' shows: in simulated fits with a known leave-one-out density, the
+#' delta-method SE of a matched unit described
 #' its error only when the unit's Pareto k after matching was at most 0.5,
 #' and understated it above. The result has an element `moment_match`, a data
 #' frame with one row per matched unit: `unit` (its index) and `label`,
@@ -526,7 +527,7 @@ print.mlumr_dic <- function(x, ...) {
 #'
 #' # Move the draws of the units with a high Pareto k
 #' calculate_loo(fit_spfa, moment_match = TRUE)
-#' calculate_loo(fit_spfa, moment_match = list(k_threshold = 0.5))
+#' calculate_loo(fit_spfa, moment_match = list(k_threshold = 0.7))
 #' }
 calculate_loo <- function(object,
                           unit = c("observation", "arm", "aggregate", "study"),
