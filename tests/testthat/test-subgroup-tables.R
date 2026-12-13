@@ -173,6 +173,15 @@ test_that("tables of one covariate must nest", {
   d$n[4:5] <- c(150, 50)
   d$r[4:5] <- c(25, 35)
   expect_silent(.sg_agd(d, subgroup_table = "tab", subgroup_primary = "a"))
+  # On a continuous margin, add_integration() asks nothing more, even of
+  # cuts at one value (`x1 < 0` and `x1 <= 0`).
+  expect_no_error(.sg_data(.sg_agd(d, subgroup_table = "tab",
+                                   subgroup_primary = "a")))
+  d$sub[4:5] <- c("x1 <= 0", "x1 > 0")
+  d$n[4:5] <- c(110, 90)
+  d$r[4:5] <- c(20, 40)
+  expect_no_error(.sg_data(.sg_agd(d, subgroup_table = "tab",
+                                   subgroup_primary = "a")))
   # Events below 0 (20) cannot exceed events below 1.
   d$r[4:5] <- c(15, 45)
   expect_error(.sg_agd(d, subgroup_table = "tab", subgroup_primary = "a"),
@@ -382,8 +391,9 @@ test_that("shares the declared distribution does not give are a warning", {
 
 # An arm reporting an ordered covariate `k` of three levels, 0, 1 and 2,
 # by level and grouped, and a continuous `x1`.
-.sg_ordered <- function(sub, n, tab = NULL, primary = NULL) {
-  d <- data.frame(trt = "B", sub = sub, n = n, r = round(n / 4),
+.sg_ordered <- function(sub, n, tab = NULL, primary = NULL,
+                        r = round(n / 4)) {
+  d <- data.frame(trt = "B", sub = sub, n = n, r = r,
                   x1_mean = 0.1, x1_sd = 1, k_mean = 0.8, k_sd = sqrt(0.48))
   if (!is.null(tab)) d$tab <- tab
   set_agd(d, "trt", outcome_n = "n", outcome_r = "r",
@@ -572,6 +582,25 @@ test_that("check_integration() compares the resolution of table rows only", {
   ), "Rows of subgroup tables are drawn given their conditions")
   expect_true(all(is.na(out$marginals$mean_target)))
   expect_true(all(is.finite(out$marginals$rel_diff_mean)))
+  # Rows by their index in agd$data and, beside it, their position as given.
+  for (tab in list(out$marginals, out$correlations)) {
+    at <- match("agd_row", names(tab))
+    expect_identical(names(tab)[at + 1L], "input_row")
+    expect_identical(tab$input_row, c(2L, 3L)[tab$agd_row])
+  }
+  # Data without tables return the tables they returned before.
+  plain <- .sg_rows()[1, ]
+  plain$sub <- NULL
+  dat <- .sg_data(set_agd(plain, "trt", outcome_n = "n", outcome_r = "r",
+                          cov_means = c("x1_mean", "x2_mean"),
+                          cov_sds = c("x1_sd", NA),
+                          cov_types = c("continuous", "binary")))
+  out <- check_integration(
+    dat, x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean), verbose = FALSE
+  )
+  expect_false("input_row" %in% c(names(out$marginals),
+                                  names(out$correlations)))
 })
 
 test_that("regenerated points of table rows are the points drawn", {
@@ -779,11 +808,13 @@ test_that("messages name aggregate rows by their positions as given", {
     add_integration(combine_data(.sg_ipd(), agd), n_int = 64L,
                     verbose = FALSE, x1 = distr(stats::qnorm, mean = 0, sd = 1),
                     x2 = distr(qbern, prob = x2_mean)),
-    "x1 (AgD row 6): declared mean=3", fixed = TRUE
+    "x1 (AgD row 6 of agd[[1]]): declared mean=3", fixed = TRUE
   )
+  # Two studies of aggregate rows make data of the second shape, whose
+  # positions count within each source.
   dat <- .sg_data(agd)
-  expect_match(.binomial2_row_names(dat, 3L), "row 6 (treatment C",
-               fixed = TRUE)
+  expect_match(.binomial2_row_names(dat, 3L),
+               "row 6 of agd[[1]] (treatment C", fixed = TRUE)
   layout <- .build_layout(dat, model = "spfa")
   expect_identical(.identification_design(dat, layout)$input_agd,
                    c(2L, 3L, 6L))
@@ -800,7 +831,9 @@ test_that("messages name aggregate rows by their positions as given", {
 # Three treatments in four studies (helper-network-fixtures.R), with study
 # S3's arm C reported overall and by tables of `x1` and `x2`; the likelihood
 # fits the `x1` table.
-.sg_network <- function(n_x2 = c(72, 48)) {
+.sg_network <- function(n_x2 = c(72, 48),
+                        second = .net_agd_frame("B", "S4", 0.1, 0.5, n = 80,
+                                                r = 30)) {
   c_rows <- data.frame(
     trt = "C", study = "S3",
     sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
@@ -815,7 +848,7 @@ test_that("messages name aggregate rows by their positions as given", {
   dat <- combine_data(
     ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3)),
     agd = list(tables,
-               .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30)))
+               .net_agd(second))
   )
   d <- .net_distr()
   .net_integrate(dat, x1 = d$x1, x2 = d$x2)
@@ -833,7 +866,9 @@ test_that("a fit of several treatments and studies reads one table", {
   sd <- env$stan_data
   expect_identical(as.numeric(sd$n_agd), c(60, 60, 80))
   expect_identical(as.numeric(sd$r_agd), c(15, 25, 30))
-  # The points reach the backend centered; the conditions hold before.
+  # The points reach the backend centered, one shift for every row, so the
+  # sent points of row 1 all lie below those of row 2.
+  expect_lt(max(sd$X_int[1L, , 1L]), min(sd$X_int[2L, , 1L]))
   x <- dat$integration_points
   expect_true(all(x[1, , "x1"] < 0) && all(x[2, , "x1"] >= 0))
   center <- as.numeric(sd$X_int[1, 1, 1] - x[1, 1, "x1"])
@@ -846,7 +881,8 @@ test_that("a fit of several treatments and studies reads one table", {
   # The tables of data of this shape are checked against each study's
   # distribution too.
   expect_warning(.sg_network(n_x2 = c(108, 12)), paste0(
-    "S3 (C), table `x2`, row 4 `x2 == 0`: 0.6 of the declared distribution, ",
+    "S3 (C), table `x2`, row 4 of agd[[1]] `x2 == 0`: 0.6 of the declared ",
+    "distribution, ",
     "0.9 of the patients"
   ), fixed = TRUE)
 })
@@ -931,4 +967,72 @@ test_that("each imputation keeps the tables and draws given the conditions", {
                                 seed = 2026, refresh = 0, verbose = FALSE))
   expect_identical(as.numeric(env$stan_data$n_agd), c(100, 100))
   expect_output(print(fit), "left out: table `x2`", fixed = TRUE)
+})
+
+test_that("tables of an ordered covariate tie where they hold one level", {
+  # `k <= 1` and `k < 2` hold the same patients of a margin on 0, 1, 2:
+  # set_agd() sees two cuts, add_integration() one boundary.
+  tables <- function(n_b, r_b) {
+    .sg_ordered(c("k <= 1", "k >= 2", "k < 2", "k >= 2"), c(84, 16, n_b),
+                tab = rep(c("a", "b"), each = 2), primary = "a",
+                r = c(21, 4, r_b))
+  }
+  agd <- tables(c(90, 10), c(22, 3))
+  expect_error(.sg_ordered_data(agd), paste0(
+    "In arm AgD_Study (B), tables `a` and `b` of `k` do not nest: table `a` ",
+    "counts 84 patients up to its row `k <= 1`, and table `b` counts 90 up ",
+    "to its row `k < 2`. Under the distribution of `k` given to ",
+    "add_integration() the two hold the same patients, so their counts ",
+    "agree (`subgroup_tolerance` = 0)."
+  ), fixed = TRUE)
+  expect_silent(.sg_ordered_data(tables(c(84, 16), c(21, 4))))
+})
+
+test_that("rows of data of the second shape are named with their source", {
+  # Table rows 2 and 3 of agd[[1]]; rows 1 and 2 of agd[[2]], whose row 2
+  # shares a position with a table row.
+  second <- rbind(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30),
+                  .net_agd_frame("C", "S5", 0.2, 0.4, n = 70, r = 20))
+  dat <- suppressWarnings(.sg_network(second = second))
+  expect_identical(dat$agd$data[[".input_row"]], c(2L, 3L, 1L, 2L))
+  expect_identical(dat$agd$subgroups[[".source"]], rep(1L, 5))
+  expect_identical(
+    .binomial2_row_names(dat, c(1L, 4L)),
+    paste0("row 2 of agd[[1]] (treatment C, study S3), ",
+           "row 2 of agd[[2]] (treatment C, study S5)")
+  )
+  layout <- .build_layout(dat, model = "spfa")
+  expect_identical(.identification_design(dat, layout)$text_agd,
+                   c("2 of agd[[1]]", "3 of agd[[1]]", "1 of agd[[2]]",
+                     "2 of agd[[2]]"))
+  expect_warning(.sg_network(n_x2 = c(108, 12), second = second),
+                 "S3 (C), table `x2`, row 4 of agd[[1]] `x2 == 0`",
+                 fixed = TRUE)
+  # check_binomial2() gives each row's source beside its position, and the
+  # rows it flags are named with it.
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stan_data$agd_family <- 1L
+      .capture_backend_result(.program_variable_names(model_name, stan_data))
+    },
+    .package = "mlumr"
+  )
+  fit <- suppressWarnings(mlumr(dat, model = "spfa",
+                                agd_likelihood = "binomial_moments",
+                                chains = 1, iter = 2, warmup = 1, seed = 2026,
+                                refresh = 0, verbose = FALSE))
+  rows <- check_binomial2(fit)$rows
+  expect_identical(names(rows)[1:2], c("row", "source"))
+  expect_identical(as.integer(rows$row), c(2L, 3L, 1L, 2L))
+  expect_identical(as.integer(rows$source), c(1L, 1L, 2L, 2L))
+  flagged <- list(likelihood = "binomial_moments",
+                  rows = transform(rows, floor_share = c(0, 0.5, 0, 0.5)))
+  expect_identical(.flagged_rows(flagged), c("3 of agd[[1]]", "2 of agd[[2]]"))
+  # Data of the second shape without tables name rows as before.
+  plain <- combine_data(
+    ipd = list(.net_ipd("A", "S1", 30)),
+    agd = list(.net_agd(.net_agd_frame("C", "S3", 0, 0.4)), .net_agd(second))
+  )
+  expect_identical(.binomial2_row_names(plain, 3L),
+                   "row 3 (treatment C, study S5)")
 })

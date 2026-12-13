@@ -1510,7 +1510,8 @@ mlumr <- function(data,
   # a different reason.
   .check_grid_nodes_kept(data$integration_points, stan_data$X_int,
                          covariates = data$covariates,
-                         rows = agd_data[[".input_row"]])
+                         rows = .agd_row_text(agd_data,
+                                              seq_len(nrow(agd_data))))
   stan_data <- .mlumr_qr_design(stan_data, layout, qr = qr)
   if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
     stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
@@ -1679,7 +1680,7 @@ mlumr <- function(data,
 #' @param fitted The grid the sampler receives, centered as the model centers
 #'   it, with the same dimensions.
 #' @param covariates The covariate names, in the grid's order.
-#' @param rows The rows' positions in the data as given to set_agd(), when
+#' @param rows The rows named for messages (`.agd_row_text()`), when
 #'   subgroup tables moved them; `NULL` names rows by their index.
 #' @return `TRUE` invisibly; stops otherwise.
 #' @noRd

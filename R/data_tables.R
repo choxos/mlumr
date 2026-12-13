@@ -19,7 +19,7 @@
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
           ".int_id", ".agd_row", ".exposure", ".subgroup", ".subgroup_table",
-          ".fitted", ".input_row"),
+          ".fitted", ".input_row", ".subgroup_tolerance"),
   # Written for strata (set_strata()), which take every family of set_agd()
   # and not survival aggregate data; reserved in set_agd() alone.
   agd_strata = c(".row", ".count"),
@@ -373,7 +373,12 @@
       agd$data[[".input_row"]] <- pos
     }
     agd$strata <- .stack_strata(agd_list)
-    tables <- lapply(agd_list, `[[`, "subgroups")
+    # Each table row keeps its source, since positions count within one.
+    tables <- lapply(seq_along(agd_list), function(i) {
+      s <- agd_list[[i]]$subgroups
+      if (!is.null(s)) s[[".source"]] <- i
+      s
+    })
     if (any(lengths(tables) > 0L)) {
       agd$subgroups <- .stack_rows(Filter(Negate(is.null), tables))
     }

@@ -170,7 +170,10 @@ overlap or leave a gap (a table must be complete); a table of several
 covariates; patients or events (beyond \code{subgroup_tolerance}), exposures,
 or for normal rows the sums of the outcomes and of their squares, that
 differ between the tables and the overall row of an arm; tables of one
-covariate that do not nest; and more than one overall row. Every row of a
+covariate that do not nest (for an ordered covariate, \code{\link[=add_integration]{add_integration()}}
+also asks that conditions holding the same levels, such as \code{"grade <= 1"}
+and \code{"grade < 2"}, count the same patients and events); and more than one
+overall row. Every row of a
 table arm needs \code{outcome_n}, and with \code{follow_up} the rows of an arm share
 one follow-up time. Not supported: a second table in the
 likelihood, a table of a nominal variable (text values, or levels given

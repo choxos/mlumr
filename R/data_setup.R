@@ -614,7 +614,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' covariates; patients or events (beyond `subgroup_tolerance`), exposures,
 #' or for normal rows the sums of the outcomes and of their squares, that
 #' differ between the tables and the overall row of an arm; tables of one
-#' covariate that do not nest; and more than one overall row. Every row of a
+#' covariate that do not nest (for an ordered covariate, [add_integration()]
+#' also asks that conditions holding the same levels, such as `"grade <= 1"`
+#' and `"grade < 2"`, count the same patients and events); and more than one
+#' overall row. Every row of a
 #' table arm needs `outcome_n`, and with `follow_up` the rows of an arm share
 #' one follow-up time. Not supported: a second table in the
 #' likelihood, a table of a nominal variable (text values, or levels given

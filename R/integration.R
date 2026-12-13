@@ -332,8 +332,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
       if (isTRUE(mean_off) || isTRUE(sd_off)) {
         sd_dec <- if (has_sd) sprintf("%.3g", declared_sd) else "NA"
         sd_grid <- if (has_sd) sprintf("%.3g", grid_sd) else "NA"
-        fmt <- "%s (AgD row %d): declared mean=%.3g, sd=%s; grid mean=%.3g, sd=%s"
-        one <- sprintf(fmt, cov, .agd_input_rows(agd_data, j), declared_mean,
+        fmt <- paste("%s (AgD row %s): declared mean=%.3g, sd=%s;",
+                     "grid mean=%.3g, sd=%s")
+        one <- sprintf(fmt, cov, .agd_row_text(agd_data, j), declared_mean,
                        sd_dec, grid_mean, sd_grid)
         issues <- c(issues, one)
       }
@@ -590,8 +591,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
   condition <- agd_data[[".subgroup"]]
-  where <- sprintf("Aggregate row %d (%s)",
-                   .agd_input_rows(agd_data, seq_len(n_agd_rows)),
+  where <- sprintf("Aggregate row %s (%s)",
+                   .agd_row_text(agd_data, seq_len(n_agd_rows)),
                    .subgroup_arm_label(agd_data[[".study"]],
                                        agd_data[[".trt"]]))
 
@@ -714,6 +715,10 @@ unnest_integration <- function(data) {
 #'   `check_joint = TRUE` and two or more covariates it also holds
 #'   `correlations`, the pairwise correlations per AgD row on both grids, and
 #'   `correlation_pairs`, which counts the pairs measured and names the rest.
+#'   Rows are given by `agd_row`, their index in `data$agd$data`; for data
+#'   with subgroup tables ([set_agd()]) an `input_row` column beside each
+#'   `agd_row` gives the row's position in the data as given, which the
+#'   printed messages use.
 #'   A binary margin's target SD is `sqrt(p * (1 - p))` from the declared
 #'   mean, and grid SDs are population SDs. On a row given as strata
 #'   ([set_strata()]) the points are weighted by their counts, padding not
@@ -941,16 +946,16 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                            "only.\n"),
                     pairs$measured, pairs$expected,
                     pairs$measured_resolution, pairs$expected,
-                    paste(sprintf("%s (row %d, %s)", pairs$omitted$pair,
-                                  .agd_input_rows(agd, pairs$omitted$agd_row),
+                    paste(sprintf("%s (row %s, %s)", pairs$omitted$pair,
+                                  .agd_row_text(agd, pairs$omitted$agd_row),
                                   pairs$omitted$reason),
                           collapse = "; ")))
       }
       if (nrow(pairs$not_applicable)) {
         cat(sprintf(paste0("Pairs with a margin declared without variance, ",
                            "which have no correlation to realize: %s.\n"),
-                    paste(sprintf("%s (row %d)", pairs$not_applicable$pair,
-                                  .agd_input_rows(
+                    paste(sprintf("%s (row %s)", pairs$not_applicable$pair,
+                                  .agd_row_text(
                                     agd, pairs$not_applicable$agd_row
                                   )),
                           collapse = "; ")))
@@ -977,8 +982,29 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     out$correlations <- cor_result$diff
     out$correlation_pairs <- pairs
   }
+  # Data with subgroup tables: each table's rows also by their positions in
+  # the data as given.
+  if (!is.null(agd[[".input_row"]])) {
+    out$marginals <- .with_input_row(out$marginals, agd)
+    out$correlations <- .with_input_row(out$correlations, agd)
+    for (k in c("omitted", "not_applicable")) {
+      if (!is.null(out$correlation_pairs[[k]])) {
+        out$correlation_pairs[[k]] <- .with_input_row(
+          out$correlation_pairs[[k]], agd
+        )
+      }
+    }
+  }
 
   invisible(out)
+}
+
+#' Add `input_row` beside `agd_row`: the row's position in the data as given
+#' @noRd
+.with_input_row <- function(df, agd) {
+  if (is.null(df) || !"agd_row" %in% names(df)) return(df)
+  at <- seq_len(match("agd_row", names(df)))
+  cbind(df[at], input_row = .agd_input_rows(agd, df$agd_row), df[-at])
 }
 
 

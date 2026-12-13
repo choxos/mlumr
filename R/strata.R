@@ -166,7 +166,7 @@ set_strata <- function(agd, strata, row = "row", count = "count",
                     as.integer(names(total))[total > .Machine$integer.max]))
     stop(sprintf(paste("The strata of row(s) %s count more patients than",
                        "an integer can hold (%s)."),
-                 paste(.agd_input_rows(agd$data, sort(big)), collapse = ", "),
+                 paste(.agd_row_text(agd$data, sort(big)), collapse = ", "),
                  format(.Machine$integer.max, big.mark = ",")), call. = FALSE)
   }
   n <- agd$data[[".n"]]
@@ -179,7 +179,7 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     if (any(off)) {
       stop(sprintf(paste("The counts of the strata of row(s) %s sum to %s,",
                          "not to the row's outcome_n %s."),
-                   paste(.agd_input_rows(agd$data, rows_n[off]),
+                   paste(.agd_row_text(agd$data, rows_n[off]),
                          collapse = ", "),
                    paste(total[off], collapse = ", "),
                    paste(n[rows_n][off], collapse = ", ")), call. = FALSE)
@@ -327,8 +327,8 @@ set_strata <- function(agd, strata, row = "row", count = "count",
           tolerance[[col]]
         }
         if (is.na(declared) || gap > allowed + slack) {
-          found <- c(found, sprintf("row %d, %s: declared %s, strata %s",
-                                    .agd_input_rows(d, k),
+          found <- c(found, sprintf("row %s, %s: declared %s, strata %s",
+                                    .agd_row_text(d, k),
                                     col, format(declared, digits = 15),
                                     format(implied[[col]], digits = 15)))
         }
@@ -449,9 +449,9 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     sk <- s[s$.row == k, , drop = FALSE]
     m <- nrow(sk)
     if (m > n_int) {
-      stop(sprintf(paste("Aggregate row %d has %d strata, more than the %d",
+      stop(sprintf(paste("Aggregate row %s has %d strata, more than the %d",
                          "integration points; use n_int of at least %d."),
-                   .agd_input_rows(data$agd$data, k), m, n_int, m),
+                   .agd_row_text(data$agd$data, k), m, n_int, m),
            call. = FALSE)
     }
     take <- c(seq_len(m), rep(m, n_int - m))

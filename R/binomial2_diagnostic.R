@@ -32,7 +32,10 @@
 #'   `"unavailable"`), `reason` (why it is unavailable), `draws` (the number
 #'   of draws read) and `rows`, a data frame with one row per aggregate row
 #'   (`row`, `n`, `r` and the shares above, with `reference_` columns when a
-#'   reference is given).
+#'   reference is given). `row` is the row's position in the data given to
+#'   set_agd(); in data of the second shape with subgroup tables, where it
+#'   counts within its source, a `source` column names the source
+#'   (`agd[[source]]`).
 #' @seealso [check_diagnostics()], which calls it.
 #' @export
 check_binomial2 <- function(fit, reference = NULL) {
@@ -173,10 +176,13 @@ check_binomial2 <- function(fit, reference = NULL) {
     }
   })
   # Rows are named by their positions in the data as given to set_agd().
-  out <- data.frame(row = .agd_input_rows(rows_of$data$agd$data,
-                                          seq_along(n)),
+  agd <- rows_of$data$agd$data
+  out <- data.frame(row = .agd_input_rows(agd, seq_along(n)),
                     n = n, r = r,
                     do.call(rbind, lapply(rows, as.data.frame)))
+  if (!is.null(agd[[".input_row"]]) && !is.null(agd[[".source"]])) {
+    out <- cbind(out[1L], source = agd[[".source"]], out[-1L])
+  }
   attr(out, "draws") <- nrow(coef$mu)
   out
 }
@@ -361,7 +367,11 @@ print.mlumr_binomial2_check <- function(x, ...) {
   } else {
     rows$floor_share > 0
   }
-  rows$row[hit]
+  if (is.null(rows$source)) {
+    rows$row[hit]
+  } else {
+    sprintf("%s of agd[[%s]]", rows$row[hit], rows$source[hit])
+  }
 }
 
 #' Warn about the rows a fit's check flags (from [check_diagnostics()])
@@ -412,7 +422,7 @@ print.mlumr_binomial2_check <- function(x, ...) {
       "patients could not run after sampling: %s The fit is kept; run ",
       "check_binomial2() on a fit that saves the intercepts and slopes."
     ), if (length(rows) == 1L) "" else "s",
-    paste(.agd_input_rows(fit$data$agd$data, rows), collapse = ", "),
+    paste(.agd_row_text(fit$data$agd$data, rows), collapse = ", "),
     why), call. = FALSE)
     invisible(FALSE)
   }
@@ -439,7 +449,7 @@ print.mlumr_binomial2_check <- function(x, ...) {
       "retained draws, which whole strata cannot do: the strata's counts ",
       "are not the row's patients. Check set_strata()."
     ), if (length(bad) == 1L) "" else "s",
-    paste(.agd_input_rows(fit$data$agd$data, bad), collapse = ", ")),
+    paste(.agd_row_text(fit$data$agd$data, bad), collapse = ", ")),
     call. = FALSE)
   }
   invisible(TRUE)

@@ -171,7 +171,7 @@
 #' @noRd
 .binomial2_row_names <- function(data, rows) {
   agd <- data$agd$data
-  paste(paste0("row ", .agd_input_rows(agd, rows), " (treatment ",
+  paste(paste0("row ", .agd_row_text(agd, rows), " (treatment ",
                agd[[".trt"]][rows],
                if (!is.null(agd[[".study"]])) {
                  paste0(", study ", agd[[".study"]][rows])

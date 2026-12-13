@@ -176,7 +176,8 @@
 #' @return A list: `data` (the data, summaries filled), `keep` (rows kept as
 #'   aggregate rows), `condition` (each row's condition, `NA` for rows
 #'   without one) and `rows` (one row per row of a table arm: `.study`,
-#'   `.trt`, `.subgroup_table`, `.subgroup`, `.fitted`, `.input_row`).
+#'   `.trt`, `.subgroup_table`, `.subgroup`, `.fitted`, `.input_row`,
+#'   `.subgroup_tolerance`).
 #' @noRd
 .subgroup_declare <- function(data, subgroup, subgroup_table,
                               subgroup_primary, subgroup_tolerance, family,
@@ -364,7 +365,7 @@
     .study = study_lab[idx], .trt = trt_lab[idx],
     .subgroup_table = ifelse(is.na(cond[idx]), NA_character_, tab[idx]),
     .subgroup = cond[idx], .fitted = keep[idx], .input_row = idx,
-    stringsAsFactors = FALSE
+    .subgroup_tolerance = tol, stringsAsFactors = FALSE
   )
   list(data = data, keep = keep, condition = cond, rows = rows)
 }
@@ -753,14 +754,21 @@
     row <- as.list(agd[match(a, arm_agd), , drop = FALSE])
     s <- slot[arm_slot == a, , drop = FALSE]
     label <- .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]])
+    bounds <- list()
     for (t in unique(s[[".subgroup_table"]])) {
       st <- s[s[[".subgroup_table"]] == t, , drop = FALSE]
       iv <- lapply(st[[".subgroup"]], .subgroup_interval)
-      d <- (ds %||% ds_by_study[[s[[".study"]][[1L]]]])[[iv[[1L]]$cov]]
+      cov <- iv[[1L]]$cov
+      d <- (ds %||% ds_by_study[[s[[".study"]][[1L]]]])[[cov]]
       ends <- vapply(iv, function(v) {
         .subgroup_latent_ends(v, d, row) %||% c(NA_real_, NA_real_)
       }, numeric(2))
-      .check_subgroup_coverage(ends, d, row, iv[[1L]]$cov, t, label)
+      .check_subgroup_coverage(ends, d, row, cov, t, label)
+      type <- do.call(get_distribution_type,
+                      c(stats::setNames(list(d), cov), list(data = row)))
+      if (type != "continuous") {
+        bounds[[t]] <- .subgroup_latent_bounds(st, ends, t, cov)
+      }
       P <- ends[2L, ] - ends[1L, ]
       P[is.na(P)] <- 0
       n <- as.numeric(st[[".n"]])
@@ -769,9 +777,11 @@
       off <- c(off, sprintf(paste0("%s, table `%s`, row %s `%s`: %.3g of ",
                                    "the declared distribution, %.3g of the ",
                                    "patients"),
-                            label, t, st[[".input_row"]][big],
+                            label, t, .agd_row_text(st, which(big)),
                             st[[".subgroup"]][big], P[big], (n / N)[big]))
     }
+    .check_subgroup_latent_nesting(bounds, data$agd$family %||% data$family,
+                                   s[[".subgroup_tolerance"]][[1L]], label)
   }
   if (length(off)) {
     warning(paste0(
@@ -783,6 +793,73 @@
       "over departs from the declared one. Check the declared summaries and ",
       "the distr() of the table's covariate."
     ), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' The boundaries between the rows of one table on the latent scale
+#'
+#' Each boundary is the upper end of a row (`.subgroup_latent_ends()`), the
+#' rows ordered by their lower ends, with the patients, events and
+#' non-events of the rows up to it.
+#' @return A data frame, `NULL` for a table of one row.
+#' @noRd
+.subgroup_latent_bounds <- function(st, ends, table, cov) {
+  o <- order(ends[1L, ])
+  if (length(o) < 2L) return(NULL)
+  n <- cumsum(as.numeric(st[[".n"]][o]))
+  r <- if (is.null(st[[".r"]])) NA_real_ else cumsum(as.numeric(st[[".r"]][o]))
+  b <- -length(o)
+  data.frame(table = table, cov = cov, condition = st[[".subgroup"]][o][b],
+             at = ends[2L, o][b], n = n[b], r = r[b], m = (n - r)[b],
+             stringsAsFactors = FALSE)
+}
+
+#' Tables of one covariate nest where their boundaries meet
+#'
+#' On a discrete margin two conditions that differ as text can hold the
+#' same levels (`k <= 1` and `k < 2`): their boundaries sit at one latent
+#' position. Across the tables of one covariate of an arm, the patients,
+#' events and (for binary rows) non-events up to a boundary cannot fall as
+#' its position rises, and boundaries at one position (within 1e-10) tie,
+#' both within `tol`.
+#' @param bounds A list of `.subgroup_latent_bounds()`, one per table.
+#' @noRd
+.check_subgroup_latent_nesting <- function(bounds, family, tol, label) {
+  b <- do.call(rbind, bounds)
+  if (is.null(b)) return(invisible(TRUE))
+  counts <- c(n = "patients", r = "events", m = "non-events")
+  counts <- counts[switch(family, binomial = c("n", "r", "m"),
+                          poisson = , negbinomial = c("n", "r"), "n")]
+  for (cv in unique(b$cov)) {
+    p <- b[b$cov == cv, , drop = FALSE]
+    if (length(unique(p$table)) < 2L) next
+    p <- p[order(p$at), , drop = FALSE]
+    for (i in seq_len(nrow(p) - 1L)) {
+      a <- p[i, ]
+      z <- p[i + 1L, ]
+      if (a$table == z$table) next
+      tie <- z$at - a$at <= 1e-10
+      for (f in names(counts)) {
+        d <- z[[f]] - a[[f]]
+        if (!(tie && abs(d) > tol) && !(d < -tol)) next
+        stop(sprintf(paste0(
+          "In arm %s, tables `%s` and `%s` of `%s` do not nest: table `%s` ",
+          "counts %s %s up to its row `%s`, and table `%s` counts %s up to ",
+          "its row `%s`. %s (`subgroup_tolerance` = %s)."
+        ), label, a$table, z$table, cv, a$table, .fmt_cut(a[[f]]),
+        counts[[f]], a$condition, z$table, .fmt_cut(z[[f]]), z$condition,
+        if (tie) {
+          paste0("Under the distribution of `", cv, "` given to ",
+                 "add_integration() the two hold the same patients, so ",
+                 "their counts agree")
+        } else {
+          paste0("Under the distribution of `", cv, "` given to ",
+                 "add_integration() the second holds the first's patients ",
+                 "and more, so its counts cannot be smaller")
+        }, .fmt_cut(tol)), call. = FALSE)
+      }
+    }
   }
   invisible(TRUE)
 }
@@ -857,6 +934,23 @@
 .agd_input_rows <- function(agd, rows) {
   pos <- agd[[".input_row"]]
   if (is.null(pos)) rows else pos[rows]
+}
+
+#' Aggregate rows named for messages
+#'
+#' By their positions in the data as given (`.agd_input_rows()`). In data
+#' of the second shape with subgroup tables a position counts within its
+#' source, so the source is named too: "3 of agd[[2]]".
+#' @param agd The aggregate rows (`data$agd$data`) or the rows of
+#'   `data$agd$subgroups`.
+#' @param rows Indices into them.
+#' @return Character, one per row.
+#' @noRd
+.agd_row_text <- function(agd, rows) {
+  pos <- .agd_input_rows(agd, rows)
+  src <- agd[[".source"]]
+  if (is.null(agd[[".input_row"]]) || is.null(src)) return(as.character(pos))
+  sprintf("%s of agd[[%s]]", pos, src[rows])
 }
 
 #' Print what the likelihood leaves out of the subgroup tables

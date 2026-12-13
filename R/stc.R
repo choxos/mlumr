@@ -1450,7 +1450,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   t <- agd[[".follow_up"]]
   index <- .stc_timed_projection(fit, newdata, beta_hat, n, t, n_int,
                                  .point_weights(data$integration_counts),
-                                 rows = agd[[".input_row"]])
+                                 rows = .agd_row_text(agd, seq_along(n)))
   comparator <- .timed_binary_arm(n, agd[[".r"]], t, strata = TRUE)
   var_index <- .nonnegative_variance(
     as.numeric(t(index$grad) %*% V %*% index$grad),
@@ -1507,7 +1507,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @param pw The weights of each row's points (`.point_weights()`), one row
 #'   per row of `n`, or `NULL` for equal weights. A row given as strata
 #'   weighs its points by their counts.
-#' @param rows The rows' positions in the data as given to set_agd(), when
+#' @param rows The rows named for messages (`.agd_row_text()`), when
 #'   subgroup tables moved them; `NULL` names rows by their index.
 #' @return A list of `score` and `grad`.
 #' @noRd
