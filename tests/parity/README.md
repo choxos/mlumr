@@ -439,8 +439,10 @@ program per family and model.
   program with Poisson rows and the patients' follow-up times),
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times), `negbinomial_poisson` and
-  `poisson_negbinomial`. The aggregate rows of a count population are
-  weighted by `agd_target_weight`, which only the generated quantities read.
+  `poisson_negbinomial`; `binomial_poisson` holds sixteen, the fifteen and
+  the patients fixture named below. The aggregate rows of a count
+  population are weighted by `agd_target_weight`, which only the generated
+  quantities read.
   The fixtures send their rows' exposures there (`n * t` for binary rows),
   and the public count cases declare `rate_row_weights = "exposure"`, so
   that they stay the record of the weighting 0.2.2 fitted; two cases send

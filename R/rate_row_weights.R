@@ -65,10 +65,12 @@
 #' @param scaled Scale exposures and sizes to their largest values, for
 #'   shares: the weights are then proportional to those of `scaled = FALSE`
 #'   within a population, not equal to them.
+#' @param strata_rows Positions of the rows that carry strata of
+#'   set_strata(), named in the refusal of rows without sizes.
 #' @return One positive weight per row.
 #' @noRd
 .rate_target_weights <- function(rows, pop, what, timed = FALSE,
-                                 scaled = FALSE) {
+                                 scaled = FALSE, strata_rows = integer(0)) {
   mode <- .rate_row_mode(rows)
   w <- .rate_row_exposure(rows, timed)
   n <- if (".n" %in% names(rows)) as.numeric(rows[[".n"]]) else
@@ -89,7 +91,8 @@
     if (length(k) == 1L) {
       w[k] <- if (is.na(n[k])) 1 else n[k]
     } else if (anyNA(n[k])) {
-      .stop_rate_row_sizes(what[k[[1L]]], length(k), sum(is.na(n[k])))
+      .stop_rate_row_sizes(what[k[[1L]]], length(k), sum(is.na(n[k])),
+                           strata = any(k[is.na(n[k])] %in% strata_rows))
     } else {
       w[k] <- n[k]
     }
@@ -107,7 +110,10 @@
 }
 
 #' @noRd
-.stop_rate_row_sizes <- function(what, n_rows, n_missing) {
+#' @param strata Whether a row without a size carries strata of
+#'   set_strata(), whose counts are not read as its size.
+#' @noRd
+.stop_rate_row_sizes <- function(what, n_rows, n_missing, strata = FALSE) {
   stop(sprintf(paste0(
     "The rates of %s are standardized to its patients ",
     "(rate_row_weights = \"patients\", the default), which needs `outcome_n` ",
@@ -115,9 +121,14 @@
     "every row; or declare rate_row_weights = \"exposure\" in set_agd() to ",
     "weigh the rows by their exposures; or, if the rows are separate studies ",
     "and not strata of one, supply them as separate sources in ",
-    "combine_data()."
-  ), what, n_rows, n_missing, if (n_missing == 1L) "has" else "have"),
-  call. = FALSE)
+    "combine_data().%s"
+  ), what, n_rows, n_missing, if (n_missing == 1L) "has" else "have",
+  if (strata) {
+    paste0(" The counts of the strata that set_strata() gives a row describe ",
+           "its covariates; they are not read as its size.")
+  } else {
+    ""
+  }), call. = FALSE)
 }
 
 #' Check the count populations of combined data
@@ -138,7 +149,8 @@
   rows <- agd$data
   pops <- .rate_row_populations(rows, network, agd$treatment)
   .rate_target_weights(rows, pops$pop, pops$what,
-                       timed = identical(agd$family, "binomial"))
+                       timed = identical(agd$family, "binomial"),
+                       strata_rows = unique(agd$strata$.row))
   invisible(TRUE)
 }
 

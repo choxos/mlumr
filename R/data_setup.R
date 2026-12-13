@@ -566,7 +566,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   a study in data with more treatments or studies. The rows of one
 #'   population take one choice; populations may differ. A population of
 #'   several rows under `"patients"` needs `outcome_n` for every row, and
-#'   [combine_data()] refuses it otherwise; a population of one row needs
+#'   [combine_data()] refuses it otherwise. `outcome_n` is the size
+#'   `"patients"` reads even for a row given strata with [set_strata()],
+#'   whose counts are not read as its size. A population of one row needs
 #'   none, so a Poisson row that is a study of its own may leave
 #'   `outcome_n` missing. Given for data of another family, it is refused.
 #'   Data and fits made before this argument existed read as `"exposure"`.

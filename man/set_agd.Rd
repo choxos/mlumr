@@ -112,7 +112,9 @@ population in two-treatment data, whatever the rows' study labels, and
 a study in data with more treatments or studies. The rows of one
 population take one choice; populations may differ. A population of
 several rows under \code{"patients"} needs \code{outcome_n} for every row, and
-\code{\link[=combine_data]{combine_data()}} refuses it otherwise; a population of one row needs
+\code{\link[=combine_data]{combine_data()}} refuses it otherwise. \code{outcome_n} is the size
+\code{"patients"} reads even for a row given strata with \code{\link[=set_strata]{set_strata()}},
+whose counts are not read as its size. A population of one row needs
 none, so a Poisson row that is a study of its own may leave
 \code{outcome_n} missing. Given for data of another family, it is refused.
 Data and fits made before this argument existed read as \code{"exposure"}.

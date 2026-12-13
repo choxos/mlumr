@@ -373,6 +373,15 @@ test_that("strata of a row do not stand for its size", {
   expect_error(combine_data(.count_ipd(), agd),
                "needs `outcome_n` for each of its 2 aggregate rows",
                fixed = TRUE)
+  # The refusal says so when the rows carry strata, and only then.
+  expect_error(combine_data(.count_ipd(), agd),
+               paste("The counts of the strata that set_strata() gives a row",
+                     "describe its covariates; they are not read as its size."),
+               fixed = TRUE)
+  err <- tryCatch(combine_data(.count_ipd(), .count_agd(n = NULL)),
+                  error = conditionMessage)
+  expect_match(err, "needs `outcome_n`", fixed = TRUE)
+  expect_no_match(err, "set_strata", fixed = TRUE)
 })
 
 test_that("a study of one Poisson row of unknown size weighs one", {
