@@ -264,6 +264,81 @@ Rscript tests/parity/incomplete-gamma-check.R /tmp/survival/gamma
 `--only PATTERN` keeps the cases whose name matches; a mutation control then
 runs only on the cases the pattern kept.
 
+## Survival consolidation timing
+
+`benchmark-survival-consolidation/` times the two layout programs against
+the four frozen programs they replace, on 26 two-treatment fixtures, with
+the frozen programs compiled a second time from a copy as a control (base
+against base). Each side's Stan data are written once per fixture: the old
+data by the R code of the pinned base commit (extracted with `git archive`
+and loaded with `pkgload::load_all(compile = FALSE)`), the new data by this
+checkout's. Before anything is timed, every fixture's old data must be a
+subset of its new data, field by field `identical()`, and the old program
+on the old data must equal the new program on the new data in log density
+and gradient, and in every output under the gate's two-treatment view.
+
+* `fixtures.R` builds the fixtures of one tree, and times its `mlumr()` up
+  to the sampler (the capture of `reuse-fixtures.R`); it is the only script
+  of the study that loads mlumr.
+* `timing.R` prepares (fixtures, compilation of the ten executables with
+  their build times and sizes, the equivalence check), and runs the pilot,
+  the study, the fixed point series and the R preparation timing. A run is
+  one chain run by the CmdStan executable itself; its measure is warmup
+  plus sampling seconds over the leapfrog steps of both phases. Every run,
+  compile, replicate and R process waits until the one-minute load is 6 or
+  less. Each run is appended to `results/` as it ends and a rerun skips
+  what is recorded.
+* `judge.R` reads `results/` and writes `RESULTS.md`: the pooled ratio of
+  ratios from a mixed model with a random intercept per fixture, the
+  control on its own, the same without runs that ended above a load of 6,
+  and the verdict against 1.03. `--selftest DIR` checks it on simulated
+  studies with ratios 1.00 and 1.05.
+
+```sh
+Rscript tests/parity/benchmark-survival-consolidation/timing.R prepare
+Rscript tests/parity/benchmark-survival-consolidation/timing.R pilot
+Rscript tests/parity/benchmark-survival-consolidation/timing.R study 2
+Rscript tests/parity/benchmark-survival-consolidation/timing.R fixed
+Rscript tests/parity/benchmark-survival-consolidation/timing.R rprep
+Rscript tests/parity/benchmark-survival-consolidation/judge.R \
+  tests/parity/benchmark-survival-consolidation
+```
+
+The study as run (`RESULTS.md`, 12 December 2026). The pilot gave a
+residual SD of the block log ratio of 0.016, for which one block per
+fixture is enough; two were run, so that each fixture has both orders of
+its quartets. The pooled ratio of ratios is 1.0085 (0.9949 to 1.0223),
+with the control at 1.0091 (0.9976 to 1.0207): the bar of 1.03 is met.
+The study was noisier than the pilot (residual SD 0.050, a half-width of
+1.4 percent where 1 percent was planned), and one block is the reason:
+block 1 of `lognormal_spfa`, in which a control run ended at a load of 133
+and the control ratio is 1.145. Without the 16 runs that ended above a
+load of 6 the ratio is 1.0143 (1.0074 to 1.0212), the cleaner figure, and
+the bar is met there too. New over old without the control is 1.018 and
+the fixed point series gives 1.018: the layout programs cost between one
+and two percent per gradient evaluation.
+
+The frozen programs carry the frozen `survival_functions.stan` and the
+layout programs the current one, whose incomplete gamma code is newer.
+Three things in the results come from that:
+
+* The two gamma fixtures are 7 percent slower per gradient at the fixed
+  point (1.066 and 1.075; 1.03 in the fits). With the layout programs
+  built on the frozen include (`timing.R --frozen-include`, results in
+  `frozen-include/`) the same series gives 0.99 and 1.03 for them and
+  1.020 over all fixtures, so the layout costs gamma what it costs the
+  others and the rest is the newer gamma code.
+* One generalized gamma block took different leapfrog steps on the two
+  sides.
+* In one pilot block the frozen generalized gamma program stopped at
+  initialization (the series of `boost::math::tgamma` did not converge)
+  where the layout program ran.
+
+R preparation is about 2 ms slower per fit: 24 of the 26 fixtures pass the
+ratio flag of 1.25 (most between 1.35 and 1.78, one at 3.1 on 9 ms), and
+none comes near the 50 ms flag. It is reported and accepted on absolute
+time.
+
 ## Layout parity gate
 
 `inst/stan/mlumr_binary.stan`, `mlumr_normal.stan` and `mlumr_poisson.stan`
