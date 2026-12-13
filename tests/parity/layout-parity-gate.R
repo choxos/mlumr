@@ -986,10 +986,11 @@ if (do_mutations) {
          "y_agd[k] ~ normal(link == 1 ? m : exp(m), se_agd[k]);",
          "y_agd[k] ~ normal(link == 1 ? m : exp(m), 2 * se_agd[k]);",
          reject = normal_one("log_prob"))
-  # The hierarchical coefficients not formed for the weighted rows.
+  # The hierarchical intercepts of the weighted rows shifted by one: a finite
+  # wrong coefficient, so the rejection is a disagreement and not a refusal.
   mutate("normal_strata", "strata_hierarchical_coefficients",
          "if (hierarchical) coef_h = append_row(mu, beta_tilde);",
-         "if (0) coef_h = append_row(mu, beta_tilde);",
+         "if (hierarchical) coef_h = append_row(mu + 1, beta_tilde);",
          reject = c(net_hier_spfa_identity = "log_prob",
                     net_hier_class_log = "log_prob"))
 
