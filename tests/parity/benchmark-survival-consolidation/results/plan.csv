@@ -1,0 +1,3 @@
+"mode","blocks","fixtures","warmup","sampling"
+"pilot",6,"weibull_spfa lognormal_relaxed gengamma_relaxed mspline_spfa",200,200
+"study",2,"exponential_spfa exponential_relaxed weibull_spfa weibull_relaxed gompertz_spfa gompertz_relaxed exponential_aft_spfa exponential_aft_relaxed weibull_aft_spfa weibull_aft_relaxed lognormal_spfa lognormal_relaxed loglogistic_spfa loglogistic_relaxed gamma_spfa gamma_relaxed gengamma_spfa gengamma_relaxed mspline_spfa mspline_relaxed pexp_spfa pexp_relaxed weibull_spfa_none mspline_spfa_none weibull_spfa_entry pexp_spfa_interval",200,200
