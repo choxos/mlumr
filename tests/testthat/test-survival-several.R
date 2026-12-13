@@ -499,6 +499,14 @@ test_that("a default call reads a hierarchical fit with a shape per study", {
                                          type = "rmst", lower_better = FALSE,
                                          weights = "n")))
   expect_s3_class(plot(out), "ggplot")
+  # A call refused for its target says nothing of the study effect first.
+  for (call in list(quote(predict(fit, type = "rmst")),
+                    quote(marginal_effects(fit, effect = "rmstd")),
+                    quote(posterior_ranks(fit, type = "rmst",
+                                          lower_better = FALSE,
+                                          weights = "n")))) {
+    expect_no_message(expect_error(eval(call), "population", fixed = TRUE))
+  }
   # With a shape per treatment the typical study stays the default.
   by_trt <- .estimand_draws(.surv_several_fit(
     dat, distribution = "weibull", aux_by = ".trt",

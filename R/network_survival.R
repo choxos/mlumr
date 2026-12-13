@@ -367,6 +367,7 @@
          call. = FALSE)
   }
   type <- .validate_choice(type, valid, "type")
+  targets <- .network_targets(object, population, chosen, newdata)
   study_effect <- .surv_default_study_effect(object, study_effect)
   study_effect <- .resolve_study_effect(
     object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
@@ -381,7 +382,6 @@
          "horizon and the median is searched over `pred_times`; change ",
          "either by refitting.", call. = FALSE)
   }
-  targets <- .network_targets(object, population, chosen, newdata)
   units <- .network_units(object, study_effect)
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
                                seed %||% 2026, share = type == "rmst")
@@ -465,10 +465,10 @@
   }
   ph <- label == "HR"
   pred_times <- object$stan_data$pred_times
+  targets <- .network_targets(object, population, chosen, newdata)
   study_effect <- .surv_default_study_effect(object, study_effect)
   opts <- .contrast_options(object, study_effect, pool, weights, "predict")
   study_effect <- opts$study_effect
-  targets <- .network_targets(object, population, chosen, newdata)
   set <- .contrast_units(object, study_effect, opts$pooled, weights)
   units <- set$units
   shape <- identical(object$surv_info$kind, "flexible") ||
@@ -643,6 +643,8 @@
     stop("`times` applies to type = \"survival\"; the RMST integrates to the ",
          "fitted horizon.", call. = FALSE)
   }
+  targets <- .network_targets(object, population, !is.null(population),
+                              newdata)
   study_effect <- .surv_default_study_effect(object, study_effect)
   study_effect <- .resolve_study_effect(
     object, study_effect, c("typical", "mean", "new", "new_shared", "observed")
@@ -651,8 +653,6 @@
     stop("`seed` sets the residuals of a new study; it applies to ",
          "study_effect = \"new\" or \"new_shared\".", call. = FALSE)
   }
-  targets <- .network_targets(object, population, !is.null(population),
-                              newdata)
   units <- .network_units(object, study_effect)
   if (!is.null(weights) && anyNA(units$study)) {
     stop("`weights` pool the arms of each treatment's studies, but these ",
