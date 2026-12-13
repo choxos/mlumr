@@ -100,8 +100,8 @@ Spearman scale the Pearson correlation of the midranks
 sample Spearman correlation estimates. For two continuous margins \code{g} does
 not depend on the margins: \verb{(6 / pi) asin(rho / 2)} on the Spearman scale,
 and \code{rho} on the Pearson scale for two Gaussian margins. For a binary or
-discrete margin (a binary, a count or an ordered category, as
-\code{\link[=get_distribution_type]{get_distribution_type()}} reads its \code{\link[=distr]{distr()}}) \code{g} depends on the margins:
+discrete margin (a binary, a count or an ordered category, as read from
+the quantile function of its \code{\link[=distr]{distr()}}) \code{g} depends on the margins:
 the same latent value gives a smaller correlation the rarer a binary
 covariate is.
 

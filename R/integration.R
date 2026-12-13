@@ -72,8 +72,8 @@
 #' sample Spearman correlation estimates. For two continuous margins `g` does
 #' not depend on the margins: `(6 / pi) asin(rho / 2)` on the Spearman scale,
 #' and `rho` on the Pearson scale for two Gaussian margins. For a binary or
-#' discrete margin (a binary, a count or an ordered category, as
-#' [get_distribution_type()] reads its [distr()]) `g` depends on the margins:
+#' discrete margin (a binary, a count or an ordered category, as read from
+#' the quantile function of its [distr()]) `g` depends on the margins:
 #' the same latent value gives a smaller correlation the rarer a binary
 #' covariate is.
 #'
