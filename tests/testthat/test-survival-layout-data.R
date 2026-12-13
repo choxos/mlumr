@@ -98,14 +98,17 @@ test_that("two-treatment survival data get the two-treatment layout", {
                "survival_weibull_spfa_aux_none", "survival_mspline_relaxed",
                "survival_pexp_spfa_aux_none")) {
     case <- cases[[id]]
-    sd <- .sent_survival_data(data[[case$data]]$integrated, case$args,
-                              layout = TRUE)$stan_data
+    dat <- data[[case$data]]$integrated
+    sd <- .sent_survival_data(dat, case$args, layout = TRUE)$stan_data
     relaxed <- identical(case$args$model, "relaxed")
     groups <- if (identical(case$args$aux_by, "none")) 1L else 2L
     expect_identical(sd$n_strata, groups, label = id)
     expect_identical(sd$n_aux_group, groups, label = id)
     expect_identical(sd$aux_group_of_mu, as.array(c(1L, groups)), label = id)
-    expect_identical(sd$agd_row_weight, as.array(rep(1, sd$n_agd_rows)),
+    # The one comparator arm weighs its patients, the rows of its pseudo-IPD,
+    # although tied rows reach the sampler aggregated.
+    expect_identical(sd$agd_row_weight,
+                     as.array(as.numeric(nrow(dat$agd$pseudo_ipd))),
                      label = id)
     expect_identical(sd$n_mu, 2L, label = id)
     expect_identical(as.integer(sd$mu_ipd), rep(1L, sd$n_ipd), label = id)
