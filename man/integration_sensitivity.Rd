@@ -89,10 +89,25 @@ the fit's covariates: square with one row per covariate, with dimnames
 (if any) naming them, symmetric, with a unit diagonal and positive
 definite. A matrix that is not is refused, naming the scenario and the
 study, as \code{\link[=add_integration]{add_integration()}} refuses such a \code{cor}; scaling up a strong
-correlation can produce one. When the map to the Gaussian copula leaves a
-valid matrix that is not positive definite, which binary margins can do,
-the copula matrix is repaired with \code{Matrix::nearPD()}, as
-\code{\link[=add_integration]{add_integration()}} does, and the \code{copula_repaired} column says so.
+correlation can produce one.
+
+A study integrated under \code{cor_mapping = "exact"} maps each scenario at
+its stored source margins: those of its patient-level sources, or the
+\code{cor_margins} it was given, never the margins of the aggregate rows. For
+\code{cor_scale} each source's own covariate-scale correlation is scaled and
+inverted at that source's margins, and the latent values are pooled as
+\code{\link[=add_integration]{add_integration()}} pools them, so a multiplier of 1 gives back the
+study's own latent matrix; a pair estimated from half counts is scaled
+from its half-count correlation. A scenario correlation that the source
+margins cannot attain, or that needs a source margin \code{\link[=add_integration]{add_integration()}}
+was not given in \code{cor_margins}, is refused, naming the scenario, the
+study and the pair. A latent matrix that is not positive definite is repaired with
+\code{Matrix::nearPD()} only when the study was integrated with
+\code{cor_repair = "regularize"}, and refused otherwise; a repair is reported
+in the \code{copula_repaired} column. A study integrated under
+\code{cor_mapping = "legacy"}, or by an earlier version, maps each scenario
+with the legacy maps, whose matrices are always repaired with
+\code{Matrix::nearPD()} when not positive definite.
 
 Every scenario, the original included, is refitted with the original
 fit's data, priors, model, design controls, seed and sampler settings,

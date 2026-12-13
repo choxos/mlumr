@@ -10,10 +10,16 @@
 #'   [check_integration()] shows numerical sensitivity. Wider posterior
 #'   intervals alone indicate neither an inadequate grid nor a need for more
 #'   points. Larger values cost more sampling time.
-#' @param cor Correlation matrix for covariates, on the covariate scale. If
-#'   `NULL` (the default) it is estimated from the IPD; see the
-#'   correlation-transport note in Details.
-#' @param cor_adjust Adjustment method: `"spearman"`, `"pearson"`, or `"none"`
+#' @param cor Correlation matrix for covariates, on the covariate scale, or a
+#'   latent Gaussian-copula matrix under `cor_adjust = "none"`. If `NULL` (the
+#'   default) it is estimated from the IPD; see the correlation-transport note
+#'   and the correlation mapping in Details.
+#' @param cor_adjust The scale of the correlation: `"spearman"`, `"pearson"`,
+#'   or `"none"`. With `cor = NULL` it is the scale the IPD correlation is
+#'   measured on (default `"spearman"`); with a supplied `cor` it is the scale
+#'   of that matrix (default `"pearson"`). `"none"` declares `cor` a latent
+#'   Gaussian-copula matrix, used as given; under `cor_mapping = "exact"` it
+#'   needs a supplied `cor`.
 #' @param verbose Logical; if `FALSE`, suppresses progress messages.
 #' @param ... Distribution specifications for each covariate using [distr()]
 #' @param by_study For data with more treatments, studies or sources (see
@@ -22,6 +28,28 @@
 #'   that study. Covariates it does not name keep the specification in
 #'   `...`. Refused for two-treatment data, which take one specification in
 #'   `...`.
+#' @param cor_mapping How a covariate-scale correlation becomes the
+#'   correlation of the Gaussian copula: `"exact"` (the default) inverts the
+#'   exact map at the margins of the population in which the correlation was
+#'   observed; `"legacy"` uses the maps of earlier versions, which do not
+#'   depend on the margins, and reproduces their points, warnings and
+#'   messages exactly. See the correlation mapping in Details.
+#' @param cor_margins For a supplied `cor` under `cor_mapping = "exact"`: the
+#'   margins of the covariates in the population in which `cor` was
+#'   observed, as a named list of [distr()] calls whose arguments are
+#'   constants, such as `list(sex = distr(qbern, prob = 0.45))`. Required for
+#'   each covariate whose declared margin is binary or discrete and that has
+#'   a nonzero correlation in `cor`. A margin given for a continuous
+#'   covariate is ignored on the Spearman scale and must be Gaussian
+#'   ([stats::qnorm()]) on the Pearson scale. For data with more treatments,
+#'   studies or sources and `cor` a list named by aggregate study, it may
+#'   also be a list of such lists named by study. Refused under
+#'   `cor_mapping = "legacy"`.
+#' @param cor_repair `"none"` (the default) or `"regularize"`, under
+#'   `cor_mapping = "exact"`: whether a pair estimated at a bound from a
+#'   table, or a latent matrix that is not positive definite, is an error or
+#'   is repaired. See Details. Refused under `cor_mapping = "legacy"`, which
+#'   always repairs a matrix that is not positive definite.
 #'
 #' @return An `mlumr_data` object with integration points added
 #' @export
@@ -34,13 +62,99 @@
 #' from the data; supply `cor` from an external source to vary it, and use
 #' [check_integration()] to confirm the realized moments and correlations.
 #'
-#' `cor_adjust` maps the covariate-scale correlation onto the Gaussian copula:
-#' the Spearman map is exact for continuous margins, the Pearson map holds for
-#' Gaussian margins, and pairs involving a binary margin use
-#' prevalence-independent heuristics. A nonbinary discrete margin (a count or
-#' an ordered category) is treated as continuous and its realized association
-#' need not match the target; `add_integration()` warns when it sees one.
-#' `"none"` passes a latent Gaussian-copula matrix through unchanged.
+#' **The correlation mapping.** The points are `x_j = Q_j(pnorm(z_j))` with
+#' `z ~ N(0, R)`, `Q_j` the quantile function of covariate `j`'s [distr()]
+#' and `R` the latent (copula) correlation matrix. The covariate-scale
+#' correlation of a pair is a function `g(rho; F_j, F_k)` of the latent value
+#' `rho` and of both margins: on the Pearson scale `cor(X_j, X_k)`; on the
+#' Spearman scale the Pearson correlation of the midranks
+#' `M(x) = F(x-) + P(X = x) / 2`, which for a discrete margin is what the
+#' sample Spearman correlation estimates. For two continuous margins `g` does
+#' not depend on the margins: `(6 / pi) asin(rho / 2)` on the Spearman scale,
+#' and `rho` on the Pearson scale for two Gaussian margins. For a binary or
+#' discrete margin (a binary, a count or an ordered category, as
+#' [get_distribution_type()] reads its [distr()]) `g` depends on the margins:
+#' the same latent value gives a smaller correlation the rarer a binary
+#' covariate is.
+#'
+#' Under `cor_mapping = "exact"` each pair with a binary or discrete member
+#' gets the latent value that the exact map, at the source margins, carries
+#' to the observed correlation: the margins of the population in which that
+#' correlation was observed. Two continuous covariates keep the closed forms
+#' above, and a Pearson correlation with a continuous margin that is not
+#' Gaussian stays refused.
+#' * With `cor = NULL` the source is the patient-level data, read in its
+#'   complete rows: the pooled patient-level rows of two-treatment data, and
+#'   each patient-level study of data with more treatments, studies or
+#'   sources. The source margin of a binary or discrete covariate is its
+#'   observed values with their relative frequencies; a continuous covariate
+#'   has a continuous margin (Gaussian on the Pearson scale), and its ties are
+#'   not modeled. The sample correlation ([stats::cor()] on the scale of
+#'   `cor_adjust`) is inverted at those margins. With several patient-level
+#'   studies the latent values of each pair are averaged with weights equal
+#'   to the studies' complete rows (for two continuous covariates the
+#'   covariate-scale correlations are averaged and then mapped, as before); a
+#'   study in which a covariate of the pair is constant is left out of that
+#'   pair only, with a message, and a pair no study can estimate is an error.
+#'   `cor_adjust = "none"` needs a supplied `cor`.
+#' * With a supplied `cor` the source margins are those of `cor_margins`. A
+#'   discrete [distr()] becomes support and masses by reading its quantile
+#'   function on the normal score: each change of level is located by
+#'   bisection, and a mass is the difference of [stats::pnorm()] at the scores
+#'   of two changes, each taken on its own tail. The tail of an unbounded
+#'   count is put on its last level `x_K`, cut where lumping it moves a
+#'   correlation by at most 1e-10. With `T = P(X > x_K)` and
+#'   `P = P(X >= x_K)` the bound is `sqrt(T P (T + P)) / sd(M)` on the
+#'   Spearman scale; on the Pearson scale it rests on the tail moment
+#'   `E[(X - x_K)^2; X > x_K]`, bounded for [stats::qpois()],
+#'   [stats::qnbinom()] and [stats::qgeom()] by the ratio of successive masses
+#'   and not bounded, so refused, for other unbounded quantile functions.
+#'
+#' The latent matrix is used unchanged in every row of the aggregate study:
+#' the covariate-scale correlation it implies in a row is `g` at that row's
+#' margins, so two rows with different prevalences realize different
+#' correlations, and [check_integration()] compares each row with its own.
+#'
+#' Not every correlation can be reached. For given margins `g` runs over an
+#' attainable interval as `rho` runs over `[-1, 1]`; for a balanced binary
+#' and a continuous covariate on the Spearman scale it is
+#' `[-sqrt(3) / 2, sqrt(3) / 2]`. An estimate from the patient-level data at
+#' a bound of that interval, as an empty cell of the table of two binaries
+#' gives, puts the latent value at 1 or -1, where it is not identified: an
+#' error names the pair, the source, the table for two discrete covariates,
+#' and the remedies. A supplied target at or outside the interval is an
+#' error that names the interval. A latent matrix that is not positive
+#' definite is an error that reports its least eigenvalue: the pairwise
+#' correlations are not those of one Gaussian copula. The exact maps do not
+#' clamp the latent values.
+#'
+#' `cor_repair = "regularize"` repairs two of these, each with a warning and
+#' a record in the stored specification (`repairs`). A pair of two discrete
+#' covariates estimated at a bound from the patient-level data is estimated
+#' again from its table with one half added to every cell, the posterior
+#' mean of the cell probabilities under the Jeffreys prior, with its margins
+#' and correlation recomputed from that table. In simulated sparse tables the
+#' estimate at the bound had a root mean squared error of 0.4 to 0.9 on the
+#' latent scale and the half-count estimate one of 0.14 to 0.28, shrinking
+#' the latent value toward zero by 0.2 to 0.6. When the expected count of the
+#' empty cell is below one half the half-count estimate can take the wrong
+#' sign; the warning says that it rests on the prior, not on the data. A
+#' latent matrix that is not positive definite is replaced by the nearest
+#' correlation matrix (`Matrix::nearPD()`), and the warning reports the least
+#' eigenvalue before and after and the largest change of an entry. A mixed
+#' pair at a bound, and a supplied target at a bound or outside the
+#' interval, stay errors.
+#'
+#' `cor_mapping = "legacy"` uses the maps of earlier versions, which do not
+#' depend on the margins: on the Spearman scale `2 sin(pi r / 6)` for two
+#' continuous margins, `sin(pi r / 2)` for two binaries and
+#' `sqrt(2) sin(pi r / (2 sqrt(3)))` for a binary and a continuous margin; on
+#' the Pearson scale `sin(pi r / 2)` for two binaries and `sqrt(pi / 2) r`
+#' for a binary and a continuous margin; the mixed maps are clamped to
+#' `[-0.999, 0.999]`. A nonbinary discrete margin is treated as continuous,
+#' with a warning, and a matrix that is not positive definite is always
+#' repaired with `Matrix::nearPD()`. Use it to reproduce results obtained
+#' before the exact maps.
 #'
 #' **Data with more treatments, studies or sources.** Each aggregate study
 #' gets its own integration points, from its own specification: the
@@ -49,8 +163,10 @@
 #' named by aggregate study label; a study it does not name gets the default.
 #' With `cor = NULL` the default is the within-study correlation of the
 #' patient-level studies, each computed as above and averaged with weights
-#' equal to the study sizes (a study whose correlation cannot be computed,
-#' for example because a covariate is constant in it, is left out); without
+#' equal to the study sizes: under the exact maps the latent values of each
+#' pair are averaged, and a study in which a covariate of the pair is
+#' constant is left out of that pair only; under the legacy maps a study
+#' whose correlation cannot be computed is left out altogether. Without
 #' patient-level data the covariates are taken as independent, and a message
 #' says so. The default `cor_adjust` follows each study's correlation as
 #' above: `"spearman"` for one computed from the patients, `"pearson"` for
@@ -86,8 +202,15 @@
 #' `rows` (the rows of the aggregate data), `ds` (the [distr()] calls, by
 #' covariate), `cor_source` (`"ipd"`, the correlation of the patient-level
 #' rows of two-treatment data; `"ipd_within_study"`; `"user"`; `"identity"`
-#' or `"single_covariate"`), `cor_adjust`, `cor` (covariate scale) and
-#' `copula_cor`. For two-treatment data every study has the one
+#' or `"single_covariate"`), `cor_adjust`, `cor` (covariate scale),
+#' `copula_cor` (the latent matrix the points are drawn from), `cor_mapping`,
+#' `copula_cor_unrepaired` (the latent matrix before any repair), `repairs`
+#' (the repair records), `cor_repair` and `source` (under the exact maps, the
+#' source of the correlation: for each patient-level source its size,
+#' margins, covariate-scale and latent correlations, and the pairs estimated
+#' from half counts). The points are rebuilt from `copula_cor`; a
+#' specification stored by an earlier version has no `cor_mapping` and is
+#' rebuilt as legacy. For two-treatment data every study has the one
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
 #' `int_cor_adjust`. The [distr()] calls are stored as written, with the
 #' environment they were written in, and are evaluated again when the points
@@ -482,7 +605,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 
 #' Warn that the copula correction does not cover nonbinary discrete margins
 #'
-#' The Spearman and Pearson corrections cover continuous margins exactly and
+#' Raised under `cor_mapping = "legacy"` only; the exact maps invert at the
+#' discrete margins. The legacy Spearman and Pearson corrections cover
+#' continuous margins exactly and
 #' binary margins heuristically. A count or ordinal margin goes through the
 #' continuous branch, so its realized association need not match the target.
 #'
@@ -773,8 +898,16 @@ unnest_integration <- function(data) {
 #' @param data An `mlumr_data` object with integration points
 #' @param ... Distribution specifications (same as passed to
 #'   [add_integration()])
-#' @param cor Correlation matrix (same as passed to [add_integration()])
+#' @param cor Correlation matrix (same as passed to [add_integration()]).
+#'   Under the exact maps with `cor = NULL` the doubled grid is drawn from the
+#'   stored latent matrix, so it is the grid [add_integration()] would draw
+#'   at twice the points.
 #' @param cor_adjust Adjustment method (same as passed to [add_integration()])
+#' @param cor_mapping,cor_margins,cor_repair As in [add_integration()].
+#'   `cor_mapping = NULL` (the default) takes the mapping stored with the
+#'   points, `"legacy"` for points stored by an earlier version; the others
+#'   matter only with a supplied `cor`, and `cor_repair = NULL` takes the
+#'   stored one.
 #' @param check_joint If `TRUE` (default), also compare pairwise correlation
 #'   matrices between the current and doubled `n_int`, and the maximum
 #'   per-AgD-row absolute deviation from the user-supplied `cor`. The
@@ -803,6 +936,21 @@ unnest_integration <- function(data) {
 #'   patients' mid-ranks); its SD of a continuous covariate is compared with
 #'   the declared one as a sample SD, with denominator `N - 1` for its `N`
 #'   patients, and reported as a population SD.
+#'
+#'   Under the exact maps the target of a drawn row's pair is the correlation
+#'   the latent matrix implies at that row's own margins, the forward map of
+#'   [add_integration()] on the scale of `cor_adjust`, so rows with different
+#'   prevalences have different targets. `correlations` then also holds
+#'   `cor_latent`, the latent value of the pair, and `cor_implied`, the
+#'   implied correlation, and `abs_diff_target` compares the doubled grid
+#'   with `cor_implied`. A row given as strata is compared with `cor_target`,
+#'   as before. A row of a subgroup table, whose points are drawn from a
+#'   conditional distribution, has no target to compare (`NA`). A drawn row
+#'   whose margin cannot be read as support and masses (a discrete
+#'   quantile function whose levels or tail cannot be resolved) is listed in
+#'   `correlation_pairs$unresolved` with the reason, is not compared, and
+#'   leaves the target verdict `"partial"`. Under the legacy maps the target
+#'   is the supplied or estimated `cor`, as before.
 #' @param verbose Logical; if `FALSE`, suppresses printed diagnostic messages.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,

@@ -158,21 +158,34 @@ add_integration(
 ### Correlation handling
 
 By default the covariate correlation is estimated from the IPD (Spearman) and
-adjusted for the Gaussian copula. For binary and mixed discrete/continuous
-pairs this copula adjustment is a **pragmatic approximation**: the exact latent
-Gaussian correlation depends on the marginal prevalences, which the current
-transform does not use. It is adequate for most datasets, but if you have strong
-prior information, or covariates with prevalences near 0/1, strong
-correlations, or many covariates, supply your own matrix via `cor` and confirm
-the result is stable with `check_integration()`.
+mapped to the correlation of the Gaussian copula. For a pair with a binary or
+discrete member that map depends on the margins: the same copula correlation
+gives a smaller correlation between two binaries the rarer they are. The
+default `cor_mapping = "exact"` therefore inverts it at the margins of the
+population in which the correlation was observed, the observed frequencies of
+the IPD, and the copula correlation found there is used in every comparator
+row, each of which then realizes the correlation its own prevalences imply.
+An IPD table with an empty cell puts a pair at the edge of what a Gaussian
+copula can reach, where its copula correlation is not identified; that is an
+error naming the pair, and `cor_repair = "regularize"` estimates it from the
+table with one half added to every cell instead, with a warning.
+
+A matrix supplied through `cor` is read in the same way, so the margins of the
+population it was observed in must be given for its binary and discrete
+covariates in `cor_margins`. A latent copula matrix can be given as it is with
+`cor_adjust = "none"`. `cor_mapping = "legacy"` reproduces the maps of earlier
+versions, which ignore the margins.
 
 ```{r}
 my_cor <- matrix(c(1, 0.3, 0.3, 1), 2, 2)
 add_integration(dat, n_int = 64, cor = my_cor,
+                cor_margins = list(age_group = distr(qbern, prob = 0.4),
+                                   sex = distr(qbern, prob = 0.55)),
                 age_group = distr(qbern, prob = age_group_mean),
                 sex = distr(qbern, prob = sex_mean))
 
-add_integration(dat, n_int = 64, cor_adjust = "none",  # no adjustment
+latent <- matrix(c(1, 0.45, 0.45, 1), 2, 2)
+add_integration(dat, n_int = 64, cor = latent, cor_adjust = "none",
                 age_group = distr(qbern, prob = age_group_mean),
                 sex = distr(qbern, prob = sex_mean))
 ```

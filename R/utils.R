@@ -398,6 +398,9 @@ eval_distr_arg <- function(expr, data, enclos = NULL) {
 
 #' Convert Spearman correlations to Gaussian copula correlations
 #'
+#' The map of `cor_mapping = "legacy"`. Under `cor_mapping = "exact"` a pair
+#' with a binary or discrete member is inverted at its source margins instead
+#' (`.exact_copula()`), and only the continuous closed form below is shared.
 #' Applies theoretical relationships between Spearman's rho and the
 #' Gaussian copula parameter (Kurowicka & Cooke, 2006; Lebrun & Dutfoy, 2009):
 #'   - Continuous-continuous: rho_copula = 2 * sin(pi * rho_S / 6) (exact)
@@ -437,7 +440,9 @@ cor_adjust_spearman <- function(X, types) {
 
 #' Convert Pearson correlations to Gaussian copula correlations
 #'
-#' For continuous-continuous pairs, Pearson rho equals the Gaussian copula
+#' The map of `cor_mapping = "legacy"`; under `cor_mapping = "exact"` a pair
+#' with a binary or discrete member is inverted at its source margins
+#' (`.exact_copula()`). For continuous-continuous pairs, Pearson rho equals the Gaussian copula
 #' parameter only under normality of both margins. For non-normal continuous
 #' covariates, this no-adjustment assumption introduces approximation error.
 #' For binary and mixed pairs:

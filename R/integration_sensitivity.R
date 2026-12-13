@@ -52,10 +52,25 @@
 #' (if any) naming them, symmetric, with a unit diagonal and positive
 #' definite. A matrix that is not is refused, naming the scenario and the
 #' study, as [add_integration()] refuses such a `cor`; scaling up a strong
-#' correlation can produce one. When the map to the Gaussian copula leaves a
-#' valid matrix that is not positive definite, which binary margins can do,
-#' the copula matrix is repaired with `Matrix::nearPD()`, as
-#' [add_integration()] does, and the `copula_repaired` column says so.
+#' correlation can produce one.
+#'
+#' A study integrated under `cor_mapping = "exact"` maps each scenario at
+#' its stored source margins: those of its patient-level sources, or the
+#' `cor_margins` it was given, never the margins of the aggregate rows. For
+#' `cor_scale` each source's own covariate-scale correlation is scaled and
+#' inverted at that source's margins, and the latent values are pooled as
+#' [add_integration()] pools them, so a multiplier of 1 gives back the
+#' study's own latent matrix; a pair estimated from half counts is scaled
+#' from its half-count correlation. A scenario correlation that the source
+#' margins cannot attain, or that needs a source margin [add_integration()]
+#' was not given in `cor_margins`, is refused, naming the scenario, the
+#' study and the pair. A latent matrix that is not positive definite is repaired with
+#' `Matrix::nearPD()` only when the study was integrated with
+#' `cor_repair = "regularize"`, and refused otherwise; a repair is reported
+#' in the `copula_repaired` column. A study integrated under
+#' `cor_mapping = "legacy"`, or by an earlier version, maps each scenario
+#' with the legacy maps, whose matrices are always repaired with
+#' `Matrix::nearPD()` when not positive definite.
 #'
 #' Every scenario, the original included, is refitted with the original
 #' fit's data, priors, model, design controls, seed and sampler settings,
