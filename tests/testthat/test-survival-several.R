@@ -286,6 +286,8 @@ test_that("the scalar effect follows the shape groups and the family", {
       as.matrix(fit$draws[c("beta[1,1]", "beta[1,2]")]) %*% t(rows$x)
   }
   expect_equal(scalar(fit), w_lme(eta(1), rows$w) - w_lme(eta(2), rows$w))
+  expect_equal(scalar(fit, 0), scalar(fit))
+  expect_error(scalar(fit, 1), "applies only between arms with different")
   # Shapes per study: the ratio of the marginal hazards at a time.
   fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
   expect_equal(scalar(fit),

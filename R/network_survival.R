@@ -409,6 +409,16 @@
   }
   ph <- label == "HR"
   pred_times <- object$stan_data$pred_times
+  opts <- .contrast_options(object, study_effect, pool, weights, "predict")
+  study_effect <- opts$study_effect
+  targets <- .network_targets(object, population, chosen, newdata)
+  set <- .contrast_units(object, study_effect, opts$pooled, weights)
+  units <- set$units
+  shape <- identical(object$surv_info$kind, "flexible") ||
+    (object$surv_info$n_aux %||% 0L) > 0L
+  group <- vapply(seq_len(nrow(units)), function(j) {
+    .surv_unit_group(object, units[j, ])
+  }, integer(1))
   t_index <- 1L
   if (!is.null(at_time)) {
     if (!ph) {
@@ -417,23 +427,29 @@
            "effect is a location contrast with no evaluation time.",
            call. = FALSE)
     }
-    if (!is.numeric(at_time) || length(at_time) != 1L ||
-          !is.finite(at_time) || at_time <= 0) {
-      stop("`at_time` must be a single finite positive time.", call. = FALSE)
-    }
-    t_index <- which.min(abs(pred_times - at_time))
-    if (!isTRUE(all.equal(pred_times[t_index], at_time))) {
-      message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
-              "fitted prediction time; using the nearest one, t = ",
-              format(pred_times[t_index], digits = 4L),
-              ". Refit with that time in `pred_times` for an exact match.")
+    if (!shape || length(unique(group)) < 2L) {
+      if (!isTRUE(all.equal(at_time, 0))) {
+        stop("`at_time` applies only between arms with different baseline ",
+             "shapes. With one shape the marginal hazard ratio is the ",
+             "closed-form t -> 0 limit and is not evaluated on the ",
+             "prediction grid; use predict(type = \"hazard\") for the ",
+             "curves.", call. = FALSE)
+      }
+    } else {
+      if (!is.numeric(at_time) || length(at_time) != 1L ||
+            !is.finite(at_time) || at_time <= 0) {
+        stop("`at_time` must be a single finite positive time.",
+             call. = FALSE)
+      }
+      t_index <- which.min(abs(pred_times - at_time))
+      if (!isTRUE(all.equal(pred_times[t_index], at_time))) {
+        message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
+                "fitted prediction time; using the nearest one, t = ",
+                format(pred_times[t_index], digits = 4L),
+                ". Refit with that time in `pred_times` for an exact match.")
+      }
     }
   }
-  opts <- .contrast_options(object, study_effect, pool, weights, "predict")
-  study_effect <- opts$study_effect
-  targets <- .network_targets(object, population, chosen, newdata)
-  set <- .contrast_units(object, study_effect, opts$pooled, weights)
-  units <- set$units
   effs <- if (effect == "all") c(scalar_effect, "rmstd", "rmstr") else effect
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
                                scalar = scalar_effect %in% effs,
@@ -443,11 +459,6 @@
       lapply(m, `[[`, "share")
     }), recursive = FALSE))
   }
-  shape <- identical(object$surv_info$kind, "flexible") ||
-    (object$surv_info$n_aux %||% 0L) > 0L
-  group <- vapply(seq_len(nrow(units)), function(j) {
-    .surv_unit_group(object, units[j, ])
-  }, integer(1))
   # The scalar contrast of units j and l in target t, and its time.
   scalar_of <- function(t, j, l) {
     mj <- means[[t]][[j]]
