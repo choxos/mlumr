@@ -343,6 +343,37 @@ bound_probability <- function(p, n, min_count = 0.5) {
   list(lower = lower, upper = stats::qgamma(1 - alpha / 2, x + 1) / exposure)
 }
 
+#' Gamma interval for a directly standardized Poisson rate
+#'
+#' The interval of Fay and Feuer (1997, Statistics in Medicine 16, 791-801)
+#' for `y = sum(a_k x_k)`, the rows' counts `x_k` with fixed weights `a_k`
+#' (a row's share of the target over its exposure): the lower limit is the
+#' `alpha / 2` quantile of the gamma distribution with mean `y` and variance
+#' `v = sum(a_k^2 x_k)` (shape `y^2 / v`, scale `v / y`), and 0 when
+#' `y = 0`; the upper limit is the `1 - alpha / 2` quantile of the gamma
+#' distribution with mean `y + a_max` and variance `v + a_max^2`, a unit
+#' added to the row of the largest weight. With equal weights `a` it is
+#' Garwood's interval (`.garwood_interval()`): the shape is the count, and
+#' the scale `a` one over the exposure.
+#' @param x Counts of the rows, non-negative.
+#' @param a Weights of the rows, positive.
+#' @param conf_level Confidence level.
+#' @return List with `lower` and `upper`.
+#' @noRd
+.fay_feuer_interval <- function(x, a, conf_level) {
+  alpha <- 1 - conf_level
+  y <- sum(a * x)
+  v <- sum(a^2 * x)
+  lower <- 0
+  if (y > 0) lower <- stats::qgamma(alpha / 2, shape = y^2 / v, scale = v / y)
+  k <- max(a)
+  y_up <- y + k
+  v_up <- v + k^2
+  list(lower = lower,
+       upper = stats::qgamma(1 - alpha / 2, shape = y_up^2 / v_up,
+                             scale = v_up / y_up))
+}
+
 #' Derivative of a binomial link with respect to probability
 #' @noRd
 link_derivative_response <- function(p, link = c("logit", "probit", "cloglog")) {

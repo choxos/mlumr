@@ -1351,10 +1351,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                        conf_level, z, beta_hat, V, n_int, family, inv_phi) {
   # A variance that needs an unknown dispersion has no square root.
   root <- function(v, name) if (is.na(v)) NA_real_ else .sqrt_variance(v, name)
+  # The comparator rows' target weights: their exposures, or their patients.
+  w_rows <- .rate_target_weights(agd, rep(1L, nrow(agd)),
+                                 rep("the comparator population", nrow(agd)))
+  standardized <- .count_rows_standardized(agd, family)
   weights <- if (data$has_integration) {
-    .stacked_point_weights(data, agd[[".E"]], n_int)
+    .stacked_point_weights(data, w_rows, n_int)
   } else {
-    agd[[".E"]]
+    w_rows
   }
   events_B <- sum(agd[[".r"]])
   exposure_B <- sum(agd[[".E"]])
@@ -1380,14 +1384,26 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # The patients' means, exposure times rate, one column per aggregate
     # row, scaled by the largest, which cancels. Exposure and rate are scaled
     # together: apart, the largest of each can sit in different rows and
-    # leave every square below the smallest double.
-    log_mean <- eta_comp + rep(log(agd[[".E"]]), each = n_int)
+    # leave every square below the smallest double. Under patient weights a
+    # row's count enters the rate as its patient share over its exposure:
+    # its mean is then that share times its mean rate.
+    log_mean <- eta_comp + rep(log(w_rows), each = n_int)
     mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
     extra_B <- inv_phi * sum(.point_col_means(data, mean_rows^2) /
                                agd[[".n"]]) /
       sum(.point_col_means(data, mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
+  var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
+    exposure_B^2
+  if (standardized) {
+    # Rows weighted by their patients: the directly standardized rate.
+    std <- .std_count_rate(agd[[".r"]], agd[[".E"]], w_rows, extra_B)
+    rate_B <- std$rate
+    estimate <- log_rate_hat_A - std$score
+    var_lrr_B <- std$var
+    var_rate_B <- std$var_rate
+  }
   se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
 
   # Gradient of the standardized rate itself, a different weighting from the
@@ -1402,8 +1418,6 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # Rate difference per unit exposure; the arms are independent, so the
   # variances add, with the comparator count continuity corrected.
   rd <- rate_hat_A - rate_B
-  var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
-    exposure_B^2
   var_rd <- var_rate_A + var_rate_B
   se_rd <- root(var_rd, "count STC rate-difference variance")
 
@@ -1423,11 +1437,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     rate_hat_index = rate_hat_A,
     rate_hat_index_se = sqrt(var_rate_A),
     rate_comparator = rate_B,
-    rate_comparator_se = sqrt(events_B_adjusted +
-                                events_B_adjusted^2 * extra_B) / exposure_B,
+    rate_comparator_se = sqrt(var_rate_B),
     events_comparator = events_B,
     exposure_comparator = exposure_B,
     events_comparator_adjusted = events_B_adjusted,
+    comparator_rate = .comparator_rate_kind(agd, family),
     glm_fit = fit,
     data = data
   )
@@ -1485,6 +1499,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     events_comparator = sum(agd[[".r"]]),
     n_comparator = sum(n),
     follow_up = t,
+    comparator_rate = "schedule",
     glm_fit = fit,
     data = data
   )

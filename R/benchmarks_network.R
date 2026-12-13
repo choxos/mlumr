@@ -92,11 +92,16 @@
 
 #' Weights of aggregate rows: the family's comparator weights
 #'
-#' `n` (binomial), `E` (counts), and for the normal family `outcome_n`,
-#' required where there is more than one row.
+#' `n` (binomial), for counts the target weights the rows declare
+#' (`.rate_target_weights()`: their exposures, or their patients), and for
+#' the normal family `outcome_n`, required where there is more than one
+#' row. The rows are those of one population.
 #' @noRd
 .bench_row_weights <- function(agd, family) {
-  if (.is_count_family(family)) return(as.numeric(agd[[".E"]]))
+  if (.is_count_family(family)) {
+    what <- sprintf("study %s", as.character(agd[[".study"]]))
+    return(.rate_target_weights(agd, rep(1L, nrow(agd)), what))
+  }
   n <- as.numeric(agd[[".n"]] %||% rep(NA_real_, nrow(agd)))
   if (family == "normal" && nrow(agd) == 1L) return(1)
   if (anyNA(n)) {
@@ -190,19 +195,31 @@
     events <- sum(ipd[[".outcome"]])
     exposure <- ipd[[".exposure"]]
     per_patient <- rep(1, n)
+    target <- exposure
   } else {
     n <- sum(agd[[".n"]] %||% NA_real_)
     events <- sum(agd[[".r"]])
     exposure <- agd[[".E"]]
     per_patient <- agd[[".n"]]
+    # The rows' target weights: their exposures, or their patients.
+    target <- .bench_row_weights(agd, family)
   }
   extra <- 0
   if (side == "negbinomial" && is.na(inv_phi)) {
     extra <- NA_real_
   } else if (side == "negbinomial" && inv_phi > 0) {
-    # A row's exposure divided equally among its patients.
-    share <- exposure / sum(exposure)
+    # A row's target weight divided equally among its patients, under the
+    # arm's one rate.
+    share <- target / sum(target)
     extra <- inv_phi * sum(share^2 / per_patient)
+  }
+  if (!is_ipd && .count_rows_standardized(agd, family)) {
+    # Rows weighted by their patients: the directly standardized rate.
+    s <- .std_count_rate(agd[[".r"]], exposure, target, extra)
+    return(list(summary = data.frame(n = n, events = events,
+                                     exposure = sum(exposure),
+                                     outcome = s$rate),
+                rr = list(score = s$score, se = sqrt(s$var))))
   }
   adjusted <- max(events, 0.5)
   list(summary = data.frame(n = n, events = events,
@@ -468,6 +485,12 @@
                            lapply(crude, `[[`, "summary"))
   .mlumr_result(tab$table, "mlumr_naive_network", family = family,
                 left_out = .subgroup_left_out(data),
+                # Observed binary arms paired with counts have a rate fitted
+                # to their schedule, whatever their rows' weighting.
+                rate_row_weights = if (!.agd_rows_timed(data)) {
+                  .data_rate_row_table(data)
+                },
+                schedule = .agd_rows_timed(data),
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
                 phi = if (family == "negbinomial") {
@@ -665,7 +688,10 @@
   points <- .bench_points(data, rows)
   n_int <- dim(data$integration_points)[2L]
   eta <- as.vector(as.matrix(points[data$covariates]) %*% slopes)
-  log_mean <- eta + rep(log(agd[[".E"]]), each = n_int)
+  # Each row's mean count over its exposure, times its target weight: the
+  # exposure itself under exposure weights.
+  log_mean <- eta + rep(log(.bench_row_weights(agd, "poisson")),
+                        each = n_int)
   mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
   inv_phi * sum(.point_col_means(data, mean_rows^2, rows) / agd[[".n"]]) /
     sum(.point_col_means(data, mean_rows, rows))^2
@@ -924,6 +950,7 @@
   ))
   .mlumr_result(tab$table, "mlumr_stc_network", family = family, link = link,
                 left_out = .subgroup_left_out(data),
+                rate_row_weights = .data_rate_row_table(data),
                 conf_level = conf_level, vcov = tab$vcov,
                 weights = tab$weights, arms = arms,
                 phi = if (family == "negbinomial") {
@@ -961,6 +988,12 @@ print.mlumr_naive_network <- function(x, ...) {
       "population.\n\n")
   .print_bench_table(x, c("contrast", "effect", "estimate", "se", "lower",
                           "upper"))
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
+  if (isTRUE(attr(x, "schedule"))) {
+    cat("\nThe binary aggregate arms have schedule-based rates: a constant",
+        "rate fitted to the risks\nof their rows by their follow-up times,",
+        "whatever their rate_row_weights.\n")
+  }
   phi <- attr(x, "phi")
   if (!is.null(phi)) {
     cat(if (is.na(phi) && anyNA(x$se)) {
@@ -1008,6 +1041,7 @@ print.mlumr_stc_network <- function(x, ...) {
       "different studies, unadjusted, each given once.\n\n", sep = "")
   .print_bench_table(x, c("contrast", "population", "effect", "estimate",
                           "lower", "upper", "adjustment"))
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   notes <- unique(stats::na.omit(x$note))
   if (length(notes)) {
     cat("\nNotes:\n")

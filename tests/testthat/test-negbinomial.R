@@ -567,7 +567,8 @@ test_that("the largest exposure and the largest rate can sit in different rows",
   skip_if_not_installed("MASS")
   # The comparator's first row has `scale` times the exposure, and its second
   # row lies `x_far` IPD SDs out, where the rate is about exp(0.3 * x_far)
-  # times as high.
+  # times as high. The rows are weighted by their exposures, whose crude
+  # rate the check below forms.
   build <- function(scale, x_far) {
     set.seed(2026)
     ipd <- data.frame(trt = "A", x = stats::rnorm(200),
@@ -583,7 +584,8 @@ test_that("the largest exposure and the largest rate can sit in different rows",
                 exposure = "pyears"),
         set_agd(agd, "trt", family = "negbinomial", outcome_n = "n",
                 outcome_r = "n_events", outcome_E = "pyears",
-                cov_means = "x_mean", cov_sds = "x_sd")
+                cov_means = "x_mean", cov_sds = "x_sd",
+                rate_row_weights = "exposure")
       ),
       n_int = 32L, x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
     )

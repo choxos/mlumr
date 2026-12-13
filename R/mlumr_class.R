@@ -617,6 +617,7 @@ print.mlumr_naive <- function(x, ...) {
     cat("Rates:\n")
     cat(sprintf("  Index (IPD):      %.4f\n", x$rate_index))
     cat(sprintf("  Comparator (AgD): %.4f\n", x$rate_comparator))
+    .print_comparator_rate(x)
     .print_count_dispersion(x)
     cat(sprintf("\nLog Rate Ratio: %.4f (SE: %.4f)\n", x$estimate, x$se))
   } else {
@@ -655,6 +656,37 @@ print.mlumr_naive <- function(x, ...) {
               x$conf_level * 100, x$ci_lower, x$ci_upper))
   .print_effect_measures(x)
   invisible(x)
+}
+
+
+#' Print how the comparator rows make the comparator rate of a benchmark
+#'
+#' Nothing for one count row, or a result made before the field existed.
+#' @noRd
+.print_comparator_rate <- function(x) {
+  kind <- x$comparator_rate
+  if (is.null(kind)) return(invisible())
+  # Imputed data hold the rows in each imputation.
+  agd <- x$data$agd$data %||% x$data$imputations[[1L]]$agd$data
+  rows <- nrow(agd)
+  standardized <- paste0(
+    "  The comparator rate is standardized to the patients of its %d ",
+    "aggregate rows (rate_row_weights = \"patients\"): the rows' rates\n",
+    "  weighted by their patients.\n"
+  )
+  crude <- paste0(
+    "  The comparator rate is the crude rate of its %d aggregate rows ",
+    "(rate_row_weights = \"exposure\"): their events over their\n",
+    "  exposure.\n"
+  )
+  schedule <- paste0(
+    "  The comparator rate is schedule-based: a constant rate fitted to ",
+    "the risks of its binary rows by their follow-up\n  times, whatever ",
+    "their rate_row_weights.\n"
+  )
+  text <- list(standardized = standardized, crude = crude)
+  cat(if (kind == "schedule") schedule else sprintf(text[[kind]], rows))
+  invisible()
 }
 
 
@@ -730,6 +762,8 @@ print.mlumr_stc <- function(x, ...) {
   } else if (.is_count_family(family)) {
     cat(sprintf("Marginalized rate (index trt, comp pop): %.4f\n", x$rate_hat_index))
     cat(sprintf("Observed rate (comp trt, comp pop):      %.4f\n", x$rate_comparator))
+    # Binary comparator rows say what their rate is just below.
+    if (is.null(x$follow_up)) .print_comparator_rate(x)
     .print_count_dispersion(x)
     if (!is.null(x$follow_up)) {
       # Binary comparator rows: both rates are fitted to their schedule.
