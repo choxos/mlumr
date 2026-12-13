@@ -183,6 +183,52 @@ test_that("a copula matrix the binary map breaks is repaired and reported", {
                    .sens_fit(direct)$stan_data$X_int)
 })
 
+test_that("a repair is read from the record, also for data stored earlier", {
+  # The binary pair of `bent` maps to a copula matrix that is not positive
+  # definite; the repair is a classed warning and a record in the study's
+  # specification, and the rebuild reads it from there.
+  i <- seq_len(40)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 20), b = rep(0:1, 20), x = sin(i),
+                    z = cos(i))
+  agd <- data.frame(trt = "B", n = 80, r = 30, b_mean = 0.4, x_mean = 0.1,
+                    x_sd = 1, z_mean = 0, z_sd = 1)
+  covs <- c("b", "x", "z")
+  combined <- combine_data(
+    set_ipd(ipd, "trt", "y", covs),
+    set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = paste0(covs, "_mean"), cov_sds = c(NA, "x_sd", "z_sd"))
+  )
+  bent <- matrix(c(1, 0.9, 0.9, 0.9, 1, 0.65, 0.9, 0.65, 1), 3,
+                 dimnames = list(covs, covs))
+  expect_warning(
+    dat <- add_integration(combined, n_int = 128L, verbose = FALSE, cor = bent,
+                           cor_adjust = "spearman",
+                           b = distr(qbern, b_mean), x = distr(qnorm, x_mean, x_sd),
+                           z = distr(qnorm, z_mean, z_sd)),
+    class = "mlumr_copula_repair"
+  )
+  st <- dat$integration_specs$studies$AgD_Study
+  expect_identical(st$cor_mapping, "legacy")
+  expect_length(st$repairs, 1L)
+  expect_identical(st$repairs[[1L]]$type, "nearest_pd")
+  expect_lt(st$repairs[[1L]]$least_eigenvalue_before, 0)
+  expect_gt(st$repairs[[1L]]$least_eigenvalue_after, 0)
+  expect_equal(st$repairs[[1L]]$largest_change,
+               max(abs(st$copula_cor - st$copula_cor_unrepaired)))
+  rebuilt <- mlumr:::.regenerate_integration(dat)
+  expect_identical(rebuilt$repaired, "AgD_Study")
+  expect_identical(rebuilt$data, dat)
+  # Stored by an earlier version: no record, so the stored correlation is
+  # mapped again to read the repair; the points come from the stored matrix.
+  old <- dat
+  old$integration_specs$studies$AgD_Study[
+    c("cor_mapping", "copula_cor_unrepaired", "repairs")
+  ] <- NULL
+  rebuilt_old <- mlumr:::.regenerate_integration(old)
+  expect_identical(rebuilt_old$repaired, "AgD_Study")
+  expect_identical(rebuilt_old$data$integration_points, dat$integration_points)
+})
+
 test_that("each refit replays the original fit with the scenario's points", {
   sent <- .sens_mock()
   priors <- list(prior_intercept = prior_normal(0.3, 4),

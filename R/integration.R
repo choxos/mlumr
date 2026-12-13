@@ -214,7 +214,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   studies <- lapply(names(rows), function(s) {
     list(study = s, rows = rows[[s]], ds = ds, cor_source = source,
          cor_adjust = cor_info$cor_adjust, cor = cor,
-         copula_cor = cor_info$copula_cor)
+         copula_cor = cor_info$copula_cor, cor_mapping = "legacy",
+         copula_cor_unrepaired = cor_info$unrepaired,
+         repairs = cor_info$repairs)
   })
   names(studies) <- names(rows)
   list(n_int = n_int, studies = studies)
@@ -373,7 +375,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 .resolve_integration_cor <- function(data, cov_names, n_cov, cor, cor_adjust,
                                      ds, verbose) {
   if (n_cov == 1L) {
-    list(cor = matrix(1), copula_cor = matrix(1), cor_adjust = "none")
+    list(cor = matrix(1), copula_cor = matrix(1), cor_adjust = "none",
+         unrepaired = matrix(1), repairs = list())
   } else {
     if (is.null(cor)) {
       mlumr_message("Computing correlation matrix from IPD...", verbose = verbose)
@@ -389,10 +392,11 @@ add_integration <- function(data, n_int = 64, cor = NULL,
       cor <- .validate_integration_cor(cor, n_cov, cov_names = cov_names)
       if (is.null(cor_adjust)) cor_adjust <- "pearson"
     }
-    copula_cor <- .integration_copula(cor, cor_adjust, ds, cov_names,
-                                      .drawn_type_rows(data$agd$data,
-                                                       .strata_rows_of(data)))
-    list(cor = cor, copula_cor = copula_cor, cor_adjust = cor_adjust)
+    copula <- .legacy_copula(cor, cor_adjust, ds, cov_names,
+                             .drawn_type_rows(data$agd$data,
+                                              .strata_rows_of(data)))
+    list(cor = cor, copula_cor = copula$copula_cor, cor_adjust = cor_adjust,
+         unrepaired = copula$unrepaired, repairs = copula$repairs)
   }
 }
 
@@ -549,8 +553,14 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   if (all(eigen(copula_cor, symmetric = TRUE)$values > eigen_tol)) {
     return(copula_cor)
   }
-  warning("Adjusted correlation matrix not positive definite; applying nearPD correction.",
-          call. = FALSE)
+  # Classed, so that a caller can tell a repair from other warnings without
+  # reading the message.
+  warning(structure(
+    class = c("mlumr_copula_repair", "warning", "condition"),
+    list(message = paste0("Adjusted correlation matrix not positive ",
+                          "definite; applying nearPD correction."),
+         call = NULL)
+  ))
   if (!requireNamespace("Matrix", quietly = TRUE)) {
     stop("Package 'Matrix' is required to repair a correlation matrix that ",
          "is not positive definite.", call. = FALSE)
@@ -563,6 +573,45 @@ add_integration <- function(data, n_int = 64, cor = NULL,
          "reduce the correlation magnitudes.", call. = FALSE)
   }
   result
+}
+
+
+#' The legacy copula matrix with its record
+#'
+#' `.integration_copula()`, and beside it the matrix before the repair of a
+#' matrix that is not positive definite and the record of that repair.
+#' @return A list: `copula_cor` (used), `unrepaired` and `repairs` (a list of
+#'   records, empty when nothing was repaired).
+#' @noRd
+.legacy_copula <- function(cor, cor_adjust, ds, cov_names, agd_rows) {
+  copula_cor <- .integration_copula(cor, cor_adjust, ds, cov_names, agd_rows)
+  dtypes <- do.call(get_distribution_type, c(ds, list(data = agd_rows)))
+  unrepaired <- .adjust_integration_cor(cor, cor_adjust, dtypes)
+  repairs <- if (identical(unname(unrepaired), unname(copula_cor))) {
+    list()
+  } else {
+    list(.nearest_pd_record(unrepaired, copula_cor))
+  }
+  list(copula_cor = copula_cor, unrepaired = unrepaired, repairs = repairs)
+}
+
+
+#' The record of a repair by the nearest correlation matrix
+#' @noRd
+.nearest_pd_record <- function(before, after) {
+  least <- function(m) min(eigen(m, symmetric = TRUE, only.values = TRUE)$values)
+  list(type = "nearest_pd", least_eigenvalue_before = least(before),
+       least_eigenvalue_after = least(after),
+       largest_change = max(abs(after - before)))
+}
+
+
+#' Whether a study's stored record holds a repair
+#' @noRd
+.spec_repaired <- function(st) {
+  any(vapply(st$repairs %||% list(), function(r) {
+    identical(r$type, "nearest_pd") || identical(r$type, "half_counts")
+  }, logical(1)))
 }
 
 
@@ -1240,7 +1289,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     if (all(rows %in% skip)) {
       studies[[s]] <- list(study = s, rows = rows, ds = NULL,
                            cor_source = "strata", cor_adjust = NULL,
-                           cor = NULL, copula_cor = NULL)
+                           cor = NULL, copula_cor = NULL,
+                           cor_mapping = "legacy")
       next
     }
     missing <- setdiff(covs, names(ds_s))
@@ -1273,16 +1323,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       cor_s <- pooled
     }
     dimnames(cor_s) <- list(covs, covs)
-    copula_cor <- if (n_cov == 1L) {
-      matrix(1)
+    copula <- if (n_cov == 1L) {
+      list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
     } else {
-      .integration_copula(cor_s, adjust, ds_s, covs,
-                          .drawn_type_rows(agd[rows, , drop = FALSE],
-                                           which(rows %in% skip)))
+      .legacy_copula(cor_s, adjust, ds_s, covs,
+                     .drawn_type_rows(agd[rows, , drop = FALSE],
+                                      which(rows %in% skip)))
     }
     studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
                          cor_adjust = adjust, cor = cor_s,
-                         copula_cor = copula_cor)
+                         copula_cor = copula$copula_cor,
+                         cor_mapping = "legacy",
+                         copula_cor_unrepaired = copula$unrepaired,
+                         repairs = copula$repairs)
   }
   if (any(vapply(studies, function(x) x$cor_source == "identity", logical(1)))) {
     mlumr_message(
@@ -1408,11 +1461,15 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' Rebuild the integration points from the stored specifications
 #'
 #' Each aggregate study's points are drawn again from its stored `distr()`
-#' calls and `cor_adjust`, at the correlation `cor` gives it or, where `cor`
-#' gives none, at its own. The machinery is that of [add_integration()]: the
-#' copula map with its repair of a copula-scale matrix that is not positive
-#' definite, the Sobol points and the quantile functions. With the stored
-#' correlations the points are those stored.
+#' calls. A study `cor` gives no correlation is drawn from its stored copula
+#' matrix, the one its points were drawn from, so its points are those
+#' stored. A study `cor` gives a covariate-scale matrix has it mapped to the
+#' copula under its stored `cor_adjust`, with the machinery of
+#' [add_integration()]: the copula map with its repair of a copula-scale
+#' matrix that is not positive definite, the Sobol points and the quantile
+#' functions. A repair is read from the study's record (`repairs`); a study
+#' stored by an earlier version keeps no record, and its stored correlation
+#' is mapped again to read it.
 #'
 #' @param data An `mlumr_data` object with `integration_specs`.
 #' @param cor `NULL`, one covariate-scale matrix for every aggregate study, or
@@ -1422,7 +1479,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' @param label Name of the scenario, for messages.
 #' @return A list: `data`, with the points replaced and the specifications of
 #'   the studies given a correlation updated, and `repaired`, the studies
-#'   whose copula-scale matrix needed the repair.
+#'   whose copula matrix, stored or rebuilt, was repaired.
 #' @noRd
 .regenerate_integration <- function(data, cor = NULL, label = "`cor`") {
   specs <- data$integration_specs
@@ -1448,15 +1505,16 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   given <- .in_scenario(.check_cor_by_study(cor, names(specs$studies)), label)
   points <- data$integration_points
   repaired <- character()
-  # Raised when the data were integrated; a repair is reported by the caller.
-  muffle <- function(w) {
-    msg <- conditionMessage(w)
-    if (grepl("nearPD correction", msg, fixed = TRUE)) {
-      repaired <<- c(repaired, st$study)
-    }
-    if (grepl("nearPD correction|nonbinary discrete marginal", msg)) {
+  # Raised when the data were integrated: muffled here, a repair is read
+  # from the record and reported by the caller.
+  quiet <- function(expr) {
+    withCallingHandlers(expr, mlumr_copula_repair = function(w) {
       invokeRestart("muffleWarning")
-    }
+    }, warning = function(w) {
+      if (grepl("nonbinary discrete marginal", conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    })
   }
   skip <- .strata_rows_of(data)
   named_cor <- is.list(cor) && !is.data.frame(cor)
@@ -1474,6 +1532,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       }
       next
     }
+    # The distribution types are read from the rows add_integration() read.
+    type_rows <- if (network) {
+      .drawn_type_rows(agd[st$rows, , drop = FALSE], which(st$rows %in% skip))
+    } else {
+      .drawn_type_rows(agd, skip)
+    }
     changed <- !is.null(given[[s]])
     if (changed) {
       st$cor <- .in_scenario(
@@ -1482,32 +1546,33 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       )
       dimnames(st$cor) <- list(covs, covs)
       st$cor_source <- "user"
+      copula <- if (n_cov == 1L) {
+        list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
+      } else {
+        quiet(.in_scenario(.legacy_copula(st$cor, st$cor_adjust, st$ds, covs,
+                                          type_rows), label, s))
+      }
+      st$copula_cor <- copula$copula_cor
+      st$copula_cor_unrepaired <- copula$unrepaired
+      st$repairs <- copula$repairs
+      st$cor_mapping <- st$cor_mapping %||% "legacy"
+      specs$studies[[s]] <- st
+    } else if (is.null(st$cor_mapping) && n_cov > 1L) {
+      # Stored by an earlier version, which kept no record: the repair is
+      # read by mapping the stored correlation again.
+      st$repairs <- quiet(.in_scenario(
+        .legacy_copula(st$cor, st$cor_adjust, st$ds, covs, type_rows),
+        label, s
+      ))$repairs
     }
-    # The distribution types are read from the rows add_integration() read.
-    type_rows <- if (network) {
-      .drawn_type_rows(agd[st$rows, , drop = FALSE], which(st$rows %in% skip))
-    } else {
-      .drawn_type_rows(agd, skip)
-    }
-    copula <- if (n_cov == 1L) {
-      matrix(1)
-    } else {
-      withCallingHandlers(
-        .in_scenario(.integration_copula(st$cor, st$cor_adjust, st$ds, covs,
-                                         type_rows), label, s),
-        warning = muffle
-      )
-    }
-    u <- .generate_copula_uniforms(specs$n_int, n_cov, copula)
+    if (.spec_repaired(st)) repaired <- c(repaired, s)
+    # The points are drawn from the copula matrix used, as stored.
+    u <- .generate_copula_uniforms(specs$n_int, n_cov, st$copula_cor)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
     points[st$rows, , ] <- .transform_integration_points(
       u, one, st$ds, covs, specs$n_int, n_cov,
-      skip = which(st$rows %in% skip), copula_cor = copula
+      skip = which(st$rows %in% skip), copula_cor = st$copula_cor
     )
-    if (changed) {
-      st$copula_cor <- copula
-      specs$studies[[s]] <- st
-    }
   }
   data$integration_points <- points
   data <- .apply_strata(data)

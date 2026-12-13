@@ -20,7 +20,8 @@ test_that("one specification for every study gives one set per study", {
   expect_named(specs$studies, c("S3", "S4"))
   s3 <- specs$studies$S3
   expect_named(s3, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
-                     "copula_cor"))
+                     "copula_cor", "cor_mapping", "copula_cor_unrepaired",
+                     "repairs"))
   expect_identical(s3$cor_adjust, "spearman")
   expect_identical(s3$rows, 1:3)
   expect_identical(specs$studies$S4$rows, 4L)
@@ -133,7 +134,8 @@ test_that("two-treatment integration is unchanged and stores its specification",
   expect_named(specs$studies, "S4")
   s4 <- specs$studies$S4
   expect_named(s4, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
-                     "copula_cor"))
+                     "copula_cor", "cor_mapping", "copula_cor_unrepaired",
+                     "repairs"))
   expect_identical(s4$rows, 1L)
   expect_identical(s4$ds, d)
   expect_identical(s4$cor_source, "ipd")
