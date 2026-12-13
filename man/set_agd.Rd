@@ -21,7 +21,8 @@ set_agd(
   subgroup = NULL,
   subgroup_table = NULL,
   subgroup_primary = NULL,
-  subgroup_tolerance = 0
+  subgroup_tolerance = 0,
+  rate_row_weights = c("patients", "exposure")
 )
 }
 \arguments{
@@ -98,6 +99,31 @@ must be named; an arm with one table fits it.}
 
 \item{subgroup_tolerance}{How many patients, and how many events, the
 tables of an arm and its overall row may differ by: 0 by default.}
+
+\item{rate_row_weights}{How the aggregate rows of one population are
+weighted in its rates, for counts (\code{"poisson"}, \code{"negbinomial"}) and for
+binary rows declared with \code{follow_up}, which are fitted with counts:
+\code{"patients"} (the default) or \code{"exposure"}. Under \code{"patients"} each row
+weighs its patients, \code{outcome_n}, and the population's rate is the rate
+standardized to its patients; under \code{"exposure"} each row weighs its
+person-time, \code{outcome_E} (\code{outcome_n} times \code{follow_up} for binary
+rows), as in mlumr 0.2.2 and earlier. A population is the comparator
+population in two-treatment data, whatever the rows' study labels, and
+a study in data with more treatments or studies. The rows of one
+population take one choice; populations may differ. A population of
+several rows under \code{"patients"} needs \code{outcome_n} for every row, and
+\code{\link[=combine_data]{combine_data()}} refuses it otherwise; a population of one row needs
+none, so a Poisson row that is a study of its own may leave
+\code{outcome_n} missing. Given for data of another family, it is refused.
+Data and fits made before this argument existed read as \code{"exposure"}.
+
+Patient shares across rows give a rate standardized to the patients
+when, within each row, exposure carries no information about the
+covariates (its mean given the covariates is the same throughout the
+row); this is needed for every treatment projected to the population,
+not only for the one observed in it. Where follow-up differs by a
+covariate, finer rows or a \code{newdata} target are the remedy. Within a row
+nothing changes: its likelihood reads its events and its person-time.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and

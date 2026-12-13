@@ -19,7 +19,8 @@
   ipd = c(".study", ".trt", ".outcome", ".exposure", ".follow_up", ".arm_f"),
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
           ".int_id", ".agd_row", ".exposure", ".subgroup", ".subgroup_table",
-          ".fitted", ".input_row", ".subgroup_tolerance"),
+          ".fitted", ".input_row", ".subgroup_tolerance",
+          ".rate_row_weights"),
   # Written for strata (set_strata()), which take every family of set_agd()
   # and not survival aggregate data; reserved in set_agd() alone.
   agd_strata = c(".row", ".count"),
@@ -382,6 +383,7 @@
     if (any(lengths(tables) > 0L)) {
       agd$subgroups <- .stack_rows(Filter(Negate(is.null), tables))
     }
+    .check_rate_row_populations(agd, network = TRUE)
   }
   covariates <- sources[[1L]]$covariates
 

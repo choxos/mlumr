@@ -120,7 +120,7 @@
 # the first of S6 (90) are given as strata (set_strata()), three profiles
 # each in unequal counts.
 .sim_strata <- function(family = "binomial", outcome_n = FALSE,
-                        strata = FALSE) {
+                        strata = FALSE, weights = NULL) {
   withr::local_seed(2026)
   ipd <- lapply(list(c("A", "S1", 0), c("B", "S3", -0.3)), function(s) {
     n <- 150
@@ -151,13 +151,22 @@
     args <- list(df[rows, ], "trt", family = family, study = "study",
                  cov_means = c("x1_mean", "x2_mean"),
                  cov_sds = c("x1_sd", "x2_sd"))
+    # `weights`, when given, is the rate_row_weights of count rows.
+    if (!is.null(weights) && family %in% c("poisson", "negbinomial")) {
+      args$rate_row_weights <- weights
+    }
     do.call(set_agd, c(args, switch(
       family,
       binomial = list(outcome_n = "n", outcome_r = "r"),
       normal = list(outcome_n = "n", outcome_mean = "y_mean",
                     outcome_se = "y_se"),
+      # Without their sizes, the rows of a study are weighted by their
+      # exposures.
       poisson = c(list(outcome_r = "r", outcome_E = "E"),
-                  if (counts) list(outcome_n = "n")),
+                  if (counts) list(outcome_n = "n")
+                  else if (is.null(weights)) {
+                    list(rate_row_weights = "exposure")
+                  }),
       negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
     )))
   }

@@ -1202,6 +1202,14 @@ mlumr <- function(data,
     )
   )
 
+  # The weighting of each count population of several aggregate rows, as
+  # this fit read it (`rate_row_weights` of set_agd()).
+  if (.is_count_family(family)) {
+    out$rate_row_weights <- .rate_row_table(
+      data$agd$data, layout$pop_agd,
+      layout$populations$label[layout$pop_agd], timed = .agd_rows_timed(data)
+    )
+  }
   # The second shape keeps the program's variable names; the layout maps them
   # to arms, studies, treatments, slope groups and populations.
   if (network) out$layout <- layout
@@ -1418,7 +1426,8 @@ mlumr <- function(data,
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     stan_data$agd_family <- 3L
     stan_data$E_agd <- array(as.numeric(agd_data[[".E"]]))
-    stan_data$agd_target_weight <- stan_data$E_agd
+    stan_data$agd_target_weight <- .agd_target_weight_field(agd_data, layout,
+                                                            FALSE)
     stan_data$follow_up_ipd <- array(as.numeric(ipd_data[[".follow_up"]]))
     stan_data$link <- 3L
   } else if (family == "binomial") {
@@ -1460,7 +1469,8 @@ mlumr <- function(data,
     } else {
       agd_data[[".E"]]
     }))
-    stan_data$agd_target_weight <- stan_data$E_agd
+    stan_data$agd_target_weight <- .agd_target_weight_field(agd_data, layout,
+                                                            binary_rows)
     ipd_overdispersed <- ipd_side == "negbinomial"
     stan_data$overdispersed <- as.integer(ipd_overdispersed || agd_code == 4L)
     stan_data$ipd_overdispersed <- as.integer(ipd_overdispersed)
@@ -1572,6 +1582,18 @@ mlumr <- function(data,
     ), paste(studies, collapse = ", ")), call. = FALSE)
   }
   as.array(ifelse(known, n, 1))
+}
+
+#' The `agd_target_weight` field of the count and binary programs
+#'
+#' The weight of each aggregate row in its population's rate estimands,
+#' resolved from the declaration stored with the rows
+#' (`.rate_target_weights()`), with the populations of the layout.
+#' @param timed Binary rows paired with counts.
+#' @noRd
+.agd_target_weight_field <- function(agd_data, layout, timed) {
+  what <- sprintf("population %s", layout$populations$label[layout$pop_agd])
+  array(.rate_target_weights(agd_data, layout$pop_agd, what, timed = timed))
 }
 
 #' Weights of the rows that set the covariate center

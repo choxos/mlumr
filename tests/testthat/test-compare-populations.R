@@ -384,7 +384,8 @@ test_that("count rows: exposure for the moments, no overlap without counts", {
   agd <- set_agd(data.frame(trt = "B", r = c(10, 30), E = c(20, 60),
                             x_mean = c(-0.2, 0.9), x_sd = 1),
                  "trt", family = "poisson", outcome_r = "r",
-                 outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+                 outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+                 rate_row_weights = "exposure")
   dat <- .pop_integrate(combine_data(ipd, agd))
   long <- unnest_integration(dat)
   cw <- ifelse(long$.agd_row == 1, 0.25, 0.75)
@@ -1194,14 +1195,15 @@ test_that("a heavy tail has its variance when it is finite", {
 
 test_that("count rows enter the overlap with their patients", {
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
-  count_data <- function(family, E) {
+  count_data <- function(family, E, weights = "exposure") {
     ipd <- set_ipd(data.frame(trt = "A", y = c(0, 2, 1, 0, 3, 1, 0, 2),
                               x = x1, t = 1),
                    "trt", "y", "x", family = family, exposure = "t")
     agd <- set_agd(data.frame(trt = "B", r = c(10, 30), n = c(50, 150),
                               E = E, x_mean = c(-0.2, 0.9), x_sd = 1),
                    "trt", family = family, outcome_r = "r", outcome_n = "n",
-                   outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+                   outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+                   rate_row_weights = weights)
     .pop_integrate(combine_data(ipd, agd))
   }
   # Exposure shares 3/4 and 1/4, patient shares 1/4 and 3/4.
@@ -1229,6 +1231,17 @@ test_that("count rows enter the overlap with their patients", {
   # Exposure in proportion to patients: the shares agree either way.
   prop <- compare_populations(count_data("negbinomial", c(100, 300)))
   expect_equal(prop$ess_percent, res$ess_percent, tolerance = 1e-9)
+
+  # Rows weighted by their patients ("patients", the default): the moments
+  # take the patient shares, and the overlap is as before.
+  pat <- count_data("poisson", c(300, 100), "patients")
+  expect_equal(compare_populations(pat), res, ignore_attr = TRUE,
+               tolerance = 1e-12)
+  m <- 0.25 * -0.2 + 0.75 * 0.9
+  v <- 1 + 0.25 * (-0.2 - m)^2 + 0.75 * (0.9 - m)^2
+  expect_equal(compare_populations(pat, method = "smd")$smd,
+               (mean(x1) - m) / sqrt((7 * var(x1) + 199 * v) / 206),
+               tolerance = 1e-9)
 })
 
 test_that("an integer-valued margin declared on the upper tail keeps its moments", {

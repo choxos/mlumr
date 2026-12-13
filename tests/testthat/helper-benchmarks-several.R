@@ -7,8 +7,10 @@
 # the integration points of the first, so that both standardize over the
 # same comparator population (`bare` and `bare_classic` have no integration
 # points). With `rows = 2` the aggregate arm has two
-# strata of unequal size, exposure and covariate distribution.
-.bench_two <- function(family = "binomial", rows = 1L) {
+# strata of unequal size, exposure and covariate distribution. Count rows
+# declare `rate_row_weights = weights`; under "patients" Poisson rows give
+# their sizes.
+.bench_two <- function(family = "binomial", rows = 1L, weights = "exposure") {
   withr::local_seed(2026)
   n <- 120
   x1 <- stats::rnorm(n)
@@ -41,8 +43,11 @@
     binomial = list(outcome_n = "n", outcome_r = "r"),
     normal = list(outcome_n = "n", outcome_mean = "y_mean",
                   outcome_se = "y_se"),
-    poisson = list(outcome_r = "r", outcome_E = "E"),
-    negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
+    poisson = c(list(outcome_r = "r", outcome_E = "E",
+                     rate_row_weights = weights),
+                if (weights == "patients") list(outcome_n = "n")),
+    negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E",
+                       rate_row_weights = weights)
   )))
   classic <- add_integration(
     combine_data(ipd, agd), n_int = 64L, verbose = FALSE,

@@ -708,16 +708,24 @@ if (do_mutations) {
          "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);",
          "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar) + 1e-6;",
          reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
-  # Aggregate rows of a population weighted equally, in place of their
-  # target weights `agd_target_weight`. The exposures `E_agd` in their place
-  # cannot be told apart by value while every fixture sends its exposures as
-  # its target weights; that control needs a fixture whose target weights
-  # differ from its exposures.
+  # Aggregate rows of a population weighted equally, by their exposures, or
+  # by the target weights of another population, in place of their own
+  # target weights `agd_target_weight`. The exposures are told apart on the
+  # cases whose target weights are the rows' sizes.
   mutate("poisson", "equal_weights",
          "to_vector(agd_target_weight[rows]));",
          "rep_vector(1, n_agd_pop[p]));",
          reject = c(pooled_aggregate_population_spfa_log = "estimands",
-                    log_relaxed_two_agd_rows = "estimands"))
+                    log_relaxed_two_agd_rows = "estimands",
+                    two_pooled_populations_patients_relaxed_log = "estimands"))
+  mutate("poisson", "exposure_weights",
+         "to_vector(agd_target_weight[rows]));", "to_vector(E_agd[rows]));",
+         reject = c(two_pooled_populations_patients_relaxed_log = "estimands",
+                    log_relaxed_two_agd_rows_patients = "estimands"))
+  mutate("poisson", "other_population_weights",
+         "to_vector(agd_target_weight[rows]));",
+         "to_vector(agd_target_weight[agd_of_pop[n_pop + 2 - p, 1:n_agd_pop[p]]]));",
+         reject = c(two_pooled_populations_patients_relaxed_log = "estimands"))
   # Patients of a population weighted by their exposures.
   mutate("poisson", "exposure_weighted_patients",
          "log_rate_pop[a, p] = log_mean_exp_vec(log_rate_i[rows]);",
@@ -840,7 +848,15 @@ if (do_mutations) {
          reject = c(three_treatments_spfa_cloglog = "estimands"))
   mutate("binomial_poisson", "rate_equal_weights",
          "to_vector(agd_target_weight[rows]));", "rep_vector(1, n_agd_pop[p]));",
-         reject = c(pooled_aggregate_population_spfa_cloglog = "estimands"))
+         reject = c(pooled_aggregate_population_spfa_cloglog = "estimands",
+                    two_pooled_populations_patients_relaxed_cloglog = "estimands"))
+  mutate("binomial_poisson", "rate_exposure_weights",
+         "to_vector(agd_target_weight[rows]));", "to_vector(E_agd[rows]));",
+         reject = c(two_pooled_populations_patients_relaxed_cloglog = "estimands"))
+  mutate("binomial_poisson", "rate_other_population_weights",
+         "to_vector(agd_target_weight[rows]));",
+         "to_vector(agd_target_weight[agd_of_pop[n_pop + 2 - p, 1:n_agd_pop[p]]]));",
+         reject = c(two_pooled_populations_patients_relaxed_cloglog = "estimands"))
   mutate("binomial_poisson", "rate_effect_wrong_population",
          "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
          "delta[e] = exp(log_rate_pop[effect_mu[e], 1] -",

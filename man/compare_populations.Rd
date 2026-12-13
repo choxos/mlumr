@@ -46,8 +46,11 @@ per pair of studies, in the order of the studies table: \code{study1},
 unknown). For \code{"smd"} there is one row per pair and covariate, with the
 columns \code{covariate} and \code{smd} in place of the measure. Attributes
 \code{method} and \code{covariates}; for \code{"propensity"}, \code{no_patient_shares},
-the count studies whose rows have no known patient shares; for every
-method but \code{"propensity"},
+the count studies whose rows have no known patient shares;
+\code{rate_row_weights}, for count studies of several aggregate rows, their
+weighting (\code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}) and the discrepancy
+between their patient and exposure shares (\code{NULL} when there is none);
+for every method but \code{"propensity"},
 \code{pooled_sd}, the standardizing SD of each covariate, and \code{pooling},
 \code{"n - 1"} or \code{"equal"}; for \code{"smd"}, \code{max_abs_smd}, a data frame with
 \code{study1}, \code{study2}, \code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and

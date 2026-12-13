@@ -15,6 +15,7 @@ print.mlumr_fit <- function(x, ...) {
   cat("ML-UMR Fit\n")
   cat("==========\n\n")
   .print_subgroup_left_out(x$data)
+  .print_rate_row_table(.fit_rate_row_table(x))
 
   family <- x$family %||% "binomial"
   family_label <- switch(family,
@@ -132,6 +133,7 @@ summary.mlumr_fit <- function(object, ...) {
   cat("ML-UMR Model Summary\n")
   cat("====================\n\n")
   .print_subgroup_left_out(object$data)
+  .print_rate_row_table(.fit_rate_row_table(object))
 
   family <- object$family %||% "binomial"
   model_label <- if (object$model == "spfa") "SPFA" else "Relaxed SPFA"
@@ -417,6 +419,7 @@ summary.mlumr_fit <- function(object, ...) {
 #' @noRd
 .print_network_fit <- function(x, full, mi = NULL) {
   .print_subgroup_left_out(x$data)
+  .print_rate_row_table(.fit_rate_row_table(x))
   layout <- x$layout
   family <- x$family %||% "binomial"
   tab <- if (is.null(mi)) x$summary else mi$parameters

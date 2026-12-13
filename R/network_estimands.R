@@ -1191,6 +1191,7 @@ print.mlumr_marginal_effects <- function(x, ...) {
     cat("\nPooling weights, normalized within each treatment:\n")
     print(w, row.names = FALSE)
   }
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   .print_calibration(x)
   invisible(x)
 }

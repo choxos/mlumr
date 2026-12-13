@@ -196,10 +196,10 @@ predict.mlumr_fit <- function(object,
   .validate_probs(probs)
 
   if (.is_network_data(object$data)) {
-    return(.predict_network(
+    return(.label_rate_rows(.predict_network(
       object, population, !missing(population), type, summary, probs, newdata,
       if (!missing(study_effect)) study_effect, if (!missing(seed)) seed
-    ))
+    ), object, newdata))
   }
   if (!missing(study_effect) || !missing(seed)) {
     stop("`study_effect` and `seed` apply to fits with hierarchical ",
@@ -278,8 +278,9 @@ predict.mlumr_fit <- function(object,
   if (!summary) return(as.data.frame(pred_draws))
 
   summary_df <- .summarize_draw_matrix(pred_draws, probs)
-  .mlumr_result(cbind(labels, summary_df, row.names = NULL),
-                "mlumr_prediction", ptype = type, family = family)
+  .label_rate_rows(.mlumr_result(cbind(labels, summary_df, row.names = NULL),
+                                 "mlumr_prediction", ptype = type,
+                                 family = family), object)
 }
 
 
@@ -993,11 +994,11 @@ marginal_effects <- function(object,
   }
 
   if (.is_network_data(object$data)) {
-    return(.marginal_effects_network(
+    return(.label_rate_rows(.marginal_effects_network(
       object, population, !missing(population), effect, summary, probs,
       newdata, standardize_by, pool, weights,
       if (!missing(study_effect)) study_effect
-    ))
+    ), object, newdata))
   }
   if (!missing(pool) || !missing(weights) || !missing(study_effect)) {
     stop("`pool`, `weights` and `study_effect` apply to fits of data with ",
@@ -1069,8 +1070,9 @@ marginal_effects <- function(object,
     stringsAsFactors = FALSE
   )
 
-  .mlumr_result(cbind(labels, summary_df, row.names = NULL),
-                "mlumr_marginal_effects", family = family)
+  .label_rate_rows(.mlumr_result(cbind(labels, summary_df, row.names = NULL),
+                                 "mlumr_marginal_effects", family = family),
+                   object)
 }
 
 

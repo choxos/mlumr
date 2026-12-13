@@ -440,9 +440,16 @@ program per family and model.
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
   rows and their follow-up times), `negbinomial_poisson` and
   `poisson_negbinomial`. The aggregate rows of a count population are
-  weighted by `agd_target_weight`, which only the generated quantities read;
-  every fixture sends its rows' exposures there (`n * t` for binary rows),
-  the weights the generated quantities read before that field existed. They have no
+  weighted by `agd_target_weight`, which only the generated quantities read.
+  The fixtures send their rows' exposures there (`n * t` for binary rows),
+  and the public count cases declare `rate_row_weights = "exposure"`, so
+  that they stay the record of the weighting 0.2.2 fitted; two cases send
+  the rows' sizes instead (`rate_row_weights = "patients"`): the Poisson
+  public case `log_relaxed_two_agd_rows_patients`, compared with the R
+  reference because 0.2.2 could not weigh it, and the layout fixture
+  `two_pooled_populations_patients_relaxed_<link>` of `poisson` and
+  `binomial_poisson`, two populations of two rows whose sizes and exposures
+  give different shares. They have no
   0.2.2 program. Ten families end in `_strata`. Seven of them (`binomial`,
   `binomial2`, `binomial_poisson`, `poisson`, `negbinomial`,
   `poisson_binomial2`, `normal`) are the
@@ -490,7 +497,9 @@ program per family and model.
   intercept in each form of the fused GLM, the aggregate likelihood at the
   average predictor (for the normal family under the log link, since the
   identity link cannot tell), a shifted pointwise term, equal weights for the
-  aggregate rows of a population, one slope group for every estimand, an
+  aggregate rows of a population (for the count families also their
+  exposures, and the target weights of the other population, in place of
+  their target weights, rejected on the cases that send sizes), one slope group for every estimand, an
   effect read in the wrong population; for the normal family also the
   residual SD in place of an aggregate standard error and a residual SD prior
   moved to zero; for the Poisson family also the patients' exposures dropped

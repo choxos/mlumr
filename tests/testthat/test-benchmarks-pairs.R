@@ -11,9 +11,11 @@
 
 # Small data of each pair, two-treatment or of the second shape. A binary
 # side is the two rows above, as eight patients or as two aggregate rows;
-# `scale` multiplies every time and exposure.
+# `scale` multiplies every time and exposure. The two binary rows declare
+# `rate_row_weights`, "exposure" (person-time) unless given.
 .pair_sources <- function(ipd_family, agd_family, scale = 1,
-                          counts = c(0, 2, 1, 3, 0, 1, 4, 2)) {
+                          counts = c(0, 2, 1, 3, 0, 1, 4, 2),
+                          rate_row_weights = "exposure") {
   x <- c(-1, -0.5, 0, 0.5, 1, 1.5, -1.5, 0.2)
   ipd <- if (ipd_family == "binomial") {
     set_ipd(data.frame(trt = "A", study = "S1", y = c(1, 1, 0, 0, 1, 1, 1, 0),
@@ -30,7 +32,8 @@
                        r = .two_rows$r, fu = .two_rows$t * scale,
                        x_mean = c(0.1, 0.3), x_sd = 1),
             "trt", outcome_n = "n", outcome_r = "r", follow_up = "fu",
-            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+            cov_means = "x_mean", cov_sds = "x_sd", study = "study",
+            rate_row_weights = rate_row_weights)
   } else {
     set_agd(data.frame(trt = "B", study = "S2", n = 40, r = 30, E = 50 * scale,
                        x_mean = 0.1, x_sd = 1),
@@ -646,7 +649,7 @@ test_that("Poisson aggregate arms with no modeled arm need no dispersion", {
                             E = c(50, 40), x_mean = 0.1, x_sd = 1),
                  "trt", family = "poisson", outcome_r = "r",
                  outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
-                 study = "study")
+                 study = "study", rate_row_weights = "exposure")
   dat <- suppressMessages(.pair_grid(combine_data(src$ipd, agd)))
   w <- data.frame(treatment = c("A", "A", "B"), study = c("S1", "S2", "S2"),
                   weight = c(0, 1, 1))

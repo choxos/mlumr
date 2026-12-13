@@ -13,8 +13,11 @@ nb_frames <- function(n = 120L, phi = 1.5, rows = 1L) {
 
 nb_data <- function(family = "negbinomial", ..., n_int = 32L) {
   f <- nb_frames(...)
+  # The weighting these tests were written for; populations of one row
+  # read the same under either.
   agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
-                   outcome_E = "pyears", cov_means = "x1_mean")
+                   outcome_E = "pyears", cov_means = "x1_mean",
+                   rate_row_weights = "exposure")
   if (family == "negbinomial") agd_args$outcome_n <- "n"
   dat <- combine_data(
     set_ipd(f$ipd, "trt", "events", "x1", family = family, exposure = "pyears"),
@@ -92,11 +95,12 @@ test_that("the data layer takes the Poisson data plus the patients per row", {
   expect_output(print(combine_data(ipd, agd)), "N = 300")
 })
 
-test_that("a Poisson outcome_n is kept for the tables and read by no fit", {
+test_that("under exposure weights a Poisson outcome_n is read by no fit", {
   f <- nb_frames(rows = 2L)
   pois <- function(with_n) {
     args <- list(f$agd, "trt", family = "poisson", outcome_r = "n_events",
-                 outcome_E = "pyears", cov_means = "x1_mean")
+                 outcome_E = "pyears", cov_means = "x1_mean",
+                 rate_row_weights = "exposure")
     if (with_n) args$outcome_n <- "n"
     dat <- combine_data(
       set_ipd(f$ipd, "trt", "events", "x1", family = "poisson",
@@ -286,7 +290,8 @@ count_pair <- function(events = NULL, ...) {
     f <- nb_frames(...)
     if (!is.null(events)) f$ipd$events <- events(f$ipd)
     agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
-                     outcome_E = "pyears", cov_means = "x1_mean")
+                     outcome_E = "pyears", cov_means = "x1_mean",
+                     rate_row_weights = "exposure")
     if (family == "negbinomial") agd_args$outcome_n <- "n"
     dat <- combine_data(
       set_ipd(f$ipd, "trt", "events", "x1", family = family,
@@ -743,8 +748,10 @@ test_that("the benchmark standard errors match the spread of the estimates", {
                            exp(0.1 + slope * x_agd[[k]])))
     }, numeric(1))
     build <- function(family) {
+      # The rows are weighted by their exposures, whose formulas this checks.
       agd_args <- list(agd, "trt", family = family, outcome_r = "r",
-                       outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
+                       outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd",
+                       rate_row_weights = "exposure")
       if (family == "negbinomial") agd_args$outcome_n <- "n"
       add_integration(
         combine_data(

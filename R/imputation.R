@@ -768,6 +768,7 @@ print.mlumr_mi_fit <- function(x, ...) {
   cat("ML-UMR Fit to Multiply Imputed Data\n")
   cat("===================================\n\n")
   .print_subgroup_left_out(x$fits[[1L]]$data)
+  .print_rate_row_table(.fit_rate_row_table(x$fits[[1L]]))
   cat("Model:", x$model, "\n")
   cat("Family:", x$family, "\n")
   cat("Link:", x$link, "\n")
@@ -853,6 +854,7 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
   cat("ML-UMR Model Summary, Multiply Imputed Data\n")
   cat("===========================================\n\n")
   .print_subgroup_left_out(object$fits[[1L]]$data)
+  .print_rate_row_table(.fit_rate_row_table(object$fits[[1L]]))
   cat(sprintf("%s model, %s family, %s link; %d imputations\n",
               object$model, object$family, object$link, object$m))
   .cat_likelihood(object)
