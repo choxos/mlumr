@@ -145,6 +145,18 @@ exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declare
 row per arm (or treatment) and population, with \code{study}, \code{treatment} and
 \code{population} columns, and \code{study_effect} under hierarchical intercepts.
 
+For a survival fit of that shape every \code{type} but \code{"loghr"} is available:
+the curves and the RMST of an intercept in a study population are the
+program's (\code{surv_pop}, \code{haz_pop}, \code{cumhaz_pop}, \code{rmst_pop}), with each
+reconstructed arm weighted by its pseudo-individuals, and in a \code{newdata}
+target or for a typical or new study of hierarchical intercepts they are
+formed from the posterior draws with the intercept's baseline shape. A
+hazard ratio compares two treatments, so it is a contrast of
+\code{\link[=marginal_effects]{marginal_effects()}}, whose \code{at_time} reads it at a time between arms of
+different baseline shapes. \code{study_effect = "mean"} is refused for
+survival, and a typical or new study needs the studies of its treatment
+to share a baseline shape (\code{aux_by = ".trt"} or \code{"none"}).
+
 \strong{Baseline calibration.} With \code{baseline}, every intercept of the fit is
 moved, draw by draw, so that the standardized mean of \code{baseline_trt} over
 the \code{newdata} rows equals a draw of the external mean; every other

@@ -95,6 +95,9 @@ scale, where the null is 1: compare the risk ratio with
 }
 \section{Several treatments or studies}{
 
+Survival data of more than two treatments or studies are refused by
+name; \code{\link[=mlumr]{mlumr()}} fits them.
+
 For data of more than two treatments or studies (see \code{\link[=combine_data]{combine_data()}}) in
 the binomial, normal, poisson and negbinomial families, the result is a
 table with the rows, effects and scales of \code{\link[=marginal_effects]{marginal_effects()}} for a fit

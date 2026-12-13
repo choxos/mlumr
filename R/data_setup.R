@@ -1437,13 +1437,15 @@ set_agd <- function(data, treatment,
 #' `study` column), one treatment in studies of both kinds, several
 #' reconstructed arms, aggregate data alone, or patient-level data alone. The
 #' data functions accept it. [mlumr()] fits it for the binomial, normal,
-#' poisson and negbinomial families when it has two or more treatments and
-#' both patient-level and aggregate data, and [naive()] and [stc()] compare
-#' its arms for the same families when it has two or more treatments
-#' (aggregate data alone and patient-level data alone included). The other
-#' fitting functions, [mlumr()] for aggregate data alone or patient-level
-#' data alone, and these three for survival data or one treatment, refuse it
-#' by name.
+#' poisson, negbinomial and survival families when it has two or more
+#' treatments and both patient-level and aggregate data, and [naive()] and
+#' [stc()] compare its arms for the binomial, normal, poisson and
+#' negbinomial families when it has two or more treatments (aggregate data
+#' alone and patient-level data alone included). The other fitting
+#' functions, [mlumr()] for aggregate data alone or patient-level data
+#' alone, [naive()] and [stc()] for survival data, and all three for one
+#' treatment, refuse it by name. Each reconstructed survival curve is one
+#' arm ([set_agd_surv()]).
 #'
 #' The packaging decides the shape. Several studies of one treatment inside
 #' one source (a `study` column with several labels) still give two-treatment

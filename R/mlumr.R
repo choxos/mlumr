@@ -157,21 +157,26 @@
 #' @param knots Optional custom knots for a flexible survival baseline. With a
 #'   shared baseline (`aux_by = "none"`), supply one [make_knots()] result. With
 #'   study-specific baselines, supply `list(index = ..., comparator = ...)`,
-#'   where each element has the same structure and coefficient count.
+#'   where each element has the same structure and coefficient count. For
+#'   data with more than two treatments or studies, supply one such element
+#'   per shape group, in a list named by the groups: the study labels under
+#'   `aux_by = ".study"`, the treatment labels under `".trt"`.
 #' @param aux_by For `family = "survival"`: how the baseline hazard is shared
-#'   between the two studies, the unanchored analogue of `multinma::nma()`'s
-#'   `aux_by`. `".study"` (the default, and what `NULL` means) gives each
-#'   study its own baseline shape, with its own knots over its own observed
-#'   support for a flexible baseline. `"none"` gives both studies one shared
-#'   shape, a stronger assumption that buys precision; fit it as a
-#'   sensitivity analysis when the two Kaplan-Meier curves plainly share a
-#'   shape. Each study contributes one arm, so a study-specific and a
-#'   treatment-specific baseline shape cannot be told apart, and a stratified
-#'   fit carries each study's shape with its treatment when predictions are
-#'   transported; where that is doubtful, prefer the RMST estimands and
-#'   report both settings. With the stratified default the marginal hazard
-#'   ratio varies with time, so [marginal_effects()] reports it at one
-#'   `at_time`.
+#'   between arms, the unanchored analogue of `multinma::nma()`'s `aux_by`.
+#'   `".study"` (the default, and what `NULL` means) gives each study its own
+#'   baseline shape, with its own knots over its own observed support for a
+#'   flexible baseline. `".trt"` gives each treatment its own shape, shared
+#'   by its studies, with knots over their pooled times. `"none"` gives every
+#'   arm one shared shape, a stronger assumption that buys precision; fit it
+#'   as a sensitivity analysis when the Kaplan-Meier curves plainly share a
+#'   shape. With two treatments each study contributes one arm, so `".trt"`
+#'   builds the model of `".study"`, and in general a study-specific and a
+#'   treatment-specific baseline shape cannot be told apart when every
+#'   treatment has one study. A stratified fit carries each arm's shape with
+#'   its treatment when predictions are transported; where that is
+#'   doubtful, prefer the RMST estimands and report both settings. With a
+#'   shape per study or treatment the marginal hazard ratio varies with
+#'   time, so [marginal_effects()] reports it at one `at_time`.
 #' @param mspline_degree For `family = "survival"` flexible baselines: spline
 #'   degree override (default derived from `distribution`: 3 for `"mspline"`,
 #'   0 for `"pexp"`).
@@ -182,7 +187,9 @@
 #'   restricted mean survival time. If `NULL`, the follow-up both studies
 #'   observed: the smaller of the two studies' largest observed times,
 #'   censored or not, for every `distribution` and `aux_by`, since the
-#'   horizon is part of the estimand. All follow-up is still used for the
+#'   horizon is part of the estimand. For data with more than two
+#'   treatments or studies, the smallest largest observed time over the
+#'   shape groups of `aux_by` (over every arm under `"none"`). All follow-up is still used for the
 #'   fit. A horizon given past a study's follow-up warns and names the
 #'   study, as the RMST then extrapolates its curve; with a shared baseline
 #'   that study's tail is borrowed from the other through the baseline and
@@ -303,6 +310,11 @@
 #'
 #'   For two-treatment data only `NULL` or `"treatment"` is accepted, which
 #'   is the model those data have always been given.
+#'
+#'   For survival data the intercepts also carry the baseline shapes of
+#'   `aux_by`: under `"treatment"`, `aux_by = ".study"` is refused when a
+#'   treatment has more than one study, because its one intercept cannot
+#'   have a shape per study; use `aux_by = ".trt"` or `"none"`.
 #'
 #'   How the studies are packaged decides which of the two applies. One
 #'   patient-level source holding studies A1 and A2 of treatment A, with an
@@ -445,9 +457,9 @@
 #'
 #' **Several treatments or studies.** Data with more than two treatments or
 #' studies (built by [combine_data()] from several sources) are fitted for
-#' the binomial, normal, poisson and negbinomial families; survival data of
-#' that shape, data with one treatment, aggregate data with no patient-level
-#' data and patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
+#' the binomial, normal, poisson, negbinomial and survival families; data
+#' with one treatment, aggregate data with no patient-level data and
+#' patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
 #' shared between studies, and `model`, `relax` and `slope_class` how the
 #' slopes are shared between treatments. The fit keeps the Stan program's
 #' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
@@ -467,6 +479,34 @@
 #' [calculate_loo()], [calculate_waic()] and [compare_models()], [bayes_R2()],
 #' [loo_R2()], [prior_sensitivity()], [integration_sensitivity()] and
 #' [plot_prior_posterior()].
+#'
+#' **Survival data of several treatments or studies.** Each reconstructed
+#' curve is one arm, weighted in its study population by its
+#' pseudo-individuals. Each intercept takes the baseline shape of its group
+#' under `aux_by`: its study's, its treatment's, or the one shared shape. A
+#' flexible baseline has knots per group with one coefficient count, and
+#' each row's spline basis is evaluated on its group's knots. Under
+#' `intercepts = "treatment"`, `aux_by = ".study"` is refused when a
+#' treatment has studies of its own, since one intercept cannot carry a
+#' shape per study. With one study per treatment a study's shape and its
+#' treatment's are one parameter, so `".trt"` and `".study"` give the same
+#' fit, and predicting a treatment in another population carries its shape
+#' with it; a note says so once per session. The fit keeps
+#' `surv_pop[a,p,r]`, `haz_pop[a,p,r]` and `cumhaz_pop[a,p,r]`, the
+#' standardized survival, hazard and cumulative hazard of intercept `a` in
+#' study population `p` at prediction time `r`, and `rmst_pop[a,p]`, its
+#' RMST to the horizon; [predict()] and [marginal_effects()] read these,
+#' and form the same quantities in a `newdata` target or for a typical or
+#' new study of hierarchical intercepts from the posterior draws (a typical
+#' study has a shape only when the studies of its treatment share one, so
+#' under hierarchical intercepts use `aux_by = ".trt"` or `"none"`, or
+#' `study_effect = "observed"`). [check_identification()] does not assess
+#' survival data: reconstructed curves identify model-dependent
+#' combinations of the slopes, so a relaxed fit warns when a slope group is
+#' seen only through such curves. These fits store the curves of every
+#' intercept in every population at every prediction time, and a message
+#' gives their size before sampling when it passes 500 MB; fewer
+#' `pred_times` make them smaller.
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and
@@ -583,6 +623,35 @@
 #' fit_study <- mlumr(network_dat, model = "spfa")
 #' fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",
 #'                   prior_het = prior_normal(0, 0.5))
+#'
+#' # Three treatments with survival outcomes: patients on A in study S1, and
+#' # reconstructed curves of B in S2 and of C in S3, a baseline shape per
+#' # treatment.
+#' set.seed(2026)
+#' arm <- function(n, trt, study, mu, shift) {
+#'   age <- rnorm(n, 60 + shift, 8)
+#'   eta <- mu + 0.02 * (age - 60)
+#'   event <- rweibull(n, shape = 1.2, scale = exp(-eta / 1.2))
+#'   censor <- rexp(n, 0.05)
+#'   data.frame(trt = trt, study = study, time = pmin(event, censor),
+#'              status = as.integer(event <= censor), age = age)
+#' }
+#' ipd <- set_ipd(arm(150, "A", "S1", -2.5, 0), "trt", covariates = "age",
+#'                family = "survival", time = "time", status = "status",
+#'                study = "study")
+#' agd <- lapply(list(arm(120, "B", "S2", -2.8, 3),
+#'                    arm(100, "C", "S3", -2.2, -3)), function(d) {
+#'   d$age_mean <- mean(d$age)
+#'   d$age_sd <- sd(d$age)
+#'   set_agd_surv(d, "trt", time = "time", status = "status",
+#'                cov_means = "age_mean", cov_sds = "age_sd", study = "study")
+#' })
+#' surv_net <- add_integration(combine_data(ipd, agd), n_int = 64,
+#'                             age = distr(qnorm, mean = age_mean, sd = age_sd))
+#' fit_surv <- mlumr(surv_net, model = "spfa", distribution = "weibull",
+#'                   aux_by = ".trt", seed = 2026)
+#' predict(fit_surv, population = "S2", type = "rmst")
+#' marginal_effects(fit_surv, population = "S2", effect = "rmstd")
 #' }
 mlumr <- function(data,
                   model = c("spfa", "relaxed"),

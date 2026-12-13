@@ -150,7 +150,9 @@
 #'   means) fits each arm on its own, with its own baseline; it requires one
 #'   study in the index data and one in the comparator data, as [mlumr()]
 #'   does, since one baseline per source cannot represent several studies
-#'   within a source. `"none"` fits one baseline shape for both arms by
+#'   within a source. `".trt"` gives each treatment its own baseline, which
+#'   with two treatments is the same per arm fit, and accepts several
+#'   studies of a treatment within its source. `"none"` fits one baseline shape for both arms by
 #'   maximum likelihood, the counterpart of [mlumr()] with
 #'   `model = "spfa", aux_by = "none"`: the index patients enter with their
 #'   own covariates, the comparator differs from them only in a shift of
@@ -176,6 +178,10 @@
 #'   as in [naive()] and [marginal_effects()].
 #'
 #' @section Several treatments or studies:
+#' Survival data of more than two treatments or studies are refused by
+#' name; [mlumr()] fits them. With two treatments, `aux_by = ".trt"` is the
+#' per arm fit of `".study"`, as in [mlumr()].
+#'
 #' For data of more than two treatments or studies in the binomial, normal,
 #' poisson and negbinomial families, every arm with patient-level data gets
 #' its own outcome model, the GLM of the two-treatment STC with the same

@@ -71,6 +71,9 @@
 #'   on several treatments.
 #'
 #' @section Several treatments or studies:
+#' Survival data of more than two treatments or studies are refused by
+#' name; [mlumr()] fits them.
+#'
 #' For data of more than two treatments or studies (see [combine_data()]) in
 #' the binomial, normal, poisson and negbinomial families, the result is a
 #' table with the rows, effects and scales of [marginal_effects()] for a fit

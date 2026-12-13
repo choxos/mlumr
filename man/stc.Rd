@@ -109,7 +109,9 @@ shared, as in \code{\link[=mlumr]{mlumr()}}. \code{".study"} (the default, and w
 means) fits each arm on its own, with its own baseline; it requires one
 study in the index data and one in the comparator data, as \code{\link[=mlumr]{mlumr()}}
 does, since one baseline per source cannot represent several studies
-within a source. \code{"none"} fits one baseline shape for both arms by
+within a source. \code{".trt"} gives each treatment its own baseline, which
+with two treatments is the same per arm fit, and accepts several
+studies of a treatment within its source. \code{"none"} fits one baseline shape for both arms by
 maximum likelihood, the counterpart of \code{\link[=mlumr]{mlumr()}} with
 \verb{model = "spfa", aux_by = "none"}: the index patients enter with their
 own covariates, the comparator differs from them only in a shift of
@@ -239,6 +241,10 @@ is not transported to the index population; \code{mlumr(model = "relaxed")}
 estimates comparator-specific covariate effects for any other target.
 }
 \section{Several treatments or studies}{
+
+Survival data of more than two treatments or studies are refused by
+name; \code{\link[=mlumr]{mlumr()}} fits them. With two treatments, \code{aux_by = ".trt"} is the
+per arm fit of \code{".study"}, as in \code{\link[=mlumr]{mlumr()}}.
 
 For data of more than two treatments or studies in the binomial, normal,
 poisson and negbinomial families, every arm with patient-level data gets

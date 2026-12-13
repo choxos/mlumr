@@ -103,6 +103,18 @@
 #' row per arm (or treatment) and population, with `study`, `treatment` and
 #' `population` columns, and `study_effect` under hierarchical intercepts.
 #'
+#' For a survival fit of that shape every `type` but `"loghr"` is available:
+#' the curves and the RMST of an intercept in a study population are the
+#' program's (`surv_pop`, `haz_pop`, `cumhaz_pop`, `rmst_pop`), with each
+#' reconstructed arm weighted by its pseudo-individuals, and in a `newdata`
+#' target or for a typical or new study of hierarchical intercepts they are
+#' formed from the posterior draws with the intercept's baseline shape. A
+#' hazard ratio compares two treatments, so it is a contrast of
+#' [marginal_effects()], whose `at_time` reads it at a time between arms of
+#' different baseline shapes. `study_effect = "mean"` is refused for
+#' survival, and a typical or new study needs the studies of its treatment
+#' to share a baseline shape (`aux_by = ".trt"` or `"none"`).
+#'
 #' **Baseline calibration.** With `baseline`, every intercept of the fit is
 #' moved, draw by draw, so that the standardized mean of `baseline_trt` over
 #' the `newdata` rows equals a draw of the external mean; every other

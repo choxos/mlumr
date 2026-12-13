@@ -270,8 +270,11 @@
 #'   curve from one study on one treatment, so each arm label must have one
 #'   study and one treatment, and no two arm labels may share both. Without
 #'   `arm`, each study is one arm; without either, all rows are one arm. Data
-#'   with more than one arm are accepted by [combine_data()] but not yet
-#'   fitted.
+#'   with more than one arm give [combine_data()] data of the second shape,
+#'   which [mlumr()] fits arm by arm: each arm is weighted in its study
+#'   population by its pseudo-individuals and takes the baseline shape of
+#'   its group under `aux_by` (see the section on survival data of several
+#'   treatments in [mlumr()]).
 #' @param subgroup Not supported: subgroup tables ([set_agd()]) are declared
 #'   for binomial, normal, Poisson and negative binomial rows, and survival
 #'   aggregate data are refused by name. Must be `NULL`.
