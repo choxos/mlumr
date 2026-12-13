@@ -116,8 +116,9 @@ is_gengamma <- function(d) !is_mspline(d) && d$dist == 9L
 # (every patient), intercept 2 the comparator (every aggregate arm); one slope
 # group under SPFA, one per treatment relaxed; shape group 1 the index study
 # and group `n_strata` the comparator; population 1 the patients and
-# population 2 the aggregate arms, weighted equally; effect e the index
-# treatment against the comparator in population e.
+# population 2 the aggregate arms, each weighted by its patients (its rows,
+# a row standing for `agd_count` tied rows counted that many times); effect
+# e the index treatment against the comparator in population e.
 survival_layout <- function(d) {
   if (!is.null(d$aux_group_of_mu)) return(d)
   # Both models receive the comparator slope prior; the relaxed one has a
@@ -138,7 +139,10 @@ survival_layout <- function(d) {
     n_aux_group = d$n_strata, aux_group_of_mu = c(1L, d$n_strata),
     n_trt = 2L, trt_of_mu = 1:2,
     n_pop = 2L, pop_ipd = rep(1L, d$n_ipd), pop_agd = rep(2L, d$n_agd_rows),
-    agd_row_weight = rep(1, d$n_agd_rows),
+    agd_row_weight = as.numeric(tabulate(
+      rep(d$agd_arm, if (is.null(d$agd_count)) 1L else d$agd_count),
+      d$n_agd_rows
+    )),
     n_effect = 2L, effect_mu = c(1L, 1L), effect_ref = c(2L, 2L),
     effect_pop = 1:2,
     n_delta = if (relaxed) 1L else 0L, delta_slope = if (relaxed) 1L,

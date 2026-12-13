@@ -486,8 +486,11 @@
 #' **The comparator population is the size-weighted mixture of its aggregate
 #' rows.** Comparator-population predictions weight each row by the
 #' population it represents: `n_agd` for binomial, `outcome_n` for normal
-#' (required for a population of more than one row) and `E_agd` for poisson
-#' and negbinomial. These are
+#' (required for a population of more than one row) and, for poisson and
+#' negbinomial, the rows' patients or their exposures, as `rate_row_weights`
+#' of [set_agd()] declares; a reconstructed survival arm is weighted by its
+#' pseudo-individuals, the rows of its pseudo-IPD (counted before tied rows
+#' are aggregated). These are
 #' mixing weights, separate from the likelihood's precision weights:
 #' splitting a comparator population into subgroup rows leaves the estimand
 #' unchanged only when the rows' weights match the shares of the population
@@ -1661,19 +1664,8 @@ mlumr <- function(data,
   # Survival has no comparator weight field; the pseudo-IPD count per arm,
   # expanded by the tie-aggregation multiplicities, is the population size.
   if (is.null(w) && identical(family, "survival")) {
-    arm <- stan_data$agd_arm
-    cnt <- stan_data$agd_count
-    w <- if (!is.null(arm) && n_agd_rows >= 1L) {
-      arm_int <- as.integer(arm)
-      if (!is.null(cnt)) {
-        if (length(cnt) != length(arm_int) || !all(is.finite(cnt)) ||
-              any(cnt < 1)) {
-          stop("`stan_data$agd_count` must hold one positive multiplicity per ",
-               "retained AgD row.", call. = FALSE)
-        }
-        arm_int <- rep(arm_int, times = .as_count_integer(cnt))
-      }
-      counts <- tabulate(arm_int, nbins = n_agd_rows)
+    w <- if (!is.null(stan_data$agd_arm) && n_agd_rows >= 1L) {
+      counts <- .survival_arm_sizes(stan_data, n_agd_rows)
       # An arm with no pseudo-individuals is a data problem; say so rather
       # than silently equal-weight.
       if (any(counts <= 0L)) {
@@ -1694,6 +1686,33 @@ mlumr <- function(data,
     return(fallback)
   }
   w
+}
+
+#' Patients of each reconstructed survival arm
+#'
+#' An arm's size is its number of pseudo-individuals: the rows of its
+#' reconstructed pseudo-IPD, one per patient whatever the row's censoring
+#' status or entry time. Before tie aggregation each row is one patient;
+#' after it a retained row stands for `agd_count` patients, so the rows are
+#' expanded by their multiplicities and the count is the same either way.
+#' The covariate center (`.agd_center_weights()`) and the population weights
+#' of the survival programs (`.mlumr_survival_layout()`) both read it.
+#' @param stan_data Survival Stan data with `agd_arm` (each row's arm) and,
+#'   after tie aggregation, `agd_count`.
+#' @param n_agd_rows Number of aggregate arms.
+#' @return Integer vector of length `n_agd_rows`.
+#' @noRd
+.survival_arm_sizes <- function(stan_data, n_agd_rows) {
+  arm <- as.integer(stan_data$agd_arm)
+  cnt <- stan_data$agd_count
+  if (!is.null(cnt)) {
+    if (length(cnt) != length(arm) || !all(is.finite(cnt)) || any(cnt < 1)) {
+      stop("`stan_data$agd_count` must hold one positive multiplicity per ",
+           "retained AgD row.", call. = FALSE)
+    }
+    arm <- rep(arm, times = .as_count_integer(cnt))
+  }
+  tabulate(arm, nbins = n_agd_rows)
 }
 
 
@@ -2034,17 +2053,30 @@ mlumr <- function(data,
 #' baselines, the prediction and RMST bases by shape group
 #' ([.survival_group_bases()]). Shape group 1 is the index study's and group
 #' `n_strata` the comparator's, so intercept 2 has its own shapes exactly when the
-#' two-treatment programs of 0.2.2 gave the comparator its own; the comparator
-#' arms are weighted equally, as those programs averaged them. Nothing
-#' already in `stan_data` changes.
-#' @param stan_data The two-treatment survival Stan data.
+#' two-treatment programs of 0.2.2 gave the comparator its own. Each AgD arm
+#' is weighted in its population by its patients
+#' ([.survival_arm_sizes()]), so a population of several arms is the mixture
+#' of their patients; the programs average a population whose arms weigh
+#' the same, one arm among them, with the unweighted functions, so the
+#' weight of a lone arm changes nothing they compute. Nothing already in
+#' `stan_data` changes.
+#' @param stan_data The two-treatment survival Stan data, before tie
+#'   aggregation (one row per pseudo-individual); with `agd_count` the
+#'   retained rows are expanded by it.
 #' @param layout The `mlumr_layout` of the same data.
 #' @noRd
 .mlumr_survival_layout <- function(stan_data, layout) {
   out <- .mlumr_general_layout(stan_data, layout)
   out$n_aux_group <- stan_data$n_strata
   out$aux_group_of_mu <- as.array(c(1L, stan_data$n_strata))
-  out$agd_row_weight <- as.array(rep(1, stan_data$n_agd_rows))
+  sizes <- .survival_arm_sizes(stan_data, stan_data$n_agd_rows)
+  if (any(sizes < 1L)) {
+    stop(sprintf(paste0(
+      "AgD arm(s) %s have no reconstructed pseudo-individuals, so their ",
+      "population has no weights. Check the arm labels of the pseudo-IPD."
+    ), paste(which(sizes < 1L), collapse = ", ")), call. = FALSE)
+  }
+  out$agd_row_weight <- as.array(as.numeric(sizes))
   if (!is.null(stan_data$n_scoef)) out <- c(out, .survival_group_bases(stan_data))
   out
 }

@@ -14,9 +14,11 @@
 # density written in R (survival-reference.R), within the gate's tolerance.
 # rstan reads data differently from CmdStan (a length-one vector is a scalar
 # unless it carries a dimension, and empty arrays need their extents), so this
-# is also where every fixture is shown to load. It then samples a parametric
-# and a flexible fixture briefly and compares every stored variable, under
-# the program's own names, with the reference at the same draws.
+# is also where every fixture is shown to load. It then samples parametric
+# and flexible fixtures briefly and compares every stored variable, under
+# the program's own names, with the reference at the same draws; two of them
+# have a comparator population of three arms of 40, 27 and 13 patients, whose
+# estimands the programs weigh by those sizes.
 #
 # Gradients are not compared here, for the reason the gate gives.
 
@@ -83,15 +85,21 @@ draw_pars <- function(fit, got, i) {
     x <- got[[name]]
     n <- dim(x)[1L]
     values <- x[i + (seq_len(prod(dim)) - 1L) * n]
-    if (length(dim) == 1L) values else array(values, dim)
+    # A one-element vector needs its dimension, or rstan reads a scalar.
+    array(values, dim)
   }), names)
 }
 
-sampled <- c("gengamma_relaxed_study", "mspline_spfa_mixed_entry")
+sampled <- c("gengamma_relaxed_study", "mspline_spfa_mixed_entry",
+             "weibull_spfa_three_arms", "mspline_spfa_three_arms")
 for (id in sampled) {
   case <- cases[[id]]
   if (is.null(case)) stop("The sampling fixture is missing: ", id)
   d <- case$data
+  if (grepl("three_arms", id, fixed = TRUE) &&
+        length(unique(d$agd_row_weight)) < 2L) {
+    stop(id, ": its arms must differ in size.")
+  }
   # 150 draws only show that the sampler runs and stores what the programs
   # compute; rstan's low-ESS warnings say no more than that.
   program <- compiled(case$stem)

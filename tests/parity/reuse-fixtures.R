@@ -215,11 +215,13 @@ make_multi_arm <- function(sd, n_arms = 3L) {
   sd$agd_arm <- as.integer(rep_len(c(1L, 2L, 3L, 1L, 2L, 1L), sd$n_agd))
   stopifnot(length(unique(sd$agd_arm)) == n_arms)
   # The layout's fields of the AgD rows, where the data carry them: every arm
-  # the comparator's, in the comparator population, weighted equally.
+  # the comparator's, in the comparator population, weighted by its patients
+  # as mlumr() counts them (each retained row `agd_count` times).
   if (!is.null(sd$mu_agd)) {
     sd$mu_agd <- rep(sd$mu_agd[[1L]], n_arms)
     sd$pop_agd <- rep(sd$pop_agd[[1L]], n_arms)
-    sd$agd_row_weight <- rep(1, n_arms)
+    sizes <- ns$.survival_arm_sizes(sd, n_arms)
+    sd$agd_row_weight <- as.array(as.numeric(sizes))
   }
   sd
 }
