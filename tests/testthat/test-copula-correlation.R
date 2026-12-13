@@ -422,3 +422,88 @@ test_that("midranks give the Spearman correlation of average ranks", {
   # Within five Monte Carlo standard errors of the batch means.
   expect_true(all(abs(rowMeans(draws) - target) < 5 * mcse))
 })
+
+# Series of the kernel in rho (Mehler): H = dnorm(a) dnorm(b)
+# sum_n He_n(a) He_n(b) rho^(n + 1) / (n + 1)!, with |He_n(x)| at most
+# 1.086435 sqrt(n!) exp(x^2 / 4) (Cramer), so the terms after n = 2 sum to at
+# most 1.086435^2 / (2 pi) exp(-(a^2 + b^2) / 4) |rho|^4 / (4 (1 - |rho|)).
+cc_series_cov <- function(a, b, rho) {
+  value <- stats::dnorm(a) * stats::dnorm(b) *
+    (rho + a * b * rho^2 / 2 + (a^2 - 1) * (b^2 - 1) * rho^3 / 6)
+  bound <- 1.086435^2 / (2 * pi) * exp(-(a^2 + b^2) / 4) * abs(rho)^4 / (4 * (1 - abs(rho)))
+  c(value = value, bound = bound + 4 * .Machine$double.eps * abs(value))
+}
+
+test_that("the kernel is certified for correlations down to the smallest double", {
+  # A latent value of this size came from inverting a phi that is zero up to
+  # rounding for two binaries of prevalences near 0.05 and 0.067.
+  for (rho in c(4.37459e-14, -4.37459e-14)) {
+    k <- .bvn_cov_kernel(1.64485, 1.50109, rho)
+    s <- cc_series_cov(1.64485, 1.50109, rho)
+    expect_lte(abs(k[["value"]] - s[["value"]]), k[["error"]] + s[["bound"]])
+    expect_equal(k[["value"]] / s[["value"]], 1, tolerance = 1e-12)
+  }
+  thresholds <- c(-8, -1.5, 0, 1.3, 8)
+  pairs <- unique(rbind(expand.grid(a = thresholds, b = thresholds),
+                        data.frame(a = thresholds, b = -thresholds)))
+  small <- c(5e-324, 1e-300, 1e-200, 1e-100, 1e-30, 1e-16, 4.37459e-14, 1e-10, 1e-6, 1e-3)
+  large <- c(0.3, 0.5, 0.7, 0.99, 1 - 1e-6)
+  for (i in seq_len(nrow(pairs))) {
+    a <- pairs$a[i]
+    b <- pairs$b[i]
+    for (rho in c(small, -small)) {
+      k <- .bvn_cov_kernel(a, b, rho)
+      expect_true(all(is.finite(k)))
+      s <- cc_series_cov(a, b, rho)
+      expect_lte(abs(k[["value"]] - s[["value"]]), k[["error"]] + s[["bound"]])
+    }
+    for (rho in c(large, -large)) {
+      k <- .bvn_cov_kernel(a, b, rho)
+      expect_lte(abs(k[["value"]] - cc_oracle_cov(a, b, rho)), k[["error"]] + 1e-15)
+    }
+    expect_true(all(is.finite(.bvn_cov_kernel(a, b, 1 - 1e-15))))
+    expect_true(all(is.finite(.bvn_cov_kernel(a, b, -1 + 1e-15))))
+  }
+})
+
+test_that("the kernel is continuous across the change of variable at one half", {
+  for (a in c(-3, 0, 1.3)) {
+    for (b in c(-1.5, 0.4, 2.5)) {
+      for (sign in c(-1, 1)) {
+        at <- .bvn_cov_kernel(a, b, sign * 0.5)
+        for (step in c(-1e-15, 1e-15, -1e-9, 1e-9)) {
+          near <- .bvn_cov_kernel(a, b, sign * 0.5 + step)
+          slope <- .bvn_density(a, b, sign * 0.5)
+          expect_lte(abs(near[["value"]] - at[["value"]] - slope * step),
+                     near[["error"]] + at[["error"]] + abs(step)^2)
+        }
+      }
+    }
+  }
+})
+
+test_that("the inverse resolves targets near zero without an error", {
+  pairs <- list(list(cc_bin(0.05), cc_bin(1 / 15), "pearson"),
+                list(cc_bin(0.1), cc_cont, "spearman"),
+                list(cc_ord1, cc_count, "spearman"))
+  for (pair in pairs) {
+    slope <- .copula_cor_forward(0, pair[[1]], pair[[2]], pair[[3]])$derivative
+    bounds <- .copula_cor_bounds(pair[[1]], pair[[2]], pair[[3]])
+    for (sign in c(-1, 1)) {
+      bound <- if (sign > 0) bounds$upper else bounds$lower
+      tiny <- sign * 10^-c(300, 200, 100, 50, 20, 14, 10)
+      for (target in tiny) {
+        out <- do.call(.copula_cor_inverse, c(list(target), pair))
+        expect_identical(out$status, "interior")
+        expect_lte(out$error, 1e-10)
+        # Near zero the root is the linear term of the series of f.
+        expect_equal(out$rho, target / slope, tolerance = 1e-6)
+      }
+      for (target in c(sign * c(1e-6, 1e-3), bound * (1 - 10^-c(2, 6, 10, 14)))) {
+        out <- do.call(.copula_cor_inverse, c(list(target), pair))
+        expect_true(out$status %in% c("interior", "ill_conditioned", "lower", "upper"))
+        expect_true(is.finite(out$error) && all(is.finite(out$bracket)))
+      }
+    }
+  }
+})

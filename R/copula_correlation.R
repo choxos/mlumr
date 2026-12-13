@@ -33,6 +33,15 @@
 #' `acos(rho) * 2^k`, so that every piece has a width comparable with its
 #' distance from the singular corner.
 #'
+#' For `|rho| <= 1/2` the range `[0, asin(rho)]` is instead mapped onto
+#' `[0, 1]` by `t = asin(rho) s`: there `1 +- sin t` lies in `[1/2, 3/2]`, the
+#' integrand is smooth and at most one, and the integral is well scaled for
+#' every `rho` down to the smallest positive double (in the variable `u` the
+#' range has width `asin(rho)` next to `pi / 2` and is lost to rounding). Its
+#' error bound is `|asin(rho)| / (2 pi)` times the reported quadrature error
+#' plus `8 eps`, the same allowance as above, relative to an integral of
+#' scale one, plus the smallest normal double for subnormal rounding.
+#'
 #' @param a,b Thresholds; infinite values give zero.
 #' @param rho Latent correlation in `[-1, 1]`.
 #' @return Named numeric: `value`, and `error`, a bound on its absolute error
@@ -59,31 +68,44 @@
     value <- if (rho > 0) min(fa * fb_up, fb * fa_up) else -min(fa * fb, fa_up * fb_up)
     return(c(value = value, error = 8 * eps * abs(value)))
   }
-  if (rho < 0) {
-    out <- .bvn_cov_kernel(a, -b, -rho)
-    return(c(value = -out[["value"]], error = out[["error"]]))
-  }
-  dm <- (a - b)^2 / 8
-  dp <- (a + b)^2 / 8
-  integrand <- function(u) exp(-dm / sin(u / 2)^2 - dp / cos(u / 2)^2)
-  lo <- acos(rho)
-  n_piece <- max(1L, as.integer(ceiling(log2((pi / 2) / lo))))
-  knots <- c(lo * 2^(seq_len(n_piece) - 1L), pi / 2)
-  value <- 0
-  error <- 0
-  for (k in seq_len(n_piece)) {
-    piece <- stats::integrate(integrand, knots[k], knots[k + 1L],
-                              rel.tol = 1e-13, abs.tol = 1e-16,
+  quadrature <- function(f, from, to) {
+    piece <- stats::integrate(f, from, to, rel.tol = 1e-13, abs.tol = 1e-16,
                               subdivisions = 1000L, stop.on.error = FALSE)
     if (!identical(piece$message, "OK") || !is.finite(piece$value)) {
       stop(sprintf("The covariance kernel did not converge at a = %g, b = %g, rho = %g: %s.",
                    a, b, rho, piece$message), call. = FALSE)
     }
-    value <- value + piece$value
-    error <- error + piece$abs.error
+    piece
   }
-  value <- value / (2 * pi)
-  error <- error / (2 * pi) + 8 * eps
+  if (abs(rho) <= 0.5) {
+    theta <- asin(rho)
+    piece <- quadrature(function(s) {
+      sin_t <- sin(theta * s)
+      exp(-(a - b)^2 / (4 * (1 - sin_t)) - (a + b)^2 / (4 * (1 + sin_t)))
+    }, 0, 1)
+    value <- theta / (2 * pi) * piece$value
+    # The floor covers rounding in subnormal arithmetic when rho is tiny.
+    error <- abs(theta) / (2 * pi) * (piece$abs.error + 8 * eps) + .Machine$double.xmin
+  } else if (rho < 0) {
+    out <- .bvn_cov_kernel(a, -b, -rho)
+    return(c(value = -out[["value"]], error = out[["error"]]))
+  } else {
+    dm <- (a - b)^2 / 8
+    dp <- (a + b)^2 / 8
+    integrand <- function(u) exp(-dm / sin(u / 2)^2 - dp / cos(u / 2)^2)
+    lo <- acos(rho)
+    n_piece <- max(1L, as.integer(ceiling(log2((pi / 2) / lo))))
+    knots <- c(lo * 2^(seq_len(n_piece) - 1L), pi / 2)
+    value <- 0
+    error <- 0
+    for (k in seq_len(n_piece)) {
+      piece <- quadrature(integrand, knots[k], knots[k + 1L])
+      value <- value + piece$value
+      error <- error + piece$abs.error
+    }
+    value <- value / (2 * pi)
+    error <- error / (2 * pi) + 8 * eps
+  }
   if (error > 1e-12) {
     stop(sprintf("The covariance kernel could not reach an error of 1e-12 at a = %g, b = %g, rho = %g.",
                  a, b, rho), call. = FALSE)
@@ -363,7 +385,9 @@
 #'   `f'(rho)`;
 #' * `ill_conditioned`: the target lies inside the interval but that bound
 #'   exceeds 1e-10; `rho` is `NA` and `bracket` holds every latent value
-#'   consistent with the target and the forward error;
+#'   consistent with the target and the forward error; also, with `error`
+#'   `Inf` and the bracket `[0, 1]` or `[-1, 0]`, when a kernel evaluation
+#'   cannot certify its value;
 #' * `lower` or `upper`: the target equals a bound within the bound's error
 #'   plus `64 * .Machine$double.eps`; `rho` is -1 or 1;
 #' * `infeasible`: the target lies outside the interval beyond that error;
@@ -403,32 +427,49 @@
                    lower = from, upper = to, f.lower = f_from - value,
                    f.upper = f_to - value, tol = 1e-13, maxiter = 500L)$root
   }
-  rho <- switch(pair$kind,
-    gaussian_pearson = target,
-    discrete_gaussian_pearson = target / pair$slope,
-    continuous_spearman = 2 * sin(pi * target / 6),
-    solve_at(target, -1, 1, bounds$lower, bounds$upper)
-  )
-  at_root <- .copula_pair_forward(pair, rho)
-  error <- (at_root$error + abs(at_root$value - target)) / at_root$derivative
-  if (is.finite(error) && error <= 1e-10) {
-    return(result(rho, "interior", error, rho + c(-error, error)))
-  }
-  # Every latent value whose computed image lies within the forward error of
-  # the target is consistent with it; the residual widens the shift so that
-  # the computed root lies strictly inside each half.
-  shift <- at_root$error + abs(at_root$value - target)
-  low_value <- target - shift
-  high_value <- target + shift
-  bracket_low <- if (low_value <= bounds$lower + slack[1L]) {
-    -1
-  } else {
-    solve_at(low_value, -1, rho, bounds$lower, at_root$value)
-  }
-  bracket_high <- if (high_value >= bounds$upper - slack[2L]) {
-    1
-  } else {
-    solve_at(high_value, rho, 1, at_root$value, bounds$upper)
-  }
-  result(NA_real_, "ill_conditioned", error, c(bracket_low, bracket_high))
+  slope_at_zero <- .copula_pair_forward(pair, 0)$derivative
+  tryCatch({
+    rho <- switch(pair$kind,
+      gaussian_pearson = target,
+      discrete_gaussian_pearson = target / pair$slope,
+      continuous_spearman = 2 * sin(pi * target / 6),
+      {
+        # A root within 1e-8 of zero is the linear term of the series of f,
+        # whose remainder there is far below the error criterion; the search
+        # below would only resolve it to its absolute tolerance.
+        start <- target / slope_at_zero
+        if (abs(start) <= 1e-8) start else solve_at(target, -1, 1, bounds$lower, bounds$upper)
+      }
+    )
+    at_root <- .copula_pair_forward(pair, rho)
+    error <- (at_root$error + abs(at_root$value - target)) / at_root$derivative
+    if (is.finite(error) && error <= 1e-10) {
+      return(result(rho, "interior", error, rho + c(-error, error)))
+    }
+    # Every latent value whose computed image lies within the forward error of
+    # the target is consistent with it; the residual widens the shift so that
+    # the computed root lies strictly inside each half.
+    shift <- at_root$error + abs(at_root$value - target)
+    low_value <- target - shift
+    high_value <- target + shift
+    bracket_low <- if (low_value <= bounds$lower + slack[1L]) {
+      -1
+    } else {
+      solve_at(low_value, -1, rho, bounds$lower, at_root$value)
+    }
+    bracket_high <- if (high_value >= bounds$upper - slack[2L]) {
+      1
+    } else {
+      solve_at(high_value, rho, 1, at_root$value, bounds$upper)
+    }
+    result(NA_real_, "ill_conditioned", error, c(bracket_low, bracket_high))
+  }, error = function(condition) {
+    # A kernel that cannot certify its value leaves the root unresolved, not
+    # the target infeasible: the root has the sign of the target, nothing more
+    # is known. Any other error is a defect and propagates.
+    if (!startsWith(conditionMessage(condition), "The covariance kernel")) {
+      stop(condition)
+    }
+    result(NA_real_, "ill_conditioned", Inf, if (target > 0) c(0, 1) else c(-1, 0))
+  })
 }
