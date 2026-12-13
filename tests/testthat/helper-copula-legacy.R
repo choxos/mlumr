@@ -1,7 +1,8 @@
 # Integrations whose points, copula matrices, warnings and messages were
 # captured before the exact copula maps, in `legacy-copula-captures.rds`.
-# `cor_mapping = "legacy"` must reproduce them bit for bit. Every value is a
-# fixed sequence, so no random numbers are drawn.
+# `cor_mapping = "legacy"` must reproduce them, up to the rounding that
+# differs between platforms. Every value is a fixed sequence, so no random
+# numbers are drawn.
 
 .legacy_two_treatment <- function() {
   i <- seq_len(40)

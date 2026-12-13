@@ -229,7 +229,9 @@ test_that("a study in which a covariate is constant still informs its other pair
   st <- dat$integration_specs$studies$S3
   s1 <- st$source$studies[[1L]]
   s2 <- st$source$studies[[2L]]
-  expect_identical(st$copula_cor["b1", "b2"], s1$latent["b1", "b2"])
+  # The weighted average of one value: `v * w / w`, equal to `v` up to the
+  # last bits.
+  expect_equal(st$copula_cor["b1", "b2"], s1$latent["b1", "b2"], tolerance = 1e-14)
   expect_true(is.na(s2$latent["b1", "b2"]))
   w <- c(s1$n, s2$n)
   expect_equal(st$copula_cor["b1", "x"],
@@ -535,14 +537,17 @@ test_that("a latent matrix that is not positive definite is refused or regulariz
 })
 
 
-test_that("the legacy maps reproduce the earlier points bit for bit", {
+test_that("the legacy maps reproduce the earlier points", {
   captured <- readRDS(test_path("legacy-copula-captures.rds"))
   cases <- .legacy_cases()
   expect_named(captured, names(cases))
   for (nm in names(cases)) {
     now <- .legacy_capture(cases[[nm]], cor_mapping = "legacy")
-    expect_identical(now$points, captured[[nm]]$points, info = nm)
-    expect_identical(now$copula, captured[[nm]]$copula, info = nm)
+    # The captures were taken on one platform; the fixtures pass through
+    # sin(), cos() and a Cholesky factor, whose last bits differ between
+    # platforms, so the values are compared to rounding and not bit for bit.
+    expect_equal(now$points, captured[[nm]]$points, tolerance = 1e-12, info = nm)
+    expect_equal(now$copula, captured[[nm]]$copula, tolerance = 1e-12, info = nm)
     expect_identical(now$warnings, captured[[nm]]$warnings, info = nm)
     expect_identical(now$messages, captured[[nm]]$messages, info = nm)
   }
