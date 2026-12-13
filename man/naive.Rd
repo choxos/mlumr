@@ -9,7 +9,8 @@ naive(
   link = NULL,
   conf_level = 0.95,
   pool = c("none", "treatment"),
-  weights = NULL
+  weights = NULL,
+  rmst_horizon = NULL
 )
 }
 \arguments{
@@ -39,6 +40,13 @@ as \code{\link[=marginal_effects]{marginal_effects()}} takes them: \code{"n"}, n
 data frame with columns \code{treatment}, \code{study} and a numeric \code{weight}.
 Weights are required when a treatment has several arms. See the section
 on several treatments.}
+
+\item{rmst_horizon}{For survival data with more than two treatments or
+studies: the restriction time of the RMST rows. Defaults to the rule of
+\code{\link[=mlumr]{mlumr()}}, the smallest over the study arms of each arm's largest
+observed time, censored or not, so that a fit of the same data reports
+the RMST to the same time. A horizon past an arm's follow-up warns and
+names the arm.}
 }
 \value{
 An object of class \code{mlumr_naive}; for data with more than two
@@ -95,9 +103,6 @@ scale, where the null is 1: compare the risk ratio with
 }
 \section{Several treatments or studies}{
 
-Survival data of more than two treatments or studies are refused by
-name; \code{\link[=mlumr]{mlumr()}} fits them.
-
 For data of more than two treatments or studies (see \code{\link[=combine_data]{combine_data()}}) in
 the binomial, normal, poisson and negbinomial families, the result is a
 table with the rows, effects and scales of \code{\link[=marginal_effects]{marginal_effects()}} for a fit
@@ -137,6 +142,30 @@ nothing of it is estimated: not its summary (\code{NA}, with \code{in_rows} fals
 in \code{arms}) nor, for the negative binomial, its share of the dispersion.
 Multiply imputed data of this shape are refused; call \code{naive()} on each
 imputation.
+
+Survival data of this shape give the effects of \code{\link[=marginal_effects]{marginal_effects()}} for
+a survival fit: the hazard ratio (\code{HR}), the RMST difference (\code{RMSTD})
+and the RMST ratio (\code{RMSTR}), the last two to \code{rmst_horizon}, which the
+\code{horizon} column and the \code{rmst_horizon} attribute hold. The hazard
+ratios are those of one proportional-hazards model of every arm compared,
+with the arm as a factor and one baseline hazard (the treatment as a
+factor when each treatment has one arm), as \code{\link[=mlumr]{mlumr()}} has with
+\code{aux_by = "none"}: the Cox model, or where a time is left- or
+interval-censored the piecewise-constant baseline of the two-treatment
+comparison, which \code{method} and \code{knots} attributes name. The arms'
+coefficients covary, and \code{vcov} carries their covariance. A partial
+likelihood monotone in a coefficient, or a fit that did not converge, is
+refused, as with two treatments. The RMST of each arm is that of its own
+nonparametric estimate, Kaplan-Meier with delayed entry where the arm
+has it, or Turnbull for left- or interval-censored times, as
+\code{\link[survival:survfit]{survival::survfit()}} gives it with its standard error; past an arm's
+last time the estimate stays at its last value. The Turnbull estimate
+does not take delayed entry, so an arm with both has no RMST and its RMST
+rows are \code{NA}. Every arm compared needs an event. The rows compare the
+arms' own populations, as for the other families: a fit's hazard ratio
+and RMST are standardized to a target population, which a crude
+comparison has not. With two treatments in this shape the hazard ratio
+is that of the two-treatment comparison.
 }
 
 \section{Patient-level and aggregate data of two families}{

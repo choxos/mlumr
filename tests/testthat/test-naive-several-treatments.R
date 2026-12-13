@@ -284,9 +284,11 @@ test_that("naive() refuses imputed data of several treatments", {
   expect_s3_class(naive(dat$imputations[[1L]]), "mlumr_naive_network")
 })
 
-test_that("survival data and one treatment are still refused", {
-  dat <- .sim_several("binomial")$data
-  dat$family <- "survival"
+test_that("data of one treatment are still refused", {
+  dat <- .sim_survival_several("three")
+  dat$treatments <- dat$treatments[1L, ]
   expect_error(naive(dat), paste0("^naive\\(\\) does not yet support data ",
                                   "with more than two treatments"))
+  expect_error(stc(dat), paste0("^stc\\(\\) does not yet support data ",
+                                "with more than two treatments"))
 })

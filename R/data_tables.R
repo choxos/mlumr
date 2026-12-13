@@ -71,8 +71,8 @@
 .second_shape_families <- list(
   mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival"),
   check_identification = c("binomial", "normal", "poisson", "negbinomial"),
-  naive = c("binomial", "normal", "poisson", "negbinomial"),
-  stc = c("binomial", "normal", "poisson", "negbinomial")
+  naive = c("binomial", "normal", "poisson", "negbinomial", "survival"),
+  stc = c("binomial", "normal", "poisson", "negbinomial", "survival")
 )
 
 #' The families of `.second_shape_families`, as words

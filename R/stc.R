@@ -127,7 +127,8 @@
 #'   element has `internal` and `boundary`), or with `aux_by = "none"` one
 #'   [make_knots()] result, as [mlumr()] takes for its shared baseline. They
 #'   get the checks [mlumr()] gives them, so a basis with a column that no
-#'   time observed in its arm supports is refused.
+#'   time observed in its arm supports is refused. For data with more than
+#'   two treatments or studies see the section on several treatments.
 #' @param n_boot For `family = "survival"` only: number of bootstrap resamples
 #'   for the RMST-difference standard error (default `200`; 0 gives a point
 #'   estimate with no interval). Other families use the delta method.
@@ -162,7 +163,8 @@
 #'   read delayed entry. Its comparator covariate effects are therefore the
 #'   index ones. Every bootstrap resample is fitted again, starting from the
 #'   fit to the data, and a spline baseline's smoothing is chosen again in
-#'   each. `".trt"` is refused, as in [mlumr()].
+#'   each. For data with more than two treatments or studies see the section
+#'   on several treatments.
 #' @param mspline_degree For `family = "survival"` only: the spline degree,
 #'   as [mlumr()] takes it. It names the distribution (3 for `"mspline"`, 0
 #'   for `"pexp"`), so it confirms the degree and cannot change it: any
@@ -178,10 +180,6 @@
 #'   as in [naive()] and [marginal_effects()].
 #'
 #' @section Several treatments or studies:
-#' Survival data of more than two treatments or studies are refused by
-#' name; [mlumr()] fits them. With two treatments, `aux_by = ".trt"` is the
-#' per arm fit of `".study"`, as in [mlumr()].
-#'
 #' For data of more than two treatments or studies in the binomial, normal,
 #' poisson and negbinomial families, every arm with patient-level data gets
 #' its own outcome model, the GLM of the two-treatment STC with the same
@@ -258,8 +256,64 @@
 #' of the [naive()] result for these data, `population` naming the target,
 #' or `NA` for the crude rows, and attributes `vcov`, `weights` (when
 #' pooled), `arms`, `models` (the fitted GLM of each modeled arm),
-#' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply imputed data of this shape are refused; call
-#' `stc()` on each imputation.
+#' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply
+#' imputed data of this shape are refused; call `stc()` on each imputation.
+#'
+#' Survival data of this shape give the effects [marginal_effects()]
+#' reports for a fit of the same data with the same `distribution` and
+#' `aux_by`: the scalar effect (the hazard ratio `HR` for a
+#' proportional-hazards distribution; for an accelerated failure time one
+#' the time ratio `TR`, or `EXP_DELTA_ETA`, the exponentiated location
+#' contrast, where the arms' shapes differ), the RMST difference (`RMSTD`)
+#' and the RMST ratio (`RMSTR`), with the `at_time` and `horizon` columns
+#' of [marginal_effects()]. The RMST horizon is `rmst_horizon`, by default
+#' the rule of [mlumr()]: the smallest over the study arms of each arm's
+#' largest observed time, censored or not, which is a fit's default with an
+#' intercept per study arm. A horizon past an arm's follow-up warns and
+#' names the arm. Every arm in a row is fitted as the two-treatment STC
+#' fits its two arms, with the same distributions, checks and likelihoods:
+#'
+#' * `aux_by = ".study"` and `".trt"`: each arm on its own, a patient-level
+#'   arm with its covariates and an aggregate arm without, so every arm has
+#'   a baseline shape of its own; with two treatments this is the
+#'   two-treatment per arm fit. A flexible baseline has knots over each
+#'   arm's own times, the arms taking the coefficient count they can share,
+#'   or `knots` as a list named by the arm labels (`"S1 (A)"`). The hazard
+#'   ratio between two arms of different shapes changes with time; it is
+#'   read at the first time of the default prediction grid of [mlumr()],
+#'   one fiftieth of the largest observed time, which is what
+#'   [marginal_effects()] reads between arms of different shape groups.
+#' * `aux_by = "none"`: each pair of arms of two treatments with one
+#'   baseline shape, the comparison differing by a shift of the linear
+#'   predictor and the covariate effects those of the patient-level arms,
+#'   as in the two-treatment shared-shape fit. A patient-level arm and an
+#'   aggregate arm are that fit; two patient-level arms, or two aggregate
+#'   arms, are one likelihood with the shift. The hazard ratio is constant
+#'   in time, and is its value at the start of follow-up, as
+#'   [marginal_effects()] reads a fit with one shape. A flexible baseline
+#'   has the knots [mlumr()] places over every arm's times, or `knots` as
+#'   one [make_knots()] result.
+#'
+#' An arm's scores in a target population are its fitted curve standardized
+#' over the target's rows: a patient-level population's patients, equally
+#' weighted, or an aggregate population's integration points, each arm of
+#' the population weighted by its pseudo-individuals, as [mlumr()] weighs
+#' the arms of one population. Rows are formed in a target, observed, not
+#' available or crude as for the other families. The arms have no
+#' intercepts of their own across studies, so a fit's `intercepts =
+#' "hierarchical"` or `"treatment"` has no counterpart here: the benchmark
+#' is that of an intercept per study arm, and under `intercepts =
+#' "treatment"` the fit's default horizon is the smallest over treatments,
+#' so give `rmst_horizon` to compare the RMST rows. The standard errors and
+#' `vcov` come from a bootstrap of every arm's rows, each resampled on its
+#' own, with `n_boot` resamples and `seed`; with two arms it is the
+#' bootstrap of the two-treatment STC, number for number, and with
+#' `n_boot = 0` there are no standard errors. The target populations are
+#' held fixed. A resample in which an arm's fit fails is left out of every
+#' row, with a warning. The result has the attributes of the other families
+#' but the dispersion, link, models and separation, and also
+#' `distribution`, `aux_by`, `rmst_horizon`, `n_boot` (the resamples used),
+#' `knots` and `fits`.
 #'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
@@ -435,8 +489,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
               mspline_degree == floor(mspline_degree))) {
       stop("`mspline_degree` must be a non-negative integer.", call. = FALSE)
     }
-    .validate_survival_studies(data, aux_by)
-    if (!isTRUE(data$has_integration)) {
+    network <- .is_network_data(data)
+    # Data of the second shape have no index and comparator sources; every
+    # arm gets a baseline of its own or shares one.
+    if (!network) .validate_survival_studies(data, aux_by)
+    if (!isTRUE(data$has_integration) && !(network && is.null(data$agd))) {
       stop("Survival STC requires comparator-population integration points. ",
            "Call add_integration() with a joint covariate distribution; ",
            "substituting aggregate means is not marginal standardization.",
@@ -451,6 +508,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       .validate_mlumr_integer(seed, "seed", lower = 0L)
     }
     .validate_mlumr_integer(n_knots, "n_knots", lower = 0L)
+    if (network) {
+      return(.stc_network_survival(
+        data, conf_level, population, pool, weights, distribution,
+        n_boot = as.integer(n_boot), seed = seed, rmst_horizon = rmst_horizon,
+        n_knots = as.integer(n_knots), knots = knots, shared = shared,
+        mspline_degree = mspline_degree
+      ))
+    }
     out <- .stc_survival(data, conf_level, z, distribution,
                          n_boot = as.integer(n_boot), seed = seed,
                          rmst_horizon = rmst_horizon,
@@ -1664,30 +1729,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   cov_names <- data$covariates
-  valid_distributions <- c("exponential", "weibull", "gompertz",
-                           "exponential-aft", "weibull-aft", "lognormal",
-                           "loglogistic", "gamma", "gengamma",
-                           "mspline", "pexp")
-  if (!is.character(distribution) || length(distribution) != 1L ||
-        is.na(distribution) || !distribution %in% valid_distributions) {
-    stop("`distribution` must be one of: ",
-         paste(valid_distributions, collapse = ", "), ".", call. = FALSE)
-  }
-  if (!is.null(mspline_degree)) {
-    .resolve_mspline_degree(
-      mspline_degree, .survival_distribution_info(distribution)$mspline_degree,
-      distribution
-    )
-  }
-  flexible <- distribution %in% c("mspline", "pexp")
-  if (!flexible && !requireNamespace("flexsurv", quietly = TRUE)) {
-    stop("Package 'flexsurv' is required for a parametric survival STC. ",
-         "Install it, or use distribution = \"mspline\" or \"pexp\", ",
-         "mlumr() or naive().", call. = FALSE)
-  }
+  dist <- .stc_survival_distribution(distribution, mspline_degree)
+  flexible <- dist$flexible
   approximated <- FALSE
   dist_fit <- distribution
-  dist_fs <- if (flexible) NULL else .stc_flexsurv_dist(distribution)
+  dist_fs <- dist$dist_fs
   # RMST at another horizon is another estimand, so the horizon is settable.
   # Its default is the follow-up both arms observed, as in mlumr(), for
   # every baseline. It is resolved once here, so every bootstrap resample
@@ -1866,6 +1912,39 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     n_boot_out_of_family = n_boot_out_of_family,
     data = data
   )
+}
+
+#' Check the distribution of a survival STC
+#'
+#' One of the distributions of [mlumr()], with `mspline_degree` confirming
+#' the degree it names, and flexsurv installed for a parametric one.
+#' @return A list of `flexible` and `dist_fs`, the flexsurv name of a
+#'   parametric distribution.
+#' @noRd
+.stc_survival_distribution <- function(distribution, mspline_degree) {
+  valid_distributions <- c("exponential", "weibull", "gompertz",
+                           "exponential-aft", "weibull-aft", "lognormal",
+                           "loglogistic", "gamma", "gengamma",
+                           "mspline", "pexp")
+  if (!is.character(distribution) || length(distribution) != 1L ||
+        is.na(distribution) || !distribution %in% valid_distributions) {
+    stop("`distribution` must be one of: ",
+         paste(valid_distributions, collapse = ", "), ".", call. = FALSE)
+  }
+  if (!is.null(mspline_degree)) {
+    .resolve_mspline_degree(
+      mspline_degree, .survival_distribution_info(distribution)$mspline_degree,
+      distribution
+    )
+  }
+  flexible <- distribution %in% c("mspline", "pexp")
+  if (!flexible && !requireNamespace("flexsurv", quietly = TRUE)) {
+    stop("Package 'flexsurv' is required for a parametric survival STC. ",
+         "Install it, or use distribution = \"mspline\" or \"pexp\", ",
+         "mlumr() or naive().", call. = FALSE)
+  }
+  list(flexible = flexible,
+       dist_fs = if (flexible) NULL else .stc_flexsurv_dist(distribution))
 }
 
 #' Require events in both arms before a parametric survival STC

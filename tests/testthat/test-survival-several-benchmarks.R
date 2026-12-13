@@ -1,0 +1,270 @@
+# naive() and stc() on survival data of the second shape: the estimands of
+# mlumr(), the two-treatment numbers with two treatments, and frequentist
+# oracles on three treatments.
+
+.surv_dists <- c("exponential", "weibull", "gompertz", "exponential-aft",
+                 "weibull-aft", "lognormal", "loglogistic", "gamma",
+                 "gengamma", "mspline", "pexp")
+
+# The rows of each arm of a three-treatment fixture, as one data frame.
+.surv_stack <- function(dat) {
+  ipd <- dat$ipd$data
+  pseudo <- dat$agd$pseudo_ipd
+  cols <- c(".study", ".trt", ".time", ".status")
+  out <- rbind(ipd[cols], pseudo[cols])
+  out$arm <- factor(paste0(out$.study, out$.trt),
+                    levels = unique(paste0(out$.study, out$.trt)))
+  out$event <- as.integer(out$.status == 1L)
+  out
+}
+
+test_that("naive() and stc() report the rows, effects and horizon of mlumr()", {
+  dat <- .sim_survival_several("three")
+  settings <- list(c("weibull", ".study"), c("weibull", "none"),
+                   c("lognormal", ".study"), c("lognormal", "none"),
+                   c("exponential-aft", ".study"), c("mspline", ".trt"))
+  for (s in settings) {
+    info <- paste(s, collapse = ", ")
+    fit <- .estimand_draws(.surv_several_fit(dat, distribution = s[[1L]],
+                                             aux_by = s[[2L]]), 4L)
+    me <- marginal_effects(fit, population = ".all")
+    st <- suppressWarnings(stc(dat, population = ".all", n_boot = 0,
+                               distribution = s[[1L]], aux_by = s[[2L]]))
+    targeted <- st[!is.na(st$population), ]
+    expect_identical(targeted$variable, me$variable, info = info)
+    expect_identical(targeted$effect, me$effect, info = info)
+    expect_equal(targeted$at_time, me$at_time, info = info)
+    expect_equal(targeted$horizon, me$horizon, info = info)
+    expect_equal(attr(st, "rmst_horizon"), max(fit$sent$rmst_grid_times),
+                 info = info)
+  }
+  res <- naive(dat)
+  expect_identical(unique(res$effect), c("HR", "RMSTD", "RMSTR"))
+  expect_equal(attr(res, "rmst_horizon"), max(fit$sent$rmst_grid_times))
+  # The rule of the fit: the smallest of each arm's largest observed time.
+  stack <- .surv_stack(dat)
+  expect_equal(attr(res, "rmst_horizon"),
+               min(tapply(stack$.time, stack$arm, max)))
+})
+
+test_that("with two treatments in the second shape, the two-treatment numbers", {
+  two <- .sim_survival_several("two")
+  net <- .surv_two_network(two)
+  classic <- naive(two)
+  res <- naive(net)
+  hr <- res[res$effect == "HR", ]
+  expect_equal(log(hr$estimate), classic$log_hr, tolerance = 1e-10)
+  expect_equal(hr$se, unname(classic$se), tolerance = 1e-10)
+  for (d in .surv_dists) {
+    for (a in c(".study", ".trt", "none")) {
+      info <- paste(d, a)
+      c1 <- suppressWarnings(stc(two, distribution = d, aux_by = a,
+                                 n_boot = 0))
+      n1 <- suppressWarnings(stc(net, population = "S2", distribution = d,
+                                 aux_by = a, n_boot = 0))
+      rmstd <- n1[n1$effect == "RMSTD" & n1$population %in% "S2", ]
+      expect_equal(rmstd$estimate, c1$rmst_diff, tolerance = 1e-10,
+                   info = info)
+      expect_equal(attr(n1, "rmst_horizon"), c1$horizon, info = info)
+    }
+  }
+  # The bootstrap resamples the arms in the same order, so its standard
+  # error is the two-treatment one.
+  for (s in list(c("weibull", ".study"), c("weibull", "none"),
+                 c("pexp", "none"))) {
+    c1 <- stc(two, distribution = s[[1L]], aux_by = s[[2L]], n_boot = 4,
+              seed = 2026)
+    n1 <- stc(net, population = "S2", distribution = s[[1L]],
+              aux_by = s[[2L]], n_boot = 4, seed = 2026)
+    rmstd <- n1[n1$effect == "RMSTD" & n1$population %in% "S2", ]
+    expect_equal(rmstd$se, c1$se, tolerance = 1e-10,
+                 info = paste(s, collapse = " "))
+  }
+})
+
+test_that("naive() on three treatments is coxph() and survfit()", {
+  dat <- .sim_survival_several("three")
+  res <- naive(dat)
+  stack <- .surv_stack(dat)
+  cox <- survival::coxph(survival::Surv(.time, event) ~ arm, data = stack)
+  b <- c(0, unname(stats::coef(cox)))
+  V <- rbind(0, cbind(0, unname(stats::vcov(cox))))
+  pairs <- list(c(1, 2), c(1, 3), c(2, 3))
+  hr <- res[res$effect == "HR", ]
+  for (p in seq_along(pairs)) {
+    i <- pairs[[p]]
+    expect_equal(log(hr$estimate[[p]]), b[i[1]] - b[i[2]], tolerance = 1e-8)
+    expect_equal(hr$se[[p]],
+                 sqrt(V[i[1], i[1]] + V[i[2], i[2]] - 2 * V[i[1], i[2]]),
+                 tolerance = 1e-8)
+  }
+  km <- survival::survfit(survival::Surv(.time, event) ~ arm, data = stack)
+  tab <- summary(km, rmean = attr(res, "rmst_horizon"))$table
+  r <- unname(tab[, "rmean"])
+  se <- unname(tab[, "se(rmean)"])
+  rmstd <- res[res$effect == "RMSTD", ]
+  rmstr <- res[res$effect == "RMSTR", ]
+  for (p in seq_along(pairs)) {
+    i <- pairs[[p]]
+    expect_equal(rmstd$estimate[[p]], r[i[1]] - r[i[2]], tolerance = 1e-10)
+    expect_equal(rmstd$se[[p]], sqrt(sum(se[i]^2)), tolerance = 1e-10)
+    expect_equal(rmstr$estimate[[p]], r[i[1]] / r[i[2]], tolerance = 1e-10)
+    expect_equal(rmstr$se[[p]], sqrt(sum((se[i] / r[i])^2)),
+                 tolerance = 1e-10)
+  }
+  # Pooled rows are the weighted arm scores.
+  two_arm <- .sim_survival_several("two_arm")
+  per_arm <- naive(two_arm)
+  pooled <- naive(two_arm, pool = "treatment", weights = "n")
+  log_hr <- log(per_arm$estimate[per_arm$effect == "HR"])
+  names(log_hr) <- per_arm$contrast[per_arm$effect == "HR"]
+  expect_equal(log(pooled$estimate[pooled$variable == "hr[A vs B]"]),
+               mean(log_hr[c("S1 (A) vs S2 (B)", "S1 (A) vs S3 (B)")]),
+               tolerance = 1e-10)
+})
+
+test_that("stc() on three treatments is flexsurvreg() standardized", {
+  skip_if_not_installed("flexsurv")
+  dat <- .sim_survival_several("two_arm")
+  stack <- .surv_stack(dat)
+  ipd <- dat$ipd$data
+  arm_rows <- function(study, trt) {
+    stack[stack$.study == study & stack$.trt == trt, ]
+  }
+  ipd_a <- ipd[ipd$.study == "S1", ]
+  points <- function(k) matrix(dat$integration_points[k, , ], ncol = 2L)
+  # Population S3 has arms of 40 (B) and 20 (C) patients.
+  x_s3 <- rbind(points(1), points(2))
+  w_s3 <- rep(c(40, 20) / 60, each = dat$n_int) / dat$n_int
+  st <- stc(dat, population = c("S1", "S3"), n_boot = 0)
+  h <- attr(st, "rmst_horizon")
+  at <- unique(stats::na.omit(st$at_time))
+  fa <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ x1 + x2,
+                              data = ipd_a, dist = "weibull")
+  fb <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ 1,
+                              data = arm_rows("S3", "B"), dist = "weibull")
+  ea <- fa$res[, "est"]
+  scale_a <- ea[["scale"]] * exp(drop(x_s3 %*% ea[c("x1", "x2")]))
+  surv_a <- function(t) {
+    vapply(t, function(u) {
+      sum(w_s3 * stats::pweibull(u, ea[["shape"]], scale_a, lower.tail = FALSE))
+    }, numeric(1))
+  }
+  eb <- fb$res[, "est"]
+  rmst_a <- stats::integrate(surv_a, 0, h, rel.tol = 1e-10)$value
+  rmst_b <- stats::integrate(function(t) {
+    stats::pweibull(t, eb[["shape"]], eb[["scale"]], lower.tail = FALSE)
+  }, 0, h, rel.tol = 1e-10)$value
+  row <- function(v) st$estimate[st$variable == v]
+  expect_equal(row("rmstd[S1 (A) vs S3 (B), S3]"), rmst_a - rmst_b,
+               tolerance = 1e-5)
+  expect_equal(row("rmstr[S1 (A) vs S3 (B), S3]"), rmst_a / rmst_b,
+               tolerance = 1e-5)
+  # The marginal hazards at the first time of mlumr()'s grid.
+  haz <- function(shape, scale) {
+    stats::dweibull(at, shape, scale) /
+      stats::pweibull(at, shape, scale, lower.tail = FALSE)
+  }
+  s_a <- stats::pweibull(at, ea[["shape"]], scale_a, lower.tail = FALSE)
+  h_a <- sum(w_s3 * haz(ea[["shape"]], scale_a) * s_a) / sum(w_s3 * s_a)
+  expect_equal(log(row("hr[S1 (A) vs S3 (B), S3]")),
+               log(h_a) - log(haz(eb[["shape"]], eb[["scale"]])),
+               tolerance = 1e-5)
+
+  # One shape for two patient-level arms: one flexsurvreg() with a shift.
+  st <- stc(dat, population = "S1", aux_by = "none", n_boot = 0)
+  both <- ipd[ipd$.study %in% c("S1", "S2"), ]
+  both$second <- as.numeric(both$.trt == "B")
+  fs <- flexsurv::flexsurvreg(
+    survival::Surv(.time, .status == 1) ~ second + x1 + x2, data = both,
+    dist = "weibull"
+  )
+  e <- fs$res[, "est"]
+  x_s1 <- as.matrix(ipd_a[c("x1", "x2")])
+  scale_of <- function(second) {
+    e[["scale"]] * exp(second * e[["second"]] + drop(x_s1 %*% e[c("x1", "x2")]))
+  }
+  rmst_of <- function(second) {
+    stats::integrate(function(t) {
+      vapply(t, function(u) {
+        mean(stats::pweibull(u, e[["shape"]], scale_of(second),
+                             lower.tail = FALSE))
+      }, numeric(1))
+    }, 0, h, rel.tol = 1e-10)$value
+  }
+  # The hazard ratio at t -> 0 is that of the mean hazards.
+  log_mean_h <- function(second) log(mean(scale_of(second)^-e[["shape"]]))
+  expect_equal(log(row("hr[S1 (A) vs S2 (B), S1]")),
+               log_mean_h(0) - log_mean_h(1), tolerance = 1e-4)
+  expect_equal(row("rmstd[S1 (A) vs S2 (B), S1]"), rmst_of(0) - rmst_of(1),
+               tolerance = 1e-4)
+})
+
+test_that("a population of several aggregate arms weighs them by patients", {
+  dat <- .sim_survival_several("two_arm")
+  fit <- .surv_several_fit(dat)
+  layout <- .layout_skeleton(dat, model = "spfa", intercepts = "study")
+  pop <- layout$populations$pop[layout$populations$study == "S3"]
+  target <- .bench_surv_target(dat, layout, pop)
+  size <- as.vector(fit$sent$agd_row_weight)
+  expect_equal(target$w,
+               rep(size / sum(size), each = dat$n_int) / dat$n_int)
+  expect_equal(size, c(40, 20))
+})
+
+test_that("aux_by = \".trt\" is the per arm fit of \".study\"", {
+  dat <- .sim_survival_several("two_arm")
+  study <- stc(dat, population = ".all", n_boot = 0)
+  trt <- stc(dat, population = ".all", n_boot = 0, aux_by = ".trt")
+  expect_identical(trt$estimate, study$estimate)
+})
+
+test_that("a horizon past an arm's follow-up warns with the fit's class", {
+  dat <- .sim_survival_several("three")
+  expect_warning(naive(dat, rmst_horizon = 4), "S2 (B) (2.52)",
+                 class = "mlumr_rmst_extrapolation", fixed = TRUE)
+  expect_warning(stc(dat, population = "S2", n_boot = 0, rmst_horizon = 4),
+                 "S2 (B) (2.52): S2 (B) has no rows past the horizon",
+                 class = "mlumr_rmst_extrapolation", fixed = TRUE)
+  expect_warning(stc(dat, population = "S2", n_boot = 0, rmst_horizon = 4,
+                     aux_by = "none"),
+                 "the shared baseline has rows past the horizon",
+                 class = "mlumr_rmst_extrapolation", fixed = TRUE)
+})
+
+test_that("naive() and stc() refuse what survival data of this shape lack", {
+  dat <- .sim_survival_several("three")
+  expect_error(naive(.sim_survival_several("two"), rmst_horizon = 2),
+               "`rmst_horizon` apply to data with more than two treatments",
+               fixed = TRUE)
+  expect_error(naive(.bench_two("binomial")$network, rmst_horizon = 2),
+               "`rmst_horizon` applies to survival data.", fixed = TRUE)
+  expect_error(stc(dat, n_boot = 0),
+               "Name the target with `population`", fixed = TRUE)
+  expect_error(stc(dat, population = "S2", n_boot = 0, rmst_horizon = -1),
+               "`rmst_horizon` must be a single positive finite time.",
+               fixed = TRUE)
+  expect_error(stc(dat, population = "S2", n_boot = 0,
+                   knots = list(internal = 1, boundary = c(0, 9))),
+               "`knots` applies only to", fixed = TRUE)
+  expect_error(stc(dat, population = "S2", n_boot = 0,
+                   distribution = "mspline",
+                   knots = list(S1 = list(internal = 1, boundary = c(0, 9)))),
+               "must be a list named by the groups (S1 (A), S2 (B), S3 (C))",
+               fixed = TRUE)
+  silent <- dat
+  silent$agd$pseudo_ipd$.status[silent$agd$pseudo_ipd$.trt == "C"] <- 0L
+  expect_error(naive(silent), paste("The naive comparison needs at least one",
+                                    "event in each arm; S3 (C) has none."),
+               fixed = TRUE)
+  expect_error(stc(silent, population = "S2", n_boot = 0),
+               "Survival STC needs at least one event in each arm; S3 (C)",
+               fixed = TRUE)
+})
+
+test_that("the results print and summarize", {
+  dat <- .sim_survival_several("three")
+  expect_output(summary(naive(dat)), "Cox model with the arm as a factor")
+  expect_output(print(stc(dat, population = "S2", n_boot = 0)),
+                "baseline shapes: one per arm")
+})

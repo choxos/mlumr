@@ -358,11 +358,12 @@ test_that("data with patient-level data alone are refused, saying why", {
   expect_no_error(capture.output(check_identification(dat, model = "spfa")))
 })
 
-test_that("naive() and stc() refuse survival data of the second shape", {
-  # They take the other families (test-naive-several-treatments.R and
-  # test-stc-several-treatments.R).
-  .expect_shape_refusal(naive(.tables_survival_network()), "naive")
-  .expect_shape_refusal(stc(.tables_survival_network()), "stc")
+test_that("naive() and stc() take survival data of the second shape", {
+  # Their numbers are in test-survival-several-benchmarks.R.
+  expect_s3_class(naive(.tables_survival_network()), "mlumr_naive_network")
+  expect_error(stc(.tables_survival_network()),
+               "Survival STC requires comparator-population integration points",
+               fixed = TRUE)
 })
 
 test_that("add_integration() takes the second shape", {
@@ -402,7 +403,8 @@ test_that("check_identification() takes the second shape but not survival", {
                      "families; check_identification() those with two or more",
                      "treatments and patient-level data, and naive() and",
                      "stc() those with two or more treatments, in the",
-                     "binomial, normal, poisson and negbinomial families."),
+                     "binomial, normal, poisson, negbinomial and survival",
+                     "families."),
                fixed = TRUE)
 })
 

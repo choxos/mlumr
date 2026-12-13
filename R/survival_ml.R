@@ -806,11 +806,13 @@
 #' @param fit A fit from [.surv_ml_fit()].
 #' @param X_new Covariate matrix to standardize over.
 #' @param horizon The restriction time.
+#' @param w Weights of the rows of `X_new`, or `NULL` for equal ones.
 #' @return A list of `rmst` and `cumhaz`, the latter at the horizon.
 #' @noRd
-.surv_ml_standardize <- function(fit, X_new, horizon) {
+.surv_ml_standardize <- function(fit, X_new, horizon, w = NULL) {
   lp <- if (length(fit$beta) > 0L) drop(X_new %*% fit$beta) else 0
   n_x <- length(lp)
+  w <- w %||% rep(1, n_x)
   log_surv <- function(times) {
     n_t <- length(times)
     H <- if (isTRUE(fit$model$proportional)) {
@@ -820,7 +822,7 @@
       each <- fit$model$between(numeric(n_x * n_t), rep(times, each = n_x))
       matrix(each$H(fit$base, rep(lp, times = n_t)), nrow = n_x)
     }
-    apply(-H, 2L, .weighted_log_mean_exp)
+    apply(-H, 2L, .weighted_log_mean_exp, weights = w)
   }
   reach <- ceiling(log(horizon / fit$time_scale, base = 4))
   breaks <- c(fit$model$kinks, fit$time_scale * 4^(-3:max(reach, 0)))

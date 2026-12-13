@@ -95,3 +95,11 @@
   fit$sent <- env$stan_data
   fit
 }
+
+# The data of layout "two" as data of the second shape: the same sources and
+# integration points.
+.surv_two_network <- function(two) {
+  net <- .combine_network(list(two$ipd), list(two$agd))
+  .attach_integration_points(net, two$integration_points, two$n_int, NULL,
+                             NULL, NULL)
+}
