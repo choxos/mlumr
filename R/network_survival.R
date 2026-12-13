@@ -177,18 +177,52 @@
   dt <- diff(grid)
   rmst <- as.vector(((s_grid[, -ncol(s_grid), drop = FALSE] +
                         s_grid[, -1L, drop = FALSE]) / 2) %*% dt)
-  # The decay of each row, weighted, for the resolution of the RMST grid.
-  s_rows <- exp(on_grid$log_s)
-  n_t <- length(grid)
+  list(log_s = std$log_s, log_h = std$log_h, rmst = rmst, eta = eta,
+       w = rows$w, share = .surv_grid_share(on_grid$log_s, rows$w))
+}
+
+#' The resolution share of the RMST grid per draw
+#'
+#' The decay of each row's survival on the RMST grid, weighted by the rows'
+#' weights, as `.decay_share()` reads it for `.warn_interval_share()`.
+#' @param log_s Log survival on the RMST grid, `[draws, rows, times]`.
+#' @noRd
+.surv_grid_share <- function(log_s, w) {
+  n_t <- dim(log_s)[3L]
   drop_max <- 0
   drop_total <- 0
-  for (i in seq_len(ncol(eta))) {
-    parts <- .decay_parts(matrix(s_rows[, i, ], ncol = n_t))
-    drop_max <- drop_max + rows$w[[i]] * parts$max
-    drop_total <- drop_total + rows$w[[i]] * parts$total
+  for (i in seq_along(w)) {
+    parts <- .decay_parts(matrix(exp(log_s[, i, ]), ncol = n_t))
+    drop_max <- drop_max + w[[i]] * parts$max
+    drop_total <- drop_total + w[[i]] * parts$total
   }
-  list(log_s = std$log_s, log_h = std$log_h, rmst = rmst, eta = eta,
-       w = rows$w, share = .decay_share(drop_max, drop_total))
+  .decay_share(drop_max, drop_total)
+}
+
+#' The resolution share of the RMST grid for a program estimand
+#'
+#' The program reports the RMST alone, so the decay of the rows is formed
+#' here, on an evenly spaced subset of at most 200 draws and 60 rows, which
+#' keeps the check cheap.
+#' @noRd
+.surv_program_share <- function(object, a, beta, g, rows) {
+  thin <- function(n, keep) {
+    if (n <= keep) seq_len(n) else unique(round(seq(1, n, length.out = keep)))
+  }
+  d <- thin(length(a), 200L)
+  r <- thin(nrow(rows$x), 60L)
+  w <- rows$w[r] / sum(rows$w[r])
+  eta <- a[d] + beta[d, , drop = FALSE] %*% t(rows$x[r, , drop = FALSE])
+  shapes <- lapply(.surv_group_shapes(object, g), function(v) {
+    if (is.matrix(v)) v[d, , drop = FALSE] else v[d]
+  })
+  basis <- if (!is.null(shapes$scoef)) {
+    list(i = matrix(object$stan_data$rmst_ibasis_group[g, , ],
+                    ncol = object$stan_data$n_scoef))
+  }
+  logs <- .surv_conditional_logs(object, eta, shapes,
+                                 object$stan_data$rmst_grid_times, basis)
+  .surv_grid_share(logs$log_s, w)
 }
 
 #' The program's survival estimands of an intercept in a study population
@@ -216,11 +250,13 @@
 #' its rows, which the scalar effects read, and `mean`, the RMST.
 #' @param scalar Whether the linear predictors of program estimands are
 #'   needed (for the scalar effect).
+#' @param share Whether program estimands need the resolution share of the
+#'   RMST grid (for estimands that read the RMST).
 #' @return A list over targets of lists over units.
 #' @noRd
 .surv_network_means <- function(object, units, targets, newdata,
                                 study_effect = NULL, seed = NULL,
-                                scalar = FALSE) {
+                                scalar = FALSE, share = FALSE) {
   if (identical(study_effect, "mean")) {
     stop("The survival curve averaged over the between-study distribution ",
          "is not formed for survival fits. Use study_effect = \"typical\", ",
@@ -245,6 +281,10 @@
       if (!is.na(unit$mu) && !is.na(pop)) {
         m <- .surv_program_estimands(object, unit$mu, pop)
         if (scalar) m$eta <- a + beta %*% t(rows$x)
+        if (share) {
+          m$share <- .surv_program_share(object, a, beta,
+                                         .surv_unit_group(object, unit), rows)
+        }
         m$w <- rows$w
         m$mean <- m$rmst
         return(m)
@@ -288,7 +328,7 @@
   targets <- .network_targets(object, population, chosen, newdata)
   units <- .network_units(object, study_effect)
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
-                               seed %||% 2026)
+                               seed %||% 2026, share = type == "rmst")
   .transported_baseline_note(object)
   pred_times <- object$stan_data$pred_times
   idx <- .surv_time_selection(times, pred_times)
@@ -396,7 +436,8 @@
   units <- set$units
   effs <- if (effect == "all") c(scalar_effect, "rmstd", "rmstr") else effect
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
-                               scalar = scalar_effect %in% effs)
+                               scalar = scalar_effect %in% effs,
+                               share = any(c("rmstd", "rmstr") %in% effs))
   if (any(c("rmstd", "rmstr") %in% effs)) {
     .warn_interval_share(unlist(lapply(means, function(m) {
       lapply(m, `[[`, "share")
@@ -474,10 +515,13 @@
 #' @noRd
 .conditional_network_survival <- function(object, newdata, summary, fun, ...) {
   rows <- .profile_targets(object, newdata)$row
+  # The draws of a contrast are one column per contrast, and those of a
+  # prediction one row per cell.
+  contrast <- identical(fun, .marginal_effects_network_survival)
   parts <- lapply(rows, function(i) {
     out <- fun(object, newdata = newdata[i, , drop = FALSE],
                summary = summary, ...)
-    if (!summary && !is.null(attr(out, "weights"))) {
+    if (!summary && contrast) {
       names(out) <- sub(", Target]", sprintf(", %d]", i), names(out),
                         fixed = TRUE)
       return(out)
@@ -489,7 +533,7 @@
     }
     cbind(profile = i, as.data.frame(out), stringsAsFactors = FALSE)
   })
-  if (!summary && !is.null(attr(parts[[1L]], "weights"))) {
+  if (!summary && contrast) {
     out <- do.call(cbind, parts)
     attr(out, "weights") <- attr(parts[[1L]], "weights")
     return(out)
@@ -541,7 +585,12 @@
   w <- .pool_weights(units, weights)
   pooled <- anyDuplicated(units$trt) > 0L
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
-                               seed %||% 2026)
+                               seed %||% 2026, share = type == "rmst")
+  if (type == "rmst") {
+    .warn_interval_share(unlist(lapply(means, function(m) {
+      lapply(m, `[[`, "share")
+    }), recursive = FALSE))
+  }
   idx <- if (type == "survival") {
     .surv_time_selection(times, object$stan_data$pred_times)
   }
@@ -558,7 +607,9 @@
   })
   list(values = values, treatments = as.character(trt$treatment),
        targets = targets$label, study_effect = study_effect,
-       effect = if (pooled) c(survival = "log survival", rmst = "RMST")[[type]],
+       effect = if (pooled) {
+         c(survival = "log survival", rmst = "RMST")[[type]]
+       },
        weights = if (pooled) {
          data.frame(treatment = units$treatment, study = units$study,
                     weight = w, stringsAsFactors = FALSE)

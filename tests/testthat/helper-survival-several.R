@@ -2,10 +2,8 @@
 # proportional hazards and two covariates whose means move between studies.
 #
 #   layout "three"       A: S1 patient-level; B: S2 aggregate; C: S3 aggregate
-#   layout "two"         A and B, each one study: S1 patient-level, S2
-#                        aggregate, as a second-shape fit sees two-treatment
-#                        data supplied with an aggregate study of two arms
-#                        absent (each treatment one study)
+#   layout "two"         A: S1 patient-level; B: S2 aggregate; data of the
+#                        two-treatment shape
 #   layout "replicated"  A: S1 patient-level, S4 aggregate; B: S2, S5
 #                        aggregate; C: S3, S6 aggregate
 #   layout "two_arm"     A: S1 patient-level; B: S2 patient-level; B and C in
@@ -62,13 +60,15 @@
     d$x1_mean <- mean(d$x1)
     d$x1_sd <- stats::sd(d$x1)
     d$x2_mean <- mean(d$x2)
+    d$arm <- paste0(d$study, d$trt)
     d
   }))
   # One aggregate source per study, as published curves arrive.
   agd <- lapply(split(agd_rows, factor(agd_rows$study,
                                        levels = unique(agd_rows$study))),
                 function(d) {
-                  set_agd_surv(d, "trt", time = "time", status = "status",
+                  set_agd_surv(d, "trt", arm = "arm", time = "time",
+                               status = "status",
                                cov_means = c("x1_mean", "x2_mean"),
                                cov_sds = c("x1_sd", NA),
                                cov_types = c("continuous", "binary"),

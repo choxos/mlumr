@@ -170,6 +170,15 @@ conditional_effects <- function(object,
   family <- object$family %||% "binomial"
   cfg_family <- get_family_config(family)
   lnk <- object$link %||% cfg_family$link_default
+  # The effects of marginal_effects() at each profile.
+  if (.is_network_data(object$data) && identical(family, "survival")) {
+    return(.conditional_network_survival(
+      object, newdata, summary, .marginal_effects_network_survival,
+      population = NULL, chosen = FALSE, effect = effect, probs = probs,
+      pool = pool, weights = weights,
+      study_effect = if (!missing(study_effect)) study_effect, at_time = NULL
+    ))
+  }
 
   if (effect == "lor") {
     if (family == "binomial" && lnk == "logit") {
@@ -189,14 +198,6 @@ conditional_effects <- function(object,
   }
   # Each profile is a target of one row, so the contrasts are those of
   # marginal_effects() at that row.
-  if (.is_network_data(object$data) && identical(family, "survival")) {
-    return(.conditional_network_survival(
-      object, newdata, summary, .marginal_effects_network_survival,
-      population = NULL, chosen = FALSE, effect = effect, probs = probs,
-      pool = pool, weights = weights,
-      study_effect = if (!missing(study_effect)) study_effect, at_time = NULL
-    ))
-  }
   if (.is_network_data(object$data)) {
     opts <- .contrast_options(object, if (!missing(study_effect)) study_effect,
                               pool, weights, "conditional_predict")
