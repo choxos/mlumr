@@ -4,14 +4,18 @@ name: R-CMD-check
 #
 # * Every pull request, every dispatch and the weekly run: the R CMD check
 #   matrix, Stan export parity, the full test suite with the Stan tests, and
-#   both parity gates on every comparison, without their mutation controls.
-#   These jobs run in parallel, the longest in about an hour.
-# * The mutation controls of both gates, which show that each gate can fail:
+#   the survival and layout parity gates on every comparison, without their
+#   mutation controls. These jobs run in parallel, the longest in about an
+#   hour.
+# * The mutation controls of both gates, which show that each gate can fail,
+#   and the reuse gate, which compares two frozen copies of the four
+#   two-treatment survival programs and judges nothing the package installs:
 #   the weekly run, every dispatch, and a pull request whose changes touch
-#   inst/stan, tests/parity, src or this file. They test the gates rather
-#   than the package, so their result can change only with those paths. The
-#   job "Mutation controls: decide" makes that call; on any other pull request
-#   the mutation jobs show as skipped.
+#   inst/stan, tests/parity, src or this file. The controls test the gates
+#   rather than the package, and the reuse gate stops when a shipped include
+#   differs from its frozen copy, so their result can change only with those
+#   paths. The job "Mutation controls: decide" makes that call; on any other
+#   pull request these jobs show as skipped.
 #
 # A push to main runs only Stan export parity and ubuntu R CMD check: the pull
 # request already ran the rest on the same tree.
@@ -303,19 +307,21 @@ jobs:
         run: cmdstanr::install_cmdstan(cores = 2)
         shell: Rscript {0}
 
-      # The four survival models against their frozen pre-reuse copies in
-      # tests/parity: log density, gradient, parameter mapping and every
-      # generated quantity. The fixtures are built in one process and compared
-      # in another that never loads mlumr, because cmdstanr's model methods
-      # cannot share a process with the package's TBB.
+      # The two survival programs in inst/stan against the four two-treatment
+      # programs they replaced, frozen in tests/parity, on the data a call
+      # sends, and the frozen programs against the survival model written in
+      # R, finite differences and flexsurv: log density, gradient and every
+      # output. The fixtures are built in one process and compared in another
+      # that never loads mlumr, because cmdstanr's model methods cannot share
+      # a process with the package's TBB.
       - name: Build the survival parity fixtures
-        run: Rscript tests/parity/build-reuse-cases.R "${{ runner.temp }}/parity/cases.rds"
+        run: Rscript tests/parity/build-consolidation-cases.R "${{ runner.temp }}/survival/cases.rds"
 
-      - name: Survival parity gate against the frozen baseline
+      - name: Survival parity gate against the frozen programs
         run: >-
-          Rscript tests/parity/reuse-parity-gate.R
-          "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
-          --exe-dir "${{ runner.temp }}/parity/exe"
+          Rscript tests/parity/survival-consolidation-gate.R
+          "${{ runner.temp }}/survival/cases.rds" "${{ runner.temp }}/survival/out"
+          --exe-dir "${{ runner.temp }}/survival/exe"
 
       # The binary, normal and count programs against the 0.2.2 programs,
       # frozen in tests/parity, on the data a two-treatment call sends, and
@@ -340,17 +346,20 @@ jobs:
   # ---- mutation controls -----------------------------------------------------
 
   mutation-scope:
-    # Whether the mutation controls run, and the layout families they run
-    # for, read from tests/parity/layout-reference.R so that a family added
-    # there gets its own job. A pull request runs them only when its changes
-    # touch the programs, the gates or their fixtures, the compiled sources or
-    # this file. Not on push, which skips every job that needs this one.
+    # Whether the mutation controls and the reuse gate run, the layout
+    # families the controls run for, read from tests/parity/layout-reference.R,
+    # and the survival programs, read from the "program:" rows of the survival
+    # gate's coverage table, so that a family or program added there gets its
+    # own job. A pull request runs them only when its changes touch the
+    # programs, the gates or their fixtures, the compiled sources or this
+    # file. Not on push, which skips every job that needs this one.
     name: 'Mutation controls: decide'
     runs-on: ubuntu-latest
     if: github.event_name != 'push'
     outputs:
       run: ${{ steps.scope.outputs.run }}
       families: ${{ steps.scope.outputs.families }}
+      programs: ${{ steps.scope.outputs.programs }}
 
     steps:
       # A pull request checks out GitHub's merge of it into its base, whose
@@ -385,13 +394,70 @@ jobs:
           fi
           families=$(Rscript -e 'source("tests/parity/layout-reference.R")' \
             -e 'cat("[", paste0("\"", names(families), "\"", collapse = ","), "]", sep = "")')
-          echo "Mutation controls run: $run; layout families: $families"
+          programs=$(grep -oE '"program: [a-z_]+"' tests/parity/survival-consolidation-gate.R \
+            | sed -E 's/"program: ([a-z_]+)"/"\1"/' | paste -sd, -)
+          programs="[$programs]"
+          echo "Mutation controls run: $run; layout families: $families; survival programs: $programs"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "families=$families" >> "$GITHUB_OUTPUT"
+          echo "programs=$programs" >> "$GITHUB_OUTPUT"
 
   survival-mutations:
-    # The survival parity gate again, with its mutation controls.
-    name: 'Mutation controls: survival parity gate'
+    # The survival parity gate with its mutation controls, one job per
+    # program, since together they compile over ninety mutants. --program
+    # keeps the gate's checks: the cases file must hold every case a control
+    # names, every row of the coverage table must be served by some control,
+    # and the jobs together compare every case and run every control.
+    name: 'Mutation controls: survival parity gate (${{ matrix.program }})'
+    needs: mutation-scope
+    if: needs.mutation-scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.mutation-scope.outputs.programs) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::testthat
+            any::pkgload
+            stan-dev/cmdstanr
+          needs: check
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      - name: Build the survival parity fixtures
+        run: Rscript tests/parity/build-consolidation-cases.R "${{ runner.temp }}/survival/cases.rds"
+
+      - name: Survival parity gate with mutation controls
+        run: >-
+          Rscript tests/parity/survival-consolidation-gate.R
+          "${{ runner.temp }}/survival/cases.rds" "${{ runner.temp }}/survival/out"
+          --mutations --program "${{ matrix.program }}" --exe-dir "${{ runner.temp }}/survival/exe"
+
+  survival-reuse:
+    # The reuse gate: the frozen copies of the four two-treatment survival
+    # programs from before the layout programs against their frozen copies
+    # from before the arm predictor was reused, compiled with the includes of
+    # the latter, which must equal the shipped includes (it stops otherwise).
+    # Its mutation controls edit only the frozen copies and run locally.
+    name: 'Survival reuse gate (frozen copies)'
     needs: mutation-scope
     if: needs.mutation-scope.outputs.run == 'true'
     runs-on: ubuntu-latest
@@ -421,14 +487,14 @@ jobs:
         run: cmdstanr::install_cmdstan(cores = 2)
         shell: Rscript {0}
 
-      - name: Build the survival parity fixtures
+      - name: Build the reuse parity fixtures
         run: Rscript tests/parity/build-reuse-cases.R "${{ runner.temp }}/parity/cases.rds"
 
-      - name: Survival parity gate with mutation controls
+      - name: Reuse gate against the frozen baseline
         run: >-
           Rscript tests/parity/reuse-parity-gate.R
           "${{ runner.temp }}/parity/cases.rds" "${{ runner.temp }}/parity/out"
-          --mutations --exe-dir "${{ runner.temp }}/parity/exe"
+          --exe-dir "${{ runner.temp }}/parity/exe"
 
   layout-mutations:
     # The layout parity gate with its mutation controls, one job per family,

@@ -8,7 +8,7 @@
 # changes nothing, so Stan keeps the exact closed form and the R layer must not
 # claim the number was evaluated on the prediction grid.
 #
-# mlumr_survival_{spfa,relaxed}.stan gates on `n_strata > 1 && nonexp &&
+# For two treatments mlumr_survival.stan gates on `n_strata > 1 && nonexp &&
 # dist <= 3` where `nonexp = (dist != 1 && dist != 4)`; the flexible models gate
 # on `n_strata > 1` alone because their per-stratum simplex IS the baseline.
 

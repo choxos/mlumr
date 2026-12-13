@@ -1,14 +1,20 @@
-# Source contract while the survival programs are consolidated: the four
-# two-treatment programs in inst/stan, and the includes they read, are the
+# Source contract of the survival programs. Two survival programs fit every
+# survival model: mlumr_survival.stan (the nine parametric distributions)
+# and mlumr_survival_mspline.stan (the M-spline and piecewise exponential
+# baselines). The four two-treatment programs they replaced are kept only as
 # frozen copies in tests/parity/survival-consolidation-baseline-f3a3942/,
-# which the consolidation gate compares the new programs with.
+# the record the consolidation gate compares the two programs with, beside
+# the pre-reuse copies in tests/parity/survival-baseline-6a366a0/.
 #
-# * The four programs and every include but survival_functions.stan are the
-#   frozen files, line for line.
-# * Every function of the frozen survival_functions.stan is in production
-#   token for token (comments and whitespace aside), except those the
-#   incomplete gamma functions for shapes above 500 changed, which are named
-#   below and must differ. New functions are allowed.
+# * Both frozen directories match their MANIFEST.txt hashes.
+# * The frozen programs are not package programs, and the include only they
+#   read is not installed.
+# * Every function of the frozen survival_functions.stan and
+#   survival_mspline_functions.stan is in production token for token
+#   (comments and whitespace aside), except those the incomplete gamma
+#   functions for shapes above 500 changed, which are named below and must
+#   differ. New functions are allowed. The other frozen includes that
+#   production still has are the frozen files, line for line.
 # * mlumr_survival.stan and mlumr_survival_mspline.stan read the layout
 #   through the shared includes and declare none of their fields themselves.
 #
@@ -17,10 +23,17 @@
 .root <- normalizePath(testthat::test_path("..", ".."), mustWork = TRUE)
 .frozen <- file.path(.root, "tests", "parity",
                      "survival-consolidation-baseline-f3a3942")
+.reuse_baseline <- file.path(.root, "tests", "parity",
+                             "survival-baseline-6a366a0")
 .production <- file.path(.root, "inst", "stan")
 
 .programs <- c("mlumr_survival_spfa", "mlumr_survival_relaxed",
                "mlumr_survival_mspline_spfa", "mlumr_survival_mspline_relaxed")
+# Read by the frozen programs alone; it left inst/stan with them.
+.retired_includes <- "priors_hyperparameters.stan"
+# Compared function by function; the other frozen includes line by line.
+.function_includes <- c("survival_functions.stan",
+                        "survival_mspline_functions.stan")
 
 # The functions of the frozen include the large shape route changed: each
 # now sends a gamma shape or a generalized gamma second shape above 500 to
@@ -73,38 +86,80 @@
   sub("^.*?([A-Za-z_][A-Za-z0-9_]*)\\(.*$", "\\1", signature, perl = TRUE)
 }
 
-test_that("the two-treatment survival programs and their includes are frozen", {
-  for (stem in .programs) {
-    file <- paste0(stem, ".stan")
-    expect_identical(readLines(file.path(.production, file)),
-                     readLines(file.path(.frozen, file)), info = file)
+.git_blob <- function(path) {
+  system2("git", c("hash-object", shQuote(path)), stdout = TRUE)
+}
+
+test_that("the frozen survival programs match their manifests", {
+  expect_true(nzchar(Sys.which("git")), info = "git is required for blob hashes")
+  pins <- c("f3a394288ef3a49e0ed47733d4914989a7660f40",
+            "6a366a045b597b6659917badf600e50afedff41a")
+  dirs <- c(.frozen, .reuse_baseline)
+  for (k in seq_along(dirs)) {
+    m <- read.table(file.path(dirs[[k]], "MANIFEST.txt"),
+                    col.names = c("sha", "path"), stringsAsFactors = FALSE)
+    expect_identical(m$path[1L], pins[[k]])
+    m <- m[-1L, ]
+    # One entry per frozen file: a duplicated entry would leave a file unhashed.
+    expect_identical(sort(m$path),
+                     sort(setdiff(list.files(dirs[[k]], recursive = TRUE),
+                                  "MANIFEST.txt")))
+    for (i in seq_len(nrow(m))) {
+      expect_identical(.git_blob(file.path(dirs[[k]], m$path[i])), m$sha[i],
+                       info = m$path[i])
+    }
   }
+})
+
+test_that("the frozen survival programs are not package programs", {
+  for (stem in .programs) {
+    expect_true(file.exists(file.path(.frozen, paste0(stem, ".stan"))),
+                info = stem)
+    expect_false(file.exists(file.path(.production, paste0(stem, ".stan"))),
+                 info = stem)
+    expect_false(file.exists(file.path(.root, "src",
+                                       paste0("stanExports_", stem, ".h"))),
+                 info = stem)
+  }
+  registered <- readLines(file.path(.root, "R", "stanmodels.R"))
+  expect_false(any(grepl(paste(.programs, collapse = "|"), registered)))
+  for (inc in .retired_includes) {
+    expect_true(file.exists(file.path(.frozen, "include", inc)), info = inc)
+    expect_false(file.exists(file.path(.production, "include", inc)),
+                 info = inc)
+  }
+})
+
+test_that("the other frozen includes are the production files", {
   includes <- list.files(file.path(.frozen, "include"), pattern = "[.]stan$")
   expect_length(includes, 5L)
-  for (inc in setdiff(includes, "survival_functions.stan")) {
+  for (inc in setdiff(includes, c(.function_includes, .retired_includes))) {
     expect_identical(readLines(file.path(.production, "include", inc)),
                      readLines(file.path(.frozen, "include", inc)), info = inc)
   }
 })
 
-test_that("survival_functions.stan changes only the large shape route", {
-  frozen <- .stan_functions(file.path(.frozen, "include",
-                                      "survival_functions.stan"))
-  production <- .stan_functions(file.path(.production, "include",
-                                          "survival_functions.stan"))
-  expect_identical(length(frozen), 37L)
-  for (signature in names(frozen)) {
-    name <- .function_name(signature)
-    expect_true(signature %in% names(production), info = signature)
-    if (name %in% .changed_by_large_shapes) {
-      expect_false(identical(production[[signature]], frozen[[signature]]),
-                   info = paste(name, "is named as changed"))
-    } else {
-      expect_identical(production[[signature]], frozen[[signature]],
-                       info = name)
+test_that("the frozen survival functions are in production unchanged", {
+  counts <- c(survival_functions.stan = 37L,
+              survival_mspline_functions.stan = 6L)
+  named <- character(0)
+  for (inc in .function_includes) {
+    frozen <- .stan_functions(file.path(.frozen, "include", inc))
+    production <- .stan_functions(file.path(.production, "include", inc))
+    expect_identical(length(frozen), counts[[inc]], info = inc)
+    for (signature in names(frozen)) {
+      name <- .function_name(signature)
+      named <- c(named, name)
+      expect_true(signature %in% names(production), info = signature)
+      if (name %in% .changed_by_large_shapes) {
+        expect_false(identical(production[[signature]], frozen[[signature]]),
+                     info = paste(name, "is named as changed"))
+      } else {
+        expect_identical(production[[signature]], frozen[[signature]],
+                         info = paste(inc, name))
+      }
     }
   }
-  named <- vapply(names(frozen), .function_name, character(1))
   expect_true(all(.changed_by_large_shapes %in% named))
 })
 

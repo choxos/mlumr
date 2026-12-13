@@ -1490,7 +1490,7 @@ mlumr <- function(data,
       prior_smooth = prior_smooth,
       n_strata = .resolve_aux_strata(aux_by)
     )
-    # Read by the four survival models only; see `optimization` in ?mlumr.
+    # Read by the two survival programs only; see `optimization` in ?mlumr.
     stan_data$reuse_arm_eta <- as.integer(optimization)
   }
 
@@ -2005,8 +2005,8 @@ mlumr <- function(data,
 #' baselines, the prediction and RMST bases by shape group
 #' ([.survival_group_bases()]). Shape group 1 is the index study's and group
 #' `n_strata` the comparator's, so intercept 2 has its own shapes exactly when the
-#' two-treatment programs give the comparator its own; the comparator arms are
-#' weighted equally, as the two-treatment programs average them. Nothing
+#' two-treatment programs of 0.2.2 gave the comparator its own; the comparator
+#' arms are weighted equally, as those programs averaged them. Nothing
 #' already in `stan_data` changes.
 #' @param stan_data The two-treatment survival Stan data.
 #' @param layout The `mlumr_layout` of the same data.

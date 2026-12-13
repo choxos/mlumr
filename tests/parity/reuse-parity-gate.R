@@ -1,14 +1,18 @@
 #!/usr/bin/env Rscript
-# Native parity gate for the four survival models: the production models in
-# inst/stan, which compute the comparator linear predictor once per arm unless
-# the data flag `reuse_arm_eta` is 0, against the frozen pre-reuse models in
-# survival-baseline-6a366a0/. Every case runs twice, with the flag set to 1
+# Native parity gate for the four two-treatment survival models: the models as
+# they were in production at f3a3942, frozen in
+# survival-consolidation-baseline-f3a3942/, which compute the comparator
+# linear predictor once per arm unless the data flag `reuse_arm_eta` is 0,
+# against the frozen pre-reuse models in survival-baseline-6a366a0/. The two
+# layout programs that replaced the four in inst/stan are compared with the
+# f3a3942 copies by survival-consolidation-gate.R; this gate keeps the first
+# link of that chain reproducible. Every case runs twice, with the flag set to 1
 # (tagged `:reuse`) and to 0 (tagged `:no_reuse`). A case whose comparator
-# rows hold ties runs twice more (tagged `:tied`): the production model then
+# rows hold ties runs twice more (tagged `:tied`): the f3a3942 model then
 # receives the collapsed rows that tie aggregation sends, with their
-# multiplicities, while the frozen model still receives every row. The four
+# multiplicities, while the pre-reuse model still receives every row. The four
 # runs are the four values of mlumr(optimization =): "reuse", "none", "all"
-# and "tieagg", each held to the frozen models.
+# and "tieagg", each held to the pre-reuse models.
 #
 # Usage:
 #   Rscript tests/parity/reuse-parity-gate.R CASES.rds OUTPUT_DIR
@@ -24,11 +28,11 @@
 #     the Jacobian adjustment;
 #   * the constrained parameter mapping, exactly;
 #   * every generated quantity, including each log_lik_ipd[i] and
-#     log_lik_agd[j] in declaration order. For collapsed rows the production
+#     log_lik_agd[j] in declaration order. For collapsed rows the f3a3942
 #     model's log_lik_agd is first repeated over the original rows by the
 #     case's row map, which is the expansion the package's diagnostics apply.
-# With every multiplicity 1 and reuse_arm_eta = 0 the production model must
-# reproduce the frozen model's log density and gradient exactly, not within
+# With every multiplicity 1 and reuse_arm_eta = 0 the f3a3942 model must
+# reproduce the pre-reuse model's log density and gradient exactly, not within
 # the tolerance.
 # Ordinary fixtures must be finite on both sides. The acceptance rule is
 # componentwise, |x - y| <= atol + rtol * max(|x|, |y|), with atol = 1e-8 and
@@ -36,18 +40,20 @@
 # OUTPUT_DIR/parity.csv.
 #
 # What fails the run instead of being skipped: a missing input, a frozen
-# baseline or include file whose hash differs from its MANIFEST.txt,
-# production includes that differ from the frozen ones, a candidate identical
-# to its baseline, a parameter-count or output-schema change, a nonfinite
-# value, a mismatch.
+# baseline or include file whose hash differs from its MANIFEST.txt, a
+# candidate whose hash differs from the f3a3942 manifest, production includes
+# that differ from the frozen ones, a candidate identical to its baseline, a
+# parameter-count or output-schema change, a nonfinite value, a mismatch.
 #
 # --mutations additionally compiles six deliberately wrong candidates and
 # checks that the gate rejects each for the right reason, and exercises the
 # missing-file, identical-pair, nonfinite, and wrong-row-map rules directly.
 #
-# The baseline is compiled against the frozen includes in
-# survival-baseline-6a366a0/include, the candidate against the production
-# includes in inst/stan, which must hash to the same files. Compiled
+# Both sides are compiled against the frozen includes in
+# survival-baseline-6a366a0/include. Every one of them that production still
+# has must hash to the production file, so the gate runs on the survival
+# helpers the package ships; `retired_includes` names the one that left
+# inst/stan with the four models, which no installed program reads. Compiled
 # executables and their generated C++ are kept in --exe-dir (default: the mlumr
 # user cache, one directory per CmdStan version) and reused while the model
 # and the includes hold what the executable was built from. A release gate
@@ -82,10 +88,12 @@ if (length(script) != 1L) stop("Run this script with Rscript.")
 parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 root <- normalizePath(file.path(parity_dir, "..", ".."), mustWork = TRUE)
 baseline_dir <- file.path(parity_dir, "survival-baseline-6a366a0")
-# The candidates are the production models themselves.
 production_dir <- file.path(root, "inst", "stan")
-candidate_dir <- production_dir
+# The candidates are the four models as they were in production at f3a3942,
+# compiled with the same includes as the baseline.
+candidate_dir <- file.path(parity_dir, "survival-consolidation-baseline-f3a3942")
 candidate_file <- function(stem) paste0(stem, ".stan")
+retired_includes <- "include/priors_hyperparameters.stan"
 
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 # Nothing an earlier run wrote may stand next to this run's results or outlive
@@ -134,7 +142,8 @@ for (i in seq_len(nrow(manifest))) {
   if (git_blob(frozen) != manifest$sha[i]) {
     stop("Frozen baseline file changed since the pin: ", manifest$path[i])
   }
-  if (startsWith(manifest$path[i], "include/")) {
+  if (startsWith(manifest$path[i], "include/") &&
+        !manifest$path[i] %in% retired_includes) {
     current <- file.path(production_dir, manifest$path[i])
     if (git_blob(current) != manifest$sha[i]) {
       stop("Production include differs from the frozen one: ", manifest$path[i],
@@ -143,10 +152,17 @@ for (i in seq_len(nrow(manifest))) {
     }
   }
 }
+candidate_manifest <- require_file(file.path(candidate_dir, "MANIFEST.txt"))
+frozen_candidates <- read.table(candidate_manifest, col.names = c("sha", "path"),
+                                stringsAsFactors = FALSE)
 candidate_hashes <- vapply(stems, function(s) {
   base <- file.path(baseline_dir, paste0(s, ".stan"))
   cand <- require_file(file.path(candidate_dir, candidate_file(s)))
   require_distinct(base, cand)
+  pinned <- frozen_candidates$sha[frozen_candidates$path == candidate_file(s)]
+  if (!identical(git_blob(cand), pinned)) {
+    stop("Candidate differs from its manifest: ", candidate_file(s))
+  }
   git_blob(cand)
 }, character(1))
 
@@ -378,7 +394,7 @@ for (s in used_stems) {
     old = compile_model(file.path(baseline_dir, paste0(s, ".stan")),
                         baseline_dir, file.path(exe_dir, "baseline")),
     new = compile_model(file.path(candidate_dir, candidate_file(s)),
-                        production_dir, file.path(exe_dir, "candidate")))
+                        baseline_dir, file.path(exe_dir, "candidate")))
   cat(sprintf("compiled %s pair in %.0f s\n", s,
               as.numeric(difftime(Sys.time(), t0, units = "secs"))))
 }
@@ -478,7 +494,7 @@ if (do_mutations) {
     dir.create(mdir, recursive = TRUE, showWarnings = FALSE)
     mfile <- file.path(mdir, candidate_file(stem))
     writeLines(mutate_source(src, kind), mfile)
-    mutant <- compile_model(mfile, production_dir, mdir)
+    mutant <- compile_model(mfile, baseline_dir, mdir)
     pair <- list(old = base_mod, new = mutant, mutant = kind)
     if (kind %in% c("M9_multiplicity_ignored", "M10_pointwise_weighted")) {
       # Both are invisible while every multiplicity is 1.
@@ -610,7 +626,8 @@ writeLines(c(
                                  sum(vapply(mutations, `[[`, logical(1), "pass")),
                                  length(mutations)),
   "Candidate sources:",
-  paste0("  ", candidate_hashes, " inst/stan/", candidate_file(names(candidate_hashes))),
+  paste0("  ", candidate_hashes, " ", basename(candidate_dir), "/",
+         candidate_file(names(candidate_hashes))),
   "Cases:",
   paste0("  ", vapply(cases, `[[`, character(1), "id"))),
   file.path(out, "SUCCESS.txt"))

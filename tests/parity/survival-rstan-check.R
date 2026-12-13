@@ -1,26 +1,24 @@
 #!/usr/bin/env Rscript
-# The survival programs as the package compiles them, through rstan: the four
-# two-treatment programs on the two-treatment fixtures and the layout
-# programs on the network fixtures.
+# The survival programs as the package compiles them, through rstan:
+# mlumr_survival.stan and mlumr_survival_mspline.stan on every fixture.
 #
 # Usage:
 #   Rscript tests/parity/survival-rstan-check.R CASES.rds
 #
 # survival-consolidation-gate.R runs on CmdStan and never loads mlumr. This
 # script loads the source tree and evaluates the package's own compiled
-# survival programs, the ones a default fit uses, on every fixture of
-# CASES.rds (from build-consolidation-cases.R): the log density, with and
+# survival programs, the ones every fit uses, on every fixture of
+# CASES.rds (from build-consolidation-cases.R), each with the program that
+# fits its model: the log density, with and
 # without the Jacobian, at the gate's unconstrained points against the log
 # density written in R (survival-reference.R), within the gate's tolerance.
 # rstan reads data differently from CmdStan (a length-one vector is a scalar
 # unless it carries a dimension, and empty arrays need their extents), so this
 # is also where every fixture is shown to load. It then samples a parametric
-# and a flexible fixture briefly and compares their stored draws with the
-# reference at the same draws.
+# and a flexible fixture briefly and compares every stored variable, under
+# the program's own names, with the reference at the same draws.
 #
-# Gradients are not compared here, for the reason the gate gives. When the
-# two survival programs replace the four, this check folds into
-# layout-rstan-check.R.
+# Gradients are not compared here, for the reason the gate gives.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1L) stop("Usage: Rscript survival-rstan-check.R CASES.rds")
@@ -31,7 +29,14 @@ pkgload::load_all(normalizePath(file.path(parity_dir, "..", "..")), quiet = TRUE
 source(file.path(parity_dir, "layout-reference.R"))
 source(file.path(parity_dir, "survival-reference.R"))
 cases <- readRDS(args[[1L]])$cases
+# A case's stem names the two-treatment program that fitted its model
+# before (two-treatment cases) or the layout program itself (networks).
 compiled <- function(stem) {
+  stem <- if (grepl("mspline", stem, fixed = TRUE)) {
+    "mlumr_survival_mspline"
+  } else {
+    "mlumr_survival"
+  }
   program <- asNamespace("mlumr")$stanmodels[[stem]]
   if (is.null(program)) stop("The package has no compiled ", stem, ".")
   program
@@ -71,8 +76,7 @@ if (length(failures)) {
 # The parameters of a draw, as unconstrain_pars() takes them.
 draw_pars <- function(fit, got, i) {
   dims <- fit@par_dims
-  names <- intersect(c("beta_tilde", "aux_raw", "aux2_raw", "u_lscoef",
-                       "sigma_smooth"), names(dims))
+  names <- names(rstan::get_inits(fit)[[1L]])
   stats::setNames(lapply(names, function(name) {
     dim <- dims[[name]]
     if (prod(dim) == 0) return(array(numeric(0), dim))
@@ -100,8 +104,12 @@ for (id in sampled) {
   n_draws <- length(got$lp__)
   for (i in seq_len(n_draws)) {
     u <- rstan::unconstrain_pars(fit, draw_pars(fit, got, i))
-    want <- two_treatment_outputs(d, u)
-    for (name in intersect(names(want), names(got))) {
+    want <- layout_outputs(d, u)
+    missing <- setdiff(names(want)[lengths(want) > 0L], names(got))
+    if (length(missing)) {
+      stop(id, ": the fit stores no ", paste(missing, collapse = ", "))
+    }
+    for (name in names(want)[lengths(want) > 0L]) {
       x <- got[[name]]
       n <- if (is.null(dim(x))) length(x) else dim(x)[1L]
       mine <- x[i + (seq_along(want[[name]]) - 1L) * n]

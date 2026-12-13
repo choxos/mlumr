@@ -56,6 +56,8 @@ test_that("the built source tarball contains what the package promises", {
     "inst/stan/mlumr_binary.stan",
     "inst/stan/mlumr_normal.stan",
     "inst/stan/mlumr_poisson.stan",
+    "inst/stan/mlumr_survival.stan",
+    "inst/stan/mlumr_survival_mspline.stan",
     "inst/stan/include/layout_data.stan",
     "data/psoriasis_ipd.rda",
     "vignettes/binary-outcomes.html",
@@ -76,5 +78,19 @@ test_that("the built source tarball contains what the package promises", {
   for (pattern in must_not_ship) {
     hits <- grep(pattern, files, value = TRUE)
     expect_length(hits, 0L)
+  }
+
+  # The four two-treatment survival programs that the two layout programs
+  # replaced: no program, generated header or registration ships.
+  old <- "mlumr_survival_(mspline_)?(spfa|relaxed)"
+  expect_length(grep(old, files, value = TRUE), 0L)
+  expect_false("inst/stan/include/priors_hyperparameters.stan" %in% files)
+  exdir <- file.path(out, "contents")
+  utils::untar(tarball[[1]], files = c("mlumr/R/stanmodels.R",
+                                       "mlumr/src/RcppExports.cpp"),
+               exdir = exdir)
+  for (f in c("R/stanmodels.R", "src/RcppExports.cpp")) {
+    expect_false(any(grepl(old, readLines(file.path(exdir, "mlumr", f)))),
+                 info = f)
   }
 })

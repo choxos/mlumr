@@ -24,9 +24,9 @@
 //
 // For two treatments, mu[1] is the index and mu[2] the comparator intercept,
 // population 1 the patients and population 2 the aggregate arms, and the
-// program computes what mlumr_survival_mspline_spfa.stan and
-// mlumr_survival_mspline_relaxed.stan compute, in the same order, so that the
-// same seed gives the same draws.
+// program computes what the two flexible two-treatment programs of mlumr
+// 0.2.2 computed, in the same order, so that the same seed gives the same
+// draws.
 //
 // The (intercepts + covariates) design is supplied as `Xq_*` (raw centered
 // design when qr = 0, scaled thin-QR factor Q when qr = 1); coefficients are
@@ -401,7 +401,7 @@ generated quantities {
         int g = aux_group_of_mu[a];
         vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];
         // The log hazards are built in a local vector and each is
-        // exponentiated as a scalar, as the two-treatment programs do: exp()
+        // exponentiated as a scalar, as the two-treatment programs did: exp()
         // of an indexed array element yields an expression that the
         // assignment into haz_pop cannot evaluate with Eigen 5, and the
         // vectorized exp() can differ from the scalar one in the last bit.

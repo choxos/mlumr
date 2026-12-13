@@ -2,7 +2,7 @@
 #
 # Mirror formulas in R do not exercise the Stan parameter plumbing, the
 # generated quantities, or the priors. Before this file, `weibull` carried
-# almost all survival sampling coverage: `mlumr_survival_mspline_relaxed.stan`
+# almost all survival sampling coverage: the relaxed M-spline model
 # was never sampled at all, and gompertz, the two AFT exponential/Weibull forms,
 # log-logistic, and gamma had no sampling test.
 #
@@ -70,7 +70,7 @@ test_that("every parametric survival distribution samples and reports finite eff
 test_that("the relaxed M-spline model samples end to end", {
   skip_on_cran()
 
-  # mlumr_survival_mspline_relaxed.stan: previously covered only by static
+  # The relaxed M-spline model: previously covered only by static
   # source-string matching, never actually run.
   dat <- sim_survival_data(seed = 2026, n_ipd = 40, n_agd = 40, n_int = 8)
   fit <- fit_tiny(dat, model = "relaxed", distribution = "mspline", n_knots = 3)
