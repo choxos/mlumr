@@ -303,7 +303,8 @@ jobs:
         run: cmdstanr::install_cmdstan(cores = 2)
         shell: Rscript {0}
 
-      # The four survival models against their frozen pre-reuse copies in
+      # The four two-treatment survival models as they were before the layout
+      # programs replaced them, against their frozen pre-reuse copies, both in
       # tests/parity: log density, gradient, parameter mapping and every
       # generated quantity. The fixtures are built in one process and compared
       # in another that never loads mlumr, because cmdstanr's model methods

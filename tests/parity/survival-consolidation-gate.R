@@ -41,7 +41,9 @@
 #   1e-7, and the first at which they agree is used instead, so that it is
 #   judged without the widening; the summary counts the coordinates that
 #   needed a retry and those that settled. Points whose
-#   log density exceeds `fd_bound` in size are left out and counted.
+#   log density exceeds `fd_bound` in size are left out and counted, except
+#   those of the cases in `fd_unbounded`, which are judged at every point
+#   with the rounding term scaled to their log density.
 #   Distributions in `gradient_slack` are allowed a further share of their
 #   largest component.
 # * flexsurv: for the parametric distributions, the reference's kernels (log
@@ -252,8 +254,13 @@ gradient_slack <- c(lognormal = 5e-5)
 
 # Central differences resolve a gradient only where the log density is not
 # much larger than its changes: points beyond this size (the extremes group's)
-# are left out and counted.
+# are left out and counted, unless their case is named in `fd_unbounded`.
 fd_bound <- 1e6
+# The far-covariate cases reach log densities near 1e31 at their slope points,
+# yet their differences stay finite there, so they are judged at every point;
+# the rounding term of `against_differences()` grows with the log density.
+fd_unbounded <- c("mspline_spfa_far_covariates", "pexp_relaxed_far_covariates")
+fd_judged <- function(case, lp) abs(lp) <= fd_bound || case$id %in% fd_unbounded
 
 # The smaller base steps an unsettled coordinate is retried from, in order.
 retry_steps <- c(1e-5, 1e-6, 1e-7)
@@ -574,7 +581,7 @@ compare <- function(case, seat = NULL, side = "frozen") {
           passed <- c(passed, record(case$id, "finite_difference", "gradient",
                                      "inst/stan", k, FALSE,
                                      near(NULL, NULL)))
-        } else if (abs(lp_old) <= fd_bound) {
+        } else if (fd_judged(case, lp_old)) {
           judged <- if (above) grad_new else grad_old
           own <- if (above) function(x) new$log_prob(x, jacobian = FALSE)
           passed <- c(passed, record(case$id, "finite_difference", "gradient",
@@ -632,7 +639,7 @@ compare_network <- function(case, seat = NULL) {
       lp_new <- new$log_prob(u, jacobian = jac)
       passed <- c(passed, record(case$id, "reference", "log_prob", "", k, jac,
                                  near(survival_lp(d, u, jac), lp_new)))
-      if (!jac && is.null(seat) && abs(lp_new) <= fd_bound) {
+      if (!jac && is.null(seat) && fd_judged(case, lp_new)) {
         passed <- c(passed, record(
           case$id, "finite_difference", "gradient", "inst/stan", k, FALSE,
           against_differences(case, u, new$grad_log_prob(u, jacobian = FALSE),

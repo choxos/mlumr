@@ -7,7 +7,7 @@ which cannot share a process with the package's.
 
 ## Survival parity gate
 
-The four survival models in `inst/stan` compute each comparator arm's linear
+The four two-treatment survival models compute each comparator arm's linear
 predictor once per parameter evaluation and reuse it across the arm's
 pseudo-individuals, a change suggested by Tim Disher (@timdisher). They also
 accept a multiplicity per comparator row, so that `mlumr()` can send one row
@@ -15,7 +15,11 @@ for each group of tied pseudo-individuals. `mlumr(optimization = )` selects
 both, either or neither. This directory holds
 the evidence that neither changes anything the models compute, and the gate
 that keeps it that way. It is excluded from the package build
-(`.Rbuildignore`).
+(`.Rbuildignore`). The two layout programs that now fit every survival model
+replaced the four in `inst/stan`; the four are kept as they last were in
+production in `survival-consolidation-baseline-f3a3942/`, which is the
+candidate side of this gate, and the consolidation gate below compares the
+layout programs with those copies.
 
 * `survival-baseline-6a366a0/`: the four survival models as they were at
   commit `6a366a0`, before the reuse, and their eight includes, with
@@ -47,11 +51,14 @@ that keeps it that way. It is excluded from the package build
   holds the data `mlumr(optimization = "reuse")` sends (every row), the
   data `mlumr()` sends by default (tied rows aggregated), and the map from each original comparator row to its retained row.
 * `reuse-parity-gate.R` and `reuse-cmdstan.R`: compile both sides with
-  CmdStan and compare, at the same unconstrained points, the log density and
+  CmdStan, against the includes in `survival-baseline-6a366a0/include`, each
+  of which must still hash to its production copy unless it is named as
+  retired (`priors_hyperparameters.stan`, which only the four models read),
+  and compare, at the same unconstrained points, the log density and
   its gradient (with and without the Jacobian), the constrained parameters and
   every generated quantity, componentwise within `1e-8 + 1e-10 * max(|x|, |y|)`.
-  A fixture with ties runs again with the collapsed rows on the production
-  side and every row on the frozen side; the production `log_lik_agd` is
+  A fixture with ties runs again with the collapsed rows on the candidate
+  side and every row on the frozen side; the candidate `log_lik_agd` is
   repeated over the original rows by the row map before it is compared. With
   every multiplicity 1 and the reuse off, the log density and gradient must
   equal the frozen model's exactly. `--mutations` also checks that
@@ -59,9 +66,9 @@ that keeps it that way. It is excluded from the package build
 * `benchmark/`: the per-evaluation timing, memory and full-fit measurements
   behind the NEWS statement.
 
-The source contract (each production model is the frozen model plus the reuse
-and the multiplicity, token for token) is
-`tests/repo/test-survival-reuse-contract.R`.
+`tests/repo/test-survival-consolidation-contract.R` checks both frozen
+directories against their manifests and that none of the four models is a
+package program.
 
 Run from the package root, in two processes:
 
@@ -79,10 +86,10 @@ that touches `inst/stan`, `tests/parity`, `src` or the workflow.
 
 ## Survival consolidation baseline
 
-The four survival programs are to be replaced by two that take the layout of
+The four survival programs were replaced by two that take the layout of
 the other families (`mlumr_survival.stan` for the nine parametric
 distributions, `mlumr_survival_mspline.stan` for the M-spline and piecewise
-exponential baselines). The programs they replace are frozen here so that the
+exponential baselines). The programs they replaced are frozen here so that the
 new ones are compared with what the package fitted before.
 
 * `survival-consolidation-baseline-f3a3942/`: the four programs
@@ -153,7 +160,9 @@ new ones are compared with what the package fitted before.
     halved five times), within `1e-7 + 1e-6 * max(|g|, |d|)` plus twice the
     gap between the four and six step extrapolations plus the rounding of
     the log density over the smallest step (`64 * eps * |f| / h`), at every
-    point whose log density is at most 1e6 in size. A coordinate whose two
+    point whose log density is at most 1e6 in size and at every point of the
+    two far-covariate extremes, whose log densities reach 1e31 but whose
+    differences stay finite. A coordinate whose two
     extrapolations disagree by more than the first term is retried from base
     steps `1e-5`, `1e-6` and `1e-7`, and the first step at which they agree is used
     in place of the gap, so that it is judged sharply; the summary counts
@@ -221,11 +230,10 @@ new ones are compared with what the package fitted before.
   the Jacobian, every output under its layout name) and its gradient with
   finite differences of the reference.
 * `survival-rstan-check.R` loads the source tree and repeats the log density
-  comparison with the package's rstan builds of the four programs (and of
-  the layout programs on the network cases), then
-  samples a parametric and a flexible fixture briefly and compares their
-  stored draws with the reference. It folds into `layout-rstan-check.R` when
-  the two new programs replace the four.
+  comparison with the package's rstan builds of the layout programs, each
+  case with the program that fits its model, then samples a parametric and
+  a flexible fixture briefly and compares every stored variable the
+  reference computes, under the layout names, with the reference.
 * `survival-draw-identity.R` samples one chain of each core case with the
   frozen program and with the layout program that fits its model, on the same data
   with the same seed, and requires every draw, under the frozen names, and
@@ -233,9 +241,9 @@ new ones are compared with what the package fitted before.
   with the frozen `survival_functions.stan`, so that the programs alone are
   compared: an early warmup trajectory can reach a shape above 500, where
   the production include's gradient differs from the frozen one.
-  `--production` compares the pairing that ships instead, the
-  two-treatment programs in `inst/stan` against the layout programs, both
-  with the production include.
+  `--production` compares the layout programs in `inst/stan` with the
+  frozen programs built on the production `survival_functions.stan`, the
+  pairing that shipped until the four programs left `inst/stan`.
 * `build-incomplete-gamma-reference.R` writes
   `tests/testthat/incomplete-gamma-reference.rds`: both log tails of the
   regularized incomplete gamma function and the gamma and generalized gamma

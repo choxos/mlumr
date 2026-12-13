@@ -27,9 +27,11 @@
 # reach such shapes: with the production include, gengamma_spfa_none differs
 # from warmup iteration 19 although its saved shapes stay near 0.56 (the
 # route runs at initialization and in warmup iterations 2 to 18, at infinite
-# and at finite second shapes). --production instead compares the pairing
-# that ships: the two-treatment programs in inst/stan against
-# the layout programs, both with the production include.
+# and at finite second shapes). --production instead compares the layout
+# programs in inst/stan with the frozen programs built on the production
+# include, both with the production survival_functions.stan: the pairing
+# that shipped until the four programs left inst/stan, whose programs and
+# other includes the frozen copies are.
 #
 # Like the gate, this script must not load mlumr. It waits while the
 # one-minute load average is above 6 before compiling a program and before
@@ -63,7 +65,13 @@ file.copy(file.path(root, "inst", "stan", "."), stan_dir, recursive = TRUE)
 frozen_dir <- file.path(parity_dir, "survival-consolidation-baseline-f3a3942")
 if (production) {
   stan_dir <- file.path(root, "inst", "stan")
-  frozen_dir <- stan_dir
+  copy <- file.path(tempdir(), "draw-identity-frozen")
+  unlink(copy, recursive = TRUE)
+  dir.create(copy)
+  file.copy(file.path(frozen_dir, "."), copy, recursive = TRUE)
+  stopifnot(file.copy(file.path(stan_dir, "include", "survival_functions.stan"),
+                      file.path(copy, "include"), overwrite = TRUE))
+  frozen_dir <- copy
 } else {
   stopifnot(file.copy(file.path(frozen_dir, "include", "survival_functions.stan"),
                       file.path(stan_dir, "include"), overwrite = TRUE))
@@ -171,7 +179,7 @@ for (case in cases) {
   t0 <- Sys.time()
   old_mod <- model(file.path(frozen_dir, paste0(case$stem, ".stan")),
                    frozen_dir, file.path(exe_dir, if (production) {
-                     "candidate"
+                     "frozen-production-include"
                    } else {
                      "frozen"
                    }))

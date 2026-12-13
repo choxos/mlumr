@@ -414,7 +414,7 @@ test_that("a chain that wrote no CSV is reported, not asserted about", {
   # chains worth reading, so it hands back a path to a file that was never
   # written. Reading it aborted inside `checkmate` with nothing but a
   # tempdir path to go on.
-  gone <- file.path(tempdir(), "mlumr_survival_spfa-000000000000-01-000000.csv")
+  gone <- file.path(tempdir(), "mlumr_survival-000000000000-01-000000.csv")
   expect_error(g(c(real, gone), 2L), "1 of 2 chain\\(s\\) reported output")
   expect_error(g(gone, 1L), "not on disk")
   # An absent file says a chain left nothing behind, not why.
