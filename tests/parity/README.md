@@ -122,8 +122,9 @@ new ones are compared with what the package fitted before.
   cases (over the Weibull, lognormal, gamma, generalized gamma, M-spline and
   piecewise exponential baselines: tied comparator times collapsed and kept,
   QR with and without centering, all four censoring statuses with delayed
-  entry, one and three covariates, three comparator arms of unequal size
-  assembled with `make_multi_arm()`; and all four statuses with delayed entry
+  entry, one and three covariates, three comparator arms of 40, 27 and 13
+  patients assembled with `make_multi_arm()`, each weighted in its
+  population by its patients as `mlumr()` counts them; and all four statuses with delayed entry
   for the exponential, Gompertz, exponential AFT, Weibull AFT and
   log-logistic distributions), and 8 extremes (gamma and generalized gamma
   shapes either side of 500, a lognormal far tail, a Gompertz with long
@@ -187,7 +188,20 @@ new ones are compared with what the package fitted before.
   differences of its own log density instead of against the frozen program
   (the reference reaches R's `pgamma()` through x, whose differences in the
   shape drift by up to 4e-4 at a shape of 1e5); the summary counts those
-  points. `--mutations` compiles
+  points.
+
+  The layout programs weigh each comparator arm by its patients
+  (`agd_row_weight`, from `.survival_arm_sizes()`), the frozen programs
+  weighed the arms equally, and the two agree only where a population has
+  one arm or arms of one size. On a two-treatment case whose comparator
+  arms differ in size (the six `*_three_arms` cases) the comparisons above
+  are made on the case's data with every arm weighted one; then the layout
+  program on the patients' weights is compared with itself on those equal
+  weights (side `weights`): the log density and gradient with and without
+  the Jacobian and every output must be identical, except the moved ones,
+  every prediction cell of the comparator population and every effect in
+  it, which are judged against the reference on the patients' weights. The
+  summary counts both. `--mutations` compiles
   deliberately wrong copies of the frozen programs and of their survival
   includes and requires each to be rejected by both program comparisons:
   each distribution's log survival, each censoring status of the parametric
@@ -218,10 +232,15 @@ new ones are compared with what the package fitted before.
   (the shape group of the AgD or the IPD rows, the second shape from the
   first group, the heterogeneity prior dropped, tie multiplicities dropped,
   the slope map's first column used throughout, the population arms weighted
-  equally, the weighted hazard's denominator, the effect intercepts swapped,
-  the closed form kept under different shapes) must each be rejected, on
-  two-treatment cases against the frozen programs and on network cases
-  against the reference; so must their counterparts in
+  equally, every population averaged without weights, each arm given the
+  size of another arm of its population, the weighted hazard's denominator,
+  the effect intercepts swapped, the closed form kept under different
+  shapes) must each be rejected, on two-treatment cases against the frozen
+  programs, and on network cases and on the multi-arm cases whose
+  estimands the frozen programs do not compute against the reference; the
+  three weight controls are rejected by value on `weibull_spfa_three_arms`
+  or `mspline_spfa_three_arms` and on a network population of two arms of
+  40 and 20; so must their counterparts in
   `mlumr_survival_mspline.stan`, the weighted survival and effect at the
   start of follow-up, and the spline's own parts: predictions on another
   group's knots and the random-walk anchor of another group's knots, the
@@ -234,9 +253,10 @@ new ones are compared with what the package fitted before.
   finite differences of the reference.
 * `survival-rstan-check.R` loads the source tree and repeats the log density
   comparison with the package's rstan builds of the layout programs, each
-  case with the program that fits its model, then samples a parametric and
-  a flexible fixture briefly and compares every stored variable the
-  reference computes, under the layout names, with the reference.
+  case with the program that fits its model, then samples two parametric
+  and two flexible fixtures briefly, two of them with comparator arms of
+  40, 27 and 13 patients, and compares every stored variable the reference
+  computes, under the layout names, with the reference.
 * `survival-draw-identity.R` samples one chain of each core case with the
   frozen program and with the layout program that fits its model, on the same data
   with the same seed, and requires every draw, under the frozen names, and

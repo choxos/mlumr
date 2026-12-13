@@ -40,6 +40,17 @@
 #   compared between the programs: the candidate's is judged against finite
 #   differences of its own log density instead (see above_cap()), and such a
 #   point must be within their bound.
+# * weights: on a two-treatment case whose comparator population has arms of
+#   different sizes, the inst/stan program weighs each arm by its patients
+#   (`agd_row_weight`) and the frozen program weighed them equally. Such a
+#   case is compared as above on its data with every arm weighted one, and
+#   then the inst/stan program on the patients' weights against itself on
+#   those equal weights: the log density and gradient, with and without the
+#   Jacobian, and every output not in moved_outputs() must be identical, and
+#   the moved ones, the population's prediction cells and its effects, are
+#   judged against the reference on the patients' weights (recorded on the
+#   reference side, and on the candidate side, where the reference stands in
+#   for the frozen program, as for the network cases).
 # * finite difference: the frozen program's gradient, without the Jacobian,
 #   against central differences of the reference log density. Coordinate j
 #   takes the step 1e-4 * max(1, |u_j|), halved five times, and Richardson
@@ -571,17 +582,105 @@ two_treatment_view <- function(v, d) {
   c(out, v[left[lengths(v[left]) > 0L]])
 }
 
+# The outputs, under the frozen programs' names, of the populations whose
+# aggregate arms differ in `agd_row_weight`. The layout programs weigh the
+# arms of a population by the patients R sends there; the frozen programs
+# weighed them equally. Every prediction cell of such a population and every
+# effect in it move, and nothing else does.
+moved_outputs <- function(d) {
+  arm <- c("index", "comparator")
+  w <- d$agd_row_weight
+  if (is.null(w) || is.null(d$pop_agd)) return(character(0))
+  pops <- Filter(function(p) length(unique(w[d$pop_agd == p])) > 1L,
+                 seq_along(arm))
+  cells <- outer(c("surv", "haz", "cumhaz", "rmst"),
+                 outer(arm, arm[pops], paste, sep = "_"), paste, sep = "_")
+  effects <- arm[d$effect_pop %in% pops]
+  c(as.vector(cells), outer(c("delta", "loghr", "rmst_diff"), effects,
+                            paste, sep = "_"))
+}
+
+# Does a two-treatment case of a layout program have a population whose arms
+# differ in weight? A layout mutant on such a case is judged by the
+# reference alone, the frozen program having no value for the estimand.
+weighted_case <- function(case) {
+  case$group != "networks" && candidate_of(case$stem) %in% layout_programs &&
+    length(moved_outputs(case$data)) > 0L
+}
+
+# A population whose arms differ in weight: the frozen program is compared
+# with the layout program on the same data with every arm weighted one, the
+# weighting the frozen programs had, exactly as on any other case (below);
+# here the layout program on the patients' weights is compared with itself
+# on those equal weights, which must agree to the last bit in the log
+# density, its gradient and every output but the moved ones, and its moved
+# outputs with the reference on the patients' weights. Where the frozen
+# program no longer computes the estimand the reference is the only judge,
+# as for the network cases (see weighted_case()).
+compare_weighted <- function(case, d, d_equal, moved, new_seat, view) {
+  equal <- skeleton(new_seat, d_equal)
+  weighted <- skeleton(new_seat, d)
+  same <- function(a, b, allow = FALSE) {
+    near(a, b, atol = 0, rtol = 0, allow_nonfinite = allow)
+  }
+  passed <- logical(0)
+  for (k in names(case$points)) {
+    u <- case$points[[k]]
+    allow <- nonfinite_ok(case$id, k, "gradient")
+    for (jac in c(FALSE, TRUE)) {
+      passed <- c(passed,
+                  record(case$id, "weights", "log_prob", "", k, jac,
+                         same(weighted$log_prob(u, jacobian = jac),
+                              equal$log_prob(u, jacobian = jac))),
+                  record(case$id, "weights", "gradient", "", k, jac,
+                         same(weighted$grad_log_prob(u, jacobian = jac),
+                              equal$grad_log_prob(u, jacobian = jac), allow)))
+    }
+    gq <- function(fit) {
+      view(fit$constrain_variables(u, transformed_parameters = TRUE,
+                                   generated_quantities = TRUE))
+    }
+    v_w <- gq(weighted)
+    v_e <- gq(equal)
+    want <- two_treatment_outputs(d, u)
+    if (!setequal(names(v_w), names(v_e)) || !all(moved %in% names(v_w))) {
+      passed <- c(passed, record(case$id, "weights", "names", "", k, NA,
+                                 near(NULL, NULL)))
+    }
+    for (name in names(v_w)) {
+      g <- group_of(name)
+      res <- same(v_w[[name]], v_e[[name]])
+      if (name %in% moved) {
+        # A moved output may differ; its size is recorded.
+        res$pass <- TRUE
+        res$reason <- "moved"
+        passed <- c(passed, record(case$id, "reference", g, name, k, NA,
+                                   near(want[[name]], v_w[[name]])))
+      }
+      passed <- c(passed, record(case$id, "weights", g, name, k, NA, res))
+    }
+  }
+  passed
+}
+
 # Returns a named logical vector: did each comparison pass at every point?
 # `seat` is a mutant in the place of the frozen program, or with `side =
 # "candidate"` in the place of the inst/stan program; the reference
 # comparison then judges the mutant.
 compare <- function(case, seat = NULL, side = "frozen") {
   if (case$group == "networks") return(compare_network(case, seat))
-  d <- case$data
-  old_seat <- if (side == "frozen" && !is.null(seat)) seat else frozen(case$stem)
-  old <- skeleton(old_seat, d)
-  new <- skeleton(if (side == "candidate") seat else candidate(case$stem), d)
   layout <- candidate_of(case$stem) %in% layout_programs
+  # Where the arms of a population differ in weight, the frozen program and
+  # the reference are judged on equal weights, the layout program on them
+  # too, and compare_weighted() judges the layout program on the patients'.
+  weighted <- case$data
+  moved <- if (layout) moved_outputs(weighted) else character(0)
+  d <- weighted
+  if (length(moved)) d$agd_row_weight[] <- 1
+  old_seat <- if (side == "frozen" && !is.null(seat)) seat else frozen(case$stem)
+  new_seat <- if (side == "candidate") seat else candidate(case$stem)
+  old <- skeleton(old_seat, d)
+  new <- skeleton(new_seat, d)
   view <- function(v) if (layout) two_treatment_view(v, d) else v
   judged_new <- side == "candidate"
   passed <- logical(0)
@@ -655,6 +754,10 @@ compare <- function(case, seat = NULL, side = "frozen") {
                                    })))
       }
     }
+  }
+  if (length(moved)) {
+    passed <- c(passed, compare_weighted(case, weighted, d, moved, new_seat,
+                                         view))
   }
   vapply(split(passed, names(passed)), all, logical(1))
 }
@@ -752,7 +855,7 @@ coverage_rows <- c(
   "program: mlumr_survival_mspline_relaxed",
   "program: mlumr_survival", "program: mlumr_survival_mspline",
   "layout: shape groups", "layout: population weights",
-  "layout: weighted averages", "layout: hierarchical intercepts",
+  "layout: arms weighed by patients", "layout: weighted averages", "layout: hierarchical intercepts",
   "layout: slope map", "layout: effects",
   "layout (spline): knots by group", "layout (spline): hazard basis",
   "layout (spline): integrated basis", "layout (spline): smoothing prior"
@@ -803,7 +906,12 @@ mutate <- function(stem, name, pattern, replacement, reject, occurrence = NULL,
     # A mutant's comparisons are its own evidence, not the gate's.
     state$records <- state$records[seq_len(keep)]
     target <- reject[[id]]
-    other <- if (cases[[id]]$group == "networks") "reference" else "candidate"
+    other <- if (cases[[id]]$group == "networks" ||
+                   (side == "candidate" && weighted_case(cases[[id]]))) {
+      "reference"
+    } else {
+      "candidate"
+    }
     failed <- function(side, finite = FALSE) {
       if (is.null(mine)) return(FALSE)
       hit <- mine$side == side & mine$quantity %in% c(target, "names") &
@@ -1143,8 +1251,26 @@ define_mutations <- function() {
   mutate(lay, "population_arms_equal",
          "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
          "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
-         reject = c(net_weibull_two_arm_population = "estimands"),
+         reject = c(weibull_spfa_three_arms = "estimands",
+                    net_weibull_two_arm_population = "estimands"),
          covers = "layout: population weights")
+  # Every population averaged by the unweighted functions, whatever its
+  # arms weigh: the equal arm weights of the frozen programs.
+  mutate(lay, "population_weights_ignored", "equal_w_pop[p] = 0;",
+         "equal_w_pop[p] = 1;", file = pop_inc,
+         reject = c(weibull_spfa_three_arms = "estimands",
+                    net_weibull_two_arm_population = "estimands"),
+         covers = "layout: arms weighed by patients")
+  # Each arm of a population given the size of another of its arms (their
+  # order reversed), so the weights still sum to one.
+  mutate(lay, "population_weight_other_arm",
+         "rep_vector(log(agd_row_weight[k])",
+         "rep_vector(log(agd_row_weight[agd_of_pop[p, n_agd_pop[p] + 1 - r]])",
+         file = pop_inc,
+         reject = c(weibull_spfa_three_arms = "estimands",
+                    net_weibull_two_arm_population = "estimands"),
+         covers = c("layout: population weights",
+                    "layout: arms weighed by patients"))
   # The weighted standardized hazard with an unweighted denominator.
   mutate(lay, "weighted_hazard_denominator",
          "return log_sum_exp(log_w + log_num) - log_sum_exp(log_w + log_s);",
@@ -1210,11 +1336,30 @@ define_mutations <- function() {
          reject = c(net_mspline_relax_one = "coefficients",
                     mspline_relaxed_none = "coefficients"),
          covers = "layout: slope map")
+  # The arms of a population weighted equally, not by size.
   mutate(flex, "population_arms_equal",
          "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
          "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
-         reject = c(net_pexp_two_arm_population = "estimands"),
+         reject = c(mspline_spfa_three_arms = "estimands",
+                    net_pexp_two_arm_population = "estimands"),
          covers = "layout: population weights")
+  # Every population averaged by the unweighted functions, whatever its
+  # arms weigh: the equal arm weights of the frozen programs.
+  mutate(flex, "population_weights_ignored", "equal_w_pop[p] = 0;",
+         "equal_w_pop[p] = 1;", file = pop_inc,
+         reject = c(mspline_spfa_three_arms = "estimands",
+                    net_pexp_two_arm_population = "estimands"),
+         covers = "layout: arms weighed by patients")
+  # Each arm of a population given the size of another of its arms (their
+  # order reversed), so the weights still sum to one.
+  mutate(flex, "population_weight_other_arm",
+         "rep_vector(log(agd_row_weight[k])",
+         "rep_vector(log(agd_row_weight[agd_of_pop[p, n_agd_pop[p] + 1 - r]])",
+         file = pop_inc,
+         reject = c(mspline_spfa_three_arms = "estimands",
+                    net_pexp_two_arm_population = "estimands"),
+         covers = c("layout: population weights",
+                    "layout: arms weighed by patients"))
   # The weighted averages: the hazard's denominator unweighted, the
   # survival's points weighted equally, and the effect at the start of
   # follow-up unweighted.
@@ -1422,12 +1567,22 @@ n_points <- sum(vapply(base_cases, function(x) length(x$points), 1L))
 exact_rows <- parity$side == "candidate" &
   parity$quantity %in% c("log_prob", "gradient")
 fd_rows <- parity$side == "finite_difference"
+moved_rows <- parity$side == "weights" & parity$reason == "moved"
+weight_rows <- parity$side == "weights" & !moved_rows
 summary_lines <- c(
   sprintf("%d cases, %d points, %d comparisons, %d failures",
           length(base_cases), n_points, nrow(parity), nrow(failed)),
   sprintf(paste("frozen and inst/stan programs: %d of %d log density and",
                 "gradient comparisons exactly equal"),
           sum(parity$exact[exact_rows]), sum(exact_rows)),
+  sprintf(paste("arms weighed by patients: %d cases, %d of %d log density,",
+                "gradient and unmoved output comparisons identical to equal",
+                "weights; %d moved outputs judged by the reference, %d of",
+                "them changed, by up to %.3g"),
+          length(unique(parity$case[parity$side == "weights"])),
+          sum(parity$exact[weight_rows]), sum(weight_rows),
+          sum(moved_rows), sum(!parity$exact[moved_rows]),
+          largest(moved_rows, "max_abs_err")),
   sprintf("nonfinite values passed by name: %d comparisons",
           sum(parity$reason == "allowed nonfinite")),
   sprintf(paste("points above a gamma or second shape of 500: %d, their",
@@ -1448,9 +1603,11 @@ summary_lines <- c(
           state$flexsurv_compared, state$flexsurv_skipped),
   "largest differences (relative to max(1, |x|, |y|)):"
 )
-for (side in c("reference", "candidate", "finite_difference", "flexsurv")) {
+for (side in c("reference", "candidate", "weights", "finite_difference",
+               "flexsurv")) {
   for (q in unique(parity$quantity[parity$side == side])) {
-    rows <- parity$side == side & parity$quantity == q
+    # The moved outputs are counted on their own line above.
+    rows <- parity$side == side & parity$quantity == q & !moved_rows
     line <- sprintf("  %-17s %-17s %6d comparisons, %.3g absolute, %.3g relative",
                     side, q, sum(rows), largest(rows, "max_abs_err"),
                     largest(rows, "max_rel_err"))
