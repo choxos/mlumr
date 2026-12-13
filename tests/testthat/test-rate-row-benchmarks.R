@@ -36,6 +36,23 @@ test_that("a row without events adds nothing; no events take half of one", {
   expect_equal(ze$var_rate, (0.5 + 0.25 * 0.3) / 25^2, tolerance = 1e-12)
 })
 
+test_that("a standardized rate keeps its log variance at any unit of time", {
+  # The log rate moves with the unit of exposure and its variance does not,
+  # also where a_k^2, or the square of h, leaves the doubles.
+  for (case in list(list(r = c(3, 5), B = 0), list(r = c(3, 5), B = 0.2),
+                    list(r = c(0, 5), B = 0), list(r = c(0, 0), B = 0.3))) {
+    ref <- .std_count_rate(case$r, c(5, 20), c(10, 10), case$B)
+    for (unit in c(1e-200, 1e200)) {
+      s <- .std_count_rate(case$r, c(5, 20) * unit, c(10, 10), case$B)
+      info <- paste(c(case$r, case$B, unit), collapse = " ")
+      expect_equal(s$var, ref$var, tolerance = 1e-12, info = info)
+      expect_equal(s$score, ref$score - log(unit), tolerance = 1e-12,
+                   info = info)
+      expect_equal(s$rate * unit, ref$rate, tolerance = 1e-12, info = info)
+    }
+  }
+})
+
 test_that("the gamma interval is Garwood's when the weights are equal", {
   for (x in list(c(3, 5), c(0, 0), c(0, 4), c(12, 40))) {
     ff <- .fay_feuer_interval(x, c(1, 1) / 25, 0.95)

@@ -1250,6 +1250,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' Stable Euclidean norm of two standard errors
 #' @noRd
 .stc_hypot <- function(x, y) {
+  if (anyNA(c(x, y))) return(NA_real_)
   if (any(is.infinite(c(x, y)))) return(Inf)
   scale <- max(abs(c(x, y)))
   if (scale == 0) return(0)
@@ -1402,32 +1403,28 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       sum(.point_col_means(data, mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
-  var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
-    exposure_B^2
+  score_B <- log(rate_B_for_log)
   if (standardized) {
     # Rows weighted by their patients: the directly standardized rate.
     std <- .std_count_rate(agd[[".r"]], agd[[".E"]], w_rows, extra_B)
     rate_B <- std$rate
+    score_B <- std$score
     estimate <- log_rate_hat_A - std$score
     var_lrr_B <- std$var
-    var_rate_B <- std$var_rate
   }
   se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
 
-  # Gradient of the standardized rate itself, a different weighting from the
-  # log-rate gradient above.
-  w_norm <- weights / sum(weights)
-  lambda_comp <- exp(eta_comp)
-  grad_rate <- colSums(w_norm * lambda_comp * X_comp_design)
-  var_rate_A <- .nonnegative_variance(
-    as.numeric(t(grad_rate) %*% V %*% grad_rate),
-    "count STC rate variance"
-  )
+  # Standard errors of the rates themselves. The gradient of the
+  # standardized rate is the rate times the gradient of its log, so each is
+  # the rate times the standard error of its log; the comparator's carries
+  # its continuity correction. Formed this way, a rate whose square is not
+  # a double still has a standard error that is.
+  rate_A_se <- rate_hat_A * sqrt(var_lrr_A)
+  rate_B_se <- exp(score_B) * sqrt(var_lrr_B)
   # Rate difference per unit exposure; the arms are independent, so the
-  # variances add, with the comparator count continuity corrected.
+  # variances add.
   rd <- rate_hat_A - rate_B
-  var_rd <- var_rate_A + var_rate_B
-  se_rd <- root(var_rd, "count STC rate-difference variance")
+  se_rd <- .stc_hypot(rate_A_se, rate_B_se)
 
   list(
     estimate = estimate,
@@ -1443,9 +1440,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     rd_lower = rd - z * se_rd,
     rd_upper = rd + z * se_rd,
     rate_hat_index = rate_hat_A,
-    rate_hat_index_se = sqrt(var_rate_A),
+    rate_hat_index_se = rate_A_se,
     rate_comparator = rate_B,
-    rate_comparator_se = sqrt(var_rate_B),
+    rate_comparator_se = rate_B_se,
     events_comparator = events_B,
     exposure_comparator = exposure_B,
     events_comparator_adjusted = events_B_adjusted,

@@ -636,20 +636,32 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #'   `NA` where the dispersion is unknown.
 #' @return A list: `rate` (`D`, 0 when no row has an event), `score` (the
 #'   log rate used in contrasts), `var` (its variance), `var_rate` (the
-#'   variance of the rate) and `a`.
+#'   variance of the rate, `exp(score)^2 * var`, which can leave the doubles
+#'   where its square root does not: a standard error on the rate scale is
+#'   `exp(score) * sqrt(var)`) and `a`.
 #' @noRd
 .std_count_rate <- function(r, E, w, B) {
+  w <- w / max(w)
   w <- w / sum(w)
   a <- w / E
-  D <- sum(a * r)
-  vp <- sum(a^2 * r)
-  if (D > 0) {
-    return(list(rate = D, score = log(D), var = vp / D^2 + B,
-                var_rate = vp + D^2 * B, a = a))
+  # The sums are formed with the a_k divided by the largest, which cancels
+  # in the log variance, so that neither sum(a * r) nor sum(a^2 * r) leaves
+  # the doubles while log(D) and its variance are ordinary numbers:
+  # log(D) = log(max(a)) + log(sum(a_scaled * r)).
+  a_max <- max(a)
+  s <- a / a_max
+  d <- sum(s * r)
+  if (d > 0) {
+    var_log <- sum(s^2 * r) / d^2 + B
+    rate <- a_max * d
+    return(list(rate = rate, score = log(a_max) + log(d), var = var_log,
+                var_rate = rate^2 * var_log, a = a))
   }
   h <- 0.5 / sum(E)
-  v0 <- h * sum(w^2 / E) + h^2 * B
-  list(rate = 0, score = log(h), var = v0 / h^2, var_rate = v0, a = a)
+  # V_0 / h^2, without the square of h.
+  var_log <- sum(w^2 / E) / h + B
+  list(rate = 0, score = log(h), var = var_log, var_rate = h^2 * var_log,
+       a = a)
 }
 
 #' The comparator arm of a naive comparison, directly standardized
@@ -676,7 +688,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                                                       s$var, z))
   }
   list(events = events, exposure = sum(E), rate = s$rate, score = s$score,
-       var = s$var, rate_se = sqrt(s$var_rate), lower = ci$lower,
+       var = s$var, rate_se = exp(s$score) * sqrt(s$var), lower = ci$lower,
        upper = ci$upper)
 }
 
