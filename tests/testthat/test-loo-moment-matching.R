@@ -7,11 +7,10 @@
 .toy_y <- c(-0.3, 0.2, 0.4, -0.1, 0.1, 5.5)   # the last one is an outlier
 
 # The log Jacobian of sigma^2 = exp(2 u) is added to the toy's log density
-# in the unconstrained space; loo compares densities of the moved draws there.
+# in the unconstrained space, where the densities of moved draws are compared.
 .toy_jacobian <- TRUE
 
-# Matching continues until the outlier's k is below 0.5; at the default 0.7 it
-# can stop at 0.66 with the estimate still 0.3 away from the exact value.
+# The default threshold at 4000 draws.
 .toy_threshold <- 0.5
 
 # Normal mean, known variance one, prior N(0, 10^2). The posterior and each
@@ -141,7 +140,7 @@ test_that("a unit far below log density zero is matched without underflow", {
   base <- .toy_run(toy)
   out <- length(.toy_y)
   # A constant added to a unit's log likelihood moves its elpd by the same
-  # constant and nothing else; loo exponentiates the terms unscaled.
+  # constant and nothing else; the terms are exponentiated after a shift.
   low <- toy
   low$ll[, out] <- low$ll[, out] - 2000
   low$engine$ll <- low$ll
