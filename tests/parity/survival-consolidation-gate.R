@@ -1211,7 +1211,8 @@ define_mutations <- function() {
   # Every aggregate row under the first intercept's shapes.
   mutate(lay, "agd_rows_first_shape", "eta_agd_arm[a][m], aux_of_mu[mu_agd[a]],",
          "eta_agd_arm[a][m], aux_of_mu[1],",
-         reject = c(weibull_spfa_study = "log_prob",
+         reject = c(mlumr_net_weibull_study = "log_prob",
+                    weibull_spfa_study = "log_prob",
                     net_weibull_spfa_study = "log_prob"),
          covers = c("shape: one per study", "layout: shape groups"))
   # Every patient under the first intercept's shapes (patients in two
@@ -1224,7 +1225,8 @@ define_mutations <- function() {
   mutate(lay, "second_shape_first_group",
          "aux2_of_mu[a] = is_gengamma ? aux2_raw[1, aux_group_of_mu[a]] : 1.0;",
          "aux2_of_mu[a] = is_gengamma ? aux2_raw[1, 1] : 1.0;",
-         reject = c(gengamma_relaxed_study = "log_prob",
+         reject = c(mlumr_net_gengamma_treatment_relaxed = "log_prob",
+                    gengamma_relaxed_study = "log_prob",
                     net_gengamma_treatment = "log_prob"),
          covers = c("shape: second shape (generalized gamma)",
                     "layout: shape groups"))
@@ -1232,26 +1234,30 @@ define_mutations <- function() {
   mutate(lay, "heterogeneity_prior_dropped",
          "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
          "target += 0 * log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
-         reject = c(net_gamma_hierarchical = "log_prob"),
+         reject = c(mlumr_net_lognormal_hierarchical = "log_prob",
+                    net_gamma_hierarchical = "log_prob"),
          covers = "layout: hierarchical intercepts")
   # Tied rows counted once.
   mutate(lay, "multiplicities_dropped",
          "target += dot_product(to_vector(agd_count), agd_ll);",
          "target += sum(agd_ll);",
-         reject = c(weibull_spfa_tied = "log_prob",
+         reject = c(mlumr_net_gompertz_two_arm_class = "log_prob",
+                    weibull_spfa_tied = "log_prob",
                     net_gamma_tied_kept = "log_prob"))
   # Every covariate of a group read from its first slope parameter.
   mutate(lay, "slope_map_first_column",
          "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
          "coef_of_slope[s, c] = n_mu + slope_map[s, 1];", file = layout_inc,
-         reject = c(`net_weibull-aft_relax_one` = "coefficients",
+         reject = c(mlumr_net_gengamma_treatment_relaxed = "coefficients",
+                    `net_weibull-aft_relax_one` = "coefficients",
                     weibull_relaxed_none = "coefficients"),
          covers = "layout: slope map")
   # The arms of a population weighted equally, not by size.
   mutate(lay, "population_arms_equal",
          "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
          "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
-         reject = c(weibull_spfa_three_arms = "estimands",
+         reject = c(mlumr_net_gompertz_two_arm_class = "estimands",
+                    weibull_spfa_three_arms = "estimands",
                     net_weibull_two_arm_population = "estimands"),
          covers = "layout: population weights")
   # Every population averaged by the unweighted functions, whatever its
@@ -1299,7 +1305,8 @@ define_mutations <- function() {
   mutate(flex, "agd_rows_first_group",
          "real h0 = dot_product(b_agd[j], scoef_of_mu[mu_agd[a]]);",
          "real h0 = dot_product(b_agd[j], scoef_of_mu[1]);",
-         reject = c(mspline_spfa_study = "log_prob",
+         reject = c(mlumr_net_mspline_study = "log_prob",
+                    mspline_spfa_study = "log_prob",
                     net_mspline_spfa_study = "log_prob"),
          covers = c("shape: spline one per study", "layout: shape groups"))
   # Every patient's cumulative hazard, and the baseline hazard of every
@@ -1318,12 +1325,14 @@ define_mutations <- function() {
   mutate(flex, "heterogeneity_prior_dropped",
          "target += log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
          "target += 0 * log_prior_sigma(tau[1], prior_het_location, prior_het_scale,",
-         reject = c(net_mspline_hierarchical = "log_prob"),
+         reject = c(mlumr_net_mspline_hierarchical_none = "log_prob",
+                    net_mspline_hierarchical = "log_prob"),
          covers = "layout: hierarchical intercepts")
   mutate(flex, "multiplicities_dropped",
          "target += dot_product(to_vector(agd_count), agd_ll);",
          "target += sum(agd_ll);",
-         reject = c(mspline_spfa_tied = "log_prob",
+         reject = c(mlumr_net_pexp_two_arm_relaxed = "log_prob",
+                    mspline_spfa_tied = "log_prob",
                     net_mspline_tied_kept = "log_prob"))
   mutate(flex, "integration_points_minus_one",
          "agd_ll[j] = log_sum_exp(ll) - log(n_int);",
@@ -1333,14 +1342,16 @@ define_mutations <- function() {
   mutate(flex, "slope_map_first_column",
          "coef_of_slope[s, c] = n_mu + slope_map[s, c];",
          "coef_of_slope[s, c] = n_mu + slope_map[s, 1];", file = layout_inc,
-         reject = c(net_mspline_relax_one = "coefficients",
+         reject = c(mlumr_net_pexp_two_arm_relaxed = "coefficients",
+                    net_mspline_relax_one = "coefficients",
                     mspline_relaxed_none = "coefficients"),
          covers = "layout: slope map")
   # The arms of a population weighted equally, not by size.
   mutate(flex, "population_arms_equal",
          "= rep_vector(log(agd_row_weight[k]) - log(n_int) - log(total), n_int);",
          "= rep_vector(-log(n_int) - log(n_agd_pop[p]), n_int);", file = pop_inc,
-         reject = c(mspline_spfa_three_arms = "estimands",
+         reject = c(mlumr_net_pexp_two_arm_relaxed = "estimands",
+                    mspline_spfa_three_arms = "estimands",
                     net_pexp_two_arm_population = "estimands"),
          covers = "layout: population weights")
   # Every population averaged by the unweighted functions, whatever its
@@ -1394,7 +1405,8 @@ define_mutations <- function() {
   mutate(flex, "predictions_first_group_knots",
          "real H0 = dot_product(pred_ibasis_group[g][r], scoef_of_mu[a]);",
          "real H0 = dot_product(pred_ibasis_group[1][r], scoef_of_mu[a]);",
-         reject = c(mspline_spfa_study = "estimands",
+         reject = c(mlumr_net_pexp_treatment_trt = "estimands",
+                    mspline_spfa_study = "estimands",
                     net_mspline_spfa_study = "estimands"),
          covers = "layout (spline): knots by group")
   mutate(flex, "anchor_first_group_knots",

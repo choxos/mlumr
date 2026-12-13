@@ -138,8 +138,7 @@ new ones are compared with what the package fitted before.
   weights and, for the flexible baselines, the prediction and RMST bases by
   shape group), and it checks that R's layout fields are those the reference
   derives from the two-treatment fields. It then builds 23 network cases
-  (group `networks`) directly in the layout's terms, since `mlumr()` cannot
-  yet build K-treatment survival data: three, four and six arms, replicated
+  (group `networks`) directly in the layout's terms: three, four and six arms, replicated
   treatments, slope classes, relaxed subsets, hierarchical intercepts,
   shapes per treatment, tied comparator times and mixed entry, a network
   without patients and one without AgD arms, 13 over every parametric
@@ -148,7 +147,15 @@ new ones are compared with what the package fitted before.
   own times; their AgD arms are weighted by arm size. Last come two more
   extremes, an M-spline and a piecewise exponential case with every
   covariate multiplied by 10 and every slope at -1 and at +1, built after
-  the networks so that every earlier case keeps its seed.
+  the networks so that every earlier case keeps its seed. Eight more network
+  cases (also group `networks`, named `mlumr_net_*`) are the data `mlumr()`
+  itself sends for survival data of several treatments, captured with the
+  sampler replaced by a capture: shapes per study, per treatment and shared,
+  study, treatment and hierarchical intercepts, a study with arms of two
+  treatments, both models, and the Weibull, generalized gamma, lognormal,
+  Gompertz, M-spline and piecewise exponential baselines. These are checked
+  like the other network cases, so the gate holds the public route's group
+  map, knots, bases and arm weights to the reference.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every
