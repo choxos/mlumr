@@ -13,8 +13,11 @@ nb_frames <- function(n = 120L, phi = 1.5, rows = 1L) {
 
 nb_data <- function(family = "negbinomial", ..., n_int = 32L) {
   f <- nb_frames(...)
+  # The weighting these tests were written for; populations of one row
+  # read the same under either.
   agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
-                   outcome_E = "pyears", cov_means = "x1_mean")
+                   outcome_E = "pyears", cov_means = "x1_mean",
+                   rate_row_weights = "exposure")
   if (family == "negbinomial") agd_args$outcome_n <- "n"
   dat <- combine_data(
     set_ipd(f$ipd, "trt", "events", "x1", family = family, exposure = "pyears"),
@@ -92,11 +95,12 @@ test_that("the data layer takes the Poisson data plus the patients per row", {
   expect_output(print(combine_data(ipd, agd)), "N = 300")
 })
 
-test_that("a Poisson outcome_n is kept for the tables and read by no fit", {
+test_that("under exposure weights a Poisson outcome_n is read by no fit", {
   f <- nb_frames(rows = 2L)
   pois <- function(with_n) {
     args <- list(f$agd, "trt", family = "poisson", outcome_r = "n_events",
-                 outcome_E = "pyears", cov_means = "x1_mean")
+                 outcome_E = "pyears", cov_means = "x1_mean",
+                 rate_row_weights = "exposure")
     if (with_n) args$outcome_n <- "n"
     dat <- combine_data(
       set_ipd(f$ipd, "trt", "events", "x1", family = "poisson",
@@ -286,7 +290,8 @@ count_pair <- function(events = NULL, ...) {
     f <- nb_frames(...)
     if (!is.null(events)) f$ipd$events <- events(f$ipd)
     agd_args <- list(f$agd, "trt", family = family, outcome_r = "n_events",
-                     outcome_E = "pyears", cov_means = "x1_mean")
+                     outcome_E = "pyears", cov_means = "x1_mean",
+                     rate_row_weights = "exposure")
     if (family == "negbinomial") agd_args$outcome_n <- "n"
     dat <- combine_data(
       set_ipd(f$ipd, "trt", "events", "x1", family = family,
@@ -562,8 +567,10 @@ test_that("the largest exposure and the largest rate can sit in different rows",
   skip_if_not_installed("MASS")
   # The comparator's first row has `scale` times the exposure, and its second
   # row lies `x_far` IPD SDs out, where the rate is about exp(0.3 * x_far)
-  # times as high.
-  build <- function(scale, x_far) {
+  # times as high. The rows are weighted by their exposures, whose crude
+  # rate the check below forms, or by their patients (the default), whose
+  # standardized rate it forms.
+  build <- function(scale, x_far, weights) {
     set.seed(2026)
     ipd <- data.frame(trt = "A", x = stats::rnorm(200),
                       pyears = stats::runif(200, 0.5, 2))
@@ -578,33 +585,66 @@ test_that("the largest exposure and the largest rate can sit in different rows",
                 exposure = "pyears"),
         set_agd(agd, "trt", family = "negbinomial", outcome_n = "n",
                 outcome_r = "n_events", outcome_E = "pyears",
-                cov_means = "x_mean", cov_sds = "x_sd")
+                cov_means = "x_mean", cov_sds = "x_sd",
+                rate_row_weights = weights)
       ),
       n_int = 32L, x = distr(qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
     )
   }
   log_sum_exp <- function(v) max(v) + log(sum(exp(v - max(v))))
+  ratio <- function(x, y) expect_equal(x / y, 1, tolerance = 1e-10)
   # An ordinary data set, and one where the rows' exposures differ by 1e180
   # and their rates by more, the other way.
-  for (setting in list(c(1, 1), c(1e180, 2000))) {
-    dat <- build(setting[1], setting[2])
-    res <- stc(dat)
-    expect_true(is.finite(res$se))
-    # The variance of the comparator total, on the log scale throughout.
-    agd <- dat$agd$data
-    b <- stats::coef(res$glm_fit)
-    X <- dat$integration_points
-    log_m1 <- log_m2 <- numeric(nrow(agd))
-    for (k in seq_len(nrow(agd))) {
-      eta <- b[[1]] + as.numeric(X[k, , 1]) * b[[2]]
-      log_m1[k] <- log(agd$.E[k]) + log_sum_exp(eta) - log(length(eta))
-      log_m2[k] <- 2 * log(agd$.E[k]) + log_sum_exp(2 * eta) -
-        log(length(eta)) - log(agd$.n[k])
+  for (weights in c("exposure", "patients")) {
+    for (setting in list(c(1, 1), c(1e180, 2000))) {
+      dat <- build(setting[1], setting[2], weights)
+      res <- stc(dat)
+      fields <- c("se", "rate_hat_index", "rate_hat_index_se",
+                  "rate_comparator", "rate_comparator_se", "rd_se")
+      expect_true(all(is.finite(unlist(res[fields]))))
+      # The variance of the comparator total, on the log scale throughout,
+      # each row's mean taken with its target weight in place of its
+      # exposure under patient weights.
+      agd <- dat$agd$data
+      w <- if (weights == "exposure") agd$.E else agd$.n
+      b <- stats::coef(res$glm_fit)
+      X <- dat$integration_points
+      log_m1 <- log_m2 <- numeric(nrow(agd))
+      for (k in seq_len(nrow(agd))) {
+        eta <- b[[1]] + as.numeric(X[k, , 1]) * b[[2]]
+        log_m1[k] <- log(w[k]) + log_sum_exp(eta) - log(length(eta))
+        log_m2[k] <- 2 * log(w[k]) + log_sum_exp(2 * eta) -
+          log(length(eta)) - log(agd$.n[k])
+      }
+      extra <- exp(log_sum_exp(log_m2) - 2 * log_sum_exp(log_m1)) / res$phi
+      if (weights == "exposure") {
+        var_B <- 1 / sum(agd$.r) + extra
+      } else {
+        q <- w / sum(w)
+        var_B <- sum(q^2 * agd$.r / agd$.E^2) / res$rate_comparator^2 + extra
+        ratio(res$rate_comparator, sum(q * agd$.r / agd$.E))
+      }
+      # Compared as ratios: the comparator's standard error near 1e-181 is
+      # within any absolute tolerance of zero.
+      ratio(res$rate_comparator_se, res$rate_comparator * sqrt(var_B))
+      # The index rate's standard error is the rate times that of its log.
+      ratio(res$rate_hat_index_se,
+            res$rate_hat_index * sqrt(res$se^2 - var_B))
+      se_arms <- c(res$rate_hat_index_se, res$rate_comparator_se)
+      ratio(res$rd_se, max(se_arms) * sqrt(sum((se_arms / max(se_arms))^2)))
     }
-    extra <- exp(log_sum_exp(log_m2) - 2 * log_sum_exp(log_m1)) / res$phi
-    expect_equal(res$rate_comparator_se,
-                 res$rate_comparator * sqrt(1 / sum(agd$.r) + extra))
   }
+  # Twice as far out, the index rate itself is beyond the largest double
+  # under patient weights: the log-scale results stand, and the rate-scale
+  # ones are named as infinite or NA.
+  expect_warning(res <- stc(build(1e180, 4000, "patients")),
+                 "cannot be held as a number on the rate scale", fixed = TRUE)
+  expect_true(all(is.finite(unlist(res[c("estimate", "se", "ci_lower",
+                                         "ci_upper", "rate_comparator",
+                                         "rate_comparator_se")]))))
+  expect_identical(c(res$rate_hat_index, res$rate_hat_index_se), c(Inf, Inf))
+  expect_identical(unlist(res[c("rd", "rd_se", "rd_lower", "rd_upper")],
+                          use.names = FALSE), rep(NA_real_, 4L))
 })
 
 # Counts with no events where x1 is 1: the slope runs to minus infinity, and
@@ -731,7 +771,7 @@ test_that("the benchmark standard errors match the spread of the estimates", {
   # The comparator's patients: a total is the sum of their counts, each over
   # an equal share of the row's exposure.
   x_agd <- lapply(1:2, function(k) stats::rnorm(n_agd[k], x_mean[k]))
-  replicate_once <- function(slope) {
+  replicate_once <- function(slope, weights) {
     ipd <- data.frame(trt = "A", x = x_ipd, E = e_ipd)
     ipd$y <- stats::rnbinom(n_ipd, size = phi,
                             mu = e_ipd * exp(0.3 + slope * x_ipd))
@@ -743,9 +783,12 @@ test_that("the benchmark standard errors match the spread of the estimates", {
                            exp(0.1 + slope * x_agd[[k]])))
     }, numeric(1))
     build <- function(family) {
+      # The rows are weighted by their exposures or by their patients, whose
+      # shares differ here (patient exposures 1.6 and 1.25), and both
+      # formulas are checked.
       agd_args <- list(agd, "trt", family = family, outcome_r = "r",
-                       outcome_E = "E", cov_means = "x_mean", cov_sds = "x_sd")
-      if (family == "negbinomial") agd_args$outcome_n <- "n"
+                       outcome_E = "E", outcome_n = "n", cov_means = "x_mean",
+                       cov_sds = "x_sd", rate_row_weights = weights)
       add_integration(
         combine_data(
           set_ipd(ipd, "trt", "y", "x", family = family, exposure = "E"),
@@ -763,15 +806,19 @@ test_that("the benchmark standard errors match the spread of the estimates", {
   # naive() has no covariates, so its patients share a rate here.
   # The ratio of the mean standard error to the spread, whose own standard
   # error over 300 replicates is about 0.04.
-  crude <- replicate(300, replicate_once(slope = 0))
-  expect_equal(mean(crude["naive.se", ]) / stats::sd(crude["naive.estimate", ]),
-               1, tolerance = 0.12)
-  adjusted <- replicate(300, replicate_once(slope = 0.4))
-  expect_equal(mean(adjusted["stc.se", ]) /
-                 stats::sd(adjusted["stc.estimate", ]), 1, tolerance = 0.12)
-  # The Poisson standard error misses by far more than that.
-  expect_gt(stats::sd(adjusted["stc.estimate", ]),
-            1.3 * mean(adjusted["poisson.se", ]))
+  for (weights in c("exposure", "patients")) {
+    crude <- replicate(300, replicate_once(slope = 0, weights))
+    expect_equal(mean(crude["naive.se", ]) /
+                   stats::sd(crude["naive.estimate", ]),
+                 1, tolerance = 0.12, info = weights)
+    adjusted <- replicate(300, replicate_once(slope = 0.4, weights))
+    expect_equal(mean(adjusted["stc.se", ]) /
+                   stats::sd(adjusted["stc.estimate", ]), 1, tolerance = 0.12,
+                 info = weights)
+    # The Poisson standard error misses by far more than that.
+    expect_gt(stats::sd(adjusted["stc.estimate", ]),
+              1.3 * mean(adjusted["poisson.se", ]))
+  }
 })
 
 test_that("an intercept-only fit that fails leaves the dispersion unset", {

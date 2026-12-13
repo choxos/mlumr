@@ -62,6 +62,8 @@ test_that("a two-parameter binomial row's size moves with the slope", {
   args <- list(agd, "trt", family = agd_family, outcome_r = "r",
                cov_means = "x_mean", cov_sds = "x_sd", study = "study")
   if (agd_family != "poisson") args$outcome_n <- "n"
+  # Without sizes the rows are weighted by their exposures.
+  if (agd_family == "poisson") args$rate_row_weights <- "exposure"
   if (agd_family != "binomial") args$outcome_E <- "E"
   if (agd_family == "binomial" && timed) args$follow_up <- "fu"
   dat <- add_integration(
@@ -232,14 +234,22 @@ test_that("binary rows paired with counts weigh patients in the overlap", {
   frames$agd$n <- c(100, 300)
   frames$agd$r <- c(40, 90)
   frames$agd$fu <- c(2, 1)
-  dat <- .mixed_data("poisson", "binomial", frames)
+  dat <- .mixed_data("poisson", "binomial", frames,
+                     rate_row_weights = "exposure")
   study <- unique(dat$agd$data$.study)
   n_int <- dim(dat$integration_points)[2L]
-  # The model weighs the rows by person-time; the overlap by patients.
+  # Declared "exposure", the model weighs the rows by person-time; the
+  # overlap by patients.
   rows <- .agd_population_rows(dat, study, "x1")
   expect_equal(unique(rows$q * n_int), c(200, 300) / 500)
   rows <- .agd_population_rows(dat, study, "x1", moments = FALSE)
   expect_equal(unique(rows$q * n_int), c(100, 300) / 400)
+  # Under "patients", the default, both weigh the rows by their patients.
+  dat <- .mixed_data("poisson", "binomial", frames)
+  for (moments in c(TRUE, FALSE)) {
+    rows <- .agd_population_rows(dat, study, "x1", moments = moments)
+    expect_equal(unique(rows$q * n_int), c(100, 300) / 400)
+  }
 })
 
 test_that("check_identification() and mlumr() accept the same links for a pair", {
@@ -597,7 +607,8 @@ test_that("binary rows paired with counts differ by their follow-up time", {
                                x_mean = 0.25),
                     "trt", family = "poisson", outcome_r = "r",
                     outcome_E = "E", cov_means = "x_mean",
-                    cov_types = c(x = "binary"), study = "study")
+                    cov_types = c(x = "binary"), study = "study",
+                    rate_row_weights = "exposure")
   d <- integrate(combine_data(list(bin("A"), bin("B")), counts))
   expect_identical(.agd_distinct_profiles(d), 1L)
 })

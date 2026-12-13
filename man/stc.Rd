@@ -174,7 +174,13 @@ proportion gets the exact Clopper-Pearson interval, as in \code{\link[=naive]{na
 observed comparator arm with zero or all events uses the pseudo-count
 \code{(r + 0.5) / (n + 1)} in transformed measures. For Poisson outcomes \verb{$rd}
 is a rate difference per unit exposure and \verb{$estimate} the log rate ratio,
-with a 0.5 continuity correction for a zero comparator count.
+with a 0.5 continuity correction for a zero comparator count. The
+comparator rows of a count arm are weighted as \code{rate_row_weights} of
+\code{\link[=set_agd]{set_agd()}} declares: under \code{"patients"}, the default, the model's rate is
+standardized to the rows' patients and the observed rate of several rows
+is their rates weighted by their patients, as in \code{\link[=naive]{naive()}}; under
+\code{"exposure"} both weigh the rows by their exposures, and the observed
+rate is the crude rate.
 
 Negative binomial counts: for \code{family = "negbinomial"} the outcome model
 is the negative binomial (NB2) regression, fitted by maximum likelihood
@@ -248,8 +254,9 @@ family; the rate ratio for counts). A modeled arm's outcome in a target is
 its model's prediction standardized over that population as
 \code{\link[=marginal_effects]{marginal_effects()}} standardizes: a patient-level population's patients,
 equally weighted, or an aggregate population's integration points, each
-row weighted by \code{outcome_n} (binomial and normal) or its exposure
-(counts). An aggregate arm has no model, so its outcome is known in its
+row weighted by \code{outcome_n} (binomial and normal) or, for counts, by its
+patients or its exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declares.
+An aggregate arm has no model, so its outcome is known in its
 own study's population only. A row under a target population is a
 contrast in that population, and its \code{adjustment} says how it is formed:
 \itemize{
@@ -331,8 +338,8 @@ several the table's \code{RR} rows are already rate ratios.
 Against count rows (binary patients against Poisson rows, negative
 binomial patients against Poisson rows, and Poisson patients against
 negative binomial rows) the model's rate is standardized over the rows'
-integration points with the exposure weights of the count families and
-compared with the rows' crude rate, as for counts. The dispersion of a
+integration points with the rows' weights (\code{rate_row_weights} of
+\code{\link[=set_agd]{set_agd()}}) and compared with the rows' observed rate, as for counts. The dispersion of a
 negative binomial model adds nothing to Poisson rows. Poisson patients
 carry no information on the dispersion of negative binomial rows, and
 \code{stc()} does not estimate it from the rows' totals: the point estimates
@@ -368,7 +375,8 @@ underflows to zero is refused by name.
 
 With several treatments, each modeled arm has the model of its patients'
 family. Standardized over binary rows, a modeled arm weighs the rows by
-their planned person-time \verb{n t}, as the fit weighs them, and two modeled
+their patients \code{n}, or under \code{rate_row_weights = "exposure"} by their
+planned person-time \verb{n t}, as the fit weighs them, and two modeled
 arms compare mean rates. A modeled arm compared with a binary aggregate
 arm is read on that arm's follow-up schedule, which the row's note gives.
 A row takes one binary aggregate arm of positive weight only: a row in

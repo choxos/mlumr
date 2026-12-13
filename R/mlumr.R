@@ -217,7 +217,9 @@
 #'   time. That is planned person-time, the follow-up as scheduled, not the
 #'   time at risk up to a first event, which binary data do not record.
 #'   These weights set the center only; the population-standardized
-#'   estimands keep their own weights.
+#'   estimands keep their own weights, which for counts are the rows'
+#'   patients or their exposures, as `rate_row_weights` of [set_agd()]
+#'   declares.
 #'
 #'   A numeric vector is the profile itself. Unnamed, it is read in the order
 #'   of the model's covariates; named, every covariate must be named exactly
@@ -537,8 +539,9 @@
 #' away from it (hazards 2 and 4 against 1 and 2, equally weighted, give 2
 #' at time zero and 1.764 at time 1), except in special cases such as no
 #' covariate effect. A binary aggregate row
-#' weighs in its population by `n * t`, its person-time under the
-#' follow-up. `fit$likelihood` records the likelihood of each side, and the
+#' weighs in its population by its patients `n` under `rate_row_weights =
+#' "patients"`, the default of [set_agd()], and by `n * t`, its person-time
+#' under the follow-up, under `"exposure"`. `fit$likelihood` records the likelihood of each side, and the
 #' pointwise log likelihoods of [calculate_loo()] and the fitted means of
 #' [bayes_R2()] use each row's own. The program is the one of the
 #' patient-level family. With Poisson patient-level data and negative
@@ -1202,6 +1205,15 @@ mlumr <- function(data,
     )
   )
 
+  # The weighting of each count population of several aggregate rows, as
+  # this fit read it (`rate_row_weights` of set_agd()): decided by the rows'
+  # likelihood, not by the family of the fit.
+  if (.agd_rows_rate(data)) {
+    out$rate_row_weights <- .rate_row_table(
+      data$agd$data, layout$pop_agd,
+      layout$populations$label[layout$pop_agd], timed = .agd_rows_timed(data)
+    )
+  }
   # The second shape keeps the program's variable names; the layout maps them
   # to arms, studies, treatments, slope groups and populations.
   if (network) out$layout <- layout
@@ -1418,6 +1430,8 @@ mlumr <- function(data,
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     stan_data$agd_family <- 3L
     stan_data$E_agd <- array(as.numeric(agd_data[[".E"]]))
+    stan_data$agd_target_weight <- .agd_target_weight_field(agd_data, layout,
+                                                            FALSE)
     stan_data$follow_up_ipd <- array(as.numeric(ipd_data[[".follow_up"]]))
     stan_data$link <- 3L
   } else if (family == "binomial") {
@@ -1429,6 +1443,7 @@ mlumr <- function(data,
     # or patient follow-up times.
     stan_data$agd_family <- .binary_agd_codes[[agd_side]]
     stan_data$E_agd <- array(numeric(0))
+    stan_data$agd_target_weight <- array(numeric(0))
     stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
     sigma_fields <- stan_prior_fields(prior_sigma)
@@ -1458,6 +1473,8 @@ mlumr <- function(data,
     } else {
       agd_data[[".E"]]
     }))
+    stan_data$agd_target_weight <- .agd_target_weight_field(agd_data, layout,
+                                                            binary_rows)
     ipd_overdispersed <- ipd_side == "negbinomial"
     stan_data$overdispersed <- as.integer(ipd_overdispersed || agd_code == 4L)
     stan_data$ipd_overdispersed <- as.integer(ipd_overdispersed)
@@ -1569,6 +1586,18 @@ mlumr <- function(data,
     ), paste(studies, collapse = ", ")), call. = FALSE)
   }
   as.array(ifelse(known, n, 1))
+}
+
+#' The `agd_target_weight` field of the count and binary programs
+#'
+#' The weight of each aggregate row in its population's rate estimands,
+#' resolved from the declaration stored with the rows
+#' (`.rate_target_weights()`), with the populations of the layout.
+#' @param timed Binary rows paired with counts.
+#' @noRd
+.agd_target_weight_field <- function(agd_data, layout, timed) {
+  what <- sprintf("population %s", layout$populations$label[layout$pop_agd])
+  array(.rate_target_weights(agd_data, layout$pop_agd, what, timed = timed))
 }
 
 #' Weights of the rows that set the covariate center

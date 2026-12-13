@@ -458,6 +458,7 @@
 #' @export
 print.mlumr_prediction <- function(x, ...) {
   NextMethod()
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   .print_calibration(x)
   invisible(x)
 }

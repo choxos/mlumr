@@ -98,7 +98,8 @@
 #' `newdata`. With several study populations `population` (or `newdata`) is
 #' required. A patient-level population is its patients, equally weighted;
 #' an aggregate one is its integration points, each row weighted by its
-#' sample size (binomial and normal) or exposure (counts). The result has one
+#' sample size (binomial and normal) or, for counts, by its patients or its
+#' exposure as `rate_row_weights` of [set_agd()] declares. The result has one
 #' row per arm (or treatment) and population, with `study`, `treatment` and
 #' `population` columns, and `study_effect` under hierarchical intercepts.
 #'
@@ -196,10 +197,10 @@ predict.mlumr_fit <- function(object,
   .validate_probs(probs)
 
   if (.is_network_data(object$data)) {
-    return(.predict_network(
+    return(.label_rate_rows(.predict_network(
       object, population, !missing(population), type, summary, probs, newdata,
       if (!missing(study_effect)) study_effect, if (!missing(seed)) seed
-    ))
+    ), object, newdata))
   }
   if (!missing(study_effect) || !missing(seed)) {
     stop("`study_effect` and `seed` apply to fits with hierarchical ",
@@ -278,8 +279,9 @@ predict.mlumr_fit <- function(object,
   if (!summary) return(as.data.frame(pred_draws))
 
   summary_df <- .summarize_draw_matrix(pred_draws, probs)
-  .mlumr_result(cbind(labels, summary_df, row.names = NULL),
-                "mlumr_prediction", ptype = type, family = family)
+  .label_rate_rows(.mlumr_result(cbind(labels, summary_df, row.names = NULL),
+                                 "mlumr_prediction", ptype = type,
+                                 family = family), object)
 }
 
 
@@ -885,8 +887,8 @@ predict.mlumr_fit <- function(object,
 #'   Poisson aggregate arm whose rows were given `outcome_n` in [set_agd()];
 #'   pooling an arm whose count is not known is refused, naming the arm, and
 #'   its weights are then given as numbers. The count sets only these
-#'   pooling weights: an aggregate target population is still weighted by
-#'   exposure.
+#'   pooling weights: an aggregate target population keeps the weights its
+#'   rows declare (`rate_row_weights` of [set_agd()]).
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by
@@ -993,11 +995,11 @@ marginal_effects <- function(object,
   }
 
   if (.is_network_data(object$data)) {
-    return(.marginal_effects_network(
+    return(.label_rate_rows(.marginal_effects_network(
       object, population, !missing(population), effect, summary, probs,
       newdata, standardize_by, pool, weights,
       if (!missing(study_effect)) study_effect
-    ))
+    ), object, newdata))
   }
   if (!missing(pool) || !missing(weights) || !missing(study_effect)) {
     stop("`pool`, `weights` and `study_effect` apply to fits of data with ",
@@ -1069,8 +1071,9 @@ marginal_effects <- function(object,
     stringsAsFactors = FALSE
   )
 
-  .mlumr_result(cbind(labels, summary_df, row.names = NULL),
-                "mlumr_marginal_effects", family = family)
+  .label_rate_rows(.mlumr_result(cbind(labels, summary_df, row.names = NULL),
+                                 "mlumr_marginal_effects", family = family),
+                   object)
 }
 
 

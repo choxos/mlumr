@@ -24,7 +24,13 @@
 #' observed comparator arm with zero or all events uses the pseudo-count
 #' `(r + 0.5) / (n + 1)` in transformed measures. For Poisson outcomes `$rd`
 #' is a rate difference per unit exposure and `$estimate` the log rate ratio,
-#' with a 0.5 continuity correction for a zero comparator count.
+#' with a 0.5 continuity correction for a zero comparator count. The
+#' comparator rows of a count arm are weighted as `rate_row_weights` of
+#' [set_agd()] declares: under `"patients"`, the default, the model's rate is
+#' standardized to the rows' patients and the observed rate of several rows
+#' is their rates weighted by their patients, as in [naive()]; under
+#' `"exposure"` both weigh the rows by their exposures, and the observed
+#' rate is the crude rate.
 #'
 #' Negative binomial counts: for `family = "negbinomial"` the outcome model
 #' is the negative binomial (NB2) regression, fitted by maximum likelihood
@@ -184,8 +190,9 @@
 #' its model's prediction standardized over that population as
 #' [marginal_effects()] standardizes: a patient-level population's patients,
 #' equally weighted, or an aggregate population's integration points, each
-#' row weighted by `outcome_n` (binomial and normal) or its exposure
-#' (counts). An aggregate arm has no model, so its outcome is known in its
+#' row weighted by `outcome_n` (binomial and normal) or, for counts, by its
+#' patients or its exposure as `rate_row_weights` of [set_agd()] declares.
+#' An aggregate arm has no model, so its outcome is known in its
 #' own study's population only. A row under a target population is a
 #' contrast in that population, and its `adjustment` says how it is formed:
 #'
@@ -264,8 +271,8 @@
 #' Against count rows (binary patients against Poisson rows, negative
 #' binomial patients against Poisson rows, and Poisson patients against
 #' negative binomial rows) the model's rate is standardized over the rows'
-#' integration points with the exposure weights of the count families and
-#' compared with the rows' crude rate, as for counts. The dispersion of a
+#' integration points with the rows' weights (`rate_row_weights` of
+#' [set_agd()]) and compared with the rows' observed rate, as for counts. The dispersion of a
 #' negative binomial model adds nothing to Poisson rows. Poisson patients
 #' carry no information on the dispersion of negative binomial rows, and
 #' `stc()` does not estimate it from the rows' totals: the point estimates
@@ -301,7 +308,8 @@
 #'
 #' With several treatments, each modeled arm has the model of its patients'
 #' family. Standardized over binary rows, a modeled arm weighs the rows by
-#' their planned person-time `n t`, as the fit weighs them, and two modeled
+#' their patients `n`, or under `rate_row_weights = "exposure"` by their
+#' planned person-time `n t`, as the fit weighs them, and two modeled
 #' arms compare mean rates. A modeled arm compared with a binary aggregate
 #' arm is read on that arm's follow-up schedule, which the row's note gives.
 #' A row takes one binary aggregate arm of positive weight only: a row in
@@ -1242,6 +1250,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' Stable Euclidean norm of two standard errors
 #' @noRd
 .stc_hypot <- function(x, y) {
+  if (anyNA(c(x, y))) return(NA_real_)
   if (any(is.infinite(c(x, y)))) return(Inf)
   scale <- max(abs(c(x, y)))
   if (scale == 0) return(0)
@@ -1351,10 +1360,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                        conf_level, z, beta_hat, V, n_int, family, inv_phi) {
   # A variance that needs an unknown dispersion has no square root.
   root <- function(v, name) if (is.na(v)) NA_real_ else .sqrt_variance(v, name)
+  # The comparator rows' target weights: their exposures, or their patients.
+  w_rows <- .rate_target_weights(agd, rep(1L, nrow(agd)),
+                                 rep("the comparator population", nrow(agd)))
+  standardized <- .count_rows_standardized(agd, family)
   weights <- if (data$has_integration) {
-    .stacked_point_weights(data, agd[[".E"]], n_int)
+    .stacked_point_weights(data, w_rows, n_int)
   } else {
-    agd[[".E"]]
+    w_rows
   }
   events_B <- sum(agd[[".r"]])
   exposure_B <- sum(agd[[".E"]])
@@ -1380,32 +1393,51 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     # The patients' means, exposure times rate, one column per aggregate
     # row, scaled by the largest, which cancels. Exposure and rate are scaled
     # together: apart, the largest of each can sit in different rows and
-    # leave every square below the smallest double.
-    log_mean <- eta_comp + rep(log(agd[[".E"]]), each = n_int)
+    # leave every square below the smallest double. Under patient weights a
+    # row's count enters the rate as its patient share over its exposure:
+    # its mean is then that share times its mean rate.
+    log_mean <- eta_comp + rep(log(w_rows), each = n_int)
     mean_rows <- matrix(exp(log_mean - max(log_mean)), nrow = n_int)
     extra_B <- inv_phi * sum(.point_col_means(data, mean_rows^2) /
                                agd[[".n"]]) /
       sum(.point_col_means(data, mean_rows))^2
   }
   var_lrr_B <- 1 / events_B_adjusted + extra_B
+  score_B <- log(rate_B_for_log)
+  if (standardized) {
+    # Rows weighted by their patients: the directly standardized rate.
+    std <- .std_count_rate(agd[[".r"]], agd[[".E"]], w_rows, extra_B)
+    rate_B <- std$rate
+    score_B <- std$score
+    estimate <- log_rate_hat_A - std$score
+    var_lrr_B <- std$var
+  }
   se <- root(var_lrr_A + var_lrr_B, "count STC contrast variance")
 
-  # Gradient of the standardized rate itself, a different weighting from the
-  # log-rate gradient above.
-  w_norm <- weights / sum(weights)
-  lambda_comp <- exp(eta_comp)
-  grad_rate <- colSums(w_norm * lambda_comp * X_comp_design)
-  var_rate_A <- .nonnegative_variance(
-    as.numeric(t(grad_rate) %*% V %*% grad_rate),
-    "count STC rate variance"
-  )
+  # Standard errors of the rates themselves. The gradient of the
+  # standardized rate is the rate times the gradient of its log, so each is
+  # the rate times the standard error of its log; the comparator's carries
+  # its continuity correction. Formed this way, a rate whose square is not
+  # a double still has a standard error that is.
+  rate_A_se <- rate_hat_A * sqrt(var_lrr_A)
+  rate_B_se <- exp(score_B) * sqrt(var_lrr_B)
   # Rate difference per unit exposure; the arms are independent, so the
-  # variances add, with the comparator count continuity corrected.
+  # variances add.
   rd <- rate_hat_A - rate_B
-  var_rate_B <- (events_B_adjusted + events_B_adjusted^2 * extra_B) /
-    exposure_B^2
-  var_rd <- var_rate_A + var_rate_B
-  se_rd <- root(var_rd, "count STC rate-difference variance")
+  se_rd <- .stc_hypot(rate_A_se, rate_B_se)
+  if (!is.finite(rate_hat_A) || !is.finite(rate_A_se)) {
+    # The log rate is an ordinary number; the rate, or its standard error,
+    # is beyond the largest double.
+    warning(sprintf(paste0(
+      "The standardized rate of the index treatment in the comparator ",
+      "population (log rate %.4g, standard error of the log %.4g) cannot be ",
+      "held as a number on the rate scale: the rate and its standard error ",
+      "are reported as infinite, and the rate difference and its standard ",
+      "error and interval as NA. The log rate ratio and its standard error ",
+      "are unaffected."
+    ), log_rate_hat_A, sqrt(var_lrr_A)), call. = FALSE)
+    rd <- se_rd <- NA_real_
+  }
 
   list(
     estimate = estimate,
@@ -1421,13 +1453,13 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     rd_lower = rd - z * se_rd,
     rd_upper = rd + z * se_rd,
     rate_hat_index = rate_hat_A,
-    rate_hat_index_se = sqrt(var_rate_A),
+    rate_hat_index_se = rate_A_se,
     rate_comparator = rate_B,
-    rate_comparator_se = sqrt(events_B_adjusted +
-                                events_B_adjusted^2 * extra_B) / exposure_B,
+    rate_comparator_se = rate_B_se,
     events_comparator = events_B,
     exposure_comparator = exposure_B,
     events_comparator_adjusted = events_B_adjusted,
+    comparator_rate = .comparator_rate_kind(agd, family),
     glm_fit = fit,
     data = data
   )
@@ -1485,6 +1517,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     events_comparator = sum(agd[[".r"]]),
     n_comparator = sum(n),
     follow_up = t,
+    comparator_rate = "schedule",
     glm_fit = fit,
     data = data
   )

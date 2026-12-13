@@ -62,7 +62,8 @@ test_that("a negative binomial row's size moves with the slope", {
   args <- c(args, switch(
     family,
     binomial = list(outcome_n = "n", outcome_r = "r"),
-    poisson = list(outcome_r = "r", outcome_E = "E"),
+    poisson = list(outcome_r = "r", outcome_E = "E",
+                   rate_row_weights = "exposure"),
     negbinomial = list(outcome_n = "n", outcome_r = "r", outcome_E = "E")
   ))
   dat <- add_integration(

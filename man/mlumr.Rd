@@ -198,7 +198,9 @@ follow-up time and each binary aggregate row by \code{n} times its follow-up
 time. That is planned person-time, the follow-up as scheduled, not the
 time at risk up to a first event, which binary data do not record.
 These weights set the center only; the population-standardized
-estimands keep their own weights.
+estimands keep their own weights, which for counts are the rows'
+patients or their exposures, as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}
+declares.
 
 A numeric vector is the profile itself. Unnamed, it is read in the order
 of the model's covariates; named, every covariate must be named exactly
@@ -558,8 +560,8 @@ with higher hazards have their events, so the marginal hazard ratio moves
 away from it (hazards 2 and 4 against 1 and 2, equally weighted, give 2
 at time zero and 1.764 at time 1), except in special cases such as no
 covariate effect. A binary aggregate row
-weighs in its population by \code{n * t}, its person-time under the
-follow-up. \code{fit$likelihood} records the likelihood of each side, and the
+weighs in its population by its patients \code{n} under \code{rate_row_weights = "patients"}, the default of \code{\link[=set_agd]{set_agd()}}, and by \code{n * t}, its person-time
+under the follow-up, under \code{"exposure"}. \code{fit$likelihood} records the likelihood of each side, and the
 pointwise log likelihoods of \code{\link[=calculate_loo]{calculate_loo()}} and the fitted means of
 \code{\link[=bayes_R2]{bayes_R2()}} use each row's own. The program is the one of the
 patient-level family. With Poisson patient-level data and negative

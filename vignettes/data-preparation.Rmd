@@ -74,7 +74,7 @@ integration) is identical. Each family has a complete worked example.
 |--------|--------------------------|--------------------------|----------|
 | binomial | `outcome` (0/1) | `outcome_n`, `outcome_r` | `vignette("binary-outcomes")` |
 | normal | `outcome`, `family = "normal"` | `outcome_mean`, `outcome_se` (+ `outcome_n`), `family = "normal"` | `vignette("continuous-outcomes")` |
-| poisson | `outcome`, `exposure`, `family = "poisson"` | `outcome_r`, `outcome_E`, `family = "poisson"` | `vignette("count-outcomes")` |
+| poisson | `outcome`, `exposure`, `family = "poisson"` | `outcome_r`, `outcome_E` (+ `outcome_n` for several rows of one population), `family = "poisson"` | `vignette("count-outcomes")` |
 | negbinomial | `outcome`, `exposure`, `family = "negbinomial"` | `outcome_n`, `outcome_r`, `outcome_E`, `family = "negbinomial"` | `vignette("count-outcomes")` |
 | survival | `Surv`/`time`/`status`, `family = "survival"` | `set_agd_surv()`: pseudo-IPD `time`/`status` | `vignette("survival-outcomes")` |
 
@@ -101,6 +101,22 @@ geometric mean is 39% below the arithmetic one, which is the same gap seen from
 the other side as the arithmetic mean being 65% above it. Propagating the standard error does not repair that, because the
 mismatch is in the estimand rather than in its uncertainty. Ask for the
 arithmetic mean and its SE. See `vignette("continuous-outcomes")`.
+
+### Several aggregate rows of counts
+
+When a population reports its counts in several rows (strata of one trial, or
+several rows of one study in a network), `rate_row_weights` in `set_agd()`
+says how the rows are weighed against each other. Under `"patients"`, the
+default, each row weighs its patients (`outcome_n`), and the population's rate
+is the rate standardized to its patients; a Poisson population of several rows
+then needs `outcome_n` for every row, and `combine_data()` names the population
+that lacks it. Under `"exposure"` each row weighs its person-time
+(`outcome_E`), the weighting of mlumr 0.2.2 and earlier, and needs no
+`outcome_n`. A population of one row gives the same results either way.
+Patient shares give the rate standardized to the patients when, within each
+row, exposure carries no information about the covariates; where follow-up
+differs by a covariate, finer rows or a `newdata` target are the remedy. Within
+a row nothing changes: its likelihood reads its events and its person-time.
 
 ## Integration points
 

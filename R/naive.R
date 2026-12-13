@@ -19,6 +19,19 @@
 #' its interval is bounded there; that leaves its coverage as it is, since
 #' the bounds cut off only values no risk difference takes.
 #'
+#' Count rows weighted by their patients (`rate_row_weights = "patients"`,
+#' the default of [set_agd()]): the comparator rate of several rows is the
+#' rate of the comparator's patients, the rows' rates weighted by their
+#' patients, so the naive contrast compares the index study's crude rate
+#' with the rate its comparator population would have, row by row, as
+#' reported. Its interval is then the gamma interval of Fay and Feuer
+#' (1997), which is not exact; it is the Garwood interval when the rows'
+#' patients are in proportion to their exposures. Rows weighted by their
+#' exposures have the crude rate pooled across them. Binary rows paired
+#' with counts keep their schedule-based rate, a constant rate fitted to
+#' their risks by their follow-up times, whatever their weighting. With
+#' negative binomial counts every rate interval is approximate.
+#'
 #' Scale note: `$estimate` is the contrast on the scale of the link, where
 #' the null is 0. For a binomial outcome it is the difference of the
 #' link-transformed proportions: under the default logit link
@@ -454,6 +467,14 @@ naive <- function(data, link = NULL, conf_level = 0.95,
               "NA; the point estimates are reported.", call. = FALSE)
     }
   }
+  # The comparator rows' target weights (`rate_row_weights` of set_agd()):
+  # their exposures, or their patients, whose rates are then directly
+  # standardized.
+  w_comparator <- if (agd_family != "binomial") {
+    .rate_target_weights(agd, rep(1L, nrow(agd)),
+                         rep("the comparator population", nrow(agd)))
+  }
+  standardized <- .count_rows_standardized(agd, agd_family)
   extra_index <- extra_comparator <- 0
   if (is.na(inv_phi)) {
     # Unknown, not zero: the Poisson errors would be too narrow.
@@ -465,8 +486,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     extra_index <- inv_phi * sum(share_index^2)
     # Poisson aggregate rows have no extra variation.
     if (agd_family == "negbinomial") {
-      share_comparator <- agd[[".E"]] / sum(agd[[".E"]])
-      # A row's exposure divided equally among its patients.
+      share_comparator <- w_comparator / sum(w_comparator)
+      # A row's target weight divided equally among its patients, under the
+      # arm's one rate.
       extra_comparator <- inv_phi * sum(share_comparator^2 / agd[[".n"]])
     }
   }
@@ -485,6 +507,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   comparator <- if (agd_family == "binomial") {
     .naive_timed_arm(agd[[".n"]], agd[[".r"]], agd[[".follow_up"]], TRUE,
                      conf_level, z)
+  } else if (standardized) {
+    .naive_standardized_arm(agd[[".r"]], agd[[".E"]], w_comparator,
+                            extra_comparator, conf_level, z)
   } else {
     .naive_count_arm(sum(agd[[".r"]]), sum(agd[[".E"]]), extra_comparator,
                      conf_level, z)
@@ -526,6 +551,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     exposure_comparator = comparator$exposure,
     data = data
   )
+  # How the comparator's rows make its rate, where there are several.
+  out$comparator_rate <- .comparator_rate_kind(agd, agd_family)
   if (family == "negbinomial") {
     # The dispersion of the patient-level counts; for Poisson patients beside
     # negative binomial rows, that of the rows, which is not estimated.
@@ -560,6 +587,109 @@ naive <- function(data, link = NULL, conf_level = 0.95,
        score = log(adjusted / exposure), var = var,
        rate_se = sqrt(adjusted + adjusted^2 * extra) / exposure,
        lower = ci$lower, upper = ci$upper)
+}
+
+#' Are the count rows of one population directly standardized?
+#'
+#' Rows of a count family weighted by their patients
+#' (`rate_row_weights = "patients"`), when there are several: their
+#' population's rate is then `sum(a_k r_k)`, `a_k` the row's patient share
+#' over its exposure (`.std_count_rate()`). Rows weighted by exposure, and
+#' one row, keep the crude rate, which is the same number.
+#' @noRd
+.count_rows_standardized <- function(rows, family) {
+  .is_count_family(family) && nrow(rows) > 1L &&
+    all(.rate_row_mode(rows) == "patients")
+}
+
+#' What the comparator rate of a benchmark is, for its print
+#'
+#' `"schedule"` for binary rows fitted with counts (a rate fitted to their
+#' risks on their follow-up schedule, whatever their weighting), and for
+#' several count rows `"standardized"` (weighted by their patients) or
+#' `"crude"` (by their exposures); `NULL` for one count row or other data.
+#' @noRd
+.comparator_rate_kind <- function(rows, family) {
+  if (is.null(rows)) return(NULL)
+  if (identical(family, "binomial") && !is.null(rows[[".follow_up"]])) {
+    return("schedule")
+  }
+  if (nrow(rows) < 2L || !.is_count_family(family)) return(NULL)
+  if (.count_rows_standardized(rows, family)) "standardized" else "crude"
+}
+
+#' The directly standardized rate of count rows
+#'
+#' `D = sum(a_k r_k)` with `a_k = w_k / E_k`, `w_k` the rows' target shares
+#' and `E_k` their exposures. Under independent Poisson row totals its
+#' variance is `V_P = sum(a_k^2 r_k)` and that of `log(D)` is `V_P / D^2`
+#' (delta method); `B`, the negative binomial variation beyond the Poisson,
+#' adds `D^2 B` and `B`. A zero row beside rows with events adds nothing.
+#' When no row has an event the log takes half an event over the total
+#' exposure, `h = 0.5 / sum(E)`, with variance `V_0 = h sum(w_k^2 / E_k) +
+#' h^2 B` and `V_0 / h^2` on the log scale. With exposure shares `a_k` is
+#' `1 / sum(E)`: `D` is the crude rate, the log variance `1 / sum(r)` (or
+#' `2` at zero events), plus `B`, the crude formulas.
+#' @param r,E Events and exposures of the rows.
+#' @param w Target weights of the rows, on any scale.
+#' @param B The extra variance on the log scale: zero for Poisson rows,
+#'   `NA` where the dispersion is unknown.
+#' @return A list: `rate` (`D`, 0 when no row has an event), `score` (the
+#'   log rate used in contrasts), `var` (its variance), `var_rate` (the
+#'   variance of the rate, `exp(score)^2 * var`, which can leave the doubles
+#'   where its square root does not: a standard error on the rate scale is
+#'   `exp(score) * sqrt(var)`) and `a`.
+#' @noRd
+.std_count_rate <- function(r, E, w, B) {
+  w <- w / max(w)
+  w <- w / sum(w)
+  a <- w / E
+  # The sums are formed with the a_k divided by the largest, which cancels
+  # in the log variance, so that neither sum(a * r) nor sum(a^2 * r) leaves
+  # the doubles while log(D) and its variance are ordinary numbers:
+  # log(D) = log(max(a)) + log(sum(a_scaled * r)).
+  a_max <- max(a)
+  s <- a / a_max
+  d <- sum(s * r)
+  if (d > 0) {
+    var_log <- sum(s^2 * r) / d^2 + B
+    rate <- a_max * d
+    return(list(rate = rate, score = log(a_max) + log(d), var = var_log,
+                var_rate = rate^2 * var_log, a = a))
+  }
+  h <- 0.5 / sum(E)
+  # V_0 / h^2, without the square of h.
+  var_log <- sum(w^2 / E) / h + B
+  list(rate = 0, score = log(h), var = var_log, var_rate = h^2 * var_log,
+       a = a)
+}
+
+#' The comparator arm of a naive comparison, directly standardized
+#'
+#' `.std_count_rate()` with its interval: Garwood's when the `a_k` are
+#' equal, otherwise the gamma interval of Fay and Feuer
+#' (`.fay_feuer_interval()`); with negative binomial variation each limit
+#' is the wider of it and the Wald limit on the log scale, an approximate
+#' interval, as for one row.
+#' @noRd
+.naive_standardized_arm <- function(r, E, w, extra, conf_level, z) {
+  s <- .std_count_rate(r, E, w, extra)
+  events <- sum(r)
+  equal <- max(s$a) - min(s$a) <= 1e-12 * max(s$a)
+  ci <- if (equal) {
+    .garwood_interval(events, sum(E), conf_level)
+  } else {
+    .fay_feuer_interval(r, s$a, conf_level)
+  }
+  if (is.na(extra)) {
+    ci <- list(lower = NA_real_, upper = NA_real_)
+  } else if (extra > 0) {
+    ci <- .widen_interval(ci, .log_wald_rate_interval(events, exp(s$score), 1,
+                                                      s$var, z))
+  }
+  list(events = events, exposure = sum(E), rate = s$rate, score = s$score,
+       var = s$var, rate_se = exp(s$score) * sqrt(s$var), lower = ci$lower,
+       upper = ci$upper)
 }
 
 #' One binary arm of a naive comparison of rates, followed for given times

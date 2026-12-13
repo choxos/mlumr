@@ -30,8 +30,16 @@
 #'     effect measure, per population. Expanded in [marginal_effects()].}
 #'   \item{`comp_weight_field`}{The Stan-data field the comparator-population
 #'     marginal predictions are weighted by, which must match the field the
-#'     family's `generated quantities` block uses: `n_agd` (binomial), `E_agd`
-#'     (poisson), `agd_weight` (normal) and `NULL` for survival.}
+#'     family's `generated quantities` block uses: `n_agd` (binomial),
+#'     `agd_target_weight` (poisson and negbinomial), `agd_weight` (normal)
+#'     and `NULL` for survival. `agd_target_weight` holds the rows'
+#'     patients or their exposures, as `rate_row_weights` of [set_agd()]
+#'     declares (`.rate_target_weights()`), and for binary rows fitted
+#'     with counts their patients or `n * t`; the binomial program reads it
+#'     for its Poisson rows, and those rows' weights are read from it
+#'     whichever family the fit has. `.fit_row_target_weights()` gives the
+#'     order in which the fields are read, the `E_agd` of a fit made before
+#'     `agd_target_weight` existed included.}
 #' }
 #'
 #' @noRd
@@ -82,7 +90,7 @@ family_config <- list(
     marginal_effect_vars = list(
       rr = c("delta_index", "delta_comparator")
     ),
-    comp_weight_field    = "E_agd"
+    comp_weight_field    = "agd_target_weight"
   ),
   # The count program again, with its negative binomial likelihood. The mean
   # structure, the estimands and their names are those of the Poisson family.
@@ -97,7 +105,7 @@ family_config <- list(
     marginal_effect_vars = list(
       rr = c("delta_index", "delta_comparator")
     ),
-    comp_weight_field    = "E_agd"
+    comp_weight_field    = "agd_target_weight"
   ),
   survival = list(
     # NB stan_prefix is overridden to "mlumr_survival_mspline" in mlumr() for

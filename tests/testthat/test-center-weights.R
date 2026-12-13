@@ -167,7 +167,7 @@ test_that("binomial, normal and survival centers count patients once", {
 
 test_that("the center weights are not the estimand weights", {
   # The patients' exposures enter the center only; the comparator estimand
-  # weights are still the aggregate person-time, and nothing new is sent.
+  # weights are their own field, which the center does not read.
   age <- rep(c(40, 60), 10)
   E <- rep(c(0.5, 1.5), 10)
   dat <- .cc_count_data("poisson", age, E, agd_mean = 55, agd_E = 30)
@@ -176,7 +176,10 @@ test_that("the center weights are not the estimand weights", {
   expect_equal(w$ipd, E)
   expect_equal(w$agd, 30)
   expect_null(mlumr:::.center_weights(sd, "binomial", 1L)$ipd)
-  expect_identical(get_family_config("poisson")$comp_weight_field, "E_agd")
+  expect_identical(get_family_config("poisson")$comp_weight_field,
+                   "agd_target_weight")
+  sd$agd_target_weight <- array(c(7))
+  expect_equal(mlumr:::.center_weights(sd, "poisson", 1L)$agd, 30)
 })
 
 # ---- A numeric center -------------------------------------------------------

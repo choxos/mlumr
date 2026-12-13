@@ -80,8 +80,8 @@
 #'
 #' A patient-level population is its patients, equally weighted; an
 #' aggregate one is the integration points of its rows, each row weighted as
-#' the family's program weights it (`n_agd`, `agd_weight` or `E_agd`) and
-#' its points equally, or by their counts on a row given as strata;
+#' the fit's program weights it (`.fit_row_target_weights()`) and its
+#' points equally, or by their counts on a row given as strata;
 #' `newdata` is its rows, equally weighted, centered as the fit centered the
 #' covariates.
 #' @param pop The population code, or `NA` for `newdata`.
@@ -106,14 +106,47 @@
   x <- do.call(rbind, lapply(rows, function(k) {
     matrix(sd$X_int[k, , ], ncol = n_cov)
   }))
-  field <- get_family_config(object$family)$comp_weight_field
-  row_w <- as.numeric(sd[[field]] %||% rep(1, sd$n_agd_rows))[rows]
+  row_w <- as.numeric(.fit_row_target_weights(object))[rows]
   # A row given as strata weighs its points by their counts (set_strata()).
   pw <- .fit_point_weights(sd)
   if (is.null(pw)) {
     return(list(x = x, w = rep(row_w / sum(row_w), each = n_int) / n_int))
   }
   list(x = x, w = as.vector(t(pw[rows, , drop = FALSE] * row_w / sum(row_w))))
+}
+
+#' The weight of each aggregate row in its population, as the fit's program
+#' read it
+#'
+#' The first field of the Stan data that holds a weight for every row, in
+#' this order, each tested by its length (a field the program does not use
+#' is sent empty):
+#'
+#' 1. `agd_target_weight`, the weights of count rows and of binary rows
+#'    paired with counts, in either program: Poisson or negative binomial
+#'    rows under the count program, binary rows (by `n` or `n * t`) under
+#'    the count program, and Poisson rows under the binary program. Binary
+#'    rows alone send it empty.
+#' 2. The family's `comp_weight_field`: `n_agd` for binary rows, empty when
+#'    the binary program fits Poisson rows; `agd_weight` for normal rows;
+#'    none for survival.
+#' 3. `E_agd`: a fit made before `agd_target_weight` existed weighted its
+#'    count rows, and binary rows paired with counts, by their exposures
+#'    (person-time `n * t` for binary rows), and is read with them: never
+#'    with the equal weights of the last step.
+#' 4. Equal weights: survival, whose arms are populations of one row each.
+#'
+#' The family of the fit is not asked whether the rows are counts.
+#' @return One weight per aggregate row.
+#' @noRd
+.fit_row_target_weights <- function(object) {
+  sd <- object$stan_data
+  field <- get_family_config(object$family)$comp_weight_field
+  for (w in list(sd$agd_target_weight, if (!is.null(field)) sd[[field]],
+                 sd$E_agd)) {
+    if (length(w)) return(w)
+  }
+  rep(1, sd$n_agd_rows)
 }
 
 #' Weighted log mean of exponentiated values, one per row (draw)
@@ -1173,6 +1206,7 @@ print.mlumr_marginal_effects <- function(x, ...) {
     cat("\nPooling weights, normalized within each treatment:\n")
     print(w, row.names = FALSE)
   }
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   .print_calibration(x)
   invisible(x)
 }

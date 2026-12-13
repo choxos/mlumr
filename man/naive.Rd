@@ -66,6 +66,19 @@ whose coverage is approximate. A risk difference lies in [-1, 1], so
 its interval is bounded there; that leaves its coverage as it is, since
 the bounds cut off only values no risk difference takes.
 
+Count rows weighted by their patients (\code{rate_row_weights = "patients"},
+the default of \code{\link[=set_agd]{set_agd()}}): the comparator rate of several rows is the
+rate of the comparator's patients, the rows' rates weighted by their
+patients, so the naive contrast compares the index study's crude rate
+with the rate its comparator population would have, row by row, as
+reported. Its interval is then the gamma interval of Fay and Feuer
+(1997), which is not exact; it is the Garwood interval when the rows'
+patients are in proportion to their exposures. Rows weighted by their
+exposures have the crude rate pooled across them. Binary rows paired
+with counts keep their schedule-based rate, a constant rate fitted to
+their risks by their follow-up times, whatever their weighting. With
+negative binomial counts every rate interval is approximate.
+
 Scale note: \verb{$estimate} is the contrast on the scale of the link, where
 the null is 0. For a binomial outcome it is the difference of the
 link-transformed proportions: under the default logit link

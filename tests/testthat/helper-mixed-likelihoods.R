@@ -35,7 +35,7 @@
 # One family per side. A binomial side reads whether each patient had an
 # event, and `fu` as its follow-up only when the other side counts events; a
 # count side reads the events and the person-time.
-.mixed_sources <- function(frames, ipd_family, agd_family) {
+.mixed_sources <- function(frames, ipd_family, agd_family, ...) {
   timed <- ipd_family != agd_family
   ipd_y <- if (ipd_family == "binomial") "event" else "count"
   ipd_args <- list(frames$ipd, "trt", ipd_y, "x1", family = ipd_family)
@@ -46,16 +46,17 @@
   }
   agd_r <- if (agd_family == "binomial") "r" else "r_count"
   agd_args <- list(frames$agd, "trt", family = agd_family, outcome_r = agd_r,
-                   cov_means = "x1_mean", cov_sds = "x1_sd")
+                   cov_means = "x1_mean", cov_sds = "x1_sd", ...)
   if (agd_family %in% c("binomial", "negbinomial")) agd_args$outcome_n <- "n"
   if (agd_family != "binomial") agd_args$outcome_E <- "pyears"
   if (agd_family == "binomial" && timed) agd_args$follow_up <- "fu"
   list(ipd = do.call(set_ipd, ipd_args), agd = do.call(set_agd, agd_args))
 }
 
+# `...` goes to set_agd(), such as `rate_row_weights`.
 .mixed_data <- function(ipd_family, agd_family, frames = .sim_exponential(),
-                        n_int = 32L) {
-  src <- .mixed_sources(frames, ipd_family, agd_family)
+                        n_int = 32L, ...) {
+  src <- .mixed_sources(frames, ipd_family, agd_family, ...)
   add_integration(combine_data(src$ipd, src$agd), n_int = n_int,
                   x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
                   verbose = FALSE)

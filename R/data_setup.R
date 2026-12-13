@@ -554,6 +554,32 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   must be named; an arm with one table fits it.
 #' @param subgroup_tolerance How many patients, and how many events, the
 #'   tables of an arm and its overall row may differ by: 0 by default.
+#' @param rate_row_weights How the aggregate rows of one population are
+#'   weighted in its rates, for counts (`"poisson"`, `"negbinomial"`) and for
+#'   binary rows declared with `follow_up`, which are fitted with counts:
+#'   `"patients"` (the default) or `"exposure"`. Under `"patients"` each row
+#'   weighs its patients, `outcome_n`, and the population's rate is the rate
+#'   standardized to its patients; under `"exposure"` each row weighs its
+#'   person-time, `outcome_E` (`outcome_n` times `follow_up` for binary
+#'   rows), as in mlumr 0.2.2 and earlier. A population is the comparator
+#'   population in two-treatment data, whatever the rows' study labels, and
+#'   a study in data with more treatments or studies. The rows of one
+#'   population take one choice; populations may differ. A population of
+#'   several rows under `"patients"` needs `outcome_n` for every row, and
+#'   [combine_data()] refuses it otherwise. `outcome_n` is the size
+#'   `"patients"` reads even for a row given strata with [set_strata()],
+#'   whose counts are not read as its size. A population of one row needs
+#'   none, so a Poisson row that is a study of its own may leave
+#'   `outcome_n` missing. Given for data of another family, it is refused.
+#'   Data and fits made before this argument existed read as `"exposure"`.
+#'
+#'   Patient shares across rows give a rate standardized to the patients
+#'   when, within each row, exposure carries no information about the
+#'   covariates (its mean given the covariates is the same throughout the
+#'   row); this is needed for every treatment projected to the population,
+#'   not only for the one observed in it. Where follow-up differs by a
+#'   covariate, finer rows or a `newdata` target are the remedy. Within a row
+#'   nothing changes: its likelihood reads its events and its person-time.
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
@@ -632,7 +658,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' the comparator estimate is the arm's whichever table is fitted, and its
 #' variance is that of the size-weighted mean of the rows,
 #' `sum(w_k^2 p_k (1 - p_k) / n_k)` for binary rows, which conditions on the
-#' row sizes and so depends on the table fitted.
+#' row sizes and so depends on the table fitted. For count rows that holds
+#' under `rate_row_weights = "exposure"`, whose crude rate is the same for
+#' every table; under `"patients"` the comparator rate is standardized to
+#' the patients of the fitted table's rows, and it depends on the table
+#' fitted, as its variance does.
 #'
 #' **Scales.** For `family = "normal"`, `outcome_mean` and `outcome_se` are on
 #' the arithmetic scale under both links; a geometric mean or a log-scale
@@ -641,7 +671,9 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' `outcome_E` the total person-time, and the covariate distribution the rate
 #' is averaged over has to describe the covariates weighted by exposure;
 #' person-level moments stand in for that only when exposure carries no
-#' information about the rate within the row. For `family = "binomial"`,
+#' information about the rate within the row. The rows of one population
+#' are weighed against each other by their patients or by their exposures,
+#' as `rate_row_weights` declares. For `family = "binomial"`,
 #' `outcome_r` and `outcome_n` are counts of events and trials.
 #'
 #' **Strata.** A row whose patients are known in whole counts per covariate
@@ -719,7 +751,8 @@ set_agd <- function(data, treatment,
                     cov_means, cov_sds = NULL, cov_types = NULL,
                     study = NULL, follow_up = NULL, subgroup = NULL,
                     subgroup_table = NULL, subgroup_primary = NULL,
-                    subgroup_tolerance = 0) {
+                    subgroup_tolerance = 0,
+                    rate_row_weights = c("patients", "exposure")) {
 
   family <- match.arg(family)
   if (is.null(subgroup) &&
@@ -728,6 +761,9 @@ set_agd <- function(data, treatment,
          "`subgroup` declares; give `subgroup` too.", call. = FALSE)
   }
   .validate_follow_up_family(follow_up, family)
+  rate_rows <- .resolve_rate_row_weights(rate_row_weights,
+                                         !missing(rate_row_weights), family,
+                                         follow_up)
 
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame", call. = FALSE)
@@ -805,6 +841,9 @@ set_agd <- function(data, treatment,
   if (!is.null(follow_up)) {
     agd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
   }
+  # Stored with every row, the default too, so that it survives stacking and
+  # rebuilding; rows without it are read as "exposure".
+  if (!is.null(rate_rows)) agd_data[[".rate_row_weights"]] <- rate_rows
   if (!is.null(sg)) {
     # The rows of each arm's fitted table stay as aggregate rows; the others
     # move to `subgroups`.
@@ -1013,9 +1052,46 @@ set_agd <- function(data, treatment,
     }
   } else {
     .validate_agd_poisson_outcomes(data[[outcome_r]], data[[outcome_E]])
-    if (!is.null(outcome_n)) .validate_agd_sample_size(data[[outcome_n]])
+    if (!is.null(outcome_n)) {
+      n_vals <- data[[outcome_n]]
+      if (family == "poisson") {
+        # As for normal rows: a study of one row may leave its size missing,
+        # since a population of one row needs none (see `rate_row_weights`).
+        labels <- if (is.null(study)) rep("", nrow(data)) else
+          as.character(data[[study]])
+        n_vals <- n_vals[labels %in% labels[duplicated(labels)] |
+                           !is.na(n_vals)]
+      }
+      if (length(n_vals)) .validate_agd_sample_size(n_vals)
+    }
   }
   invisible(TRUE)
+}
+
+#' The `rate_row_weights` of set_agd(), resolved
+#'
+#' `NULL` for data it has no meaning for, where an explicit choice is
+#' refused; otherwise the choice, the default included.
+#' @noRd
+.resolve_rate_row_weights <- function(rate_row_weights, given, family,
+                                      follow_up) {
+  if (!.rate_rows_apply(family, follow_up)) {
+    if (given) {
+      stop(sprintf(paste0(
+        "`rate_row_weights` weighs the aggregate rows of a population of ",
+        "counts, or of binary rows declared with `follow_up`; these data are ",
+        "family = \"%s\"%s. Leave it out."
+      ), family, if (family == "binomial") " without `follow_up`" else ""),
+      call. = FALSE)
+    }
+    return(NULL)
+  }
+  if (!is.character(rate_row_weights) || !length(rate_row_weights) ||
+        anyNA(rate_row_weights)) {
+    stop("`rate_row_weights` must be \"patients\" or \"exposure\".",
+         call. = FALSE)
+  }
+  match.arg(rate_row_weights, c("patients", "exposure"))
 }
 
 #' Validate binomial AgD outcomes
@@ -1290,8 +1366,12 @@ set_agd <- function(data, treatment,
     agd_data[[".r"]] <- whole(data[[outcome_r]])
     agd_data[[".E"]] <- data[[outcome_E]]
     # Required for the negative binomial; for the Poisson it is kept when
-    # given, as the patient count of the data tables.
-    if (!is.null(outcome_n)) agd_data[[".n"]] <- whole(data[[outcome_n]])
+    # given, as the patient count of the data tables and of
+    # `rate_row_weights = "patients"`. Sizes all missing (studies of one row
+    # each) are sizes not given.
+    if (!is.null(outcome_n) && !all(is.na(data[[outcome_n]]))) {
+      agd_data[[".n"]] <- whole(data[[outcome_n]])
+    }
   }
 
   for (i in seq_along(cov_means)) {
@@ -1455,6 +1535,7 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   agd <- agd_list[[1L]]
 
   .check_source_families(list(ipd), list(agd))
+  .check_rate_row_populations(agd, network = FALSE)
 
   if (!identical(sort(ipd$covariates), sort(agd$covariates))) {
     stop("Covariates must match between IPD and AgD", call. = FALSE)

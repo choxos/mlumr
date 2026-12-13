@@ -124,8 +124,11 @@ end_family <- function() {
 # Patients on treatment A and one or two aggregate rows on treatment B, with
 # an outcome of the family being built. The second aggregate row has its own
 # sample size and exposure, so a population of both rows is not their plain
-# average.
-public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L) {
+# average. Count rows declare `rate_row_weights = "exposure"`, the weighting
+# 0.2.2 fitted, unless `patients`, which gives their sizes and weighs the
+# rows by them.
+public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L,
+                        patients = FALSE) {
   set.seed(2026)
   n <- 90L
   covs <- c("age", "bmi", "score")[seq_len(n_cov)]
@@ -158,9 +161,11 @@ public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L) {
     agd$r <- c(88L, 41L)
     agd$E <- c(131.5, 72.25)
     ipd_args <- list(exposure = "E")
-    agd_args <- list(outcome_r = "r", outcome_E = "E")
-    # The patients behind each row, which only the negative binomial reads.
-    if (family == "negbinomial") agd_args$outcome_n <- "n"
+    agd_args <- list(outcome_r = "r", outcome_E = "E",
+                     rate_row_weights = if (patients) "patients" else "exposure")
+    # The patients behind each row, which the negative binomial reads, and
+    # the rows' weights under "patients".
+    if (family == "negbinomial" || patients) agd_args$outcome_n <- "n"
   }
   agd <- agd[seq_len(agd_rows), , drop = FALSE]
   ipd_obj <- do.call(set_ipd, c(list(ipd, "trt", "y", covs, family = family),
@@ -178,7 +183,10 @@ public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L) {
       dists[covs]))))
 }
 
-add_public <- function(id, model, data_args = list(), fit = list()) {
+# `frozen = FALSE` compares a case of a family 0.2.2 fitted with the R
+# reference, for data 0.2.2 could not weigh.
+add_public <- function(id, model, data_args = list(), fit = list(),
+                       frozen = TRUE) {
   dat <- do.call(public_data, data_args)
   cap <- do.call(capture_stan_data, c(list(dat, model = model), fit))
   if (!identical(cap$model_name, programs[[family]])) {
@@ -186,7 +194,7 @@ add_public <- function(id, model, data_args = list(), fit = list()) {
   }
   cases[[id]] <<- list(type = "public", family = family,
                        id = paste0(family, "_", id), data = cap$stan_data,
-                       frozen = if (has_frozen()) {
+                       frozen = if (frozen && has_frozen()) {
                          paste0(programs[[family]], "_", model)
                        })
 }
@@ -260,6 +268,7 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
                 r_agd = as.array(as.integer(round(n_agd * share))),
                 agd_family = binary_codes[[family]],
                 E_agd = as.array(numeric(0)),
+                agd_target_weight = as.array(numeric(0)),
                 follow_up_ipd = as.array(numeric(0))))
   }
   if (family == "binomial_poisson") {
@@ -269,6 +278,9 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
       n_agd = as.array(integer(0)),
       r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
       agd_family = 3L, E_agd = as.array(E_agd),
+      # The rows' weights in their populations: their exposures, as the
+      # public route sends them.
+      agd_target_weight = as.array(E_agd),
       follow_up_ipd = as.array(stats::runif(n_ipd, 0.3, 3))))
   }
   if (family == "normal") {
@@ -317,6 +329,9 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
     fields$follow_up_agd <- as.array(follow_up)
     fields$E_agd <- as.array(n_agd * follow_up)
   }
+  # The rows' weights in their populations: their exposures, as the public
+  # route sends them.
+  fields$agd_target_weight <- fields$E_agd
   fields
 }
 
@@ -515,6 +530,22 @@ layout_cases <- function(link) {
       n_cov = 1L, ipd_mu = integer(0), agd_mu = c(1L, 1L, 2L, 3L, 3L))
 }
 
+# Two populations of two aggregate rows each, whose target weights are the
+# rows' sizes and not their exposures (`rate_row_weights = "patients"`), so
+# that weights by exposure, equal weights or the other population's weights
+# each move the estimands. Built after a family's other cases, whose seeds it
+# leaves as they were.
+patients_case <- function(link) {
+  edit <- function(d) {
+    d$agd_target_weight <- as.array(c(30, 90, 100, 40))
+    d
+  }
+  build_layout(paste0("two_pooled_populations_patients_relaxed_", link),
+               list(link = link, K = 3L, trt_of_mu = 1:3, relaxed = TRUE,
+                    n_cov = 2L, ipd_mu = rep(1L, 40L),
+                    agd_mu = c(2L, 2L, 3L, 3L), edit = edit))
+}
+
 # ---- Network layouts built by the package ------------------------------------
 
 # Three treatments in nine studies, three of each treatment, with two
@@ -673,6 +704,11 @@ start_family("poisson")
 public_cases()
 layout_cases(rep("log", 9L))
 network_cases(rep("log", 6L))
+# Rows weighted by their sizes through the public route, which 0.2.2 did not
+# fit.
+add_public("log_relaxed_two_agd_rows_patients", "relaxed",
+           data_args = list(agd_rows = 2L, patients = TRUE), frozen = FALSE)
+patients_case("log")
 end_family()
 
 start_family("negbinomial")
@@ -697,6 +733,7 @@ end_family()
 start_family("binomial_poisson")
 layout_cases(rep("cloglog", 9L))
 network_cases(rep("cloglog", 6L))
+patients_case("cloglog")
 end_family()
 
 for (f in c("poisson_binomial", "poisson_binomial2", "negbinomial_poisson",

@@ -38,20 +38,22 @@
 #' contributes the integration points of its rows. Row `r` has the share
 #' `w_r / sum(w)` of its study, where `w` is the weight the model gives the
 #' row in the comparator population: the sample size (`outcome_n`) for
-#' binomial and normal data, and the exposure (`outcome_E`) for counts; a
+#' binomial and normal data, and for counts the rows' patients (`outcome_n`)
+#' or their exposure (`outcome_E`), as `rate_row_weights` of [set_agd()]
+#' declares; a
 #' reconstructed survival arm is a single row, weighted by its number of
 #' pseudo-patients when a study has several arms. Binary rows paired with
 #' counts (see "Binary and count data together" in [mlumr()]) weigh by their
-#' person-time, `outcome_n` times the follow-up time, as the fit and the
-#' default `center` of [mlumr()] weigh them. These weights combine the rows
+#' patients, or under `"exposure"` by their person-time, `outcome_n` times
+#' the follow-up time, as the fit weighs them. These weights combine the rows
 #' of a study. Within a row, the declared covariate means and SDs are read
 #' as they are given: they describe the row's patients, or its person-time
 #' if the study reports them that way. The two agree when every patient has
 #' the same follow-up, and differ when follow-up differs across covariate
 #' levels, since patients followed longer then weigh more in the
 #' person-time. For counts, the moments,
-#' the distances and the energy distance weight rows by exposure, because
-#' the model standardizes rates over person-time, while the propensity
+#' the distances and the energy distance weight rows as the model does, by
+#' their patients or by their exposure, while the propensity
 #' overlap and its effective sample size weight them by patients
 #' (`outcome_n` over the study's total), because the propensity model
 #' classifies patients. Those patient shares are unknown, and both overlap
@@ -249,8 +251,11 @@
 #'   unknown). For `"smd"` there is one row per pair and covariate, with the
 #'   columns `covariate` and `smd` in place of the measure. Attributes
 #'   `method` and `covariates`; for `"propensity"`, `no_patient_shares`,
-#'   the count studies whose rows have no known patient shares; for every
-#'   method but `"propensity"`,
+#'   the count studies whose rows have no known patient shares;
+#'   `rate_row_weights`, for count studies of several aggregate rows, their
+#'   weighting (`rate_row_weights` of [set_agd()]) and the discrepancy
+#'   between their patient and exposure shares (`NULL` when there is none);
+#'   for every method but `"propensity"`,
 #'   `pooled_sd`, the standardizing SD of each covariate, and `pooling`,
 #'   `"n - 1"` or `"equal"`; for `"smd"`, `max_abs_smd`, a data frame with
 #'   `study1`, `study2`, `covariate` and `max_abs_smd`, the largest absolute SMD of each pair and
@@ -366,7 +371,8 @@ compare_populations <- function(data,
   .mlumr_result(out, "mlumr_population_comparison", method = method,
                 covariates = covariates, pooled_sd = pooled_sd,
                 pooling = pooling, max_abs_smd = max_abs_smd,
-                no_patient_shares = shareless)
+                no_patient_shares = shareless,
+                rate_row_weights = .data_rate_row_table(data))
 }
 
 #' Check the `covariates` argument of compare_populations()
@@ -444,7 +450,7 @@ compare_populations <- function(data,
   agd_family <- .agd_row_likelihood(data)
   timed <- .agd_rows_timed(data)
   share <- .agd_row_shares(agd[idx, , drop = FALSE], agd_family, data$arms,
-                           timed = timed)
+                           timed = timed, study = study)
   share <- .subgroup_patient_shares(agd[idx, , drop = FALSE], share)
   points <- lapply(idx, function(r) {
     matrix(X[r, , covariates], nrow = n_int,
@@ -700,15 +706,20 @@ compare_populations <- function(data,
 #' Shares of the comparator population of the rows of one aggregate study
 #'
 #' The weight a fitted model gives each row in the comparator population:
-#' the sample size, the exposure for counts, or the number of pseudo-patients
-#' of a reconstructed survival arm (from the arms table, one row per arm).
-#' Binary rows paired with counts weigh by their person-time, `n` times the
-#' follow-up time, as the fit weighs them. `family` is the aggregate data's,
-#' and `timed` whether its rows are binary rows paired with counts
-#' (`.agd_rows_timed()`). One row needs none; set_agd() already requires the
-#' weight of several rows. Every row of the study enters, whatever its arm.
+#' the sample size, or the number of pseudo-patients of a reconstructed
+#' survival arm (from the arms table, one row per arm). Count rows, and
+#' binary rows paired with counts, weigh as their declaration says
+#' (`rate_row_weights` of set_agd(), resolved by `.rate_target_weights()`):
+#' by their patients, or by their person-time (the exposure, or `n` times the
+#' follow-up time for binary rows), as the fit weighs them. `family` is the
+#' aggregate data's, and `timed` whether its rows are binary rows paired
+#' with counts (`.agd_rows_timed()`). One row needs none; set_agd() and
+#' combine_data() already require the weight of several rows. Every row of
+#' the study enters, whatever its arm.
+#' @param study The study's label, for the messages.
 #' @noRd
-.agd_row_shares <- function(rows, family, arms = NULL, timed = FALSE) {
+.agd_row_shares <- function(rows, family, arms = NULL, timed = FALSE,
+                            study = NULL) {
   if (nrow(rows) == 1L) return(1)
   field <- get_family_config(family)$comp_weight_field
   # Each factor is scaled to its largest value first, so that neither a
@@ -716,25 +727,28 @@ compare_populations <- function(data,
   unit <- function(v) as.numeric(v) / max(as.numeric(v))
   w <- if (is.null(field)) {
     unit(arms$n[match(rows[[".arm"]], arms$arm)])
-  } else if (timed) {
-    unit(rows[[".n"]]) * unit(rows[[".follow_up"]])
+  } else if (timed || .is_count_family(family)) {
+    what <- sprintf("study %s", study %||% rows[[".study"]][[1L]])
+    .rate_target_weights(rows, rep(1L, nrow(rows)), rep(what, nrow(rows)),
+                         timed = timed, scaled = TRUE)
   } else {
-    unit(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+    unit(rows[[".n"]])
   }
   w / sum(w)
 }
 
 #' Patient shares of the rows of one aggregate study
 #'
-#' The propensity overlap weights each row by its patients. For counts the
-#' model weights rows by exposure, and binary rows paired with counts by
-#' person-time, so the shares are `outcome_n / sum(outcome_n)` instead, and
-#' `NA` when a row of a study with several rows has no `outcome_n`. Other
-#' families' model shares already count patients.
+#' The propensity overlap weights each row by its patients. Count rows, and
+#' binary rows paired with counts, declared `rate_row_weights = "exposure"`
+#' are weighted by person-time in the model, so their shares are
+#' `outcome_n / sum(outcome_n)` instead, and `NA` when a row of a study with
+#' several rows has no `outcome_n`. Other rows' model shares already count
+#' patients.
 #' @noRd
 .agd_patient_shares <- function(rows, family, share, timed = FALSE) {
-  by_exposure <- identical(get_family_config(family)$comp_weight_field,
-                           "E_agd") || timed
+  by_exposure <- (.is_count_family(family) || timed) &&
+    all(.rate_row_mode(rows) == "exposure")
   if (nrow(rows) == 1L || !by_exposure) {
     return(share)
   }
@@ -917,6 +931,7 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
   ), "\n", sep = "")
   cat("Covariates:", paste(attr(x, "covariates"), collapse = ", "), "\n\n")
   .print_rounded(x, digits)
+  .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   agd <- any(c(x$type1, x$type2) == "agd")
   unknown <- unique(c(x$study1[is.na(x$n1)], x$study2[is.na(x$n2)]))
   if (method == "propensity") {

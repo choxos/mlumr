@@ -87,8 +87,8 @@ patient-level arm (its rows), a negative binomial aggregate arm, and a
 Poisson aggregate arm whose rows were given \code{outcome_n} in \code{\link[=set_agd]{set_agd()}};
 pooling an arm whose count is not known is refused, naming the arm, and
 its weights are then given as numbers. The count sets only these
-pooling weights: an aggregate target population is still weighted by
-exposure.}
+pooling weights: an aggregate target population keeps the weights its
+rows declare (\code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}).}
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in

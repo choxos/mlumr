@@ -440,9 +440,15 @@ overlapping one-way subgroup tables can declare them with the
 checked to partition the arm, the fit reads the one table per arm that
 the analyst names, and the other tables and the overall row are reported
 without being fitted. Population summaries are combined with
-<code>outcome_n</code> for binomial and normal outcomes and with
-person-time exposure for Poisson outcomes. For a normal comparator
-mean,</p>
+<code>outcome_n</code> for binomial and normal outcomes. Poisson strata
+are combined with <code>outcome_n</code> as well under
+<code>rate_row_weights = &quot;patients&quot;</code>, the default of
+<code>set_agd()</code>, which standardizes the population’s rate to its
+patients, and with person-time exposure under
+<code>rate_row_weights = &quot;exposure&quot;</code>. The simulation
+study below weighted its Poisson rows by person-time, and every subject
+in it has the same person-time, so the two weightings agree there. For a
+normal comparator mean,</p>
 <p><span class="math display">\[
 \bar y_c=\sum_s w_s\bar y_s,\qquad
 \operatorname{Var}(\bar y_c)=\sum_s w_s^2 SE_s^2,
@@ -455,7 +461,9 @@ not the mean of the comparator population.</p>
 summaries must match the person-time distribution relevant to the rate.
 Ordinary participant means are justified only under a fixed-exposure or
 suitable independence assumption <span class="citation">(Remiro-Azocar
-et al. 2022)</span>.</p>
+et al. 2022)</span>. Patient weights across strata need the same
+condition within each stratum: exposure that carries no information
+about the covariates there.</p>
 </div>
 <div id="mean-profile-geometry" class="section level2">
 <h2>Mean-profile geometry</h2>

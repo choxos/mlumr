@@ -699,19 +699,25 @@ test_that("the names of strata are reserved in every family of set_agd()", {
 })
 
 test_that("a study of strata weighed by exposure keeps its mixture", {
-  # Count rows weigh by exposure: the study's mean is the exposure-weighted
-  # mean of its rows, not the patients' mean.
+  # Count rows declared "exposure" weigh by exposure: the study's mean is the
+  # exposure-weighted mean of its rows; under "patients", the default, it is
+  # the patients' mean.
   ipd <- set_ipd(data.frame(trt = "A", male = c(0, 1, 1), y = c(0, 1, 2),
                             t = 1), "trt", "y", "male", family = "poisson",
                  exposure = "t")
-  agd <- set_agd(data.frame(trt = "B", n = c(10, 10), r = c(3, 5),
-                            E = c(5, 20), male_prop = c(0.2, 0.6)),
-                 "trt", family = "poisson", outcome_n = "n", outcome_r = "r",
-                 outcome_E = "E", cov_means = "male_prop",
-                 cov_types = "binary")
-  agd <- set_strata(agd, data.frame(row = c(1, 1, 2, 2), male = c(0, 1, 0, 1),
-                                    count = c(8, 2, 4, 6)))
-  d <- add_integration(combine_data(ipd, agd), verbose = FALSE)
-  got <- .agd_population_rows(d, d$agd$data$.study[[1L]], "male")
-  expect_equal(unname(got$mean), 0.2 * 0.2 + 0.8 * 0.6, tolerance = 1e-14)
+  mean_of <- function(...) {
+    agd <- set_agd(data.frame(trt = "B", n = c(10, 10), r = c(3, 5),
+                              E = c(5, 20), male_prop = c(0.2, 0.6)),
+                   "trt", family = "poisson", outcome_n = "n",
+                   outcome_r = "r", outcome_E = "E", cov_means = "male_prop",
+                   cov_types = "binary", ...)
+    agd <- set_strata(agd, data.frame(row = c(1, 1, 2, 2),
+                                      male = c(0, 1, 0, 1),
+                                      count = c(8, 2, 4, 6)))
+    d <- add_integration(combine_data(ipd, agd), verbose = FALSE)
+    unname(.agd_population_rows(d, d$agd$data$.study[[1L]], "male")$mean)
+  }
+  expect_equal(mean_of(rate_row_weights = "exposure"), 0.2 * 0.2 + 0.8 * 0.6,
+               tolerance = 1e-14)
+  expect_equal(mean_of(), 0.5 * 0.2 + 0.5 * 0.6, tolerance = 1e-14)
 })

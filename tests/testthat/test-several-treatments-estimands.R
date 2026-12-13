@@ -433,10 +433,12 @@ test_that("count arms with known patient counts pool by them under weights = \"n
                  exp(score(which(trt == "A")) - score(which(trt == "B"))),
                  tolerance = 1e-12, label = family)
   }
-  # The counts set the pooling weights only: the Stan data, the exposure
-  # weights of an aggregate target and the predictions are as without them.
+  # Under rate_row_weights = "exposure" the counts set the pooling weights
+  # only: the Stan data, the exposure weights of an aggregate target and the
+  # predictions are as without them.
   with_n <- .estimand_fit("poisson", "study",
-                          sim = .sim_strata("poisson", outcome_n = TRUE))
+                          sim = .sim_strata("poisson", outcome_n = TRUE,
+                                            weights = "exposure"))
   without <- .estimand_fit("poisson", "study", sim = .sim_strata("poisson"))
   expect_identical(with_n$stan_data, without$stan_data)
   pops <- with_n$layout$populations
@@ -445,6 +447,11 @@ test_that("count arms with known patient counts pool by them under weights = \"n
                rep(c(50, 260) / 310, each = n_int) / n_int, tolerance = 1e-15)
   expect_identical(predict(with_n, population = ".all", summary = FALSE),
                    predict(without, population = ".all", summary = FALSE))
+  # Under "patients", the default, they weigh the rows of a population too.
+  patients <- .estimand_fit("poisson", "study",
+                            sim = .sim_strata("poisson", outcome_n = TRUE))
+  expect_equal(.target_rows(patients, pops$pop[pops$label == "S2"])$w,
+               rep(c(60, 180) / 240, each = n_int) / n_int, tolerance = 1e-15)
 })
 
 test_that("count arms of unknown patient count are refused by weights = \"n\"", {
@@ -905,7 +912,8 @@ test_that("the R mirror holds with slope groups and aggregate strata", {
     .expect_mirror(fit, paste("relaxed", intercepts))
   }
   # S2 and S6 have two rows each, of unequal sizes and exposures, and S5 has
-  # the rows of two arms; the count families weight the rows by exposure.
+  # the rows of two arms; Poisson rows without sizes are weighted by
+  # exposure, negative binomial rows by their patients.
   for (family in c("binomial", "normal", "poisson", "negbinomial")) {
     sim <- .sim_strata(family)
     fit <- .estimand_fit(family, "study", sim = sim)
@@ -916,6 +924,24 @@ test_that("the R mirror holds with slope groups and aggregate strata", {
                        relax = "x1", slope_class = .two_classes,
                        sim = .sim_strata("normal"))
   .expect_mirror(fit, "normal hierarchical strata")
+  # Count rows under either declaration, and the hierarchical intercepts,
+  # whose estimands the R mirror recomputes.
+  for (family in c("poisson", "negbinomial")) {
+    for (weights in c("patients", "exposure")) {
+      sim <- .sim_strata(family, outcome_n = TRUE, weights = weights)
+      for (intercepts in c("study", "hierarchical")) {
+        fit <- .estimand_fit(family, intercepts, model = "relaxed", sim = sim)
+        sd <- fit$stan_data
+        expect_identical(as.numeric(sd$agd_target_weight),
+                         as.numeric(if (weights == "patients") {
+                           sim$data$agd$data$.n
+                         } else {
+                           sd$E_agd
+                         }))
+        .expect_mirror(fit, paste(family, weights, intercepts))
+      }
+    }
+  }
 })
 
 test_that("the R mirror weighs normal rows given as strata by their counts", {

@@ -46,8 +46,11 @@ per pair of studies, in the order of the studies table: \code{study1},
 unknown). For \code{"smd"} there is one row per pair and covariate, with the
 columns \code{covariate} and \code{smd} in place of the measure. Attributes
 \code{method} and \code{covariates}; for \code{"propensity"}, \code{no_patient_shares},
-the count studies whose rows have no known patient shares; for every
-method but \code{"propensity"},
+the count studies whose rows have no known patient shares;
+\code{rate_row_weights}, for count studies of several aggregate rows, their
+weighting (\code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}) and the discrepancy
+between their patient and exposure shares (\code{NULL} when there is none);
+for every method but \code{"propensity"},
 \code{pooled_sd}, the standardizing SD of each covariate, and \code{pooling},
 \code{"n - 1"} or \code{"equal"}; for \code{"smd"}, \code{max_abs_smd}, a data frame with
 \code{study1}, \code{study2}, \code{covariate} and \code{max_abs_smd}, the largest absolute SMD of each pair and
@@ -82,20 +85,22 @@ contributes its rows, each with mass \code{1 / n}. An aggregate study
 contributes the integration points of its rows. Row \code{r} has the share
 \code{w_r / sum(w)} of its study, where \code{w} is the weight the model gives the
 row in the comparator population: the sample size (\code{outcome_n}) for
-binomial and normal data, and the exposure (\code{outcome_E}) for counts; a
+binomial and normal data, and for counts the rows' patients (\code{outcome_n})
+or their exposure (\code{outcome_E}), as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}
+declares; a
 reconstructed survival arm is a single row, weighted by its number of
 pseudo-patients when a study has several arms. Binary rows paired with
 counts (see "Binary and count data together" in \code{\link[=mlumr]{mlumr()}}) weigh by their
-person-time, \code{outcome_n} times the follow-up time, as the fit and the
-default \code{center} of \code{\link[=mlumr]{mlumr()}} weigh them. These weights combine the rows
+patients, or under \code{"exposure"} by their person-time, \code{outcome_n} times
+the follow-up time, as the fit weighs them. These weights combine the rows
 of a study. Within a row, the declared covariate means and SDs are read
 as they are given: they describe the row's patients, or its person-time
 if the study reports them that way. The two agree when every patient has
 the same follow-up, and differ when follow-up differs across covariate
 levels, since patients followed longer then weigh more in the
 person-time. For counts, the moments,
-the distances and the energy distance weight rows by exposure, because
-the model standardizes rates over person-time, while the propensity
+the distances and the energy distance weight rows as the model does, by
+their patients or by their exposure, while the propensity
 overlap and its effective sample size weight them by patients
 (\code{outcome_n} over the study's total), because the propensity model
 classifies patients. Those patient shares are unknown, and both overlap

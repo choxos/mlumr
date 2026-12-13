@@ -148,7 +148,10 @@ test_that("the normal comparator weight field matches what Stan weights by (A1)"
   # type = "link" and type = "response" describe different target populations.
   expect_identical(get_family_config("normal")$comp_weight_field, "agd_weight")
   expect_identical(get_family_config("binomial")$comp_weight_field, "n_agd")
-  expect_identical(get_family_config("poisson")$comp_weight_field, "E_agd")
+  expect_identical(get_family_config("poisson")$comp_weight_field,
+                   "agd_target_weight")
+  expect_identical(get_family_config("negbinomial")$comp_weight_field,
+                   "agd_target_weight")
 })
 
 test_that(".compute_marginal_link uses stable normal generated quantities", {
