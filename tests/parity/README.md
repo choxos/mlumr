@@ -155,7 +155,12 @@ new ones are compared with what the package fitted before.
   treatments, both models, and the Weibull, generalized gamma, lognormal,
   Gompertz, M-spline and piecewise exponential baselines. These are checked
   like the other network cases, so the gate holds the public route's group
-  map, knots, bases and arm weights to the reference.
+  map, knots, bases and arm weights to the reference. The hand-built
+  `net_mspline_tied_kept` places its knots on the collapsed rows on
+  purpose, as an input of its own; `mlumr()` places them on every
+  pseudo-individual before ties are collapsed, so collapsing does not move
+  them, and `mlumr_net_mspline_study` and `mlumr_net_pexp_two_arm_relaxed`,
+  both with tied comparator times, hold that placement.
 * `survival-consolidation-gate.R` compares, at every point of every case,
   within `1e-8 + 1e-10 * max(|x|, |y|)`: the frozen program against the R
   reference (the log density with and without the Jacobian and every

@@ -796,7 +796,7 @@ mlumr_network_specs <- list(
        fit = list(distribution = "gompertz", model = "relaxed",
                   slope_class = c(A = "a", B = "b", C = "b"),
                   aux_by = "none")),
-  list(id = "mlumr_net_mspline_study", arms = "three",
+  list(id = "mlumr_net_mspline_study", arms = "three", ties = TRUE,
        fit = list(distribution = "mspline", n_knots = 3)),
   list(id = "mlumr_net_pexp_treatment_trt", arms = "replicated",
        fit = list(distribution = "pexp", intercepts = "treatment",
