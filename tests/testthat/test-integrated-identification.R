@@ -383,9 +383,12 @@ test_that("an exact alias in the patients is not certified by the patients alone
                    "trt", outcome_n = "n", outcome_r = "r",
                    cov_means = c("age_mean", "birth_mean"),
                    cov_sds = c("age_sd", "birth_sd"), study = "study")
+    # The patients' correlation of -1 gives a singular copula matrix, which
+    # only `cor_repair = "regularize"` replaces.
     dat <- suppressWarnings(add_integration(
       combine_data(list(pat("A"), pat("B")), agd), n_int = 64L,
-      verbose = FALSE, age = distr(qnorm, mean = age_mean, sd = age_sd),
+      verbose = FALSE, cor_repair = "regularize",
+      age = distr(qnorm, mean = age_mean, sd = age_sd),
       birth = distr(qnorm, mean = birth_mean, sd = birth_sd)
     ))
     skeleton <- suppressWarnings(mlumr:::.layout_skeleton(dat, model = "spfa"))

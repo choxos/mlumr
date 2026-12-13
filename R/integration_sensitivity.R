@@ -263,6 +263,9 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
         if (is.null(st$cor)) return(NULL)
         m <- st$cor * s
         diag(m) <- diag(st$cor)
+        # Under the exact maps a study estimated from several sources scales
+        # each source's own correlation, which the attribute asks for.
+        attr(m, "cor_scale") <- s
         m
       })
       out[[length(out) + 1L]] <- list(

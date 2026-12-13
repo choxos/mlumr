@@ -112,10 +112,16 @@
 #' }
 add_integration <- function(data, n_int = 64, cor = NULL,
                             cor_adjust = NULL, verbose = TRUE, ...,
-                            by_study = NULL) {
+                            by_study = NULL,
+                            cor_mapping = c("exact", "legacy"),
+                            cor_margins = NULL,
+                            cor_repair = c("none", "regularize")) {
+  copula_args <- .check_copula_args(cor_mapping, cor_margins, cor_repair)
+  copula_args$margins <- cor_margins
   if (inherits(data, "mlumr_mi_data")) {
     return(.add_integration_imputations(data, n_int, cor, cor_adjust,
-                                        verbose, list(...), by_study))
+                                        verbose, list(...), by_study,
+                                        copula_args))
   }
   if (inherits(data, "mlumr_data")) {
     # Rows given as strata take their strata as points (set_strata()).
@@ -127,7 +133,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   if (inherits(data, "mlumr_data") && .is_network_data(data)) {
     return(.apply_strata(.add_integration_network(data, n_int, cor, cor_adjust,
                                                   verbose, list(...),
-                                                  by_study)))
+                                                  by_study, copula_args)))
   }
   if (!is.null(by_study)) {
     stop("`by_study` applies to data with more treatments, studies or ",
@@ -154,7 +160,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     cor = cor,
     cor_adjust = cor_adjust,
     ds = ds,
-    verbose = verbose
+    verbose = verbose,
+    copula_args = copula_args
   )
 
   u_cor <- .generate_copula_uniforms(n_int, n_cov, cor_info$copula_cor)
@@ -214,9 +221,10 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   studies <- lapply(names(rows), function(s) {
     list(study = s, rows = rows[[s]], ds = ds, cor_source = source,
          cor_adjust = cor_info$cor_adjust, cor = cor,
-         copula_cor = cor_info$copula_cor, cor_mapping = "legacy",
+         copula_cor = cor_info$copula_cor, cor_mapping = cor_info$mapping,
          copula_cor_unrepaired = cor_info$unrepaired,
-         repairs = cor_info$repairs)
+         repairs = cor_info$repairs, cor_repair = cor_info$repair,
+         source = cor_info$source)
   })
   names(studies) <- names(rows)
   list(n_int = n_int, studies = studies)
@@ -373,10 +381,29 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' Resolve raw and copula correlation matrices for integration
 #' @noRd
 .resolve_integration_cor <- function(data, cov_names, n_cov, cor, cor_adjust,
-                                     ds, verbose) {
+                                     ds, verbose, copula_args) {
+  mapping <- copula_args$mapping
+  repair <- copula_args$repair
+  if (mapping == "exact") {
+    margins <- .check_cor_margins(copula_args$margins, cov_names, "all",
+                                  if (!is.null(cor)) "all", FALSE)[["all"]]
+  }
   if (n_cov == 1L) {
     list(cor = matrix(1), copula_cor = matrix(1), cor_adjust = "none",
-         unrepaired = matrix(1), repairs = list())
+         unrepaired = matrix(1), repairs = list(), mapping = mapping,
+         repair = repair, source = list(type = "single_covariate"))
+  } else if (mapping == "exact") {
+    type_rows <- .drawn_type_rows(data$agd$data, .strata_rows_of(data))
+    if (is.null(cor)) {
+      mlumr_message("Computing correlation matrix from IPD...", verbose = verbose)
+      sources <- .ipd_cor_sources(data$ipd$data, cov_names, FALSE)
+    } else {
+      cor <- .validate_integration_cor(cor, n_cov, cov_names = cov_names)
+      sources <- NULL
+    }
+    out <- .exact_copula(cor, cor_adjust, margins, repair, ds, cov_names,
+                         type_rows, sources = sources, verbose = verbose)
+    c(out, list(mapping = mapping, repair = repair))
   } else {
     if (is.null(cor)) {
       mlumr_message("Computing correlation matrix from IPD...", verbose = verbose)
@@ -396,7 +423,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
                              .drawn_type_rows(data$agd$data,
                                               .strata_rows_of(data)))
     list(cor = cor, copula_cor = copula$copula_cor, cor_adjust = cor_adjust,
-         unrepaired = copula$unrepaired, repairs = copula$repairs)
+         unrepaired = copula$unrepaired, repairs = copula$repairs,
+         mapping = mapping, repair = repair, source = NULL)
   }
 }
 
@@ -778,7 +806,9 @@ unnest_integration <- function(data) {
 #' @param verbose Logical; if `FALSE`, suppresses printed diagnostic messages.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
-                              check_joint = TRUE, verbose = TRUE) {
+                              check_joint = TRUE, verbose = TRUE,
+                              cor_mapping = NULL, cor_margins = NULL,
+                              cor_repair = NULL) {
   .require_classic_shape(data, "check_integration")
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
@@ -799,14 +829,39 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 
   stats_orig <- .int_stats(X_orig, cov_names, n_agd, data$integration_counts)
 
+  # The mapping the points were built under; data stored by an earlier
+  # version were built by the legacy maps.
+  stored <- data$integration_specs$studies[[1L]]
+  stored_mapping <- if (is.null(stored)) "legacy" else .spec_mapping(stored)
+  mapping <- if (is.null(cor_mapping)) {
+    stored_mapping
+  } else {
+    .copula_choice(cor_mapping, c("exact", "legacy"), "cor_mapping")
+  }
+  repair <- if (mapping == "legacy") {
+    "none"
+  } else {
+    cor_repair %||% stored$cor_repair %||% "none"
+  }
   # Re-run at doubled resolution (temporarily)
   data_copy <- data
   data_copy$has_integration <- FALSE
-  # Reuse the correlation the original integration used unless overridden.
+  # Reuse the correlation the original integration used unless overridden:
+  # under the exact maps, the latent matrix the points were drawn from.
+  replay_latent <- mapping == "exact" && is.null(cor) &&
+    stored_mapping == "exact" && !is.null(data$int_copula_cor)
   data_doubled <- suppressMessages(suppressWarnings(
-    add_integration(data_copy, n_int = n_int_double, cor = cor %||% data$int_cor,
-                    cor_adjust = cor_adjust %||% data$int_cor_adjust,
-                    verbose = FALSE, ...)
+    if (replay_latent) {
+      add_integration(data_copy, n_int = n_int_double,
+                      cor = data$int_copula_cor, cor_adjust = "none",
+                      cor_mapping = "exact", verbose = FALSE, ...)
+    } else {
+      add_integration(data_copy, n_int = n_int_double,
+                      cor = cor %||% data$int_cor,
+                      cor_adjust = cor_adjust %||% data$int_cor_adjust,
+                      cor_mapping = mapping, cor_margins = cor_margins,
+                      cor_repair = repair, verbose = FALSE, ...)
+    }
   ))
   X_double <- data_doubled$integration_points
   stats_double <- .int_stats(X_double, cov_names, n_agd,
@@ -942,10 +997,20 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       .validate_integration_cor(cor, length(cov_names), cov_names = cov_names)
     }
     target_method <- cor_adjust %||% data$int_cor_adjust %||% "pearson"
-    # A latent matrix under `cor_adjust = "none"` is not what the realized
-    # covariate-scale correlation estimates, so it is not compared.
     latent_target <- identical(target_method, "none")
-    if (latent_target) {
+    latent <- implied <- NULL
+    if (mapping == "exact" && !latent_target) {
+      # The target of a drawn row is the correlation the latent matrix used
+      # implies at that row's margins, on the scale of the correlation the
+      # latent matrix was mapped from.
+      latent <- data_doubled$int_copula_cor
+      targets <- .exact_row_targets(latent, list(...), dtypes, agd,
+                                    target_method, .strata_rows_of(data),
+                                    .subgroup_rows(agd))
+      implied <- targets$implied
+    } else if (latent_target) {
+      # A latent matrix under `cor_adjust = "none"` is not what the realized
+      # covariate-scale correlation estimates, so it is not compared.
       target_method <- "pearson"
       cor_target <- NULL
     }
@@ -953,7 +1018,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                  cor_target = cor_target,
                                  cor_method = target_method,
                                  counts = data$integration_counts,
-                                 counts_double = data_doubled$integration_counts)
+                                 counts_double = data_doubled$integration_counts,
+                                 latent = latent, implied = implied)
     if (!is.null(cor_result$diff$abs_diff_target)) {
       cor_result$diff$abs_diff_target[
         cor_result$diff$agd_row %in% .subgroup_rows(agd)
@@ -964,8 +1030,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     pairs <- .int_cor_pair_status(cor_result$diff, stats_orig, target_sd)
     applicable <- cor_result$diff[pairs$applicable, , drop = FALSE]
     max_cor_diff <- .max_finite(applicable$abs_diff)
-    max_target_cor_diff <- if (is.null(cor_target)) NA_real_ else
+    compared_target <- !is.null(cor_target) || !is.null(implied)
+    max_target_cor_diff <- if (!compared_target) NA_real_ else
       .max_finite(applicable$abs_diff_target)
+    # Drawn rows whose target could not be resolved (a margin whose levels
+    # cannot be read) are named and leave the verdict partial.
+    unresolved <- if (is.null(implied)) NULL else targets$unresolved
     if (verbose) {
       if (is.na(max_cor_diff)) {
         cat("Joint resolution: not available (no finite comparison).\n")
@@ -982,11 +1052,23 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         cat("Target correlation: not compared. `cor_adjust = \"none\"` declares",
             "a latent Gaussian-copula matrix, which the realized covariate-scale",
             "correlation does not estimate.\n")
+      } else if (!is.null(implied) && !is.na(max_target_cor_diff)) {
+        cat(sprintf(paste0("Target (%s, implied by the copula correlation at ",
+                           "each row's margins): max |cor(doubled) - ",
+                           "cor_implied|: %.4f\n"),
+                    target_method, max_target_cor_diff))
       } else if (!is.null(cor_target) && !is.na(max_target_cor_diff)) {
         cat(sprintf("Target (%s): max |cor(doubled) - cor_target|: %.4f\n",
                     target_method, max_target_cor_diff))
-      } else if (!is.null(cor_target)) {
+      } else if (compared_target) {
         cat("Target correlation: not available (no finite comparison).\n")
+      }
+      if (length(unresolved) && nrow(unresolved)) {
+        cat(sprintf("Target not resolved, so not compared: %s.\n",
+                    paste(sprintf("%s (row %s: %s)", unresolved$pair,
+                                  .agd_row_text(agd, unresolved$agd_row),
+                                  unresolved$reason),
+                          collapse = "; ")))
       }
       if (nrow(pairs$omitted)) {
         cat(sprintf(paste0("Pairs measured: %d of %d on the doubled grid, %d ",
@@ -1018,17 +1100,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         verdict
       }
     }
-    out$verdict$target_correlation <- if (is.null(cor_target)) {
+    out$verdict$target_correlation <- if (!compared_target) {
       "unavailable"
     } else {
       qualify(.moment_verdict(max_target_cor_diff, 0.05, "close"), "close",
-              pairs$measured)
+              pairs$measured - if (length(unresolved)) nrow(unresolved) else 0L)
     }
     out$verdict$resolution_correlation <- qualify(
       .moment_verdict(max_cor_diff, 0.05, "stable"), "stable",
       pairs$measured_resolution
     )
     out$correlations <- cor_result$diff
+    if (!is.null(implied)) pairs$unresolved <- unresolved
     out$correlation_pairs <- pairs
   }
   # Data with subgroup tables: each table's rows also by their positions in
@@ -1036,7 +1119,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   if (!is.null(agd[[".input_row"]])) {
     out$marginals <- .with_input_row(out$marginals, agd)
     out$correlations <- .with_input_row(out$correlations, agd)
-    for (k in c("omitted", "not_applicable")) {
+    for (k in c("omitted", "not_applicable", "unresolved")) {
       if (!is.null(out$correlation_pairs[[k]])) {
         out$correlation_pairs[[k]] <- .with_input_row(
           out$correlation_pairs[[k]], agd
@@ -1061,7 +1144,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #' @noRd
 .int_cor_stats <- function(X_orig, X_double, cov_names, n_agd, cor_target = NULL,
                            cor_method = "pearson", counts = NULL,
-                           counts_double = NULL) {
+                           counts_double = NULL, latent = NULL,
+                           implied = NULL) {
   K <- length(cov_names)
   pairs <- utils::combn(seq_len(K), 2, simplify = FALSE)
   rows <- vector("list", length(pairs) * n_agd)
@@ -1083,6 +1167,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       rho_o <- cor_o[i, j]
       rho_d <- cor_d[i, j]
       rho_t <- if (!is.null(cor_target)) cor_target[i, j] else NA_real_
+      # Under the exact maps the target of a drawn row is the correlation
+      # the latent matrix implies at the row's margins.
+      rho_i <- if (!is.null(implied)) implied[k, i, j] else NA_real_
+      rho_l <- if (!is.null(latent)) latent[i, j] else NA_real_
+      compared <- if (!is.null(implied) && attr(implied, "drawn")[k]) rho_i else
+        rho_t
       rows[[idx]] <- data.frame(
         agd_row = k,
         # `pair` is a label; `covariate_1` and `covariate_2` identify the members.
@@ -1093,8 +1183,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         cor_current = round(rho_o, 4),
         cor_doubled = round(rho_d, 4),
         cor_target = round(rho_t, 4),
+        cor_latent = round(rho_l, 4),
+        cor_implied = round(rho_i, 4),
         abs_diff = round(abs(rho_o - rho_d), 4),
-        abs_diff_target = round(abs(rho_d - rho_t), 4),
+        abs_diff_target = round(abs(rho_d - compared), 4),
         stringsAsFactors = FALSE
       )
       idx <- idx + 1L
@@ -1254,7 +1346,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #'   }
 #' @noRd
 .add_integration_network <- function(data, n_int, cor, cor_adjust, verbose,
-                                     ds, by_study) {
+                                     ds, by_study,
+                                     copula_args = .check_copula_args(
+                                       "legacy", NULL, "none"
+                                     )) {
   .validate_integration_args(data, n_int, cor_adjust, verbose, ds,
                              require_ds = FALSE)
   covs <- data$covariates
@@ -1275,6 +1370,20 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   }
   by_study <- .check_by_study(by_study, agd_studies, covs, verbose)
   cor_by_study <- .check_cor_by_study(cor, agd_studies)
+  mapping <- copula_args$mapping
+  repair <- copula_args$repair
+  exact <- mapping == "exact"
+  if (exact) {
+    margins_by_study <- .check_cor_margins(
+      copula_args$margins, covs, agd_studies,
+      names(Filter(Negate(is.null), cor_by_study)),
+      is.list(cor) && !is.data.frame(cor)
+    )
+    # Patient-level estimates by the declared types they depend on, shared
+    # by the studies whose types agree.
+    cache <- new.env(parent = emptyenv())
+    sources <- NULL
+  }
 
   .warn_integration_size(n_int, n_cov)
   pooled <- NULL
@@ -1290,7 +1399,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       studies[[s]] <- list(study = s, rows = rows, ds = NULL,
                            cor_source = "strata", cor_adjust = NULL,
                            cor = NULL, copula_cor = NULL,
-                           cor_mapping = "legacy")
+                           cor_mapping = mapping)
       next
     }
     missing <- setdiff(covs, names(ds_s))
@@ -1313,6 +1422,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       source <- "identity"
       cor_s <- diag(n_cov)
       adjust <- "none"
+    } else if (exact) {
+      source <- "ipd_within_study"
+      if (is.null(sources)) {
+        mlumr_message("Computing the within-study correlation of the ",
+                      "patient-level studies...", verbose = verbose)
+        sources <- .ipd_cor_sources(data$ipd$data, covs, TRUE)
+      }
+      cor_s <- NULL
     } else {
       source <- "ipd_within_study"
       adjust <- cor_adjust %||% "spearman"
@@ -1322,20 +1439,31 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       )
       cor_s <- pooled
     }
-    dimnames(cor_s) <- list(covs, covs)
-    copula <- if (n_cov == 1L) {
-      list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
+    type_rows <- .drawn_type_rows(agd[rows, , drop = FALSE],
+                                  which(rows %in% skip))
+    if (n_cov == 1L) {
+      copula <- list(copula_cor = matrix(1), unrepaired = matrix(1),
+                     repairs = list(), source = list(type = source))
+    } else if (exact && source %in% c("user", "ipd_within_study")) {
+      copula <- .exact_copula(
+        cor_s, cor_adjust, margins_by_study[[s]], repair, ds_s, covs,
+        type_rows, sources = sources, cache = cache,
+        where = sprintf(" for study %s", s), verbose = verbose
+      )
+      cor_s <- copula$cor
+      adjust <- copula$cor_adjust
     } else {
-      .legacy_copula(cor_s, adjust, ds_s, covs,
-                     .drawn_type_rows(agd[rows, , drop = FALSE],
-                                      which(rows %in% skip)))
+      copula <- .legacy_copula(cor_s, adjust, ds_s, covs, type_rows)
+      copula$source <- if (exact) list(type = source)
     }
+    dimnames(cor_s) <- list(covs, covs)
     studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
                          cor_adjust = adjust, cor = cor_s,
                          copula_cor = copula$copula_cor,
-                         cor_mapping = "legacy",
+                         cor_mapping = mapping,
                          copula_cor_unrepaired = copula$unrepaired,
-                         repairs = copula$repairs)
+                         repairs = copula$repairs,
+                         cor_repair = repair, source = copula$source)
   }
   if (any(vapply(studies, function(x) x$cor_source == "identity", logical(1)))) {
     mlumr_message(
@@ -1540,6 +1668,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     changed <- !is.null(given[[s]])
     if (changed) {
+      # A scaled scenario of integration_sensitivity() under the exact maps
+      # scales each source's own correlation.
+      cor_scale <- attr(given[[s]], "cor_scale")
       st$cor <- .in_scenario(
         .validate_integration_cor(given[[s]], n_cov, cov_names = covs),
         label, s
@@ -1548,6 +1679,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       st$cor_source <- "user"
       copula <- if (n_cov == 1L) {
         list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
+      } else if (.spec_mapping(st) == "exact") {
+        quiet(.in_scenario(.exact_scenario_copula(st$cor, cor_scale, st, covs,
+                                                  type_rows), label, s))
       } else {
         quiet(.in_scenario(.legacy_copula(st$cor, st$cor_adjust, st$ds, covs,
                                           type_rows), label, s))

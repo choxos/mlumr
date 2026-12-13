@@ -293,12 +293,15 @@ print.mlumr_mi_ipd <- function(x, ...) {
 #' the IPD is each imputation's own, and each stores its own specification.
 #' @noRd
 .add_integration_imputations <- function(data, n_int, cor, cor_adjust,
-                                         verbose, ds, by_study) {
+                                         verbose, ds, by_study, copula_args) {
   data$imputations <- .mi_lapply(data$imputations, function(d) {
     do.call(add_integration,
             c(list(d, n_int = n_int, cor = cor, cor_adjust = cor_adjust,
                    verbose = verbose),
-              ds, list(by_study = by_study)))
+              ds, list(by_study = by_study,
+                       cor_mapping = copula_args$mapping,
+                       cor_margins = copula_args$margins,
+                       cor_repair = copula_args$repair)))
   })
   data$has_integration <- TRUE
   data

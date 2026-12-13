@@ -20,7 +20,7 @@
 # marginal HR over follow-up (test-survival-predict.R) expect it to vary.
 sim_survival_data <- function(seed = 2026, n_ipd = 150, n_agd = 180,
                               loghr = -0.4, shape = 1.2, n_int = 32,
-                              round_agd = NULL) {
+                              round_agd = NULL, cor = NULL) {
   set.seed(seed)
   beta <- c(0.3, -0.2)
 
@@ -58,7 +58,7 @@ sim_survival_data <- function(seed = 2026, n_ipd = 150, n_agd = 180,
 
   dat <- combine_data(ipd_obj, agd_obj)
   suppressWarnings(add_integration(
-    dat, n_int = n_int,
+    dat, n_int = n_int, cor = cor,
     age = distr(qnorm, mean = age_mean, sd = age_sd),
     male = distr(qbern, prob = male_mean),
     verbose = FALSE

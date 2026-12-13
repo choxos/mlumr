@@ -146,9 +146,18 @@ test_that("each fit gets its own imputation's data and the same seed", {
   # A correlation supplied to add_integration() is the same for all.
   covs <- c("x1", "x2")
   given <- matrix(c(1, 0.3, 0.3, 1), 2, dimnames = list(covs, covs))
-  fixed <- .mi_data(.mi_three(), cor = given, cor_adjust = "spearman")
+  fixed <- .mi_data(.mi_three(), cor = given, cor_adjust = "spearman",
+                    cor_margins = list(x2 = distr(qbern, prob = 0.4)))
   for (k in 1:3) {
     expect_identical(fixed$imputations[[k]]$int_cor, given)
+    expect_identical(fixed$imputations[[k]]$integration_specs$studies[[1L]]$cor_mapping,
+                     "exact")
+  }
+  # The mapping reaches every imputation.
+  legacy <- suppressWarnings(.mi_data(.mi_three(), cor_mapping = "legacy"))
+  for (k in 1:3) {
+    expect_identical(legacy$imputations[[k]]$integration_specs$studies[[1L]]$cor_mapping,
+                     "legacy")
     expect_identical(fixed$imputations[[k]]$integration_points,
                      fixed$imputations[[1L]]$integration_points)
   }

@@ -162,6 +162,7 @@ test_that("add_integration reorders named correlation matrices to covariate orde
     dat,
     n_int = 64,
     cor = cor,
+    cor_margins = list(x1 = distr(qbern, prob = 0.4)),
     x1 = distr(qbern, prob = x1_mean),
     x2 = distr(qnorm, mean = x2_mean, sd = x2_sd)
   )
@@ -274,6 +275,12 @@ test_that("add_integration validates correlation names and computed correlations
   dat_const <- combine_data(ipd_const, agd)
   expect_error(
     add_integration(dat_const, n_int = 64,
+                    x1 = distr(qbern, prob = x1_mean),
+                    x2 = distr(qnorm, mean = x2_mean, sd = x2_sd)),
+    "The correlation of `x1` and `x2` cannot be estimated from the patient-level data"
+  )
+  expect_error(
+    add_integration(dat_const, n_int = 64, cor_mapping = "legacy",
                     x1 = distr(qbern, prob = x1_mean),
                     x2 = distr(qnorm, mean = x2_mean, sd = x2_sd)),
     "Computed IPD correlation matrix contains non-finite values"

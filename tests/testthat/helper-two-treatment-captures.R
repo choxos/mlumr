@@ -70,10 +70,11 @@
 }
 
 # Four points keep the references small; the two warnings a grid that coarse
-# raises are expected here and nothing else is silenced.
+# raises are expected here and nothing else is silenced. The references were
+# made by the legacy copula maps, which they keep.
 .capture_integrate <- function(dat) {
   withCallingHandlers(
-    add_integration(dat, n_int = 4L,
+    add_integration(dat, n_int = 4L, cor_mapping = "legacy",
                     x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
                     x2 = distr(qbern, prob = x2_mean),
                     verbose = FALSE),

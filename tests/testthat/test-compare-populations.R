@@ -889,7 +889,8 @@ test_that("second shape: reconstructed survival arms weigh their pseudo-patients
   # add_integration() warns that 16 points are few for two covariates.
   suppressWarnings(add_integration(
     dat, n_int = n_int, verbose = FALSE, cor = matrix(c(1, 0.4, 0.4, 1), 2),
-    cor_adjust = "pearson", age = distr(qnorm, mean = age_mean, sd = age_sd),
+    cor_adjust = "pearson", cor_margins = list(marker = distr(qbern, prob = 0.5)),
+    age = distr(qnorm, mean = age_mean, sd = age_sd),
     marker = distr(qbern, prob = marker_mean)
   ))
 }
