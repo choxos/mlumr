@@ -306,11 +306,13 @@ test_that("LOO and WAIC objects carry no copy of the data", {
   expect_null(attr(suppressWarnings(calculate_waic(fit)), "yhash"))
 })
 
-test_that("calculate_loo refuses moment matching it cannot perform", {
+test_that("calculate_loo takes moment_match after the arguments for loo", {
   skip_if_not_installed("loo")
   fit <- make_ll_fit()
-  expect_error(calculate_loo(fit, moment_match = TRUE),
-               "`moment_match` is not available", fixed = TRUE)
+  # No unit needs matching here, so the PSIS result comes back as it is.
+  expect_message(res <- calculate_loo(fit, moment_match = TRUE),
+                 "no unit has a Pareto k above")
+  expect_identical(res, calculate_loo(fit))
   # What the matrix method does read still reaches it.
   res <- calculate_loo(fit, cores = 1, save_psis = TRUE)
   expect_s3_class(res, "psis_loo")

@@ -8,7 +8,8 @@ compare_models(
   ...,
   criterion = c("dic", "loo", "waic"),
   unit = c("observation", "arm", "aggregate", "study"),
-  survival_unit = NULL
+  survival_unit = NULL,
+  moment_match = FALSE
 )
 }
 \arguments{
@@ -29,6 +30,11 @@ fit without it is refused by name.
 Ignored for \code{criterion = "dic"}.}
 
 \item{survival_unit}{Deprecated; use \code{unit}.}
+
+\item{moment_match}{For \code{criterion = "loo"}, passed to \code{\link[=calculate_loo]{calculate_loo()}}
+for every fit: \code{FALSE} (default), \code{TRUE}, or a list of settings. The
+checks that the fits score the same data read the fits, so they apply
+as they do without it. Refused for the other criteria.}
 }
 \value{
 For \code{"loo"} / \code{"waic"}: a \code{compare.loo} table from
