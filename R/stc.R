@@ -1425,6 +1425,19 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   # variances add.
   rd <- rate_hat_A - rate_B
   se_rd <- .stc_hypot(rate_A_se, rate_B_se)
+  if (!is.finite(rate_hat_A) || !is.finite(rate_A_se)) {
+    # The log rate is an ordinary number; the rate, or its standard error,
+    # is beyond the largest double.
+    warning(sprintf(paste0(
+      "The standardized rate of the index treatment in the comparator ",
+      "population (log rate %.4g, standard error of the log %.4g) cannot be ",
+      "held as a number on the rate scale: the rate and its standard error ",
+      "are reported as infinite, and the rate difference and its standard ",
+      "error and interval as NA. The log rate ratio and its standard error ",
+      "are unaffected."
+    ), log_rate_hat_A, sqrt(var_lrr_A)), call. = FALSE)
+    rd <- se_rd <- NA_real_
+  }
 
   list(
     estimate = estimate,

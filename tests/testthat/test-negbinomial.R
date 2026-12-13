@@ -634,6 +634,17 @@ test_that("the largest exposure and the largest rate can sit in different rows",
       ratio(res$rd_se, max(se_arms) * sqrt(sum((se_arms / max(se_arms))^2)))
     }
   }
+  # Twice as far out, the index rate itself is beyond the largest double
+  # under patient weights: the log-scale results stand, and the rate-scale
+  # ones are named as infinite or NA.
+  expect_warning(res <- stc(build(1e180, 4000, "patients")),
+                 "cannot be held as a number on the rate scale", fixed = TRUE)
+  expect_true(all(is.finite(unlist(res[c("estimate", "se", "ci_lower",
+                                         "ci_upper", "rate_comparator",
+                                         "rate_comparator_se")]))))
+  expect_identical(c(res$rate_hat_index, res$rate_hat_index_se), c(Inf, Inf))
+  expect_identical(unlist(res[c("rd", "rd_se", "rd_lower", "rd_upper")],
+                          use.names = FALSE), rep(NA_real_, 4L))
 })
 
 # Counts with no events where x1 is 1: the slope runs to minus infinity, and
