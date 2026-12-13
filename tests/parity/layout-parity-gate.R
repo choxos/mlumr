@@ -708,8 +708,13 @@ if (do_mutations) {
          "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar);",
          "log_lik_agd[k] = poisson_log_lpmf(r_agd[k] | log_lambda_agd_bar) + 1e-6;",
          reject = c(three_treatments_spfa_log = "pointwise_log_lik"))
+  # Aggregate rows of a population weighted equally, in place of their
+  # target weights `agd_target_weight`. The exposures `E_agd` in their place
+  # cannot be told apart by value while every fixture sends its exposures as
+  # its target weights; that control needs a fixture whose target weights
+  # differ from its exposures.
   mutate("poisson", "equal_weights",
-         "to_vector(E_agd[rows]));",
+         "to_vector(agd_target_weight[rows]));",
          "rep_vector(1, n_agd_pop[p]));",
          reject = c(pooled_aggregate_population_spfa_log = "estimands",
                     log_relaxed_two_agd_rows = "estimands"))
@@ -834,7 +839,7 @@ if (do_mutations) {
          "vector[n_ipd] log_rate_i = mu[a] + X_ipd * b + log_follow_up_ipd;",
          reject = c(three_treatments_spfa_cloglog = "estimands"))
   mutate("binomial_poisson", "rate_equal_weights",
-         "to_vector(E_agd[rows]));", "rep_vector(1, n_agd_pop[p]));",
+         "to_vector(agd_target_weight[rows]));", "rep_vector(1, n_agd_pop[p]));",
          reject = c(pooled_aggregate_population_spfa_cloglog = "estimands"))
   mutate("binomial_poisson", "rate_effect_wrong_population",
          "delta[e] = exp(log_rate_pop[effect_mu[e], effect_pop[e]] -",
@@ -860,7 +865,7 @@ if (do_mutations) {
          reject = all_fail("log_prob", hier_cases[["poisson"]]))
   # Rows of a population weighted equally, not by n_agd * follow-up.
   mutate("poisson_binomial", "equal_weights",
-         "to_vector(E_agd[rows]));", "rep_vector(1, n_agd_pop[p]));",
+         "to_vector(agd_target_weight[rows]));", "rep_vector(1, n_agd_pop[p]));",
          reject = c(pooled_aggregate_population_spfa_log = "estimands"))
   mutate("poisson_binomial2", "binomial2_as_binomial", "if (two_parameter)",
          "if (0)", reject = c(three_treatments_spfa_log = "log_prob",

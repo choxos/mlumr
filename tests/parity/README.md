@@ -438,8 +438,11 @@ program per family and model.
   two-parameter binomial, under every link), `binomial_poisson` (the binary
   program with Poisson rows and the patients' follow-up times),
   `poisson_binomial` and `poisson_binomial2` (the count program with binary
-  rows and their follow-up times, whose exposures `n * t` weight them in a
-  population), `negbinomial_poisson` and `poisson_negbinomial`. They have no
+  rows and their follow-up times), `negbinomial_poisson` and
+  `poisson_negbinomial`. The aggregate rows of a count population are
+  weighted by `agd_target_weight`, which only the generated quantities read;
+  every fixture sends its rows' exposures there (`n * t` for binary rows),
+  the weights the generated quantities read before that field existed. They have no
   0.2.2 program. Ten families end in `_strata`. Seven of them (`binomial`,
   `binomial2`, `binomial_poisson`, `poisson`, `negbinomial`,
   `poisson_binomial2`, `normal`) are the

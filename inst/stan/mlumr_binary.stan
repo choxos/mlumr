@@ -75,6 +75,9 @@ data {
   array[agd_family == 3 ? 0 : n_agd_rows] int<lower=1> n_agd;
   array[n_agd_rows] int<lower=0> r_agd;
   array[agd_family == 3 ? n_agd_rows : 0] real<lower=1e-12> E_agd;
+  // With Poisson AgD rows, the weight of each row in its population's rate
+  // estimands, and nowhere else.
+  array[agd_family == 3 ? n_agd_rows : 0] real<lower=1e-12> agd_target_weight;
   vector<lower=1e-12>[agd_family == 3 ? n_ipd : 0] follow_up_ipd;
 
   // Row-specific integration points approximate each AgD covariate distribution.
@@ -255,8 +258,9 @@ generated quantities {
   vector[n_effect_binary] rr;
   // With Poisson AgD rows: `rate_pop[a, p]` is the rate under intercept a
   // standardized to population p, with its log, as the count program gives
-  // it (patients equally weighted, AgD rows by their exposures), and `delta`
-  // the rate ratios of the reported effects, marginal hazard ratios at zero.
+  // it (patients equally weighted, AgD rows by `agd_target_weight`), and
+  // `delta` the rate ratios of the reported effects, marginal hazard ratios
+  // at zero.
   matrix[rate ? n_mu : 0, n_pop] rate_pop;
   matrix[rate ? n_mu : 0, n_pop] log_rate_pop;
   vector[rate ? n_effect : 0] delta;
@@ -284,7 +288,7 @@ generated quantities {
               log_rate_k[j] = log_mean_exp_vec(mu[a] + X_int[rows[j]] * b);
           }
           log_rate_pop[a, p] = log_weighted_mean_exp_vec(log_rate_k,
-                                                         to_vector(E_agd[rows]));
+                                                         to_vector(agd_target_weight[rows]));
         }
         rate_pop[a, p] = exp(log_rate_pop[a, p]);
       }

@@ -260,6 +260,7 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
                 r_agd = as.array(as.integer(round(n_agd * share))),
                 agd_family = binary_codes[[family]],
                 E_agd = as.array(numeric(0)),
+                agd_target_weight = as.array(numeric(0)),
                 follow_up_ipd = as.array(numeric(0))))
   }
   if (family == "binomial_poisson") {
@@ -269,6 +270,9 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
       n_agd = as.array(integer(0)),
       r_agd = as.array(stats::rpois(n_agd_rows, 0.9 * E_agd)),
       agd_family = 3L, E_agd = as.array(E_agd),
+      # The rows' weights in their populations: their exposures, as the
+      # public route sends them.
+      agd_target_weight = as.array(E_agd),
       follow_up_ipd = as.array(stats::runif(n_ipd, 0.3, 3))))
   }
   if (family == "normal") {
@@ -317,6 +321,9 @@ outcome_fields <- function(n_ipd, n_agd_rows, student) {
     fields$follow_up_agd <- as.array(follow_up)
     fields$E_agd <- as.array(n_agd * follow_up)
   }
+  # The rows' weights in their populations: their exposures, as the public
+  # route sends them.
+  fields$agd_target_weight <- fields$E_agd
   fields
 }
 

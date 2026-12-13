@@ -80,7 +80,8 @@
 #'
 #' A patient-level population is its patients, equally weighted; an
 #' aggregate one is the integration points of its rows, each row weighted as
-#' the family's program weights it (`n_agd`, `agd_weight` or `E_agd`) and
+#' the family's program weights it (`n_agd`, `agd_weight` or
+#' `agd_target_weight`; `E_agd` for a count fit made before that field) and
 #' its points equally, or by their counts on a row given as strata;
 #' `newdata` is its rows, equally weighted, centered as the fit centered the
 #' covariates.
@@ -106,14 +107,31 @@
   x <- do.call(rbind, lapply(rows, function(k) {
     matrix(sd$X_int[k, , ], ncol = n_cov)
   }))
-  field <- get_family_config(object$family)$comp_weight_field
-  row_w <- as.numeric(sd[[field]] %||% rep(1, sd$n_agd_rows))[rows]
+  row_w <- as.numeric(.fit_row_target_weights(object))[rows]
   # A row given as strata weighs its points by their counts (set_strata()).
   pw <- .fit_point_weights(sd)
   if (is.null(pw)) {
     return(list(x = x, w = rep(row_w / sum(row_w), each = n_int) / n_int))
   }
   list(x = x, w = as.vector(t(pw[rows, , drop = FALSE] * row_w / sum(row_w))))
+}
+
+#' The weight of each aggregate row in its population, as the fit's program
+#' read it
+#'
+#' The family's `comp_weight_field` of the Stan data. A count fit made
+#' before that field existed weighted its rows by their exposures, `E_agd`
+#' (person-time `n * t` for binary rows paired with counts), and is read
+#' with them: never with the equal weights a fit without any weight field
+#' falls back to.
+#' @return One weight per aggregate row.
+#' @noRd
+.fit_row_target_weights <- function(object) {
+  sd <- object$stan_data
+  field <- get_family_config(object$family)$comp_weight_field
+  w <- if (!is.null(field)) sd[[field]]
+  if (is.null(w) && .is_count_family(object$family)) w <- sd$E_agd
+  w %||% rep(1, sd$n_agd_rows)
 }
 
 #' Weighted log mean of exponentiated values, one per row (draw)

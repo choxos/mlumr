@@ -1418,6 +1418,7 @@ mlumr <- function(data,
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     stan_data$agd_family <- 3L
     stan_data$E_agd <- array(as.numeric(agd_data[[".E"]]))
+    stan_data$agd_target_weight <- stan_data$E_agd
     stan_data$follow_up_ipd <- array(as.numeric(ipd_data[[".follow_up"]]))
     stan_data$link <- 3L
   } else if (family == "binomial") {
@@ -1429,6 +1430,7 @@ mlumr <- function(data,
     # or patient follow-up times.
     stan_data$agd_family <- .binary_agd_codes[[agd_side]]
     stan_data$E_agd <- array(numeric(0))
+    stan_data$agd_target_weight <- array(numeric(0))
     stan_data$follow_up_ipd <- array(numeric(0))
   } else if (family == "normal") {
     sigma_fields <- stan_prior_fields(prior_sigma)
@@ -1458,6 +1460,7 @@ mlumr <- function(data,
     } else {
       agd_data[[".E"]]
     }))
+    stan_data$agd_target_weight <- stan_data$E_agd
     ipd_overdispersed <- ipd_side == "negbinomial"
     stan_data$overdispersed <- as.integer(ipd_overdispersed || agd_code == 4L)
     stan_data$ipd_overdispersed <- as.integer(ipd_overdispersed)

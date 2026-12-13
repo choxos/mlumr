@@ -719,7 +719,7 @@ compare_populations <- function(data,
   } else if (timed) {
     unit(rows[[".n"]]) * unit(rows[[".follow_up"]])
   } else {
-    unit(rows[[if (identical(field, "E_agd")) ".E" else ".n"]])
+    unit(rows[[if (identical(field, "agd_target_weight")) ".E" else ".n"]])
   }
   w / sum(w)
 }
@@ -734,7 +734,7 @@ compare_populations <- function(data,
 #' @noRd
 .agd_patient_shares <- function(rows, family, share, timed = FALSE) {
   by_exposure <- identical(get_family_config(family)$comp_weight_field,
-                           "E_agd") || timed
+                           "agd_target_weight") || timed
   if (nrow(rows) == 1L || !by_exposure) {
     return(share)
   }

@@ -133,9 +133,11 @@ data {
   // reported subgroup.
   int<lower=0> n_agd_rows;
   array[n_agd_rows] int<lower=0> r_agd;
-  // For binary rows the exposure is n_agd * follow-up, read only as the
-  // weight of a row in its population.
+  // For binary rows the exposure is n_agd * follow-up, which the program
+  // does not read.
   array[n_agd_rows] real<lower=1e-12> E_agd;
+  // The weight of each row in its population's estimands, and nowhere else.
+  array[n_agd_rows] real<lower=1e-12> agd_target_weight;
 
   // 1: some likelihood is the negative binomial (NB2), so the dispersion is
   // a parameter. 0: none is.
@@ -371,10 +373,10 @@ generated quantities {
         array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
         log_rate_pop[a, p] = log_mean_exp_vec(log_rate_i[rows]);
       } else {
-        // AgD rows are weighted by their exposures.
+        // AgD rows are weighted by their target weights.
         array[n_agd_pop[p]] int rows = agd_of_pop[p, 1:n_agd_pop[p]];
         log_rate_pop[a, p] = log_weighted_mean_exp_vec(log_rate_k[rows],
-                                                       to_vector(E_agd[rows]));
+                                                       to_vector(agd_target_weight[rows]));
       }
       rate_pop[a, p] = exp(log_rate_pop[a, p]);
     }

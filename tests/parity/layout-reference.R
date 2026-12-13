@@ -261,9 +261,10 @@ families <- list(
     },
     dropped = function(d) -sum(lgamma(d$y_ipd + 1)) - sum(lgamma(d$r_agd + 1)),
     # Rates per unit exposure: patients equally weighted, aggregate rows of a
-    # population by their exposures.
+    # population by their target weights.
     estimands = function(d, co) {
-      log_rate <- standardized(d, co, identity, log_mean_exp, d$E_agd)
+      log_rate <- standardized(d, co, identity, log_mean_exp,
+                               d$agd_target_weight)
       list(rate_pop = exp(log_rate), log_rate_pop = log_rate,
            delta = exp(at(d, log_rate, d$effect_mu) -
                          at(d, log_rate, d$effect_ref)))
@@ -367,8 +368,7 @@ families$binomial_poisson <- utils::modifyList(families$poisson, list(
   dropped = function(d) -sum(lgamma(d$r_agd + 1))
 ))
 # The count program with binary aggregate rows (`agd_family` 1 and 2), each
-# with its follow-up time. Their exposures, n times the follow-up time, weight
-# them in a population.
+# with its follow-up time. Their target weights weight them in a population.
 binary_rows <- function(row) {
   function(d, eta, k, aux) {
     eta <- eta + log(d$follow_up_agd[k])
