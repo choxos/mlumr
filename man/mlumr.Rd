@@ -508,8 +508,9 @@ aggregate data cannot be given as strata.
 \strong{The comparator population is the size-weighted mixture of its aggregate
 rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
-(required for a population of more than one row) and \code{E_agd} for poisson
-and negbinomial; a reconstructed survival arm is weighted by its
+(required for a population of more than one row) and, for poisson and
+negbinomial, the rows' patients or their exposures, as \code{rate_row_weights}
+of \code{\link[=set_agd]{set_agd()}} declares; a reconstructed survival arm is weighted by its
 pseudo-individuals, the rows of its pseudo-IPD (counted before tied rows
 are aggregated). These are
 mixing weights, separate from the likelihood's precision weights:
