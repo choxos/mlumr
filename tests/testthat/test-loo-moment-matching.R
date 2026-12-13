@@ -282,7 +282,7 @@ test_that("a fit that names no installed program is refused", {
 # A two-treatment binary fit whose stored draws and terms come from the
 # installed program at drawn parameter values, as a fit's would.
 .mm_program_fit <- function(S = 400L) {
-  set.seed(2026)
+  withr::local_seed(2026)
   n <- 120
   x1 <- stats::rbinom(n, 1, 0.5)
   ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4), x1 = x1),
@@ -401,4 +401,83 @@ test_that("compare_models() passes moment_match to LOO only", {
   ))
   expect_s3_class(cmp, "compare.loo")
   expect_identical(sum(grepl("no unit has a Pareto k above", msgs)), 2L)
+})
+
+# One aggregate row, the commonest shape: the fit's program binds and gives
+# one term per patient and one for the row at unconstrained values.
+.mm_one_row_data <- function(family) {
+  withr::local_seed(2026)
+  n <- 80
+  ipd <- data.frame(trt = "A", x1 = stats::rbinom(n, 1, 0.5),
+                    pyears = stats::runif(n, 0.5, 2))
+  ipd$y <- switch(family,
+    binomial = stats::rbinom(n, 1, 0.4),
+    normal = stats::rnorm(n, 1),
+    poisson = stats::rpois(n, ipd$pyears),
+    negbinomial = stats::rnbinom(n, size = 1.5, mu = ipd$pyears)
+  )
+  count <- family %in% c("poisson", "negbinomial")
+  ipd_obj <- if (count) {
+    set_ipd(ipd, "trt", "y", "x1", family = family, exposure = "pyears")
+  } else {
+    set_ipd(ipd, "trt", "y", "x1", family = family)
+  }
+  agd <- data.frame(trt = "B", n = 150L, r = 50L, y_mean = 1.4, y_se = 0.1,
+                    pyears = 200, x1_mean = 0.4)
+  agd_obj <- switch(family,
+    binomial = set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = "x1_mean"),
+    normal = set_agd(agd, "trt", family = "normal", outcome_n = "n",
+                     outcome_mean = "y_mean", outcome_se = "y_se",
+                     cov_means = "x1_mean"),
+    poisson = set_agd(agd, "trt", family = "poisson", outcome_r = "r",
+                      outcome_E = "pyears", cov_means = "x1_mean",
+                      rate_row_weights = "exposure"),
+    negbinomial = set_agd(agd, "trt", family = "negbinomial",
+                          outcome_n = "n", outcome_r = "r",
+                          outcome_E = "pyears", cov_means = "x1_mean",
+                          rate_row_weights = "exposure")
+  )
+  add_integration(combine_data(ipd_obj, agd_obj), n_int = 32, verbose = FALSE,
+                  x1 = distr(qbern, prob = x1_mean))
+}
+
+.mm_bind_check <- function(fit, n_cols) {
+  model <- .loo_mm_model(fit)
+  withr::local_seed(2026)
+  upars <- matrix(stats::rnorm(3L * model$n_upars, 0, 0.1), 3L)
+  ll <- .loo_mm_log_lik(model, fit, upars)
+  expect_identical(dim(ll), c(3L, as.integer(n_cols)))
+  expect_true(all(is.finite(ll)))
+}
+
+test_that("a fit with one aggregate row binds for every count and binary family", {
+  for (family in c("binomial", "normal", "poisson", "negbinomial")) {
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    fit <- suppressWarnings(.several_fit(.mm_one_row_data(family),
+                                         model = "spfa"))
+    expect_identical(as.integer(fit$stan_data$n_agd_rows), 1L, label = family)
+    .mm_bind_check(fit, fit$stan_data$n_ipd + 1L)
+  }
+})
+
+test_that("a survival fit with one retained comparator row binds", {
+  dat <- sim_survival_data(n_ipd = 60, n_agd = 40, n_int = 16, round_agd = 1)
+  # Every pseudo-individual has the same time and status, so tie
+  # aggregation keeps one row and its fields are stored as scalars.
+  dat$agd$pseudo_ipd$.time <- 2
+  dat$agd$pseudo_ipd$.status <- 1L
+  for (dist in c("weibull", "mspline")) {
+    env <- new.env()
+    local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                          .package = "mlumr")
+    args <- list(dat, model = "spfa", distribution = dist)
+    if (dist == "mspline") args$n_knots <- 3
+    fit <- suppressWarnings(do.call(.several_fit, args))
+    expect_identical(as.integer(fit$stan_data$n_agd), 1L, label = dist)
+    expect_false(is.array(fit$stan_data$agd_time), label = dist)
+    .mm_bind_check(fit, fit$stan_data$n_ipd + 40L)
+  }
 })
