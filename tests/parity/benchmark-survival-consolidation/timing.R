@@ -22,8 +22,10 @@
 # baseline's MANIFEST.txt) into WORK/base-<pin> with this checkout's
 # src/mlumr.so in its src/ so that its namespace loads (no program of it is
 # run: fixtures.R replaces the sampler), writes the fixtures of both sides
-# with fixtures.R, compares the old data with the new field by field, copies
-# the frozen baseline to WORK/control-src for the control build, compiles the
+# with fixtures.R (the candidate's again whenever this checkout's R sources
+# or the fixture scripts differ from those recorded in
+# WORK/fixtures/new.sources), compares the old data with the new field by
+# field, copies the frozen baseline to WORK/control-src for the control build, compiles the
 # ten executables (four old, two new, four control) into WORK/exe/<side>/
 # with the same CmdStan and no cpp_options or stanc_options, and evaluates
 # the old program on the old data against the new program on the new data.
@@ -38,7 +40,9 @@
 # or less, polling every 10 s; after an hour of waiting it stops with status
 # 99, and a rerun resumes. Each run appends one row to OUT/results/<mode>.csv
 # as soon as it ends and its CSV is deleted; a rerun skips every run already
-# recorded. A block is eight runs on one fixture (judge.R's
+# recorded, and stops instead when a recorded run used an executable that has
+# since been rebuilt (its key differs), or when an executable is not current.
+# A block is eight runs on one fixture (judge.R's
 # block_schedule()): old, new, new, old and base1, base2, base2, base1, the
 # two quartets in alternating order from block to block; base1 is the old
 # executable and base2 the control build, both on the old data.
@@ -142,10 +146,37 @@ rel <- function(x) {
 }
 
 fixture_file <- function(side) file.path(work, "fixtures", paste0(side, ".rds"))
+# The JSON data files are read from this WORK, wherever the fixtures were
+# written, so that a copied WORK does not read the original's files.
 read_fixtures <- function(side) {
   f <- fixture_file(side)
   if (!file.exists(f)) stop("No fixtures; run `Rscript timing.R prepare` first.")
-  readRDS(f)
+  lapply(readRDS(f), function(x) {
+    x$json <- file.path(work, "fixtures", side, basename(x$json))
+    x
+  })
+}
+# What the candidate fixtures are built from: the md5 of this checkout's R
+# sources and of the scripts that build them, one line per file. It is written
+# beside new.rds, which is rebuilt when the record differs or is missing. The
+# old fixtures come from the pinned base tree and need no record.
+fixture_record <- function() file.path(work, "fixtures", "new.sources")
+fixture_sources <- function() {
+  files <- c(sort(list.files(file.path(root, "R"), "[.][Rr]$", full.names = TRUE)),
+             file.path(root, c("DESCRIPTION", "NAMESPACE")),
+             file.path(here, "fixtures.R"), file.path(parity_dir, "reuse-fixtures.R"))
+  paste(unname(tools::md5sum(files)), rel(files))
+}
+# The executable a run uses must be current: built from the program and
+# includes it would be built from now (reuse-cmdstan.R's key) and not older
+# than its program.
+require_current <- function(side, stem) {
+  stan_file <- file.path(src[[side]], paste0(stem, ".stan"))
+  if (!compiled_already(stan_file, src[[side]], exe_dir(side))) {
+    stop("No current executable for ", side, "/", stem,
+         "; run `Rscript timing.R prepare`.")
+  }
+  stan_file
 }
 
 # ---- prepare --------------------------------------------------------------------
@@ -235,12 +266,7 @@ gate_defs <- function(names) {
 }
 
 open_model <- function(side, stem) {
-  stan_file <- file.path(src[[side]], paste0(stem, ".stan"))
-  if (!compiled_already(stan_file, src[[side]], exe_dir(side))) {
-    stop("No current executable for ", side, "/", stem,
-         "; run `Rscript timing.R prepare`.")
-  }
-  compile_model(stan_file, src[[side]], exe_dir(side))
+  compile_model(require_current(side, stem), src[[side]], exe_dir(side))
 }
 
 check_models <- function(old, new) {
@@ -329,12 +355,20 @@ prepare <- function() {
                         file.path(base_tree, "src")))
   }
   for (side in c("old", "new")) {
+    if (side == "new" && file.exists(fixture_file(side))) {
+      record <- if (file.exists(fixture_record())) readLines(fixture_record())
+      if (!identical(record, fixture_sources())) {
+        cat("new fixtures were built from other sources; rebuilding them\n")
+        unlink(c(fixture_file(side), fixture_record()))
+      }
+    }
     if (!file.exists(fixture_file(side))) {
       tree <- if (side == "old") base_tree else root
       status <- system2(file.path(R.home("bin"), "Rscript"),
-                        c(file.path(here, "fixtures.R"), "build", tree, side,
-                          work))
+                        shQuote(c(file.path(here, "fixtures.R"), "build", tree,
+                                  side, work)))
       if (status != 0L) stop("fixtures.R build ", side, " failed.")
+      if (side == "new") writeLines(fixture_sources(), fixture_record())
     }
   }
   copy_sources(frozen_dir, src[["control"]])
@@ -389,6 +423,21 @@ run_blocks <- function(name, fixtures, blocks) {
   if (!is.null(done) && any(done$new_build != new_side)) {
     stop(file, " holds runs of another new build; use --out.")
   }
+  # A run is resumed only into runs of the executables it would use now: a
+  # rebuilt executable (another program, include or CmdStan) has another key.
+  if (!is.null(done)) {
+    kept <- unique(done[c("exe_side", "exe", "exe_key")])
+    now <- vapply(seq_len(nrow(kept)), function(i) {
+      unname(key_of(kept$exe_side[i], kept$exe[i]))
+    }, character(1))
+    stale <- is.na(now) | now != kept$exe_key
+    if (any(stale)) {
+      stop(file, " holds runs of executables since rebuilt (",
+           paste(unique(paste0(kept$exe_side, "/", kept$exe)[stale]),
+                 collapse = ", "),
+           "); use a fresh --out.")
+    }
+  }
   plans <- read_if(file.path(results, "plan.csv"))
   if (!is.null(plans)) plans <- plans[plans$mode != name, , drop = FALSE]
   plan <- data.frame(mode = name, blocks = max(blocks),
@@ -399,6 +448,11 @@ run_blocks <- function(name, fixtures, blocks) {
   old <- read_fixtures("old")
   new <- read_fixtures("new")
   stopifnot(all(fixtures %in% names(new)))
+  for (f in fixtures) {
+    require_current("old", old[[f]]$model_name)
+    require_current("control", old[[f]]$model_name)
+    require_current("new", new[[f]]$program)
+  }
   for (b in blocks) for (f in fixtures) for (p in 1:8) {
     # Only a finished run is skipped; a failed one is tried again.
     if (!is.null(done) && any(done$fixture == f & done$block == b &
@@ -413,7 +467,8 @@ run_blocks <- function(name, fixtures, blocks) {
     cmd <- c("sample", paste0("num_warmup=", cfg$iter),
              paste0("num_samples=", cfg$iter), "save_warmup=1", "adapt",
              paste0("delta=", cfg$adapt_delta), "data",
-             paste0("file=", use[[2L]]), "output", paste0("file=", csv),
+             paste0("file=", shQuote(use[[2L]])), "output",
+             paste0("file=", shQuote(csv)),
              "refresh=0", "random", paste0("seed=", seed))
     status <- system2(use[[1L]], cmd, stdout = log, stderr = log)
     ended <- stamp()
