@@ -542,16 +542,97 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   over person-time (`family = "poisson"` in [set_ipd()]) and refused
 #'   otherwise; see "Binary and count data together" in [combine_data()].
 #'   Positive and finite, in the time unit of the patients' exposures.
+#' @param subgroup Column name of each row's subgroup condition, which
+#'   declares the arm's one-way subgroup tables (see "Subgroup tables"
+#'   below); `NA` or empty for the arm's overall row. `NULL` (the default)
+#'   declares none, and the rows are read as before.
+#' @param subgroup_table Column name of each conditioned row's table name.
+#'   Without it a row's table is the covariate its condition names, so it is
+#'   needed only for two tables of one covariate.
+#' @param subgroup_primary Table names: for each arm that reports more than
+#'   one table, the one the likelihood fits. Exactly one of the arm's tables
+#'   must be named; an arm with one table fits it.
+#' @param subgroup_tolerance How many patients, and how many events, the
+#'   tables of an arm and its overall row may differ by: 0 by default.
 #'
 #' @details
 #' **Rows must partition the aggregate sample.** Each row contributes its own
 #' likelihood factor, as if the rows were disjoint sets of patients. One arm,
 #' or one set of mutually exclusive subgroup cells, is right; several
 #' overlapping subgroup tables of the same participants count every patient
-#' once per table and overstate the precision. Nothing in the data reveals
-#' the overlap, so it is not checked. See
+#' once per table and overstate the precision. Rows given without
+#' `subgroup` are taken to be such a partition, which nothing in the data
+#' can confirm; tables declared with `subgroup` are checked as below. See
 #' `vignette("subgroup-identification", "mlumr")` for how many rows the
 #' relaxed model needs.
+#'
+#' **Subgroup tables.** An arm (one treatment in one study) often reports its
+#' outcome overall and in one-way subgroup tables, each splitting the same
+#' patients by one covariate. `subgroup` declares them: each row of a table
+#' gives its condition, such as `"age < 65"` and `"age >= 65"`, or
+#' `"male == 0"` and `"male == 1"`. A condition compares one covariate of
+#' the model with a number: a binary covariate (`cov_types`) by `== 0` and
+#' `== 1`; any other by a cut (`<`, `<=`, `>`, `>=`, the covariate on either
+#' side) or a band of two cuts joined by `&` (`"65 <= age & age < 75"`); and
+#' an ordered covariate, one whose distribution in [add_integration()] is
+#' discrete, also by its levels (`"grade == 2"`), alone or with cuts that
+#' group adjacent levels (`"grade <= 1"`, `"grade == 2"`, `"grade >= 3"`).
+#' A table of levels must hold every level of that distribution once; its
+#' coverage is checked by [add_integration()], where the levels are known.
+#' Declaring rows as subgroups of one arm says
+#' that they count the arm's patients and its outcome; equal totals are never
+#' taken to mean that.
+#'
+#' The likelihood fits one table per arm: its rows are the arm's aggregate
+#' rows in `agd$data`. The rows of a second table count the same patients
+#' again, so the other tables and the overall row are kept in
+#' `agd$subgroups` (with `.fitted`, and `.input_row`, the row's position in
+#' `data`) and left out of the likelihood; every fit and every `print()`
+#' names them by table and row. An arm with one table fits it; an arm with
+#' several fits the one `subgroup_primary` names, which the analyst chooses
+#' before seeing the outcomes: no table is chosen from the data, and there
+#' is no default.
+#'
+#' Each row of the fitted table is integrated over the arm's covariate
+#' distribution given its condition: [add_integration()] draws the arm's
+#' Gaussian copula restricted to the condition on the latent scale of the
+#' table's covariate, with equal weights and the full `n_int`, and every
+#' point meets the condition. The rows therefore carry the arm's covariate
+#' summaries, read from the overall row or from the rows that give them
+#' (they must agree); a row may leave them empty, and summaries particular
+#' to a subgroup are refused. For every row of every table, fitted or left
+#' out, the probability `P` of its condition under the arm's distribution is
+#' compared with its share of the table's `N` patients, and a warning gives
+#' both when they differ by more than three binomial standard errors,
+#' `3 sqrt(P (1 - P) / N)`: a screening rule for gross disagreement, not a
+#' test.
+#'
+#' Checks, each refused by name with the row and the reason: a condition
+#' that cannot be parsed, names a variable outside the model or a text
+#' value, or does not suit its covariate's type; rows of a table that
+#' overlap or leave a gap (a table must be complete); a table of several
+#' covariates; patients or events (beyond `subgroup_tolerance`), exposures,
+#' or for normal rows the sums of the outcomes and of their squares, that
+#' differ between the tables and the overall row of an arm; tables of one
+#' covariate that do not nest (for an ordered covariate, [add_integration()]
+#' also asks that conditions holding the same levels, such as `"grade <= 1"`
+#' and `"grade < 2"`, count the same patients and events); and more than one
+#' overall row. Every row of a
+#' table arm needs `outcome_n`, and with `follow_up` the rows of an arm share
+#' one follow-up time. Not supported: a second table in the
+#' likelihood, a table of a nominal variable (text values, or levels given
+#' as indicator columns), tables of several variables, [set_strata()] on an
+#' arm with tables,
+#' `agd_likelihood = "binomial_exact"` in [mlumr()] with tables, and
+#' survival aggregate data ([set_agd_surv()]).
+#'
+#' [naive()] and [stc()] need the points of [add_integration()], which
+#' completes the checks of each table, and read the fitted table's rows as
+#' strata of the arm:
+#' the comparator estimate is the arm's whichever table is fitted, and its
+#' variance is that of the size-weighted mean of the rows,
+#' `sum(w_k^2 p_k (1 - p_k) / n_k)` for binary rows, which conditions on the
+#' row sizes and so depends on the table fitted.
 #'
 #' **Scales.** For `family = "normal"`, `outcome_mean` and `outcome_se` are on
 #' the arithmetic scale under both links; a geometric mean or a log-scale
@@ -636,9 +717,16 @@ set_agd <- function(data, treatment,
                     outcome_mean = NULL, outcome_se = NULL,
                     outcome_E = NULL,
                     cov_means, cov_sds = NULL, cov_types = NULL,
-                    study = NULL, follow_up = NULL) {
+                    study = NULL, follow_up = NULL, subgroup = NULL,
+                    subgroup_table = NULL, subgroup_primary = NULL,
+                    subgroup_tolerance = 0) {
 
   family <- match.arg(family)
+  if (is.null(subgroup) &&
+        (!is.null(subgroup_table) || !is.null(subgroup_primary))) {
+    stop("`subgroup_table` and `subgroup_primary` describe the tables that ",
+         "`subgroup` declares; give `subgroup` too.", call. = FALSE)
+  }
   .validate_follow_up_family(follow_up, family)
 
   if (!is.data.frame(data)) {
@@ -668,7 +756,7 @@ set_agd <- function(data, treatment,
     outcome_E = outcome_E,
     study = study
   )
-  required_cols <- c(required_cols, follow_up)
+  required_cols <- c(required_cols, follow_up, subgroup, subgroup_table)
 
   .check_required_columns(data, required_cols)
   .require_identity(data[[treatment]], "treatment", treatment)
@@ -681,6 +769,20 @@ set_agd <- function(data, treatment,
   .validate_agd_covariate_names(cov_means)
   .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
                          outcome_se, outcome_E, study)
+  # Counts that pass the whole-count checks are whole numbers from here on,
+  # so the subgroup checks and every reader see the integers the fit
+  # receives. An integer column is kept as it is.
+  for (col in c(outcome_n, outcome_r)) {
+    if (!is.integer(data[[col]])) data[[col]] <- round(data[[col]])
+  }
+  sg <- if (!is.null(subgroup)) {
+    .subgroup_declare(data, subgroup, subgroup_table, subgroup_primary,
+                      subgroup_tolerance, family, treatment, study,
+                      outcome_n, outcome_r, outcome_mean, outcome_se,
+                      outcome_E, cov_means, cov_sds, cov_names, cov_types,
+                      follow_up)
+  }
+  if (!is.null(sg)) data <- sg$data
   .validate_agd_covariates(data, cov_means, cov_sds)
   .validate_agd_cov_types(cov_types)
   .validate_agd_binary_covariates(data, cov_means, cov_sds, cov_types)
@@ -703,6 +805,20 @@ set_agd <- function(data, treatment,
   if (!is.null(follow_up)) {
     agd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
   }
+  if (!is.null(sg)) {
+    # The rows of each arm's fitted table stay as aggregate rows; the others
+    # move to `subgroups`.
+    outcomes <- intersect(c(".n", ".r", ".y", ".se", ".E", ".follow_up"),
+                          names(agd_data))
+    subgroups <- cbind(sg$rows, agd_data[sg$rows[[".input_row"]], outcomes,
+                                         drop = FALSE])
+    rownames(subgroups) <- NULL
+    agd_data <- agd_data[sg$keep, , drop = FALSE]
+    agd_data[[".subgroup"]] <- sg$condition[sg$keep]
+    agd_data[[".input_row"]] <- which(sg$keep)
+    rownames(agd_data) <- NULL
+    data <- data[sg$keep, , drop = FALSE]
+  }
   cov_info <- .agd_cov_info(cov_names, cov_sds, cov_types)
 
   out <- c(
@@ -719,6 +835,10 @@ set_agd <- function(data, treatment,
   )
 
   if (!is.null(follow_up)) out$follow_up <- follow_up
+  if (!is.null(sg)) {
+    out$subgroups <- subgroups
+    out$input_rows <- which(sg$keep)
+  }
   class(out) <- c("mlumr_agd", "list")
   out
 }
@@ -1548,6 +1668,7 @@ print.mlumr_data <- function(x, ...) {
 #' Covariate and integration lines shared by both shapes
 #' @noRd
 .print_covariates_and_integration <- function(x) {
+  .print_subgroup_left_out(x)
   cat("Covariates (", x$n_covariates, "):",
       paste(x$covariates, collapse = ", "), "\n")
   if (x$has_integration) {

@@ -508,9 +508,10 @@ rows.} Comparator-population predictions weight each row by the
 population it represents: \code{n_agd} for binomial, \code{outcome_n} for normal
 (required for a population of more than one row) and \code{E_agd} for poisson
 and negbinomial. These are
-mixing weights, separate from the likelihood's precision weights, so
+mixing weights, separate from the likelihood's precision weights:
 splitting a comparator population into subgroup rows leaves the estimand
-unchanged.
+unchanged only when the rows' weights match the shares of the population
+that the subgroups hold.
 
 \strong{Identifying the relaxed model.} \code{beta_comparator} is informed only by
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}
@@ -615,6 +616,17 @@ when the patients were drawn at random.
 \item \code{"binomial2"}: the two-parameter binomial of \code{multinma}, kept for
 comparison with that package. It is not a normalized distribution.
 }
+
+The rows of a subgroup table (\code{\link[=set_agd]{set_agd()}}, \code{subgroup}) are rows like
+any other: each is read under the law chosen here, at its own size and
+events and over its own integration points, the arm's covariate
+distribution given the row's condition, each point weighted equally.
+\code{NULL}, \code{"binomial_moments"} and \code{"binomial2"} read nothing else of a
+row, so they read the rows of the fitted table as they read other rows.
+\code{"binomial_exact"} reads rows given as strata, which the rows of a table
+cannot be, and is refused with tables. The other tables and the overall
+row of an arm are not in the likelihood: the fit says which, by table and
+row, when it starts and when it is printed.
 }
 
 \examples{

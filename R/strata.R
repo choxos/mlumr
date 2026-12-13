@@ -150,6 +150,8 @@ set_strata <- function(agd, strata, row = "row", count = "count",
   }
   .check_required_columns(strata, c(row, covs, count))
   strata <- .as_double_columns(strata, c(row, count, covs))
+  # Positions in the data as given, which subgroup tables can move.
+  strata[[row]] <- .subgroup_strata_rows(agd, strata[[row]], row)
   rows <- .strata_rows(strata[[row]], nrow(agd$data), row)
   counts <- .strata_counts(strata[[count]], count)
   x <- .strata_profiles(strata, covs, agd$cov_info)
@@ -164,7 +166,7 @@ set_strata <- function(agd, strata, row = "row", count = "count",
                     as.integer(names(total))[total > .Machine$integer.max]))
     stop(sprintf(paste("The strata of row(s) %s count more patients than",
                        "an integer can hold (%s)."),
-                 paste(sort(big), collapse = ", "),
+                 paste(.agd_row_text(agd$data, sort(big)), collapse = ", "),
                  format(.Machine$integer.max, big.mark = ",")), call. = FALSE)
   }
   n <- agd$data[[".n"]]
@@ -177,7 +179,8 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     if (any(off)) {
       stop(sprintf(paste("The counts of the strata of row(s) %s sum to %s,",
                          "not to the row's outcome_n %s."),
-                   paste(rows_n[off], collapse = ", "),
+                   paste(.agd_row_text(agd$data, rows_n[off]),
+                         collapse = ", "),
                    paste(total[off], collapse = ", "),
                    paste(n[rows_n][off], collapse = ", ")), call. = FALSE)
     }
@@ -324,7 +327,8 @@ set_strata <- function(agd, strata, row = "row", count = "count",
           tolerance[[col]]
         }
         if (is.na(declared) || gap > allowed + slack) {
-          found <- c(found, sprintf("row %d, %s: declared %s, strata %s", k,
+          found <- c(found, sprintf("row %s, %s: declared %s, strata %s",
+                                    .agd_row_text(d, k),
                                     col, format(declared, digits = 15),
                                     format(implied[[col]], digits = 15)))
         }
@@ -445,9 +449,10 @@ set_strata <- function(agd, strata, row = "row", count = "count",
     sk <- s[s$.row == k, , drop = FALSE]
     m <- nrow(sk)
     if (m > n_int) {
-      stop(sprintf(paste("Aggregate row %d has %d strata, more than the %d",
+      stop(sprintf(paste("Aggregate row %s has %d strata, more than the %d",
                          "integration points; use n_int of at least %d."),
-                   k, m, n_int, m), call. = FALSE)
+                   .agd_row_text(data$agd$data, k), m, n_int, m),
+           call. = FALSE)
     }
     take <- c(seq_len(m), rep(m, n_int - m))
     pts[k, , ] <- as.matrix(sk[take, covs, drop = FALSE])

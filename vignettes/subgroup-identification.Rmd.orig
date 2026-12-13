@@ -87,9 +87,13 @@ ML-UMR [@Phillippo2020; @ChandlerIshakMLUMR].
 
 ## Rows must describe one population
 
-Multiple `set_agd()` rows are assumed to be mutually exclusive, collectively
-exhaustive strata of one comparator population. They are not separate,
-overlapping subgroup analyses. Population summaries are combined with
+The aggregate rows a fit reads are assumed to be mutually exclusive,
+collectively exhaustive strata of one comparator population. They are not
+separate, overlapping subgroup analyses. An arm that reports overlapping
+one-way subgroup tables can declare them with the `subgroup` argument of
+`set_agd()`: each table is checked to partition the arm, the fit reads the one
+table per arm that the analyst names, and the other tables and the overall row
+are reported without being fitted. Population summaries are combined with
 `outcome_n` for binomial and normal outcomes and with person-time exposure for
 Poisson outcomes. For a normal comparator mean,
 

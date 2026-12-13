@@ -308,8 +308,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   agd <- data$agd$data
   realized <- .agd_realized_profiles(data, covs)
   if (all(mean_cols %in% names(agd))) {
-    means <- as.matrix(agd[, mean_cols, drop = FALSE])
-    storage.mode(means) <- "double"
+    means <- .agd_declared_means(data, covs)
     if (all(is.finite(means))) {
       colnames(means) <- covs
       ipd_cov <- data$ipd$data[, covs, drop = FALSE]
@@ -799,9 +798,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   covs <- data$covariates
   n_ipd <- length(layout$mu_ipd)
   ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
-  declared <- if (length(layout$mu_agd)) {
-    as.matrix(data$agd$data[, paste0(covs, "_mean"), drop = FALSE])
-  }
+  declared <- if (length(layout$mu_agd)) .agd_declared_means(data, covs)
   mu <- c(layout$mu_ipd, layout$mu_agd)
   arm <- c(layout$arm_ipd, layout$arm_agd)
   group <- layout$slope_of_mu[mu]
@@ -826,7 +823,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
               scale_sd = scale_sd,
-              study_agd = as.character(data$agd$data[[".study"]]))
+              study_agd = as.character(data$agd$data[[".study"]]),
+              input_agd = .agd_input_rows(
+                data$agd$data, seq_along(data$agd$data[[".study"]])
+              ),
+              text_agd = .agd_row_text(
+                data$agd$data, seq_along(data$agd$data[[".study"]])
+              ))
   if (!is.null(profiles) && !identical(profiles$x, declared)) {
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)
@@ -904,7 +907,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     r <- rows[set[rows] == s]
     if (length(unique(prof$declared[r, j])) < 2L) next
     what <- c(what, .merged_rows_text(
-      r, paste(unique(design$study_agd[r]), collapse = ", "), covs[[j]],
+      design$text_agd[r], paste(unique(design$study_agd[r]), collapse = ", "),
+      covs[[j]],
       prof$declared[r, j, drop = FALSE], prof$realized[r, j, drop = FALSE],
       prof$n_int, same_points = !prof$linear
     ))
@@ -956,7 +960,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     sprintf("declared `%s` means %s, realized %s", covs[[j]],
             fmt(declared[, j]), fmt(realized[, j]))
   }, character(1))
-  sprintf("aggregate rows %s%s, %s on %s%d integration points", fmt(rows),
+  sprintf("aggregate rows %s%s, %s on %s%d integration points",
+          .and_list(as.character(rows)),
           if (is.null(study)) "" else sprintf(" (study %s)", study),
           paste(means, collapse = ", "), if (same_points) "the same " else "",
           n_int)
@@ -986,8 +991,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
         !all(mean_cols %in% names(agd))) {
     return(NULL)
   }
-  declared <- as.matrix(agd[, mean_cols, drop = FALSE])
-  storage.mode(declared) <- "double"
+  declared <- .agd_declared_means(data, covs)
   if (!all(is.finite(declared))) return(NULL)
   colnames(declared) <- covs
   realized <- .agd_realized_profiles(data, covs)
@@ -1007,7 +1011,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                     function(v) length(unique(v)) > 1L)
     if (!any(differ)) next
     what <- c(what, .merged_rows_text(
-      r, NULL, covs[differ], declared[r, differ, drop = FALSE],
+      .agd_row_text(agd, r), NULL, covs[differ],
+      declared[r, differ, drop = FALSE],
       realized[r, differ, drop = FALSE], dim(x_int)[[2L]],
       same_points = FALSE
     ))

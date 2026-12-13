@@ -22,7 +22,10 @@ An object of class \code{mlumr_binomial2_check}: a list with
 \code{"unavailable"}), \code{reason} (why it is unavailable), \code{draws} (the number
 of draws read) and \code{rows}, a data frame with one row per aggregate row
 (\code{row}, \code{n}, \code{r} and the shares above, with \code{reference_} columns when a
-reference is given).
+reference is given). \code{row} is the row's position in the data given to
+set_agd(); in data of the second shape with subgroup tables, where it
+counts within its source, a \code{source} column names the source
+(\code{agd[[source]]}).
 }
 \description{
 Two of the likelihoods of binary aggregate rows (\code{agd_likelihood} of

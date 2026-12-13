@@ -36,6 +36,11 @@
     !fixed
   }, logical(nrow(agd)))
   out <- matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
+  # A row of a binary table holds one level of its covariate.
+  for (k in .subgroup_rows(agd)) {
+    iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
+    if (iv$equality) out[k, iv$cov] <- FALSE
+  }
   st <- data$agd$strata
   for (k in unique(st$.row)) {
     out[k, ] <- vapply(covs, function(cv) {
@@ -61,8 +66,9 @@
   if (!length(cols)) return(rep("", nrow(agd)))
   vals <- vapply(cols, function(cl) sprintf("%.17g", as.numeric(agd[[cl]]) + 0),
                  character(nrow(agd)))
+  # Rows of one table share their arm's summaries; their conditions differ.
   paste0(apply(matrix(vals, nrow(agd)), 1L, paste, collapse = "\r"),
-         .strata_keys(data))
+         .strata_keys(data), agd[[".subgroup"]] %||% "")
 }
 
 #' Aggregate rows that may inform a slope beyond their means
@@ -165,7 +171,8 @@
 #' @noRd
 .binomial2_row_names <- function(data, rows) {
   agd <- data$agd$data
-  paste(paste0("row ", rows, " (treatment ", agd[[".trt"]][rows],
+  paste(paste0("row ", .agd_row_text(agd, rows), " (treatment ",
+               agd[[".trt"]][rows],
                if (!is.null(agd[[".study"]])) {
                  paste0(", study ", agd[[".study"]][rows])
                }, ")"), collapse = ", ")

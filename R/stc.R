@@ -403,6 +403,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
+  .note_subgroup_tables(data)
   .refuse_network_arguments(
     data, c("population", "pool", "weights")[
       c(!is.null(population), !missing(pool), !is.null(weights))
@@ -1448,7 +1449,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   n <- agd[[".n"]]
   t <- agd[[".follow_up"]]
   index <- .stc_timed_projection(fit, newdata, beta_hat, n, t, n_int,
-                                 .point_weights(data$integration_counts))
+                                 .point_weights(data$integration_counts),
+                                 rows = .agd_row_text(agd, seq_along(n)))
   comparator <- .timed_binary_arm(n, agd[[".r"]], t, strata = TRUE)
   var_index <- .nonnegative_variance(
     as.numeric(t(index$grad) %*% V %*% index$grad),
@@ -1505,10 +1507,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @param pw The weights of each row's points (`.point_weights()`), one row
 #'   per row of `n`, or `NULL` for equal weights. A row given as strata
 #'   weighs its points by their counts.
+#' @param rows The rows named for messages (`.agd_row_text()`), when
+#'   subgroup tables moved them; `NULL` names rows by their index.
 #' @return A list of `score` and `grad`.
 #' @noRd
 .stc_timed_projection <- function(fit, newdata, beta, n, t, n_int,
-                                  pw = NULL) {
+                                  pw = NULL, rows = NULL) {
   X <- .stc_model_matrix(fit, newdata)
   eta <- as.vector(X %*% beta)
   # Each point's weight within its row, stacked as the grid is.
@@ -1549,7 +1553,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       "The comparison through the comparator's follow-up cannot be formed: ",
       "the fitted rates leave no survivor through t in double precision in ",
       "the comparator row(s) %s (t = %s)."
-    ), paste(which(s == 0), collapse = ", "),
+    ), paste((rows %||% seq_along(s))[s == 0], collapse = ", "),
     paste(format(t[s == 0]), collapse = ", ")), call. = FALSE)
   }
   dq <- row_mean(exp(h - exp(h)) * X)

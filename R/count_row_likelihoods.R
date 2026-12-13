@@ -54,6 +54,13 @@
   if (!identical(as.integer(stan_data$agd_family), 6L)) {
     return(invisible(TRUE))
   }
+  if (length(.subgroup_rows(data$agd$data))) {
+    stop("`agd_likelihood = \"binomial_exact\"` reads rows given as strata ",
+         "(set_strata()), and the rows of a subgroup table cannot be: they ",
+         "are integrated over the arm's distribution given their ",
+         "conditions. Use agd_likelihood = NULL, \"binomial2\" or ",
+         "\"binomial_moments\".", call. = FALSE)
+  }
   n_rows <- nrow(data$agd$data)
   s <- data$agd$strata
   in_table <- seq_len(n_rows) %in% s$.row
@@ -264,6 +271,17 @@
 #'   when the patients were drawn at random.
 #' * `"binomial2"`: the two-parameter binomial of `multinma`, kept for
 #'   comparison with that package. It is not a normalized distribution.
+#'
+#' The rows of a subgroup table ([set_agd()], `subgroup`) are rows like
+#' any other: each is read under the law chosen here, at its own size and
+#' events and over its own integration points, the arm's covariate
+#' distribution given the row's condition, each point weighted equally.
+#' `NULL`, `"binomial_moments"` and `"binomial2"` read nothing else of a
+#' row, so they read the rows of the fitted table as they read other rows.
+#' `"binomial_exact"` reads rows given as strata, which the rows of a table
+#' cannot be, and is refused with tables. The other tables and the overall
+#' row of an arm are not in the likelihood: the fit says which, by table and
+#' row, when it starts and when it is printed.
 #' @name mlumr
 #' @rdname mlumr
 NULL

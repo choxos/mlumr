@@ -272,6 +272,9 @@
 #'   `arm`, each study is one arm; without either, all rows are one arm. Data
 #'   with more than one arm are accepted by [combine_data()] but not yet
 #'   fitted.
+#' @param subgroup Not supported: subgroup tables ([set_agd()]) are declared
+#'   for binomial, normal, Poisson and negative binomial rows, and survival
+#'   aggregate data are refused by name. Must be `NULL`.
 #'
 #' @details
 #' Under delayed entry the comparator likelihood conditions each integration
@@ -307,7 +310,13 @@
 set_agd_surv <- function(data, treatment, Surv = NULL,
                          time = NULL, status = NULL, entry_time = NULL,
                          cov_means, cov_sds = NULL, cov_types = NULL,
-                         study = NULL, arm = NULL) {
+                         study = NULL, arm = NULL, subgroup = NULL) {
+  if (!is.null(subgroup)) {
+    stop("Subgroup tables are declared for binomial, normal, Poisson and ",
+         "negative binomial aggregate rows; survival aggregate data are ",
+         "reconstructed patients of one arm, and tables of them are not ",
+         "supported.", call. = FALSE)
+  }
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame", call. = FALSE)
   }

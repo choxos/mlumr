@@ -43,6 +43,10 @@ matrix under \code{cor_adjust = "none"} is never compared). With
 \code{check_joint = TRUE} and two or more covariates it also holds
 \code{correlations}, the pairwise correlations per AgD row on both grids, and
 \code{correlation_pairs}, which counts the pairs measured and names the rest.
+Rows are given by \code{agd_row}, their index in \code{data$agd$data}; for data
+with subgroup tables (\code{\link[=set_agd]{set_agd()}}) an \code{input_row} column beside each
+\code{agd_row} gives the row's position in the data as given, which the
+printed messages use.
 A binary margin's target SD is \code{sqrt(p * (1 - p))} from the declared
 mean, and grid SDs are population SDs. On a row given as strata
 (\code{\link[=set_strata]{set_strata()}}) the points are weighted by their counts, padding not
