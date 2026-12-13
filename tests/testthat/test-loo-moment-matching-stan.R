@@ -62,11 +62,15 @@ test_that("the installed programs reproduce the stored terms on both engines", {
 # Matching on `unit`, at the default threshold when it matches some unit and
 # otherwise at the second highest Pareto k, so that at least the highest is
 # matched whatever the draws. The matched units are those the result lists.
+.mm_setting <- function(k, n_draws) {
+  default <- min(0.5, 1 - 1 / log10(n_draws))
+  if (max(k) > default) TRUE else list(k_threshold = sort(k, TRUE)[2L])
+}
+
 .mm_invariants <- function(fit, unit, label) {
   plain <- suppressWarnings(calculate_loo(fit, unit = unit))
   k <- plain$diagnostics$pareto_k
-  default <- min(0.5, 1 - 1 / log10(nrow(fit$draws)))
-  mm <- if (max(k) > default) TRUE else list(k_threshold = sort(k, TRUE)[2L])
+  mm <- .mm_setting(k, nrow(fit$draws))
   msgs <- character(0)
   res <- withCallingHandlers(
     suppressWarnings(calculate_loo(fit, unit = unit, moment_match = mm)),
@@ -143,23 +147,23 @@ test_that("matching keeps its invariants on a Weibull fit", {
 test_that("a fit read back from disk, or without CmdStan files, matches the same", {
   skip_on_cran()
   skip_if_not_installed("loo")
+  # Some unit is matched whatever the draws, so the program is bound again.
+  matched_loo <- function(f) {
+    k <- suppressWarnings(calculate_loo(f))$diagnostics$pareto_k
+    suppressMessages(suppressWarnings(
+      calculate_loo(f, moment_match = .mm_setting(k, nrow(f$draws)))
+    ))
+  }
   fit <- .mm_fit(.mm_binary_data(), model = "spfa")
-  live <- suppressMessages(suppressWarnings(calculate_loo(fit,
-                                                          moment_match = TRUE)))
+  live <- matched_loo(fit)
+  expect_gt(NROW(live$moment_match), 0L)
   path <- withr::local_tempfile(fileext = ".rds")
   saveRDS(fit, path)
-  back <- readRDS(path)
-  expect_identical(
-    suppressMessages(suppressWarnings(calculate_loo(back, moment_match = TRUE))),
-    live
-  )
+  expect_identical(matched_loo(readRDS(path)), live)
   skip_if_not(cmdstan_is_usable())
   cfit <- .mm_fit(.mm_binary_data(), engine = "cmdstanr", model = "spfa")
-  before <- suppressMessages(suppressWarnings(calculate_loo(cfit,
-                                                            moment_match = TRUE)))
+  before <- matched_loo(cfit)
+  expect_gt(NROW(before$moment_match), 0L)
   unlink(cfit$stanfit$output_files())
-  expect_identical(
-    suppressMessages(suppressWarnings(calculate_loo(cfit, moment_match = TRUE))),
-    before
-  )
+  expect_identical(matched_loo(cfit), before)
 })

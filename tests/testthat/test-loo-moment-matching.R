@@ -268,7 +268,7 @@ test_that("a unit is matched with the relative efficiency of its own chains", {
   dev <- own$lr - oracle
   w <- .loo_mm_psis(own$lr, 1)
   list(spread = max(dev) - min(dev),
-       elpd = matrixStats::logSumExp(own$ll + w$lw))
+       elpd = .log_sum_exp(own$ll + w$lw))
 }
 
 test_that("the split step weighs draws by the mixture of the two densities", {

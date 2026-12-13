@@ -462,9 +462,11 @@ print.mlumr_dic <- function(x, ...) {
 #' the weights times the unit's likelihood), `steps` (the steps kept, in
 #' order) and `mcse_delta` (the delta-method SE).
 #'
-#' Each matched unit costs up to `max_iters` iterations, and each iteration
-#' evaluates the program's log density and its generated quantities at
-#' every draw, up to three times. The survival curves and restricted means
+#' Each matched unit costs up to `max_iters` kept steps. Each tries up to
+#' three moves, and each move evaluates the program's log density and its
+#' generated quantities at every draw; forming the split weights evaluates
+#' the log density twice more and the generated quantities once. The
+#' survival curves and restricted means
 #' a survival program also writes are evaluated on the shortest grids it
 #' accepts, since neither enters the log density nor the pointwise log
 #' likelihood. One evaluation of both at 2000 draws took about 0.05 to 0.3

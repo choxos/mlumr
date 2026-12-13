@@ -191,7 +191,7 @@
                       function(u) rowSums(engine$log_lik(u)[, g, drop = FALSE]),
                       r_eff[i], threshold, settings)
     pw[i, "elpd_loo"] <- m$elpd
-    pw[i, "p_loo"] <- matrixStats::logSumExp(ll0) - log(length(ll0)) - m$elpd
+    pw[i, "p_loo"] <- .log_sum_exp(ll0) - log(length(ll0)) - m$elpd
     pw[i, "looic"] <- -2 * m$elpd
     # The delta-method SE understated the error of matched estimates, so
     # the table does not report one.
@@ -326,13 +326,22 @@
       split_used <- TRUE
     }
   }
-  elpd <- matrixStats::logSumExp(fin$ll + fin$lw)
+  elpd <- .log_sum_exp(fin$ll + fin$lw)
   w <- exp(fin$lw)
   wl <- exp(fin$ll + fin$lw - elpd)
   list(elpd = elpd + top, k = fin$k, k_move = cur$k, split_used = split_used,
        n_eff = r_eff / sum(w^2), n_eff_num = r_eff / sum(wl^2),
        mcse = sqrt(sum(w^2 * (exp(fin$ll - elpd) - 1)^2) / r_eff),
        steps = paste(steps, collapse = ", "), map = map)
+}
+
+
+#' Log of the sum of exponentials, scaled by the largest term
+#' @noRd
+.log_sum_exp <- function(x) {
+  top <- max(x)
+  if (!is.finite(top)) return(top)
+  top + log(sum(exp(x - top)))
 }
 
 
