@@ -642,3 +642,63 @@ test_that("imputed patient-level data are fitted once per imputation", {
   expect_identical(nrow(me), 3L)
   expect_true(all(c("between_var", "between_share") %in% names(me)))
 })
+
+test_that("a zero survival in every row standardizes to zero", {
+  # Draws by rows by times: in draw 2 every row's survival is zero at both
+  # times, in draw 1 only the second row's at the second time.
+  logs <- list(
+    log_s = array(c(-1, -Inf, -2, -Inf, -3, -Inf, -Inf, -Inf), c(2, 2, 2)),
+    log_h = array(log(1:8), c(2, 2, 2))
+  )
+  eta <- matrix(c(0, 1, 2, 0), 2)
+  out <- .surv_standardize_logs(logs, eta, c(0.5, 0.5), TRUE)
+  expect_identical(out$log_s[2, ], c(-Inf, -Inf))
+  expect_equal(out$log_s[1, ], c(log(0.5 * exp(-1) + 0.5 * exp(-2)),
+                                 log(0.5 * exp(-3))))
+  # The hazard where every survival is zero is that of the row that
+  # survives longest, the lower linear predictor under proportional hazards.
+  expect_equal(out$log_h[2, ], log(c(4, 8)))
+  # Survival alone takes the same path.
+  alone <- .surv_standardize_logs(logs["log_s"], eta, c(0.5, 0.5), TRUE)
+  expect_identical(alone$log_s, out$log_s)
+})
+
+test_that("a draw whose survival underflows reads as zero survival", {
+  dat <- .sim_survival_several("three")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 4L)
+  # An intercept so large that every hazard of its first draw overflows.
+  fit$draws[["mu[1]"]][1] <- 1000
+  nd <- data.frame(x1 = c(0, 1), x2 = c(0, 1))
+  s <- predict(fit, newdata = nd, type = "survival", summary = FALSE)
+  # Every time after the first, where every survival is one.
+  times <- grep("^t_", names(s))[-1L]
+  expect_true(all(unlist(s[1L, times]) == 0))
+  h <- predict(fit, newdata = nd, type = "cumhaz", summary = FALSE)
+  expect_true(all(unlist(h[1L, times]) == Inf))
+  r <- suppressWarnings(predict(fit, newdata = nd, type = "rmst",
+                                summary = FALSE))
+  expect_true(all(is.finite(r$value)))
+  expect_lt(r$value[[1L]], r$value[[2L]])
+})
+
+test_that("conditional_effects() keeps its class, attributes and plot", {
+  nd <- data.frame(x1 = c(-1, 0.4), x2 = c(0.3, -0.5))
+  dat <- .sim_survival_several("replicated")
+  fit <- .estimand_draws(.surv_several_fit(dat), 4L)
+  ce <- suppressMessages(conditional_effects(fit, newdata = nd))
+  expect_s3_class(ce, "mlumr_conditional_effects")
+  expect_identical(attr(ce, "family"), "survival")
+  expect_equal(attr(ce, "rmst_horizon"), max(fit$stan_data$rmst_grid_times))
+  expect_s3_class(plot(ce), "ggplot")
+  pooled <- suppressMessages(conditional_effects(
+    fit, newdata = nd, pool = "treatment", weights = "n"
+  ))
+  expect_s3_class(pooled, "mlumr_conditional_effects")
+  expect_identical(attr(pooled, "weights")$weight,
+                   attr(marginal_effects(fit, population = "S1",
+                                         pool = "treatment", weights = "n"),
+                        "weights")$weight)
+  # conditional_predict() is a plain table, as for the other families.
+  cp <- suppressMessages(conditional_predict(fit, newdata = nd))
+  expect_identical(class(cp), "data.frame")
+})

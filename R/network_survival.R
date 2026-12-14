@@ -148,9 +148,10 @@
 #' `log S = log sum_i w_i S_i` and `log h = log sum_i w_i h_i S_i - log S`,
 #' with each survival taken relative to the largest before the hazard is
 #' added, and the density where a hazard is infinite on a zero survival;
-#' where every survival is zero, the hazard of the profile that survives
-#' longest (the lowest linear predictor under proportional hazards, the
-#' highest otherwise), the limit of the standardized hazard. The program's
+#' where every survival is zero, a zero standardized survival and the
+#' hazard of the profile that survives longest (the lowest linear predictor
+#' under proportional hazards, the highest otherwise), the limit of the
+#' standardized hazard. The program's
 #' `mean_surv()` and `log_mean_haz()` compute the same.
 #' @param logs `.surv_conditional_logs()`.
 #' @param w Row weights that sum to one.
@@ -175,9 +176,12 @@
   for (r in seq_len(dims[3L])) {
     ls <- matrix(logs$log_s[, , r], dims[1L])
     top <- .row_max(ls)
+    tail <- top == -Inf
     rel <- ls - top
     ws <- lse(rel + lw)
-    out_s[, r] <- top + ws
+    # Every survival zero: the standardized survival is zero too, as the
+    # program's log_sum_exp() gives it.
+    out_s[, r] <- ifelse(tail, -Inf, top + ws)
     if (!hazard) next
     lh <- matrix(logs$log_h[, , r], dims[1L])
     num <- lh + rel
@@ -187,7 +191,6 @@
       num[bad] <- (lf - top)[bad]
     }
     h <- lse(num + lw) - ws
-    tail <- top == -Inf
     h[tail] <- lh[idx][tail]
     out_h[, r] <- h
   }
@@ -593,9 +596,11 @@
   args <- list(...)
   args["study_effect"] <- list(.surv_default_study_effect(object,
                                                           args$study_effect))
+  first <- NULL
   parts <- lapply(rows, function(i) {
     out <- do.call(fun, c(list(object, newdata = newdata[i, , drop = FALSE],
                                summary = summary), args))
+    if (is.null(first)) first <<- out
     if (!summary && contrast) {
       names(out) <- sub(", Target]", sprintf(", %d]", i), names(out),
                         fixed = TRUE)
@@ -615,7 +620,12 @@
   }
   out <- do.call(rbind, parts)
   rownames(out) <- NULL
-  out
+  if (!contrast) return(out)
+  # The class and attributes of conditional_effects() for the other
+  # families, so that plot() and print() dispatch.
+  .mlumr_result(out, "mlumr_conditional_effects", family = "survival",
+                weights = attr(first, "weights"),
+                rmst_horizon = attr(first, "rmst_horizon"))
 }
 
 #' Treatment scores of a survival fit of the second shape, per draw and target
