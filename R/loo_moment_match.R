@@ -108,7 +108,16 @@
   engine <- .loo_mm_stan_engine(object, units$log_lik)
   # log_lik is units$log_lik with each unit's columns summed, so r_eff[i] is
   # the relative efficiency of the terms unit i is matched on.
-  out <- .loo_mm_run(loo0, engine, units$groups, r_eff, settings, threshold)
+  groups <- units$groups
+  if (identical(unit, "study") && .integrates_study(object)) {
+    # Each study is matched on its integrated term, which the engine's
+    # program gives at moved draws by the same quadrature.
+    model <- engine$model
+    engine$ll <- log_lik
+    engine$log_lik <- function(u) .study_integrated(model, object, u)
+    groups <- as.list(seq_len(ncol(log_lik)))
+  }
+  out <- .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold)
   view <- .tieagg_diagnostic_view(object)
   n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
   labels <- .loo_unit_labels(view, unit, units$groups, n_ipd,
@@ -459,15 +468,48 @@
   .loo_mm_anchor(matrix(lp), matrix(as.numeric(object$draws$lp__)),
                  model$program, what = "log density (lp__)")
   list(draws = draws, unconstrain = unconstrain, log_prob = log_prob,
-       log_lik = log_lik, ll = ll, lp = lp)
+       log_lik = log_lik, ll = ll, lp = lp, model = model)
 }
 
 
 #' Refuse moment matching of a fit by name
+#'
+#' The study unit under hierarchical intercepts reads the same program
+#' through the same functions; while `.with_program_use()` names its caller,
+#' the refusals name that caller and the study unit instead.
 #' @noRd
 .loo_mm_refuse <- function(why) {
-  stop("calculate_loo() cannot use moment matching for this fit: ", why,
-       call. = FALSE)
+  stop(.loo_mm_use()$lead, why, call. = FALSE)
+}
+
+.program_use <- new.env(parent = emptyenv())
+
+#' The words of a refusal for the use the program is bound for
+#'
+#' `lead` opens the message; `task` and `off` complete "Refit with this
+#' version for <task><off>."; `moves` names what reads the draws.
+#' @noRd
+.loo_mm_use <- function() {
+  caller <- .program_use$caller
+  if (is.null(caller)) {
+    return(list(lead = "calculate_loo() cannot use moment matching for this fit: ",
+                task = "moment matching", off = ", or use moment_match = FALSE",
+                moves = "which moment matching moves"))
+  }
+  list(lead = sprintf(paste0(
+    "%s cannot compute `unit = \"study\"` for this fit, whose study ",
+    "intercepts are integrated with the fit's own Stan program: "
+  ), caller), task = "the study unit", off = ", or use another unit",
+  moves = "which the study unit reads")
+}
+
+#' Evaluate `code` with the program bound for the study unit of `caller`
+#' @noRd
+.with_program_use <- function(caller, code) {
+  old <- .program_use$caller
+  .program_use$caller <- caller
+  on.exit(.program_use$caller <- old)
+  force(code)
 }
 
 
@@ -490,11 +532,12 @@
   }
   if (length(native) == 1L && !is.na(native) && nzchar(native)) {
     if (!native %in% names(stanmodels)) {
+      use <- .loo_mm_use()
       .loo_mm_refuse(sprintf(paste0(
         "it was sampled from the Stan program %s, which this version of ",
         "mlumr no longer installs (it installs %s). Refit with this version ",
-        "for moment matching, or use moment_match = FALSE."
-      ), native, paste(names(stanmodels), collapse = ", ")))
+        "for %s%s."
+      ), native, paste(names(stanmodels), collapse = ", "), use$task, use$off))
     }
     return(native)
   }
@@ -589,12 +632,13 @@
   program <- .loo_mm_program(object)
   sd <- .loo_mm_sampler_data(object)
   missing_fields <- setdiff(.loo_mm_declared_data(program), names(sd))
+  use <- .loo_mm_use()
   if (length(missing_fields)) {
     .loo_mm_refuse(sprintf(paste0(
       "its stored Stan data lack %s, which the installed program %s ",
       "declares, so the fit was made by an earlier version of mlumr. Refit ",
-      "with this version for moment matching, or use moment_match = FALSE."
-    ), paste(missing_fields, collapse = ", "), program))
+      "with this version for %s%s."
+    ), paste(missing_fields, collapse = ", "), program, use$task, use$off))
   }
   # rstan prints a failed binding to `try.outFile` and returns a stanfit
   # without a model instance; the print is kept for the refusal.
@@ -621,9 +665,9 @@
       paste(trimws(printed), collapse = " ")
     .loo_mm_refuse(sprintf(paste0(
       "rstan could not bind the installed program %s to the fit's stored ",
-      "data%s. Refit with this version for moment matching, or use ",
-      "moment_match = FALSE."
-    ), program, if (nzchar(detail)) paste0(" (", detail, ")") else ""))
+      "data%s. Refit with this version for %s%s."
+    ), program, if (nzchar(detail)) paste0(" (", detail, ")") else "",
+    use$task, use$off))
   }
   sfi <- instance@.MISC$stan_fit_instance
   list(program = program, instance = instance,
@@ -655,9 +699,9 @@
   absent <- setdiff(stored, colnames(object$draws))
   if (length(absent)) {
     .loo_mm_refuse(sprintf(paste0(
-      "the fit does not store the draws of %s, which moment matching moves. ",
+      "the fit does not store the draws of %s, %s. ",
       "Refit keeping every parameter of the program."
-    ), paste(utils::head(absent, 5L), collapse = ", ")))
+    ), paste(utils::head(absent, 5L), collapse = ", "), .loo_mm_use()$moves))
   }
   draws <- as.matrix(object$draws[, stored, drop = FALSE])
   colnames(draws) <- cols
@@ -732,12 +776,13 @@
 #' @noRd
 .loo_mm_anchor <- function(at_stored, ll, program,
                            what = "pointwise log likelihood") {
+  task <- .loo_mm_use()$task
   if (!identical(dim(at_stored), dim(ll))) {
     .loo_mm_refuse(sprintf(paste0(
       "the installed program %s gives %d pointwise log-likelihood column(s) ",
       "where the fit stores %d, so it is not the program the fit was made ",
-      "with. Refit with this version for moment matching."
-    ), program, ncol(at_stored), ncol(ll)))
+      "with. Refit with this version for %s."
+    ), program, ncol(at_stored), ncol(ll), task))
   }
   err <- abs(at_stored - ll) / pmax(1, abs(ll))
   worst <- suppressWarnings(max(err))
@@ -747,9 +792,8 @@
       "stored on the fit at its stored draws (largest relative ",
       "difference %s), so the fit was made by another version of the ",
       "program or its draws were stored with too few digits (cmdstanr fits ",
-      "made with `sig_figs` below 18). Refit with this version for moment ",
-      "matching."
-    ), program, what, format(signif(worst, 3))))
+      "made with `sig_figs` below 18). Refit with this version for %s."
+    ), program, what, format(signif(worst, 3)), task))
   }
   invisible(TRUE)
 }

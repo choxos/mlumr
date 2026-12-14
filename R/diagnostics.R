@@ -338,54 +338,92 @@ print.mlumr_dic <- function(x, ...) {
 #' arm informs (every aggregate arm under study intercepts) is then left to its
 #' prior when held out, as the comparator arm of two-treatment data is, and
 #' its Pareto k is usually above 0.7. This holds under `"observation"` too
-#' for an aggregate arm of one row.
+#' for an aggregate arm of one row. These units, and [calculate_dic()], read
+#' the terms conditional on the realized intercepts under every intercept
+#' mode; only the study unit under hierarchical intercepts integrates them.
 #'
 #' `unit = "study"` holds out each study, its patients and its aggregate rows,
-#' as one unit, the sum `l_j = sum_i log p(y_i | mu_a(i), beta, ...)` over the
-#' study's rows. PSIS-LOO of `l_j` estimates `log p(y_j | y_-j)`, the
-#' predictive density of the study's data from the posterior without it, and
-#' that integrates the study's intercepts over what the other studies say
-#' about them. This is a prediction from the other studies only under
-#' `intercepts = "treatment"` and only when every treatment has arms in two or
-#' more studies: the target is a study of a treatment that other studies
-#' have already seen, a choice that sets the replication requirement. So
-#' `"study"` is offered there and refused otherwise, by name:
-#' * under `intercepts = "study"` a study's intercepts are informed by that
-#'   study alone, so the target is a prediction from the intercept prior;
-#' * under `intercepts = "hierarchical"` the target is the prediction for a
-#'   new study of the same treatments, with intercepts drawn from
-#'   `N(mu_0 + d_trt, tau^2)`, but the stored terms condition on the study's
-#'   realized intercepts, and importance sampling from the full posterior
-#'   does not reliably move them back to that distribution, in any family:
-#'   the more a study informs its own intercepts, the heavier the tail of the
-#'   importance ratios. As an example, for a normal outcome with known SD
-#'   `sigma`, `n_j` patients and between-study SD `tau`, with the slopes and
-#'   hyperparameters held fixed, the ratio `1 / p(y_j | mu_j)` has the Pareto
-#'   tail index `k = I_j / (I_j + 1 / tau^2)`, with `I_j = n_j / sigma^2` the
-#'   study's information and `1 / tau^2` that of the between-study
-#'   distribution, so its variance is infinite (`k` at or above 0.5) when
-#'   `n_j tau^2` is at or above `sigma^2`: from 16 patients at `tau = 0.25`
-#'   and `sigma = 1`. Other families have other tails. The unit with the
-#'   intercepts integrated out per draw is not offered: it needs each
-#'   aggregate row's likelihood as a function of its intercept, which the fit
-#'   does not store;
-#' * a treatment with one study leaves its intercept to its prior when that
-#'   study is held out;
-#' * aggregate rows read with `agd_likelihood = "binomial2"` or
+#' as one unit. Its target is `log p(y_j | y_-j)`, the predictive density of
+#' the study's data from the posterior without it, which integrates the
+#' study's intercepts over what the other studies say about them. That is a
+#' prediction from the other studies under `intercepts = "treatment"` and
+#' `"hierarchical"`, and only when every treatment has arms in two or more
+#' studies: the target is a study of treatments that other studies have
+#' already seen, a choice that sets the replication requirement.
+#' * Under `intercepts = "treatment"` a study's term is the sum
+#'   `l_j = sum_i log p(y_i | mu_a(i), beta, ...)` of the stored terms of its
+#'   rows. A treatment's intercept is shared by its studies, so the
+#'   treatment's other studies inform it.
+#' * Under `intercepts = "hierarchical"` each study's intercepts are
+#'   integrated over the between-study distribution, and the target is the
+#'   prediction for a new study of the same treatments, with intercepts drawn
+#'   from `N(mu_0 + d_trt, tau^2)`; a message says so. For a draw `psi` of
+#'   every parameter, the study's term is `log L_j(psi)`, with
+#'   `L_j(psi) = prod_a integral phi(z) exp(sum_{i in a} log p(y_i |
+#'   mu_0 + d_trt[t(a)] + tau z, psi)) dz`, one integral for each arm `a` of
+#'   the study: the arms' standardized deviations `z_mu` are independent, and
+#'   each row's term reads its own arm's intercept only. PSIS-LOO uses the
+#'   ratios `1 / L_j(psi)` on the stored draws, the Pareto k and the
+#'   relative efficiency are those of these ratios and terms, and WAIC reads
+#'   the same `log L_j`. The stored terms themselves condition on the study's
+#'   realized intercepts, and importance sampling of their sum does not
+#'   reliably reach that target: the more a study informs its intercepts, the
+#'   heavier the tail of the ratios. As an example, for a normal outcome with
+#'   known SD `sigma`, `n_j` patients and between-study SD `tau`, with the
+#'   slopes and hyperparameters held fixed, the ratio `1 / p(y_j | mu_j)` has
+#'   the Pareto tail index `k = I_j / (I_j + 1 / tau^2)`, with
+#'   `I_j = n_j / sigma^2` the study's information and `1 / tau^2` that of the
+#'   between-study distribution, so its variance is infinite (`k` at or above
+#'   0.5) when `n_j tau^2` is at or above `sigma^2`: from 16 patients at
+#'   `tau = 0.25` and `sigma = 1`. Other families have other tails.
+#'
+#'   Each row's term at any intercept is the fit's own Stan program's
+#'   `log_lik_ipd` or `log_lik_agd`, as mlumr installs it, bound to the data
+#'   stored on the fit as for moment matching (see below), with every arm's
+#'   `z_mu` set to its own quadrature node, so one evaluation of the program
+#'   at every draw gives every row's term at its arm's node. No likelihood is
+#'   written in R, and every observation model of the aggregate rows is read
+#'   as the program reads it. The program must reproduce the pointwise log
+#'   likelihood stored on the fit at its stored draws, to a relative error of
+#'   1e-8; a fit it does not reproduce, a fit whose stored data lack a field
+#'   the program declares, a fit sampled from a program the package no
+#'   longer installs and a fit that does not store the draws of every
+#'   parameter are refused by name. Fits from either engine and fits read
+#'   back from disk need nothing more.
+#'
+#'   Each arm's integral is computed per draw on the log scale by an adaptive
+#'   Gauss-Hermite rule of 25 nodes. The integrand is the arm's likelihood
+#'   times the between-study density, so its mass sits near the arm's own
+#'   posterior intercept, which may lie far in the tail of `phi` when the
+#'   study informs its intercept well; the rule is centered and scaled at the
+#'   mean and SD of a normal fitted to the integrand by Newton steps with
+#'   central differences, starting from the posterior mean and SD of the
+#'   arm's intercept. Against `stats::integrate()` the arm integrals agree
+#'   to 1e-8 or better on fitted models of every family and on a sparse
+#'   binary arm (two events in 30 patients), and with the normal outcome's
+#'   closed form to rounding. The cost is 31 to 61 evaluations of the
+#'   program at every draw, usually 31, whatever the number of studies.
+#' * Under `intercepts = "study"` a study's intercepts are informed by that
+#'   study alone, so the target would be a prediction from the intercept
+#'   prior. Refused.
+#' * A treatment with one study leaves its intercept (under hierarchical
+#'   intercepts its `d_trt`, or `mu_0` for the first treatment) to its prior
+#'   when that study is held out. Refused.
+#' * Aggregate rows read with `agd_likelihood = "binomial2"` or
 #'   `"binomial_moments"` have likelihood zero for some parameter values, so
 #'   PSIS-LOO is refused on every unit (see above); [calculate_waic()]
 #'   refuses the study unit too, since WAIC reads the full posterior only
 #'   and the posterior without a study can reach values at which its rows
-#'   cannot occur;
-#' * for two-treatment data the study unit is not implemented. These data
+#'   cannot occur.
+#' * For two-treatment data the study unit is not implemented. These data
 #'   are scored by source, the index and the comparator, although a source
 #'   may hold several studies (a `study` column of [set_ipd()] or
 #'   [set_agd()]). To get the study unit, give each study to
 #'   [combine_data()] as its own source, which gives data of the second
 #'   shape, and refit.
 #'
-#' Under treatment intercepts, with the intercept prior `N(m, s^2)`, the same
-#' normal calculation gives `k = n_j / (n_t + sigma^2 / s^2)`, with `n_t` the
+#' Under treatment intercepts, with the intercept prior `N(m, s^2)`, the
+#' normal calculation above gives `k = n_j / (n_t + sigma^2 / s^2)`, with `n_t` the
 #' patients of the study's treatment; its limit under a flat prior is
 #' `n_j / n_t`, the study's share of its treatment's patients, so a study
 #' that holds most of a treatment's data still has a high k. Replication
@@ -425,7 +463,11 @@ print.mlumr_dic <- function(x, ...) {
 #' Jacobian of the parameter transforms, and its generated quantities
 #' `log_lik_ipd` and `log_lik_agd` at each moved draw. No likelihood is
 #' written in R. A unit's term is the sum of its observations' terms, as
-#' above, so every unit is matched as it is defined here. The draws and data
+#' above, so every unit is matched as it is defined here; under
+#' `unit = "study"` with hierarchical intercepts a study is matched on its
+#' integrated term, evaluated at the moved draws by the same quadrature, so
+#' each move costs the quadrature's evaluations of the program instead of
+#' one. The draws and data
 #' stored on the fit are all it needs, so it works for fits made with either
 #' engine and for fits read back from disk, without CmdStan's output files.
 #' Before matching, the program must reproduce the pointwise log likelihood
@@ -504,9 +546,11 @@ print.mlumr_dic <- function(x, ...) {
 #'   has a Pareto k above 0.7, because leaving out the comparator evidence
 #'   moves the posterior far; read the criterion as a rough check. For fits to
 #'   data with more than two treatments or studies, also `"study"` (each
-#'   study's patients and aggregate rows summed into one unit), under
-#'   treatment intercepts with two or more studies of every treatment (see the
-#'   note on such data).
+#'   study's patients and aggregate rows held out as one unit), under
+#'   treatment or hierarchical intercepts with two or more studies of every
+#'   treatment; under hierarchical intercepts each study's intercepts are
+#'   integrated over the between-study distribution (see the note on such
+#'   data).
 #' @param ... Further arguments passed to [loo::loo()]; `r_eff` is computed
 #'   from the fit's chains.
 #' @param survival_unit Deprecated; use `unit`.
@@ -707,17 +751,14 @@ calculate_loo <- function(object,
 
 #' Why a fit has no leave-one-study-out unit, or `NULL` when it has one
 #'
-#' The stored terms of a study condition on its own intercepts. PSIS-LOO of
-#' the study's summed terms targets `log p(y_j | y_-j)`, which integrates
-#' those intercepts over what the other studies say about them. That is a
+#' The study unit targets `log p(y_j | y_-j)`, which integrates the study's
+#' intercepts over what the other studies say about them. That is a
 #' prediction from the other studies only when every treatment the study
-#' holds has an arm in another study, and only under treatment intercepts:
-#' study intercepts are informed by their own study alone, so the target is
-#' a prediction from their prior; hierarchical intercepts are informed by
-#' their prior `N(mu_0 + d_trt, tau^2)`, which is the right target, but the
-#' importance ratios `1 / p(y_j | mu_j)` then have infinite variance whenever
-#' the study informs its intercept more than `tau` does (in the normal case
-#' when `n_j tau^2 / sigma^2 > 1`), which is nearly always.
+#' holds has an arm in another study, and only under treatment intercepts
+#' (the study's summed stored terms) or hierarchical intercepts (its terms
+#' with the intercepts integrated over `N(mu_0 + d_trt, tau^2)`,
+#' `.study_log_lik_integrated()`): study intercepts are informed by their
+#' own study alone, so the target is a prediction from their prior.
 #' @param view The diagnostic view of an `mlumr_fit`.
 #' @return A sentence, or `NULL`.
 #' @noRd
@@ -753,19 +794,6 @@ calculate_loo <- function(object,
       "the criterion would score a prediction from the prior, not from the ",
       "other studies. The study unit is offered under intercepts = ",
       "\"treatment\"."
-    ))
-  }
-  if (identical(intercepts, "hierarchical")) {
-    return(paste0(
-      "under intercepts = \"hierarchical\" the stored terms condition on the ",
-      "study's own realized intercepts, and importance sampling from the ",
-      "full posterior does not reliably move them back to the between-study ",
-      "distribution, the target for a held-out study: the more a study ",
-      "informs its intercepts, the heavier the tail of the importance ",
-      "ratios. The unit with those intercepts integrated out is not offered: it ",
-      "needs each aggregate row's likelihood as a function of its ",
-      "intercept, which the fit does not store. The study unit is offered ",
-      "under intercepts = \"treatment\"."
     ))
   }
   arms <- view$data$arms
@@ -901,11 +929,23 @@ calculate_loo <- function(object,
 #'
 #' `"observation"` is `extract_log_lik()`. Otherwise each unit's columns from
 #' `.log_lik_units()` are summed, so a unit's column is the log predictive
-#' density of everything it holds out.
+#' density of everything it holds out. Under `"study"` with hierarchical
+#' intercepts each study's column is instead its log likelihood with its
+#' intercepts integrated over the between-study distribution
+#' (`.study_log_lik_integrated()`), and a note says so.
+#' @param caller The function asking, as `"name()"`, for its refusals.
 #' @noRd
-.log_lik_by_unit <- function(object, unit = "observation") {
+.log_lik_by_unit <- function(object, unit = "observation",
+                             caller = "calculate_loo()") {
   u <- .log_lik_units(object, unit)
   if (identical(unit, "observation")) return(u$log_lik)
+  if (identical(unit, "study") && .integrates_study(object)) {
+    .note_integrated_study()
+    out <- .study_log_lik_integrated(object, u, caller)
+    attributes(out) <- list(dim = dim(out))
+    .validate_log_lik_matrix(out)
+    return(out)
+  }
   ll <- u$log_lik
   out <- vapply(u$groups, function(g) {
     if (length(g) == 1L) ll[, g] else rowSums(ll[, g, drop = FALSE])
@@ -958,8 +998,9 @@ calculate_loo <- function(object,
 #' @param object An `mlumr_fit` object.
 #' @param unit The pointwise unit, for every family: `"observation"`
 #'   (default), `"arm"`, or `"aggregate"`, and for fits to data with more
-#'   than two treatments or studies `"study"` (see [calculate_loo()] for
-#'   details).
+#'   than two treatments or studies `"study"`, whose terms under
+#'   hierarchical intercepts integrate each study's intercepts over the
+#'   between-study distribution (see [calculate_loo()] for details).
 #' @param ... Further arguments passed to [loo::waic()].
 #' @param survival_unit Deprecated; use `unit`.
 #'
@@ -980,7 +1021,7 @@ calculate_waic <- function(object,
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .note_binomial2_scores(list(object))
-  log_lik <- .log_lik_by_unit(object, unit)
+  log_lik <- .log_lik_by_unit(object, unit, "calculate_waic()")
   .warn_zero_support_waic(object)
   loo::waic(log_lik, ...)
 }
@@ -1433,7 +1474,11 @@ rstantools::loo_R2
 #'   models predict a whole comparator arm or all of the aggregate evidence.
 #'   For fits to data with more than two treatments or studies, also
 #'   `"study"`, where every fit compared has it (see [calculate_loo()]); a
-#'   fit without it is refused by name.
+#'   fit without it is refused by name. Fits with treatment and
+#'   hierarchical intercepts of the same data hold the same studies out and
+#'   are ranked together: both predict a new study of the same treatments,
+#'   from the treatment's other studies or from the between-study
+#'   distribution.
 #'   Ignored for `criterion = "dic"`.
 #' @param survival_unit Deprecated; use `unit`.
 #' @param moment_match For `criterion = "loo"`, passed to [calculate_loo()]
@@ -1591,6 +1636,12 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
       "treatment's other studies under treatment intercepts and by the other ",
       "studies through the between-study distribution under hierarchical ",
       "ones"
+    ),
+    study = paste0(
+      "Under unit = \"study\" a held-out study's intercepts are informed by ",
+      "the treatment's other studies under treatment intercepts and drawn ",
+      "from the between-study distribution, integrated out, under ",
+      "hierarchical ones"
     ),
     paste0(
       "Under unit = \"aggregate\" every aggregate row is held out at once, ",
