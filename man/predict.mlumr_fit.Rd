@@ -95,7 +95,12 @@ This adds an assumption the model does not make: the fitted model gives
 the arms of one study independent residuals, while \code{"new_shared"} gives
 every treatment of the new study one residual.
 \code{"observed"}: each observed arm with its fitted (shrunken) intercept, for
-a like-for-like comparison with a fit of study intercepts.}
+a like-for-like comparison with a fit of study intercepts. For a survival
+fit whose studies of a treatment have baseline shapes of their own
+(\code{aux_by = ".study"}), a typical or new study has none: when
+\code{study_effect} is not given, the studies as fitted (\code{"observed"}) are
+used, with a message, and \code{"typical"}, \code{"new"} or \code{"new_shared"} given
+explicitly is refused.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study. With \code{baseline}: the seed of the baseline
@@ -141,9 +146,23 @@ study population (named by its study label), every patient-level study
 required. A patient-level population is its patients, equally weighted;
 an aggregate one is its integration points, each row weighted by its
 sample size (binomial and normal) or, for counts, by its patients or its
-exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declares. The result has one
+exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declares; survival arms
+(each reconstructed curve) are weighted in a study population by their
+pseudo-individuals. The result has one
 row per arm (or treatment) and population, with \code{study}, \code{treatment} and
 \code{population} columns, and \code{study_effect} under hierarchical intercepts.
+
+For a survival fit of that shape every \code{type} but \code{"loghr"} is available:
+the curves and the RMST of an intercept in a study population are the
+program's (\code{surv_pop}, \code{haz_pop}, \code{cumhaz_pop}, \code{rmst_pop}), with each
+reconstructed arm weighted by its pseudo-individuals, and in a \code{newdata}
+target or for a typical or new study of hierarchical intercepts they are
+formed from the posterior draws with the intercept's baseline shape. A
+hazard ratio compares two treatments, so it is a contrast of
+\code{\link[=marginal_effects]{marginal_effects()}}, whose \code{at_time} reads it at a time between arms of
+different baseline shapes. \code{study_effect = "mean"} is refused for
+survival, and a typical or new study needs the studies of its treatment
+to share a baseline shape (\code{aux_by = ".trt"} or \code{"none"}).
 
 \strong{Baseline calibration.} With \code{baseline}, every intercept of the fit is
 moved, draw by draw, so that the standardized mean of \code{baseline_trt} over

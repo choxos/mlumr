@@ -102,14 +102,17 @@ the structure \code{\link[=mlumr]{mlumr()}} takes for its study-specific baselin
 element has \code{internal} and \code{boundary}), or with \code{aux_by = "none"} one
 \code{\link[=make_knots]{make_knots()}} result, as \code{\link[=mlumr]{mlumr()}} takes for its shared baseline. They
 get the checks \code{\link[=mlumr]{mlumr()}} gives them, so a basis with a column that no
-time observed in its arm supports is refused.}
+time observed in its arm supports is refused. For data with more than
+two treatments or studies see the section on several treatments.}
 
 \item{aux_by}{For \code{family = "survival"} only: how the baseline hazard is
 shared, as in \code{\link[=mlumr]{mlumr()}}. \code{".study"} (the default, and what \code{NULL}
 means) fits each arm on its own, with its own baseline; it requires one
 study in the index data and one in the comparator data, as \code{\link[=mlumr]{mlumr()}}
 does, since one baseline per source cannot represent several studies
-within a source. \code{"none"} fits one baseline shape for both arms by
+within a source. \code{".trt"} gives each treatment its own baseline, which
+with two treatments is the same per arm fit, and accepts several
+studies of a treatment within its source. \code{"none"} fits one baseline shape for both arms by
 maximum likelihood, the counterpart of \code{\link[=mlumr]{mlumr()}} with
 \verb{model = "spfa", aux_by = "none"}: the index patients enter with their
 own covariates, the comparator differs from them only in a shift of
@@ -119,7 +122,8 @@ on surviving to entry at that point's covariates, as the Stan models
 read delayed entry. Its comparator covariate effects are therefore the
 index ones. Every bootstrap resample is fitted again, starting from the
 fit to the data, and a spline baseline's smoothing is chosen again in
-each. \code{".trt"} is refused, as in \code{\link[=mlumr]{mlumr()}}.}
+each. For data with more than two treatments or studies see the section
+on several treatments.}
 
 \item{mspline_degree}{For \code{family = "survival"} only: the spline degree,
 as \code{\link[=mlumr]{mlumr()}} takes it. It names the distribution (3 for \code{"mspline"}, 0
@@ -317,8 +321,65 @@ The result has class \code{mlumr_stc_network}: a data frame with the columns
 of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,
 or \code{NA} for the crude rows, and attributes \code{vcov}, \code{weights} (when
 pooled), \code{arms}, \code{models} (the fitted GLM of each modeled arm),
-\code{separation}, \code{phi}, \code{family}, \code{link} and \code{conf_level}. Multiply imputed data of this shape are refused; call
-\code{stc()} on each imputation.
+\code{separation}, \code{phi}, \code{family}, \code{link} and \code{conf_level}. Multiply
+imputed data of this shape are refused; call \code{stc()} on each imputation.
+
+Survival data of this shape give the effects \code{\link[=marginal_effects]{marginal_effects()}}
+reports for a fit of the same data with the same \code{distribution} and
+\code{aux_by}: the scalar effect (the hazard ratio \code{HR} for a
+proportional-hazards distribution; for an accelerated failure time one
+the time ratio \code{TR}, or \code{EXP_DELTA_ETA}, the exponentiated location
+contrast, where the arms' shapes differ), the RMST difference (\code{RMSTD})
+and the RMST ratio (\code{RMSTR}), with the \code{at_time} and \code{horizon} columns
+of \code{\link[=marginal_effects]{marginal_effects()}}. The RMST horizon is \code{rmst_horizon}, by default
+the rule of \code{\link[=mlumr]{mlumr()}}: the smallest over the study arms of each arm's
+largest observed time, censored or not, which is a fit's default under
+every \code{intercepts} and \code{aux_by}. A horizon past an arm's follow-up warns and
+names the arm. Every arm in a row is fitted as the two-treatment STC
+fits its two arms, with the same distributions, checks and likelihoods:
+\itemize{
+\item \code{aux_by = ".study"} and \code{".trt"}: each arm on its own, a patient-level
+arm with its covariates and an aggregate arm without, so every arm has
+a baseline shape of its own; with two treatments this is the
+two-treatment per arm fit. A flexible baseline has knots over each
+arm's own times, the arms taking the coefficient count they can share,
+or \code{knots} as a list named by the arm labels (\code{"S1 (A)"}). The hazard
+ratio between two arms of different shapes changes with time; it is
+read at the first time of the default prediction grid of \code{\link[=mlumr]{mlumr()}},
+one fiftieth of the largest observed time, which is what
+\code{\link[=marginal_effects]{marginal_effects()}} reads between arms of different shape groups.
+The exponential distribution has no shape, so its hazard ratio is the
+t -> 0 limit, the ratio of the standardized hazards, with \code{at_time} 0,
+as \code{\link[=marginal_effects]{marginal_effects()}} reads it.
+\item \code{aux_by = "none"}: each pair of arms of two treatments with one
+baseline shape, the comparison differing by a shift of the linear
+predictor and the covariate effects those of the patient-level arms,
+as in the two-treatment shared-shape fit. A patient-level arm and an
+aggregate arm are that fit; two patient-level arms, or two aggregate
+arms, are one likelihood with the shift. The hazard ratio is constant
+in time, and is its value at the start of follow-up, as
+\code{\link[=marginal_effects]{marginal_effects()}} reads a fit with one shape. A flexible baseline
+has the knots \code{\link[=mlumr]{mlumr()}} places over every arm's times, or \code{knots} as
+one \code{\link[=make_knots]{make_knots()}} result.
+}
+
+An arm's scores in a target population are its fitted curve standardized
+over the target's rows: a patient-level population's patients, equally
+weighted, or an aggregate population's integration points, each arm of
+the population weighted by its pseudo-individuals, as \code{\link[=mlumr]{mlumr()}} weighs
+the arms of one population. Rows are formed in a target, observed, not
+available or crude as for the other families. The arms have no
+intercepts of their own across studies, so a fit's \code{intercepts = "hierarchical"} or \code{"treatment"} has no counterpart here: the benchmark
+is that of an intercept per study arm. The standard errors and
+\code{vcov} come from a bootstrap of every arm's rows, each resampled on its
+own, with \code{n_boot} resamples and \code{seed}; with two arms it is the
+bootstrap of the two-treatment STC, number for number, and with
+\code{n_boot = 0} there are no standard errors. The target populations are
+held fixed. A resample in which an arm's fit fails is left out of every
+row, with a warning. The result has the attributes of the other families
+but the dispersion, link, models and separation, and also
+\code{distribution}, \code{aux_by}, \code{rmst_horizon}, \code{n_boot} (the resamples used),
+\code{knots} and \code{fits}.
 }
 
 \section{Patient-level and aggregate data of two families}{

@@ -157,21 +157,26 @@
 #' @param knots Optional custom knots for a flexible survival baseline. With a
 #'   shared baseline (`aux_by = "none"`), supply one [make_knots()] result. With
 #'   study-specific baselines, supply `list(index = ..., comparator = ...)`,
-#'   where each element has the same structure and coefficient count.
+#'   where each element has the same structure and coefficient count. For
+#'   data with more than two treatments or studies, supply one such element
+#'   per shape group, in a list named by the groups: the study labels under
+#'   `aux_by = ".study"`, the treatment labels under `".trt"`.
 #' @param aux_by For `family = "survival"`: how the baseline hazard is shared
-#'   between the two studies, the unanchored analogue of `multinma::nma()`'s
-#'   `aux_by`. `".study"` (the default, and what `NULL` means) gives each
-#'   study its own baseline shape, with its own knots over its own observed
-#'   support for a flexible baseline. `"none"` gives both studies one shared
-#'   shape, a stronger assumption that buys precision; fit it as a
-#'   sensitivity analysis when the two Kaplan-Meier curves plainly share a
-#'   shape. Each study contributes one arm, so a study-specific and a
-#'   treatment-specific baseline shape cannot be told apart, and a stratified
-#'   fit carries each study's shape with its treatment when predictions are
-#'   transported; where that is doubtful, prefer the RMST estimands and
-#'   report both settings. With the stratified default the marginal hazard
-#'   ratio varies with time, so [marginal_effects()] reports it at one
-#'   `at_time`.
+#'   between arms, the unanchored analogue of `multinma::nma()`'s `aux_by`.
+#'   `".study"` (the default, and what `NULL` means) gives each study its own
+#'   baseline shape, with its own knots over its own observed support for a
+#'   flexible baseline. `".trt"` gives each treatment its own shape, shared
+#'   by its studies, with knots over their pooled times. `"none"` gives every
+#'   arm one shared shape, a stronger assumption that buys precision; fit it
+#'   as a sensitivity analysis when the Kaplan-Meier curves plainly share a
+#'   shape. With two treatments each study contributes one arm, so `".trt"`
+#'   builds the model of `".study"`, and in general a study-specific and a
+#'   treatment-specific baseline shape cannot be told apart when every
+#'   treatment has one study. A stratified fit carries each arm's shape with
+#'   its treatment when predictions are transported; where that is
+#'   doubtful, prefer the RMST estimands and report both settings. With a
+#'   shape per study or treatment the marginal hazard ratio varies with
+#'   time, so [marginal_effects()] reports it at one `at_time`.
 #' @param mspline_degree For `family = "survival"` flexible baselines: spline
 #'   degree override (default derived from `distribution`: 3 for `"mspline"`,
 #'   0 for `"pexp"`).
@@ -182,11 +187,20 @@
 #'   restricted mean survival time. If `NULL`, the follow-up both studies
 #'   observed: the smaller of the two studies' largest observed times,
 #'   censored or not, for every `distribution` and `aux_by`, since the
-#'   horizon is part of the estimand. All follow-up is still used for the
-#'   fit. A horizon given past a study's follow-up warns and names the
-#'   study, as the RMST then extrapolates its curve; with a shared baseline
-#'   that study's tail is borrowed from the other through the baseline and
-#'   the fitted relationship between them. Refits such as
+#'   horizon is part of the estimand. For data with more than two
+#'   treatments or studies, the smallest largest observed time over the
+#'   study arms (each arm of a patient-level study and each reconstructed
+#'   curve), the same for every `intercepts` and `aux_by`. All follow-up is
+#'   still used
+#'   for the fit. A horizon given past a study's follow-up warns and names
+#'   the study, as the RMST then extrapolates its curve; with a shared
+#'   baseline that study's tail is borrowed from the other through the
+#'   baseline and the fitted relationship between them. With more than two
+#'   treatments or studies the warning names each study arm the horizon
+#'   passes and says whether its shape group has rows past the horizon (its
+#'   curve is then read from a baseline other studies inform) or not (its
+#'   baseline is extrapolated past the data, and for a flexible baseline
+#'   past its knots). Refits such as
 #'   [prior_sensitivity()] keep the horizon of the fit.
 #' @param n_rmst_grid For `family = "survival"`: number of equally spaced nodes
 #'   (default `100`) on `[0, rmst_horizon]` for the trapezoidal RMST integral.
@@ -303,6 +317,11 @@
 #'
 #'   For two-treatment data only `NULL` or `"treatment"` is accepted, which
 #'   is the model those data have always been given.
+#'
+#'   For survival data the intercepts also carry the baseline shapes of
+#'   `aux_by`: under `"treatment"`, `aux_by = ".study"` is refused when a
+#'   treatment has more than one study, because its one intercept cannot
+#'   have a shape per study; use `aux_by = ".trt"` or `"none"`.
 #'
 #'   How the studies are packaged decides which of the two applies. One
 #'   patient-level source holding studies A1 and A2 of treatment A, with an
@@ -445,9 +464,9 @@
 #'
 #' **Several treatments or studies.** Data with more than two treatments or
 #' studies (built by [combine_data()] from several sources) are fitted for
-#' the binomial, normal, poisson and negbinomial families; survival data of
-#' that shape, data with one treatment, aggregate data with no patient-level
-#' data and patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
+#' the binomial, normal, poisson, negbinomial and survival families; data
+#' with one treatment, aggregate data with no patient-level data and
+#' patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
 #' shared between studies, and `model`, `relax` and `slope_class` how the
 #' slopes are shared between treatments. The fit keeps the Stan program's
 #' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
@@ -467,6 +486,36 @@
 #' [calculate_loo()], [calculate_waic()] and [compare_models()], [bayes_R2()],
 #' [loo_R2()], [prior_sensitivity()], [integration_sensitivity()] and
 #' [plot_prior_posterior()].
+#'
+#' **Survival data of several treatments or studies.** Each reconstructed
+#' curve is one arm, weighted in its study population by its
+#' pseudo-individuals. Each intercept takes the baseline shape of its group
+#' under `aux_by`: its study's, its treatment's, or the one shared shape. A
+#' flexible baseline has knots per group with one coefficient count, and
+#' each row's spline basis is evaluated on its group's knots. Under
+#' `intercepts = "treatment"`, `aux_by = ".study"` is refused when a
+#' treatment has studies of its own, since one intercept cannot carry a
+#' shape per study. With one study per treatment a study's shape and its
+#' treatment's are one parameter, so `".trt"` and `".study"` give the same
+#' fit, and predicting a treatment in another population carries its shape
+#' with it; a note says so once per session. The fit keeps
+#' `surv_pop[a,p,r]`, `haz_pop[a,p,r]` and `cumhaz_pop[a,p,r]`, the
+#' standardized survival, hazard and cumulative hazard of intercept `a` in
+#' study population `p` at prediction time `r`, and `rmst_pop[a,p]`, its
+#' RMST to the horizon; [predict()] and [marginal_effects()] read these,
+#' and form the same quantities in a `newdata` target or for a typical or
+#' new study of hierarchical intercepts from the posterior draws. A typical
+#' study has a shape only when the studies of its treatment share one, so
+#' under hierarchical intercepts with `aux_by = ".study"` the readers use
+#' the studies as fitted (`study_effect = "observed"`) when `study_effect`
+#' is not given, and say so; `aux_by = ".trt"` or `"none"` gives typical
+#' and new studies. [check_identification()] does not assess
+#' survival data: reconstructed curves identify model-dependent
+#' combinations of the slopes, so a relaxed fit warns when a slope group is
+#' seen only through such curves. These fits store the curves of every
+#' intercept in every population at every prediction time, and a message
+#' gives their size before sampling when it passes 500 MB; fewer
+#' `pred_times` make them smaller.
 #'
 #' **AgD scale (family = `"normal"`).** The AgD likelihood is
 #' `y_agd ~ normal(E[exp(eta)], se_agd)` under `link = "log"` and
@@ -583,6 +632,35 @@
 #' fit_study <- mlumr(network_dat, model = "spfa")
 #' fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",
 #'                   prior_het = prior_normal(0, 0.5))
+#'
+#' # Three treatments with survival outcomes: patients on A in study S1, and
+#' # reconstructed curves of B in S2 and of C in S3, a baseline shape per
+#' # treatment.
+#' set.seed(2026)
+#' arm <- function(n, trt, study, mu, shift) {
+#'   age <- rnorm(n, 60 + shift, 8)
+#'   eta <- mu + 0.02 * (age - 60)
+#'   event <- rweibull(n, shape = 1.2, scale = exp(-eta / 1.2))
+#'   censor <- rexp(n, 0.05)
+#'   data.frame(trt = trt, study = study, time = pmin(event, censor),
+#'              status = as.integer(event <= censor), age = age)
+#' }
+#' ipd <- set_ipd(arm(150, "A", "S1", -2.5, 0), "trt", covariates = "age",
+#'                family = "survival", time = "time", status = "status",
+#'                study = "study")
+#' agd <- lapply(list(arm(120, "B", "S2", -2.8, 3),
+#'                    arm(100, "C", "S3", -2.2, -3)), function(d) {
+#'   d$age_mean <- mean(d$age)
+#'   d$age_sd <- sd(d$age)
+#'   set_agd_surv(d, "trt", time = "time", status = "status",
+#'                cov_means = "age_mean", cov_sds = "age_sd", study = "study")
+#' })
+#' surv_net <- add_integration(combine_data(ipd, agd), n_int = 64,
+#'                             age = distr(qnorm, mean = age_mean, sd = age_sd))
+#' fit_surv <- mlumr(surv_net, model = "spfa", distribution = "weibull",
+#'                   aux_by = ".trt", seed = 2026)
+#' predict(fit_surv, population = "S2", type = "rmst")
+#' marginal_effects(fit_surv, population = "S2", effect = "rmstd")
 #' }
 mlumr <- function(data,
                   model = c("spfa", "relaxed"),
@@ -798,7 +876,7 @@ mlumr <- function(data,
                                 distribution = distribution,
                                 knots = knots)
     invisible(.resolve_aux_strata(aux_by))   # fail on a bad value before fitting
-    .validate_survival_studies(data, aux_by)
+    .validate_survival_studies(data, aux_by, layout)
   } else {
     if (!is.null(knots)) {
       stop("`knots` is only used for flexible survival models.", call. = FALSE)
@@ -860,6 +938,9 @@ mlumr <- function(data,
   # Weak identifiability of `beta_comparator` in relaxed models. It is informed
   # only by the aggregate likelihood, so the note differs by what that
   # likelihood actually is. The second shape has the identification table.
+  if (model == "relaxed" && network && family == "survival") {
+    .warn_curve_only_slopes(layout)
+  }
   if (model == "relaxed" && !network) {
     n_cov_check <- data$n_covariates
     # The remedy depends on whether a comparator prior is already set.
@@ -1027,6 +1108,7 @@ mlumr <- function(data,
                      n_pseudo, stan_data$n_agd)
       mlumr_message(msg, verbose = verbose)
     }
+    if (network) .message_survival_storage(stan_data, chains, iter, warmup)
   }
 
   # rstan's `pars` and `include` choose the variables to store, and a caller
@@ -1501,6 +1583,10 @@ mlumr <- function(data,
     stan_data$prior_aux_dist <- aux_fields$dist
     stan_data$prior_aux_df <- aux_fields$df
   } else {
+    # Data of the second shape give each intercept its shape group.
+    survival_groups <- if (identical(layout$shape, "network")) {
+      .survival_shape_groups(data, layout, aux_by)
+    }
     stan_data <- .build_stan_data_survival(
       stan_data = stan_data, data = data, surv_info = surv_info,
       pred_times = pred_times, n_knots = n_knots,
@@ -1508,7 +1594,8 @@ mlumr <- function(data,
       rmst_horizon = rmst_horizon, n_rmst_grid = n_rmst_grid,
       prior_aux = prior_aux, prior_aux2 = prior_aux2,
       prior_smooth = prior_smooth,
-      n_strata = .resolve_aux_strata(aux_by)
+      n_strata = .resolve_aux_strata(aux_by),
+      groups = survival_groups, layout = layout
     )
     # Read by the two survival programs only; see `optimization` in ?mlumr.
     stan_data$reuse_arm_eta <- as.integer(optimization)
@@ -1538,7 +1625,8 @@ mlumr <- function(data,
     stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
   }
   if (family == "survival") {
-    stan_data <- .mlumr_survival_layout(stan_data, layout)
+    stan_data <- .mlumr_survival_layout(stan_data, layout, survival_groups,
+                                        prior_trt, prior_het)
   }
 
   list(stan_data = stan_data,
@@ -1666,14 +1754,9 @@ mlumr <- function(data,
   if (is.null(w) && identical(family, "survival")) {
     w <- if (!is.null(stan_data$agd_arm) && n_agd_rows >= 1L) {
       counts <- .survival_arm_sizes(stan_data, n_agd_rows)
-      # An arm with no pseudo-individuals is a data problem; say so rather
-      # than silently equal-weight.
-      if (any(counts <= 0L)) {
-        warning("Some aggregate survival arm(s) have no reconstructed ",
-                "pseudo-individuals, so covariate centering falls back to ",
-                "equal row weights. Check the arm labels on the pseudo-IPD.",
-                call. = FALSE)
-      }
+      # An arm with no pseudo-individuals is a data problem, refused by name
+      # rather than weighted equally.
+      .require_arm_patients(counts)
       counts
     } else {
       stan_data$n_agd
@@ -2064,21 +2147,74 @@ mlumr <- function(data,
 #'   aggregation (one row per pseudo-individual); with `agd_count` the
 #'   retained rows are expanded by it.
 #' @param layout The `mlumr_layout` of the same data.
+#' @param groups For data of the second shape, the shape groups of
+#'   `.survival_shape_groups()`, whose bases by group the Stan data already
+#'   hold; `NULL` for two-treatment data.
+#' @param prior_trt,prior_het The priors of hierarchical intercepts, as in
+#'   [.mlumr_general_layout()].
 #' @noRd
-.mlumr_survival_layout <- function(stan_data, layout) {
-  out <- .mlumr_general_layout(stan_data, layout)
-  out$n_aux_group <- stan_data$n_strata
-  out$aux_group_of_mu <- as.array(c(1L, stan_data$n_strata))
+.mlumr_survival_layout <- function(stan_data, layout, groups = NULL,
+                                   prior_trt = NULL, prior_het = NULL) {
+  out <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
+  if (is.null(groups)) {
+    out$n_aux_group <- stan_data$n_strata
+    out$aux_group_of_mu <- as.array(c(1L, stan_data$n_strata))
+  } else {
+    out$n_aux_group <- as.integer(groups$n)
+    out$aux_group_of_mu <- as.array(groups$of_mu)
+  }
   sizes <- .survival_arm_sizes(stan_data, stan_data$n_agd_rows)
+  .require_arm_patients(sizes)
+  out$agd_row_weight <- as.array(as.numeric(sizes))
+  if (!is.null(stan_data$n_scoef) && is.null(groups)) {
+    out <- c(out, .survival_group_bases(stan_data))
+  }
+  out
+}
+
+#' Warn about relaxed survival slopes that only reconstructed curves inform
+#'
+#' The survival counterpart, for data of the second shape, of the warning
+#' on the comparator coefficients of a relaxed two-treatment survival fit:
+#' a slope group with no patients is informed only through its reconstructed
+#' curves, which identify model-dependent combinations of its slopes.
+#' @param layout The `mlumr_layout` of a relaxed fit.
+#' @noRd
+.warn_curve_only_slopes <- function(layout) {
+  with_patients <- unique(layout$slope_of_mu[layout$mu_ipd])
+  curve_only <- setdiff(seq_len(layout$n_slope), with_patients)
+  relaxed <- vapply(curve_only, function(g) {
+    any(layout$slope_map[g, ] != layout$slope_map[with_patients[1L], ])
+  }, logical(1))
+  curve_only <- curve_only[relaxed]
+  if (!length(curve_only)) return(invisible(FALSE))
+  fmt <- paste0(
+    "Relaxed survival model: the slopes of group%s %s are informed only ",
+    "through reconstructed survival curves, which may leave some directions ",
+    "weakly determined. Inspect their posterior and run prior_sensitivity() ",
+    "with `prior_beta_scales`; `prior_beta` regularizes them, and ",
+    "`slope_class`, `relax` or model = \"spfa\" share them."
+  )
+  warning(sprintf(fmt, if (length(curve_only) > 1L) "s" else "",
+                  paste0("'", layout$groups$label[curve_only], "'",
+                         collapse = ", ")), call. = FALSE)
+  invisible(TRUE)
+}
+
+#' Refuse a reconstructed survival arm without pseudo-individuals
+#'
+#' Its population would have no weights and the covariate center no count
+#' for it; both readers of `.survival_arm_sizes()` stop here.
+#' @param sizes Integer, the pseudo-individuals of each aggregate arm.
+#' @noRd
+.require_arm_patients <- function(sizes) {
   if (any(sizes < 1L)) {
     stop(sprintf(paste0(
       "AgD arm(s) %s have no reconstructed pseudo-individuals, so their ",
       "population has no weights. Check the arm labels of the pseudo-IPD."
     ), paste(which(sizes < 1L), collapse = ", ")), call. = FALSE)
   }
-  out$agd_row_weight <- as.array(as.numeric(sizes))
-  if (!is.null(stan_data$n_scoef)) out <- c(out, .survival_group_bases(stan_data))
-  out
+  invisible(TRUE)
 }
 
 #' Index/comparator names for the output of a general-layout program
@@ -2281,37 +2417,108 @@ mlumr <- function(data,
   .profile_numeric_rank(.agd_mean_profiles(data), ref_sd)
 }
 
-#' Map `aux_by` onto the Stan `n_strata` switch
+#' Map `aux_by` onto the number of baseline strata of two-treatment data
 #'
 #' `".study"` (and `NULL`, as in multinma) means one baseline per study, 2;
-#' `"none"` means one shared baseline, 1. `".trt"` is refused: each study
-#' contributes one arm, so it would be the same stratification.
-#' @param aux_by `NULL`, `".study"`, or `"none"`.
+#' `"none"` means one shared baseline, 1. `".trt"`, one baseline per
+#' treatment, is the same two strata for two-treatment data, whose two
+#' studies each hold one treatment.
+#' @param aux_by `NULL`, `".study"`, `".trt"` or `"none"`.
 #' @return Integer number of baseline strata (1 or 2).
 #' @noRd
 .resolve_aux_strata <- function(aux_by) {
   if (is.null(aux_by)) return(2L)
   if (!is.character(aux_by) || length(aux_by) != 1L) {
-    stop("`aux_by` must be NULL or \".study\" (a baseline per study), or ",
-         "\"none\" (one shared baseline).", call. = FALSE)
+    stop("`aux_by` must be NULL or \".study\" (a baseline per study), ",
+         "\".trt\" (a baseline per treatment), or \"none\" (one shared ",
+         "baseline).", call. = FALSE)
   }
-  if (identical(aux_by, ".study")) return(2L)
+  if (aux_by %in% c(".study", ".trt")) return(2L)
   if (identical(aux_by, "none")) return(1L)
-  if (identical(aux_by, ".trt")) {
-    stop("`aux_by = \".trt\"` is the same as \".study\" here: each study ",
-         "contributes a single arm, so stratifying by treatment and by study ",
-         "give the same two strata. Use \".study\".", call. = FALSE)
-  }
   stop("`aux_by` must be NULL or \".study\" (a baseline per study, the ",
-       "default, as in multinma), or \"none\" (one shared baseline). Got \"",
-       aux_by, "\".", call. = FALSE)
+       "default, as in multinma), \".trt\" (a baseline per treatment), or ",
+       "\"none\" (one shared baseline). Got \"", aux_by, "\".", call. = FALSE)
 }
 
-
-#' Validate the two-source study contract of the survival Stan models
+#' Shape groups of a survival fit
+#'
+#' The baseline shape (the parametric shapes, or the spline coefficients) of
+#' each intercept comes from its shape group: one group under
+#' `aux_by = "none"`, the study of the intercept under `".study"`, its
+#' treatment under `".trt"`. Two-treatment data have the groups of
+#' `.resolve_aux_strata()`: intercept 1 (the index treatment) in group 1 and
+#' intercept 2 in group `n_strata`. For data of the second shape the groups
+#' are numbered in the order of the studies or treatments tables. The group
+#' must be a function of the intercept; `.validate_survival_studies()`
+#' refuses a layout where it is not.
+#' @param data An `mlumr_data` object.
+#' @param layout Its `mlumr_layout`.
+#' @param aux_by The `aux_by` of [mlumr()].
+#' @return A list: `n` (groups), `of_mu` (integer, the group of each
+#'   intercept), `of_arm` (integer, the group of each arm of the layout's
+#'   arms table), `label` (one per group) and `kind` (`"study"`,
+#'   `"treatment"`, `"shared"`, or `"classic"` for two-treatment data).
 #' @noRd
-.validate_survival_studies <- function(data, aux_by) {
-  if (identical(aux_by, "none")) return(invisible(TRUE))
+.survival_shape_groups <- function(data, layout, aux_by) {
+  n_strata <- .resolve_aux_strata(aux_by)
+  if (!.is_network_data(data)) {
+    return(list(n = n_strata, of_mu = c(1L, n_strata),
+                of_arm = c(1L, n_strata),
+                label = c("index", "comparator")[seq_len(n_strata)],
+                kind = "classic"))
+  }
+  arms <- data$arms
+  aux_by <- aux_by %||% ".study"
+  if (identical(aux_by, "none")) {
+    of_arm <- rep(1L, nrow(arms))
+    label <- "shared"
+    kind <- "shared"
+  } else if (identical(aux_by, ".trt")) {
+    of_arm <- as.integer(arms$trt)
+    label <- data$treatments$treatment
+    kind <- "treatment"
+  } else {
+    of_arm <- match(arms$study, data$studies$study)
+    label <- data$studies$study
+    kind <- "study"
+  }
+  # The intercept of each arm: the arm's own, or its treatment's.
+  mu_of_arm <- if (layout$intercepts == "treatment") arms$trt else arms$arm
+  of_mu <- of_arm[match(seq_len(layout$n_mu), mu_of_arm)]
+  list(n = length(label), of_mu = as.integer(of_mu), of_arm = of_arm,
+       label = label, kind = kind)
+}
+
+#' Validate the study contract of the survival models
+#'
+#' Two-treatment data: under `aux_by = ".study"` (or `".trt"`) each source
+#' holds one study, since each source gets a baseline of its own. Data of the
+#' second shape: each arm takes the shape group of its intercept, so the
+#' groups of the arms that share an intercept must agree, which fails only
+#' when treatment intercepts pool the studies of a treatment under
+#' `aux_by = ".study"`.
+#' @param data An `mlumr_data` object.
+#' @param aux_by The `aux_by` of [mlumr()].
+#' @param layout Its `mlumr_layout`; needed for data of the second shape.
+#' @noRd
+.validate_survival_studies <- function(data, aux_by, layout = NULL) {
+  if (.is_network_data(data)) {
+    groups <- .survival_shape_groups(data, layout, aux_by)
+    mu_of_arm <- if (layout$intercepts == "treatment") {
+      data$arms$trt
+    } else {
+      data$arms$arm
+    }
+    if (any(groups$of_arm != groups$of_mu[mu_of_arm])) {
+      stop("`intercepts = \"treatment\"` pools a treatment's studies into ",
+           "one intercept, so its baseline shape cannot differ by study. Use ",
+           "`aux_by = \".trt\"` or `\"none\"`.", call. = FALSE)
+    }
+    return(invisible(TRUE))
+  }
+  # A source's studies share its treatment, so a baseline per treatment
+  # needs no single study.
+  if (isTRUE(aux_by %in% c("none", ".trt"))) return(invisible(TRUE))
   ipd_studies <- unique(as.character(data$ipd$data[[".study"]]))
   agd_studies <- unique(as.character(data$agd$pseudo_ipd[[".study"]]))
   if (length(ipd_studies) != 1L || length(agd_studies) != 1L) {
@@ -2342,18 +2549,23 @@ mlumr <- function(data,
 #'   or `NULL` to reuse `prior_aux`.
 #' @param prior_smooth Prior on the flexible-baseline smoothing SD.
 #' @param n_strata Number of baseline strata (1 or 2), from `.resolve_aux_strata()`.
+#' @param groups For data of the second shape, the shape groups of
+#'   `.survival_shape_groups()`; `NULL` for two-treatment data.
+#' @param layout For data of the second shape, the `mlumr_layout`.
 #' @return `stan_data` with the survival arrays, bases and grids added.
 #' @noRd
 .build_stan_data_survival <- function(stan_data, data, surv_info, pred_times,
                                       n_knots, knots = NULL, rmst_horizon,
                                       n_rmst_grid = 100L,
                                       prior_aux, prior_aux2 = NULL,
-                                      prior_smooth, n_strata = 1L) {
+                                      prior_smooth, n_strata = 1L,
+                                      groups = NULL, layout = NULL) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   arm_summary <- data$agd$data
   # 1 = one baseline shared by both studies; 2 = one per study (see `aux_by`).
-  stan_data$n_strata <- as.integer(n_strata)
+  # Data of the second shape send their shape groups instead.
+  if (is.null(groups)) stan_data$n_strata <- as.integer(n_strata)
 
   # IPD survival arrays (index treatment)
   stan_data$ipd_time <- as.numeric(ipd[[".time"]])
@@ -2379,6 +2591,12 @@ mlumr <- function(data,
   pred_times <- sort(unique(as.numeric(pred_times)))
   stan_data$n_pred_times <- length(pred_times)
   stan_data$pred_times <- pred_times
+  if (!is.null(groups)) {
+    return(.survival_stan_data_by_group(
+      stan_data, data, surv_info, pred_times, n_knots, knots, rmst_horizon,
+      n_rmst_grid, prior_aux, prior_aux2, prior_smooth, groups, layout
+    ))
+  }
 
   # The horizon is part of the estimand, so one rule for every baseline: the
   # follow-up both studies observed, so the default never extrapolates
@@ -2394,18 +2612,8 @@ mlumr <- function(data,
   stan_data$rmst_grid_times <- rmst_grid
 
   if (surv_info$kind == "parametric") {
-    stan_data$dist <- surv_info$dist_code
-    aux_fields <- stan_prior_fields(prior_aux)
-    stan_data$prior_aux_location <- aux_fields$mean
-    stan_data$prior_aux_scale <- aux_fields$sd
-    stan_data$prior_aux_dist <- aux_fields$dist
-    stan_data$prior_aux_df <- aux_fields$df
-    # The second generalized-gamma auxiliary has its own four slots.
-    aux2_fields <- stan_prior_fields(prior_aux2 %||% prior_aux)
-    stan_data$prior_aux2_location <- aux2_fields$mean
-    stan_data$prior_aux2_scale <- aux2_fields$sd
-    stan_data$prior_aux2_dist <- aux2_fields$dist
-    stan_data$prior_aux2_df <- aux2_fields$df
+    stan_data <- .survival_aux_prior_fields(stan_data, surv_info, prior_aux,
+                                            prior_aux2)
   } else {
     # One basis per stratum over its own observed support (multinma's
     # `type = "quantile"`): a pooled basis leaves the shorter study columns it
@@ -2502,6 +2710,198 @@ mlumr <- function(data,
   stan_data
 }
 
+#' Prior fields of the parametric shapes
+#' @noRd
+.survival_aux_prior_fields <- function(stan_data, surv_info, prior_aux,
+                                       prior_aux2) {
+  stan_data$dist <- surv_info$dist_code
+  aux_fields <- stan_prior_fields(prior_aux)
+  stan_data$prior_aux_location <- aux_fields$mean
+  stan_data$prior_aux_scale <- aux_fields$sd
+  stan_data$prior_aux_dist <- aux_fields$dist
+  stan_data$prior_aux_df <- aux_fields$df
+  # The second generalized-gamma auxiliary has its own four slots.
+  aux2_fields <- stan_prior_fields(prior_aux2 %||% prior_aux)
+  stan_data$prior_aux2_location <- aux2_fields$mean
+  stan_data$prior_aux2_scale <- aux2_fields$sd
+  stan_data$prior_aux2_dist <- aux2_fields$dist
+  stan_data$prior_aux2_df <- aux2_fields$df
+  stan_data
+}
+
+#' Shape groups in words, for messages
+#' @noRd
+.shape_group_words <- function(groups, g = seq_len(groups$n)) {
+  switch(groups$kind,
+         study = paste("study", groups$label[g]),
+         treatment = paste("treatment", groups$label[g]),
+         rep("the shared baseline", length(g)))
+}
+
+#' The survival grids and baselines of data of the second shape
+#'
+#' The second half of `.build_stan_data_survival()` for data of the second
+#' shape, where each intercept takes the baseline of its shape group
+#' (`.survival_shape_groups()`). The rows of a group are the patients and
+#' pseudo-individuals of its intercepts.
+#'
+#' * RMST horizon: by default the smallest, over the study arms (each arm
+#'   of a patient-level study and each reconstructed curve), of the arm's
+#'   largest time (censored or not), from [.survival_arm_followup()]. It is
+#'   the same under every `intercepts` and `aux_by`, so it is part of the
+#'   estimand rather than of the model, and no arm's data are passed by it.
+#'   A horizon past an arm's largest time warns, naming the arm and whether
+#'   the shape group its curve reads has rows past the horizon.
+#' * Flexible baselines: under `".study"` and `".trt"` each group gets knots
+#'   on its own rows' times (a treatment's over its studies' pooled times),
+#'   with one number of coefficients for every group; under `"none"` one set
+#'   of knots over every row. Each row's bases are evaluated on its group's
+#'   knots, and the prediction and RMST grids on every group's.
+#' @inheritParams .build_stan_data_survival
+#' @noRd
+.survival_stan_data_by_group <- function(stan_data, data, surv_info,
+                                         pred_times, n_knots, knots,
+                                         rmst_horizon, n_rmst_grid, prior_aux,
+                                         prior_aux2, prior_smooth, groups,
+                                         layout) {
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  cols <- c(".time", ".start_time", ".delay_time", ".status")
+  g_ipd <- groups$of_mu[layout$mu_ipd]
+  g_agd <- groups$of_mu[layout$mu_agd][stan_data$agd_arm]
+  rows <- rbind(ipd[cols], pseudo[cols])
+  parts <- split(rows, factor(c(g_ipd, g_agd), levels = seq_len(groups$n)))
+  names(parts) <- groups$label
+  words <- .shape_group_words(groups)
+
+  followup <- vapply(parts, function(p) max(p[[".time"]]), numeric(1))
+  mu_rows <- c(layout$mu_ipd, layout$mu_agd[stan_data$agd_arm])
+  by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
+  names(by_mu) <- .layout_mu_labels(layout)
+  followup_arm <- .survival_arm_followup(data)
+  mu_of_arm <- integer(length(followup_arm))
+  mu_of_arm[c(layout$arm_ipd, layout$arm_agd)] <- c(layout$mu_ipd,
+                                                    layout$mu_agd)
+  group_of_arm <- groups$of_mu[mu_of_arm]
+  horizon <- rmst_horizon %||% min(followup_arm)
+  .warn_rmst_extrapolation(
+    horizon, followup_arm, shared = FALSE,
+    groups = list(followup = followup[group_of_arm],
+                  words = words[group_of_arm],
+                  flexible = surv_info$kind != "parametric")
+  )
+  # A group whose rows all end before the horizon; each of its arms was
+  # named above as extrapolating the group's baseline.
+  horizon_warned <- followup < horizon
+  rmst_grid <- seq(0, horizon, length.out = n_rmst_grid)
+  stan_data$n_rmst_grid <- length(rmst_grid)
+  stan_data$rmst_grid_times <- rmst_grid
+
+  if (surv_info$kind == "parametric") {
+    return(.survival_aux_prior_fields(stan_data, surv_info, prior_aux,
+                                      prior_aux2))
+  }
+  degree <- surv_info$mspline_degree
+  specs <- if (groups$n == 1L) {
+    # One baseline: the intercepts must overlap on some column.
+    list(.shared_basis(data, ipd, pseudo, knots, n_knots, degree,
+                       parts = by_mu))
+  } else if (is.null(knots)) {
+    .matched_group_bases(parts, n_knots, degree, words)
+  } else {
+    .user_group_bases(knots, parts, degree)
+  }
+  n_scoef <- specs[[1L]]$n_scoef
+  if (n_scoef < 2L) {
+    stop("Baseline basis has < 2 coefficients, so the random-walk smoothing ",
+         "prior has no increments to smooth. A degree-", specs[[1L]]$degree,
+         " basis needs at least one internal knot for that; use ",
+         "`n_knots >= 1`, or `distribution = \"exponential\"` if a single ",
+         "constant hazard is what you want. Got n_scoef = ", n_scoef, ".",
+         call. = FALSE)
+  }
+  upper <- vapply(specs, function(s) s$boundary[2], numeric(1))
+  past <- upper < max(pred_times)
+  covered <- max(pred_times) <= horizon && all(horizon_warned[past])
+  if (any(past) && !covered) {
+    warning("Flexible-baseline prediction times extend beyond the largest ",
+            "time observed by ",
+            paste(sprintf("%s (%s)", words[past],
+                          format(upper[past], digits = 4L)), collapse = ", "),
+            "; each such baseline is extrapolated as constant there, so ",
+            "extrapolated estimates are unreliable. Reduce `pred_times`.",
+            call. = FALSE)
+  }
+  stan_data$n_scoef <- n_scoef
+  on_rows <- function(times, group, integral) {
+    out <- matrix(0, length(times), n_scoef)
+    for (g in unique(group)) {
+      out[group == g, ] <- .eval_basis(specs[[g]], as.numeric(times[group == g]),
+                                       integral = integral)
+    }
+    out
+  }
+  for (src in c("ipd", "agd")) {
+    d <- if (src == "ipd") ipd else pseudo
+    g <- if (src == "ipd") g_ipd else g_agd
+    stan_data[[paste0("b_", src)]] <- on_rows(d[[".time"]], g, FALSE)
+    stan_data[[paste0("ib_", src)]] <- on_rows(d[[".time"]], g, TRUE)
+    stan_data[[paste0("ib_", src, "_start")]] <-
+      on_rows(d[[".start_time"]], g, TRUE)
+    stan_data[[paste0("ib_", src, "_delay")]] <-
+      on_rows(d[[".delay_time"]], g, TRUE)
+  }
+  on_grid <- function(times, integral) {
+    out <- array(0, c(groups$n, length(times), n_scoef))
+    for (g in seq_len(groups$n)) {
+      out[g, , ] <- .eval_basis(specs[[g]], as.numeric(times),
+                                integral = integral)
+    }
+    out
+  }
+  stan_data$pred_basis_group <- on_grid(pred_times, FALSE)
+  stan_data$pred_ibasis_group <- on_grid(pred_times, TRUE)
+  stan_data$rmst_ibasis_group <- on_grid(rmst_grid, TRUE)
+  by_group <- function(f) {
+    matrix(unlist(lapply(specs, f)), n_scoef - 1L, groups$n)
+  }
+  stan_data$lscoef_prior_mean <- by_group(.mspline_constant_hazard)
+  stan_data$lscoef_weights <- by_group(.rw1_prior_weights)
+  smooth_fields <- stan_prior_fields(prior_smooth)
+  stan_data$prior_sigma_smooth_location <- smooth_fields$mean
+  stan_data$prior_sigma_smooth_scale <- smooth_fields$sd
+  stan_data$prior_sigma_smooth_dist <- smooth_fields$dist
+  stan_data$prior_sigma_smooth_df <- smooth_fields$df
+  stan_data
+}
+
+#' The largest observed time of each study arm of survival data
+#'
+#' Each arm of a patient-level study and each reconstructed curve, censored
+#' or not, in the order of `data$arms`: the RMST horizon of [mlumr()] and of
+#' [naive()] and [stc()] is by default the smallest of them.
+#' @param data Survival data of the second shape.
+#' @return A numeric vector named `"study (treatment)"`.
+#' @noRd
+.survival_arm_followup <- function(data) {
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  time <- c(ipd[[".time"]], pseudo[[".time"]])
+  arm <- as.integer(c(ipd[[".arm"]], pseudo[[".arm"]]))
+  arms <- data$arms
+  stats::setNames(vapply(arms$arm, function(a) max(time[arm == a]),
+                         numeric(1)),
+                  sprintf("%s (%s)", arms$study, arms$treatment))
+}
+
+#' Labels of a layout's intercepts: `"study (treatment)"`, or the treatment
+#' @noRd
+.layout_mu_labels <- function(layout) {
+  mu <- layout$mu
+  ifelse(is.na(mu$study), mu$treatment,
+         sprintf("%s (%s)", mu$study, mu$treatment))
+}
+
 
 #' Warn that an RMST horizon extrapolates an arm past its follow-up
 #'
@@ -2515,14 +2915,35 @@ mlumr <- function(data,
 #' @param followup The largest observed time of each arm, censored or not,
 #'   named `index` and `comparator`.
 #' @param shared Whether the arms share one baseline.
+#' @param groups For data of the second shape: `followup` then holds the
+#'   largest time of each study arm, named by its label, and `groups` a list
+#'   of the shape group the arm's curve reads, in words (`words`), that
+#'   group's largest time (`followup`) and whether the baseline is flexible
+#'   (`flexible`). The warning names each study arm the horizon passes and
+#'   says whether its curve beyond its own data is read from a baseline other
+#'   studies inform or extrapolates the baseline past every row of its group.
 #' @return Whether the warning named each arm, invisibly, as a logical vector
 #'   in the order of `followup`.
 #' @noRd
-.warn_rmst_extrapolation <- function(horizon, followup, shared) {
+.warn_rmst_extrapolation <- function(horizon, followup, shared,
+                                     groups = NULL) {
   short <- followup < horizon
   if (!any(short)) return(invisible(short))
   lead <- sprintf("`rmst_horizon` = %.4g is beyond the follow-up of ", horizon)
-  msg <- if (all(short)) {
+  msg <- if (!is.null(groups)) {
+    past <- if (groups$flexible) "the data and knots" else "the data"
+    why <- ifelse(
+      groups$followup >= horizon,
+      sprintf(paste0("%s has rows past the horizon, so beyond its own data ",
+                     "the curve is read from a baseline that other studies ",
+                     "inform"), groups$words),
+      sprintf(paste0("%s has no rows past the horizon, so its baseline is ",
+                     "extrapolated past %s of the group"), groups$words, past)
+    )
+    items <- sprintf("%s (%.4g): %s", names(followup), followup, why)
+    paste0(lead, "these study arms. ", paste(items[short], collapse = "; "),
+           ".")
+  } else if (all(short)) {
     sprintf(paste0("%sboth arms (index %.4g, comparator %.4g), so both ",
                    "curves extrapolate the fitted survival past the data."),
             lead, followup[["index"]], followup[["comparator"]])
@@ -2836,4 +3257,31 @@ mlumr <- function(data,
   # position.
   priors$beta_order <- "model"
   priors
+}
+
+#' Say when the generated quantities of a survival fit will be large
+#'
+#' A survival fit of the second shape reports the survival, hazard and
+#' cumulative hazard of every intercept in every study population at every
+#' prediction time, so its draws grow with the product. The size is that of
+#' the stored doubles, computed from the Stan data before sampling.
+#' @return The size in bytes, invisibly.
+#' @noRd
+.message_survival_storage <- function(stan_data, chains, iter, warmup) {
+  n_draws <- chains * (iter - warmup)
+  cells <- stan_data$n_mu * stan_data$n_pop
+  n_values <- cells * (3 * length(stan_data$pred_times) + 1) +
+    stan_data$n_ipd + stan_data$n_agd
+  bytes <- 8 * n_draws * n_values
+  if (bytes > 500 * 1024^2) {
+    message(sprintf(paste0(
+      "The generated quantities of this fit will hold about %.0f MB: %d ",
+      "draws of %d values, mostly the survival, hazard and cumulative hazard ",
+      "of %d intercepts in %d study populations at %d prediction times. ",
+      "Fewer `pred_times` make them smaller."
+    ), bytes / 1024^2, as.integer(n_draws), as.integer(n_values),
+    as.integer(stan_data$n_mu), as.integer(stan_data$n_pop),
+    length(stan_data$pred_times)))
+  }
+  invisible(bytes)
 }

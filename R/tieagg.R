@@ -177,12 +177,13 @@
     # models as well as parametric ones, because .build_stan_data_survival()
     # always sets agd_time before the flexible-baseline branch adds the bases.
     # Keying on raw times is exact for an M-spline model only because the basis
-    # is a deterministic function of time under one comparator spec: every
-    # pseudo-individual belongs to the comparator study, so a single knot
-    # vector produces every AgD basis row and equal times imply equal basis
-    # rows. That is an invariant of the current builder, not of the key, so it
-    # is asserted here rather than letting a future per-row knot sequence
-    # silently merge rows whose likelihood contributions differ.
+    # is a deterministic function of time within an arm: every
+    # pseudo-individual of an arm takes the knots of the arm's shape group
+    # (for two-treatment data, the comparator study's), so equal times of one
+    # arm imply equal basis rows. That is an invariant of the current builder,
+    # not of the key, so it is asserted here rather than letting a future
+    # per-row knot sequence silently merge rows whose likelihood
+    # contributions differ.
     basis_fields <- intersect(c("b_agd", "ib_agd", "ib_agd_start",
                                 "ib_agd_delay"), names(stan_data))
     for (f in basis_fields) {
@@ -196,7 +197,9 @@
       if (!key) next
       src <- switch(f, b_agd = raw$time, ib_agd = raw$time,
                     ib_agd_start = raw$start, ib_agd_delay = raw$delay)
-      enc <- .tieagg_encode_double(src, f)
+      # Rows merge only within an arm, and every row of an arm has the knots
+      # of the arm's shape group, so equal times are compared within arms.
+      enc <- paste(parts$arm, .tieagg_encode_double(src, f))
       dup_time <- duplicated(enc)
       if (any(dup_time)) {
         first <- match(enc[dup_time], enc)

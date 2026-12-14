@@ -69,6 +69,12 @@
 #'   data frame with columns `treatment`, `study` and a numeric `weight`.
 #'   Weights are required when a treatment has several arms. See the section
 #'   on several treatments.
+#' @param rmst_horizon For survival data with more than two treatments or
+#'   studies: the restriction time of the RMST rows. Defaults to the rule of
+#'   [mlumr()], the smallest over the study arms of each arm's largest
+#'   observed time, censored or not, so that a fit of the same data reports
+#'   the RMST to the same time under every `intercepts` and `aux_by`. A
+#'   horizon past an arm's follow-up warns and names the arm.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies (see [combine_data()]) in
@@ -110,6 +116,30 @@
 #' in `arms`) nor, for the negative binomial, its share of the dispersion.
 #' Multiply imputed data of this shape are refused; call `naive()` on each
 #' imputation.
+#'
+#' Survival data of this shape give the effects of [marginal_effects()] for
+#' a survival fit: the hazard ratio (`HR`), the RMST difference (`RMSTD`)
+#' and the RMST ratio (`RMSTR`), the last two to `rmst_horizon`, which the
+#' `horizon` column and the `rmst_horizon` attribute hold. The hazard
+#' ratios are those of one proportional-hazards model of every arm compared,
+#' with the arm as a factor and one baseline hazard (the treatment as a
+#' factor when each treatment has one arm), as [mlumr()] has with
+#' `aux_by = "none"`: the Cox model, or where a time is left- or
+#' interval-censored the piecewise-constant baseline of the two-treatment
+#' comparison, which `method` and `knots` attributes name. The arms'
+#' coefficients covary, and `vcov` carries their covariance. A partial
+#' likelihood monotone in a coefficient, or a fit that did not converge, is
+#' refused, as with two treatments. The RMST of each arm is that of its own
+#' nonparametric estimate, Kaplan-Meier with delayed entry where the arm
+#' has it, or Turnbull for left- or interval-censored times, as
+#' [survival::survfit()] gives it with its standard error; past an arm's
+#' last time the estimate stays at its last value. The Turnbull estimate
+#' does not take delayed entry, so an arm with both has no RMST and its RMST
+#' rows are `NA`. Every arm compared needs an event. The rows compare the
+#' arms' own populations, as for the other families: a fit's hazard ratio
+#' and RMST are standardized to a target population, which a crude
+#' comparison has not. With two treatments in this shape the hazard ratio
+#' is that of the two-treatment comparison.
 #'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
@@ -267,7 +297,8 @@
 #' dat3 <- combine_data(ipd, agd)
 #' naive(dat3)
 naive <- function(data, link = NULL, conf_level = 0.95,
-                  pool = c("none", "treatment"), weights = NULL) {
+                  pool = c("none", "treatment"), weights = NULL,
+                  rmst_horizon = NULL) {
 
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
@@ -276,8 +307,17 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   .require_classic_shape(data, "naive")
   .note_subgroup_tables(data)
   .refuse_network_arguments(
-    data, c("pool", "weights")[c(!missing(pool), !is.null(weights))]
+    data, c("pool", "weights", "rmst_horizon")[
+      c(!missing(pool), !is.null(weights), !is.null(rmst_horizon))
+    ]
   )
+  if (.is_network_data(data) && identical(data$family, "survival")) {
+    return(.naive_network_survival(data, conf_level, pool, weights,
+                                   rmst_horizon))
+  }
+  if (!is.null(rmst_horizon)) {
+    stop("`rmst_horizon` applies to survival data.", call. = FALSE)
+  }
   if (.is_network_data(data)) {
     return(.naive_network(data, link, conf_level, pool, weights))
   }
@@ -1001,20 +1041,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
          "identified.", call. = FALSE)
   }
   .surv_require_time_survived(list(index = ipd, comparator = pseudo))
-
-  # Knots where the events are: an exact time, or the middle of the interval
-  # a time is known to. With few exact times their quantiles alone would
-  # leave most of the events in one piece. No more pieces than half the
-  # events, so that a piece has events to estimate its hazard from.
-  inside <- pooled[[".status"]] >= 2L
-  from <- ifelse(pooled[[".status"]] == 3L, pooled[[".start_time"]],
-                 pooled[[".delay_time"]])
-  location <- ifelse(inside, (from + pooled[[".time"]]) / 2, pooled[[".time"]])
-  has_event <- pooled[[".status"]] >= 1L
-  knots <- .knots_from_times(
-    pooled[[".time"]], location[has_event],
-    min(n_knots, max(1L, sum(has_event) %/% 2L))
-  )
+  knots <- .naive_pexp_knots(pooled, n_knots)
   fit <- .surv_ml_fit(pooled, cbind(index = index),
                       .surv_model_spline(.build_mspline_basis(knots, 0L)))
   .validate_surv_ml_fit(fit, "pooled")
@@ -1060,6 +1087,26 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     events_index = events[["index"]],
     events_comparator = events[["comparator"]],
     data = data
+  )
+}
+
+#' Knots of the piecewise-constant baseline of the naive comparison
+#'
+#' Where the events are: an exact time, or the middle of the interval a time
+#' is known to. With few exact times their quantiles alone would leave most
+#' of the events in one piece. No more pieces than half the events, so that
+#' a piece has events to estimate its hazard from.
+#' @param pooled The rows of every arm compared.
+#' @noRd
+.naive_pexp_knots <- function(pooled, n_knots) {
+  inside <- pooled[[".status"]] >= 2L
+  from <- ifelse(pooled[[".status"]] == 3L, pooled[[".start_time"]],
+                 pooled[[".delay_time"]])
+  location <- ifelse(inside, (from + pooled[[".time"]]) / 2, pooled[[".time"]])
+  has_event <- pooled[[".status"]] >= 1L
+  .knots_from_times(
+    pooled[[".time"]], location[has_event],
+    min(n_knots, max(1L, sum(has_event) %/% 2L))
   )
 }
 

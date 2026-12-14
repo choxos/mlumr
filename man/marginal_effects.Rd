@@ -93,7 +93,9 @@ rows declare (\code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}}).}
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"} or \code{"observed"}, as in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. A new study is a prediction, so it is offered by
-\code{predict()} only.}
+\code{predict()} only. For a survival fit whose studies of a treatment have
+baseline shapes of their own, \code{"observed"} is used when \code{study_effect} is
+not given, with a message, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
 
 \item{baseline, baseline_trt, baseline_type}{Calibrate the effects to an
 external mean outcome on one treatment in the \code{newdata} target, as in

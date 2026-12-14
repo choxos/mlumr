@@ -129,8 +129,9 @@ test_that("survival IPD drops rows with missing values (with a warning)", {
 
 test_that("several reconstructed arms are not fitted as one comparator", {
   # Two curves are two arms. Without `study` each arm is its own study, and
-  # the combined data are of the second shape, which mlumr() refuses until it
-  # can fit them, rather than averaging the arms with weights nobody chose.
+  # the combined data are of the second shape, which mlumr() fits arm by arm
+  # once integrated, rather than averaging the arms with weights nobody
+  # chose.
   set.seed(2026)
   agd <- data.frame(
     arm = rep(c("X", "Y"), each = 10),
@@ -149,8 +150,9 @@ test_that("several reconstructed arms are not fitted as one comparator", {
                  time = "time", status = "status")
   dat <- combine_data(ipd, agd_surv)
   expect_identical(dat$arms$study, c("IPD_Study", "X", "Y"))
+  expect_identical(nrow(dat$arms), 3L)
   expect_error(mlumr(dat, distribution = "weibull"),
-               "^mlumr\\(\\) does not yet support")
+               "Integration points not found")
 })
 
 test_that("set_agd_surv builds pseudo-IPD and per-arm covariate summary", {

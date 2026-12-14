@@ -294,12 +294,23 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 #' @param knots Knots given by hand, or `NULL`.
 #' @param n_knots Requested number of internal knots.
 #' @param degree Spline degree.
+#' @param parts For data of the second shape, the rows of each intercept as
+#'   a named list of data frames (`.time`, `.status`, `.delay_time`); the
+#'   overlap is then required among the intercepts. `NULL` for the index and
+#'   comparator studies of two-treatment data.
 #' @return The basis spec.
 #' @noRd
-.shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree) {
+.shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree,
+                          parts = NULL) {
   observed_max <- max(c(ipd[[".time"]], pseudo[[".time"]]))
   knots_i <- if (is.null(knots)) {
-    make_knots(data, n_knots = n_knots)
+    # make_knots() on the rows of every study, which it reads for
+    # two-treatment data alone.
+    all_times <- c(ipd[[".time"]], pseudo[[".time"]])
+    .knots_from_times(all_times,
+                      c(ipd[[".time"]][ipd[[".status"]] == 1],
+                        pseudo[[".time"]][pseudo[[".status"]] == 1]),
+                      n_knots)
   } else {
     .validate_user_knots(knots, observed_max, "shared")
   }
@@ -314,6 +325,13 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
                         user_knots = !is.null(knots))
   # Support per column is not enough with one shared simplex: the two
   # studies must overlap on some column.
+  if (!is.null(parts)) {
+    .assert_shared_basis_identified(spec, lapply(parts, function(p) {
+      list(observed_max = max(p[[".time"]]), entry = p[[".delay_time"]],
+           exit = p[[".time"]], event = p[[".time"]][p[[".status"]] == 1])
+    }))
+    return(spec)
+  }
   .assert_shared_basis_identified(spec, list(
     index = list(observed_max = max(ipd[[".time"]]),
                  entry = ipd[[".delay_time"]],
@@ -344,14 +362,39 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
 #'   `n_scoef`, and `n_knots` (the realized count actually used).
 #' @noRd
 .matched_per_study_bases <- function(ipd, pseudo, n_knots, degree) {
+  specs <- .matched_group_bases(list(index = ipd, comparator = pseudo),
+                                n_knots, degree)
+  list(index = specs[[1L]], comparator = specs[[2L]],
+       n_knots = attr(specs, "n_knots"))
+}
+
+#' M-spline bases of matching dimension, one per group of rows
+#'
+#' The rule of [.matched_per_study_bases()] for any number of groups: each
+#' group's knots at quantiles of its own event times, the internal-knot
+#' count reduced until every group realizes the same number of
+#' coefficients, and each basis checked for support over its group's risk
+#' set.
+#' @param parts A named list of data frames (`.time`, `.status`,
+#'   `.delay_time`), one per group; the names label the support checks.
+#' @param words The groups in words for the messages, or `NULL` for the
+#'   index and comparator studies of two-treatment data.
+#' @inheritParams .matched_per_study_bases
+#' @return A list of basis specs, one per group, with attribute `n_knots`
+#'   (the realized count).
+#' @noRd
+.matched_group_bases <- function(parts, n_knots, degree, words = NULL) {
   build <- function(nk) {
-    k_idx <- .knots_from_times(ipd[[".time"]],
-                               ipd[[".time"]][ipd[[".status"]] == 1], nk)
-    k_cmp <- .knots_from_times(pseudo[[".time"]],
-                               pseudo[[".time"]][pseudo[[".status"]] == 1],
-                               nk)
-    list(index = .build_mspline_basis(k_idx, degree),
-         comparator = .build_mspline_basis(k_cmp, degree))
+    lapply(parts, function(p) {
+      .build_mspline_basis(.knots_from_times(
+        p[[".time"]], p[[".time"]][p[[".status"]] == 1], nk
+      ), degree)
+    })
+  }
+  together <- if (is.null(words)) {
+    "the index and comparator"
+  } else {
+    sprintf("the shape groups' (%s)", paste(words, collapse = ", "))
   }
 
   # A degree-3 basis with no internal knots still has four coefficients; a
@@ -361,35 +404,91 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal")) {
   nk <- as.integer(n_knots)
   repeat {
     specs <- build(nk)
-    if (specs$index$n_scoef == specs$comparator$n_scoef) break
+    if (length(unique(vapply(specs, `[[`, numeric(1), "n_scoef"))) == 1L) {
+      break
+    }
     nk <- nk - 1L
     if (nk < min_nk) {
-      stop("Could not place per-study M-spline knots of equal dimension: the ",
-           "index and comparator studies realize different numbers of internal ",
-           "knots at every `n_knots` down to ", min_nk, ", which happens when ",
-           "tied event times collapse quantile knots in one study only. Reduce ",
-           "the number of distinct tied times in the reconstructed comparator ",
-           "curve, or fit a parametric `distribution` instead.",
-           call. = FALSE)
+      if (is.null(words)) {
+        stop("Could not place per-study M-spline knots of equal dimension: ",
+             "the index and comparator studies realize different numbers of ",
+             "internal knots at every `n_knots` down to ", min_nk, ", which ",
+             "happens when tied event times collapse quantile knots in one ",
+             "study only. Reduce the number of distinct tied times in the ",
+             "reconstructed comparator curve, or fit a parametric ",
+             "`distribution` instead.", call. = FALSE)
+      }
+      stop("Could not place M-spline knots of equal dimension for ", together,
+           " bases: they realize different numbers of internal knots at ",
+           "every `n_knots` down to ", min_nk, ", which happens when tied ",
+           "event times collapse quantile knots in some groups only. Reduce ",
+           "the number of distinct tied times in the reconstructed curves, ",
+           "use `aux_by = \"none\"`, or fit a parametric `distribution` ",
+           "instead.", call. = FALSE)
     }
   }
 
   if (nk < as.integer(n_knots)) {
-    message("Reduced `n_knots` from ", n_knots, " to ", nk,
-            " so the index and comparator M-spline bases have the same ",
-            "dimension (tied event times collapsed quantile knots in one ",
-            "study). Each study still gets knots over its own observed times.")
+    if (is.null(words)) {
+      message("Reduced `n_knots` from ", n_knots, " to ", nk,
+              " so the index and comparator M-spline bases have the same ",
+              "dimension (tied event times collapsed quantile knots in one ",
+              "study). Each study still gets knots over its own observed ",
+              "times.")
+    } else {
+      message("Reduced `n_knots` from ", n_knots, " to ", nk, " so ",
+              together, " M-spline bases have the same dimension (tied ",
+              "event times collapsed quantile knots in some groups). Each ",
+              "group still gets knots over its own observed times.")
+    }
   }
 
-  specs$n_knots <- nk
+  attr(specs, "n_knots") <- nk
   # Support is judged over the period each study was at risk, so a column
   # living only before the earliest entry counts as unsupported.
-  .assert_basis_support(specs$index, max(ipd[[".time"]]), "index",
-                        ipd[[".delay_time"]], ipd[[".time"]],
-                        ipd[[".time"]][ipd[[".status"]] == 1])
-  .assert_basis_support(specs$comparator, max(pseudo[[".time"]]), "comparator",
-                        pseudo[[".delay_time"]], pseudo[[".time"]],
-                        pseudo[[".time"]][pseudo[[".status"]] == 1])
+  for (g in seq_along(parts)) {
+    p <- parts[[g]]
+    .assert_basis_support(specs[[g]], max(p[[".time"]]), names(parts)[[g]],
+                          p[[".delay_time"]], p[[".time"]],
+                          p[[".time"]][p[[".status"]] == 1])
+  }
+  specs
+}
+
+#' M-spline bases from knots given by hand, one per group of rows
+#'
+#' For data of the second shape with a baseline per study or treatment:
+#' `knots` is a list named by the group labels (study or treatment labels),
+#' one [make_knots()]-like specification each, every group's covering its
+#' own follow-up, with one number of coefficients for every group.
+#' @param knots The `knots` of [mlumr()].
+#' @param parts As in [.matched_group_bases()], named by the group labels.
+#' @param degree Spline degree.
+#' @return A list of basis specs, one per group.
+#' @noRd
+.user_group_bases <- function(knots, parts, degree) {
+  groups <- names(parts)
+  if (!is.list(knots) || is.null(names(knots)) ||
+        !setequal(names(knots), groups) || anyDuplicated(names(knots))) {
+    stop(sprintf(paste0(
+      "With a baseline per shape group, `knots` must be a list named by the ",
+      "groups (%s), one knot specification each."
+    ), paste(groups, collapse = ", ")), call. = FALSE)
+  }
+  specs <- lapply(groups, function(g) {
+    p <- parts[[g]]
+    spec <- .build_mspline_basis(
+      .validate_user_knots(knots[[g]], max(p[[".time"]]), g), degree
+    )
+    .assert_basis_support(spec, max(p[[".time"]]), g, p[[".delay_time"]],
+                          p[[".time"]], p[[".time"]][p[[".status"]] == 1],
+                          user_knots = TRUE)
+    spec
+  })
+  if (length(unique(vapply(specs, `[[`, numeric(1), "n_scoef"))) > 1L) {
+    stop("The knot specifications of the shape groups must produce the same ",
+         "number of spline coefficients.", call. = FALSE)
+  }
   specs
 }
 

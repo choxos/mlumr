@@ -132,26 +132,31 @@ internal spline knots (default 7). See \code{\link[=make_knots]{make_knots()}}.}
 \item{knots}{Optional custom knots for a flexible survival baseline. With a
 shared baseline (\code{aux_by = "none"}), supply one \code{\link[=make_knots]{make_knots()}} result. With
 study-specific baselines, supply \code{list(index = ..., comparator = ...)},
-where each element has the same structure and coefficient count.}
+where each element has the same structure and coefficient count. For
+data with more than two treatments or studies, supply one such element
+per shape group, in a list named by the groups: the study labels under
+\code{aux_by = ".study"}, the treatment labels under \code{".trt"}.}
 
 \item{mspline_degree}{For \code{family = "survival"} flexible baselines: spline
 degree override (default derived from \code{distribution}: 3 for \code{"mspline"},
 0 for \code{"pexp"}).}
 
 \item{aux_by}{For \code{family = "survival"}: how the baseline hazard is shared
-between the two studies, the unanchored analogue of \code{multinma::nma()}'s
-\code{aux_by}. \code{".study"} (the default, and what \code{NULL} means) gives each
-study its own baseline shape, with its own knots over its own observed
-support for a flexible baseline. \code{"none"} gives both studies one shared
-shape, a stronger assumption that buys precision; fit it as a
-sensitivity analysis when the two Kaplan-Meier curves plainly share a
-shape. Each study contributes one arm, so a study-specific and a
-treatment-specific baseline shape cannot be told apart, and a stratified
-fit carries each study's shape with its treatment when predictions are
-transported; where that is doubtful, prefer the RMST estimands and
-report both settings. With the stratified default the marginal hazard
-ratio varies with time, so \code{\link[=marginal_effects]{marginal_effects()}} reports it at one
-\code{at_time}.}
+between arms, the unanchored analogue of \code{multinma::nma()}'s \code{aux_by}.
+\code{".study"} (the default, and what \code{NULL} means) gives each study its own
+baseline shape, with its own knots over its own observed support for a
+flexible baseline. \code{".trt"} gives each treatment its own shape, shared
+by its studies, with knots over their pooled times. \code{"none"} gives every
+arm one shared shape, a stronger assumption that buys precision; fit it
+as a sensitivity analysis when the Kaplan-Meier curves plainly share a
+shape. With two treatments each study contributes one arm, so \code{".trt"}
+builds the model of \code{".study"}, and in general a study-specific and a
+treatment-specific baseline shape cannot be told apart when every
+treatment has one study. A stratified fit carries each arm's shape with
+its treatment when predictions are transported; where that is
+doubtful, prefer the RMST estimands and report both settings. With a
+shape per study or treatment the marginal hazard ratio varies with
+time, so \code{\link[=marginal_effects]{marginal_effects()}} reports it at one \code{at_time}.}
 
 \item{pred_times}{For \code{family = "survival"}: times at which survival,
 hazard and cumulative-hazard predictions are produced. If \code{NULL}, a grid
@@ -161,11 +166,20 @@ up to the maximum observed time is used.}
 restricted mean survival time. If \code{NULL}, the follow-up both studies
 observed: the smaller of the two studies' largest observed times,
 censored or not, for every \code{distribution} and \code{aux_by}, since the
-horizon is part of the estimand. All follow-up is still used for the
-fit. A horizon given past a study's follow-up warns and names the
-study, as the RMST then extrapolates its curve; with a shared baseline
-that study's tail is borrowed from the other through the baseline and
-the fitted relationship between them. Refits such as
+horizon is part of the estimand. For data with more than two
+treatments or studies, the smallest largest observed time over the
+study arms (each arm of a patient-level study and each reconstructed
+curve), the same for every \code{intercepts} and \code{aux_by}. All follow-up is
+still used
+for the fit. A horizon given past a study's follow-up warns and names
+the study, as the RMST then extrapolates its curve; with a shared
+baseline that study's tail is borrowed from the other through the
+baseline and the fitted relationship between them. With more than two
+treatments or studies the warning names each study arm the horizon
+passes and says whether its shape group has rows past the horizon (its
+curve is then read from a baseline other studies inform) or not (its
+baseline is extrapolated past the data, and for a flexible baseline
+past its knots). Refits such as
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} keep the horizon of the fit.}
 
 \item{n_rmst_grid}{For \code{family = "survival"}: number of equally spaced nodes
@@ -327,6 +341,11 @@ studies; warns once when some treatment has fewer than three.
 For two-treatment data only \code{NULL} or \code{"treatment"} is accepted, which
 is the model those data have always been given.
 
+For survival data the intercepts also carry the baseline shapes of
+\code{aux_by}: under \code{"treatment"}, \code{aux_by = ".study"} is refused when a
+treatment has more than one study, because its one intercept cannot
+have a shape per study; use \code{aux_by = ".trt"} or \code{"none"}.
+
 How the studies are packaged decides which of the two applies. One
 patient-level source holding studies A1 and A2 of treatment A, with an
 aggregate source for B, is two-treatment data: A1 and A2 share A's
@@ -467,9 +486,9 @@ heterogeneity are included.
 
 \strong{Several treatments or studies.} Data with more than two treatments or
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
-the binomial, normal, poisson and negbinomial families; survival data of
-that shape, data with one treatment, aggregate data with no patient-level
-data and patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
+the binomial, normal, poisson, negbinomial and survival families; data
+with one treatment, aggregate data with no patient-level data and
+patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
 shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
 slopes are shared between treatments. The fit keeps the Stan program's
 names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
@@ -489,6 +508,36 @@ means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{
 \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}},
 \code{\link[=loo_R2]{loo_R2()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=integration_sensitivity]{integration_sensitivity()}} and
 \code{\link[=plot_prior_posterior]{plot_prior_posterior()}}.
+
+\strong{Survival data of several treatments or studies.} Each reconstructed
+curve is one arm, weighted in its study population by its
+pseudo-individuals. Each intercept takes the baseline shape of its group
+under \code{aux_by}: its study's, its treatment's, or the one shared shape. A
+flexible baseline has knots per group with one coefficient count, and
+each row's spline basis is evaluated on its group's knots. Under
+\code{intercepts = "treatment"}, \code{aux_by = ".study"} is refused when a
+treatment has studies of its own, since one intercept cannot carry a
+shape per study. With one study per treatment a study's shape and its
+treatment's are one parameter, so \code{".trt"} and \code{".study"} give the same
+fit, and predicting a treatment in another population carries its shape
+with it; a note says so once per session. The fit keeps
+\code{surv_pop[a,p,r]}, \code{haz_pop[a,p,r]} and \code{cumhaz_pop[a,p,r]}, the
+standardized survival, hazard and cumulative hazard of intercept \code{a} in
+study population \code{p} at prediction time \code{r}, and \code{rmst_pop[a,p]}, its
+RMST to the horizon; \code{\link[=predict]{predict()}} and \code{\link[=marginal_effects]{marginal_effects()}} read these,
+and form the same quantities in a \code{newdata} target or for a typical or
+new study of hierarchical intercepts from the posterior draws. A typical
+study has a shape only when the studies of its treatment share one, so
+under hierarchical intercepts with \code{aux_by = ".study"} the readers use
+the studies as fitted (\code{study_effect = "observed"}) when \code{study_effect}
+is not given, and say so; \code{aux_by = ".trt"} or \code{"none"} gives typical
+and new studies. \code{\link[=check_identification]{check_identification()}} does not assess
+survival data: reconstructed curves identify model-dependent
+combinations of the slopes, so a relaxed fit warns when a slope group is
+seen only through such curves. These fits store the curves of every
+intercept in every population at every prediction time, and a message
+gives their size before sampling when it passes 500 MB; fewer
+\code{pred_times} make them smaller.
 
 \strong{AgD scale (family = \code{"normal"}).} The AgD likelihood is
 \code{y_agd ~ normal(E[exp(eta)], se_agd)} under \code{link = "log"} and
@@ -647,6 +696,35 @@ fit_relaxed <- mlumr(dat, model = "relaxed")
 fit_study <- mlumr(network_dat, model = "spfa")
 fit_hier <- mlumr(network_dat, model = "spfa", intercepts = "hierarchical",
                   prior_het = prior_normal(0, 0.5))
+
+# Three treatments with survival outcomes: patients on A in study S1, and
+# reconstructed curves of B in S2 and of C in S3, a baseline shape per
+# treatment.
+set.seed(2026)
+arm <- function(n, trt, study, mu, shift) {
+  age <- rnorm(n, 60 + shift, 8)
+  eta <- mu + 0.02 * (age - 60)
+  event <- rweibull(n, shape = 1.2, scale = exp(-eta / 1.2))
+  censor <- rexp(n, 0.05)
+  data.frame(trt = trt, study = study, time = pmin(event, censor),
+             status = as.integer(event <= censor), age = age)
+}
+ipd <- set_ipd(arm(150, "A", "S1", -2.5, 0), "trt", covariates = "age",
+               family = "survival", time = "time", status = "status",
+               study = "study")
+agd <- lapply(list(arm(120, "B", "S2", -2.8, 3),
+                   arm(100, "C", "S3", -2.2, -3)), function(d) {
+  d$age_mean <- mean(d$age)
+  d$age_sd <- sd(d$age)
+  set_agd_surv(d, "trt", time = "time", status = "status",
+               cov_means = "age_mean", cov_sds = "age_sd", study = "study")
+})
+surv_net <- add_integration(combine_data(ipd, agd), n_int = 64,
+                            age = distr(qnorm, mean = age_mean, sd = age_sd))
+fit_surv <- mlumr(surv_net, model = "spfa", distribution = "weibull",
+                  aux_by = ".trt", seed = 2026)
+predict(fit_surv, population = "S2", type = "rmst")
+marginal_effects(fit_surv, population = "S2", effect = "rmstd")
 }
 }
 \references{

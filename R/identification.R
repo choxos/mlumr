@@ -213,6 +213,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  agd_likelihood = NULL) {
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
+  # Survival data and fits of the second shape are refused first, in the
+  # text of two-treatment survival data.
+  inner <- if (inherits(x, "mlumr_mi_fit")) x$fits[[1L]] else x
+  inner <- if (inherits(inner, "mlumr_fit")) inner$data else inner
+  if (identical(inner$family, "survival") && .is_network_data(inner)) {
+    .refuse_survival_identification()
+  }
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
     return(.slope_sources_fit(x, verbose, fixed, reference))
@@ -253,15 +260,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
          "mlumr_fit.", call. = FALSE)
   }
   family <- data$family %||% "binomial"
-  if (identical(family, "survival")) {
-    stop("check_identification() is a subgroup-mean geometry diagnostic for ",
-         "the binomial, normal, poisson and negbinomial families and is not ",
-         "valid for ",
-         "reconstructed survival curves, whose repeated event and censoring ",
-         "times identify model-dependent combinations of the comparator ",
-         "parameters. For a relaxed survival fit, inspect the coefficient ",
-         "posterior and run prior_sensitivity() instead.", call. = FALSE)
-  }
+  if (identical(family, "survival")) .refuse_survival_identification()
   covs <- data$covariates
   n_cov <- length(covs)
 
@@ -1299,4 +1298,16 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   stop(sprintf(fmt, paste(sprintf("%s (%s)", what, bad$reason),
                           collapse = "; ")), call. = FALSE)
+}
+
+#' The refusal of survival data and fits by check_identification()
+#' @noRd
+.refuse_survival_identification <- function() {
+  stop("check_identification() is a subgroup-mean geometry diagnostic for ",
+       "the binomial, normal, poisson and negbinomial families and is not ",
+       "valid for ",
+       "reconstructed survival curves, whose repeated event and censoring ",
+       "times identify model-dependent combinations of the comparator ",
+       "parameters. For a relaxed survival fit, inspect the coefficient ",
+       "posterior and run prior_sensitivity() instead.", call. = FALSE)
 }

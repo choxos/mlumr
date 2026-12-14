@@ -72,7 +72,11 @@ numeric vector named by study, or a data frame with columns \code{treatment},
 
 \item{study_effect}{For a fit with \code{intercepts = "hierarchical"} only:
 \code{"typical"} (default), \code{"mean"}, \code{"new"}, \code{"new_shared"} or
-\code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
+\code{"observed"}, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. For a survival fit whose
+studies of a treatment have baseline shapes of their own, \code{"observed"} is
+used when \code{study_effect} is not given, with a message, as in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. Ranks of observed arms pool each treatment's arms
+with \code{weights}.}
 
 \item{seed}{For \code{study_effect = "new"} or \code{"new_shared"}: the seed of the
 residuals of the new study (2026 when not given). With \code{baseline}: the
@@ -167,12 +171,14 @@ uncertainty in the treatment's rank.
 \code{"new"} or \code{"new_shared"} each treatment has one value; with
 \code{"observed"} the observed arms are pooled with \code{weights} and \code{effect}.
 
-\strong{Survival.} Survival fits are taken in the two-treatment shape. They
-are ranked on the marginal survival at one time, read as minus the
-marginal cumulative hazard of \code{predict(type = "cumhaz", times =)} (minus
-the log of the marginal survival, kept as a log, so survival that rounds
-to one still orders the treatments), or on \code{predict(type = "rmst")}; the
-median, whose draws can be missing, and the hazard are not offered.
+\strong{Survival.} Survival fits are ranked on the marginal survival at one
+time, read as minus the marginal cumulative hazard of \code{predict(type = "cumhaz", times =)} (minus the log of the marginal survival, kept as a
+log, so survival that rounds to one still orders the treatments), or on
+\code{predict(type = "rmst")}; the median, whose draws can be missing, and the
+hazard are not offered. For a fit to data with more than two treatments
+or studies, the arms of a treatment are averaged with \code{weights} on that
+scale (the log survival, or the RMST as the pooled \code{"rmstd"} of
+\code{\link[=marginal_effects]{marginal_effects()}} averages it), and \code{effect} does not apply.
 
 \strong{Calibrated means.} With \code{baseline} the fit is calibrated as
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} calibrates it, one baseline draw per posterior

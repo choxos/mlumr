@@ -475,6 +475,7 @@ summary.mlumr_fit <- function(object, ...) {
   cat("Slope groups:", paste(sprintf("%s [%s]", layout$groups$label,
                                      layout$groups$treatments),
                              collapse = "; "), "\n")
+  if (identical(family, "survival")) .cat_network_shapes(x)
   cat("Data:", x$stan_data$n_ipd, "patients,", x$stan_data$n_agd_rows,
       "aggregate rows,", nrow(x$data$studies), "studies,",
       x$stan_data$n_cov, "covariates,", x$stan_data$n_int,
@@ -560,19 +561,41 @@ summary.mlumr_fit <- function(object, ...) {
          rows(sprintf("beta[%d,%d]", g, j),
               sprintf("%s: %s", colnames(map)[j], groups)))
     cat("Identification:\n")
-    ident <- layout$identification[
-      , c("parameter", "label", "covariate", "n_ipd", "n_agd", "identified")
-    ]
-    ident$label[is.na(ident$label)] <- "all groups"
-    print(ident, row.names = FALSE)
-    if (anyNA(ident$identified)) {
-      cat(paste("identified NA: the row means do not establish the slope,",
-                "and no alias in the likelihood is demonstrated.\n"))
+    if (is.null(layout$identification)) {
+      # Survival: the reconstructed curves are not rows whose means
+      # identify slopes.
+      cat("not assessed: reconstructed survival curves identify",
+          "model-dependent\ncombinations of the slopes. Inspect the slope",
+          "posterior and run prior_sensitivity().\n\n")
+    } else {
+      ident <- layout$identification[
+        , c("parameter", "label", "covariate", "n_ipd", "n_agd", "identified")
+      ]
+      ident$label[is.na(ident$label)] <- "all groups"
+      print(ident, row.names = FALSE)
+      if (anyNA(ident$identified)) {
+        cat(paste("identified NA: the row means do not establish the slope,",
+                  "and no alias in the likelihood is demonstrated.\n"))
+      }
+      cat("check_identification() names the studies that inform each",
+          "slope.\n\n")
     }
-    cat("check_identification() names the studies that inform each slope.\n\n")
+  } else if (is.null(layout$identification)) {
+    cat("Use summary() for the slopes.\n")
   } else {
     cat("Use summary() for the slopes and the identification table, and",
         "check_identification()\nfor the studies that inform each slope.\n")
+  }
+  if (identical(family, "survival")) {
+    cat("surv_pop[a,p,r], haz_pop and cumhaz_pop hold the survival, hazard and",
+        "cumulative hazard
+of intercept a standardized to study population",
+        "p at prediction time r, and
+rmst_pop[a,p] its RMST. predict() and",
+        "marginal_effects() standardize them and
+contrast the treatments in",
+        "a named target population.\n")
+    return(invisible(x))
   }
   estimand <- names(get_family_config(family)$program_estimands)[[1L]]
   cat(sprintf(paste0(
@@ -581,6 +604,21 @@ summary.mlumr_fit <- function(object, ...) {
     "and contrast the treatments\nin a named target population.\n"
   ), estimand))
   invisible(x)
+}
+
+
+#' The distribution and baseline shape groups of a survival fit of the
+#' second shape
+#' @noRd
+.cat_network_shapes <- function(x) {
+  aux_by <- x$surv_controls$aux_by %||% ".study"
+  groups <- .survival_shape_groups(x$data, x$layout, aux_by)
+  cat("Distribution:", x$distribution, "\n")
+  cat(sprintf("Baseline shapes: %s (aux_by = \"%s\")\n",
+              switch(groups$kind,
+                     shared = "one, shared by every arm",
+                     treatment = "one per treatment",
+                     study = "one per study"), aux_by))
 }
 
 

@@ -63,6 +63,12 @@
 #   mlumr_survival.stan and the M-spline and piecewise exponential ones by
 #   mlumr_survival_mspline.stan, each shape group with knots of its own
 #   placed on its own times, and they are checked against the reference only.
+# * networks built by mlumr(): survival data of three treatments through the
+#   public route, so that the Stan data are those mlumr() sends: shapes per
+#   study, per treatment and shared; study, treatment and hierarchical
+#   intercepts; SPFA, relaxed and classes of treatments; an aggregate study
+#   with arms of two treatments; tied rows. Each is named by its program
+#   alone and checked against the reference only, as the networks above.
 #
 # The gate (survival-consolidation-gate.R) reads the result in a process that
 # does not load mlumr, because cmdstanr's model methods cannot be loaded next
@@ -213,7 +219,11 @@ shape_coordinates <- function(sd) {
 finite_at <- function(sd, u, bound = Inf) {
   lp <- tryCatch(survival_lp(sd, u), error = function(e) NA_real_)
   if (!is.finite(lp) || abs(lp) > bound) return(FALSE)
-  out <- tryCatch(unlist(two_treatment_outputs(sd, u)), error = function(e) NA)
+  # Data that mlumr() sends for several treatments carry no effects; their
+  # outputs are those of the layout.
+  outputs <- if (identical(sd$n_effect, 0L)) layout_outputs else
+    two_treatment_outputs
+  out <- tryCatch(unlist(outputs(sd, u)), error = function(e) NA)
   all(is.finite(out))
 }
 
@@ -711,6 +721,120 @@ for (m in c("spfa", "relaxed")) {
 }
 for (i in seq_along(registry$specs)[-seq_len(n_early)]) {
   cases[[registry$specs[[i]]$id]] <- two_treatment_case(registry$specs[[i]], i)
+}
+
+# ---- networks built by mlumr() --------------------------------------------
+
+# Survival data of three treatments through the public route, so that the
+# Stan data are what mlumr() sends for data of the second shape: one study
+# per treatment, a second study for each, or an aggregate study with arms of
+# two treatments (40 and 20 patients). Each study draws its own Weibull arm;
+# the aggregate times of `ties` are rounded to one decimal. Registered last,
+# so that every case above keeps its seed.
+network_survival_data <- function(seed, arms, ties = FALSE) {
+  withr::local_seed(seed)
+  layout <- switch(
+    arms,
+    three = data.frame(study = c("S1", "S2", "S3"), trt = c("A", "B", "C"),
+                       ipd = c(TRUE, FALSE, FALSE), n = c(60, 50, 40)),
+    replicated = data.frame(study = paste0("S", 1:6),
+                            trt = c("A", "B", "C", "A", "B", "C"),
+                            ipd = c(TRUE, FALSE, FALSE, TRUE, FALSE, FALSE),
+                            n = c(50, 40, 40, 40, 35, 30)),
+    two_arm = data.frame(study = c("S1", "S2", "S3", "S3"),
+                         trt = c("A", "B", "B", "C"),
+                         ipd = c(TRUE, TRUE, FALSE, FALSE),
+                         n = c(50, 40, 40, 20))
+  )
+  rows <- lapply(seq_len(nrow(layout)), function(a) {
+    d <- sim_arm(layout$n[a], mu = -0.4 - 0.2 * (a %% 3), shift = 0.3 * a,
+                 n_cov = 2L, shape = 1 + 0.15 * (a %% 3))
+    if (ties && !layout$ipd[a]) d$time <- pmax(round(d$time, 1), 0.1)
+    cbind(d, trt = layout$trt[a], study = layout$study[a],
+          arm = paste0(layout$study[a], layout$trt[a]))
+  })
+  ipd <- lapply(which(layout$ipd), function(a) {
+    mlumr::set_ipd(rows[[a]], "trt", covariates = c("age", "male"),
+                   family = "survival", time = "time", status = "status",
+                   study = "study")
+  })
+  agd <- lapply(unique(layout$study[!layout$ipd]), function(st) {
+    d <- do.call(rbind, rows[layout$study == st & !layout$ipd])
+    for (arm in unique(d$arm)) {
+      k <- d$arm == arm
+      d$age_mean[k] <- mean(d$age[k])
+      d$age_sd[k] <- stats::sd(d$age[k])
+      d$male_mean[k] <- mean(d$male[k])
+    }
+    mlumr::set_agd_surv(d, "trt", arm = "arm", time = "time",
+                        status = "status",
+                        cov_means = c("age_mean", "male_mean"),
+                        cov_sds = c("age_sd", NA),
+                        cov_types = c("continuous", "binary"),
+                        study = "study")
+  })
+  dat <- suppressMessages(mlumr::combine_data(ipd, agd))
+  suppressWarnings(mlumr::add_integration(
+    dat, n_int = 12L, verbose = FALSE,
+    age = mlumr::distr(stats::qnorm, mean = age_mean, sd = age_sd),
+    male = mlumr::distr(mlumr::qbern, prob = male_mean)
+  ))
+}
+
+hier <- list(intercepts = "hierarchical",
+             prior_het = mlumr::prior_normal(0, 0.5),
+             prior_trt = mlumr::prior_normal(0, 3))
+mlumr_network_specs <- list(
+  list(id = "mlumr_net_weibull_study", arms = "three",
+       fit = list(distribution = "weibull")),
+  list(id = "mlumr_net_gengamma_treatment_relaxed", arms = "replicated",
+       fit = list(distribution = "gengamma", model = "relaxed",
+                  intercepts = "treatment", aux_by = ".trt")),
+  list(id = "mlumr_net_lognormal_hierarchical", arms = "replicated",
+       fit = c(list(distribution = "lognormal", aux_by = ".trt"), hier)),
+  list(id = "mlumr_net_gompertz_two_arm_class", arms = "two_arm", ties = TRUE,
+       fit = list(distribution = "gompertz", model = "relaxed",
+                  slope_class = c(A = "a", B = "b", C = "b"),
+                  aux_by = "none")),
+  list(id = "mlumr_net_mspline_study", arms = "three", ties = TRUE,
+       fit = list(distribution = "mspline", n_knots = 3)),
+  list(id = "mlumr_net_pexp_treatment_trt", arms = "replicated",
+       fit = list(distribution = "pexp", intercepts = "treatment",
+                  aux_by = ".trt", n_knots = 3)),
+  list(id = "mlumr_net_mspline_hierarchical_none", arms = "replicated",
+       fit = c(list(distribution = "mspline", aux_by = "none",
+                    n_knots = 3), hier)),
+  list(id = "mlumr_net_pexp_two_arm_relaxed", arms = "two_arm", ties = TRUE,
+       fit = list(distribution = "pexp", model = "relaxed", relax = "age",
+                  n_knots = 3))
+)
+for (s in mlumr_network_specs) {
+  dat <- network_survival_data(2026L + length(cases), s$arms,
+                               isTRUE(s$ties))
+  fit <- utils::modifyList(list(model = "spfa"), s$fit)
+  cap <- do.call(capture_stan_data, c(list(dat), fit))
+  sd <- cap$stan_data
+  # The program alone names the case: data of the second shape have no
+  # two-treatment program to be compared with.
+  stem <- cap$program
+  stopifnot(sd$n_effect == 0L, !is.null(sd$aux_group_of_mu),
+            is.null(sd$n_strata), length(sd$agd_row_weight) == sd$n_agd_rows)
+  if (isTRUE(s$ties)) stopifnot(any(sd$agd_count > 1L))
+  spec <- list(id = s$id, group = "networks", shape_points = NULL)
+  pts <- case_points(sd, spec)
+  cases[[s$id]] <- list(id = s$id, group = "networks", stem = stem,
+                        model = fit$model, distribution = fit$distribution,
+                        fixture = list(arms = s$arms, ties = isTRUE(s$ties)),
+                        fit = fit, data = sd, points = pts$points,
+                        scale = pts$scale)
+  moved <- pts$scale[pts$scale != 1]
+  cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d%s\n",
+              s$id, stem, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
+              sd$n_mu, sd$n_aux_group,
+              if (length(moved)) paste0(" scaled ", paste(names(moved), moved,
+                                                          sep = " x",
+                                                          collapse = ", "))
+              else ""))
 }
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))

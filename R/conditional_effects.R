@@ -44,6 +44,9 @@
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()], evaluated at each profile. A new study is a
 #'   prediction, so it is offered by [conditional_predict()] only.
+#'   For a survival fit whose studies of a treatment have baseline shapes
+#'   of their own, `"observed"` is used when `study_effect` is not given,
+#'   with a message, as in [predict.mlumr_fit()].
 #'
 #' @details
 #' For SPFA models, the conditional link-scale treatment effect is constant
@@ -170,6 +173,15 @@ conditional_effects <- function(object,
   family <- object$family %||% "binomial"
   cfg_family <- get_family_config(family)
   lnk <- object$link %||% cfg_family$link_default
+  # The effects of marginal_effects() at each profile.
+  if (.is_network_data(object$data) && identical(family, "survival")) {
+    return(.conditional_network_survival(
+      object, newdata, summary, .marginal_effects_network_survival,
+      population = NULL, chosen = FALSE, effect = effect, probs = probs,
+      pool = pool, weights = weights,
+      study_effect = if (!missing(study_effect)) study_effect, at_time = NULL
+    ))
+  }
 
   if (effect == "lor") {
     if (family == "binomial" && lnk == "logit") {
@@ -568,7 +580,10 @@ conditional_effects <- function(object,
 #'   under `"new"`) and is the same at every profile: the profiles are
 #'   patients of one new study. `"new_shared"` assumes one residual for every
 #'   treatment of the new study, which the fitted model, with independent
-#'   residuals for the arms of a study, does not.
+#'   residuals for the arms of a study, does not. For a survival fit whose
+#'   studies of a treatment have baseline shapes of their own, `"observed"` is
+#'   used when `study_effect` is not given, with a message, as in
+#'   [predict.mlumr_fit()].
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study. The session's random number stream is left
 #'   as it was.
@@ -632,6 +647,23 @@ conditional_predict <- function(object,
 
   # Each profile is a target of one row, so the predictions are those of
   # predict() at that row.
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    type <- type %||% "survival"
+    if (!(is.character(type) && length(type) == 1L &&
+            type %in% c("survival", "hazard", "cumhaz"))) {
+      stop("For survival fits, `type` must be \"survival\", \"hazard\" or ",
+           "\"cumhaz\", not ", deparse1(type), ". For RMST or the median at ",
+           "a profile, use `predict()` with the profile as a one-row ",
+           "`newdata`.", call. = FALSE)
+    }
+    return(.conditional_network_survival(
+      object, newdata, summary, .predict_network_survival,
+      population = NULL, chosen = FALSE, type = type, probs = probs,
+      times = NULL, study_effect = if (!missing(study_effect)) study_effect,
+      seed = if (!missing(seed)) seed
+    ))
+  }
   if (.is_network_data(object$data)) {
     seed <- if (!missing(seed)) seed
     opts <- .prediction_options(object, type,

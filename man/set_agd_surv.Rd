@@ -50,8 +50,11 @@ are refused, here and in \code{arm}.}
 curve from one study on one treatment, so each arm label must have one
 study and one treatment, and no two arm labels may share both. Without
 \code{arm}, each study is one arm; without either, all rows are one arm. Data
-with more than one arm are accepted by \code{\link[=combine_data]{combine_data()}} but not yet
-fitted.}
+with more than one arm give \code{\link[=combine_data]{combine_data()}} data of the second shape,
+which \code{\link[=mlumr]{mlumr()}} fits arm by arm: each arm is weighted in its study
+population by its pseudo-individuals and takes the baseline shape of
+its group under \code{aux_by} (see the section on survival data of several
+treatments in \code{\link[=mlumr]{mlumr()}}).}
 
 \item{subgroup}{Not supported: subgroup tables (\code{\link[=set_agd]{set_agd()}}) are declared
 for binomial, normal, Poisson and negative binomial rows, and survival

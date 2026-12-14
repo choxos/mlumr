@@ -71,7 +71,12 @@
 #'   the arms of one study independent residuals, while `"new_shared"` gives
 #'   every treatment of the new study one residual.
 #'   `"observed"`: each observed arm with its fitted (shrunken) intercept, for
-#'   a like-for-like comparison with a fit of study intercepts.
+#'   a like-for-like comparison with a fit of study intercepts. For a survival
+#'   fit whose studies of a treatment have baseline shapes of their own
+#'   (`aux_by = ".study"`), a typical or new study has none: when
+#'   `study_effect` is not given, the studies as fitted (`"observed"`) are
+#'   used, with a message, and `"typical"`, `"new"` or `"new_shared"` given
+#'   explicitly is refused.
 #' @param seed For `study_effect = "new"` or `"new_shared"`: the seed of the
 #'   residuals of the new study. With `baseline`: the seed of the baseline
 #'   draws. The session's random number stream is left as it was.
@@ -99,9 +104,23 @@
 #' required. A patient-level population is its patients, equally weighted;
 #' an aggregate one is its integration points, each row weighted by its
 #' sample size (binomial and normal) or, for counts, by its patients or its
-#' exposure as `rate_row_weights` of [set_agd()] declares. The result has one
+#' exposure as `rate_row_weights` of [set_agd()] declares; survival arms
+#' (each reconstructed curve) are weighted in a study population by their
+#' pseudo-individuals. The result has one
 #' row per arm (or treatment) and population, with `study`, `treatment` and
 #' `population` columns, and `study_effect` under hierarchical intercepts.
+#'
+#' For a survival fit of that shape every `type` but `"loghr"` is available:
+#' the curves and the RMST of an intercept in a study population are the
+#' program's (`surv_pop`, `haz_pop`, `cumhaz_pop`, `rmst_pop`), with each
+#' reconstructed arm weighted by its pseudo-individuals, and in a `newdata`
+#' target or for a typical or new study of hierarchical intercepts they are
+#' formed from the posterior draws with the intercept's baseline shape. A
+#' hazard ratio compares two treatments, so it is a contrast of
+#' [marginal_effects()], whose `at_time` reads it at a time between arms of
+#' different baseline shapes. `study_effect = "mean"` is refused for
+#' survival, and a typical or new study needs the studies of its treatment
+#' to share a baseline shape (`aux_by = ".trt"` or `"none"`).
 #'
 #' **Baseline calibration.** With `baseline`, every intercept of the fit is
 #' moved, draw by draw, so that the standardized mean of `baseline_trt` over
@@ -196,6 +215,14 @@ predict.mlumr_fit <- function(object,
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
 
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    return(.predict_network_survival(
+      object, population, !missing(population), type, summary, probs, times,
+      newdata, if (!missing(study_effect)) study_effect,
+      if (!missing(seed)) seed
+    ))
+  }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.predict_network(
       object, population, !missing(population), type, summary, probs, newdata,
@@ -379,7 +406,9 @@ predict.mlumr_fit <- function(object,
 .surv_result_frame <- function(values, cells, type, summary, probs,
                                times_out = NULL, origin = NA_real_,
                                horizon = NULL, requested_times = NULL) {
-  label_names <- intersect(c("treatment", "population"), names(cells))
+  # Fits of the second shape name the study of each arm too.
+  label_names <- intersect(c("study", "treatment", "population"),
+                           names(cells))
 
   # A missing median is an expected outcome with its own diagnostic
   # (`p_not_reached`), not a dropped draw.
@@ -892,7 +921,9 @@ predict.mlumr_fit <- function(object,
 #' @param study_effect For a fit with `intercepts = "hierarchical"` only:
 #'   `"typical"` (default), `"mean"` or `"observed"`, as in
 #'   [predict.mlumr_fit()]. A new study is a prediction, so it is offered by
-#'   `predict()` only.
+#'   `predict()` only. For a survival fit whose studies of a treatment have
+#'   baseline shapes of their own, `"observed"` is used when `study_effect` is
+#'   not given, with a message, as in [predict.mlumr_fit()].
 #' @param baseline,baseline_trt,baseline_type Calibrate the effects to an
 #'   external mean outcome on one treatment in the `newdata` target, as in
 #'   [predict.mlumr_fit()]: the effects are those of the calibrated means.
@@ -994,6 +1025,14 @@ marginal_effects <- function(object,
     }
   }
 
+  if (.is_network_data(object$data) &&
+        identical(object$family, "survival")) {
+    return(.marginal_effects_network_survival(
+      object, population, !missing(population), effect, summary, probs,
+      newdata, pool, weights, if (!missing(study_effect)) study_effect,
+      at_time
+    ))
+  }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.marginal_effects_network(
       object, population, !missing(population), effect, summary, probs,
@@ -2467,12 +2506,26 @@ marginal_effects <- function(object,
   if (isTRUE(getOption("mlumr.transport_baseline_note"))) {
     return(invisible(FALSE))
   }
-  message("Note: this fit gives each study its own baseline shape ",
-          "(`aux_by = \".study\"`). With one arm per study that shape is ",
-          "aliased with the treatment, so predicting a treatment in the other ",
-          "population carries the study's shape with it. Compare against ",
-          "`aux_by = \"none\"` and prefer the RMST estimands for headline ",
-          "numbers. Suppress with options(mlumr.transport_baseline_note = TRUE).")
+  .transported_baseline_message(object)
+}
+
+#' The aliasing note itself, naming the setting in use, once per session
+#' @noRd
+.transported_baseline_message <- function(object) {
+  if (isTRUE(getOption("mlumr.transport_baseline_note"))) {
+    return(invisible(FALSE))
+  }
+  by_trt <- identical(object$surv_controls$aux_by, ".trt")
+  fmt <- paste0(
+    "Note: this fit gives each %s its own baseline shape (`aux_by = ",
+    "\"%s\"`). With one arm per study that shape is aliased with the ",
+    "treatment and the study, so predicting a treatment in another ",
+    "population carries its own shape with it. Compare against `aux_by = ",
+    "\"none\"` and prefer the RMST estimands for headline numbers. Suppress ",
+    "with options(mlumr.transport_baseline_note = TRUE)."
+  )
+  message(sprintf(fmt, if (by_trt) "treatment" else "study",
+                  if (by_trt) ".trt" else ".study"))
   options(mlumr.transport_baseline_note = TRUE)
   invisible(TRUE)
 }

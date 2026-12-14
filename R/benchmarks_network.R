@@ -311,6 +311,11 @@
        load = Reduce(`+`, Map(`*`, pw, lapply(rows, `[[`, "load"))))
 }
 
+#' The effects a benchmark table reports as ratios, estimated on the log
+#' scale
+#' @noRd
+.bench_ratio_effects <- c("rr", "hr", "rmstr", "tr", "exp_delta_eta")
+
 #' Assemble the rows of a benchmark in the order of marginal_effects()
 #'
 #' The rows of each target population, in the order of marginal_effects()
@@ -399,7 +404,7 @@
   vcov <- load %*% sigma %*% t(load)
   dimnames(vcov) <- list(variable, variable)
   se <- sqrt(pmax(diag(vcov), 0))
-  ratio <- eff == "rr"
+  ratio <- eff %in% .bench_ratio_effects
   shown <- function(x) ifelse(ratio, exp(x), x)
   out <- data.frame(
     variable = variable, effect = toupper(eff),
@@ -414,7 +419,9 @@
     averaged_on <- c(lor = "log odds", rd = "probability",
                      rr = if (family == "binomial") "log probability" else
                        "log rate",
-                     md = "mean")
+                     md = "mean", hr = "log hazard", rmstd = "RMST",
+                     rmstr = "log RMST", tr = "linear predictor",
+                     exp_delta_eta = "linear predictor")
     out$averaged_on <- unname(averaged_on[eff])
   }
   out$estimate <- shown(estimate)
@@ -849,36 +856,8 @@
   # model, or an aggregate arm whose own population is P.
   cell <- function(ia, ib, eff, t) {
     arms <- c(ia, ib)
-    P <- targets$label[[t]]
-    here <- is_ipd[arms] | units$pop[arms] == targets$pop[[t]]
-    if (!all(here)) {
-      away <- arms[!here]
-      return(missing(if (setup$pooled) {
-        sprintf(paste0(
-          "not available: %s cannot be evaluated in %s (an aggregate arm is ",
-          "observed in its own population only, with no patient-level data ",
-          "to standardize it); weight zero on them, or pool = \"none\", ",
-          "gives the rows that can be formed"
-        ), paste(units$label[away], collapse = ", "), P)
-      } else if (any(is_ipd[arms])) {
-        sprintf(paste0(
-          "not available: %s is an aggregate arm, observed in its own ",
-          "population (%s) only, with no patient-level data to standardize ",
-          "it to %s"
-        ), units$label[[away]], units$study[[away]], P)
-      } else if (units$study[[ia]] == units$study[[ib]]) {
-        sprintf(paste0(
-          "not available: neither arm has patient-level data, and both are ",
-          "observed in the population of study %s only, not in %s"
-        ), units$study[[ia]], P)
-      } else {
-        sprintf(paste0(
-          "not available: neither arm has patient-level data, and they are ",
-          "not both observed in %s; their crude contrast is the unadjusted ",
-          "row without a target population"
-        ), P)
-      }))
-    }
+    away <- .bench_unavailable(setup, targets, is_ipd, ia, ib, t)
+    if (!is.null(away)) return(missing(away))
     # Beside a binary aggregate arm paired with counts, a modeled arm is
     # read on that arm's follow-up schedule, so a row takes one binary
     # aggregate arm only, even where two share a schedule; a row of modeled
@@ -914,26 +893,16 @@
     if (any(is_ipd[arms])) {
       return(c(row, list(adjustment = "adjusted", note = note)))
     }
-    c(row, list(adjustment = "observed", note = if (setup$pooled) {
-      paste0("every arm pooled is observed in this population; no ",
-             "adjustment is needed")
-    } else {
-      "both arms are observed in this population; no adjustment is needed"
-    }))
+    c(row, list(adjustment = "observed",
+                note = .bench_observed_note(setup$pooled)))
   }
   # The crude contrast of aggregate arms of different studies, once.
   crude <- function(ia, ib, eff) {
-    arms <- c(ia, ib)
-    if (any(is_ipd[arms]) || length(unique(units$study[arms])) == 1L) {
-      return(NULL)
-    }
+    note <- .bench_crude_note(units, is_ipd, ia, ib)
+    if (is.null(note)) return(NULL)
     c(.bench_combine(ia, ib, setup$w, function(a, b) {
       .bench_pair(agg_term(a, eff), agg_term(b, eff))
-    }), list(adjustment = "unadjusted", note = paste0(
-      "unadjusted: no arm has patient-level data, so no covariate ",
-      "adjustment is possible; it compares ",
-      .bench_compares(units$study[ia], units$study[ib])
-    )))
+    }), list(adjustment = "unadjusted", note = note))
   }
   tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude)
 
@@ -964,6 +933,72 @@
                 ))
 }
 
+#' Why a row of stc() in a target population cannot be formed
+#'
+#' A row in target P needs every arm in it to have an outcome in P: a
+#' model, or an aggregate arm whose own population is P.
+#' @param ia,ib The arms of the two treatments.
+#' @param t The target's row in `targets`.
+#' @return The note of a row that is not available, or `NULL`.
+#' @noRd
+.bench_unavailable <- function(setup, targets, is_ipd, ia, ib, t) {
+  units <- setup$units
+  arms <- c(ia, ib)
+  P <- targets$label[[t]]
+  here <- is_ipd[arms] | units$pop[arms] == targets$pop[[t]]
+  if (all(here)) return(NULL)
+  away <- arms[!here]
+  if (setup$pooled) {
+    sprintf(paste0(
+      "not available: %s cannot be evaluated in %s (an aggregate arm is ",
+      "observed in its own population only, with no patient-level data ",
+      "to standardize it); weight zero on them, or pool = \"none\", ",
+      "gives the rows that can be formed"
+    ), paste(units$label[away], collapse = ", "), P)
+  } else if (any(is_ipd[arms])) {
+    sprintf(paste0(
+      "not available: %s is an aggregate arm, observed in its own ",
+      "population (%s) only, with no patient-level data to standardize ",
+      "it to %s"
+    ), units$label[[away]], units$study[[away]], P)
+  } else if (units$study[[ia]] == units$study[[ib]]) {
+    sprintf(paste0(
+      "not available: neither arm has patient-level data, and both are ",
+      "observed in the population of study %s only, not in %s"
+    ), units$study[[ia]], P)
+  } else {
+    sprintf(paste0(
+      "not available: neither arm has patient-level data, and they are ",
+      "not both observed in %s; their crude contrast is the unadjusted ",
+      "row without a target population"
+    ), P)
+  }
+}
+
+#' The note of an stc() row of aggregate arms observed in the target
+#' @noRd
+.bench_observed_note <- function(pooled) {
+  if (pooled) {
+    paste0("every arm pooled is observed in this population; no ",
+           "adjustment is needed")
+  } else {
+    "both arms are observed in this population; no adjustment is needed"
+  }
+}
+
+#' The note of the crude stc() row of aggregate arms of different studies
+#' @return The note, or `NULL` where the arms have no such row.
+#' @noRd
+.bench_crude_note <- function(units, is_ipd, ia, ib) {
+  arms <- c(ia, ib)
+  if (any(is_ipd[arms]) || length(unique(units$study[arms])) == 1L) {
+    return(NULL)
+  }
+  paste0("unadjusted: no arm has patient-level data, so no covariate ",
+         "adjustment is possible; it compares ",
+         .bench_compares(units$study[ia], units$study[ib]))
+}
+
 #' Print and summarize naive() and stc() results for several treatments
 #'
 #' The contrasts, with what each row compares; `summary()` adds the arms
@@ -982,6 +1017,13 @@ print.mlumr_naive_network <- function(x, ...) {
   cat("===================================\n\n")
   .print_left_out_lines(attr(x, "left_out"))
   cat(sprintf("Family: %s.\n", .family_label(attr(x, "family"))))
+  if (identical(attr(x, "family"), "survival")) {
+    cat(sprintf(paste0(
+      "Hazard ratios from one %s model with the arm as a factor and one ",
+      "baseline;\nRMST to t = %.4g from each arm's nonparametric estimate.\n"
+    ), if (identical(attr(x, "method"), "cox")) "Cox" else
+      "piecewise-exponential", attr(x, "rmst_horizon")))
+  }
   cat("Each contrast compares the crude outcomes of two arms, or of the",
       "pooled arms of two\ntreatments, each in its own study population",
       "and without covariate adjustment:\nthere is no common target",
@@ -1028,8 +1070,17 @@ print.mlumr_stc_network <- function(x, ...) {
   cat("Simulated Treatment Comparison of Arms (G-computation)\n")
   cat("======================================================\n\n")
   .print_left_out_lines(attr(x, "left_out"))
-  cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
-              attr(x, "link")))
+  if (identical(attr(x, "family"), "survival")) {
+    cat(sprintf(paste0(
+      "Family: %s, distribution: %s, baseline shapes: %s, RMST to t = %.4g.\n",
+      "Standard errors from %d bootstrap resamples.\n"
+    ), .family_label("survival"), attr(x, "distribution"),
+    if (identical(attr(x, "aux_by"), "none")) "one per pair of arms" else
+      "one per arm", attr(x, "rmst_horizon"), attr(x, "n_boot")))
+  } else {
+    cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
+                attr(x, "link")))
+  }
   cat("Each row with a population is the contrast in that target population:\n",
       "  adjusted       an arm's outcome model standardized to the target,\n",
       "                 beside a modeled arm or an aggregate arm observed there\n",
@@ -1086,9 +1137,10 @@ summary.mlumr_stc_network <- function(object, ...) {
   numbers <- vapply(shown, is.numeric, logical(1))
   shown[numbers] <- lapply(shown[numbers], round, 4L)
   print(shown, row.names = FALSE)
-  if ("RR" %in% x$effect) {
-    cat("RR rows give the ratio and its interval; their SE is that of the",
-        "log ratio.\n")
+  ratios <- intersect(toupper(.bench_ratio_effects), x$effect)
+  if (length(ratios)) {
+    cat(paste(ratios, collapse = ", "), "rows give the ratio and its",
+        "interval; their SE is that of the log ratio.\n")
   }
   w <- attr(x, "weights")
   if (!is.null(w)) {

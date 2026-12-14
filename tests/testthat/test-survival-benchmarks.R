@@ -738,8 +738,10 @@ test_that("stc() fits one baseline shape for both arms", {
     boot$se
   )
 
+  # With two treatments ".trt" is the per arm fit of ".study", as in mlumr().
+  expect_identical(stc(dat, aux_by = ".trt", n_boot = 0)$estimate,
+                   stc(dat, n_boot = 0)$estimate)
   # Refused as mlumr() refuses them.
-  expect_error(stc(dat, aux_by = ".trt", n_boot = 0), "same as \".study\"")
   expect_error(stc(dat, aux_by = "arm", n_boot = 0), "must be NULL")
   by_arm <- list(index = spline$knots, comparator = spline$knots)
   expect_error(stc(dat, distribution = "mspline", aux_by = "none",
