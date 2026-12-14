@@ -551,9 +551,11 @@
   record <- new.env(parent = emptyenv())
   record$at <- list()
   finish <- function(eff, t, ia, ib, diff) {
-    wa <- if (is.null(set$w)) 1 else set$w[ia]
-    wb <- if (is.null(set$w)) 1 else set$w[ib]
+    wa <- if (is.null(set$w)) rep(1, length(ia)) else set$w[ia]
+    wb <- if (is.null(set$w)) rep(1, length(ib)) else set$w[ib]
     pairs <- expand.grid(l = seq_along(ib), j = seq_along(ia))
+    # An arm of zero weight takes no part: 0 * -Inf would make NaN.
+    pairs <- pairs[wa[pairs$j] * wb[pairs$l] > 0, , drop = FALSE]
     parts <- lapply(seq_len(nrow(pairs)), function(k) {
       j <- ia[[pairs$j[k]]]
       l <- ib[[pairs$l[k]]]
@@ -697,7 +699,8 @@
   n <- nrow(object$draws)
   values <- lapply(means, function(m) {
     matrix(vapply(trt$trt, function(k) {
-      i <- which(units$trt == k)
+      # An arm of zero weight takes no part: 0 * -Inf would make NaN.
+      i <- which(units$trt == k & w > 0)
       v <- vapply(m[i], function(u) {
         if (type == "rmst") u$rmst else u$log_s[, idx]
       }, numeric(n))

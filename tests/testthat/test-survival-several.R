@@ -735,3 +735,39 @@ test_that("conditional_effects() keeps its class, attributes and plot", {
   cp <- suppressMessages(conditional_predict(fit, newdata = nd))
   expect_identical(class(cp), "data.frame")
 })
+
+test_that("an arm of zero weight takes no part in pooled ranks and contrasts", {
+  dat <- .sim_survival_several("replicated")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull",
+                                           aux_by = "none"), 6L)
+  units <- mlumr:::.network_units(fit)
+  j <- units$mu[units$treatment == "A" & units$study == "S4"]
+  t3 <- fit$stan_data$pred_times[3]
+  # In the first draw arm S4 of A has no survival left at any time.
+  tail <- fit
+  for (col in grep(sprintf("^surv_pop\\[%d,", j), names(tail$draws))) {
+    tail$draws[[col]][1] <- 0
+  }
+  for (col in grep(sprintf("^cumhaz_pop\\[%d,", j), names(tail$draws))) {
+    tail$draws[[col]][1] <- Inf
+  }
+  for (col in grep(sprintf("^rmst_pop\\[%d,", j), names(tail$draws))) {
+    tail$draws[[col]][1] <- 0
+  }
+  w <- data.frame(treatment = c("A", "A", "B", "B", "C", "C"),
+                  study = c("S1", "S4", "S2", "S5", "S3", "S6"),
+                  weight = c(1, 0, 0.5, 0.5, 0.5, 0.5))
+  rank_of <- function(f) {
+    posterior_ranks(f, lower_better = TRUE, population = "S2", times = t3,
+                    weights = w, summary = FALSE)
+  }
+  r <- rank_of(tail)
+  expect_false(anyNA(r[1:3]))
+  expect_identical(r, rank_of(fit))
+  me <- function(f) {
+    marginal_effects(f, population = "S2", pool = "treatment", weights = w,
+                     effect = "rmstr", summary = FALSE)
+  }
+  expect_false(anyNA(me(tail)))
+  expect_equal(me(tail), me(fit))
+})
