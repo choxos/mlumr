@@ -563,6 +563,39 @@ test_that("a default call reads a hierarchical fit with a shape per study", {
   expect_true(all(out$study_effect == "typical"))
 })
 
+test_that("an exponential fit with a group per study keeps typical and new studies", {
+  # The exponential has no shape, so aux_by = ".study" leaves one baseline.
+  dat <- .sim_survival_several("replicated")
+  fit <- .estimand_draws(.surv_several_fit(
+    dat, distribution = "exponential", intercepts = "hierarchical",
+    prior_het = prior_normal(0, 0.5), prior_trt = prior_normal(0, 3)
+  ), 4L)
+  sd <- fit$stan_data
+  expect_true(any(tapply(sd$aux_group_of_mu, sd$trt_of_mu,
+                         function(g) length(unique(g)) > 1L)))
+  expect_no_message(out <- suppressWarnings(
+    predict(fit, population = "S2", type = "rmst", summary = FALSE)
+  ))
+  expect_true(all(out$study_effect == "typical"))
+  rows <- mlumr:::.target_rows(fit, 2L)
+  a <- fit$draws[["mu_0[1]"]] + fit$draws[["d_trt[1]"]]
+  beta <- as.matrix(fit$draws[c("beta[1,1]", "beta[1,2]")])
+  ref <- mlumr:::.surv_rows_estimands(fit, a, beta, 2L, rows)$rmst
+  expect_equal(out$value[out$treatment == "B"], ref)
+  for (se in c("new", "new_shared")) {
+    expect_no_error(suppressWarnings(
+      predict(fit, population = "S2", study_effect = se, seed = 1)
+    ))
+  }
+  expect_no_message(suppressWarnings(
+    marginal_effects(fit, population = "S2", effect = "rmstd")
+  ))
+  expect_no_error(suppressWarnings(
+    marginal_effects(fit, population = "S2", effect = "rmstd",
+                     study_effect = "typical")
+  ))
+})
+
 test_that("the fit's readers refuse what survival does not have, by name", {
   dat <- .sim_survival_several("three")
   fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 4L)

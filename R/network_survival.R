@@ -18,6 +18,8 @@
   group_of_mu <- object$stan_data$aux_group_of_mu
   if (!is.na(unit$mu)) return(group_of_mu[[unit$mu]])
   g <- unique(group_of_mu[object$stan_data$trt_of_mu == unit$trt])
+  # The exponential has no shape, so every group gives the same baseline.
+  if (!.surv_has_shape(object)) return(g[[1L]])
   if (length(g) != 1L) {
     stop(sprintf(paste0(
       "Each study of %s has a baseline shape of its own (aux_by = ",
@@ -27,6 +29,17 @@
     ), unit$treatment), call. = FALSE)
   }
   g
+}
+
+#' Does the fit's baseline have a shape that `aux_by` can stratify?
+#'
+#' The flexible baselines and the parametric distributions with shape
+#' parameters; the exponential has none, so its shape groups all give one
+#' baseline.
+#' @noRd
+.surv_has_shape <- function(object) {
+  info <- object$surv_info
+  identical(info$kind, "flexible") || (info$n_aux %||% 0L) > 0L
 }
 
 #' The study effect a survival reader uses when none is given
@@ -41,7 +54,8 @@
 #' @return `study_effect`, or `"observed"`.
 #' @noRd
 .surv_default_study_effect <- function(object, study_effect) {
-  if (!is.null(study_effect) || !isTRUE(object$layout$hierarchical)) {
+  if (!is.null(study_effect) || !isTRUE(object$layout$hierarchical) ||
+        !.surv_has_shape(object)) {
     return(study_effect)
   }
   sd <- object$stan_data
@@ -474,8 +488,7 @@
   study_effect <- opts$study_effect
   set <- .contrast_units(object, study_effect, opts$pooled, weights)
   units <- set$units
-  shape <- identical(object$surv_info$kind, "flexible") ||
-    (object$surv_info$n_aux %||% 0L) > 0L
+  shape <- .surv_has_shape(object)
   group <- vapply(seq_len(nrow(units)), function(j) {
     .surv_unit_group(object, units[j, ])
   }, integer(1))
