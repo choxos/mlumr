@@ -415,8 +415,8 @@ print.mlumr_dic <- function(x, ...) {
 #'   draw's `log L_j` moves it by at most about `e` (for PSIS-LOO, as long
 #'   as the Pareto smoothing does not change), far below the Monte Carlo
 #'   error of the criterion: 0.02 to 0.3 per study in the fits measured.
-#'   The cost is 31 evaluations of the program at every draw for the fits
-#'   measured, whatever the number of studies; draws whose mode takes
+#'   The cost is 31 to 34 evaluations of the program at every draw for the
+#'   fits measured, whatever the number of studies; draws whose mode takes
 #'   longer to find cost more rounds of three evaluations of those draws
 #'   only.
 #' * Under `intercepts = "study"` a study's intercepts are informed by that
