@@ -81,9 +81,7 @@ test_that("each shape group has its own knots, with one coefficient count", {
                      c(sd$n_aux_group, length(sd$pred_times), sd$n_scoef))
     # The default RMST horizon is the smallest largest time of the study
     # arms, whatever the shape groups.
-    time <- c(sd$ipd_time, sd$agd_time)
-    mu <- c(sd$mu_ipd, sd$mu_agd[sd$agd_arm])
-    expect_equal(max(sd$rmst_grid_times), min(tapply(time, mu, max)),
+    expect_equal(max(sd$rmst_grid_times), .arm_followup_min(dat),
                  info = aux_by)
   }
   # ".trt" pools the times of a treatment's studies.
@@ -93,21 +91,67 @@ test_that("each shape group has its own knots, with one coefficient count", {
   boundary_check(sd, "pexp .trt")
 })
 
-test_that("the default RMST horizon is the same under every aux_by", {
+test_that("the default RMST horizon is the same under every aux_by and intercepts", {
+  het <- list(prior_het = prior_normal(0, 0.5), prior_trt = prior_normal(0, 3))
+  # Treatment intercepts pool a treatment's arms, so a shape per study is
+  # refused there when a treatment has several studies.
+  settings <- list(
+    list(intercepts = "study", aux_by = ".study"),
+    list(intercepts = "study", aux_by = ".trt"),
+    list(intercepts = "study", aux_by = "none"),
+    list(intercepts = "treatment", aux_by = ".trt"),
+    list(intercepts = "treatment", aux_by = "none"),
+    c(list(intercepts = "hierarchical", aux_by = ".trt"), het),
+    c(list(intercepts = "hierarchical", aux_by = "none"), het)
+  )
+  env <- new.env()
+  for (layout in c("replicated", "two_arm")) {
+    dat <- .sim_survival_several(layout)
+    for (s in settings) {
+      if (layout == "two_arm" && s$intercepts == "hierarchical") next
+      info <- paste(layout, s$intercepts, s$aux_by)
+      sent <- do.call(.surv_several_fit, c(list(dat), s))$sent
+      expect_equal(max(sent$rmst_grid_times), .arm_followup_min(dat),
+                   info = info)
+      # The default never passes an arm, under any setting. (Hierarchical
+      # intercepts with two studies per treatment warn about their prior.)
+      local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                            .package = "mlumr")
+      past <- 0L
+      withCallingHandlers(
+        suppressMessages(do.call(
+          .several_fit,
+          c(list(dat, model = "spfa", distribution = "weibull"), s)
+        )),
+        mlumr_rmst_extrapolation = function(w) past <<- past + 1L,
+        warning = function(w) invokeRestart("muffleWarning")
+      )
+      expect_identical(past, 0L, info = info)
+    }
+  }
+  expect_equal(.arm_followup_min(.sim_survival_several("replicated")), 2.519909,
+               tolerance = 1e-6)
+  expect_equal(.arm_followup_min(.sim_survival_several("two_arm")), 2.820905,
+               tolerance = 1e-6)
+})
+
+test_that("treatment intercepts warn for a study arm past its follow-up", {
+  # S2 (B) ends at 2.52 and S5 (B) at 3.546: a horizon of 3 passes the
+  # first arm of B but not its treatment.
   dat <- .sim_survival_several("replicated")
-  horizon <- vapply(c(".study", ".trt", "none"), function(a) {
-    max(.surv_several_fit(dat, aux_by = a)$sent$rmst_grid_times)
-  }, numeric(1))
-  expect_equal(horizon[[".trt"]], horizon[[".study"]])
-  expect_equal(horizon[["none"]], horizon[[".study"]])
-  # The default never warns, under any setting.
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
-  for (a in c(".study", ".trt", "none")) {
-    expect_no_warning(suppressMessages(
-      .several_fit(dat, model = "spfa", distribution = "weibull", aux_by = a)
-    ))
+  for (a in c(".trt", "none")) {
+    w <- expect_warning(suppressMessages(.several_fit(
+      dat, model = "spfa", distribution = "weibull", intercepts = "treatment",
+      aux_by = a, rmst_horizon = 3
+    )), class = "mlumr_rmst_extrapolation")
+    msg <- conditionMessage(w)
+    expect_match(msg, "beyond the follow-up of these study arms", fixed = TRUE)
+    expect_match(msg, "S2 (B) (2.52): ", fixed = TRUE)
+    expect_match(msg, "has rows past the horizon", fixed = TRUE)
+    expect_no_match(msg, "S5 (B)", fixed = TRUE)
   }
 })
 

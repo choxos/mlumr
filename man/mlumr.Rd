@@ -168,7 +168,9 @@ observed: the smaller of the two studies' largest observed times,
 censored or not, for every \code{distribution} and \code{aux_by}, since the
 horizon is part of the estimand. For data with more than two
 treatments or studies, the smallest largest observed time over the
-study arms, the same for every \code{aux_by}. All follow-up is still used
+study arms (each arm of a patient-level study and each reconstructed
+curve), the same for every \code{intercepts} and \code{aux_by}. All follow-up is
+still used
 for the fit. A horizon given past a study's follow-up warns and names
 the study, as the RMST then extrapolates its curve; with a shared
 baseline that study's tail is borrowed from the other through the

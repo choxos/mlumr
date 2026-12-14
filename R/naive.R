@@ -72,12 +72,9 @@
 #' @param rmst_horizon For survival data with more than two treatments or
 #'   studies: the restriction time of the RMST rows. Defaults to the rule of
 #'   [mlumr()], the smallest over the study arms of each arm's largest
-#'   observed time, censored or not, so that a fit of the same data with an
-#'   intercept per study arm reports the RMST to the same time. Under
-#'   `intercepts = "treatment"` a fit's default is the smallest over the
-#'   treatments, which differs when a treatment has several arms; give
-#'   `rmst_horizon` to compare with such a fit. A horizon past an arm's
-#'   follow-up warns and names the arm.
+#'   observed time, censored or not, so that a fit of the same data reports
+#'   the RMST to the same time under every `intercepts` and `aux_by`. A
+#'   horizon past an arm's follow-up warns and names the arm.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies (see [combine_data()]) in

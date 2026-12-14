@@ -268,8 +268,8 @@
 #' and the RMST ratio (`RMSTR`), with the `at_time` and `horizon` columns
 #' of [marginal_effects()]. The RMST horizon is `rmst_horizon`, by default
 #' the rule of [mlumr()]: the smallest over the study arms of each arm's
-#' largest observed time, censored or not, which is a fit's default with an
-#' intercept per study arm. A horizon past an arm's follow-up warns and
+#' largest observed time, censored or not, which is a fit's default under
+#' every `intercepts` and `aux_by`. A horizon past an arm's follow-up warns and
 #' names the arm. Every arm in a row is fitted as the two-treatment STC
 #' fits its two arms, with the same distributions, checks and likelihoods:
 #'
@@ -302,9 +302,7 @@
 #' available or crude as for the other families. The arms have no
 #' intercepts of their own across studies, so a fit's `intercepts =
 #' "hierarchical"` or `"treatment"` has no counterpart here: the benchmark
-#' is that of an intercept per study arm, and under `intercepts =
-#' "treatment"` the fit's default horizon is the smallest over treatments,
-#' so give `rmst_horizon` to compare the RMST rows. The standard errors and
+#' is that of an intercept per study arm. The standard errors and
 #' `vcov` come from a bootstrap of every arm's rows, each resampled on its
 #' own, with `n_boot` resamples and `seed`; with two arms it is the
 #' bootstrap of the two-treatment STC, number for number, and with

@@ -103,3 +103,11 @@
   .attach_integration_points(net, two$integration_points, two$n_int, NULL,
                              NULL, NULL)
 }
+
+# The smallest, over the study arms, of each arm's largest observed time.
+.arm_followup_min <- function(dat) {
+  ipd <- dat$ipd$data
+  pseudo <- dat$agd$pseudo_ipd
+  arm <- c(paste(ipd$.study, ipd$.trt), paste(pseudo$.study, pseudo$.arm))
+  min(tapply(c(ipd$.time, pseudo$.time), arm, max))
+}

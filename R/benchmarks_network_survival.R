@@ -24,20 +24,21 @@
 #' The RMST horizon of a survival benchmark, as mlumr() sets it
 #'
 #' Given, or the smallest over the study arms of each arm's largest observed
-#' time, censored or not: the default of a fit with one intercept per arm.
-#' @param rows The rows of every arm, as [.bench_surv_rows()] gives them.
-#' @return A list of `horizon` and `followup`, each arm's largest time.
+#' time, censored or not, from [.survival_arm_followup()], as a fit takes it
+#' under every `intercepts` and `aux_by`.
+#' @param setup The result of [.bench_setup()], whose units are the arms.
+#' @return A list of `horizon` and `followup`, each unit's largest time.
 #' @noRd
-.bench_surv_horizon <- function(rows, labels, rmst_horizon) {
+.bench_surv_horizon <- function(data, setup, rmst_horizon) {
   if (!is.null(rmst_horizon) &&
         (!is.numeric(rmst_horizon) || length(rmst_horizon) != 1L ||
            !is.finite(rmst_horizon) || rmst_horizon <= 0)) {
     stop("`rmst_horizon` must be a single positive finite time.",
          call. = FALSE)
   }
-  followup <- stats::setNames(
-    vapply(rows, function(r) max(r[[".time"]]), numeric(1)), labels
-  )
+  arm <- setup$layout$mu$arm[setup$units$mu]
+  followup <- stats::setNames(.survival_arm_followup(data)[arm],
+                              setup$units$label)
   list(horizon = rmst_horizon %||% min(followup), followup = followup)
 }
 
@@ -71,7 +72,7 @@
   rows <- lapply(seq_len(nrow(units)), function(a) {
     .bench_surv_rows(data, setup$layout, units, a)
   })
-  h <- .bench_surv_horizon(rows, units$label, rmst_horizon)
+  h <- .bench_surv_horizon(data, setup, rmst_horizon)
   keep <- which(setup$in_rows)
   labels <- units$label[keep]
   .bench_surv_events(rows[keep], labels, "The naive comparison")
@@ -299,7 +300,7 @@
   rows <- lapply(seq_len(nrow(units)), function(a) {
     .bench_surv_rows(data, layout, units, a)
   })
-  h <- .bench_surv_horizon(rows, units$label, rmst_horizon)
+  h <- .bench_surv_horizon(data, setup, rmst_horizon)
   keep <- which(setup$in_rows)
   .bench_surv_events(rows[keep], units$label[keep], "Survival STC")
   .warn_rmst_extrapolation(

@@ -146,7 +146,9 @@ study population (named by its study label), every patient-level study
 required. A patient-level population is its patients, equally weighted;
 an aggregate one is its integration points, each row weighted by its
 sample size (binomial and normal) or, for counts, by its patients or its
-exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declares. The result has one
+exposure as \code{rate_row_weights} of \code{\link[=set_agd]{set_agd()}} declares; survival arms
+(each reconstructed curve) are weighted in a study population by their
+pseudo-individuals. The result has one
 row per arm (or treatment) and population, with \code{study}, \code{treatment} and
 \code{population} columns, and \code{study_effect} under hierarchical intercepts.
 

@@ -333,8 +333,8 @@ contrast, where the arms' shapes differ), the RMST difference (\code{RMSTD})
 and the RMST ratio (\code{RMSTR}), with the \code{at_time} and \code{horizon} columns
 of \code{\link[=marginal_effects]{marginal_effects()}}. The RMST horizon is \code{rmst_horizon}, by default
 the rule of \code{\link[=mlumr]{mlumr()}}: the smallest over the study arms of each arm's
-largest observed time, censored or not, which is a fit's default with an
-intercept per study arm. A horizon past an arm's follow-up warns and
+largest observed time, censored or not, which is a fit's default under
+every \code{intercepts} and \code{aux_by}. A horizon past an arm's follow-up warns and
 names the arm. Every arm in a row is fitted as the two-treatment STC
 fits its two arms, with the same distributions, checks and likelihoods:
 \itemize{
@@ -367,8 +367,7 @@ the population weighted by its pseudo-individuals, as \code{\link[=mlumr]{mlumr(
 the arms of one population. Rows are formed in a target, observed, not
 available or crude as for the other families. The arms have no
 intercepts of their own across studies, so a fit's \code{intercepts = "hierarchical"} or \code{"treatment"} has no counterpart here: the benchmark
-is that of an intercept per study arm, and under \code{intercepts = "treatment"} the fit's default horizon is the smallest over treatments,
-so give \code{rmst_horizon} to compare the RMST rows. The standard errors and
+is that of an intercept per study arm. The standard errors and
 \code{vcov} come from a bootstrap of every arm's rows, each resampled on its
 own, with \code{n_boot} resamples and \code{seed}; with two arms it is the
 bootstrap of the two-treatment STC, number for number, and with

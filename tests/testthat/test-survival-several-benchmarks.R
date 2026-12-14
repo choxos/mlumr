@@ -269,17 +269,20 @@ test_that("the results print and summarize", {
                 "baseline shapes: one per arm")
 })
 
-test_that("the default horizon is the fit's under every aux_by with several arms", {
-  # Under intercepts = "study" the fit and the benchmarks read the study arms.
-  # Under "treatment" the fit reads its intercepts (?stc says so).
-  dat <- .sim_survival_several("replicated")
-  for (a in c(".study", ".trt", "none")) {
-    fit <- .surv_several_fit(dat, aux_by = a)
-    expect_equal(attr(stc(dat, population = "S2", n_boot = 0, aux_by = a),
-                      "rmst_horizon"),
-                 max(fit$sent$rmst_grid_times), info = a)
-    expect_equal(attr(naive(dat), "rmst_horizon"),
-                 max(fit$sent$rmst_grid_times), info = a)
+test_that("the default horizon is the fit's under every aux_by and intercepts", {
+  # The fit and the benchmarks read the study arms, whatever the intercepts.
+  for (layout in c("replicated", "two_arm")) {
+    dat <- .sim_survival_several(layout)
+    for (s in list(c("study", ".study"), c("study", ".trt"), c("study", "none"),
+                   c("treatment", ".trt"), c("treatment", "none"))) {
+      info <- paste(layout, s[[1L]], s[[2L]])
+      fit <- .surv_several_fit(dat, intercepts = s[[1L]], aux_by = s[[2L]])
+      expect_equal(attr(stc(dat, population = "S2", n_boot = 0,
+                            aux_by = s[[2L]]), "rmst_horizon"),
+                   max(fit$sent$rmst_grid_times), info = info)
+      expect_equal(attr(naive(dat), "rmst_horizon"),
+                   max(fit$sent$rmst_grid_times), info = info)
+    }
   }
 })
 

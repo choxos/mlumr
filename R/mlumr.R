@@ -189,7 +189,9 @@
 #'   censored or not, for every `distribution` and `aux_by`, since the
 #'   horizon is part of the estimand. For data with more than two
 #'   treatments or studies, the smallest largest observed time over the
-#'   study arms, the same for every `aux_by`. All follow-up is still used
+#'   study arms (each arm of a patient-level study and each reconstructed
+#'   curve), the same for every `intercepts` and `aux_by`. All follow-up is
+#'   still used
 #'   for the fit. A horizon given past a study's follow-up warns and names
 #'   the study, as the RMST then extrapolates its curve; with a shared
 #'   baseline that study's tail is borrowed from the other through the
@@ -2743,13 +2745,13 @@ mlumr <- function(data,
 #' (`.survival_shape_groups()`). The rows of a group are the patients and
 #' pseudo-individuals of its intercepts.
 #'
-#' * RMST horizon: by default the smallest, over the intercepts (study
-#'   arms), of the largest time of the intercept's rows (censored or not),
-#'   since every pair of intercepts is compared. It is the same under every
-#'   `aux_by`, so it is part of the estimand rather than of the model, and
-#'   no group's baseline is extrapolated by it. A horizon past an
-#'   intercept's largest time warns, naming the intercept and whether its
-#'   group has rows past the horizon.
+#' * RMST horizon: by default the smallest, over the study arms (each arm
+#'   of a patient-level study and each reconstructed curve), of the arm's
+#'   largest time (censored or not), from [.survival_arm_followup()]. It is
+#'   the same under every `intercepts` and `aux_by`, so it is part of the
+#'   estimand rather than of the model, and no arm's data are passed by it.
+#'   A horizon past an arm's largest time warns, naming the arm and whether
+#'   the shape group its curve reads has rows past the horizon.
 #' * Flexible baselines: under `".study"` and `".trt"` each group gets knots
 #'   on its own rows' times (a treatment's over its studies' pooled times),
 #'   with one number of coefficients for every group; under `"none"` one set
@@ -2776,14 +2778,20 @@ mlumr <- function(data,
   mu_rows <- c(layout$mu_ipd, layout$mu_agd[stan_data$agd_arm])
   by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
   names(by_mu) <- .layout_mu_labels(layout)
-  followup_mu <- vapply(by_mu, function(p) max(p[[".time"]]), numeric(1))
-  horizon <- rmst_horizon %||% min(followup_mu)
+  followup_arm <- .survival_arm_followup(data)
+  mu_of_arm <- integer(length(followup_arm))
+  mu_of_arm[c(layout$arm_ipd, layout$arm_agd)] <- c(layout$mu_ipd,
+                                                    layout$mu_agd)
+  group_of_arm <- groups$of_mu[mu_of_arm]
+  horizon <- rmst_horizon %||% min(followup_arm)
   .warn_rmst_extrapolation(
-    horizon, followup_mu, shared = FALSE,
-    groups = list(followup = followup[groups$of_mu],
-                  words = words[groups$of_mu],
+    horizon, followup_arm, shared = FALSE,
+    groups = list(followup = followup[group_of_arm],
+                  words = words[group_of_arm],
                   flexible = surv_info$kind != "parametric")
   )
+  # A group whose rows all end before the horizon; each of its arms was
+  # named above as extrapolating the group's baseline.
   horizon_warned <- followup < horizon
   rmst_grid <- seq(0, horizon, length.out = n_rmst_grid)
   stan_data$n_rmst_grid <- length(rmst_grid)
@@ -2867,6 +2875,25 @@ mlumr <- function(data,
   stan_data
 }
 
+#' The largest observed time of each study arm of survival data
+#'
+#' Each arm of a patient-level study and each reconstructed curve, censored
+#' or not, in the order of `data$arms`: the RMST horizon of [mlumr()] and of
+#' [naive()] and [stc()] is by default the smallest of them.
+#' @param data Survival data of the second shape.
+#' @return A numeric vector named `"study (treatment)"`.
+#' @noRd
+.survival_arm_followup <- function(data) {
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  time <- c(ipd[[".time"]], pseudo[[".time"]])
+  arm <- as.integer(c(ipd[[".arm"]], pseudo[[".arm"]]))
+  arms <- data$arms
+  stats::setNames(vapply(arms$arm, function(a) max(time[arm == a]),
+                         numeric(1)),
+                  sprintf("%s (%s)", arms$study, arms$treatment))
+}
+
 #' Labels of a layout's intercepts: `"study (treatment)"`, or the treatment
 #' @noRd
 .layout_mu_labels <- function(layout) {
@@ -2889,12 +2916,12 @@ mlumr <- function(data,
 #'   named `index` and `comparator`.
 #' @param shared Whether the arms share one baseline.
 #' @param groups For data of the second shape: `followup` then holds the
-#'   largest time of each intercept, named by its label, and `groups` a list
-#'   of the intercept's shape group in words (`words`), that group's largest
-#'   time (`followup`) and whether the baseline is flexible (`flexible`). The
-#'   warning names each intercept the horizon passes and says whether its
-#'   curve beyond its own data is read from a baseline other studies inform
-#'   or extrapolates the baseline past every row of its group.
+#'   largest time of each study arm, named by its label, and `groups` a list
+#'   of the shape group the arm's curve reads, in words (`words`), that
+#'   group's largest time (`followup`) and whether the baseline is flexible
+#'   (`flexible`). The warning names each study arm the horizon passes and
+#'   says whether its curve beyond its own data is read from a baseline other
+#'   studies inform or extrapolates the baseline past every row of its group.
 #' @return Whether the warning named each arm, invisibly, as a logical vector
 #'   in the order of `followup`.
 #' @noRd
@@ -2914,7 +2941,7 @@ mlumr <- function(data,
                      "extrapolated past %s of the group"), groups$words, past)
     )
     items <- sprintf("%s (%.4g): %s", names(followup), followup, why)
-    paste0(lead, "these intercepts. ", paste(items[short], collapse = "; "),
+    paste0(lead, "these study arms. ", paste(items[short], collapse = "; "),
            ".")
   } else if (all(short)) {
     sprintf(paste0("%sboth arms (index %.4g, comparator %.4g), so both ",
