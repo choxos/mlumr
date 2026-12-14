@@ -327,7 +327,11 @@
     "tr"
   }
   setup$effects <- c(scalar, "rmstd", "rmstr")
-  at_time <- if (info$is_ph && !shared) {
+  # As marginal_effects() reads it: a hazard ratio changes with time only
+  # between arms of different shapes, so with one shared baseline, or a
+  # distribution without a shape (the exponential), it is the t -> 0 limit.
+  by_time <- info$is_ph && !shared && (dist$flexible || info$n_aux > 0L)
+  at_time <- if (by_time) {
     max(unlist(lapply(rows, `[[`, ".time"))) / 50
   } else if (info$is_ph) {
     0
@@ -459,10 +463,10 @@
     s <- if (!info$is_ph) {
       aft_sign * sum(w * (fit$base[fit$model$lp_base] + lp)) / sum(w)
     } else {
-      at <- if (shared) fit$time_scale else at_time
+      at <- if (by_time) at_time else fit$time_scale
       n <- length(lp)
       log_h <- fit$model$hazard(rep(at, n))$logh(fit$base, lp)
-      if (shared) {
+      if (!by_time) {
         # One shape: the hazard ratio is constant in time, and its t -> 0
         # limit is that of the hazards alone.
         .weighted_log_mean_exp(log_h, w)

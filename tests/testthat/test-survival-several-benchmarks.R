@@ -22,7 +22,8 @@ test_that("naive() and stc() report the rows, effects and horizon of mlumr()", {
   dat <- .sim_survival_several("three")
   settings <- list(c("weibull", ".study"), c("weibull", "none"),
                    c("lognormal", ".study"), c("lognormal", "none"),
-                   c("exponential-aft", ".study"), c("mspline", ".trt"))
+                   c("exponential-aft", ".study"), c("mspline", ".trt"),
+                   c("exponential", ".study"), c("exponential", ".trt"))
   for (s in settings) {
     info <- paste(s, collapse = ", ")
     fit <- .estimand_draws(.surv_several_fit(dat, distribution = s[[1L]],
@@ -394,4 +395,30 @@ test_that("the bootstrap of three arms gives the covariance of every row", {
   # The same seed gives the same resamples.
   again <- stc(dat, population = "S2", n_boot = 20, seed = 2026)
   expect_identical(again$se, st$se)
+})
+
+test_that("an exponential hazard ratio per arm is the t -> 0 limit", {
+  skip_if_not_installed("flexsurv")
+  # Without a shape the hazard ratio does not depend on a baseline shape, so
+  # the fit reads its t -> 0 limit, the ratio of the standardized hazards.
+  dat <- .sim_survival_several("three")
+  ipd <- dat$ipd$data
+  fa <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ x1 + x2,
+                              data = ipd, dist = "exp")
+  pseudo <- dat$agd$pseudo_ipd
+  fb <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ 1,
+                              data = pseudo[pseudo$.trt == "B", ],
+                              dist = "exp")
+  e <- fa$res[, "est"]
+  expect_false(isTRUE(all.equal(unname(e[c("x1", "x2")]), c(0, 0))))
+  x_s2 <- matrix(dat$integration_points[1L, , ], ncol = 2L)
+  rate_a <- e[["rate"]] * exp(drop(x_s2 %*% e[c("x1", "x2")]))
+  for (a in c(".study", ".trt")) {
+    st <- stc(dat, population = "S2", n_boot = 0, distribution = "exponential",
+              aux_by = a)
+    row <- st[st$variable == "hr[S1 (A) vs S2 (B), S2]", ]
+    expect_equal(row$estimate, mean(rate_a) / fb$res["rate", "est"],
+                 tolerance = 1e-6, info = a)
+    expect_identical(row$at_time, 0, info = a)
+  }
 })

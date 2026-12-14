@@ -348,6 +348,9 @@ ratio between two arms of different shapes changes with time; it is
 read at the first time of the default prediction grid of \code{\link[=mlumr]{mlumr()}},
 one fiftieth of the largest observed time, which is what
 \code{\link[=marginal_effects]{marginal_effects()}} reads between arms of different shape groups.
+The exponential distribution has no shape, so its hazard ratio is the
+t -> 0 limit, the ratio of the standardized hazards, with \code{at_time} 0,
+as \code{\link[=marginal_effects]{marginal_effects()}} reads it.
 \item \code{aux_by = "none"}: each pair of arms of two treatments with one
 baseline shape, the comparison differing by a shift of the linear
 predictor and the covariate effects those of the patient-level arms,
