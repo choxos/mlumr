@@ -8,7 +8,8 @@ calculate_loo(
   object,
   unit = c("observation", "arm", "aggregate", "study"),
   ...,
-  survival_unit = NULL
+  survival_unit = NULL,
+  moment_match = FALSE
 )
 }
 \arguments{
@@ -32,6 +33,13 @@ note on such data).}
 from the fit's chains.}
 
 \item{survival_unit}{Deprecated; use \code{unit}.}
+
+\item{moment_match}{\code{FALSE} (default), \code{TRUE}, or a named list of settings
+of moment matching, which means \code{TRUE} with them: \code{k_threshold} (the
+Pareto k above which a unit is matched and at which matching stops;
+\code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws), \code{max_iters} (30), \code{split}
+(\code{TRUE}) and \code{cov} (\code{TRUE}). See the note on moment
+matching. Given after \code{...}, by its full name.}
 }
 \value{
 An object of class \code{psis_loo} (see \code{\link[loo:loo]{loo::loo()}}).
@@ -44,10 +52,9 @@ Stan models. Returns a \code{loo} object from the \code{loo} package.
 \details{
 Pareto-k diagnostics: values > 0.7 indicate observations for which the
 PSIS approximation is unreliable; the printed output flags these.
-Typical remedies are running more iterations or, for highly influential
-AgD rows, refitting without the offending observation to check
-sensitivity. Moment matching (\code{\link[loo:loo_moment_match]{loo::loo_moment_match()}}) needs the fitted
-model rather than a log-likelihood matrix, so \code{moment_match} is refused.
+Typical remedies are running more iterations, \code{moment_match = TRUE} (see
+the note on moment matching) or, for highly influential AgD rows,
+refitting without the offending observation to check sensitivity.
 }
 \note{
 \strong{The pointwise unit.} By default every index patient and every aggregate
@@ -153,6 +160,74 @@ training data.
 under \code{unit = "observation"} each comparator unit is one pseudo-individual
 and the criteria are optimistic relative to leaving out the comparator arm.
 
+\strong{Moment matching.} With \code{moment_match = TRUE} the PSIS-LOO above is
+computed first; then each unit whose Pareto k is above the threshold,
+\code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws unless \code{k_threshold} sets it,
+is matched by implicitly adaptive importance sampling (Paananen, Piironen,
+Buerkner and Vehtari 2021, Statistics and Computing 31, 16), as mlumr
+implements it. The draws are moved toward the posterior without that unit
+by affine steps that give them the importance weighted mean, scales or
+covariance, in the unconstrained space; a step is kept when it lowers the
+Pareto k of the moved draws. With \code{split}, the estimate reads half of the
+draws moved and half as they are, weighted by the mixture of the two
+densities. Matching stops when the k of the weights the estimate uses is
+at or below the threshold, when no step lowers the k, or after
+\code{max_iters} kept steps. The weights need the posterior density and the
+unit's likelihood at the moved draws. Both are
+evaluated by the fit's own Stan program as mlumr installs it, bound to the
+data stored on the fit without sampling: its log density, with the log
+Jacobian of the parameter transforms, and its generated quantities
+\code{log_lik_ipd} and \code{log_lik_agd} at each moved draw. No likelihood is
+written in R. A unit's term is the sum of its observations' terms, as
+above, so every unit is matched as it is defined here. The draws and data
+stored on the fit are all it needs, so it works for fits made with either
+engine and for fits read back from disk, without CmdStan's output files.
+Before matching, the program must reproduce the pointwise log likelihood
+and the log density (\code{lp__}) stored on the fit at its stored draws, to a
+relative error of 1e-8; a fit made by another version of the program, a
+fit whose stored data lack a field the installed program declares, a fit
+sampled from a program the package no longer installs, a fit that does
+not store the draws of every parameter, and a fit that does not store
+\code{lp__} are refused by name.
+
+Moment matching repairs the importance weights of influential units, whose
+posterior without them is close to the full posterior but away from its
+bulk. It does not change what is estimated: a unit that alone informs
+some parameter (the comparator evidence of two-treatment data under
+\code{"arm"} or \code{"aggregate"}, which alone informs the comparator intercept) is
+predicted from that parameter's prior when held out, and matching can at
+best estimate that prediction, often with a Pareto k that stays high. Nor
+does it apply to rows whose likelihood can be zero, which are refused
+above. A message gives the number of units above the threshold before and
+after matching and names those still above it; a refit without each of
+them estimates its leave-one-out density directly. It also names any unit
+whose split estimate failed, whose estimate is then that of the moved
+draws alone. A matched unit's Pareto k is that of the weights its
+estimate uses: the split weights when the split is used. Its
+\code{mcse_elpd_loo} is \code{NA}, and so is the total Monte Carlo SE that \code{print()}
+shows: in simulated fits with a known leave-one-out density, the
+delta-method SE of a matched unit described
+its error only when the unit's Pareto k after matching was at most 0.5,
+and understated it above. The result has an element \code{moment_match}, a data
+frame with one row per matched unit: \code{unit} (its index) and \code{label},
+\code{k_before} (its Pareto k before matching), \code{k} (the reported k),
+\code{k_last_move} (the k of the last kept move of all draws), \code{split_used},
+\code{n_eff} and \code{n_eff_numerator} (the effective sizes of the weights and of
+the weights times the unit's likelihood), \code{steps} (the steps kept, in
+order) and \code{mcse_delta} (the delta-method SE).
+
+Each matched unit costs up to \code{max_iters} kept steps. Each tries up to
+three moves, and each move evaluates the program's log density and its
+generated quantities at every draw; forming the split weights evaluates
+the log density twice more and the generated quantities once. The
+survival curves and restricted means
+a survival program also writes are evaluated on the shortest grids it
+accepts, since neither enters the log density nor the pointwise log
+likelihood. One evaluation of both at 2000 draws took about 0.05 to 0.3
+seconds for binary, normal, count and network fits of 200 to 300
+patients, and 0.5 to 2.7 seconds for survival fits of 300 patients and
+300 pseudo-individuals; the units below the threshold cost nothing more.
+
 \strong{Sharing and comparing scores.} The returned object holds the scores
 only. Objects from mlumr 0.2.2 also carry a \code{yhash} attribute holding the
 scored outcomes, or the survival times and event indicators; remove it with
@@ -179,5 +254,9 @@ print(loo_spfa)
 
 # Hold out all of the aggregate evidence as one unit
 calculate_loo(fit_spfa, unit = "aggregate")
+
+# Move the draws of the units with a high Pareto k
+calculate_loo(fit_spfa, moment_match = TRUE)
+calculate_loo(fit_spfa, moment_match = list(k_threshold = 0.7))
 }
 }

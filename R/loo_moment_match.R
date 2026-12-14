@@ -1,0 +1,804 @@
+# Moment matching for calculate_loo()
+#
+# A held-out unit with a high Pareto k has its posterior draws moved toward
+# the posterior without it (`.loo_mm_unit()`, implicitly adaptive importance
+# sampling), which needs the draws, their transform to the unconstrained
+# space, the log posterior density there, and the unit's log likelihood at
+# the stored and at the moved draws. These are written once, on the Stan
+# program the package installs (`stanmodels`), bound to the fit's stored
+# data without sampling. The draws stored on the fit are the program's
+# constrained parameters, so the same route serves fits made with either
+# engine and fits read back from disk, whose rstan model instance is gone.
+# The log likelihood at moved draws is the program's own generated
+# quantities (`log_lik_ipd`, `log_lik_agd`), never a likelihood written in R.
+# The matching loop is the package's own; of loo it uses `psis()` and
+# `relative_eff()`, whose results do not depend on the loo version.
+
+#' Settings of `moment_match`
+#'
+#' @param moment_match `FALSE`, `TRUE`, or a list of settings, which means
+#'   `TRUE` with them.
+#' @return `NULL` when moment matching is not asked for, otherwise a list
+#'   with any of `k_threshold`, `max_iters`, `split` and `cov`.
+#' @noRd
+.moment_match_settings <- function(moment_match) {
+  if (isFALSE(moment_match)) return(NULL)
+  if (isTRUE(moment_match)) return(list())
+  allowed <- c("k_threshold", "max_iters", "split", "cov")
+  nms <- names(moment_match)
+  unnamed <- length(moment_match) &&
+    (is.null(nms) || any(!nzchar(nms)) || anyDuplicated(nms))
+  if (!is.list(moment_match) || unnamed) {
+    stop("`moment_match` must be TRUE, FALSE, or a named list of settings ",
+         "(", paste(allowed, collapse = ", "), ").", call. = FALSE)
+  }
+  bad <- setdiff(names(moment_match), allowed)
+  if (length(bad)) {
+    stop("`moment_match` has unknown setting(s) ", paste(bad, collapse = ", "),
+         "; the settings are ", paste(allowed, collapse = ", "), ".",
+         call. = FALSE)
+  }
+  s <- moment_match
+  number <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
+  flag <- function(x) is.logical(x) && length(x) == 1L && !is.na(x)
+  if (!is.null(s$k_threshold) && !number(s$k_threshold)) {
+    stop("`moment_match$k_threshold` must be one finite number.", call. = FALSE)
+  }
+  if (!is.null(s$max_iters) && !(number(s$max_iters) && s$max_iters >= 1 &&
+                                   s$max_iters == round(s$max_iters))) {
+    stop("`moment_match$max_iters` must be one whole number of at least 1.",
+         call. = FALSE)
+  }
+  for (nm in c("split", "cov")) {
+    if (!is.null(s[[nm]]) && !flag(s[[nm]])) {
+      stop(sprintf("`moment_match$%s` must be TRUE or FALSE.", nm),
+           call. = FALSE)
+    }
+  }
+  s
+}
+
+
+#' PSIS-LOO with moment matching of the units above the Pareto k threshold
+#'
+#' The ordinary PSIS-LOO of `calculate_loo()` first, on the same unit
+#' matrix; then, when some unit's Pareto k is above the threshold, those
+#' units are matched by `.loo_mm_run()`, with the functions built on the
+#' fit's own program by `.loo_mm_stan_engine()`.
+#' @param object An `mlumr_fit` object, already past the refusals of
+#'   `calculate_loo()`.
+#' @param unit The resolved pointwise unit.
+#' @param settings From `.moment_match_settings()`.
+#' @param ... Passed to [loo::loo()]; an importance sampling method other
+#'   than PSIS and `save_psis = TRUE` are refused, since the matched units
+#'   are weighted by PSIS and their weights belong to moved draws that are
+#'   not returned.
+#' @return A `psis_loo` object.
+#' @noRd
+.loo_moment_match <- function(object, unit, settings, ...) {
+  dots <- list(...)
+  if (!is.null(dots$is_method) && !identical(dots$is_method, "psis")) {
+    .loo_mm_refuse(sprintf(paste0(
+      "it weights the matched units by Pareto smoothed importance sampling, ",
+      "and is_method = \"%s\" was given. Leave is_method out, or use ",
+      "moment_match = FALSE."
+    ), paste(dots$is_method, collapse = ", ")))
+  }
+  if (isTRUE(dots$save_psis)) {
+    .loo_mm_refuse(paste0(
+      "the weights of a matched unit belong to moved draws that are not ",
+      "returned, so save_psis = TRUE would return weights that fit no stored ",
+      "draws. Leave save_psis out, or use moment_match = FALSE."
+    ))
+  }
+  log_lik <- .log_lik_by_unit(object, unit)
+  chain_id <- .chain_id(object)
+  r_eff <- .relative_eff_from_log_lik(log_lik, chain_id)
+  loo0 <- loo::loo(log_lik, r_eff = r_eff, ...)
+  threshold <- settings$k_threshold %||% min(1 - 1 / log10(nrow(log_lik)), 0.5)
+  high <- which(loo0$diagnostics$pareto_k > threshold)
+  if (!length(high)) {
+    message(sprintf(paste0(
+      "Moment matching: no unit has a Pareto k above %s, so the PSIS-LOO ",
+      "result is returned as it is."
+    ), format(signif(threshold, 3))))
+    return(loo0)
+  }
+  units <- .log_lik_units(object, unit)
+  engine <- .loo_mm_stan_engine(object, units$log_lik)
+  # log_lik is units$log_lik with each unit's columns summed, so r_eff[i] is
+  # the relative efficiency of the terms unit i is matched on.
+  out <- .loo_mm_run(loo0, engine, units$groups, r_eff, settings, threshold)
+  view <- .tieagg_diagnostic_view(object)
+  n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
+  labels <- .loo_unit_labels(view, unit, units$groups, n_ipd,
+                             ncol(units$log_lik) - n_ipd)
+  mm <- out$moment_match
+  mm$label <- labels[mm$unit]
+  out$moment_match <- mm
+  # The split is formed only after a kept step; one that was asked for and
+  # not used failed.
+  failed <- mm$unit[(settings$split %||% TRUE) & nzchar(mm$steps) & !mm$split_used]
+  .loo_mm_report(loo0, out, threshold, labels, failed)
+  out
+}
+
+
+#' Say how many units were above the threshold before and after matching
+#' @noRd
+.loo_mm_report <- function(before, after, threshold, labels, failed = integer(0)) {
+  k0 <- before$diagnostics$pareto_k
+  k1 <- after$diagnostics$pareto_k
+  thr <- format(signif(threshold, 3))
+  still <- which(k1 > threshold)
+  named <- function(i) {
+    shown <- labels[i]
+    if (length(shown) > 10L) {
+      shown <- c(shown[1:10], sprintf("and %d more", length(i) - 10L))
+    }
+    paste(shown, collapse = "; ")
+  }
+  msg <- sprintf(paste0(
+    "Moment matching: %d of %d unit(s) had a Pareto k above %s before ",
+    "matching and %d after."
+  ), sum(k0 > threshold), length(k0), thr, length(still))
+  if (length(still)) {
+    msg <- paste0(msg, sprintf(paste0(
+      " Still above %s after matching: %s. Their estimates rest on ",
+      "importance weights with a Pareto k above the threshold; a refit ",
+      "without each of them estimates its leave-one-out density directly."
+    ), thr, named(still)))
+  }
+  if (length(failed)) {
+    msg <- paste0(msg, sprintf(paste0(
+      " The split estimate failed for %s, whose estimates use the moved ",
+      "draws alone."
+    ), named(failed)))
+  }
+  message(msg)
+  invisible()
+}
+
+
+#' Match the draws of each unit above the threshold
+#'
+#' The engine is a list: `draws`, the constrained parameter draws (one row
+#' per draw, in the order of the stored log likelihood); `unconstrain`,
+#' `log_prob` and `log_lik`, functions of a draw matrix or an unconstrained
+#' matrix (`log_prob` with the log Jacobian of the constraining transform, as
+#' the density of the unconstrained draws); and `ll`, the stored pointwise
+#' log likelihood, one column per observation. A unit's term is the sum of
+#' its columns, `groups[[i]]`. Each unit above the threshold is matched by
+#' `.loo_mm_unit()`; its row of the pointwise table, its Pareto k and its
+#' effective size are replaced, and the totals are recomputed.
+#' @param r_eff The relative efficiency of each unit, as given to the PSIS
+#'   of `loo0`.
+#' @return The updated `psis_loo` object, with a data frame
+#'   `moment_match` of the matched units' diagnostics.
+#' @noRd
+.loo_mm_run <- function(loo0, engine, groups, r_eff, settings, threshold) {
+  moved <- which(loo0$diagnostics$pareto_k > threshold)
+  upars <- engine$unconstrain(engine$draws)
+  lp0 <- engine$lp %||% engine$log_prob(upars)
+  out <- loo0
+  pw <- out$pointwise
+  rows <- vector("list", length(moved))
+  for (j in seq_along(moved)) {
+    i <- moved[j]
+    g <- groups[[i]]
+    ll0 <- rowSums(engine$ll[, g, drop = FALSE])
+    m <- .loo_mm_unit(upars, lp0, ll0, engine$log_prob,
+                      function(u) rowSums(engine$log_lik(u)[, g, drop = FALSE]),
+                      r_eff[i], threshold, settings)
+    pw[i, "elpd_loo"] <- m$elpd
+    pw[i, "p_loo"] <- .log_sum_exp(ll0) - log(length(ll0)) - m$elpd
+    pw[i, "looic"] <- -2 * m$elpd
+    # The delta-method SE understated the error of matched estimates, so
+    # the table does not report one.
+    pw[i, "mcse_elpd_loo"] <- NA_real_
+    out$diagnostics$pareto_k[i] <- m$k
+    out$diagnostics$n_eff[i] <- m$n_eff
+    rows[[j]] <- data.frame(unit = i, k_before = loo0$diagnostics$pareto_k[i],
+                            k = m$k, k_last_move = m$k_move,
+                            split_used = m$split_used, n_eff = m$n_eff,
+                            n_eff_numerator = m$n_eff_num, steps = m$steps,
+                            mcse_delta = m$mcse)
+  }
+  out$pointwise <- pw
+  cols <- setdiff(colnames(pw), c("mcse_elpd_loo", "influence_pareto_k"))
+  est <- cbind(Estimate = colSums(pw[, cols, drop = FALSE]),
+               SE = sqrt(nrow(pw) * apply(pw[, cols, drop = FALSE], 2L,
+                                          stats::var)))
+  rownames(est) <- cols
+  out$estimates <- est
+  out$elpd_loo <- est["elpd_loo", "Estimate"]
+  out$p_loo <- est["p_loo", "Estimate"]
+  out$looic <- est["looic", "Estimate"]
+  out$se_elpd_loo <- est["elpd_loo", "SE"]
+  out$se_p_loo <- est["p_loo", "SE"]
+  out$se_looic <- est["looic", "SE"]
+  out$moment_match <- do.call(rbind, rows)
+  out
+}
+
+
+#' Moment matching of one unit
+#'
+#' Implicitly adaptive importance sampling (Paananen, Piironen, Buerkner and
+#' Vehtari 2021) in the unconstrained space. With `f` the full posterior
+#' (`log_prob`) and `L` the unit's likelihood, the target is the posterior
+#' without the unit, proportional to `f / L`. The draws `u` of `f` are moved
+#' by one affine map `T(u) = A u + b`, built from kept steps: each step maps
+#' the current draws `x` to `M (x - xbar) + xw`, with `xw` their mean under
+#' the current importance weights and `M` the identity (shift), the ratio of
+#' weighted to unweighted standard deviations (scale) or the map of the
+#' unweighted onto the weighted covariance (covariance), and is composed
+#' into the map in the order kept. The importance ratio of a moved draw is
+#' `f(T(u)) |det A| / (L(T(u)) f(u))`. A step is kept only if the Pareto k
+#' of the ratios falls; after a kept step the shift is tried first again.
+#'
+#' With `split`, the estimate reads the first half of the draws moved and
+#' the second half as they are, under the proposal `(f + g) / 2`, with
+#' `g(v) = f(T^{-1}(v)) / |det A|` the density of moved draws. Once the k of
+#' the moved draws is at or below the threshold the split weights are
+#' formed; while their k is above it, further steps are tried as before
+#' (kept when the k of the moved draws falls) and the split is formed again
+#' after each kept step. Matching stops when the k of the weights the
+#' estimate would use is at or below the threshold, when no step is kept,
+#' or after `max_iters` kept steps. The estimate
+#' is the log of the self-normalized mean of `L` under the smoothed weights;
+#' its Monte Carlo SE by the delta method, from the weights and the
+#' likelihood at the same draws, is returned for the diagnostics only: on
+#' the studied fits it described the error only when the k of the weights
+#' was at most 0.5. Every `psis()` call and the SE use `r_eff`, the relative
+#' efficiency of the unit's stored terms; the moved and split samples have
+#' their own, which are not estimated, a known deviation. If the split
+#' fails (an error, or a k that is not finite), the estimate is the one of
+#' the moved draws alone. Of loo only `psis()` is used here.
+#' @param upars Unconstrained draws, one row each.
+#' @param lp0,ll0 `log_prob` and the unit's log likelihood at `upars`.
+#' @param log_prob,log_lik Functions of an unconstrained matrix.
+#' @param r_eff The unit's relative efficiency.
+#' @param threshold Pareto k threshold.
+#' @param settings From `.moment_match_settings()`.
+#' @return A list: `elpd`, `mcse`, `k` (of the weights of the estimate),
+#'   `k_move` (of the last kept move of all draws), `split_used`, `n_eff`
+#'   and `n_eff_num` (of the weights, and of the weights times the
+#'   likelihood), `steps` and `map`.
+#' @noRd
+.loo_mm_unit <- function(upars, lp0, ll0, log_prob, log_lik, r_eff,
+                         threshold, settings) {
+  # The terms are shifted by their largest stored value before they are
+  # exponentiated; the shift is added back to the estimate.
+  top <- max(ll0)
+  ll_shifted <- function(u) log_lik(u) - top
+  d <- ncol(upars)
+  types <- c("shift", "scale",
+             if ((settings$cov %||% TRUE) && nrow(upars) >= 10L * d) "cov")
+  map <- list(A = diag(d), b = rep(0, d), logdet = 0)
+  cur <- c(.loo_mm_psis(-(ll0 - top), r_eff), list(ll = ll0 - top))
+  steps <- character(0)
+  split <- settings$split %||% TRUE
+  split_at <- function() {
+    tryCatch({
+      s <- .loo_mm_split_ratios(upars, map, seq_len(nrow(upars) %/% 2L),
+                                log_prob, ll_shifted)
+      c(.loo_mm_psis(s$lr, r_eff), list(ll = s$ll))
+    }, error = function(e) NULL)
+  }
+  sp <- NULL
+  formed <- FALSE
+  repeat {
+    if (cur$k <= threshold) {
+      if (!split || !length(steps)) break
+      sp <- split_at()
+      formed <- TRUE
+      if (is.null(sp) || !is.finite(sp$k) || sp$k <= threshold) break
+    }
+    if (length(steps) >= (settings$max_iters %||% 30L)) break
+    x <- .loo_mm_affine(upars, map)
+    kept <- FALSE
+    for (type in types) {
+      cand_map <- .loo_mm_compose(map, .loo_mm_step(type, x, exp(cur$lw)))
+      cand <- tryCatch({
+        x_new <- .loo_mm_affine(upars, cand_map)
+        ll_new <- ll_shifted(x_new)
+        c(.loo_mm_psis(log_prob(x_new) + cand_map$logdet - ll_new - lp0, r_eff),
+          list(ll = ll_new))
+      }, error = function(e) NULL)
+      if (!is.null(cand) && is.finite(cand$k) && cand$k < cur$k) {
+        map <- cand_map
+        cur <- cand
+        steps <- c(steps, type)
+        kept <- TRUE
+        formed <- FALSE
+        break
+      }
+    }
+    if (!kept) break
+  }
+  fin <- cur
+  split_used <- FALSE
+  if (split && length(steps)) {
+    if (!formed) sp <- split_at()
+    if (!is.null(sp) && is.finite(sp$k)) {
+      fin <- sp
+      split_used <- TRUE
+    }
+  }
+  elpd <- .log_sum_exp(fin$ll + fin$lw)
+  w <- exp(fin$lw)
+  wl <- exp(fin$ll + fin$lw - elpd)
+  list(elpd = elpd + top, k = fin$k, k_move = cur$k, split_used = split_used,
+       n_eff = r_eff / sum(w^2), n_eff_num = r_eff / sum(wl^2),
+       mcse = sqrt(sum(w^2 * (exp(fin$ll - elpd) - 1)^2) / r_eff),
+       steps = paste(steps, collapse = ", "), map = map)
+}
+
+
+#' Log of the sum of exponentials, scaled by the largest term
+#' @noRd
+.log_sum_exp <- function(x) {
+  top <- max(x)
+  if (!is.finite(top)) return(top)
+  top + log(sum(exp(x - top)))
+}
+
+
+#' Log importance ratios of the split sample
+#'
+#' Rows `moved` of `upars` carry `T(u)`, the others `u`; the proposal is
+#' `(f + g) / 2` with `g(v) = f(T^{-1}(v)) / |det A|`, so the ratio of the
+#' posterior without the unit, `f / L`, is `f(v) / (L(v) q(v))` up to a
+#' constant, computed on the log scale.
+#' @return A list: `lr`, the log ratios, and `ll`, the unit's log
+#'   likelihood at the split draws.
+#' @noRd
+.loo_mm_split_ratios <- function(upars, map, moved, log_prob, log_lik) {
+  v <- upars
+  v[moved, ] <- .loo_mm_affine(upars[moved, , drop = FALSE], map)
+  lf <- log_prob(v)
+  lg <- log_prob(.loo_mm_affine_inverse(v, map)) - map$logdet
+  hi <- pmax(lf, lg)
+  ll <- log_lik(v)
+  list(lr = lf - ll - (hi + log1p(exp(pmin(lf, lg) - hi))), ll = ll)
+}
+
+
+#' Smoothed normalized log weights and Pareto k of log importance ratios
+#' @noRd
+.loo_mm_psis <- function(lr, r_eff) {
+  lr[is.na(lr)] <- -Inf
+  p <- suppressWarnings(loo::psis(lr, r_eff = r_eff, cores = 1))
+  list(lw = as.vector(stats::weights(p)), k = p$diagnostics$pareto_k)
+}
+
+
+#' The affine map `A u + b` of each row of `u`, and its inverse
+#' @noRd
+.loo_mm_affine <- function(u, map) sweep(u %*% t(map$A), 2L, map$b, "+")
+
+#' @noRd
+.loo_mm_affine_inverse <- function(v, map) {
+  sweep(v, 2L, map$b, "-") %*% t(solve(map$A))
+}
+
+
+#' One step's affine map `x -> M x + b` from draws and normalized weights
+#'
+#' The step takes the draws `x` to `M (x - xbar) + xw`, where `xbar` is
+#' their mean and `xw` their weighted mean.
+#' @noRd
+.loo_mm_step <- function(type, x, w) {
+  d <- ncol(x)
+  xbar <- colMeans(x)
+  xw <- colSums(w * x)
+  M <- switch(type,
+    shift = diag(d),
+    scale = diag(sqrt(colSums(w * sweep(x, 2L, xw)^2)) /
+                   sqrt(colMeans(sweep(x, 2L, xbar)^2)), d),
+    cov = t(chol(crossprod(sqrt(w) * sweep(x, 2L, xw)))) %*%
+      solve(t(chol(crossprod(sweep(x, 2L, xbar)) / nrow(x))))
+  )
+  list(M = M, b = as.vector(xw - M %*% xbar))
+}
+
+
+#' A step applied after a map: `M (A u + b) + c`
+#' @noRd
+.loo_mm_compose <- function(map, step) {
+  list(A = step$M %*% map$A, b = as.vector(step$M %*% map$b) + step$b,
+       logdet = map$logdet + as.numeric(determinant(step$M)$modulus))
+}
+
+
+#' The five functions of moment matching on a fit's own Stan program
+#'
+#' Binds the installed program to the fit's stored data through rstan
+#' without sampling (`chains = 0`), then reads the parameter draws stored on
+#' the fit. Before any matching it evaluates the program's pointwise log
+#' likelihood and log density at every stored draw and requires them to
+#' reproduce the stored terms and `lp__`, so a fit made by another version
+#' of the program, or with draws stored with too few digits, is refused
+#' rather than matched; so is a fit that does not store `lp__`, which
+#' cannot be checked.
+#' @param object An `mlumr_fit` object.
+#' @param ll The stored pointwise log likelihood in the order of
+#'   `.log_lik_units()`: patients, then one column per aggregate
+#'   observation.
+#' @return An engine for `.loo_mm_run()`, with `lp`, the log density at the
+#'   stored draws.
+#' @noRd
+.loo_mm_stan_engine <- function(object, ll) {
+  model <- .loo_mm_model(object)
+  draws <- .loo_mm_draws(object, model)
+  env <- new.env(parent = emptyenv())
+  unconstrain <- function(pars) {
+    if (!is.null(env$upars) && identical(pars, draws)) return(env$upars)
+    .loo_mm_unconstrain(model, pars)
+  }
+  env$upars <- unconstrain(draws)
+  log_lik <- function(upars) .loo_mm_log_lik(model, object, upars)
+  log_prob <- function(upars) {
+    apply(upars, 1L, function(u) {
+      rstan::log_prob(model$instance, u, adjust_transform = TRUE,
+                      gradient = FALSE)
+    })
+  }
+  .loo_mm_anchor(log_lik(env$upars), ll, model$program)
+  # Stan's lp__ is the same log density, up to the same dropped constants,
+  # so a change of the priors or of the model block is caught too.
+  if (is.null(object$draws$lp__)) {
+    .loo_mm_refuse(paste0(
+      "the fit does not store the log density lp__, against which the ",
+      "installed program's log density is checked. Refit keeping lp__, or ",
+      "use moment_match = FALSE."
+    ))
+  }
+  lp <- log_prob(env$upars)
+  .loo_mm_anchor(matrix(lp), matrix(as.numeric(object$draws$lp__)),
+                 model$program, what = "log density (lp__)")
+  list(draws = draws, unconstrain = unconstrain, log_prob = log_prob,
+       log_lik = log_lik, ll = ll, lp = lp)
+}
+
+
+#' Refuse moment matching of a fit by name
+#' @noRd
+.loo_mm_refuse <- function(why) {
+  stop("calculate_loo() cannot use moment matching for this fit: ", why,
+       call. = FALSE)
+}
+
+
+#' The installed program the fit was sampled from
+#'
+#' The program's name as the sampler recorded it: the stanfit's model name
+#' under rstan, CmdStan's under cmdstanr (without its `_model` suffix). A fit
+#' that holds neither, or whose CmdStan metadata cannot be read, is taken to
+#' be from the program `mlumr()` chooses for its family; the anchor of
+#' `.loo_mm_stan_engine()` then checks that this program reproduces it.
+#' @noRd
+.loo_mm_program <- function(object) {
+  native <- NA_character_
+  sf <- object$stanfit
+  if (methods::is(sf, "stanfit")) {
+    native <- sf@model_name
+  } else if (inherits(sf, "CmdStanFit")) {
+    native <- tryCatch(sub("_model$", "", sf$metadata()$model_name),
+                       error = function(e) NA_character_)
+  }
+  if (length(native) == 1L && !is.na(native) && nzchar(native)) {
+    if (!native %in% names(stanmodels)) {
+      .loo_mm_refuse(sprintf(paste0(
+        "it was sampled from the Stan program %s, which this version of ",
+        "mlumr no longer installs (it installs %s). Refit with this version ",
+        "for moment matching, or use moment_match = FALSE."
+      ), native, paste(names(stanmodels), collapse = ", ")))
+    }
+    return(native)
+  }
+  prefix <- if (identical(object$family, "survival")) {
+    object$surv_info$stan_prefix
+  } else {
+    lik <- object$likelihood[["ipd"]]
+    if (length(lik) != 1L) lik <- object$family
+    tryCatch(get_family_config(lik)$stan_prefix, error = function(e) NULL)
+  }
+  if (length(prefix) != 1L || !prefix %in% names(stanmodels)) {
+    .loo_mm_refuse(paste0(
+      "the fit does not say which of the installed Stan programs it was ",
+      "sampled from."
+    ))
+  }
+  prefix
+}
+
+
+#' The data the program was sampled with
+#'
+#' What `mlumr()` sent the sampler: the stored list without its attributes
+#' (tie aggregation keeps its row map there) and, for a survival fit with one
+#' retained comparator row, the per-row fields as arrays, which rstan would
+#' otherwise read as scalars. The survival programs also write survival
+#' curves on the prediction grid and restricted means on the RMST grid,
+#' which enter neither the log density nor `log_lik` but make up most of the
+#' cost of evaluating the generated quantities; the grids are cut to the
+#' shortest the programs accept. The anchors of `.loo_mm_stan_engine()`
+#' check that the log density and `log_lik` are unchanged.
+#' @noRd
+.loo_mm_sampler_data <- function(object) {
+  sd <- object$stan_data
+  attributes(sd) <- attributes(sd)["names"]
+  if (identical(object$family, "survival") && identical(as.integer(sd$n_agd), 1L)) {
+    per_row <- intersect(c("agd_time", "agd_start_time", "agd_delay_time",
+                           "agd_status", "agd_arm", "agd_count"), names(sd))
+    sd[per_row] <- lapply(sd[per_row], as.array)
+  }
+  first_rows <- function(x, n) x[, seq_len(n), , drop = FALSE]
+  if (length(sd$n_pred_times) == 1L && sd$n_pred_times > 1L) {
+    sd$n_pred_times <- 1L
+    sd$pred_times <- as.array(sd$pred_times[1L])
+    for (nm in intersect(c("pred_basis_group", "pred_ibasis_group"), names(sd))) {
+      sd[[nm]] <- first_rows(sd[[nm]], 1L)
+    }
+  }
+  if (length(sd$n_rmst_grid) == 1L && sd$n_rmst_grid > 2L) {
+    sd$n_rmst_grid <- 2L
+    sd$rmst_grid_times <- as.array(sd$rmst_grid_times[1:2])
+    if (!is.null(sd$rmst_ibasis_group)) {
+      sd$rmst_ibasis_group <- first_rows(sd$rmst_ibasis_group, 2L)
+    }
+  }
+  sd
+}
+
+
+#' Names declared in the data block of an installed program
+#'
+#' Read from the program's source as the package installed it, with its
+#' includes in place: the last identifier of each declaration.
+#' @noRd
+.loo_mm_declared_data <- function(program) {
+  code <- stanmodels[[program]]@model_code
+  code <- gsub("/\\*.*?\\*/", "", code, perl = TRUE)
+  code <- gsub("//[^\n]*", "", code)
+  start <- regexpr("(^|\n)[[:space:]]*data[[:space:]]*\\{", code)
+  if (start < 0L) return(character(0))
+  rest <- strsplit(substring(code, start + attr(start, "match.length")), "")[[1L]]
+  depth <- cumsum((rest == "{") - (rest == "}"))
+  block <- paste(rest[seq_len(which(depth < 0L)[1L] - 1L)], collapse = "")
+  stmts <- trimws(gsub("[[:space:]]+", " ", strsplit(block, ";", fixed = TRUE)[[1L]]))
+  stmts <- stmts[nzchar(stmts)]
+  unique(sub("^.*?([A-Za-z][A-Za-z0-9_]*)[[:space:]]*$", "\\1", stmts,
+             perl = TRUE))
+}
+
+
+#' The installed program bound to the fit's data, without sampling
+#'
+#' The fit's stored data must hold every field the program declares. rstan
+#' is not asked to find a missing one: it would look for an object of that
+#' name in the calling frames and the global environment.
+#' @return A list with `program`, `instance` (an rstan `stanfit` holding the
+#'   model instance), `pars` (the flat names of the constrained parameters),
+#'   `dims`, `out` (the flat names of everything the program writes) and
+#'   `n_upars`.
+#' @noRd
+.loo_mm_model <- function(object) {
+  program <- .loo_mm_program(object)
+  sd <- .loo_mm_sampler_data(object)
+  missing_fields <- setdiff(.loo_mm_declared_data(program), names(sd))
+  if (length(missing_fields)) {
+    .loo_mm_refuse(sprintf(paste0(
+      "its stored Stan data lack %s, which the installed program %s ",
+      "declares, so the fit was made by an earlier version of mlumr. Refit ",
+      "with this version for moment matching, or use moment_match = FALSE."
+    ), paste(missing_fields, collapse = ", "), program))
+  }
+  # rstan prints a failed binding to `try.outFile` and returns a stanfit
+  # without a model instance; the print is kept for the refusal.
+  printed <- character(0)
+  con <- textConnection("printed", "w", local = TRUE)
+  op <- options(try.outFile = con)
+  restored <- FALSE
+  on.exit(if (!restored) {
+    options(op)
+    close(con)
+  })
+  instance <- tryCatch(
+    suppressMessages(rstan::sampling(stanmodels[[program]], data = sd,
+                                     chains = 0L, seed = 1L)),
+    error = function(e) e
+  )
+  options(op)
+  close(con)
+  restored <- TRUE
+  n_upars <- if (inherits(instance, "error")) NA else
+    tryCatch(rstan::get_num_upars(instance), error = function(e) NA)
+  if (is.na(n_upars)) {
+    detail <- if (inherits(instance, "error")) conditionMessage(instance) else
+      paste(trimws(printed), collapse = " ")
+    .loo_mm_refuse(sprintf(paste0(
+      "rstan could not bind the installed program %s to the fit's stored ",
+      "data%s. Refit with this version for moment matching, or use ",
+      "moment_match = FALSE."
+    ), program, if (nzchar(detail)) paste0(" (", detail, ")") else ""))
+  }
+  sfi <- instance@.MISC$stan_fit_instance
+  list(program = program, instance = instance,
+       pars = sfi$constrained_param_names(FALSE, FALSE),
+       dims = sfi$param_dims(),
+       out = sfi$constrained_param_names(TRUE, TRUE),
+       n_upars = n_upars, sfi = sfi)
+}
+
+
+#' Stan's flat names (`beta.1.2`) as draw column names (`beta[1,2]`)
+#' @noRd
+.loo_mm_column_names <- function(flat) {
+  out <- sub(".", "[", flat, fixed = TRUE)
+  out <- gsub(".", ",", out, fixed = TRUE)
+  ifelse(grepl("[", out, fixed = TRUE), paste0(out, "]"), out)
+}
+
+
+#' The stored parameter draws, in the program's order
+#'
+#' A two-treatment fit stores some variables under its own names; the
+#' parameters are looked up under the names the fit gave them.
+#' @noRd
+.loo_mm_draws <- function(object, model) {
+  cols <- .loo_mm_column_names(model$pars)
+  stored <- if (.is_network_data(object$data)) cols else
+    .two_treatment_names(cols, object$family, object$model)
+  absent <- setdiff(stored, colnames(object$draws))
+  if (length(absent)) {
+    .loo_mm_refuse(sprintf(paste0(
+      "the fit does not store the draws of %s, which moment matching moves. ",
+      "Refit keeping every parameter of the program."
+    ), paste(utils::head(absent, 5L), collapse = ", ")))
+  }
+  draws <- as.matrix(object$draws[, stored, drop = FALSE])
+  colnames(draws) <- cols
+  draws
+}
+
+
+#' Constrained draws to the unconstrained space, one row each
+#' @noRd
+.loo_mm_unconstrain <- function(model, pars) {
+  names_par <- unique(sub("\\..*$", "", model$pars))
+  # Zero-size parameters have no column; they are passed empty.
+  all_par <- intersect(names(model$dims), model$sfi$param_names())
+  empty <- all_par[vapply(model$dims[all_par], function(d) {
+    length(d) > 0L && prod(d) == 0
+  }, logical(1))]
+  lens <- vapply(model$dims[names_par], function(d) {
+    if (length(d)) as.integer(prod(d)) else 1L
+  }, integer(1))
+  ends <- cumsum(lens)
+  one <- function(v) {
+    l <- lapply(seq_along(names_par), function(j) {
+      d <- model$dims[[names_par[j]]]
+      vals <- v[(ends[j] - lens[j]) + seq_len(lens[j])]
+      if (length(d)) array(vals, dim = d) else vals
+    })
+    names(l) <- names_par
+    for (z in empty) l[[z]] <- array(numeric(0), dim = model$dims[[z]])
+    rstan::unconstrain_pars(model$instance, l)
+  }
+  out <- t(vapply(seq_len(nrow(pars)), function(s) one(pars[s, ]),
+                  numeric(model$n_upars)))
+  if (model$n_upars == 1L) out <- matrix(out, ncol = 1L)
+  out
+}
+
+
+#' The program's pointwise log likelihood at unconstrained draws
+#'
+#' Each draw is constrained and the program's generated quantities are run
+#' at it, in memory and in double precision. The columns are the patients'
+#' `log_lik_ipd`, then the aggregate `log_lik_agd`, expanded to one column per
+#' observation when tied survival rows were aggregated, as in
+#' `extract_log_lik()`.
+#' @noRd
+.loo_mm_log_lik <- function(model, object, upars) {
+  ipd <- which(startsWith(model$out, "log_lik_ipd."))
+  agd <- which(startsWith(model$out, "log_lik_agd."))
+  idx <- c(ipd, agd)
+  vals <- vapply(seq_len(nrow(upars)), function(s) {
+    model$sfi$constrain_pars(upars[s, ])[idx]
+  }, numeric(length(idx)))
+  vals <- matrix(vals, nrow = length(idx))
+  out <- t(vals)
+  sd <- object$stan_data
+  if (!.tieagg_rows_are_original(sd)) {
+    map <- .tieagg_metadata(sd)$map
+    agd_cols <- length(ipd) + seq_along(agd)
+    out <- cbind(out[, seq_along(ipd), drop = FALSE],
+                 out[, agd_cols, drop = FALSE][, map, drop = FALSE])
+  }
+  out
+}
+
+
+#' Require the program to reproduce what the fit stores
+#'
+#' The pointwise log likelihood, or the log density `lp__`, at the stored
+#' draws, to a relative error of 1e-8 (the scale is at least one). The same
+#' program on the same parameter values reproduces them to about 1e-13, the
+#' round trip through the unconstrained space included.
+#' @noRd
+.loo_mm_anchor <- function(at_stored, ll, program,
+                           what = "pointwise log likelihood") {
+  if (!identical(dim(at_stored), dim(ll))) {
+    .loo_mm_refuse(sprintf(paste0(
+      "the installed program %s gives %d pointwise log-likelihood column(s) ",
+      "where the fit stores %d, so it is not the program the fit was made ",
+      "with. Refit with this version for moment matching."
+    ), program, ncol(at_stored), ncol(ll)))
+  }
+  err <- abs(at_stored - ll) / pmax(1, abs(ll))
+  worst <- suppressWarnings(max(err))
+  if (!is.finite(worst) || worst > 1e-8) {
+    .loo_mm_refuse(sprintf(paste0(
+      "the installed program %s does not reproduce the %s ",
+      "stored on the fit at its stored draws (largest relative ",
+      "difference %s), so the fit was made by another version of the ",
+      "program or its draws were stored with too few digits (cmdstanr fits ",
+      "made with `sig_figs` below 18). Refit with this version for moment ",
+      "matching."
+    ), program, what, format(signif(worst, 3))))
+  }
+  invisible(TRUE)
+}
+
+
+#' A label for each pointwise unit, as the fit names its rows
+#'
+#' In the order of `.log_lik_units()`: a patient by its row of the
+#' patient-level data; an aggregate row, arm or study by the study and
+#' treatment the data give it; a survival comparator unit by its
+#' pseudo-individual or arm.
+#' @noRd
+.loo_unit_labels <- function(view, unit, groups, n_ipd, n_agd) {
+  network <- .is_network_data(view$data)
+  survival <- identical(view$family, "survival")
+  arm_name <- function(a) {
+    if (network) {
+      arms <- view$data$arms
+      row <- match(a, arms$arm)
+      sprintf("study %s, treatment %s", arms$study[row], arms$treatment[row])
+    } else {
+      cmp <- view$data$comparator_treatment %||% "comparator"
+      sprintf("%s arm %s", cmp, a)
+    }
+  }
+  if (identical(unit, "study")) {
+    study <- .study_columns(view, n_ipd, n_agd)
+    return(paste("study", view$data$studies$study[sort(unique(study))]))
+  }
+  ipd_label <- function(i) {
+    if (network) {
+      paste0("patient ", i, " (", arm_name(view$layout$arm_ipd[i]), ")")
+    } else {
+      paste0("patient ", i, " (", view$data$index_treatment %||% "index", ")")
+    }
+  }
+  agd_arm <- if (n_agd) .agd_arm_map(view, n_agd) else integer(0)
+  vapply(groups, function(g) {
+    if (length(g) == 1L && g <= n_ipd) return(ipd_label(g))
+    k <- g - n_ipd
+    switch(unit,
+      observation = if (survival) {
+        sprintf("comparator pseudo-individual %d (%s)", k, arm_name(agd_arm[k]))
+      } else {
+        sprintf("aggregate row %d (%s)", k, if (network) arm_name(agd_arm[k])
+                else view$data$comparator_treatment %||% "comparator")
+      },
+      arm = arm_name(agd_arm[k[1L]]),
+      aggregate = "all aggregate rows"
+    )
+  }, character(1))
+}
