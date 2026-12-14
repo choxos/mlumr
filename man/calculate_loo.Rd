@@ -152,11 +152,27 @@ posterior intercept, which may lie far in the tail of \code{phi} when the
 study informs its intercept well; the rule is centered and scaled at the
 mean and SD of a normal fitted to the integrand by Newton steps with
 central differences, starting from the posterior mean and SD of the
-arm's intercept. Against \code{stats::integrate()} the arm integrals agree
-to 1e-8 or better on fitted models of every family and on a sparse
-binary arm (two events in 30 patients), and with the normal outcome's
-closed form to rounding. The cost is 31 to 61 evaluations of the
-program at every draw, usually 31, whatever the number of studies.
+arm's intercept, and refined by Newton steps safeguarded by bisection,
+which find the mode once it is bracketed; an arm whose mode is not found
+within 100 rounds is refused by study, never integrated silently. The
+rule is exact for a normal outcome (agreeing with the closed form to
+rounding) and, on fitted models of every family, agrees with
+\code{stats::integrate()} to 1e-11 or better. It is least accurate for an
+arm whose events are all or none, or nearly, whose integrand is flat
+on one side: over logit arms of 15 patients with all or no events, of
+200 patients with one event and of 5000 with all events, at treatment
+means of -4, 0 and 4, the largest error of an arm's log integral at one
+draw was below 1e-12 for \code{tau} up to 0.5, 3.4e-6 at \code{tau = 2} and
+1.2e-3 at \code{tau = 6} on the linear predictor scale. A study's term is
+a monotone mean of the draws' \code{L_j} that does not change when every
+\code{L_j} is multiplied by one constant, so an error of at most \code{e} in every
+draw's \verb{log L_j} moves it by at most about \code{e} (for PSIS-LOO, as long
+as the Pareto smoothing does not change), far below the Monte Carlo
+error of the criterion: 0.02 to 0.3 per study in the fits measured.
+The cost is 31 evaluations of the program at every draw for the fits
+measured, whatever the number of studies; draws whose mode takes
+longer to find cost more rounds of three evaluations of those draws
+only.
 \item Under \code{intercepts = "study"} a study's intercepts are informed by that
 study alone, so the target would be a prediction from the intercept
 prior. Refused.

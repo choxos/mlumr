@@ -50,10 +50,10 @@
 }
 
 .isu_arm_ll <- function(arms) {
-  function(z) {
-    mu <- arms$m + arms$tau * z
-    vapply(seq_along(arms$f), function(a) arms$f[[a]](mu[, a]),
-           numeric(nrow(z)))
+  function(z, rows = seq_len(nrow(z))) {
+    mu <- arms$m[rows] + arms$tau[rows] * z
+    matrix(vapply(seq_along(arms$f), function(a) arms$f[[a]](mu[, a]),
+                  numeric(nrow(z))), nrow(z))
   }
 }
 
@@ -100,10 +100,10 @@ test_that("a Gaussian arm is integrated exactly", {
   m <- matrix(stats::rnorm(n_draws, 0, 0.3), n_draws, 1)
   tau <- stats::runif(n_draws, 0.05, 4)
   sigma <- stats::runif(n_draws, 0.7, 1.3)
-  arm_ll <- function(z) {
-    mu <- m + tau * z
-    matrix(vapply(seq_len(n_draws), function(d) {
-      sum(stats::dnorm(y, mu[d], sigma[d], log = TRUE))
+  arm_ll <- function(z, rows = seq_len(nrow(z))) {
+    mu <- m[rows] + tau[rows] * z
+    matrix(vapply(seq_along(rows), function(i) {
+      sum(stats::dnorm(y, mu[i], sigma[rows[i]], log = TRUE))
     }, numeric(1)))
   }
   got <- .integrate_arms(arm_ll, m, tau, 0, 1, n_nodes = 3L)
@@ -111,6 +111,96 @@ test_that("a Gaussian arm is integrated exactly", {
     .isu_gaussian_arm(y - m[d], sigma[d]^2, tau[d])
   }, numeric(1))
   expect_lt(max(abs(got - exact)), 1e-9)
+})
+
+# One binomial arm under the logit link, `y` events of `n`, as a function of
+# `z`, and the log of its integral against phi by stats::integrate() split
+# at the integrand's mode, found on a grid wide enough for every case here.
+.isu_binomial_arm <- function(y, n, m, tau) {
+  function(z, rows = seq_len(nrow(z))) {
+    matrix(stats::dbinom(y, n, stats::plogis(m + tau * z), log = TRUE),
+           nrow(z))
+  }
+}
+
+.isu_binomial_reference <- function(y, n, m, tau) {
+  h <- function(z) {
+    stats::dbinom(y, n, stats::plogis(m + tau * z), log = TRUE) +
+      stats::dnorm(z, log = TRUE)
+  }
+  grid <- seq(-400, 400, length.out = 400001)
+  hg <- h(grid)
+  top <- max(hg)
+  mode <- grid[which.max(hg)]
+  f <- function(z) {
+    v <- exp(h(z) - top)
+    v[!is.finite(v)] <- 0
+    v
+  }
+  part <- function(a, b) {
+    stats::integrate(f, a, b, rel.tol = 1e-13, abs.tol = 0,
+                     subdivisions = 2000L)$value
+  }
+  top + log(part(mode - 40, mode) + part(mode, mode + 40))
+}
+
+.isu_binomial_start <- function(y, n) {
+  p <- (y + 0.5) / (n + 1)
+  c(start = stats::qlogis(p), spacing = 1 / sqrt((n + 1) * p * (1 - p)))
+}
+
+test_that("the mode is found where it lies far in the tail of phi", {
+  # 5000 events of 5000 patients, treatment mean -4 and tau 0.05: the
+  # integrand's mode is near z = 90, far from the arm's own logit.
+  st <- .isu_binomial_start(5000, 5000)
+  got <- .integrate_arms(.isu_binomial_arm(5000, 5000, -4, 0.05),
+                         matrix(-4), 0.05, st[["start"]], st[["spacing"]])
+  expect_lt(abs(as.numeric(got) -
+                  .isu_binomial_reference(5000, 5000, -4, 0.05)), 1e-8)
+  expect_false(any(attr(got, "unconverged")))
+  # Too few rounds to find it: the arm is flagged, not integrated silently.
+  short <- .integrate_arms(.isu_binomial_arm(5000, 5000, -4, 0.05),
+                           matrix(-4), 0.05, st[["start"]], st[["spacing"]],
+                           max_rounds = 2L)
+  expect_true(attr(short, "unconverged")[1, 1])
+})
+
+test_that("an arm whose mode is not found is refused by study", {
+  fit <- .isu_strata_fit("hierarchical", n_draws = 5L)
+  integrate_arms <- .integrate_arms
+  local_mocked_bindings(.integrate_arms = function(...) {
+    out <- integrate_arms(...)
+    attr(out, "unconverged")[2, 1] <- TRUE
+    out
+  }, .package = "mlumr")
+  arm1 <- fit$data$arms$study[fit$data$arms$arm == 1]
+  expect_error(suppressMessages(calculate_loo(fit, unit = "study")),
+               sprintf(paste0(
+                 "calculate_loo() cannot compute `unit = \"study\"` for this ",
+                 "fit, whose study intercepts are integrated with the fit's ",
+                 "own Stan program: the mode of the integral over the ",
+                 "intercepts of study %s was not found at 1 draw(s)"
+               ), arm1), fixed = TRUE)
+})
+
+test_that("arms whose events are all or none are integrated to the stated accuracy", {
+  # The worst errors measured for such arms (the help of calculate_loo()):
+  # about 3e-6 at tau 2 and 1.2e-3 at tau 6, for a logit arm of 15 patients.
+  for (yn in list(c(15, 15), c(0, 15), c(1, 200))) {
+    st <- .isu_binomial_start(yn[1], yn[2])
+    for (tau in c(2, 6)) {
+      for (m in c(-4, 0, 4)) {
+        got <- .integrate_arms(.isu_binomial_arm(yn[1], yn[2], m, tau),
+                               matrix(m), tau, st[["start"]],
+                               st[["spacing"]])
+        err <- abs(as.numeric(got) -
+                     .isu_binomial_reference(yn[1], yn[2], m, tau))
+        expect_lt(err, if (tau == 2) 5e-6 else 2e-3,
+                  label = paste(yn[1], yn[2], tau, m))
+        expect_false(any(attr(got, "unconverged")))
+      }
+    }
+  }
 })
 
 test_that("each row's term reads its own arm's intercept only, in every program", {
@@ -198,7 +288,12 @@ test_that("the refusals in front of the integrated study unit keep their texts",
                         "intercept to its prior"), fixed = TRUE)
   }
   expect_error(calculate_loo(.isu_strata_fit("study"), unit = "study"),
-               "under intercepts = \"study\" each study's intercepts are informed",
+               paste0("under intercepts = \"study\" each study's intercepts ",
+                      "are informed by that study alone, so leaving it out ",
+                      "leaves them to their prior and the criterion would ",
+                      "score a prediction from the prior, not from the other ",
+                      "studies. The study unit is offered under intercepts = ",
+                      "\"treatment\" and \"hierarchical\"."),
                fixed = TRUE)
   zero <- .isu_strata_fit("hierarchical")
   zero$stan_data$agd_family <- 2L

@@ -39,10 +39,17 @@
 #' under the logit and probit links, Poisson, negative binomial, binary
 #' patients with Poisson rows), with the rule centered and scaled as
 #' `.integrate_arms()` does, every study's summed term moves by less than
-#' 1e-6 from 9 nodes on and by less than 1e-11 from 17 on. A sparse binary
-#' arm (two events in 30 patients) is skewed and needs more: its log
-#' integral is within 2e-7 of `stats::integrate()` at 17 nodes and 3e-9 at
-#' 25, at eight more passes of the program.
+#' 1e-6 from 9 nodes on and by less than 1e-11 from 17 on, and each arm
+#' agrees with `stats::integrate()` to 1e-11. A sparse binary arm (two
+#' events in 30 patients) is skewed: 2e-7 at 17 nodes, 3e-9 at 25. An arm
+#' whose events are all or none is flat on one side of its mode and is the
+#' worst case: over logit arms of 15/15, 0/15, 1/200, 199/200 and
+#' 5000/5000 at treatment means -4, 0 and 4, the largest error of the log
+#' integral is below 1e-12 for `tau` up to 0.5, 3.4e-6 at `tau = 2` and
+#' 1.2e-3 at `tau = 6` (15/15 or 0/15). More nodes help slowly there (the
+#' worst case is 2.4e-4 at 49 nodes and 6.4e-5 at 65), so the 25 nodes
+#' are kept: the error moves a study's term by about as much, far below
+#' its Monte Carlo error.
 #' @noRd
 .study_unit_nodes <- 25L
 
@@ -60,64 +67,106 @@
 #' the next expansion point and spacing are that mean and SD (a negative
 #' curvature is read as zero, which leaves the SD of `phi`). The slope's
 #' sign at each expansion point brackets the mode, and a step that leaves
-#' the bracket, as a step from a flat tail of the likelihood does, is
-#' replaced by its midpoint. Once no mean is more than a tenth of its SD
-#' from its expansion point, or after twelve rounds of three passes each,
-#' `n_nodes` Gauss-Hermite nodes are placed at that mean and SD, and the
-#' weighted terms are summed on the log scale.
-#' @param arm_ll A function of a draws by arms matrix `Z` giving each arm's
-#'   log likelihood with its intercept at `m + tau Z`, a matrix of the same
-#'   shape; one call is one pass of the program over the draws.
+#' the bracket, as a step from a flat tail of the likelihood does, or that
+#' is longer than half the previous one, is replaced by the bracket's
+#' midpoint (Newton steps safeguarded by bisection), so the mode is found
+#' whenever it is bracketed. A draw and arm is done once its mean is within
+#' a tenth of its SD of its expansion point; later rounds evaluate only the
+#' draws with an arm not done, and after `max_rounds` rounds any arm not done
+#' is flagged, not integrated silently. Realistic fits are done after two
+#' rounds of three passes. `n_nodes` Gauss-Hermite nodes are then placed at
+#' each mean and SD, and the weighted terms are summed on the log scale.
+#'
+#' The rule is exact for a Gaussian arm. It is least accurate for an arm
+#' whose events are all or none (or nearly), whose integrand is flat on one
+#' side of the mode and falls off there like `phi` alone; see
+#' `.study_unit_nodes` for the measured error.
+#' @param arm_ll A function of a matrix `Z` (rows: the draws `rows`; columns:
+#'   arms) and `rows`, giving each arm's log likelihood with its intercept at
+#'   `m + tau Z` for those draws, a matrix of the same shape; one call is one
+#'   pass of the program over those draws.
 #' @param m Draws by arms: each arm's treatment mean `mu_0 + d_trt[t(a)]`.
 #' @param tau Between-study SD, one per draw.
 #' @param start,spacing Per arm, the first expansion point and spacing on
 #'   the intercept scale: the mean and SD of the arm's realized intercepts.
 #' @param n_nodes Number of Gauss-Hermite nodes.
-#' @return Draws by arms, with attribute `passes`.
+#' @param max_rounds Rounds of the search for the mode.
+#' @return Draws by arms, with attributes `passes` (calls of `arm_ll`) and
+#'   `unconverged`, a logical draws by arms matrix of the arms whose mode
+#'   was not found.
 #' @noRd
 .integrate_arms <- function(arm_ll, m, tau, start, spacing,
-                            n_nodes = .study_unit_nodes) {
+                            n_nodes = .study_unit_nodes, max_rounds = 100L) {
   n_draws <- nrow(m)
   n_arms <- ncol(m)
-  tau_m <- matrix(tau, n_draws, n_arms)
+  cell <- function(x) matrix(x, n_draws, n_arms)
+  tau_m <- cell(tau)
   e <- matrix(start, n_draws, n_arms, byrow = TRUE)
   floor_of <- function(x) 1e-4 * pmax(1, abs(x))
   dl <- pmax(matrix(spacing, n_draws, n_arms, byrow = TRUE), floor_of(e))
-  ll_at <- function(mu) arm_ll((mu - m) / tau_m)
-  passes <- 0L
+  zc <- s <- cell(NA_real_)
+  done <- cell(FALSE)
   # The mode of the integrand lies between `lo` and `hi`, where its slope
-  # was seen positive and negative.
-  lo <- matrix(-Inf, n_draws, n_arms)
-  hi <- matrix(Inf, n_draws, n_arms)
-  for (round in seq_len(12L)) {
-    l0 <- ll_at(e)
-    lp <- ll_at(e + dl)
-    lm <- ll_at(e - dl)
+  # was seen positive and negative; `last` is the length of the last step.
+  lo <- cell(-Inf)
+  hi <- cell(Inf)
+  last <- cell(Inf)
+  passes <- 0L
+  for (round in seq_len(max_rounds)) {
+    rows <- which(rowSums(!done) > 0L)
+    if (!length(rows)) break
+    mr <- m[rows, , drop = FALSE]
+    tr <- tau_m[rows, , drop = FALSE]
+    er <- e[rows, , drop = FALSE]
+    dr <- dl[rows, , drop = FALSE]
+    ll_at <- function(mu) arm_ll((mu - mr) / tr, rows)
+    l0 <- ll_at(er)
+    lp <- ll_at(er + dr)
+    lm <- ll_at(er - dr)
     passes <- passes + 3L
-    g <- (lp - lm) / (2 * dl)
-    cc <- -(lp - 2 * l0 + lm) / dl^2
+    g <- (lp - lm) / (2 * dr)
+    cc <- -(lp - 2 * l0 + lm) / dr^2
     g[!is.finite(g) | !is.finite(cc)] <- 0
     cc[!is.finite(cc) | cc < 0] <- 0
-    target <- tau_m * (g + cc * (e - m)) / (1 + tau_m^2 * cc)
-    s <- 1 / sqrt(1 + tau_m^2 * cc)
-    z_e <- (e - m) / tau_m
-    zc <- target
-    if (max(abs(target - z_e) / s) < 0.1) break
-    up <- tau_m * g > z_e
-    lo[up] <- pmax(lo[up], z_e[up])
-    hi[!up] <- pmin(hi[!up], z_e[!up])
-    # A Newton step that leaves the bracket overshot the mode, as it does
-    # from a flat tail of the likelihood; the bracket is halved instead.
-    mid <- (lo + hi) / 2
-    zc <- ifelse((target >= lo & target <= hi) | !is.finite(mid), target, mid)
-    e <- m + tau_m * zc
-    dl <- pmax(tau_m * s, floor_of(e))
+    target <- tr * (g + cc * (er - mr)) / (1 + tr^2 * cc)
+    s_r <- 1 / sqrt(1 + tr^2 * cc)
+    z_e <- (er - mr) / tr
+    open <- !done[rows, , drop = FALSE]
+    zc[rows, ][open] <- target[open]
+    s[rows, ][open] <- s_r[open]
+    now <- open & abs(target - z_e) / s_r < 0.1
+    done[rows, ][now] <- TRUE
+    still <- open & !now
+    # The slope's sign is read for the bracket only where the spacing is
+    # within twice the local SD: a wide central difference of a curved
+    # likelihood can have the wrong sign. A bracket the signs contradict is
+    # dropped.
+    up <- tr * g > z_e
+    local <- still & dr <= 2 * tr * s_r
+    lo_r <- lo[rows, , drop = FALSE]
+    hi_r <- hi[rows, , drop = FALSE]
+    lo_r[local & up] <- z_e[local & up]
+    hi_r[local & !up] <- z_e[local & !up]
+    crossed <- lo_r >= hi_r
+    lo_r[crossed] <- -Inf
+    hi_r[crossed] <- Inf
+    mid <- (lo_r + hi_r) / 2
+    bisect <- is.finite(mid) & (target < lo_r | target > hi_r |
+                                  abs(target - z_e) > last[rows, ] / 2)
+    nxt <- ifelse(bisect, mid, target)
+    lo[rows, ] <- lo_r
+    hi[rows, ] <- hi_r
+    last[rows, ][still] <- abs(nxt - z_e)[still]
+    zc[rows, ][still] <- nxt[still]
+    e[rows, ][still] <- (mr + tr * nxt)[still]
+    dl[rows, ][still] <- pmax(tr * s_r, floor_of(mr + tr * nxt))[still]
   }
   rule <- .gauss_hermite(n_nodes)
   terms <- array(NA_real_, c(n_draws, n_arms, n_nodes))
+  all_rows <- seq_len(n_draws)
   for (k in seq_len(n_nodes)) {
     zk <- zc + sqrt(2) * s * rule$x[k]
-    h <- arm_ll(zk)
+    h <- arm_ll(zk, all_rows)
     h[is.nan(h)] <- -Inf
     terms[, , k] <- rule$log_w[k] + rule$x[k]^2 + h - zk^2 / 2
   }
@@ -126,6 +175,7 @@
   sums <- apply(exp(terms - as.vector(top)), c(1L, 2L), sum)
   out <- log(sqrt(2) * s) - 0.5 * log(2 * pi) + top + log(sums)
   attr(out, "passes") <- passes
+  attr(out, "unconverged") <- !done
   out
 }
 
@@ -167,14 +217,14 @@
 .study_integrated <- function(model, object, upars,
                               n_nodes = .study_unit_nodes) {
   sd <- object$stan_data
-  col <- function(nm) match(nm, model$pars)
-  z_col <- col(sprintf("z_mu.%d", seq_len(sd$n_mu)))
+  par_col <- function(nm) match(nm, model$pars)
+  z_col <- par_col(sprintf("z_mu.%d", seq_len(sd$n_mu)))
   stopifnot(length(model$pars) == ncol(upars), !anyNA(z_col))
-  mean_trt <- cbind(upars[, col("mu_0.1")], upars[, col("mu_0.1")] +
-                      upars[, col(sprintf("d_trt.%d", seq_len(sd$n_trt - 1L))),
+  mean_trt <- cbind(upars[, par_col("mu_0.1")], upars[, par_col("mu_0.1")] +
+                      upars[, par_col(sprintf("d_trt.%d", seq_len(sd$n_trt - 1L))),
                             drop = FALSE])
   m <- mean_trt[, sd$trt_of_mu, drop = FALSE]
-  tau <- exp(upars[, col("tau.1")])
+  tau <- exp(upars[, par_col("tau.1")])
   lay <- object$layout
   arm_of_col <- c(lay$mu_ipd, lay$mu_agd)
   # Sums by column group, not a product with an indicator matrix, which
@@ -183,8 +233,8 @@
     vapply(levels, function(g) rowSums(x[, group == g, drop = FALSE]),
            numeric(nrow(x)))
   }
-  arm_ll <- function(z) {
-    u <- upars
+  arm_ll <- function(z, rows) {
+    u <- upars[rows, , drop = FALSE]
     u[, z_col] <- z
     matrix(sum_by(.loo_mm_log_lik(model, object, u), arm_of_col,
                   seq_len(sd$n_mu)), nrow(u))
@@ -195,6 +245,18 @@
   arms <- .integrate_arms(arm_ll, m, tau, colMeans(realized), spread, n_nodes)
   study <- .study_columns(object, length(lay$mu_ipd), length(lay$mu_agd))
   study_of_arm <- study[match(seq_len(sd$n_mu), arm_of_col)]
+  lost <- attr(arms, "unconverged")
+  if (any(lost)) {
+    bad <- sort(unique(study_of_arm[col(lost)[lost]]))
+    .loo_mm_refuse(sprintf(paste0(
+      "the mode of the integral over the intercepts of %s %s was not found ",
+      "at %d draw(s) within 100 rounds, so the integral is not computed. ",
+      "Check those draws (an intercept far from every value its study ",
+      "supports), or use another unit."
+    ), if (length(bad) == 1L) "study" else "studies",
+    paste(object$data$studies$study[bad], collapse = ", "),
+    sum(rowSums(lost) > 0L)))
+  }
   out <- matrix(sum_by(arms, study_of_arm, sort(unique(study))), nrow(arms))
   attr(out, "passes") <- attr(arms, "passes")
   attr(out, "arms") <- unclass(arms)[, , drop = FALSE]
