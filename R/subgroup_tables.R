@@ -665,12 +665,10 @@
   uj <- ends[[1L]] + s[, j] * (ends[[2L]] - ends[[1L]])
   u[, j] <- pmin(pmax(uj, ends[[1L]]), ends[[2L]])
   if (n_cov > 1L) {
-    rest <- seq_len(n_cov)[-j]
-    b <- copula_cor[rest, j]
-    cond_cov <- copula_cor[rest, rest, drop = FALSE] - tcrossprod(b)
-    z <- outer(stats::qnorm(u[, j]), b) +
-      stats::qnorm(s[, rest, drop = FALSE]) %*% chol(cond_cov)
-    u[, rest] <- stats::pnorm(z)
+    given <- .copula_given_factor(copula_cor, j)
+    z <- .copula_given_scores(stats::qnorm(u[, j]),
+                              s[, given$rest, drop = FALSE], given)
+    u[, given$rest] <- stats::pnorm(z)
   }
   attr(u, "share") <- ends[[2L]] - ends[[1L]]
   attr(u, "interval") <- iv
@@ -689,6 +687,18 @@
 #' @return `c(u_lo, u_hi)`, or `NULL` when the condition holds nowhere.
 #' @noRd
 .subgroup_latent_ends <- function(iv, d, row) {
+  z <- .subgroup_latent_z(iv, d, row)
+  if (is.null(z)) NULL else stats::pnorm(z)
+}
+
+#' The normal scores of a covariate's margin at which a condition holds
+#'
+#' The scores of `.subgroup_latent_ends()`, before `pnorm()`: `c(z_lo,
+#' z_hi)`, an infinite end where the condition holds to that end of
+#' `[-37, 8.2]`, or `NULL` when it holds nowhere. Each finite end is a score
+#' at which the condition holds.
+#' @noRd
+.subgroup_latent_z <- function(iv, d, row) {
   x_at <- function(z) eval_distr(d, stats::pnorm(z), row)
   sides <- list(
     function(x) if (iv$lo_closed) x >= iv$lo else x > iv$lo,
@@ -715,7 +725,53 @@
     }
   }
   if (z[[1L]] > z[[2L]]) return(NULL)
-  stats::pnorm(z)
+  z
+}
+
+#' The copula's conditional law of the other scores given some scores
+#'
+#' With `S` the given scores and `D` the rest, `z_D | z_S` is normal with
+#' mean `R_DS R_SS^-1 z_S` and covariance `R_DD - R_DS R_SS^-1 R_SD`; the
+#' factor holds the coefficients and the Cholesky factor of that
+#' covariance, computed once and shared by every point drawn with it. One
+#' given score (a row of a subgroup table) keeps the arithmetic of the
+#' first stage: `R_SS` is one.
+#' @param copula_cor The copula correlation.
+#' @param given Positions of the given scores.
+#' @return A list: `rest` (the other positions), `single`, `B` and `L`.
+#' @noRd
+.copula_given_factor <- function(copula_cor, given) {
+  rest <- seq_len(ncol(copula_cor))[-given]
+  if (length(given) == 1L) {
+    b <- copula_cor[rest, given]
+    cond_cov <- copula_cor[rest, rest, drop = FALSE] - tcrossprod(b)
+    return(list(rest = rest, single = TRUE, B = b, L = chol(cond_cov)))
+  }
+  r_ds <- copula_cor[rest, given, drop = FALSE]
+  B <- t(solve(copula_cor[given, given], t(r_ds)))
+  cond_cov <- copula_cor[rest, rest, drop = FALSE] - B %*% t(r_ds)
+  list(rest = rest, single = FALSE, B = B,
+       L = chol((cond_cov + t(cond_cov)) / 2))
+}
+
+#' Draw the other scores given some scores (`.copula_given_factor()`)
+#' @param z_given The given scores: a vector for one, a matrix otherwise.
+#' @param s_rest The uniforms of the other scores, one column each.
+#' @noRd
+.copula_given_scores <- function(z_given, s_rest, factor) {
+  lead <- if (factor$single) {
+    outer(z_given, factor$B)
+  } else {
+    z_given %*% t(factor$B)
+  }
+  lead + stats::qnorm(s_rest) %*% factor$L
+}
+
+#' Whether values meet a condition's interval (`.subgroup_interval()`)
+#' @noRd
+.subgroup_in_interval <- function(x, iv) {
+  (if (iv$lo_closed) x >= iv$lo else x > iv$lo) &
+    (if (iv$hi_closed) x <= iv$hi else x < iv$hi)
 }
 
 #' Check that every point of a table row meets its condition
@@ -726,10 +782,7 @@
   rows <- setdiff(.subgroup_rows(agd), skip)
   for (k in rows) {
     iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
-    x <- X[k, , iv$cov]
-    ok <- (if (iv$lo_closed) x >= iv$lo else x > iv$lo) &
-      (if (iv$hi_closed) x <= iv$hi else x < iv$hi)
-    if (!all(ok)) {
+    if (!all(.subgroup_in_interval(X[k, , iv$cov], iv))) {
       stop(sprintf("Internal error: points of %s break its condition.",
                    where[[k]]), call. = FALSE)
     }
