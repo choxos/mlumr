@@ -885,9 +885,11 @@
 #'   `1 / (n - 3)` for Pearson's), are pooled and multiplied by the
 #'   derivative of the map at the pooled `rbar`;
 #' * one of each: a jackknife over 50 groups of patients, dealt to the
-#'   groups in order of the discrete covariate so that each group holds a
-#'   near equal share of each of its levels, the estimate recomputed with
-#'   its margins. It is `NA` when a group's replicate has no estimate (a
+#'   groups in order of the discrete covariate and, within each level, in
+#'   a fixed random permutation of the ranks of the continuous one, so that
+#'   each group holds a near equal share of each level and the groups do
+#'   not depend on the order of the rows, the estimate
+#'   recomputed with its margins. It is `NA` when a group's replicate has no estimate (a
 #'   level held by one patient, or a correlation at a bound of its
 #'   attainable interval): leaving such a group out would drop the patients
 #'   the estimate rests on most and understate its error.
@@ -1004,13 +1006,23 @@
   }
   # The grouped jackknife is not the delta method; against 500 simulated
   # data sets at a latent 0.4 its mean over the sampling SD of the estimate
-  # was 0.980 at 100 patients and 0.998 at 1,000.
-  # The patients are dealt to the groups in order of the discrete covariate
-  # (a stable order), so that every group holds a near equal share of each
-  # level and no replicate loses a level that two or more patients hold.
+  # was 0.989 at 100 patients and 0.988 at 1,000.
+  # The patients are dealt to the groups in order of the discrete covariate,
+  # so that every group holds a near equal share of each level and no
+  # replicate loses a level that two or more patients hold. Within a level
+  # the order is a fixed random permutation of the ranks of the continuous
+  # covariate (its own seed, the global stream untouched), so the groups do
+  # not depend on the order of the rows. Dealt in the order of the rows,
+  # rows sorted by the continuous covariate balanced it over the groups too
+  # and shrank the error toward zero; a permutation of row positions would
+  # leave one row order that does the same.
   G <- min(n, 50L)
   groups <- integer(n)
-  groups[order(if (discrete[[1L]]) x else y)] <- (seq_len(n) - 1L) %% G
+  cont <- if (discrete[[1L]]) y else x
+  shuffle <- .with_local_seed(2026L, sample.int(n))
+  groups[order(if (discrete[[1L]]) x else y,
+               shuffle[rank(cont, ties.method = "first")])] <-
+    (seq_len(n) - 1L) %% G
   est <- vapply(seq_len(G) - 1L, function(gi) {
     keep <- groups != gi
     .latent_estimate_one(x[keep], y[keep], discrete, gaussian, scale)

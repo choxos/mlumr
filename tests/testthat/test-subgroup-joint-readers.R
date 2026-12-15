@@ -586,3 +586,23 @@ test_that("identification of a joint arm before add_integration() is refused", {
                "Arm S3 (C) is declared `subgroup_method = \"joint\"`",
                fixed = TRUE)
 })
+
+test_that("the jackknife of a mixed pair does not read the order of the rows", {
+  # Rows sorted by the continuous covariate, dealt in that order, balanced
+  # it over the groups too: every replicate was equal and the error zero.
+  x <- as.numeric(1:1000)
+  y <- rep(0:1, 500)
+  se <- function(o) {
+    .latent_se_one(x[o], y[o], c(FALSE, TRUE), c(FALSE, FALSE), "spearman")
+  }
+  sorted <- se(seq_len(1000))
+  shuffled <- withr::with_seed(2026, se(sample(1000)))
+  expect_gt(sorted, 0.03)
+  expect_equal(sorted, shuffled, tolerance = 1e-12)
+  # The grouping draws on its own seed and leaves the global stream alone.
+  withr::local_seed(1)
+  a <- stats::runif(1)
+  withr::local_seed(1)
+  se(seq_len(1000))
+  expect_identical(stats::runif(1), a)
+})
