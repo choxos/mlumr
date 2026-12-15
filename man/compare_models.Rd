@@ -26,7 +26,11 @@ comparator pseudo-individual for a survival fit), \code{"arm"}, or
 models predict a whole comparator arm or all of the aggregate evidence.
 For fits to data with more than two treatments or studies, also
 \code{"study"}, where every fit compared has it (see \code{\link[=calculate_loo]{calculate_loo()}}); a
-fit without it is refused by name.
+fit without it is refused by name. Fits with treatment and
+hierarchical intercepts of the same data hold the same studies out and
+are ranked together: both predict a new study of the same treatments,
+from the treatment's other studies or from the between-study
+distribution.
 Ignored for \code{criterion = "dic"}.}
 
 \item{survival_unit}{Deprecated; use \code{unit}.}

@@ -141,10 +141,6 @@ test_that("unit = \"study\" is refused where it predicts from a prior", {
   expect_error(.log_lik_units(.criteria_strata_fit("study"), "study"),
                "intercepts = \"study\" each study's intercepts are informed",
                fixed = TRUE)
-  expect_error(calculate_loo(.criteria_strata_fit("hierarchical"),
-                             unit = "study"),
-               "does not reliably move them back to the between-study",
-               fixed = TRUE)
   # A has one study (S1), B three, C two.
   dat <- suppressMessages(combine_data(
     ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S3", 20)),

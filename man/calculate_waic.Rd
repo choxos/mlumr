@@ -16,8 +16,9 @@ calculate_waic(
 
 \item{unit}{The pointwise unit, for every family: \code{"observation"}
 (default), \code{"arm"}, or \code{"aggregate"}, and for fits to data with more
-than two treatments or studies \code{"study"} (see \code{\link[=calculate_loo]{calculate_loo()}} for
-details).}
+than two treatments or studies \code{"study"}, whose terms under
+hierarchical intercepts integrate each study's intercepts over the
+between-study distribution (see \code{\link[=calculate_loo]{calculate_loo()}} for details).}
 
 \item{...}{Further arguments passed to \code{\link[loo:waic]{loo::waic()}}.}
 

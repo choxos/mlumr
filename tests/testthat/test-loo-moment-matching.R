@@ -394,9 +394,9 @@ test_that("the refusals in front of moment matching keep their texts", {
                "calculate_loo() does not take multiply imputed data",
                fixed = TRUE)
   study <- fit
-  study$layout$intercepts <- "hierarchical"
+  study$layout$intercepts <- "study"
   expect_error(calculate_loo(study, unit = "study", moment_match = TRUE),
-               "under intercepts = \"hierarchical\"", fixed = TRUE)
+               "under intercepts = \"study\" each study's intercepts", fixed = TRUE)
 })
 
 test_that("moment matching refuses other importance sampling and saved weights", {
