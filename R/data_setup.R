@@ -692,6 +692,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' is refused. A latent correlation estimated from patient-level data has
 #' its standard error stored with the study's specification
 #' (`latent_se`) and printed with the arm; the fit does not propagate it.
+#' Where a covariate of the pair is binary or discrete and the other
+#' continuous, the standard error is a jackknife over groups of patients;
+#' when a level is held by one patient, or the estimate without some group
+#' reaches a bound, it is not defined, and is stored as `NA` with a
+#' warning.
 #' [compare_populations()] reads such an arm as its reported cohort, and
 #' [check_identification()] as the three profiles of its margins. This
 #' version declares the joint law and builds its cells but does not fit it:

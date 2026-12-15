@@ -280,6 +280,8 @@
       paste("scenario", cl$scenario),
     if (is.null(cl$rho_se)) {
       ""
+    } else if (is.na(cl$rho_se)) {
+      " (standard error not defined: the estimate rests on very few patients)"
     } else {
       sprintf(" (standard error %s, not propagated into the fit)",
               format(signif(cl$rho_se, 2L)))
@@ -821,7 +823,8 @@
 #'   row, `NULL` without joint arms; and `integration_specs`, where a study
 #'   whose latent correlation of a joint arm's pair was estimated from
 #'   patient-level data holds its standard error in `latent_se`, named by
-#'   the pair (`"a\rb"`).
+#'   the pair (`"a\rb"`); `NA`, with a warning, where it is not defined
+#'   (`.joint_latent_se()`).
 #' @noRd
 .attach_joint_cells <- function(data, specs = data$integration_specs) {
   agd <- data$agd$data
@@ -835,6 +838,19 @@
     out <- .joint_cells(agd, k, st, data$covariates, specs$n_int)
     if (out$cor_source == "estimated") {
       out$rho_se <- .joint_latent_se(data, st, out$covs, agd[k, , drop = FALSE])
+      if (is.na(out$rho_se)) {
+        warning(sprintf(paste0(
+          "Arm %s: the standard error of the latent correlation of `%s` and ",
+          "`%s` (%s) is not defined. Its jackknife recomputes the estimate ",
+          "without each group of patients, and without some group there is ",
+          "none: a level of the discrete covariate is held by one patient, ",
+          "or the correlation reaches a bound of its attainable interval. ",
+          "The estimate rests on very few patients; the cells are built at ",
+          "it, and the standard error is stored as NA."
+        ), .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]]),
+        out$covs[[1L]], out$covs[[2L]], format(signif(out$rho, 4L))),
+        call. = FALSE)
+      }
       key <- paste(out$covs, collapse = "\r")
       specs$studies[[s]]$latent_se[[key]] <- out$rho_se
     }
@@ -868,13 +884,18 @@
 #'   from the variance of Fisher's z (`1.06 / (n - 3)` for Spearman's,
 #'   `1 / (n - 3)` for Pearson's), are pooled and multiplied by the
 #'   derivative of the map at the pooled `rbar`;
-#' * one of each: a jackknife over 50 groups of patients (each patient in
-#'   group `i mod 50`), the estimate recomputed with its margins.
+#' * one of each: a jackknife over 50 groups of patients, dealt to the
+#'   groups in order of the discrete covariate so that each group holds a
+#'   near equal share of each of its levels, the estimate recomputed with
+#'   its margins. It is `NA` when a group's replicate has no estimate (a
+#'   level held by one patient, or a correlation at a bound of its
+#'   attainable interval): leaving such a group out would drop the patients
+#'   the estimate rests on most and understate its error.
 #' @param st The study's integration specification (`cor_adjust` is the
 #'   scale).
 #' @param covs The two covariates; `row` the cohort record, read by the
 #'   distributions.
-#' @return One number.
+#' @return One number, `NA` when the jackknife of a source has no value.
 #' @noRd
 .joint_latent_se <- function(data, st, covs, row) {
   scale <- st$cor_adjust %||% "spearman"
@@ -932,9 +953,12 @@
 #' The latent correlation of two covariates in one source
 #'
 #' As `.ipd_latent()` estimates it: the sample correlation on `scale`,
-#' inverted at the source's margins.
+#' inverted at the source's margins. `NA` where `.ipd_latent()` has no
+#' estimate: a constant covariate, or a correlation at a bound of its
+#' attainable interval.
 #' @noRd
 .latent_estimate_one <- function(x, y, discrete, gaussian, scale) {
+  if (length(unique(x)) < 2L || length(unique(y)) < 2L) return(NA_real_)
   margin <- function(v, d, g) {
     if (!d) return(.copula_margin(continuous = TRUE, gaussian = g))
     lv <- sort(unique(v))
@@ -980,13 +1004,20 @@
   }
   # The grouped jackknife is not the delta method; against 500 simulated
   # data sets at a latent 0.4 its mean over the sampling SD of the estimate
-  # was 0.965 at 100 patients and 1.022 at 1,000.
-  groups <- (seq_len(n) - 1L) %% min(n, 50L)
-  est <- vapply(sort(unique(groups)), function(gi) {
+  # was 0.980 at 100 patients and 0.998 at 1,000.
+  # The patients are dealt to the groups in order of the discrete covariate
+  # (a stable order), so that every group holds a near equal share of each
+  # level and no replicate loses a level that two or more patients hold.
+  G <- min(n, 50L)
+  groups <- integer(n)
+  groups[order(if (discrete[[1L]]) x else y)] <- (seq_len(n) - 1L) %% G
+  est <- vapply(seq_len(G) - 1L, function(gi) {
     keep <- groups != gi
     .latent_estimate_one(x[keep], y[keep], discrete, gaussian, scale)
   }, numeric(1))
-  G <- length(est)
+  # A replicate without an estimate leaves the jackknife undefined: leaving
+  # its group out would drop the patients the estimate rests on most.
+  if (anyNA(est)) return(NA_real_)
   sqrt((G - 1) / G * sum((est - mean(est))^2))
 }
 
@@ -1173,7 +1204,7 @@
                            agd[[".trt"]][[rows[[1L]]]])), call. = FALSE)
   }
   covs <- data$covariates
-mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
+  mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
   key_of <- function(m) .profile_share_key(m$X[, covs, drop = FALSE], m$w)
   out <- list(rows = rows, src = rep(rows, each = 2L),
               overall = matrix(NA_real_, length(rows), length(covs),

@@ -504,6 +504,69 @@ test_that("the standard error over several sources is that of the stored estimat
   }
 })
 
+# Patient-level data whose binary `x2` is 1 in the given rows only, `x1`
+# increasing; with the joint arm of `.jr_agd()`, integrated, and the
+# warnings it gave.
+.jr_rare_level <- function(ones, n = 300) {
+  withr::local_seed(2026)
+  x2 <- numeric(n)
+  x2[ones] <- 1
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4),
+                            x1 = sort(stats::rnorm(n)), x2 = x2),
+                 "trt", "y", c("x1", "x2"))
+  seen <- character(0)
+  dat <- withCallingHandlers(
+    add_integration(combine_data(ipd, .jr_agd()), n_int = 64L,
+                    verbose = FALSE,
+                    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+                    x2 = distr(qbern, prob = x2_mean)),
+    warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(data = dat, warnings = seen)
+}
+
+test_that("the jackknife of a mixed pair keeps every level a group can keep", {
+  # Rows 150 and 250 fell in one group of `i mod 50`, whose replicate had
+  # a constant `x2`.
+  got <- .jr_rare_level(c(150, 250))
+  cl <- got$data$joint_cells[["1"]]
+  expect_true(is.finite(cl$rho_se) && cl$rho_se > 0)
+  expect_false(any(grepl("not defined", got$warnings)))
+  x <- got$data$ipd$data
+  expect_identical(cl$rho_se, .latent_se_one(x$x1, x$x2, c(FALSE, TRUE),
+                                             c(TRUE, FALSE), "spearman"))
+})
+
+test_that("a mixed pair without a jackknife keeps its cells and has no error", {
+  # One patient holds `x2 = 1`: the estimate without that patient's group
+  # does not exist.
+  got <- .jr_rare_level(200)
+  cl <- got$data$joint_cells[["1"]]
+  expect_true(is.finite(cl$rho))
+  expect_true(is.na(cl$rho_se))
+  expect_true(is.na(
+    got$data$integration_specs$studies[[1L]]$latent_se[["x1\rx2"]]
+  ))
+  expect_true(any(grepl(
+    "the standard error of the latent correlation of `x1` and `x2`",
+    got$warnings, fixed = TRUE
+  )))
+  expect_output(print(got$data),
+                "standard error not defined: the estimate rests on very few",
+                fixed = TRUE)
+  # The readers of the arm are unchanged by the missing error.
+  expect_s3_class(compare_populations(got$data), "data.frame")
+  expect_false(is.null(check_identification(got$data, verbose = FALSE)$joint))
+  # A replicate at a bound of its interval has no estimate either.
+  x <- got$data$ipd$data
+  top <- c(numeric(299), 1)
+  expect_true(is.na(.latent_estimate_one(x$x1, top, c(FALSE, TRUE),
+                                         c(TRUE, FALSE), "spearman")))
+})
+
 test_that("identification of a joint arm before add_integration() is refused", {
   # As the rows of a subgroup table are: the three margins have no
   # profiles until the arm's distribution builds its cells.
