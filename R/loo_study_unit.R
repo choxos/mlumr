@@ -226,7 +226,10 @@
   m <- mean_trt[, sd$trt_of_mu, drop = FALSE]
   tau <- exp(upars[, par_col("tau.1")])
   lay <- object$layout
-  arm_of_col <- c(lay$mu_ipd, lay$mu_agd)
+  # The intercept of each column: a patient's, then each aggregate
+  # likelihood row's through its arm (one intercept per arm here).
+  arm_agd <- .agd_lik_arms(lay)
+  arm_of_col <- c(lay$mu_ipd, lay$mu$mu[match(arm_agd, lay$mu$arm)])
   # Sums by column group, not a product with an indicator matrix, which
   # would turn a term of -Inf into NaN in the other groups.
   sum_by <- function(x, group, levels) {
@@ -243,7 +246,7 @@
   spread <- apply(realized, 2L, stats::sd)
   spread[!is.finite(spread) | spread <= 0] <- 1
   arms <- .integrate_arms(arm_ll, m, tau, colMeans(realized), spread, n_nodes)
-  study <- .study_columns(object, length(lay$mu_ipd), length(lay$mu_agd))
+  study <- .study_columns(object, length(lay$mu_ipd), length(arm_agd))
   study_of_arm <- study[match(seq_len(sd$n_mu), arm_of_col)]
   lost <- attr(arms, "unconverged")
   if (any(lost)) {

@@ -359,3 +359,90 @@ test_that("compare_models() ranks treatment and hierarchical intercepts by study
                "compare_models() cannot use `unit = \"study\"` for b",
                fixed = TRUE)
 })
+
+# Reconstructed survival data of several treatments, with tied times so that
+# the program stores one aggregate term per tied row: A in S1 (patients) and
+# S4, B in S2 and S5, C in S3 and S6.
+.isu_survival_data <- function() {
+  dat <- .sim_survival_several("replicated")
+  dat$agd$pseudo_ipd$.time <- ceiling(dat$agd$pseudo_ipd$.time)
+  dat
+}
+
+test_that("survival study units follow each pseudo-individual's study", {
+  dat <- .isu_survival_data()
+  study_of_col <- c(dat$ipd$data$.study, dat$agd$pseudo_ipd$.study)
+  expected <- lapply(dat$studies$study, function(s) which(study_of_col == s))
+  fits <- list(
+    hierarchical = .surv_several_fit(dat, intercepts = "hierarchical",
+                                     prior_het = prior_normal(0, 0.5)),
+    treatment = .surv_several_fit(dat, intercepts = "treatment",
+                                  aux_by = ".trt")
+  )
+  for (nm in names(fits)) {
+    fit <- .isu_survival_draws(fits[[nm]], 4L)
+    expect_false(.tieagg_rows_are_original(fit$stan_data))
+    expect_identical(.log_lik_units(fit, "study")$groups, expected, info = nm)
+  }
+})
+
+test_that("survival terms read their own arm's intercept, and integrate per arm", {
+  dat <- .isu_survival_data()
+  for (dist in c("weibull", "mspline")) {
+    args <- list(dat, intercepts = "hierarchical",
+                 prior_het = prior_normal(0, 0.5), distribution = dist)
+    if (dist == "mspline") args$n_knots <- 3
+    fit <- .isu_survival_draws(do.call(.surv_several_fit, args), 3L)
+    model <- .loo_mm_model(fit)
+    u <- .loo_mm_unconstrain(model, .loo_mm_draws(fit, model))
+    base <- .loo_mm_log_lik(model, fit, u)
+    lay <- fit$layout
+    arm_of_col <- c(lay$arm_ipd, lay$arm_agd_lik)
+    sd <- fit$stan_data
+    for (a in seq_len(sd$n_mu)) {
+      moved <- u
+      z <- match(sprintf("z_mu.%d", a), model$pars)
+      moved[, z] <- moved[, z] + 0.7
+      changed <- colSums(.loo_mm_log_lik(model, fit, moved) != base) > 0
+      expect_identical(which(changed), which(arm_of_col == lay$mu$arm[a]),
+                       info = paste(dist, a))
+    }
+    # Each arm's log integral at one draw against stats::integrate() of the
+    # program's terms over the arm's z.
+    arms <- attr(.study_integrated(model, fit, u[1, , drop = FALSE]), "arms")
+    for (a in seq_len(sd$n_mu)) {
+      cols <- arm_of_col == lay$mu$arm[a]
+      h <- function(zz) {
+        uu <- u[rep(1L, length(zz)), , drop = FALSE]
+        uu[, match(sprintf("z_mu.%d", a), model$pars)] <- zz
+        rowSums(.loo_mm_log_lik(model, fit, uu)[, cols, drop = FALSE]) +
+          stats::dnorm(zz, log = TRUE)
+      }
+      mode <- stats::optimize(h, c(-30, 30), maximum = TRUE,
+                              tol = 1e-10)$maximum
+      top <- h(mode)
+      ref <- top + log(stats::integrate(function(zz) exp(h(zz) - top),
+                                        mode - 10, mode + 10,
+                                        rel.tol = 1e-11)$value)
+      expect_lt(abs(arms[1, a] - ref), 1e-8, label = paste(dist, a))
+    }
+  }
+})
+
+test_that("calculate_loo() and moment matching take the survival study unit", {
+  skip_if_not_installed("loo")
+  fit <- .isu_survival_draws(.surv_several_fit(
+    .isu_survival_data(), intercepts = "hierarchical",
+    prior_het = prior_normal(0, 0.5)
+  ), 40L)
+  plain <- suppressWarnings(suppressMessages(calculate_loo(fit,
+                                                           unit = "study")))
+  expect_identical(nrow(plain$pointwise), 6L)
+  k <- plain$diagnostics$pareto_k
+  res <- suppressWarnings(suppressMessages(calculate_loo(
+    fit, unit = "study",
+    moment_match = list(k_threshold = sort(k, TRUE)[2L], max_iters = 2L)
+  )))
+  expect_true(which.max(k) %in% res$moment_match$unit)
+  expect_true(all(is.finite(res$pointwise[, "elpd_loo"])))
+})

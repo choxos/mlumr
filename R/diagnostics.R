@@ -830,23 +830,38 @@ calculate_loo <- function(object,
 
 #' The study of each pointwise column of a fit of the second shape
 #'
-#' Patients first, then the aggregate rows, as `extract_log_lik()` orders
-#' them; the study is the position in `data$studies`, reached through each
-#' row's arm.
+#' Patients first, then the aggregate likelihood rows, as `extract_log_lik()`
+#' orders them; the study is the position in `data$studies`, reached through
+#' each row's arm. An aggregate likelihood row is a row of `data$agd$data`,
+#' or for reconstructed survival data a pseudo-individual, one column each
+#' once tied rows are expanded (`.agd_lik_arms()`).
 #' @noRd
 .study_columns <- function(view, n_ipd, n_agd) {
   lay <- view$layout
-  if (length(lay$arm_ipd) != n_ipd || length(lay$arm_agd) != n_agd) {
+  arm_agd <- .agd_lik_arms(lay)
+  if (length(lay$arm_ipd) != n_ipd || length(arm_agd) != n_agd) {
     stop(sprintf(paste0(
       "Cannot group the pointwise log likelihood by study: the layout has ",
       "%d patient and %d aggregate rows for %d `log_lik_ipd` and %d ",
       "`log_lik_agd` columns."
-    ), length(lay$arm_ipd), length(lay$arm_agd), n_ipd, n_agd), call. = FALSE)
+    ), length(lay$arm_ipd), length(arm_agd), n_ipd, n_agd), call. = FALSE)
   }
   arms <- view$data$arms
   study_of_arm <- match(arms$study[match(seq_len(max(arms$arm)), arms$arm)],
                         view$data$studies$study)
-  study_of_arm[c(lay$arm_ipd, lay$arm_agd)]
+  study_of_arm[c(lay$arm_ipd, arm_agd)]
+}
+
+
+#' The arm of each aggregate likelihood row
+#'
+#' `layout$arm_agd_lik`: the rows of `data$agd$data`, or the reconstructed
+#' pseudo-individuals of survival data before tie aggregation, which is the
+#' order of the expanded `log_lik_agd` columns. A layout stored without it
+#' has one likelihood row per row of `data$agd$data`.
+#' @noRd
+.agd_lik_arms <- function(lay) {
+  if (is.null(lay$arm_agd_lik)) lay$arm_agd else lay$arm_agd_lik
 }
 
 

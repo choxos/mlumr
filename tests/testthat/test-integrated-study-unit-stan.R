@@ -2,19 +2,7 @@
 # form of a normal outcome, a comparison with refitting without each study,
 # moment matching, WAIC, compare_models() across intercept modes, and fits
 # from either engine or read back from disk. No pass rule rests on one
-# draw of the sampler: the deletion check allows three Monte Carlo SEs.
-
-.isu_fit <- function(dat, family, intercepts = "hierarchical", iter = 2000L,
-                     engine = "rstan", seed = 2026L) {
-  pr <- .isu_priors()
-  if (family != "normal") pr$prior_sigma <- NULL
-  if (intercepts != "hierarchical") pr$prior_trt <- pr$prior_het <- NULL
-  suppressWarnings(suppressMessages(do.call(mlumr, c(list(
-    dat, model = "spfa", intercepts = intercepts, center = FALSE,
-    chains = 2, iter = iter, warmup = iter / 2, seed = seed, refresh = 0,
-    verbose = FALSE, engine = engine
-  ), pr))))
-}
+# draw of the sampler (see `.isu_deletion_table()` for the deletion check).
 
 .isu_cache <- local({
   cache <- list()
@@ -41,25 +29,17 @@ test_that("the integrated unit estimates leaving each study out of a normal fit"
   skip_on_cran()
   skip_if_not_installed("loo")
   fit <- .isu_cache("normal", function() .isu_fit(.isu_data("normal"), "normal"))
-  res <- suppressMessages(suppressWarnings(calculate_loo(fit, unit = "study")))
-  studies <- fit$data$studies$study
-  checked <- 0L
-  # The threshold of the loo package for the number of draws.
-  threshold <- min(1 - 1 / log10(nrow(fit$draws)), 0.7)
-  for (j in seq_along(studies)) {
-    k <- res$diagnostics$pareto_k[j]
-    if (k >= threshold) next
-    refit <- .isu_fit(.isu_data("normal", drop = studies[j]), "normal",
-                      iter = 3000L)
-    ref <- .isu_deletion_reference(fit, refit, j)
-    exact <- ref$elpd
-    mcse_exact <- ref$mcse
-    mcse <- sqrt(res$pointwise[j, "mcse_elpd_loo"]^2 + mcse_exact^2)
-    expect_lt(abs(res$pointwise[j, "elpd_loo"] - exact), 3 * mcse,
-              label = paste("study", studies[j]))
-    checked <- checked + 1L
-  }
-  expect_gt(checked, 1L)
+  tab <- .isu_deletion_table(fit)
+  # S5 informs its intercept far better than tau does: the integrated term
+  # matches leaving it out, the conditional one is off by about a nat.
+  s5 <- tab[tab$study == "S5", ]
+  expect_lt(s5$k, 0.7)
+  expect_lt(abs(s5$integrated - s5$refit), 0.25)
+  expect_gt(abs(s5$conditional - s5$refit), 0.5)
+  # Every study with a Pareto k below 0.5 agrees within the tolerance.
+  ok <- tab[!is.na(tab$refit) & tab$k < 0.5, ]
+  expect_true(all(abs(ok$integrated - ok$refit) < ok$tolerance),
+              label = paste(capture.output(print(ok)), collapse = "\n"))
 })
 
 test_that("moment matching runs on the integrated study unit", {
@@ -128,4 +108,37 @@ test_that("a fit from either engine, or read back from disk, gives the same unit
   expect_true(all(is.finite(before)))
   unlink(cfit$stanfit$output_files())
   expect_identical(suppressMessages(.log_lik_by_unit(cfit, "study")), before)
+})
+
+test_that("the study unit takes sampled survival fits with reconstructed curves", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  dat <- .sim_survival_several("replicated")
+  dat$agd$pseudo_ipd$.time <- ceiling(dat$agd$pseudo_ipd$.time)
+  fit_surv <- function(...) {
+    suppressWarnings(suppressMessages(mlumr(
+      dat, model = "spfa", distribution = "weibull", chains = 2, iter = 1000,
+      warmup = 500, seed = 2026, refresh = 0, verbose = FALSE, ...
+    )))
+  }
+  fits <- list(
+    hierarchical = fit_surv(intercepts = "hierarchical",
+                            prior_het = prior_normal(0, 0.5)),
+    treatment = fit_surv(intercepts = "treatment", aux_by = ".trt")
+  )
+  study_of_col <- c(dat$ipd$data$.study, dat$agd$pseudo_ipd$.study)
+  expected <- lapply(dat$studies$study, function(s) which(study_of_col == s))
+  for (nm in names(fits)) {
+    fit <- fits[[nm]]
+    expect_false(.tieagg_rows_are_original(fit$stan_data), label = nm)
+    expect_identical(.log_lik_units(fit, "study")$groups, expected,
+                     info = nm)
+    l <- suppressMessages(suppressWarnings(calculate_loo(fit,
+                                                         unit = "study")))
+    w <- suppressMessages(suppressWarnings(calculate_waic(fit,
+                                                          unit = "study")))
+    expect_identical(nrow(l$pointwise), 6L, label = nm)
+    expect_true(all(is.finite(c(l$pointwise[, "elpd_loo"],
+                                w$pointwise[, "elpd_waic"]))), label = nm)
+  }
 })

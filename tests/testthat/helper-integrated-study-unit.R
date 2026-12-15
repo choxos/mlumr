@@ -155,3 +155,89 @@
   list(elpd = top + log(mean(w)),
        mcse = stats::sd(w) / mean(w) / sqrt(n_eff))
 }
+
+# Give a survival fit of the second shape (from `.surv_several_fit()`)
+# `n_draws` draws of its parameters with the program's own pointwise log
+# likelihood at them, as a sampled fit stores them: the aggregate terms one
+# per tied row (`log_lik_agd`), which extract_log_lik() expands. The
+# parameters are drawn at random around plausible values; nothing is
+# sampled.
+.isu_survival_draws <- function(fit, n_draws = 20L, seed = 2026) {
+  withr::local_seed(seed)
+  model <- .loo_mm_model(fit)
+  cols <- .loo_mm_column_names(model$pars)
+  pars <- matrix(stats::rnorm(n_draws * length(cols), 0, 0.3), n_draws,
+                 dimnames = list(NULL, cols))
+  pos <- grepl("^(aux_raw|aux2_raw|sigma_smooth|tau)\\[", cols)
+  pars[, pos] <- stats::runif(n_draws * sum(pos), 0.6, 1.4)
+  pars[, startsWith(cols, "mu_0[")] <- stats::rnorm(n_draws, -0.5, 0.2)
+  z <- startsWith(cols, "z_mu[")
+  pars[, z] <- stats::rnorm(n_draws * sum(z))
+  upars <- .loo_mm_unconstrain(model, pars)
+  idx <- which(startsWith(model$out, "log_lik_"))
+  raw <- t(vapply(seq_len(n_draws), function(s) {
+    model$sfi$constrain_pars(upars[s, ])[idx]
+  }, numeric(length(idx))))
+  colnames(raw) <- .loo_mm_column_names(model$out[idx])
+  lp__ <- apply(upars, 1L, function(u) {
+    rstan::log_prob(model$instance, u, adjust_transform = TRUE)
+  })
+  fit$draws <- as.data.frame(cbind(pars, raw, lp__ = lp__), optional = TRUE)
+  fit$chain_ids <- rep(1:2, length.out = n_draws)
+  fit
+}
+
+# A fit of `.isu_data()` with the priors of `.isu_priors()`.
+.isu_fit <- function(dat, family, intercepts = "hierarchical", iter = 2000L,
+                     engine = "rstan", seed = 2026L) {
+  pr <- .isu_priors()
+  if (family != "normal") pr$prior_sigma <- NULL
+  if (intercepts != "hierarchical") pr$prior_trt <- pr$prior_het <- NULL
+  suppressWarnings(suppressMessages(do.call(mlumr, c(list(
+    dat, model = "spfa", intercepts = intercepts, center = FALSE,
+    chains = 2, iter = iter, warmup = iter / 2, seed = seed, refresh = 0,
+    verbose = FALSE, engine = engine
+  ), pr))))
+}
+
+# Each study of a normal fit of `.isu_data()`: the integrated PSIS-LOO term,
+# its Monte Carlo SE and Pareto k, the PSIS-LOO term of the conditional
+# summed terms, and, for S5 and every study with k below 0.5, the
+# leave-one-out density from refitting without the study (4000 draws). The
+# tolerance of a study is 6 combined SEs, the refit's SE doubled. Only k
+# below 0.5 is compared, where the PSIS SE is reliable as a spread, but the
+# estimate still has a small bias there: over 40 fit seeds of this design
+# the patient studies S1 and S2 (log likelihood near -90) came out 0.2 to
+# 0.3 above their refits whenever their k fell below 0.5, up to 4.6 SEs,
+# always above. The delta-method SE of the refit's log mean is understated
+# too (two refits with other seeds differed by two of its combined SEs).
+# At 6 SEs the largest of 88 comparisons used 0.62 of its tolerance; an
+# estimator that does not integrate the intercepts misses S5 by about a
+# nat, which the test checks on its own.
+.isu_deletion_table <- function(fit, family = "normal", refit_seed = 2026L,
+                                data_seed = 2026L) {
+  res <- suppressMessages(suppressWarnings(calculate_loo(fit, unit = "study")))
+  units <- .log_lik_units(fit, "study")
+  cond <- vapply(units$groups, function(g) {
+    rowSums(units$log_lik[, g, drop = FALSE])
+  }, numeric(nrow(units$log_lik)))
+  plain <- suppressWarnings(loo::loo(cond, r_eff = .relative_eff_from_log_lik(
+    cond, .chain_id(fit)
+  )))
+  studies <- fit$data$studies$study
+  tab <- data.frame(study = studies, k = res$diagnostics$pareto_k,
+                    integrated = res$pointwise[, "elpd_loo"],
+                    mcse = res$pointwise[, "mcse_elpd_loo"],
+                    conditional = plain$pointwise[, "elpd_loo"],
+                    refit = NA_real_, refit_mcse = NA_real_,
+                    tolerance = NA_real_)
+  for (j in which(studies == "S5" | tab$k < 0.5)) {
+    refit <- .isu_fit(.isu_data(family, drop = studies[j], seed = data_seed),
+                      family, iter = 3000L, seed = refit_seed)
+    ref <- .isu_deletion_reference(fit, refit, j)
+    tab$refit[j] <- ref$elpd
+    tab$refit_mcse[j] <- ref$mcse
+    tab$tolerance[j] <- 6 * sqrt(tab$mcse[j]^2 + (2 * ref$mcse)^2)
+  }
+  tab
+}
