@@ -428,3 +428,78 @@ test_that("the standard error follows the sampling SD of the estimate", {
     expect_lt(abs(se / stats::sd(est) - 1), 0.2)
   }
 })
+
+# Data of the second shape whose joint arm (C in S3) splits a continuous
+# `x1` and `x3` (`kind = "continuous"`) or `x1` and a binary `x3`
+# (`kind = "mixed"`); two patient-level studies estimate the latent
+# correlation, at 0.9 in S1 and 0 in S2.
+.jr_two_sources <- function(kind) {
+  withr::local_seed(2026)
+  ipd <- function(trt, study, rho) {
+    z <- matrix(stats::rnorm(300), 150) %*% chol(matrix(c(1, rho, rho, 1), 2))
+    x3 <- if (kind == "mixed") as.numeric(z[, 2] > 0) else z[, 2]
+    set_ipd(data.frame(trt = trt, study = study, y = rep(0:1, 75),
+                       x1 = z[, 1], x3 = x3),
+            "trt", "y", c("x1", "x3"), study = "study")
+  }
+  cut3 <- if (kind == "mixed") c("x3 == 0", "x3 == 1") else c("x3 < 0", "x3 >= 0")
+  frame <- function(trt, study, sub, n, r) {
+    blank <- rep(NA, length(n) - 1L)
+    data.frame(trt = trt, study = study, sub = sub, n = n, r = r,
+               x1_mean = c(0, blank), x1_sd = c(1, blank),
+               x3_mean = c(if (kind == "mixed") 0.5 else 0, blank),
+               x3_sd = c(1, blank))
+  }
+  agd <- function(df, ...) {
+    set_agd(df, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x1_mean", "x3_mean"),
+            cov_sds = c("x1_sd", if (kind == "mixed") NA else "x3_sd"),
+            study = "study", ...)
+  }
+  joint <- agd(frame("C", "S3", c(NA, "x1 < 0", "x1 >= 0", cut3),
+                     c(120, 60, 60, 70, 50), c(40, 15, 25, 30, 10)),
+               subgroup = "sub", subgroup_method = "joint")
+  x3 <- if (kind == "mixed") {
+    distr(qbern, prob = x3_mean)
+  } else {
+    distr(stats::qnorm, mean = x3_mean, sd = x3_sd)
+  }
+  suppressWarnings(add_integration(
+    combine_data(ipd = list(ipd("A", "S1", 0.9), ipd("B", "S2", 0)),
+                 agd = list(agd(frame("B", "S4", NA, 80, 30)), joint)),
+    n_int = 64L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd), x3 = x3
+  ))
+}
+
+test_that("the standard error over several sources is that of the stored estimate", {
+  for (kind in c("continuous", "mixed")) {
+    dat <- .jr_two_sources(kind)
+    cl <- dat$joint_cells[[1L]]
+    by <- split(dat$ipd$data[, c("x1", "x3")], dat$ipd$data$.study)
+    n <- vapply(by, nrow, numeric(1))
+    if (kind == "continuous") {
+      # `.ipd_latent()` pools the sample correlations and maps them once.
+      r <- vapply(by, function(d) stats::cor(d$x1, d$x3, method = "spearman"),
+                  numeric(1))
+      rbar <- sum(n * r) / sum(n)
+      expect_equal(cl$rho, 2 * sin(pi * rbar / 6), tolerance = 1e-12)
+      se_r <- (1 - r^2) * sqrt(1.06 / (n - 3))
+      expect_equal(cl$rho_se, pi / 3 * cos(pi * rbar / 6) *
+                     sqrt(sum((n * se_r)^2)) / sum(n), tolerance = 1e-12)
+    } else {
+      # The latent estimates of the sources are pooled by their patients.
+      d <- c(FALSE, TRUE)
+      g <- c(TRUE, FALSE)
+      est <- vapply(by, function(s) {
+        .latent_estimate_one(s$x1, s$x3, d, g, "spearman")
+      }, numeric(1))
+      se <- vapply(by, function(s) {
+        .latent_se_one(s$x1, s$x3, d, g, "spearman")
+      }, numeric(1))
+      expect_equal(cl$rho, sum(n * est) / sum(n), tolerance = 1e-8)
+      expect_equal(cl$rho_se, sqrt(sum((n * se)^2)) / sum(n),
+                   tolerance = 1e-12)
+    }
+  }
+})

@@ -852,8 +852,9 @@
 #'
 #' For the pair of table covariates of a joint arm whose latent correlation
 #' `add_integration()` estimated from patient-level data, in each source
-#' that estimated it, then over the sources as the estimate is pooled (their
-#' complete rows as weights, `sqrt(sum (w se)^2) / sum w`):
+#' that estimated it, then over the sources on the scale on which
+#' `.ipd_latent()` pools the estimate, with its weights (their complete
+#' rows, `sqrt(sum (w se)^2) / sum w`):
 #'
 #' * two discrete margins: the delta method through the exact map. The
 #'   estimate is a function `g(p)` of the source's joint table of relative
@@ -861,9 +862,12 @@
 #'   its own margins), so its variance is
 #'   `(sum p g_c^2 - (sum p g_c)^2) / n` with `g_c` the derivative in cell
 #'   `c` (the influence function of the estimate);
-#' * two continuous margins: the delta method through the closed form, with
-#'   the variance of Fisher's z of the sample correlation, `1.06 / (n - 3)`
-#'   for Spearman's and `1 / (n - 3)` for Pearson's;
+#' * two continuous margins: the sample correlations are pooled and mapped
+#'   once by the closed form `rho = 2 sin(pi rbar / 6)` (Spearman's) or
+#'   `rho = rbar` (Pearson's), so the standard errors of the correlations,
+#'   from the variance of Fisher's z (`1.06 / (n - 3)` for Spearman's,
+#'   `1 / (n - 3)` for Pearson's), are pooled and multiplied by the
+#'   derivative of the map at the pooled `rbar`;
 #' * one of each: a jackknife over 50 groups of patients (each patient in
 #'   group `i mod 50`), the estimate recomputed with its margins.
 #' @param st The study's integration specification (`cor_adjust` is the
@@ -885,15 +889,44 @@
   gaussian <- vapply(covs, function(cv) {
     identical(st$ds[[cv]]$qfun_name, "qnorm")
   }, logical(1))
-  se <- w <- numeric(0)
+  # Two continuous margins: `.ipd_latent()` pools the sample correlations
+  # and maps the pooled value, so their standard errors are pooled on the
+  # correlation scale and mapped by the derivative at the pooled value.
+  closed <- !any(discrete)
+  se <- r <- w <- numeric(0)
   for (src in sources) {
     x <- src$x[[covs[[1L]]]]
     y <- src$x[[covs[[2L]]]]
     if (length(unique(x)) < 2L || length(unique(y)) < 2L) next
-    se <- c(se, .latent_se_one(x, y, discrete, gaussian, scale))
+    if (closed) {
+      r <- c(r, stats::cor(x, y, method = scale))
+      se <- c(se, .cor_se(r[[length(r)]], length(x), scale))
+    } else {
+      se <- c(se, .latent_se_one(x, y, discrete, gaussian, scale))
+    }
     w <- c(w, src$n)
   }
-  sqrt(sum((w * se)^2)) / sum(w)
+  pooled <- sqrt(sum((w * se)^2)) / sum(w)
+  if (closed) pooled <- .closed_form_slope(sum(w * r) / sum(w), scale) * pooled
+  pooled
+}
+
+#' Standard error of a sample correlation of two continuous covariates
+#'
+#' On its own scale, from the variance of Fisher's z: `1.06 / (n - 3)` for
+#' Spearman's and `1 / (n - 3)` for Pearson's.
+#' @noRd
+.cor_se <- function(r, n, scale) {
+  (1 - r^2) * sqrt((if (scale == "spearman") 1.06 else 1) / (n - 3))
+}
+
+#' Derivative of the closed form of two continuous margins
+#'
+#' `d/dr 2 sin(pi r / 6) = pi / 3 cos(pi r / 6)` for Spearman's; 1 for
+#' Pearson's (`.invert_pair()`).
+#' @noRd
+.closed_form_slope <- function(r, scale) {
+  if (scale == "spearman") pi / 3 * cos(pi * r / 6) else 1
 }
 
 #' The latent correlation of two covariates in one source
@@ -943,11 +976,7 @@
   }
   if (!any(discrete)) {
     r <- stats::cor(x, y, method = scale)
-    if (scale == "spearman") {
-      se_r <- (1 - r^2) * sqrt(1.06 / (n - 3))
-      return(pi / 3 * cos(pi * r / 6) * se_r)
-    }
-    return((1 - r^2) / sqrt(n - 3))
+    return(.closed_form_slope(r, scale) * .cor_se(r, n, scale))
   }
   # The grouped jackknife is not the delta method; against 500 simulated
   # data sets at a latent 0.4 its mean over the sampling SD of the estimate
