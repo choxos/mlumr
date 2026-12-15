@@ -749,7 +749,9 @@
 #' @noRd
 .loo_mm_log_lik <- function(model, object, upars) {
   ipd <- which(startsWith(model$out, "log_lik_ipd."))
-  agd <- which(startsWith(model$out, "log_lik_agd."))
+  agd <- .agd_row_order(which(startsWith(model$out, "log_lik_agd.")),
+                        which(startsWith(model$out, "log_lik_joint.")),
+                        object$stan_data)
   idx <- c(ipd, agd)
   vals <- vapply(seq_len(nrow(upars)), function(s) {
     model$sfi$constrain_pars(upars[s, ])[idx]

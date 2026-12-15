@@ -286,20 +286,19 @@ test_that("the cells need the exact maps of an unrepaired matrix", {
                fixed = TRUE)
 })
 
-test_that("every fit and benchmark refuses a joint arm until it is fitted", {
+test_that("the benchmarks refuse a joint arm and mlumr() takes the binomial", {
   # compare_populations() and check_identification() read it
-  # (test-subgroup-joint-readers.R).
+  # (test-subgroup-joint-readers.R); mlumr() fits it
+  # (test-subgroup-joint-fit.R).
   dat <- .jl_data()
   msg <- function(what) {
     sprintf(paste0(
-      "Arm AgD_Study (B) is declared `subgroup_method = \"joint\"`. The joint ",
-      "law of its two tables is declared but not yet fitted: %s() does not ",
-      "read it in this version. Give `subgroup_method = \"primary\"` in ",
-      "set_agd() to fit one table and report the others."
+      "Arm AgD_Study (B) is declared `subgroup_method = \"joint\"`. %s() has ",
+      "no joint law of two tables; mlumr() fits it. Give `subgroup_method = ",
+      "\"primary\"` in set_agd() to read one table here and report the ",
+      "others."
     ), what)
   }
-  expect_error(mlumr(dat, seed = 2026, verbose = FALSE), msg("mlumr"),
-               fixed = TRUE)
   expect_error(naive(dat), msg("naive"), fixed = TRUE)
   expect_error(stc(dat), msg("stc"), fixed = TRUE)
   expect_error(check_integration(dat, verbose = FALSE),
@@ -317,8 +316,7 @@ test_that("every fit and benchmark refuses a joint arm until it is fitted", {
   # Data are still read: their print names what the law reads.
   expect_output(print(dat), paste0(
     "AgD_Study (B): joint law of tables `x1` (x1 < 0, x1 >= 0) and `x2` ",
-    "(x2 == 0, x2 == 1), declared and not yet fitted; the overall row is ",
-    "redundant"
+    "(x2 == 0, x2 == 1), one cohort; the overall row is redundant"
   ), fixed = TRUE)
 })
 
@@ -397,12 +395,14 @@ test_that("imputation and integration again keep the record and the cells", {
   # Each imputation's correlation gives its own cells.
   expect_false(identical(dat$imputations[[1L]]$joint_cells[[1L]]$pi,
                          dat$imputations[[2L]]$joint_cells[[1L]]$pi))
-  # Refused before the imputations are read, with no warning about them.
+  # Another likelihood is refused before the imputations are read, with no
+  # warning about them.
   expect_no_warning(expect_error(
-    mlumr(dat, seed = 2026, verbose = FALSE),
-    "is declared `subgroup_method = \"joint\"`", fixed = TRUE
+    mlumr(dat, seed = 2026, verbose = FALSE, agd_likelihood = "binomial2"),
+    "declared `subgroup_method = \"joint\"`: the joint law reads binomial",
+    fixed = TRUE
   ))
-  expect_no_warning(expect_error(naive(dat), "naive() does not read it",
+  expect_no_warning(expect_error(naive(dat), "naive() has no joint law",
                                  fixed = TRUE))
   # The points drawn again from the stored specification give the cells
   # stored.

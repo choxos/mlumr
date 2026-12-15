@@ -15,6 +15,7 @@ print.mlumr_fit <- function(x, ...) {
   cat("ML-UMR Fit\n")
   cat("==========\n\n")
   .print_subgroup_left_out(x$data)
+  .print_joint_correlation(x)
   .print_rate_row_table(.fit_rate_row_table(x))
 
   family <- x$family %||% "binomial"
@@ -133,6 +134,7 @@ summary.mlumr_fit <- function(object, ...) {
   cat("ML-UMR Model Summary\n")
   cat("====================\n\n")
   .print_subgroup_left_out(object$data)
+  .print_joint_correlation(object)
   .print_rate_row_table(.fit_rate_row_table(object))
 
   family <- object$family %||% "binomial"
@@ -419,6 +421,7 @@ summary.mlumr_fit <- function(object, ...) {
 #' @noRd
 .print_network_fit <- function(x, full, mi = NULL) {
   .print_subgroup_left_out(x$data)
+  .print_joint_correlation(x)
   .print_rate_row_table(.fit_rate_row_table(x))
   layout <- x$layout
   family <- x$family %||% "binomial"

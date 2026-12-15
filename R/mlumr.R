@@ -545,6 +545,27 @@
 #' unchanged only when the rows' weights match the shares of the population
 #' that the subgroups hold.
 #'
+#' **Two tables of one cohort.** An arm declared with
+#' `subgroup_method = "joint"` in [set_agd()] is fitted through the joint
+#' law of its three event margins given its three patient margins, one term
+#' per cohort (`log_lik_joint`; one unit of [calculate_loo()] under every
+#' `unit`), its four cells' risks the mean of the inverse link over each
+#' cell's points. Its cohort is not an aggregate row: its population is
+#' weighted by its patients and reads its reported cohort, the cells at the
+#' cohort's shares given its patient margins. When the latent correlation of
+#' its two table covariates was estimated from patient-level data, the fit
+#' is three fits at the nodes `z_hat` and `z_hat -/+ sqrt(3) se_z` of the
+#' estimate's Fisher z, pooled 1 : 4 : 1 (the middle node's first `4 m`
+#' draws and every fourth draw of each outer node, `m` a quarter of the
+#' draws of a node), so that its sampling error is in the posterior; the
+#' node fits are kept in `fit$joint_pool`, [check_diagnostics()] reports
+#' the worst of them, [calculate_loo()] mixes their leave-one-out densities
+#' (`log(sum_k w_k exp(elpd_k))`) and [calculate_waic()] and
+#' [calculate_dic()] refuse the pooled fit. Joint arms whose estimated
+#' correlations differ are refused. A supplied correlation gives one fit,
+#' and print() and summary() say that its uncertainty is not in the
+#' posterior. Only the default `agd_likelihood` reads a joint arm.
+#'
 #' **Identifying the relaxed model.** `beta_comparator` is informed only by
 #' the aggregate likelihood. Jointly defined subgroup rows, one [set_agd()]
 #' row per stratum, are what can separate it from the comparator intercept;
@@ -699,8 +720,9 @@ mlumr <- function(data,
                   prior_het = NULL,
                   agd_likelihood = NULL,
                   ...) {
-  # Before the imputations are read, so that a joint arm is refused first.
-  .refuse_joint_law(data, "mlumr", agd_likelihood)
+  # Before the imputations are read, so that a joint arm under another
+  # likelihood is refused first.
+  .refuse_joint_likelihood(data, agd_likelihood)
   if (inherits(data, "mlumr_mi_data")) {
     return(.mlumr_imputations(match.call(), environment()))
   }
@@ -739,6 +761,12 @@ mlumr <- function(data,
   }
   if (!data$has_integration) {
     stop("Integration points not found. Use add_integration() first.", call. = FALSE)
+  }
+  # A joint arm whose latent correlation was estimated is fitted at three
+  # nodes of the estimate's distribution and pooled.
+  nodes <- .joint_pooling_nodes(data)
+  if (!is.null(nodes)) {
+    return(.mlumr_joint_pooled(match.call(), environment(), nodes))
   }
   # The profile the covariates are centered at, when one is given; the fit
   # records `center` as it was given.
@@ -805,6 +833,7 @@ mlumr <- function(data,
   # The likelihood of each side, the family of the scale they share and the
   # link on it.
   likelihoods <- .resolve_likelihoods(data, link, agd_likelihood, verbose)
+  .refuse_joint_likelihood(data, agd_likelihood, likelihoods)
   family <- likelihoods$family
   link_info <- likelihoods$link_info
 
@@ -1622,10 +1651,24 @@ mlumr <- function(data,
                          covariates = data$covariates,
                          rows = .agd_row_text(agd_data,
                                               seq_len(nrow(agd_data))))
-  stan_data <- .mlumr_qr_design(stan_data, layout, qr = qr)
-  if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
-    stan_data <- .mlumr_general_layout(stan_data, layout, prior_trt, prior_het)
+  # The records of joint arms leave the aggregate rows: the binary program
+  # reads them through the joint law, and the QR step through their cells.
+  binary_program <- family == "binomial" ||
+    (ipd_side == "binomial" && agd_side == "poisson")
+  joint <- if (binary_program) .joint_stan_parts(data, stan_data, layout)
+  row_layout <- layout
+  if (!is.null(joint)) {
+    stan_data <- .joint_drop_records(stan_data, joint$ordinary)
+    row_layout$mu_agd <- layout$mu_agd[joint$ordinary]
+    row_layout$pop_agd <- layout$pop_agd[joint$ordinary]
   }
+  stan_data <- .mlumr_qr_design(stan_data, row_layout, qr = qr,
+                                cells = joint$design)
+  if (family != "survival" && isTRUE(get_family_config(family)$general_layout)) {
+    stan_data <- .mlumr_general_layout(stan_data, row_layout, prior_trt,
+                                       prior_het)
+  }
+  if (binary_program) stan_data <- .joint_stan_fields(stan_data, joint, layout)
   if (family == "survival") {
     stan_data <- .mlumr_survival_layout(stan_data, layout, survival_groups,
                                         prior_trt, prior_het)
@@ -1974,6 +2017,12 @@ mlumr <- function(data,
 #' identity on the intercepts and the inverse of the slope block of `R` on
 #' the slopes, and `Xq_*` is the design times `R_inv`.
 #'
+#' With `cells`, the design of the cells of joint arms, the rotation is that
+#' of the rows the likelihood reads: the patients, the ordinary rows and the
+#' points of every cell of positive probability (a cell left out is zero in
+#' `cells` and stays zero), and `Xq_cell` holds the cells' rows of `Q`.
+#' Without it the design and its rotation are as before joint arms.
+#'
 #' A column of the design is named after the covariate it holds in the IPD
 #' rows and is `""` otherwise (the intercepts, and slopes no patient uses),
 #' which are the names `cbind(1, 0, X_ipd)` has always given it; without
@@ -1981,8 +2030,10 @@ mlumr <- function(data,
 #' @param stan_data The Stan data so far, with centered `X_ipd` and `X_int`.
 #' @param layout An `mlumr_layout` whose row maps match `X_ipd` and `X_int`.
 #' @param qr Logical: rotate the design.
+#' @param cells `NULL`, or the design of the cells of joint arms,
+#'   `[G, 4, n_int, nB]` (`.joint_stan_parts()`).
 #' @noRd
-.mlumr_qr_design <- function(stan_data, layout, qr = FALSE) {
+.mlumr_qr_design <- function(stan_data, layout, qr = FALSE, cells = NULL) {
   if (is.null(stan_data$X_ipd) || is.null(stan_data$X_int)) {
     return(stan_data)
   }
@@ -2011,6 +2062,17 @@ mlumr <- function(data,
   # Arm-major flatten of the integration grid: row (k-1)*n_int + m = int[k, m, ].
   d_int <- matrix(aperm(parts$int, c(2, 1, 3)), nrow = n_agd * n_int, ncol = nB)
   design <- rbind(d_ipd, d_int)
+  # The points of each cell of positive probability, cell by cell.
+  cell_at <- NULL
+  if (!is.null(cells)) {
+    on <- apply(cells, c(1L, 2L), function(x) any(x != 0))
+    cell_at <- which(on, arr.ind = TRUE)
+    cell_at <- cell_at[order(cell_at[, 1L], cell_at[, 2L]), , drop = FALSE]
+    d_cell <- do.call(rbind, lapply(seq_len(nrow(cell_at)), function(i) {
+      matrix(cells[cell_at[i, 1L], cell_at[i, 2L], , ], n_int, nB)
+    }))
+    design <- rbind(design, d_cell)
+  }
   n_rows <- nrow(design)
 
   if (qr) {
@@ -2051,10 +2113,12 @@ mlumr <- function(data,
       r_inv <- solve(r_mat)
     }
     xq_ipd <- q_mat[seq_len(n_ipd), , drop = FALSE]
-    xq_int_flat <- q_mat[(n_ipd + 1L):n_rows, , drop = FALSE]
+    xq_int_flat <- q_mat[n_ipd + seq_len(n_agd * n_int), , drop = FALSE]
+    xq_cell_flat <- q_mat[-seq_len(n_ipd + n_agd * n_int), , drop = FALSE]
   } else {
     xq_ipd <- d_ipd
     xq_int_flat <- d_int
+    xq_cell_flat <- design[-seq_len(n_ipd + n_agd * n_int), , drop = FALSE]
     r_inv <- diag(nB)
   }
   # Reshape the AgD design rows back to [n_agd, n_int, nB] (inverse of the
@@ -2066,6 +2130,14 @@ mlumr <- function(data,
   stan_data$Xq_ipd <- xq_ipd
   stan_data$Xq_int <- xq_int
   stan_data$R_inv <- r_inv
+  if (!is.null(cells)) {
+    xq_cell <- array(0, dim(cells))
+    for (i in seq_len(nrow(cell_at))) {
+      xq_cell[cell_at[i, 1L], cell_at[i, 2L], , ] <-
+        unname(xq_cell_flat[(i - 1L) * n_int + seq_len(n_int), , drop = FALSE])
+    }
+    stan_data$Xq_cell <- xq_cell
+  }
   stan_data
 }
 

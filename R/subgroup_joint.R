@@ -18,9 +18,9 @@
 #
 # This file holds the declaration's checks, the cohort record, the cell
 # probabilities, the cells' points by equal-weight conditional inversion,
-# the two mixtures of the cells and the R law. The Stan program does not
-# read a joint arm yet: every fit and benchmark refuses one
-# (`.refuse_joint_law()`).
+# the two mixtures of the cells, the R law and the Stan fields. mlumr()
+# fits a joint arm (include/joint_law_functions.stan holds the law in Stan);
+# naive(), stc() and check_integration() refuse one (`.refuse_joint_law()`).
 
 # Declaration -----------------------------------------------------------------
 
@@ -212,14 +212,49 @@
   )
 }
 
-#' Refuse an arm declared `"joint"` until the joint law is fitted
+#' Refuse a joint arm under a likelihood other than the binomial
 #'
+#' The joint law reads binomial rows with binary patients: the default
+#' `agd_likelihood`, and a fit of the binary program on the binomial
+#' family.
+#' @param likelihoods `.resolve_likelihoods()`, once known.
+#' @noRd
+.refuse_joint_likelihood <- function(data, agd_likelihood = NULL,
+                                     likelihoods = NULL) {
+  if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
+  agd <- if (is.list(data) && is.list(data$agd)) data$agd$data
+  k <- .joint_rows(agd)
+  if (!length(k)) return(invisible(TRUE))
+  arms <- .and_list(unique(.subgroup_arm_label(agd[[".study"]][k],
+                                               agd[[".trt"]][k])))
+  if (length(agd_likelihood) == 1L &&
+        agd_likelihood %in% setdiff(.agd_likelihood_names, "binomial")) {
+    stop(sprintf(paste0(
+      "`agd_likelihood = \"%s\"` is refused for arm %s, declared ",
+      "`subgroup_method = \"joint\"`: the joint law reads binomial rows, ",
+      "the default `agd_likelihood = \"binomial\"`."
+    ), agd_likelihood, arms), call. = FALSE)
+  }
+  if (!is.null(likelihoods) &&
+        !(identical(likelihoods$family, "binomial") &&
+            identical(likelihoods$agd, "binomial"))) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and these data are ",
+      "fitted as `family = \"%s\"`. The joint law reads binary patients ",
+      "and binomial rows; give `subgroup_method = \"primary\"` in set_agd() ",
+      "to fit one table and report the others."
+    ), arms, likelihoods$family), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Refuse an arm declared `"joint"` where the joint law is not read
+#'
+#' naive(), stc() and check_integration() have no joint law of two tables.
 #' @param data An `mlumr_data`, multiply imputed data or a fit.
 #' @param what The function refusing, for the message.
-#' @param agd_likelihood The `agd_likelihood` of mlumr(), whose codes other
-#'   than the default are refused by name inside a joint arm.
 #' @noRd
-.refuse_joint_law <- function(data, what, agd_likelihood = NULL) {
+.refuse_joint_law <- function(data, what) {
   if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
   if (inherits(data, "mlumr_mi_fit")) data <- data$fits[[1L]]
   if (inherits(data, "mlumr_fit")) data <- data$data
@@ -228,19 +263,10 @@
   if (!length(k)) return(invisible(TRUE))
   arms <- unique(.subgroup_arm_label(agd[[".study"]][k], agd[[".trt"]][k]))
   arms <- .and_list(arms)
-  if (length(agd_likelihood) == 1L &&
-        agd_likelihood %in% .agd_likelihood_names) {
-    stop(sprintf(paste0(
-      "`agd_likelihood = \"%s\"` is refused for arm %s, declared ",
-      "`subgroup_method = \"joint\"`: the joint law reads binomial rows, ",
-      "the default `agd_likelihood = \"binomial\"`."
-    ), agd_likelihood, arms), call. = FALSE)
-  }
   stop(sprintf(paste0(
-    "Arm %s is declared `subgroup_method = \"joint\"`. The joint law of its ",
-    "two tables is declared but not yet fitted: %s() does not read it in ",
-    "this version. Give `subgroup_method = \"primary\"` in set_agd() to fit ",
-    "one table and report the others."
+    "Arm %s is declared `subgroup_method = \"joint\"`. %s() has no joint ",
+    "law of two tables; mlumr() fits it. Give `subgroup_method = ",
+    "\"primary\"` in set_agd() to read one table here and report the others."
   ), arms, what), call. = FALSE)
 }
 
@@ -248,8 +274,8 @@
 #'
 #' With the cells built, the latent correlation of the two table covariates
 #' follows: its value, whether it was estimated from patient-level data or
-#' supplied, and the standard error of an estimate, which the fit does not
-#' propagate.
+#' supplied, and the standard error of an estimate, whose sampling error
+#' mlumr() carries into the fit (`.joint_pooling_nodes()`).
 #' @param s The arm's rows of `agd$subgroups`.
 #' @param cells `data$joint_cells`, or `NULL` before add_integration().
 #' @noRd
@@ -259,7 +285,7 @@
     in_t <- s[[".subgroup_table"]] %in% t
     sprintf("`%s` (%s)", t, paste(s[[".subgroup"]][in_t], collapse = ", "))
   }, character(1))
-  line <- sprintf("%s: joint law of tables %s, declared and not yet fitted%s",
+  line <- sprintf("%s: joint law of tables %s, one cohort%s",
                   .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]]),
                   paste(shown, collapse = " and "),
                   if (anyNA(s[[".subgroup"]])) {
@@ -281,9 +307,11 @@
     if (is.null(cl$rho_se)) {
       ""
     } else if (is.na(cl$rho_se)) {
-      " (standard error not defined: the estimate rests on very few patients)"
+      paste0(" (standard error not defined: the estimate rests on very few ",
+             "patients; mlumr() fits once at the estimate)")
     } else {
-      sprintf(" (standard error %s, not propagated into the fit)",
+      sprintf(paste0(" (standard error %s; mlumr() fits three nodes of ",
+                     "its distribution and pools them)"),
               format(signif(cl$rho_se, 2L)))
     }
   ))
@@ -701,8 +729,10 @@
 #' @param st The study's integration specification.
 #' @return A list: the arm (`row`, `study`, `trt`, `arm`), the table
 #'   covariates `covs` and their positions `j`, `rho`, `cor_source`
-#'   (`"estimated"`, `"supplied"`, or `"scenario"` for the correlation of a
-#'   sensitivity scenario, which the analyst did not supply for the fit),
+#'   (`"estimated"`, `"supplied"`, `"scenario"` for the correlation of a
+#'   sensitivity scenario, which the analyst did not supply for the fit, or
+#'   `"node"` for a node of the pooling over an estimated correlation,
+#'   `.joint_node_data()`), `node` (that node, `NULL` otherwise),
 #'   `scenario` (that scenario's name, `NULL` otherwise), the
 #'   latent intervals `z` (`level` and `rest` of each table), `log_pi`,
 #'   `pi`, `pi_check`, `q` and `jbar` (`.joint_reported_shares()`), `X`,
@@ -738,7 +768,9 @@
       "independence, or give `subgroup_method = \"primary\"`."
     ), label, st$study), call. = FALSE)
   }
-  origin <- if (!is.null(st$scenario)) {
+  origin <- if (!is.null(st$joint_node)) {
+    "node"
+  } else if (!is.null(st$scenario)) {
     "scenario"
   } else if (identical(st$cor_source, "user")) {
     "supplied"
@@ -786,7 +818,7 @@
        trt = as.character(agd[[".trt"]][[k]]),
        arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else NA_integer_,
        covs = covs, j = j, rho = rho, cor_source = origin,
-       scenario = st$scenario, z = z,
+       scenario = st$scenario, node = st$joint_node, z = z,
        log_pi = pi$log_pi, pi = pi$pi,
        pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
        q = shares$q, jbar = shares$jbar, X = pts$X, n_int = n_int,
@@ -1134,17 +1166,22 @@
 #' diagnostic.
 #' @param u The cell risks.
 #' @param log_pi The cells' log probabilities (`-Inf` for an empty cell).
+#' @param log_u,log_v The logs of the cell risks and of their complements,
+#'   `log(u)` and `log1p(-u)` by default; given from the link's log scale
+#'   they keep the precision of a risk near zero or one, as the Stan
+#'   program does.
 #' @param h The patient margins `(N, a, b)`; `r` the event margins
 #'   `(R, r_a, r_b)`.
 #' @return `log P(r | h)`; with `score`, the attribute `score`.
 #' @noRd
-.joint_log_law <- function(u, log_pi, h, r, score = FALSE) {
+.joint_log_law <- function(u, log_pi, h, r, score = FALSE, log_u = log(u),
+                           log_v = log1p(-u)) {
   if (length(u) != 4L || anyNA(u) || any(u < 0 | u > 1)) {
     stop("Internal error: four cell risks in [0, 1] are needed.",
          call. = FALSE)
   }
-  ev <- .joint_log_z(log_pi + log(u), r[[1L]], r[[2L]], r[[3L]], TRUE)
-  non <- .joint_log_z(log_pi + log1p(-u), h[[1L]] - r[[1L]],
+  ev <- .joint_log_z(log_pi + log_u, r[[1L]], r[[2L]], r[[3L]], TRUE)
+  non <- .joint_log_z(log_pi + log_v, h[[1L]] - r[[1L]],
                       h[[2L]] - r[[2L]], h[[3L]] - r[[3L]], TRUE)
   den <- .joint_log_z(log_pi, h[[1L]], h[[2L]], h[[3L]], TRUE)
   if (den[["log_z"]] == -Inf) {
@@ -1337,58 +1374,447 @@
   do.call(rbind, out)
 }
 
-# What the Stan program will read --------------------------------------------------
+# What the Stan program reads ------------------------------------------------------
 
-#' The joint arms as the Stan program will read them
+#' The joint arms as the Stan program reads them
 #'
-#' Built from the Stan data of the other rows (`.mlumr_build_stan_data()`),
-#' after their centering and QR step, so that the cells are centered and
-#' rotated like every other point set: the points of each cell less
-#' `cov_center`, laid out on the coefficients of the record's intercept and
-#' slope group (`.layout_design()`), times `R_inv`. The records stay out of
-#' the ordinary aggregate rows (`ordinary`). Nothing here is sent to Stan
-#' yet; the Stan step adds the fields.
+#' Built from the Stan data of the other rows (`.mlumr_build_stan_data()`)
+#' after their centering, before the QR step, which reads the cells
+#' (`.mlumr_qr_design()`): the points of each cell less `cov_center`
+#' (`X_cell`), and laid out on the coefficients of the record's intercept
+#' and slope group (`.layout_design()`, `design`). A cell of probability
+#' zero holds no points; its `cell_in` is 0 and its fields are zeros, which
+#' the program does not read. The records leave the ordinary aggregate rows
+#' (`ordinary`).
 #' @param data An `mlumr_data` object with `joint_cells`.
-#' @param stan_data The Stan data, with `cov_center` and `R_inv`.
+#' @param stan_data The Stan data, with `cov_center`.
 #' @param layout The fit's `mlumr_layout`.
 #' @return `NULL` without joint arms; else a list: `G`, `row` (the record of
 #'   each arm), `ordinary` (the other aggregate rows), `mu_joint` (each
 #'   arm's intercept), `H` and `R` (`[G, 3]`: patients and events overall
-#'   and in the designated level of each table), `log_pi` (`[G, 4]`),
-#'   `X_cell` (`[G, 4, n_int, n_cov]`, centered) and `Xq_cell`
-#'   (`[G, 4, n_int, nB]`, the rotated design).
+#'   and in the designated level of each table), `cell_in` (`[G, 4]`),
+#'   `log_pi` (`[G, 4]`, 0 in a cell left out), `q` (`[G, 4]`, the reported
+#'   cohort's shares), `X_cell` (`[G, 4, n_int, n_cov]`, centered) and
+#'   `design` (`[G, 4, n_int, nB]`, before any rotation).
 #' @noRd
 .joint_stan_parts <- function(data, stan_data, layout) {
   agd <- data$agd$data
   rows <- .joint_rows(agd)
   if (!length(rows)) return(NULL)
+  counts <- data$integration_counts
+  if (!is.null(counts) && any(!is.na(counts[rows, 1L]))) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"` and given as strata ",
+      "(set_strata()). The joint law reads its cohort through the cells of ",
+      "its two tables, not through strata; give the arm without strata, or ",
+      "give `subgroup_method = \"primary\"`."
+    ), .and_list(unique(.subgroup_arm_label(agd[[".study"]][rows],
+                                            agd[[".trt"]][rows])))),
+    call. = FALSE)
+  }
   covs <- data$covariates
   n_cov <- length(covs)
   cells <- lapply(as.character(rows), function(k) data$joint_cells[[k]])
   n_int <- cells[[1L]]$n_int
   xbar <- as.numeric(stan_data$cov_center %||% rep(0, n_cov))
-  r_inv <- stan_data$R_inv
-  nB <- nrow(r_inv)
+  nB <- as.integer(layout$n_mu + layout$n_slope_par)
   G <- length(rows)
-  X_cell <- array(NA_real_, c(G, 4L, n_int, n_cov))
-  Xq_cell <- array(NA_real_, c(G, 4L, n_int, nB))
+  X_cell <- array(0, c(G, 4L, n_int, n_cov))
+  design <- array(0, c(G, 4L, n_int, nB))
+  cell_in <- matrix(0L, G, 4L)
+  log_pi <- q <- matrix(0, G, 4L)
   mu_joint <- layout$mu_agd[rows]
   for (g in seq_len(G)) {
+    on <- is.finite(cells[[g]]$log_pi)
+    cell_in[g, ] <- as.integer(on)
+    log_pi[g, on] <- cells[[g]]$log_pi[on]
+    q[g, ] <- cells[[g]]$q
     X <- sweep(cells[[g]]$X[, , covs, drop = FALSE], 3L, xbar)
+    X[!on, , ] <- 0
     X_cell[g, , , ] <- X
     one <- utils::modifyList(layout, list(mu_ipd = integer(0),
                                           mu_agd = rep(mu_joint[[g]], 4L)))
-    d <- .layout_design(one, matrix(0, 0L, n_cov), X)$int
-    for (c in 1:4) Xq_cell[g, c, , ] <- d[c, , ] %*% r_inv
+    design[g, , , ] <- .layout_design(one, matrix(0, 0L, n_cov), X)$int
+    design[g, !on, , ] <- 0
   }
   list(
     G = G, row = rows, ordinary = setdiff(seq_len(nrow(agd)), rows),
-    mu_joint = mu_joint,
+    mu_joint = as.integer(mu_joint),
     H = cbind(agd[[".n"]][rows], agd[[".joint_a"]][rows],
               agd[[".joint_b"]][rows]),
     R = cbind(agd[[".r"]][rows], agd[[".joint_ra"]][rows],
               agd[[".joint_rb"]][rows]),
-    log_pi = do.call(rbind, lapply(cells, `[[`, "log_pi")),
-    X_cell = X_cell, Xq_cell = Xq_cell
+    cell_in = cell_in, log_pi = log_pi, q = q, X_cell = X_cell,
+    design = design
   )
+}
+
+#' Take the records of joint arms out of the ordinary aggregate rows
+#'
+#' The fields of the Stan data with one entry per aggregate row keep the
+#' rows in `ordinary` only.
+#' @noRd
+.joint_drop_records <- function(stan_data, ordinary) {
+  keep1 <- function(x) as.array(x[ordinary])
+  stan_data$n_agd_rows <- length(ordinary)
+  stan_data$n_agd <- keep1(stan_data$n_agd)
+  stan_data$r_agd <- keep1(stan_data$r_agd)
+  stan_data$X_int <- stan_data$X_int[ordinary, , , drop = FALSE]
+  if (isTRUE(stan_data$weighted == 1L)) {
+    stan_data$stratified <- keep1(stan_data$stratified)
+    stan_data$c_int <- stan_data$c_int[ordinary, , drop = FALSE]
+  }
+  stan_data
+}
+
+#' The Stan fields of the joint arms
+#'
+#' Added to the Stan data of every fit of the binary program, empty (`G` 0)
+#' without joint arms, so that the program reads one set of fields. With
+#' joint arms, `pop_agd` lists the population of each ordinary row and then
+#' that of each cohort, and `joint_row` and `ordinary_row` (which the
+#' program does not read) map the cohorts and the rows the program reads
+#' back to the aggregate rows of the data.
+#' @param stan_data The Stan data after the QR step (`Xq_cell`) and the
+#'   layout fields.
+#' @param joint `.joint_stan_parts()`, or `NULL`.
+#' @param layout The fit's `mlumr_layout`, one entry per aggregate row.
+#' @noRd
+.joint_stan_fields <- function(stan_data, joint, layout) {
+  n_int <- stan_data$n_int
+  n_cov <- stan_data$n_cov
+  nB <- stan_data$nB
+  if (is.null(joint)) {
+    stan_data$G <- 0L
+    stan_data$mu_joint <- array(integer(0))
+    stan_data$H <- matrix(integer(0), 0L, 3L)
+    stan_data$R <- matrix(integer(0), 0L, 3L)
+    stan_data$cell_in <- matrix(integer(0), 0L, 4L)
+    stan_data$log_pi <- matrix(numeric(0), 0L, 4L)
+    stan_data$Xq_cell <- array(numeric(0), c(0L, 4L, n_int, nB))
+    stan_data$X_cell <- array(numeric(0), c(0L, 4L, n_int, n_cov))
+    stan_data$q_joint <- matrix(numeric(0), 0L, 4L)
+    return(stan_data)
+  }
+  stan_data$G <- as.integer(joint$G)
+  stan_data$mu_joint <- as.array(joint$mu_joint)
+  stan_data$H <- matrix(.as_count_integer(joint$H), joint$G, 3L)
+  stan_data$R <- matrix(.as_count_integer(joint$R), joint$G, 3L)
+  stan_data$cell_in <- joint$cell_in
+  stan_data$log_pi <- joint$log_pi
+  stan_data$X_cell <- joint$X_cell
+  stan_data$q_joint <- joint$q
+  stan_data$pop_agd <- as.array(as.integer(
+    layout$pop_agd[c(joint$ordinary, joint$row)]
+  ))
+  stan_data$joint_row <- as.array(as.integer(joint$row))
+  stan_data$ordinary_row <- as.array(as.integer(joint$ordinary))
+  stan_data
+}
+
+# Pooling over an estimated latent correlation ----------------------------------
+
+#' The three nodes of the pooling over an estimated latent correlation
+#'
+#' When the latent correlation of a joint arm's table covariates was
+#' estimated from patient-level data, its sampling error is carried into
+#' the fit by fitting at the three nodes of a Gauss Hermite rule for a
+#' normal distribution of its Fisher z, `z = atanh(rho)`, centered at the
+#' estimate with standard deviation `se_z = se / (1 - rho^2)` (the stored
+#' standard error `latent_se` by the delta method): `z_hat` and
+#' `z_hat -/+ sqrt(3) se_z`, of weights 1/6, 2/3 and 1/6, and pooling the
+#' three posteriors. The middle node is the estimate itself.
+#'
+#' Arms whose correlations were estimated read one rule when they read one
+#' estimate (the same pair of covariates at the same value and standard
+#' error, as every aggregate study does with the correlation pooled from
+#' the patient-level data): the same node moves every such pair. Estimates
+#' that differ come from the same patients, so their errors are not
+#' independent and a product of their rules (3^m fits) would treat them as
+#' if they were; such data are refused.
+#' @param data An `mlumr_data` object.
+#' An estimate whose standard error is not available (`NA`, when a
+#' jackknife replicate of a mixed pair has no estimate) is fitted once at
+#' the estimate, with a message.
+#' @return `NULL` when no joint arm reads an estimated correlation, or its
+#'   standard error is not available; else a
+#'   data frame: `node`, `z`, `rho`, `weight`, with the attributes `covs`
+#'   (the pair), `studies` (the studies whose correlation moves), `rho_hat`
+#'   and `se`.
+#' @noRd
+.joint_pooling_nodes <- function(data) {
+  est <- Filter(function(cl) identical(cl$cor_source, "estimated"),
+                data$joint_cells %||% list())
+  if (!length(est)) return(NULL)
+  key <- vapply(est, function(cl) {
+    paste(c(sort(cl$covs), format(cl$rho, digits = 17L),
+            format(cl$rho_se, digits = 17L)), collapse = "\r")
+  }, "")
+  if (length(unique(key)) > 1L) {
+    shown <- vapply(est, function(cl) {
+      sprintf("%s (`%s` and `%s`, %s)",
+              .subgroup_arm_label(cl$study, cl$trt), cl$covs[[1L]],
+              cl$covs[[2L]], format(signif(cl$rho, 4L)))
+    }, "")
+    stop(sprintf(paste0(
+      "The joint arms %s read latent correlations estimated from ",
+      "patient-level data that are not one estimate. mlumr() carries the ",
+      "sampling error of one estimated correlation into the fit, by three ",
+      "fits at the nodes of its distribution; estimates from the same ",
+      "patients are not independent, so a product of their rules is not ",
+      "built. Give the correlations in `add_integration(cor = ...)`, or ",
+      "study them with integration_sensitivity()."
+    ), paste(unique(shown), collapse = "; ")), call. = FALSE)
+  }
+  cl <- est[[1L]]
+  rho <- cl$rho
+  se <- cl$rho_se
+  if (length(se) == 1L && is.na(se)) {
+    # add_integration() warned that the standard error is not available.
+    message(sprintf(paste0(
+      "The latent correlation of `%s` and `%s` was estimated from ",
+      "patient-level data, but its standard error is not available, so the ",
+      "joint law is fitted once at the estimate (%s) and its sampling error ",
+      "is not in the posterior."
+    ), cl$covs[[1L]], cl$covs[[2L]], format(signif(rho, 4L))))
+    return(NULL)
+  }
+  if (length(se) != 1L || !is.finite(se) || se < 0) {
+    stop(sprintf(paste0(
+      "The latent correlation of `%s` and `%s` was estimated, but its ",
+      "standard error is not available, so its sampling error cannot be ",
+      "carried into the fit. Give the correlation in `add_integration(cor ",
+      "= ...)`."
+    ), cl$covs[[1L]], cl$covs[[2L]]), call. = FALSE)
+  }
+  z_hat <- atanh(rho)
+  se_z <- se / ((1 - rho) * (1 + rho))
+  z <- z_hat + c(-1, 0, 1) * sqrt(3) * se_z
+  rho_k <- c(tanh(z[[1L]]), rho, tanh(z[[3L]]))
+  nodes <- data.frame(node = 1:3, z = z, rho = rho_k,
+                      weight = c(1, 4, 1) / 6)
+  structure(nodes, covs = cl$covs,
+            studies = unique(vapply(est, `[[`, "", "study")),
+            rho_hat = rho, se = se)
+}
+
+#' The data of one node of the pooling
+#'
+#' The latent correlation of the pair in each study of the pooling is set
+#' to the node's value in the study's copula matrix, and the study's points
+#' and the cells are drawn again from it (`.regenerate_integration()`, which
+#' draws every study from its stored copula matrix); the cells then read
+#' the correlation as the node's (`cor_source = "node"`).
+#' @param nodes `.joint_pooling_nodes()`.
+#' @param k The node.
+#' @noRd
+.joint_node_data <- function(data, nodes, k) {
+  specs <- data$integration_specs
+  covs <- attr(nodes, "covs")
+  for (s in names(specs$studies)) {
+    st <- specs$studies[[s]]
+    if (!st$study %in% attr(nodes, "studies")) next
+    j <- match(covs, rownames(st$copula_cor) %||% data$covariates)
+    m <- st$copula_cor
+    m[j[[1L]], j[[2L]]] <- m[j[[2L]], j[[1L]]] <- nodes$rho[[k]]
+    if (inherits(try(chol(m), silent = TRUE), "try-error")) {
+      stop(sprintf(paste0(
+        "At the node %s of the latent correlation of `%s` and `%s` (the ",
+        "estimate %s moved by sqrt(3) standard errors of its Fisher z), the ",
+        "latent correlation matrix of study %s is not positive definite, so ",
+        "the node cannot be fitted. Give the correlations in ",
+        "`add_integration(cor = ...)`."
+      ), format(signif(nodes$rho[[k]], 4L)), covs[[1L]], covs[[2L]],
+      format(signif(attr(nodes, "rho_hat"), 4L)), st$study), call. = FALSE)
+    }
+    st$copula_cor <- m
+    st$joint_node <- list(node = k, rho = nodes$rho[[k]],
+                          weight = nodes$weight[[k]],
+                          rho_hat = attr(nodes, "rho_hat"),
+                          se = attr(nodes, "se"))
+    specs$studies[[s]] <- st
+  }
+  data$integration_specs <- specs
+  .regenerate_integration(data)$data
+}
+
+#' mlumr() over an estimated latent correlation: three fits, pooled
+#'
+#' The call is replayed at each node (`.joint_node_data()`) with only
+#' `data` changed and one seed, and the three posteriors are pooled
+#' (`.joint_pool_fits()`).
+#' @param call,frame The matched call and the frame of mlumr().
+#' @noRd
+.mlumr_joint_pooled <- function(call, frame, nodes) {
+  args <- .call_args(call, frame)
+  data <- args[["data"]]
+  if (is.null(args[["seed"]])) args$seed <- .resolve_mlumr_seed(NULL)$value
+  verbose <- args[["verbose"]] %||% TRUE
+  fits <- lapply(seq_len(nrow(nodes)), function(k) {
+    mlumr_message(sprintf(paste0(
+      "Joint law: fit %d of 3, latent correlation of `%s` and `%s` at %s ",
+      "(weight %s)"
+    ), k, attr(nodes, "covs")[[1L]], attr(nodes, "covs")[[2L]],
+    format(signif(nodes$rho[[k]], 4L)), c("1/6", "2/3", "1/6")[[k]]),
+    verbose = verbose)
+    a <- args
+    a$data <- .joint_node_data(data, nodes, k)
+    do.call(mlumr, a)
+  })
+  .joint_pool_fits(fits, nodes, data)
+}
+
+#' Pool the fits at the three nodes
+#'
+#' The pooled draws are the mixture of the three posteriors at the rule's
+#' weights, in the exact proportions 1 : 4 : 1: with `S` draws per node fit
+#' and `m = floor(S / 4)`, the first `4 m` draws of the middle node and the
+#' draws `4, 8, ..., 4 m` of each outer node (every fourth draw, from each
+#' chain in turn as the draws are stored). Chains keep their labels within
+#' a node and are numbered on across nodes, so no chain mixes two nodes.
+#' The summary gives the pooled draws' mean, standard deviation and
+#' quantiles, and for each variable the largest Rhat and the smallest
+#' effective sample sizes of the three nodes. The node fits stay in
+#' `joint_pool$fits`, with the nodes in `joint_pool$nodes`; the pooled fit
+#' has no single program fit (`stanfit` is `NULL`).
+#' @param fits The three node fits, in the order of `nodes`.
+#' @param data The data as given to mlumr(), with the estimated correlation.
+#' @noRd
+.joint_pool_fits <- function(fits, nodes, data) {
+  S <- vapply(fits, function(f) nrow(f$draws), integer(1))
+  m <- floor(min(S) / 4)
+  if (m < 1L) {
+    stop("Each node fit needs at least four draws to pool in the ",
+         "proportions 1 : 4 : 1.", call. = FALSE)
+  }
+  take <- list(4L * seq_len(m), seq_len(4L * m), 4L * seq_len(m))
+  n_chain <- vapply(fits, function(f) {
+    max(c(1L, f$chain_ids), na.rm = TRUE)
+  }, numeric(1))
+  offset <- c(0, cumsum(n_chain))[1:3]
+  draws <- do.call(rbind, Map(function(f, i) f$draws[i, , drop = FALSE],
+                              fits, take))
+  rownames(draws) <- NULL
+  chain_ids <- unlist(Map(function(f, i, o) {
+    if (is.null(f$chain_ids)) rep(NA_integer_, length(i)) else
+      as.integer(f$chain_ids[i] + o)
+  }, fits, take, offset))
+  draw_node <- rep(1:3, lengths(take))
+  out <- fits[[2L]]
+  out$stanfit <- NULL
+  out$data <- data
+  out$draws <- draws
+  out$chain_ids <- chain_ids
+  out$summary <- .joint_pool_summary(fits, draws)
+  sum_of <- function(f) {
+    v <- lapply(fits, function(x) x$diagnostics[[f]])
+    if (any(vapply(v, is.null, logical(1)))) NULL else Reduce(`+`, v)
+  }
+  out$diagnostics <- list(
+    n_divergent = sum_of("n_divergent"),
+    n_max_treedepth = sum_of("n_max_treedepth"),
+    n_chains_requested = sum_of("n_chains_requested"),
+    n_chains_returned = sum_of("n_chains_returned")
+  )
+  nodes$draws <- lengths(take)
+  out$joint_pool <- list(nodes = nodes, fits = fits, draw_node = draw_node)
+  out
+}
+
+#' The summary of the pooled draws
+#' @noRd
+.joint_pool_summary <- function(fits, draws) {
+  base <- fits[[2L]]$summary
+  v <- base$variable
+  num <- vapply(draws, is.numeric, logical(1))
+  pooled <- intersect(v, names(draws)[num])
+  at <- match(pooled, v)
+  x <- as.matrix(draws[, pooled, drop = FALSE])
+  if ("mean" %in% names(base)) base$mean[at] <- colMeans(x)
+  if ("sd" %in% names(base)) base$sd[at] <- apply(x, 2L, stats::sd)
+  for (col in grep("^(q[0-9.]+|[0-9.]+%)$", names(base), value = TRUE)) {
+    p <- as.numeric(sub("%$", "", sub("^q", "", col))) / 100
+    base[[col]][at] <- apply(x, 2L, stats::quantile, probs = p, names = FALSE)
+  }
+  pick <- function(col, f) {
+    vals <- lapply(fits, function(fi) fi$summary[[col]][match(v, fi$summary$variable)])
+    Reduce(function(a, b) f(a, b), vals)
+  }
+  if ("Rhat" %in% names(base)) base$Rhat <- pick("Rhat", pmax)
+  for (col in intersect(c("n_eff", "ess_bulk", "ess_tail"), names(base))) {
+    base[[col]] <- pick(col, pmin)
+  }
+  if ("se_mean" %in% names(base)) base$se_mean <- NA_real_
+  base
+}
+
+#' The node fit with the worst sampler diagnostics
+#'
+#' Divergent transitions first, then iterations at the maximum tree depth,
+#' then the largest Rhat.
+#' @noRd
+.joint_worst_node <- function(fit) {
+  fits <- fit$joint_pool$fits
+  score <- vapply(fits, function(f) {
+    d <- f$diagnostics
+    rhat <- suppressWarnings(max(f$summary$Rhat, na.rm = TRUE))
+    na_inf <- function(x) if (is.na(x)) Inf else x
+    c(na_inf(.transition_count(d$n_divergent)),
+      na_inf(.transition_count(d$n_max_treedepth)),
+      if (is.finite(rhat)) rhat else Inf)
+  }, numeric(3))
+  order(-score[1L, ], -score[2L, ], -score[3L, ])[[1L]]
+}
+
+#' What the fit reads for the latent correlation of each joint arm
+#'
+#' One line per joint arm: the latent correlation used, its source, and
+#' either the pooling over its three nodes (estimated) or that its
+#' uncertainty is not in the posterior.
+#' @noRd
+.joint_correlation_lines <- function(fit) {
+  cells <- fit$data$joint_cells
+  if (!length(cells)) return(character())
+  pool <- fit$joint_pool
+  vapply(cells, function(cl) {
+    head <- sprintf("%s: joint law of `%s` and `%s` at latent correlation %s",
+                    .subgroup_arm_label(cl$study, cl$trt), cl$covs[[1L]],
+                    cl$covs[[2L]], format(signif(cl$rho, 4L)))
+    if (identical(cl$cor_source, "estimated") && !is.null(pool)) {
+      n <- pool$nodes
+      return(sprintf(paste0(
+        "%s, estimated from patient-level data (standard error %s); its ",
+        "sampling error is in the posterior: fits at %s, pooled 1 : 4 : 1 ",
+        "(%s draws)"
+      ), head, format(signif(cl$rho_se, 2L)),
+      paste(vapply(signif(n$rho, 4L), format, ""), collapse = ", "),
+      paste(n$draws, collapse = " + ")))
+    }
+    if (identical(cl$cor_source, "estimated") && is.na(cl$rho_se %||% NA)) {
+      return(sprintf(paste0(
+        "%s, estimated from patient-level data; its standard error is not ",
+        "available, so this is one fit at the estimate and its uncertainty ",
+        "is not in the posterior"
+      ), head))
+    }
+    src <- switch(cl$cor_source,
+                  supplied = "supplied in add_integration(cor = ...)",
+                  scenario = sprintf("from scenario %s", cl$scenario),
+                  node = sprintf("node %d of the pooling over an estimate",
+                                 cl$node$node),
+                  estimated = "estimated from patient-level data",
+                  cl$cor_source)
+    sprintf("%s, %s; its uncertainty is not in the posterior", head, src)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+#' Print what a fit reads for the latent correlation of its joint arms
+#' @noRd
+.print_joint_correlation <- function(fit) {
+  lines <- .joint_correlation_lines(fit)
+  if (!length(lines)) return(invisible())
+  cat("Joint arms (latent correlation of the table covariates):\n")
+  cat(paste0("  ", lines, "\n"), sep = "")
+  cat("\n")
+  invisible()
 }

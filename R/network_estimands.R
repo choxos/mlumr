@@ -103,6 +103,17 @@
   }
   rows <- which(layout$pop_agd == pop)
   n_int <- sd$n_int
+  if (isTRUE(sd$G > 0L) && any(rows %in% sd$joint_row)) {
+    out <- .joint_target_rows(object, rows)
+    pool <- object$joint_pool
+    if (!is.null(pool)) {
+      # Each node's draws read that node's cells.
+      out$by_node <- lapply(pool$fits, .joint_target_rows, rows = rows)
+      out$draw_node <- pool$draw_node
+    }
+    return(out)
+  }
+  rows <- .fit_agd_position(sd, rows)
   x <- do.call(rbind, lapply(rows, function(k) {
     matrix(sd$X_int[k, , ], ncol = n_cov)
   }))
@@ -152,6 +163,71 @@
   rep(1, sd$n_agd_rows)
 }
 
+#' The position in the program's AgD rows of aggregate rows of the data
+#'
+#' A fit with joint arms sends the program its other rows only
+#' (`ordinary_row`); every other fit sends every row.
+#' @noRd
+.fit_agd_position <- function(sd, rows) {
+  if (is.null(sd$ordinary_row)) rows else match(rows, sd$ordinary_row)
+}
+
+#' A target population that holds joint cohorts, as the program reads it
+#'
+#' The program's mirror for a population of AgD rows and joint cohorts: a
+#' row's points weigh its `n_agd` over `n_int` (or by their counts on a row
+#' given as strata), and a cohort's cell points weigh its patients times its
+#' reported share of the cell over `n_int` (`q_joint`, the reported cohort's
+#' mixture), all over the population's patients.
+#' @param rows The aggregate rows of the data in the population.
+#' @noRd
+.joint_target_rows <- function(object, rows) {
+  sd <- object$stan_data
+  n_cov <- sd$n_cov
+  n_int <- sd$n_int
+  pw <- .fit_point_weights(sd)
+  parts <- lapply(rows, function(k) {
+    g <- match(k, sd$joint_row)
+    if (is.na(g)) {
+      j <- match(k, sd$ordinary_row)
+      w <- if (is.null(pw)) rep(1 / n_int, n_int) else pw[j, ]
+      return(list(x = matrix(sd$X_int[j, , ], ncol = n_cov),
+                  w = sd$n_agd[[j]] * w))
+    }
+    use <- which(sd$q_joint[g, ] > 0)
+    list(x = do.call(rbind, lapply(use, function(c) {
+      matrix(sd$X_cell[g, c, , ], ncol = n_cov)
+    })), w = sd$H[g, 1L] * rep(sd$q_joint[g, use] / n_int, each = n_int))
+  })
+  w <- unlist(lapply(parts, `[[`, "w"))
+  list(x = do.call(rbind, lapply(parts, `[[`, "x")), w = w / sum(w))
+}
+
+#' `.standardize_rows()` for a fit pooled over the nodes of an estimated
+#' correlation: the draws of each node read that node's rows
+#' (`rows$by_node`, `rows$draw_node`).
+#' @noRd
+.standardize_by_node <- function(object, a, beta, rows) {
+  node <- rows$draw_node
+  if (length(a) != length(node)) {
+    stop("Internal error: the draws of a pooled fit are not those stored.",
+         call. = FALSE)
+  }
+  beta <- matrix(beta, nrow = length(a))
+  parts <- lapply(seq_along(rows$by_node), function(k) {
+    i <- which(node == k)
+    list(i = i, m = .standardize_rows(object, a[i], beta[i, , drop = FALSE],
+                                      rows$by_node[[k]]))
+  })
+  out <- list()
+  for (f in names(parts[[1L]]$m)) {
+    v <- numeric(length(a))
+    for (p in parts) v[p$i] <- p$m[[f]]
+    out[[f]] <- v
+  }
+  out
+}
+
 #' Weighted log mean of exponentiated values, one per row (draw)
 #'
 #' A column of weight zero contributes nothing and is dropped before the
@@ -187,6 +263,7 @@
 #'   binomial family.
 #' @noRd
 .standardize_rows <- function(object, a, beta, rows) {
+  if (!is.null(rows$by_node)) return(.standardize_by_node(object, a, beta, rows))
   eta <- a + beta %*% t(rows$x)
   family <- object$family
   link <- object$link

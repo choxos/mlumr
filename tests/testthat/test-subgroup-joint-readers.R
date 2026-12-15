@@ -70,11 +70,11 @@ test_that("the cells are centered and rotated like every other point set", {
     cells <- fresh
     expect_identical(parts$G, 1L)
     expect_identical(parts$ordinary, integer(0))
-    expect_identical(parts$mu_joint, layout$mu_agd[[1L]])
+    expect_identical(parts$mu_joint, as.integer(layout$mu_agd[[1L]]))
     expect_identical(unname(parts$H[1, ]), c(200, 100, 80))
     expect_identical(unname(parts$R[1, ]), c(60, 40, 30))
     expect_identical(unname(parts$log_pi[1, ]), unname(cells$log_pi))
-    expect_identical(dim(parts$Xq_cell), c(1L, 4L, 64L, as.integer(sd$nB)))
+    expect_identical(dim(sd$Xq_cell), c(1L, 4L, 64L, as.integer(sd$nB)))
     for (c in 1:4) {
       centered <- sweep(cells$X[c, , ], 2L, sd$cov_center)
       expect_identical(unname(parts$X_cell[1, c, , ]), unname(centered))
@@ -82,12 +82,12 @@ test_that("the cells are centered and rotated like every other point set", {
       # layout: intercepts 1 and 2, then two slopes per treatment), times
       # R_inv.
       design <- cbind(0, 1, 0, 0, centered)
-      expect_equal(parts$Xq_cell[1, c, , ], unname(design %*% sd$R_inv),
-                   tolerance = 1e-14)
+      expect_identical(unname(parts$design[1, c, , ]), unname(design))
+      expect_equal(sd$Xq_cell[1, c, , ], unname(design %*% sd$R_inv),
+                   tolerance = 1e-12)
     }
-    # The ordinary rows' design is rotated the same way.
-    ordinary <- matrix(sd$Xq_int[1, , ], 64L) %*% solve(sd$R_inv)
-    expect_equal(ordinary[, 2], rep(1, 64), tolerance = 1e-12)
+    # The record is no aggregate row of the program.
+    expect_identical(sd$n_agd_rows, 0L)
   }
 })
 
@@ -237,8 +237,8 @@ test_that("data of the second shape read a joint arm as three margins", {
   ]))
   expect_s3_class(compare_populations(dat), "data.frame")
   # Every reader of this shape that fits still refuses the arm.
-  expect_error(naive(dat), "naive() does not read it", fixed = TRUE)
-  expect_error(stc(dat), "stc() does not read it", fixed = TRUE)
+  expect_error(naive(dat), "naive() has no joint law", fixed = TRUE)
+  expect_error(stc(dat), "stc() has no joint law", fixed = TRUE)
 })
 
 test_that("regeneration and correlation scenarios rebuild the cells", {
@@ -282,12 +282,22 @@ test_that("regeneration and correlation scenarios rebuild the cells", {
   expect_identical(scaled("cor_scale 0.5")$cor_source, "scenario")
 })
 
-test_that("integration_sensitivity() rebuilds a joint arm, then meets the refusal", {
-  # mlumr() does not fit a joint arm yet, so a fit is made on the primary
-  # declaration of the same rows and given the joint data, as a refit would
-  # read them.
+# A mocked backend that returns eight draws, so that three node fits pool
+# 1 : 4 : 1.
+.jr_eight_backend <- function(env) {
+  function(engine, model_name, stan_data, ...) {
+    env$calls <- (env$calls %||% 0L) + 1L
+    out <- .capture_backend_result(.program_variable_names(model_name,
+                                                           stan_data))
+    out$draws <- out$draws[rep(1L, 8L), , drop = FALSE]
+    out$chain_ids <- rep(1L, 8L)
+    out
+  }
+}
+
+test_that("integration_sensitivity() rebuilds a joint arm before any refit", {
   env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+  local_mocked_bindings(.mlumr_fit_backend = .jr_eight_backend(env),
                         .package = "mlumr")
   fit <- suppressWarnings(.several_fit(.jr_data(.jr_agd(
     "primary", subgroup_primary = "x1"
@@ -298,22 +308,19 @@ test_that("integration_sensitivity() rebuilds a joint arm, then meets the refusa
   local_mocked_bindings(
     .regenerate_integration = function(data, cor = NULL, label = "`cor`") {
       out <- regenerate(data, cor, label)
-      rebuilt[[label]] <<- out$data$joint_cells[["1"]]
+      if (startsWith(label, "Scenario")) {
+        rebuilt[[label]] <<- out$data$joint_cells[["1"]]
+      }
       out
     },
     .package = "mlumr"
   )
-  expect_error(
-    suppressWarnings(integration_sensitivity(
-      fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 2,
-      warmup = 1
-    )),
-    paste0("is declared `subgroup_method = \"joint\"`. The joint law of ",
-           "its two tables is declared but not yet fitted: mlumr() does not ",
-           "read it"),
-    fixed = TRUE
-  )
-  # Every scenario was rebuilt, cells and all, before the first refit.
+  env$calls <- 0L
+  suppressWarnings(integration_sensitivity(
+    fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 9,
+    warmup = 1
+  ))
+  # Every scenario was rebuilt, cells and all.
   expect_named(rebuilt, c("Scenario `original`", "Scenario `cor_scale 0`",
                           "Scenario `cor_scale 0.5`"))
   expect_identical(rebuilt[["Scenario `original`"]], fit$data$joint_cells[["1"]])
@@ -323,17 +330,25 @@ test_that("integration_sensitivity() rebuilds a joint arm, then meets the refusa
 })
 
 test_that("integration_sensitivity() refits a joint arm under each scenario", {
-  skip("Turned on by the Stan step, when mlumr() fits a joint arm.")
   env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+  local_mocked_bindings(.mlumr_fit_backend = .jr_eight_backend(env),
                         .package = "mlumr")
-  fit <- suppressWarnings(.several_fit(.jr_data()))
+  env$calls <- 0L
+  fit <- suppressWarnings(mlumr(.jr_data(), chains = 1, iter = 9, warmup = 1,
+                                seed = 2026, refresh = 0, verbose = FALSE))
+  # The correlation was estimated: three fits at its nodes, pooled.
+  expect_identical(env$calls, 3L)
+  expect_length(fit$joint_pool$fits, 3L)
+  env$calls <- 0L
   out <- suppressWarnings(integration_sensitivity(
-    fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 2,
+    fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 9,
     warmup = 1
   ))
   expect_identical(unique(out$scenario),
                    c("original", "cor_scale 0", "cor_scale 0.5"))
+  # The original is refitted as mlumr() fits it (three nodes), each
+  # scenario once at its own correlation.
+  expect_identical(env$calls, 5L)
 })
 
 test_that("the cells of a study read its own distributions under by_study", {
@@ -366,7 +381,9 @@ test_that("the standard error of the latent correlation is stored and shown", {
   expect_identical(st$latent_se[["x1\rx2"]], cells$rho_se)
   expect_gt(cells$rho_se, 0)
   expect_output(print(dat), sprintf(
-    "latent correlation of `x1` and `x2` %s, estimated (standard error %s, not propagated into the fit)",
+    paste0("latent correlation of `x1` and `x2` %s, estimated (standard ",
+           "error %s; mlumr() fits three nodes of its distribution and pools ",
+           "them)"),
     format(signif(cells$rho, 4L)), format(signif(cells$rho_se, 2L))
   ), fixed = TRUE)
   # Supplied, it has none.
