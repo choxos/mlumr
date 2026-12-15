@@ -1,0 +1,300 @@
+# study_effect = "mean" for survival fits of several treatments: the curves
+# averaged over the between-study distribution, checked against
+# stats::integrate() per draw and row, the readers that take them, and the
+# scalar effects they define. Parameter draws are random and the program's
+# generated quantities come from rstan::gqs() (helper-several-estimands.R);
+# nothing is sampled.
+
+.mean_het <- list(intercepts = "hierarchical", prior_het = prior_normal(0, 0.5),
+                  prior_trt = prior_normal(0, 3))
+
+.mean_fit <- function(distribution, n_draws = 3L, ...) {
+  dat <- .sim_survival_several("replicated")
+  .estimand_draws(do.call(.surv_several_fit, c(
+    list(dat, distribution = distribution), .mean_het, list(...)
+  )), n_draws)
+}
+
+# The draw `d` of the shapes of group `g`, and the flexible bases at times
+# `idx` of `stem` ("pred" or "rmst").
+.mean_shapes <- function(fit, g, d) {
+  lapply(mlumr:::.surv_group_shapes(fit, g), function(v) {
+    if (is.matrix(v)) v[d, , drop = FALSE] else v[d]
+  })
+}
+.mean_basis <- function(fit, g, stem, r) {
+  sd <- fit$stan_data
+  if (is.null(sd$n_scoef)) return(NULL)
+  pick <- function(b) {
+    if (is.null(b)) return(NULL)
+    matrix(b[g, , ], ncol = sd$n_scoef)[r, , drop = FALSE]
+  }
+  list(m = pick(sd[[paste0(stem, "_basis_group")]]),
+       i = pick(sd[[paste0(stem, "_ibasis_group")]]))
+}
+
+# log E[S(t | eta + tau u)] and log E[f(t | eta + tau u)] by integrate(),
+# split at the mode, on the range where the integrand is within exp(-60)
+# of its peak; the curve of one draw is the typical study's
+# (`.surv_conditional_logs()` without `tau`).
+.mean_oracle <- function(fit, shapes, basis, t, eta, tau,
+                         what = c("s", "f")) {
+  curve <- function(e) {
+    l <- mlumr:::.surv_conditional_logs(fit, matrix(e, 1L), shapes, t, basis,
+                                        hazard = "f" %in% what)
+    ls <- as.vector(l$log_s)
+    lf <- as.vector(l$log_h) + ls
+    if (!is.null(l$log_f)) {
+      have <- !is.na(as.vector(l$log_f))
+      lf[have] <- as.vector(l$log_f)[have]
+    }
+    list(s = ls, f = lf)
+  }
+  one <- function(which) {
+    g <- function(u) {
+      v <- stats::dnorm(u, log = TRUE) + curve(eta + tau * u)[[which]]
+      v[is.nan(v)] <- -Inf
+      v
+    }
+    grid <- seq(-200, 200, by = 0.25)
+    b <- grid[which.max(g(grid))]
+    o <- stats::optimize(g, b + c(-0.25, 0.25), maximum = TRUE, tol = 1e-12)
+    m <- o$maximum
+    top <- o$objective
+    edge <- function(side) {
+      step <- 1e-4
+      while (g(m + side * step) - top > -60) step <- step * 1.5
+      m + side * step
+    }
+    f <- function(u) exp(g(u) - top)
+    top + log(stats::integrate(f, edge(-1), m, rel.tol = 1e-12)$value +
+                stats::integrate(f, m, edge(1), rel.tol = 1e-12)$value)
+  }
+  vapply(what, one, numeric(1))
+}
+
+test_that("the averaged curves match numerical integration for every distribution", {
+  for (dist in c("exponential", "weibull", "gompertz", "exponential-aft",
+                 "weibull-aft", "lognormal", "loglogistic", "gamma",
+                 "gengamma", "mspline", "pexp")) {
+    fit <- .mean_fit(dist, aux_by = "none")
+    sd <- fit$stan_data
+    tau <- fit$draws[["tau[1]"]]
+    unit <- mlumr:::.network_units(fit, "mean")[2L, ]
+    g <- mlumr:::.surv_unit_group(fit, unit)
+    a <- mlumr:::.unit_intercept(fit, unit)
+    beta <- mlumr:::.group_slopes(fit, unit$group)
+    # Four rows of the population, which keeps the integrals few.
+    rows <- mlumr:::.target_rows(fit, 2L)
+    rows <- list(x = rows$x[c(1L, 5L, 9L, 13L), , drop = FALSE],
+                 w = c(0.1, 0.2, 0.3, 0.4))
+    got <- mlumr:::.surv_rows_estimands(fit, a, beta, g, rows, tau)
+    eta <- a + beta %*% t(rows$x)
+    times <- c(1L, 13L, 30L, length(sd$pred_times))
+    d <- which.max(tau)
+    shapes <- .mean_shapes(fit, g, d)
+    for (r in times) {
+      basis <- .mean_basis(fit, g, "pred", r)
+      ref <- vapply(seq_len(ncol(eta)), function(i) {
+        .mean_oracle(fit, shapes, basis, sd$pred_times[r], eta[d, i], tau[d])
+      }, numeric(2))
+      s <- sum(rows$w * exp(ref["s", ]))
+      info <- sprintf("%s t = %g", dist, sd$pred_times[r])
+      expect_equal(exp(got$log_s[d, r]), s, tolerance = 1e-9, info = info)
+      expect_equal(exp(got$log_h[d, r]), sum(rows$w * exp(ref["f", ])) / s,
+                   tolerance = 1e-9, info = info)
+    }
+    # The RMST: the trapezoid rule over the averaged curve on the RMST grid.
+    grid <- sd$rmst_grid_times
+    s_grid <- vapply(seq_along(grid), function(r) {
+      basis <- .mean_basis(fit, g, "rmst", r)
+      sum(rows$w * vapply(seq_len(ncol(eta)), function(i) {
+        exp(.mean_oracle(fit, shapes, basis, grid[r], eta[d, i], tau[d],
+                         "s"))
+      }, numeric(1)))
+    }, numeric(1))
+    rmst <- sum(diff(grid) * (s_grid[-1L] + s_grid[-length(grid)]) / 2)
+    expect_equal(got$rmst[d], rmst, tolerance = 1e-9, info = dist)
+  }
+})
+
+test_that("single rows at extreme settings match numerical integration", {
+  fit <- .mean_fit("weibull", 1L, aux_by = "none")
+  for (dist in c(2L, 5L, 7L, 8L, 9L)) {
+    obj <- list(surv_info = list(dist_code = dist))
+    for (st in list(c(eta = -8, tau = 6, t = 1e-3, aux = 3, aux2 = 0.6),
+                    c(eta = 6, tau = 0.05, t = 50, aux = 0.6, aux2 = 1.4),
+                    c(eta = 0, tau = 4, t = 200, aux = 1.5, aux2 = 3))) {
+      shapes <- list(aux = st[["aux"]], aux2 = st[["aux2"]])
+      got <- mlumr:::.surv_mean_logs(obj, matrix(st[["eta"]]), shapes,
+                                     st[["t"]], NULL, TRUE, st[["tau"]])
+      fit$surv_info$dist_code <- dist
+      ref <- .mean_oracle(fit, shapes, NULL, st[["t"]], st[["eta"]],
+                          st[["tau"]])
+      info <- sprintf("dist %d eta %g tau %g", dist, st[["eta"]], st[["tau"]])
+      expect_equal(as.vector(got$log_s), ref[["s"]], tolerance = 1e-10,
+                   info = info)
+      expect_equal(as.vector(got$log_f), ref[["f"]], tolerance = 1e-10,
+                   info = info)
+    }
+  }
+})
+
+test_that("every reader takes the averaged curves of a hierarchical fit", {
+  fit <- .mean_fit("weibull", 4L, aux_by = "none")
+  tau <- fit$draws[["tau[1]"]]
+  rows <- mlumr:::.target_rows(fit, 2L)
+  units <- mlumr:::.network_units(fit, "mean")
+  ref <- lapply(seq_len(nrow(units)), function(j) {
+    mlumr:::.surv_rows_estimands(
+      fit, mlumr:::.unit_intercept(fit, units[j, ]),
+      mlumr:::.group_slopes(fit, units$group[j]), 1L, rows, tau
+    )
+  })
+  pred_times <- fit$stan_data$pred_times
+  # One row per draw and treatment, one column per prediction time (the
+  # survival and cumulative hazard also have the origin).
+  curve <- function(type, j) {
+    out <- suppressWarnings(predict(fit, population = "S2", type = type,
+                                    study_effect = "mean", summary = FALSE))
+    expect_true(all(out$study_effect == "mean"))
+    unname(as.matrix(out[out$treatment == units$treatment[j],
+                         sprintf("t_%.15g", pred_times)]))
+  }
+  rm <- suppressWarnings(predict(fit, population = "S2", type = "rmst",
+                                 study_effect = "mean", summary = FALSE))
+  for (j in seq_len(nrow(units))) {
+    expect_equal(curve("survival", j), exp(ref[[j]]$log_s),
+                 ignore_attr = TRUE)
+    expect_equal(curve("hazard", j), exp(ref[[j]]$log_h), ignore_attr = TRUE)
+    expect_equal(curve("cumhaz", j), -ref[[j]]$log_s, ignore_attr = TRUE)
+    expect_equal(rm$value[rm$treatment == units$treatment[j]], ref[[j]]$rmst)
+  }
+  # The averaged curves are not those of the typical study.
+  typical <- suppressWarnings(predict(fit, population = "S2", type = "rmst",
+                                      summary = FALSE))
+  expect_false(isTRUE(all.equal(typical$value, rm$value)))
+  expect_s3_class(suppressWarnings(
+    predict(fit, population = "S2", type = "median", study_effect = "mean")
+  ), "mlumr_prediction")
+  # Contrasts of the averaged RMST.
+  me <- suppressWarnings(marginal_effects(fit, population = "S2",
+                                          effect = "rmstd",
+                                          study_effect = "mean",
+                                          summary = FALSE))
+  expect_equal(me[[1L]], ref[[1L]]$rmst - ref[[2L]]$rmst,
+               ignore_attr = TRUE)
+  # Ranks on the averaged RMST.
+  rk <- suppressWarnings(posterior_ranks(fit, lower_better = FALSE,
+                                         population = "S2", type = "rmst",
+                                         study_effect = "mean",
+                                         summary = FALSE))
+  scores <- sapply(ref, `[[`, "rmst")
+  expect_equal(unname(as.matrix(rk[1:3])), t(apply(-scores, 1L, rank)),
+               ignore_attr = TRUE)
+  expect_s3_class(suppressWarnings(posterior_rank_probs(
+    fit, lower_better = FALSE, population = "S2", type = "rmst",
+    study_effect = "mean"
+  )), "data.frame")
+  # A profile is a target of one row.
+  profile <- data.frame(x1 = c(0, 1), x2 = c(0, 1))
+  cp <- conditional_predict(fit, newdata = profile, study_effect = "mean",
+                            summary = FALSE)
+  one <- predict(fit, newdata = profile[2L, , drop = FALSE],
+                 study_effect = "mean", summary = FALSE)
+  cols <- grep("^t_", names(one), value = TRUE)
+  expect_equal(cp[cp$profile == 2L, cols], one[cols], ignore_attr = TRUE)
+  ce <- suppressWarnings(conditional_effects(fit, newdata = profile,
+                                             effect = "rmstd",
+                                             study_effect = "mean"))
+  expect_true(all(ce$study_effect == "mean"))
+})
+
+test_that("the hazard ratio of the averaged curves of one shape is the typical study's", {
+  fit <- .mean_fit("weibull", 4L, aux_by = "none")
+  mean <- marginal_effects(fit, population = "S2", effect = "hr",
+                           study_effect = "mean", summary = FALSE)
+  typical <- marginal_effects(fit, population = "S2", effect = "hr",
+                              study_effect = "typical", summary = FALSE)
+  expect_identical(unname(as.matrix(mean)), unname(as.matrix(typical)))
+  # The limit it is: the ratio of the averaged hazards near t = 0.
+  units <- mlumr:::.network_units(fit, "mean")
+  rows <- mlumr:::.target_rows(fit, 2L)
+  tau <- fit$draws[["tau[1]"]]
+  near <- function(j) {
+    eta <- mlumr:::.unit_intercept(fit, units[j, ]) +
+      mlumr:::.group_slopes(fit, units$group[j]) %*% t(rows$x)
+    logs <- mlumr:::.surv_conditional_logs(
+      fit, eta, mlumr:::.surv_group_shapes(fit, 1L), 1e-40, tau = tau
+    )
+    mlumr:::.surv_standardize_logs(logs, eta, rows$w, TRUE)$log_h
+  }
+  expect_equal(exp(near(1L) - near(2L))[, 1L], mean[[1L]], tolerance = 1e-8,
+               ignore_attr = TRUE)
+})
+
+test_that("between shapes the hazard ratio of the averaged curves is read at at_time", {
+  fit <- .mean_fit("weibull", 4L, aux_by = ".trt")
+  at <- fit$stan_data$pred_times[[7L]]
+  hr <- marginal_effects(fit, population = "S2", effect = "hr",
+                         study_effect = "mean", at_time = at,
+                         summary = FALSE)
+  pr <- predict(fit, population = "S2", type = "hazard",
+                study_effect = "mean", times = at, summary = FALSE)
+  col <- sprintf("t_%.15g", at)
+  expect_equal(hr[[1L]], pr[[col]][pr$treatment == "A"] /
+                 pr[[col]][pr$treatment == "B"], ignore_attr = TRUE)
+  typical <- marginal_effects(fit, population = "S2", effect = "hr",
+                              at_time = at, summary = FALSE)
+  expect_false(isTRUE(all.equal(hr[[1L]], typical[[1L]])))
+})
+
+test_that("the averaged curves of an AFT fit are rescaled copies by the time ratio", {
+  fit <- .mean_fit("weibull-aft", 4L, aux_by = "none")
+  tr <- marginal_effects(fit, population = "S2", effect = "tr",
+                         study_effect = "mean", summary = FALSE)
+  typical <- marginal_effects(fit, population = "S2", effect = "tr",
+                              summary = FALSE)
+  expect_identical(unname(as.matrix(tr)), unname(as.matrix(typical)))
+  units <- mlumr:::.network_units(fit, "mean")
+  rows <- mlumr:::.target_rows(fit, 2L)
+  tau <- fit$draws[["tau[1]"]]
+  shapes <- mlumr:::.surv_group_shapes(fit, 1L)
+  log_s <- function(j, d, times) {
+    beta <- mlumr:::.group_slopes(fit, units$group[j])[d, , drop = FALSE]
+    eta <- mlumr:::.unit_intercept(fit, units[j, ])[d] + beta %*% t(rows$x)
+    one <- lapply(shapes, `[`, d)
+    logs <- mlumr:::.surv_conditional_logs(fit, eta, one, times,
+                                           hazard = FALSE, tau = tau[d])
+    mlumr:::.surv_standardize_logs(logs, eta, rows$w, FALSE)$log_s
+  }
+  times <- c(0.05, 0.5, 2, 9)
+  for (d in seq_len(nrow(fit$draws))) {
+    # S_bar_A(t) = S_bar_B(t / TR), TR = exp(a_A - a_B).
+    expect_equal(log_s(1L, d, times), log_s(2L, d, times / tr[[1L]][d]),
+                 tolerance = 1e-9)
+  }
+})
+
+test_that("the exponentiated location contrast is refused for the averaged curves", {
+  said <- "has no exponentiated location contrast under study_effect = \"mean\""
+  for (args in list(list("weibull-aft", aux_by = ".trt"),
+                    list("lognormal", aux_by = "none", model = "relaxed"))) {
+    fit <- do.call(.mean_fit, c(args, list(n_draws = 2L)))
+    for (eff in c("exp_delta_eta", "all")) {
+      expect_error(marginal_effects(fit, population = "S2", effect = eff,
+                                    study_effect = "mean"),
+                   said, fixed = TRUE)
+      expect_error(conditional_effects(fit, newdata = data.frame(x1 = 0,
+                                                                 x2 = 1),
+                                       effect = eff, study_effect = "mean"),
+                   said, fixed = TRUE)
+    }
+    expect_no_error(suppressWarnings(
+      marginal_effects(fit, population = "S2", effect = "rmstr",
+                       study_effect = "mean")
+    ))
+    expect_no_error(marginal_effects(fit, population = "S2",
+                                     effect = "exp_delta_eta"))
+  }
+})

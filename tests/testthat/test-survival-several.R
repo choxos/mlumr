@@ -476,8 +476,12 @@ test_that("hierarchical intercepts give typical and new studies their group's sh
   beta <- as.matrix(fit$draws[c("beta[1,1]", "beta[1,2]")])
   ref <- mlumr:::.surv_rows_estimands(fit, a, beta, 2L, rows)$rmst
   expect_equal(out$value[out$treatment == "B"], ref)
-  expect_error(predict(fit, population = "S2", study_effect = "mean"),
-               "not formed for survival fits")
+  # The mean over the between-study distribution has the group's shape too.
+  mean <- predict(fit, population = "S2", study_effect = "mean",
+                  type = "rmst", summary = FALSE)
+  expect_equal(mean$value[mean$treatment == "B"],
+               mlumr:::.surv_rows_estimands(fit, a, beta, 2L, rows,
+                                            fit$draws[["tau[1]"]])$rmst)
   new <- predict(fit, population = "S2", study_effect = "new", seed = 1)
   expect_identical(new, predict(fit, population = "S2", study_effect = "new",
                                 seed = 1))
@@ -485,7 +489,7 @@ test_that("hierarchical intercepts give typical and new studies their group's sh
   by_study <- .estimand_draws(do.call(.surv_several_fit, c(
     list(dat, distribution = "weibull"), het
   )), 4L)
-  for (se in c("typical", "new", "new_shared")) {
+  for (se in c("typical", "mean", "new", "new_shared")) {
     expect_error(predict(by_study, population = "S2", study_effect = se),
                  "a typical or new study of it has none")
   }

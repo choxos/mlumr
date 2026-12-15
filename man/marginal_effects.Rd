@@ -155,6 +155,21 @@ factor exists and it is labeled \code{EXP_DELTA_ETA}; use RMST effects or
 explicitly indexed survival quantiles there. Neither carries an evaluation
 time. See \code{vignette("survival-outcomes", "mlumr")}.
 
+Under \code{study_effect = "mean"} a survival fit of several treatments
+compares the curves averaged over the between-study distribution, and
+the RMST effects are those of these curves. The hazard ratio between
+treatments of one baseline shape is still the \code{t -> 0} limit, which
+equals that of the typical study: as \code{t -> 0} each averaged hazard is the
+typical one times \code{E[exp(u)] = exp(tau^2 / 2)}, a factor the treatments
+share. Between treatments of different shapes it is the ratio of the
+averaged hazards at \code{at_time}. The time ratio also equals that of the
+typical study: with one shape and SPFA coefficients, each treatment's
+averaged curve is the same function of \verb{t exp(-a)}, \code{a} its typical
+intercept, so the averaged curves are rescaled copies of one another in
+time by that ratio. \code{EXP_DELTA_ETA} describes no such relation between
+averaged curves and is refused under \code{"mean"}; the RMST effects are
+defined.
+
 For binomial fits \code{"lor"} is always a logit-scale marginal odds ratio,
 whatever the fitted link, so for a probit or cloglog fit it is on a
 different scale than \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} \verb{$estimate}.

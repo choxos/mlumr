@@ -107,9 +107,15 @@
 #'   `log_h`, and for the parametric distributions `log_f`, the log density,
 #'   formed only where the hazard or the survival is infinite (elsewhere
 #'   `NA`), where the two alone give no finite product.
+#' @param tau Between-study SD draws: the logs are then those of each row's
+#'   curve averaged over the between-study distribution
+#'   (`.surv_mean_logs()`).
 #' @noRd
 .surv_conditional_logs <- function(object, eta, shapes, times, basis = NULL,
-                                   hazard = TRUE) {
+                                   hazard = TRUE, tau = NULL) {
+  if (!is.null(tau)) {
+    return(.surv_mean_logs(object, eta, shapes, times, basis, hazard, tau))
+  }
   n_d <- nrow(eta)
   n_r <- ncol(eta)
   n_t <- length(times)
@@ -149,6 +155,224 @@
     }
   }
   list(log_s = log_s, log_h = log_h, log_f = log_f)
+}
+
+#' Log survival and log hazard of each row's curve averaged over the
+#' between-study distribution
+#'
+#' For a row of linear predictor `eta`, the curve of `eta + u`, `u ~ N(0,
+#' tau^2)`, averaged over `u` within each draw: `S_bar(t) = E[S(t | eta +
+#' u)]`, its density `f_bar(t) = E[f(t | eta + u)]` and its hazard `f_bar /
+#' S_bar`. By distribution:
+#' * Under proportional hazards (exponential, Weibull, Gompertz, the
+#'   flexible baselines) and for the exponential and Weibull AFT, `S =
+#'   exp(-exp(c + v))`, `c` the log cumulative hazard at `eta` and `v = s u'`,
+#'   `u' ~ N(0, 1)`, with `s = tau`, or `shape * tau` for the Weibull AFT:
+#'   `S_bar` is the cloglog nonevent probability averaged as
+#'   `.between_study_log_probs()` averages it. The density is `h(t | eta)
+#'   exp(v) S`, and `E[exp(v) F(v)] = exp(s^2 / 2) E[F(v + s^2)]` for a
+#'   normal `v`, so `f_bar = h(t | eta) exp(s^2 / 2) Q(c + s^2)` with `Q` the
+#'   same averaged nonevent probability.
+#' * Lognormal: the normal convolution, a lognormal with SD `sqrt(sigma^2 +
+#'   tau^2)`, in closed form.
+#' * Log-logistic: `S` is the logit event probability at `shape (eta - log
+#'   t) + v`, `s = shape * tau`, averaged as the logit link's; the density
+#'   `shape / t * E[p (1 - p)]` by `.log_mean_log_concave()`.
+#' * Gamma and generalized gamma: with `w = c + v` the log of the gamma
+#'   variable (`c = log t - eta`, `s = tau` for the gamma; `c = (log t - eta)
+#'   / (sigma sqrt(k)) + log k`, `s = tau / (sigma sqrt(k))` for the
+#'   generalized gamma), the density is `exp(k w - exp(w))` times a factor
+#'   free of `u`, so `f_bar` is again an averaged cloglog nonevent
+#'   probability, at `c + k s^2`, times `exp(k c + k^2 s^2 / 2)`; `S_bar`,
+#'   the mean of `Q(k, exp(w))`, by `.log_mean_log_concave()`.
+#' @return As `.surv_conditional_logs()`, with `log_f` everywhere when
+#'   `hazard`.
+#' @noRd
+.surv_mean_logs <- function(object, eta, shapes, times, basis, hazard, tau) {
+  n_d <- nrow(eta)
+  n_r <- ncol(eta)
+  n_t <- length(times)
+  flexible <- !is.null(shapes$scoef)
+  dist <- if (flexible) 0L else object$surv_info$dist_code
+  if (dist == 6L) {
+    shapes$aux <- sqrt(shapes$aux^2 + tau^2)
+    return(.surv_conditional_logs(object, eta, shapes, times, basis, hazard))
+  }
+  # Every row at every time is one column of draws, row `i` at time `r` in
+  # column (r - 1) n_r + i, so each rule runs once over all of them; the
+  # vectors below run over the draws fastest, then the rows, then the times.
+  cols <- function(v) matrix(v, n_d, n_r * n_t)
+  per_draw <- function(v) rep(v, n_r * n_t)
+  tm <- rep(times, each = n_d * n_r)
+  e <- rep(as.vector(eta), n_t)
+  aux <- per_draw(shapes$aux)
+  k <- per_draw(if (dist == 8L) shapes$aux else shapes$aux2)
+  lf <- NULL
+  if (dist == 7L) {
+    s <- shapes$aux * tau
+    lp <- aux * (e - log(tm))
+    ls <- .between_study_log_probs(cols(lp), s, "logit")$log_p
+    if (hazard) {
+      lf <- log(aux) - log(tm) +
+        .log_mean_log_concave(lp, per_draw(s), .log_logistic_density_part,
+                              0.9 * pi, log(1 / cos(0.45 * pi)^2))
+    }
+  } else if (dist >= 8L) {
+    if (dist == 8L) {
+      s <- tau
+      c0 <- log(tm) - e
+      const <- -log(tm)
+    } else {
+      s <- tau / (shapes$aux * sqrt(shapes$aux2))
+      c0 <- (log(tm) - e) / (aux * sqrt(k)) + log(k)
+      const <- -log(aux) - log(tm) - log(k) / 2
+    }
+    sv <- per_draw(s)
+    # Q(k, exp(w)) is entire in w; the strip of 1.25 keeps its growth near
+    # that of the normal factor (measured: 2e-13 at 1.25, 7e-13 at 1.5).
+    ls <- .log_mean_log_concave(c0, sv, function(w, j) {
+      .log_gamma_variable_surv(w, k[j])
+    }, 1.25, 0)
+    if (hazard) {
+      lf <- const + k * c0 + k^2 * sv^2 / 2 - lgamma(k) +
+        .cloglog_log_mean_surv(cols(c0 + k * sv^2), s)
+    }
+  } else {
+    if (flexible) {
+      at <- rep(seq_len(n_t), each = n_r)
+      e <- eta[, rep(seq_len(n_r), n_t), drop = FALSE]
+      lc <- log((shapes$scoef %*% t(basis$i))[, at, drop = FALSE]) + e
+      lh <- if (hazard) log((shapes$scoef %*% t(basis$m))[, at, drop = FALSE]) + e
+    } else {
+      lc <- .r_log_cumhaz(dist, tm, e, aux)
+      lh <- if (hazard) .r_log_haz(dist, tm, e, aux, k)
+    }
+    s <- if (dist == 5L) shapes$aux * tau else tau
+    ls <- .cloglog_log_mean_surv(cols(lc), s)
+    if (hazard) {
+      lf <- lh + per_draw(s)^2 / 2 +
+        .cloglog_log_mean_surv(cols(lc + per_draw(s)^2), s)
+    }
+  }
+  dims <- c(n_d, n_r, n_t)
+  out <- list(log_s = array(ls, dims), log_h = NULL, log_f = NULL)
+  if (hazard) {
+    out$log_f <- array(lf, dims)
+    out$log_h <- out$log_f - out$log_s
+  }
+  out
+}
+
+#' The log of the cloglog nonevent probability averaged over `N(0, s^2)`
+#'
+#' `log E[exp(-exp(lc + s u))]` by `.between_study_log_probs()`, with a
+#' cumulative hazard of zero (`lc = -Inf`) or infinite kept as it is.
+#' @param lc Log cumulative hazards, draws by rows.
+#' @param s The SD of each draw.
+#' @noRd
+.cloglog_log_mean_surv <- function(lc, s) {
+  lc <- as.matrix(lc)
+  inf <- is.infinite(lc)
+  if (!any(inf)) return(.between_study_log_probs(lc, s, "cloglog")$log_q)
+  out <- ifelse(lc > 0, -Inf, 0)
+  lc[inf] <- 0
+  out[!inf] <- .between_study_log_probs(lc, s, "cloglog")$log_q[!inf]
+  out
+}
+
+#' Log of `p (1 - p)`, `p = plogis(w)`, and its derivatives
+#' @noRd
+.log_logistic_density_part <- function(w, ...) {
+  p <- stats::plogis(w)
+  q <- stats::plogis(-w)
+  list(l = -abs(w) - 2 * log1p(exp(-abs(w))), d1 = q - p, d2 = -2 * p * q)
+}
+
+#' Log survival of the log of a gamma variable of shape `k` at `w`, and its
+#' derivatives
+#'
+#' `l = log Q(k, exp(w))`; `-l'` is the hazard of the log variable, `r =
+#' exp(k w - exp(w) - lgamma(k) - l)`, and `l'' = -r (k - exp(w) + r)`, which
+#' is at most zero (the log variable's density is log-concave); rounding
+#' that would make it positive is clamped.
+#' @noRd
+.log_gamma_variable_surv <- function(w, k) {
+  l <- .r_log_gamma_surv_from_log_x(k, w)
+  x <- exp(w)
+  r <- exp(k * w - x - lgamma(k) - l)
+  # Far in the tail both logs are infinite; the hazard tends to exp(w).
+  far <- is.nan(r)
+  r[far] <- x[far]
+  list(l = l, d1 = -r, d2 = pmin(-r * (k - x + r), 0))
+}
+
+#' The log of `E[exp(l(c + s u))]`, `u ~ N(0, 1)`, for a log-concave `l`
+#'
+#' The integrand `exp(g(u))`, `g(u) = l(c + s u) - u^2 / 2`, is
+#' log-concave with `g'' <= -1`. Its mode `u*` lies between 0 and `s l'(c)`
+#' (`g'(0) = s l'(c)`, and on that side of 0 `g'(u) <= -u + s l'(c)`) and is
+#' found by `.small_tail_mode()`. The integral is then taken as in
+#' `.small_tail_log_mean()`: in `x = (u - u*) / sigma`, `sigma = (-g''(u*))^(-1
+#' / 2)`, by the trapezoid rule on the log scale relative to the mode's term,
+#' each end moving out until the mass beyond it, at most `exp(G) / |G'|` by
+#' concavity, is below 1e-15 of the sum. The step is set from the strip `|Im
+#' l's argument| <= strip`, `d = min(sqrt(72), strip / (s sigma))` in `x`,
+#' as `h = 2 pi d / (38 + d^2 + log_r)`, with `log_r` a bound on the growth
+#' of `l` in the strip and `d^2` that of the normal factor and of `l` near
+#' its mode. The bound is not proved for every `l`; the error of each use
+#' is measured against `stats::integrate()` in the tests.
+#' @param lfun `function(w, j)`: `l` and its first two derivatives at `w`
+#'   for the pairs `j`, as a list `l`, `d1`, `d2`.
+#' @return Log means, one per pair.
+#' @noRd
+.log_mean_log_concave <- function(c, s, lfun, strip, log_r) {
+  out <- numeric(length(c))
+  flat <- s == 0
+  if (any(flat)) out[flat] <- lfun(c[flat], which(flat))$l
+  keep <- which(!flat)
+  if (!length(keep)) return(out)
+  c <- c[keep]
+  s <- s[keep]
+  f <- function(w, j) lfun(w, keep[j])
+  slope <- s * f(c, seq_along(c))$d1
+  z <- .small_tail_mode(c, s, TRUE, NULL, f, lo = pmin(slope, 0),
+                        hi = pmax(slope, 0))
+  ws <- c + s * z
+  fs <- f(ws, seq_along(c))
+  sigma <- 1 / sqrt(1 - s^2 * fs$d2)
+  g0 <- -z^2 / 2 - log(2 * pi) / 2 + fs$l
+  gone <- fs$l == -Inf
+  d <- pmin(sqrt(72), strip / (s * sigma))
+  h <- 2 * pi * d / (38 + d^2 + log_r)
+  # exp(G(x)), G(x) = g(u* + sigma x) - g(u*), and G'(x).
+  big_g <- function(x, j) {
+    v <- sigma[j] * x
+    fw <- f(ws[j] + s[j] * v, j)
+    list(e = exp(-v * (2 * z[j] + v) / 2 + fw$l - fs$l[j]),
+         d = sigma[j] * (-(z[j] + v) + s[j] * fw$d1))
+  }
+  sum0 <- rep(1, length(z))
+  for (side in c(-1, 1)) {
+    k <- 0L
+    open <- which(!gone)
+    while (length(open)) {
+      if (k >= 1e6) {
+        stop("The mean over the between-study distribution could not ",
+             "bound the mass beyond its range.", call. = FALSE)
+      }
+      k <- k + 1L
+      gk <- big_g(side * k * h[open], open)
+      sum0[open] <- sum0[open] + gk$e
+      inward <- side * gk$d < 0 | gk$e == 0
+      bound <- gk$e / abs(gk$d)
+      bound[gk$e == 0] <- 0
+      open <- open[!(inward & bound <= 1e-15 * h[open] * sum0[open])]
+    }
+  }
+  res <- g0 + log(sigma) + log(h * sum0)
+  res[gone] <- -Inf
+  out[keep] <- res
+  out
 }
 
 #' Row maxima of a matrix, without apply()
@@ -220,12 +444,14 @@
 #' @param beta Slope draws of the unit's slope group, draws by covariates.
 #' @param g The unit's shape group.
 #' @param rows `.target_rows()` output.
+#' @param tau Between-study SD draws, for the curves averaged over the
+#'   between-study distribution (`study_effect = "mean"`), or `NULL`.
 #' @return A list: `log_s`, `log_h` (draws by prediction times), `rmst`,
 #'   `eta` (draws by rows), `w`, and `share` (the resolution share of the
 #'   RMST grid per draw, from the decay of the rows; see
 #'   [.decay_share()]).
 #' @noRd
-.surv_rows_estimands <- function(object, a, beta, g, rows) {
+.surv_rows_estimands <- function(object, a, beta, g, rows, tau = NULL) {
   sd <- object$stan_data
   eta <- a + beta %*% t(rows$x)
   shapes <- .surv_group_shapes(object, g)
@@ -238,12 +464,12 @@
   }
   pred <- .surv_conditional_logs(object, eta, shapes, sd$pred_times,
                                  basis_at(sd$pred_basis_group,
-                                          sd$pred_ibasis_group))
+                                          sd$pred_ibasis_group), tau = tau)
   std <- .surv_standardize_logs(pred, eta, rows$w, ph)
   grid <- sd$rmst_grid_times
   on_grid <- .surv_conditional_logs(object, eta, shapes, grid,
                                     basis_at(NULL, sd$rmst_ibasis_group),
-                                    hazard = FALSE)
+                                    hazard = FALSE, tau = tau)
   s_grid <- exp(.surv_standardize_logs(on_grid, eta, rows$w, ph)$log_s)
   dt <- diff(grid)
   rmst <- as.vector(((s_grid[, -ncol(s_grid), drop = FALSE] +
@@ -318,7 +544,8 @@
 #' As `.network_means()`: the program's estimands of an intercept in a study
 #' population; otherwise the R mirror over the target's rows, for a
 #' treatment of hierarchical intercepts at the intercept `study_effect`
-#' asks for. Each element also holds the linear predictors and weights of
+#' asks for, or under `"mean"` averaged over the between-study distribution
+#' row by row (`.surv_mean_logs()`). Each element also holds the linear predictors and weights of
 #' its rows, which the scalar effects read, and `mean`, the RMST.
 #' @param scalar Whether the linear predictors of program estimands are
 #'   needed (for the scalar effect).
@@ -329,12 +556,11 @@
 .surv_network_means <- function(object, units, targets, newdata,
                                 study_effect = NULL, seed = NULL,
                                 scalar = FALSE, share = FALSE) {
+  u <- tau <- NULL
   if (identical(study_effect, "mean")) {
-    stop("The survival curve averaged over the between-study distribution ",
-         "is not formed for survival fits. Use study_effect = \"typical\", ",
-         "\"new\" or \"observed\".", call. = FALSE)
+    .require_draw_columns(object$draws, "tau[1]", "between-study SD")
+    tau <- object$draws[["tau[1]"]]
   }
-  u <- NULL
   if (isTRUE(study_effect %in% c("new", "new_shared"))) {
     .require_draw_columns(object$draws, "tau[1]", "between-study SD")
     n <- nrow(object$draws)
@@ -363,7 +589,7 @@
       }
       if (!is.null(u)) a <- a + u[, j]
       m <- .surv_rows_estimands(object, a, beta,
-                                .surv_unit_group(object, unit), rows)
+                                .surv_unit_group(object, unit), rows, tau)
       m$mean <- m$rmst
       m
     })
@@ -465,7 +691,14 @@
 #' between intercepts of different groups the difference of the log
 #' standardized hazards at `at_time` (by default the first prediction time);
 #' for an AFT distribution the location contrast `sum_i w_i (eta_ji -
-#' eta_li)`.
+#' eta_li)`. Under `study_effect = "mean"` the units' curves are averaged
+#' over the between-study distribution and the scalar is read from the same
+#' linear predictors: the `t -> 0` hazard ratio of one shape group gains the
+#' factor `exp(tau^2 / 2)` in both treatments, and with one shape and SPFA
+#' slopes the averaged curves are rescaled copies in time by the typical
+#' time ratio, so both equal the typical study's; between shape groups the
+#' averaged hazards are read at `at_time`; the exponentiated location
+#' contrast describes no averaged curves and is refused.
 #' @noRd
 .marginal_effects_network_survival <- function(object, population, chosen,
                                                effect, summary, probs,
@@ -486,6 +719,17 @@
   study_effect <- .surv_default_study_effect(object, study_effect)
   opts <- .contrast_options(object, study_effect, pool, weights, "predict")
   study_effect <- opts$study_effect
+  if (identical(study_effect, "mean") && label == "EXP_DELTA_ETA" &&
+        effect %in% c("all", scalar_effect)) {
+    stop(sprintf(paste0(
+      "`effect = \"%s\"` has no exponentiated location contrast under ",
+      "study_effect = \"mean\": averaged over the between-study ",
+      "distribution, the curves of treatments whose baseline shapes or ",
+      "slopes differ are not rescaled copies of one another in time, so no ",
+      "location contrast describes them. Request effect = \"rmstd\" or ",
+      "\"rmstr\", which these curves define."
+    ), effect), call. = FALSE)
+  }
   set <- .contrast_units(object, study_effect, opts$pooled, weights)
   units <- set$units
   shape <- .surv_has_shape(object)

@@ -343,8 +343,22 @@
 #' @return The list `.standardize_rows()` returns.
 #' @noRd
 .between_study_quadrature <- function(object, a, beta, rows, tau) {
-  link <- object$link
   eta <- a + beta %*% t(rows$x)
+  lp <- .between_study_log_probs(eta, tau, object$link)
+  l <- .log_wmean_exp_rows(lp$log_p, rows$w)
+  list(mean = exp(l), log = l, log_q = .log_wmean_exp_rows(lp$log_q, rows$w))
+}
+
+#' The log event and nonevent probabilities of each draw and row averaged
+#' over the between-study distribution
+#'
+#' The rule of `.between_study_quadrature()`, before the rows are averaged.
+#' @param eta Linear predictors, draws by rows.
+#' @param tau The SD of each draw (row of `eta`).
+#' @param link `"logit"` or `"cloglog"`.
+#' @return A list of matrices like `eta`: `log_p` and `log_q`.
+#' @noRd
+.between_study_log_probs <- function(eta, tau, link) {
   c0 <- if (identical(link, "logit")) 0.9 * pi else pi / 2
   t0 <- c0 / sqrt(72)
   bucket <- .tau_bucket(tau, t0)
@@ -371,8 +385,7 @@
     log_p[small] <- ifelse(event, log_s, log_l)
     log_q[small] <- ifelse(event, log_l, log_s)
   }
-  lp <- .log_wmean_exp_rows(log_p, rows$w)
-  list(mean = exp(lp), log = lp, log_q = .log_wmean_exp_rows(log_q, rows$w))
+  list(log_p = log_p, log_q = log_q)
 }
 
 #' The bucket of each `tau`: the least `b >= 0` with `t0 1.25^b >= tau`
@@ -435,10 +448,14 @@
 #' the bracket's midpoint, Newton alone would move by about `1 / tau` per
 #' step there.
 #' @param event `TRUE` for the event probability, `FALSE` for the nonevent.
-#' @param tail The log tail and its derivatives, as a function of `w`.
+#' @param tail The log tail and its derivatives, as a function of `w` and
+#'   of the indices of the pairs `w` belongs to.
+#' @param lo,hi A bracket of the modes, by default that of the event (`0` to
+#'   `tau`) or of the nonevent (`-tau` to `0`) probability.
 #' @return The modes.
 #' @noRd
-.small_tail_mode <- function(eta, tau, event, link, tail) {
+.small_tail_mode <- function(eta, tau, event, link, tail, lo = NULL,
+                             hi = NULL) {
   if (!event && !identical(link, "logit")) {
     lw <- 2 * log(tau) + eta
     x <- exp(pmin(lw, 1))
@@ -453,14 +470,14 @@
     }
     return(-s / tau)
   }
-  lo <- if (event) 0 * tau else -tau
-  hi <- if (event) tau else 0 * tau
+  lo <- lo %||% (if (event) 0 * tau else -tau)
+  hi <- hi %||% (if (event) tau else 0 * tau)
   u <- (lo + hi) / 2
   # Each pair stops at its own convergence, so its mode does not depend on
   # the other pairs of the call.
   a <- seq_along(u)
   for (i in seq_len(200L)) {
-    f <- tail(eta[a] + tau[a] * u[a])
+    f <- tail(eta[a] + tau[a] * u[a], a)
     g1 <- -u[a] + tau[a] * f$d1
     g2 <- -1 + tau[a]^2 * f$d2
     lo[a][g1 > 0] <- u[a][g1 > 0]
@@ -513,7 +530,7 @@
   tau <- tau[keep]
   logit <- identical(link, "logit")
   # log t and its first two derivatives at w.
-  tail <- function(w) {
+  tail <- function(w, ...) {
     lp <- .binary_log_probs(w, link)
     if (logit) {
       p <- exp(lp$event)
