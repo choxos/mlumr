@@ -998,6 +998,20 @@ conditional_predict <- function(object,
 }
 
 
+#' Log cumulative hazard of the distributions whose survival is
+#' `exp(-exp(log H))` (`dist` 1 to 5)
+#' @noRd
+.r_log_cumhaz <- function(dist, t, eta, aux) {
+  log_t <- log(t)
+  switch(as.character(dist),
+         `1` = log_t + eta,
+         `2` = aux * log_t + eta,
+         `3` = eta - log(aux) + aux * t + log(-expm1(-aux * t)),
+         `4` = log_t - eta,
+         `5` = aux * (log_t - eta))
+}
+
+
 #' Log density f(t | eta) in R, mirroring Stan log_density_scalar()
 #' @noRd
 .r_log_density <- function(dist, t, eta, aux, aux2) {
@@ -1007,14 +1021,7 @@ conditional_predict <- function(object,
   a2 <- rep_len(aux2, n)
 
   if (dist <= 5L) {
-    log_ch <- switch(
-      as.character(dist),
-      `1` = log_t + eta,
-      `2` = a * log_t + eta,
-      `3` = eta - log(a) + a * t + log(-expm1(-a * t)),
-      `4` = log_t - eta,
-      `5` = a * (log_t - eta)
-    )
+    log_ch <- .r_log_cumhaz(dist, t, eta, a)
     out <- rep(-Inf, n)
     keep <- is.finite(log_ch) & log_ch <= 700
     if (any(keep)) {

@@ -160,9 +160,31 @@ target or for a typical or new study of hierarchical intercepts they are
 formed from the posterior draws with the intercept's baseline shape. A
 hazard ratio compares two treatments, so it is a contrast of
 \code{\link[=marginal_effects]{marginal_effects()}}, whose \code{at_time} reads it at a time between arms of
-different baseline shapes. \code{study_effect = "mean"} is refused for
-survival, and a typical or new study needs the studies of its treatment
-to share a baseline shape (\code{aux_by = ".trt"} or \code{"none"}).
+different baseline shapes. A typical or new study, or the mean over the
+between-study distribution, needs the studies of its treatment to share
+a baseline shape (\code{aux_by = ".trt"} or \code{"none"}).
+
+Under \code{study_effect = "mean"} the curve of each covariate row is averaged
+over \code{mu_0 + d_k + tau * u} within each draw before the rows are
+averaged: the survival \code{E[S(t)]}, the density \code{E[f(t)]}, the hazard of
+the averaged curve (the ratio of the two), its cumulative hazard \verb{-log E[S(t)]}, and the RMST and median of the averaged curve. The lognormal is
+in closed form (a lognormal with SD \code{sqrt(sigma^2 + tau^2)}). Under
+proportional hazards and for the exponential and Weibull AFT the survival
+is the cloglog nonevent probability and the density a multiple of it at
+a shifted linear predictor, both averaged by the rule of the cloglog link
+above; the log-logistic survival is the logit event probability, averaged
+likewise. The log-logistic density and the gamma and generalized gamma
+survival are integrated around the peak of their integrand on the log
+scale by a trapezoid rule whose step is set from the integrand's
+analytic strip, and their densities again reduce to the cloglog rule.
+Against numerical integration, on a grid of linear predictors from -3 to
+3, \code{tau} from 0.05 to 6, shapes from 0.6 to 3 (Gompertz rates 0.1 and
+0.5) and times from 0.001 to 200, every survival and density is within a
+relative 1e-12, and its log within a relative 1e-15 where the value
+underflows. These rules make \code{"mean"} slower than \code{"typical"}: about 30
+times for the proportional hazards, Weibull AFT and log-logistic fits
+and 25 times for the gamma and generalized gamma, whose survival calls
+the incomplete gamma function at every node.
 
 \strong{Baseline calibration.} With \code{baseline}, every intercept of the fit is
 moved, draw by draw, so that the standardized mean of \code{baseline_trt} over
