@@ -298,3 +298,64 @@ test_that("the exponentiated location contrast is refused for the averaged curve
                                      effect = "exp_delta_eta"))
   }
 })
+
+# log of the midpoint sum of dnorm(u) exp(lf(eta + tau u)) over the range
+# where the log integrand is within 60 of its peak, found on a grid (the log
+# integrand is concave, so the grid's best point lies within one step of
+# the peak however narrow it is).
+.mean_dense <- function(lf, eta, tau, n = 2e5) {
+  g <- function(u) {
+    v <- stats::dnorm(u, log = TRUE) + lf(eta + tau * u)
+    v[is.nan(v)] <- -Inf
+    v
+  }
+  u <- seq(-4000, 4000, length.out = 2e5 + 1)
+  b <- u[which.max(g(u))]
+  u <- seq(b - 0.04, b + 0.04, length.out = 1e5 + 1)
+  gu <- g(u)
+  m <- u[which.max(gu)]
+  top <- max(gu)
+  edge <- function(side) {
+    inner <- 0
+    outer <- 1e-8
+    while (g(m + side * outer) - top > -60) outer <- outer * 2
+    for (i in 1:100) {
+      mid <- (inner + outer) / 2
+      if (g(m + side * mid) - top > -60) inner <- mid else outer <- mid
+    }
+    m + side * outer
+  }
+  a <- edge(-1)
+  h <- (edge(1) - a) / n
+  top + log(h * sum(exp(g(a + h * (seq_len(n) - 0.5)) - top)))
+}
+
+test_that("a slope that overflows at the center still finds the mode", {
+  # A generalized gamma of small scale: at u = 0 the log variable is 1000,
+  # where its hazard overflows, while the averaged survival is moderate.
+  obj <- list(surv_info = list(dist_code = 9L))
+  for (st in list(c(aux = 1e-3, aux2 = 1, tau = 0.5, t = exp(1)),
+                  c(aux = 1e-3, aux2 = 3, tau = 2, t = exp(1)),
+                  c(aux = 1e-3, aux2 = 0.5, tau = 0.5, t = exp(3)),
+                  c(aux = 3e-3, aux2 = 1, tau = 6, t = exp(1)))) {
+    got <- mlumr:::.surv_mean_logs(
+      obj, matrix(0), list(aux = st[["aux"]], aux2 = st[["aux2"]]),
+      st[["t"]], NULL, TRUE, st[["tau"]]
+    )
+    curve <- function(fun) {
+      function(e) fun(9L, st[["t"]], e, st[["aux"]], st[["aux2"]])
+    }
+    info <- paste(names(st), st, collapse = " ")
+    expect_equal(as.vector(got$log_s),
+                 .mean_dense(curve(mlumr:::.r_log_surv), 0, st[["tau"]]),
+                 tolerance = 1e-9, info = info)
+    expect_equal(as.vector(got$log_f),
+                 .mean_dense(curve(mlumr:::.r_log_density), 0, st[["tau"]]),
+                 tolerance = 1e-9, info = info)
+  }
+  # The slope of the log gamma survival far in its tail: the hazard of the
+  # log variable, exp(w) - (k - 1) to a relative k^2 exp(-2 w).
+  far <- mlumr:::.log_gamma_variable_surv(c(30, 700, 1000), 2)
+  expect_equal(far$d1, -(exp(c(30, 700, 1000)) - 1))
+  expect_true(all(far$d2 < 0))
+})

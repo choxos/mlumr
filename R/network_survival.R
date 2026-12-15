@@ -169,22 +169,21 @@
 #'   exp(-exp(c + v))`, `c` the log cumulative hazard at `eta` and `v = s u'`,
 #'   `u' ~ N(0, 1)`, with `s = tau`, or `shape * tau` for the Weibull AFT:
 #'   `S_bar` is the cloglog nonevent probability averaged as
-#'   `.between_study_log_probs()` averages it. The density is `h(t | eta)
+#'   `.averaged_link_log_prob()` averages it. The density is `h(t | eta)
 #'   exp(v) S`, and `E[exp(v) F(v)] = exp(s^2 / 2) E[F(v + s^2)]` for a
 #'   normal `v`, so `f_bar = h(t | eta) exp(s^2 / 2) Q(c + s^2)` with `Q` the
 #'   same averaged nonevent probability.
 #' * Lognormal: the normal convolution, a lognormal with SD `sqrt(sigma^2 +
 #'   tau^2)`, in closed form.
 #' * Log-logistic: `S` is the logit event probability at `shape (eta - log
-#'   t) + v`, `s = shape * tau`, averaged as the logit link's; the density
+#'   t) + v`, `s = shape * tau`, averaged likewise; the density
 #'   `shape / t * E[p (1 - p)]` by `.log_mean_log_concave()`.
 #' * Gamma and generalized gamma: with `w = c + v` the log of the gamma
 #'   variable (`c = log t - eta`, `s = tau` for the gamma; `c = (log t - eta)
 #'   / (sigma sqrt(k)) + log k`, `s = tau / (sigma sqrt(k))` for the
 #'   generalized gamma), the density is `exp(k w - exp(w))` times a factor
-#'   free of `u`, so `f_bar` is again an averaged cloglog nonevent
-#'   probability, at `c + k s^2`, times `exp(k c + k^2 s^2 / 2)`; `S_bar`,
-#'   the mean of `Q(k, exp(w))`, by `.log_mean_log_concave()`.
+#'   free of `u`; its mean and `S_bar`, the mean of `Q(k, exp(w))`, are
+#'   both taken by `.log_mean_log_concave()`.
 #' @return As `.surv_conditional_logs()`, with `log_f` everywhere when
 #'   `hazard`.
 #' @noRd
@@ -211,7 +210,7 @@
   if (dist == 7L) {
     s <- shapes$aux * tau
     lp <- aux * (e - log(tm))
-    ls <- .between_study_log_probs(cols(lp), s, "logit")$log_p
+    ls <- .averaged_link_log_prob(cols(lp), s, "logit")
     if (hazard) {
       lf <- log(aux) - log(tm) +
         .log_mean_log_concave(lp, per_draw(s), .log_logistic_density_part,
@@ -234,8 +233,15 @@
       .log_gamma_variable_surv(w, k[j])
     }, 1.25, 0)
     if (hazard) {
-      lf <- const + k * c0 + k^2 * sv^2 / 2 - lgamma(k) +
-        .cloglog_log_mean_surv(cols(c0 + k * sv^2), s)
+      # The density's log is k w - exp(w) up to `const - lgamma(k)`; it is
+      # averaged as it is, not as the cloglog probability at c + k s^2 that
+      # it equals, whose terms k^2 s^2 / 2 and its log would cancel when s
+      # is large.
+      lf <- const - lgamma(k) +
+        .log_mean_log_concave(c0, sv, function(w, j) {
+          e <- exp(w)
+          list(l = k[j] * w - e, d1 = k[j] - e, d2 = -e)
+        }, 1.25, 0)
     }
   } else {
     if (flexible) {
@@ -248,10 +254,10 @@
       lh <- if (hazard) .r_log_haz(dist, tm, e, aux, k)
     }
     s <- if (dist == 5L) shapes$aux * tau else tau
-    ls <- .cloglog_log_mean_surv(cols(lc), s)
+    ls <- .averaged_link_log_prob(cols(lc), s, "cloglog")
     if (hazard) {
       lf <- lh + per_draw(s)^2 / 2 +
-        .cloglog_log_mean_surv(cols(lc + per_draw(s)^2), s)
+        .averaged_link_log_prob(cols(lc + per_draw(s)^2), s, "cloglog")
     }
   }
   dims <- c(n_d, n_r, n_t)
@@ -263,20 +269,54 @@
   out
 }
 
-#' The log of the cloglog nonevent probability averaged over `N(0, s^2)`
+#' The log of the cloglog nonevent or the logit event probability averaged
+#' over `N(0, s^2)`
 #'
-#' `log E[exp(-exp(lc + s u))]` by `.between_study_log_probs()`, with a
-#' cumulative hazard of zero (`lc = -Inf`) or infinite kept as it is.
-#' @param lc Log cumulative hazards, draws by rows.
+#' `log E[exp(-exp(x + s u))]` (cloglog) or `log E[plogis(x + s u)]`
+#' (logit) by `.between_study_log_probs()` within the domain its bound
+#' covers (`|x| <= 800`, `s <= 100`), and outside it by
+#' `.log_mean_log_concave()`, whose log-concave integrand needs no domain:
+#' a shifted density (`x + s^2`) or a log-logistic or AFT scale of a small
+#' shape parameter reaches past it. A probability at `x = -Inf` or `Inf` is
+#' kept exactly.
+#' @param x Linear predictors, draws by columns.
 #' @param s The SD of each draw.
 #' @noRd
-.cloglog_log_mean_surv <- function(lc, s) {
-  lc <- as.matrix(lc)
-  inf <- is.infinite(lc)
-  if (!any(inf)) return(.between_study_log_probs(lc, s, "cloglog")$log_q)
-  out <- ifelse(lc > 0, -Inf, 0)
-  lc[inf] <- 0
-  out[!inf] <- .between_study_log_probs(lc, s, "cloglog")$log_q[!inf]
+.averaged_link_log_prob <- function(x, s, link) {
+  x <- as.matrix(x)
+  sm <- matrix(s, nrow(x), ncol(x))
+  cloglog <- identical(link, "cloglog")
+  out <- if (cloglog) ifelse(x > 0, -Inf, 0) else ifelse(x > 0, 0, -Inf)
+  fin <- is.finite(x)
+  inside <- fin & abs(x) <= 800 & sm <= 100
+  if (any(inside)) {
+    rows <- which(rowSums(inside) > 0)
+    y <- x[rows, , drop = FALSE]
+    y[!inside[rows, , drop = FALSE]] <- 0
+    lp <- .between_study_log_probs(y, s[rows], link)
+    v <- if (cloglog) lp$log_q else lp$log_p
+    out[rows, ][inside[rows, , drop = FALSE]] <-
+      v[inside[rows, , drop = FALSE]]
+  }
+  past <- fin & !inside
+  if (any(past)) {
+    lfun <- if (cloglog) {
+      function(w, ...) {
+        e <- -exp(w)
+        list(l = e, d1 = e, d2 = e)
+      }
+    } else {
+      function(w, ...) {
+        q <- stats::plogis(-w)
+        list(l = stats::plogis(w, log.p = TRUE), d1 = q,
+             d2 = -stats::plogis(w) * q)
+      }
+    }
+    out[past] <- .log_mean_log_concave(
+      x[past], sm[past], lfun, if (cloglog) 1.25 else 0.9 * pi,
+      if (cloglog) 0 else -log(cos(0.45 * pi))
+    )
+  }
   out
 }
 
@@ -294,24 +334,67 @@
 #' `l = log Q(k, exp(w))`; `-l'` is the hazard of the log variable, `r =
 #' exp(k w - exp(w) - lgamma(k) - l)`, and `l'' = -r (k - exp(w) + r)`, which
 #' is at most zero (the log variable's density is log-concave); rounding
-#' that would make it positive is clamped.
+#' that would make it positive is clamped. For `exp(w)` above `1e6 max(1,
+#' k^2)` the logs in `r` cancel to their rounding, which grows with
+#' `exp(w)`, and `r` is taken from the asymptotic series of `Q` instead: `r
+#' = exp(w) - (k - 1)`, to a relative `k^2 exp(-2 w)`, so that `l'' = -r`;
+#' where `exp(w)` overflows both are infinite and `l` is `-Inf`.
 #' @noRd
 .log_gamma_variable_surv <- function(w, k) {
+  k <- rep_len(k, length(w))
   l <- .r_log_gamma_surv_from_log_x(k, w)
   x <- exp(w)
   r <- exp(k * w - x - lgamma(k) - l)
-  # Far in the tail both logs are infinite; the hazard tends to exp(w).
-  far <- is.nan(r)
-  r[far] <- x[far]
-  list(l = l, d1 = -r, d2 = pmin(-r * (k - x + r), 0))
+  d2 <- -r * (k - x + r)
+  far <- x > 1e6 * pmax(1, k^2)
+  r[far] <- x[far] - (k[far] - 1)
+  d2[far] <- -r[far]
+  list(l = l, d1 = -r, d2 = pmin(d2, 0))
+}
+
+#' A finite bracket of the zero of a decreasing function, per pair
+#'
+#' From zero, the side `g'(0)` points to is searched at `1, 2, 4, ...` until
+#' `g'` changes sign there; the bracket is that point and the one before
+#' it. `g'` may be infinite away from its zero (a slope that overflows),
+#' which only moves the search on, so the bracket is finite wherever the
+#' zero is.
+#' @param gp `function(u, j)`: `g'` at `u` for the pairs `j`.
+#' @return A list of vectors `lo` and `hi`.
+#' @noRd
+.concave_mode_bracket <- function(gp, n) {
+  j <- seq_len(n)
+  g0 <- gp(numeric(n), j)
+  side <- ifelse(g0 > 0, 1, -1)
+  lo <- hi <- numeric(n)
+  near <- numeric(n)
+  step <- rep(1, n)
+  open <- j[g0 != 0]
+  for (i in seq_len(1100L)) {
+    if (!length(open)) break
+    u <- side[open] * step[open]
+    v <- gp(u, open)
+    found <- !is.na(v) & side[open] * v <= 0
+    hit <- open[found]
+    lo[hit] <- pmin(near[hit], u[found])
+    hi[hit] <- pmax(near[hit], u[found])
+    near[open] <- u
+    step[open] <- 2 * step[open]
+    open <- open[!found]
+  }
+  if (length(open)) {
+    stop("The mean over the between-study distribution found no mode for ",
+         "its integrand.", call. = FALSE)
+  }
+  list(lo = lo, hi = hi)
 }
 
 #' The log of `E[exp(l(c + s u))]`, `u ~ N(0, 1)`, for a log-concave `l`
 #'
 #' The integrand `exp(g(u))`, `g(u) = l(c + s u) - u^2 / 2`, is
-#' log-concave with `g'' <= -1`. Its mode `u*` lies between 0 and `s l'(c)`
-#' (`g'(0) = s l'(c)`, and on that side of 0 `g'(u) <= -u + s l'(c)`) and is
-#' found by `.small_tail_mode()`. The integral is then taken as in
+#' log-concave with `g'' <= -1`. Its mode `u*` is found by
+#' `.small_tail_mode()` from the finite bracket of
+#' `.concave_mode_bracket()`. The integral is then taken as in
 #' `.small_tail_log_mean()`: in `x = (u - u*) / sigma`, `sigma = (-g''(u*))^(-1
 #' / 2)`, by the trapezoid rule on the log scale relative to the mode's term,
 #' each end moving out until the mass beyond it, at most `exp(G) / |G'|` by
@@ -334,9 +417,10 @@
   c <- c[keep]
   s <- s[keep]
   f <- function(w, j) lfun(w, keep[j])
-  slope <- s * f(c, seq_along(c))$d1
-  z <- .small_tail_mode(c, s, TRUE, NULL, f, lo = pmin(slope, 0),
-                        hi = pmax(slope, 0))
+  b <- .concave_mode_bracket(function(u, j) {
+    -u + s[j] * f(c[j] + s[j] * u, j)$d1
+  }, length(c))
+  z <- .small_tail_mode(c, s, TRUE, NULL, f, lo = b$lo, hi = b$hi)
   ws <- c + s * z
   fs <- f(ws, seq_along(c))
   sigma <- 1 / sqrt(1 - s^2 * fs$d2)
