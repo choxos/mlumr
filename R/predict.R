@@ -140,7 +140,10 @@
 #' 3, `tau` from 0.05 to 6, shapes from 0.6 to 3 (Gompertz rates 0.1 and
 #' 0.5) and times from 0.001 to 200, every survival and density is within a
 #' relative 1e-12, and its log within a relative 1e-15 where the value
-#' underflows.
+#' underflows. These rules make `"mean"` slower than `"typical"`: about 30
+#' times for the proportional hazards, Weibull AFT and log-logistic fits
+#' and 25 times for the gamma and generalized gamma, whose survival calls
+#' the incomplete gamma function at every node.
 #'
 #' **Baseline calibration.** With `baseline`, every intercept of the fit is
 #' moved, draw by draw, so that the standardized mean of `baseline_trt` over
