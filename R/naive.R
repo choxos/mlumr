@@ -77,6 +77,9 @@
 #'   observed time, censored or not, so that a fit of the same data reports
 #'   the RMST to the same time under every `intercepts` and `aux_by`. A
 #'   horizon past an arm's follow-up warns and names the arm.
+#' @param aux_regression Not used: `naive()` has no covariates, so the shape
+#'   regression of [mlumr()] has nothing to act on, and a formula here is
+#'   refused with that reason. [stc()] takes it.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies (see [combine_data()]) in
@@ -356,11 +359,17 @@
 #' naive(dat3)
 naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL,
-                  rmst_horizon = NULL) {
+                  rmst_horizon = NULL, aux_regression = NULL) {
 
   .refuse_joint_law(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
+  }
+  if (!is.null(aux_regression)) {
+    stop("naive() fits no covariates, so a shape regression ",
+         "(`aux_regression`) has nothing to act on: its baseline is each ",
+         "arm's own, or one shared, with no covariate in it. Use stc() or ",
+         "mlumr() for a shape that depends on covariates.", call. = FALSE)
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")

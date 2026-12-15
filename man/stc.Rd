@@ -19,7 +19,8 @@ stc(
   population = NULL,
   pool = c("none", "treatment"),
   weights = NULL,
-  at_time = NULL
+  at_time = NULL,
+  aux_regression = NULL
 )
 }
 \arguments{
@@ -148,6 +149,28 @@ the start of follow-up, available only between arms of one baseline
 shape. Each time is used as given: to compare like with like, pass the
 fit's fitted prediction times (\code{fit$stan_data$pred_times}), at which
 \code{\link[=marginal_effects]{marginal_effects()}} reads them. Refused for other data.}
+
+\item{aux_regression}{For \code{family = "survival"} only: the shape
+regression of \code{\link[=mlumr]{mlumr()}}, a one-sided formula of covariates on which the
+baseline shape depends, with the same refusals. The arms with
+patient-level data take the covariates in their shapes as well as in
+their linear predictor; an aggregate arm fitted on its own has no
+covariates, so nothing changes there; under \code{aux_by = "none"} the
+shared-shape fit takes the shape regression, the comparator's
+likelihood averaged over its integration points with each point's
+shapes. A parametric distribution multiplies each ancillary parameter
+by \verb{exp(z' gamma)}: for the Weibull, log-logistic and gamma shape, the
+lognormal \code{sdlog} and the generalized gamma \code{sigma} that is
+\code{flexsurv::flexsurvreg()}'s \code{anc} model; for the Gompertz shape and the
+generalized gamma \code{Q} it is \code{\link[=mlumr]{mlumr()}}'s model (a factor on the Gompertz
+shape, and \verb{log k} linear for \code{Q = 1 / sqrt(k)}), which flexsurv's
+\code{anc}, linear on those parameters' own scale, is not. A flexible
+baseline puts every arm on one set of knots and adds \verb{z' B} to its
+log-ratio coefficients, each covariate's row of \code{B} a random walk whose
+standardized steps carry a standard normal penalty, with SD 1 per SD of
+the covariate, the scale of \code{\link[=default_prior_aux_reg_smooth]{default_prior_aux_reg_smooth()}}. The
+estimates are found by quasi-Newton steps on numerical derivatives, so
+these fits, and their bootstrap, are slower.}
 }
 \value{
 An object of class \code{mlumr_stc}, or for data with more than two

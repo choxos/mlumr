@@ -452,6 +452,44 @@
 #'   [calculate_loo()] refuses such a fit on every unit and
 #'   [calculate_waic()] warns that it is then not a leave-one-out estimate
 #'   for those rows.
+#' @param aux_regression For `family = "survival"`: a one-sided formula of
+#'   covariates of the model on which the baseline shape depends, such as
+#'   `~ age`, multinma's `aux_regression` on mlumr's own shapes. `NULL` (the
+#'   default) gives none. For a parametric distribution each positive shape
+#'   is multiplied by `exp(z' beta_aux)`, `z` the covariates centered as the
+#'   linear predictor's are, so the shape of each group of `aux_by` is the
+#'   shape at the covariate center: the Weibull, Gompertz, log-logistic and
+#'   gamma shape, the lognormal `sdlog`, and both the `sigma` and the `k` of
+#'   the generalized gamma (`Q = 1 / sqrt(k)`), with coefficients of their
+#'   own (`beta_aux2` for `k`). For `"mspline"` and `"pexp"`, `z' beta_aux`
+#'   is added to the log-ratio spline coefficients, each covariate's row of
+#'   `beta_aux` a random walk over the basis index, so a covariate changes
+#'   the shape of the hazard smoothly in time; every arm then shares one set
+#'   of knots over all the times, whatever `aux_by` is, and a message says
+#'   so. One set of coefficients serves every intercept. A patient's shape is
+#'   read from the patient's covariates, and an aggregate arm's
+#'   pseudo-individual averages its likelihood over the arm's integration
+#'   points, each with its own shape; the coefficients are learned mostly
+#'   from the patients, so each covariate must vary within some arm of the
+#'   patient-level data. Refused: the exponential distributions, which have
+#'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names
+#'   that are not covariates of the model; `knots` given by study or group.
+#'   Under proportional hazards the marginal hazard ratio is then read at the
+#'   first prediction time (the `t -> 0` limit is no longer the closed form),
+#'   and for an accelerated failure time distribution the scalar effect is
+#'   the exponentiated location contrast. Generalized gamma gradients are
+#'   verified up to a shape `k` of 1e5 and down to 1e-3 at the shapes the
+#'   regression reaches.
+#' @param prior_aux_reg For a parametric `aux_regression`: the prior of each
+#'   coefficient of the log shape for one IPD SD of its covariate, a normal,
+#'   Student t or Cauchy prior; the coefficient per covariate unit takes it
+#'   divided by that SD. Default [default_prior_aux_reg()], normal(0, 1). The
+#'   generalized gamma's `k` coefficients take the same prior.
+#' @param prior_aux_reg_smooth For an `aux_regression` of `"mspline"` or
+#'   `"pexp"`: the prior of each covariate's random-walk SD, for one IPD SD of
+#'   the covariate, half-normal, half-t or exponential through the
+#'   `<lower=0>` constraint. Default [default_prior_aux_reg_smooth()],
+#'   half-normal(0, 1).
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -720,6 +758,9 @@ mlumr <- function(data,
                   prior_trt = NULL,
                   prior_het = NULL,
                   agd_likelihood = NULL,
+                  aux_regression = NULL,
+                  prior_aux_reg = NULL,
+                  prior_aux_reg_smooth = NULL,
                   ...) {
   # Before the imputations are read, so that a joint arm under another
   # likelihood is refused first.
@@ -874,6 +915,8 @@ mlumr <- function(data,
 
   # Survival distribution + auxiliary/smoothing priors
   surv_info <- NULL
+  aux_reg <- NULL
+  aux_reg_priors <- NULL
   if (family == "survival") {
     surv_info <- .survival_distribution_info(distribution)
     if (!is.null(knots) && surv_info$kind != "flexible") {
@@ -909,7 +952,29 @@ mlumr <- function(data,
                                 knots = knots)
     invisible(.resolve_aux_strata(aux_by))   # fail on a bad value before fitting
     .validate_survival_studies(data, aux_by, layout)
+    aux_reg <- .resolve_aux_regression(aux_regression, data, surv_info, knots)
+    aux_reg_priors <- .resolve_aux_reg_priors(aux_reg, surv_info,
+                                              prior_aux_reg,
+                                              prior_aux_reg_smooth)
+    if (!is.null(aux_reg) && surv_info$kind == "flexible" &&
+          !identical(aux_by, "none")) {
+      mlumr_message(paste0(
+        "Shape regression on a flexible baseline: every arm shares one set ",
+        "of knots over all the times, so that each coefficient means the ",
+        "same basis function in every arm; `aux_by` still gives each group ",
+        "its own spline coefficients on those knots."
+      ), verbose = verbose)
+    }
   } else {
+    if (!is.null(aux_regression)) {
+      stop("`aux_regression` is only used for family = 'survival': it ",
+           "regresses the baseline shape, which the other families do not ",
+           "have.", call. = FALSE)
+    }
+    if (!is.null(prior_aux_reg) || !is.null(prior_aux_reg_smooth)) {
+      warning("`prior_aux_reg` / `prior_aux_reg_smooth` are ignored for ",
+              "non-survival families.", call. = FALSE)
+    }
     if (!is.null(knots)) {
       stop("`knots` is only used for flexible survival models.", call. = FALSE)
     }
@@ -1087,7 +1152,9 @@ mlumr <- function(data,
     layout = layout,
     prior_trt = prior_trt,
     prior_het = prior_het,
-    likelihoods = likelihoods
+    likelihoods = likelihoods,
+    aux_reg = aux_reg,
+    aux_reg_priors = aux_reg_priors
   )
   stan_data <- prepared$stan_data
   # Judged on the design the model fits, before any backend is chosen: the
@@ -1228,6 +1295,9 @@ mlumr <- function(data,
     sigma_resolved = prepared$prior_sigma,
     sd_y = prepared$sd_y
   )
+  # The shape regression priors, where they are read.
+  priors$aux_reg <- aux_reg_priors$aux_reg
+  priors$aux_reg_smooth <- aux_reg_priors$aux_reg_smooth
   if (network) {
     # Every slope group takes `prior_beta`; there is no comparator. The
     # priors of hierarchical intercepts are recorded only where they apply.
@@ -1271,6 +1341,8 @@ mlumr <- function(data,
       n_knots = n_knots,
       knots = if (!is.null(surv_info) && surv_info$kind == "flexible") knots else NULL,
       aux_by = if (family == "survival") aux_by else NULL,
+      # The shape regression formula, or NULL.
+      aux_regression = if (!is.null(aux_reg)) aux_regression,
       mspline_degree = if (!is.null(surv_info) &&
                              surv_info$kind == "flexible") {
         surv_info$mspline_degree
@@ -1472,7 +1544,8 @@ mlumr <- function(data,
                                    optimization = TRUE,
                                    layout = .build_layout(data, model = model),
                                    prior_trt = NULL, prior_het = NULL,
-                                   likelihoods = NULL) {
+                                   likelihoods = NULL, aux_reg = NULL,
+                                   aux_reg_priors = NULL) {
   ipd_data <- data$ipd$data
   agd_data <- data$agd$data
   # The likelihood of each side: the family's own unless the data pair two.
@@ -1628,10 +1701,13 @@ mlumr <- function(data,
       prior_aux = prior_aux, prior_aux2 = prior_aux2,
       prior_smooth = prior_smooth,
       n_strata = .resolve_aux_strata(aux_by),
-      groups = survival_groups, layout = layout
+      groups = survival_groups, layout = layout,
+      shared_knots = !is.null(aux_reg)
     )
     # Read by the two survival programs only; see `optimization` in ?mlumr.
     stan_data$reuse_arm_eta <- as.integer(optimization)
+    stan_data <- c(stan_data, .aux_reg_stan_fields(aux_reg, sd_x, surv_info,
+                                                   aux_reg_priors))
   }
 
   # The binary, normal and count programs read the strata of aggregate rows.
@@ -2628,6 +2704,8 @@ mlumr <- function(data,
 #' @param groups For data of the second shape, the shape groups of
 #'   `.survival_shape_groups()`; `NULL` for two-treatment data.
 #' @param layout For data of the second shape, the `mlumr_layout`.
+#' @param shared_knots `TRUE` under shape regression: a flexible baseline
+#'   then places one set of knots over every row, whatever the shape groups.
 #' @return `stan_data` with the survival arrays, bases and grids added.
 #' @noRd
 .build_stan_data_survival <- function(stan_data, data, surv_info, pred_times,
@@ -2635,7 +2713,8 @@ mlumr <- function(data,
                                       n_rmst_grid = 100L,
                                       prior_aux, prior_aux2 = NULL,
                                       prior_smooth, n_strata = 1L,
-                                      groups = NULL, layout = NULL) {
+                                      groups = NULL, layout = NULL,
+                                      shared_knots = FALSE) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   arm_summary <- data$agd$data
@@ -2670,7 +2749,8 @@ mlumr <- function(data,
   if (!is.null(groups)) {
     return(.survival_stan_data_by_group(
       stan_data, data, surv_info, pred_times, n_knots, knots, rmst_horizon,
-      n_rmst_grid, prior_aux, prior_aux2, prior_smooth, groups, layout
+      n_rmst_grid, prior_aux, prior_aux2, prior_smooth, groups, layout,
+      shared_knots
     ))
   }
 
@@ -2696,7 +2776,12 @@ mlumr <- function(data,
     # never observes, along which the intercept and the simplex trade off
     # with the likelihood flat.
     degree <- surv_info$mspline_degree
-    if (n_strata > 1L) {
+    if (n_strata > 1L && shared_knots) {
+      # Shape regression: one set of knots for both studies, so that a
+      # coefficient means the same basis function in each.
+      spec_idx <- spec_cmp <- .shared_basis(data, ipd, pseudo, knots,
+                                            n_knots, degree)
+    } else if (n_strata > 1L) {
       if (is.null(knots)) {
         specs <- .matched_per_study_bases(ipd, pseudo, n_knots, degree)
         spec_idx <- specs$index
@@ -2848,14 +2933,17 @@ mlumr <- function(data,
 #' when the basis has fewer than two coefficients. Read by
 #' `.survival_stan_data_by_group()` and [make_knots()].
 #' @param rows `.survival_group_rows()`.
+#' @param shared_knots `TRUE` under shape regression: every shape group
+#'   takes the one set of knots over every row, as with one group.
 #' @return A list of basis specs, one per shape group.
 #' @noRd
 .survival_group_basis_specs <- function(data, groups, rows, n_knots,
-                                        knots, degree) {
-  specs <- if (groups$n == 1L) {
-    # One baseline: the intercepts must overlap on some column.
-    list(.shared_basis(data, data$ipd$data, data$agd$pseudo_ipd, knots,
-                       n_knots, degree, parts = rows$by_mu))
+                                        knots, degree, shared_knots = FALSE) {
+  specs <- if (groups$n == 1L || shared_knots) {
+    # One baseline, or under shape regression one set of knots for every
+    # group: the intercepts must overlap on some column.
+    rep(list(.shared_basis(data, data$ipd$data, data$agd$pseudo_ipd, knots,
+                           n_knots, degree, parts = rows$by_mu)), groups$n)
   } else if (is.null(knots)) {
     .matched_group_bases(rows$parts, n_knots, degree,
                          .shape_group_words(groups))
@@ -2892,14 +2980,15 @@ mlumr <- function(data,
 #'   on its own rows' times (a treatment's over its studies' pooled times),
 #'   with one number of coefficients for every group; under `"none"` one set
 #'   of knots over every row. Each row's bases are evaluated on its group's
-#'   knots, and the prediction and RMST grids on every group's.
+#'   knots, and the prediction and RMST grids on every group's. Under shape
+#'   regression (`shared_knots`) every group takes the one set of knots.
 #' @inheritParams .build_stan_data_survival
 #' @noRd
 .survival_stan_data_by_group <- function(stan_data, data, surv_info,
                                          pred_times, n_knots, knots,
                                          rmst_horizon, n_rmst_grid, prior_aux,
                                          prior_aux2, prior_smooth, groups,
-                                         layout) {
+                                         layout, shared_knots = FALSE) {
   split_rows <- .survival_group_rows(data, layout, groups)
   parts <- split_rows$parts
   words <- .shape_group_words(groups)
@@ -2929,7 +3018,8 @@ mlumr <- function(data,
                                       prior_aux2))
   }
   specs <- .survival_group_basis_specs(data, groups, split_rows, n_knots,
-                                       knots, surv_info$mspline_degree)
+                                       knots, surv_info$mspline_degree,
+                                       shared_knots = shared_knots)
   n_scoef <- specs[[1L]]$n_scoef
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd

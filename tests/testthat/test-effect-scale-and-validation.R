@@ -248,10 +248,12 @@ test_that("new formals are appended, so positional calls keep their meaning", {
   released_prefix <- strsplit(released, " ")[[1]]
   expect_identical(f[seq_along(released_prefix)], released_prefix)
   # Arguments added after 0.1.0 live at the end, ahead of `...` only.
-  expect_identical(tail(f, 10), c("prior_beta_comparator", "prior_aux2",
+  expect_identical(tail(f, 13), c("prior_beta_comparator", "prior_aux2",
                                   "optimization", "intercepts", "relax",
                                   "slope_class", "prior_trt", "prior_het",
-                                  "agd_likelihood", "..."))
+                                  "agd_likelihood", "aux_regression",
+                                  "prior_aux_reg", "prior_aux_reg_smooth",
+                                  "..."))
 })
 
 # ---- prior_sensitivity() quantile column names ------------------------------
