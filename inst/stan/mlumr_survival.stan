@@ -11,7 +11,10 @@
 // of treatments, under the relaxed model. It is eta for the log hazard scale
 // (dist 1 to 3) or the location (dist 4 to 9). The shapes belong to a shape
 // group, and intercept a takes those of group `aux_group_of_mu[a]`
-// (survival_shape_data.stan).
+// (survival_shape_data.stan). With shape regression (n_aux_cov > 0) the
+// shapes of a patient or an integration point are its group's times
+// exp(z' beta_aux), z its centered covariates `aux_cov`, and the generalized
+// gamma's second shape likewise with beta_aux2.
 //
 // For two treatments, mu[1] is the index and mu[2] the comparator intercept,
 // population 1 the patients and population 2 the aggregate arms, and the
@@ -67,6 +70,51 @@ functions {
     }
     return agd_ll;
   }
+
+  // The same under shape regression: the shapes of arm a's integration
+  // points are its intercept's times exp(X_aux_int[a] * beta_aux), computed
+  // once per evaluation, and the second shape's likewise with beta_aux2 when
+  // that is not empty (the generalized gamma).
+  vector survival_agd_ll_reg(int dist, vector coef,
+                             data array[] matrix Xq_int, int n_int,
+                             data vector agd_time, data vector agd_start_time,
+                             data vector agd_delay_time,
+                             data array[] int agd_status,
+                             data array[] int agd_arm,
+                             data array[] int mu_agd, vector aux_of_mu,
+                             vector aux2_of_mu, data array[] matrix X_aux_int,
+                             vector beta_aux, vector beta_aux2,
+                             int reuse_arm_eta) {
+    int n_agd = num_elements(agd_time);
+    int n_agd_rows = size(Xq_int);
+    array[n_agd_rows] vector[n_int] eta_agd_arm;
+    array[n_agd_rows] vector[n_int] aux_arm;
+    array[n_agd_rows] vector[n_int] aux2_arm;
+    vector[n_agd] out;
+    for (a in 1:n_agd_rows) {
+      aux_arm[a] = regressed_shape(aux_of_mu[mu_agd[a]], X_aux_int[a], beta_aux);
+      if (num_elements(beta_aux2) > 0)
+        aux2_arm[a] = regressed_shape(aux2_of_mu[mu_agd[a]], X_aux_int[a],
+                                      beta_aux2);
+      else
+        aux2_arm[a] = rep_vector(aux2_of_mu[mu_agd[a]], n_int);
+      if (reuse_arm_eta)
+        eta_agd_arm[a] = Xq_int[a] * coef;
+    }
+    for (j in 1:n_agd) {
+      int a = agd_arm[j];
+      if (!reuse_arm_eta)
+        eta_agd_arm[a] = Xq_int[a] * coef;
+      vector[n_int] ll;
+      for (m in 1:n_int)
+        ll[m] = surv_ll_status(dist, agd_time[j], agd_start_time[j],
+                               agd_delay_time[j], agd_status[j],
+                               eta_agd_arm[a][m], aux_arm[a][m],
+                               aux2_arm[a][m]);
+      out[j] = log_sum_exp(ll) - log(n_int);
+    }
+    return out;
+  }
 }
 
 data {
@@ -114,6 +162,13 @@ data {
   vector<lower=0>[n_rmst_grid] rmst_grid_times;
 
 #include include/survival_aux_hyperparameters.stan
+  // Prior of each shape regression coefficient, for one IPD SD of its
+  // covariate: normal (0) or Student t (1), the same for the generalized
+  // gamma's second shape.
+  real prior_aux_reg_location;
+  real<lower=0> prior_aux_reg_scale;
+  int<lower=0,upper=1> prior_aux_reg_dist;
+  real<lower=0> prior_aux_reg_df;
 
   // An aggregate population averages over its arms' integration points,
   // each arm weighted by `agd_row_weight`.
@@ -130,6 +185,17 @@ transformed data {
   int is_gengamma = (dist == 9) ? 1 : 0;           // has a second shape?
   if (n_agd > 0) tied_agd = (max(agd_count) > 1) ? 1 : 0;
 #include include/survival_population_data.stan
+  // Shape regression: the covariates of the shapes for the patients, the
+  // integration points of each arm and the points of each population, and
+  // the coefficient priors per unit of each covariate.
+  matrix[n_ipd, n_aux_cov] X_aux_ipd = X_ipd[, aux_cov];
+  array[n_agd_rows] matrix[n_int, n_aux_cov] X_aux_int;
+  matrix[n_pt_all, n_aux_cov] X_aux_pt = X_pt[, aux_cov];
+  vector[n_aux_cov] prior_aux_reg_mean = prior_aux_reg_location ./ aux_cov_sd;
+  vector[n_aux_cov] prior_aux_reg_sd = prior_aux_reg_scale ./ aux_cov_sd;
+  for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov];
+  if (n_aux_cov > 0 && !nonexp)
+    reject("The exponential distribution has no shape to regress.");
 }
 
 parameters {
@@ -147,6 +213,11 @@ parameters {
   vector[hierarchical ? n_trt - 1 : 0] d_trt;
   vector<lower=0>[hierarchical] tau;
   vector[hierarchical ? n_mu : 0] z_mu;
+  // Shape regression (sizes zero otherwise): the change in the log shape per
+  // unit of each covariate, and in the log of the generalized gamma's second
+  // shape.
+  vector[n_aux_cov] beta_aux;
+  vector[is_gengamma ? n_aux_cov : 0] beta_aux2;
 }
 
 transformed parameters {
@@ -221,18 +292,48 @@ model {
       target += log_prior_sigma(aux2_raw[1, g], prior_aux2_location, prior_aux2_scale,
                                 prior_aux2_dist, prior_aux2_df);
   }
+  if (n_aux_cov > 0) {
+    target += log_prior_vector(beta_aux, prior_aux_reg_mean, prior_aux_reg_sd,
+                               prior_aux_reg_dist, prior_aux_reg_df);
+    if (is_gengamma)
+      target += log_prior_vector(beta_aux2, prior_aux_reg_mean,
+                                 prior_aux_reg_sd, prior_aux_reg_dist,
+                                 prior_aux_reg_df);
+  }
 
   // IPD likelihood, status-aware.
-  for (i in 1:n_ipd)
-    target += surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
-                             ipd_delay_time[i], ipd_status[i],
-                             eta_ipd[i], aux_of_mu[mu_ipd[i]],
-                             aux2_of_mu[mu_ipd[i]]);
+  if (n_aux_cov == 0) {
+    for (i in 1:n_ipd)
+      target += surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
+                               ipd_delay_time[i], ipd_status[i],
+                               eta_ipd[i], aux_of_mu[mu_ipd[i]],
+                               aux2_of_mu[mu_ipd[i]]);
+  } else {
+    vector[n_ipd] aux_ipd = aux_of_mu[mu_ipd] .* exp(X_aux_ipd * beta_aux);
+    vector[n_ipd] aux2_ipd = aux2_of_mu[mu_ipd];
+    if (is_gengamma) aux2_ipd = aux2_ipd .* exp(X_aux_ipd * beta_aux2);
+    for (i in 1:n_ipd)
+      target += surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
+                               ipd_delay_time[i], ipd_status[i],
+                               eta_ipd[i], aux_ipd[i], aux2_ipd[i]);
+  }
 
   // Aggregate likelihood rows, each with its multiplicity.
   {
     vector[n_agd] agd_ll;
-    if (hierarchical)
+    if (n_aux_cov > 0 && hierarchical)
+      agd_ll = survival_agd_ll_reg(dist, append_row(mu, beta_tilde), Xq_int,
+                                   n_int, agd_time, agd_start_time,
+                                   agd_delay_time, agd_status, agd_arm, mu_agd,
+                                   aux_of_mu, aux2_of_mu, X_aux_int, beta_aux,
+                                   beta_aux2, reuse_arm_eta);
+    else if (n_aux_cov > 0)
+      agd_ll = survival_agd_ll_reg(dist, beta_tilde, Xq_int, n_int, agd_time,
+                                   agd_start_time, agd_delay_time, agd_status,
+                                   agd_arm, mu_agd, aux_of_mu, aux2_of_mu,
+                                   X_aux_int, beta_aux, beta_aux2,
+                                   reuse_arm_eta);
+    else if (hierarchical)
       agd_ll = survival_agd_ll(dist, append_row(mu, beta_tilde), Xq_int,
                                n_int, agd_time, agd_start_time, agd_delay_time,
                                agd_status, agd_arm, mu_agd, aux_of_mu,
@@ -254,9 +355,10 @@ generated quantities {
   // population `effect_pop`. `delta` is the log hazard ratio at the start of
   // follow-up (PH, dist 1 to 3) or the mean location contrast, the log time
   // ratio at the average covariates (AFT, dist 4 to 9); between intercepts
-  // of different shape groups the PH value is read from `loghr` at the first
-  // prediction time. `delta_conditional` is the intercept contrast, a
-  // conditional effect only between intercepts of one shape group.
+  // of different shape groups, or under shape regression, the PH value is
+  // read from `loghr` at the first prediction time. `delta_conditional` is
+  // the intercept contrast, a conditional effect only between intercepts of
+  // one shape group.
   vector[n_effect] delta_conditional;
   vector[n_effect] delta;
   // Effect modification: the slopes of group `delta_slope` minus those of
@@ -285,10 +387,30 @@ generated quantities {
     for (p in 1:n_pop) {
       matrix[n_pt[p], n_cov] X = X_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
       vector[n_pt[p]] lw = log_w_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
+      matrix[n_pt[p], n_aux_cov] Z
+        = X_aux_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
       for (a in 1:n_mu) {
         vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];
         real ax = aux_of_mu[a];
         real ax2 = aux2_of_mu[a];
+        if (n_aux_cov > 0) {
+          // Shape regression: each point's own shapes, always through the
+          // weighted functions.
+          vector[n_pt[p]] axv = regressed_shape(ax, Z, beta_aux);
+          vector[n_pt[p]] ax2v = rep_vector(ax2, n_pt[p]);
+          vector[n_pred_times] lhv;
+          if (is_gengamma) ax2v = regressed_shape(ax2, Z, beta_aux2);
+          for (r in 1:n_pred_times) {
+            real ls = log_mean_surv(dist, pred_times[r], eta, lw, axv, ax2v);
+            surv_pop[a, p][r] = exp(ls);
+            cumhaz_pop[a, p][r] = -ls;
+            lhv[r] = log_mean_haz(dist, pred_times[r], eta, lw, axv, ax2v);
+            haz_pop[a, p][r] = exp(lhv[r]);
+          }
+          log_haz_pop[a, p] = lhv;
+          rmst_pop[a, p] = rmst_param(dist, rmst_grid_times, eta, lw, axv, ax2v);
+          continue;
+        }
         // The log hazards are built in a local vector and each is
         // exponentiated as a scalar, as the two-treatment programs did: exp()
         // of an indexed array element yields an expression that the
@@ -324,11 +446,14 @@ generated quantities {
       rmst_diff[e] = rmst_pop[a, p] - rmst_pop[r, p];
       delta_conditional[e] = mu[a] - mu[r];
       // With one baseline the hazard ratio at t -> 0 has a closed form; with
-      // two it picks up log(h0_a(t) / h0_r(t)), so it is read from the
+      // two it picks up log(h0_a(t) / h0_r(t)), and with shapes that vary
+      // with the covariates the ratio at t -> 0 is no longer that closed
+      // form, so it is read from the
       // marginal hazards at the first prediction time. Only for PH
       // distributions with a shape: an AFT delta is a location contrast, and
       // the exponential has no shape to differ.
-      if (dist <= 3 && nonexp && aux_group_of_mu[a] != aux_group_of_mu[r]) {
+      if (dist <= 3 && nonexp
+          && (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0)) {
         delta[e] = loghr[e][1];
       } else {
         matrix[n_pt[p], n_cov] X = X_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
@@ -353,12 +478,34 @@ generated quantities {
   for (d in 1:n_delta)
     delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
 
-  for (i in 1:n_ipd)
-    log_lik_ipd[i] = surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
-                                    ipd_delay_time[i], ipd_status[i],
-                                    eta_ipd[i], aux_of_mu[mu_ipd[i]],
-                                    aux2_of_mu[mu_ipd[i]]);
-  if (hierarchical)
+  if (n_aux_cov == 0) {
+    for (i in 1:n_ipd)
+      log_lik_ipd[i] = surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
+                                      ipd_delay_time[i], ipd_status[i],
+                                      eta_ipd[i], aux_of_mu[mu_ipd[i]],
+                                      aux2_of_mu[mu_ipd[i]]);
+  } else {
+    vector[n_ipd] aux_ipd = aux_of_mu[mu_ipd] .* exp(X_aux_ipd * beta_aux);
+    vector[n_ipd] aux2_ipd = aux2_of_mu[mu_ipd];
+    if (is_gengamma) aux2_ipd = aux2_ipd .* exp(X_aux_ipd * beta_aux2);
+    for (i in 1:n_ipd)
+      log_lik_ipd[i] = surv_ll_status(dist, ipd_time[i], ipd_start_time[i],
+                                      ipd_delay_time[i], ipd_status[i],
+                                      eta_ipd[i], aux_ipd[i], aux2_ipd[i]);
+  }
+  if (n_aux_cov > 0 && hierarchical)
+    log_lik_agd = survival_agd_ll_reg(dist, append_row(mu, beta_tilde), Xq_int,
+                                      n_int, agd_time, agd_start_time,
+                                      agd_delay_time, agd_status, agd_arm,
+                                      mu_agd, aux_of_mu, aux2_of_mu, X_aux_int,
+                                      beta_aux, beta_aux2, reuse_arm_eta);
+  else if (n_aux_cov > 0)
+    log_lik_agd = survival_agd_ll_reg(dist, beta_tilde, Xq_int, n_int,
+                                      agd_time, agd_start_time, agd_delay_time,
+                                      agd_status, agd_arm, mu_agd, aux_of_mu,
+                                      aux2_of_mu, X_aux_int, beta_aux,
+                                      beta_aux2, reuse_arm_eta);
+  else if (hierarchical)
     log_lik_agd = survival_agd_ll(dist, append_row(mu, beta_tilde), Xq_int,
                                   n_int, agd_time, agd_start_time, agd_delay_time,
                                   agd_status, agd_arm, mu_agd, aux_of_mu,

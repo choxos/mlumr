@@ -21,6 +21,14 @@
 # loads mlumr. From them the reference composes the four censoring statuses
 # and the delayed entry conditioning. The flexible kernel is the cumulative
 # hazard `ib %*% scoef` and the hazard `b %*% scoef` on the bases R sends.
+#
+# Shape regression (`n_aux_cov > 0`): a row's shapes are its group's times
+# exp(z' beta_aux), z its centered covariates `aux_cov` (the patient's, or
+# each integration point's), and the generalized gamma's second shape with
+# beta_aux2; the flexible baseline's coefficients are the softmax of the
+# group's log-ratio coefficients plus z' beta_aux, each row of beta_aux the
+# random walk cumsum(u_beta_aux[c, ] * w) * sigma_beta_aux[c] / aux_cov_sd[c]
+# on the weights of the first group (every group has the same knots).
 
 if (!exists("coefficients_of", mode = "function")) {
   stop("Source layout-reference.R before survival-reference.R.")
@@ -195,17 +203,29 @@ shape_sizes <- function(d) {
   }
 }
 n_beta_tilde <- function(d) if (hierarchical(d)) d$n_slope_par else d$nB
+# The shape regression's parameters, after every other one.
+n_aux_cov <- function(d) d$n_aux_cov %||% 0L
+aux_reg_sizes <- function(d) {
+  n <- n_aux_cov(d)
+  if (!n) return(integer(0))
+  if (is_mspline(d)) {
+    c(u_beta_aux = n * (d$n_scoef - 1L), log_sigma_beta_aux = n)
+  } else {
+    c(beta_aux = n, beta_aux2 = is_gengamma(d) * n)
+  }
+}
 hierarchical_sizes <- function(d) {
   if (!hierarchical(d)) return(integer(0))
   c(mu_0 = 1L, d_trt = d$n_trt - 1L, log_tau = 1L, z_mu = d$n_mu)
 }
 n_survival_unconstrained <- function(d) {
   d <- survival_layout(d)
-  n_beta_tilde(d) + sum(shape_sizes(d)) + sum(hierarchical_sizes(d))
+  n_beta_tilde(d) + sum(shape_sizes(d)) + sum(hierarchical_sizes(d)) +
+    sum(aux_reg_sizes(d))
 }
 split_survival <- function(d, u) {
   sizes <- c(beta_tilde = n_beta_tilde(d), shape_sizes(d),
-             hierarchical_sizes(d))
+             hierarchical_sizes(d), aux_reg_sizes(d))
   parts <- split(u, factor(rep(names(sizes), sizes), levels = names(sizes)))
   if (hierarchical(d)) parts$tau <- exp(parts$log_tau)
   g <- d$n_aux_group
@@ -225,7 +245,45 @@ split_survival <- function(d, u) {
     parts$aux <- if (nonexp(d)) exp(parts$log_aux) else rep(1, g)
     parts$aux2 <- if (is_gengamma(d)) exp(parts$log_aux2) else rep(1, g)
   }
+  n <- n_aux_cov(d)
+  if (n && is_mspline(d)) {
+    k <- d$n_scoef - 1L
+    parts$u_beta_aux <- matrix(parts$u_beta_aux, n, k)
+    parts$sigma_beta_aux <- exp(parts$log_sigma_beta_aux)
+    parts$beta_aux <- matrix(t(vapply(seq_len(n), function(c) {
+      cumsum(parts$u_beta_aux[c, ] * d$lscoef_weights[, 1L]) *
+        parts$sigma_beta_aux[c] / d$aux_cov_sd[c]
+    }, numeric(k))), n, k)
+  } else if (n && is.null(parts$beta_aux2)) {
+    parts$beta_aux2 <- numeric(0)
+  }
   parts
+}
+
+# The shapes of covariate rows X (centered, all of the model's covariates)
+# under shape group g: parametric `aux` and `aux2`, one per row (or the
+# group's alone without shape regression); flexible `scoef`, one column per
+# row.
+point_shapes <- function(d, parts, g, X) {
+  n <- n_aux_cov(d)
+  Z <- X[, d$aux_cov, drop = FALSE]
+  if (is_mspline(d)) {
+    if (!n) return(list(scoef = matrix(parts$scoef[, g], d$n_scoef, nrow(X))))
+    shift <- Z %*% parts$beta_aux
+    S <- vapply(seq_len(nrow(X)), function(i) {
+      x <- c(0, parts$lscoef[, g] + shift[i, ])
+      exp(x - log_sum_exp(x))
+    }, numeric(d$n_scoef))
+    return(list(scoef = matrix(S, d$n_scoef), regressed = TRUE))
+  }
+  if (!n) return(list(aux = parts$aux[g], aux2 = parts$aux2[g]))
+  aux2 <- if (is_gengamma(d)) {
+    parts$aux2[g] * exp(drop(Z %*% parts$beta_aux2))
+  } else {
+    rep(parts$aux2[g], nrow(X))
+  }
+  list(aux = parts$aux[g] * exp(drop(Z %*% parts$beta_aux)), aux2 = aux2,
+       regressed = TRUE)
 }
 
 # ---- log density -------------------------------------------------------------
@@ -247,22 +305,42 @@ survival_terms <- function(d, u) {
       prior <- prior + sum(log_prior_positive(parts$aux2, d, "aux2"))
     }
   }
+  n <- n_aux_cov(d)
+  if (n && is_mspline(d)) {
+    prior <- prior + sum(stats::dnorm(parts$u_beta_aux, log = TRUE)) +
+      sum(log_prior_positive(parts$sigma_beta_aux, d, "aux_reg_smooth"))
+  } else if (n) {
+    reg_prior <- function(b) {
+      log_prior(b, d$prior_aux_reg_location / d$aux_cov_sd,
+                d$prior_aux_reg_scale / d$aux_cov_sd, d$prior_aux_reg_dist,
+                d$prior_aux_reg_df)
+    }
+    prior <- prior + reg_prior(parts$beta_aux)
+    if (is_gengamma(d)) prior <- prior + reg_prior(parts$beta_aux2)
+  }
   # Row i of source `src` ("ipd" or "agd") at linear predictors `eta`.
   row_ll <- function(row) {
     i <- row$i
     src <- row$src
     status <- d[[paste0(src, "_status")]][i]
+    sh <- point_shapes(d, parts, row$g, row$X)
     if (is_mspline(d)) {
       basis <- function(stem, suffix = "") {
         d[[paste0(stem, "_", src, suffix)]][i, ]
       }
-      mspline_ll(basis("b"), basis("ib"), basis("ib", "_start"),
-                 basis("ib", "_delay"), status, row$eta, parts$scoef[, row$g])
+      if (!isTRUE(sh$regressed)) {
+        return(mspline_ll(basis("b"), basis("ib"), basis("ib", "_start"),
+                          basis("ib", "_delay"), status, row$eta,
+                          parts$scoef[, row$g]))
+      }
+      vapply(seq_along(row$eta), function(m) {
+        mspline_ll(basis("b"), basis("ib"), basis("ib", "_start"),
+                   basis("ib", "_delay"), status, row$eta[m], sh$scoef[, m])
+      }, numeric(1))
     } else {
       time <- function(field) d[[paste0(src, "_", field)]][i]
       parametric_ll(d$dist, time("time"), time("start_time"),
-                    time("delay_time"), status, row$eta, parts$aux[row$g],
-                    parts$aux2[row$g])
+                    time("delay_time"), status, row$eta, sh$aux, sh$aux2)
     }
   }
   rows <- survival_rows(d, co)
@@ -278,7 +356,7 @@ survival_terms <- function(d, u) {
 survival_rows <- function(d, co) {
   row <- function(src, i, a, X) {
     list(src = src, i = i, eta = eta_under(d, co, a, X),
-         g = d$aux_group_of_mu[a])
+         g = d$aux_group_of_mu[a], X = X)
   }
   list(ipd = lapply(seq_len(d$n_ipd), function(i) {
     row("ipd", i, d$mu_ipd[i], d$X_ipd[i, , drop = FALSE])
@@ -306,7 +384,7 @@ survival_lp <- function(d, u, jacobian = FALSE) {
   if (jacobian) {
     shapes <- split_survival(d, u)
     lp <- lp + sum(shapes$log_aux, shapes$log_aux2, shapes$log_sigma_smooth,
-                   shapes$log_tau)
+                   shapes$log_tau, shapes$log_sigma_beta_aux)
   }
   lp
 }
@@ -332,7 +410,10 @@ population_points <- function(d, p) {
 # with log weights `lw`, at time t, under the shape of one group.
 # Flexible baseline cumulative hazard H0 exp(eta), zero where H0 is, without
 # forming 0 * Inf.
-mspline_cumhaz <- function(H0, eta) if (H0 == 0) 0 * eta else exp(log(H0) + eta)
+mspline_cumhaz <- function(H0, eta) {
+  if (length(H0) > 1L) return(ifelse(H0 == 0, 0, exp(log(H0) + eta)))
+  if (H0 == 0) 0 * eta else exp(log(H0) + eta)
+}
 std_log_surv <- function(d, t, eta, lw, shape) {
   if (is_mspline(d)) {
     log_sum_exp(lw - mspline_cumhaz(shape$H0, eta))
@@ -347,6 +428,14 @@ std_log_surv <- function(d, t, eta, lw, shape) {
 # predictor) before the hazard is added to it; otherwise the hazard is lost
 # in the rounding of a log survival of order 1e20.
 std_log_haz <- function(d, t, eta, lw, shape) {
+  if (is_mspline(d) && isTRUE(shape$regressed)) {
+    # Each point's own baseline: survivals relative to the point with the
+    # smallest cumulative hazard, H_i - H_min formed from the logs.
+    lc <- ifelse(shape$H0 == 0, -Inf, log(shape$H0) + eta)
+    low <- min(lc)
+    rel <- ifelse(lc == low, 0, -exp(lc + log1m_exp(low - lc)))
+    return(log_sum_exp(lw + log(shape$h0) + eta + rel) - log_sum_exp(lw + rel))
+  }
   if (is_mspline(d)) {
     if (shape$h0 == 0) return(-Inf)
     gap <- eta - min(eta)
@@ -359,6 +448,10 @@ std_log_haz <- function(d, t, eta, lw, shape) {
   top <- max(log_s)
   # Every survival below the double range: the hazard of the profile that
   # survives longest, the limit of the standardized hazard.
+  if (top == -Inf && isTRUE(shape$regressed)) {
+    # With a shape per point, the lowest of their hazards.
+    return(min(.r_log_haz(dist, t, eta, shape$aux, shape$aux2)))
+  }
   if (top == -Inf) {
     best <- if (dist <= 3L) which.min(eta) else which.max(eta)
     return(.r_log_haz(dist, t, eta[best], shape$aux, shape$aux2))
@@ -367,7 +460,8 @@ std_log_haz <- function(d, t, eta, lw, shape) {
   num <- .r_log_haz(dist, t, eta, shape$aux, shape$aux2) + rel
   # An infinite hazard times a zero survival: the density.
   bad <- is.nan(num)
-  num[bad] <- .r_log_density(dist, t, eta[bad], shape$aux, shape$aux2) - top
+  at <- function(v) if (length(v) > 1L) v[bad] else v
+  num[bad] <- .r_log_density(dist, t, eta[bad], at(shape$aux), at(shape$aux2)) - top
   log_sum_exp(lw + num) - log_sum_exp(lw + rel)
 }
 
@@ -380,9 +474,20 @@ survival_estimands <- function(d, u) {
   times <- d$pred_times
   grid <- d$rmst_grid_times
   bases <- if (is_mspline(d)) group_bases(d)
-  # The shape of intercept a at row r of a grid (`pred` or `rmst`).
-  shape_at <- function(a, r, grid_name) {
+  # The shape of intercept a at row r of a grid (`pred` or `rmst`), at the
+  # points X of a population.
+  shape_at <- function(a, r, grid_name, X) {
     g <- d$aux_group_of_mu[a]
+    if (n_aux_cov(d)) {
+      sh <- point_shapes(d, parts, g, X)
+      if (!is_mspline(d)) return(sh)
+      S <- sh$scoef
+      if (grid_name == "pred") {
+        return(list(H0 = drop(bases$pred_i[[g]][r, ] %*% S),
+                    h0 = drop(bases$pred[[g]][r, ] %*% S), regressed = TRUE))
+      }
+      return(list(H0 = drop(bases$rmst_i[[g]][r, ] %*% S), regressed = TRUE))
+    }
     if (!is_mspline(d)) return(list(aux = parts$aux[g], aux2 = parts$aux2[g]))
     s <- parts$scoef[, g]
     if (grid_name == "pred") {
@@ -403,7 +508,7 @@ survival_estimands <- function(d, u) {
       eta <- eta_under(d, co, a, pts$X)
       eta_of[[paste(a, p)]] <- eta
       for (r in seq_len(n_t)) {
-        sh <- shape_at(a, r, "pred")
+        sh <- shape_at(a, r, "pred", pts$X)
         ls <- std_log_surv(d, times[r], eta, pts$lw, sh)
         surv[a, p, r] <- exp(ls)
         cumhaz[a, p, r] <- -ls
@@ -411,7 +516,7 @@ survival_estimands <- function(d, u) {
       }
       haz[a, p, ] <- exp(log_haz[a, p, ])
       sbar <- vapply(seq_along(grid), function(r) {
-        exp(std_log_surv(d, grid[r], eta, pts$lw, shape_at(a, r, "rmst")))
+        exp(std_log_surv(d, grid[r], eta, pts$lw, shape_at(a, r, "rmst", pts$X)))
       }, numeric(1))
       rmst[a, p] <- sum(0.5 * diff(grid) * (sbar[-1L] + sbar[-length(sbar)]))
     }
@@ -424,7 +529,7 @@ survival_estimands <- function(d, u) {
   }, numeric(n_t)))
   # A proportional hazards scale when the distribution is one, a location
   # contrast otherwise; read from the first prediction time when the two
-  # intercepts have different shapes.
+  # intercepts have different shapes, or the shapes depend on covariates.
   ph <- is_mspline(d) || d$dist <= 3L
   has_shape <- is_mspline(d) || nonexp(d)
   delta <- vapply(seq_len(d$n_effect), function(e) {
@@ -432,7 +537,8 @@ survival_estimands <- function(d, u) {
     r <- e_ref[e]
     p <- e_pop[e]
     lw <- population_points(d, p)$lw
-    if (ph && has_shape && d$aux_group_of_mu[a] != d$aux_group_of_mu[r]) {
+    if (ph && has_shape &&
+          (d$aux_group_of_mu[a] != d$aux_group_of_mu[r] || n_aux_cov(d) > 0)) {
       return(loghr[e, 1L])
     }
     ea <- eta_of[[paste(a, p)]]
@@ -546,12 +652,35 @@ layout_outputs <- function(d, u) {
     out$aux_of_mu <- parts$aux[g]
     out$aux2_of_mu <- parts$aux2[g]
   }
+  if (n_aux_cov(d) && is_mspline(d)) {
+    out$u_beta_aux <- parts$u_beta_aux
+    out$sigma_beta_aux <- parts$sigma_beta_aux
+    out$beta_aux <- parts$beta_aux
+  } else if (n_aux_cov(d)) {
+    out$beta_aux <- parts$beta_aux
+    out$beta_aux2 <- parts$beta_aux2
+  } else {
+    # Without shape regression its parameters have size zero.
+    out[c("beta_aux", if (is_mspline(d)) c("u_beta_aux", "sigma_beta_aux")
+          else "beta_aux2")] <- list(numeric(0))
+  }
   hier <- hierarchical(d)
   out$mu_0 <- if (hier) parts$mu_0 else numeric(0)
   out$d_trt <- if (hier) parts$d_trt else numeric(0)
   out$tau <- if (hier) parts$tau else numeric(0)
   out$z_mu <- if (hier) parts$z_mu else numeric(0)
   out
+}
+
+# The largest shape of any patient or integration point at u: the first
+# shape (`aux`) or the generalized gamma's second (`aux2`).
+largest_row_shape <- function(d, u, which = "aux") {
+  d <- survival_layout(d)
+  parts <- split_survival(d, u)
+  rows <- unlist(survival_rows(d, coefficients_of(d, parts)), recursive = FALSE)
+  max(vapply(rows, function(row) {
+    max(point_shapes(d, parts, row$g, row$X)[[which]])
+  }, numeric(1)))
 }
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
