@@ -194,13 +194,15 @@
 #'       or `NA`).}
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
-#'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
+#'       `treatment`, `type`, `rows`, `margins` (the outcome summaries of
+#'       those rows: one per row, three for an arm declared with
+#'       `subgroup_method = "joint"`) and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
 #'       `"follow-up times"`, joined by "and" when several apply, or
 #'       `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
-#'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
+#'       `n_margins` (as `margins` above), `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
 #'       `spread`, `diagnostic_scope`, `flagged`, `verdict` and `parameters`.}
 #'   }
 #'   A relaxed fit adds `reference` and `interactions`, one row per
@@ -867,6 +869,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
               scale_sd = scale_sd,
               study_agd = as.character(data$agd$data[[".study"]])[idx],
+              src_agd = idx,
               input_agd = .agd_input_rows(data$agd$data, idx),
               text_agd = c(.agd_row_text(
                 data$agd$data, seq_along(data$agd$data[[".study"]])

@@ -76,13 +76,15 @@ or may), \code{between_study_only},
 or \code{NA}).}
 \item{\code{sources}}{One row per slope parameter and study of the groups
 that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
-\code{treatment}, \code{type}, \code{rows} and \code{role} (\code{"within-study"},
+\code{treatment}, \code{type}, \code{rows}, \code{margins} (the outcome summaries of
+those rows: one per row, three for an arm declared with
+\code{subgroup_method = "joint"}) and \code{role} (\code{"within-study"},
 \code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
 \code{"follow-up times"}, joined by "and" when several apply, or
 \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
-\code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
+\code{n_margins} (as \code{margins} above), \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
 \code{spread}, \code{diagnostic_scope}, \code{flagged}, \code{verdict} and \code{parameters}.}
 }
 A relaxed fit adds \code{reference} and \code{interactions}, one row per

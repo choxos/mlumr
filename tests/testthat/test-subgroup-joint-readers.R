@@ -58,10 +58,16 @@ test_that("the center and the priors do not move with n_int", {
 test_that("the cells are centered and rotated like every other point set", {
   dat <- .jr_data()
   layout <- .build_layout(dat, model = "relaxed")
+  # The cells stored are those a fresh build gives.
+  st <- dat$integration_specs$studies[[1L]]
+  fresh <- .joint_cells(dat$agd$data, 1L, st, dat$covariates, 64L)
+  for (f in c("X", "log_pi", "pi", "q", "jbar")) {
+    expect_identical(dat$joint_cells[["1"]][[f]], fresh[[f]])
+  }
   for (qr in c(FALSE, TRUE)) {
     sd <- .jr_stan(dat, qr, layout)$stan_data
     parts <- .joint_stan_parts(dat, sd, layout)
-    cells <- dat$joint_cells[["1"]]
+    cells <- fresh
     expect_identical(parts$G, 1L)
     expect_identical(parts$ordinary, integer(0))
     expect_identical(parts$mu_joint, layout$mu_agd[[1L]])
@@ -187,7 +193,7 @@ test_that("a covariate one value over every cell is a structural alias", {
 })
 
 # Data of the second shape: a joint arm of C in S3 beside B in S4.
-.jr_network <- function() {
+.jr_network_raw <- function() {
   c_rows <- data.frame(
     trt = "C", study = "S3",
     sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
@@ -199,21 +205,32 @@ test_that("a covariate one value over every cell is a structural alias", {
                     cov_means = c("x1_mean", "x2_mean"),
                     cov_sds = c("x1_sd", NA), study = "study",
                     subgroup = "sub", subgroup_method = "joint")
-  dat <- combine_data(
+  combine_data(
     ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3)),
     agd = list(.net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30)),
                tables)
   )
+}
+
+.jr_network <- function() {
   d <- .net_distr()
-  suppressWarnings(.net_integrate(dat, x1 = d$x1, x2 = d$x2))
+  suppressWarnings(.net_integrate(.jr_network_raw(), x1 = d$x1, x2 = d$x2))
 }
 
 test_that("data of the second shape read a joint arm as three margins", {
   dat <- .jr_network()
   out <- check_identification(dat, model = "relaxed", verbose = FALSE)
   geom <- out$geometry[out$geometry$label %in% "C", , drop = FALSE]
-  expect_identical(geom$n_rows, 3L)
+  expect_identical(geom$n_rows, 1L)
+  expect_identical(geom$n_margins, 3L)
   expect_identical(geom$n_distinct, 3L)
+  src <- out$sources[out$sources$study == "S3", , drop = FALSE]
+  expect_true(all(src$rows == 1L & src$margins == 3L))
+  expect_output(check_identification(dat, model = "relaxed"),
+                "S3 \\(agd, 1 row, 3\\s+margins\\)")
+  expect_output(check_identification(dat, model = "relaxed"),
+                "Rows: 1, 3 margins (3 distinct) in 1 intercept(s)",
+                fixed = TRUE)
   expect_identical(out$joint$arm, "S3 (C)")
   expect_true(all(out$parameters$identified[
     out$parameters$label %in% "C"
@@ -255,11 +272,91 @@ test_that("regeneration and correlation scenarios rebuild the cells", {
   expect_lt(half$rho, base$rho)
   expect_false(identical(half$X, base$X))
   expect_identical(scaled("cor_scale 1")$rho, base$rho)
-  # A replaced latent matrix, supplied as such.
+  # A replaced latent matrix is a scenario's, not one the analyst supplied
+  # for the fit.
   other <- .regenerate_integration(dat, matrix(c(1, -0.3, -0.3, 1), 2),
-                                   "`cor`")$data$joint_cells[["1"]]
-  expect_identical(other$cor_source, "supplied")
+                                   "Scenario `s7`")$data$joint_cells[["1"]]
+  expect_identical(other$cor_source, "scenario")
+  expect_identical(other$scenario, "`s7`")
   expect_lt(other$rho, 0)
+  expect_identical(scaled("cor_scale 0.5")$cor_source, "scenario")
+})
+
+test_that("integration_sensitivity() rebuilds a joint arm, then meets the refusal", {
+  # mlumr() does not fit a joint arm yet, so a fit is made on the primary
+  # declaration of the same rows and given the joint data, as a refit would
+  # read them.
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(.jr_data(.jr_agd(
+    "primary", subgroup_primary = "x1"
+  ))))
+  fit$data <- .jr_data()
+  rebuilt <- list()
+  regenerate <- .regenerate_integration
+  local_mocked_bindings(
+    .regenerate_integration = function(data, cor = NULL, label = "`cor`") {
+      out <- regenerate(data, cor, label)
+      rebuilt[[label]] <<- out$data$joint_cells[["1"]]
+      out
+    },
+    .package = "mlumr"
+  )
+  expect_error(
+    suppressWarnings(integration_sensitivity(
+      fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 2,
+      warmup = 1
+    )),
+    paste0("is declared `subgroup_method = \"joint\"`. The joint law of ",
+           "its two tables is declared but not yet fitted: mlumr() does not ",
+           "read it"),
+    fixed = TRUE
+  )
+  # Every scenario was rebuilt, cells and all, before the first refit.
+  expect_named(rebuilt, c("Scenario `original`", "Scenario `cor_scale 0`",
+                          "Scenario `cor_scale 0.5`"))
+  expect_identical(rebuilt[["Scenario `original`"]], fit$data$joint_cells[["1"]])
+  expect_identical(rebuilt[["Scenario `cor_scale 0`"]]$rho, 0)
+  expect_identical(rebuilt[["Scenario `cor_scale 0.5`"]]$scenario,
+                   "`cor_scale 0.5`")
+})
+
+test_that("integration_sensitivity() refits a joint arm under each scenario", {
+  skip("Turned on by the Stan step, when mlumr() fits a joint arm.")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(.jr_data()))
+  out <- suppressWarnings(integration_sensitivity(
+    fit, cor_scale = c(0, 0.5), verbose = FALSE, chains = 1, iter = 2,
+    warmup = 1
+  ))
+  expect_identical(unique(out$scenario),
+                   c("original", "cor_scale 0", "cor_scale 0.5"))
+})
+
+test_that("the cells of a study read its own distributions under by_study", {
+  dat <- .jr_network_raw()
+  d <- .net_distr()
+  shifted <- list(S3 = list(x1 = distr(stats::qnorm, mean = x1_mean + 0.5,
+                                       sd = x1_sd)))
+  got <- suppressWarnings(.net_integrate(dat, x1 = d$x1, x2 = d$x2,
+                                         by_study = shifted))
+  plain <- suppressWarnings(.net_integrate(dat, x1 = d$x1, x2 = d$x2))
+  k <- .joint_rows(got$agd$data)
+  st <- got$integration_specs$studies[["S3"]]
+  fresh <- .joint_cells(got$agd$data, k, st, got$covariates, 64L)
+  cells <- got$joint_cells[[as.character(k)]]
+  for (f in c("X", "log_pi", "pi", "q", "jbar", "z")) {
+    expect_identical(cells[[f]], fresh[[f]])
+  }
+  # The cut `x1 >= 0` holds more of a margin shifted by 0.5.
+  expect_gt(cells$pi[["11"]] + cells$pi[["10"]],
+            plain$joint_cells[[as.character(k)]]$pi[["11"]] +
+              plain$joint_cells[[as.character(k)]]$pi[["10"]])
+  expect_identical(.regenerate_integration(got)$data$joint_cells,
+                   got$joint_cells)
 })
 
 test_that("the standard error of the latent correlation is stored and shown", {
