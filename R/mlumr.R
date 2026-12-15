@@ -699,11 +699,12 @@ mlumr <- function(data,
                   prior_het = NULL,
                   agd_likelihood = NULL,
                   ...) {
+  # Before the imputations are read, so that a joint arm is refused first.
+  .refuse_joint_law(data, "mlumr", agd_likelihood)
   if (inherits(data, "mlumr_mi_data")) {
     return(.mlumr_imputations(match.call(), environment()))
   }
   .require_classic_shape(data, "mlumr")
-  .refuse_joint_law(data, "mlumr", agd_likelihood)
   # Data of the second shape have no default model: the slope rule is stated.
   network <- inherits(data, "mlumr_data") && .is_network_data(data)
   model <- if (network && missing(model)) NULL else match.arg(model)

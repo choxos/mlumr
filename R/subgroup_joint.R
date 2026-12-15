@@ -664,11 +664,14 @@
 #' Refuses a study integrated under `cor_mapping = "legacy"` (the joint law
 #' reads the latent correlation of the exact maps), a study whose matrix was
 #' repaired (`cor_repair = "regularize"`), and a pair of table covariates at
-#' a bound of the latent correlation.
+#' a bound of the latent correlation. The latent correlation is estimated
+#' from patient-level data by the exact maps or supplied in `cor`; the
+#' independence taken by default when a study has neither is refused.
 #' @param agd The aggregate rows; `k` the cohort record's row.
 #' @param st The study's integration specification.
 #' @return A list: the arm (`row`, `study`, `trt`, `arm`), the table
-#'   covariates `covs` and their positions `j`, `rho`, `cor_source`, the
+#'   covariates `covs` and their positions `j`, `rho`, `cor_source`
+#'   (`"estimated"` or `"supplied"`), the
 #'   latent intervals `z` (`level` and `rest` of each table), `log_pi`,
 #'   `pi`, `pi_check`, `q` and `jbar` (`.joint_reported_shares()`), `X`,
 #'   `n_int`, `profiles` and `inversion`.
@@ -691,6 +694,18 @@
       "and `cor_repair = \"none\"`, or give `subgroup_method = \"primary\"`."
     ), label, why), call. = FALSE)
   }
+  if (identical(st$cor_source, "identity")) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and its study %s ",
+      "has no patient-level data to estimate the latent correlation of its ",
+      "table covariates from, and no `cor` was given: the covariates would ",
+      "be taken as independent by default. The joint law is sensitive to ",
+      "that correlation, so it must be estimated or chosen: give it in ",
+      "`add_integration(cor = ...)`, an identity matrix to assume ",
+      "independence, or give `subgroup_method = \"primary\"`."
+    ), label, st$study), call. = FALSE)
+  }
+  origin <- if (identical(st$cor_source, "user")) "supplied" else "estimated"
   row <- as.list(agd[k, , drop = FALSE])
   conds <- list(c(agd[[".joint_level1"]][[k]], agd[[".joint_rest1"]][[k]]),
                 c(agd[[".joint_level2"]][[k]], agd[[".joint_rest2"]][[k]]))
@@ -731,7 +746,7 @@
   list(row = k, study = as.character(agd[[".study"]][[k]]),
        trt = as.character(agd[[".trt"]][[k]]),
        arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else NA_integer_,
-       covs = covs, j = j, rho = rho, cor_source = st$cor_source, z = z,
+       covs = covs, j = j, rho = rho, cor_source = origin, z = z,
        log_pi = pi$log_pi, pi = pi$pi,
        pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
        q = shares$q, jbar = shares$jbar, X = pts$X, n_int = n_int,

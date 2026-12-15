@@ -300,12 +300,12 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL,
                   rmst_horizon = NULL) {
 
+  .refuse_joint_law(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "naive")
-  .refuse_joint_law(data, "naive")
   .note_subgroup_tables(data)
   .refuse_network_arguments(
     data, c("pool", "weights", "rmst_horizon")[

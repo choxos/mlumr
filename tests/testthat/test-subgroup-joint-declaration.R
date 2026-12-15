@@ -399,12 +399,54 @@ test_that("imputation and integration again keep the record and the cells", {
   # Each imputation's correlation gives its own cells.
   expect_false(identical(dat$imputations[[1L]]$joint_cells[[1L]]$pi,
                          dat$imputations[[2L]]$joint_cells[[1L]]$pi))
-  expect_error(mlumr(dat, seed = 2026, verbose = FALSE),
-               "is declared `subgroup_method = \"joint\"`", fixed = TRUE)
+  # Refused before the imputations are read, with no warning about them.
+  expect_no_warning(expect_error(
+    mlumr(dat, seed = 2026, verbose = FALSE),
+    "is declared `subgroup_method = \"joint\"`", fixed = TRUE
+  ))
+  expect_no_warning(expect_error(naive(dat), "naive() does not read it",
+                                 fixed = TRUE))
   # The points drawn again from the stored specification give the cells
   # stored.
   one <- .jl_data()
   again <- .regenerate_integration(one)$data
   expect_identical(again$joint_cells, one$joint_cells)
   expect_identical(again$integration_points, one$integration_points)
+})
+
+test_that("a joint arm needs a correlation estimated or supplied", {
+  c_rows <- data.frame(
+    trt = "C", study = "S3",
+    sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+    x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(0.4, NA, NA, NA, NA)
+  )
+  tables <- set_agd(c_rows, "trt", outcome_n = "n", outcome_r = "r",
+                    cov_means = c("x1_mean", "x2_mean"),
+                    cov_sds = c("x1_sd", NA), study = "study",
+                    subgroup = "sub", subgroup_method = "joint")
+  dat <- combine_data(agd = list(
+    tables, .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30))
+  ))
+  d <- .net_distr()
+  # Without patient-level data and without `cor`, independence would be
+  # taken by default: refused for the joint law.
+  expect_error(.net_integrate(dat, x1 = d$x1, x2 = d$x2), paste0(
+    "Arm S3 (C) is declared `subgroup_method = \"joint\"`, and its study S3 ",
+    "has no patient-level data to estimate the latent correlation of its ",
+    "table covariates from, and no `cor` was given: the covariates would be ",
+    "taken as independent by default. The joint law is sensitive to that ",
+    "correlation, so it must be estimated or chosen: give it in ",
+    "`add_integration(cor = ...)`, an identity matrix to assume ",
+    "independence, or give `subgroup_method = \"primary\"`."
+  ), fixed = TRUE)
+  # An identity given explicitly is a choice, and is recorded as supplied.
+  chosen <- suppressWarnings(.net_integrate(dat, x1 = d$x1, x2 = d$x2,
+                                            cor = diag(2)))
+  cells <- chosen$joint_cells[[1L]]
+  expect_identical(cells$cor_source, "supplied")
+  expect_identical(cells$rho, 0)
+  # A correlation estimated from patient-level data is recorded as such.
+  expect_identical(.jl_data()$joint_cells[[1L]]$cor_source, "estimated")
 })
