@@ -52,7 +52,13 @@
   # `link` is resolved by check_identification() through
   # .resolve_likelihoods(), as mlumr() resolves it.
   out <- .slope_sources(data, layout, link)
-  if (verbose) .print_slope_sources(out)
+  out$joint <- .joint_identification(
+    data, check_link(data$family %||% "binomial", link)$link
+  )
+  if (verbose) {
+    .print_slope_sources(out)
+    .print_joint_identification(out$joint)
+  }
   invisible(out)
 }
 

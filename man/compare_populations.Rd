@@ -276,7 +276,11 @@ fitted table's rows, each drawn from the arm's distribution given its
 condition and weighted by its patients: its masses, means and
 covariance are all those of that mixture of points, which differs from
 the declared distribution when the rows' shares differ from the shares
-the declared distribution gives their conditions. The arms of a
+the declared distribution gives their conditions. An arm declared with
+\code{subgroup_method = "joint"} enters as its reported cohort: the points of
+the four cells of its two tables, each cell at its expected share of the
+cohort given the reported patient margins, from which its masses, means
+and covariance all come. The arms of a
 randomized study share its population: arms that
 report the same covariate summaries carry identical points, so the study
 enters as that one population however many arms it has and whatever

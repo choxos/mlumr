@@ -245,18 +245,44 @@
 }
 
 #' What the joint law of an arm reads, as one line of `.subgroup_left_out()`
+#'
+#' With the cells built, the latent correlation of the two table covariates
+#' follows: its value, whether it was estimated from patient-level data or
+#' supplied, and the standard error of an estimate, which the fit does not
+#' propagate.
 #' @param s The arm's rows of `agd$subgroups`.
+#' @param cells `data$joint_cells`, or `NULL` before add_integration().
 #' @noRd
-.joint_left_out <- function(s) {
+.joint_left_out <- function(s, cells = NULL) {
   tables <- unique(s[[".subgroup_table"]][!is.na(s[[".subgroup"]])])
   shown <- vapply(tables, function(t) {
     in_t <- s[[".subgroup_table"]] %in% t
     sprintf("`%s` (%s)", t, paste(s[[".subgroup"]][in_t], collapse = ", "))
   }, character(1))
-  sprintf("%s: joint law of tables %s, declared and not yet fitted%s",
-          .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]]),
-          paste(shown, collapse = " and "),
-          if (anyNA(s[[".subgroup"]])) "; the overall row is redundant" else "")
+  line <- sprintf("%s: joint law of tables %s, declared and not yet fitted%s",
+                  .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]]),
+                  paste(shown, collapse = " and "),
+                  if (anyNA(s[[".subgroup"]])) {
+                    "; the overall row is redundant"
+                  } else {
+                    ""
+                  })
+  hit <- Filter(function(cl) {
+    identical(cl$study, as.character(s[[".study"]][[1L]])) &&
+      identical(cl$trt, as.character(s[[".trt"]][[1L]]))
+  }, cells %||% list())
+  if (!length(hit)) return(line)
+  cl <- hit[[1L]]
+  paste0(line, sprintf(
+    "; latent correlation of `%s` and `%s` %s, %s%s",
+    cl$covs[[1L]], cl$covs[[2L]], format(signif(cl$rho, 4L)), cl$cor_source,
+    if (is.null(cl$rho_se)) {
+      ""
+    } else {
+      sprintf(" (standard error %s, not propagated into the fit)",
+              format(signif(cl$rho_se, 2L)))
+    }
+  ))
 }
 
 # Cell probabilities ------------------------------------------------------------
@@ -674,7 +700,8 @@
 #'   (`"estimated"` or `"supplied"`), the
 #'   latent intervals `z` (`level` and `rest` of each table), `log_pi`,
 #'   `pi`, `pi_check`, `q` and `jbar` (`.joint_reported_shares()`), `X`,
-#'   `n_int`, `profiles` and `inversion`.
+#'   `n_int`, `profiles` and `inversion`; `.attach_joint_cells()` adds
+#'   `rho_se` for an estimated correlation.
 #' @noRd
 .joint_cells <- function(agd, k, st, cov_names, n_int) {
   label <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
@@ -780,19 +807,144 @@
 #' @param data An `mlumr_data` object.
 #' @param specs Its integration specifications.
 #' @return `data`, with `joint_cells`: a list named by the cohort record's
-#'   row, `NULL` without joint arms.
+#'   row, `NULL` without joint arms; and `integration_specs`, where a study
+#'   whose latent correlation of a joint arm's pair was estimated from
+#'   patient-level data holds its standard error in `latent_se`, named by
+#'   the pair (`"a\rb"`).
 #' @noRd
 .attach_joint_cells <- function(data, specs = data$integration_specs) {
   agd <- data$agd$data
   rows <- .joint_rows(agd)
   if (!length(rows)) return(data)
-  cells <- lapply(rows, function(k) {
-    st <- Find(function(st) k %in% st$rows, specs$studies)
-    .joint_cells(agd, k, st, data$covariates, specs$n_int)
-  })
+  cells <- vector("list", length(rows))
+  for (i in seq_along(rows)) {
+    k <- rows[[i]]
+    s <- which(vapply(specs$studies, function(st) k %in% st$rows, logical(1)))
+    st <- specs$studies[[s]]
+    out <- .joint_cells(agd, k, st, data$covariates, specs$n_int)
+    if (out$cor_source == "estimated") {
+      out$rho_se <- .joint_latent_se(data, st, out$covs, agd[k, , drop = FALSE])
+      key <- paste(out$covs, collapse = "\r")
+      specs$studies[[s]]$latent_se[[key]] <- out$rho_se
+    }
+    cells[[i]] <- out
+  }
   names(cells) <- as.character(rows)
   data$joint_cells <- cells
+  data$integration_specs <- specs
   data
+}
+
+# The standard error of the latent correlation ---------------------------------
+
+#' Standard error of the latent correlation of a pair from patient-level data
+#'
+#' For the pair of table covariates of a joint arm whose latent correlation
+#' `add_integration()` estimated from patient-level data, in each source
+#' that estimated it, then over the sources as the estimate is pooled (their
+#' complete rows as weights, `sqrt(sum (w se)^2) / sum w`):
+#'
+#' * two discrete margins: the delta method through the exact map. The
+#'   estimate is a function `g(p)` of the source's joint table of relative
+#'   frequencies (its correlation on the scale of the estimate, inverted at
+#'   its own margins), so its variance is
+#'   `(sum p g_c^2 - (sum p g_c)^2) / n` with `g_c` the derivative in cell
+#'   `c` (the influence function of the estimate);
+#' * two continuous margins: the delta method through the closed form, with
+#'   the variance of Fisher's z of the sample correlation, `1.06 / (n - 3)`
+#'   for Spearman's and `1 / (n - 3)` for Pearson's;
+#' * one of each: a jackknife over 50 groups of patients (each patient in
+#'   group `i mod 50`), the estimate recomputed with its margins.
+#' @param st The study's integration specification (`cor_adjust` is the
+#'   scale).
+#' @param covs The two covariates; `row` the cohort record, read by the
+#'   distributions.
+#' @return One number.
+#' @noRd
+.joint_latent_se <- function(data, st, covs, row) {
+  scale <- st$cor_adjust %||% "spearman"
+  sources <- .ipd_cor_sources(data$ipd$data, data$covariates,
+                              .is_network_data(data))
+  types <- vapply(covs, function(cv) {
+    unname(do.call(get_distribution_type,
+                   c(stats::setNames(list(st$ds[[cv]]), cv),
+                     list(data = as.list(row)))))
+  }, "")
+  discrete <- types != "continuous"
+  gaussian <- vapply(covs, function(cv) {
+    identical(st$ds[[cv]]$qfun_name, "qnorm")
+  }, logical(1))
+  se <- w <- numeric(0)
+  for (src in sources) {
+    x <- src$x[[covs[[1L]]]]
+    y <- src$x[[covs[[2L]]]]
+    if (length(unique(x)) < 2L || length(unique(y)) < 2L) next
+    se <- c(se, .latent_se_one(x, y, discrete, gaussian, scale))
+    w <- c(w, src$n)
+  }
+  sqrt(sum((w * se)^2)) / sum(w)
+}
+
+#' The latent correlation of two covariates in one source
+#'
+#' As `.ipd_latent()` estimates it: the sample correlation on `scale`,
+#' inverted at the source's margins.
+#' @noRd
+.latent_estimate_one <- function(x, y, discrete, gaussian, scale) {
+  margin <- function(v, d, g) {
+    if (!d) return(.copula_margin(continuous = TRUE, gaussian = g))
+    lv <- sort(unique(v))
+    .copula_margin(lv, tabulate(match(v, lv), length(lv)) / length(v))
+  }
+  r <- stats::cor(x, y, method = scale)
+  .invert_pair(r, margin(x, discrete[[1L]], gaussian[[1L]]),
+               margin(y, discrete[[2L]], gaussian[[2L]]), scale)$rho
+}
+
+#' The standard error of `.latent_estimate_one()` (see `.joint_latent_se()`)
+#' @noRd
+.latent_se_one <- function(x, y, discrete, gaussian, scale) {
+  n <- length(x)
+  if (all(discrete)) {
+    sx <- sort(unique(x))
+    sy <- sort(unique(y))
+    p <- table(factor(x, sx), factor(y, sy)) / n
+    g <- function(p) {
+      p <- p / sum(p)
+      m1 <- .copula_margin(sx, rowSums(p))
+      m2 <- .copula_margin(sy, colSums(p))
+      .invert_pair(.table_cor(p, sx, sy, scale), m1, m2, scale)$rho
+    }
+    h <- 1e-6
+    d <- vapply(seq_along(p), function(c) {
+      up <- p
+      up[c] <- up[c] + h
+      if (p[c] > h) {
+        down <- p
+        down[c] <- down[c] - h
+        (g(up) - g(down)) / (2 * h)
+      } else {
+        (g(up) - g(p)) / h
+      }
+    }, numeric(1))
+    pv <- as.vector(p)
+    return(sqrt(max(sum(pv * d^2) - sum(pv * d)^2, 0) / n))
+  }
+  if (!any(discrete)) {
+    r <- stats::cor(x, y, method = scale)
+    if (scale == "spearman") {
+      se_r <- (1 - r^2) * sqrt(1.06 / (n - 3))
+      return(pi / 3 * cos(pi * r / 6) * se_r)
+    }
+    return((1 - r^2) / sqrt(n - 3))
+  }
+  groups <- (seq_len(n) - 1L) %% min(n, 50L)
+  est <- vapply(sort(unique(groups)), function(gi) {
+    keep <- groups != gi
+    .latent_estimate_one(x[keep], y[keep], discrete, gaussian, scale)
+  }, numeric(1))
+  G <- length(est)
+  sqrt((G - 1) / G * sum((est - mean(est))^2))
 }
 
 # The two mixtures of the cells ---------------------------------------------------
@@ -940,4 +1092,205 @@
     "and the distr() of `%s`, or give `subgroup_method = \"primary\"`."
   ), label, st[[".subgroup"]][[i]], table, .fmt_cut(n[[i]]), cov, cov),
   call. = FALSE)
+}
+
+# Identification of a joint arm -------------------------------------------------
+
+#' The expected-margin profiles of the joint arms
+#'
+#' A joint cohort reports three outcome margins: its events overall and in
+#' the designated level of each table. Identification reads it as three
+#' profiles, the mean covariates of the patients each margin counts under
+#' the reported cohort's mixture of cells (`.joint_mixture()`), and never
+#' as four observed cells. In the rows of the identification design the
+#' cohort record keeps its place and its overall profile, and the two
+#' margins of the designated levels follow every aggregate row, in the
+#' order of the records.
+#' @param data An `mlumr_data` object with `joint_cells`.
+#' @return `NULL` without joint arms; else a list: `rows` (the records),
+#'   `src` (the aggregate row of each added row), `overall` and `levels`
+#'   (profile matrices), `key_overall` and `key_levels` (the keys of their
+#'   point sets, `.profile_share_key()`), and `text` (the added rows named
+#'   for messages).
+#' @noRd
+.joint_design_rows <- function(data) {
+  agd <- data$agd$data
+  rows <- .joint_rows(agd)
+  if (!length(rows) || is.null(data$joint_cells)) return(NULL)
+  covs <- data$covariates
+  mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
+  key_of <- function(m) .profile_share_key(m$X[, covs, drop = FALSE], m$w)
+  out <- list(rows = rows, src = rep(rows, each = 2L),
+              overall = matrix(NA_real_, length(rows), length(covs),
+                               dimnames = list(NULL, covs)),
+              levels = matrix(NA_real_, 2L * length(rows), length(covs),
+                              dimnames = list(NULL, covs)),
+              key_overall = character(length(rows)),
+              key_levels = character(2L * length(rows)),
+              text = character(2L * length(rows)))
+  label <- .agd_row_text(agd, rows)
+  for (i in seq_along(rows)) {
+    k <- rows[[i]]
+    cl <- data$joint_cells[[as.character(k)]]
+    all <- .joint_mixture(cl, "reported")
+    out$overall[i, ] <- mean_of(all)
+    out$key_overall[[i]] <- key_of(all)
+    for (t in 1:2) {
+      m <- .joint_mixture(cl, "reported", table = t)
+      j <- 2L * (i - 1L) + t
+      out$levels[j, ] <- mean_of(m)
+      out$key_levels[[j]] <- paste0(key_of(m), "\r\rjoint level ", t)
+      out$text[[j]] <- sprintf("%s, margin `%s`", label[[i]],
+                               agd[[paste0(".joint_level", t)]][[k]])
+    }
+  }
+  out
+}
+
+#' Profiles of the aggregate rows with the margins of the joint arms
+#'
+#' `x` holds one row per aggregate row and one column per covariate, in the
+#' order of the model; the rows of joint arms take their
+#' overall profile and the profiles of their designated levels follow
+#' (`.joint_design_rows()`). Without joint arms `x` is returned as it is.
+#' @noRd
+.joint_expand_profiles <- function(x, data, jr = .joint_design_rows(data)) {
+  if (is.null(jr)) return(x)
+  x[jr$rows, ] <- jr$overall
+  levels <- jr$levels
+  colnames(levels) <- colnames(x)
+  rbind(x, levels)
+}
+
+#' Keys of the aggregate rows with the margins of the joint arms
+#' @noRd
+.joint_expand_keys <- function(key, data, jr = .joint_design_rows(data)) {
+  if (is.null(jr)) return(key)
+  key[jr$rows] <- jr$key_overall
+  c(key, jr$key_levels)
+}
+
+#' Aggregate row of each row of the identification design
+#' @noRd
+.joint_expand_index <- function(n_agd, data, jr = .joint_design_rows(data)) {
+  c(seq_len(n_agd), if (!is.null(jr)) jr$src)
+}
+
+#' What the cells of each joint arm tell about the slopes
+#'
+#' For each joint arm, two diagnostics that its three margins need beyond
+#' the screening of their profiles:
+#'
+#' * structural aliases: a covariate that takes one value over every point
+#'   of the arm's cells cannot be told apart from the intercept by the arm,
+#'   whatever its margins (`aliased`), and the rank of the cell predictor
+#'   design (intercept and covariates over the points of the cells of
+#'   positive share, `cell_rank` of `1 + n_cov`);
+#' * the local Jacobian of the three expected event margins
+#'   `N (sum_c q_c ubar_c, q_11 ubar_11 + q_10 ubar_10,
+#'   q_11 ubar_11 + q_01 ubar_01)` in the intercept and the slopes, `ubar_c`
+#'   the mean risk over the points of cell `c`, at the intercept of the
+#'   cohort's event rate and zero slopes, under the link: its rank (at most
+#'   three, so at most two slopes beside the intercept can rest on one
+#'   cohort) and its singular values, a diagnostic under a nonlinear link
+#'   where the profiles alone do not decide.
+#' @param link The link name.
+#' @return A data frame, one row per joint arm; `NULL` without one.
+#' @noRd
+.joint_identification <- function(data, link) {
+  agd <- data$agd$data
+  rows <- .joint_rows(agd)
+  if (!length(rows) || is.null(data$joint_cells)) return(NULL)
+  covs <- data$covariates
+  lk <- stats::make.link(link)
+  out <- lapply(rows, function(k) {
+    cl <- data$joint_cells[[as.character(k)]]
+    use <- which(cl$q > 0)
+    X <- do.call(rbind, lapply(use, function(c) {
+      matrix(cl$X[c, , covs], cl$n_int, length(covs))
+    }))
+    design <- cbind(1, X)
+    sv_d <- svd(scale(design, center = FALSE,
+                      scale = pmax(apply(abs(design), 2L, max), 1)))$d
+    cell_rank <- sum(sv_d > max(dim(design)) * .Machine$double.eps * sv_d[[1L]])
+    aliased <- covs[apply(X, 2L, function(v) all(v == v[[1L]]))]
+    N <- agd[[".n"]][[k]]
+    rate <- min(max(agd[[".r"]][[k]] / N, 0.5 / N), 1 - 0.5 / N)
+    eta0 <- lk$linkfun(rate)
+    J <- matrix(0, 3L, 1L + length(covs))
+    for (c in use) {
+      Xc <- cbind(1, matrix(cl$X[c, , covs], cl$n_int, length(covs)))
+      grad <- colMeans(lk$mu.eta(rep(eta0, cl$n_int)) * Xc)
+      weight <- c(1, c(1, 1, 0, 0)[[c]], c(1, 0, 1, 0)[[c]]) * cl$q[[c]] * N
+      J <- J + outer(weight, grad)
+    }
+    sv <- svd(J)$d
+    data.frame(
+      row = k, arm = .subgroup_arm_label(agd[[".study"]][[k]],
+                                         agd[[".trt"]][[k]]),
+      cell_rank = cell_rank, n_par = 1L + length(covs),
+      aliased = if (length(aliased)) paste(aliased, collapse = ", ") else
+        NA_character_,
+      jacobian_rank = sum(sv > 3 * max(dim(J)) * .Machine$double.eps * sv[[1L]]),
+      jacobian_min_sv = min(sv), jacobian_max_sv = max(sv),
+      stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, out)
+}
+
+# What the Stan program will read --------------------------------------------------
+
+#' The joint arms as the Stan program will read them
+#'
+#' Built from the Stan data of the other rows (`.mlumr_build_stan_data()`),
+#' after their centering and QR step, so that the cells are centered and
+#' rotated like every other point set: the points of each cell less
+#' `cov_center`, laid out on the coefficients of the record's intercept and
+#' slope group (`.layout_design()`), times `R_inv`. The records stay out of
+#' the ordinary aggregate rows (`ordinary`). Nothing here is sent to Stan
+#' yet; the Stan step adds the fields.
+#' @param data An `mlumr_data` object with `joint_cells`.
+#' @param stan_data The Stan data, with `cov_center` and `R_inv`.
+#' @param layout The fit's `mlumr_layout`.
+#' @return `NULL` without joint arms; else a list: `G`, `row` (the record of
+#'   each arm), `ordinary` (the other aggregate rows), `mu_joint` (each
+#'   arm's intercept), `H` and `R` (`[G, 3]`: patients and events overall
+#'   and in the designated level of each table), `log_pi` (`[G, 4]`),
+#'   `X_cell` (`[G, 4, n_int, n_cov]`, centered) and `Xq_cell`
+#'   (`[G, 4, n_int, nB]`, the rotated design).
+#' @noRd
+.joint_stan_parts <- function(data, stan_data, layout) {
+  agd <- data$agd$data
+  rows <- .joint_rows(agd)
+  if (!length(rows)) return(NULL)
+  covs <- data$covariates
+  n_cov <- length(covs)
+  cells <- lapply(as.character(rows), function(k) data$joint_cells[[k]])
+  n_int <- cells[[1L]]$n_int
+  xbar <- as.numeric(stan_data$cov_center %||% rep(0, n_cov))
+  r_inv <- stan_data$R_inv
+  nB <- nrow(r_inv)
+  G <- length(rows)
+  X_cell <- array(NA_real_, c(G, 4L, n_int, n_cov))
+  Xq_cell <- array(NA_real_, c(G, 4L, n_int, nB))
+  mu_joint <- layout$mu_agd[rows]
+  for (g in seq_len(G)) {
+    X <- sweep(cells[[g]]$X[, , covs, drop = FALSE], 3L, xbar)
+    X_cell[g, , , ] <- X
+    one <- utils::modifyList(layout, list(mu_ipd = integer(0),
+                                          mu_agd = rep(mu_joint[[g]], 4L)))
+    d <- .layout_design(one, matrix(0, 0L, n_cov), X)$int
+    for (c in 1:4) Xq_cell[g, c, , ] <- d[c, , ] %*% r_inv
+  }
+  list(
+    G = G, row = rows, ordinary = setdiff(seq_len(nrow(agd)), rows),
+    mu_joint = mu_joint,
+    H = cbind(agd[[".n"]][rows], agd[[".joint_a"]][rows],
+              agd[[".joint_b"]][rows]),
+    R = cbind(agd[[".r"]][rows], agd[[".joint_ra"]][rows],
+              agd[[".joint_rb"]][rows]),
+    log_pi = do.call(rbind, lapply(cells, `[[`, "log_pi")),
+    X_cell = X_cell, Xq_cell = Xq_cell
+  )
 }

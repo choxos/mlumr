@@ -47,7 +47,18 @@ the rows the means need),
 centered subgroup mean matrix), \code{diagnostic_scope} (\code{"identity"} or
 \code{"descriptive"}) and \code{flagged}; and \code{merged}, naming the rows
 integration merged, only when it lost a direction under the identity
-link.
+link. An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}
+counts as three rows, the profiles of the patients its three margins
+count (overall and the designated level of each table) under its
+reported cohort's mixture of cells, and never as its four cells; and
+\code{joint} has one row per such arm: \code{cell_rank} of \code{n_par} (the rank of
+the intercept and covariates over the points of its cells), \code{aliased}
+(covariates that take one value over all of them), and \code{jacobian_rank},
+\code{jacobian_min_sv} and \code{jacobian_max_sv} (the local Jacobian of the
+three expected event margins in the intercept and slopes, at the
+cohort's event rate and zero slopes, a diagnostic under a nonlinear
+link). Data of the second shape read such an arm the same way and
+return \code{joint} too.
 
 For data with more than two treatments or studies, invisibly, a list
 with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:

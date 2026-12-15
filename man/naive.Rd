@@ -307,6 +307,10 @@ due to the missing data), and \code{lower} and \code{upper}, the limits the resu
 reports for the quantity (\code{NA} where it reports none); \verb{$imputations}
 holds the \code{m} results. \code{naive()} reads no covariates, so its estimates are the same
 in every imputation and \code{B} is 0.
+
+An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is
+refused: \code{naive()} has no joint law of two tables. Declare the arm with
+\code{subgroup_method = "primary"} to benchmark it on one table.
 }
 
 \examples{
