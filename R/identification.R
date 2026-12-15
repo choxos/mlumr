@@ -211,6 +211,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
                                  relax = NULL, reference = NULL,
                                  agd_likelihood = NULL) {
+  .refuse_joint_law(x, "check_identification")
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   # Survival data and fits of the second shape are refused first, in the

@@ -20,7 +20,9 @@
   agd = c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
           ".int_id", ".agd_row", ".exposure", ".subgroup", ".subgroup_table",
           ".fitted", ".input_row", ".subgroup_tolerance",
-          ".rate_row_weights"),
+          ".rate_row_weights", ".subgroup_method", ".role", ".joint_table1",
+          ".joint_table2", ".joint_level1", ".joint_rest1", ".joint_level2",
+          ".joint_rest2", ".joint_a", ".joint_b", ".joint_ra", ".joint_rb"),
   # Written for strata (set_strata()), which take every family of set_agd()
   # and not survival aggregate data; reserved in set_agd() alone.
   agd_strata = c(".row", ".count"),
@@ -384,10 +386,16 @@
       agd$data[[".input_row"]] <- pos
     }
     agd$strata <- .stack_strata(agd_list)
-    # Each table row keeps its source, since positions count within one.
+    # Each table row keeps its source, since positions count within one,
+    # and its arm in the stacked data.
     tables <- lapply(seq_along(agd_list), function(i) {
       s <- agd_list[[i]]$subgroups
-      if (!is.null(s)) s[[".source"]] <- i
+      if (!is.null(s)) {
+        k <- length(ipd_list) + i
+        s[[".source"]] <- i
+        s[[".arm"]] <- offsets[[k]] +
+          match(.arm_key(s[[".study"]], s[[".trt"]]), tabs$keys[[k]])
+      }
       s
     })
     if (any(lengths(tables) > 0L)) {

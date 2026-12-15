@@ -183,18 +183,22 @@
 #' before the covariate checks. Validates the declaration, fills each table
 #' arm's covariate summaries into every row of the arm, and decides which
 #' rows the likelihood fits.
+#' @param method `"primary"` or `"joint"` (`subgroup_method` of set_agd()).
 #' @return A list: `data` (the data, summaries filled), `keep` (rows kept as
 #'   aggregate rows), `condition` (each row's condition, `NA` for rows
-#'   without one) and `rows` (one row per row of a table arm: `.study`,
+#'   without one), `rows` (one row per row of a table arm: `.study`,
 #'   `.trt`, `.subgroup_table`, `.subgroup`, `.fitted`, `.input_row`,
-#'   `.subgroup_tolerance`).
+#'   `.subgroup_tolerance`, `.subgroup_method`, `.role`) and `cohorts` (the
+#'   cohort records of joint arms, `.joint_cohort_record()`, or `NULL`).
 #' @noRd
 .subgroup_declare <- function(data, subgroup, subgroup_table,
                               subgroup_primary, subgroup_tolerance, family,
                               treatment, study, outcome_n, outcome_r,
                               outcome_mean, outcome_se, outcome_E, cov_means,
                               cov_sds, cov_names, cov_types,
-                              follow_up = NULL) {
+                              follow_up = NULL, method = "primary") {
+  joint <- identical(method, "joint")
+  if (joint) .check_joint_family(family, follow_up)
   one_column <- function(x, name) {
     if (!is.null(x) && (!is.character(x) || length(x) != 1L || is.na(x))) {
       stop(sprintf("`%s` must be one column name.", name), call. = FALSE)
@@ -303,6 +307,7 @@
   se <- if (!is.null(outcome_se)) as.numeric(data[[outcome_se]])
   fitted <- rep(NA_character_, nrow(data))
   table_arms <- unique(arm[!is.na(cond)])
+  cohorts <- list()
   for (a in table_arms) {
     rows <- which(arm == a)
     label <- .subgroup_arm_label(study_lab[rows[[1L]]], trt_lab[rows[[1L]]])
@@ -358,11 +363,19 @@
                      t, label, gap, hint), call. = FALSE)
       }
     }
-    fitted[rows] <- .subgroup_fitted_table(tables, subgroup_primary, label)
+    if (joint) .check_joint_tables(tables, in_table, tab, iv, cond, label)
+    if (!joint) {
+      fitted[rows] <- .subgroup_fitted_table(tables, subgroup_primary, label)
+    }
     .check_subgroup_totals(
       list(n = n, r = r, E = E, ybar = ybar, se = se), rows, overall,
       in_table, tab, iv, tol, family, label
     )
+    if (joint) {
+      .check_joint_totals(n, r, overall, in_table, tab, tol, label)
+      cohorts[[a]] <- .joint_cohort_record(rows, overall, in_table, tab, iv,
+                                           cond, n, r, cov_names)
+    }
   }
   data <- .subgroup_fill_summaries(data, arm, table_arms, cond,
                                    c(cov_means, cov_sds[!is.na(cov_sds)]),
@@ -371,13 +384,24 @@
   keep <- !in_arms | (!is.na(cond) & tab == fitted)
   keep[is.na(keep)] <- FALSE
   idx <- which(in_arms)
+  role <- if (joint) {
+    ifelse(is.na(cond[idx]), "redundant_overall", "joint_margin")
+  } else {
+    ifelse(keep[idx], "ordinary_row", "reported_only")
+  }
   rows <- data.frame(
     .study = study_lab[idx], .trt = trt_lab[idx],
     .subgroup_table = ifelse(is.na(cond[idx]), NA_character_, tab[idx]),
     .subgroup = cond[idx], .fitted = keep[idx], .input_row = idx,
-    .subgroup_tolerance = tol, stringsAsFactors = FALSE
+    .subgroup_tolerance = tol, .subgroup_method = method, .role = role,
+    stringsAsFactors = FALSE
   )
-  list(data = data, keep = keep, condition = cond, rows = rows)
+  # A joint arm keeps one row in the aggregate data, its cohort record,
+  # carried by its first row as given.
+  cohorts <- if (length(cohorts)) do.call(rbind, unname(cohorts))
+  if (!is.null(cohorts)) keep[cohorts$carrier] <- TRUE
+  list(data = data, keep = keep, condition = cond, rows = rows,
+       cohorts = cohorts)
 }
 
 #' The table an arm fits: its only table, or the one `subgroup_primary` names
@@ -839,6 +863,9 @@
       P[is.na(P)] <- 0
       n <- as.numeric(st[[".n"]])
       N <- sum(n)
+      if (any(st[[".subgroup_method"]] %in% "joint")) {
+        .check_joint_zero_rows(P, n, st, t, cov, label)
+      }
       big <- abs(P - n / N) > 3 * sqrt(P * (1 - P) / N)
       off <- c(off, sprintf(paste0("%s, table `%s`, row %s `%s`: %.3g of ",
                                    "the declared distribution, %.3g of the ",
@@ -1037,6 +1064,7 @@
   vapply(unique(arm), function(a) {
     s <- slot[arm == a, , drop = FALSE]
     rows_of <- function(x) paste(x[[".subgroup"]], collapse = ", ")
+    if (any(s[[".subgroup_method"]] %in% "joint")) return(.joint_left_out(s))
     fit <- s[s[[".fitted"]], , drop = FALSE]
     out <- s[!s[[".fitted"]], , drop = FALSE]
     tables <- unique(out[[".subgroup_table"]][!is.na(out[[".subgroup"]])])

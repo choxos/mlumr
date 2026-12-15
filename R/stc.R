@@ -472,6 +472,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
+  .refuse_joint_law(data, "stc")
   .note_subgroup_tables(data)
   .refuse_network_arguments(
     data, c("population", "pool", "weights")[

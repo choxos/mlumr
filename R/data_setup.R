@@ -554,6 +554,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   must be named; an arm with one table fits it.
 #' @param subgroup_tolerance How many patients, and how many events, the
 #'   tables of an arm and its overall row may differ by: 0 by default.
+#'   Under `subgroup_method = "joint"` they must agree exactly.
+#' @param subgroup_method How the tables of an arm are fitted, declared by
+#'   the analyst and never chosen from the data: `"primary"` (the default)
+#'   fits one table per arm and reports the others; `"joint"` declares the
+#'   joint law of two tables of one cohort (see "Two tables of one cohort"
+#'   below). The resolved method is stored with the rows, so it survives
+#'   [combine_data()] and refits; data built without it read as
+#'   `"primary"`.
 #' @param rate_row_weights How the aggregate rows of one population are
 #'   weighted in its rates, for counts (`"poisson"`, `"negbinomial"`) and for
 #'   binary rows declared with `follow_up`, which are fitted with counts:
@@ -612,8 +620,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' The likelihood fits one table per arm: its rows are the arm's aggregate
 #' rows in `agd$data`. The rows of a second table count the same patients
 #' again, so the other tables and the overall row are kept in
-#' `agd$subgroups` (with `.fitted`, and `.input_row`, the row's position in
-#' `data`) and left out of the likelihood; every fit and every `print()`
+#' `agd$subgroups` (with `.fitted`; `.input_row`, the row's position in
+#' `data`; and `.role`, `ordinary_row` for a fitted row and `reported_only`
+#' for the others; [combine_data()] adds the source and the arm) and left
+#' out of the likelihood; every fit and every `print()`
 #' names them by table and row. An arm with one table fits it; an arm with
 #' several fits the one `subgroup_primary` names, which the analyst chooses
 #' before seeing the outcomes: no table is chosen from the data, and there
@@ -651,6 +661,38 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' arm with tables,
 #' `agd_likelihood = "binomial_exact"` in [mlumr()] with tables, and
 #' survival aggregate data ([set_agd_surv()]).
+#'
+#' **Two tables of one cohort.** `subgroup_method = "joint"` declares that
+#' each arm with tables reports one cohort's events overall and by two
+#' complete binary splits of its patients, so that the arm's information is
+#' the law of its event margins given its patient margins,
+#' `P(r | h) = Z(pi u, r) Z(pi (1 - u), h - r) / Z(pi, h)`, over the four
+#' cells of the two splits that the publication does not report: `h` holds
+#' the patients overall and in the designated level of each split (`x == 1`,
+#' or the row above the cut), `r` the events, `pi` the probabilities of the
+#' cells and `u` their risks, and `Z(w, m)` sums `prod(w^x / x!)` over the
+#' cell counts `x` with margins `m`. It is the declaration that says the
+#' tables count the same patients and the same outcome; equal totals never
+#' do. Each such arm needs binary outcomes (`family = "binomial"`, without
+#' `follow_up`), exactly two complete tables of two covariates, each a
+#' binary split (the two levels of a binary covariate, or one cut of another
+#' covariate and its complement), and integer patients and events that agree
+#' exactly across the overall row and both tables; anything else is refused
+#' by name, and an arm that agrees only within `subgroup_tolerance` is
+#' refused with its totals. The arm is kept as one aggregate row, its cohort
+#' record (the overall patients and events, the patients and events of each
+#' designated level and the tables' conditions); its reported rows stay in
+#' `agd$subgroups` with the role `joint_margin` or `redundant_overall`.
+#' [add_integration()] builds the four cells of each such arm: the
+#' bivariate normal probability of each cell at the latent correlation of
+#' the two table covariates, which must come from the exact maps of an
+#' unrepaired matrix (`cor_mapping = "exact"`, `cor_repair = "none"`), and
+#' points of the arm's distribution in each cell with equal weights. A
+#' reported subgroup that the declared distribution gives probability zero
+#' is refused. This version declares the joint law and builds its cells but
+#' does not fit it: [mlumr()], [naive()], [stc()], [compare_populations()],
+#' [check_identification()] and [check_integration()] refuse such data and
+#' name `subgroup_method = "primary"`.
 #'
 #' [naive()] and [stc()] need the points of [add_integration()], which
 #' completes the checks of each table, and read the fitted table's rows as
@@ -752,13 +794,19 @@ set_agd <- function(data, treatment,
                     study = NULL, follow_up = NULL, subgroup = NULL,
                     subgroup_table = NULL, subgroup_primary = NULL,
                     subgroup_tolerance = 0,
-                    rate_row_weights = c("patients", "exposure")) {
+                    rate_row_weights = c("patients", "exposure"),
+                    subgroup_method = c("primary", "joint")) {
 
   family <- match.arg(family)
   if (is.null(subgroup) &&
         (!is.null(subgroup_table) || !is.null(subgroup_primary))) {
     stop("`subgroup_table` and `subgroup_primary` describe the tables that ",
          "`subgroup` declares; give `subgroup` too.", call. = FALSE)
+  }
+  subgroup_method <- match.arg(subgroup_method)
+  if (is.null(subgroup) && subgroup_method == "joint") {
+    stop("`subgroup_method` says how the tables that `subgroup` declares are ",
+         "fitted; give `subgroup` too.", call. = FALSE)
   }
   .validate_follow_up_family(follow_up, family)
   rate_rows <- .resolve_rate_row_weights(rate_row_weights,
@@ -816,7 +864,7 @@ set_agd <- function(data, treatment,
                       subgroup_tolerance, family, treatment, study,
                       outcome_n, outcome_r, outcome_mean, outcome_se,
                       outcome_E, cov_means, cov_sds, cov_names, cov_types,
-                      follow_up)
+                      follow_up, subgroup_method)
   }
   if (!is.null(sg)) data <- sg$data
   .validate_agd_covariates(data, cov_means, cov_sds)
@@ -855,6 +903,7 @@ set_agd <- function(data, treatment,
     agd_data <- agd_data[sg$keep, , drop = FALSE]
     agd_data[[".subgroup"]] <- sg$condition[sg$keep]
     agd_data[[".input_row"]] <- which(sg$keep)
+    agd_data <- .joint_cohort_rows(agd_data, sg$cohorts, which(sg$keep))
     rownames(agd_data) <- NULL
     data <- data[sg$keep, , drop = FALSE]
   }

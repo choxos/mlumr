@@ -703,6 +703,7 @@ mlumr <- function(data,
     return(.mlumr_imputations(match.call(), environment()))
   }
   .require_classic_shape(data, "mlumr")
+  .refuse_joint_law(data, "mlumr", agd_likelihood)
   # Data of the second shape have no default model: the slope rule is stated.
   network <- inherits(data, "mlumr_data") && .is_network_data(data)
   model <- if (network && missing(model)) NULL else match.arg(model)

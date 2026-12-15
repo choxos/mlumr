@@ -320,6 +320,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   data$integration_specs <- .two_treatment_integration_specs(
     data$agd$data, ds, n_int, cor_info, source
   )
+  data <- .attach_joint_cells(data)
   data <- .apply_strata(data)
 
   mlumr_message(sprintf("Added %d integration points for AgD", n_int),
@@ -961,6 +962,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
+  .refuse_joint_law(data, "check_integration")
   .validate_flag(verbose, "verbose")
   .validate_flag(check_joint, "check_joint")
   if (!data$has_integration) {
@@ -1642,6 +1644,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   data <- .attach_integration_points(data, points, n_int, cor = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
   data$integration_specs <- list(n_int = n_int, studies = studies)
+  data <- .attach_joint_cells(data)
   mlumr_message(sprintf("Added %d integration points for each of %d aggregate studies",
                         n_int, length(studies)), verbose = verbose)
   data
@@ -1857,6 +1860,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     )
   }
   data$integration_points <- points
+  data <- .attach_joint_cells(data, specs)
   data <- .apply_strata(data)
   if (any(!vapply(given, is.null, logical(1)))) {
     data$integration_specs <- specs
