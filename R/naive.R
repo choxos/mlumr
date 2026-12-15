@@ -300,6 +300,7 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL,
                   rmst_horizon = NULL) {
 
+  .refuse_joint_law(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }

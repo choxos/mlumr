@@ -1494,7 +1494,10 @@ test_that("each kind of data refuses exactly the names reserved for it", {
   rows <- c(".study", ".trt", ".n", ".r", ".y", ".se", ".E", ".follow_up",
             ".int_id", ".agd_row", ".exposure", ".subgroup",
             ".subgroup_table", ".fitted", ".input_row",
-            ".subgroup_tolerance", ".rate_row_weights", stacked)
+            ".subgroup_tolerance", ".rate_row_weights", ".subgroup_method",
+            ".role", ".joint_table1", ".joint_table2", ".joint_level1",
+            ".joint_rest1", ".joint_level2", ".joint_rest2", ".joint_a",
+            ".joint_b", ".joint_ra", ".joint_rb", stacked)
   surv <- c(".study", ".trt", ".time", ".start_time", ".delay_time",
             ".status", ".stc_event", stacked)
   kinds <- list(

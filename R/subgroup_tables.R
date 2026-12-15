@@ -183,18 +183,22 @@
 #' before the covariate checks. Validates the declaration, fills each table
 #' arm's covariate summaries into every row of the arm, and decides which
 #' rows the likelihood fits.
+#' @param method `"primary"` or `"joint"` (`subgroup_method` of set_agd()).
 #' @return A list: `data` (the data, summaries filled), `keep` (rows kept as
 #'   aggregate rows), `condition` (each row's condition, `NA` for rows
-#'   without one) and `rows` (one row per row of a table arm: `.study`,
+#'   without one), `rows` (one row per row of a table arm: `.study`,
 #'   `.trt`, `.subgroup_table`, `.subgroup`, `.fitted`, `.input_row`,
-#'   `.subgroup_tolerance`).
+#'   `.subgroup_tolerance`, `.subgroup_method`, `.role`) and `cohorts` (the
+#'   cohort records of joint arms, `.joint_cohort_record()`, or `NULL`).
 #' @noRd
 .subgroup_declare <- function(data, subgroup, subgroup_table,
                               subgroup_primary, subgroup_tolerance, family,
                               treatment, study, outcome_n, outcome_r,
                               outcome_mean, outcome_se, outcome_E, cov_means,
                               cov_sds, cov_names, cov_types,
-                              follow_up = NULL) {
+                              follow_up = NULL, method = "primary") {
+  joint <- identical(method, "joint")
+  if (joint) .check_joint_family(family, follow_up)
   one_column <- function(x, name) {
     if (!is.null(x) && (!is.character(x) || length(x) != 1L || is.na(x))) {
       stop(sprintf("`%s` must be one column name.", name), call. = FALSE)
@@ -303,6 +307,7 @@
   se <- if (!is.null(outcome_se)) as.numeric(data[[outcome_se]])
   fitted <- rep(NA_character_, nrow(data))
   table_arms <- unique(arm[!is.na(cond)])
+  cohorts <- list()
   for (a in table_arms) {
     rows <- which(arm == a)
     label <- .subgroup_arm_label(study_lab[rows[[1L]]], trt_lab[rows[[1L]]])
@@ -358,11 +363,19 @@
                      t, label, gap, hint), call. = FALSE)
       }
     }
-    fitted[rows] <- .subgroup_fitted_table(tables, subgroup_primary, label)
+    if (joint) .check_joint_tables(tables, in_table, tab, iv, cond, label)
+    if (!joint) {
+      fitted[rows] <- .subgroup_fitted_table(tables, subgroup_primary, label)
+    }
     .check_subgroup_totals(
       list(n = n, r = r, E = E, ybar = ybar, se = se), rows, overall,
       in_table, tab, iv, tol, family, label
     )
+    if (joint) {
+      .check_joint_totals(n, r, overall, in_table, tab, tol, label)
+      cohorts[[a]] <- .joint_cohort_record(rows, overall, in_table, tab, iv,
+                                           cond, n, r, cov_names)
+    }
   }
   data <- .subgroup_fill_summaries(data, arm, table_arms, cond,
                                    c(cov_means, cov_sds[!is.na(cov_sds)]),
@@ -371,13 +384,24 @@
   keep <- !in_arms | (!is.na(cond) & tab == fitted)
   keep[is.na(keep)] <- FALSE
   idx <- which(in_arms)
+  role <- if (joint) {
+    ifelse(is.na(cond[idx]), "redundant_overall", "joint_margin")
+  } else {
+    ifelse(keep[idx], "ordinary_row", "reported_only")
+  }
   rows <- data.frame(
     .study = study_lab[idx], .trt = trt_lab[idx],
     .subgroup_table = ifelse(is.na(cond[idx]), NA_character_, tab[idx]),
     .subgroup = cond[idx], .fitted = keep[idx], .input_row = idx,
-    .subgroup_tolerance = tol, stringsAsFactors = FALSE
+    .subgroup_tolerance = tol, .subgroup_method = method, .role = role,
+    stringsAsFactors = FALSE
   )
-  list(data = data, keep = keep, condition = cond, rows = rows)
+  # A joint arm keeps one row in the aggregate data, its cohort record,
+  # carried by its first row as given.
+  cohorts <- if (length(cohorts)) do.call(rbind, unname(cohorts))
+  if (!is.null(cohorts)) keep[cohorts$carrier] <- TRUE
+  list(data = data, keep = keep, condition = cond, rows = rows,
+       cohorts = cohorts)
 }
 
 #' The table an arm fits: its only table, or the one `subgroup_primary` names
@@ -665,12 +689,10 @@
   uj <- ends[[1L]] + s[, j] * (ends[[2L]] - ends[[1L]])
   u[, j] <- pmin(pmax(uj, ends[[1L]]), ends[[2L]])
   if (n_cov > 1L) {
-    rest <- seq_len(n_cov)[-j]
-    b <- copula_cor[rest, j]
-    cond_cov <- copula_cor[rest, rest, drop = FALSE] - tcrossprod(b)
-    z <- outer(stats::qnorm(u[, j]), b) +
-      stats::qnorm(s[, rest, drop = FALSE]) %*% chol(cond_cov)
-    u[, rest] <- stats::pnorm(z)
+    given <- .copula_given_factor(copula_cor, j)
+    z <- .copula_given_scores(stats::qnorm(u[, j]),
+                              s[, given$rest, drop = FALSE], given)
+    u[, given$rest] <- stats::pnorm(z)
   }
   attr(u, "share") <- ends[[2L]] - ends[[1L]]
   attr(u, "interval") <- iv
@@ -689,6 +711,18 @@
 #' @return `c(u_lo, u_hi)`, or `NULL` when the condition holds nowhere.
 #' @noRd
 .subgroup_latent_ends <- function(iv, d, row) {
+  z <- .subgroup_latent_z(iv, d, row)
+  if (is.null(z)) NULL else stats::pnorm(z)
+}
+
+#' The normal scores of a covariate's margin at which a condition holds
+#'
+#' The scores of `.subgroup_latent_ends()`, before `pnorm()`: `c(z_lo,
+#' z_hi)`, an infinite end where the condition holds to that end of
+#' `[-37, 8.2]`, or `NULL` when it holds nowhere. Each finite end is a score
+#' at which the condition holds.
+#' @noRd
+.subgroup_latent_z <- function(iv, d, row) {
   x_at <- function(z) eval_distr(d, stats::pnorm(z), row)
   sides <- list(
     function(x) if (iv$lo_closed) x >= iv$lo else x > iv$lo,
@@ -715,7 +749,53 @@
     }
   }
   if (z[[1L]] > z[[2L]]) return(NULL)
-  stats::pnorm(z)
+  z
+}
+
+#' The copula's conditional law of the other scores given some scores
+#'
+#' With `S` the given scores and `D` the rest, `z_D | z_S` is normal with
+#' mean `R_DS R_SS^-1 z_S` and covariance `R_DD - R_DS R_SS^-1 R_SD`; the
+#' factor holds the coefficients and the Cholesky factor of that
+#' covariance, computed once and shared by every point drawn with it. One
+#' given score (a row of a subgroup table) keeps the arithmetic of the
+#' first stage: `R_SS` is one.
+#' @param copula_cor The copula correlation.
+#' @param given Positions of the given scores.
+#' @return A list: `rest` (the other positions), `single`, `B` and `L`.
+#' @noRd
+.copula_given_factor <- function(copula_cor, given) {
+  rest <- seq_len(ncol(copula_cor))[-given]
+  if (length(given) == 1L) {
+    b <- copula_cor[rest, given]
+    cond_cov <- copula_cor[rest, rest, drop = FALSE] - tcrossprod(b)
+    return(list(rest = rest, single = TRUE, B = b, L = chol(cond_cov)))
+  }
+  r_ds <- copula_cor[rest, given, drop = FALSE]
+  B <- t(solve(copula_cor[given, given], t(r_ds)))
+  cond_cov <- copula_cor[rest, rest, drop = FALSE] - B %*% t(r_ds)
+  list(rest = rest, single = FALSE, B = B,
+       L = chol((cond_cov + t(cond_cov)) / 2))
+}
+
+#' Draw the other scores given some scores (`.copula_given_factor()`)
+#' @param z_given The given scores: a vector for one, a matrix otherwise.
+#' @param s_rest The uniforms of the other scores, one column each.
+#' @noRd
+.copula_given_scores <- function(z_given, s_rest, factor) {
+  lead <- if (factor$single) {
+    outer(z_given, factor$B)
+  } else {
+    z_given %*% t(factor$B)
+  }
+  lead + stats::qnorm(s_rest) %*% factor$L
+}
+
+#' Whether values meet a condition's interval (`.subgroup_interval()`)
+#' @noRd
+.subgroup_in_interval <- function(x, iv) {
+  (if (iv$lo_closed) x >= iv$lo else x > iv$lo) &
+    (if (iv$hi_closed) x <= iv$hi else x < iv$hi)
 }
 
 #' Check that every point of a table row meets its condition
@@ -726,10 +806,7 @@
   rows <- setdiff(.subgroup_rows(agd), skip)
   for (k in rows) {
     iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
-    x <- X[k, , iv$cov]
-    ok <- (if (iv$lo_closed) x >= iv$lo else x > iv$lo) &
-      (if (iv$hi_closed) x <= iv$hi else x < iv$hi)
-    if (!all(ok)) {
+    if (!all(.subgroup_in_interval(X[k, , iv$cov], iv))) {
       stop(sprintf("Internal error: points of %s break its condition.",
                    where[[k]]), call. = FALSE)
     }
@@ -786,6 +863,9 @@
       P[is.na(P)] <- 0
       n <- as.numeric(st[[".n"]])
       N <- sum(n)
+      if (any(st[[".subgroup_method"]] %in% "joint")) {
+        .check_joint_zero_rows(P, n, st, t, cov, label)
+      }
       big <- abs(P - n / N) > 3 * sqrt(P * (1 - P) / N)
       off <- c(off, sprintf(paste0("%s, table `%s`, row %s `%s`: %.3g of ",
                                    "the declared distribution, %.3g of the ",
@@ -984,6 +1064,7 @@
   vapply(unique(arm), function(a) {
     s <- slot[arm == a, , drop = FALSE]
     rows_of <- function(x) paste(x[[".subgroup"]], collapse = ", ")
+    if (any(s[[".subgroup_method"]] %in% "joint")) return(.joint_left_out(s))
     fit <- s[s[[".fitted"]], , drop = FALSE]
     out <- s[!s[[".fitted"]], , drop = FALSE]
     tables <- unique(out[[".subgroup_table"]][!is.na(out[[".subgroup"]])])

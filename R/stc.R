@@ -467,6 +467,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 mspline_degree = NULL, population = NULL,
                 pool = c("none", "treatment"), weights = NULL) {
 
+  .refuse_joint_law(data, "stc")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(stc, match.call(), environment()))
   }

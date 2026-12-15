@@ -1,0 +1,943 @@
+# The joint law of two subgroup tables of one cohort ---------------------------
+#
+# Declared with set_agd(subgroup_method = "joint"): an arm of binary rows
+# that reports its events overall and by two complete binary splits of its
+# patients. The four cells of the two splits are never reported; given the
+# reported patient margins `h = (N, a, b)`, the event margins
+# `r = (R, r_a, r_b)` have the law
+#
+#   P(r | h) = Z(pi * u, r) Z(pi * (1 - u), h - r) / Z(pi, h),
+#
+# with cell probabilities `pi` and cell risks `u` in the order 11, 10, 01,
+# 00 (first table, second table; 1 the designated level), and
+# `Z(w, (t, a, b)) = sum_j prod_c w_c^x_c / x_c!` over the counts
+# `x = (j, a - j, b - j, t - a - b + j)` with those margins. Each `Z` is one
+# sum over `j`. The multinomial coefficient `t!` of each `Z` is left out:
+# with it the law carries the factor `N! / (R! (N - R)!)`, which the
+# reported margins fix.
+#
+# This file holds the declaration's checks, the cohort record, the cell
+# probabilities, the cells' points by equal-weight conditional inversion,
+# the two mixtures of the cells and the R law. The Stan program does not
+# read a joint arm yet: every fit and benchmark refuses one
+# (`.refuse_joint_law()`).
+
+# Declaration -----------------------------------------------------------------
+
+#' Refuse a family the joint law does not take
+#' @noRd
+.check_joint_family <- function(family, follow_up) {
+  if (!identical(family, "binomial")) {
+    stop(sprintf(paste0(
+      "`subgroup_method = \"joint\"` takes binary outcomes (`family = ",
+      "\"binomial\"`): the joint law is the law of the event counts of two ",
+      "binary splits of one cohort. `family = \"%s\"` is refused; give ",
+      "`subgroup_method = \"primary\"` to fit one table and report the ",
+      "others."
+    ), family), call. = FALSE)
+  }
+  if (!is.null(follow_up)) {
+    stop(paste0(
+      "`subgroup_method = \"joint\"` reads binomial rows. Binary rows given ",
+      "`follow_up` are fitted with counts over person-time, which the joint ",
+      "law does not take; give `subgroup_method = \"primary\"` to fit one ",
+      "table and report the others."
+    ), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' The tables of a joint arm: two binary splits of two covariates
+#'
+#' Each table is complete (set_agd() has checked its partition). A binary
+#' split is a table of two rows: the two levels of a binary covariate, or a
+#' cut of another covariate and its complement.
+#' @noRd
+.check_joint_tables <- function(tables, in_table, tab, iv, cond, label) {
+  rows_of <- function(t) in_table[tab[in_table] == t]
+  listed <- paste0("`", tables, "`", collapse = ", ")
+  if (length(tables) != 2L) {
+    stop(sprintf(paste0(
+      "Arm %s reports %d table%s (%s). `subgroup_method = \"joint\"` takes ",
+      "exactly two complete tables per arm, each a binary split; give ",
+      "`subgroup_method = \"primary\"` to fit one table and report the ",
+      "others."
+    ), label, length(tables), if (length(tables) == 1L) "" else "s",
+    listed), call. = FALSE)
+  }
+  for (t in tables) {
+    tr <- rows_of(t)
+    if (length(tr) != 2L) {
+      stop(sprintf(paste0(
+        "Table `%s` of arm %s has %d rows (%s). `subgroup_method = ",
+        "\"joint\"` takes binary splits, a binary covariate (`x == 0` and ",
+        "`x == 1`) or one cut of a continuous one (`x < c` and `x >= c`); ",
+        "levels beyond two are refused. Give `subgroup_method = ",
+        "\"primary\"` to fit one table and report the others."
+      ), t, label, length(tr), paste0("`", cond[tr], "`", collapse = ", ")),
+      call. = FALSE)
+    }
+  }
+  covs <- vapply(tables, function(t) iv[[rows_of(t)[[1L]]]]$cov, "")
+  if (covs[[1L]] == covs[[2L]]) {
+    stop(sprintf(paste0(
+      "Tables `%s` and `%s` of arm %s both split `%s`. ",
+      "`subgroup_method = \"joint\"` takes two tables of two covariates; two ",
+      "tables of one covariate refine one table, which the joint law does ",
+      "not take."
+    ), tables[[1L]], tables[[2L]], label, covs[[1L]]), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Patients and events of a joint arm agree exactly
+#'
+#' The joint law reads one cohort: its integer margins must agree across
+#' the overall row and both tables, with no slack. Disagreement beyond
+#' `subgroup_tolerance` has been refused by `.check_subgroup_totals()`;
+#' agreement within it is refused here.
+#' @noRd
+.check_joint_totals <- function(n, r, overall, in_table, tab, tol, label) {
+  units <- c(if (length(overall)) list(list(name = "the overall row",
+                                            rows = overall)),
+             lapply(unique(tab[in_table]), function(t) {
+               list(name = sprintf("table `%s`", t),
+                    rows = in_table[tab[in_table] == t])
+             }))
+  for (what in c("patients", "events")) {
+    v <- if (what == "patients") n else r
+    tot <- vapply(units, function(u) sum(v[u$rows]), numeric(1))
+    if (all(tot == tot[[1L]])) next
+    shown <- paste(sprintf("%s counts %s", vapply(units, `[[`, "", "name"),
+                           vapply(tot, .fmt_cut, "")), collapse = ", ")
+    stop(sprintf(paste0(
+      "In arm %s, %s %s: they agree within `subgroup_tolerance` = %s but ",
+      "not exactly. `subgroup_method = \"joint\"` reads one cohort whose ",
+      "integer margins agree exactly across the overall row and both ",
+      "tables; give `subgroup_method = \"primary\"` to fit one table within ",
+      "the tolerance and report the others."
+    ), label, shown, what, .fmt_cut(tol)), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' The cohort record of a joint arm
+#'
+#' The two tables in the order of their covariates in the model, so that the
+#' order the tables are given in does not matter; in each, the designated
+#' level is the row above the other (`x == 1`, or `x > c` and `x >= c`).
+#' `a` and `b` are the patients of the designated levels, `r_a` and `r_b`
+#' their events.
+#' @return A one-row data frame: `carrier` (the row that carries the record
+#'   into the aggregate data), `N`, `R`, and the `.joint_*` fields.
+#' @noRd
+.joint_cohort_record <- function(rows, overall, in_table, tab, iv, cond, n,
+                                 r, cov_names) {
+  tables <- unique(tab[in_table])
+  covs <- vapply(tables, function(t) {
+    iv[[in_table[tab[in_table] == t][[1L]]]]$cov
+  }, "")
+  tables <- tables[order(match(covs, cov_names))]
+  split <- lapply(tables, function(t) {
+    tr <- in_table[tab[in_table] == t]
+    tr[.subgroup_order(iv[tr])]
+  })
+  any_table <- split[[1L]]
+  data.frame(
+    carrier = rows[[1L]], N = sum(n[any_table]), R = sum(r[any_table]),
+    .joint_table1 = tables[[1L]], .joint_table2 = tables[[2L]],
+    .joint_level1 = cond[[split[[1L]][[2L]]]],
+    .joint_rest1 = cond[[split[[1L]][[1L]]]],
+    .joint_level2 = cond[[split[[2L]][[2L]]]],
+    .joint_rest2 = cond[[split[[2L]][[1L]]]],
+    .joint_a = n[[split[[1L]][[2L]]]], .joint_b = n[[split[[2L]][[2L]]]],
+    .joint_ra = r[[split[[1L]][[2L]]]], .joint_rb = r[[split[[2L]][[2L]]]],
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Write the cohort records into the aggregate rows that carry them
+#'
+#' The carrier row becomes the arm's one aggregate row: its patients and
+#' events are the cohort's, it has no condition, and it is marked
+#' `.subgroup_method = "joint"`.
+#' @param agd_data The aggregate rows kept (`keep`).
+#' @param cohorts `cohorts` of `.subgroup_declare()`.
+#' @param kept The input positions of `agd_data`'s rows.
+#' @noRd
+.joint_cohort_rows <- function(agd_data, cohorts, kept) {
+  if (is.null(cohorts)) return(agd_data)
+  at <- match(cohorts$carrier, kept)
+  agd_data[[".subgroup_method"]] <- NA_character_
+  agd_data[[".subgroup_method"]][at] <- "joint"
+  agd_data[[".subgroup"]][at] <- NA_character_
+  agd_data[[".n"]][at] <- cohorts$N
+  agd_data[[".r"]][at] <- cohorts$R
+  for (f in grep("^[.]joint_", names(cohorts), value = TRUE)) {
+    agd_data[[f]] <- cohorts[[f]][match(seq_len(nrow(agd_data)), at)]
+  }
+  agd_data
+}
+
+#' Aggregate rows that are cohort records of joint arms
+#'
+#' Data without the column (data of a single-table fit, or built before
+#' the joint law existed) read as `"primary"`.
+#' @noRd
+.joint_rows <- function(agd) {
+  m <- agd[[".subgroup_method"]]
+  if (is.null(m)) integer(0) else which(m %in% "joint")
+}
+
+#' The cohort records of joint arms, one row each
+#' @param data An `mlumr_data` object.
+#' @return A data frame: `row` (the aggregate row), `study`, `trt`, `arm`
+#'   (the arm of data of the second shape, `NA` otherwise), `source`,
+#'   `N`, `a`, `b`, `R`, `r_a`, `r_b`, `table1`, `table2`, `level1`,
+#'   `rest1`, `level2`, `rest2`.
+#' @noRd
+.joint_cohorts <- function(data) {
+  agd <- data$agd$data
+  k <- .joint_rows(agd)
+  col <- function(x) if (is.null(agd[[x]])) rep(NA, length(k)) else agd[[x]][k]
+  data.frame(
+    row = k, study = as.character(agd[[".study"]][k]),
+    trt = as.character(agd[[".trt"]][k]), arm = col(".arm"),
+    source = col(".source"), N = agd[[".n"]][k], a = agd[[".joint_a"]][k],
+    b = agd[[".joint_b"]][k], R = agd[[".r"]][k], r_a = agd[[".joint_ra"]][k],
+    r_b = agd[[".joint_rb"]][k], table1 = agd[[".joint_table1"]][k],
+    table2 = agd[[".joint_table2"]][k], level1 = agd[[".joint_level1"]][k],
+    rest1 = agd[[".joint_rest1"]][k], level2 = agd[[".joint_level2"]][k],
+    rest2 = agd[[".joint_rest2"]][k], stringsAsFactors = FALSE
+  )
+}
+
+#' Refuse an arm declared `"joint"` until the joint law is fitted
+#'
+#' @param data An `mlumr_data`, multiply imputed data or a fit.
+#' @param what The function refusing, for the message.
+#' @param agd_likelihood The `agd_likelihood` of mlumr(), whose codes other
+#'   than the default are refused by name inside a joint arm.
+#' @noRd
+.refuse_joint_law <- function(data, what, agd_likelihood = NULL) {
+  if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
+  if (inherits(data, "mlumr_mi_fit")) data <- data$fits[[1L]]
+  if (inherits(data, "mlumr_fit")) data <- data$data
+  agd <- if (is.list(data) && is.list(data$agd)) data$agd$data
+  k <- .joint_rows(agd)
+  if (!length(k)) return(invisible(TRUE))
+  arms <- unique(.subgroup_arm_label(agd[[".study"]][k], agd[[".trt"]][k]))
+  arms <- .and_list(arms)
+  if (length(agd_likelihood) == 1L &&
+        agd_likelihood %in% .agd_likelihood_names) {
+    stop(sprintf(paste0(
+      "`agd_likelihood = \"%s\"` is refused for arm %s, declared ",
+      "`subgroup_method = \"joint\"`: the joint law reads binomial rows, ",
+      "the default `agd_likelihood = \"binomial\"`."
+    ), agd_likelihood, arms), call. = FALSE)
+  }
+  stop(sprintf(paste0(
+    "Arm %s is declared `subgroup_method = \"joint\"`. The joint law of its ",
+    "two tables is declared but not yet fitted: %s() does not read it in ",
+    "this version. Give `subgroup_method = \"primary\"` in set_agd() to fit ",
+    "one table and report the others."
+  ), arms, what), call. = FALSE)
+}
+
+#' What the joint law of an arm reads, as one line of `.subgroup_left_out()`
+#' @param s The arm's rows of `agd$subgroups`.
+#' @noRd
+.joint_left_out <- function(s) {
+  tables <- unique(s[[".subgroup_table"]][!is.na(s[[".subgroup"]])])
+  shown <- vapply(tables, function(t) {
+    in_t <- s[[".subgroup_table"]] %in% t
+    sprintf("`%s` (%s)", t, paste(s[[".subgroup"]][in_t], collapse = ", "))
+  }, character(1))
+  sprintf("%s: joint law of tables %s, declared and not yet fitted%s",
+          .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]]),
+          paste(shown, collapse = " and "),
+          if (anyNA(s[[".subgroup"]])) "; the overall row is redundant" else "")
+}
+
+# Cell probabilities ------------------------------------------------------------
+
+#' Log of the integral of a log-concave function
+#'
+#' `log integral_lo^hi exp(f(x)) dx` for a concave `f`. The integrand is
+#' scaled by its maximum, so a small integral keeps its relative precision,
+#' and the range is broken where `f` falls by 0.5, 2, 8, 30 and 80 below its
+#' maximum on each side (found by bisection: a concave `f` is monotone on
+#' each side of its maximum), so that every piece is well scaled whatever
+#' the width of the peak; beyond the last break the integrand is below
+#' `exp(-80)` of its maximum and is left out. The relative tolerance is
+#' `1e-12`, or the rounding of `f` itself when its maximum is far below
+#' zero (`64 eps |max f|`): the logarithm is then accurate relative to its
+#' size.
+#' @param f A vectorized concave function; `lo` and `hi` finite.
+#' @param at Further breaks, where `f` has a feature too small to change its
+#'   level much.
+#' @noRd
+.log_concave_integral <- function(f, lo, hi, at = numeric(0)) {
+  xm <- stats::optimize(f, c(lo, hi), maximum = TRUE, tol = 1e-14)$maximum
+  fm <- f(xm)
+  drop_to <- c(0.5, 2, 8, 30, 80)
+  level_at <- function(from, t) {
+    if (f(from) - fm >= -t) return(from)
+    a <- from
+    b <- xm
+    for (it in 1:100) {
+      mid <- (a + b) / 2
+      if (mid == a || mid == b) break
+      if (f(mid) - fm >= -t) b <- mid else a <- mid
+    }
+    a
+  }
+  br <- c(vapply(drop_to, function(t) level_at(lo, t), 0), xm,
+          vapply(drop_to, function(t) level_at(hi, t), 0))
+  at <- at[at > min(br) & at < max(br)]
+  br <- sort(unique(c(br, at)))
+  g <- function(x) exp(f(x) - fm)
+  # The logarithm carries a rounding error near eps |f|, which bounds the
+  # relative accuracy of the integral of a very small integrand.
+  tol <- max(1e-12, 64 * .Machine$double.eps * abs(fm))
+  tot <- 0
+  for (i in seq_len(length(br) - 1L)) {
+    it <- stats::integrate(g, br[[i]], br[[i + 1L]], rel.tol = tol,
+                           abs.tol = 0, subdivisions = 2000L,
+                           stop.on.error = FALSE)
+    if (!identical(it$message, "OK")) {
+      stop(sprintf("A cell probability could not be integrated: %s.",
+                   it$message), call. = FALSE)
+    }
+    tot <- tot + it$value
+  }
+  fm + log(tot)
+}
+
+#' Log of a bivariate normal orthant probability by one integral
+#'
+#' `log P(Z1 < h, Z2 < k)` for standard normal scores of correlation `r`, as
+#' the integral over `x < h` of `phi(x) Phi((k - r x) / s)`,
+#' `s = sqrt((1 - r) (1 + r))`, whose logarithm is concave
+#' (`.log_concave_integral()`). The variable is the distance `t = h - x`
+#' from the end, and the argument of `Phi` is `(k - r h) / s + (r / s) t`:
+#' near a correlation of one that argument is steep in `x`, and written in
+#' `t` it does not inherit the rounding of `x`. The step of `Phi` is a
+#' feature of the integrand however small its level change, so the range is
+#' also broken where that argument is -40, -10, -3, -1, 0, 1, 3, 5, 8, 10
+#' and 40. Integrating over the second
+#' score instead (`.log_orthant(k, h, r)`) is an independent evaluation.
+#' @return One number; `-Inf` for an empty orthant.
+#' @noRd
+.log_orthant <- function(h, k, r) {
+  if (h == -Inf || k == -Inf) return(-Inf)
+  if (h == Inf) return(stats::pnorm(k, log.p = TRUE))
+  if (k == Inf) return(stats::pnorm(h, log.p = TRUE))
+  if (r == 0) return(stats::pnorm(h, log.p = TRUE) + stats::pnorm(k, log.p = TRUE))
+  if (abs(r) >= 1) {
+    stop("Internal error: an orthant at a latent correlation of one.",
+         call. = FALSE)
+  }
+  s <- sqrt((1 - r) * (1 + r))
+  a0 <- (k - r * h) / s
+  f <- function(t) {
+    stats::dnorm(h - t, log = TRUE) + stats::pnorm(a0 + (r / s) * t,
+                                                   log.p = TRUE)
+  }
+  step <- (c(-40, -10, -3, -1, 0, 1, 3, 5, 8, 10, 40) - a0) * s / r
+  .log_concave_integral(f, 0, max(40, h + 40), step)
+}
+
+#' A half line of the latent scale as an orthant side
+#'
+#' `(-Inf, c]` is `Z < c` (sign 1); `[c, Inf)` is `-Z < -c` (sign -1); the
+#' whole line is `Z < Inf`.
+#' @param z The interval's ends (`.subgroup_latent_z()`).
+#' @noRd
+.joint_side <- function(z) {
+  if (z[[1L]] == -Inf) return(c(sign = 1, at = z[[2L]]))
+  if (z[[2L]] == Inf) return(c(sign = -1, at = -z[[1L]]))
+  stop("Internal error: a row of a binary split is not a half line.",
+       call. = FALSE)
+}
+
+#' The cell probabilities of two binary splits
+#'
+#' The bivariate normal probability of each cell's rectangle (here an
+#' orthant, each split being two half lines) at the latent correlation `rho`,
+#' on the log scale, by `.log_orthant()`. Two further evaluations check it:
+#' the same integral over the other score agrees on the log scale within
+#' `1e-9` (relative to the logarithm when it is below -1), which holds
+#' small cells to their relative accuracy; and the
+#' angular covariance kernel `Phi2(h, k; r) = Phi(h) Phi(k) + H(h, k; r)`
+#' (`.bvn_cov_kernel()`) agrees within `1e-10` in absolute terms. A row the
+#' distribution gives no probability has no interval and its cells are
+#' empty (`-Inf`). No floor is applied.
+#' @param z1,z2 Lists of the two rows' latent intervals of each table:
+#'   `level` (the designated row) and `rest`; `NULL` for an empty row.
+#' @return A list: `log_pi` (cells 11, 10, 01, 00), `pi`, `abs_dev` and
+#'   `log_dev` (the largest disagreements of the checks).
+#' @noRd
+.joint_cell_pi <- function(z1, z2, rho) {
+  cells <- list(c("level", "level"), c("level", "rest"), c("rest", "level"),
+                c("rest", "rest"))
+  log_pi <- numeric(4L)
+  abs_dev <- log_dev <- 0
+  for (c in seq_along(cells)) {
+    i1 <- z1[[cells[[c]][[1L]]]]
+    i2 <- z2[[cells[[c]][[2L]]]]
+    if (is.null(i1) || is.null(i2)) {
+      log_pi[[c]] <- -Inf
+      next
+    }
+    s1 <- .joint_side(i1)
+    s2 <- .joint_side(i2)
+    h <- s1[["at"]]
+    k <- s2[["at"]]
+    r <- s1[["sign"]] * s2[["sign"]] * rho
+    a <- .log_orthant(h, k, r)
+    b <- .log_orthant(k, h, r)
+    kern <- stats::pnorm(h) * stats::pnorm(k) +
+      .bvn_cov_kernel(h, k, r)[["value"]]
+    if (is.finite(a)) log_dev <- max(log_dev, abs(a - b) / max(1, abs(a)))
+    abs_dev <- max(abs_dev, abs(exp(a) - kern))
+    log_pi[[c]] <- a
+  }
+  if (log_dev > 1e-9 || abs_dev > 1e-10) {
+    stop(sprintf(paste0("Internal error: the cell probabilities disagree ",
+                        "between evaluations (%.3g on the log scale, %.3g ",
+                        "in absolute terms)."), log_dev, abs_dev),
+         call. = FALSE)
+  }
+  names(log_pi) <- c("11", "10", "01", "00")
+  list(log_pi = log_pi, pi = exp(log_pi), abs_dev = abs_dev,
+       log_dev = log_dev)
+}
+
+# Cells by equal-weight conditional inversion -----------------------------------
+
+#' Gauss Legendre nodes and weights on [-1, 1] (Golub and Welsch)
+#' @noRd
+.gauss_legendre <- function(n) {
+  k <- seq_len(n - 1L)
+  b <- k / sqrt(4 * k^2 - 1)
+  J <- matrix(0, n, n)
+  J[cbind(k, k + 1L)] <- b
+  J[cbind(k + 1L, k)] <- b
+  e <- eigen(J, symmetric = TRUE)
+  o <- order(e$values)
+  list(x = e$values[o], w = 2 * e$vectors[1L, o]^2)
+}
+
+#' `log(Phi(b) - Phi(a))`, from the better conditioned tail
+#' @noRd
+.log_norm_interval <- function(a, b) {
+  out <- numeric(length(a))
+  up <- a > 0
+  down <- !up & b < 0
+  mid <- !up & !down
+  if (any(up)) {
+    lqa <- stats::pnorm(a[up], lower.tail = FALSE, log.p = TRUE)
+    lqb <- stats::pnorm(b[up], lower.tail = FALSE, log.p = TRUE)
+    out[up] <- lqa + log1p(-exp(lqb - lqa))
+  }
+  if (any(down)) {
+    lpa <- stats::pnorm(a[down], log.p = TRUE)
+    lpb <- stats::pnorm(b[down], log.p = TRUE)
+    out[down] <- lpb + log1p(-exp(lpa - lpb))
+  }
+  if (any(mid)) {
+    out[mid] <- log1p(-(stats::pnorm(a[mid]) +
+                          stats::pnorm(b[mid], lower.tail = FALSE)))
+  }
+  out
+}
+
+#' Quantiles of a standard normal truncated to `(a, b)`
+#'
+#' At level `v`, with the arithmetic of the tail the interval lies in: upper
+#' tails above zero and lower tails below it, on the log scale, so that an
+#' interval far in a tail keeps its precision.
+#' @noRd
+.trunc_norm_q <- function(v, a, b) {
+  out <- numeric(length(v))
+  up <- a > 0
+  down <- !up & b < 0
+  mid <- !up & !down
+  if (any(up)) {
+    lqa <- stats::pnorm(a[up], lower.tail = FALSE, log.p = TRUE)
+    lqb <- stats::pnorm(b[up], lower.tail = FALSE, log.p = TRUE)
+    lq <- lqa + log1p(v[up] * expm1(lqb - lqa))
+    out[up] <- stats::qnorm(lq, lower.tail = FALSE, log.p = TRUE)
+  }
+  if (any(down)) {
+    lpa <- stats::pnorm(a[down], log.p = TRUE)
+    lpb <- stats::pnorm(b[down], log.p = TRUE)
+    lp <- lpb + log1p((1 - v[down]) * expm1(lpa - lpb))
+    out[down] <- stats::qnorm(lp, log.p = TRUE)
+  }
+  if (any(mid)) {
+    pa <- stats::pnorm(a[mid])
+    pb <- stats::pnorm(b[mid])
+    qa <- stats::pnorm(a[mid], lower.tail = FALSE)
+    qb <- stats::pnorm(b[mid], lower.tail = FALSE)
+    p <- pa + v[mid] * (pb - pa)
+    q <- qa - v[mid] * (qa - qb)
+    out[mid] <- ifelse(p < 0.5, stats::qnorm(p),
+                       stats::qnorm(q, lower.tail = FALSE))
+  }
+  pmin(pmax(out, a), b)
+}
+
+#' The first score of a cell by inversion of its conditional distribution
+#'
+#' In the cell `Z1 in i1, Z2 in i2` the first score has the density
+#' `phi(z) g(z) / pi_c`, `g(z) = P(Z2 in i2 | Z1 = z)`, log-concave. Its
+#' distribution function is tabulated on a grid of the scores where the
+#' density is within `exp(-60)` of its maximum, by Gauss Legendre rules on
+#' each segment, splitting a segment until its rule and the rules of its
+#' halves agree within `1e-15` of the total (adaptive refinement); the
+#' table is monotone. Each level `v` is inverted by bracketed root finding
+#' on that integral: the segment holding `v` is the bracket, a Newton step
+#' on the exact integral from the segment's start (its derivative is the
+#' density) is taken when it stays inside, and a bisection otherwise, until
+#' the integral reaches `v` within `1e-13` of the total.
+#' @return The scores, with attributes `log_total` (the log of the
+#'   integral, the cell's probability), `max_residual` (the largest
+#'   remaining error in the distribution function), `bisections` (points
+#'   that needed a bisection step) and `segments`.
+#' @noRd
+.joint_first_scores <- function(v, i1, i2, rho) {
+  s <- sqrt((1 - rho) * (1 + rho))
+  lf <- function(z) {
+    stats::dnorm(z, log = TRUE) +
+      .log_norm_interval((i2[[1L]] - rho * z) / s, (i2[[2L]] - rho * z) / s)
+  }
+  dom <- c(max(i1[[1L]], -45), min(i1[[2L]], 45))
+  zm <- stats::optimize(lf, dom, maximum = TRUE, tol = 1e-12)$maximum
+  fm <- lf(zm)
+  edge <- function(from) {
+    if (lf(from) - fm >= -60) return(from)
+    lo <- from
+    hi <- zm
+    for (it in 1:200) {
+      mid <- (lo + hi) / 2
+      if (lf(mid) - fm >= -60) hi <- mid else lo <- mid
+    }
+    lo
+  }
+  za <- edge(dom[[1L]])
+  zb <- edge(dom[[2L]])
+  gl <- .gauss_legendre(20L)
+  rule <- function(a, b) {
+    h <- (b - a) / 2
+    x <- outer(h, gl$x) + (a + b) / 2
+    h * drop(exp(matrix(lf(x), nrow(x)) - fm) %*% gl$w)
+  }
+  nodes <- sort(unique(c(seq(za, zb, length.out = 65L), zm)))
+  for (round in 1:60) {
+    a <- nodes[-length(nodes)]
+    b <- nodes[-1L]
+    m <- (a + b) / 2
+    whole <- rule(a, b)
+    halves <- rule(a, m) + rule(m, b)
+    total <- sum(halves)
+    bad <- abs(whole - halves) > 1e-15 * total
+    if (!any(bad)) break
+    nodes <- sort(c(nodes, m[bad]))
+  }
+  seg <- halves
+  C <- c(0, cumsum(seg))
+  total <- C[[length(C)]]
+  target <- v * total
+  k <- findInterval(target, C, all.inside = TRUE)
+  lo <- nodes[k]
+  hi <- nodes[k + 1L]
+  z <- lo + (target - C[k]) / pmax(seg[k], .Machine$double.xmin) * (hi - lo)
+  from <- nodes[k]
+  base <- C[k]
+  bisected <- logical(length(v))
+  resid <- rep(Inf, length(v))
+  active <- rep(TRUE, length(v))
+  for (it in 1:100) {
+    i <- which(active)
+    if (!length(i)) break
+    r <- base[i] + rule(from[i], z[i]) - target[i]
+    resid[i] <- abs(r) / total
+    done <- resid[i] <= 1e-13 | (hi[i] - lo[i]) <= 4 * .Machine$double.eps *
+      pmax(1, abs(z[i]))
+    active[i[done]] <- FALSE
+    i <- i[!done]
+    r <- r[!done]
+    if (!length(i)) break
+    hi[i] <- ifelse(r > 0, z[i], hi[i])
+    lo[i] <- ifelse(r > 0, lo[i], z[i])
+    step <- z[i] - r / exp(lf(z[i]) - fm)
+    inside <- is.finite(step) & step > lo[i] & step < hi[i]
+    bisected[i[!inside]] <- TRUE
+    z[i] <- ifelse(inside, step, (lo[i] + hi[i]) / 2)
+  }
+  structure(z, log_total = fm + log(total), max_residual = max(resid),
+            bisections = sum(bisected), segments = length(nodes) - 1L)
+}
+
+#' The points of the four cells of a joint arm
+#'
+#' One grid per arm and integration specification, from the Sobol points
+#' every row uses (`n_int` by the number of covariates). In each cell the
+#' first table's score is the inverse of its conditional distribution in the
+#' cell (`.joint_first_scores()`) at its Sobol coordinate, the second
+#' table's score is drawn from its truncated conditional normal given the
+#' first (`.trunc_norm_q()`), and the other scores jointly given both, with
+#' one conditional Cholesky factor (`.copula_given_factor()`); the
+#' covariates are the margins' quantile functions at those scores. Every
+#' point weighs `1 / n_int`. When the only covariates are the two table
+#' covariates and both are binary, the cells are the four profiles and
+#' nothing is integrated. Scores are kept within `[-37, 8.2]`, where the
+#' margins' quantile functions are evaluated.
+#' @param z1,z2 The latent intervals of each table's rows (`level`, `rest`).
+#' @param log_pi The cells' log probabilities, an empty cell `-Inf`.
+#' @return A list: `X` (`[4, n_int, n_cov]`, `NA` in an empty cell) and
+#'   `inversion` (the largest residual, the bisections, the segments and the
+#'   scores kept within the limits).
+#' @noRd
+.joint_cell_points <- function(z1, z2, log_pi, rho, j, ds, row, cov_names,
+                               n_int, copula_cor, levels = NULL) {
+  n_cov <- length(cov_names)
+  X <- array(NA_real_, c(4L, n_int, n_cov),
+             dimnames = list(names(log_pi), NULL, cov_names))
+  cells <- list(c("level", "level"), c("level", "rest"), c("rest", "level"),
+                c("rest", "rest"))
+  info <- list(max_residual = 0, bisections = 0L, segments = 0L, kept = 0L)
+  if (!is.null(levels)) {
+    for (c in which(is.finite(log_pi))) {
+      X[c, , j[[1L]]] <- levels[[1L]][[cells[[c]][[1L]]]]
+      X[c, , j[[2L]]] <- levels[[2L]][[cells[[c]][[2L]]]]
+    }
+    return(list(X = X, inversion = info))
+  }
+  s <- as.matrix(randtoolbox::sobol(n = n_int, dim = n_cov))
+  given <- if (n_cov > 2L) .copula_given_factor(copula_cor, j)
+  sd2 <- sqrt((1 - rho) * (1 + rho))
+  keep <- function(z, i) {
+    lo <- max(i[[1L]], -37)
+    hi <- min(i[[2L]], 8.2)
+    structure(pmin(pmax(z, lo), hi), kept = sum(z < lo | z > hi))
+  }
+  for (c in which(is.finite(log_pi))) {
+    i1 <- z1[[cells[[c]][[1L]]]]
+    i2 <- z2[[cells[[c]][[2L]]]]
+    first <- .joint_first_scores(s[, j[[1L]]], i1, i2, rho)
+    info$max_residual <- max(info$max_residual, attr(first, "max_residual"))
+    info$bisections <- info$bisections + attr(first, "bisections")
+    info$segments <- info$segments + attr(first, "segments")
+    if (abs(attr(first, "log_total") - log_pi[[c]]) > 1e-8) {
+      stop(sprintf(paste0("Internal error: the tabulated probability of ",
+                          "cell %s departs from its rectangle probability ",
+                          "by %.3g on the log scale."), names(log_pi)[[c]],
+                   abs(attr(first, "log_total") - log_pi[[c]])),
+           call. = FALSE)
+    }
+    z <- matrix(0, n_int, n_cov)
+    score1 <- keep(as.vector(first), i1)
+    w <- .trunc_norm_q(s[, j[[2L]]], (i2[[1L]] - rho * score1) / sd2,
+                       (i2[[2L]] - rho * score1) / sd2)
+    score2 <- keep(rho * score1 + sd2 * w, i2)
+    info$kept <- info$kept + attr(score1, "kept") + attr(score2, "kept")
+    z[, j[[1L]]] <- score1
+    z[, j[[2L]]] <- score2
+    if (!is.null(given)) {
+      z[, given$rest] <- .copula_given_scores(z[, j, drop = FALSE],
+                                              s[, given$rest, drop = FALSE],
+                                              given)
+    }
+    u <- stats::pnorm(z)
+    for (i in seq_len(n_cov)) {
+      X[c, , i] <- eval_distr(ds[[cov_names[[i]]]], u[, i], row)
+    }
+  }
+  list(X = X, inversion = info)
+}
+
+#' The cells of one joint arm under its study's integration specification
+#'
+#' Refuses a study integrated under `cor_mapping = "legacy"` (the joint law
+#' reads the latent correlation of the exact maps), a study whose matrix was
+#' repaired (`cor_repair = "regularize"`), and a pair of table covariates at
+#' a bound of the latent correlation. The latent correlation is estimated
+#' from patient-level data by the exact maps or supplied in `cor`; the
+#' independence taken by default when a study has neither is refused.
+#' @param agd The aggregate rows; `k` the cohort record's row.
+#' @param st The study's integration specification.
+#' @return A list: the arm (`row`, `study`, `trt`, `arm`), the table
+#'   covariates `covs` and their positions `j`, `rho`, `cor_source`
+#'   (`"estimated"` or `"supplied"`), the
+#'   latent intervals `z` (`level` and `rest` of each table), `log_pi`,
+#'   `pi`, `pi_check`, `q` and `jbar` (`.joint_reported_shares()`), `X`,
+#'   `n_int`, `profiles` and `inversion`.
+#' @noRd
+.joint_cells <- function(agd, k, st, cov_names, n_int) {
+  label <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
+  why <- if (!identical(st$cor_mapping, "exact")) {
+    sprintf("its study %s was integrated with `cor_mapping = \"legacy\"`",
+            st$study)
+  } else if (.spec_repaired(st)) {
+    sprintf(paste0("the latent correlation matrix of its study %s was ",
+                   "repaired (`cor_repair = \"regularize\"`)"), st$study)
+  }
+  if (!is.null(why)) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and %s. The cell ",
+      "probabilities of the joint law rest on the latent correlation of the ",
+      "two table covariates estimated by the exact maps, and are refused on ",
+      "a repaired or legacy matrix. Integrate with `cor_mapping = \"exact\"` ",
+      "and `cor_repair = \"none\"`, or give `subgroup_method = \"primary\"`."
+    ), label, why), call. = FALSE)
+  }
+  if (identical(st$cor_source, "identity")) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and its study %s ",
+      "has no patient-level data to estimate the latent correlation of its ",
+      "table covariates from, and no `cor` was given: the covariates would ",
+      "be taken as independent by default. The joint law is sensitive to ",
+      "that correlation, so it must be estimated or chosen: give it in ",
+      "`add_integration(cor = ...)`, an identity matrix to assume ",
+      "independence, or give `subgroup_method = \"primary\"`."
+    ), label, st$study), call. = FALSE)
+  }
+  origin <- if (identical(st$cor_source, "user")) "supplied" else "estimated"
+  row <- as.list(agd[k, , drop = FALSE])
+  conds <- list(c(agd[[".joint_level1"]][[k]], agd[[".joint_rest1"]][[k]]),
+                c(agd[[".joint_level2"]][[k]], agd[[".joint_rest2"]][[k]]))
+  ivs <- lapply(conds, function(x) lapply(x, .subgroup_interval))
+  covs <- vapply(ivs, function(x) x[[1L]]$cov, "")
+  j <- match(covs, cov_names)
+  rho <- st$copula_cor[j[[1L]], j[[2L]]]
+  if (abs(rho) >= 1) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`, and the latent ",
+      "correlation of `%s` and `%s` in its study %s is at a bound (%s). The ",
+      "cells of the joint law need a correlation inside (-1, 1); give ",
+      "`subgroup_method = \"primary\"`."
+    ), label, covs[[1L]], covs[[2L]], st$study, .fmt_cut(rho)), call. = FALSE)
+  }
+  z <- lapply(seq_along(ivs), function(t) {
+    d <- st$ds[[covs[[t]]]]
+    list(level = .subgroup_latent_z(ivs[[t]][[1L]], d, row),
+         rest = .subgroup_latent_z(ivs[[t]][[2L]], d, row))
+  })
+  pi <- .joint_cell_pi(z[[1L]], z[[2L]], rho)
+  binary <- vapply(seq_along(covs), function(t) {
+    type <- do.call(get_distribution_type,
+                    c(stats::setNames(list(st$ds[[covs[[t]]]]), covs[[t]]),
+                      list(data = row)))
+    identical(unname(type), "binary") && ivs[[t]][[1L]]$equality &&
+      ivs[[t]][[2L]]$equality
+  }, logical(1))
+  levels <- if (length(cov_names) == 2L && all(binary)) {
+    lapply(ivs, function(x) list(level = x[[1L]]$lo, rest = x[[2L]]$lo))
+  }
+  pts <- .joint_cell_points(z[[1L]], z[[2L]], pi$log_pi, rho, j, st$ds, row,
+                            cov_names, n_int, st$copula_cor, levels)
+  .check_joint_points(pts$X, ivs, label)
+  shares <- .joint_reported_shares(pi$log_pi, agd[[".n"]][[k]],
+                                   agd[[".joint_a"]][[k]],
+                                   agd[[".joint_b"]][[k]])
+  list(row = k, study = as.character(agd[[".study"]][[k]]),
+       trt = as.character(agd[[".trt"]][[k]]),
+       arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else NA_integer_,
+       covs = covs, j = j, rho = rho, cor_source = origin, z = z,
+       log_pi = pi$log_pi, pi = pi$pi,
+       pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
+       q = shares$q, jbar = shares$jbar, X = pts$X, n_int = n_int,
+       profiles = !is.null(levels), inversion = pts$inversion)
+}
+
+#' Every point of a cell meets the conditions of its two rows
+#'
+#' By construction; a failure is an internal error.
+#' @noRd
+.check_joint_points <- function(X, ivs, label) {
+  pick <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))
+  for (c in seq_len(4L)) {
+    if (all(is.na(X[c, , ]))) next
+    for (t in 1:2) {
+      iv <- ivs[[t]][[pick[[c]][[t]]]]
+      if (!all(.subgroup_in_interval(X[c, , iv$cov], iv))) {
+        stop(sprintf(paste0("Internal error: points of cell %s of arm %s ",
+                            "break the condition on `%s`."),
+                     dimnames(X)[[1L]][[c]], label, iv$cov), call. = FALSE)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
+#' Build the cells of every joint arm from the stored specifications
+#'
+#' Called where the integration points are drawn or drawn again, so that
+#' the cells always belong to the points and the specification stored.
+#' @param data An `mlumr_data` object.
+#' @param specs Its integration specifications.
+#' @return `data`, with `joint_cells`: a list named by the cohort record's
+#'   row, `NULL` without joint arms.
+#' @noRd
+.attach_joint_cells <- function(data, specs = data$integration_specs) {
+  agd <- data$agd$data
+  rows <- .joint_rows(agd)
+  if (!length(rows)) return(data)
+  cells <- lapply(rows, function(k) {
+    st <- Find(function(st) k %in% st$rows, specs$studies)
+    .joint_cells(agd, k, st, data$covariates, specs$n_int)
+  })
+  names(cells) <- as.character(rows)
+  data$joint_cells <- cells
+  data
+}
+
+# The two mixtures of the cells ---------------------------------------------------
+
+#' The reported cohort's shares of the cells
+#'
+#' `q = E_pi(X | h) / N`: the expected cell counts of a cohort of `N`
+#' patients with `a` and `b` in the designated levels, under the cell
+#' probabilities, from the normalized summands of `Z(pi, h)`:
+#' `q = (jbar, a - jbar, b - jbar, N - a - b + jbar) / N`. It reproduces
+#' both patient margins and does not read the outcomes.
+#' @noRd
+.joint_reported_shares <- function(log_pi, N, a, b) {
+  z <- .joint_log_z(log_pi, N, a, b, moment = TRUE)
+  jbar <- z[["mean_j"]]
+  q <- c(jbar, a - jbar, b - jbar, N - a - b + jbar) / N
+  names(q) <- c("11", "10", "01", "00")
+  list(q = q, jbar = jbar)
+}
+
+#' Cell masses of one of the two mixtures of a joint arm
+#'
+#' `"declared"`: the arm's distribution in add_integration(), the cells at
+#' their probabilities `pi`. `"reported"`: the reported cohort given its
+#' patient margins, the cells at `q`. The two differ whenever the reported
+#' shares differ from the declared ones, and are never mixed.
+#' @param cells One element of `data$joint_cells`.
+#' @noRd
+.joint_cell_masses <- function(cells, mixture = c("declared", "reported")) {
+  mixture <- match.arg(mixture)
+  if (mixture == "declared") cells$pi / sum(cells$pi) else cells$q
+}
+
+#' The points and weights of a mixture of cells
+#'
+#' Every point weighs its cell's mass over `n_int`. With `table` and
+#' `level`, the mixture of the cells of one reported subgroup (the
+#' designated row of table 1 or 2 when `level` is `TRUE`, the other row
+#' otherwise), the masses renormalized within it.
+#' @return A list: `X` (`[n, n_cov]`) and `w` (summing to one).
+#' @noRd
+.joint_mixture <- function(cells, mixture = c("declared", "reported"),
+                           table = NULL, level = TRUE) {
+  m <- .joint_cell_masses(cells, mixture)
+  if (!is.null(table)) {
+    pos <- if (table == 1L) c(1L, 2L) else c(1L, 3L)
+    keep <- if (level) pos else setdiff(1:4, pos)
+    m[-keep] <- 0
+    m <- m / sum(m)
+  }
+  use <- which(m > 0)
+  n_int <- cells$n_int
+  X <- do.call(rbind, lapply(use, function(c) {
+    matrix(cells$X[c, , ], n_int, dim(cells$X)[[3L]],
+           dimnames = list(NULL, dimnames(cells$X)[[3L]]))
+  }))
+  list(X = X, w = rep(m[use] / n_int, each = n_int))
+}
+
+# The R law -------------------------------------------------------------------------
+
+#' `log Z(w, (t, a, b))`, one sum over the free count
+#'
+#' `Z = sum_j prod_c w_c^x_c / x_c!` over `x = (j, a - j, b - j,
+#' t - a - b + j)`, cells 11, 10, 01, 00, from the log weights `logw`. A
+#' count of zero in a cell of weight zero contributes one. `-Inf` when no
+#' table has the margins or every one has a zero weight.
+#' @param moment Also return `mean_j`, the mean of `j` under the normalized
+#'   summands.
+#' @noRd
+.joint_log_z <- function(logw, t, a, b, moment = FALSE) {
+  lo <- max(0, a + b - t)
+  hi <- min(a, b)
+  if (lo > hi) {
+    return(if (moment) c(log_z = -Inf, mean_j = NaN) else -Inf)
+  }
+  j <- lo:hi
+  x <- cbind(j, a - j, b - j, t - a - b + j)
+  term <- -rowSums(lfactorial(x))
+  for (c in 1:4) {
+    term <- term + ifelse(x[, c] == 0, 0, x[, c] * logw[[c]])
+  }
+  m <- max(term)
+  if (m == -Inf) {
+    return(if (moment) c(log_z = -Inf, mean_j = NaN) else -Inf)
+  }
+  e <- exp(term - m)
+  log_z <- m + log(sum(e))
+  if (!moment) return(log_z)
+  c(log_z = log_z, mean_j = sum(j * e) / sum(e))
+}
+
+#' The joint law of one cohort's event margins
+#'
+#' `log P(r | h) = log Z(pi u, r) + log Z(pi (1 - u), h - r) - log Z(pi, h)`
+#' (`.joint_log_z()`), cells 11, 10, 01, 00. This is the R mirror the Stan
+#' program is held to. It depends on `pi` only through the log odds ratio
+#' `lambda = log(pi_11 pi_00 / (pi_10 pi_01))`; its derivative in `lambda`
+#' at fixed `u`, `E_{pi u, r}(J) + E_{pi (1 - u), h - r}(J) - E_{pi, h}(J)`,
+#' `J` the count of cell 11, is returned with `score = TRUE` as a
+#' diagnostic.
+#' @param u The cell risks.
+#' @param log_pi The cells' log probabilities (`-Inf` for an empty cell).
+#' @param h The patient margins `(N, a, b)`; `r` the event margins
+#'   `(R, r_a, r_b)`.
+#' @return `log P(r | h)`; with `score`, the attribute `score`.
+#' @noRd
+.joint_log_law <- function(u, log_pi, h, r, score = FALSE) {
+  if (length(u) != 4L || anyNA(u) || any(u < 0 | u > 1)) {
+    stop("Internal error: four cell risks in [0, 1] are needed.",
+         call. = FALSE)
+  }
+  ev <- .joint_log_z(log_pi + log(u), r[[1L]], r[[2L]], r[[3L]], TRUE)
+  non <- .joint_log_z(log_pi + log1p(-u), h[[1L]] - r[[1L]],
+                      h[[2L]] - r[[2L]], h[[3L]] - r[[3L]], TRUE)
+  den <- .joint_log_z(log_pi, h[[1L]], h[[2L]], h[[3L]], TRUE)
+  if (den[["log_z"]] == -Inf) {
+    stop("Internal error: the patient margins are impossible under the ",
+         "cell probabilities.", call. = FALSE)
+  }
+  out <- ev[["log_z"]] + non[["log_z"]] - den[["log_z"]]
+  if (score) {
+    attr(out, "score") <- if (out == -Inf) NaN else
+      ev[["mean_j"]] + non[["mean_j"]] - den[["mean_j"]]
+  }
+  out
+}
+
+#' Refuse a reported subgroup the declared distribution gives no patients
+#'
+#' A row of probability zero holds no patients of the cells of the joint
+#' law, so a row of a joint arm that reports patients there is refused; one
+#' that reports none is a structural zero.
+#' @noRd
+.check_joint_zero_rows <- function(P, n, st, table, cov, label) {
+  bad <- which(P == 0 & n > 0)
+  if (!length(bad)) return(invisible(TRUE))
+  i <- bad[[1L]]
+  stop(sprintf(paste0(
+    "In arm %s, row `%s` of table `%s` reports %s patients, and the arm's ",
+    "distribution of `%s` in add_integration() gives that row probability ",
+    "zero. The joint law (`subgroup_method = \"joint\"`) reads the cells of ",
+    "the two tables under that distribution and cannot place a positive ",
+    "subgroup in cells of probability zero. Check the declared summaries ",
+    "and the distr() of `%s`, or give `subgroup_method = \"primary\"`."
+  ), label, st[[".subgroup"]][[i]], table, .fmt_cut(n[[i]]), cov, cov),
+  call. = FALSE)
+}

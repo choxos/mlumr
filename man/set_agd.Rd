@@ -22,7 +22,8 @@ set_agd(
   subgroup_table = NULL,
   subgroup_primary = NULL,
   subgroup_tolerance = 0,
-  rate_row_weights = c("patients", "exposure")
+  rate_row_weights = c("patients", "exposure"),
+  subgroup_method = c("primary", "joint")
 )
 }
 \arguments{
@@ -98,7 +99,8 @@ one table, the one the likelihood fits. Exactly one of the arm's tables
 must be named; an arm with one table fits it.}
 
 \item{subgroup_tolerance}{How many patients, and how many events, the
-tables of an arm and its overall row may differ by: 0 by default.}
+tables of an arm and its overall row may differ by: 0 by default.
+Under \code{subgroup_method = "joint"} they must agree exactly.}
 
 \item{rate_row_weights}{How the aggregate rows of one population are
 weighted in its rates, for counts (\code{"poisson"}, \code{"negbinomial"}) and for
@@ -126,6 +128,14 @@ row); this is needed for every treatment projected to the population,
 not only for the one observed in it. Where follow-up differs by a
 covariate, finer rows or a \code{newdata} target are the remedy. Within a row
 nothing changes: its likelihood reads its events and its person-time.}
+
+\item{subgroup_method}{How the tables of an arm are fitted, declared by
+the analyst and never chosen from the data: \code{"primary"} (the default)
+fits one table per arm and reports the others; \code{"joint"} declares the
+joint law of two tables of one cohort (see "Two tables of one cohort"
+below). The resolved method is stored with the rows, so it survives
+\code{\link[=combine_data]{combine_data()}} and refits; data built without it read as
+\code{"primary"}.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
@@ -170,8 +180,10 @@ taken to mean that.
 The likelihood fits one table per arm: its rows are the arm's aggregate
 rows in \code{agd$data}. The rows of a second table count the same patients
 again, so the other tables and the overall row are kept in
-\code{agd$subgroups} (with \code{.fitted}, and \code{.input_row}, the row's position in
-\code{data}) and left out of the likelihood; every fit and every \code{print()}
+\code{agd$subgroups} (with \code{.fitted}; \code{.input_row}, the row's position in
+\code{data}; and \code{.role}, \code{ordinary_row} for a fitted row and \code{reported_only}
+for the others; \code{\link[=combine_data]{combine_data()}} adds the source and the arm) and left
+out of the likelihood; every fit and every \code{print()}
 names them by table and row. An arm with one table fits it; an arm with
 several fits the one \code{subgroup_primary} names, which the analyst chooses
 before seeing the outcomes: no table is chosen from the data, and there
@@ -209,6 +221,38 @@ as indicator columns), tables of several variables, \code{\link[=set_strata]{set
 arm with tables,
 \code{agd_likelihood = "binomial_exact"} in \code{\link[=mlumr]{mlumr()}} with tables, and
 survival aggregate data (\code{\link[=set_agd_surv]{set_agd_surv()}}).
+
+\strong{Two tables of one cohort.} \code{subgroup_method = "joint"} declares that
+each arm with tables reports one cohort's events overall and by two
+complete binary splits of its patients, so that the arm's information is
+the law of its event margins given its patient margins,
+\verb{P(r | h) = Z(pi u, r) Z(pi (1 - u), h - r) / Z(pi, h)}, over the four
+cells of the two splits that the publication does not report: \code{h} holds
+the patients overall and in the designated level of each split (\code{x == 1},
+or the row above the cut), \code{r} the events, \code{pi} the probabilities of the
+cells and \code{u} their risks, and \code{Z(w, m)} sums \verb{prod(w^x / x!)} over the
+cell counts \code{x} with margins \code{m}. It is the declaration that says the
+tables count the same patients and the same outcome; equal totals never
+do. Each such arm needs binary outcomes (\code{family = "binomial"}, without
+\code{follow_up}), exactly two complete tables of two covariates, each a
+binary split (the two levels of a binary covariate, or one cut of another
+covariate and its complement), and integer patients and events that agree
+exactly across the overall row and both tables; anything else is refused
+by name, and an arm that agrees only within \code{subgroup_tolerance} is
+refused with its totals. The arm is kept as one aggregate row, its cohort
+record (the overall patients and events, the patients and events of each
+designated level and the tables' conditions); its reported rows stay in
+\code{agd$subgroups} with the role \code{joint_margin} or \code{redundant_overall}.
+\code{\link[=add_integration]{add_integration()}} builds the four cells of each such arm: the
+bivariate normal probability of each cell at the latent correlation of
+the two table covariates, which must come from the exact maps of an
+unrepaired matrix (\code{cor_mapping = "exact"}, \code{cor_repair = "none"}), and
+points of the arm's distribution in each cell with equal weights. A
+reported subgroup that the declared distribution gives probability zero
+is refused. This version declares the joint law and builds its cells but
+does not fit it: \code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}}, \code{\link[=compare_populations]{compare_populations()}},
+\code{\link[=check_identification]{check_identification()}} and \code{\link[=check_integration]{check_integration()}} refuse such data and
+name \code{subgroup_method = "primary"}.
 
 \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need the points of \code{\link[=add_integration]{add_integration()}}, which
 completes the checks of each table, and read the fitted table's rows as

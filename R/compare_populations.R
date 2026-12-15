@@ -309,6 +309,7 @@ compare_populations <- function(data,
                                            "mahalanobis", "energy", "smd"),
                                 covariates = NULL) {
   .validate_mlumr_data_object(data)
+  .refuse_joint_law(data, "compare_populations")
   method <- match.arg(method)
   covariates <- .resolve_comparison_covariates(covariates, data$covariates)
   studies <- .population_rows(data, covariates, method != "propensity")
