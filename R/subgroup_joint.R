@@ -1149,7 +1149,9 @@
 #' cohort record keeps its place and its overall profile, and the two
 #' margins of the designated levels follow every aggregate row, in the
 #' order of the records.
-#' @param data An `mlumr_data` object with `joint_cells`.
+#' @param data An `mlumr_data` object; with joint arms, refused before
+#'   add_integration() has built their cells (`joint_cells`), as the rows of
+#'   a subgroup table are (`.agd_declared_means()`).
 #' @return `NULL` without joint arms; else a list: `rows` (the records),
 #'   `src` (the aggregate row of each added row), `overall` and `levels`
 #'   (profile matrices), `key_overall` and `key_levels` (the keys of their
@@ -1159,9 +1161,19 @@
 .joint_design_rows <- function(data) {
   agd <- data$agd$data
   rows <- .joint_rows(agd)
-  if (!length(rows) || is.null(data$joint_cells)) return(NULL)
+  if (!length(rows)) return(NULL)
+  if (is.null(data$joint_cells)) {
+    stop(sprintf(paste0(
+      "Arm %s is declared `subgroup_method = \"joint\"`: identification ",
+      "reads its cohort as the profiles of its three margins, the mean ",
+      "covariates of the patients each margin counts under the joint law ",
+      "of its two tables, which add_integration() builds from the arm's ",
+      "distribution. Run add_integration() first."
+    ), .subgroup_arm_label(agd[[".study"]][[rows[[1L]]]],
+                           agd[[".trt"]][[rows[[1L]]]])), call. = FALSE)
+  }
   covs <- data$covariates
-  mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
+mean_of <- function(m) colSums(m$w * m$X[, covs, drop = FALSE])
   key_of <- function(m) .profile_share_key(m$X[, covs, drop = FALSE], m$w)
   out <- list(rows = rows, src = rep(rows, each = 2L),
               overall = matrix(NA_real_, length(rows), length(covs),

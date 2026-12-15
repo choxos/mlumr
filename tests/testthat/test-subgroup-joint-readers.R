@@ -503,3 +503,23 @@ test_that("the standard error over several sources is that of the stored estimat
     }
   }
 })
+
+test_that("identification of a joint arm before add_integration() is refused", {
+  # As the rows of a subgroup table are: the three margins have no
+  # profiles until the arm's distribution builds its cells.
+  raw <- combine_data(.jr_ipd(), .jr_agd())
+  expect_error(check_identification(raw, verbose = FALSE),
+               "identification reads its cohort as the profiles of its three margins",
+               fixed = TRUE)
+  expect_error(check_identification(raw, verbose = FALSE),
+               "Run add_integration() first.", fixed = TRUE)
+  primary <- combine_data(.jr_ipd(), .jr_agd("primary",
+                                             subgroup_primary = "x1"))
+  expect_error(check_identification(primary, verbose = FALSE),
+               "Run add_integration() first.", fixed = TRUE)
+  # Data of the second shape too.
+  expect_error(check_identification(.jr_network_raw(), model = "relaxed",
+                                    verbose = FALSE),
+               "Arm S3 (C) is declared `subgroup_method = \"joint\"`",
+               fixed = TRUE)
+})

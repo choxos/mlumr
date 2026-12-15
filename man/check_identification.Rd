@@ -196,7 +196,11 @@ can realize less variation than declared, in particular for a rare binary
 covariate, whose points can all be 0; a slope whose covariate takes one
 value over the points of the rows that would inform it is then not
 identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that
-describes the fit.
+describes the fit. The rows of a subgroup table, and the three margins of
+an arm declared with \code{subgroup_method = "joint"}, have no declared means
+of their own: their profiles are those of the arm's distribution given
+each condition, which \code{\link[=add_integration]{add_integration()}} builds, so such data are
+refused until then.
 
 An aggregate row enters as the likelihood sees it once the data have
 integration points. Under the identity link of the normal family that is
