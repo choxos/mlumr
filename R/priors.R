@@ -255,6 +255,27 @@ default_prior_smooth <- function() {
   .tag_default(prior_normal(mean = 0, sd = 1))
 }
 
+#' @rdname default_priors
+#' @export
+#' @details
+#' `default_prior_aux_reg()` and `default_prior_aux_reg_smooth()` apply to
+#' the shape regression of a survival fit (`aux_regression` in [mlumr()]).
+#' `prior_aux_reg` is a normal(0, 1) on each coefficient of a parametric
+#' distribution's log shape for one IPD SD of its covariate: a priori a
+#' change of one SD multiplies the shape by a factor between about 0.14 and
+#' 7.4 with probability 0.95. `prior_aux_reg_smooth` is a half-normal(0, 1)
+#' on the random-walk SD of each covariate's coefficients of a flexible
+#' baseline, for one IPD SD of the covariate.
+default_prior_aux_reg <- function() {
+  .tag_default(prior_normal(mean = 0, sd = 1))
+}
+
+#' @rdname default_priors
+#' @export
+default_prior_aux_reg_smooth <- function() {
+  .tag_default(prior_normal(mean = 0, sd = 1))
+}
+
 #' @noRd
 .tag_default <- function(prior) {
   prior$default <- TRUE

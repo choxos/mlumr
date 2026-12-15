@@ -10,7 +10,8 @@ naive(
   conf_level = 0.95,
   pool = c("none", "treatment"),
   weights = NULL,
-  rmst_horizon = NULL
+  rmst_horizon = NULL,
+  aux_regression = NULL
 )
 }
 \arguments{
@@ -47,6 +48,10 @@ studies: the restriction time of the RMST rows. Defaults to the rule of
 observed time, censored or not, so that a fit of the same data reports
 the RMST to the same time under every \code{intercepts} and \code{aux_by}. A
 horizon past an arm's follow-up warns and names the arm.}
+
+\item{aux_regression}{Not used: \code{naive()} has no covariates, so the shape
+regression of \code{\link[=mlumr]{mlumr()}} has nothing to act on, and a formula here is
+refused with that reason. \code{\link[=stc]{stc()}} takes it.}
 }
 \value{
 An object of class \code{mlumr_naive}; for data with more than two

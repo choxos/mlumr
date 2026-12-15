@@ -9,6 +9,8 @@
 \alias{default_prior_aux}
 \alias{default_prior_dispersion}
 \alias{default_prior_smooth}
+\alias{default_prior_aux_reg}
+\alias{default_prior_aux_reg_smooth}
 \title{Default priors used by \code{\link[=mlumr]{mlumr()}}}
 \usage{
 default_prior_intercept()
@@ -24,6 +26,10 @@ default_prior_aux()
 default_prior_dispersion()
 
 default_prior_smooth()
+
+default_prior_aux_reg()
+
+default_prior_aux_reg_smooth()
 }
 \value{
 A prior list (see \code{\link[=prior_normal]{prior_normal()}}).
@@ -57,6 +63,15 @@ a half-normal(0, 1) on \code{1 / sqrt(phi)}, the standard deviation of the gamma
 multiplier on a patient's rate, passed to \code{\link[=mlumr]{mlumr()}} as \code{prior_aux}. At 0
 the model is the Poisson; at 1 a patient's rate varies around its mean
 with a coefficient of variation of 1.
+
+\code{default_prior_aux_reg()} and \code{default_prior_aux_reg_smooth()} apply to
+the shape regression of a survival fit (\code{aux_regression} in \code{\link[=mlumr]{mlumr()}}).
+\code{prior_aux_reg} is a normal(0, 1) on each coefficient of a parametric
+distribution's log shape for one IPD SD of its covariate: a priori a
+change of one SD multiplies the shape by a factor between about 0.14 and
+7.4 with probability 0.95. \code{prior_aux_reg_smooth} is a half-normal(0, 1)
+on the random-walk SD of each covariate's coefficients of a flexible
+baseline, for one IPD SD of the covariate.
 }
 \examples{
 default_prior_intercept()

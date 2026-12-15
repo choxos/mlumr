@@ -133,6 +133,7 @@ print.mlumr_fit <- function(x, ...) {
           "ratios at the\n    start of follow-up, t -> 0.)\n")
     }
   }
+  if (identical(family, "survival")) .cat_shape_regression(x)
 
   cat("\nUse summary() for full results\n")
   invisible(x)
@@ -298,6 +299,7 @@ summary.mlumr_fit <- function(object, ...) {
                                  keep_cols)
       print(aux_df, row.names = FALSE)
     }
+    .cat_shape_regression(object)
   }
 
   # Marginal effects
@@ -644,6 +646,46 @@ contrast the treatments in",
                      shared = "one, shared by every arm",
                      treatment = "one per treatment",
                      study = "one per study"), aux_by))
+  .cat_shape_regression(x)
+}
+
+#' The shape regression of a survival fit, if it has one
+#'
+#' The formula and its coefficients: `beta_aux` (and `beta_aux2`), the
+#' change in each log shape per unit of the covariate, for a parametric
+#' distribution; for a flexible baseline the random-walk SD of each
+#' covariate's coefficients, `sigma_beta_aux`, for one IPD SD of it.
+#' @noRd
+.cat_shape_regression <- function(x) {
+  if (!.has_aux_regression(x)) return(invisible(FALSE))
+  sd <- x$stan_data
+  covs <- x$data$covariates[sd$aux_cov]
+  form <- x$surv_controls$aux_regression
+  cat("\nShape regression: ",
+      if (!is.null(form)) paste(deparse(form), collapse = " ") else
+        paste("~", paste(covs, collapse = " + ")),
+      if (identical(x$surv_info$kind, "flexible")) {
+        "\n  (random-walk SD of each covariate's spline coefficients, per IPD SD)"
+      } else {
+        "\n  (change in the log shape per unit of each covariate)"
+      }, "\n", sep = "")
+  stems <- if (identical(x$surv_info$kind, "flexible")) {
+    "sigma_beta_aux"
+  } else {
+    c("beta_aux", "beta_aux2")
+  }
+  vars <- unlist(lapply(stems, function(s) {
+    sprintf("%s[%d]", s, seq_along(covs))
+  }))
+  rows <- x$summary[x$summary$variable %in% vars, , drop = FALSE]
+  if (nrow(rows)) {
+    keep <- c("variable", "mean", "sd", "2.5%", "97.5%", "Rhat")
+    out <- .summary_columns(rows, keep)
+    out$covariate <- covs[as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1",
+                                         out$variable))]
+    print(out, row.names = FALSE)
+  }
+  invisible(TRUE)
 }
 
 

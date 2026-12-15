@@ -96,6 +96,37 @@
        aux2 = shape("aux2_raw", dist != 9L))
 }
 
+#' Shape draws of a shape group at covariate rows
+#'
+#' Without shape regression the group's shapes ([.surv_group_shapes()]),
+#' the same for every row. Under shape regression a list with `regressed =
+#' TRUE` and `by_row(i)`, the shapes of row `i` of `x` in the form of
+#' `.surv_group_shapes()`: the group's parametric shapes times
+#' `exp(z' beta_aux)` (and `beta_aux2`), or the softmax of the group's
+#' log-ratio coefficients plus `z' beta_aux`, as the program forms them.
+#' @param x Centered covariate rows.
+#' @param keep Draws to keep, or `NULL` for all.
+#' @noRd
+.surv_row_shapes <- function(object, g, x, keep = NULL) {
+  base <- .surv_group_shapes(object, g)
+  pick <- function(v) {
+    if (is.null(keep)) v else if (is.matrix(v)) v[keep, , drop = FALSE] else v[keep]
+  }
+  if (!.has_aux_regression(object)) return(lapply(base, pick))
+  x <- as.matrix(x)
+  if (!is.null(base$scoef)) {
+    by_row <- function(i) list(scoef = pick(.aux_reg_scoef(object, g, x, i)))
+  } else {
+    f <- .aux_reg_log_factor(object, x, "aux")
+    f2 <- .aux_reg_log_factor(object, x, "aux2")
+    by_row <- function(i) {
+      list(aux = pick(base$aux * exp(f[, i])),
+           aux2 = pick(base$aux2 * exp(f2[, i])))
+    }
+  }
+  list(regressed = TRUE, by_row = by_row)
+}
+
 #' Log survival and log hazard of every draw and row at times `times`
 #'
 #' @param eta Linear predictors, draws by rows.
@@ -113,6 +144,25 @@
 #' @noRd
 .surv_conditional_logs <- function(object, eta, shapes, times, basis = NULL,
                                    hazard = TRUE, tau = NULL) {
+  if (isTRUE(shapes$regressed)) {
+    # Shape regression: every row with its own shapes, one at a time.
+    parts <- lapply(seq_len(ncol(eta)), function(i) {
+      .surv_conditional_logs(object, eta[, i, drop = FALSE], shapes$by_row(i),
+                             times, basis, hazard, tau)
+    })
+    bind <- function(nm) {
+      if (all(vapply(parts, function(p) is.null(p[[nm]]), logical(1)))) {
+        return(NULL)
+      }
+      out <- array(NA_real_, c(nrow(eta), ncol(eta), length(times)))
+      for (i in seq_along(parts)) {
+        if (!is.null(parts[[i]][[nm]])) out[, i, ] <- parts[[i]][[nm]]
+      }
+      out
+    }
+    return(list(log_s = bind("log_s"), log_h = bind("log_h"),
+                log_f = bind("log_f"), regressed = TRUE))
+  }
   if (!is.null(tau)) {
     return(.surv_mean_logs(object, eta, shapes, times, basis, hazard, tau))
   }
@@ -473,7 +523,9 @@
 #' where every survival is zero, a zero standardized survival and the
 #' hazard of the profile that survives longest (the lowest linear predictor
 #' under proportional hazards, the highest otherwise), the limit of the
-#' standardized hazard. The program's
+#' standardized hazard, or under shape regression (`logs$regressed`), where
+#' the rows no longer order by their linear predictors, the lowest of their
+#' hazards. The program's
 #' `mean_surv()` and `log_mean_haz()` compute the same.
 #' @param logs `.surv_conditional_logs()`.
 #' @param w Row weights that sum to one.
@@ -513,7 +565,11 @@
       num[bad] <- (lf - top)[bad]
     }
     h <- lse(num + lw) - ws
-    h[tail] <- lh[idx][tail]
+    h[tail] <- if (isTRUE(logs$regressed)) {
+      -.row_max(-lh)[tail]
+    } else {
+      lh[idx][tail]
+    }
     out_h[, r] <- h
   }
   list(log_s = out_s, log_h = out_h)
@@ -538,8 +594,8 @@
 .surv_rows_estimands <- function(object, a, beta, g, rows, tau = NULL) {
   sd <- object$stan_data
   eta <- a + beta %*% t(rows$x)
-  shapes <- .surv_group_shapes(object, g)
-  flexible <- !is.null(shapes$scoef)
+  shapes <- .surv_row_shapes(object, g, rows$x)
+  flexible <- identical(object$surv_info$kind, "flexible")
   ph <- flexible || isTRUE(object$surv_info$is_ph)
   basis_at <- function(m, i) {
     if (!flexible) return(NULL)
@@ -619,10 +675,8 @@
   r <- thin(nrow(rows$x), 60L)
   w <- rows$w[r] / sum(rows$w[r])
   eta <- a[d] + beta[d, , drop = FALSE] %*% t(rows$x[r, , drop = FALSE])
-  shapes <- lapply(.surv_group_shapes(object, g), function(v) {
-    if (is.matrix(v)) v[d, , drop = FALSE] else v[d]
-  })
-  basis <- if (!is.null(shapes$scoef)) {
+  shapes <- .surv_row_shapes(object, g, rows$x[r, , drop = FALSE], keep = d)
+  basis <- if (identical(object$surv_info$kind, "flexible")) {
     list(i = matrix(object$stan_data$rmst_ibasis_group[g, , ],
                     ncol = object$stan_data$n_scoef))
   }
@@ -789,6 +843,7 @@
   if (isTRUE(info$is_ph)) return("HR")
   shapes <- (info$n_aux %||% 0L) > 0L &&
     length(unique(object$stan_data$aux_group_of_mu)) > 1L
+  shapes <- shapes || .has_aux_regression(object)
   if (shapes || identical(object$model, "relaxed")) "EXP_DELTA_ETA" else "TR"
 }
 
@@ -867,13 +922,16 @@
   group <- vapply(seq_len(nrow(units)), function(j) {
     .surv_unit_group(object, units[j, ])
   }, integer(1))
-  # Whether some pair compared has arms of different shape groups, so that
+  # Whether some pair compared has arms of different shape groups, or any
+  # pair under a shape regression (the shape varies with the covariates, so
+  # the hazards of two arms are not proportional in any population), so that
   # the start of follow-up has no closed form for it.
+  regressed <- .has_aux_regression(object)
   w_all <- set$w %||% rep(1, nrow(units))
   live <- w_all > 0
-  across <- ph && shape && any(outer(units$trt, units$trt, "!=") &
-                                 outer(group, group, "!=") &
-                                 outer(live, live, "&"))
+  across <- ph && any(outer(units$trt, units$trt, "!=") &
+                        ((shape & outer(group, group, "!=")) | regressed) &
+                        outer(live, live, "&"))
   effs <- if (effect == "all") {
     c("rmstd", "rmstr", if (chr) "chr", scalar_effect)
   } else {
@@ -906,7 +964,7 @@
       return(list(d = mj$log_h[, t_index] - ml$log_h[, t_index],
                   at = pred_times[[t_index]], needs = FALSE))
     }
-    if (shape && group[[j]] != group[[l]]) {
+    if ((shape && group[[j]] != group[[l]]) || regressed) {
       return(list(d = rep(NA_real_, nrow(object$draws)), at = NA_real_,
                   needs = TRUE))
     }
