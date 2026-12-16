@@ -1064,7 +1064,9 @@
   vapply(unique(arm), function(a) {
     s <- slot[arm == a, , drop = FALSE]
     rows_of <- function(x) paste(x[[".subgroup"]], collapse = ", ")
-    if (any(s[[".subgroup_method"]] %in% "joint")) return(.joint_left_out(s))
+    if (any(s[[".subgroup_method"]] %in% "joint")) {
+      return(.joint_left_out(s, data$joint_cells))
+    }
     fit <- s[s[[".fitted"]], , drop = FALSE]
     out <- s[!s[[".fitted"]], , drop = FALSE]
     tables <- unique(out[[".subgroup_table"]][!is.na(out[[".subgroup"]])])

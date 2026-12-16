@@ -100,7 +100,11 @@
 #' covariate, whose points can all be 0; a slope whose covariate takes one
 #' value over the points of the rows that would inform it is then not
 #' identified. The verdict after [add_integration()] is the one that
-#' describes the fit.
+#' describes the fit. The rows of a subgroup table, and the three margins of
+#' an arm declared with `subgroup_method = "joint"`, have no declared means
+#' of their own: their profiles are those of the arm's distribution given
+#' each condition, which [add_integration()] builds, so such data are
+#' refused until then.
 #'
 #' An aggregate row enters as the likelihood sees it once the data have
 #' integration points. Under the identity link of the normal family that is
@@ -165,7 +169,18 @@
 #'   centered subgroup mean matrix), `diagnostic_scope` (`"identity"` or
 #'   `"descriptive"`) and `flagged`; and `merged`, naming the rows
 #'   integration merged, only when it lost a direction under the identity
-#'   link.
+#'   link. An arm declared with `subgroup_method = "joint"` in [set_agd()]
+#'   counts as three rows, the profiles of the patients its three margins
+#'   count (overall and the designated level of each table) under its
+#'   reported cohort's mixture of cells, and never as its four cells; and
+#'   `joint` has one row per such arm: `cell_rank` of `n_par` (the rank of
+#'   the intercept and covariates over the points of its cells), `aliased`
+#'   (covariates that take one value over all of them), and `jacobian_rank`,
+#'   `jacobian_min_sv` and `jacobian_max_sv` (the local Jacobian of the
+#'   three expected event margins in the intercept and slopes, at the
+#'   cohort's event rate and zero slopes, a diagnostic under a nonlinear
+#'   link). Data of the second shape read such an arm the same way and
+#'   return `joint` too.
 #'
 #'   For data with more than two treatments or studies, invisibly, a list
 #'   with `shape` (`"network"`), `model`, `intercepts` and:
@@ -183,13 +198,15 @@
 #'       or `NA`).}
 #'     \item{`sources`}{One row per slope parameter and study of the groups
 #'       that use it: `parameter`, `covariate`, `label`, `study`,
-#'       `treatment`, `type`, `rows` and `role` (`"within-study"`,
+#'       `treatment`, `type`, `rows`, `margins` (the outcome summaries of
+#'       those rows: one per row, three for an arm declared with
+#'       `subgroup_method = "joint"`) and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
 #'       `"follow-up times"`, joined by "and" when several apply, or
 #'       `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
-#'       `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
+#'       `n_margins` (as `margins` above), `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
 #'       `spread`, `diagnostic_scope`, `flagged`, `verdict` and `parameters`.}
 #'   }
 #'   A relaxed fit adds `reference` and `interactions`, one row per
@@ -211,7 +228,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
                                  relax = NULL, reference = NULL,
                                  agd_likelihood = NULL) {
-  .refuse_joint_law(x, "check_identification")
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   # Survival data and fits of the second shape are refused first, in the
@@ -282,6 +298,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   # points; `merged` is set only when integration lost a direction.
   merged <- if (out$diagnostic_scope == "identity") .classic_merged_rows(data)
   if (!is.null(merged)) out$merged <- paste0(merged$text, "; ", merged$remedy)
+  out$joint <- .joint_identification(
+    data, check_link(family, resolved_link)$link
+  )
   out$flagged <- if (out$n_distinct < out$n_rows_needed || !is.null(merged)) {
     TRUE
   } else if (out$diagnostic_scope == "identity") {
@@ -301,7 +320,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 # The declared `<covariate>_mean` columns define the aggregate design and do
 # not move with the integration resolution, so they are preferred. The
 # realized integration means are the fallback for objects without those
-# columns and the check that each `distr()` reads its own row.
+# columns and the check that each `distr()` reads its own row. A joint arm
+# is read as its three expected-margin profiles (`.joint_design_rows()`).
 .agd_mean_profiles <- function(data) {
   covs <- data$covariates
   mean_cols <- paste0(covs, "_mean")
@@ -319,9 +339,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                 "means, which are what the likelihood sees, are reported. ",
                 "Check that each `distr()` reads its row's summaries.",
                 call. = FALSE)
-        return(realized)
+        return(.joint_expand_profiles(realized, data))
       }
-      return(means)
+      return(.joint_expand_profiles(means, data))
     }
   }
   if (is.null(realized)) {
@@ -329,7 +349,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
          "`<covariate>_mean` columns and no integration points. Run ",
          "add_integration().", call. = FALSE)
   }
-  realized
+  .joint_expand_profiles(realized, data)
 }
 
 
@@ -456,7 +476,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   n_rows <- nrow(data$agd$data)
   if (is.null(x_int) || length(dim(x_int)) != 3L) return(n_rows)
   n <- dim(x_int)[[1L]]
-  if (n < 2L) return(n)
+  if (n < 2L && !length(.joint_rows(data$agd$data))) return(n)
   length(unique(.agd_row_keys(data, x_int)))
 }
 
@@ -474,12 +494,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' and their keys are their grids'.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`.
 #' @param covs The covariates whose variation lets the follow-up time count.
+#' @return One key per row of the identification design: a joint arm's
+#'   record is keyed by its cells and its margins follow
+#'   (`.joint_expand_keys()`).
 #' @noRd
 .agd_row_keys <- function(data, x_int = data$integration_points,
                           covs = data$covariates) {
   key <- .agd_grid_keys(x_int, .grid_counts(data, x_int))
   t <- data$agd$data[[".follow_up"]]
-  if (!.agd_rows_timed(data) || is.null(t)) return(key)
+  if (!.agd_rows_timed(data) || is.null(t)) {
+    return(.joint_expand_keys(key, data))
+  }
   vary <- apply(.agd_row_spread(data, x_int)[, covs, drop = FALSE], 1L, any)
   ifelse(vary, paste(key, sprintf("%.17g", as.numeric(t)), sep = "\r\r"),
          key)
@@ -591,7 +616,27 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   }
   cat(strwrap(paste(verdict, "Confirm with the coefficient posterior and",
                     "prior_sensitivity()."), width = 78), sep = "\n")
+  .print_joint_identification(x$joint)
   invisible(x)
+}
+
+#' Print what the cells of each joint arm tell about the slopes
+#' @param joint `.joint_identification()`, or `NULL`.
+#' @noRd
+.print_joint_identification <- function(joint) {
+  if (is.null(joint) || !nrow(joint)) return(invisible())
+  cat("\nJoint arms (three margins each; their four cells are not rows):\n")
+  for (i in seq_len(nrow(joint))) {
+    j <- joint[i, ]
+    cat(strwrap(sprintf(paste0(
+      "%s: cell design rank %d of %d%s; local Jacobian of the three ",
+      "expected event margins rank %d, singular values %.3g to %.3g."
+    ), j$arm, j$cell_rank, j$n_par,
+    if (is.na(j$aliased)) "" else sprintf(", aliased: %s", j$aliased),
+    j$jacobian_rank, j$jacobian_min_sv, j$jacobian_max_sv),
+    width = 76, prefix = "  ", initial = "  "), sep = "\n")
+  }
+  invisible()
 }
 
 
@@ -798,9 +843,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   covs <- data$covariates
   n_ipd <- length(layout$mu_ipd)
   ipd_x <- if (n_ipd) as.matrix(data$ipd$data[, covs, drop = FALSE])
-  declared <- if (length(layout$mu_agd)) .agd_declared_means(data, covs)
-  mu <- c(layout$mu_ipd, layout$mu_agd)
-  arm <- c(layout$arm_ipd, layout$arm_agd)
+  jr <- .joint_design_rows(data)
+  idx <- .joint_expand_index(length(layout$mu_agd), data, jr)
+  declared <- if (length(layout$mu_agd)) {
+    .joint_expand_profiles(.agd_declared_means(data, covs), data, jr)
+  }
+  mu <- c(layout$mu_ipd, layout$mu_agd[idx])
+  arm <- c(layout$arm_ipd, layout$arm_agd[idx])
   group <- layout$slope_of_mu[mu]
   scale_sd <- apply(rbind(ipd_x, declared), 2L, stats::sd)
   scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
@@ -823,13 +872,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   out <- list(z = z, z_arm = spread(x, arm), tol = tol_of(z), mu = mu,
               arm = arm, group = group, is_ipd = seq_len(nrow(x)) <= n_ipd,
               scale_sd = scale_sd,
-              study_agd = as.character(data$agd$data[[".study"]]),
-              input_agd = .agd_input_rows(
+              study_agd = as.character(data$agd$data[[".study"]])[idx],
+              src_agd = idx,
+              input_agd = .agd_input_rows(data$agd$data, idx),
+              text_agd = c(.agd_row_text(
                 data$agd$data, seq_along(data$agd$data[[".study"]])
-              ),
-              text_agd = .agd_row_text(
-                data$agd$data, seq_along(data$agd$data[[".study"]])
-              ))
+              ), jr$text))
   if (!is.null(profiles) && !identical(profiles$x, declared)) {
     out$z_declared <- spread(stack(declared), mu)
     out$tol_declared <- tol_of(out$z_declared)
@@ -863,13 +911,17 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   family <- data$family %||% "binomial"
   linear <- family == "normal" &&
     identical(check_link(family, link)$link, "identity")
-  realized <- .agd_realized_profiles(data, data$covariates)
+  jr <- .joint_design_rows(data)
+  realized <- .joint_expand_profiles(
+    .agd_realized_profiles(data, data$covariates), data, jr
+  )
   key <- .agd_row_keys(data, x_int)
-  mu <- layout$mu_agd
+  mu <- layout$mu_agd[.joint_expand_index(length(layout$mu_agd), data, jr)]
   # Rows on one point set share a profile whatever their follow-up times,
   # which inform the slope only through the alias test.
-  grid <- paste(mu, .agd_grid_keys(x_int, .grid_counts(data, x_int)),
-                sep = "\n")
+  grid <- paste(mu, .joint_expand_keys(
+    .agd_grid_keys(x_int, .grid_counts(data, x_int)), data, jr
+  ), sep = "\n")
   first <- match(grid, grid)
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
@@ -1138,19 +1190,33 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   covs <- data$covariates
   keep <- rep(TRUE, length(mu_agd))
+  joint <- .joint_rows(data$agd$data)
   if (!variance) {
-    key <- .agd_row_keys(data, x_int)
+    key <- .agd_row_keys(data, x_int)[seq_along(mu_agd)]
     for (a in setdiff(unique(mu_agd), layout$mu_ipd)) {
       rows <- mu_agd == a
-      if (length(unique(key[rows])) == 1L) keep[rows] <- FALSE
+      # A joint arm's three margins constrain more than one mean.
+      if (length(unique(key[rows])) == 1L && !any(which(rows) %in% joint)) {
+        keep[rows] <- FALSE
+      }
     }
   }
   n_int <- dim(x_int)[[2L]]
-  points <- aperm(x_int[keep, , , drop = FALSE], c(2L, 1L, 3L))
-  dim(points) <- c(n_int * sum(keep), length(covs))
+  # A joint arm enters through the points of its cells.
+  sets <- lapply(which(keep), function(k) {
+    if (k %in% joint) {
+      cl <- data$joint_cells[[as.character(k)]]
+      use <- which(cl$q > 0)
+      return(do.call(rbind, lapply(use, function(c) {
+        matrix(cl$X[c, , covs], cl$n_int, length(covs))
+      })))
+    }
+    matrix(x_int[k, , ], n_int, length(covs))
+  })
+  points <- do.call(rbind, c(list(matrix(0, 0L, length(covs))), sets))
   x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]), points)
   storage.mode(x) <- "double"
-  mu <- c(layout$mu_ipd, rep(mu_agd[keep], each = n_int))
+  mu <- c(layout$mu_ipd, rep(mu_agd[keep], vapply(sets, nrow, integer(1))))
   z <- .spread_design(x, mu, layout$slope_of_mu[mu], layout$slope_map,
                       layout$n_slope_par, design$scale_sd)
   tol <- max(dim(z)) * .Machine$double.eps *

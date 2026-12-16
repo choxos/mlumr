@@ -467,6 +467,10 @@ that differs (the outcome model \code{glm_fit}) is \code{NULL} and named in
 \verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
 For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
 is \code{NULL}, one is drawn from the session's random number stream.
+
+An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is
+refused: \code{stc()} has no joint law of two tables. Declare the arm with
+\code{subgroup_method = "primary"} to benchmark it on one table.
 }
 
 \examples{

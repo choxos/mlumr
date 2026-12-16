@@ -52,7 +52,13 @@
   # `link` is resolved by check_identification() through
   # .resolve_likelihoods(), as mlumr() resolves it.
   out <- .slope_sources(data, layout, link)
-  if (verbose) .print_slope_sources(out)
+  out$joint <- .joint_identification(
+    data, check_link(data$family %||% "binomial", link)$link
+  )
+  if (verbose) {
+    .print_slope_sources(out)
+    .print_joint_identification(out$joint)
+  }
   invisible(out)
 }
 
@@ -239,8 +245,14 @@
                       length(codes)),
       label = rep(ident_label(groups), length(codes)),
       study = arm$study, treatment = arm$treatment, type = arm$type,
-      rows = vapply(codes, function(a) sum(use & design$arm == a),
-                    integer(1)),
+      rows = vapply(codes, function(a) {
+        r <- use & design$arm == a
+        sum(r & design$is_ipd) +
+          length(unique(design$src_agd[which(r & !design$is_ipd) - n_ipd]))
+      }, integer(1)),
+      # A joint arm is one row with three margins.
+      margins = vapply(codes, function(a) sum(use & design$arm == a),
+                       integer(1)),
       role = role, stringsAsFactors = FALSE
     )
   })
@@ -266,6 +278,7 @@
 .slope_geometry <- function(data, layout, design, params, link) {
   empty <- data.frame(group = integer(0), label = character(0),
                       covariates = character(0), n_rows = integer(0),
+                      n_margins = integer(0),
                       n_distinct = integer(0), n_intercepts = integer(0),
                       n_needed = integer(0), cond_inv = numeric(0),
                       eff_dim = numeric(0), spread = numeric(0),
@@ -338,7 +351,8 @@
     out <- data.frame(
       group = g, label = layout$groups$label[[g]],
       covariates = paste(block$covariate, collapse = ", "),
-      n_rows = length(agd), n_distinct = n_distinct,
+      n_rows = length(unique(design$src_agd[k])), n_margins = length(agd),
+      n_distinct = n_distinct,
       n_intercepts = length(unique(mu)), n_needed = nrow(block),
       cond_inv = geom$cond_inv, eff_dim = geom$eff_dim, spread = geom$spread,
       diagnostic_scope = scope,
@@ -482,9 +496,13 @@
       hit <- vapply(has_role, function(v) r %in% v, logical(1))
       if (!any(hit)) return(NA_character_)
       noun <- ifelse(s$type[hit] == "ipd", "patient", "row")
+      count <- .count_noun(s$rows[hit], noun)
+      margins <- s$margins[hit] %||% s$rows[hit]
+      count <- ifelse(margins > s$rows[hit],
+                      paste0(count, ", ", margins, " margins"), count)
       sprintf("%s %s", roles[[r]],
               paste(sprintf("%s (%s, %s)", s$study[hit], s$type[hit],
-                            .count_noun(s$rows[hit], noun)),
+                            count),
                     collapse = ", "))
     }, character(1))
     head <- sprintf("%s, %s: %s", p$covariate, where, p$basis)
@@ -526,9 +544,14 @@
   for (i in seq_len(nrow(geo))) {
     g <- geo[i, ]
     cat(sprintf("\nAggregate rows of group %s (%s):\n", g$label, g$covariates))
-    cat(sprintf(paste0("  Rows: %d (%d distinct) in %d intercept(s); %d ",
+    margins <- g$n_margins %||% g$n_rows
+    cat(sprintf(paste0("  Rows: %d%s (%d distinct) in %d intercept(s); %d ",
                        "needed beyond the intercepts\n"),
-                g$n_rows, g$n_distinct, g$n_intercepts, g$n_needed))
+                g$n_rows, if (margins > g$n_rows) {
+                  sprintf(", %d margins", margins)
+                } else {
+                  ""
+                }, g$n_distinct, g$n_intercepts, g$n_needed))
     cat(sprintf("  eff_dim %.2f, cond_inv %.4f, spread %.4g IPD SDs: %s\n",
                 g$eff_dim, g$cond_inv, g$spread, g$verdict))
   }

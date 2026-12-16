@@ -1828,6 +1828,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       )
       dimnames(st$cor) <- list(covs, covs)
       st$cor_source <- "user"
+      # Named, so that the cells of a joint arm say where their latent
+      # correlation came from.
+      st$scenario <- sub("^Scenario ", "", label)
       copula <- if (n_cov == 1L) {
         list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
       } else if (.spec_mapping(st) == "exact") {

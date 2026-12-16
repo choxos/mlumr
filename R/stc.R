@@ -399,6 +399,10 @@
 #' For survival every imputation's bootstrap uses the same `seed`; when `seed`
 #' is `NULL`, one is drawn from the session's random number stream.
 #'
+#' An arm declared with `subgroup_method = "joint"` in [set_agd()] is
+#' refused: `stc()` has no joint law of two tables. Declare the arm with
+#' `subgroup_method = "primary"` to benchmark it on one table.
+#'
 #' @return An object of class `mlumr_stc`, or for data with more than two
 #'   treatments or studies one of class `mlumr_stc_network` (see the
 #'   section on several treatments). Its `separation` component records

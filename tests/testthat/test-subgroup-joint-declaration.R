@@ -287,6 +287,8 @@ test_that("the cells need the exact maps of an unrepaired matrix", {
 })
 
 test_that("every fit and benchmark refuses a joint arm until it is fitted", {
+  # compare_populations() and check_identification() read it
+  # (test-subgroup-joint-readers.R).
   dat <- .jl_data()
   msg <- function(what) {
     sprintf(paste0(
@@ -300,10 +302,6 @@ test_that("every fit and benchmark refuses a joint arm until it is fitted", {
                fixed = TRUE)
   expect_error(naive(dat), msg("naive"), fixed = TRUE)
   expect_error(stc(dat), msg("stc"), fixed = TRUE)
-  expect_error(compare_populations(dat), msg("compare_populations"),
-               fixed = TRUE)
-  expect_error(check_identification(dat, verbose = FALSE),
-               msg("check_identification"), fixed = TRUE)
   expect_error(check_integration(dat, verbose = FALSE),
                msg("check_integration"), fixed = TRUE)
   for (lik in c("binomial2", "binomial_moments", "binomial_exact")) {

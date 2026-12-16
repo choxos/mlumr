@@ -249,10 +249,19 @@ the two table covariates, which must come from the exact maps of an
 unrepaired matrix (\code{cor_mapping = "exact"}, \code{cor_repair = "none"}), and
 points of the arm's distribution in each cell with equal weights. A
 reported subgroup that the declared distribution gives probability zero
-is refused. This version declares the joint law and builds its cells but
-does not fit it: \code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}}, \code{\link[=compare_populations]{compare_populations()}},
-\code{\link[=check_identification]{check_identification()}} and \code{\link[=check_integration]{check_integration()}} refuse such data and
-name \code{subgroup_method = "primary"}.
+is refused. A latent correlation estimated from patient-level data has
+its standard error stored with the study's specification
+(\code{latent_se}) and printed with the arm; the fit does not propagate it.
+Where a covariate of the pair is binary or discrete and the other
+continuous, the standard error is a jackknife over groups of patients;
+when a level is held by one patient, or the estimate without some group
+reaches a bound, it is not defined, and is stored as \code{NA} with a
+warning.
+\code{\link[=compare_populations]{compare_populations()}} reads such an arm as its reported cohort, and
+\code{\link[=check_identification]{check_identification()}} as the three profiles of its margins. This
+version declares the joint law and builds its cells but does not fit it:
+\code{\link[=mlumr]{mlumr()}}, \code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}} and \code{\link[=check_integration]{check_integration()}} refuse such data
+and name \code{subgroup_method = "primary"}.
 
 \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need the points of \code{\link[=add_integration]{add_integration()}}, which
 completes the checks of each table, and read the fitted table's rows as

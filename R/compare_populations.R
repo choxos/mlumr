@@ -229,7 +229,11 @@
 #' condition and weighted by its patients: its masses, means and
 #' covariance are all those of that mixture of points, which differs from
 #' the declared distribution when the rows' shares differ from the shares
-#' the declared distribution gives their conditions. The arms of a
+#' the declared distribution gives their conditions. An arm declared with
+#' `subgroup_method = "joint"` enters as its reported cohort: the points of
+#' the four cells of its two tables, each cell at its expected share of the
+#' cohort given the reported patient margins, from which its masses, means
+#' and covariance all come. The arms of a
 #' randomized study share its population: arms that
 #' report the same covariate summaries carry identical points, so the study
 #' enters as that one population however many arms it has and whatever
@@ -309,7 +313,6 @@ compare_populations <- function(data,
                                            "mahalanobis", "energy", "smd"),
                                 covariates = NULL) {
   .validate_mlumr_data_object(data)
-  .refuse_joint_law(data, "compare_populations")
   method <- match.arg(method)
   covariates <- .resolve_comparison_covariates(covariates, data$covariates)
   studies <- .population_rows(data, covariates, method != "propensity")
@@ -464,9 +467,22 @@ compare_populations <- function(data,
   } else {
     !is.na(data$integration_counts[idx, 1L])
   }
+  within <- lapply(seq_along(idx), function(i) {
+    if (stratified[[i]]) pw[idx[[i]], ]
+  })
+  # A joint arm is its reported cohort: the points of its cells at the
+  # cohort's shares `q` (`.joint_mixture()`), which give its masses and its
+  # moments alike.
+  joint <- idx %in% .joint_rows(agd)
+  for (i in which(joint)) {
+    mix <- .joint_mixture(data$joint_cells[[as.character(idx[[i]])]],
+                          "reported")
+    points[[i]] <- mix$X[, covariates, drop = FALSE]
+    within[[i]] <- mix$w
+  }
   masses <- function(share) {
-    if (is.null(pw)) return(rep(share / n_int, each = n_int))
-    as.vector(t(pw[idx, , drop = FALSE] * share))
+    unlist(Map(function(w, a) if (is.null(w)) rep(a / n_int, n_int) else w * a,
+               within, share), use.names = FALSE)
   }
   if (!moments) {
     share <- .agd_patient_shares(agd[idx, , drop = FALSE], agd_family, share,
@@ -506,7 +522,7 @@ compare_populations <- function(data,
   # are those of its points, so the arm's are those of the mixture of its
   # rows' points weighted by their patients, the masses `q` above.
   table_row <- !is.na(agd[[".subgroup"]] %||% rep(NA, nrow(agd)))[idx]
-  rows <- Map(function(r, x, strat, sub) {
+  rows <- Map(function(r, x, strat, sub, joint, wj) {
     # The strata are the row's patients: their own mean and covariance,
     # with the n - 1 denominator of a patient-level study.
     if (strat) {
@@ -520,13 +536,17 @@ compare_populations <- function(data,
       m <- colMeans(x)
       return(list(mean = m, cov = crossprod(sweep(x, 2L, m)) / nrow(x)))
     }
+    if (joint) {
+      m <- colSums(wj * x)
+      return(list(mean = m, cov = crossprod(sqrt(wj) * sweep(x, 2L, m))))
+    }
     row <- as.list(agd[r, , drop = FALSE])
     m <- vapply(covariates, function(k) {
       .distr_moments(ds[[k]], row, k, study)
     }, numeric(2))
     corr <- .grid_correlation(x)
     list(mean = m[1L, ], cov = corr * outer(m[2L, ], m[2L, ]))
-  }, idx, points, stratified, table_row)
+  }, idx, points, stratified, table_row, joint, within)
   # The study is the mixture of its rows: the spread between the row means
   # adds to the covariance within them.
   mean <- Reduce(`+`, Map(`*`, lapply(rows, `[[`, "mean"), share))
