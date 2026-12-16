@@ -59,6 +59,9 @@
     draws <- as.data.frame(matrix(0, n, length(v), dimnames = list(NULL, v)),
                            optional = TRUE)
     draws[grep("^beta_tilde", v)] <- env$calls
+    # Intercepts and slopes that differ by call, so that each node's draws
+    # give their own estimands.
+    draws[grep("^(mu|beta)\\[", v)] <- env$calls / 10
     # The position of each draw in its fit.
     draws[["beta_tilde[2]"]] <- seq_len(n)
     if (!is.null(ll)) {
@@ -257,6 +260,105 @@ test_that("an estimate without a standard error is fitted once, and says so", {
     "posterior"
   ), fixed = TRUE)
   expect_output(print(dat), "standard error not defined", fixed = TRUE)
+})
+
+test_that("imputed data pool each imputation over its own estimate", {
+  frame <- function(k) {
+    i <- seq_len(60)
+    data.frame(trt = "A", y = rep(c(0, 1, 1, 0, 1), length.out = 60),
+               x1 = round(sin(1.3 * i) + 0.1 * k, 3),
+               x2 = as.numeric(sin(1.3 * i + k) > 0))
+  }
+  ipd <- suppressWarnings(set_ipd(imputations(frame(1), frame(2)), "trt",
+                                  "y", c("x1", "x2")))
+  dat <- suppressWarnings(add_integration(
+    combine_data(ipd, .jf_agd()), n_int = 64L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  env <- new.env()
+  fit <- suppressMessages(.jf_fit(dat, env))
+  expect_s3_class(fit, "mlumr_mi_fit")
+  # Three node fits per imputation, each at its imputation's estimate.
+  expect_identical(env$calls, 6L)
+  for (k in 1:2) {
+    f <- fit$fits[[k]]
+    cl <- dat$imputations[[k]]$joint_cells[["1"]]
+    expect_identical(f$joint_pool$nodes$rho[[2L]], cl$rho)
+    expect_identical(f$joint_pool$nodes, transform(
+      .joint_pooling_nodes(dat$imputations[[k]]), draws = c(2L, 8L, 2L)
+    ), ignore_attr = TRUE)
+  }
+  expect_false(identical(fit$fits[[1L]]$joint_pool$nodes$rho,
+                         fit$fits[[2L]]$joint_pool$nodes$rho))
+  # The mixed draws hold each imputation's pooled draws.
+  me <- marginal_effects(fit)
+  expect_true(all(is.finite(me$mean)))
+  expect_message(suppressWarnings(check_diagnostics(fit$fits[[1L]])),
+                 "the worst of the three", fixed = TRUE)
+})
+
+# Data of the second shape: a joint arm of treatment C in study S3, beside
+# an ordinary arm of B in study S4.
+.jf_network <- function() {
+  c_rows <- data.frame(
+    trt = "C", study = "S3",
+    sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+    x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(0.4, NA, NA, NA, NA)
+  )
+  tables <- set_agd(c_rows, "trt", outcome_n = "n", outcome_r = "r",
+                    cov_means = c("x1_mean", "x2_mean"),
+                    cov_sds = c("x1_sd", NA), study = "study",
+                    subgroup = "sub", subgroup_method = "joint")
+  dat <- combine_data(
+    ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3)),
+    agd = list(.net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30)),
+               tables)
+  )
+  suppressWarnings(add_integration(
+    dat, n_int = 64L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+}
+
+test_that("a pooled fit of the second shape reads each node's cells", {
+  dat <- .jf_network()
+  env <- new.env()
+  fit <- .jf_fit(dat, env, model = "spfa")
+  expect_identical(env$calls, 3L)
+  sd <- fit$stan_data
+  pop <- fit$layout$pop_agd[sd$joint_row]
+  jrows <- which(fit$layout$pop_agd == pop)
+  rows <- .target_rows(fit, pop)
+  expect_length(rows$by_node, 3L)
+  expect_identical(rows$draw_node, fit$joint_pool$draw_node)
+  for (k in 1:3) {
+    expect_identical(rows$by_node[[k]],
+                     .joint_target_rows(fit$joint_pool$fits[[k]], jrows))
+  }
+  # The nodes' cells differ, so the split matters.
+  expect_false(isTRUE(all.equal(rows$by_node[[1L]]$x, rows$by_node[[3L]]$x)))
+  mu <- grep("^mu\\[", names(fit$draws), value = TRUE)[[4L]]
+  a <- fit$draws[[mu]]
+  beta <- as.matrix(fit$draws[c("beta[1,1]", "beta[1,2]")])
+  m <- .standardize_rows(fit, a, beta, rows)
+  for (k in 1:3) {
+    i <- which(fit$joint_pool$draw_node == k)
+    node <- fit$joint_pool$fits[[k]]
+    mk <- .standardize_rows(node, a[i], beta[i, , drop = FALSE],
+                            .joint_target_rows(node, jrows))
+    expect_equal(m$mean[i], mk$mean, tolerance = 1e-15)
+    expect_equal(m$log_q[i], mk$log_q, tolerance = 1e-15)
+  }
+  # Draws other than those stored are refused.
+  expect_error(.standardize_rows(fit, a[-1], beta[-1, , drop = FALSE], rows),
+               "the draws of a pooled fit are not those stored", fixed = TRUE)
+  me <- marginal_effects(fit, population = "S3")
+  expect_true(all(is.finite(me$mean)))
+  expect_s3_class(predict(fit, population = "S3"), "data.frame")
 })
 
 test_that("joint arms with different estimated correlations are refused", {
