@@ -1809,9 +1809,20 @@
 }
 
 #' Print what a fit reads for the latent correlation of its joint arms
+#'
+#' A fit to multiply imputed data gives one line per imputation and arm:
+#' each imputation estimates its own correlation, and is fitted (and pooled
+#' over its own nodes) at it.
 #' @noRd
 .print_joint_correlation <- function(fit) {
-  lines <- .joint_correlation_lines(fit)
+  lines <- if (inherits(fit, "mlumr_mi_fit")) {
+    unlist(lapply(seq_along(fit$fits), function(k) {
+      one <- .joint_correlation_lines(fit$fits[[k]])
+      if (length(one)) paste0("imputation ", k, ", ", one)
+    }))
+  } else {
+    .joint_correlation_lines(fit)
+  }
   if (!length(lines)) return(invisible())
   cat("Joint arms (latent correlation of the table covariates):\n")
   cat(paste0("  ", lines, "\n"), sep = "")

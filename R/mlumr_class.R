@@ -421,7 +421,7 @@ summary.mlumr_fit <- function(object, ...) {
 #' @noRd
 .print_network_fit <- function(x, full, mi = NULL) {
   .print_subgroup_left_out(x$data)
-  .print_joint_correlation(x)
+  .print_joint_correlation(if (is.null(mi)) x else mi$fit)
   .print_rate_row_table(.fit_rate_row_table(x))
   layout <- x$layout
   family <- x$family %||% "binomial"

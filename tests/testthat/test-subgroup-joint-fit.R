@@ -291,6 +291,14 @@ test_that("imputed data pool each imputation over its own estimate", {
   }
   expect_false(identical(fit$fits[[1L]]$joint_pool$nodes$rho,
                          fit$fits[[2L]]$joint_pool$nodes$rho))
+  # Each imputation says where it was fitted.
+  shown <- capture.output(print(fit))
+  for (k in 1:2) {
+    expect_true(any(grepl(sprintf(
+      "imputation %d, AgD_Study (B): joint law of `x1` and `x2` at latent correlation %s",
+      k, format(signif(fit$fits[[k]]$joint_pool$nodes$rho[[2L]], 4L))
+    ), shown, fixed = TRUE)), info = paste("imputation", k))
+  }
   # The mixed draws hold each imputation's pooled draws.
   me <- marginal_effects(fit)
   expect_true(all(is.finite(me$mean)))
