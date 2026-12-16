@@ -168,9 +168,9 @@
       list(
         logh = function(base, lp, la = NULL) {
           if (!is.null(la)) {
-            b <- sweep(la, 2L, base, `+`)
+            b <- la + rep(base, each = nrow(la))
             top <- .row_max(b)
-            return(top + log(rowSums(basis * exp(b - top))) + lp)
+            return(top + log(.rowSums(basis * exp(b - top), nrow(b), ncol(b))) + lp)
           }
           top <- max(base)
           top + log(drop(basis %*% exp(base - top))) + lp
@@ -189,7 +189,8 @@
       list(
         H = function(base, lp, la = NULL) {
           if (!is.null(la)) {
-            return(exp(lp) * rowSums(increment * exp(sweep(la, 2L, base, `+`))))
+            shifted <- increment * exp(la + rep(base, each = nrow(la)))
+            return(exp(lp) * .rowSums(shifted, nrow(la), ncol(la)))
           }
           exp(lp) * drop(increment %*% exp(base))
         },
@@ -1525,9 +1526,9 @@
   }
   B <- .surv_anc_la_steps(model, g, n_c, aux_sd)
   full <- cbind(0, Zc %*% B)
-  b <- sweep(full, 2L, base, `+`)
+  b <- full + rep(base, each = nrow(full))
   top <- .row_max(b)
-  lse <- top + log(rowSums(exp(b - top)))
+  lse <- top + log(.rowSums(exp(b - top), nrow(b), ncol(b)))
   full - lse + (max(base) + log(sum(exp(base - max(base)))))
 }
 
@@ -1571,6 +1572,9 @@
 #' @param aux_scale The SD of each shape covariate that `aux_sd` is per, the
 #'   IPD SDs [mlumr()] puts its prior on; `NULL` for the SDs of the fit's
 #'   rows.
+#' @param prepared The rows as [.surv_ml_data()] prepares them for `model`
+#'   (with a shared-shape fit's comparator rows once per point), or `NULL`
+#'   to prepare them here.
 #' @return As [.surv_ml_fit()] returns, with `anc`: `cols`, `zcols` (their
 #'   columns in the fit's design), `center`, `spread`, `g` (the shape
 #'   coefficients, standardized), `coef` (parametric: a matrix of the
@@ -1578,7 +1582,8 @@
 #'   parameter) and `aux_sd`.
 #' @noRd
 .surv_ml_fit_anc <- function(obs, X, model, cols, obs_b = NULL, X_int = NULL,
-                             warm = NULL, aux_sd = 1, aux_scale = NULL) {
+                             warm = NULL, aux_sd = 1, aux_scale = NULL,
+                             prepared = NULL) {
   joint <- !is.null(obs_b)
   if (joint) {
     design <- .surv_joint_design(X, X_int)
@@ -1616,7 +1621,11 @@
   }
   Zc <- sweep(sweep(X_rows[, cols, drop = FALSE], 2L, center[zcols]), 2L,
               anc_spread, `/`)
-  prepared <- .surv_ml_data(rows, matrix(numeric(0), n, 0L), model)
+  # The rows' stretches of time with the baseline evaluated over them, which
+  # depend on neither the parameters nor the smoothing: a search over the
+  # smoothing passes them in once.
+  prepared <- prepared %||% .surv_ml_data(rows, matrix(numeric(0), n, 0L),
+                                          model)
   event <- prepared$event
   inside <- prepared$inside
   to_base <- function(theta) {
@@ -1671,18 +1680,19 @@
     lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
     g <- g_of(theta)
     la <- .surv_anc_la(model, base, Zc, g, aux_sd)
-    C <- exp(sweep(la, 2L, base, `+`))
+    rs <- function(m) .rowSums(m, nrow(m), ncol(m))
+    C <- exp(la + rep(base, each = nrow(la)))
     er <- exp(lp)
     A <- -er * prepared$certain$increment * C
-    d_lp <- -er * rowSums(prepared$certain$increment * C)
+    d_lp <- -er * rs(prepared$certain$increment * C)
     if (any(event)) {
       be <- prepared$at_event$basis * C[event, , drop = FALSE]
-      A[event, ] <- A[event, ] + be / rowSums(be)
+      A[event, ] <- A[event, ] + be / rs(be)
       d_lp[event] <- d_lp[event] + 1
     }
     if (any(inside)) {
       ic <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
-      w <- rowSums(ic)
+      w <- rs(ic)
       A[inside, ] <- A[inside, ] + ic / expm1(w)
       d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
     }
@@ -1698,14 +1708,14 @@
       A <- A * wt
       d_lp <- d_lp * wt
     }
-    b <- sweep(cbind(0, Zc %*% .surv_anc_la_steps(model, g, ncol(Zc), aux_sd)),
-               2L, base, `+`)
-    P <- exp(b - .row_max(b))
-    P <- P / rowSums(P)
+    # The softmax of base + f_i is the row's coefficients over the sum of
+    # the baseline's, which the normalization of `la` makes them.
     q <- exp(base - max(base))
+    P <- C / (sum(q) * exp(max(base)))
     q <- q / sum(q)
-    s_i <- rowSums(A)
-    d_base <- colSums(A) - colSums(s_i * P) + sum(s_i) * q
+    s_i <- rs(A)
+    d_base <- .colSums(A, nrow(A), ncol(A)) -
+      .colSums(s_i * P, nrow(P), ncol(P)) + sum(s_i) * q
     Fm <- (A - s_i * P)[, -1L, drop = FALSE]
     d_B <- crossprod(Zc, Fm)
     w <- .rw1_prior_weights(model$spec)
@@ -1717,6 +1727,113 @@
                      as.vector(d_u) - g))
     if (all(is.finite(out))) out else numeric(length(out))
   }
+  # A flexible baseline's Hessian of `negloglik`, analytic. The Jacobian of
+  # row i's log coefficients L_i in the parameters is (I - 1 p_i') J_i +
+  # 1 (q' M, 0, 0), J_i that of eta_i = base + f_i (M the baseline's map, the
+  # shape steps entering f through the covariates and the running sums of
+  # their weights). The row's curvature in (L_i, lp_i) is a diagonal plus a
+  # term of rank one for an exact event (its hazard's shares) and one for an
+  # interval (its cumulative hazard), and L is curved in eta through the
+  # normalizations: -s_i (diag p_i - p_i p_i') in eta and s_i (diag q - q q')
+  # in the baseline. A comparator pseudo-patient's mean adds the spread of
+  # its points' gradients, as in .surv_joint_fit_parametric().
+  hessian <- if (spline) function(theta) {
+    base <- to_base(theta)
+    lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
+    g <- g_of(theta)
+    la <- .surv_anc_la(model, base, Zc, g, aux_sd)
+    rs <- function(m) .rowSums(m, nrow(m), ncol(m))
+    K <- n_base
+    p_all <- n_base + n_beta + n_g
+    Mb <- if (smoothed) model$map else diag(K)
+    C <- exp(la + rep(base, each = nrow(la)))
+    er <- exp(lp)
+    q <- exp(base - max(base))
+    P <- C / (sum(q) * exp(max(base)))
+    q <- q / sum(q)
+    # The derivatives of each row's log likelihood in L and lp.
+    A <- -er * prepared$certain$increment * C
+    dd <- rs(A)
+    cc <- A
+    dg <- A
+    d_lp <- dd
+    pi_ev <- matrix(0, n, K)
+    v_in <- matrix(0, n, K)
+    r2 <- numeric(n)
+    if (any(event)) {
+      be <- prepared$at_event$basis * C[event, , drop = FALSE]
+      pi_ev[event, ] <- be / rs(be)
+      A[event, ] <- A[event, ] + pi_ev[event, ]
+      dg[event, ] <- dg[event, ] + pi_ev[event, ]
+      d_lp[event] <- d_lp[event] + 1
+    }
+    if (any(inside)) {
+      v <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
+      w <- rs(v)
+      r1 <- 1 / expm1(w)
+      rr <- -exp(w) * r1^2
+      v_in[inside, ] <- v
+      r2[inside] <- rr
+      A[inside, ] <- A[inside, ] + r1 * v
+      dg[inside, ] <- dg[inside, ] + r1 * v
+      cc[inside, ] <- cc[inside, ] + (rr * w + r1) * v
+      dd[inside] <- dd[inside] + rr * w^2 + r1 * w
+      d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
+    }
+    wt <- rep(1, n)
+    if (joint) {
+      ll <- row_ll(theta)
+      L <- matrix(ll[n_a + seq_len(n_b * n_int)], nrow = n_int)
+      top <- .row_max(t(L))
+      E <- exp(L - rep(top, each = n_int))
+      wt <- c(rep(1, n_a), as.vector(E / rep(.colSums(E, n_int, n_b),
+                                             each = n_int)))
+    }
+    # The Jacobian of eta_i (one n x p slice per coefficient k) and of lp.
+    D <- aux_sd * .rw1_prior_weights(model$spec) *
+      outer(seq_len(K - 1L), seq_len(K - 1L), `<=`)
+    ib <- seq_len(n_base)
+    ig <- n_base + n_beta + seq_len(n_g)
+    Jeta <- lapply(seq_len(K), function(k) {
+      out <- matrix(0, n, p_all)
+      out[, ib] <- rep(Mb[k, ], each = n)
+      if (k > 1L) out[, ig] <- kronecker(matrix(D[, k - 1L], 1L), Zc)
+      out
+    })
+    Jlp <- matrix(0, n, p_all)
+    Jlp[, n_base + seq_len(n_beta)] <- Z
+    Peta <- Reduce(`+`, lapply(seq_len(K), function(k) P[, k] * Jeta[[k]]))
+    q_map <- matrix(0, n, p_all)
+    q_map[, ib] <- rep(drop(q %*% Mb), each = n)
+    JL <- lapply(seq_len(K), function(k) Jeta[[k]] - Peta + q_map)
+    cp <- function(a, w, b = a) crossprod(a, w * b)
+    H <- matrix(0, p_all, p_all)
+    G <- d_lp * Jlp
+    Jpi <- matrix(0, n, p_all)
+    Jv <- matrix(0, n, p_all)
+    JC <- matrix(0, n, p_all)
+    for (k in seq_len(K)) {
+      H <- H + cp(JL[[k]], wt * dg[, k])
+      G <- G + A[, k] * JL[[k]]
+      Jpi <- Jpi + pi_ev[, k] * JL[[k]]
+      Jv <- Jv + v_in[, k] * JL[[k]]
+      JC <- JC + cc[, k] * JL[[k]]
+      H <- H - cp(Jeta[[k]], wt * rs(A) * P[, k])
+    }
+    s_i <- rs(A)
+    H <- H - cp(Jpi, wt) + cp(Jv, wt * r2) + cp(Peta, wt * s_i) +
+      cp(JC, wt, Jlp) + cp(Jlp, wt, JC) + cp(Jlp, wt * dd)
+    H[ib, ib] <- H[ib, ib] +
+      sum(wt * s_i) * crossprod(Mb, (diag(q, K) - tcrossprod(q)) %*% Mb)
+    if (joint) {
+      block <- c(seq_len(n_a), n_a + rep(seq_len(n_b), each = n_int))
+      H <- H + cp(G, wt) - crossprod(rowsum(wt * G, block))
+    }
+    pen <- numeric(p_all)
+    if (smoothed) pen[2:n_base] <- 1
+    pen[ig] <- 1
+    -H + diag(pen, p_all)
+  }
   start <- if (!is.null(warm$anc) && length(warm$par) == n_base + n_beta + n_g) {
     warm$par
   } else if (joint) {
@@ -1726,6 +1843,8 @@
   } else {
     c(model$init(obs, Z), numeric(n_g))
   }
+  # Quasi-Newton steps; Newton steps on the analytic curvature were slower
+  # here, each costing more than the steps they save.
   opt <- tryCatch(
     stats::optim(start, negloglik, gradient, method = "BFGS",
                  control = list(maxit = 2000L, reltol = 1e-12)),
@@ -1747,7 +1866,7 @@
   list(base = base, beta = beta, par = par, loglik = loglik(par),
        penalty = penalty(par), convergence = opt$convergence,
        at_bound = rep(FALSE, n_par), negloglik = negloglik, gradient = gradient,
-       hessian = NULL, to_original = to_original,
+       hessian = hessian, to_original = to_original,
        time_scale = max(c(obs[[".time"]], obs_b[[".time"]])), model = model,
        anc = list(cols = cols, zcols = zcols, center = center[zcols],
                   spread = anc_spread, g = g, aux_sd = aux_sd,
@@ -1776,19 +1895,25 @@
                                    X_int = NULL, aux_scale = NULL,
                                    warm = NULL) {
   no_fit <- -.Machine$double.xmax^0.5
+  rows <- if (is.null(obs_b)) obs else .surv_joint_rows(obs, obs_b, nrow(X_int))
+  prepared <- .surv_ml_data(rows, matrix(numeric(0), nrow(rows), 0L), model)
   # Each fit starts from the last one that converged, which is near.
   last <- new.env()
   last$fit <- warm
   log_posterior <- function(log_sd) {
     fit <- .surv_ml_fit_anc(obs, X, model, cols, obs_b = obs_b, X_int = X_int,
                             warm = last$fit, aux_sd = exp(log_sd),
-                            aux_scale = aux_scale)
+                            aux_scale = aux_scale, prepared = prepared)
     if (!identical(as.integer(fit$convergence), 0L) ||
           !is.finite(fit$loglik)) {
       return(no_fit)
     }
     last$fit <- fit
-    information <- stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    information <- if (is.null(fit$hessian)) {
+      stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    } else {
+      fit$hessian(fit$par)
+    }
     root <- tryCatch(chol((information + t(information)) / 2),
                      error = function(e) NULL)
     if (is.null(root)) return(no_fit)
