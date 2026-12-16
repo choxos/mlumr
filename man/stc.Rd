@@ -174,11 +174,15 @@ baseline's smoothing is: where the Laplace approximation to its
 posterior under that half-normal(0, 1) prior peaks, again in every
 bootstrap resample, and \code{aux_reg_sd} reports it. The covariates are
 centered for the fit, as in \code{\link[=mlumr]{mlumr()}}. A flexible baseline's fit has an
-analytic gradient; a parametric one's is found by quasi-Newton steps on
-numerical derivatives. These fits and their bootstrap take longer than
-those without shape regression (with the default 200 resamples, about
-half a minute for a parametric shared shape and a few minutes for an
-M-spline shared shape on data of a hundred patients).}
+analytic gradient and an analytic curvature for the choice of the SD; a
+parametric one's is found by quasi-Newton steps on numerical
+derivatives. These fits and their bootstrap take longer than those
+without shape regression: with the default 200 resamples on
+two-treatment data of 60 patients and 50 pseudo-individuals, measured
+at about 35 seconds for a Weibull and 140 seconds for an M-spline with
+one shared shape and one shape covariate (4 and 7 seconds without shape
+regression); the M-spline's cost grows with the patients and the
+integration points.}
 }
 \value{
 An object of class \code{mlumr_stc}, or for data with more than two

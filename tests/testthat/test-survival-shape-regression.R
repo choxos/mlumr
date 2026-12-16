@@ -402,7 +402,7 @@ test_that("the engine centers its covariates, so a shift of them changes nothing
                         .delay_time = delay), X = x)
 }
 
-test_that("the flexible shape regression's analytic gradient is its derivative", {
+test_that("the flexible shape regression's gradient and curvature are its derivatives", {
   a <- .reg_mixed_rows(80, 2026)
   b <- .reg_mixed_rows(40, 2027)
   times <- c(a$obs$.time, b$obs$.time)
@@ -431,6 +431,14 @@ test_that("the flexible shape regression's analytic gradient is its derivative",
            fit$negloglik(replace(theta, j, theta[j] - h))) / (2 * h)
       }, numeric(1))
       expect_equal(fit$gradient(theta), numeric_grad, tolerance = 1e-6,
+                   info = paste(degree, nm))
+      # And its curvature, against central differences of the gradient.
+      numeric_hess <- vapply(seq_along(theta), function(j) {
+        h <- 1e-6
+        (fit$gradient(replace(theta, j, theta[j] + h)) -
+           fit$gradient(replace(theta, j, theta[j] - h))) / (2 * h)
+      }, numeric(length(theta)))
+      expect_equal(fit$hessian(theta), numeric_hess, tolerance = 1e-6,
                    info = paste(degree, nm))
     }
   }
