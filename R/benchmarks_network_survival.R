@@ -287,8 +287,12 @@
                                   rmst_horizon, n_knots, knots, shared,
                                   mspline_degree, at_time = NULL,
                                   aux_reg = NULL) {
-  # The shape regression's covariates, or NULL.
+  # The shape regression's covariates, or NULL, and their SDs over the
+  # patient-level data, the unit of mlumr()'s prior.
   anc <- aux_reg$index
+  anc_scale <- if (!is.null(anc)) {
+    .stc_aux_scale(data$ipd$data, data$covariates[anc])
+  }
   dist <- .stc_survival_distribution(distribution, mspline_degree)
   info <- .survival_distribution_info(distribution)
   .z_from_conf_level(conf_level)
@@ -442,7 +446,7 @@
       .surv_model_parametric(dist$dist_fs)
     }
     fit <- if (!is.null(anc) && ncol(X) > 0L) {
-      .surv_ml_fit_anc(frame, X, model, anc)
+      .stc_anc_fit(frame, X, model, anc, anc_scale)
     } else {
       .surv_ml_fit(frame, X, model)
     }
@@ -478,8 +482,8 @@
         .surv_joint_fit_parametric
       }
       fit <- if (!is.null(anc)) {
-        .surv_ml_fit_anc(obs_i, X_i, model, anc, obs_b = obs_m,
-                         X_int = X_int, warm = warm)
+        .stc_anc_fit(obs_i, X_i, model, anc, anc_scale, obs_b = obs_m,
+                     X_int = X_int, warm = warm)
       } else {
         fitter(obs_i, X_i, obs_m, X_int, model, warm = warm)
       }
@@ -496,7 +500,7 @@
         .surv_model_parametric(dist$dist_fs)
       }
       fit <- if (!is.null(anc) && ncol(X) > 1L) {
-        .surv_ml_fit_anc(obs, X, model, anc + 1L)
+        .stc_anc_fit(obs, X, model, anc + 1L, anc_scale)
       } else {
         .surv_ml_fit(obs, X, model)
       }

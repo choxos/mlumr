@@ -167,10 +167,18 @@ shape, and \verb{log k} linear for \code{Q = 1 / sqrt(k)}), which flexsurv's
 \code{anc}, linear on those parameters' own scale, is not. A flexible
 baseline puts every arm on one set of knots and adds \verb{z' B} to its
 log-ratio coefficients, each covariate's row of \code{B} a random walk whose
-standardized steps carry a standard normal penalty, with SD 1 per SD of
-the covariate, the scale of \code{\link[=default_prior_aux_reg_smooth]{default_prior_aux_reg_smooth()}}. The
-estimates are found by quasi-Newton steps on numerical derivatives, so
-these fits, and their bootstrap, are slower.}
+standardized steps carry a standard normal penalty. Its SD, one for
+every shape covariate and per IPD SD of each, the scale on which
+\code{\link[=mlumr]{mlumr()}} puts \code{\link[=default_prior_aux_reg_smooth]{default_prior_aux_reg_smooth()}}, is chosen as the
+baseline's smoothing is: where the Laplace approximation to its
+posterior under that half-normal(0, 1) prior peaks, again in every
+bootstrap resample, and \code{aux_reg_sd} reports it. The covariates are
+centered for the fit, as in \code{\link[=mlumr]{mlumr()}}. A flexible baseline's fit has an
+analytic gradient; a parametric one's is found by quasi-Newton steps on
+numerical derivatives. These fits and their bootstrap take longer than
+those without shape regression (with the default 200 resamples, about
+half a minute for a parametric shared shape and a few minutes for an
+M-spline shared shape on data of a hundred patients).}
 }
 \value{
 An object of class \code{mlumr_stc}, or for data with more than two

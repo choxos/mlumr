@@ -169,7 +169,7 @@
         logh = function(base, lp, la = NULL) {
           if (!is.null(la)) {
             b <- sweep(la, 2L, base, `+`)
-            top <- apply(b, 1L, max)
+            top <- .row_max(b)
             return(top + log(rowSums(basis * exp(b - top))) + lp)
           }
           top <- max(base)
@@ -1505,8 +1505,9 @@
 # coefficients, each covariate's row of `B` a random walk over the basis
 # index whose standardized steps carry a standard normal penalty, as the
 # Bayesian model's `u_beta_aux` do, with the walk's SD `aux_sd` per SD of the
-# covariate. The parameters are found by quasi-Newton steps on numerical
-# derivatives.
+# covariate, chosen by .surv_anc_smoothing_sd(). The parameters are found by
+# quasi-Newton steps, on the analytic gradient for a flexible baseline and
+# on numerical derivatives for a parametric one.
 
 #' The shifts of the shapes of rows `Zc` (the shape covariates, standardized)
 #'
@@ -1525,7 +1526,7 @@
   B <- .surv_anc_la_steps(model, g, n_c, aux_sd)
   full <- cbind(0, Zc %*% B)
   b <- sweep(full, 2L, base, `+`)
-  top <- apply(b, 1L, max)
+  top <- .row_max(b)
   lse <- top + log(rowSums(exp(b - top)))
   full - lse + (max(base) + log(sum(exp(base - max(base)))))
 }
@@ -1567,6 +1568,9 @@
 #' @param cols The columns of `X` (and of `X_int`) the shapes depend on.
 #' @param aux_sd For a flexible baseline, the SD of the random walk of each
 #'   covariate's coefficients per SD of the covariate.
+#' @param aux_scale The SD of each shape covariate that `aux_sd` is per, the
+#'   IPD SDs [mlumr()] puts its prior on; `NULL` for the SDs of the fit's
+#'   rows.
 #' @return As [.surv_ml_fit()] returns, with `anc`: `cols`, `zcols` (their
 #'   columns in the fit's design), `center`, `spread`, `g` (the shape
 #'   coefficients, standardized), `coef` (parametric: a matrix of the
@@ -1574,7 +1578,7 @@
 #'   parameter) and `aux_sd`.
 #' @noRd
 .surv_ml_fit_anc <- function(obs, X, model, cols, obs_b = NULL, X_int = NULL,
-                             warm = NULL, aux_sd = 1) {
+                             warm = NULL, aux_sd = 1, aux_scale = NULL) {
   joint <- !is.null(obs_b)
   if (joint) {
     design <- .surv_joint_design(X, X_int)
@@ -1596,13 +1600,22 @@
     Z <- sweep(sweep(X, 2L, center), 2L, spread, `/`)
     zcols <- cols
   }
+  # The shape covariates on the scale the random walk's SD is per: their
+  # IPD SDs when given, so that the penalty is mlumr()'s prior.
+  anc_spread <- if (is.null(aux_scale)) spread[zcols] else aux_scale
   n <- nrow(rows)
   n_base <- model$n_base
   n_beta <- ncol(Z)
   spline <- !is.null(model$spec)
   smoothed <- !is.null(model$smoothing_sd)
   n_g <- length(cols) * (if (spline) n_base - 1L else length(model$anc))
-  Zc <- Z[, zcols, drop = FALSE]
+  X_rows <- if (joint) {
+    rbind(X, X_int[rep(seq_len(n_int), times = n_b), , drop = FALSE])
+  } else {
+    X
+  }
+  Zc <- sweep(sweep(X_rows[, cols, drop = FALSE], 2L, center[zcols]), 2L,
+              anc_spread, `/`)
   prepared <- .surv_ml_data(rows, matrix(numeric(0), n, 0L), model)
   event <- prepared$event
   inside <- prepared$inside
@@ -1631,7 +1644,7 @@
     ll <- row_ll(theta)
     if (!joint) return(ll)
     L <- matrix(ll[n_a + seq_len(n_b * n_int)], nrow = n_int)
-    top <- apply(L, 2L, max)
+    top <- .row_max(t(L))
     top[!is.finite(top)] <- 0
     c(ll[seq_len(n_a)], top + log(colMeans(exp(L - rep(top, each = n_int)))))
   }
@@ -1645,6 +1658,65 @@
     total <- loglik(theta) - penalty(theta)
     if (is.finite(total)) -total else undefined
   }
+  # A flexible baseline's gradient, analytic. Each row's log likelihood
+  # depends on the parameters through its log coefficients L_ik = base_k +
+  # f_ik - lse_i + lse_0 (f_i = [0, z_i' B], lse_i = log sum_k exp(base_k +
+  # f_ik), lse_0 that of the baseline) and its linear predictor. With A_ik
+  # its derivative in L_ik and s_i = sum_k A_ik, the derivative in base_j is
+  # sum_i A_ij - s_i p_ij + s_i q_j (p_i and q the softmax of base + f_i and
+  # of base), and in f_ij it is A_ij - s_i p_ij; B is a running sum of the
+  # standardized steps, so their derivatives are reversed running sums.
+  gradient <- if (spline) function(theta) {
+    base <- to_base(theta)
+    lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
+    g <- g_of(theta)
+    la <- .surv_anc_la(model, base, Zc, g, aux_sd)
+    C <- exp(sweep(la, 2L, base, `+`))
+    er <- exp(lp)
+    A <- -er * prepared$certain$increment * C
+    d_lp <- -er * rowSums(prepared$certain$increment * C)
+    if (any(event)) {
+      be <- prepared$at_event$basis * C[event, , drop = FALSE]
+      A[event, ] <- A[event, ] + be / rowSums(be)
+      d_lp[event] <- d_lp[event] + 1
+    }
+    if (any(inside)) {
+      ic <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
+      w <- rowSums(ic)
+      A[inside, ] <- A[inside, ] + ic / expm1(w)
+      d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
+    }
+    if (joint) {
+      # A comparator pseudo-patient is the mean of its points: each point's
+      # derivative weighs by its share of the mean.
+      ll <- row_ll(theta)
+      cmp <- n_a + seq_len(n_b * n_int)
+      L <- matrix(ll[cmp], nrow = n_int)
+      top <- .row_max(t(L))
+      E <- exp(L - rep(top, each = n_int))
+      wt <- c(rep(1, n_a), as.vector(E / rep(colSums(E), each = n_int)))
+      A <- A * wt
+      d_lp <- d_lp * wt
+    }
+    b <- sweep(cbind(0, Zc %*% .surv_anc_la_steps(model, g, ncol(Zc), aux_sd)),
+               2L, base, `+`)
+    P <- exp(b - .row_max(b))
+    P <- P / rowSums(P)
+    q <- exp(base - max(base))
+    q <- q / sum(q)
+    s_i <- rowSums(A)
+    d_base <- colSums(A) - colSums(s_i * P) + sum(s_i) * q
+    Fm <- (A - s_i * P)[, -1L, drop = FALSE]
+    d_B <- crossprod(Zc, Fm)
+    w <- .rw1_prior_weights(model$spec)
+    d_u <- t(apply(d_B, 1L, function(v) rev(cumsum(rev(v))))) * aux_sd
+    d_u <- matrix(d_u, ncol(Zc)) * rep(w, each = ncol(Zc))
+    d_own <- if (smoothed) drop(crossprod(model$map, d_base)) else d_base
+    steps <- if (smoothed) c(0, theta[2:n_base]) else numeric(n_base)
+    out <- -unname(c(d_own - steps, drop(crossprod(Z, d_lp)),
+                     as.vector(d_u) - g))
+    if (all(is.finite(out))) out else numeric(length(out))
+  }
   start <- if (!is.null(warm$anc) && length(warm$par) == n_base + n_beta + n_g) {
     warm$par
   } else if (joint) {
@@ -1655,7 +1727,7 @@
     c(model$init(obs, Z), numeric(n_g))
   }
   opt <- tryCatch(
-    stats::optim(start, negloglik, method = "BFGS",
+    stats::optim(start, negloglik, gradient, method = "BFGS",
                  control = list(maxit = 2000L, reltol = 1e-12)),
     error = function(e) list(par = start, convergence = 99L)
   )
@@ -1674,15 +1746,65 @@
   g <- g_of(par)
   list(base = base, beta = beta, par = par, loglik = loglik(par),
        penalty = penalty(par), convergence = opt$convergence,
-       at_bound = rep(FALSE, n_par), negloglik = negloglik, gradient = NULL,
+       at_bound = rep(FALSE, n_par), negloglik = negloglik, gradient = gradient,
        hessian = NULL, to_original = to_original,
        time_scale = max(c(obs[[".time"]], obs_b[[".time"]])), model = model,
        anc = list(cols = cols, zcols = zcols, center = center[zcols],
-                  spread = spread[zcols], g = g, aux_sd = aux_sd,
+                  spread = anc_spread, g = g, aux_sd = aux_sd,
                   coef = if (spline) {
                     .surv_anc_la_steps(model, g, length(cols), aux_sd) /
-                      spread[zcols]
+                      anc_spread
                   } else {
-                    matrix(g, length(cols), length(model$anc)) / spread[zcols]
+                    matrix(g, length(cols), length(model$anc)) / anc_spread
                   }))
+}
+
+#' Choose the random walk SD of a flexible baseline's shape regression
+#'
+#' As [.surv_smoothing_sd()] chooses the baseline's: the value at which the
+#' posterior of the SD is largest, with the other parameters integrated out
+#' by Laplace's approximation and the prior the default of [mlumr()],
+#' half-normal(0, 1) on the SD per IPD SD of each covariate
+#' ([default_prior_aux_reg_smooth()]): the penalized likelihood at its
+#' maximum, less half the log determinant of its curvature in the parameters
+#' the fit is made in (the shape steps standardized), less `sd^2 / 2`. One SD
+#' serves every shape covariate. The curvature is taken numerically.
+#' @inheritParams .surv_ml_fit_anc
+#' @return The SD.
+#' @noRd
+.surv_anc_smoothing_sd <- function(obs, X, model, cols, obs_b = NULL,
+                                   X_int = NULL, aux_scale = NULL,
+                                   warm = NULL) {
+  no_fit <- -.Machine$double.xmax^0.5
+  # Each fit starts from the last one that converged, which is near.
+  last <- new.env()
+  last$fit <- warm
+  log_posterior <- function(log_sd) {
+    fit <- .surv_ml_fit_anc(obs, X, model, cols, obs_b = obs_b, X_int = X_int,
+                            warm = last$fit, aux_sd = exp(log_sd),
+                            aux_scale = aux_scale)
+    if (!identical(as.integer(fit$convergence), 0L) ||
+          !is.finite(fit$loglik)) {
+      return(no_fit)
+    }
+    last$fit <- fit
+    information <- stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    root <- tryCatch(chol((information + t(information)) / 2),
+                     error = function(e) NULL)
+    if (is.null(root)) return(no_fit)
+    fit$loglik - fit$penalty - sum(log(diag(root))) - exp(2 * log_sd) / 2
+  }
+  grid <- log(10^seq(-2, 1, by = 0.5))
+  on_grid <- vapply(grid, log_posterior, numeric(1))
+  best <- which.max(on_grid)
+  if (on_grid[best] <= no_fit) {
+    stop("The shape regression of the flexible baseline could not be fitted ",
+         "at any smoothing standard deviation.", call. = FALSE)
+  }
+  refined <- stats::optimize(
+    log_posterior,
+    interval = grid[c(max(best - 1L, 1L), min(best + 1L, length(grid)))],
+    maximum = TRUE, tol = 0.01
+  )
+  exp(if (refined$objective >= on_grid[best]) refined$maximum else grid[best])
 }

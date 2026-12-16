@@ -282,6 +282,10 @@ test_that("the likelihood engine's shape regression is flexsurv's anc model", {
   skip_if_not_installed("flexsurv")
   withr::local_seed(2026)
   n <- 300
+  # The comparison is at a centered covariate: flexsurvreg() itself stops
+  # short of its maximum with an uncentered one for the gamma and the
+  # lognormal. The engine centers its covariates whatever they are (the
+  # test after this one), as mlumr() does.
   x <- stats::rnorm(n)
   t <- stats::rweibull(n, 1.3 * exp(0.2 * x), exp(1 + 0.1 * x))
   cens <- stats::rexp(n, 0.05)
@@ -365,4 +369,103 @@ test_that("stc() fits the shape regression of every model mlumr() runs", {
     expect_true(all(is.finite(res$estimate[observed])), info = aux_by)
     expect_true(all(res$at_time[res$effect == "HR"] > 0), info = aux_by)
   }
+})
+
+test_that("the engine centers its covariates, so a shift of them changes nothing", {
+  withr::local_seed(2026)
+  n <- 200
+  x <- stats::rnorm(n)
+  t <- stats::rweibull(n, 1.3 * exp(0.2 * x), exp(1 + 0.1 * x))
+  cens <- stats::rexp(n, 0.05)
+  d <- data.frame(.time = pmin(t, cens), .status = as.integer(t <= cens),
+                  .start_time = 0, .delay_time = 0)
+  for (dist in c("gamma", "lnorm")) {
+    model <- mlumr:::.surv_model_parametric(dist)
+    a <- mlumr:::.surv_ml_fit_anc(d, cbind(x = x), model, 1L)
+    b <- mlumr:::.surv_ml_fit_anc(d, cbind(x = x + 60), model, 1L)
+    expect_equal(b$loglik, a$loglik, tolerance = 1e-8, info = dist)
+    expect_equal(b$anc$coef, a$anc$coef, tolerance = 1e-5, info = dist)
+    expect_equal(b$beta, a$beta, tolerance = 1e-5, info = dist)
+  }
+})
+
+# Survival rows with every censoring status and delayed entry, for the
+# gradient of the flexible shape regression.
+.reg_mixed_rows <- function(n, seed) {
+  withr::local_seed(seed)
+  x <- cbind(x1 = stats::rnorm(n), x2 = stats::rbinom(n, 1, 0.4))
+  t <- stats::rweibull(n, 1.2 * exp(0.3 * x[, 1]), 3)
+  status <- sample(0:3, n, replace = TRUE, prob = c(0.3, 0.4, 0.1, 0.2))
+  start <- ifelse(status == 3L, 0.5 * t, 0)
+  delay <- ifelse(stats::runif(n) < 0.3, 0.4 * ifelse(status == 3L, start, t), 0)
+  list(obs = data.frame(.time = t, .status = status, .start_time = start,
+                        .delay_time = delay), X = x)
+}
+
+test_that("the flexible shape regression's analytic gradient is its derivative", {
+  a <- .reg_mixed_rows(80, 2026)
+  b <- .reg_mixed_rows(40, 2027)
+  times <- c(a$obs$.time, b$obs$.time)
+  events <- c(a$obs$.time[a$obs$.status == 1], b$obs$.time[b$obs$.status == 1])
+  for (degree in c(3L, 0L)) {
+    spec <- mlumr:::.build_mspline_basis(
+      mlumr:::.knots_from_times(times, events, 3L), degree
+    )
+    model <- mlumr:::.surv_model_spline(spec, 0.6)
+    X_int <- cbind(x1 = stats::qnorm(seq(0.05, 0.95, length.out = 8)),
+                   x2 = rep(0:1, 4))
+    fits <- list(
+      one = mlumr:::.surv_ml_fit_anc(a$obs, a$X, model, 1:2, aux_sd = 0.7,
+                                     aux_scale = c(1, 0.5)),
+      shared = mlumr:::.surv_ml_fit_anc(a$obs, a$X, model, 1:2,
+                                        obs_b = b$obs, X_int = X_int,
+                                        aux_sd = 0.7, aux_scale = c(1, 0.5))
+    )
+    for (nm in names(fits)) {
+      fit <- fits[[nm]]
+      withr::local_seed(2026)
+      theta <- fit$par + stats::rnorm(length(fit$par), sd = 0.3)
+      numeric_grad <- vapply(seq_along(theta), function(j) {
+        h <- 1e-5
+        (fit$negloglik(replace(theta, j, theta[j] + h)) -
+           fit$negloglik(replace(theta, j, theta[j] - h))) / (2 * h)
+      }, numeric(1))
+      expect_equal(fit$gradient(theta), numeric_grad, tolerance = 1e-6,
+                   info = paste(degree, nm))
+    }
+  }
+})
+
+test_that("stc() chooses the shape smoothing like the baseline's, on mlumr()'s scale", {
+  two <- .sim_survival_several("two")
+  ipd <- two$ipd$data
+  pseudo <- two$agd$pseudo_ipd
+  spec <- mlumr:::.shared_basis(two, ipd, pseudo, NULL, 3L, 3L)
+  model <- mlumr:::.surv_model_spline(spec, 0.5)
+  X <- as.matrix(ipd[, c("x1", "x2")])
+  X_int <- matrix(two$integration_points[1L, , ], ncol = 2L)
+  scale <- stats::sd(ipd$x1)
+  fit <- mlumr:::.stc_anc_fit(ipd, X, model, 1L, scale, obs_b = pseudo,
+                              X_int = X_int)
+  # The random walk is per IPD SD of the covariate, as mlumr()'s prior is,
+  # not per SD of the shared fit's rows.
+  expect_equal(fit$anc$spread, scale)
+  # The SD is where the Laplace approximation to its posterior peaks.
+  log_post <- function(sd) {
+    f <- mlumr:::.surv_ml_fit_anc(ipd, X, model, 1L, obs_b = pseudo,
+                                  X_int = X_int, aux_sd = sd,
+                                  aux_scale = scale)
+    h <- stats::optimHess(f$par, f$negloglik, f$gradient)
+    f$loglik - f$penalty - sum(log(diag(chol((h + t(h)) / 2)))) - sd^2 / 2
+  }
+  chosen <- fit$anc$aux_sd
+  at <- log_post(chosen)
+  expect_gte(at + 1e-6, log_post(chosen * 1.5))
+  if (chosen > 0.011) expect_gte(at + 1e-6, log_post(chosen / 1.5))
+  res <- suppressWarnings(stc(two, distribution = "mspline", aux_by = "none",
+                              aux_regression = ~ x1, n_boot = 0,
+                              n_knots = 3))
+  # stc() reports the SD it chose; the baseline's own smoothing is chosen
+  # first, so it need not be the one above.
+  expect_true(is.finite(res$aux_reg_sd) && res$aux_reg_sd > 0)
 })
