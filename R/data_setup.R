@@ -613,6 +613,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   below). The resolved method is stored with the rows, so it survives
 #'   [combine_data()] and refits; data built without it read as
 #'   `"primary"`.
+#' @param subgroup_categorical Names of categorical groups that
+#'   [add_integration()] declares with [categorical()] over their indicator
+#'   covariates, by whose levels a table of `subgroup` splits (see "Tables by
+#'   the levels of a categorical variable" below). `NULL` (the default)
+#'   declares none.
 #' @param rate_row_weights How the aggregate rows of one population are
 #'   weighted in its rates, for counts (`"poisson"`, `"negbinomial"`) and for
 #'   binary rows declared with `follow_up`, which are fitted with counts:
@@ -717,11 +722,35 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' overall row. Every row of a
 #' table arm needs `outcome_n`, and with `follow_up` the rows of an arm share
 #' one follow-up time. Not supported: a second table in the
-#' likelihood, a table of a nominal variable (text values, or levels given
-#' as indicator columns), tables of several variables, [set_strata()] on an
+#' likelihood, a table of a nominal variable given by text values outside a
+#' group of `subgroup_categorical`, tables of several variables,
+#' [set_strata()] on an
 #' arm with tables,
 #' `agd_likelihood = "binomial_exact"` in [mlumr()] with tables, and
 #' survival aggregate data ([set_agd_surv()]).
+#'
+#' **Tables by the levels of a categorical variable.** A categorical
+#' variable enters the model as indicator covariates, which
+#' [add_integration()] declares as one group with [categorical()]. A table
+#' with one row per level names the group in `subgroup_categorical` and its
+#' levels in the conditions: `"stage == \"stage2\""`, or a set of levels,
+#' `"stage %in% c(\"stage2\", \"stage3\")"`, each level named by its
+#' indicator and the reference level by `"reference"`. The rows of a table
+#' may not share a level here; [add_integration()] refuses the table when it
+#' gets no [categorical()] of that name, when a condition names a level the
+#' group does not have, or when the rows do not hold every level of positive
+#' probability. For an ordered group a row's levels must be a contiguous
+#' range in the declared order (one row per level, or cumulative splits):
+#' the row is a band of the group's latent score, and its points come from
+#' the conditional inversion on that band, the other covariates given the
+#' band as for a cut covariate. A nominal group is independent of the other
+#' covariates, so a row may hold any set of its levels: its points hold a
+#' level drawn from the declared probabilities renormalized over the set,
+#' and the other covariates are those of the arm. A table on a group cannot
+#' be one of the two tables of `subgroup_method = "joint"`. A table on one
+#' indicator, `"stage3 == 0"` and `"stage3 == 1"`, is read as the set of
+#' levels it holds: always for a nominal group, and for an ordered group
+#' when that indicator's level is first or last in the order.
 #'
 #' **Two tables of one cohort.** `subgroup_method = "joint"` declares that
 #' each arm with tables reports one cohort's events overall and by two
@@ -901,7 +930,8 @@ set_agd <- function(data, treatment,
                     rate_row_weights = c("patients", "exposure"),
                     subgroup_method = c("primary", "joint"),
                     categories = NULL,
-                    ordered_counts = c("exclusive", "inclusive")) {
+                    ordered_counts = c("exclusive", "inclusive"),
+                    subgroup_categorical = NULL) {
 
   family <- match.arg(family)
   .ordered_args_family(family, categories, !missing(ordered_counts))
@@ -982,7 +1012,12 @@ set_agd <- function(data, treatment,
                       subgroup_tolerance, family, treatment, study,
                       outcome_n, outcome_r, outcome_mean, outcome_se,
                       outcome_E, cov_means, cov_sds, cov_names, cov_types,
-                      follow_up, subgroup_method)
+                      follow_up, subgroup_method, subgroup_categorical)
+  }
+  if (is.null(subgroup) && !is.null(subgroup_categorical)) {
+    stop("`subgroup_categorical` names the groups whose levels the tables ",
+         "that `subgroup` declares split by; give `subgroup` too.",
+         call. = FALSE)
   }
   if (!is.null(sg)) data <- sg$data
   .validate_agd_covariates(data, cov_means, cov_sds)

@@ -545,11 +545,14 @@ test_that("a table on an indicator conditions on its level", {
                          primary = "g2")
   expect_error(.cat_table_data(agd2, g = categorical(g2 = g2_mean,
                                                      g3 = g3_mean)),
-               "holds `g2` at 0, which is two levels of the categorical group")
-  # A nominal group has no order: only a level itself is an interval.
-  expect_error(.cat_table_data(agd, g = categorical(g2 = g2_mean, g3 = g3_mean,
-                                                    ordered = FALSE)),
-               "has no order")
+               "holds `g2` at 0, which is two levels of the ordered categorical")
+  # A nominal group is independent of the others: `g3 == 0` holds the
+  # reference and g2 at their probabilities renormalized over the two.
+  nom <- .cat_table_data(agd, g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                              ordered = FALSE))
+  Xn <- nom$integration_points
+  expect_true(all(Xn[zero, , "g3"] == 0))
+  expect_lte(abs(mean(Xn[zero, , "g2"]) - 0.4 / 0.7), 1 / 64)
 })
 
 test_that("a joint arm ranks a group as a further covariate and refuses it as a table", {
@@ -693,6 +696,188 @@ test_that("a table on a group's score is refused by name in set_agd()", {
     set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
             cov_means = c("x_mean", "g2_mean", "g3_mean"),
             cov_sds = c("x_sd", NA, NA), subgroup = "sub"),
-    "a table on the score of a group declared with categorical\\(\\)"
+    "names the group declared with categorical\\(\\) in add_integration\\(\\)"
   )
+})
+
+# An arm reported overall and by the levels of the group `g`.
+.cat_level_rows <- function(sub, n = c(200, 80, 60, 60), r = c(70, 20, 25, 25)) {
+  k <- length(sub)
+  data.frame(trt = "B", sub = sub, n = n[seq_len(k)], r = r[seq_len(k)],
+             x_mean = c(0, rep(NA, k - 1L)), x_sd = c(1, rep(NA, k - 1L)),
+             g2_mean = c(0.3, rep(NA, k - 1L)),
+             g3_mean = c(0.3, rep(NA, k - 1L)), stringsAsFactors = FALSE)
+}
+
+.cat_level_agd <- function(rows, ...) {
+  set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x_mean", "g2_mean", "g3_mean"),
+          cov_sds = c("x_sd", NA, NA), subgroup = "sub",
+          subgroup_categorical = "g", ...)
+}
+
+.cat_level_data <- function(sub, ..., n = c(200, 80, 60, 60),
+                            r = c(70, 20, 25, 25), n_int = 64L) {
+  dat <- combine_data(set_ipd(.cat_ipd_frame(), "trt", "y", c("x", "g2", "g3")),
+                      .cat_level_agd(.cat_level_rows(sub, n, r)))
+  suppressWarnings(add_integration(dat, n_int = n_int, verbose = FALSE,
+                                   x = .cat_x(), ...))
+}
+
+.cat_per_level <- c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"')
+
+test_that("a table by the levels of an ordered group draws each row on its band", {
+  dat <- .cat_level_data(.cat_per_level,
+                         g = categorical(g2 = g2_mean, g3 = g3_mean))
+  X <- dat$integration_points
+  expect_identical(dat$agd$data$.subgroup, .cat_per_level[-1])
+  code <- t(vapply(1:3, function(k) .cat_code(X, k), numeric(64)))
+  expect_true(all(code[1, ] == 0) && all(code[2, ] == 1) && all(code[3, ] == 2))
+  # The other covariate given the band: its mean rises with the level, and
+  # the mixture of the rows at the level probabilities has the arm's mean.
+  m <- rowMeans(X[, , "x"])
+  expect_true(m[[1]] < m[[2]] && m[[2]] < m[[3]])
+  expect_lt(abs(sum(c(0.4, 0.3, 0.3) * m)), 0.02)
+  # Cumulative splits are contiguous ranges, refused when they are not.
+  cum <- .cat_level_data(c(NA, 'g == "reference"', 'g %in% c("g2", "g3")'),
+                         g = categorical(g2 = g2_mean, g3 = g3_mean),
+                         n = c(200, 80, 120), r = c(70, 20, 50))
+  expect_true(all(.cat_code(cum$integration_points, 2) %in% 1:2))
+  expect_lte(abs(mean(.cat_code(cum$integration_points, 2) == 1) - 0.5),
+             1 / 64)
+  expect_error(
+    .cat_level_data(c(NA, 'g %in% c("reference", "g3")', 'g == "g2"'),
+                    g = categorical(g2 = g2_mean, g3 = g3_mean),
+                    n = c(200, 140, 60), r = c(70, 45, 25)),
+    "not next to each other in its order \\(reference, g2, g3\\)"
+  )
+})
+
+test_that("a table by the levels of a nominal group renormalizes over the set", {
+  dat <- .cat_level_data(c(NA, 'g %in% c("reference", "g3")', 'g == "g2"'),
+                         g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                         ordered = FALSE),
+                         n = c(200, 140, 60), r = c(70, 45, 25))
+  X <- dat$integration_points
+  code <- .cat_code(X, 1)
+  expect_true(all(code %in% c(0, 2)))
+  # Reference 0.4 and g3 0.3 renormalized: 4/7 and 3/7, within 1 / n_int.
+  expect_lte(abs(mean(code == 0) - 4 / 7), 1 / 64)
+  expect_true(all(.cat_code(X, 2) == 1))
+  # The other covariate is that of the arm: the same points in both rows.
+  expect_identical(X[1, , "x"], X[2, , "x"])
+  expect_lt(abs(mean(X[1, , "x"])), 1e-12)
+})
+
+test_that("a table by a group's levels needs the group and its levels", {
+  expect_error(
+    .cat_level_data(.cat_per_level, g2 = distr(qbern, prob = g2_mean),
+                    g3 = distr(qbern, prob = g3_mean)),
+    "given no `g = categorical\\(...\\)`"
+  )
+  expect_error(
+    .cat_level_data(c(NA, 'g == "reference"', 'g == "g2"', 'g == "g4"'),
+                    g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    "names `g4`, which is not a level of the categorical group `g`"
+  )
+  expect_error(
+    .cat_level_data(c(NA, 'g == "reference"', 'g == "g2"'), n = c(200, 120, 80),
+                    r = c(70, 40, 30),
+                    g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    "does not hold the level `g3` of `g`"
+  )
+  # set_agd(): the group must be listed, its rows name levels, and a level
+  # sits in one row; a joint arm refuses a table on a group.
+  rows <- .cat_level_rows(.cat_per_level)
+  expect_error(
+    set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x_mean", "g2_mean", "g3_mean"),
+            cov_sds = c("x_sd", NA, NA), subgroup = "sub"),
+    "names levels of `g` by text"
+  )
+  expect_error(.cat_level_agd(.cat_level_rows(c(NA, "g <= 1", "g > 1"),
+                                              n = c(200, 100, 100),
+                                              r = c(70, 35, 35))),
+               "cuts `g`, a categorical group")
+  expect_error(.cat_level_agd(.cat_level_rows(
+    c(NA, 'g %in% c("reference", "g2")', 'g %in% c("g2", "g3")'),
+    n = c(200, 100, 100), r = c(70, 35, 35)
+  )), "the level `g2` is in more than one row")
+  expect_error(.cat_level_agd(rows, subgroup_method = "joint"),
+               "split of several levels is not available in this release")
+  expect_error(set_agd(rows[1, -2], "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                       cov_sds = c("x_sd", NA, NA), subgroup_categorical = "g"),
+               "give `subgroup` too")
+  expect_error(set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                       cov_sds = c("x_sd", NA, NA), subgroup = "sub",
+                       subgroup_categorical = "g2"),
+               "names `g2`, a covariate of the model")
+})
+
+test_that("a per-level table identifies the level slopes the overall row cannot", {
+  # Covariates g2 and g3 only: the relaxed model's comparator has three
+  # parameters, the intercept and the two level slopes.
+  ipd <- .cat_ipd_frame()
+  rows <- .cat_level_rows(.cat_per_level)
+  agd_of <- function(r, sub) {
+    set_agd(r[, setdiff(names(r), c("x_mean", "x_sd"))], "trt",
+            outcome_n = "n", outcome_r = "r",
+            cov_means = c("g2_mean", "g3_mean"), subgroup = sub,
+            subgroup_categorical = if (!is.null(sub)) "g")
+  }
+  integrate <- function(agd) {
+    suppressWarnings(add_integration(
+      combine_data(set_ipd(ipd, "trt", "y", c("g2", "g3")), agd),
+      n_int = 64L, verbose = FALSE,
+      g = categorical(g2 = g2_mean, g3 = g3_mean)
+    ))
+  }
+  overall <- check_identification(integrate(agd_of(rows[1, ], NULL)),
+                                  verbose = FALSE)
+  table <- check_identification(integrate(agd_of(rows, "sub")),
+                                verbose = FALSE)
+  expect_identical(overall$n_distinct, 1L)
+  expect_identical(overall$n_rows_needed, 3L)
+  expect_identical(length(overall$singular_values[overall$singular_values >
+                                                    1e-8]), 0L)
+  expect_identical(table$n_distinct, 3L)
+  expect_identical(table$n_rows_needed, 3L)
+  # The rows' level profiles span both slope directions.
+  expect_identical(sum(table$singular_values > 1e-8), 2L)
+})
+
+test_that("every newdata reader refuses a row that breaks a declared group", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  mock <- function(engine, model_name, stan_data, ...) {
+    result <- .capture_backend_result(
+      .program_variable_names(model_name, stan_data)
+    )
+    result$draws <- result$draws[rep(1L, 4L), , drop = FALSE]
+    result$draws[] <- rep(seq_len(ncol(result$draws)) / 100, each = 4L)
+    result$chain_ids <- rep(1L, 4L)
+    result
+  }
+  local_mocked_bindings(.mlumr_fit_backend = mock, .package = "mlumr")
+  fit <- suppressWarnings(suppressMessages(mlumr(
+    dat, engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 2026,
+    refresh = 0, verbose = FALSE
+  )))
+  bad <- data.frame(x = c(0, 1), g2 = c(1, 1), g3 = c(0, 1))
+  msg <- "`newdata` row 2 breaks the categorical group `g`"
+  expect_error(conditional_effects(fit, newdata = bad), msg)
+  expect_error(conditional_predict(fit, newdata = bad), msg)
+  expect_error(posterior_ranks(fit, FALSE, newdata = bad), msg)
+  expect_error(predict(fit, newdata = bad, baseline = 0.3), msg)
+  # Data of the second shape: its estimands read the profiles too.
+  net <- suppressWarnings(add_integration(
+    .cat_network(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  ))
+  nfit <- suppressWarnings(suppressMessages(mlumr(
+    net, model = "spfa", engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 2026,
+    refresh = 0, verbose = FALSE
+  )))
+  expect_error(mlumr:::.target_rows(nfit, NA_integer_, bad), msg)
 })
