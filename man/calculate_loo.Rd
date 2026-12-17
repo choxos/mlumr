@@ -40,8 +40,10 @@ from the fit's chains.}
 of moment matching, which means \code{TRUE} with them: \code{k_threshold} (the
 Pareto k above which a unit is matched and at which matching stops;
 \code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws), \code{max_iters} (30), \code{split}
-(\code{TRUE}) and \code{cov} (\code{TRUE}). See the note on moment
-matching. Given after \code{...}, by its full name.}
+(\code{TRUE}), \code{cov} (\code{TRUE}), \code{refit} (\code{"none"}, \code{"flagged"} or unit
+numbers: the units to refit without their data), \code{refit_chains} (4),
+\code{refit_iter} (2000, half of them warmup) and \code{refit_seed}. See the note
+on moment matching. Given after \code{...}, by its full name.}
 }
 \value{
 An object of class \code{psis_loo} (see \code{\link[loo:loo]{loo::loo()}}).
@@ -245,11 +247,14 @@ Buerkner and Vehtari 2021, Statistics and Computing 31, 16), as mlumr
 implements it. The draws are moved toward the posterior without that unit
 by affine steps that give them the importance weighted mean, scales or
 covariance, in the unconstrained space; a step is kept when it lowers the
-Pareto k of the moved draws. With \code{split}, the estimate reads half of the
-draws moved and half as they are, weighted by the mixture of the two
-densities. Matching stops when the k of the weights the estimate uses is
-at or below the threshold, when no step lowers the k, or after
-\code{max_iters} kept steps. The weights need the posterior density and the
+Pareto k of the moved draws. A step whose map cannot be built or whose
+weights cannot all be evaluated at the moved draws is a failed candidate,
+counted and not kept, never read as a weight of zero. With \code{split}, the
+estimate reads the first half of each chain's draws moved and the others
+as they are, weighted by the mixture of the two densities in the shares
+of moved and unmoved draws. Matching stops when the k of the weights the
+estimate uses is at or below the threshold, when no step lowers the k, or
+after \code{max_iters} kept steps. The weights need the posterior density and the
 unit's likelihood at the moved draws. Both are
 evaluated by the fit's own Stan program as mlumr installs it, bound to the
 data stored on the fit without sampling: its log density, with the log
@@ -273,27 +278,39 @@ not store the draws of every parameter, and a fit that does not store
 
 Moment matching repairs the importance weights of influential units, whose
 posterior without them is close to the full posterior but away from its
-bulk. It does not change what is estimated: a unit that alone informs
-some parameter (the comparator evidence of two-treatment data under
-\code{"arm"} or \code{"aggregate"}, which alone informs the comparator intercept,
-and under \code{"observation"} too when that evidence is one aggregate row or
-one joint cohort) is predicted from that parameter's prior when held out,
-and matching can at best estimate that prediction, often with a Pareto k
-that stays high. The k need not stay high: the moved draws stay where the
-unit's likelihood is, and their weights can look regular while they miss
-part of the prior's mass. In simulated two-treatment fits whose one
-comparator record was one aggregate row or one joint cohort, matching
-ended below the threshold in five of sixteen fits, at a k of 0.32 to 0.44,
-with estimates 0.05 to 0.28 above the exact leave-one-out density, and
-above it in the others, with estimates 2 to 3.4 above; a refit without
-such a unit estimates it directly. A weaker form needs more draws rather
-than a flag: a unit that informs no parameter alone but moves a weakly
-identified one far. In survival fits with an M-spline baseline per
-treatment (26 parameters), matched estimates of influential arms were on
-average 0.05 to 0.31 too high at 2000 draws, under every optimization and
-at every k after matching, and the error fell slowly with the number of
-draws (for the worst arm, from 0.24 at 2000 draws to 0.13 at 16000).
-Units that alone inform a parameter are flagged. A
+bulk. A Pareto k at or below the threshold after matching shows that the
+weights of the moved draws have a tail that can be smoothed; it does not
+show that those draws cover the posterior without the unit, so the
+estimate of a unit whose removal moves the posterior far can be off,
+usually too high, with a low k. Where a matched unit could change a
+conclusion, refit without it, which samples that posterior directly. The
+moved draws are fitted to the same draws they are weighted on, in every
+direction of the parameter space at once, and the k is read on those
+draws, so it is optimistic. In simulated survival fits with an M-spline
+baseline per treatment (26 parameters), matched estimates of arms that
+move the comparator intercept and the spline far were on average 0.05 to
+0.31 too high at 2000 draws, under every optimization and at every k after
+matching, and the error fell slowly with the number of draws (for the
+worst arm, from 0.24 at 2000 draws to 0.13 at 16000); in a conjugate
+normal posterior of 26 parameters whose leave-one-out posterior moves one
+coordinate by 2.5 SDs and doubles its SD, matching ended at a k of at most
+0.5 in 389 of 400 runs of 2000 draws, with a mean error of +0.065, and 144
+of those 389 maps gave a k above 0.5 on fresh draws.
+
+Matching does not change what is estimated either: a unit that alone
+informs some parameter (the comparator evidence of two-treatment data
+under \code{"arm"} or \code{"aggregate"}, which alone informs the comparator
+intercept, and under \code{"observation"} too when that evidence is one
+aggregate row or one joint cohort) is predicted from that parameter's
+prior when held out, and matching can at best estimate that prediction,
+often with a Pareto k that stays high. The k need not stay high: the moved
+draws stay where the unit's likelihood is, and their weights can look
+regular while they miss part of the prior's mass. In simulated
+two-treatment fits whose one comparator record was one aggregate row or
+one joint cohort, matching ended below the threshold in five of sixteen
+fits, at a k of 0.32 to 0.44, with estimates 0.05 to 0.28 above the exact
+leave-one-out density, and above it in the others, with estimates 2 to
+3.4 above. Units that alone inform a parameter are flagged. A
 unit is a sole informer of a parameter when leaving it out removes every
 likelihood term that depends on that parameter, so that the parameter's
 leave-one-out posterior is its prior given the others: it holds every
@@ -312,28 +329,52 @@ parameter and never spread over its prior. A flagged matched unit keeps
 its estimate, which is not changed, and is named in the message with the
 parameters it alone informs and the remedies (an exact refit without it;
 under hierarchical intercepts, for a unit inside a study, \code{unit = "study"}, which integrates the study's intercepts and refuses, naming the
-study, an integral its quadrature check cannot confirm); the same note is
-printed with the result, and \code{moment_match$sole_informer} lists the
-parameters. Nor
+study, an integral its quadrature check cannot confirm). Nor
 does it apply to rows whose likelihood can be zero, which are refused
-above. A message gives the number of units above the threshold before and
-after matching and names those still above it; a refit without each of
-them estimates its leave-one-out density directly. It also names any unit
-whose split estimate failed, whose estimate is then that of the moved
-draws alone. A matched unit's Pareto k is that of the weights its
+above.
+
+Every matched unit carries a qualifier, its \code{status}, the first that
+applies: \code{"sole informer"} (it alone informs a parameter), \code{"high k"} (its
+k after matching is above the threshold) or \code{"matched"}, and
+\code{"refitted"} once a refit without it (below) replaced its estimate; none
+is called reliable. A message gives the number of units above the threshold before
+and after matching, names those still above it, any unit whose split
+estimate failed (its estimate is then that of the moved draws alone) and
+any whose last split weights have a higher k than an earlier split of the
+same unit, and ends with the counts by status, the two sentences above on
+what the k shows, and the note on sole informers; the result has class
+\code{mlumr_psis_loo} before \code{psis_loo}, and prints the same note after loo's
+output. A matched unit's Pareto k is that of the weights its
 estimate uses: the split weights when the split is used. Its
 \code{mcse_elpd_loo} is \code{NA}, and so is the total Monte Carlo SE that \code{print()}
 shows: in simulated fits with a known leave-one-out density, the
 delta-method SE of a matched unit described
 its error only when the unit's Pareto k after matching was at most 0.5,
 and understated it above. The result has an element \code{moment_match}, a data
-frame with one row per matched unit: \code{unit} (its index) and \code{label},
-\code{k_before} (its Pareto k before matching), \code{k} (the reported k),
-\code{k_last_move} (the k of the last kept move of all draws), \code{split_used},
-\code{n_eff} and \code{n_eff_numerator} (the effective sizes of the weights and of
-the weights times the unit's likelihood), \code{steps} (the steps kept, in
-order), \code{mcse_delta} (the delta-method SE) and \code{sole_informer} (the
-parameters the unit alone informs, empty for none; see above).
+frame with one row per matched unit: \code{unit} (its index), \code{label},
+\code{status}, \code{k_before} (its Pareto k before matching), \code{k} (the reported
+k), \code{k_moved} (the k of the last kept move of all draws), \code{k_split} (of
+the last split weights formed, \code{NA} when none was) and \code{k_split_best} (the
+lowest k of the split weights formed on the way), \code{split_used}, \code{stop}
+(why matching stopped: \code{"threshold reached"}, \code{"no step accepted"},
+\code{"iteration cap"}, or \code{"numerical failure"} when every candidate step of
+the last round failed), \code{steps} (the steps kept, in order),
+\code{failed_candidates}, \code{n_eff} and \code{n_eff_numerator} (the effective sizes of
+the weights and of the weights times the unit's likelihood), \code{mcse_delta}
+(the delta-method SE), \code{sole_informer} (the parameters the unit alone
+informs, empty for none; see above), and the largest of four indicators
+over the unit's parameters, each with where it is (\verb{*_at}, the parameter
+block and the coordinate). The indicators are read on the unconstrained
+coordinates, with the QR rotation undone (the program's \code{allbeta}), and
+cost no evaluation of the program: \code{shift_max}, the move of the mean by
+the final map in full-posterior SDs, \code{(mean(T(u)) - mean(u)) / sd(u)};
+\code{log_scale_max}, the log ratio of the moved to the full SD; and of the
+sample the estimate reads, weighted, against the moved draws,
+\code{resid_mean_max}, the weighted mean minus the moved mean in moved SDs, and
+\code{resid_log_sd_max}, the log ratio of the weighted to the moved SD. A large
+shift says the unit is influential; a small one does not say it was moved
+far enough. The same four for each parameter block are in the element
+\code{moment_match_blocks}.
 
 Each matched unit costs up to \code{max_iters} kept steps. Each tries up to
 three moves, and each move evaluates the program's log density and its
@@ -346,6 +387,58 @@ likelihood. One evaluation of both at 2000 draws took about 0.05 to 0.3
 seconds for binary, normal, count and network fits of 200 to 300
 patients, and 0.5 to 2.7 seconds for survival fits of 300 patients and
 300 pseudo-individuals; the units below the threshold cost nothing more.
+
+\strong{Refitting without a unit.} The setting \code{refit} chooses units whose
+leave-one-out density is estimated from the posterior without them,
+sampled: \code{"none"} (default), \code{"flagged"} (every matched unit whose status
+is not \code{"matched"}), or unit numbers (rows of the pointwise table; a unit
+named below the threshold is matched first, so that its chains start from
+moved draws). The fit's own installed program is sampled on the data
+stored on the fit with the unit's likelihood terms taken out and nothing
+else changed: a patient's and an aggregate row's entries are dropped, a
+joint cohort's margins are set to zero, a tied pseudo-individual is taken
+off its retained row's multiplicity, and a survival arm keeps its own row,
+so the spline basis and knots, the centering, the integration points, the
+QR rotation, the priors as resolved on the full data and the layout are
+those of the fit; under \code{unit = "study"} with hierarchical intercepts the
+study's term stays integrated over the between-study distribution. Before
+sampling, the full program's log density minus that of the program
+without the unit must equal the sum of the unit's terms, up to one
+constant, at 20 stored draws (relative error 1e-8), or the unit is not
+refitted. \code{refit_chains} chains of \code{refit_iter} iterations start at
+distinct moved draws of the unit and, for the last chain, at a point
+twice as far from their mean as another moved draw; the sampler uses the
+fit's \code{adapt_delta} and \code{max_treedepth}, and \code{refit_seed}. The chains must
+have no divergent transition and none at the largest tree depth, and every
+parameter a rank-normalized Rhat of at most 1.01 and bulk and tail
+effective sizes of at least 400. The unit's log predictive density
+\verb{log m}, \code{m = E_h[L]} with \code{h} the posterior without it and \code{L} its
+likelihood, is then the plain mean \verb{log mean(L)} over the refit's draws
+when its Monte Carlo SE (from the relative efficiency of \code{L} over the
+chains, divided by the mean) is at most 0.02, the Pareto k of the largest
+values of \code{L} at most 0.7, and no chain's estimate further from the
+pooled one than four SEs of one chain; otherwise the bridge of Meng and
+Wong (1996, Statistica Sinica 6, 831) between the full posterior's stored
+draws (\code{f}, proportional to \verb{h L}) and the refit's, the \code{m} that solves
+\verb{mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]} with
+\code{s_f} and \code{s_h} the shares of the two samples' effective sizes, when its
+SE (Fruhwirth-Schnatter 2004) is at most 0.05 and the effective sizes of
+both of its terms are at least 100. A unit that passes gets that estimate
+and its Monte Carlo SE in the pointwise table and status \code{"refitted"}
+(its Pareto k in the diagnostics stays that of matching); one that fails a
+check keeps its matched estimate and status, and the message names it
+with the reason. The element \code{refit} has one row per unit tried: the
+result, the method, the estimate and its SE, the matched estimate, the
+sampler's diagnostics, the plain mean with its SE, k and the spread of
+the chains' estimates, the bridge with its SE, overlap and the effective
+sizes of its terms, the deviation of the identity, and the seconds.
+Every prior of mlumr is proper, so a unit that alone informs a parameter
+can be refit: the parameter is sampled from its prior, where the unit's
+likelihood is mostly small, so the plain mean of \code{L} has a heavy tail and
+the bridge little overlap, and the unit is often not refitted. A refit
+costs about one fit of the model with \code{refit_chains} chains of
+\code{refit_iter} iterations, plus one evaluation of the program's generated
+quantities at each of its draws.
 
 \strong{Sharing and comparing scores.} The returned object holds the scores
 only. Objects from mlumr 0.2.2 also carry a \code{yhash} attribute holding the

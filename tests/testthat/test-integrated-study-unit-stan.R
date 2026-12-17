@@ -69,6 +69,25 @@ test_that("moment matching runs on the integrated study unit", {
   expect_match(msgs, "Moment matching: \\d+ of 6 unit\\(s\\)", all = FALSE)
 })
 
+test_that("a study refit without its data scores its integrated term", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  fit <- .isu_cache("normal", function() .isu_fit(.isu_data("normal"), "normal"))
+  plain <- suppressMessages(suppressWarnings(calculate_loo(fit, unit = "study")))
+  # The study whose integrated term PSIS estimates best; refit without it,
+  # its estimate agrees with PSIS within their Monte Carlo errors.
+  j <- which.min(plain$diagnostics$pareto_k)
+  res <- suppressMessages(suppressWarnings(calculate_loo(
+    fit, unit = "study", moment_match = list(refit = j, refit_iter = 4000L)
+  )))
+  rf <- res$refit
+  expect_identical(rf$unit, j)
+  expect_lt(rf$identity, 1e-8)
+  expect_identical(rf$result, "refitted")
+  expect_lt(abs(rf$elpd - plain$pointwise[j, "elpd_loo"]),
+            0.05 + 4 * (rf$mcse + plain$pointwise[j, "mcse_elpd_loo"]))
+})
+
 test_that("WAIC and compare_models() read the integrated terms on real fits", {
   skip_on_cran()
   skip_if_not_installed("loo")

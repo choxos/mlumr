@@ -8,31 +8,6 @@
 # log density: leaving a record out of the data lowers it by exactly that
 # record's term. No sampling.
 
-.mm_mock_fit <- function(dat, ...) {
-  env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
-                        .package = "mlumr")
-  suppressMessages(suppressWarnings(.several_fit(dat, ...)))
-}
-
-.mm_points <- function(model, n = 3L, sd = 0.3) {
-  withr::local_seed(2026)
-  matrix(stats::rnorm(n * model$n_upars, 0, sd), n)
-}
-
-.mm_log_prob <- function(model, u) {
-  apply(u, 1L, function(x) {
-    rstan::log_prob(model$instance, x, adjust_transform = TRUE,
-                    gradient = FALSE)
-  })
-}
-
-# The program bound to the fit's data with some fields changed.
-.mm_bound <- function(fit, ...) {
-  fit$stan_data <- utils::modifyList(fit$stan_data, list(...))
-  .loo_mm_model(fit)
-}
-
 test_that("a joint cohort's term is read where its record is, at points away from the draws", {
   dat <- .mm_joint_data()
   for (link in c("logit", "probit", "cloglog")) {
