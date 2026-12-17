@@ -128,7 +128,9 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
     ),
     dots
   )
-  fit <- do.call(mod$sample, sample_args)
+  fit <- .cmdstan_sample_current(mod, sample_args, function() {
+    cmdstanr::cmdstan_model(stan_file, dir = compile_dir)
+  })
   # `return_codes()` is missing from older cmdstanr and can throw itself.
   retrieval <- NULL
   produced <- tryCatch(fit$output_files(include_failed = FALSE),
@@ -184,6 +186,37 @@ fit_cmdstanr <- function(model_name, stan_data, chains, iter, warmup,
     n_chains_requested = as.integer(chains),
     n_chains_returned = .n_chains_returned(chain_ids, chains)
   )
+}
+
+
+#' Sample, building the model again when its executable was replaced
+#'
+#' cmdstanr 1.0.0 refuses to run a model whose executable changed after the
+#' model object was created, with an error of class
+#' `cmdstanr_stale_executable`, and two builds of one program never give the
+#' same bytes. Processes that fit one program at once from an empty cache
+#' (forked workers of a simulation, say) each build it, and the last to
+#' finish replaces the executable the others' model objects describe. The
+#' sources are the same, so the replaced executable is as good: the model is
+#' created again, which reuses it, and the sampling is asked for again. The
+#' refusal comes before CmdStan starts, so nothing has run. Earlier cmdstanr
+#' never raises the condition.
+#' @param mod A cmdstanr model.
+#' @param sample_args The arguments of its `$sample()` method.
+#' @param remodel A function of no arguments returning the model again.
+#' @param attempts How many times to ask before the refusal is passed on.
+#' @return The fit.
+#' @noRd
+.cmdstan_sample_current <- function(mod, sample_args, remodel, attempts = 3L) {
+  for (i in seq_len(attempts)) {
+    fit <- tryCatch(do.call(mod$sample, sample_args),
+                    cmdstanr_stale_executable = function(e) {
+                      if (i == attempts) stop(e)
+                      NULL
+                    })
+    if (!is.null(fit)) return(fit)
+    mod <- remodel()
+  }
 }
 
 
