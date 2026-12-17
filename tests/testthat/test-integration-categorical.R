@@ -613,6 +613,22 @@ test_that("predict() refuses newdata rows that break a declared group", {
   expect_error(marginal_effects(real, newdata = bad),
                "`newdata` row 2 breaks the categorical group `g`")
   expect_no_error(suppressWarnings(predict(real, newdata = bad[1, ])))
+  # integration_sensitivity() refits the scenarios over the dimensions.
+  sens <- suppressWarnings(suppressMessages(
+    integration_sensitivity(real, cor_scale = 0, verbose = FALSE)
+  ))
+  expect_identical(unique(sens$scenario), c("original", "cor_scale 0"))
+  cors <- attr(sens, "correlations")
+  expect_identical(unique(cors$pair), "x~g")
+  expect_identical(cors$cor_latent[cors$scenario == "cor_scale 0"], 0)
+  nominal <- suppressWarnings(suppressMessages(mlumr(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                   ordered = FALSE)),
+    engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 2026,
+    refresh = 0, verbose = FALSE
+  )))
+  expect_error(integration_sensitivity(nominal, cor_scale = 0, verbose = FALSE),
+               "no pair of dimensions whose correlation can vary")
   fit <- structure(list(data = dat), class = "mlumr_fit")
   expect_error(mlumr:::.check_newdata_categorical(fit, bad),
                "`newdata` row 2 breaks the categorical group `g` \\(g2, g3\\)")
@@ -664,4 +680,19 @@ test_that("the Stan data and stc() read the expanded points", {
   expect_identical(mean(hi2), mean(dat$integration_points[1, , "g2"]))
   st <- suppressWarnings(stc(dat))
   expect_true(is.finite(st$estimate))
+})
+
+test_that("a table on a group's score is refused by name in set_agd()", {
+  rows <- data.frame(trt = "B", sub = c(NA, "stage == 0", "stage == 1",
+                                        "stage == 2"),
+                     n = c(200, 80, 60, 60), r = c(60, 20, 20, 20),
+                     x_mean = c(0, NA, NA, NA), x_sd = c(1, NA, NA, NA),
+                     g2_mean = c(0.3, NA, NA, NA),
+                     g3_mean = c(0.3, NA, NA, NA))
+  expect_error(
+    set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x_mean", "g2_mean", "g3_mean"),
+            cov_sds = c("x_sd", NA, NA), subgroup = "sub"),
+    "a table on the score of a group declared with categorical\\(\\)"
+  )
 })
