@@ -641,8 +641,11 @@
 
 #' The points of the four cells of a joint arm
 #'
-#' One grid per arm and integration specification, from the Sobol points
-#' every row uses (`n_int` by the number of covariates). In each cell the
+#' One grid per arm and integration specification, from the Sobol block of
+#' the construction (`.sobol_block()`, `n_int` by the number of
+#' covariates; under the ranked construction its coordinates are bin
+#' centers and the scores are formed in the canonical order of the
+#' covariates, `.construction_order()`). In each cell the
 #' first table's score is the inverse of its conditional distribution in the
 #' cell (`.joint_first_scores()`) at its Sobol coordinate, the second
 #' table's score is drawn from its truncated conditional normal given the
@@ -655,12 +658,14 @@
 #' margins' quantile functions are evaluated.
 #' @param z1,z2 The latent intervals of each table's rows (`level`, `rest`).
 #' @param log_pi The cells' log probabilities, an empty cell `-Inf`.
+#' @param construction `"ranked"` or `"legacy"`.
 #' @return A list: `X` (`[4, n_int, n_cov]`, `NA` in an empty cell) and
 #'   `inversion` (the largest residual, the bisections, the segments and the
 #'   scores kept within the limits).
 #' @noRd
 .joint_cell_points <- function(z1, z2, log_pi, rho, j, ds, row, cov_names,
-                               n_int, copula_cor, levels = NULL) {
+                               n_int, copula_cor, levels = NULL,
+                               construction = "legacy") {
   n_cov <- length(cov_names)
   X <- array(NA_real_, c(4L, n_int, n_cov),
              dimnames = list(names(log_pi), NULL, cov_names))
@@ -674,8 +679,14 @@
     }
     return(list(X = X, inversion = info))
   }
-  s <- as.matrix(randtoolbox::sobol(n = n_int, dim = n_cov))
-  given <- if (n_cov > 2L) .copula_given_factor(copula_cor, j)
+  # Worked in the construction's order; the covariates are evaluated from
+  # the scores restored to their own order.
+  o <- .construction_order(cov_names, construction)
+  s <- .sobol_block(n_int, cov_names, construction)[, o$to, drop = FALSE]
+  jc <- o$back[j]
+  given <- if (n_cov > 2L) {
+    .copula_given_factor(copula_cor[o$to, o$to, drop = FALSE], jc)
+  }
   sd2 <- sqrt((1 - rho) * (1 + rho))
   keep <- function(z, i) {
     lo <- max(i[[1L]], -37)
@@ -685,7 +696,7 @@
   for (c in which(is.finite(log_pi))) {
     i1 <- z1[[cells[[c]][[1L]]]]
     i2 <- z2[[cells[[c]][[2L]]]]
-    first <- .joint_first_scores(s[, j[[1L]]], i1, i2, rho)
+    first <- .joint_first_scores(s[, jc[[1L]]], i1, i2, rho)
     info$max_residual <- max(info$max_residual, attr(first, "max_residual"))
     info$bisections <- info$bisections + attr(first, "bisections")
     info$segments <- info$segments + attr(first, "segments")
@@ -698,18 +709,18 @@
     }
     z <- matrix(0, n_int, n_cov)
     score1 <- keep(as.vector(first), i1)
-    w <- .trunc_norm_q(s[, j[[2L]]], (i2[[1L]] - rho * score1) / sd2,
+    w <- .trunc_norm_q(s[, jc[[2L]]], (i2[[1L]] - rho * score1) / sd2,
                        (i2[[2L]] - rho * score1) / sd2)
     score2 <- keep(rho * score1 + sd2 * w, i2)
     info$kept <- info$kept + attr(score1, "kept") + attr(score2, "kept")
-    z[, j[[1L]]] <- score1
-    z[, j[[2L]]] <- score2
+    z[, jc[[1L]]] <- score1
+    z[, jc[[2L]]] <- score2
     if (!is.null(given)) {
-      z[, given$rest] <- .copula_given_scores(z[, j, drop = FALSE],
+      z[, given$rest] <- .copula_given_scores(z[, jc, drop = FALSE],
                                               s[, given$rest, drop = FALSE],
                                               given)
     }
-    u <- stats::pnorm(z)
+    u <- stats::pnorm(z[, o$back, drop = FALSE])
     for (i in seq_len(n_cov)) {
       X[c, , i] <- eval_distr(ds[[cov_names[[i]]]], u[, i], row)
     }
@@ -739,7 +750,8 @@
 #'   `n_int`, `profiles` and `inversion`; `.attach_joint_cells()` adds
 #'   `rho_se` for an estimated correlation.
 #' @noRd
-.joint_cells <- function(agd, k, st, cov_names, n_int) {
+.joint_cells <- function(agd, k, st, cov_names, n_int,
+                         construction = "legacy") {
   label <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
   why <- if (!identical(st$cor_mapping, "exact")) {
     sprintf("its study %s was integrated with `cor_mapping = \"legacy\"`",
@@ -809,7 +821,8 @@
     lapply(ivs, function(x) list(level = x[[1L]]$lo, rest = x[[2L]]$lo))
   }
   pts <- .joint_cell_points(z[[1L]], z[[2L]], pi$log_pi, rho, j, st$ds, row,
-                            cov_names, n_int, st$copula_cor, levels)
+                            cov_names, n_int, st$copula_cor, levels,
+                            construction)
   .check_joint_points(pts$X, ivs, label)
   shares <- .joint_reported_shares(pi$log_pi, agd[[".n"]][[k]],
                                    agd[[".joint_a"]][[k]],
@@ -867,7 +880,8 @@
     k <- rows[[i]]
     s <- which(vapply(specs$studies, function(st) k %in% st$rows, logical(1)))
     st <- specs$studies[[s]]
-    out <- .joint_cells(agd, k, st, data$covariates, specs$n_int)
+    out <- .joint_cells(agd, k, st, data$covariates, specs$n_int,
+                        .spec_construction(specs))
     if (out$cor_source == "estimated") {
       out$rho_se <- .joint_latent_se(data, st, out$covs, agd[k, , drop = FALSE])
       if (is.na(out$rho_se)) {

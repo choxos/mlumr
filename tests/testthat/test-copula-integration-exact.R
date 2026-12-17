@@ -542,7 +542,10 @@ test_that("the legacy maps reproduce the earlier points", {
   cases <- .legacy_cases()
   expect_named(captured, names(cases))
   for (nm in names(cases)) {
-    now <- .legacy_capture(cases[[nm]], cor_mapping = "legacy")
+    # The captures were made before the ranked construction, so they are
+    # reproduced under the legacy construction too.
+    now <- .legacy_capture(cases[[nm]], cor_mapping = "legacy",
+                           construction = "legacy")
     # The captures were taken on one platform; the fixtures pass through
     # sin(), cos() and a Cholesky factor, whose last bits differ between
     # platforms, so the values are compared to rounding and not bit for bit.

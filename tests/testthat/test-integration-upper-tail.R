@@ -351,11 +351,15 @@ test_that("lower.tail forwarded through ... is read on every aggregate row", {
 
 # Data integrated before every margin was read on its lower tail: the
 # specification holds the call as written, and the points read it on the
-# upper tail. Built from the correct data by drawing that reading.
+# upper tail. Built from the correct data by drawing that reading; such data
+# record no construction, and their points are those of the legacy
+# construction (`dat` must be integrated with it).
 .ut_legacy <- function(dat) {
   st <- dat$integration_specs$studies[[1L]]
   st$ds$b <- distr(qbern, prob = b_mean, lower.tail = FALSE)
   dat$integration_specs$studies[[1L]] <- st
+  dat$integration_specs$construction <- NULL
+  dat$integration_specs$format <- NULL
   u <- .generate_copula_uniforms(dat$n_int, 5L, st$copula_cor)
   dat$integration_points[1, , "b"] <- stats::qbinom(
     u[, 4], 1, dat$agd$data$b_mean, lower.tail = FALSE
@@ -384,7 +388,8 @@ test_that("lower.tail forwarded through ... is read on every aggregate row", {
 
 test_that("a fit stored before the change replays its points with one warning", {
   dat <- .ut_integrate(.ut_data(), .ut_lower(), cor = .ut_cor(),
-                       cor_adjust = "spearman", cor_margins = .ut_margins)
+                       cor_adjust = "spearman", cor_margins = .ut_margins,
+                       construction = "legacy")
   old <- .ut_legacy(dat)
   expect_lt(stats::cor(old$integration_points[1, , "x1"],
                        old$integration_points[1, , "b"]), 0)

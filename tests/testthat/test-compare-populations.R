@@ -886,10 +886,11 @@ test_that("second shape: reconstructed survival arms weigh their pseudo-patients
                      cov_sds = c("age_sd", NA)))
 }
 
-.pop_marker_integrate <- function(dat, n_int) {
+.pop_marker_integrate <- function(dat, n_int, construction = "ranked") {
   # add_integration() warns that 16 points are few for two covariates.
   suppressWarnings(add_integration(
-    dat, n_int = n_int, verbose = FALSE, cor = matrix(c(1, 0.4, 0.4, 1), 2),
+    dat, n_int = n_int, verbose = FALSE, construction = construction,
+    cor = matrix(c(1, 0.4, 0.4, 1), 2),
     cor_adjust = "pearson", cor_margins = list(marker = distr(qbern, prob = 0.5)),
     age = distr(qnorm, mean = age_mean, sd = age_sd),
     marker = distr(qbern, prob = marker_mean)
@@ -919,8 +920,16 @@ test_that("SMDs and distances read the declared margins, not the grid", {
                  info = paste("n_int", k))
     expect_output(print(smd), "declared distributions")
   }
-  # The points themselves miss the declared prevalence on the coarse grids.
-  expect_gt(max(abs(prev - 0.5)), 0.05)
+  # The ranked points hold the declared prevalence within 1 / (2 n_int);
+  # the legacy points miss it on the coarse grids, and the measures above,
+  # which read the declared margins, do not move with them.
+  expect_true(all(abs(prev - 0.5) <= 0.5 / c(16, 64, 256, 1024) + 1e-12))
+  legacy <- vapply(c(16, 64), function(k) {
+    dat <- .pop_marker_integrate(combine_data(fx$ipd, fx$agd), k, "legacy")
+    expect_lt(abs(compare_populations(dat, method = "smd")$smd[2L]), 1e-12)
+    mean(dat$integration_points[1, , "marker"])
+  }, numeric(1))
+  expect_gt(max(abs(legacy - 0.5)), 0.05)
 
   # The same on data of the second shape: patient-level S1 against the
   # aggregate S3 that declares the same prevalence.
@@ -1003,14 +1012,14 @@ test_that("declared moments: closed forms, row arguments, and none at all", {
 
   # A margin without moments stops the one-dimensional measures only.
   x1 <- c(0.1, 0.5, -0.2, 0.3, 0.9, -0.4, 1.2, -0.7)
-  # A Cauchy margin has no mean, so the moment check of add_integration()
-  # warns.
+  # A Cauchy margin has no mean, so the declaration check of
+  # add_integration() warns.
   expect_warning(
     dat <- add_integration(
       combine_data(.pop_ipd("A", x1), .pop_agd(100, 0.4)), n_int = 32,
       verbose = FALSE, x = distr(qcauchy, location = x_mean, scale = x_sd)
     ),
-    "contradicts"
+    class = "mlumr_integration_declaration"
   )
   expect_error(compare_populations(dat, method = "smd"), "infinite variance")
   expect_true(is.finite(compare_populations(dat)$ess_percent))

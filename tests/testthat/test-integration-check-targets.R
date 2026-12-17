@@ -33,17 +33,14 @@ test_that("a binary margin is judged against its distribution's SD", {
     })
     for (ck in checks) {
       # Before: sd_target 0.577, rel_diff_sd_target 0.13, verdict `review`
-      # at both resolutions. A 64-point Sobol grid puts 31 points at one
-      # and its MEAN 1.6% off, which is a resolution finding of its own
-      # and the only thing left for the verdict to review there.
+      # at both resolutions. The midpoint ranks put exactly half the points
+      # at one (the raw Sobol grid of earlier versions put 31 of 64 there),
+      # so the prevalence is exact and the verdict is `close` at both.
       expect_equal(ck$marginals$sd_target, 0.5)
       expect_equal(ck$marginals$sd_current, 0.5, tolerance = 1e-3)
       expect_lt(ck$marginals$rel_diff_sd_target, 1e-3)
-      if (m == 1024L) {
-        expect_identical(ck$verdict$target_moments, "close")
-      } else {
-        expect_gt(ck$marginals$rel_diff_mean_target, 0.01)
-      }
+      expect_identical(ck$verdict$target_moments, "close")
+      expect_identical(ck$marginals$grid_error, 0)
     }
     expect_identical(checks[[1]]$marginals, checks[[2]]$marginals)
   }

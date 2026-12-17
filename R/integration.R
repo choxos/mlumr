@@ -4,8 +4,10 @@
 #' Gaussian copula to account for correlations between covariates in the AgD.
 #'
 #' @param data An `mlumr_data` object from [combine_data()]
-#' @param n_int Number of integration points (default 64; use powers of 2).
-#'   More points can improve quasi-Monte Carlo integration of the AgD likelihood
+#' @param n_int Number of integration points. `NULL` (the default) takes 256
+#'   for binomial, normal and count data and 64 for survival data, whose
+#'   likelihood costs most per point. A power of two is recommended. More
+#'   points can improve quasi-Monte Carlo integration of the AgD likelihood
 #'   and comparator-population estimands. Increase it when
 #'   [check_integration()] shows numerical sensitivity. Wider posterior
 #'   intervals alone indicate neither an inadequate grid nor a need for more
@@ -52,11 +54,64 @@
 #'   table, or a latent matrix that is not positive definite, is an error or
 #'   is repaired. See Details. Refused under `cor_mapping = "legacy"`, which
 #'   always repairs a matrix that is not positive definite.
+#' @param construction How the points are constructed: `"ranked"` (the
+#'   default) or `"legacy"`, the construction of mlumr 0.2.2. See the
+#'   construction of the points in Details. With `cor_mapping = "legacy"`
+#'   and `n_int = 64`, `"legacy"` reproduces the points of mlumr 0.2.2.
 #'
 #' @return An `mlumr_data` object with integration points added
 #' @export
 #'
 #' @details
+#' **The construction of the points.** Under `construction = "ranked"`
+#' the points start from one complete block of the Sobol sequence, its
+#' points 0 to `n_int - 1` with the origin included, each coordinate moved
+#' to the center of its bin (of width `1 / n_int` for a power of two). The
+#' generator's dimensions are assigned to the covariates in the order of
+#' their names (sorted in the C locale), not in the order the data list
+#' them, so the points of a data set do not change when the same covariates
+#' are listed in another order. The normal scores of the block are
+#' correlated by the Cholesky factor of the latent matrix (reordered to
+#' that order before it is factored, the columns restored afterward), and
+#' every column, continuous ones included, is read at
+#' `x_ij = Q_j((r_ij - 1/2) / n_int)`, with `r_ij` the rank of point `i` in
+#' its correlated latent column (ties broken by the point's index). Each
+#' margin is therefore read at its midpoint quantiles whatever the
+#' correlation: a binary prevalence is within `1 / (2 n_int)` of its
+#' declaration, exactly right when `n_int * p` is an integer, and every
+#' cumulative probability of a count within `1 / (2 n_int)`. Only the
+#' pairing of the columns comes from the copula. For an `n_int` that is not
+#' a power of two the first `n_int` points of the next complete block are
+#' used, centered in the bins of that block, so no column has ties; the
+#' margins are read at the midpoint quantiles of `n_int` as before.
+#'
+#' A row of a subgroup table ([set_agd()]) reads its table covariate at the
+#' midpoints of its condition's interval and each other covariate at the
+#' midpoint quantiles of its law given the condition, in the order of the
+#' latent ranks; the cells of a joint arm read the first table's score by
+#' inversion of its law in the cell at the bin centers, and the others from
+#' their conditional laws, without ranks. Every point weighs `1 / n_int`.
+#'
+#' Midpoint quantiles leave the outer `1 / n_int` of each margin at its
+#' median, so a margin with a heavy tail (a lognormal with a large log SD)
+#' has its mean and SD understated at any resolution; `add_integration()`
+#' warns when a grid's mean departs from the declared distribution's by more
+#' than 0.01 of its SD, an SD by more than 0.02 of it, a binary prevalence
+#' or a cumulative probability of a count by more than `1 / (2 n_int)`, or,
+#' under the exact maps, a realized correlation by more than 0.02 from the
+#' value the latent matrix implies at the row's margins. It warns
+#' separately when a declared distribution's own mean or SD departs from the
+#' summaries the row reports by more than those fractions: that is an error
+#' of the declaration, not of the points.
+#'
+#' `construction = "legacy"` uses the construction of mlumr 0.2.2: the
+#' Sobol points 1 to `n_int` as the generator gives them (the origin left
+#' out), dimensions in the order of the data's covariates, each margin read
+#' at `Q_j(pnorm(z_ij))` without ranks, and the warning of that release.
+#' Data and fits stored by earlier versions keep their points: their stored
+#' specification records no construction and is rebuilt as legacy by
+#' [integration_sensitivity()] and [check_integration()].
+#'
 #' **The correlation structure is assumed to transport.** Aggregate data
 #' report marginal summaries only, so with `cor = NULL` the within-row
 #' correlation is estimated from the IPD and applied to every comparator
@@ -218,8 +273,11 @@
 #'
 #' **The stored specification.** For data of either shape the specification
 #' of every aggregate study is stored in `integration_specs`, so the points
-#' can be rebuilt (as [integration_sensitivity()] does): a list with `n_int`
-#' and `studies`, a list named by study label whose elements hold `study`,
+#' can be rebuilt (as [integration_sensitivity()] does): a list with
+#' `format` (2), `n_int`, `construction` (`method`, `"ranked"` or
+#' `"legacy"`; `version`; `order`, the covariates in the order of the
+#' generator's dimensions; `generator`; `scramble`, `NULL`) and `studies`, a
+#' list named by study label whose elements hold `study`,
 #' `rows` (the rows of the aggregate data), `ds` (the [distr()] calls, by
 #' covariate), `cor_source` (`"ipd"`, the correlation of the patient-level
 #' rows of two-treatment data; `"ipd_within_study"`; `"user"`; `"identity"`
@@ -231,15 +289,17 @@
 #' margins, covariate-scale and latent correlations, and the pairs estimated
 #' from half counts). The points are rebuilt from `copula_cor`; a
 #' specification stored by an earlier version has no `cor_mapping` and is
-#' rebuilt as legacy. For two-treatment data every study has the one
+#' rebuilt as legacy, and one with no `construction` is rebuilt under the
+#' legacy construction. For two-treatment data every study has the one
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
-#' `int_cor_adjust`. The [distr()] calls are stored as written, read on the
-#' lower tail as above, with the environment they were written in, and are
-#' evaluated again when the points
-#' are rebuilt and by [compare_populations()]. An argument that names an
-#' object outside the aggregate data needs that object then; a fit saved
-#' and loaded in a new session may have lost it. Keep such values as
-#' columns of the aggregate data.
+#' `int_cor_adjust`. The [distr()] calls are stored read on the lower tail
+#' as above and without the environment they were written in: an argument
+#' that reads no column of the aggregate data is stored as its value, and an
+#' argument that reads a column keeps its expression with the values of the
+#' other names it reads (a function of base R or of an attached package is
+#' looked up when the points are rebuilt). They are evaluated from these
+#' values when the points are rebuilt and by [compare_populations()], so a
+#' fit saved and loaded in a new session rebuilds the same points.
 #'
 #' **Multiply imputed data.** Each imputation gets its own points, built as
 #' above from its own data: with `cor = NULL` from the correlation of its own
@@ -250,23 +310,31 @@
 #' \dontrun{
 #' dat <- add_integration(
 #'   dat,
-#'   n_int = 64,
 #'   x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
 #'   x2 = distr(qbern, prob = x2_mean)
 #' )
 #' }
-add_integration <- function(data, n_int = 64, cor = NULL,
+add_integration <- function(data, n_int = NULL, cor = NULL,
                             cor_adjust = NULL, verbose = TRUE, ...,
                             by_study = NULL,
                             cor_mapping = c("exact", "legacy"),
                             cor_margins = NULL,
-                            cor_repair = c("none", "regularize")) {
+                            cor_repair = c("none", "regularize"),
+                            construction = c("ranked", "legacy")) {
   copula_args <- .check_copula_args(cor_mapping, cor_margins, cor_repair)
   copula_args$margins <- cor_margins
+  construction <- .check_construction(construction)
+  if (is.null(n_int) && inherits(data, c("mlumr_data", "mlumr_mi_data"))) {
+    n_int <- .data_default_n_int(data)
+  }
   if (inherits(data, "mlumr_mi_data")) {
+    # `construction` rides with the distributions, which each imputation's
+    # call receives by name.
     return(.add_integration_imputations(data, n_int, cor, cor_adjust,
-                                        verbose, list(...), by_study,
-                                        copula_args))
+                                        verbose,
+                                        c(list(...),
+                                          list(construction = construction)),
+                                        by_study, copula_args))
   }
   if (inherits(data, "mlumr_data")) {
     # Rows given as strata take their strata as points (set_strata()).
@@ -278,7 +346,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   if (inherits(data, "mlumr_data") && .is_network_data(data)) {
     return(.apply_strata(.add_integration_network(data, n_int, cor, cor_adjust,
                                                   verbose, list(...),
-                                                  by_study, copula_args)))
+                                                  by_study, copula_args,
+                                                  construction)))
   }
   if (!is.null(by_study)) {
     stop("`by_study` applies to data with more treatments, studies or ",
@@ -295,6 +364,10 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   # Every margin is read on its lower tail, so that each covariate increases
   # in its copula score.
   ds <- .read_lower_tail(ds, .drawn_rows(data$agd$data, .strata_rows_of(data)))
+  # Stored with values in place of their environments, and read in that form
+  # from here on, so that the points rebuilt from the stored specification
+  # are these.
+  ds <- .store_distrs(ds, names(data$agd$data))
   cov_names <- data$covariates
   n_cov <- length(ds)
   n_int <- as.integer(n_int)
@@ -312,7 +385,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     copula_args = copula_args
   )
 
-  u_cor <- .generate_copula_uniforms(n_int, n_cov, cor_info$copula_cor)
+  u_cor <- .generate_copula_uniforms(n_int, n_cov, cor_info$copula_cor,
+                                     cov_names, construction)
   integration_points <- .transform_integration_points(
     u_cor = u_cor,
     data = data,
@@ -321,11 +395,10 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     n_int = n_int,
     n_cov = n_cov,
     skip = .strata_rows_of(data),
-    copula_cor = cor_info$copula_cor
+    copula_cor = cor_info$copula_cor,
+    construction = construction
   )
   .check_subgroup_tables(data, ds)
-  .warn_integration_vs_agd_moments(integration_points, data$agd$data, cov_names,
-                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(
     data = data,
@@ -343,10 +416,11 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     "user"
   }
   data$integration_specs <- .two_treatment_integration_specs(
-    data$agd$data, ds, n_int, cor_info, source
+    data$agd$data, ds, n_int, cor_info, source, construction
   )
   data <- .attach_joint_cells(data)
   data <- .apply_strata(data)
+  .warn_integration_accuracy(data, construction)
 
   mlumr_message(sprintf("Added %d integration points for AgD", n_int),
                 verbose = verbose)
@@ -361,7 +435,7 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' the points of all rows were drawn from, so the points can be rebuilt.
 #' @noRd
 .two_treatment_integration_specs <- function(agd, ds, n_int, cor_info,
-                                             source) {
+                                             source, construction) {
   covs <- names(ds)
   cor <- cor_info$cor
   dimnames(cor) <- list(covs, covs)
@@ -376,7 +450,20 @@ add_integration <- function(data, n_int = 64, cor = NULL,
          source = cor_info$source)
   })
   names(studies) <- names(rows)
-  list(n_int = n_int, studies = studies)
+  .integration_specs(n_int, construction, covs, studies)
+}
+
+
+#' The stored integration specification
+#'
+#' One format for data of either shape: `format` (2), `n_int`,
+#' `construction` (`.construction_record()`) and `studies`. A study entry
+#' may take further fields, such as per-covariate declarations.
+#' @noRd
+.integration_specs <- function(n_int, construction, covs, studies) {
+  list(format = 2L, n_int = n_int,
+       construction = .construction_record(construction, covs),
+       studies = studies)
 }
 
 
@@ -801,19 +888,6 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 }
 
 
-#' Generate correlated uniform quasi-Monte Carlo points
-#'
-#' Sobol points pushed through a Gaussian copula: normal scores, multiplied by
-#' the Cholesky factor of `copula_cor`, mapped back to uniforms. The three
-#' steps together are the inverse Rosenblatt transform of that copula.
-#' @noRd
-.generate_copula_uniforms <- function(n_int, n_cov, copula_cor) {
-  u <- as.matrix(randtoolbox::sobol(n = n_int, dim = n_cov))
-  if (n_cov == 1L) return(u)
-  stats::pnorm(stats::qnorm(u) %*% chol(copula_cor))
-}
-
-
 #' Transform uniform integration points to covariate scales
 #'
 #' A row of a subgroup table (set_agd()) takes the uniforms of the copula
@@ -822,7 +896,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' @noRd
 .transform_integration_points <- function(u_cor, data, ds, cov_names, n_int,
                                           n_cov, skip = integer(0),
-                                          copula_cor = NULL) {
+                                          copula_cor = NULL,
+                                          construction = "legacy") {
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
   condition <- agd_data[[".subgroup"]]
@@ -842,7 +917,8 @@ add_integration <- function(data, n_int = 64, cor = NULL,
     u_row <- u_cor
     if (!is.null(condition) && !is.na(condition[[j]])) {
       u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds, cov_names,
-                                      n_int, copula_cor, where[[j]])
+                                      n_int, copula_cor, where[[j]],
+                                      construction)
     }
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -920,12 +996,13 @@ unnest_integration <- function(data) {
 
 #' Check integration point adequacy
 #'
-#' Compare integration results at the current `n_int` against a doubled
-#' resolution to assess numerical accuracy. Large discrepancies indicate
-#' that `n_int` should be increased. Because the Sobol sequence is nested
-#' (the doubled set contains the current set), this current-vs-doubled
-#' difference is a convergence heuristic, not an error bound. Agreement between
-#' the two grids does not establish accuracy for rare discrete margins or for a
+#' Judge the integration points against the distributions declared for
+#' them, judge those distributions against the summaries each aggregate row
+#' reports, and compare the points with those drawn at twice the number,
+#' under the construction the points were built with. The doubled grid is a
+#' new block of the Sobol sequence, not a superset of the current one; the
+#' difference between the two is a convergence heuristic, not an error
+#' bound. Agreement between the two grids does not establish accuracy for a
 #' final treatment-effect estimand.
 #'
 #' @param data An `mlumr_data` object with integration points
@@ -950,11 +1027,32 @@ unnest_integration <- function(data) {
 #'
 #' @return A list with `marginals`, a data frame of grid means and SDs at the
 #'   current and doubled `n_int` against the declared targets, and `verdict`,
-#'   whose entries are `"stable"` or `"close"` when a comparison met the
-#'   heuristic, `"review"` when it did not, `"partial"` when the measured
+#'   whose entries are `"stable"` or `"close"` when a comparison was within
+#'   its budget, `"review"` when it was not, `"partial"` when the measured
 #'   correlation pairs passed but some pair could not be measured, and
 #'   `"unavailable"` when there was nothing finite to compare (a latent
-#'   matrix under `cor_adjust = "none"` is never compared). With
+#'   matrix under `cor_adjust = "none"` is never compared).
+#'
+#'   The budgets are those of the warning of [add_integration()]: a binary
+#'   prevalence or a cumulative probability of a count within
+#'   `1 / (2 n_int)`, a mean within 0.01 SD, an SD within 0.02 SD (the
+#'   declared distribution's SD; grid SDs are population SDs), a correlation
+#'   within 0.02. `marginals` holds, beside the relative differences of
+#'   earlier versions, `mean_declared` and `sd_declared` (the moments of the
+#'   declared distribution of the stored specification), `grid_error` (the
+#'   grid's largest departure from the declared distribution in units of
+#'   its budget: the mean error over 0.01 SD and the SD error over 0.02 SD,
+#'   or for a binary or count margin the largest error of a cumulative
+#'   probability over `1 / (2 n_int)`), `declaration_error` (the declared
+#'   distribution's departure from the row's reported mean and SD, in the
+#'   same units) and `resolution_error` (the difference between the two
+#'   grids in the same units; for a binary margin over `3 / (4 n_int)`, the
+#'   sum of the two grids' rounding). A value at or below 1 is within budget.
+#'   `verdict` holds `resolution`, `target_moments` (the grid against the
+#'   declared distributions) and `declaration` (the declared distributions
+#'   against the reported summaries) from these, and, with two or more
+#'   covariates, `target_correlation` and `resolution_correlation` against
+#'   0.02. With
 #'   `check_joint = TRUE` and two or more covariates it also holds
 #'   `correlations`, the pairwise correlations per AgD row on both grids, and
 #'   `correlation_pairs`, which counts the pairs measured and names the rest.
@@ -1029,7 +1127,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   } else {
     cor_repair %||% stored$cor_repair %||% "none"
   }
-  # Re-run at doubled resolution (temporarily)
+  # Re-run at doubled resolution (temporarily), under the construction the
+  # points were built under.
+  construction <- .spec_construction(data$integration_specs)
   data_copy <- data
   data_copy$has_integration <- FALSE
   # Reuse the correlation the original integration used unless overridden:
@@ -1040,13 +1140,15 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     if (replay_latent) {
       add_integration(data_copy, n_int = n_int_double,
                       cor = data$int_copula_cor, cor_adjust = "none",
-                      cor_mapping = "exact", verbose = FALSE, ...)
+                      cor_mapping = "exact", verbose = FALSE,
+                      construction = construction, ...)
     } else {
       add_integration(data_copy, n_int = n_int_double,
                       cor = cor %||% data$int_cor,
                       cor_adjust = cor_adjust %||% data$int_cor_adjust,
                       cor_mapping = mapping, cor_margins = cor_margins,
-                      cor_repair = repair, verbose = FALSE, ...)
+                      cor_repair = repair, verbose = FALSE,
+                      construction = construction, ...)
     }
   ))
   X_double <- data_doubled$integration_points
@@ -1111,6 +1213,35 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   target_diff_sd <- abs(sd_for_target - target_sd) /
     (abs(target_sd) + 1e-8)
 
+  # The declared distributions of the stored specification (or, for data
+  # stored without one, those given in `...`) judged by the budgets of
+  # `.grid_budget`: the grid against them, and they against the summaries.
+  specs <- data$integration_specs %||% list(studies = list(list(
+    study = "AgD", rows = seq_len(n_agd), ds = list(...)[cov_names],
+    cor_adjust = data$int_cor_adjust, copula_cor = data$int_copula_cor,
+    cor = data$int_cor
+  )))
+  judged <- .margin_judgments(X_orig, agd, specs, .strata_rows_of(data))
+  key <- paste(stats_orig$agd_row, stats_orig$covariate)
+  at <- if (is.null(judged)) integer(0) else
+    match(key, paste(judged$agd_row, judged$covariate))
+  pick <- function(col) {
+    if (is.null(judged)) rep(NA_real_, length(key)) else judged[[col]][at]
+  }
+  sd_declared <- pick("declared_sd")
+  # Resolution in the same units: the difference between the grids over the
+  # budget, a binary prevalence over the sum of the two grids' rounding.
+  scale_res <- ifelse(is.finite(sd_declared) & sd_declared > 0, sd_declared,
+                      stats_double$sd)
+  res_ratio <- ifelse(
+    binary,
+    abs(stats_orig$mean - stats_double$mean) / (0.75 / n_int_orig),
+    pmax(abs(stats_orig$mean - stats_double$mean) /
+           (.grid_budget$mean * scale_res),
+         abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
+  )
+  res_ratio[!is.finite(res_ratio)] <- NA_real_
+
   result <- data.frame(
     covariate = stats_orig$covariate,
     agd_row = stats_orig$agd_row,
@@ -1124,44 +1255,48 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     rel_diff_sd = round(rel_diff_sd, 6),
     sd_target = round(target_sd, 6),
     rel_diff_sd_target = round(target_diff_sd, 6),
+    mean_declared = round(pick("declared_mean"), 6),
+    sd_declared = round(sd_declared, 6),
+    resolution_error = round(res_ratio, 4),
+    grid_error = round(pick("grid_error"), 4),
+    declaration_error = round(pick("declaration_error"), 4),
     stringsAsFactors = FALSE
   )
 
-  max_diff <- .max_finite(c(rel_diff_mean, rel_diff_sd))
-  max_target_diff <- .max_finite(c(target_diff_mean, target_diff_sd))
+  # An infinite error (a declared distribution without a finite mean and
+  # SD) is beyond budget, not missing.
+  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+  max_diff <- max_known(res_ratio)
+  max_grid <- max_known(result$grid_error)
+  max_declared <- max_known(result$declaration_error)
 
   if (verbose) {
     cat(sprintf("Integration check: n_int = %d vs %d\n", n_int_orig, n_int_double))
-    if (is.na(max_diff)) {
-      cat("Resolution heuristic: not available (no finite comparison).\n")
-    } else {
-      cat(sprintf("Resolution heuristic, max relative difference: %.4f\n", max_diff))
-      if (max_diff > 0.05) {
-        cat("Warning: >5% marginal relative difference. Increase n_int.\n")
-      } else if (max_diff > 0.01) {
-        cat("Caution: 1-5% marginal relative difference. Consider increasing n_int.\n")
+    cat("Errors in units of the accuracy budget (within budget at 1 or below):",
+        "a binary prevalence\nor cumulative probability of a count within",
+        "1 / (2 n_int), a mean within 0.01 SD,\nan SD within 0.02 SD.\n")
+    budget_line <- function(what, v) {
+      if (is.na(v)) {
+        cat(sprintf("%s: not available (no finite comparison).\n", what))
       } else {
-        cat("Resolution stable within the package's 1% heuristic.\n")
+        cat(sprintf("%s: %.3f%s\n", what, v,
+                    if (v > 1 + 1e-9) " (beyond budget)" else ""))
       }
     }
+    budget_line("Resolution, largest difference between the two grids",
+                max_diff)
     if (any(conditional)) {
       cat("Rows of subgroup tables are drawn given their conditions: their",
           "declared arm\nsummaries are not their targets, and only their",
           "resolution is compared.\n")
     }
-    if (is.na(max_target_diff)) {
-      cat("Declared-target fidelity: not available; the AgD declares no",
-          "comparable moments for these covariates.\n")
-    } else {
-      cat(sprintf("Declared-target fidelity, max relative difference: %.4f\n",
-                  max_target_diff))
-      if (max_target_diff > 0.05) {
-        cat("Warning: grid moments differ from declared AgD moments by >5%.\n")
-      } else if (max_target_diff > 0.01) {
-        cat("Caution: grid moments differ from declared AgD moments by 1-5%.\n")
-      } else {
-        cat("Grid moments agree with declared AgD moments within the package's 1% heuristic.\n")
-      }
+    budget_line("Grid against the declared distributions, largest error",
+                max_grid)
+    budget_line(paste("Declared distributions against the reported",
+                      "summaries, largest departure"), max_declared)
+    if (is.finite(max_grid) && max_grid > 1 + 1e-9) {
+      cat("Increase n_int; a margin with a heavy tail may need many more",
+          "points.\n")
     }
   }
 
@@ -1169,8 +1304,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   out <- list(
     marginals = result,
     verdict = list(
-      resolution = .moment_verdict(max_diff, 0.01, "stable"),
-      target_moments = .moment_verdict(max_target_diff, 0.01, "close")
+      resolution = .moment_verdict(max_diff, 1 + 1e-9, "stable"),
+      target_moments = .moment_verdict(max_grid, 1 + 1e-9, "close"),
+      declaration = .moment_verdict(max_declared, 1 + 1e-9, "close")
     )
   )
 
@@ -1228,10 +1364,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       } else {
         cat(sprintf("Joint: max |cor(current) - cor(doubled)|: %.4f\n",
                     max_cor_diff))
-        if (max_cor_diff > 0.05) {
-          cat("Warning: pairwise correlations differ by > 0.05 between resolutions.\n")
+        if (max_cor_diff > .grid_budget$cor) {
+          cat("Pairwise correlations differ by more than 0.02 between",
+              "resolutions.\n")
         } else {
-          cat("Joint resolution stable within the package's 0.05 heuristic.\n")
+          cat("Joint resolution within the budget of 0.02.\n")
         }
       }
       if (latent_target) {
@@ -1288,11 +1425,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     out$verdict$target_correlation <- if (!compared_target) {
       "unavailable"
     } else {
-      qualify(.moment_verdict(max_target_cor_diff, 0.05, "close"), "close",
+      qualify(.moment_verdict(max_target_cor_diff, .grid_budget$cor, "close"),
+              "close",
               pairs$measured - if (length(unresolved)) nrow(unresolved) else 0L)
     }
     out$verdict$resolution_correlation <- qualify(
-      .moment_verdict(max_cor_diff, 0.05, "stable"), "stable",
+      .moment_verdict(max_cor_diff, .grid_budget$cor, "stable"), "stable",
       pairs$measured_resolution
     )
     out$correlations <- cor_result$diff
@@ -1534,7 +1672,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                      ds, by_study,
                                      copula_args = .check_copula_args(
                                        "legacy", NULL, "none"
-                                     )) {
+                                     ),
+                                     construction = "ranked") {
   .validate_integration_args(data, n_int, cor_adjust, verbose, ds,
                              require_ds = FALSE)
   covs <- data$covariates
@@ -1596,6 +1735,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     ds_s <- ds_s[covs]
     ds_s <- .read_lower_tail(ds_s, agd[setdiff(rows, skip), , drop = FALSE],
                              sprintf(" in study %s", s))
+    ds_s <- .store_distrs(ds_s, names(agd))
     cor_s <- cor_by_study[[s]]
     if (n_cov == 1L) {
       source <- "single_covariate"
@@ -1667,21 +1807,22 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       points[st$rows, , ] <- 0
       next
     }
-    u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor)
+    u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor, covs,
+                                   construction)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
     points[st$rows, , ] <- .transform_integration_points(
       u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip),
-      copula_cor = st$copula_cor
+      copula_cor = st$copula_cor, construction = construction
     )
   }
   .check_subgroup_tables(data, ds_by_study = lapply(studies, `[[`, "ds"))
-  .warn_integration_vs_agd_moments(points, agd, covs,
-                                   skip = data$agd$strata$.row)
 
   data <- .attach_integration_points(data, points, n_int, cor = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
-  data$integration_specs <- list(n_int = n_int, studies = studies)
+  data$integration_specs <- .integration_specs(n_int, construction, covs,
+                                               studies)
   data <- .attach_joint_cells(data)
+  .warn_integration_accuracy(data, construction)
   mlumr_message(sprintf("Added %d integration points for each of %d aggregate studies",
                         n_int, length(studies)), verbose = verbose)
   data
@@ -1797,12 +1938,16 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 #'   the studies given a correlation updated, and `repaired`, the studies
 #'   whose copula matrix, stored or rebuilt, was repaired.
 #' @noRd
-.regenerate_integration <- function(data, cor = NULL, label = "`cor`") {
+.regenerate_integration <- function(data, cor = NULL, label = "`cor`",
+                                    n_int = NULL) {
   specs <- data$integration_specs
   if (is.null(specs)) {
     stop("These data store no integration specification. Rerun ",
          "add_integration() and mlumr().", call. = FALSE)
   }
+  # The construction the points were built under; legacy for a
+  # specification that does not record one.
+  construction <- .spec_construction(specs)
   covs <- data$covariates
   n_cov <- length(covs)
   agd <- data$agd$data
@@ -1820,6 +1965,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   network <- .is_network_data(data)
   given <- .in_scenario(.check_cor_by_study(cor, names(specs$studies)), label)
   points <- data$integration_points
+  resized <- !is.null(n_int) && !identical(as.integer(n_int),
+                                           as.integer(specs$n_int))
+  if (resized) {
+    specs$n_int <- as.integer(n_int)
+    points <- array(0, c(nrow(agd), specs$n_int, n_cov),
+                    dimnames = list(NULL, NULL, covs))
+    data$n_int <- specs$n_int
+  }
   repaired <- character()
   # Raised when the data were integrated: muffled here, a repair is read
   # from the record and reported by the caller.
@@ -1892,16 +2045,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     if (.spec_repaired(st)) repaired <- c(repaired, s)
     # The points are drawn from the copula matrix used, as stored.
-    u <- .generate_copula_uniforms(specs$n_int, n_cov, st$copula_cor)
+    u <- .generate_copula_uniforms(specs$n_int, n_cov, st$copula_cor, covs,
+                                   construction)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
     points[st$rows, , ] <- .transform_integration_points(
       u, one, st$ds, covs, specs$n_int, n_cov,
-      skip = which(st$rows %in% skip), copula_cor = st$copula_cor
+      skip = which(st$rows %in% skip), copula_cor = st$copula_cor,
+      construction = construction
     )
   }
   data$integration_points <- points
   data <- .attach_joint_cells(data, specs)
   data <- .apply_strata(data)
+  if (resized) data$integration_specs <- specs
   if (any(!vapply(given, is.null, logical(1)))) {
     data$integration_specs <- specs
     if (!network) {

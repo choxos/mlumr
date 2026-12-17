@@ -47,11 +47,32 @@ stored one.}
 \value{
 A list with \code{marginals}, a data frame of grid means and SDs at the
 current and doubled \code{n_int} against the declared targets, and \code{verdict},
-whose entries are \code{"stable"} or \code{"close"} when a comparison met the
-heuristic, \code{"review"} when it did not, \code{"partial"} when the measured
+whose entries are \code{"stable"} or \code{"close"} when a comparison was within
+its budget, \code{"review"} when it was not, \code{"partial"} when the measured
 correlation pairs passed but some pair could not be measured, and
 \code{"unavailable"} when there was nothing finite to compare (a latent
-matrix under \code{cor_adjust = "none"} is never compared). With
+matrix under \code{cor_adjust = "none"} is never compared).
+
+The budgets are those of the warning of \code{\link[=add_integration]{add_integration()}}: a binary
+prevalence or a cumulative probability of a count within
+\verb{1 / (2 n_int)}, a mean within 0.01 SD, an SD within 0.02 SD (the
+declared distribution's SD; grid SDs are population SDs), a correlation
+within 0.02. \code{marginals} holds, beside the relative differences of
+earlier versions, \code{mean_declared} and \code{sd_declared} (the moments of the
+declared distribution of the stored specification), \code{grid_error} (the
+grid's largest departure from the declared distribution in units of
+its budget: the mean error over 0.01 SD and the SD error over 0.02 SD,
+or for a binary or count margin the largest error of a cumulative
+probability over \verb{1 / (2 n_int)}), \code{declaration_error} (the declared
+distribution's departure from the row's reported mean and SD, in the
+same units) and \code{resolution_error} (the difference between the two
+grids in the same units; for a binary margin over \verb{3 / (4 n_int)}, the
+sum of the two grids' rounding). A value at or below 1 is within budget.
+\code{verdict} holds \code{resolution}, \code{target_moments} (the grid against the
+declared distributions) and \code{declaration} (the declared distributions
+against the reported summaries) from these, and, with two or more
+covariates, \code{target_correlation} and \code{resolution_correlation} against
+0.02. With
 \code{check_joint = TRUE} and two or more covariates it also holds
 \code{correlations}, the pairwise correlations per AgD row on both grids, and
 \code{correlation_pairs}, which counts the pairs measured and names the rest.
@@ -83,11 +104,12 @@ leaves the target verdict \code{"partial"}. Under the legacy maps the target
 is the supplied or estimated \code{cor}, as before.
 }
 \description{
-Compare integration results at the current \code{n_int} against a doubled
-resolution to assess numerical accuracy. Large discrepancies indicate
-that \code{n_int} should be increased. Because the Sobol sequence is nested
-(the doubled set contains the current set), this current-vs-doubled
-difference is a convergence heuristic, not an error bound. Agreement between
-the two grids does not establish accuracy for rare discrete margins or for a
+Judge the integration points against the distributions declared for
+them, judge those distributions against the summaries each aggregate row
+reports, and compare the points with those drawn at twice the number,
+under the construction the points were built with. The doubled grid is a
+new block of the Sobol sequence, not a superset of the current one; the
+difference between the two is a convergence heuristic, not an error
+bound. Agreement between the two grids does not establish accuracy for a
 final treatment-effect estimand.
 }

@@ -578,25 +578,12 @@ compare_populations <- function(data,
     if (get_distribution_type(d, data = row) == "continuous") {
       .continuous_moments(d, row, q)
     } else {
-      # The bisection below reads lower-tail probabilities.
-      lower <- .tail_reader(d, row, TRUE)
-      if (!is.null(lower)) q <- lower
-      lo <- q(1e-12)
-      hi <- q(1 - 1e-12)
-      if (hi <= lo) {
-        c(lo, 0)
+      lv <- .distr_level_tail(d, row)
+      if (!length(lv$k)) {
+        c(lv$lo, 0)
       } else {
-        k <- seq(lo, hi - 1)
-        a <- rep(0, length(k))
-        b <- rep(1, length(k))
-        for (i in 1:60) {
-          mid <- (a + b) / 2
-          below <- q(mid) <= k
-          a[below] <- mid[below]
-          b[!below] <- mid[!below]
-        }
-        s <- 1 - (a + b) / 2
-        c(lo + sum(s), sum((2 * (k - lo) + 1) * s) - sum(s)^2)
+        s <- lv$upper
+        c(lv$lo + sum(s), sum((2 * (lv$k - lv$lo) + 1) * s) - sum(s)^2)
       }
     }
   }, error = function(e) "unresolved")
@@ -618,6 +605,32 @@ compare_populations <- function(data,
     stop(sprintf(msg, covariate, study), call. = FALSE)
   }
   c(out[[1L]], sqrt(out[[2L]]))
+}
+
+#' The levels of an integer-valued declared margin
+#'
+#' `P(X > k)` at every level `k` from the lower end of the support to the
+#' level below its upper end, each found by bisection on the quantile
+#' function read on its lower tail; the support is cut at the quantiles
+#' `1e-12` and `1 - 1e-12`.
+#' @return A list: `lo` (the lower end), `k` (the levels, empty for a
+#'   margin with one value) and `upper` (`P(X > k)`).
+#' @noRd
+.distr_level_tail <- function(d, row) {
+  q <- .tail_reader(d, row, TRUE) %||% function(u) eval_distr(d, u, row)
+  lo <- q(1e-12)
+  hi <- q(1 - 1e-12)
+  if (hi <= lo) return(list(lo = lo, k = numeric(0), upper = numeric(0)))
+  k <- seq(lo, hi - 1)
+  a <- rep(0, length(k))
+  b <- rep(1, length(k))
+  for (i in 1:60) {
+    mid <- (a + b) / 2
+    below <- q(mid) <= k
+    a[below] <- mid[below]
+    b[!below] <- mid[!below]
+  }
+  list(lo = lo, k = k, upper = 1 - (a + b) / 2)
 }
 
 #' Quantile function of a declared margin read on a given tail

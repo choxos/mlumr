@@ -6,7 +6,7 @@
 \usage{
 add_integration(
   data,
-  n_int = 64,
+  n_int = NULL,
   cor = NULL,
   cor_adjust = NULL,
   verbose = TRUE,
@@ -14,14 +14,17 @@ add_integration(
   by_study = NULL,
   cor_mapping = c("exact", "legacy"),
   cor_margins = NULL,
-  cor_repair = c("none", "regularize")
+  cor_repair = c("none", "regularize"),
+  construction = c("ranked", "legacy")
 )
 }
 \arguments{
 \item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}}
 
-\item{n_int}{Number of integration points (default 64; use powers of 2).
-More points can improve quasi-Monte Carlo integration of the AgD likelihood
+\item{n_int}{Number of integration points. \code{NULL} (the default) takes 256
+for binomial, normal and count data and 64 for survival data, whose
+likelihood costs most per point. A power of two is recommended. More
+points can improve quasi-Monte Carlo integration of the AgD likelihood
 and comparator-population estimands. Increase it when
 \code{\link[=check_integration]{check_integration()}} shows numerical sensitivity. Wider posterior
 intervals alone indicate neither an inadequate grid nor a need for more
@@ -76,6 +79,11 @@ also be a list of such lists named by study. Refused under
 table, or a latent matrix that is not positive definite, is an error or
 is repaired. See Details. Refused under \code{cor_mapping = "legacy"}, which
 always repairs a matrix that is not positive definite.}
+
+\item{construction}{How the points are constructed: \code{"ranked"} (the
+default) or \code{"legacy"}, the construction of mlumr 0.2.2. See the
+construction of the points in Details. With \code{cor_mapping = "legacy"}
+and \code{n_int = 64}, \code{"legacy"} reproduces the points of mlumr 0.2.2.}
 }
 \value{
 An \code{mlumr_data} object with integration points added
@@ -85,6 +93,55 @@ Generate quasi-Monte Carlo integration points using Sobol sequences and a
 Gaussian copula to account for correlations between covariates in the AgD.
 }
 \details{
+\strong{The construction of the points.} Under \code{construction = "ranked"}
+the points start from one complete block of the Sobol sequence, its
+points 0 to \code{n_int - 1} with the origin included, each coordinate moved
+to the center of its bin (of width \code{1 / n_int} for a power of two). The
+generator's dimensions are assigned to the covariates in the order of
+their names (sorted in the C locale), not in the order the data list
+them, so the points of a data set do not change when the same covariates
+are listed in another order. The normal scores of the block are
+correlated by the Cholesky factor of the latent matrix (reordered to
+that order before it is factored, the columns restored afterward), and
+every column, continuous ones included, is read at
+\code{x_ij = Q_j((r_ij - 1/2) / n_int)}, with \code{r_ij} the rank of point \code{i} in
+its correlated latent column (ties broken by the point's index). Each
+margin is therefore read at its midpoint quantiles whatever the
+correlation: a binary prevalence is within \verb{1 / (2 n_int)} of its
+declaration, exactly right when \code{n_int * p} is an integer, and every
+cumulative probability of a count within \verb{1 / (2 n_int)}. Only the
+pairing of the columns comes from the copula. For an \code{n_int} that is not
+a power of two the first \code{n_int} points of the next complete block are
+used, centered in the bins of that block, so no column has ties; the
+margins are read at the midpoint quantiles of \code{n_int} as before.
+
+A row of a subgroup table (\code{\link[=set_agd]{set_agd()}}) reads its table covariate at the
+midpoints of its condition's interval and each other covariate at the
+midpoint quantiles of its law given the condition, in the order of the
+latent ranks; the cells of a joint arm read the first table's score by
+inversion of its law in the cell at the bin centers, and the others from
+their conditional laws, without ranks. Every point weighs \code{1 / n_int}.
+
+Midpoint quantiles leave the outer \code{1 / n_int} of each margin at its
+median, so a margin with a heavy tail (a lognormal with a large log SD)
+has its mean and SD understated at any resolution; \code{add_integration()}
+warns when a grid's mean departs from the declared distribution's by more
+than 0.01 of its SD, an SD by more than 0.02 of it, a binary prevalence
+or a cumulative probability of a count by more than \verb{1 / (2 n_int)}, or,
+under the exact maps, a realized correlation by more than 0.02 from the
+value the latent matrix implies at the row's margins. It warns
+separately when a declared distribution's own mean or SD departs from the
+summaries the row reports by more than those fractions: that is an error
+of the declaration, not of the points.
+
+\code{construction = "legacy"} uses the construction of mlumr 0.2.2: the
+Sobol points 1 to \code{n_int} as the generator gives them (the origin left
+out), dimensions in the order of the data's covariates, each margin read
+at \code{Q_j(pnorm(z_ij))} without ranks, and the warning of that release.
+Data and fits stored by earlier versions keep their points: their stored
+specification records no construction and is rebuilt as legacy by
+\code{\link[=integration_sensitivity]{integration_sensitivity()}} and \code{\link[=check_integration]{check_integration()}}.
+
 \strong{The correlation structure is assumed to transport.} Aggregate data
 report marginal summaries only, so with \code{cor = NULL} the within-row
 correlation is estimated from the IPD and applied to every comparator
@@ -248,8 +305,11 @@ When the covariates include such columns, inspect the points: with
 
 \strong{The stored specification.} For data of either shape the specification
 of every aggregate study is stored in \code{integration_specs}, so the points
-can be rebuilt (as \code{\link[=integration_sensitivity]{integration_sensitivity()}} does): a list with \code{n_int}
-and \code{studies}, a list named by study label whose elements hold \code{study},
+can be rebuilt (as \code{\link[=integration_sensitivity]{integration_sensitivity()}} does): a list with
+\code{format} (2), \code{n_int}, \code{construction} (\code{method}, \code{"ranked"} or
+\code{"legacy"}; \code{version}; \code{order}, the covariates in the order of the
+generator's dimensions; \code{generator}; \code{scramble}, \code{NULL}) and \code{studies}, a
+list named by study label whose elements hold \code{study},
 \code{rows} (the rows of the aggregate data), \code{ds} (the \code{\link[=distr]{distr()}} calls, by
 covariate), \code{cor_source} (\code{"ipd"}, the correlation of the patient-level
 rows of two-treatment data; \code{"ipd_within_study"}; \code{"user"}; \code{"identity"}
@@ -261,15 +321,17 @@ source of the correlation: for each patient-level source its size,
 margins, covariate-scale and latent correlations, and the pairs estimated
 from half counts). The points are rebuilt from \code{copula_cor}; a
 specification stored by an earlier version has no \code{cor_mapping} and is
-rebuilt as legacy. For two-treatment data every study has the one
+rebuilt as legacy, and one with no \code{construction} is rebuilt under the
+legacy construction. For two-treatment data every study has the one
 specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
-\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored as written, read on the
-lower tail as above, with the environment they were written in, and are
-evaluated again when the points
-are rebuilt and by \code{\link[=compare_populations]{compare_populations()}}. An argument that names an
-object outside the aggregate data needs that object then; a fit saved
-and loaded in a new session may have lost it. Keep such values as
-columns of the aggregate data.
+\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored read on the lower tail
+as above and without the environment they were written in: an argument
+that reads no column of the aggregate data is stored as its value, and an
+argument that reads a column keeps its expression with the values of the
+other names it reads (a function of base R or of an attached package is
+looked up when the points are rebuilt). They are evaluated from these
+values when the points are rebuilt and by \code{\link[=compare_populations]{compare_populations()}}, so a
+fit saved and loaded in a new session rebuilds the same points.
 
 \strong{Multiply imputed data.} Each imputation gets its own points, built as
 above from its own data: with \code{cor = NULL} from the correlation of its own
@@ -280,7 +342,6 @@ every imputation. See \code{\link[=imputations]{imputations()}}.
 \dontrun{
 dat <- add_integration(
   dat,
-  n_int = 64,
   x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
   x2 = distr(qbern, prob = x2_mean)
 )
