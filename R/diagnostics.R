@@ -445,24 +445,46 @@ print.mlumr_dic <- function(x, ...) {
 #'   arm's intercept, and refined by Newton steps safeguarded by bisection,
 #'   which find the mode once it is bracketed; an arm whose mode is not found
 #'   within 100 rounds is refused by study, never integrated silently. The
-#'   rule is exact for a normal outcome (agreeing with the closed form to
-#'   rounding) and, on fitted models of every family, agrees with
-#'   `stats::integrate()` to 1e-11 or better. It is least accurate for an
-#'   arm whose events are all or none, or nearly, whose integrand is flat
-#'   on one side: over logit arms of 15 patients with all or no events, of
-#'   200 patients with one event and of 5000 with all events, at treatment
-#'   means of -4, 0 and 4, the largest error of an arm's log integral at one
-#'   draw was below 1e-12 for `tau` up to 0.5, 3.4e-6 at `tau = 2` and
-#'   1.2e-3 at `tau = 6` on the linear predictor scale. A study's term is
-#'   a monotone mean of the draws' `L_j` that does not change when every
+#'   rule is checked at every draw and arm against a rule of 13 nodes at the
+#'   same center and scale. Unless every arm's log likelihood is concave in
+#'   its intercept (binary patients, normal rows under the identity link,
+#'   Poisson and negative binomial patients and rows, exact rows under
+#'   logit, survival patients without delayed entry or under proportional
+#'   hazards), the integrand is also scanned outside the rule's span: at
+#'   nine points from `z = -8` to 8 where the arm's likelihood is unimodal
+#'   (one binomial row at averaged probabilities, normal rows under the log
+#'   link), and otherwise (survival pseudo-individuals, several averaged
+#'   rows in an arm, exact rows under probit or cloglog, a joint subgroup
+#'   arm, delayed entry beyond proportional hazards) at a step of twice the
+#'   width of the mode found, so that a mode as wide as that holding 1e-10
+#'   of the integral cannot fall between two points; such an arm whose scan
+#'   would take more than 400 evaluations is refused by study. An arm that
+#'   fails a check, with a second mode or a side that falls off more slowly
+#'   than the rule's normal, is integrated by a composite Gauss-Legendre
+#'   rule halved until it agrees with its doubled rule to a relative 1e-10,
+#'   and refused by study if it does not converge. The rule is exact for a
+#'   normal outcome (agreeing with the closed form to rounding); over binary
+#'   arms of 1 to 5000 patients with `tau` up to 6 the largest error of an
+#'   arm's log integral at one draw is 5e-11, and over 564 integrands of the
+#'   families above, of one or two modes, 1.4e-10. A study's term is a
+#'   monotone mean of the draws' `L_j` that does not change when every
 #'   `L_j` is multiplied by one constant, so an error of at most `e` in every
 #'   draw's `log L_j` moves it by at most about `e` (for PSIS-LOO, as long
 #'   as the Pareto smoothing does not change), far below the Monte Carlo
 #'   error of the criterion: 0.02 to 0.3 per study in the fits measured.
-#'   The cost is 31 to 34 evaluations of the program at every draw for the
-#'   fits measured, whatever the number of studies; draws whose mode takes
-#'   longer to find cost more rounds of three evaluations of those draws
-#'   only.
+#'   The cost is about 44 evaluations of the program at every draw for fits
+#'   whose arms are log-concave, about 59 where the arms' likelihoods are
+#'   unimodal, and 140 to 420 where the finer scan is needed, plus 300 to
+#'   900 evaluations of the draws of an arm sent to the composite rule; the
+#'   draws whose mode takes longer to find cost more rounds of three
+#'   evaluations of those draws only. The finer scan makes the study unit
+#'   about three times as slow on arms of survival pseudo-individuals, and
+#'   about seven times on arms of two averaged binary rows, as without the
+#'   checks. The width the scan's step follows bounds every mode's width
+#'   under proportional hazards and for count terms, where it is proven; for
+#'   the other arms that get the finer scan it is the same formula, without
+#'   that proof. A further mode beyond a found mode that lies far from
+#'   `z = 0`, on its side away from 0, is not looked for.
 #' * Under `intercepts = "study"` a study's intercepts are informed by that
 #'   study alone, so the target would be a prediction from the intercept
 #'   prior. Refused.
