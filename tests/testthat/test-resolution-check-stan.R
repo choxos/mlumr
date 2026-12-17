@@ -27,14 +27,17 @@ test_that("every program and layout is checked, on both engines", {
     pooled = list(dat = .rc_joint_data(cor = NULL), args = list(),
                   parts = 3L),
     network = list(dat = .sim_several("binomial", "study", n_int = 16L)$data,
-                   args = list(intercepts = "study", center = FALSE)),
+                   args = list(model = "spfa", intercepts = "study",
+                               center = FALSE)),
     hierarchical = list(dat = .sim_several("binomial", "hierarchical",
                                            n_int = 16L)$data,
-                        args = list(intercepts = "hierarchical", qr = TRUE,
+                        args = list(model = "spfa", intercepts = "hierarchical",
+                                    qr = TRUE,
                                     prior_het = prior_normal(0, 0.5),
                                     center = FALSE)),
     imputed = list(dat = .several_imputed(ks = 1:2),
-                   args = list(intercepts = "treatment"), parts = 2L)
+                   args = list(model = "spfa", intercepts = "treatment"),
+                   parts = 2L)
   )
   engines <- if (cmdstan_is_usable()) c("rstan", "cmdstanr") else "rstan"
   for (nm in names(specs)) {
@@ -52,10 +55,11 @@ test_that("every program and layout is checked, on both engines", {
       expect_identical(res$n_int_fine, 2L * res$n_int, label = label)
       est <- res$estimands
       expect_true(all(is.finite(est$shift)), label = label)
-      # The patients' own population has no integral part.
+      # The patients' own population has no integral part (to the digits
+      # cmdstanr stores the draws with).
       index <- grepl("Index", est$estimand)
       if (any(index)) {
-        expect_identical(max(abs(est$integral[index])), 0, label = label)
+        expect_lt(max(abs(est$integral[index])), 1e-10, label = label)
       }
     }
   }
@@ -159,7 +163,7 @@ test_that("refit = TRUE refits until the check passes, under the cap", {
   res <- check_resolution(fit, refit = TRUE, max_n_int = 256)
   h <- res$history
   expect_identical(h$n_int[1:2], c(8L, 16L))
-  expect_identical(h$n_int, 8L * 2L^(seq_len(nrow(h)) - 1L))
+  expect_identical(h$n_int, as.integer(8 * 2^(seq_len(nrow(h)) - 1L)))
   expect_identical(res$fit$data$n_int, h$n_int[nrow(h)])
   expect_true(identical(res$verdict, "within tolerance") || res$capped)
   expect_lte(res$fit$data$n_int, 256L)
