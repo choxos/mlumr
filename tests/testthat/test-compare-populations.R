@@ -1246,8 +1246,8 @@ test_that("count rows enter the overlap with their patients", {
 
 test_that("an integer-valued margin declared on the upper tail keeps its moments", {
   mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
-  # add_integration() applies the quantile function to uniform
-  # probabilities, so the upper tail draws the same distribution.
+  # The upper tail is the same distribution, which add_integration() draws
+  # on the lower tail.
   pairs <- list(
     list(distr(qbern, prob = 0.3), distr(qbern, prob = 0.3, lower.tail = FALSE)),
     list(distr(qbinom, size = 10, prob = 0.3),
@@ -1295,8 +1295,8 @@ test_that("an integer-valued margin declared on the upper tail keeps its moments
 
 test_that("a quantile function whose lower.tail defaults to FALSE", {
   mom <- function(d, row = list()) .distr_moments(d, row, "x", "S9")
-  # add_integration() calls it without lower.tail, so its default draws the
-  # points; the distribution is the same as the ordinary one.
+  # The distribution is the same as the ordinary one; add_integration()
+  # draws it with lower.tail = TRUE.
   upper <- function(p, mean = 0, sd = 1, lower.tail = FALSE) {
     stats::qnorm(p, mean, sd, lower.tail = lower.tail)
   }

@@ -33,7 +33,9 @@
 #'   exact map at the margins of the population in which the correlation was
 #'   observed; `"legacy"` uses the maps of earlier versions, which do not
 #'   depend on the margins, and reproduces their points, warnings and
-#'   messages exactly. See the correlation mapping in Details.
+#'   messages exactly, except for a margin declared on its upper tail, which
+#'   every mapping reads on its lower tail. See the correlation mapping in
+#'   Details.
 #' @param cor_margins For a supplied `cor` under `cor_mapping = "exact"`: the
 #'   margins of the covariates in the population in which `cor` was
 #'   observed, as a named list of [distr()] calls whose arguments are
@@ -154,7 +156,9 @@
 #' `[-0.999, 0.999]`. A nonbinary discrete margin is treated as continuous,
 #' with a warning, and a matrix that is not positive definite is always
 #' repaired with `Matrix::nearPD()`. Use it to reproduce results obtained
-#' before the exact maps.
+#' before the exact maps; a margin declared on its upper tail is read on its
+#' lower tail under both mappings (see below), so its points are not those
+#' of earlier versions.
 #'
 #' **Data with more treatments, studies or sources.** Each aggregate study
 #' gets its own integration points, from its own specification: the
@@ -178,6 +182,23 @@
 #' there is nothing to integrate over; [mlumr()] refuses them too, and
 #' [naive()], [stc()], [check_identification()] and [compare_populations()]
 #' take them without integration points.
+#'
+#' **Every margin is read on its lower tail.** The points increase in the
+#' copula scores only when each `Q_j` increases in its probability. A
+#' quantile function read on its upper tail decreases, and every correlation
+#' with its covariate would take the opposite sign to the one in `cor` or
+#' estimated from the patient-level data. The distribution does not depend on
+#' the tail it is declared on, so a [distr()] call whose quantile function
+#' has a `lower.tail` formal is read with `lower.tail = TRUE`, whether it was
+#' given `lower.tail = FALSE` or the formal's own default is `FALSE`, and is
+#' stored so. A quantile function without that formal cannot be told which
+#' tail to read: a `lower.tail` argument passed to it through `...` is
+#' refused unless it is `TRUE`, and so is a margin that decreases in its
+#' probability. Data integrated by an earlier version, which drew such a
+#' margin on its upper tail, keep their points: [integration_sensitivity()]
+#' rebuilds them as stored, and it, [check_integration()] and
+#' [compare_populations()] warn that their correlation with that covariate
+#' has the opposite sign.
 #'
 #' **Each covariate is drawn from its own margin.** The copula correlates
 #' the covariates, but each column of the points comes from its own
@@ -212,8 +233,9 @@
 #' specification stored by an earlier version has no `cor_mapping` and is
 #' rebuilt as legacy. For two-treatment data every study has the one
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
-#' `int_cor_adjust`. The [distr()] calls are stored as written, with the
-#' environment they were written in, and are evaluated again when the points
+#' `int_cor_adjust`. The [distr()] calls are stored as written, read on the
+#' lower tail as above, with the environment they were written in, and are
+#' evaluated again when the points
 #' are rebuilt and by [compare_populations()]. An argument that names an
 #' object outside the aggregate data needs that object then; a fit saved
 #' and loaded in a new session may have lost it. Keep such values as
@@ -270,6 +292,9 @@ add_integration <- function(data, n_int = 64, cor = NULL,
   # Stan receives integration arrays without dimnames, so the third array
   # dimension must use the same covariate order as the IPD design matrix.
   ds <- ds[data$covariates]
+  # Every margin is read on its lower tail, so that each covariate increases
+  # in its copula score.
+  ds <- .read_lower_tail(ds, .drawn_rows(data$agd$data, .strata_rows_of(data)))
   cov_names <- data$covariates
   n_cov <- length(ds)
   n_int <- as.integer(n_int)
@@ -557,6 +582,13 @@ add_integration <- function(data, n_int = 64, cor = NULL,
 #' @noRd
 .strata_rows_of <- function(data) {
   sort(unique(data$agd$strata$.row))
+}
+
+
+#' The rows whose points are drawn
+#' @noRd
+.drawn_rows <- function(agd, skip) {
+  agd[setdiff(seq_len(nrow(agd)), skip), , drop = FALSE]
 }
 
 
@@ -982,6 +1014,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # The mapping the points were built under; data stored by an earlier
   # version were built by the legacy maps.
   stored <- data$integration_specs$studies[[1L]]
+  .warn_upper_tail_replay(.stored_upper_tail(data), paste0(
+    "check_integration() draws the doubled grid on the lower tail, so the ",
+    "correlations of the two grids differ in sign for those covariates."
+  ))
   stored_mapping <- if (is.null(stored)) "legacy" else .spec_mapping(stored)
   mapping <- if (is.null(cor_mapping)) {
     stored_mapping
@@ -1233,12 +1269,11 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                           collapse = "; ")))
       }
       if (nrow(pairs$not_applicable)) {
+        na_rows <- .agd_row_text(agd, pairs$not_applicable$agd_row)
         cat(sprintf(paste0("Pairs with a margin declared without variance, ",
                            "which have no correlation to realize: %s.\n"),
                     paste(sprintf("%s (row %s)", pairs$not_applicable$pair,
-                                  .agd_row_text(
-                                    agd, pairs$not_applicable$agd_row
-                                  )),
+                                  na_rows),
                           collapse = "; ")))
       }
     }
@@ -1559,6 +1594,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                    s, paste(missing, collapse = ", ")), call. = FALSE)
     }
     ds_s <- ds_s[covs]
+    ds_s <- .read_lower_tail(ds_s, agd[setdiff(rows, skip), , drop = FALSE],
+                             sprintf(" in study %s", s))
     cor_s <- cor_by_study[[s]]
     if (n_cov == 1L) {
       source <- "single_covariate"

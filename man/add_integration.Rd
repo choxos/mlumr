@@ -55,7 +55,9 @@ correlation of the Gaussian copula: \code{"exact"} (the default) inverts the
 exact map at the margins of the population in which the correlation was
 observed; \code{"legacy"} uses the maps of earlier versions, which do not
 depend on the margins, and reproduces their points, warnings and
-messages exactly. See the correlation mapping in Details.}
+messages exactly, except for a margin declared on its upper tail, which
+every mapping reads on its lower tail. See the correlation mapping in
+Details.}
 
 \item{cor_margins}{For a supplied \code{cor} under \code{cor_mapping = "exact"}: the
 margins of the covariates in the population in which \code{cor} was
@@ -184,7 +186,9 @@ for a binary and a continuous margin; the mixed maps are clamped to
 \verb{[-0.999, 0.999]}. A nonbinary discrete margin is treated as continuous,
 with a warning, and a matrix that is not positive definite is always
 repaired with \code{Matrix::nearPD()}. Use it to reproduce results obtained
-before the exact maps.
+before the exact maps; a margin declared on its upper tail is read on its
+lower tail under both mappings (see below), so its points are not those
+of earlier versions.
 
 \strong{Data with more treatments, studies or sources.} Each aggregate study
 gets its own integration points, from its own specification: the
@@ -208,6 +212,23 @@ Data with no aggregate rows (patient-level data alone) are refused, as
 there is nothing to integrate over; \code{\link[=mlumr]{mlumr()}} refuses them too, and
 \code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}}, \code{\link[=check_identification]{check_identification()}} and \code{\link[=compare_populations]{compare_populations()}}
 take them without integration points.
+
+\strong{Every margin is read on its lower tail.} The points increase in the
+copula scores only when each \code{Q_j} increases in its probability. A
+quantile function read on its upper tail decreases, and every correlation
+with its covariate would take the opposite sign to the one in \code{cor} or
+estimated from the patient-level data. The distribution does not depend on
+the tail it is declared on, so a \code{\link[=distr]{distr()}} call whose quantile function
+has a \code{lower.tail} formal is read with \code{lower.tail = TRUE}, whether it was
+given \code{lower.tail = FALSE} or the formal's own default is \code{FALSE}, and is
+stored so. A quantile function without that formal cannot be told which
+tail to read: a \code{lower.tail} argument passed to it through \code{...} is
+refused unless it is \code{TRUE}, and so is a margin that decreases in its
+probability. Data integrated by an earlier version, which drew such a
+margin on its upper tail, keep their points: \code{\link[=integration_sensitivity]{integration_sensitivity()}}
+rebuilds them as stored, and it, \code{\link[=check_integration]{check_integration()}} and
+\code{\link[=compare_populations]{compare_populations()}} warn that their correlation with that covariate
+has the opposite sign.
 
 \strong{Each covariate is drawn from its own margin.} The copula correlates
 the covariates, but each column of the points comes from its own
@@ -242,8 +263,9 @@ from half counts). The points are rebuilt from \code{copula_cor}; a
 specification stored by an earlier version has no \code{cor_mapping} and is
 rebuilt as legacy. For two-treatment data every study has the one
 specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
-\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored as written, with the
-environment they were written in, and are evaluated again when the points
+\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored as written, read on the
+lower tail as above, with the environment they were written in, and are
+evaluated again when the points
 are rebuilt and by \code{\link[=compare_populations]{compare_populations()}}. An argument that names an
 object outside the aggregate data needs that object then; a fit saved
 and loaded in a new session may have lost it. Keep such values as
