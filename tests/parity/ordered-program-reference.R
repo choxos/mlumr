@@ -424,5 +424,16 @@ ord_binary_twin <- function(d, cut = 1L) {
   out$E_agd <- as.array(numeric(0))
   out$agd_target_weight <- as.array(numeric(0))
   out$follow_up_ipd <- as.array(numeric(0))
+  # No joint arms: the binary program's joint fields, empty, as
+  # .joint_stan_fields() writes them for data without joint arms.
+  out$G <- 0L
+  out$mu_joint <- array(integer(0))
+  out$H <- matrix(integer(0), 0L, 3L)
+  out$R <- matrix(integer(0), 0L, 3L)
+  out$cell_in <- matrix(integer(0), 0L, 4L)
+  out$log_pi <- matrix(numeric(0), 0L, 4L)
+  out$Xq_cell <- array(numeric(0), c(0L, 4L, d$n_int, d$nB))
+  out$X_cell <- array(numeric(0), c(0L, 4L, d$n_int, d$n_cov))
+  out$q_joint <- matrix(numeric(0), 0L, 4L)
   out
 }

@@ -78,7 +78,8 @@
   out$E_agd <- as.array(numeric(0))
   out$agd_target_weight <- as.array(numeric(0))
   out$follow_up_ipd <- as.array(numeric(0))
-  out
+  # No joint arms.
+  .joint_stan_fields(out, NULL, NULL)
 }
 
 .ord_loaded <- function(program, d) {
