@@ -1649,6 +1649,22 @@ rstantools::loo_R2
 #' terms of one unit of the other. A difference stops the comparison and
 #' names the fields that differ, never their values.
 #'
+#' The pointwise terms are log densities, so fits compare only when their
+#' likelihoods describe the same observations: on the patients' side a
+#' binary outcome, a continuous outcome, a count over an exposure or an
+#' event time; on the aggregate side events out of a sample size, a mean
+#' with its standard error, events over an exposure or reconstructed event
+#' times. Different likelihoods of one observation compare (the Poisson and
+#' the negative binomial of a count; the plain, two-moment and exact
+#' likelihoods of a binary row; parametric and spline survival models).
+#' Fits that read the same data as different observations, such as 0 and 1
+#' outcomes as binary by one fit and as continuous by another, are refused:
+#' a probability mass and a density have no common scale. Every outcome
+#' input a likelihood reads must be held, and agree, in both fits, except
+#' the patients behind each negative binomial row and the follow-up times
+#' of binary data paired with counts, which only some likelihoods of the
+#' same observation read.
+#'
 #' When the rows of one fit are those of the first fit in another order,
 #' they are matched with a message, and the LOO or WAIC units are paired by
 #' what they hold, not by position; DIC sums over the terms and needs no
@@ -1991,8 +2007,11 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' exactly whatever their storage type, so a change of outcome units fails
 #' too; the same study and treatment; and the same row identity, a patient's
 #' covariates or an aggregate row's reported summaries, compared where both
-#' fits hold them. A field only one of two likelihoods reads, or a covariate
-#' only one model uses, is not compared. With `unit`, each LOO or WAIC unit
+#' fits hold them. The fits' likelihoods must describe the same
+#' observations on each side (`.observation_kinds()`), and every outcome
+#' input either likelihood reads must be held by both, but for a field only
+#' some likelihoods of one observation read (`family_fields`). A covariate
+#' only one model uses is not compared. With `unit`, each LOO or WAIC unit
 #' of one fit must hold exactly the terms of one unit of the other.
 #'
 #' Fits whose terms are those of the first fit in another order, as far as
@@ -2039,6 +2058,28 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
       "does not store its data rows is compared in row order only. Refit ",
       "the models to one data set."
     ), a, b, fields), call. = FALSE)
+  }
+  # Terms are comparable only as densities of the same observations: a
+  # mass of a binary outcome against a density of a continuous one, or one
+  # aggregate summary against another, has no common scale.
+  for (pair in utils::combn(length(models), 2L, simplify = FALSE)) {
+    ka <- units[[pair[[1L]]]]$kinds
+    kb <- units[[pair[[2L]]]]$kinds
+    if (is.null(ka) || is.null(kb)) next
+    side <- intersect(names(ka), names(kb))
+    side <- side[ka[side] != kb[side]]
+    if (!length(side)) next
+    s <- side[[1L]]
+    stop(sprintf(paste0(
+      "compare_models() cannot compare %s, whose %s are read as %s, with ",
+      "%s, whose %s are read as %s: their pointwise terms are densities of ",
+      "different observations, so their sums are on no common scale. ",
+      "Compare fits whose likelihoods describe the same observations."
+    ), model_names[[pair[[1L]]]],
+    if (s == "ipd") "patients" else "aggregate rows", ka[[s]],
+    model_names[[pair[[2L]]]],
+    if (s == "ipd") "patients" else "aggregate rows", kb[[s]]),
+    call. = FALSE)
   }
   # The order of each fit's terms against the first fit's.
   perm <- vector("list", length(models))

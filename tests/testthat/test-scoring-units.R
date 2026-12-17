@@ -270,3 +270,131 @@ test_that("fits of two imputations of the same data are other data", {
                "differ in the patients' covariate `x1`", fixed = TRUE)
   expect_no_error(.su_compare(one = one, again = one))
 })
+
+test_that("fits that read the same data as other observations are refused", {
+  skip_if_not_installed("loo")
+  # The same 0 and 1 patients and aggregate row, read by a normal and by a
+  # binomial likelihood: a density against a probability mass.
+  ipd <- data.frame(trt = "Zeta", y = .su_ipd()$y, x1 = .su_ipd()$x1)
+  agd <- data.frame(trt = "Alpha", x1_mean = 0.3, x1_sd = 0.9, n = 40L,
+                    r = 15L, y = 0.375, se = sqrt(0.375 * 0.625 / 40))
+  read_as <- function(family) {
+    out <- if (family == "binomial") {
+      list(outcome_n = "n", outcome_r = "r")
+    } else {
+      list(outcome_n = "n", outcome_mean = "y", outcome_se = "se")
+    }
+    agd_obj <- do.call(set_agd, c(list(agd, "trt", family = family,
+                                       cov_means = "x1_mean",
+                                       cov_sds = "x1_sd"), out))
+    dat <- suppressWarnings(add_integration(
+      combine_data(set_ipd(ipd, "trt", "y", "x1", family = family), agd_obj),
+      n_int = 4L, verbose = FALSE,
+      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
+    ))
+    .su_fit(dat)
+  }
+  normal <- read_as("normal")
+  binomial <- read_as("binomial")
+  for (criterion in c("dic", "loo", "waic")) {
+    expect_error(
+      .su_compare(normal = normal, binomial = binomial,
+                  criterion = criterion),
+      paste0("normal, whose patients are read as a continuous outcome, with ",
+             "binomial, whose patients are read as a binary outcome"),
+      fixed = TRUE, info = criterion
+    )
+  }
+})
+
+test_that("each pair of observation kinds is refused, and likelihoods of one kind compare", {
+  skip_if_not_installed("loo")
+  two <- function(data, ...) {
+    fit <- .two_treatment_capture_fit(data, list(...))$fit
+    n <- ncol(extract_log_lik(fit))
+    if (identical(fit$family, "survival")) {
+      return(fit)
+    }
+    .su_terms(fit, .su_random_terms(n))
+  }
+  fits <- list(
+    binomial = two(.capture_glm_data("binomial", 2L)$integrated),
+    normal = two(.capture_glm_data("normal", 2L)$integrated),
+    poisson = two(.capture_glm_data("poisson", 2L)$integrated),
+    survival = two(.capture_survival_data("right")$integrated,
+                   distribution = "weibull"),
+    counts = two(.mixed_data("binomial", "poisson"))
+  )
+  pairs <- utils::combn(names(fits), 2L, simplify = FALSE)
+  for (p in pairs) {
+    expect_error(
+      .assert_same_scoring_data(fits[p], p),
+      "pointwise terms are densities of different observations",
+      fixed = TRUE, info = paste(p, collapse = " against ")
+    )
+  }
+  # The Poisson and the negative binomial of the same counts; a normal fit
+  # under two links; the parametric and the spline survival models.
+  nb <- two(.capture_glm_data("negbinomial", 2L)$integrated)
+  expect_true(.assert_same_scoring_data(list(fits$poisson, nb), c("p", "nb")))
+  log_link <- two(.capture_glm_data("normal", 2L)$integrated, link = "log")
+  expect_true(.assert_same_scoring_data(list(fits$normal, log_link),
+                                        c("identity", "log")))
+  spline <- .two_treatment_capture_fit(
+    .capture_survival_data("right")$integrated,
+    list(distribution = "mspline")
+  )$fit
+  expect_true(.assert_same_scoring_data(list(fits$survival, spline),
+                                        c("weibull", "mspline")))
+})
+
+test_that("an outcome input only one fit holds is a difference", {
+  # Two fits that store no data rows, one read as means with standard
+  # errors and one as counts of a sample size.
+  mock <- function(fields) {
+    out <- list(family = NULL, data = NULL,
+                stan_data = c(list(n_ipd = 2L, n_agd_rows = 1L,
+                                   y_ipd = c(0, 1)), fields))
+    class(out) <- c("mlumr_fit", "list")
+    out
+  }
+  means <- mock(list(y_agd = 0.4, se_agd = 0.08))
+  counts <- mock(list(r_agd = 16L, n_agd = 40L))
+  expect_error(
+    .assert_same_scoring_data(list(means, counts), c("means", "counts")),
+    "differ in `stan_data$y_agd`, `stan_data$se_agd`, `stan_data$r_agd`",
+    fixed = TRUE
+  )
+})
+
+test_that("a covariate whose name begins with a dot identifies its patients", {
+  skip_if_not_installed("loo")
+  # Patients equal in outcome and x2 differ only in `.age`, a legal name.
+  ipd <- data.frame(trt = "Zeta", y = rep(c(1, 1, 0, 0), 3),
+                    x2 = rep(c(0, 1, 0), each = 4), .age = seq(30, 74, by = 4),
+                    check.names = FALSE)
+  agd <- data.frame(trt = "Alpha", .age_mean = 50, .age_sd = 10,
+                    x2_mean = 0.4, n = 40L, r = 15L, check.names = FALSE)
+  fit_rows <- function(rows) {
+    dat <- combine_data(
+      set_ipd(ipd[rows, ], "trt", "y", c(".age", "x2")),
+      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = c(".age_mean", "x2_mean"), cov_sds = c(".age_sd", NA))
+    )
+    dat <- suppressWarnings(add_integration(
+      dat, n_int = 4L, verbose = FALSE,
+      .age = distr(stats::qnorm, mean = .age_mean, sd = .age_sd),
+      x2 = distr(qbern, prob = x2_mean)
+    ))
+    .two_treatment_capture_fit(dat, list())$fit
+  }
+  perm <- 12:1
+  terms <- .su_random_terms(13L)
+  a <- .su_terms(fit_rows(1:12), terms)
+  b <- .su_terms(fit_rows(perm), terms[, c(perm, 13L)])
+  expect_true(".age" %in% names(a$data$ipd$data))
+  expect_true("ipd:.age" %in% names(.scoring_units(a)$table))
+  expect_message(cmp <- .su_compare(a = a, b = b, criterion = "loo"),
+                 "b holds the terms of a in another order", fixed = TRUE)
+  expect_identical(unname(cmp[, "se_diff"]), c(0, 0))
+})

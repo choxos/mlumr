@@ -104,10 +104,53 @@
       labels[[nm]] <- data_cols$labels[[nm]]
     }
   }
+  # The likelihood's outcome inputs, which both fits must hold; the arm
+  # number is local numbering, not an outcome.
+  outcome <- setdiff(names(acc$tab), c(".side", "agd_arm"))
   list(table = as.data.frame(tab, stringsAsFactors = FALSE,
                              check.names = FALSE, optional = TRUE),
        labels = labels, family_fields = family_fields, whole = whole,
-       rows = rows)
+       rows = rows, outcome = outcome,
+       kinds = .observation_kinds(object, n_ipd, n_agd))
+}
+
+
+#' What each side of a fit observes, as its likelihood reads it
+#'
+#' A pointwise term is a log density of one observation, and two fits'
+#' terms are on one scale only when they are densities of the same
+#' observation with respect to the same measure. The patients' outcome is a
+#' binary outcome (`binomial`), a continuous outcome (`normal`), a count
+#' over an exposure (`poisson`, `negbinomial`) or an event time
+#' (`survival`); an aggregate row is events out of a sample size (every
+#' binary row likelihood), a mean with its standard error (`normal`),
+#' events over an exposure (`poisson`, `negbinomial`) or reconstructed
+#' event times (`survival`). Within one kind the likelihoods are different
+#' models of the same observation (the Poisson and the negative binomial of
+#' a count; the plain, two-moment and exact likelihoods of a binary row)
+#' and compare; across kinds a mass is set against a density, or one
+#' summary against another, and nothing compares.
+#' @return A named character vector (`ipd`, `agd`, each only where the fit
+#'   has such terms), or `NULL` when the fit records no data.
+#' @noRd
+.observation_kinds <- function(object, n_ipd, n_agd) {
+  data <- object$data
+  if (is.null(data)) return(NULL)
+  ipd <- c(binomial = "a binary outcome", normal = "a continuous outcome",
+           poisson = "a count over an exposure",
+           negbinomial = "a count over an exposure",
+           survival = "an event time")
+  agd <- c(binomial = "events out of a sample size",
+           normal = "a mean with its standard error",
+           poisson = "events over an exposure",
+           negbinomial = "events over an exposure",
+           survival = "reconstructed event times")
+  ipd_family <- data$family %||% "binomial"
+  agd_family <- .agd_row_likelihood(data)
+  if (agd_family %in% .agd_likelihood_names) agd_family <- "binomial"
+  out <- c(ipd = if (n_ipd > 0L) unname(ipd[ipd_family]) %||% ipd_family,
+           agd = if (n_agd > 0L) unname(agd[agd_family]) %||% agd_family)
+  out[!is.na(out)]
 }
 
 
@@ -161,13 +204,12 @@
   where <- "the study and treatment of each row"
   add(".study", at(ipd, ".study"), pick(".study"), where)
   add(".trt", at(ipd, ".trt"), pick(".trt"), where)
-  # A patient's covariates are the columns of the data not written by the
-  # package; an aggregate row's are its covariate summaries.
-  own <- function(df) {
-    if (is.null(df)) character() else grep("^[.]", names(df), value = TRUE,
-                                           invert = TRUE)
-  }
-  for (cv in own(ipd)) {
+  # A patient's covariates are those the data were declared with; an
+  # aggregate row's covariate summaries are its columns the package does not
+  # write (`.reserved_columns`), whatever their names.
+  internal <- unique(unlist(.reserved_columns, use.names = FALSE))
+  own <- function(df) setdiff(names(df), internal)
+  for (cv in intersect(data$covariates, names(ipd))) {
     if (!is.numeric(ipd[[cv]]) && !is.logical(ipd[[cv]])) next
     add(paste0("ipd:", cv), ipd[[cv]], NULL,
         sprintf("the patients' covariate `%s`", cv))
@@ -193,8 +235,7 @@
   # with every digit, so that equal strata give equal text.
   strata <- data$agd$strata
   if (!survival && n_agd && is.data.frame(strata) && nrow(strata)) {
-    for (cv in setdiff(grep("^[.]", names(strata), value = TRUE,
-                            invert = TRUE), character(0))) {
+    for (cv in own(strata)) {
       text <- vapply(agd_row, function(k) {
         s <- strata[strata$.row == k, , drop = FALSE]
         if (!nrow(s)) return(NA_character_)
@@ -240,6 +281,15 @@
   bad_whole <- whole[!vapply(whole, function(f) {
     identical(a$whole[[f]], b$whole[[f]])
   }, logical(1))]
+  # Every outcome input either likelihood reads must be held by both, but
+  # for a field only some likelihoods of one observation read.
+  required <- setdiff(union(a$outcome, b$outcome), one_reads)
+  absent <- setdiff(required, intersect(names(a$table), names(b$table)))
+  if (length(absent)) {
+    lab <- c(a$labels, b$labels)
+    return(list(why = "differ",
+                fields = unique(unname(lab[absent]))))
+  }
   same_length <- nrow(ta) == nrow(tb)
   differ <- if (same_length) {
     common[!vapply(common, function(f) identical(ta[[f]], tb[[f]]),
