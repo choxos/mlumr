@@ -1122,9 +1122,6 @@ marginal_effects <- function(object,
                              baseline_type = c("response", "link"),
                              seed = 2026) {
 
-  # A row of `newdata` is a patient: it holds one level of each categorical
-  # group declared in add_integration().
-  .check_newdata_categorical(object, newdata)
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type) || !missing(seed)) {
     return(.calibrated_estimand(marginal_effects, match.call(),
