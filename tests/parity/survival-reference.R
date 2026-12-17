@@ -42,6 +42,16 @@ local({
   }
 })
 
+# The log cumulative hazard of the distributions whose survival is
+# exp(-exp(log H)) (dist 1 to 5).
+.r_log_cumhaz_ref <- function(dist, t, eta, aux) {
+  lt <- log(t)
+  switch(as.character(dist),
+         `1` = lt + eta, `2` = aux * lt + eta,
+         `3` = eta - log(aux) + aux * t + log(-expm1(-aux * t)),
+         `4` = lt - eta, `5` = aux * (lt - eta))
+}
+
 log_sum_exp <- function(x) {
   m <- max(x)
   if (!is.finite(m)) return(m)
@@ -449,8 +459,27 @@ std_log_haz <- function(d, t, eta, lw, shape) {
   # Every survival below the double range: the hazard of the profile that
   # survives longest, the limit of the standardized hazard.
   if (top == -Inf && isTRUE(shape$regressed)) {
-    # With a shape per point, the lowest of their hazards.
-    return(min(.r_log_haz(dist, t, eta, shape$aux, shape$aux2)))
+    # With a shape per point, the hazard of the point whose survival
+    # vanishes last: the smallest log cumulative hazard, from the leading
+    # terms of -log S where it has no closed form.
+    lt <- log(t)
+    a <- rep_len(shape$aux, length(eta))
+    a2 <- rep_len(shape$aux2, length(eta))
+    key <- if (dist <= 5L) {
+      .r_log_cumhaz_ref(dist, t, eta, a)
+    } else if (dist == 6L) {
+      z <- (lt - eta) / a
+      log(z^2 / 2 + log(z) + log(2 * pi) / 2)
+    } else if (dist == 7L) {
+      u <- a * (lt - eta)
+      log(pmax(u, 0) + log1p(exp(-abs(u))))
+    } else {
+      lx <- if (dist == 8L) lt - eta else log(a2) + (lt - eta) / (a * sqrt(a2))
+      k <- if (dist == 8L) a else a2
+      lx + log1p((lgamma(k) - (k - 1) * lx) * exp(-lx))
+    }
+    i <- which.min(key)
+    return(.r_log_haz(dist, t, eta[i], a[i], a2[i]))
   }
   if (top == -Inf) {
     best <- if (dist <= 3L) which.min(eta) else which.max(eta)

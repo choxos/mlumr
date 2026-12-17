@@ -67,6 +67,34 @@ real rmst_param(int dist, vector grid, vector eta, vector log_w, real aux,
 // Shape regression: the same weighted averages with a shape (and second
 // shape) per point, aux[i] and aux2[i] those of point i.
 
+// The log cumulative hazard that orders survivals deep in the tail: exactly
+// for dist 1 to 5 and the log-logistic, and for the lognormal, gamma and
+// generalized gamma by the leading terms of -log S in the upper tail, which
+// order points whose survivals have all underflowed.
+real log_cumhaz_tail(int dist, real t, real eta, real aux, real aux2) {
+  real lt = log(t);
+  real lx;
+  real k;
+  if (dist == 1) return lt + eta;
+  if (dist == 2) return aux * lt + eta;
+  if (dist == 3) return eta - log(aux) + aux * t + log1m_exp(-aux * t);
+  if (dist == 4) return lt - eta;
+  if (dist == 5) return aux * (lt - eta);
+  if (dist == 6) {
+    real z = (lt - eta) / aux;
+    return log(square(z) / 2 + log(z) + log(2 * pi()) / 2);
+  }
+  if (dist == 7) return log(log1p_exp(aux * (lt - eta)));
+  if (dist == 8) {
+    lx = lt - eta;
+    k = aux;
+  } else {
+    lx = log(aux2) + (lt - eta) / (aux * sqrt(aux2));
+    k = aux2;
+  }
+  return lx + log1p((lgamma(k) - (k - 1) * lx) * exp(-lx));
+}
+
 // Log of the standardized survival sum_i w_i S(t | eta_i, aux_i, aux2_i),
 // finite where the survival underflows.
 real log_mean_surv(int dist, real t, vector eta, vector log_w, vector aux,
@@ -85,8 +113,9 @@ real mean_surv(int dist, real t, vector eta, vector log_w, vector aux,
 
 // Standardized log hazard, the weighted E[h S] / E[S], with every log
 // survival taken relative to the largest. Where every survival underflows,
-// the points no longer order by their linear predictors alone, and the
-// lowest of their hazards is returned.
+// the points no longer order by their linear predictors alone: the hazard
+// of the point whose survival vanishes last, the smallest cumulative
+// hazard (log_cumhaz_tail()), is returned.
 real log_mean_haz(int dist, real t, vector eta, vector log_w, vector aux,
                   vector aux2) {
   int n = num_elements(eta);
@@ -96,8 +125,16 @@ real log_mean_haz(int dist, real t, vector eta, vector log_w, vector aux,
   for (i in 1:n) log_s[i] = log_surv_scalar(dist, t, eta[i], aux[i], aux2[i]);
   max_log_s = max(log_s);
   if (is_inf(max_log_s)) {
-    for (i in 1:n) log_num[i] = log_haz_full(dist, t, eta[i], aux[i], aux2[i]);
-    return min(log_num);
+    int best = 1;
+    real key_best = log_cumhaz_tail(dist, t, eta[1], aux[1], aux2[1]);
+    for (i in 2:n) {
+      real key = log_cumhaz_tail(dist, t, eta[i], aux[i], aux2[i]);
+      if (key < key_best) {
+        best = i;
+        key_best = key;
+      }
+    }
+    return log_haz_full(dist, t, eta[best], aux[best], aux2[best]);
   }
   for (i in 1:n) {
     log_s[i] -= max_log_s;

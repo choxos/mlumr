@@ -160,8 +160,22 @@
       }
       out
     }
+    # The log cumulative hazard of each draw, row and time, which orders the
+    # rows where every survival has underflowed (.r_log_cumhaz_tail()).
+    log_H <- array(NA_real_, c(nrow(eta), ncol(eta), length(times)))
+    for (i in seq_len(ncol(eta))) {
+      sh <- shapes$by_row(i)
+      for (r in seq_along(times)) {
+        log_H[, i, r] <- if (!is.null(sh$scoef)) {
+          log(drop(sh$scoef %*% basis$i[r, ])) + eta[, i]
+        } else {
+          .r_log_cumhaz_tail(object$surv_info$dist_code, times[r], eta[, i],
+                             sh$aux, sh$aux2)
+        }
+      }
+    }
     return(list(log_s = bind("log_s"), log_h = bind("log_h"),
-                log_f = bind("log_f"), regressed = TRUE))
+                log_f = bind("log_f"), log_H = log_H, regressed = TRUE))
   }
   if (!is.null(tau)) {
     return(.surv_mean_logs(object, eta, shapes, times, basis, hazard, tau))
@@ -524,8 +538,8 @@
 #' hazard of the profile that survives longest (the lowest linear predictor
 #' under proportional hazards, the highest otherwise), the limit of the
 #' standardized hazard, or under shape regression (`logs$regressed`), where
-#' the rows no longer order by their linear predictors, the lowest of their
-#' hazards. The program's
+#' the rows no longer order by their linear predictors, the hazard of the row
+#' with the smallest log cumulative hazard (`logs$log_H`). The program's
 #' `mean_surv()` and `log_mean_haz()` compute the same.
 #' @param logs `.surv_conditional_logs()`.
 #' @param w Row weights that sum to one.
@@ -566,7 +580,8 @@
     }
     h <- lse(num + lw) - ws
     h[tail] <- if (isTRUE(logs$regressed)) {
-      -.row_max(-lh)[tail]
+      last <- max.col(-matrix(logs$log_H[, , r], dims[1L]), "first")
+      lh[cbind(seq_len(dims[1L]), last)][tail]
     } else {
       lh[idx][tail]
     }
