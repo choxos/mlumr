@@ -1,0 +1,138 @@
+# Data for the tests of check_resolution(): small two-treatment data of each
+# family with a continuous covariate, so that the number of integration
+# points moves the aggregate likelihood.
+
+.rc_covariates <- function(n, seed) {
+  withr::local_seed(seed)
+  data.frame(x1 = stats::rnorm(n), x2 = stats::rbinom(n, 1, 0.4))
+}
+
+.rc_integrate <- function(dat, n_int, ...) {
+  suppressWarnings(add_integration(
+    dat, n_int = n_int, verbose = FALSE, ...,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+}
+
+# Binary outcome; the aggregate rows differ in their covariate means.
+.rc_binary <- function(n_int = 16L, seed = 2026) {
+  x <- .rc_covariates(300, seed)
+  withr::local_seed(seed)
+  y <- stats::rbinom(300, 1, stats::plogis(-0.5 + 0.9 * x$x1 + 0.6 * x$x2))
+  ipd <- set_ipd(cbind(trt = "A", y = y, x), "trt", "y", c("x1", "x2"))
+  agd <- set_agd(data.frame(trt = "B", n = c(300, 300), r = c(120, 160),
+                            x1_mean = c(0.2, 0.6), x1_sd = c(1, 1.2),
+                            x2_mean = c(0.35, 0.5)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"))
+  .rc_integrate(combine_data(ipd, agd), n_int)
+}
+
+# Normal outcome under the log link, so that the mean of a row is not the
+# mean of its covariates.
+.rc_normal <- function(n_int = 16L, seed = 2026) {
+  x <- .rc_covariates(300, seed)
+  withr::local_seed(seed)
+  y <- exp(1 + 0.4 * x$x1 + 0.3 * x$x2) + stats::rnorm(300, 0, 0.5)
+  ipd <- set_ipd(cbind(trt = "A", y = y, x), "trt", "y", c("x1", "x2"),
+                 family = "normal")
+  agd <- set_agd(data.frame(trt = "B", n = 250, y_mean = c(3.4, 4.3),
+                            y_se = 0.08, x1_mean = c(0.2, 0.6),
+                            x1_sd = c(1, 1.2), x2_mean = c(0.35, 0.5)),
+                 "trt", family = "normal", outcome_n = "n",
+                 outcome_mean = "y_mean", outcome_se = "y_se",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"))
+  .rc_integrate(combine_data(ipd, agd), n_int)
+}
+
+# Counts over an exposure, Poisson or negative binomial.
+.rc_count <- function(family = c("poisson", "negbinomial"), n_int = 16L,
+                      seed = 2026) {
+  family <- match.arg(family)
+  x <- .rc_covariates(300, seed)
+  withr::local_seed(seed)
+  ipd <- cbind(trt = "A", x, pyears = stats::runif(300, 0.5, 2))
+  mu <- ipd$pyears * exp(0.2 + 0.6 * x$x1 + 0.3 * x$x2)
+  ipd$events <- if (family == "poisson") stats::rpois(300, mu) else
+    stats::rnbinom(300, size = 2, mu = mu)
+  agd <- data.frame(trt = "B", n = c(200L, 200L), n_events = c(330L, 420L),
+                    pyears = c(250, 260), x1_mean = c(0.2, 0.6),
+                    x1_sd = c(1, 1.2), x2_mean = c(0.35, 0.5))
+  agd_args <- list(agd, "trt", family = family, outcome_r = "n_events",
+                   outcome_E = "pyears", cov_means = c("x1_mean", "x2_mean"),
+                   cov_sds = c("x1_sd", NA),
+                   cov_types = c("continuous", "binary"),
+                   rate_row_weights = "exposure")
+  if (family == "negbinomial") agd_args$outcome_n <- "n"
+  dat <- combine_data(
+    set_ipd(ipd, "trt", "events", c("x1", "x2"), family = family,
+            exposure = "pyears"),
+    do.call(set_agd, agd_args)
+  )
+  .rc_integrate(dat, n_int)
+}
+
+# The constructed case: a strong binary effect modifier whose prevalence,
+# 0.3, 8 points cannot hold (they give 0.25), and a large aggregate arm.
+.rc_coarse <- function(n_int = 8L, seed = 2026) {
+  withr::local_seed(seed)
+  n <- 400
+  x1 <- stats::rnorm(n)
+  x2 <- stats::rbinom(n, 1, 0.3)
+  y <- stats::rbinom(n, 1, stats::plogis(-1 + 0.3 * x1 + 2 * x2))
+  ipd <- set_ipd(data.frame(trt = "A", y = y, x1 = x1, x2 = x2), "trt", "y",
+                 c("x1", "x2"))
+  agd <- set_agd(data.frame(trt = "B", n = 2000, r = 760, x1_mean = 0,
+                            x1_sd = 1, x2_mean = 0.3),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"))
+  .rc_integrate(combine_data(ipd, agd), n_int)
+}
+
+.rc_fit <- function(dat, seed = 2026, iter = 1000L, chains = 2L, ...) {
+  suppressWarnings(mlumr(dat, chains = chains, iter = iter, warmup = iter / 2,
+                         refresh = 0, seed = seed, verbose = FALSE, ...))
+}
+
+# The Monte Carlo error of a posterior mean over chains.
+.rc_mcse <- function(x, chain_id) {
+  .resolution_mc_error(x - mean(x), chain_id)
+}
+
+# A cohort reported as two subgroup tables, as in the tests of the joint
+# law: overall, by x1 (continuous) and by x2 (binary). `method = "joint"`
+# makes it a joint arm; "primary" keeps the rows of x1 as subgroup rows.
+.rc_joint_agd <- function(method = "joint", ...) {
+  rows <- data.frame(
+    trt = "B", sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = c(200, 100, 100, 120, 80), r = c(60, 20, 40, 30, 30),
+    x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(0.4, NA, NA, NA, NA), stringsAsFactors = FALSE
+  )
+  set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+          cov_types = c("continuous", "binary"), subgroup = "sub",
+          subgroup_method = method, ...)
+}
+
+# `cor = NULL`: the latent correlation is estimated from the patients, and
+# mlumr() pools fits at three nodes of its distribution.
+.rc_joint_data <- function(agd = .rc_joint_agd(), n_int = 16L,
+                           cor = matrix(c(1, 0.3, 0.3, 1), 2L)) {
+  withr::local_seed(2026)
+  x1 <- stats::rnorm(300)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(300, 1, 0.4),
+                            x1 = x1,
+                            x2 = stats::rbinom(300, 1, stats::plogis(1.2 * x1))),
+                 "trt", "y", c("x1", "x2"))
+  suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = n_int, verbose = FALSE, cor = cor,
+    cor_adjust = if (is.null(cor)) "spearman" else "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+}
