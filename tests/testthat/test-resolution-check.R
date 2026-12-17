@@ -520,15 +520,17 @@ test_that("draws that have not converged leave every estimand not assessed", {
   seen$refits <- 0L
   local_mocked_bindings(
     .resolution_once = function(fit, factor, ...) {
+      n <- as.integer(fit$data$n_int)
       list(estimands = data.frame(estimand = "e", source = "s", shift = 0.1,
                                   verdict = "not assessed"),
            components = data.frame(pareto_k = 0.1, trusted = TRUE,
                                    max_rhat = 1.53, converged = FALSE),
-           verdict = "not assessed", advice = "advice.", n_int = 16L,
-           n_int_fine = 32L)
+           verdict = "not assessed", advice = "advice.", n_int = n,
+           n_int_fine = 2L * n)
     },
     .resolution_refit = function(fit, n_int, dots) {
       seen$refits <- seen$refits + 1L
+      fit$data$n_int <- n_int
       fit
     },
     .package = "mlumr"
