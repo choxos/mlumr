@@ -295,12 +295,22 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
+      # cmdstanr is pinned to the commit the gates were written against
+      # (0.9.0.9002). tests/parity/reuse-cmdstan.R reaches into its internals:
+      # the private field model_methods_env_ of a model, read through
+      # mod$.__enclos_env__$private, the unexported expose_model_methods(),
+      # the compile_model_methods argument of cmdstan_model(), and a .md5 key
+      # it writes next to the executable, where cmdstanr 1.0.0 keeps a build
+      # record of its own. The version of this tool does not change what the
+      # gates measure. Moving the pin means porting
+      # tests/parity/reuse-cmdstan.R to the new internals first. The same pin
+      # sits in every job that runs a gate script.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: |
             any::testthat
             any::pkgload
-            stan-dev/cmdstanr
+            stan-dev/cmdstanr@fb57d0826c7bb4f743ea1b37ddaf08e971aa7a56
           needs: check
 
       - name: Install CmdStan
@@ -430,12 +440,13 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
+      # cmdstanr pinned for the gate scripts; see the parity-gates job.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: |
             any::testthat
             any::pkgload
-            stan-dev/cmdstanr
+            stan-dev/cmdstanr@fb57d0826c7bb4f743ea1b37ddaf08e971aa7a56
           needs: check
 
       - name: Install CmdStan
@@ -475,12 +486,13 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
+      # cmdstanr pinned for the gate scripts; see the parity-gates job.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: |
             any::testthat
             any::pkgload
-            stan-dev/cmdstanr
+            stan-dev/cmdstanr@fb57d0826c7bb4f743ea1b37ddaf08e971aa7a56
           needs: check
 
       - name: Install CmdStan
@@ -523,12 +535,13 @@ jobs:
           r-version: 'release'
           use-public-rspm: true
 
+      # cmdstanr pinned for the gate scripts; see the parity-gates job.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: |
             any::testthat
             any::pkgload
-            stan-dev/cmdstanr
+            stan-dev/cmdstanr@fb57d0826c7bb4f743ea1b37ddaf08e971aa7a56
           needs: check
 
       - name: Install CmdStan
