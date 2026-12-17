@@ -331,17 +331,35 @@
   r
 }
 
+# Laplace's continued fraction without its first level: for t >= 5,
+# t - 1 / R(t) = -1 / w(t), w(t) = t + 2 / (t + 3 / (t + ...)).
+.ordered_mills_tail <- function(t) {
+  v <- t
+  for (k in 40:2) v <- t + k / v
+  v
+}
+
 # Derivatives of log F(z) (upper end open) and log(1 - F(z)) (lower end open).
+# The second derivatives r (psi -+ r) cancel in the far tails; they are
+# written there without a difference: logit -f(z); cloglog -exp(z) below;
+# probit -r / w(|z|) beyond 5 standard deviations.
 .ordered_open_derivatives <- function(z, link, upper) {
-  if (upper) {
-    logp <- .ordered_log_exceed(z, link)
-    r <- .ordered_open_ratio(z, link, TRUE, logp)
-    list(logp = logp, g = r, h = r * (.ordered_score(z, link) - r))
+  logp <- if (upper) .ordered_log_exceed(z, link) else .ordered_log_below(z, link)
+  r <- .ordered_open_ratio(z, link, upper, logp)
+  h <- if (upper) {
+    r * (.ordered_score(z, link) - r)
   } else {
-    logp <- .ordered_log_below(z, link)
-    r <- .ordered_open_ratio(z, link, FALSE, logp)
-    list(logp = logp, g = -r, h = -r * (.ordered_score(z, link) + r))
+    -r * (.ordered_score(z, link) + r)
   }
+  if (link == "logit") h <- -exp(.ordered_log_density(z, link))
+  if (link == "cloglog") {
+    if (upper) h[r == 0] <- 0 else h <- -r
+  }
+  if (link == "probit") {
+    far <- if (upper) z < .ordered_tail_threshold else -z < .ordered_tail_threshold
+    if (any(far)) h[far] <- -r[far] / .ordered_mills_tail(abs(z[far]))
+  }
+  list(logp = logp, g = if (upper) r else -r, h = h)
 }
 
 # Cut points from gaps: c_1 = 0, c_(k+1) = c_k + gap_k.
@@ -547,8 +565,8 @@
   e <- matrix(stats::rexp(n * (n_cat - 1L)), n)
   p <- e / rowSums(e)
   # s_k for k = 2, ..., C - 1: the share of the categories above k.
-  s <- t(apply(p, 1L, function(row) rev(cumsum(rev(row)))))[, -1L,
-                                                             drop = FALSE]
+  upper <- t(apply(p, 1L, function(row) rev(cumsum(rev(row)))))
+  s <- upper[, -1L, drop = FALSE]
   q <- anchor$q * s
   inv <- switch(link,
     logit = stats::qlogis(q),
@@ -660,7 +678,6 @@
   if (n_gap == 1L) cut <- cbind(0, gap)
   gap_sum <- array(0, c(n_set, n_cat, n_cat))
   for (t in seq_len(n_set)) {
-    cg <- c(0, cumsum(gap[t, ]))
     for (l in seq_len(n_cat - 1L)) {
       for (h in seq_len(n_cat - 1L)) if (h > l) {
         gap_sum[t, l, h] <- sum(gap[t, l:(h - 1L)])
@@ -697,8 +714,9 @@
   z <- der$z
   n_c <- n_set * (n_cat - 1L)
   # Positions of c_lo and c_hi among all cut points (0 when open).
-  pos <- function(set, k) ifelse(k >= 1L & k <= n_cat - 1L,
-                                 (set - 1L) * (n_cat - 1L) + k, 0L)
+  pos <- function(set, k) {
+    ifelse(k >= 1L & k <= n_cat - 1L, (set - 1L) * (n_cat - 1L) + k, 0L)
+  }
   p_lo <- pos(long$set, long$lo)
   p_hi <- pos(long$set, long$hi)
   g_eta <- rowsum(w * z[, "ge"], long$row, reorder = TRUE)
@@ -892,9 +910,10 @@
                 link = link, constant = constant)
   n_gap <- n_cat - 2L
   # Start: each set's pooled exceedance proportions at its boundaries.
-  g <- function(q) switch(link, logit = stats::qlogis(q),
-                          probit = stats::qnorm(q),
-                          cloglog = log(-log1p(-q)))
+  g <- function(q) {
+    switch(link, logit = stats::qlogis(q), probit = stats::qnorm(q),
+           cloglog = log(-log1p(-q)))
+  }
   lam0 <- numeric(0)
   mu0 <- 0
   for (t in seq_len(n_set)) {

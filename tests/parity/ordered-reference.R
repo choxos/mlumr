@@ -99,8 +99,11 @@ ref_open <- function(z, link, upper, bits = ref_bits) {
                 dimnames = list(NULL, c("logp", "g", "h")))
   for (i in seq_along(z)) {
     zm <- ref_mp(z[i], bits)
-    lp <- if (upper) ref_log_prob(zm, NULL, link, bits)
-          else ref_log_prob(NULL, zm, link, bits)
+    lp <- if (upper) {
+      ref_log_prob(zm, NULL, link, bits)
+    } else {
+      ref_log_prob(NULL, zm, link, bits)
+    }
     r <- exp(ref_log_dens(zm, link) - lp)
     s <- if (upper) 1 else -1
     g <- s * r
