@@ -96,15 +96,21 @@
 #' points only when it is for every distribution the summaries allow.
 #' @param x_int Integration points `[n_agd_rows, n_int, n_cov]`, or `NULL`
 #'   for the declared distributions.
+#' A reconstructed survival arm reads the whole law of the linear predictor
+#' over its points, so it may inform the slope when the covariate varies
+#' over them, whatever the other arms of its intercept (`curves`).
 #' @return A function of a parameter number giving a list of aggregate row
-#'   numbers: `variances`, `distributions` and `times`.
+#'   numbers: `variances`, `distributions`, `times` and `curves`.
 #' @noRd
 .agd_rows_beyond_means <- function(data, layout,
                                    x_int = data$integration_points) {
   points <- length(dim(x_int)) == 3L
-  variance <- .agd_rows_match_variance(
-    .agd_row_likelihood(data, layout$agd_likelihood)
-  )
+  likelihood <- .agd_row_likelihood(data, layout$agd_likelihood)
+  # A reconstructed curve reads the whole law of the linear predictor over
+  # its arm's points, so its arms take the place of rows matching their
+  # variance, as curve shapes.
+  curve <- identical(likelihood, "survival")
+  variance <- .agd_rows_match_variance(likelihood) || curve
   # Binary rows paired with counts, whether or not they match their variance.
   timed <- .agd_rows_timed(data)
   # Before there are points the declared distributions stand for them, for
@@ -124,8 +130,12 @@
     j <- which(apply(map == p, 2L, any))
     rows <- which(layout$slope_of_mu[mu] %in% groups)
     out <- list(variances = integer(0), distributions = integer(0),
-                times = integer(0))
-    if (variance) out$variances <- rows[spread[rows, j]]
+                times = integer(0), curves = integer(0))
+    if (curve) {
+      out$curves <- rows[spread[rows, j]]
+    } else if (variance) {
+      out$variances <- rows[spread[rows, j]]
+    }
     for (a in unique(mu[rows])) {
       r <- rows[mu[rows] == a]
       vary <- r[spread[r, j]]

@@ -37,8 +37,8 @@
 #' not identified and names the rows that integration merged, with their
 #' declared and realized means; the geometry above stays on the declared
 #' means.
-#' Reconstructed survival curves are refused, since a curve is not one scalar
-#' summary per row. Neither measure sees subgroup sizes or outcome precision,
+#' Reconstructed survival arms are read as below (section Survival data).
+#' Neither measure sees subgroup sizes or outcome precision,
 #' so confirm any verdict with the coefficient posterior and
 #' [prior_sensitivity()]. The subgroup-identification vignette works through
 #' the cases.
@@ -145,6 +145,68 @@
 #' from the first imputation, with a note naming any imputation whose sources
 #' differ.
 #'
+#' @section Survival data:
+#' For survival data and fits, of two treatments or several, the linear
+#' predictor is judged exactly as for the other families: each reconstructed
+#' arm of [set_agd_surv()] is one aggregate row, whose profile is its
+#' declared covariate means (or its integration points), with the intercepts
+#' and slope groups of the layout. The rule is that an arm counts once,
+#' whatever its number of pseudo-individuals, events or censorings. Its
+#' curve is
+#' \deqn{S_k(t) = \frac{1}{M} \sum_{m = 1}^{M} S_0(t \mid \mu_{a(k)} +
+#'   x_{km}^\top \beta_g)}{S_k(t) = mean over m of S_0(t | mu_a(k) + x_km'
+#'   beta_g)}
+#' over its integration points \eqn{x_{km}}, and at zero slopes its
+#' derivative in \eqn{\beta_g} is \eqn{\bar x_k} times its derivative in
+#' \eqn{\mu_{a(k)}}, for every distribution, proportional hazards or
+#' accelerated failure time, and every shape. The information about the
+#' slopes is then exactly that of one row at the arm's mean: a group's
+#' slopes are informed by the location of its arms when their means,
+#' centered within each intercept, span as many directions as the group has
+#' slopes (with one intercept, `K + 1` arms whose means are not on a
+#' lower-dimensional set). Under `intercepts = "study"` each arm has its own
+#' intercept, which absorbs its location.
+#'
+#' Away from zero slopes a curve carries more than its location: the mixture
+#' depends on the whole law of \eqn{x^\top \beta_g} over the arm's points,
+#' so a slope the locations leave free is reported as not established
+#' (`identified` is `NA`, with the role `"curve shapes"` and the basis
+#' `"aggregate curve shapes"`), not as not identified. That extra information vanishes at zero slopes, does not give
+#' the sign of a slope on a covariate distributed symmetrically, and rests on
+#' the parametric form of the baseline: a free shape absorbs part of it
+#' (all of it for one arm, or a shape per arm, with a lognormal baseline and
+#' a normal covariate, since a normal mixture of normal locations is again
+#' normal), and a flexible baseline can absorb it. The tests compare the
+#' rule with the rank of the expected information of exponential, Weibull
+#' (proportional hazards) and lognormal (accelerated failure time) curves at
+#' a fixed baseline and zero slopes, with a known shape, a shared one, or one
+#' per arm. A slope is not identified (`FALSE`) only when the likelihood has
+#' an alias at the patients and the integration points, for example a
+#' covariate that takes one value over every point of the arms of an
+#' intercept.
+#'
+#' The rule reads the declared means, as for the other nonlinear families,
+#' while the information at zero slopes follows the means of the
+#' integration points. A coarse grid can realize a binary proportion other
+#' than the declared one, so arms declared on a line can have points whose
+#' means are not; the check then reports the slope as not established where
+#' the points carry a weak location constraint of their own. More
+#' integration points (`n_int` in [add_integration()]) bring the two
+#' together.
+#'
+#' The result also gives the baseline shape groups of `aux_by` (`shapes`),
+#' and says when a group's shape is estimated from one arm or from
+#' reconstructed arms alone, in which case it absorbs part of what the
+#' curves say beyond their locations. A fit reads its distribution: one
+#' without a shape parameter (the exponential distributions) has no shape
+#' groups, and a flexible baseline (`"mspline"`, `"pexp"`) can absorb most
+#' or all of that spread. Data are read as a parametric shape. A message on a slope the arms do not
+#' identify names its group, the group's arms, the location profiles they
+#' give against the group's slopes, and the ways out: share the slopes, add
+#' arms whose covariate distributions differ, or drop the covariate.
+#' [mlumr()] fits such layouts and warns about slope groups that only
+#' reconstructed curves inform.
+#'
 #' @param x An `mlumr_data` object or a fitted relaxed `mlumr_fit`; for data
 #'   with more than two treatments or studies, a fit of either model, or a
 #'   fit to multiply imputed data.
@@ -160,7 +222,11 @@
 #'   (the default) takes the first treatment, the one the treatment
 #'   differences of hierarchical intercepts are measured from.
 #' @param agd_likelihood Planned aggregate likelihood for unfitted data, as
-#'   in [mlumr()]. A fitted object always uses its own.
+#'   in [mlumr()]. A fitted object always uses its own. Survival data take
+#'   neither `link` nor `agd_likelihood`.
+#' @param aux_by For survival data: the planned `aux_by` of [mlumr()], which
+#'   groups the baseline shapes; `NULL` takes `".study"`, as [mlumr()] does.
+#'   A fit uses its own, and other families take none.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
 #'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
@@ -182,6 +248,15 @@
 #'   link). Data of the second shape read such an arm the same way and
 #'   return `joint` too.
 #'
+#'   For two-treatment survival data and fits the rows are the reconstructed
+#'   comparator arms, and the result adds `family` (`"survival"`),
+#'   `location_rank` (the location profiles the arms give, at most their
+#'   distinct point sets and the rank of their centered means plus one),
+#'   `arms`, `aux_by`, `baseline` (for a fit `"none"`, `"parametric"` or
+#'   `"flexible"`, for data `NULL`) and `shapes` (below); `flagged` is
+#'   `TRUE` when `location_rank` is below `K + 1`, as it always is with the
+#'   one comparator arm of two-treatment data.
+#'
 #'   For data with more than two treatments or studies, invisibly, a list
 #'   with `shape` (`"network"`), `model`, `intercepts` and:
 #'   \describe{
@@ -190,8 +265,9 @@
 #'       `covariate`, `shared`, `n_ipd` and `n_agd` (patients and aggregate
 #'       rows of the groups that use it), `identified` and `reason`; `basis`
 #'       (every one that applies of `"patient-level"`, `"aggregate rows"`,
-#'       `"aggregate row variances"`, `"aggregate row distributions"` and
-#'       `"aggregate follow-up times"`, joined by "and", or `"none"`),
+#'       `"aggregate row variances"`, `"aggregate row distributions"`,
+#'       `"aggregate follow-up times"` and `"aggregate curve shapes"`, joined
+#'       by "and", or `"none"`),
 #'       `n_studies` and `studies` (the studies that inform it
 #'       or may), `between_study_only`,
 #'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
@@ -202,8 +278,8 @@
 #'       those rows: one per row, three for an arm declared with
 #'       `subgroup_method = "joint"`) and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
-#'       `"follow-up times"`, joined by "and" when several apply, or
-#'       `"borrows"`).}
+#'       `"follow-up times"`, `"curve shapes"`, joined by "and" when several
+#'       apply, or `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_margins` (as `margins` above), `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -217,6 +293,15 @@
 #'   `identified`, `basis`, `single_study`, `geometry` and `studies`. A fit to
 #'   imputed data adds `imputations_differing`.
 #'
+#'   Survival data and fits of either shape add `family`, `aux_by`,
+#'   `baseline` and `shapes`, one row per baseline shape group (none for a
+#'   distribution without a shape): `group`, `label`, `kind`,
+#'   `arms`, `n_arms`, `n_ipd_arms`, `n_agd_arms`, `one_arm` and
+#'   `aggregate_only` (the shape is estimated from reconstructed arms
+#'   alone). Their sources may have the role `"curve shapes"`, and their
+#'   parameters the basis `"aggregate curve shapes"`, where a reconstructed
+#'   arm's covariate varies over its points.
+#'
 #' @seealso [mlumr()] for `model = "relaxed"`; [prior_sensitivity()].
 #' @export
 #' @examples
@@ -227,32 +312,28 @@
 check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
                                  relax = NULL, reference = NULL,
-                                 agd_likelihood = NULL) {
+                                 agd_likelihood = NULL, aux_by = NULL) {
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
-  # Survival data and fits of the second shape are refused first, in the
-  # text of two-treatment survival data.
-  inner <- if (inherits(x, "mlumr_mi_fit")) x$fits[[1L]] else x
-  inner <- if (inherits(inner, "mlumr_fit")) inner$data else inner
-  if (identical(inner$family, "survival") && .is_network_data(inner)) {
-    .refuse_survival_identification()
-  }
+  aux_by <- .identification_aux_by(x, aux_by)
+  baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
-    return(.slope_sources_fit(x, verbose, fixed, reference))
+    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
   }
   .require_classic_shape(x, "check_identification")
-  if (inherits(x, "mlumr_data") && !identical(x$family, "survival")) {
+  if (inherits(x, "mlumr_data") && identical(x$family, "survival")) {
+    .refuse_survival_link_args(link, agd_likelihood)
+  } else if (inherits(x, "mlumr_data")) {
     # The link as mlumr() resolves it, on the shared scale of a pair of
     # likelihoods, so that the check and the fit accept the same links.
-    # Survival data are refused below before any link is read.
     link <- .resolve_likelihoods(x, link, agd_likelihood,
                                  verbose = FALSE)$link_info$link
   }
   if (inherits(x, "mlumr_data") && .is_network_data(x)) {
     return(.slope_sources_data(x, verbose, link, c(layout_args, list(
       agd_likelihood = agd_likelihood
-    )), reference))
+    )), reference, aux_by))
   }
   .refuse_network_args(c(layout_args, list(reference = reference)))
   is_fit <- inherits(x, "mlumr_fit")
@@ -277,7 +358,6 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
          "mlumr_fit.", call. = FALSE)
   }
   family <- data$family %||% "binomial"
-  if (identical(family, "survival")) .refuse_survival_identification()
   covs <- data$covariates
   n_cov <- length(covs)
 
@@ -312,6 +392,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   rows <- .agd_row_likelihood(
     data, if (is_fit) x$likelihood[["agd"]] else agd_likelihood
   )
+  if (family == "survival") {
+    out <- .survival_classic_identification(data, if (is_fit) x$layout,
+                                            aux_by, out, baseline)
+  }
   if (verbose) .print_identification(out, covs, rows)
   invisible(out)
 }
@@ -581,15 +665,23 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .print_identification <- function(x, covs, likelihood = NULL) {
   cat("\nComparator identification (relaxed model)\n\n")
-  cat(sprintf("Aggregate rows:      %d (%d distinct)\n", x$n_rows,
-              x$n_distinct))
+  survival <- identical(x$family, "survival")
+  cat(sprintf("%s %d (%d distinct)\n", if (survival) {
+    "Aggregate arms:     "
+  } else {
+    "Aggregate rows:     "
+  }, x$n_rows, x$n_distinct))
   cat(sprintf("Covariates:          %d (%s)\n", x$n_cov,
               paste(covs, collapse = ", ")))
-  cat(sprintf("Rows needed (K + 1): %d\n", x$n_rows_needed))
+  needed <- if (survival) "Arms needed" else "Rows needed"
+  cat(sprintf("%s (K + 1): %d\n", needed, x$n_rows_needed))
+  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
   cat(sprintf("Spectral dimension:  %.2f of %d (eff_dim)\n", x$eff_dim, x$n_cov))
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
-  verdict <- if (!is.null(x$merged)) {
+  verdict <- if (survival) {
+    .survival_classic_verdict(x)
+  } else if (!is.null(x$merged)) {
     paste0("NOT IDENTIFIED: ", x$merged, ", supply jointly defined ",
            "subgroup rows, or use model = \"spfa\".")
   } else if (x$n_distinct < x$n_rows_needed) {
@@ -734,7 +826,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 .identification_table <- function(data, layout, link = NULL,
                                   design = .identification_design(data,
                                                                   layout,
-                                                                  link)) {
+                                                                  link),
+                                  aux_by = NULL, baseline = NULL) {
   covs <- data$covariates
   z <- design$z
   tol <- design$tol
@@ -791,6 +884,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
           likelihood = rows_likelihood
         )
       }
+    }
+    if (!isTRUE(identified) && identical(data$family, "survival")) {
+      reason <- .survival_slope_reason(data, layout, design, p, groups,
+                                       reason, aux_by %||% ".study",
+                                       established = !is.na(identified),
+                                       baseline = baseline)
     }
     data.frame(
       parameter = p,
@@ -1185,7 +1284,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
            identical(check_link(family, link)$link, "identity"))) {
     return(NULL)
   }
-  variance <- .agd_rows_match_variance(
+  variance <- .agd_rows_read_spread(
     .agd_row_likelihood(data, layout$agd_likelihood)
   )
   covs <- data$covariates
@@ -1275,6 +1374,22 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                     "binomial_exact")
 }
 
+#' Does an aggregate row's likelihood read the spread of its points?
+#'
+#' The likelihoods that match a row's variance do
+#' (`.agd_rows_match_variance()`), and so does a reconstructed survival arm:
+#' its curve is the mean over the arm's integration points of the survival
+#' at each point's linear predictor, a function of the whole law of the
+#' linear predictor over the points and not of its mean alone. Where the
+#' rows read the spread, an intercept whose rows share one point set is not
+#' absorbed by the intercept, and a slope the row means leave free is not
+#' established rather than aliased.
+#' @param likelihood The rows' likelihood, from `.agd_row_likelihood()`.
+#' @noRd
+.agd_rows_read_spread <- function(likelihood) {
+  .agd_rows_match_variance(likelihood) || identical(likelihood, "survival")
+}
+
 #' Why a slope parameter is not established
 #'
 #' The row means do not identify the slope and no alias is demonstrated.
@@ -1300,7 +1415,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                  if (!from_intercepts) " and the other slopes")
   check <- paste("check how the slope and the transported treatment effect",
                  "change under other priors or a shared slope.")
-  out <- if (.agd_rows_match_variance(likelihood)) {
+  out <- if (identical(likelihood, "survival")) {
+    .survival_beyond_location(slope, from)
+  } else if (.agd_rows_match_variance(likelihood)) {
     sprintf(paste("The aggregate means cannot separate %s from %s. The",
                   "moment-matched variances of its rows may constrain the",
                   "slope, so %s"), slope, from, check)
@@ -1365,16 +1482,4 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   stop(sprintf(fmt, paste(sprintf("%s (%s)", what, bad$reason),
                           collapse = "; ")), call. = FALSE)
-}
-
-#' The refusal of survival data and fits by check_identification()
-#' @noRd
-.refuse_survival_identification <- function() {
-  stop("check_identification() is a subgroup-mean geometry diagnostic for ",
-       "the binomial, normal, poisson and negbinomial families and is not ",
-       "valid for ",
-       "reconstructed survival curves, whose repeated event and censoring ",
-       "times identify model-dependent combinations of the comparator ",
-       "parameters. For a relaxed survival fit, inspect the coefficient ",
-       "posterior and run prior_sensitivity() instead.", call. = FALSE)
 }

@@ -13,7 +13,8 @@ check_identification(
   slope_class = NULL,
   relax = NULL,
   reference = NULL,
-  agd_likelihood = NULL
+  agd_likelihood = NULL,
+  aux_by = NULL
 )
 }
 \arguments{
@@ -37,7 +38,12 @@ or studies: the treatment whose slope is the prognostic slope. \code{NULL}
 differences of hierarchical intercepts are measured from.}
 
 \item{agd_likelihood}{Planned aggregate likelihood for unfitted data, as
-in \code{\link[=mlumr]{mlumr()}}. A fitted object always uses its own.}
+in \code{\link[=mlumr]{mlumr()}}. A fitted object always uses its own. Survival data take
+neither \code{link} nor \code{agd_likelihood}.}
+
+\item{aux_by}{For survival data: the planned \code{aux_by} of \code{\link[=mlumr]{mlumr()}}, which
+groups the baseline shapes; \code{NULL} takes \code{".study"}, as \code{\link[=mlumr]{mlumr()}} does.
+A fit uses its own, and other families take none.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -60,6 +66,15 @@ cohort's event rate and zero slopes, a diagnostic under a nonlinear
 link). Data of the second shape read such an arm the same way and
 return \code{joint} too.
 
+For two-treatment survival data and fits the rows are the reconstructed
+comparator arms, and the result adds \code{family} (\code{"survival"}),
+\code{location_rank} (the location profiles the arms give, at most their
+distinct point sets and the rank of their centered means plus one),
+\code{arms}, \code{aux_by}, \code{baseline} (for a fit \code{"none"}, \code{"parametric"} or
+\code{"flexible"}, for data \code{NULL}) and \code{shapes} (below); \code{flagged} is
+\code{TRUE} when \code{location_rank} is below \code{K + 1}, as it always is with the
+one comparator arm of two-treatment data.
+
 For data with more than two treatments or studies, invisibly, a list
 with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
 \describe{
@@ -68,8 +83,9 @@ and \code{label} (its slope group; \code{NA} for a slope every group shares),
 \code{covariate}, \code{shared}, \code{n_ipd} and \code{n_agd} (patients and aggregate
 rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
 (every one that applies of \code{"patient-level"}, \code{"aggregate rows"},
-\code{"aggregate row variances"}, \code{"aggregate row distributions"} and
-\code{"aggregate follow-up times"}, joined by "and", or \code{"none"}),
+\code{"aggregate row variances"}, \code{"aggregate row distributions"},
+\code{"aggregate follow-up times"} and \code{"aggregate curve shapes"}, joined
+by "and", or \code{"none"}),
 \code{n_studies} and \code{studies} (the studies that inform it
 or may), \code{between_study_only},
 \code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
@@ -80,8 +96,8 @@ that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 those rows: one per row, three for an arm declared with
 \code{subgroup_method = "joint"}) and \code{role} (\code{"within-study"},
 \code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
-\code{"follow-up times"}, joined by "and" when several apply, or
-\code{"borrows"}).}
+\code{"follow-up times"}, \code{"curve shapes"}, joined by "and" when several
+apply, or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_margins} (as \code{margins} above), \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -93,6 +109,15 @@ prognostic slope and interaction: \code{covariate}, \code{term} (\code{"prognost
 and \code{q97.5} (with \code{between_var} and \code{between_share} for imputed data),
 \code{identified}, \code{basis}, \code{single_study}, \code{geometry} and \code{studies}. A fit to
 imputed data adds \code{imputations_differing}.
+
+Survival data and fits of either shape add \code{family}, \code{aux_by},
+\code{baseline} and \code{shapes}, one row per baseline shape group (none for a
+distribution without a shape): \code{group}, \code{label}, \code{kind},
+\code{arms}, \code{n_arms}, \code{n_ipd_arms}, \code{n_agd_arms}, \code{one_arm} and
+\code{aggregate_only} (the shape is estimated from reconstructed arms
+alone). Their sources may have the role \code{"curve shapes"}, and their
+parameters the basis \code{"aggregate curve shapes"}, where a reconstructed
+arm's covariate varies over its points.
 }
 \description{
 In the relaxed model the comparator coefficients \code{beta_comparator} are
@@ -133,8 +158,8 @@ declared means and fewer than \code{K + 1}, the check reports the slopes as
 not identified and names the rows that integration merged, with their
 declared and realized means; the geometry above stays on the declared
 means.
-Reconstructed survival curves are refused, since a curve is not one scalar
-summary per row. Neither measure sees subgroup sizes or outcome precision,
+Reconstructed survival arms are read as below (section Survival data).
+Neither measure sees subgroup sizes or outcome precision,
 so confirm any verdict with the coefficient posterior and
 \code{\link[=prior_sensitivity]{prior_sensitivity()}}. The subgroup-identification vignette works through
 the cases.
@@ -240,6 +265,70 @@ geometry verdict. For a fit to multiply imputed data the interactions are
 summarized from the mixed draws of every imputation, and the sources come
 from the first imputation, with a note naming any imputation whose sources
 differ.
+}
+
+\section{Survival data}{
+
+For survival data and fits, of two treatments or several, the linear
+predictor is judged exactly as for the other families: each reconstructed
+arm of \code{\link[=set_agd_surv]{set_agd_surv()}} is one aggregate row, whose profile is its
+declared covariate means (or its integration points), with the intercepts
+and slope groups of the layout. The rule is that an arm counts once,
+whatever its number of pseudo-individuals, events or censorings. Its
+curve is
+\deqn{S_k(t) = \frac{1}{M} \sum_{m = 1}^{M} S_0(t \mid \mu_{a(k)} +
+  x_{km}^\top \beta_g)}{S_k(t) = mean over m of S_0(t | mu_a(k) + x_km'
+  beta_g)}
+over its integration points \eqn{x_{km}}, and at zero slopes its
+derivative in \eqn{\beta_g} is \eqn{\bar x_k} times its derivative in
+\eqn{\mu_{a(k)}}, for every distribution, proportional hazards or
+accelerated failure time, and every shape. The information about the
+slopes is then exactly that of one row at the arm's mean: a group's
+slopes are informed by the location of its arms when their means,
+centered within each intercept, span as many directions as the group has
+slopes (with one intercept, \code{K + 1} arms whose means are not on a
+lower-dimensional set). Under \code{intercepts = "study"} each arm has its own
+intercept, which absorbs its location.
+
+Away from zero slopes a curve carries more than its location: the mixture
+depends on the whole law of \eqn{x^\top \beta_g} over the arm's points,
+so a slope the locations leave free is reported as not established
+(\code{identified} is \code{NA}, with the role \code{"curve shapes"} and the basis
+\code{"aggregate curve shapes"}), not as not identified. That extra information vanishes at zero slopes, does not give
+the sign of a slope on a covariate distributed symmetrically, and rests on
+the parametric form of the baseline: a free shape absorbs part of it
+(all of it for one arm, or a shape per arm, with a lognormal baseline and
+a normal covariate, since a normal mixture of normal locations is again
+normal), and a flexible baseline can absorb it. The tests compare the
+rule with the rank of the expected information of exponential, Weibull
+(proportional hazards) and lognormal (accelerated failure time) curves at
+a fixed baseline and zero slopes, with a known shape, a shared one, or one
+per arm. A slope is not identified (\code{FALSE}) only when the likelihood has
+an alias at the patients and the integration points, for example a
+covariate that takes one value over every point of the arms of an
+intercept.
+
+The rule reads the declared means, as for the other nonlinear families,
+while the information at zero slopes follows the means of the
+integration points. A coarse grid can realize a binary proportion other
+than the declared one, so arms declared on a line can have points whose
+means are not; the check then reports the slope as not established where
+the points carry a weak location constraint of their own. More
+integration points (\code{n_int} in \code{\link[=add_integration]{add_integration()}}) bring the two
+together.
+
+The result also gives the baseline shape groups of \code{aux_by} (\code{shapes}),
+and says when a group's shape is estimated from one arm or from
+reconstructed arms alone, in which case it absorbs part of what the
+curves say beyond their locations. A fit reads its distribution: one
+without a shape parameter (the exponential distributions) has no shape
+groups, and a flexible baseline (\code{"mspline"}, \code{"pexp"}) can absorb most
+or all of that spread. Data are read as a parametric shape. A message on a slope the arms do not
+identify names its group, the group's arms, the location profiles they
+give against the group's slopes, and the ways out: share the slopes, add
+arms whose covariate distributions differ, or drop the covariate.
+\code{\link[=mlumr]{mlumr()}} fits such layouts and warns about slope groups that only
+reconstructed curves inform.
 }
 
 \examples{

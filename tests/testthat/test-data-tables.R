@@ -387,14 +387,13 @@ test_that("unnest_integration() refuses the second shape", {
                         "unnest_integration")
 })
 
-test_that("check_identification() takes the second shape but not survival", {
+test_that("check_identification() takes the second shape, survival included", {
   # Past the shape check, the data still need the slope rule.
   expect_error(check_identification(.tables_three_treatments()),
                "^Data with more than two treatments or more than two sources need `model`")
-  # Survival data of the second shape get the text of two-treatment survival
-  # data.
+  # Survival data of the second shape pass the shape check too.
   expect_error(check_identification(.tables_survival_network()),
-               "not valid for reconstructed survival curves", fixed = TRUE)
+               "^Data with more than two treatments or more than two sources need `model`")
   # The refusal names the functions that take such data, and their families.
   expect_error(geom_km(.tables_three_treatments()),
                paste("mlumr() takes those with two or more treatments and",

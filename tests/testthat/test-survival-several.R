@@ -603,10 +603,13 @@ test_that("an exponential fit with a group per study keeps typical and new studi
 test_that("the fit's readers refuse what survival does not have, by name", {
   dat <- .sim_survival_several("three")
   fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 4L)
-  # The text of two-treatment survival data, for data and fits.
-  text <- "is not valid for reconstructed survival curves"
-  expect_error(check_identification(fit), text, fixed = TRUE)
-  expect_error(check_identification(dat), text, fixed = TRUE)
+  # check_identification() reads survival data and fits
+  # (test-survival-identification.R).
+  ident <- check_identification(fit, verbose = FALSE)
+  expect_identical(ident$family, "survival")
+  expect_identical(ident$parameters,
+                   check_identification(dat, model = "spfa",
+                                        verbose = FALSE)$parameters)
   expect_error(predict(fit, newdata = data.frame(x1 = 0, x2 = 1),
                        baseline = distr(qnorm, mean = 0.5, sd = 0.1),
                        baseline_trt = "A"),
