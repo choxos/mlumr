@@ -308,10 +308,15 @@
 #' as above and without the environment they were written in: an argument
 #' that reads no column of the aggregate data is stored as its value, and an
 #' argument that reads a column keeps its expression with the values of the
-#' other names it reads (a function of base R or of an attached package is
-#' looked up when the points are rebuilt). A function passed as a quantile
+#' other names it reads where it was written, a binding that holds `NULL`
+#' included; only objects of base R are left to be looked up again, and a
+#' name that is also a column of the aggregate data reads the column. A
+#' promise or an active binding is read once, when the points are built. An
+#' object is kept whole, however large, and each imputation of multiply
+#' imputed data keeps its own copy. A function passed as a quantile
 #' function or named in an argument is stored as it is, with whatever its
-#' own environment holds. They are evaluated from these
+#' own environment holds (a function of a package is stored as a reference
+#' to its namespace). They are evaluated from these
 #' values when the points are rebuilt and by [compare_populations()], so a
 #' fit saved and loaded in a new session rebuilds the same points.
 #'

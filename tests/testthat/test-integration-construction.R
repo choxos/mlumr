@@ -508,3 +508,69 @@ test_that("a margin declared constant is judged by equality", {
     class = "mlumr_integration_declaration"
   )
 })
+
+# The stored values of `distr()` arguments, case by case.
+.gc_two <- function(age_sd = 9, sex_mean = 0.3) {
+  dat <- .gc_data(c("age", "sex"))
+  dat$agd$data$age_sd <- age_sd
+  dat$agd$data$sex_mean <- sex_mean
+  dat
+}
+
+test_that("a binding that holds NULL is kept, not lost", {
+  build <- function() {
+    offset <- NULL
+    suppressWarnings(add_integration(
+      .gc_two(), n_int = 64L, verbose = FALSE,
+      age = distr(qnorm,
+                  mean = if (is.null(offset)) age_mean else age_mean + offset,
+                  sd = age_sd),
+      sex = distr(qbern, prob = sex_mean)
+    ))
+  }
+  dat <- build()
+  vals <- unclass(dat$integration_specs$studies[[1L]]$ds$age$envir)
+  expect_true("offset" %in% names(vals))
+  expect_null(vals$offset)
+  expect_equal(mean(dat$integration_points[1L, , "age"]), 55, tolerance = 1e-12)
+  expect_identical(.regenerate_integration(dat)$data$integration_points,
+                   dat$integration_points)
+})
+
+test_that("the capture rule keeps what each kind of name needs", {
+  age_mean <- 999
+  big <- rep(0.5, 1e5)
+  shift <- function(m) m + 1
+  gshift <- 3
+  reads_global <- function(m) m + gshift
+  makeActiveBinding("active", function() 2, environment())
+  build <- function(o) {
+    suppressWarnings(add_integration(
+      .gc_two(), n_int = 64L, verbose = FALSE,
+      age = distr(qnorm, mean = shift(age_mean) + o + active + big[[1L]] +
+                    stats::qlogis(0.5) + plogis(0) - 0.5 + reads_global(0) -
+                    gshift, sd = age_sd),
+      sex = distr(qbern, prob = sex_mean)
+    ))
+  }
+  dat <- build(o = 4)
+  vals <- unclass(dat$integration_specs$studies[[1L]]$ds$age$envir)
+  # The column shadows the global `age_mean`: not captured, and the row wins.
+  expect_false("age_mean" %in% names(vals))
+  expect_equal(mean(dat$integration_points[1L, , "age"]),
+               55 + 1 + 4 + 2 + 0.5 + 0 + 0.5 - 0.5 + 3 - 3, tolerance = 1e-12)
+  # A function is kept as it is, its environment with it.
+  expect_identical(vals$shift, shift)
+  expect_identical(vals$reads_global, reads_global)
+  # A promise (the argument `o`) and an active binding are read once.
+  expect_identical(vals$o, 4)
+  expect_identical(vals$active, 2)
+  # A large object is kept whole.
+  expect_identical(vals$big, big)
+  # A function of a package other than base is kept, bound to its namespace,
+  # so that it resolves where the package is not attached.
+  expect_identical(vals$plogis, stats::plogis)
+  expect_true(isNamespace(environment(vals$plogis)))
+  # Base R is not copied.
+  expect_false(any(c("if", "+", "-", "[[", "::") %in% names(vals)))
+})

@@ -189,9 +189,16 @@
 #' called from. The stored specification keeps no environment: an argument
 #' that reads no column of the aggregate data is replaced by its value; an
 #' argument that reads a column keeps its expression, and every other name
-#' it reads is kept by value, in place of the environment, unless it is the
-#' object a name lookup from the base environment finds (a function of base
-#' R or of an attached package). The values are held in `envir` as a list of
+#' it reads that has a binding where `distr()` was called is kept by value,
+#' in place of the environment (a binding that holds `NULL` included), unless
+#' it is bound in the base package to the same object. A function is kept as
+#' it is, with its own environment; a function of a package other than base
+#' is kept too, and serialized as a reference to its namespace, so that it
+#' resolves in a session where that package is not attached. A promise or
+#' an active binding is read once, when the data are integrated, and its
+#' value is kept. A name that is also a column of the aggregate data is not
+#' captured: the row's column is read first, as before. The values are held
+#' in `envir` as a list of
 #' class `"mlumr_distr_values"`, which `eval_distr()` and `eval_distr_arg()`
 #' read beside the aggregate row. A specification already stored is
 #' returned unchanged.
@@ -210,10 +217,16 @@
       next
     }
     for (nm in setdiff(all.names(expr), c(columns, names(values)))) {
+      # A name with no binding is left to fail on evaluation, as before; a
+      # binding that holds NULL is a value like any other.
       if (!exists(nm, envir = env)) next
       v <- get(nm, envir = env)
-      if (identical(v, get0(nm, envir = baseenv()))) next
-      values[[nm]] <- v
+      # Base R is there in every session; anything else is kept by value.
+      if (exists(nm, envir = baseenv(), inherits = FALSE) &&
+            identical(v, get(nm, envir = baseenv(), inherits = FALSE))) {
+        next
+      }
+      values[nm] <- list(v)
     }
   }
   d$envir <- structure(values, class = "mlumr_distr_values")
