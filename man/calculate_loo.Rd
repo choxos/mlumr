@@ -304,7 +304,8 @@ however they are moved, stay in the full posterior's support for that
 parameter and never spread over its prior. A flagged matched unit keeps
 its estimate, which is not changed, and is named in the message with the
 parameters it alone informs and the remedies (an exact refit without it;
-under hierarchical intercepts, for a unit inside a study, \code{unit = "study"}, which integrates the study's intercepts); the same note is
+under hierarchical intercepts, for a unit inside a study, \code{unit = "study"}, which integrates the study's intercepts and refuses, naming the
+study, an integral its quadrature check cannot confirm); the same note is
 printed with the result, and \code{moment_match$sole_informer} lists the
 parameters. Nor
 does it apply to rows whose likelihood can be zero, which are refused

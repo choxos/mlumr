@@ -284,3 +284,19 @@ test_that("the sole informers of each unit are the parameters only it reads", {
     "the baseline shape of treatment B", "the baseline shape of treatment C"
   ))
 })
+
+test_that("the note names the remedies of a flagged unit", {
+  labels <- c("patient 1 (study S1, treatment A)", "study S2, treatment B")
+  sole <- list(character(0), "the study effect of study S2, treatment B")
+  expect_identical(.loo_sole_note(labels, sole, integer(0)), "")
+  plain <- .loo_sole_note(labels, sole, 2L)
+  expect_match(plain, paste0("alone inform a parameter: study S2, treatment B ",
+                             "(the study effect of study S2, treatment B)"),
+               fixed = TRUE)
+  expect_match(plain, "A refit without each of them estimates", fixed = TRUE)
+  expect_no_match(plain, "unit = \"study\"", fixed = TRUE)
+  hier <- .loo_sole_note(labels, sole, 2L, hierarchical = TRUE)
+  expect_match(hier, paste0("unit = \"study\" integrates each study's ",
+                            "intercepts over the between-study distribution, ",
+                            "and refuses, naming the study"), fixed = TRUE)
+})

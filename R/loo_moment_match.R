@@ -174,7 +174,9 @@
   ), paste(named, collapse = "; "),
   if (hierarchical && study_effect) {
     paste0("; under hierarchical intercepts, unit = \"study\" integrates ",
-           "each study's intercepts over the between-study distribution")
+           "each study's intercepts over the between-study distribution, and ",
+           "refuses, naming the study, an integral its quadrature check ",
+           "cannot confirm")
   } else {
     ""
   })
