@@ -76,7 +76,15 @@
     ))
   },
   # Built, not drawn: the mocked fit has one draw, too few for a density.
-  plot_prior_posterior = function(fit) invisible(plot_prior_posterior(fit))
+  plot_prior_posterior = function(fit) invisible(plot_prior_posterior(fit)),
+  # Fits of counts only; other families are refused by name, whatever the
+  # shape of the data.
+  fitted_rate = function(fit) {
+    one <- if (inherits(fit, "mlumr_mi_fit")) fit$fits[[1L]] else fit
+    if (.is_count_family(one$family)) return(fitted_rate(fit))
+    testthat::expect_error(fitted_rate(fit), "fitted_rate() reads fits of counts",
+                           fixed = TRUE)
+  }
 )
 
 # Working entries that refuse a fit to imputed data in either shape, naming
@@ -118,7 +126,7 @@
   "print.mlumr_rank_probs",
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
   "print.mlumr_agd_surv", "print.mlumr_binomial2_check", "print.mlumr_data",
-  "print.mlumr_dic",
+  "print.mlumr_dic", "print.mlumr_fitted_rate",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",
   "print.mlumr_population_comparison", "print.mlumr_stc",
