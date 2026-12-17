@@ -21,7 +21,10 @@
 #'
 #' Rows given as strata and rows of subgroup tables (drawn given their
 #' conditions) are left out. Rows whose declared distributions read the same
-#' values share one representative.
+#' values share one representative: within a study they have the same points
+#' and the same declared distributions, so whatever is computed from those
+#' alone is shared; a row's reported summaries are its own and are read for
+#' each row.
 #' @return A list over studies of lists: `st` (the study's specification),
 #'   `rows` (its drawn rows) and `rep` (each row's representative).
 #' @noRd
@@ -104,47 +107,31 @@
             max(abs(emp - (1 - lv$upper))) * 2 * n_int
           }
         }
-        sm <- suppressWarnings(as.numeric(agd[[paste0(k, "_mean")]][r]))
-        ss <- suppressWarnings(as.numeric(agd[[paste0(k, "_sd")]][r]))
-        if (!length(sm)) sm <- NA_real_
-        if (!length(ss)) ss <- NA_real_
-        # A reported SD is unreported when missing, zero when at most `tol`
-        # (a constant population), and a scale otherwise; a binary margin's
-        # SD is its prevalence's and is not compared.
-        continuous <- type == "continuous"
-        sd_known <- continuous && is.finite(ss)
-        sd_zero <- sd_known && ss <= tol
-        declaration_error <- if (!is.finite(sm)) {
-          NA_real_
-        } else if (!all(is.finite(dm))) {
-          # A declared distribution without a finite mean and SD cannot
-          # have the reported summaries.
-          Inf
-        } else if (constant || sd_zero) {
-          # Zero spread on either side: the two must agree by equality, a
-          # constant against a variable population being an error at any
-          # mean.
-          same_spread <- constant && (!sd_known || sd_zero)
-          if (same_spread && abs(dm[[1L]] - sm) <= tol) 0 else Inf
-        } else {
-          scale <- if (sd_known) ss else dm[[2L]]
-          e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * scale)
-          if (sd_known) {
-            e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * ss))
-          }
-          e
-        }
         data.frame(covariate = k, type = type, grid_mean = gm, grid_sd = gs,
                    declared_mean = dm[[1L]], declared_sd = dm[[2L]],
-                   summary_mean = sm, summary_sd = ss,
-                   grid_error = grid_error,
-                   declaration_error = declaration_error,
+                   grid_error = grid_error, constant = constant, tol = tol,
                    stringsAsFactors = FALSE)
       }))
     })
     names(one) <- reps
+    # The points and the declared distribution are shared by the rows of a
+    # representative; the summaries each row reports are its own.
     for (r in g$rows) {
       tab <- one[[as.character(g$rep[match(r, g$rows)])]]
+      sm <- vapply(tab$covariate, function(k) .agd_summary(agd, k, "_mean", r),
+                   numeric(1))
+      ss <- vapply(tab$covariate, function(k) .agd_summary(agd, k, "_sd", r),
+                   numeric(1))
+      tab$declaration_error <- vapply(seq_len(nrow(tab)), function(i) {
+        .declaration_error(tab$type[[i]], c(tab$declared_mean[[i]],
+                                            tab$declared_sd[[i]]),
+                           tab$constant[[i]], tab$tol[[i]], sm[[i]], ss[[i]])
+      }, numeric(1))
+      tab$summary_mean <- unname(sm)
+      tab$summary_sd <- unname(ss)
+      tab <- tab[, c("covariate", "type", "grid_mean", "grid_sd",
+                     "declared_mean", "declared_sd", "summary_mean",
+                     "summary_sd", "grid_error", "declaration_error")]
       out[[length(out) + 1L]] <- cbind(agd_row = r, tab)
     }
   }
@@ -152,6 +139,46 @@
   res <- do.call(rbind, out)
   rownames(res) <- NULL
   res[order(res$agd_row, match(res$covariate, covs)), , drop = FALSE]
+}
+
+
+#' One reported summary of a covariate on an aggregate row, `NA` when the
+#' column is absent or not a number
+#' @noRd
+.agd_summary <- function(agd, k, suffix, r) {
+  v <- suppressWarnings(as.numeric(agd[[paste0(k, suffix)]][r]))
+  if (!length(v)) NA_real_ else v
+}
+
+
+#' A declared distribution against one row's reported summaries
+#'
+#' In units of the budget: the mean over `0.01` SD, and for a continuous
+#' covariate the SD over `0.02` SD, against the reported SD when there is
+#' one. A reported SD is unreported when missing, zero when at most `tol` (a
+#' constant population), and a scale otherwise; a binary margin's SD is its
+#' prevalence's and is not compared. Zero spread on either side is judged by
+#' equality, a constant against a variable population being an error at any
+#' mean. A declared distribution without a finite mean and SD cannot have
+#' the reported summaries (`Inf`); nothing reported gives `NA`.
+#' @param dm The declared mean and SD; `constant` whether that SD is zero to
+#'   `tol`.
+#' @param sm,ss The row's reported mean and SD.
+#' @noRd
+.declaration_error <- function(type, dm, constant, tol, sm, ss) {
+  continuous <- type == "continuous"
+  sd_known <- continuous && is.finite(ss)
+  sd_zero <- sd_known && ss <= tol
+  if (!is.finite(sm)) return(NA_real_)
+  if (!all(is.finite(dm))) return(Inf)
+  if (constant || sd_zero) {
+    same_spread <- constant && (!sd_known || sd_zero)
+    return(if (same_spread && abs(dm[[1L]] - sm) <= tol) 0 else Inf)
+  }
+  scale <- if (sd_known) ss else dm[[2L]]
+  e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * scale)
+  if (sd_known) e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * ss))
+  e
 }
 
 

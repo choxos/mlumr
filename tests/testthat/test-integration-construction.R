@@ -615,3 +615,32 @@ test_that("the declaration check reads a reported SD of zero as a constant", {
                            sex = distr(qbern, prob = 0.3))[["sex"]] > 1, TRUE)
   }
 })
+
+test_that("rows sharing a declaration are each judged against their summaries", {
+  # Two rows declared by the same constants: one set of points and one
+  # declared distribution, but each row reports its own mean.
+  i <- seq_len(60)
+  ipd <- data.frame(trt = "A", y = rep(0:1, 30),
+                    age = round(50 + 8 * sin(1.3 * i), 2))
+  agd <- data.frame(trt = "B", n = 80, r = c(30, 35), age_mean = c(50, 60),
+                    age_sd = 10)
+  dat <- combine_data(set_ipd(ipd, "trt", "y", "age"),
+                      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                              cov_means = "age_mean", cov_sds = "age_sd"))
+  expect_warning(
+    out <- add_integration(dat, n_int = 64L, verbose = FALSE,
+                           age = distr(qnorm, mean = 50, sd = 10)),
+    "age \\(AgD row 2\\): declared mean 50, SD 10; reported mean 60",
+    class = "mlumr_integration_declaration"
+  )
+  m <- .margin_judgments(out$integration_points, out$agd$data,
+                         out$integration_specs)
+  expect_identical(m$summary_mean, c(50, 60))
+  expect_lt(m$declaration_error[[1L]], 1e-9)
+  expect_equal(m$declaration_error[[2L]], 100, tolerance = 1e-9)
+  # The grid error, a property of the shared points, is the same.
+  expect_identical(m$grid_error[[1L]], m$grid_error[[2L]])
+  ck <- check_integration(out, verbose = FALSE,
+                          age = distr(qnorm, mean = 50, sd = 10))
+  expect_identical(ck$verdict$declaration, "review")
+})
