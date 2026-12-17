@@ -315,6 +315,10 @@ compare_populations <- function(data,
   .validate_mlumr_data_object(data)
   method <- match.arg(method)
   covariates <- .resolve_comparison_covariates(covariates, data$covariates)
+  .warn_upper_tail_replay(.stored_upper_tail(data), paste0(
+    "compare_populations() reads the stored points, so the measures that ",
+    "depend on the correlation describe the reversed one."
+  ))
   studies <- .population_rows(data, covariates, method != "propensity")
 
   pairs <- utils::combn(length(studies), 2L)
@@ -619,10 +623,11 @@ compare_populations <- function(data,
 #' Quantile function of a declared margin read on a given tail
 #'
 #' A margin has the same distribution whichever tail it is declared on, by
-#' `lower.tail` or by the default of that formal: add_integration() applies
-#' it to uniform probabilities. So it is read on the tail asked for, the
-#' declaration replaced. `NULL` when the quantile function has no named
-#' `lower.tail` formal to take it; one that only accepts `...` may ignore it.
+#' `lower.tail` or by the default of that formal, and add_integration()
+#' draws every margin on its lower tail (`.read_lower_tail()`). So it is
+#' read on the tail asked for, the declaration replaced. `NULL` when the
+#' quantile function has no named `lower.tail` formal to take it; one that
+#' only accepts `...` may ignore it.
 #' @noRd
 .tail_reader <- function(d, row, lower.tail) {
   if (!"lower.tail" %in% names(formals(d$qfun))) return(NULL)

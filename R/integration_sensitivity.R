@@ -162,6 +162,13 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
          "fit's integration points. Rerun add_integration() and mlumr().",
          call. = FALSE)
   }
+  # A specification stored before every margin was read on its lower tail
+  # is replayed as stored, its reversed sign reported once.
+  .warn_upper_tail_replay(.stored_upper_tail(data), paste0(
+    "Every scenario is rebuilt as stored, so that each refit replays the ",
+    "fit's own points, and the correlation of each scenario is reversed ",
+    "for those covariates in the same way."
+  ))
   repaired <- vapply(rebuilt, function(r) paste(r$repaired, collapse = ", "),
                      character(1))
   new_repair <- nzchar(repaired) & names(rebuilt) != "original"
@@ -207,14 +214,15 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     cat("\nIntegration sensitivity: posterior of marginal treatment effects\n")
     cat("================================================================\n\n")
     print(out, row.names = FALSE)
-    cat("", if (.is_network_data(data)) {
+    lead <- if (.is_network_data(data)) {
       c("Each scenario rebuilds the integration points of the aggregate",
         "studies it gives a correlation, with the margins unchanged, and",
         "refits; rows given as strata keep their strata.")
     } else {
       c("Each scenario rebuilds the integration points of every aggregate",
         "study at its correlation, with the margins unchanged, and refits.")
-    },
+    }
+    cat("", lead,
         "Summaries that move little show that these estimates depend little",
         "on the correlation assumed for the aggregate populations, which the",
         "data cannot check.", "", sep = "\n")
