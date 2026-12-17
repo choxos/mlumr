@@ -527,3 +527,90 @@ test_that("a covariate whose name needs backticks can carry the shape", {
   expect_error(.surv_several_fit(dat, aux_regression = ~ log(`x one`)),
                "only covariates of the model")
 })
+
+# The tail of a standardized Weibull hazard under shape regression, where
+# every profile's survival underflows: log t = 709 and two profiles at
+# centered x1 = `z`, with log hazards and log cumulative hazards written out,
+# and the exact standardized hazard formed in log space, each survival taken
+# relative to the one with the smallest cumulative hazard.
+.reg_tail <- function(z, beta1, a0, baux) {
+  lt <- 709
+  eta <- beta1 * z
+  aux <- a0 * exp(baux * z)
+  log_cumhaz <- aux * lt + eta
+  log_haz <- log(aux) + (aux - 1) * lt + eta
+  low <- min(log_cumhaz)
+  rel <- ifelse(log_cumhaz == low, 0,
+                -exp(log_cumhaz + log(-expm1(low - log_cumhaz))))
+  lse <- function(v) max(v) + log(sum(exp(v - max(v))))
+  list(t = exp(lt), z = z, beta1 = beta1, a0 = a0, baux = baux,
+       exact = lse(log_haz + rel) - lse(rel))
+}
+# A: the lower predictor has the larger cumulative hazard. B: the profile
+# with the smaller cumulative hazard has the larger hazard.
+.reg_tail_cases <- list(
+  A = .reg_tail(c(-5, 5), 1, 5, -0.3),
+  B = .reg_tail(c(-1, 1), 319.2, sqrt(2.2), -0.5 * log(2 / 1.1))
+)
+
+test_that("a standardized hazard deep in the tail follows the last survival", {
+  two <- .sim_survival_several("two")
+  fit <- .reg_draws(.surv_several_fit(two, aux_by = "none",
+                                      aux_regression = ~ x1), n_draws = 1L)
+  cc <- fit$stan_data$cov_center
+  for (nm in names(.reg_tail_cases)) {
+    s <- .reg_tail_cases[[nm]]
+    f <- fit
+    f$draws$mu_index <- 0
+    f$draws[["beta[1]"]] <- s$beta1
+    f$draws[["beta[2]"]] <- 0
+    f$draws$aux_val <- s$a0
+    f$draws[["beta_aux[1]"]] <- s$baux
+    nd <- data.frame(x1 = unname(cc[1]) + s$z, x2 = unname(cc[2]))
+    got <- mlumr:::.standardize_target_survival_log_h(f, nd, s$t)$index[1, 1]
+    expect_equal(got, s$exact, tolerance = 1e-10, info = nm)
+  }
+  # The readers for several treatments.
+  three <- .reg_three()
+  net <- .reg_draws(.surv_several_fit(three, aux_by = "none",
+                                      aux_regression = ~ x1), n_draws = 1L)
+  net$stan_data$pred_times <- .reg_tail_cases$A$t
+  for (nm in names(.reg_tail_cases)) {
+    s <- .reg_tail_cases[[nm]]
+    n <- net
+    n$draws[["aux_raw[1,1]"]] <- s$a0
+    n$draws[["beta_aux[1]"]] <- s$baux
+    rows <- list(x = cbind(s$z, 0), w = c(0.5, 0.5))
+    got <- mlumr:::.surv_rows_estimands(n, 0, cbind(s$beta1, 0), 1L,
+                                        rows)$log_h[1, 1]
+    expect_equal(got, s$exact, tolerance = 1e-10, info = paste("network", nm))
+  }
+})
+
+test_that("the program's standardized hazard deep in the tail follows the last survival", {
+  two <- .sim_survival_several("two")
+  sd <- .surv_several_fit(two, aux_by = "none", aux_regression = ~ x1)$sent
+  # Two patients at the two profiles, one prediction time deep in the tail.
+  keep <- 1:2
+  for (f in c("ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
+              "mu_ipd", "pop_ipd")) {
+    sd[[f]] <- as.array(sd[[f]][keep])
+  }
+  sd$n_ipd <- 2L
+  for (nm in names(.reg_tail_cases)) {
+    s <- .reg_tail_cases[[nm]]
+    d <- sd
+    d$X_ipd <- cbind(s$z, 0)
+    d$Xq_ipd <- cbind(1, 0, s$z, 0)
+    d$pred_times <- as.array(s$t)
+    d$n_pred_times <- 1L
+    draws <- matrix(c(0, 0, s$beta1, 0, s$a0, s$baux), 1L,
+                    dimnames = list(NULL, c(sprintf("beta_tilde[%d]", 1:4),
+                                            "aux_raw[1,1]", "beta_aux[1]")))
+    utils::capture.output(
+      gq <- rstan::gqs(stanmodels[["mlumr_survival"]], data = d, draws = draws)
+    )
+    got <- unname(log(as.matrix(gq)[1L, "haz_pop[1,1,1]"]))
+    expect_equal(got, s$exact, tolerance = 1e-10, info = nm)
+  }
+})

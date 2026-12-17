@@ -297,3 +297,66 @@
                   "closed form read between arms of one shape. ", todo, ".")
   )
 }
+
+#' The log cumulative hazard that orders survivals deep in the tail
+#'
+#' Where every profile's survival underflows, the survival-weighted mean
+#' hazard is the hazard of the profile whose survival vanishes last, the one
+#' with the smallest cumulative hazard. With a shape per profile (shape
+#' regression) the linear predictors no longer order them, so the
+#' cumulative hazards are compared on the log scale: exactly for the
+#' exponential, Weibull, Gompertz and log-logistic, and for the lognormal,
+#' gamma and generalized gamma by the leading terms of `-log S` in the upper
+#' tail (`z^2 / 2 + log(z) + log(2 pi) / 2` with `z` the standardized log
+#' time, and `x - (k - 1) log x + lgamma(k)` with `x` the gamma variable),
+#' which order profiles whose survivals have all underflowed. The program's
+#' `log_cumhaz_tail()` computes the same. Away from the upper tail those
+#' leading terms can be undefined; the value is `NaN` there, without a
+#' warning, as it is read only where every survival has underflowed.
+#' @param dist The distribution code (1 to 9).
+#' @param t A time; `eta`, `aux`, `aux2` recycled to one length.
+#' @noRd
+.r_log_cumhaz_tail <- function(dist, t, eta, aux, aux2) {
+  lt <- log(t)
+  if (dist <= 5L) return(.r_log_cumhaz(dist, t, eta, aux))
+  suppressWarnings(.r_log_cumhaz_upper(dist, lt, eta, aux, aux2))
+}
+
+#' The leading terms of `log(-log S)` for the distributions 6 to 9
+#' @noRd
+.r_log_cumhaz_upper <- function(dist, lt, eta, aux, aux2) {
+  if (dist == 6L) {
+    z <- (lt - eta) / aux
+    return(log(z^2 / 2 + log(z) + log(2 * pi) / 2))
+  }
+  if (dist == 7L) {
+    u <- aux * (lt - eta)
+    return(log(pmax(u, 0) + log1p(exp(-abs(u)))))
+  }
+  if (dist == 8L) {
+    lx <- lt - eta
+    k <- aux
+  } else {
+    lx <- log(aux2) + (lt - eta) / (aux * sqrt(aux2))
+    k <- aux2
+  }
+  lx + log1p((lgamma(k) - (k - 1) * lx) * exp(-lx))
+}
+
+#' The tail ordering key of one treatment at a profile, draws by times
+#'
+#' The log cumulative hazard of each draw at `times` under the profile's own
+#' shapes ([.r_log_cumhaz_tail()]), or for a flexible baseline
+#' `log(H0(t)) + eta` with the profile's spline coefficients.
+#' @noRd
+.surv_tail_key <- function(object, eta, times, ibasis, treatment, x) {
+  if (identical(object$surv_info$kind, "parametric")) {
+    dist <- object$surv_info$dist_code
+    aux <- .surv_profile_aux(object, "aux_val", treatment, length(eta), x)
+    aux2 <- .surv_profile_aux(object, "aux2_val", treatment, length(eta), x)
+    return(matrix(vapply(times, function(t) {
+      .r_log_cumhaz_tail(dist, t, eta, aux, aux2)
+    }, numeric(length(eta))), nrow = length(eta)))
+  }
+  log(.surv_profile_scoef(object, treatment, x) %*% t(ibasis)) + eta
+}

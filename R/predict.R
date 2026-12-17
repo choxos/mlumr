@@ -2079,12 +2079,23 @@ marginal_effects <- function(object,
   ibasis_cmp <- ibasis_cmp %||% ibasis
   mbasis_cmp <- mbasis_cmp %||% mbasis
   prefer_lower_eta <- isTRUE(object$surv_info$is_ph)
+  regressed <- .has_aux_regression(object)
 
-  update_state <- function(old, log_s, log_f, log_h, eta) {
+  # Where every profile's survival has underflowed, the hazard is that of the
+  # profile whose survival vanishes last. With one shape the linear predictor
+  # orders the profiles (the lowest under proportional hazards, the highest
+  # otherwise); under shape regression it does not, and the log cumulative
+  # hazard does (`key`, the smallest wins). `best_eta` holds the ordering
+  # quantity, written so that a smaller value wins.
+  update_state <- function(old, log_s, log_f, log_h, eta, key = NULL) {
     log_s <- matrix(log_s, nrow = length(eta), ncol = length(times))
     log_f <- matrix(log_f, nrow = length(eta), ncol = length(times))
     log_h <- matrix(log_h, nrow = length(eta), ncol = length(times))
-    eta_mat <- matrix(eta, nrow = length(eta), ncol = length(times))
+    eta_mat <- if (regressed) {
+      matrix(key, nrow = length(eta), ncol = length(times))
+    } else {
+      matrix(eta, nrow = length(eta), ncol = length(times))
+    }
     if (is.null(old)) {
       return(list(max = log_s,
                   den = array(0, dim(log_s)),
@@ -2099,7 +2110,7 @@ marginal_effects <- function(object,
     both_inf <- is.infinite(old$max) & old$max < 0 &
       is.infinite(log_s) & log_s < 0
     if (any(both_inf)) {
-      new_better <- if (prefer_lower_eta) {
+      new_better <- if (prefer_lower_eta || regressed) {
         eta_mat < old$best_eta
       } else {
         eta_mat > old$best_eta
@@ -2111,7 +2122,7 @@ marginal_effects <- function(object,
       new_shift[both_inf & !new_better & !tied] <- -Inf
       new_shift[both_inf & tied] <- 0
     }
-    new_better <- if (prefer_lower_eta) {
+    new_better <- if (prefer_lower_eta || regressed) {
       eta_mat < old$best_eta
     } else {
       eta_mat > old$best_eta
@@ -2128,8 +2139,11 @@ marginal_effects <- function(object,
       num = .logspace_add(old_num, new_num),
       direct_num = .logspace_add(old$direct_num, log_f),
       best_h = ifelse(new_better, log_h, old$best_h),
-      best_eta = if (prefer_lower_eta) pmin(old$best_eta, eta_mat) else
+      best_eta = if (prefer_lower_eta || regressed) {
+        pmin(old$best_eta, eta_mat)
+      } else {
         pmax(old$best_eta, eta_mat)
+      }
     )
   }
 
@@ -2150,8 +2164,15 @@ marginal_effects <- function(object,
                                    "index", x = x)
     log_fc <- .surv_log_f_at_times(object, eta$comparator, times, ibasis_cmp,
                                    mbasis_cmp, "comparator", x = x)
-    state_i <- update_state(state_i, log_si, log_fi, log_hi, eta$index)
-    state_c <- update_state(state_c, log_sc, log_fc, log_hc, eta$comparator)
+    key_i <- key_c <- NULL
+    if (regressed) {
+      key_i <- .surv_tail_key(object, eta$index, times, ibasis, "index", x)
+      key_c <- .surv_tail_key(object, eta$comparator, times, ibasis_cmp,
+                              "comparator", x)
+    }
+    state_i <- update_state(state_i, log_si, log_fi, log_hi, eta$index, key_i)
+    state_c <- update_state(state_c, log_sc, log_fc, log_hc, eta$comparator,
+                            key_c)
   }
   finish <- function(state) {
     out <- state$num - state$den
