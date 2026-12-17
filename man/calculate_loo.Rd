@@ -281,7 +281,7 @@ one joint cohort) is predicted from that parameter's prior when held out,
 and matching can at best estimate that prediction, often with a Pareto k
 that stays high. The k need not stay high: the moved draws stay where the
 unit's likelihood is, and their weights can look regular while they miss
-most of the prior's mass. In simulated two-treatment fits whose one
+part of the prior's mass. In simulated two-treatment fits whose one
 comparator record was one aggregate row or one joint cohort, matching
 ended below the threshold in five of sixteen fits, at a k of 0.32 to 0.44,
 with estimates 0.05 to 0.28 above the exact leave-one-out density, and
