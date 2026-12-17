@@ -126,7 +126,7 @@
   "print.mlumr_rank_probs",
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
   "print.mlumr_agd_surv", "print.mlumr_binomial2_check", "print.mlumr_data",
-  "print.mlumr_dic", "print.mlumr_fitted_rate",
+  "print.mlumr_dic", "print.mlumr_fitted_rate", "print.mlumr_psis_loo",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",
   "print.mlumr_population_comparison", "print.mlumr_stc",
