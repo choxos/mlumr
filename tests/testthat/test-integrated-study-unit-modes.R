@@ -339,6 +339,12 @@ test_that("log-concave fits are told apart from the others", {
                                              n_agd_rows = 4L,
                                              agd_family = 1L)))
   }
+  # A joint subgroup arm, even beside no other rows or beside exact logit
+  # rows.
+  expect_false(.study_unit_log_concave(obj("binomial", link = 1L, G = 1L,
+                                           n_agd_rows = 0L, agd_family = 1L)))
+  expect_false(.study_unit_log_concave(obj("binomial", link = 1L, G = 1L,
+                                           n_agd_rows = 2L, agd_family = 6L)))
   # Exact rows: concave under logit only.
   expect_true(.study_unit_log_concave(obj("binomial", link = 1L,
                                           n_agd_rows = 4L, agd_family = 6L)))
@@ -363,4 +369,73 @@ test_that("log-concave fits are told apart from the others", {
   expect_true(.study_unit_log_concave(surv("loglogistic", 0L, c(0, 0))))
   expect_false(.study_unit_log_concave(surv("loglogistic", 0L, c(0, 1))))
   expect_true(.study_unit_log_concave(surv("mspline", 0L, NULL)))
+})
+
+test_that("a joint subgroup arm is integrated, with the finer scan", {
+  # Data of the second shape with a joint arm of C in S3: every treatment
+  # has two studies, so the study unit is offered under hierarchical
+  # intercepts and reads the joint arm's `log_lik_joint` term.
+  c_rows <- data.frame(
+    trt = "C", study = "S3",
+    sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+    x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(0.4, NA, NA, NA, NA)
+  )
+  tables <- set_agd(c_rows, "trt", outcome_n = "n", outcome_r = "r",
+                    cov_means = c("x1_mean", "x2_mean"),
+                    cov_sds = c("x1_sd", NA), study = "study",
+                    subgroup = "sub", subgroup_method = "joint")
+  rows <- rbind(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30),
+                .net_agd_frame("C", "S6", 0.2, 0.4, n = 90, r = 35))
+  dat <- combine_data(
+    ipd = list(.net_ipd("A", "S1", 30), .net_ipd("B", "S2", 20, shift = 0.3),
+               .net_ipd("A", "S5", 25)),
+    agd = list(.net_agd(rows), tables)
+  )
+  dat <- suppressWarnings(add_integration(
+    dat, n_int = 64L, verbose = FALSE, cor = matrix(c(1, 0.3, 0.3, 1), 2L),
+    cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fit <- suppressWarnings(.several_fit(dat, model = "spfa",
+                                       intercepts = "hierarchical",
+                                       prior_het = prior_normal(0, 0.5)))
+  fit <- .estimand_draws(fit, 3L)
+  sd <- fit$stan_data
+  expect_identical(sd$G, 1L)
+  lay <- fit$layout
+  arm_of_col <- c(lay$mu_ipd,
+                  lay$mu$mu[match(.agd_lik_arms(lay), lay$mu$arm)])
+  joint_arm <- arm_of_col[length(lay$mu_ipd) + sd$joint_row]
+  expect_false(.study_unit_log_concave(fit))
+  fine <- !.study_unit_unimodal_arms(fit, arm_of_col, length(lay$mu_ipd))
+  expect_true(fine[joint_arm])
+  # Each arm's log integral at one draw against stats::integrate() of the
+  # program's terms over the arm's z.
+  model <- .loo_mm_model(fit)
+  u <- .loo_mm_unconstrain(model, .loo_mm_draws(fit, model))
+  arms <- attr(.study_integrated(model, fit, u[1, , drop = FALSE]), "arms")
+  for (a in seq_len(sd$n_mu)) {
+    cols <- arm_of_col == a
+    h <- function(zz) {
+      uu <- u[rep(1L, length(zz)), , drop = FALSE]
+      uu[, match(sprintf("z_mu.%d", a), model$pars)] <- zz
+      rowSums(.loo_mm_log_lik(model, fit, uu)[, cols, drop = FALSE]) +
+        stats::dnorm(zz, log = TRUE)
+    }
+    zz <- seq(-12, 12, by = 0.05)
+    hz <- h(zz)
+    top <- max(hz)
+    keep <- range(zz[hz > top - 60])
+    ref <- top + log(stats::integrate(function(x) exp(h(x) - top),
+                                      keep[1] - 0.5, keep[2] + 0.5,
+                                      rel.tol = 1e-12,
+                                      subdivisions = 2000L)$value)
+    expect_lt(abs(arms[1, a] - ref), 1e-8, label = paste("arm", a))
+  }
 })

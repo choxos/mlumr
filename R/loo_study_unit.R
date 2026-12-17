@@ -618,8 +618,9 @@
 #' positive constant as `mu` falls; survival pseudo-individuals, each the
 #' average of its term over the arm's points; log-logistic patients with
 #' delayed entry, whose `S(t) / S(entry)` tends to `(entry / t)^shape` as
-#' `mu` falls. Exact rows under probit and cloglog are not shown concave
-#' (none of the cases tried was not), so they are scanned.
+#' `mu` falls. A joint subgroup arm, whose law reads a mixture over its
+#' cells, and exact rows under probit and cloglog are not shown concave
+#' (no case tried of the exact rows was not), so they are scanned.
 #' @noRd
 .study_unit_log_concave <- function(object) {
   sd <- object$stan_data
@@ -632,6 +633,8 @@
     return(ph || !any(sd$ipd_delay_time > 0))
   }
   if (identical(family, "normal")) return(identical(as.integer(sd$link), 1L))
+  # A joint subgroup arm reads a mixture over its cells.
+  if (isTRUE(sd$G > 0L)) return(FALSE)
   # Patients alone, then rows by their code: Poisson and negative binomial
   # rows, and exact rows under logit; any other family or code is not shown
   # concave.
@@ -660,8 +663,9 @@
 #'   `u = exp(mu)` with a negative leading coefficient, so their sum is, and
 #'   `mu` is a monotone transform of `u`.
 #' Every other arm (survival pseudo-individuals, two or more averaged
-#' binomial rows, exact rows under probit or cloglog, unknown codes) gets
-#' the scan of `.study_unit_fine_scan()`.
+#' binomial rows, exact rows under probit or cloglog, a joint subgroup
+#' arm, whose law reads a mixture over its cells, unknown codes) gets the
+#' scan of `.study_unit_fine_scan()`.
 #' @param arm_of_col The arm of each stored column, patients first.
 #' @param n_ipd The number of patient columns.
 #' @return One logical per arm.
@@ -687,7 +691,12 @@
   if (identical(family, "normal")) return(rep(TRUE, n_mu))
   code <- as.integer(sd$agd_family %||% NA_integer_)
   plain <- isTRUE(code == .binary_agd_codes[["binomial"]])
-  rows == 0L | (plain & rows == 1L)
+  joint <- if (isTRUE(sd$G > 0L)) {
+    tabulate(arm_of_col[n_ipd + sd$joint_row], n_mu) > 0L
+  } else {
+    rep(FALSE, n_mu)
+  }
+  (rows == 0L | (plain & rows == 1L)) & !joint
 }
 
 #' Does the study unit of a fit integrate the study intercepts?
