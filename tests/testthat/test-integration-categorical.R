@@ -392,6 +392,11 @@ test_that("a correlation scenario rebuilds the group as declared", {
   lat <- half$integration_specs$studies[[1]]$copula_cor[["x", "g"]]
   expect_lt(abs(lat), abs(est$int_copula_cor[["x", "g"]]))
   expect_gt(lat, 0)
+  # The correlations each scenario realizes are reported on the group.
+  tab <- mlumr:::.row_correlations(half$integration_points, half$agd$data,
+                                   half$integration_specs)
+  expect_identical(tab$pair, "x~g")
+  expect_equal(tab$cor_latent, round(lat, 4))
 })
 
 # Data of the second shape: patient-level studies S1 (A) and S2 (B),
