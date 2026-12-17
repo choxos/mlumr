@@ -471,6 +471,27 @@ test_that("the population of a joint arm reads the reported cohort", {
   }, numeric(1)))
 }
 
+# The cohort's population (population 2) in the generated quantities
+# against the R mean over its reported mixture of cells, for both
+# intercepts.
+.jf_expect_population <- function(sd, gq, info) {
+  rows <- .joint_target_rows(list(stan_data = sd), 1L)
+  link <- c("logit", "probit", "cloglog")[[sd$link]]
+  for (a in 1:2) {
+    eta <- gq$mu[[a]] + as.vector(rows$x %*% gq$beta[sd$slope_of_mu[[a]], ])
+    lp <- .binary_log_probs(eta, link)
+    lse <- function(x) {
+      m <- max(x)
+      m + log(sum(exp(x - m)))
+    }
+    # Absolute: a log probability near zero carries rounding of 1e-15.
+    expect_lt(abs(gq$log_p_pop[a, 2L] - lse(lp$event + log(rows$w))), 1e-10,
+              label = paste(info, a, "log_p_pop"))
+    expect_lt(abs(gq$log_q_pop[a, 2L] - lse(lp$nonevent + log(rows$w))), 1e-10,
+              label = paste(info, a, "log_q_pop"))
+  }
+}
+
 test_that("the program's law is the R law, in value and gradient", {
   skip_on_cran()
   base <- .jf_stan(.jf_data(cor = .jf_cor(0.4)))
@@ -520,6 +541,12 @@ test_that("the program's law is the R law, in value and gradient", {
         r <- .jf_r_law(sd, u[i, ])
         expect_equal(stan, r, tolerance = 1e-10, scale = 1, info = info)
         worst <- max(worst, abs(stan - r))
+        # The generated quantities: the cohort's term, and the estimands of
+        # its population over its reported mixture of cells.
+        gq <- rstan::constrain_pars(with_law, u[i, ])
+        expect_equal(gq$log_lik_joint[[1L]], r, tolerance = 1e-10, scale = 1,
+                     info = info)
+        .jf_expect_population(sd, gq, info)
         g <- rstan::grad_log_prob(with_law, u[i, ]) -
           rstan::grad_log_prob(without, u[i, ])
         fd <- vapply(seq_len(np), function(j) {
@@ -539,6 +566,26 @@ test_that("the program's law is the R law, in value and gradient", {
                             max(1, max(abs(fd))))
       }
     }
+  }
+  # Under the QR rotation the likelihood reads `Xq_cell` and the generated
+  # quantities `X_cell`; both give the R law.
+  qr_sd <- .jf_stan(.jf_data(cor = .jf_cor(0.4)), qr = TRUE)
+  with_law <- .jf_stanfit(qr_sd)
+  off_sd <- qr_sd
+  off_sd$H[1, ] <- 0L
+  off_sd$R[1, ] <- 0L
+  without <- .jf_stanfit(off_sd)
+  np <- rstan::get_num_upars(with_law)
+  u <- withr::with_seed(2026, matrix(stats::rnorm(3 * np, sd = 0.5), 3))
+  for (i in seq_len(nrow(u))) {
+    info <- sprintf("qr, point %d", i)
+    stan <- rstan::log_prob(with_law, u[i, ]) - rstan::log_prob(without, u[i, ])
+    gq <- rstan::constrain_pars(with_law, u[i, ])
+    expect_equal(stan, .jf_r_law(qr_sd, u[i, ]), tolerance = 1e-10, scale = 1,
+                 info = info)
+    expect_equal(gq$log_lik_joint[[1L]], stan, tolerance = 1e-10, scale = 1,
+                 info = info)
+    .jf_expect_population(qr_sd, gq, info)
   }
   message(sprintf("parity: largest |Stan - R| %.3g; gradient %.3g", worst,
                   worst_grad))
