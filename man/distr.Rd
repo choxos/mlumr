@@ -23,11 +23,13 @@ Each \code{distr()} call describes one covariate's margin, and
 \code{\link[=add_integration]{add_integration()}} draws every covariate from its own margin, related to
 the others only through the Gaussian copula's correlation. Margins
 declared separately therefore carry no joint constraint: the indicator
-columns of one categorical variable can be 1 together at a point, which
-no patient can be, and the share of points in the reference level need
-not match the declared proportions; a column that is a function of
-another (\code{x^2} beside \code{x}) is not kept equal to that function. See the
-details of \code{\link[=add_integration]{add_integration()}}.
+columns of one categorical variable declared by separate \code{distr()} calls
+can be 1 together at a point, which no patient can be, and the share of
+points in the reference level need not match the declared proportions.
+Declare such indicators as one group with \code{\link[=categorical]{categorical()}}, which draws
+one level per point. A column that is a function of another (\code{x^2}
+beside \code{x}) is not kept equal to that function. See the details of
+\code{\link[=add_integration]{add_integration()}}.
 
 The arguments are kept unevaluated, with the environment \code{distr()} was
 called from. \code{\link[=add_integration]{add_integration()}} stores each specification without that
