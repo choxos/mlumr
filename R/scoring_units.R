@@ -110,7 +110,7 @@
   list(table = as.data.frame(tab, stringsAsFactors = FALSE,
                              check.names = FALSE, optional = TRUE),
        labels = labels, family_fields = family_fields, whole = whole,
-       rows = rows, outcome = outcome,
+       rows = rows, outcome = outcome, strata = data_cols$strata,
        kinds = .observation_kinds(object, n_ipd, n_agd))
 }
 
@@ -230,25 +230,25 @@
     v <- if (is.numeric(v)) v[agd_row] else as.character(v[agd_row])
     add(paste0("agd:", cv), NULL, v, sprintf("the aggregate rows' `%s`", cv))
   }
-  # The strata a row is given as, covariate by covariate: each row's
-  # profiles' values with their counts, in a canonical order and printed
-  # with every digit, so that equal strata give equal text.
+  # The strata a row is given as: its complete profiles with their counts
+  # (`.strata_text()`), over every stratifying covariate, as one value. The
+  # profiles of each term are kept, so that two fits with other stratifying
+  # covariates are compared on the profiles over the covariates both hold.
   strata <- data$agd$strata
+  profiles <- NULL
   if (!survival && n_agd && is.data.frame(strata) && nrow(strata)) {
-    for (cv in own(strata)) {
-      text <- vapply(agd_row, function(k) {
-        s <- strata[strata$.row == k, , drop = FALSE]
-        if (!nrow(s)) return(NA_character_)
-        v <- sprintf("%.17g", as.numeric(s[[cv]]))
-        cnt <- sprintf("%.17g", as.numeric(s$.count))
-        o <- order(as.numeric(s[[cv]]), as.numeric(s$.count))
-        paste(v[o], cnt[o], sep = ":", collapse = ";")
-      }, character(1))
-      add(paste0("strata:", cv), NULL, text,
-          sprintf("the strata of the aggregate rows in `%s`", cv))
-    }
+    covs <- sort(own(strata))
+    per_term <- lapply(agd_row, function(k) {
+      s <- strata[strata$.row == k, c(covs, ".count"), drop = FALSE]
+      if (nrow(s)) s
+    })
+    add(paste0("strata:", paste(covs, collapse = ",")), NULL,
+        vapply(per_term, .strata_text, character(1), covs = covs),
+        .strata_label(covs))
+    profiles <- list(covs = covs, per_term = per_term)
   }
-  list(table = acc$out, labels = acc$labels)
+  acc$profiles <- profiles
+  list(table = acc$out, labels = acc$labels, strata = acc$profiles)
 }
 
 
@@ -275,6 +275,22 @@
   common <- setdiff(intersect(names(a$table), names(b$table)), one_reads)
   ta <- a$table[common]
   tb <- b$table[common]
+  # Fits stratified on other covariates: their strata over the covariates
+  # both stratify on, each row's profiles projected onto them.
+  shared <- intersect(a$strata$covs, b$strata$covs)
+  if (length(shared) && !identical(a$strata$covs, b$strata$covs)) {
+    project <- function(u) {
+      text <- rep(NA_character_, nrow(u$table))
+      text[u$table$.side == "agd"] <- vapply(u$strata$per_term,
+                                             .strata_text, character(1),
+                                             covs = shared)
+      text
+    }
+    ta[["strata:shared"]] <- project(a)
+    tb[["strata:shared"]] <- project(b)
+    common <- c(common, "strata:shared")
+    a$labels[["strata:shared"]] <- .strata_label(shared)
+  }
   wa <- names(a$whole)
   wb <- names(b$whole)
   whole <- setdiff(union(wa, wb), .family_labels(one_reads))
@@ -399,4 +415,34 @@
   }
   if (!is.null(ic$psis_object)) ic$psis_object <- NULL
   ic
+}
+
+
+#' One aggregate row's strata as text, over some of its covariates
+#'
+#' The row's profiles projected onto `covs`, profiles that agree there
+#' merged with their counts summed, ordered lexicographically as whole
+#' profiles and printed with every digit: equal strata give equal text, and
+#' strata with the same margins but other joint profiles do not.
+#' @param s The row's strata (columns `covs` and `.count`), or `NULL`.
+#' @param covs The covariates to read.
+#' @return One string, or `NA` for a row without strata.
+#' @noRd
+.strata_text <- function(s, covs) {
+  if (is.null(s) || !nrow(s)) return(NA_character_)
+  v <- lapply(s[covs], as.numeric)
+  key <- do.call(paste, c(lapply(v, sprintf, fmt = "%.17g"), sep = ","))
+  count <- tapply(as.numeric(s$.count), key, sum)
+  first <- match(names(count), key)
+  o <- do.call(order, unname(lapply(v, `[`, first)))
+  paste(names(count)[o], sprintf("%.17g", count[o]), sep = ":",
+        collapse = ";")
+}
+
+
+#' The label of a strata column in messages
+#' @noRd
+.strata_label <- function(covs) {
+  sprintf("the strata of the aggregate rows over %s",
+          paste0("`", covs, "`", collapse = ", "))
 }

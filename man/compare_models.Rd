@@ -60,7 +60,7 @@ times and event indicator), its study and treatment, and its covariates
 agree; an aggregate row's when its reported summaries (events and sample
 size, mean and standard error, or exposure; its covariate summaries; for
 a subgroup or joint row its condition and margins; for rows given as
-strata their counts) and its study and treatment agree; a reconstructed
+strata their complete profiles with their counts) and its study and treatment agree; a reconstructed
 survival patient's when its time, event indicator and arm agree. Values
 are compared exactly. Covariates and covariate summaries are compared
 where both fits hold them, so models that use different covariates still

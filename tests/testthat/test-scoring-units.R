@@ -398,3 +398,51 @@ test_that("a covariate whose name begins with a dot identifies its patients", {
                  "b holds the terms of a in another order", fixed = TRUE)
   expect_identical(unname(cmp[, "se_diff"]), c(0, 0))
 })
+
+# Two aggregate rows of one arm with the same outcome and marginal
+# summaries, given as strata over (male, age) with other joint profiles.
+.su_strata_fit <- function(rows = 1:2) {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+                    age = stats::rnorm(80, 0, 0.2),
+                    y = stats::rbinom(80, 1, 0.4))
+  agd <- data.frame(trt = "B", n = c(40, 40), r = c(12, 12), male_prop = 0.5,
+                    age_mean = 0.125, age_sd = 0.1266)[rows, ]
+  strata <- data.frame(row = match(c(1, 1, 2, 2), rows), male = c(0, 1, 0, 1),
+                       age = c(0, 0.25, 0.25, 0), count = 20)
+  src <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("male_prop", "age_mean"),
+                 cov_sds = c(NA, "age_sd"))
+  dat <- combine_data(set_ipd(ipd, "trt", "y", c("male", "age")),
+                      suppressWarnings(set_strata(src, strata)))
+  dat <- .strata_integrate(dat, n_int = 4L)
+  .two_treatment_capture_fit(dat, list(agd_likelihood = "binomial_exact"))$fit
+}
+
+test_that("strata are identified by their whole profiles, not covariate by covariate", {
+  # (0, 0), (1, 0.25) against (0, 0.25), (1, 0): the same margins.
+  s <- data.frame(male = c(0, 1, 0, 1), age = c(0, 0.25, 0.25, 0),
+                  .count = 20)
+  one <- .strata_text(s[1:2, ], c("age", "male"))
+  other <- .strata_text(s[3:4, ], c("age", "male"))
+  expect_false(identical(one, other))
+  # Projected onto one covariate, profiles that agree there are merged.
+  expect_identical(.strata_text(s, "male"), "0:40;1:40")
+  expect_identical(.strata_text(s[c(2, 1), ], c("age", "male")), one)
+  fit <- .su_strata_fit()
+  u <- .scoring_units(fit)$table
+  agd <- u[u$.side == "agd", ]
+  expect_false(identical(agd[1, "strata:age,male"], agd[2, "strata:age,male"]))
+})
+
+test_that("rows with other joint strata in another order are paired by their profiles", {
+  skip_if_not_installed("loo")
+  a_fit <- .su_strata_fit()
+  n <- a_fit$stan_data$n_ipd
+  terms <- .su_random_terms(n + 2L)
+  a <- .su_terms(a_fit, terms)
+  b <- .su_terms(.su_strata_fit(2:1), terms[, c(seq_len(n), n + 2L, n + 1L)])
+  expect_message(cmp <- .su_compare(a = a, b = b, criterion = "loo"),
+                 "b holds the terms of a in another order", fixed = TRUE)
+  expect_identical(unname(cmp[, "se_diff"]), c(0, 0))
+})
