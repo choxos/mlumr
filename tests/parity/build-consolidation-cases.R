@@ -775,7 +775,7 @@ network_survival_data <- function(seed, arms, ties = FALSE) {
   })
   dat <- suppressMessages(mlumr::combine_data(ipd, agd))
   suppressWarnings(mlumr::add_integration(
-    dat, n_int = 12L, verbose = FALSE,
+    dat, n_int = 12L, verbose = FALSE, construction = "legacy",
     age = mlumr::distr(stats::qnorm, mean = age_mean, sd = age_sd),
     male = mlumr::distr(mlumr::qbern, prob = male_mean)
   ))
