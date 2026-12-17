@@ -735,8 +735,15 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' with one row per level names the group in `subgroup_categorical` and its
 #' levels in the conditions: `"stage == \"stage2\""`, or a set of levels,
 #' `"stage %in% c(\"stage2\", \"stage3\")"`, each level named by its
-#' indicator and the reference level by `"reference"`. The rows of a table
-#' may not share a level here; [add_integration()] refuses the table when it
+#' indicator and the reference level by the `reference_label` of
+#' [categorical()] (`"reference"` by default). The rows of a table may not
+#' share a level here. Two tables of one group in one arm (one row per
+#' level and a cumulative split, say) must agree on the patients and events
+#' (for a normal outcome the sums of the outcomes and their squares, and any
+#' exposures) of every set of levels both determine, or the first set that
+#' disagrees is refused; when one refines the other the finer table carries
+#' all the information, and a message says which table the likelihood fits
+#' (one per arm, so no patient is counted twice); [add_integration()] refuses the table when it
 #' gets no [categorical()] of that name, when a condition names a level the
 #' group does not have, or when the rows do not hold every level of positive
 #' probability. For an ordered group a row's levels must be a contiguous

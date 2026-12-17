@@ -33,6 +33,11 @@
 #'   nominal one. See Details.
 #' @param reference Where the reference level (every indicator 0) stands in
 #'   the order of an ordered factor: `"first"` (the default) or `"last"`.
+#' @param reference_label The label of the reference level, `"reference"`
+#'   by default: the name the conditions of subgroup tables give it, and the
+#'   label in messages, in the stored specification and in the level shares
+#'   of [compare_populations()]. It may not be a listed level nor a
+#'   covariate of the model.
 #'
 #' @details
 #' The name given to the group in [add_integration()], as in
@@ -90,7 +95,7 @@
 #' hold sets of levels, is declared in [set_agd()] with
 #' `subgroup_categorical` naming the group and conditions such as
 #' `"stage == \"stage2\""` or `"stage %in% c(\"stage2\", \"stage3\")"`
-#' (the reference level is `"reference"`). A row of an ordered group holds a
+#' (the reference level is `reference_label`, `"reference"` by default). A row of an ordered group holds a
 #' contiguous range of levels and is drawn on that band of the latent score,
 #' the other covariates given the band; a row of a nominal group holds any
 #' set, drawn from the declared probabilities renormalized over the set, the
@@ -115,7 +120,8 @@
 #'   stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)
 #' )
 #' }
-categorical <- function(..., ordered = TRUE, reference = c("first", "last")) {
+categorical <- function(..., ordered = TRUE, reference = c("first", "last"),
+                        reference_label = "reference") {
   args <- as.list(match.call(expand.dots = FALSE))[["..."]]
   nms <- names(args)
   if (!length(args) || is.null(nms) || any(!nzchar(nms))) {
@@ -141,8 +147,19 @@ categorical <- function(..., ordered = TRUE, reference = c("first", "last")) {
   if (length(reference) != 1L || !reference %in% c("first", "last")) {
     stop("`reference` must be \"first\" or \"last\".", call. = FALSE)
   }
+  if (!is.character(reference_label) || length(reference_label) != 1L ||
+        is.na(reference_label) || !nzchar(reference_label)) {
+    stop("`reference_label` must be one non-empty text value.", call. = FALSE)
+  }
+  if (reference_label %in% nms) {
+    stop(sprintf(paste0(
+      "`reference_label` is \"%s\", which is also a listed level. The ",
+      "reference level (every indicator 0) needs a label of its own."
+    ), reference_label), call. = FALSE)
+  }
   structure(list(levels = nms, args = args, envir = parent.frame(),
-                 ordered = ordered, reference = reference),
+                 ordered = ordered, reference = reference,
+                 reference_label = reference_label),
             class = "mlumr_categorical")
 }
 
@@ -154,7 +171,9 @@ print.mlumr_categorical <- function(x, ...) {
               paste(vapply(seq_along(x$levels), function(k) {
                 sprintf("%s = %s", x$levels[[k]],
                         paste(deparse(x$args[[k]]), collapse = " "))
-              }, ""), collapse = ", "), x$reference))
+              }, ""), collapse = ", "),
+              sprintf("\"%s\" (%s)", x$reference_label %||% "reference",
+                      x$reference)))
   invisible(x)
 }
 
@@ -240,8 +259,15 @@ print.mlumr_categorical <- function(x, ...) {
 #' @noRd
 .categorical_record <- function(name, x) {
   list(name = name, indicators = x$levels, ordered = x$ordered,
-       reference = x$reference)
+       reference = x$reference,
+       reference_label = x$reference_label %||% .reference_level_name)
 }
+
+
+#' The label of a group's reference level; `"reference"` for a record
+#' stored without one
+#' @noRd
+.reference_label <- function(g) g$reference_label %||% .reference_level_name
 
 
 # Declarations among the distributions ----------------------------------------
@@ -301,6 +327,14 @@ print.mlumr_categorical <- function(x, ...) {
       if (length(unknown) > 1L) "are" else "is",
       if (length(unknown) > 1L) "covariates" else "a covariate"),
       call. = FALSE)
+    }
+    label <- x$reference_label %||% .reference_level_name
+    if (label %in% covariates) {
+      stop(sprintf(paste0(
+        "`%s = categorical(...)` labels its reference level \"%s\", which ",
+        "is a covariate of the model. Give `reference_label` a name of its ",
+        "own."
+      ), g, label), call. = FALSE)
     }
     twice <- intersect(x$levels, nms[!is_cat])
     if (length(twice)) {
@@ -1172,7 +1206,7 @@ print.mlumr_categorical <- function(x, ...) {
       "covariates in add_integration()."
     ), where, iv$cov, iv$cov), call. = FALSE)
   }
-  names_all <- c(g$indicators, .reference_level_name)
+  names_all <- c(g$indicators, .reference_label(g))
   unknown <- setdiff(iv$levels, names_all)
   if (length(unknown)) {
     stop(sprintf(paste0(
@@ -1183,7 +1217,7 @@ print.mlumr_categorical <- function(x, ...) {
     paste(sprintf("`%s`", names_all), collapse = ", ")), call. = FALSE)
   }
   codes <- vapply(iv$levels, function(l) {
-    if (l == .reference_level_name) .reference_code(g) else
+    if (l == .reference_label(g)) .reference_code(g) else
       .level_code(g, match(l, g$indicators))
   }, numeric(1))
   codes <- sort(unname(codes))
@@ -1273,7 +1307,7 @@ print.mlumr_categorical <- function(x, ...) {
   held <- sort(unique(unlist(codes)))
   missing <- setdiff(which(m > 0) - 1L, held)
   if (length(missing)) {
-    names_all <- c(g$indicators, .reference_level_name)
+    names_all <- c(g$indicators, .reference_label(g))
     code_of <- c(vapply(seq_along(g$indicators), function(k) .level_code(g, k),
                         numeric(1)), .reference_code(g))
     stop(sprintf(paste0(
@@ -1285,6 +1319,218 @@ print.mlumr_categorical <- function(x, ...) {
     cov), call. = FALSE)
   }
   vapply(codes, function(k) sum(m[k + 1L]), numeric(1))
+}
+
+
+#' The level shares of each study for compare_populations()
+#'
+#' For each study and each declared group whose indicators are all among
+#' `covariates`: the share of each level, the masses `q` of the study's rows
+#' summed over the points that hold it; the reference under its label.
+#' @return A data frame (`study`, `group`, `level`, `share`), or `NULL`
+#'   without groups.
+#' @noRd
+.categorical_level_shares <- function(studies, groups, covariates) {
+  groups <- Filter(function(g) all(g$indicators %in% covariates), groups)
+  if (!length(groups)) return(NULL)
+  rows <- list()
+  for (st in studies) {
+    if (is.null(st$x) || is.null(st$q) || anyNA(st$q)) next
+    q <- st$q / sum(st$q)
+    for (g in groups) {
+      ind <- colSums(q * st$x[, g$indicators, drop = FALSE])
+      rows[[length(rows) + 1L]] <- data.frame(
+        study = st$study, group = g$name,
+        level = c(.reference_label(g), g$indicators),
+        share = c(1 - sum(ind), unname(ind)), stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (!length(rows)) return(NULL)
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+
+#' The indicators a row of a subgroup table fixes, for a categorical group
+#'
+#' A row on the levels of a group, or on one indicator of a group declared
+#' in add_integration(), holds a set `S` of the group's levels: every
+#' indicator of a level outside `S` is 0 on it, and when `S` is one level
+#' every indicator is fixed. The group's indicators are those of its
+#' declaration when the data have one; otherwise (before add_integration())
+#' the covariates among the levels that the conditions of the arm's rows on
+#' that group name, which hold every level of a complete table.
+#' @return The fixed indicators, or `NULL` when the row is on no group.
+#' @noRd
+.categorical_row_fixed <- function(iv, agd, data) {
+  if (!is.list(iv)) return(NULL)
+  groups <- .data_groups(data)
+  if (isTRUE(iv$categorical)) {
+    g <- groups[[iv$cov]]
+    indicators <- if (!is.null(g)) {
+      g$indicators
+    } else {
+      conds <- agd[[".subgroup"]][!is.na(agd[[".subgroup"]])]
+      named <- unlist(lapply(conds, function(text) {
+        v <- .subgroup_interval(text)
+        if (is.list(v) && isTRUE(v$categorical) && v$cov == iv$cov) v$levels
+      }))
+      intersect(unique(named), data$covariates)
+    }
+    held <- intersect(iv$levels, indicators)
+    if (length(iv$levels) == 1L) return(indicators)
+    return(setdiff(indicators, held))
+  }
+  owner <- Filter(function(g) iv$cov %in% g$indicators, groups)
+  if (!length(owner)) return(NULL)
+  g <- owner[[1L]]
+  holds <- .subgroup_in_interval(c(0, 1), iv)
+  if (holds[[2L]] && !holds[[1L]]) return(g$indicators)
+  if (holds[[1L]] && !holds[[2L]]) {
+    # Every level but this indicator's: one level only with two levels.
+    if (length(g$indicators) == 1L) return(g$indicators)
+    return(iv$cov)
+  }
+  character(0)
+}
+
+
+#' Two tables of one categorical group in one arm, checked against each
+#' other
+#'
+#' The rows of each table are sets of the group's levels. Rows of the two
+#' tables that share a level are joined, and each connected part is a set
+#' of levels that both tables determine (the finest such sets); on each, the
+#' patients and the events (for a normal outcome the sums of the outcomes
+#' and of their squares, within rounding) and the exposures must agree, as
+#' between a table and the overall row. The first set that disagrees is
+#' refused by name. When one table refines the other (every set holds one
+#' row of the coarser table) the finer one carries all the information of
+#' the coarser, and a message says which one the likelihood fits: one table
+#' per arm, so no patient is counted twice.
+#' @param v The outcome columns: `n`, `r`, `E`, `ybar`, `se`.
+#' @param primary The table the likelihood fits, `NULL` for a joint arm.
+#' @noRd
+.check_categorical_table_pairs <- function(v, in_table, tab, iv, tol, family,
+                                           label, primary = NULL) {
+  level_rows <- in_table[vapply(iv[in_table], function(x) {
+    isTRUE(x$categorical)
+  }, logical(1))]
+  if (!length(level_rows)) return(invisible(TRUE))
+  covs <- vapply(iv[level_rows], `[[`, character(1), "cov")
+  for (cv in unique(covs)) {
+    tables <- unique(tab[level_rows][covs == cv])
+    if (length(tables) < 2L) next
+    for (pair in utils::combn(tables, 2L, simplify = FALSE)) {
+      ra <- level_rows[tab[level_rows] == pair[[1L]]]
+      rb <- level_rows[tab[level_rows] == pair[[2L]]]
+      parts <- .level_set_parts(iv, ra, rb)
+      for (part in parts) {
+        if (!length(part$a) || !length(part$b)) next
+        set_text <- paste0("{", paste(part$levels, collapse = ", "), "}")
+        units <- list(list(name = sprintf("table `%s`", pair[[1L]]),
+                           rows = part$a),
+                      list(name = sprintf("table `%s`", pair[[2L]]),
+                           rows = part$b))
+        refuse <- function(what, x, y) {
+          stop(sprintf(paste0(
+            "In arm %s, tables `%s` and `%s` of the categorical group `%s` ",
+            "disagree on the levels %s: `%s` counts %s %s and `%s` counts %s. ",
+            "Both split the arm's patients by the same levels, so every set ",
+            "of levels both determine has the same patients and events ",
+            "(`subgroup_tolerance` = %s). When one table refines the other, ",
+            "the finer table carries all the information of the coarser."
+          ), label, pair[[1L]], pair[[2L]], cv, set_text, pair[[1L]],
+          .fmt_cut(x), what, pair[[2L]], .fmt_cut(y), .fmt_cut(tol)),
+          call. = FALSE)
+        }
+        sums <- function(x) c(sum(x[part$a]), sum(x[part$b]))
+        tot <- sums(v$n)
+        if (abs(diff(tot)) > tol) refuse("patients", tot[[1L]], tot[[2L]])
+        if (!is.null(v$r) && family != "normal") {
+          tot <- sums(v$r)
+          if (abs(diff(tot)) > tol) refuse("events", tot[[1L]], tot[[2L]])
+        }
+        if (!is.null(v$E)) {
+          tot <- sums(v$E)
+          allow <- sum(.rounding_allowance(v$E[c(part$a, part$b)])) + 1e-9
+          if (abs(diff(tot)) > allow) refuse("person-time", tot[[1L]], tot[[2L]])
+        }
+        if (family == "normal") {
+          tryCatch(
+            .check_subgroup_normal_sums(v, units[[1L]], units[[2L]], label),
+            error = function(e) {
+              stop(sprintf("On the levels %s of the categorical group `%s`: %s",
+                           set_text, cv, conditionMessage(e)), call. = FALSE)
+            }
+          )
+        }
+      }
+      a_fine <- all(vapply(parts, function(p) length(p$b) <= 1L, logical(1)))
+      b_fine <- all(vapply(parts, function(p) length(p$a) <= 1L, logical(1)))
+      if ((a_fine || b_fine) && !is.null(primary)) {
+        fine <- if (a_fine) pair[[1L]] else pair[[2L]]
+        coarse <- if (a_fine) pair[[2L]] else pair[[1L]]
+        if (a_fine && b_fine) {
+          message(sprintf(paste0(
+            "Arm %s: tables `%s` and `%s` of the categorical group `%s` hold ",
+            "the same sets of levels. The likelihood fits one table per arm ",
+            "(`%s`); the other is reported only, so no patient is counted ",
+            "twice."
+          ), label, pair[[1L]], pair[[2L]], cv, primary))
+        } else {
+          message(sprintf(paste0(
+            "Arm %s: table `%s` of the categorical group `%s` refines table ",
+            "`%s`, so it carries all the information of `%s`. The likelihood ",
+            "fits one table per arm (`%s`); the other is reported only, so no ",
+            "patient is counted twice.%s"
+          ), label, fine, cv, coarse, coarse, primary,
+          if (identical(primary, coarse)) {
+            sprintf(" Naming `%s` in `subgroup_primary` would fit the finer one.",
+                    fine)
+          } else {
+            ""
+          }))
+        }
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
+
+#' The finest sets of levels two tables of one group both determine
+#'
+#' The rows of the two tables joined when they share a level; each
+#' connected part gives its rows in each table and its levels.
+#' @noRd
+.level_set_parts <- function(iv, ra, rb) {
+  rows <- c(ra, rb)
+  part <- seq_along(rows)
+  find <- function(i) {
+    while (part[[i]] != i) i <- part[[i]]
+    i
+  }
+  for (i in seq_along(rows)) {
+    for (j in seq_along(rows)) {
+      if (j <= i) next
+      if (length(intersect(iv[[rows[[i]]]]$levels, iv[[rows[[j]]]]$levels))) {
+        a <- find(i)
+        b <- find(j)
+        if (a != b) part[[b]] <- a
+      }
+    }
+  }
+  roots <- vapply(seq_along(rows), find, integer(1))
+  lapply(unique(roots), function(r0) {
+    members <- rows[roots == r0]
+    list(a = intersect(members, ra), b = intersect(members, rb),
+         levels = sort(unique(unlist(lapply(members, function(k) {
+           iv[[k]]$levels
+         })))))
+  })
 }
 
 

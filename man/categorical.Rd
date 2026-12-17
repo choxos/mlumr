@@ -4,7 +4,12 @@
 \alias{categorical}
 \title{Declare a categorical covariate}
 \usage{
-categorical(..., ordered = TRUE, reference = c("first", "last"))
+categorical(
+  ...,
+  ordered = TRUE,
+  reference = c("first", "last"),
+  reference_label = "reference"
+)
 }
 \arguments{
 \item{...}{The levels other than the reference, each named by its
@@ -19,6 +24,12 @@ nominal one. See Details.}
 
 \item{reference}{Where the reference level (every indicator 0) stands in
 the order of an ordered factor: \code{"first"} (the default) or \code{"last"}.}
+
+\item{reference_label}{The label of the reference level, \code{"reference"}
+by default: the name the conditions of subgroup tables give it, and the
+label in messages, in the stored specification and in the level shares
+of \code{\link[=compare_populations]{compare_populations()}}. It may not be a listed level nor a
+covariate of the model.}
 }
 \value{
 A list of class \code{"mlumr_categorical"}.
@@ -84,7 +95,7 @@ name without a trailing number, or without its last part after \verb{_} or
 hold sets of levels, is declared in \code{\link[=set_agd]{set_agd()}} with
 \code{subgroup_categorical} naming the group and conditions such as
 \verb{"stage == \\"stage2\\""} or \verb{"stage \%in\% c(\\"stage2\\", \\"stage3\\")"}
-(the reference level is \code{"reference"}). A row of an ordered group holds a
+(the reference level is \code{reference_label}, \code{"reference"} by default). A row of an ordered group holds a
 contiguous range of levels and is drawn on that band of the latent score,
 the other covariates given the band; a row of a nominal group holds any
 set, drawn from the declared probabilities renormalized over the set, the

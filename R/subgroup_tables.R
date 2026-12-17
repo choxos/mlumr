@@ -415,6 +415,10 @@
       list(n = n, r = r, E = E, ybar = ybar, se = se), rows, overall,
       in_table, tab, iv, tol, family, label
     )
+    .check_categorical_table_pairs(
+      list(n = n, r = r, E = E, ybar = ybar, se = se), in_table, tab, iv,
+      tol, family, label, if (!joint) fitted[rows[[1L]]]
+    )
     if (joint) {
       .check_joint_totals(n, r, overall, in_table, tab, tol, label)
       cohorts[[a]] <- .joint_cohort_record(rows, overall, in_table, tab, iv,
