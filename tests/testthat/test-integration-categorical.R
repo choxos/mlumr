@@ -1,0 +1,607 @@
+# The declaration of a categorical covariate in add_integration(): one level
+# per point, expanded to the indicator columns, for an ordered group (one
+# latent score cut at the cumulative probabilities) and a nominal one
+# (independent of the other covariates). No sampler runs.
+
+# Patients with a continuous `x` and a three-level variable coded by the
+# indicators `g2` and `g3` (reference 0.6, 0.2, 0.2), `x` rising with the
+# level; one aggregate row with level probabilities 0.4 and 0.4.
+.cat_ipd_frame <- function(n = 500) {
+  withr::local_seed(2026)
+  code <- sample(0:2, n, TRUE, prob = c(0.6, 0.2, 0.2))
+  data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4),
+             x = stats::rnorm(n) + 0.5 * code,
+             g2 = as.integer(code == 1), g3 = as.integer(code == 2))
+}
+
+.cat_agd_frame <- function(g2 = 0.4, g3 = 0.4) {
+  data.frame(trt = "B", n = 200, r = 80, x_mean = 0, x_sd = 1,
+             g2_mean = g2, g3_mean = g3)
+}
+
+.cat_data <- function(ipd = .cat_ipd_frame(), agd = .cat_agd_frame()) {
+  combine_data(set_ipd(ipd, "trt", "y", c("x", "g2", "g3")),
+               set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                       cov_sds = c("x_sd", NA, NA)))
+}
+
+.cat_x <- function() distr(qnorm, mean = x_mean, sd = x_sd)
+
+.cat_integrate <- function(dat = .cat_data(), ..., n_int = 64L) {
+  suppressWarnings(add_integration(dat, n_int = n_int, verbose = FALSE,
+                                   x = .cat_x(), ...))
+}
+
+# The level code of each point of row `r`: 0 reference, 1 g2, 2 g3.
+.cat_code <- function(X, r = 1L) X[r, , "g2"] + 2 * X[r, , "g3"]
+
+# An identity matrix over the covariates, naming the indicators.
+.cat_indicator_cor <- function() {
+  nm <- c("x", "g2", "g3")
+  matrix(diag(3), 3, dimnames = list(nm, nm))
+}
+
+.cat_latent <- function(rho, names = c("x", "g")) {
+  matrix(c(1, rho, rho, 1), 2, dimnames = list(names, names))
+}
+
+test_that("categorical() checks its levels and arguments", {
+  expect_error(categorical(0.3, 0.2), "named by its indicator covariate")
+  expect_error(categorical(a = 0.3, a = 0.2), "names a level twice: a")
+  expect_error(categorical(a = 0.3), "one binary covariate")
+  expect_error(categorical(a = 0.3, b = 0.2, ordered = NA),
+               "`ordered` must be TRUE or FALSE")
+  expect_error(categorical(a = 0.3, b = 0.2, reference = "middle"),
+               "`reference` must be")
+  x <- categorical(a = p_a, b = 0.2, ordered = FALSE, reference = "last")
+  expect_s3_class(x, "mlumr_categorical")
+  expect_identical(x$levels, c("a", "b"))
+  expect_identical(x$reference, "last")
+  expect_false(x$ordered)
+  expect_output(print(x), "nominal")
+})
+
+test_that("every point holds one level and the ordered masses are midpoints", {
+  for (n in c(64L, 100L, 256L)) {
+    for (ord in c(TRUE, FALSE)) {
+      dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                            ordered = ord), n_int = n)
+      X <- dat$integration_points
+      expect_identical(dimnames(X)[[3]], c("x", "g2", "g3"))
+      # No point has two indicators at 1; each indicator is 0 or 1.
+      expect_true(all(X[, , c("g2", "g3")] %in% c(0, 1)))
+      expect_true(all(X[1, , "g2"] + X[1, , "g3"] <= 1))
+      code <- .cat_code(X)
+      # Cumulative probabilities 0.2 and 0.6 within 1 / (2 n) (order:
+      # reference, g2, g3); each level's mass within 1 / n.
+      expect_lte(abs(mean(code <= 0) - 0.2), 1 / (2 * n) + 1e-12)
+      expect_lte(abs(mean(code <= 1) - 0.6), 1 / (2 * n) + 1e-12)
+      expect_lte(abs(mean(code == 1) - 0.4), 1 / n + 1e-12)
+      expect_lte(abs(mean(code == 2) - 0.4), 1 / n + 1e-12)
+    }
+  }
+})
+
+test_that("an ordered group is cut in the declared order of its levels", {
+  # With a latent correlation of 0.9 the mean of `x` rises along the order of
+  # the levels: reference, g2, g3; or g2, g3, reference.
+  first <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                          cor = .cat_latent(0.9), cor_adjust = "none",
+                          n_int = 256L)
+  last <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                         reference = "last"),
+                         cor = .cat_latent(0.9), cor_adjust = "none",
+                         n_int = 256L)
+  by_level <- function(dat) {
+    X <- dat$integration_points
+    code <- .cat_code(X)
+    vapply(0:2, function(k) mean(X[1, code == k, "x"]), numeric(1))
+  }
+  m <- by_level(first)
+  expect_true(m[[1]] < m[[2]] && m[[2]] < m[[3]])
+  m <- by_level(last)
+  expect_true(m[[2]] < m[[3]] && m[[3]] < m[[1]])
+  # The stored record keeps the order.
+  expect_identical(last$integration_specs$studies[[1]]$categorical$g$reference,
+                   "last")
+})
+
+test_that("the reference takes the remainder, refused below zero", {
+  expect_error(.cat_integrate(g = categorical(g2 = 0.6, g3 = 0.6)),
+               paste0("aggregate row 1 sum to 1.2 \\(g2 0.6, g3 0.6\\), so the ",
+                      "reference level would take -0.2"))
+  expect_error(.cat_integrate(g = categorical(g2 = 40, g3 = 30)),
+               "not probabilities: g2 40, g3 30")
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g3 = NA_real_)),
+               "not probabilities")
+  # A sum above 1 by the rounding of published percentages: the reference
+  # takes zero and the listed probabilities are divided by their sum.
+  expect_message(
+    dat <- suppressWarnings(add_integration(
+      .cat_data(), n_int = 64L, x = .cat_x(),
+      g = categorical(g2 = 0.503, g3 = 0.503)
+    )),
+    "exceed 1 by no more than the rounding of published percentages"
+  )
+  code <- .cat_code(dat$integration_points)
+  expect_identical(mean(code == 0), 0)
+  expect_identical(mean(code == 1), 0.5)
+  # A remainder of zero within the bound needs no message.
+  expect_no_error(.cat_integrate(g = categorical(g2 = 0.5, g3 = 0.5)))
+})
+
+test_that("a nominal group is drawn independently of the other covariates", {
+  # Estimated: its association in the patient-level data is set aside.
+  expect_message(
+    dat <- suppressWarnings(add_integration(
+      .cat_data(), n_int = 64L, x = .cat_x(),
+      g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = FALSE)
+    )),
+    "integrated as independent of the other covariates"
+  )
+  expect_identical(unname(dat$int_copula_cor), diag(2))
+  expect_identical(dimnames(dat$int_copula_cor), list(c("x", "g"), c("x", "g")))
+  # Supplied: a nonzero correlation is refused; zeros or leaving it out pass.
+  expect_error(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = FALSE),
+                   cor = .cat_latent(0.3), cor_adjust = "none"),
+    "nominal categorical group `g`.*nonzero correlation with `x`"
+  )
+  zero <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                         ordered = FALSE),
+                         cor = .cat_latent(0), cor_adjust = "none")
+  alone <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                          ordered = FALSE),
+                          cor = matrix(1, dimnames = list("x", "x")),
+                          cor_adjust = "none")
+  expect_identical(zero$integration_points, alone$integration_points)
+  expect_identical(zero$integration_points, dat$integration_points)
+})
+
+test_that("a supplied correlation names the group, not its indicators", {
+  expect_error(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                   cor = .cat_indicator_cor()),
+    "names `g2`, `g3`, indicators of the categorical group `g`"
+  )
+  expect_error(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                   cor = diag(2)),
+    "must be named by its rows and columns"
+  )
+  expect_error(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                   cor = matrix(1, dimnames = list("x", "x"))),
+    "does not name `g`"
+  )
+  latent <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                           cor = .cat_latent(0.3), cor_adjust = "none")
+  expect_identical(latent$int_copula_cor, .cat_latent(0.3))
+  # On the Spearman scale the group's source margin is a categorical() call.
+  sp <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                       cor = .cat_latent(0.3), cor_adjust = "spearman",
+                       cor_margins = list(g = categorical(g2 = 0.2, g3 = 0.2)))
+  m <- list(mlumr:::.copula_margin(continuous = TRUE, gaussian = TRUE),
+            mlumr:::.copula_margin(0:2, c(0.6, 0.2, 0.2)))
+  expect_equal(sp$int_copula_cor[["x", "g"]],
+               mlumr:::.invert_pair(0.3, m[[1]], m[[2]], "spearman")$rho,
+               tolerance = 1e-10)
+  expect_error(
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                   cor = .cat_latent(0.3), cor_adjust = "spearman",
+                   cor_margins = list(g2 = distr(qbern, prob = 0.2))),
+    "names `g2`, an indicator of a categorical group"
+  )
+})
+
+test_that("the estimated correlation is that of the patients' level code", {
+  ipd <- .cat_ipd_frame()
+  dat <- .cat_integrate(.cat_data(ipd), g = categorical(g2 = g2_mean,
+                                                        g3 = g3_mean))
+  code <- ipd$g2 + 2 * ipd$g3
+  src <- list(list(label = "the patient-level data", study = NA_character_,
+                   n = nrow(ipd), x = data.frame(x = ipd$x, g = code)))
+  est <- mlumr:::.ipd_latent(src, c("x", "g"), c(FALSE, TRUE), c(TRUE, FALSE),
+                             "spearman", "none", FALSE)
+  expect_equal(dat$int_copula_cor[["x", "g"]], est$latent[["x", "g"]],
+               tolerance = 1e-12)
+  expect_gt(dat$int_copula_cor[["x", "g"]], 0.2)
+})
+
+test_that("the indicators must be exclusive in every patient row", {
+  ipd <- .cat_ipd_frame()
+  ipd$g2[1:3] <- 1
+  ipd$g3[1:3] <- 1
+  expect_error(
+    .cat_integrate(.cat_data(ipd), g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    "are 1 together in 3 rows of patient-level study"
+  )
+  ipd <- .cat_ipd_frame()
+  ipd$g2[1] <- 2
+  expect_error(
+    .cat_integrate(.cat_data(ipd), g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    "column `g2`, an indicator of the categorical group `g`, holds values"
+  )
+})
+
+test_that("exclusive binary covariates sharing a stem bring one suggestion", {
+  suggest <- "never 1 together in the patient-level data and share a stem: g2, g3"
+  expect_message(
+    suppressWarnings(add_integration(
+      .cat_data(), n_int = 64L, cor_repair = "regularize", x = .cat_x(),
+      g2 = distr(qbern, prob = g2_mean), g3 = distr(qbern, prob = g3_mean)
+    )),
+    suggest
+  )
+  # Declared, or together in some patient, nothing is suggested.
+  msgs <- character()
+  withCallingHandlers(
+    suppressWarnings(add_integration(
+      .cat_data(), n_int = 64L, x = .cat_x(),
+      g = categorical(g2 = g2_mean, g3 = g3_mean)
+    )),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_false(any(grepl("share a stem", msgs)))
+  ipd <- .cat_ipd_frame()
+  ipd$g2[1] <- ipd$g3[1] <- 1
+  msgs <- character()
+  withCallingHandlers(
+    suppressWarnings(add_integration(
+      .cat_data(ipd), n_int = 64L, cor_repair = "regularize", x = .cat_x(),
+      g2 = distr(qbern, prob = g2_mean), g3 = distr(qbern, prob = g3_mean)
+    )),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_false(any(grepl("share a stem", msgs)))
+  expect_identical(mlumr:::.name_stem(c("stage2", "race_black", "sex", "a.b")),
+                   c("stage", "race", NA, "a"))
+})
+
+test_that("the declaration is checked against the model's covariates", {
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g4 = 0.1)),
+               "names g4, which is not a covariate of the model")
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                              g2 = distr(qbern, prob = 0.2)),
+               "`g2` has a distr\\(\\) of its own")
+  expect_error(suppressWarnings(add_integration(
+    .cat_data(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g2 = categorical(g2 = 0.1, g3 = 0.2)
+  )), "must not be a covariate of the model")
+  expect_error(suppressWarnings(add_integration(
+    .cat_data(), n_int = 64L, verbose = FALSE,
+    g = categorical(g2 = 0.1, g3 = 0.2)
+  )), "Missing distribution specifications for: x")
+})
+
+test_that("the constructions of release 0.2.2 refuse a declared group", {
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                              construction = "legacy"),
+               "`construction = \"legacy\"` reproduces release 0.2.2")
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                              cor_mapping = "legacy"),
+               "`cor_mapping = \"legacy\"` reproduces release 0.2.2")
+})
+
+test_that("the stored specification holds the declaration by value", {
+  make <- function() {
+    p2 <- 0.35
+    .cat_integrate(g = categorical(g2 = p2, g3 = g3_mean))
+  }
+  dat <- make()
+  specs <- dat$integration_specs
+  st <- specs$studies[[1]]
+  expect_identical(st$categorical,
+                   list(g = list(name = "g", indicators = c("g2", "g3"),
+                                 ordered = TRUE, reference = "first")))
+  expect_identical(names(st$ds), c("x", "g"))
+  expect_identical(specs$construction$order, c("g", "x"))
+  expect_identical(dimnames(st$copula_cor), list(c("x", "g"), c("x", "g")))
+  # The level probabilities by value beside the row's column; no environment.
+  expect_s3_class(st$ds$g$envir, "mlumr_distr_values")
+  expect_identical(unclass(st$ds$g$envir)$p2, 0.35)
+  expect_false(any(vapply(st$ds, function(d) is.environment(d$envir),
+                          logical(1))))
+  # Rebuilt from the stored specification, the points are the same.
+  again <- mlumr:::.regenerate_integration(dat)$data
+  expect_identical(again$integration_points, dat$integration_points)
+  at128 <- mlumr:::.integration_at_n_int(dat, 128L)
+  code <- .cat_code(at128$integration_points)
+  expect_lte(abs(mean(code <= 0) - 0.25), 1 / 256 + 1e-12)
+})
+
+test_that("check_integration() judges level masses and refuses impossible points", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  ci <- check_integration(dat, x = .cat_x(),
+                          g = categorical(g2 = g2_mean, g3 = g3_mean),
+                          verbose = FALSE)
+  g_row <- ci$marginals[ci$marginals$covariate == "g", ]
+  expect_identical(nrow(g_row), 1L)
+  expect_lte(g_row$grid_error, 1)
+  expect_identical(ci$verdict$target_moments, "close")
+  # Indicators drawn separately hold impossible profiles: an error.
+  separate <- .cat_integrate(cor_repair = "regularize",
+                             g2 = distr(qbern, prob = g2_mean),
+                             g3 = distr(qbern, prob = g3_mean))
+  expect_error(
+    check_integration(separate, x = .cat_x(),
+                      g = categorical(g2 = g2_mean, g3 = g3_mean),
+                      verbose = FALSE),
+    "hold impossible profiles of the categorical group `g` \\(g2, g3\\)"
+  )
+  expect_error(
+    check_integration(dat, x = .cat_x(), g2 = distr(qbern, prob = g2_mean),
+                      g3 = distr(qbern, prob = g3_mean), verbose = FALSE),
+    "integrated with `g = categorical\\(g2, g3, ordered = TRUE\\)`"
+  )
+})
+
+test_that("compare_populations() takes each level's margin from the declaration", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = 0.3))
+  pops <- mlumr:::.agd_population_rows(dat, "AgD_Study", c("x", "g2", "g3"))
+  expect_equal(unname(pops$mean[c("g2", "g3")]), c(0.4, 0.3),
+               tolerance = 1e-10)
+  expect_equal(unname(sqrt(diag(pops$cov))[c("g2", "g3")]),
+               sqrt(c(0.4 * 0.6, 0.3 * 0.7)), tolerance = 1e-10)
+  expect_s3_class(compare_populations(dat), "mlumr_population_comparison")
+})
+
+test_that("a correlation scenario rebuilds the group as declared", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                        cor = .cat_latent(0.6), cor_adjust = "none")
+  sc <- mlumr:::.regenerate_integration(dat, .cat_latent(0), "Scenario s")$data
+  X <- sc$integration_points
+  expect_true(all(X[1, , "g2"] + X[1, , "g3"] <= 1))
+  expect_identical(unname(sc$integration_specs$studies[[1]]$copula_cor),
+                   diag(2))
+  expect_error(mlumr:::.regenerate_integration(
+    dat, .cat_indicator_cor(), "Scenario s"
+  ), "Scenario s, study AgD_Study: `cor` names `g2`, `g3`")
+  nominal <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                            ordered = FALSE))
+  expect_error(
+    mlumr:::.regenerate_integration(nominal, .cat_latent(0.3), "Scenario s"),
+    "Scenario s, study AgD_Study: `cor` gives the nominal categorical group"
+  )
+  # The scaled scenarios of integration_sensitivity() under the exact maps.
+  est <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  sc <- mlumr:::.integration_scenarios(est$integration_specs, NULL, 0.5)
+  half <- mlumr:::.regenerate_integration(est, sc[["cor_scale 0.5"]]$cor,
+                                          "Scenario half")$data
+  lat <- half$integration_specs$studies[[1]]$copula_cor[["x", "g"]]
+  expect_lt(abs(lat), abs(est$int_copula_cor[["x", "g"]]))
+  expect_gt(lat, 0)
+})
+
+# Data of the second shape: patient-level studies S1 (A) and S2 (B),
+# aggregate studies S3 (C) and S4 (B).
+.cat_network <- function(ipd_fix = NULL) {
+  ipd <- function(trt, study, shift) {
+    d <- .cat_ipd_frame(300)
+    d$trt <- trt
+    d$study <- study
+    d$x <- d$x + shift
+    if (!is.null(ipd_fix) && study == "S2") d <- ipd_fix(d)
+    set_ipd(d, "trt", "y", c("x", "g2", "g3"), study = "study")
+  }
+  agd <- function(trt, study, g2, g3) {
+    set_agd(data.frame(trt = trt, study = study, n = 100, r = 40, x_mean = 0,
+                       x_sd = 1, g2_mean = g2, g3_mean = g3),
+            "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x_mean", "g2_mean", "g3_mean"),
+            cov_sds = c("x_sd", NA, NA), study = "study")
+  }
+  combine_data(ipd = list(ipd("A", "S1", 0), ipd("B", "S2", 0.2)),
+               agd = list(agd("C", "S3", 0.3, 0.3), agd("B", "S4", 0.2, 0.5)))
+}
+
+test_that("data of the second shape draw one level per point in each study", {
+  dat <- suppressWarnings(add_integration(
+    .cat_network(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean),
+    by_study = list(S4 = list(g = categorical(g2 = 0.1, g3 = 0.6)))
+  ))
+  X <- dat$integration_points
+  expect_identical(dimnames(X)[[3]], c("x", "g2", "g3"))
+  expect_true(all(X[, , "g2"] + X[, , "g3"] <= 1))
+  s4 <- which(dat$agd$data$.study == "S4")
+  expect_lte(abs(mean(X[s4, , "g3"]) - 0.6), 1 / 64)
+  st <- dat$integration_specs$studies$S3
+  expect_identical(names(st$ds), c("x", "g"))
+  expect_identical(st$cor_source, "ipd_within_study")
+  expect_gt(st$copula_cor[["x", "g"]], 0.2)
+  expect_identical(st$categorical$g$indicators, c("g2", "g3"))
+  again <- mlumr:::.regenerate_integration(dat)$data
+  expect_identical(again$integration_points, X)
+  expect_error(suppressWarnings(add_integration(
+    .cat_network(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean),
+    by_study = list(S4 = list(g2 = distr(qbern, prob = 0.1)))
+  )), "`by_study\\$S4` gives `g2` its own distribution")
+  expect_error(suppressWarnings(add_integration(
+    .cat_network(function(d) {
+      d$g2[1:2] <- 1
+      d$g3[1:2] <- 1
+      d
+    }), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  )), "1 together in 2 rows of patient-level study S2")
+  nominal <- suppressWarnings(add_integration(
+    .cat_network(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = FALSE)
+  ))
+  expect_identical(unname(nominal$integration_specs$studies$S3$copula_cor),
+                   diag(2))
+})
+
+test_that("each imputation draws one level per point", {
+  frame <- function(k) {
+    d <- .cat_ipd_frame(200)
+    # The imputations differ in the association of `x` with the level.
+    d$x <- d$x + 0.4 * k * d$g3
+    d
+  }
+  agd <- set_agd(.cat_agd_frame(), "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("x_sd", NA, NA))
+  mi <- combine_data(set_ipd(imputations(frame(1), frame(2)), "trt", "y",
+                             c("x", "g2", "g3")), agd)
+  dat <- suppressWarnings(add_integration(
+    mi, n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  ))
+  for (d in dat$imputations) {
+    X <- d$integration_points
+    expect_true(all(X[1, , "g2"] + X[1, , "g3"] <= 1))
+    expect_identical(d$integration_specs$studies[[1]]$categorical$g$name, "g")
+  }
+  expect_false(identical(dat$imputations[[1]]$int_copula_cor,
+                         dat$imputations[[2]]$int_copula_cor))
+})
+
+# An arm reported overall and by tables on `x` and on the indicator `g3`.
+.cat_table_agd <- function(sub, method = "primary", primary = NULL) {
+  rows <- data.frame(
+    trt = "B", sub = sub, n = c(200, 100, 100, 140, 60),
+    r = c(60, 20, 40, 40, 20),
+    x_mean = c(0, NA, NA, NA, NA), x_sd = c(1, NA, NA, NA, NA),
+    g2_mean = c(0.4, NA, NA, NA, NA), g3_mean = c(0.3, NA, NA, NA, NA),
+    stringsAsFactors = FALSE
+  )
+  set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x_mean", "g2_mean", "g3_mean"),
+          cov_sds = c("x_sd", NA, NA),
+          cov_types = c("continuous", "binary", "binary"), subgroup = "sub",
+          subgroup_primary = primary, subgroup_method = method)
+}
+
+.cat_table_data <- function(agd, ...) {
+  dat <- combine_data(set_ipd(.cat_ipd_frame(), "trt", "y",
+                              c("x", "g2", "g3")), agd)
+  suppressWarnings(add_integration(dat, n_int = 64L, verbose = FALSE,
+                                   x = .cat_x(), ...))
+}
+
+test_that("a table on an indicator conditions on its level", {
+  agd <- .cat_table_agd(c(NA, "x < 0", "x >= 0", "g3 == 0", "g3 == 1"),
+                        primary = "g3")
+  dat <- .cat_table_data(agd, g = categorical(g2 = g2_mean, g3 = g3_mean))
+  X <- dat$integration_points
+  rows <- dat$agd$data$.subgroup
+  one <- which(rows == "g3 == 1")
+  zero <- which(rows == "g3 == 0")
+  expect_true(all(X[one, , "g3"] == 1 & X[one, , "g2"] == 0))
+  expect_true(all(X[zero, , "g3"] == 0))
+  # Given g3 == 0 the levels are the reference and g2, 0.3 and 0.4 of 0.7.
+  expect_lte(abs(mean(X[zero, , "g2"]) - 0.4 / 0.7), 1 / 64)
+  # g2 sits between the reference and g3: g2 == 0 holds two levels that are
+  # not next to each other, refused by name.
+  agd2 <- .cat_table_agd(c(NA, "x < 0", "x >= 0", "g2 == 0", "g2 == 1"),
+                         primary = "g2")
+  expect_error(.cat_table_data(agd2, g = categorical(g2 = g2_mean,
+                                                     g3 = g3_mean)),
+               "holds `g2` at 0, which is two levels of the categorical group")
+  # A nominal group has no order: only a level itself is an interval.
+  expect_error(.cat_table_data(agd, g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                                    ordered = FALSE)),
+               "has no order")
+})
+
+test_that("a joint arm ranks a group as a further covariate and refuses it as a table", {
+  agd <- .cat_table_agd(c(NA, "x < 0", "x >= 0", "g3 == 0", "g3 == 1"),
+                        method = "joint")
+  expect_error(.cat_table_data(agd, g = categorical(g2 = g2_mean,
+                                                    g3 = g3_mean)),
+               "table on `g3`, an indicator of the categorical group `g`")
+  # Tables on `x` and on a binary `b`; the group is a further covariate.
+  ipd <- .cat_ipd_frame(300)
+  ipd$b <- as.integer(sin(1.3 * seq_len(300)) > 0)
+  rows <- data.frame(
+    trt = "B", sub = c(NA, "x < 0", "x >= 0", "b == 0", "b == 1"),
+    n = c(200, 100, 100, 120, 80), r = c(60, 20, 40, 30, 30),
+    x_mean = c(0, NA, NA, NA, NA), x_sd = c(1, NA, NA, NA, NA),
+    b_mean = c(0.4, NA, NA, NA, NA), g2_mean = c(0.3, NA, NA, NA, NA),
+    g3_mean = c(0.3, NA, NA, NA, NA)
+  )
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "b_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("x_sd", NA, NA, NA),
+                 cov_types = c("continuous", "binary", "binary", "binary"),
+                 subgroup = "sub", subgroup_method = "joint")
+  dat <- suppressWarnings(add_integration(
+    combine_data(set_ipd(ipd, "trt", "y", c("x", "b", "g2", "g3")), agd),
+    n_int = 64L, verbose = FALSE, x = .cat_x(),
+    b = distr(qbern, prob = b_mean),
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  ))
+  cells <- dat$joint_cells[[1]]
+  expect_identical(dimnames(cells$X)[[3]], c("x", "b", "g2", "g3"))
+  expect_true(all(cells$X[, , "g2"] + cells$X[, , "g3"] <= 1))
+  expect_identical(cells$j, c(1L, 2L))
+  # The group's levels in the mixture of the cells at the cohort's shares.
+  mix <- mlumr:::.joint_mixture(cells, "reported")
+  expect_lte(abs(sum(mix$w * mix$X[, "g3"]) - 0.3), 2 / 64)
+})
+
+test_that("predict() refuses newdata rows that break a declared group", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  fit <- structure(list(data = dat), class = "mlumr_fit")
+  bad <- data.frame(x = c(0, 1), g2 = c(1, 1), g3 = c(0, 1))
+  expect_error(mlumr:::.check_newdata_categorical(fit, bad),
+               "`newdata` row 2 breaks the categorical group `g` \\(g2, g3\\)")
+  expect_no_error(mlumr:::.check_newdata_categorical(fit, bad[1, ]))
+  expect_error(mlumr:::.check_newdata_categorical(
+    fit, data.frame(x = 0, g2 = 0.5, g3 = 0)
+  ), "breaks the categorical group")
+})
+
+test_that("the expansion and the collapse of the points are inverse", {
+  g <- list(g = list(name = "g", indicators = c("g2", "g3"), ordered = TRUE,
+                     reference = "last"))
+  Xd <- array(c(0.1, 0.2, 0.3, 2, 0, 1), c(1, 3, 2),
+              dimnames = list(NULL, NULL, c("x", "g")))
+  X <- mlumr:::.expand_points(Xd, g, c("x", "g2", "g3"))
+  # Reference last: code 0 is g2, 1 is g3, 2 the reference.
+  expect_identical(unname(X[1, , "g2"]), c(0, 1, 0))
+  expect_identical(unname(X[1, , "g3"]), c(0, 0, 1))
+  expect_identical(mlumr:::.collapse_points(X, g), Xd)
+  expect_identical(mlumr:::.qcategorical(c(0.05, 0.5, 0.95), c(0.3, 0.3),
+                                         "last"), c(0, 1, 2))
+  expect_identical(mlumr:::.qcategorical(c(1e-20, 0.5), c(0.3, 0.3), "first",
+                                         lower.tail = FALSE), c(2, 1))
+})
+
+test_that("the Stan data and stc() read the expanded points", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stop(structure(class = c("cat_captured", "error", "condition"),
+                     list(message = "captured", call = NULL,
+                          stan_data = stan_data)))
+    },
+    .package = "mlumr"
+  )
+  sd <- tryCatch(
+    suppressWarnings(suppressMessages(mlumr(
+      dat, engine = "rstan", chains = 1, iter = 20, warmup = 10, seed = 2026,
+      refresh = 0, verbose = FALSE
+    ))),
+    cat_captured = function(e) e$stan_data
+  )
+  X <- sd$X_int
+  expect_identical(dim(X), c(1L, 64L, 3L))
+  # Centered columns: an indicator at 1 is the column's larger value.
+  hi2 <- X[1, , 2] == max(X[1, , 2])
+  hi3 <- X[1, , 3] == max(X[1, , 3])
+  expect_false(any(hi2 & hi3))
+  expect_identical(mean(hi2), mean(dat$integration_points[1, , "g2"]))
+  st <- suppressWarnings(stc(dat))
+  expect_true(is.finite(st$estimate))
+})

@@ -22,7 +22,9 @@
 #' @param cor Correlation matrix for covariates, on the covariate scale, or a
 #'   latent Gaussian-copula matrix under `cor_adjust = "none"`. If `NULL` (the
 #'   default) it is estimated from the IPD; see the correlation-transport note
-#'   and the correlation mapping in Details.
+#'   and the correlation mapping in Details. With a group declared by
+#'   [categorical()] it is named by row and column, and the group takes one
+#'   row and column under its own name, not those of its indicators.
 #' @param cor_adjust The scale of the correlation: `"spearman"`, `"pearson"`,
 #'   or `"none"`. With `cor = NULL` it is the scale the IPD correlation is
 #'   measured on (default `"spearman"`); with a supplied `cor` it is the scale
@@ -30,7 +32,10 @@
 #'   Gaussian-copula matrix, used as given; under `cor_mapping = "exact"` it
 #'   needs a supplied `cor`.
 #' @param verbose Logical; if `FALSE`, suppresses progress messages.
-#' @param ... Distribution specifications for each covariate using [distr()]
+#' @param ... Distribution specifications for each covariate using [distr()],
+#'   and the indicator covariates of a categorical variable declared as one
+#'   group with [categorical()], such as
+#'   `stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)`.
 #' @param by_study For data with more treatments, studies or sources (see
 #'   [combine_data()]): a list named by aggregate study label, each element a
 #'   named list of [distr()] specifications that replace those in `...` for
@@ -271,17 +276,29 @@
 #' the covariates, but each column of the points comes from its own
 #' [distr()] call, so margins declared separately carry no joint
 #' constraint. The indicator columns of one categorical variable (`g2` and
-#' `g3` for a variable with three levels, say) are drawn as two binary
-#' covariates, so a point can have both equal to 1, which no patient can,
-#' and the share of points with neither need not be the share of the third
-#' level that the declared proportions imply. A column that is a function
-#' of another, such as `x2` declared for `x^2`, is drawn from its own margin
-#' and does not equal that function at the points. The moments, the
-#' correlations and the verdicts of [check_integration()] can look right
-#' while the points hold such profiles, and more points do not remove them.
-#' When the covariates include such columns, inspect the points: with
-#' [unnest_integration()] for two-treatment data, or in
-#' `integration_points` (aggregate row by point by covariate).
+#' `g3` for a variable with three levels, say) declared as two binary
+#' covariates are drawn as two margins, so a point can have both equal to
+#' 1, which no patient can, and the share of points with neither need not
+#' be the share of the third level that the declared proportions imply.
+#' Declare them as one group with [categorical()] instead, as in
+#' `g = categorical(g2 = g2_prop, g3 = g3_prop)`: every point then holds
+#' one level and the indicators are derived from it. The group takes one
+#' dimension of the generator and one row and column of the copula matrix,
+#' named by the group; an ordered group (`ordered = TRUE`) is one latent
+#' score cut at its cumulative probabilities, each within `1 / (2 n_int)`
+#' of its declaration, and a nominal group (`ordered = FALSE`) is drawn
+#' independently of the other covariates. See [categorical()]. A declared
+#' group is refused under `construction = "legacy"` and
+#' `cor_mapping = "legacy"`.
+#'
+#' A column that is a function of another, such as `x2` declared for `x^2`,
+#' is drawn from its own margin and does not equal that function at the
+#' points. The moments, the correlations and the verdicts of
+#' [check_integration()] can look right while the points hold such
+#' profiles, and more points do not remove them. When the covariates include
+#' such columns, inspect the points: with [unnest_integration()] for
+#' two-treatment data, or in `integration_points` (aggregate row by point by
+#' covariate).
 #'
 #' **The stored specification.** For data of either shape the specification
 #' of every aggregate study is stored in `integration_specs`, so the points
@@ -304,7 +321,13 @@
 #' rebuilt as legacy, and one with no `construction` is rebuilt under the
 #' legacy construction. For two-treatment data every study has the one
 #' specification, which is also kept in `int_cor`, `int_copula_cor` and
-#' `int_cor_adjust`. The [distr()] calls are stored read on the lower tail
+#' `int_cor_adjust`. With groups declared by [categorical()], each study's
+#' entry also holds `categorical`, the declarations by value (for each group
+#' its `name`, `indicators`, `ordered` and `reference`); `ds` then holds a
+#' group's level code under its name (the listed probabilities in one
+#' argument, `prob`), and `cor`, `copula_cor` and `construction$order` run
+#' over the generator's dimensions, a group in place of its indicators. The
+#' [distr()] calls are stored read on the lower tail
 #' as above and without the environment they were written in: an argument
 #' that reads no column of the aggregate data is stored as its value, and an
 #' argument that reads a column keeps its expression with the values of the
@@ -374,35 +397,63 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
          call. = FALSE)
   }
   ds <- list(...)
-  .validate_integration_args(data, n_int, cor_adjust, verbose, ds)
-  .validate_integration_distributions(ds, data)
-
-  # Stan receives integration arrays without dimnames, so the third array
-  # dimension must use the same covariate order as the IPD design matrix.
-  ds <- ds[data$covariates]
+  # Categorical groups (categorical()) are drawn as one dimension each, their
+  # level code, and expanded to their indicators at the end.
+  decl <- .categorical_split(ds, data$covariates)
+  groups <- decl$groups
+  .refuse_categorical_legacy(groups, construction, copula_args$mapping)
+  if (!is.null(decl)) {
+    .validate_integration_args(data, n_int, cor_adjust, verbose, decl$ds)
+    ds <- decl$ds
+    cov_names <- decl$draw
+  } else {
+    .validate_integration_args(data, n_int, cor_adjust, verbose, ds)
+    .validate_integration_distributions(ds, data)
+    # Stan receives integration arrays without dimnames, so the third array
+    # dimension must use the same covariate order as the IPD design matrix.
+    cov_names <- data$covariates
+  }
+  ds <- ds[cov_names]
+  skip <- .strata_rows_of(data)
+  drawn <- setdiff(seq_len(nrow(data$agd$data)), skip)
   # Every margin is read on its lower tail, so that each covariate increases
   # in its copula score.
-  ds <- .read_lower_tail(ds, .drawn_rows(data$agd$data, .strata_rows_of(data)))
+  ds <- .read_lower_tail(ds, .drawn_rows(data$agd$data, skip))
   # Stored with values in place of their environments, and read in that form
   # from here on, so that the points rebuilt from the stored specification
   # are these.
   ds <- .store_distrs(ds, names(data$agd$data))
-  cov_names <- data$covariates
   n_cov <- length(ds)
   n_int <- as.integer(n_int)
 
   .warn_integration_size(n_int, n_cov)
 
-  cor_info <- .resolve_integration_cor(
-    data = data,
-    cov_names = cov_names,
-    n_cov = n_cov,
-    cor = cor,
-    cor_adjust = cor_adjust,
-    ds = ds,
-    verbose = verbose,
-    copula_args = copula_args
-  )
+  data_cor <- data
+  if (length(groups)) {
+    .check_categorical_rows(groups, ds, data$agd$data[drawn, , drop = FALSE],
+                            .agd_row_text(data$agd$data, drawn), verbose)
+    data_cor$ipd$data <- .categorical_ipd(data$ipd$data, groups)
+    copula_args$margins <- .categorical_cor_margins(copula_args$margins,
+                                                    groups)
+  }
+  .suggest_categorical(data$ipd$data, intersect(cov_names, data$covariates),
+                       verbose)
+
+  cor_info <- if (length(groups)) {
+    .categorical_resolve_cor(data_cor, decl, cor, cor_adjust, ds, verbose,
+                             copula_args)
+  } else {
+    .resolve_integration_cor(
+      data = data,
+      cov_names = cov_names,
+      n_cov = n_cov,
+      cor = cor,
+      cor_adjust = cor_adjust,
+      ds = ds,
+      verbose = verbose,
+      copula_args = copula_args
+    )
+  }
 
   u_cor <- .generate_copula_uniforms(n_int, n_cov, cor_info$copula_cor,
                                      cov_names, construction)
@@ -413,11 +464,14 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
     cov_names = cov_names,
     n_int = n_int,
     n_cov = n_cov,
-    skip = .strata_rows_of(data),
+    skip = skip,
     copula_cor = cor_info$copula_cor,
-    construction = construction
+    construction = construction,
+    groups = groups
   )
-  .check_subgroup_tables(data, ds)
+  integration_points <- .expand_points(integration_points, groups,
+                                       data$covariates)
+  .check_subgroup_tables(data, .covariate_distrs(ds, groups, data$covariates))
 
   data <- .attach_integration_points(
     data = data,
@@ -435,7 +489,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
     "user"
   }
   data$integration_specs <- .two_treatment_integration_specs(
-    data$agd$data, ds, n_int, cor_info, source, construction
+    data$agd$data, ds, n_int, cor_info, source, construction, groups
   )
   data <- .attach_joint_cells(data)
   data <- .apply_strata(data)
@@ -454,7 +508,8 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
 #' the points of all rows were drawn from, so the points can be rebuilt.
 #' @noRd
 .two_treatment_integration_specs <- function(agd, ds, n_int, cor_info,
-                                             source, construction) {
+                                             source, construction,
+                                             groups = list()) {
   covs <- names(ds)
   cor <- cor_info$cor
   dimnames(cor) <- list(covs, covs)
@@ -468,6 +523,10 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
          repairs = cor_info$repairs, cor_repair = cor_info$repair,
          source = cor_info$source)
   })
+  # The declared categorical groups, by value, where there are any.
+  if (length(groups)) {
+    studies <- lapply(studies, function(st) c(st, list(categorical = groups)))
+  }
   names(studies) <- names(rows)
   .integration_specs(n_int, construction, covs, studies)
 }
@@ -916,7 +975,8 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
 .transform_integration_points <- function(u_cor, data, ds, cov_names, n_int,
                                           n_cov, skip = integer(0),
                                           copula_cor = NULL,
-                                          construction = "legacy") {
+                                          construction = "legacy",
+                                          groups = list()) {
   agd_data <- data$agd$data
   n_agd_rows <- nrow(agd_data)
   condition <- agd_data[[".subgroup"]]
@@ -937,7 +997,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
     if (!is.null(condition) && !is.na(condition[[j]])) {
       u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds, cov_names,
                                       n_int, copula_cor, where[[j]],
-                                      construction)
+                                      construction, groups)
     }
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -946,7 +1006,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
     }
   }
   if (!is.null(condition)) {
-    .check_subgroup_points(X_int_array, agd_data, skip, where)
+    .check_subgroup_points(X_int_array, agd_data, skip, where, groups)
   }
 
   if (any(is.na(X_int_array) | is.infinite(X_int_array) | is.nan(X_int_array))) {
@@ -1026,7 +1086,12 @@ unnest_integration <- function(data) {
 #'
 #' @param data An `mlumr_data` object with integration points
 #' @param ... Distribution specifications (same as passed to
-#'   [add_integration()])
+#'   [add_integration()]), with the same [categorical()] declarations. A
+#'   declared group is judged on its level code: each cumulative probability
+#'   against `1 / (2 n_int)`, and the two grids by the largest difference of
+#'   a cumulative probability over `3 / (4 n_int)`. Points that hold two
+#'   indicators of a declared group at 1 are an error, not a verdict: no
+#'   patient has that profile.
 #' @param cor Correlation matrix (same as passed to [add_integration()]).
 #'   Under the exact maps with `cor = NULL` the doubled grid is drawn from the
 #'   stored latent matrix, so it is the grid [add_integration()] would draw
@@ -1126,6 +1191,28 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 
   # Compute stats at current resolution
   X_orig <- data$integration_points
+  # Declared categorical groups are judged on their level codes. The points
+  # must hold one level each: an impossible profile is an error, not a
+  # verdict on accuracy.
+  dots <- list(...)
+  decl <- .categorical_split(dots, data$covariates)
+  stored_groups <- .data_groups(data)
+  if (!is.null(decl)) {
+    .check_categorical_points(X_orig, decl$groups, "The integration points")
+  }
+  given_groups <- decl$groups %||% list()
+  if ((length(stored_groups) || length(given_groups)) &&
+        !identical(unname(stored_groups), unname(given_groups))) {
+    stop(sprintf(paste0(
+      "The data were integrated with %s, and check_integration() is given ",
+      "%s. Pass the distributions and declarations given to ",
+      "add_integration()."
+    ), .groups_text(stored_groups), .groups_text(decl$groups)),
+    call. = FALSE)
+  }
+  groups <- decl$groups %||% list()
+  ds_dots <- if (length(groups)) decl$ds else dots
+  X_orig <- .collapse_points(X_orig, groups)
   cov_names <- dimnames(X_orig)[[3]]
   n_agd <- dim(X_orig)[1]
 
@@ -1173,7 +1260,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                       construction = construction, ...)
     }
   ))
-  X_double <- data_doubled$integration_points
+  X_double <- .collapse_points(data_doubled$integration_points, groups)
   stats_double <- .int_stats(X_double, cov_names, n_agd,
                              data_doubled$integration_counts)
 
@@ -1190,13 +1277,16 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # SD column otherwise.
   dtypes <- do.call(
     get_distribution_type,
-    c(list(...), list(data = .drawn_type_rows(agd, .strata_rows_of(data))))
+    c(ds_dots, list(data = .drawn_type_rows(agd, .strata_rows_of(data))))
   )
   target_mean <- target_sd <- numeric(nrow(stats_orig))
   for (i in seq_len(nrow(stats_orig))) {
     cov <- stats_orig$covariate[i]
     row <- stats_orig$agd_row[i]
-    target_mean[i] <- as.numeric(agd[[paste0(cov, "_mean")]][row])
+    # A categorical group reports no summary of its level code.
+    mean_col <- agd[[paste0(cov, "_mean")]]
+    target_mean[i] <- if (is.null(mean_col)) NA_real_ else
+      as.numeric(mean_col[row])
     sd_col <- paste0(cov, "_sd")
     is_binary <- isTRUE(unname(dtypes[cov]) == "binary")
     target_sd[i] <- if (is_binary) {
@@ -1239,7 +1329,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # stored without one, those given in `...`) judged by the budgets of
   # `.grid_budget`: the grid against them, and they against the summaries.
   specs <- data$integration_specs %||% list(studies = list(list(
-    study = "AgD", rows = seq_len(n_agd), ds = list(...)[cov_names],
+    study = "AgD", rows = seq_len(n_agd), ds = ds_dots[cov_names],
     cor_adjust = data$int_cor_adjust, copula_cor = data$int_copula_cor,
     cor = data$int_cor
   )))
@@ -1262,6 +1352,16 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
            (.grid_budget$mean * scale_res),
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
+  # A categorical group's level code: its largest difference of a
+  # cumulative probability over the sum of the two grids' rounding.
+  for (i in which(stats_orig$covariate %in% names(groups))) {
+    v <- stats_orig$covariate[[i]]
+    r <- stats_orig$agd_row[[i]]
+    lv <- seq_along(groups[[v]]$indicators) - 1
+    f_o <- vapply(lv, function(k) mean(X_orig[r, , v] <= k), 0)
+    f_d <- vapply(lv, function(k) mean(X_double[r, , v] <= k), 0)
+    res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int_orig)
+  }
   res_ratio[!is.finite(res_ratio)] <- NA_real_
 
   result <- data.frame(
@@ -1337,6 +1437,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     # and put a caller-supplied matrix in covariate order first.
     cor_target <- if (is.null(cor)) {
       data$int_cor
+    } else if (length(groups)) {
+      .validate_integration_cor(.categorical_cor(cor, cov_names, groups),
+                                length(cov_names), cov_names = cov_names)
     } else {
       .validate_integration_cor(cor, length(cov_names), cov_names = cov_names)
     }
@@ -1348,7 +1451,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       # implies at that row's margins, on the scale of the correlation the
       # latent matrix was mapped from.
       latent <- data_doubled$int_copula_cor
-      targets <- .exact_row_targets(latent, list(...), dtypes, agd,
+      targets <- .exact_row_targets(latent, ds_dots, dtypes, agd,
                                     target_method, .strata_rows_of(data),
                                     .subgroup_rows(agd))
       implied <- targets$implied
@@ -1699,10 +1802,19 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                        "legacy", NULL, "none"
                                      ),
                                      construction = "ranked") {
-  .validate_integration_args(data, n_int, cor_adjust, verbose, ds,
-                             require_ds = FALSE)
   covs <- data$covariates
   n_cov <- length(covs)
+  # Categorical groups (categorical()) are drawn as one dimension each, their
+  # level code, and expanded to their indicators at the end.
+  decl <- .categorical_split(ds, covs, require_all = FALSE)
+  groups <- decl$groups %||% list()
+  .refuse_categorical_legacy(groups, construction, copula_args$mapping)
+  if (length(groups)) ds <- decl$ds
+  draw <- .draw_names(covs, groups)
+  n_draw <- length(draw)
+  keep <- setdiff(draw, .nominal_groups(groups))
+  .validate_integration_args(data, n_int, cor_adjust, verbose, ds,
+                             require_ds = FALSE)
   n_int <- as.integer(n_int)
   agd <- data$agd$data
   if (is.null(agd) || !nrow(agd)) {
@@ -1712,19 +1824,23 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
          "such data; see ?mlumr.", call. = FALSE)
   }
   agd_studies <- data$studies$study[data$studies$type == "agd"]
-  unknown_ds <- setdiff(names(ds), covs)
+  unknown_ds <- setdiff(names(ds), draw)
   if (length(unknown_ds)) {
     stop(sprintf("Unknown covariates: %s", paste(unknown_ds, collapse = ", ")),
          call. = FALSE)
   }
-  by_study <- .check_by_study(by_study, agd_studies, covs, verbose)
+  by_study <- .categorical_by_study(by_study, groups)
+  by_study <- .check_by_study(by_study, agd_studies, draw, verbose)
   cor_by_study <- .check_cor_by_study(cor, agd_studies)
   mapping <- copula_args$mapping
   repair <- copula_args$repair
   exact <- mapping == "exact"
+  ipd_draw <- .categorical_ipd(data$ipd$data, groups)
+  .suggest_categorical(data$ipd$data, intersect(draw, covs), verbose)
   if (exact) {
     margins_by_study <- .check_cor_margins(
-      copula_args$margins, covs, agd_studies,
+      .categorical_cor_margins(copula_args$margins, groups, drop = draw), keep,
+      agd_studies,
       names(Filter(Negate(is.null), cor_by_study)),
       is.list(cor) && !is.data.frame(cor)
     )
@@ -1734,7 +1850,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     sources <- NULL
   }
 
-  .warn_integration_size(n_int, n_cov)
+  .warn_integration_size(n_int, n_draw)
   pooled <- NULL
   studies <- list()
   skip <- .strata_rows_of(data)
@@ -1751,35 +1867,46 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                            cor_mapping = mapping)
       next
     }
-    missing <- setdiff(covs, names(ds_s))
+    missing <- setdiff(draw, names(ds_s))
     if (length(missing)) {
       stop(sprintf(paste0("Missing distribution specifications for study ",
                           "%s: %s. Give them in `...` or in `by_study`."),
                    s, paste(missing, collapse = ", ")), call. = FALSE)
     }
-    ds_s <- ds_s[covs]
+    ds_s <- ds_s[draw]
     ds_s <- .read_lower_tail(ds_s, agd[setdiff(rows, skip), , drop = FALSE],
                              sprintf(" in study %s", s))
     ds_s <- .store_distrs(ds_s, names(agd))
+    if (length(groups)) {
+      drawn_s <- setdiff(rows, skip)
+      .check_categorical_rows(groups, ds_s, agd[drawn_s, , drop = FALSE],
+                              .agd_row_text(agd, drawn_s), verbose,
+                              sprintf(" in study %s", s))
+    }
     cor_s <- cor_by_study[[s]]
-    if (n_cov == 1L) {
+    if (n_draw == 1L) {
       source <- "single_covariate"
-      cor_s <- matrix(1, dimnames = list(covs, covs))
+      cor_s <- matrix(1, dimnames = list(draw, draw))
       adjust <- "none"
     } else if (!is.null(cor_s)) {
       source <- "user"
-      cor_s <- .validate_integration_cor(cor_s, n_cov, cov_names = covs)
+      if (length(groups)) {
+        cor_s <- .categorical_cor(cor_s, draw, groups,
+                                  sprintf(" for study %s", s))
+      }
+      cor_s <- .validate_integration_cor(cor_s, n_draw, cov_names = draw)
       adjust <- cor_adjust %||% "pearson"
     } else if (is.null(data$ipd$data) || !nrow(data$ipd$data)) {
       source <- "identity"
-      cor_s <- diag(n_cov)
+      cor_s <- diag(n_draw)
       adjust <- "none"
     } else if (exact) {
       source <- "ipd_within_study"
       if (is.null(sources)) {
         mlumr_message("Computing the within-study correlation of the ",
                       "patient-level studies...", verbose = verbose)
-        sources <- .ipd_cor_sources(data$ipd$data, covs, TRUE)
+        sources <- .ipd_cor_sources(ipd_draw, keep, TRUE)
+        .message_nominal_set_aside(.nominal_groups(groups), verbose)
       }
       cor_s <- NULL
     } else {
@@ -1793,22 +1920,44 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     type_rows <- .drawn_type_rows(agd[rows, , drop = FALSE],
                                   which(rows %in% skip))
-    if (n_cov == 1L) {
+    if (n_draw == 1L) {
       copula <- list(copula_cor = matrix(1), unrepaired = matrix(1),
                      repairs = list(), source = list(type = source))
+    } else if (exact && source %in% c("user", "ipd_within_study") &&
+                 !length(keep)) {
+      # Every dimension a nominal group: independent.
+      copula <- list(copula_cor = diag(n_draw), unrepaired = diag(n_draw),
+                     repairs = list(), source = list(type = "identity"),
+                     cor = diag(n_draw), cor_adjust = "none")
+      cor_s <- copula$cor
+      adjust <- copula$cor_adjust
     } else if (exact && source %in% c("user", "ipd_within_study")) {
+      # A nominal group is independent of the others: the copula is that
+      # of the other dimensions, placed in the identity.
       copula <- .exact_copula(
-        cor_s, cor_adjust, margins_by_study[[s]], repair, ds_s, covs,
+        if (!is.null(cor_s)) {
+          cor_s[match(keep, draw), match(keep, draw), drop = FALSE]
+        },
+        cor_adjust,
+        margins_by_study[[s]], repair, ds_s[keep], keep,
         type_rows, sources = sources, cache = cache,
         where = sprintf(" for study %s", s), verbose = verbose
       )
+      if (length(groups)) {
+        for (m in c("cor", "copula_cor", "unrepaired")) {
+          copula[[m]] <- .embed_cor(unname(copula[[m]]), keep, draw)
+        }
+      }
       cor_s <- copula$cor
       adjust <- copula$cor_adjust
     } else {
-      copula <- .legacy_copula(cor_s, adjust, ds_s, covs, type_rows)
+      copula <- .legacy_copula(cor_s, adjust, ds_s, draw, type_rows)
+      if (length(groups)) {
+        dimnames(copula$copula_cor) <- list(draw, draw)
+      }
       copula$source <- if (exact) list(type = source)
     }
-    dimnames(cor_s) <- list(covs, covs)
+    dimnames(cor_s) <- list(draw, draw)
     studies[[s]] <- list(study = s, rows = rows, ds = ds_s, cor_source = source,
                          cor_adjust = adjust, cor = cor_s,
                          copula_cor = copula$copula_cor,
@@ -1816,6 +1965,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                          copula_cor_unrepaired = copula$unrepaired,
                          repairs = copula$repairs,
                          cor_repair = repair, source = copula$source)
+    # The declared categorical groups, by value, where there are any.
+    if (length(groups)) studies[[s]]$categorical <- groups
   }
   if (any(vapply(studies, function(x) x$cor_source == "identity", logical(1)))) {
     mlumr_message(
@@ -1832,19 +1983,22 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       points[st$rows, , ] <- 0
       next
     }
-    u <- .generate_copula_uniforms(n_int, n_cov, st$copula_cor, covs,
+    u <- .generate_copula_uniforms(n_int, n_draw, st$copula_cor, draw,
                                    construction)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(
-      u, one, st$ds, covs, n_int, n_cov, skip = which(st$rows %in% skip),
-      copula_cor = st$copula_cor, construction = construction
-    )
+    points[st$rows, , ] <- .expand_points(.transform_integration_points(
+      u, one, st$ds, draw, n_int, n_draw, skip = which(st$rows %in% skip),
+      copula_cor = st$copula_cor, construction = construction,
+      groups = groups
+    ), groups, covs)
   }
-  .check_subgroup_tables(data, ds_by_study = lapply(studies, `[[`, "ds"))
+  .check_subgroup_tables(data, ds_by_study = lapply(studies, function(st) {
+    .covariate_distrs(st$ds, groups, covs)
+  }))
 
   data <- .attach_integration_points(data, points, n_int, cor = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
-  data$integration_specs <- .integration_specs(n_int, construction, covs,
+  data$integration_specs <- .integration_specs(n_int, construction, draw,
                                                studies)
   data <- .attach_joint_cells(data)
   .warn_integration_accuracy(data, construction)
@@ -2032,22 +2186,44 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     } else {
       .drawn_type_rows(agd, skip)
     }
+    # A declared categorical group is one dimension, its level code; a
+    # nominal group is independent of the others.
+    groups <- .spec_groups(st)
+    draw <- .draw_names(covs, groups)
+    n_draw <- length(draw)
+    keep <- setdiff(draw, .nominal_groups(groups))
     changed <- !is.null(given[[s]])
     if (changed) {
       # A scaled scenario of integration_sensitivity() under the exact maps
       # scales each source's own correlation.
       cor_scale <- attr(given[[s]], "cor_scale")
-      st$cor <- .in_scenario(
-        .validate_integration_cor(given[[s]], n_cov, cov_names = covs),
-        label, s
-      )
-      dimnames(st$cor) <- list(covs, covs)
+      st$cor <- .in_scenario({
+        m <- given[[s]]
+        if (length(groups)) m <- .categorical_cor(m, draw, groups)
+        .validate_integration_cor(m, n_draw, cov_names = draw)
+      }, label, s)
+      dimnames(st$cor) <- list(draw, draw)
       st$cor_source <- "user"
       # Named, so that the cells of a joint arm say where their latent
       # correlation came from.
       st$scenario <- sub("^Scenario ", "", label)
-      copula <- if (n_cov == 1L) {
+      copula <- if (n_draw == 1L) {
         list(copula_cor = matrix(1), unrepaired = matrix(1), repairs = list())
+      } else if (.spec_mapping(st) == "exact" && length(groups)) {
+        st_keep <- st
+        st_keep$ds <- st$ds[keep]
+        one <- if (length(keep) > 1L) {
+          quiet(.in_scenario(.exact_scenario_copula(
+            st$cor[keep, keep, drop = FALSE], cor_scale, st_keep, keep,
+            type_rows
+          ), label, s))
+        } else {
+          list(copula_cor = diag(length(keep)), unrepaired = diag(length(keep)),
+               repairs = list())
+        }
+        one$copula_cor <- .embed_cor(unname(one$copula_cor), keep, draw)
+        one$unrepaired <- .embed_cor(unname(one$unrepaired), keep, draw)
+        one
       } else if (.spec_mapping(st) == "exact") {
         quiet(.in_scenario(.exact_scenario_copula(st$cor, cor_scale, st, covs,
                                                   type_rows), label, s))
@@ -2070,14 +2246,14 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
     if (.spec_repaired(st)) repaired <- c(repaired, s)
     # The points are drawn from the copula matrix used, as stored.
-    u <- .generate_copula_uniforms(specs$n_int, n_cov, st$copula_cor, covs,
+    u <- .generate_copula_uniforms(specs$n_int, n_draw, st$copula_cor, draw,
                                    construction)
     one <- list(agd = list(data = agd[st$rows, , drop = FALSE]))
-    points[st$rows, , ] <- .transform_integration_points(
-      u, one, st$ds, covs, specs$n_int, n_cov,
+    points[st$rows, , ] <- .expand_points(.transform_integration_points(
+      u, one, st$ds, draw, specs$n_int, n_draw,
       skip = which(st$rows %in% skip), copula_cor = st$copula_cor,
-      construction = construction
-    )
+      construction = construction, groups = groups
+    ), groups, covs)
   }
   data$integration_points <- points
   data <- .attach_joint_cells(data, specs)

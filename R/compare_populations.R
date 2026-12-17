@@ -209,6 +209,11 @@
 #' the SMD as a balance diagnostic see Austin (2009); the line at 0.1 in the
 #' plot marks a conventional threshold, not a test.
 #'
+#' **Categorical groups.** An indicator of a group declared with
+#' [categorical()] in [add_integration()] takes the margin of its level from
+#' the declaration: a Bernoulli margin with the level's probability, the
+#' reference level taking the remainder.
+#'
 #' **What each measure depends on.** The Euclidean distance and the SMDs
 #' depend for an aggregate study on its declared margins only, not on the
 #' correlation assumed in [add_integration()] nor on `n_int`. The
@@ -494,7 +499,10 @@ compare_populations <- function(data,
     return(list(x = do.call(rbind, points), q = masses(share)))
   }
   q <- masses(share)
-  ds <- data$integration_specs$studies[[study]]$ds
+  # A declared categorical group gives each indicator the Bernoulli margin
+  # of its level.
+  st <- data$integration_specs$studies[[study]]
+  ds <- .covariate_distrs(st$ds, .spec_groups(st), data$covariates)
   if (is.null(ds) && !all(stratified)) {
     stop("These data store no integration specification to read the ",
          "declared distributions from; they were integrated by an earlier ",

@@ -68,16 +68,22 @@
 #' @noRd
 .margin_judgments <- function(X, agd, specs, skip = integer(0)) {
   n_int <- dim(X)[[2L]]
-  covs <- dimnames(X)[[3L]]
+  covs_all <- dimnames(X)[[3L]]
+  order_of <- covs_all
   out <- list()
   for (g in .judged_rows(specs, agd, skip)) {
     st <- g$st
     reps <- unique(g$rep)
+    # A declared categorical group is judged on its level code: each
+    # cumulative probability against 1 / (2 n_int).
+    Xs <- .judged_points(X, st)
+    covs <- dimnames(Xs)[[3L]]
+    order_of <- union(order_of, covs)
     one <- lapply(reps, function(r) {
       row <- as.list(agd[r, , drop = FALSE])
       do.call(rbind, lapply(covs, function(k) {
         d <- st$ds[[k]]
-        x <- X[r, , k]
+        x <- Xs[r, , k]
         type <- unname(get_distribution_type(d, data = row))
         dm <- tryCatch(.distr_moments(d, row, k, st$study),
                        error = function(e) c(NA_real_, NA_real_))
@@ -138,7 +144,20 @@
   if (!length(out)) return(NULL)
   res <- do.call(rbind, out)
   rownames(res) <- NULL
-  res[order(res$agd_row, match(res$covariate, covs)), , drop = FALSE]
+  res[order(res$agd_row, match(res$covariate, order_of)), , drop = FALSE]
+}
+
+
+#' The points of a study in the dimensions of its specification
+#'
+#' Points over the model's covariates with each declared categorical group
+#' of the study collapsed to its level code (`.collapse_points()`), unless
+#' they are in those dimensions already.
+#' @noRd
+.judged_points <- function(X, st) {
+  groups <- .spec_groups(st)
+  if (!length(groups) || all(names(groups) %in% dimnames(X)[[3L]])) return(X)
+  .collapse_points(X, groups)
 }
 
 
@@ -200,12 +219,16 @@
 #' @noRd
 .row_correlations <- function(X, agd, specs, skip = integer(0),
                               counts = NULL) {
-  covs <- dimnames(X)[[3L]]
-  if (length(covs) < 2L) return(NULL)
+  X_all <- X
+  if (dim(X)[[3L]] < 2L) return(NULL)
   out <- list()
   for (g in .judged_rows(specs, agd, skip)) {
     st <- g$st
     reps <- unique(g$rep)
+    # A declared categorical group is one dimension, its level code.
+    X <- .judged_points(X_all, st)
+    covs <- dimnames(X)[[3L]]
+    if (length(covs) < 2L) next
     scale <- st$cor_adjust %||% "pearson"
     latent <- st$copula_cor
     dimnames(latent) <- list(covs, covs)

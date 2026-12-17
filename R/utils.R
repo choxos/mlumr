@@ -20,11 +20,13 @@
 #' [add_integration()] draws every covariate from its own margin, related to
 #' the others only through the Gaussian copula's correlation. Margins
 #' declared separately therefore carry no joint constraint: the indicator
-#' columns of one categorical variable can be 1 together at a point, which
-#' no patient can be, and the share of points in the reference level need
-#' not match the declared proportions; a column that is a function of
-#' another (`x^2` beside `x`) is not kept equal to that function. See the
-#' details of [add_integration()].
+#' columns of one categorical variable declared by separate `distr()` calls
+#' can be 1 together at a point, which no patient can be, and the share of
+#' points in the reference level need not match the declared proportions.
+#' Declare such indicators as one group with [categorical()], which draws
+#' one level per point. A column that is a function of another (`x^2`
+#' beside `x`) is not kept equal to that function. See the details of
+#' [add_integration()].
 #'
 #' The arguments are kept unevaluated, with the environment `distr()` was
 #' called from. [add_integration()] stores each specification without that
@@ -359,7 +361,9 @@ get_distribution_type <- function(..., data = list()) {
                         "qgent", "qlogt",
                         "qlnorm", "qlogitnorm", "qnorm", "qt", "qunif",
                         "qweibull")
-  known_discrete <- c("qgeom", "qnbinom", "qpois")
+  # The level code of a categorical group (`.qcategorical()`) is an integer
+  # score on 0, ..., K - 1: probing it could read a rare top level as binary.
+  known_discrete <- c("qcategorical", "qgeom", "qnbinom", "qpois")
   known_binary <- "qbern"
 
   for (i in seq_along(ds)) {
