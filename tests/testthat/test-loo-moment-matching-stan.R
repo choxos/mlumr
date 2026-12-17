@@ -200,6 +200,10 @@ test_that("matching reads a joint cohort where its record is, on every unit", {
     mm <- res$moment_match
     expect_identical(mm$label[mm$unit == cohort], want[[unit]], info = unit)
     expect_true(is.finite(res$pointwise[cohort, "elpd_loo"]), info = unit)
+    # Only all the aggregate rows together inform B's intercept alone.
+    expect_identical(mm$sole_informer[mm$unit == cohort],
+                     if (unit == "aggregate") "the intercept of treatment B" else "",
+                     info = unit)
   }
 })
 
@@ -213,6 +217,8 @@ test_that("a fit pooled over an estimated correlation is refused, and a node fit
                paste0("a fit pooled over the nodes of an estimated correlation ",
                       "has three. Call calculate_loo() without `moment_match`, ",
                       "or on a node fit"), fixed = TRUE)
+  expect_error(suppressWarnings(calculate_loo(fit, moment_match = TRUE)),
+               "holds that node's correlation fixed", fixed = TRUE)
   node <- fit$joint_pool$fits[[2L]]
   .mm_anchor_check(node, "middle node")
   .mm_invariants(node, "observation", "middle node",
@@ -244,5 +250,16 @@ test_that("matching keeps its invariants on tied survival data of three treatmen
       mm <- res$moment_match[res$moment_match$unit > n_ipd, ]
       expect_identical(mm$label, arms[mm$unit - n_ipd])
     }
+    # All the aggregate data alone inform B's and C's intercepts and shapes;
+    # no other unit informs a parameter alone.
+    mm <- res$moment_match
+    flag <- if (unit == "aggregate") paste(
+      "the intercept of treatment B", "the intercept of treatment C",
+      "the baseline shape of treatment B", "the baseline shape of treatment C",
+      sep = "; "
+    ) else ""
+    expect_identical(mm$sole_informer,
+                     ifelse(mm$unit > n_ipd & unit == "aggregate", flag, ""),
+                     info = unit)
   }
 })

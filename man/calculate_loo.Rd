@@ -286,7 +286,27 @@ comparator record was one aggregate row or one joint cohort, matching
 ended below the threshold in five of sixteen fits, at a k of 0.32 to 0.44,
 with estimates 0.05 to 0.28 above the exact leave-one-out density, and
 above it in the others, with estimates 2 to 3.4 above; a refit without
-such a unit estimates it directly. Nor
+such a unit estimates it directly. Such units are therefore flagged. A
+unit is a sole informer of a parameter when leaving it out removes every
+likelihood term that depends on that parameter, so that the parameter's
+leave-one-out posterior is its prior given the others: it holds every
+patient and aggregate row of an intercept, of a slope parameter (under
+\code{model = "relaxed"}, a treatment's slopes), of a baseline shape group of
+a survival fit (its shapes or its spline coefficients, as \code{aux_by} groups
+the arms), of a study effect under hierarchical intercepts, of a
+treatment's mean intercept or the between-study SD there, or every
+patient of a normal fit's residual SD or of a negative binomial
+dispersion. This is read from the layout the program reads, for every
+\code{unit}; under \code{unit = "study"} with hierarchical intercepts a study's
+intercepts are integrated, so its study effects are not counted. The
+Pareto k cannot see it: the importance weights are judged on draws that,
+however they are moved, stay in the full posterior's support for that
+parameter and never spread over its prior. A flagged matched unit keeps
+its estimate, which is not changed, and is named in the message with the
+parameters it alone informs and the remedies (an exact refit without it;
+under hierarchical intercepts, for a unit inside a study, \code{unit = "study"}, which integrates the study's intercepts); the same note is
+printed with the result, and \code{moment_match$sole_informer} lists the
+parameters. Nor
 does it apply to rows whose likelihood can be zero, which are refused
 above. A message gives the number of units above the threshold before and
 after matching and names those still above it; a refit without each of
@@ -304,7 +324,8 @@ frame with one row per matched unit: \code{unit} (its index) and \code{label},
 \code{k_last_move} (the k of the last kept move of all draws), \code{split_used},
 \code{n_eff} and \code{n_eff_numerator} (the effective sizes of the weights and of
 the weights times the unit's likelihood), \code{steps} (the steps kept, in
-order) and \code{mcse_delta} (the delta-method SE).
+order), \code{mcse_delta} (the delta-method SE) and \code{sole_informer} (the
+parameters the unit alone informs, empty for none; see above).
 
 Each matched unit costs up to \code{max_iters} kept steps. Each tries up to
 three moves, and each move evaluates the program's log density and its

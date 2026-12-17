@@ -207,3 +207,80 @@ test_that("the study unit of tied survival data of three treatments is integrate
                .study_integrated(m_plain, plain, u), tolerance = 1e-10,
                ignore_attr = TRUE)
 })
+
+# The parameters no column outside `cols` depends on but some column in it
+# does: each parameter moved by central differences at points away from the
+# draws, the program's own columns compared. Without the QR rotation each
+# intercept and slope is one parameter.
+.mm_prior_only <- function(fit) {
+  model <- .loo_mm_model(fit)
+  u <- .mm_points(model)
+  n_par <- model$n_upars
+  moved <- function(sign) {
+    do.call(rbind, lapply(seq_len(n_par), function(j) {
+      v <- u
+      v[, j] <- v[, j] + sign * 1e-4
+      v
+    }))
+  }
+  d <- .loo_mm_log_lik(model, fit, moved(1)) - .loo_mm_log_lik(model, fit, moved(-1))
+  n <- nrow(u)
+  dep <- vapply(seq_len(n_par), function(j) {
+    colSums(d[(j - 1L) * n + seq_len(n), , drop = FALSE] != 0) > 0
+  }, logical(ncol(d)))
+  function(cols) {
+    model$pars[colSums(dep[-cols, , drop = FALSE]) == 0 &
+                 colSums(dep[cols, , drop = FALSE]) > 0]
+  }
+}
+
+.mm_check_rule <- function(fit, units, label) {
+  prior_only <- .mm_prior_only(fit)
+  for (unit in units) {
+    groups <- .log_lik_units(fit, unit)$groups
+    integrated <- identical(unit, "study") && .integrates_study(fit)
+    blocks <- .sole_informer_blocks(fit, integrated)
+    for (i in seq_along(groups)) {
+      g <- groups[[i]]
+      rule <- unlist(lapply(blocks, function(b) if (all(b$cols %in% g)) b$pars))
+      num <- prior_only(g)
+      if (integrated) num <- num[!startsWith(num, "z_mu")]
+      expect_setequal(as.character(rule), num)
+    }
+  }
+}
+
+test_that("the sole informers of each unit are the parameters only it reads", {
+  # Comparator slopes under the relaxed model, informed by the aggregate
+  # rows alone.
+  binary <- .mm_mock_fit(.mm_binary_data(), model = "relaxed", qr = FALSE)
+  .mm_check_rule(binary, c("observation", "aggregate"), "binary relaxed")
+  agg <- .log_lik_units(binary, "aggregate")$groups
+  sole <- .loo_sole_informers(binary, agg)
+  expect_identical(sole[[length(agg)]], c(
+    "the intercept of treatment B", "the slope of `x1` for treatment B",
+    "the slope of `x2` for treatment B"
+  ))
+  expect_true(all(lengths(sole[-length(agg)]) == 0L))
+  # Study effects under hierarchical intercepts, with a joint cohort.
+  hier <- .mm_mock_fit(.mm_joint_data(), model = "spfa",
+                       intercepts = "hierarchical",
+                       prior_het = prior_normal(0, 0.5), qr = FALSE)
+  .mm_check_rule(hier, c("observation", "arm", "aggregate", "study"), "joint")
+  arm <- .log_lik_units(hier, "arm")$groups
+  expect_identical(.loo_sole_informers(hier, arm)[[length(arm) - 2L]],
+                   "the study effect of study S2, treatment B")
+  # The integrated study unit reads no study effect.
+  study <- .log_lik_units(hier, "study")$groups
+  expect_true(all(lengths(.loo_sole_informers(hier, study, TRUE)) == 0L))
+  # Baseline shape groups of tied survival data of three treatments.
+  surv <- .mm_mock_fit(.mm_tied_survival_data(), model = "spfa",
+                       distribution = "weibull", aux_by = ".trt",
+                       intercepts = "treatment", qr = FALSE)
+  .mm_check_rule(surv, c("arm", "aggregate", "study"), "survival")
+  agg <- .log_lik_units(surv, "aggregate")$groups
+  expect_identical(.loo_sole_informers(surv, agg)[[length(agg)]], c(
+    "the intercept of treatment B", "the intercept of treatment C",
+    "the baseline shape of treatment B", "the baseline shape of treatment C"
+  ))
+})
