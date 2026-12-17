@@ -102,6 +102,13 @@ test_that("an ordered group is cut in the declared order of its levels", {
   expect_true(m[[1]] < m[[2]] && m[[2]] < m[[3]])
   m <- by_level(last)
   expect_true(m[[2]] < m[[3]] && m[[3]] < m[[1]])
+  # The cut points follow that order: with the reference last the
+  # cumulative probabilities are those of g2, then g2 and g3.
+  last <- .cat_integrate(g = categorical(g2 = 0.3, g3 = 0.5,
+                                         reference = "last"), n_int = 256L)
+  X <- last$integration_points
+  expect_lte(abs(mean(X[1, , "g2"]) - 0.3), 1 / 512 + 1e-12)
+  expect_lte(abs(mean(X[1, , "g2"] + X[1, , "g3"]) - 0.8), 1 / 512 + 1e-12)
   # The stored record keeps the order.
   expect_identical(last$integration_specs$studies[[1]]$categorical$g$reference,
                    "last")
@@ -127,6 +134,13 @@ test_that("the reference takes the remainder, refused below zero", {
   code <- .cat_code(dat$integration_points)
   expect_identical(mean(code == 0), 0)
   expect_identical(mean(code == 1), 0.5)
+  # The scaling is seen where the listed probabilities differ.
+  scaled <- suppressMessages(.cat_integrate(g = categorical(g2 = 0.7, g3 = 0.31),
+                                            n_int = 1024L))
+  expect_lte(abs(mean(scaled$integration_points[1, , "g2"]) - 0.7 / 1.01),
+             1 / 1024)
+  expect_equal(mlumr:::.categorical_masses(c(0.6, 0.405)),
+               c(0, 0.6, 0.405) / 1.005, tolerance = 1e-15)
   # A remainder of zero within the bound needs no message.
   expect_no_error(.cat_integrate(g = categorical(g2 = 0.5, g3 = 0.5)))
 })
