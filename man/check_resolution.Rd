@@ -57,7 +57,9 @@ An object of class \code{mlumr_resolution}, a list with:
 \describe{
 \item{\code{estimands}}{A data frame, one row per watched estimand:
 \code{estimand} and \code{source} (the reader), \code{mean} and \code{sd} (the fitted
-posterior), \code{fine_mean} (reweighted, on the finer points), \code{shift},
+posterior), \code{fine_mean} (reweighted, on the finer points) and
+\code{fine_mcse} (its Monte Carlo error, in the estimand's units),
+\code{shift},
 \code{mcse}, \code{integral} and \code{posterior} (the shift, its Monte Carlo
 error and its two parts, in fitted posterior SDs) and \code{verdict}.}
 \item{\code{components}}{A data frame, one row per part of the fit:
