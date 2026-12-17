@@ -352,6 +352,34 @@ test_that("binary patients with follow-up beside counts expect their events", {
   }
 })
 
+test_that("an arm with a subgroup table is read through its fitted rows", {
+  withr::local_seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rpois(60, 1),
+                            x1 = stats::rnorm(60),
+                            E = stats::runif(60, 0.5, 2)),
+                 "trt", "y", "x1", family = "poisson", exposure = "E")
+  rows <- data.frame(trt = "B", sub = c(NA, "x1 < 0", "x1 >= 0"),
+                     n = c(200, 90, 110), r = c(150, 50, 100),
+                     E = c(300, 140, 160), x1_mean = c(0.1, NA, NA),
+                     x1_sd = c(1, NA, NA))
+  agd <- set_agd(rows, "trt", family = "poisson", outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E", cov_means = "x1_mean",
+                 cov_sds = "x1_sd", subgroup = "sub")
+  dat <- add_integration(combine_data(ipd, agd), n_int = 32, verbose = FALSE,
+                         x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
+  fit <- .fr_classic_fit(dat)
+  # The two rows of the table are fitted; the overall row is not.
+  expect_identical(as.integer(fit$stan_data$n_agd_rows), 2L)
+  tab <- fitted_rate(fit)
+  expect_identical(tab$events[[2L]], 150)
+  expect_identical(tab$person_time[[2L]], 300)
+  coef <- .fr_classic_coef(fit)
+  expect_equal(fitted_rate(fit, summary = FALSE)[[2L]],
+               .fr_reference(fit, fit$data$agd$data$.study[[1L]], "B",
+                             coef$mu, coef$beta),
+               tolerance = 1e-12)
+})
+
 # ---- the table ---------------------------------------------------------------
 
 test_that("the table holds the observed arm beside its fitted rate", {
