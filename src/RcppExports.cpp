@@ -14,6 +14,7 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 
 RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_binary_mod();
 RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_normal_mod();
+RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_ordered_mod();
 RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_poisson_mod();
 RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_survival_mod();
 RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_survival_mspline_mod();
@@ -21,6 +22,7 @@ RcppExport SEXP _rcpp_module_boot_stan_fit4mlumr_survival_mspline_mod();
 static const R_CallMethodDef CallEntries[] = {
     {"_rcpp_module_boot_stan_fit4mlumr_binary_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_binary_mod, 0},
     {"_rcpp_module_boot_stan_fit4mlumr_normal_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_normal_mod, 0},
+    {"_rcpp_module_boot_stan_fit4mlumr_ordered_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_ordered_mod, 0},
     {"_rcpp_module_boot_stan_fit4mlumr_poisson_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_poisson_mod, 0},
     {"_rcpp_module_boot_stan_fit4mlumr_survival_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_survival_mod, 0},
     {"_rcpp_module_boot_stan_fit4mlumr_survival_mspline_mod", (DL_FUNC) &_rcpp_module_boot_stan_fit4mlumr_survival_mspline_mod, 0},
