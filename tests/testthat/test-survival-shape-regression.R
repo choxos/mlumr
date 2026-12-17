@@ -477,3 +477,53 @@ test_that("stc() chooses the shape smoothing like the baseline's, on mlumr()'s s
   # first, so it need not be the one above.
   expect_true(is.finite(res$aux_reg_sd) && res$aux_reg_sd > 0)
 })
+
+# Two-treatment survival data whose one covariate has the name `nm`, which
+# need not be syntactic.
+.reg_named <- function(nm, seed = 2026) {
+  withr::local_seed(seed)
+  arm <- function(trt, shift) {
+    d <- data.frame(trt = trt, x = stats::rnorm(80, shift))
+    d$time <- stats::rweibull(80, 1.2 * exp(0.3 * d$x), 3)
+    d$status <- stats::rbinom(80, 1, 0.8)
+    names(d)[2] <- nm
+    d
+  }
+  ipd <- arm("A", 0)
+  agd <- arm("B", 0.3)
+  agd[[paste0(nm, "_mean")]] <- mean(agd[[nm]])
+  agd[[paste0(nm, "_sd")]] <- stats::sd(agd[[nm]])
+  dat <- combine_data(
+    set_ipd(ipd, "trt", covariates = nm, family = "survival", time = "time",
+            status = "status"),
+    set_agd_surv(agd, "trt", time = "time", status = "status",
+                 cov_means = paste0(nm, "_mean"), cov_sds = paste0(nm, "_sd"))
+  )
+  spec <- eval(bquote(distr(stats::qnorm,
+                            mean = .(as.name(paste0(nm, "_mean"))),
+                            sd = .(as.name(paste0(nm, "_sd"))))))
+  suppressWarnings(do.call(add_integration, c(
+    list(dat, n_int = 8L, verbose = FALSE), stats::setNames(list(spec), nm)
+  )))
+}
+
+test_that("a covariate whose name needs backticks can carry the shape", {
+  for (nm in c("x one", "x:y", "x+y")) {
+    dat <- .reg_named(nm)
+    form <- stats::as.formula(paste0("~ `", nm, "`"))
+    # One main effect, not an interaction or two terms.
+    sent <- .surv_several_fit(dat, aux_regression = form)$sent
+    expect_identical(as.integer(sent$aux_cov), 1L, info = nm)
+    expect_equal(as.numeric(sent$aux_cov_sd), stats::sd(dat$ipd$data[[nm]]),
+                 info = nm)
+    res <- suppressWarnings(stc(dat, distribution = "weibull",
+                                aux_regression = form, n_boot = 0))
+    expect_identical(res$aux_regression, nm)
+    expect_true(all(is.finite(res$aux_reg_coef)), info = nm)
+  }
+  dat <- .reg_named("x one")
+  expect_error(.surv_several_fit(dat, aux_regression = ~ I(`x one`^2)),
+               "`I\\(`x one`\\^2\\)` is not one of")
+  expect_error(.surv_several_fit(dat, aux_regression = ~ log(`x one`)),
+               "only covariates of the model")
+})

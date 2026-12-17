@@ -41,14 +41,6 @@
   }
   tt <- stats::terms(aux_regression)
   labels <- attr(tt, "term.labels")
-  special <- intersect(labels, c(".trt", ".study"))
-  if (length(special)) {
-    terms <- paste0("`", special, "`", collapse = " or ")
-    stop("`aux_regression` cannot hold ", terms,
-         ": the baseline shape of each treatment or study is set by `aux_by` ",
-         "(\".trt\" or \".study\"), and such a term on top of those shapes ",
-         "would be aliased with them.", call. = FALSE)
-  }
   if (!length(labels)) {
     stop("`aux_regression` names no covariate. The shape of each group of ",
          "`aux_by` is the intercept of the shape regression; give the ",
@@ -57,6 +49,23 @@
   if (any(attr(tt, "order") > 1L)) {
     stop("`aux_regression` takes main effects only, not an interaction ",
          "such as ", labels[attr(tt, "order") > 1L][[1L]], ".", call. = FALSE)
+  }
+  # Each main effect's variable: a covariate is a bare name, read without
+  # the backticks a name that is not syntactic carries in the term labels
+  # (`x one`, `x:y`); anything else, such as I(age^2), keeps its text and is
+  # refused below as no covariate.
+  variables <- as.list(attr(tt, "variables"))[-1L]
+  text <- vapply(variables, deparse1, character(1), backtick = TRUE)
+  labels <- vapply(variables[match(labels, text)], function(v) {
+    if (is.name(v)) as.character(v) else deparse1(v)
+  }, character(1))
+  special <- intersect(labels, c(".trt", ".study"))
+  if (length(special)) {
+    terms <- paste0("`", special, "`", collapse = " or ")
+    stop("`aux_regression` cannot hold ", terms,
+         ": the baseline shape of each treatment or study is set by `aux_by` ",
+         "(\".trt\" or \".study\"), and such a term on top of those shapes ",
+         "would be aliased with them.", call. = FALSE)
   }
   outside <- setdiff(labels, data$covariates)
   if (length(outside)) {
