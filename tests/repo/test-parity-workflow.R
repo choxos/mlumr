@@ -95,3 +95,69 @@ test_that("the mutation tier runs the ordered gate's controls", {
   expect_false(any(grepl("--only\\b", job)))
   expect_length(.calls(.workflow, "tests/parity/ordered-parity-gate.R"), 2L)
 })
+
+# The R scripts each job runs (`Rscript tests/parity/<file>.R`), with the
+# files of tests/parity they source, read as text.
+.job_ids <- function() {
+  sub("^  ([A-Za-z0-9_-]+):\\s*$", "\\1",
+      grep("^  [A-Za-z0-9_-]+:\\s*$", .workflow, value = TRUE))
+}
+.job_scripts <- function(job) {
+  hits <- regmatches(job, regexpr("tests/parity/[A-Za-z0-9._-]+[.]R", job))
+  unique(hits)
+}
+.script_texts <- function(script) {
+  files <- file.path(.root, script)
+  text <- readLines(files)
+  pattern <- "source\\(file[.]path\\(parity_dir, \"[A-Za-z0-9._-]+[.]R\"\\)\\)"
+  sourced <- unlist(regmatches(text, gregexpr(pattern, text)))
+  sourced <- sub(".*\"([^\"]+)\".*", "\\1", sourced)
+  c(text, unlist(lapply(file.path(.root, "tests", "parity", sourced),
+                        readLines)))
+}
+# Packages a job has: the package's own dependencies (setup-r-dependencies
+# installs them, Suggests included), its extra packages, and base R's.
+.description_packages <- function() {
+  d <- read.dcf(file.path(.root, "DESCRIPTION"),
+                fields = c("Depends", "Imports", "Suggests"))
+  fields <- unlist(strsplit(paste(d[!is.na(d)], collapse = ","), ","))
+  trimws(sub("[ (].*$", "", trimws(fields)))
+}
+.job_extra_packages <- function(job) {
+  # "any" then two colons, written as a class so that the scan for
+  # undeclared namespaces (test-declared-dependencies.R) does not read it.
+  prefix <- "(any[:][:]|[A-Za-z0-9-]+/)"
+  hits <- regmatches(job, regexpr(paste0(prefix, "[A-Za-z][A-Za-z0-9.]*"), job))
+  sub("^.*(::|/)", "", hits)
+}
+
+test_that("every script a workflow job runs exists and loads what the job has", {
+  base <- c("base", "stats", "utils", "tools", "methods", "graphics",
+            "grDevices", "parallel", "compiler", "splines")
+  for (id in .job_ids()) {
+    job <- .job(id)
+    have <- c(.description_packages(), .job_extra_packages(job), base, "mlumr")
+    for (script in .job_scripts(job)) {
+      expect_true(file.exists(file.path(.root, script)),
+                  info = paste(id, script))
+      if (!file.exists(file.path(.root, script))) next
+      text <- .script_texts(script)
+      code <- sub("#.*$", "", text)
+      # A job starts without compiled objects, so a script that loads the
+      # source tree must let it compile.
+      one <- gsub("[[:space:]]+", " ", paste(code, collapse = " "))
+      loads <- regmatches(one, gregexpr("load_all(\\((?:[^()]|(?1))*\\))", one,
+                                        perl = TRUE))[[1L]]
+      expect_false(any(grepl("compile = FALSE", loads, fixed = TRUE)),
+                   info = paste(id, script, "loads the package without compiling"))
+      calls <- gregexpr("\\b[A-Za-z][A-Za-z0-9.]*(?=:::?)", code, perl = TRUE)
+      used <- unique(unlist(regmatches(code, calls)))
+      missing <- setdiff(used, have)
+      expect_length(missing, 0L)
+      if (length(missing)) {
+        fail(paste(id, script, "uses packages the job does not install:",
+                   paste(missing, collapse = ", ")))
+      }
+    }
+  }
+})

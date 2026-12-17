@@ -28,9 +28,10 @@
 # (`points`): far from the origin, narrow gaps and wide gaps, and for the far
 # apart rows the point where their predictors are -50 and 50.
 #
-# The package is loaded with `compile = FALSE`: only its R code is needed,
-# and a compile here would build the new program at -O0 next to objects
-# built at -O2. The gate reads the result in a process that does not load
+# The package is loaded from the source tree as the layout builder loads it,
+# compiling `src/` when its objects are missing or older than the sources
+# (as in a fresh CI job), and only relinking otherwise. Only its R code is
+# used here. The gate reads the result in a process that does not load
 # mlumr.
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -40,7 +41,7 @@ out_file <- args[[1L]]
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 if (length(script) != 1L) stop("Run this script with Rscript.")
 root <- normalizePath(file.path(dirname(script), "..", ".."))
-pkgload::load_all(root, compile = FALSE, quiet = TRUE)
+pkgload::load_all(root, quiet = TRUE)
 ns <- asNamespace("mlumr")
 
 link_names <- c("logit", "probit", "cloglog")

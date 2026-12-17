@@ -5,8 +5,8 @@
 #   Rscript tests/parity/ordered-rstan-check.R CASES.rds CMDSTAN_VALUES.rds
 #
 # ordered-parity-gate.R runs on CmdStan and never loads mlumr. This script
-# loads the source tree (without compiling: the objects in src/ must already
-# hold the program) and evaluates the package's own compiled program on every
+# loads the source tree (compiling `src/` when its objects are missing or
+# stale, as layout-rstan-check.R does) and evaluates the package's own compiled program on every
 # fixture of CASES.rds (from build-ordered-cases.R), at the gate's points:
 #
 # * the log density without and with the Jacobian, and both gradients,
@@ -31,7 +31,7 @@ script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)
 if (length(script) != 1L) stop("Run this script with Rscript.")
 parity_dir <- normalizePath(dirname(script), mustWork = TRUE)
 pkgload::load_all(normalizePath(file.path(parity_dir, "..", "..")),
-                  compile = FALSE, quiet = TRUE)
+                  quiet = TRUE)
 source(file.path(parity_dir, "layout-reference.R"))
 source(file.path(parity_dir, "ordered-program-reference.R"))
 cases <- readRDS(args[[1L]])
