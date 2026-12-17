@@ -265,7 +265,12 @@
                           "model (%s). A table splits the patients by one ",
                           "covariate the model adjusts for; a variable ",
                           "outside the model or a nominal variable is not ",
-                          "supported."),
+                          "supported. For a categorical variable entered as ",
+                          "indicators, a table on the score of a group ",
+                          "declared with categorical() in add_integration() ",
+                          "is not available: give a table on one indicator ",
+                          "(`x == 0` and `x == 1`), whose level is first or ",
+                          "last in the order of an ordered group."),
                    where, v$cov, paste(cov_names, collapse = ", ")),
            call. = FALSE)
     }

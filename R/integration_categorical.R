@@ -455,7 +455,7 @@ print.mlumr_categorical <- function(x, ...) {
               collapse = ", "), format(signif(1 - s, 4L)), format(tol)),
         call. = FALSE)
       }
-      if (s > 1) {
+      if (s > 1 + 1e-12) {
         rounded <- c(rounded, sprintf("`%s` on row %s (sum %s)", g$name,
                                       labels[[r]], format(signif(s, 6L))))
       }
@@ -469,6 +469,42 @@ print.mlumr_categorical <- function(x, ...) {
     ), paste(unique(rounded), collapse = "; "), where), verbose = verbose)
   }
   invisible(TRUE)
+}
+
+
+#' A group's declared level probabilities against its indicators' reported
+#' means
+#'
+#' For each indicator with a reported mean (`<indicator>_mean`), the
+#' departure of its level's declared probability `p` over the budget of a
+#' binary prevalence, `0.01 sqrt(p (1 - p))`; the largest of them, `NA` when
+#' no indicator reports a mean.
+#' @return A list: `error` and `detail`, the probabilities for messages.
+#' @noRd
+.categorical_level_judgment <- function(g, d, row, agd, r, tol = 1e-8) {
+  p <- tryCatch(eval_distr_arg(d$args$prob, row, d$envir),
+                error = function(e) NULL)
+  if (is.null(p)) return(list(error = NA_real_, detail = NA_character_))
+  m <- .categorical_masses(p, g$reference)
+  declared <- vapply(seq_along(g$indicators), function(k) {
+    m[[.level_code(g, k) + 1L]]
+  }, numeric(1))
+  reported <- vapply(g$indicators, function(v) {
+    x <- suppressWarnings(as.numeric(agd[[paste0(v, "_mean")]][r]))
+    if (length(x)) x else NA_real_
+  }, numeric(1))
+  known <- is.finite(reported)
+  if (!any(known)) return(list(error = NA_real_, detail = NA_character_))
+  scale <- sqrt(declared * (1 - declared))
+  e <- ifelse(scale > tol,
+              abs(declared - reported) / (.grid_budget$mean * scale),
+              ifelse(abs(declared - reported) <= tol, 0, Inf))
+  fmt <- function(v) format(signif(v, 4L))
+  list(error = max(e[known]),
+       detail = sprintf("declared level probabilities %s; reported means %s",
+                        paste(g$indicators, fmt(declared), collapse = ", "),
+                        paste(g$indicators[known], fmt(reported[known]),
+                              collapse = ", ")))
 }
 
 
@@ -747,9 +783,8 @@ print.mlumr_categorical <- function(x, ...) {
 #' `cor_margins` with each group's `categorical()` turned into the `distr()`
 #' of its level code, and any nominal group left out (it is independent of
 #' the others)
-#' @param drop Unused; kept for the call of data of the second shape.
 #' @noRd
-.categorical_cor_margins <- function(margins, groups, drop = NULL) {
+.categorical_cor_margins <- function(margins, groups) {
   if (is.null(margins) || !length(groups)) return(margins)
   nominal <- .nominal_groups(groups)
   convert <- function(one) {
