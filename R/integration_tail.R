@@ -37,8 +37,9 @@
 #' and a default of the formal that is not `TRUE`. A margin already read on
 #' the lower tail is returned unchanged, so its points do not move. One
 #' without the formal cannot be told which tail to read: an argument passed
-#' to it through `...` under that name is refused unless it is `TRUE`, and so
-#' is a margin that decreases in its probability on one of `rows`.
+#' to it through `...` under that name is refused unless it is `TRUE` on
+#' every one of `rows`, and so is a margin that decreases in its probability
+#' on one of them.
 #' @param ds Named list of `distr()` objects.
 #' @param rows The aggregate rows whose points are drawn from `ds`.
 #' @param where The study named for messages (`""` for two-treatment data).
@@ -61,18 +62,18 @@
       next
     }
     for (nm in .dots_tail_args(d)) {
-      value <- tryCatch(eval_distr_arg(d$args[[nm]], list(), d$envir),
-                        error = function(e) NULL)
-      if (isTRUE(value)) next
+      bad <- .tail_arg_not_true(d$args[[nm]], d$envir, rows)
+      if (is.null(bad)) next
       stop(sprintf(paste0(
         "The margin of `%s`%s passes `%s` to a quantile function that has no ",
-        "`lower.tail` formal of its own, so add_integration() cannot read it ",
-        "on the lower tail: the points are the quantile function at copula ",
-        "probabilities, and a margin read on the upper tail would reverse the ",
-        "sign of every correlation with `%s`. Declare the same distribution ",
-        "without `%s`, or with a quantile function that has a `lower.tail` ",
-        "formal."
-      ), cov, where, nm, cov, nm), call. = FALSE)
+        "`lower.tail` formal of its own, and it is not TRUE%s, so ",
+        "add_integration() cannot read it on the lower tail: the points are ",
+        "the quantile function at copula probabilities, and a margin read on ",
+        "the upper tail would reverse the sign of every correlation with ",
+        "`%s`. Declare the same distribution without `%s`, with `%s` TRUE on ",
+        "every aggregate row, or with a quantile function that has a ",
+        "`lower.tail` formal."
+      ), cov, where, nm, bad, cov, nm, nm), call. = FALSE)
     }
   }
   falling <- .upper_tail_margins(ds, rows)
@@ -90,6 +91,40 @@
     call. = FALSE)
   }
   ds
+}
+
+
+#' Where an argument forwarded as `lower.tail` is not TRUE
+#'
+#' Evaluated as `eval_distr()` evaluates every argument: in each of `rows`
+#' (a subset of the aggregate rows, named by their row names),
+#' with the environment the `distr()` call was written in; with no rows, in
+#' that environment alone.
+#' @return `NULL` when it is TRUE on every row; otherwise the text that
+#'   says where it is not (`""` when it is not TRUE anywhere).
+#' @noRd
+.tail_arg_not_true <- function(expr, envir, rows) {
+  n <- if (is.null(rows)) 0L else nrow(rows)
+  data <- if (n) {
+    lapply(seq_len(n), function(r) as.list(rows[r, , drop = FALSE]))
+  } else {
+    list(list())
+  }
+  ok <- vapply(data, function(row) {
+    isTRUE(tryCatch(eval_distr_arg(expr, row, envir),
+                    error = function(e) NULL))
+  }, logical(1))
+  if (all(ok)) return(NULL)
+  if (!any(ok) || !n) return("")
+  # `rows` is a subset of the aggregate rows, which keeps their row names.
+  at <- which(!ok)
+  text <- if (is.null(rows[[".input_row"]])) {
+    rownames(rows)[at]
+  } else {
+    .agd_row_text(rows, at)
+  }
+  sprintf(" on aggregate row%s %s", if (length(at) > 1L) "s" else "",
+          .and_list(text))
 }
 
 

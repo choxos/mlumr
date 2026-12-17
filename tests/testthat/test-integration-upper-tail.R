@@ -290,6 +290,65 @@ test_that("each kind of quantile function is read on its lower tail or refused",
                "`x1` in study S3 decreases")
 })
 
+test_that("lower.tail forwarded through ... is read on every aggregate row", {
+  # set_agd() keeps the declared columns; others are added to the data.
+  two_rows <- function(flag) {
+    dat <- .ut_data(data.frame(trt = "B", n = 200, r = 70,
+                               x1_mean = c(0.2, 0.4), x1_sd = 1.1,
+                               x2_mean = -0.1, x2_sd = 0.9, a_mean = 0.6,
+                               b_mean = 0.3, k_mean = 2, k_sd = sqrt(2)))
+    dat$agd$data$tail_flag <- flag
+    dat
+  }
+  wrap <- function(p, ...) stats::qnorm(p, ...)
+  with_x2 <- function(dat, x2) {
+    one <- .ut_lower()
+    one$x2 <- x2
+    .ut_integrate(dat, one)$integration_points
+  }
+  # A column TRUE on every row is the lower tail, as any other argument
+  # naming an aggregate column is read.
+  dat <- two_rows(TRUE)
+  expect_identical(
+    with_x2(dat, distr(wrap, mean = x2_mean, sd = x2_sd,
+                       lower.tail = tail_flag)),
+    .ut_integrate(dat, .ut_lower())$integration_points
+  )
+  # FALSE on a row, or on every row, is refused, naming the row.
+  expect_error(with_x2(two_rows(c(TRUE, FALSE)),
+                       distr(wrap, mean = x2_mean, sd = x2_sd,
+                             lower.tail = tail_flag)),
+               "it is not TRUE on aggregate row 2, so")
+  expect_error(with_x2(two_rows(FALSE),
+                       distr(wrap, mean = x2_mean, sd = x2_sd,
+                             lower.tail = tail_flag)),
+               "it is not TRUE, so")
+  # A named formal is read on the lower tail on every row, whatever the
+  # column holds.
+  for (flag in list(c(TRUE, FALSE), FALSE)) {
+    dat <- two_rows(flag)
+    expect_identical(
+      with_x2(dat, distr(qnorm, mean = x2_mean, sd = x2_sd,
+                         lower.tail = tail_flag)),
+      .ut_integrate(dat, .ut_lower())$integration_points
+    )
+  }
+  # Data of the second shape: the column of the study's own rows.
+  d <- .net_distr()
+  net <- .net_data()
+  net$agd$data$tail_flag <- TRUE
+  by_wrap <- list(S4 = list(x1 = distr(wrap, mean = x1_mean, sd = x1_sd,
+                                       lower.tail = tail_flag)))
+  expect_identical(
+    .net_integrate(net, x1 = d$x1, x2 = d$x2,
+                   by_study = by_wrap)$integration_points,
+    .net_integrate(net, x1 = d$x1, x2 = d$x2)$integration_points
+  )
+  net$agd$data$tail_flag[net$agd$data$.study == "S4"] <- FALSE
+  expect_error(.net_integrate(net, x1 = d$x1, x2 = d$x2, by_study = by_wrap),
+               "`x1` in study S4 passes `lower.tail`")
+})
+
 # Data integrated before every margin was read on its lower tail: the
 # specification holds the call as written, and the points read it on the
 # upper tail. Built from the correct data by drawing that reading.
