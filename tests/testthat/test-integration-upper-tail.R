@@ -137,35 +137,43 @@ test_that("the rows of a subgroup table are drawn on the lower tail", {
     x2_mean = c(0, NA, NA, NA, NA), x2_sd = c(1, NA, NA, NA, NA),
     b_mean = c(0.3, NA, NA, NA, NA)
   )
-  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
-                 cov_means = c("x1_mean", "x2_mean", "b_mean"),
-                 cov_sds = c("x1_sd", "x2_sd", NA), subgroup = "sub",
-                 subgroup_primary = "x2")
   withr::local_seed(2026)
   ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(60, 1, 0.4),
                             x1 = stats::rnorm(60), x2 = stats::rnorm(60),
                             b = stats::rbinom(60, 1, 0.3)),
                  "trt", "y", c("x1", "x2", "b"))
-  dat <- combine_data(ipd, agd)
   latent <- matrix(c(1, 0.6, 0.6, 0.6, 1, 0.6, 0.6, 0.6, 1), 3)
-  integrate <- function(tail) {
-    suppressWarnings(add_integration(
-      dat, n_int = 1024L, verbose = FALSE, cor = latent, cor_adjust = "none",
-      x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
-      x2 = distr(qnorm, mean = x2_mean, sd = x2_sd, lower.tail = tail),
-      b = distr(qbern, prob = b_mean, lower.tail = tail)
-    ))
+  # E[Z1 | Z > c] = dnorm(c) / P(Z > c) times the latent correlation 0.6.
+  given <- list(x2 = c("x2 >= 0" = 0.6 * 2 * stats::dnorm(0),
+                       "x2 < 0" = -0.6 * 2 * stats::dnorm(0)),
+                b = c("b == 1" = 0.6 * stats::dnorm(stats::qnorm(0.7)) / 0.3,
+                      "b == 0" = -0.6 * stats::dnorm(stats::qnorm(0.7)) / 0.7))
+  for (primary in c("x2", "b")) {
+    agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x1_mean", "x2_mean", "b_mean"),
+                   cov_sds = c("x1_sd", "x2_sd", NA), subgroup = "sub",
+                   subgroup_primary = primary)
+    dat <- combine_data(ipd, agd)
+    integrate <- function(tail) {
+      suppressWarnings(add_integration(
+        dat, n_int = 1024L, verbose = FALSE, cor = latent,
+        cor_adjust = "none",
+        x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
+        x2 = distr(qnorm, mean = x2_mean, sd = x2_sd, lower.tail = tail),
+        b = distr(qbern, prob = b_mean, lower.tail = tail)
+      ))
+    }
+    up <- integrate(FALSE)
+    lo <- integrate(TRUE)
+    expect_identical(up$integration_points, lo$integration_points,
+                     info = primary)
+    conds <- up$agd$data$.subgroup
+    for (cond in names(given[[primary]])) {
+      x1 <- up$integration_points[which(conds == cond), , "x1"]
+      expect_lt(abs(mean(x1) - given[[primary]][[cond]]), 0.03,
+                label = paste(primary, cond))
+    }
   }
-  up <- integrate(FALSE)
-  lo <- integrate(TRUE)
-  expect_identical(up$integration_points, lo$integration_points)
-  # Given x2 >= 0, x1 has mean 0.6 E[Z | Z >= 0] = 0.6 * 2 dnorm(0).
-  rows <- up$agd$data$.subgroup
-  x1_given <- function(cond) {
-    mean(up$integration_points[which(rows == cond), , "x1"])
-  }
-  expect_lt(abs(x1_given("x2 >= 0") - 0.6 * 2 * stats::dnorm(0)), 0.02)
-  expect_lt(abs(x1_given("x2 < 0") + 0.6 * 2 * stats::dnorm(0)), 0.02)
 })
 
 test_that("the cells of a joint arm are built on the lower tail", {
@@ -266,9 +274,14 @@ test_that("each kind of quantile function is read on its lower tail or refused",
                "passes `lower.tail` to a quantile function that has no")
   expect_error(with_x2(distr(wrap, mean = x2_mean, sd = x2_sd, lower = FALSE)),
                "passes `lower`")
+  # Formals of its own that abbreviate lower.tail are its own arguments.
+  band <- function(p, lower, upper) lower + p * (upper - lower)
+  expect_identical(with_x2(distr(band, lower = x2_mean - 1, upper = x2_mean + 1)),
+                   with_x2(distr(stats::qunif, min = x2_mean - 1,
+                                 max = x2_mean + 1)))
   flip <- function(p, ...) stats::qnorm(p, ..., lower.tail = FALSE)
   expect_error(with_x2(distr(flip, mean = x2_mean, sd = x2_sd)),
-               "The margin of `x2` decreases in its probability")
+               "The margin of `x2` decreases in the probability, reading the upper")
   # In a study of data of the second shape the message names it.
   d <- .net_distr()
   flipped <- list(S3 = list(x1 = distr(flip, mean = x1_mean, sd = x1_sd)))

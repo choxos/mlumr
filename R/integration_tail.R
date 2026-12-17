@@ -14,13 +14,18 @@
 
 #' Arguments that R would match to `lower.tail` through `...`
 #'
-#' Names in `d$args` that a function called with them through `...` would
+#' Names in `d$args` that the quantile function takes through `...`, not
+#' as formals of its own, and that a function it passes them on to would
 #' match to a formal `lower.tail`, in full or abbreviated (`low` and longer;
-#' `lo` is ambiguous with `log.p`).
+#' `lo` is ambiguous with `log.p`). `distr()` has already named every
+#' argument after the formal it matches.
 #' @noRd
 .dots_tail_args <- function(d) {
+  formal_names <- names(formals(d$qfun))
+  if (!"..." %in% formal_names) return(character(0))
   nms <- names(d$args) %||% character(0)
-  nms[nzchar(nms) & nchar(nms) >= 3L & startsWith("lower.tail", nms)]
+  nms[nzchar(nms) & !nms %in% formal_names & nchar(nms) >= 3L &
+        startsWith("lower.tail", nms)]
 }
 
 
@@ -74,15 +79,15 @@
   if (length(falling)) {
     one <- length(falling) == 1L
     stop(sprintf(paste0(
-      "The %s of %s%s %s in its probability: its quantile function reads ",
-      "the upper tail, and it has no `lower.tail` formal that ",
-      "add_integration() could set. The points are the quantile function at ",
-      "copula probabilities, so such a margin would reverse the sign of every ",
-      "correlation with it. Give a quantile function that increases in its ",
-      "probability for the same distribution, or one with a `lower.tail` ",
-      "formal."
+      "The %s of %s%s %s in the probability, reading the upper tail, and ",
+      "add_integration() cannot make %s read the lower tail. The points ",
+      "are the quantile function at copula probabilities, so a margin read ",
+      "on the upper tail would reverse the sign of its correlations. Give ",
+      "a quantile function that increases in its probability for the same ",
+      "distribution, or one with a `lower.tail` formal that it honors."
     ), if (one) "margin" else "margins", .name_list(falling), where,
-    if (one) "decreases" else "each decrease"), call. = FALSE)
+    if (one) "decreases" else "decrease", if (one) "it" else "them"),
+    call. = FALSE)
   }
   ds
 }
@@ -136,8 +141,9 @@
     "The integration points stored with these data were drawn by an earlier ",
     "version of mlumr, which read the margin of %s on its upper tail ",
     "(`lower.tail = FALSE`): those points decrease in the copula score, so ",
-    "their correlation of each such covariate with every other has the ",
-    "opposite sign to the stored correlation. %s Rerun add_integration(), ",
+    "the correlation of each such covariate with every covariate read on ",
+    "its lower tail has the opposite sign to the stored one. %s Rerun ",
+    "add_integration(), ",
     "which reads every margin on its lower tail, and mlumr() for points with ",
     "the stored sign."
   ), where, what), call. = FALSE)
