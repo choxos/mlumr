@@ -832,7 +832,15 @@
       paste0("patient ", i, " (", view$data$index_treatment %||% "index", ")")
     }
   }
-  agd_arm <- if (n_agd) .agd_arm_map(view, n_agd) else integer(0)
+  # The arm of each aggregate column as `data$arms` numbers it. For a
+  # survival fit `.agd_arm_map()` gives the program's index among the
+  # aggregate arms, which in data of the second shape is not that number,
+  # since the arms of patients come first.
+  agd_arm <- if (!n_agd) integer(0) else if (network) {
+    .agd_lik_arms(view$layout)
+  } else {
+    .agd_arm_map(view, n_agd)
+  }
   vapply(groups, function(g) {
     if (length(g) == 1L && g <= n_ipd) return(ipd_label(g))
     k <- g - n_ipd

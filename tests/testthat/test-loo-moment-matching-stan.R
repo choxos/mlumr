@@ -67,10 +67,16 @@ test_that("the installed programs reproduce the stored terms on both engines", {
   if (max(k) > default) TRUE else list(k_threshold = sort(k, TRUE)[2L])
 }
 
-.mm_invariants <- function(fit, unit, label) {
-  plain <- suppressWarnings(calculate_loo(fit, unit = unit))
+# `must`, a unit's index, lowers the threshold below that unit's Pareto k,
+# so that it is matched whatever the draws.
+.mm_invariants <- function(fit, unit, label, must = NULL) {
+  plain <- suppressWarnings(suppressMessages(calculate_loo(fit, unit = unit)))
   k <- plain$diagnostics$pareto_k
   mm <- .mm_setting(k, nrow(fit$draws))
+  if (!is.null(must)) {
+    default <- min(0.5, 1 - 1 / log10(nrow(fit$draws)))
+    mm <- list(k_threshold = min(default, k[must] - 1e-6))
+  }
   msgs <- character(0)
   res <- withCallingHandlers(
     suppressWarnings(calculate_loo(fit, unit = unit, moment_match = mm)),
@@ -86,6 +92,7 @@ test_that("the installed programs reproduce the stored terms on both engines", {
                all = FALSE, info = info)
   matched <- res$moment_match$unit
   expect_gt(length(matched), 0L, label = paste(info, "matched units"))
+  if (!is.null(must)) expect_true(must %in% matched, label = paste(info, "forced unit"))
   # Units not matched keep their terms exactly; matched units report the k
   # of the weights their estimates use.
   expect_identical(res$pointwise[-matched, , drop = FALSE],
@@ -166,4 +173,76 @@ test_that("a fit read back from disk, or without CmdStan files, matches the same
   expect_gt(NROW(before$moment_match), 0L)
   unlink(cfit$stanfit$output_files())
   expect_identical(matched_loo(cfit), before)
+})
+
+test_that("matching reads a joint cohort where its record is, on every unit", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  # The cohort's record is the first aggregate row, ahead of the ordinary
+  # rows, so its column is put in place by the order of the data.
+  dat <- .mm_joint_data()
+  for (link in c("logit", "probit", "cloglog")) {
+    for (qr in c(FALSE, TRUE)) {
+      fit <- .mm_fit(dat, iter = 400L, model = "spfa", intercepts = "treatment",
+                     link = link, qr = qr)
+      .mm_anchor_check(fit, sprintf("joint %s, qr = %s", link, qr))
+    }
+  }
+  fit <- .mm_fit(dat, model = "spfa", intercepts = "treatment", qr = TRUE)
+  cohort_col <- fit$stan_data$n_ipd + 1L
+  want <- c(observation = "aggregate row 1 (study S2, treatment B)",
+            arm = "study S2, treatment B", aggregate = "all aggregate rows",
+            study = "study S2")
+  for (unit in names(want)) {
+    g <- .log_lik_units(fit, unit)$groups
+    cohort <- which(vapply(g, function(x) cohort_col %in% x, logical(1)))
+    res <- .mm_invariants(fit, unit, "joint", must = cohort)
+    mm <- res$moment_match
+    expect_identical(mm$label[mm$unit == cohort], want[[unit]], info = unit)
+    expect_true(is.finite(res$pointwise[cohort, "elpd_loo"]), info = unit)
+  }
+})
+
+test_that("a fit pooled over an estimated correlation is refused, and a node fit is matched", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  fit <- .mm_fit(.mm_joint_data(cor = NULL), iter = 400L, model = "spfa",
+                 intercepts = "treatment")
+  expect_length(fit$joint_pool$fits, 3L)
+  expect_error(suppressWarnings(calculate_loo(fit, moment_match = TRUE)),
+               paste0("a fit pooled over the nodes of an estimated correlation ",
+                      "has three. Call calculate_loo() without `moment_match`, ",
+                      "or on a node fit"), fixed = TRUE)
+  node <- fit$joint_pool$fits[[2L]]
+  .mm_anchor_check(node, "middle node")
+  .mm_invariants(node, "observation", "middle node",
+                 must = node$stan_data$n_ipd + 1L)
+})
+
+test_that("matching keeps its invariants on tied survival data of three treatments", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  dat <- .mm_tied_survival_data()
+  for (dist in c("weibull", "mspline")) {
+    for (opt in c("all", "none")) {
+      args <- list(dat, iter = 400L, model = "spfa", distribution = dist,
+                   aux_by = ".trt", intercepts = "treatment", optimization = opt)
+      if (dist == "mspline") args$n_knots <- 3
+      .mm_anchor_check(do.call(.mm_fit, args), paste("tied", dist, opt))
+    }
+  }
+  fit <- .mm_fit(dat, model = "spfa", distribution = "weibull", aux_by = ".trt",
+                 intercepts = "treatment", optimization = "all")
+  pseudo <- fit$data$agd$pseudo_ipd
+  expect_lt(fit$stan_data$n_agd, nrow(pseudo))
+  n_ipd <- fit$stan_data$n_ipd
+  arms <- unique(sprintf("study %s, treatment %s", pseudo$.study, pseudo$.trt))
+  for (unit in c("observation", "arm", "study", "aggregate")) {
+    res <- .mm_invariants(fit, unit, "tied weibull")
+    if (unit == "arm") {
+      # Every matched arm is named by the arm of the data it holds.
+      mm <- res$moment_match[res$moment_match$unit > n_ipd, ]
+      expect_identical(mm$label, arms[mm$unit - n_ipd])
+    }
+  }
 })
