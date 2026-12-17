@@ -683,3 +683,44 @@ test_that("a survival fit with one retained comparator row binds", {
     .mm_bind_check(fit, fit$stan_data$n_ipd + 40L)
   }
 })
+
+test_that("a matched unit that alone informs a parameter is flagged, not verified by its k", {
+  skip_if_not_installed("loo")
+  fit <- .mm_program_fit()
+  msgs <- character(0)
+  res <- withCallingHandlers(
+    suppressWarnings(calculate_loo(fit, unit = "aggregate",
+                                   moment_match = list(max_iters = 3L))),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  # The aggregate rows alone inform the comparator intercept.
+  mm <- res$moment_match
+  expect_identical(mm$sole_informer[mm$unit == 121L],
+                   "the intercept of treatment B")
+  msg <- paste(msgs, collapse = " ")
+  expect_match(msg, paste0("Matched unit(s) that alone inform a parameter: ",
+                           "all aggregate rows (the intercept of treatment B)"),
+               fixed = TRUE)
+  expect_match(msg, "does not verify their estimates, whatever its value",
+               fixed = TRUE)
+  expect_match(msg, "A refit without each of them estimates", fixed = TRUE)
+  # The estimate is not changed by the flag.
+  expect_s3_class(res, "mlumr_psis_loo")
+  expect_s3_class(res, "psis_loo")
+  plain <- res
+  class(plain) <- setdiff(class(plain), "mlumr_psis_loo")
+  expect_identical(res$pointwise, plain$pointwise)
+  shown <- utils::capture.output(print(res))
+  expect_true(any(grepl("alone inform a parameter", shown, fixed = TRUE)))
+  # A unit that informs nothing alone carries no flag and no note.
+  k <- suppressWarnings(calculate_loo(fit))$diagnostics$pareto_k
+  obs <- suppressMessages(suppressWarnings(calculate_loo(
+    fit, moment_match = list(k_threshold = sort(k, TRUE)[3L], max_iters = 1L)
+  )))
+  expect_gt(NROW(obs$moment_match), 0L)
+  expect_true(all(obs$moment_match$sole_informer == ""))
+  expect_false(inherits(obs, "mlumr_psis_loo"))
+})

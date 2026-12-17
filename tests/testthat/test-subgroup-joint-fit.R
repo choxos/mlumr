@@ -241,6 +241,10 @@ test_that("LOO of a pooled fit mixes the nodes; WAIC and DIC are refused", {
   expect_error(calculate_loo(fit, moment_match = TRUE),
                "a fit pooled over the nodes of an estimated correlation has three",
                fixed = TRUE)
+  expect_error(calculate_loo(fit, moment_match = TRUE),
+               paste0("A node fit's leave-one-out holds that node's correlation ",
+                      "fixed, so it describes that node's model, not the pooled ",
+                      "one."), fixed = TRUE)
 })
 
 test_that("an estimate without a standard error is fitted once, and says so", {

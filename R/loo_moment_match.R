@@ -124,18 +124,88 @@
                              ncol(units$log_lik) - n_ipd)
   mm <- out$moment_match
   mm$label <- labels[mm$unit]
+  integrated <- identical(unit, "study") && .integrates_study(object)
+  sole <- .loo_sole_informers(object, units$groups, integrated)
+  mm$sole_informer <- vapply(sole[mm$unit], paste, character(1),
+                             collapse = "; ")
   out$moment_match <- mm
   # The split is formed only after a kept step; one that was asked for and
   # not used failed.
   failed <- mm$unit[(settings$split %||% TRUE) & nzchar(mm$steps) & !mm$split_used]
-  .loo_mm_report(loo0, out, threshold, labels, failed)
+  flagged <- mm$unit[nzchar(mm$sole_informer)]
+  note <- .loo_sole_note(labels, sole, flagged,
+                         hierarchical = isTRUE(as.logical(object$stan_data$hierarchical)) &&
+                           !integrated)
+  if (length(flagged)) {
+    attr(out, "sole_informer_note") <- note
+    class(out) <- c("mlumr_psis_loo", class(out))
+  }
+  .loo_mm_report(loo0, out, threshold, labels, failed, note)
   out
+}
+
+
+#' The note on matched units that alone inform a parameter
+#'
+#' @param sole From `.loo_sole_informers()`.
+#' @param flagged The matched units that are sole informers.
+#' @param hierarchical Whether the study unit with integrated intercepts is
+#'   a remedy (hierarchical intercepts, another unit).
+#' @return One string, empty when no unit is flagged.
+#' @noRd
+.loo_sole_note <- function(labels, sole, flagged, hierarchical = FALSE) {
+  if (!length(flagged)) return("")
+  named <- vapply(flagged, function(i) {
+    sprintf("%s (%s)", labels[i], paste(sole[[i]], collapse = "; "))
+  }, character(1))
+  if (length(named) > 10L) {
+    named <- c(named[1:10], sprintf("and %d more", length(flagged) - 10L))
+  }
+  study_effect <- any(grepl("^the study effect of",
+                            unlist(sole[flagged])))
+  sprintf(paste0(
+    "Matched unit(s) that alone inform a parameter: %s. Held out, that ",
+    "parameter's leave-one-out posterior is its prior given the others, ",
+    "which the moved draws, taken from the full posterior, do not reach; ",
+    "their Pareto k cannot see this and does not verify their estimates, ",
+    "whatever its value (in simulated fits such estimates were too high). ",
+    "A refit without each of them estimates its leave-one-out density ",
+    "directly%s."
+  ), paste(named, collapse = "; "),
+  if (hierarchical && study_effect) {
+    paste0("; under hierarchical intercepts, unit = \"study\" integrates ",
+           "each study's intercepts over the between-study distribution, and ",
+           "refuses, naming the study, an integral its quadrature check ",
+           "cannot confirm")
+  } else {
+    ""
+  })
+}
+
+
+#' Print a PSIS-LOO object with its note on sole informers
+#'
+#' The object `calculate_loo()` returns when moment matching flags a matched
+#' unit that alone informs a parameter: loo's print, then the note.
+#' @param x An `mlumr_psis_loo` object.
+#' @param ... Passed to loo's print method.
+#' @return `x`, invisibly.
+#' @export
+#' @noRd
+print.mlumr_psis_loo <- function(x, ...) {
+  NextMethod()
+  note <- attr(x, "sole_informer_note")
+  if (length(note) == 1L && nzchar(note)) {
+    cat("\n", paste(strwrap(note), collapse = "\n"), "\n", sep = "")
+  }
+  invisible(x)
 }
 
 
 #' Say how many units were above the threshold before and after matching
 #' @noRd
-.loo_mm_report <- function(before, after, threshold, labels, failed = integer(0)) {
+.loo_mm_report <- function(before, after, threshold, labels, failed = integer(0),
+                           note = "") {
   k0 <- before$diagnostics$pareto_k
   k1 <- after$diagnostics$pareto_k
   thr <- format(signif(threshold, 3))
@@ -164,6 +234,7 @@
       "draws alone."
     ), named(failed)))
   }
+  if (nzchar(note)) msg <- paste(msg, note)
   message(msg)
   invisible()
 }
@@ -832,7 +903,15 @@
       paste0("patient ", i, " (", view$data$index_treatment %||% "index", ")")
     }
   }
-  agd_arm <- if (n_agd) .agd_arm_map(view, n_agd) else integer(0)
+  # The arm of each aggregate column as `data$arms` numbers it. For a
+  # survival fit `.agd_arm_map()` gives the program's index among the
+  # aggregate arms, which in data of the second shape is not that number,
+  # since the arms of patients come first.
+  agd_arm <- if (!n_agd) integer(0) else if (network) {
+    .agd_lik_arms(view$layout)
+  } else {
+    .agd_arm_map(view, n_agd)
+  }
   vapply(groups, function(g) {
     if (length(g) == 1L && g <= n_ipd) return(ipd_label(g))
     k <- g - n_ipd
@@ -847,4 +926,145 @@
       aggregate = "all aggregate rows"
     )
   }, character(1))
+}
+
+
+#' The parameter blocks of a fit and the pointwise columns that read each
+#'
+#' A block is a set of the program's parameters that enter exactly the same
+#' likelihood terms: an intercept (under hierarchical intercepts, the study
+#' effect `z_mu` of one arm), a slope parameter, a baseline shape group of a
+#' survival fit (its shapes, or its spline innovations and smoothing SD),
+#' the residual SD of a normal fit, the dispersion of a negative binomial
+#' likelihood, and under hierarchical intercepts each treatment's mean
+#' intercept and the between-study SD. Each block lists the columns of the
+#' pointwise log likelihood, in the order of `.log_lik_units()` (patients,
+#' then aggregate terms, one per pseudo-individual), whose terms depend on
+#' it, read from the layout the program reads. Under the study unit with
+#' integrated intercepts (`integrated = TRUE`) a study's term reads its arms'
+#' intercepts only through their treatment means and the between-study SD,
+#' so the study effects are no blocks of their own.
+#' @return A list of blocks, each with `label` (words for the message),
+#'   `cols` and `pars` (the program's flat parameter names in the block when
+#'   the fit has no QR rotation; with it the intercepts and slopes are mixed
+#'   in `beta_tilde`).
+#' @noRd
+.sole_informer_blocks <- function(object, integrated = FALSE) {
+  view <- .tieagg_diagnostic_view(object)
+  sd <- view$stan_data
+  n_ipd <- as.integer(sd$n_ipd %||% 0L)
+  survival <- identical(object$family, "survival")
+  mu_agd <- if (survival) {
+    as.integer(sd$mu_agd)[as.integer(sd$agd_arm)]
+  } else {
+    .agd_row_mu(sd)
+  }
+  mu_col <- c(as.integer(sd$mu_ipd)[seq_len(n_ipd)], mu_agd)
+  if (is.null(sd$n_mu) || anyNA(mu_col) || !length(mu_col)) return(list())
+  n_mu <- as.integer(sd$n_mu)
+  hier <- isTRUE(as.logical(sd$hierarchical))
+  network <- .is_network_data(object$data)
+  lay <- object$layout
+  trt_names <- if (network) lay$mu$treatment else
+    c(object$data$index_treatment %||% "index",
+      object$data$comparator_treatment %||% "comparator")[seq_len(n_mu)]
+  arm_label <- function(a) {
+    if (network && !is.na(lay$mu$study[a])) {
+      sprintf("study %s, treatment %s", lay$mu$study[a], lay$mu$treatment[a])
+    } else {
+      sprintf("treatment %s", trt_names[a])
+    }
+  }
+  of_mus <- function(mus) which(mu_col %in% mus)
+  acc <- new.env(parent = emptyenv())
+  acc$blocks <- list()
+  add <- function(label, cols, pars) {
+    acc$blocks[[length(acc$blocks) + 1L]] <- list(label = label, cols = cols,
+                                                  pars = pars)
+  }
+  if (!(hier && integrated)) {
+    for (a in seq_len(n_mu)) {
+      if (hier) {
+        add(paste("the study effect of", arm_label(a)), of_mus(a),
+            sprintf("z_mu.%d", a))
+      } else {
+        add(paste("the intercept of", arm_label(a)), of_mus(a),
+            sprintf("beta_tilde.%d", a))
+      }
+    }
+  }
+  if (hier) {
+    trt_of_mu <- as.integer(sd$trt_of_mu)
+    trt_all <- if (network) {
+      lay$mu$treatment[match(seq_len(max(trt_of_mu)), trt_of_mu)]
+    } else {
+      trt_names
+    }
+    add(sprintf("the mean intercept of treatment %s", trt_all[1L]),
+        seq_along(mu_col), "mu_0.1")
+    for (t in seq_len(max(trt_of_mu))[-1L]) {
+      add(sprintf("the mean intercept of treatment %s", trt_all[t]),
+          of_mus(which(trt_of_mu == t)), sprintf("d_trt.%d", t - 1L))
+    }
+    add("the between-study SD", seq_along(mu_col), "tau.1")
+  }
+  slope_map <- as.matrix(sd$slope_map)
+  slope_of_mu <- as.integer(sd$slope_of_mu)
+  covs <- object$data$covariates %||% sprintf("covariate %d", seq_len(ncol(slope_map)))
+  offset <- if (hier) 0L else n_mu
+  for (p in sort(unique(as.vector(slope_map)))) {
+    where <- which(slope_map == p, arr.ind = TRUE)
+    groups <- unique(where[, 1L])
+    mus <- which(slope_of_mu %in% groups)
+    add(sprintf("the slope of `%s` for %s", covs[where[1L, 2L]],
+                paste(sprintf("treatment %s", unique(trt_names[mus])),
+                      collapse = " and ")),
+        of_mus(mus), sprintf("beta_tilde.%d", offset + p))
+  }
+  if (survival) {
+    aux_of_mu <- as.integer(sd$aux_group_of_mu)
+    spline <- !is.null(sd$n_scoef)
+    for (g in sort(unique(aux_of_mu))) {
+      mus <- which(aux_of_mu == g)
+      pars <- if (spline) {
+        c(sprintf("u_lscoef.%d.%d", seq_len(sd$n_scoef - 1L), g),
+          sprintf("sigma_smooth.%d", g))
+      } else {
+        c(if (!as.integer(sd$dist) %in% c(1L, 4L)) sprintf("aux_raw.1.%d", g),
+          if (identical(as.integer(sd$dist), 9L)) sprintf("aux2_raw.1.%d", g))
+      }
+      if (!length(pars)) next
+      add(sprintf("the baseline %s of %s", if (spline) "spline" else "shape",
+                  paste(unique(vapply(mus, arm_label, character(1))),
+                        collapse = " and ")),
+          of_mus(mus), pars)
+    }
+  }
+  if (identical(object$family, "normal") && n_ipd > 0L) {
+    add("the residual SD", seq_len(n_ipd), "sigma")
+  }
+  if (isTRUE(as.logical(sd$overdispersed))) {
+    cols <- c(if (isTRUE(as.logical(sd$ipd_overdispersed))) seq_len(n_ipd),
+              if (identical(as.integer(sd$agd_family), 4L)) n_ipd + seq_along(mu_agd))
+    add("the negative binomial dispersion", cols, "inv_sqrt_phi.1")
+  }
+  Filter(function(b) length(b$cols) > 0L, acc$blocks)
+}
+
+
+#' The parameters each unit alone informs
+#'
+#' A unit is the sole informer of a parameter block when it holds every
+#' pointwise column that depends on the block (`.sole_informer_blocks()`):
+#' left out, it removes every likelihood term that reads the block, so the
+#' block's leave-one-out posterior is its prior given the other parameters.
+#' @param groups The units' columns, from `.log_lik_units()`.
+#' @return A list with one character vector of block labels per unit.
+#' @noRd
+.loo_sole_informers <- function(object, groups, integrated = FALSE) {
+  blocks <- .sole_informer_blocks(object, integrated)
+  lapply(groups, function(g) {
+    hit <- vapply(blocks, function(b) all(b$cols %in% g), logical(1))
+    vapply(blocks[hit], `[[`, character(1), "label")
+  })
 }
