@@ -70,8 +70,10 @@ For two-treatment survival data and fits the rows are the reconstructed
 comparator arms, and the result adds \code{family} (\code{"survival"}),
 \code{location_rank} (the location profiles the arms give, at most their
 distinct point sets and the rank of their centered means plus one),
-\code{arms}, \code{aux_by} and \code{shapes} (below); \code{flagged} is \code{TRUE} when
-\code{location_rank} is below \code{K + 1}, else \code{NA}.
+\code{arms}, \code{aux_by}, \code{baseline} (for a fit \code{"none"}, \code{"parametric"} or
+\code{"flexible"}, for data \code{NULL}) and \code{shapes} (below); \code{flagged} is
+\code{TRUE} when \code{location_rank} is below \code{K + 1}, as it always is with the
+one comparator arm of two-treatment data.
 
 For data with more than two treatments or studies, invisibly, a list
 with \code{shape} (\code{"network"}), \code{model}, \code{intercepts} and:
@@ -108,8 +110,9 @@ and \code{q97.5} (with \code{between_var} and \code{between_share} for imputed d
 \code{identified}, \code{basis}, \code{single_study}, \code{geometry} and \code{studies}. A fit to
 imputed data adds \code{imputations_differing}.
 
-Survival data and fits of either shape add \code{family}, \code{aux_by} and
-\code{shapes}, one row per baseline shape group: \code{group}, \code{label}, \code{kind},
+Survival data and fits of either shape add \code{family}, \code{aux_by},
+\code{baseline} and \code{shapes}, one row per baseline shape group (none for a
+distribution without a shape): \code{group}, \code{label}, \code{kind},
 \code{arms}, \code{n_arms}, \code{n_ipd_arms}, \code{n_agd_arms}, \code{one_arm} and
 \code{aggregate_only} (the shape is estimated from reconstructed arms
 alone). Their sources may have the role \code{"curve shapes"}, and their
@@ -294,20 +297,33 @@ so a slope the locations leave free is reported as not established
 \code{"aggregate curve shapes"}), not as not identified. That extra information vanishes at zero slopes, does not give
 the sign of a slope on a covariate distributed symmetrically, and rests on
 the parametric form of the baseline: a free shape absorbs part of it
-(with a lognormal baseline and a normal covariate, all of it, since a
-normal mixture of normal locations is again normal), and a flexible
-baseline can absorb it. The expected information of a Weibull
-(proportional hazards) and a lognormal (accelerated failure time) curve
-at a fixed baseline has, at zero slopes, the rank this rule gives in every
-case tried, with a shape per arm, one shared, or a known one. A slope is
-not identified (\code{FALSE}) only when the likelihood has an alias at the
-patients and the integration points, for example a covariate that takes
-one value over every point of the arms of an intercept.
+(all of it for one arm, or a shape per arm, with a lognormal baseline and
+a normal covariate, since a normal mixture of normal locations is again
+normal), and a flexible baseline can absorb it. The tests compare the
+rule with the rank of the expected information of exponential, Weibull
+(proportional hazards) and lognormal (accelerated failure time) curves at
+a fixed baseline and zero slopes, with a known shape, a shared one, or one
+per arm. A slope is not identified (\code{FALSE}) only when the likelihood has
+an alias at the patients and the integration points, for example a
+covariate that takes one value over every point of the arms of an
+intercept.
+
+The rule reads the declared means, as for the other nonlinear families,
+while the information at zero slopes follows the means of the
+integration points. A coarse grid can realize a binary proportion other
+than the declared one, so arms declared on a line can have points whose
+means are not; the check then reports the slope as not established where
+the points carry a weak location constraint of their own. More
+integration points (\code{n_int} in \code{\link[=add_integration]{add_integration()}}) bring the two
+together.
 
 The result also gives the baseline shape groups of \code{aux_by} (\code{shapes}),
 and says when a group's shape is estimated from one arm or from
 reconstructed arms alone, in which case it absorbs part of what the
-curves say beyond their locations. A message on a slope the arms do not
+curves say beyond their locations. A fit reads its distribution: one
+without a shape parameter (the exponential distributions) has no shape
+groups, and a flexible baseline (\code{"mspline"}, \code{"pexp"}) can absorb most
+or all of that spread. Data are read as a parametric shape. A message on a slope the arms do not
 identify names its group, the group's arms, the location profiles they
 give against the group's slopes, and the ways out: share the slopes, add
 arms whose covariate distributions differ, or drop the covariate.

@@ -49,6 +49,39 @@ test_that("at zero slopes the information about the slopes has the rule's rank",
   }
 })
 
+test_that("an intercept per arm absorbs every arm's location", {
+  # Under study intercepts the rule counts no profile, and neither does the
+  # information with one intercept per arm.
+  dat <- .si_data(.si_designs$three)
+  out <- check_identification(dat, model = "relaxed", intercepts = "study",
+                              verbose = FALSE)
+  b <- out$parameters[out$parameters$label == "B", ]
+  expect_true(all(is.na(b$identified)))
+  expect_match(b$reason[[1L]], "give 0 location profiles", fixed = TRUE)
+  for (dist in c("weibull", "lognormal")) {
+    res <- .si_info(.si_arms(dat), c(0, 0), dist = dist, intercept = "arm")
+    expect_equal(.si_rank(res), 0L, info = dist)
+  }
+})
+
+test_that("the rule reads declared means where a coarse grid moves the points", {
+  # Declared on a line, but 16 points realize the binary proportion 0.75 as
+  # another value, so the points' means are not on a line: the check, on the
+  # declared means, counts one profile and reports x1 and x2 of B as not
+  # established, while the information at zero slopes has a second, weak
+  # direction.
+  b <- data.frame(x1_mean = c(0, 0.5, 1), x1_sd = 1,
+                  x2_mean = c(0.25, 0.5, 0.75))
+  dat <- .si_data(b)
+  rows <- dat$agd$data[[".trt"]] == "B"
+  realized <- apply(dat$integration_points[rows, , 2L], 1L, mean)
+  expect_false(isTRUE(all.equal(realized, b$x2_mean)))
+  expect_identical(.si_package_count(dat), 1L)
+  eig <- .si_slope_eigen(.si_info(.si_arms(dat), c(0, 0)))
+  expect_equal(sum(eig > 1e-8), 2L)
+  expect_lt(min(eig), 0.01)
+})
+
 test_that("away from zero slopes the curves carry more than their locations", {
   # Why a slope the locations leave free is not established rather than not
   # identified: the information is full rank once the slopes are not zero,
@@ -103,14 +136,14 @@ test_that("two-treatment survival data report the comparator arm and its shape",
   expect_match(printed, "Share the slopes (model = \"spfa\"), add comparator",
                fixed = TRUE)
   expect_match(printed, "or drop a covariate", fixed = TRUE)
-  expect_match(printed, "estimated from its arms alone", fixed = TRUE)
+  expect_match(printed, "estimated from reconstructed arms alone", fixed = TRUE)
 
   shared <- check_identification(dat, aux_by = "none", verbose = FALSE)
   expect_identical(shared$shapes$label, "shared")
   expect_false(shared$shapes$aggregate_only)
   printed <- paste(capture.output(check_identification(dat, aux_by = "none")),
                    collapse = " ")
-  expect_false(grepl("estimated from its arms alone", printed, fixed = TRUE))
+  expect_false(grepl("estimated from reconstructed arms alone", printed, fixed = TRUE))
 })
 
 test_that("several-treatment survival data name the group, its arms and the count", {
@@ -136,7 +169,7 @@ test_that("several-treatment survival data name the group, its arms and the coun
   expect_match(b, "Share the slopes (`slope_class`, `relax` or model",
                fixed = TRUE)
   expect_match(b, "or drop the covariate", fixed = TRUE)
-  expect_match(b, "estimated from aggregate arms alone", fixed = TRUE)
+  expect_match(b, "estimated from reconstructed arms alone", fixed = TRUE)
   expect_false(grepl("intercepts = \"treatment\"", b, fixed = TRUE))
   expect_identical(trt$geometry$verdict, rep("WEAK: too few arms", 2L))
   expect_identical(trt$shapes$aggregate_only, c(FALSE, TRUE, TRUE))
@@ -241,6 +274,56 @@ test_that("survival fits are read through their own layout and shapes", {
   out <- check_identification(spfa, verbose = FALSE)
   expect_true(all(out$parameters$identified))
   expect_identical(out$shapes$label, "shared")
+})
+
+test_that("a fit's distribution decides what its shape absorbs", {
+  dat <- .sim_survival_several("replicated")
+  args <- list(model = "relaxed", intercepts = "treatment", aux_by = ".trt")
+  reason_of <- function(out) {
+    out$parameters$reason[out$parameters$label == "B"][[1L]]
+  }
+  weib <- check_identification(do.call(.surv_several_fit, c(list(dat), args)),
+                               verbose = FALSE)
+  expect_identical(weib$baseline, "parametric")
+  expect_match(reason_of(weib), "absorbs part of that spread", fixed = TRUE)
+  # No shape parameter: no shape groups and no shape sentence.
+  expo <- do.call(.surv_several_fit, c(list(dat), args,
+                                       list(distribution = "exponential")))
+  out <- check_identification(expo, verbose = FALSE)
+  expect_identical(out$baseline, "none")
+  expect_identical(nrow(out$shapes), 0L)
+  expect_false(grepl("baseline shape of these arms", reason_of(out),
+                     fixed = TRUE))
+  expect_output(print(check_identification(expo)),
+                "Baseline shapes:     none (the distribution has no shape)",
+                fixed = TRUE)
+  # A flexible baseline can absorb the whole spread.
+  flex <- do.call(.surv_several_fit, c(list(dat), args,
+                                       list(distribution = "mspline")))
+  out <- check_identification(flex, verbose = FALSE)
+  expect_identical(out$baseline, "flexible")
+  expect_match(reason_of(out), "flexible baseline of these arms", fixed = TRUE)
+  expect_match(reason_of(out), "most or all of that spread", fixed = TRUE)
+  # Data have no distribution yet and are read as a parametric shape.
+  expect_null(do.call(check_identification,
+                      c(list(dat), args, list(verbose = FALSE)))$baseline)
+})
+
+test_that("a two-treatment survival fit is read as its data are", {
+  dat <- sim_survival_data(n_int = 16)
+  fit <- .surv_several_fit(dat, model = "relaxed")
+  out <- check_identification(fit, verbose = FALSE)
+  ref <- check_identification(dat, verbose = FALSE)
+  for (field in c("family", "location_rank", "aux_by", "shapes", "arms",
+                  "flagged", "n_rows")) {
+    expect_identical(out[[field]], ref[[field]], info = field)
+  }
+  expect_identical(out$baseline, "parametric")
+  expect_error(check_identification(fit, aux_by = "none"),
+               "`aux_by` is determined by the fitted object", fixed = TRUE)
+  shared <- .surv_several_fit(dat, model = "relaxed", aux_by = "none")
+  expect_identical(check_identification(shared, verbose = FALSE)$shapes$label,
+                   "shared")
 })
 
 test_that("the arguments of other families are refused for survival data", {

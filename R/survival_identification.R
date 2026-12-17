@@ -32,6 +32,44 @@
   aux_by %||% ".study"
 }
 
+#' The baseline a survival check reads
+#'
+#' A fit knows its distribution: `"none"` when it has no shape parameter
+#' (the exponential distributions), `"flexible"` for the M-spline and
+#' piecewise exponential baselines, else `"parametric"`. Data have no
+#' distribution yet, so `NULL`, read as a parametric shape.
+#' @param x The data or fit given to [check_identification()].
+#' @noRd
+.identification_baseline <- function(x) {
+  inner <- if (inherits(x, "mlumr_mi_fit")) x$fits[[1L]] else x
+  if (!inherits(inner, "mlumr_fit") ||
+        !identical(inner$data$family, "survival")) {
+    return(NULL)
+  }
+  info <- .survival_distribution_info(inner$distribution)
+  if (identical(info$kind, "flexible")) return("flexible")
+  if (info$n_aux == 0L) "none" else "parametric"
+}
+
+#' What a group's shape, estimated from reconstructed arms alone, takes from
+#' the spread their curves carry
+#' @param baseline From `.identification_baseline()`.
+#' @param whose The noun phrase of the arms, as "these arms".
+#' @return A sentence followed by a space, or `""` without a shape.
+#' @noRd
+.survival_shape_sentence <- function(baseline, aux_by, whose) {
+  if (identical(baseline, "none")) return("")
+  if (identical(baseline, "flexible")) {
+    return(sprintf(paste0("The flexible baseline of %s (aux_by = \"%s\") is ",
+                          "estimated from reconstructed arms alone, so it can ",
+                          "absorb most or all of that spread. "), whose,
+                   aux_by))
+  }
+  sprintf(paste0("The baseline shape of %s (aux_by = \"%s\") is estimated ",
+                 "from reconstructed arms alone, so it absorbs part of that ",
+                 "spread. "), whose, aux_by)
+}
+
 #' Refuse the arguments of the other families for survival data
 #'
 #' A survival fit has a distribution, not a link, and its aggregate arms are
@@ -61,11 +99,13 @@
 #' @param data An `mlumr_data` object of survival data.
 #' @param layout Its `mlumr_layout`.
 #' @param aux_by The `aux_by` of the fit or of the planned fit.
+#' @param baseline From `.identification_baseline()`; under `"none"` the
+#'   table has no rows.
 #' @return A data frame: `group`, `label`, `kind`, `arms` (study and
 #'   treatment of each, joined by ", "), `n_arms`, `n_ipd_arms`,
 #'   `n_agd_arms`, `one_arm`, `aggregate_only`.
 #' @noRd
-.survival_shapes <- function(data, layout, aux_by) {
+.survival_shapes <- function(data, layout, aux_by, baseline = NULL) {
   groups <- .survival_shape_groups(data, layout, aux_by)
   arms <- .layout_rows(data)$arms
   of_arm <- if (identical(groups$kind, "classic")) {
@@ -88,6 +128,8 @@
     )
   })
   out <- do.call(rbind, rows)
+  # A distribution without a shape parameter has no shape groups.
+  if (identical(baseline, "none")) out <- out[0L, , drop = FALSE]
   rownames(out) <- NULL
   out
 }
@@ -105,10 +147,12 @@
 #' @param aux_by The `aux_by` of the fit or of the planned fit.
 #' @param established `TRUE` for a demonstrated alias (`identified` is
 #'   `FALSE`), whose reason is a clause; `FALSE` when not established.
+#' @param baseline From `.identification_baseline()`.
 #' @return Sentences.
 #' @noRd
 .survival_slope_reason <- function(data, layout, design, p, groups, base,
-                                   aux_by, established = FALSE) {
+                                   aux_by, established = FALSE,
+                                   baseline = NULL) {
   map <- layout$slope_map
   agd <- which(!design$is_ipd & design$group %in% groups)
   block <- sort(unique(as.vector(map[groups, , drop = FALSE])))
@@ -145,9 +189,7 @@
     base <- paste0(.upper_first(base), ".")
   }
   shape <- if (length(alone) && all(alone)) {
-    sprintf(paste0("The baseline shape of these arms (aux_by = \"%s\") is ",
-                   "estimated from aggregate arms alone, so it absorbs part ",
-                   "of that spread. "), aux_by)
+    .survival_shape_sentence(baseline, aux_by, "these arms")
   } else {
     ""
   }
@@ -239,13 +281,15 @@
 #' `location_rank` (the location profiles of the comparator arms: their
 #' distinct point sets, and at most the rank of their centered means plus
 #' one), the shape groups (`shapes`), the comparator arms (`arms`, study and
-#' treatment of each), `aux_by`, and the shape regression check when there
-#' is one. `flagged` is `TRUE` when `location_rank` is below `K + 1`, else
-#' `NA`.
+#' treatment of each), `aux_by`, `baseline` (`.identification_baseline()`),
+#' and the shape regression check when there is one. Two-treatment survival
+#' data hold one comparator arm, so `location_rank` is 1 and `flagged`
+#' `TRUE` whenever there is a covariate.
 #' @param layout The layout of a fit, or `NULL` for data.
 #' @param out The two-treatment result so far.
 #' @noRd
-.survival_classic_identification <- function(data, layout, aux_by, out) {
+.survival_classic_identification <- function(data, layout, aux_by, out,
+                                             baseline = NULL) {
   if (is.null(layout)) {
     .validate_survival_studies(data, aux_by)
     layout <- .layout_skeleton(data, model = "relaxed")
@@ -261,7 +305,8 @@
   out$arms <- paste(sprintf("%s, %s", agd$study, agd$treatment),
                     collapse = "; ")
   out$aux_by <- aux_by
-  out$shapes <- .survival_shapes(data, layout, aux_by)
+  out$baseline <- baseline
+  out$shapes <- .survival_shapes(data, layout, aux_by, baseline)
   out$shape_regression <- .survival_shape_regression_identification(data,
                                                                     layout)
   out
@@ -269,9 +314,10 @@
 
 #' The verdict of the two-treatment check for survival data
 #'
-#' The comparator's reconstructed arms give one location profile each (arms
-#' on the same integration points count once); the intercept and the `K`
-#' slopes need `K + 1`.
+#' The comparator's reconstructed arm gives one location profile (an arm
+#' counts once, whatever its events); the intercept and the `K` slopes need
+#' `K + 1`. Two-treatment data hold one such arm (more arms make data of the
+#' second shape), so the locations never separate the slopes here.
 #' @param x The result of [check_identification()].
 #' @return A paragraph.
 #' @noRd
@@ -279,40 +325,36 @@
   comparator <- x$shapes[x$shapes$label %in% c("comparator", "shared"), ,
                          drop = FALSE]
   shape <- if (nrow(comparator) && all(comparator$aggregate_only)) {
-    sprintf(paste("The comparator's baseline shape (aux_by = \"%s\") is",
-                  "estimated from its arms alone, so it absorbs part of",
-                  "that spread."), x$aux_by)
+    .survival_shape_sentence(x$baseline, x$aux_by, "the comparator arm")
   } else {
     ""
   }
-  if (x$location_rank < x$n_rows_needed) {
-    return(paste(sprintf(paste(
-      "NOT IDENTIFIED BY THE ARMS' LOCATIONS: the %d distinct comparator",
-      "arm(s) (%s) give %d location profile(s) for the %d comparator",
-      "parameters, the intercept and %d slope(s)."
-    ), x$n_distinct, x$arms, x$location_rank, x$n_rows_needed, x$n_cov),
-    .survival_beyond_location("some comparator slopes",
-                              "the intercept and the other slopes"),
-    shape,
+  paste0(sprintf(paste(
+    "NOT IDENTIFIED BY THE ARMS' LOCATIONS: the %d distinct comparator",
+    "arm(s) (%s) give %d location profile(s) for the %d comparator",
+    "parameters, the intercept and %d slope(s)."
+  ), x$n_distinct, x$arms, x$location_rank, x$n_rows_needed, x$n_cov), " ",
+  .survival_beyond_location("some comparator slopes",
+                            "the intercept and the other slopes"), " ",
+  shape, paste(
     "Share the slopes (model = \"spfa\"), add comparator arms whose",
     "covariate distributions differ (curves of subgroups or of other",
-    "studies), or drop a covariate."))
-  }
-  paste(sprintf(paste(
-    "IDENTIFIED BY THE ARMS' LOCATIONS: the %d distinct comparator arms",
-    "give the %d location profiles the intercept and %d slope(s) need, at",
-    "every value of the slopes.",
-    "Under a survival model the arm means do not determine the likelihood",
-    "geometry, so the balance and spread above are descriptive."
-  ), x$n_distinct, x$n_rows_needed, x$n_cov), shape)
+    "studies), or drop a covariate."
+  ))
 }
 
 #' Print the shape groups of a survival check
 #' @param shapes `.survival_shapes()`.
+#' @param baseline From `.identification_baseline()`.
 #' @noRd
-.print_survival_shapes <- function(shapes, aux_by) {
-  cat(sprintf("Baseline shapes:     %d (aux_by = \"%s\")\n", nrow(shapes),
-              aux_by))
+.print_survival_shapes <- function(shapes, aux_by, baseline = NULL) {
+  if (identical(baseline, "none")) {
+    cat("Baseline shapes:     none (the distribution has no shape)\n")
+    return(invisible())
+  }
+  cat(sprintf("Baseline %s %d (aux_by = \"%s\")\n",
+              if (identical(baseline, "flexible")) "(flexible):" else
+                "shapes:    ", nrow(shapes), aux_by))
   for (i in seq_len(nrow(shapes))) {
     s <- shapes[i, ]
     note <- if (s$one_arm && s$aggregate_only) {

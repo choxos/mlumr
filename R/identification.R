@@ -174,20 +174,33 @@
 #' `"aggregate curve shapes"`), not as not identified. That extra information vanishes at zero slopes, does not give
 #' the sign of a slope on a covariate distributed symmetrically, and rests on
 #' the parametric form of the baseline: a free shape absorbs part of it
-#' (with a lognormal baseline and a normal covariate, all of it, since a
-#' normal mixture of normal locations is again normal), and a flexible
-#' baseline can absorb it. The expected information of a Weibull
-#' (proportional hazards) and a lognormal (accelerated failure time) curve
-#' at a fixed baseline has, at zero slopes, the rank this rule gives in every
-#' case tried, with a shape per arm, one shared, or a known one. A slope is
-#' not identified (`FALSE`) only when the likelihood has an alias at the
-#' patients and the integration points, for example a covariate that takes
-#' one value over every point of the arms of an intercept.
+#' (all of it for one arm, or a shape per arm, with a lognormal baseline and
+#' a normal covariate, since a normal mixture of normal locations is again
+#' normal), and a flexible baseline can absorb it. The tests compare the
+#' rule with the rank of the expected information of exponential, Weibull
+#' (proportional hazards) and lognormal (accelerated failure time) curves at
+#' a fixed baseline and zero slopes, with a known shape, a shared one, or one
+#' per arm. A slope is not identified (`FALSE`) only when the likelihood has
+#' an alias at the patients and the integration points, for example a
+#' covariate that takes one value over every point of the arms of an
+#' intercept.
+#'
+#' The rule reads the declared means, as for the other nonlinear families,
+#' while the information at zero slopes follows the means of the
+#' integration points. A coarse grid can realize a binary proportion other
+#' than the declared one, so arms declared on a line can have points whose
+#' means are not; the check then reports the slope as not established where
+#' the points carry a weak location constraint of their own. More
+#' integration points (`n_int` in [add_integration()]) bring the two
+#' together.
 #'
 #' The result also gives the baseline shape groups of `aux_by` (`shapes`),
 #' and says when a group's shape is estimated from one arm or from
 #' reconstructed arms alone, in which case it absorbs part of what the
-#' curves say beyond their locations. A message on a slope the arms do not
+#' curves say beyond their locations. A fit reads its distribution: one
+#' without a shape parameter (the exponential distributions) has no shape
+#' groups, and a flexible baseline (`"mspline"`, `"pexp"`) can absorb most
+#' or all of that spread. Data are read as a parametric shape. A message on a slope the arms do not
 #' identify names its group, the group's arms, the location profiles they
 #' give against the group's slopes, and the ways out: share the slopes, add
 #' arms whose covariate distributions differ, or drop the covariate.
@@ -239,8 +252,10 @@
 #'   comparator arms, and the result adds `family` (`"survival"`),
 #'   `location_rank` (the location profiles the arms give, at most their
 #'   distinct point sets and the rank of their centered means plus one),
-#'   `arms`, `aux_by` and `shapes` (below); `flagged` is `TRUE` when
-#'   `location_rank` is below `K + 1`, else `NA`.
+#'   `arms`, `aux_by`, `baseline` (for a fit `"none"`, `"parametric"` or
+#'   `"flexible"`, for data `NULL`) and `shapes` (below); `flagged` is
+#'   `TRUE` when `location_rank` is below `K + 1`, as it always is with the
+#'   one comparator arm of two-treatment data.
 #'
 #'   For data with more than two treatments or studies, invisibly, a list
 #'   with `shape` (`"network"`), `model`, `intercepts` and:
@@ -278,8 +293,9 @@
 #'   `identified`, `basis`, `single_study`, `geometry` and `studies`. A fit to
 #'   imputed data adds `imputations_differing`.
 #'
-#'   Survival data and fits of either shape add `family`, `aux_by` and
-#'   `shapes`, one row per baseline shape group: `group`, `label`, `kind`,
+#'   Survival data and fits of either shape add `family`, `aux_by`,
+#'   `baseline` and `shapes`, one row per baseline shape group (none for a
+#'   distribution without a shape): `group`, `label`, `kind`,
 #'   `arms`, `n_arms`, `n_ipd_arms`, `n_agd_arms`, `one_arm` and
 #'   `aggregate_only` (the shape is estimated from reconstructed arms
 #'   alone). Their sources may have the role `"curve shapes"`, and their
@@ -300,9 +316,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   aux_by <- .identification_aux_by(x, aux_by)
+  baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
-    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by))
+    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
   }
   .require_classic_shape(x, "check_identification")
   if (inherits(x, "mlumr_data") && identical(x$family, "survival")) {
@@ -377,7 +394,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   if (family == "survival") {
     out <- .survival_classic_identification(data, if (is_fit) x$layout,
-                                            aux_by, out)
+                                            aux_by, out, baseline)
   }
   if (verbose) .print_identification(out, covs, rows)
   invisible(out)
@@ -658,7 +675,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
               paste(covs, collapse = ", ")))
   needed <- if (survival) "Arms needed" else "Rows needed"
   cat(sprintf("%s (K + 1): %d\n", needed, x$n_rows_needed))
-  if (survival) .print_survival_shapes(x$shapes, x$aux_by)
+  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
   cat(sprintf("Spectral dimension:  %.2f of %d (eff_dim)\n", x$eff_dim, x$n_cov))
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
@@ -810,7 +827,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                   design = .identification_design(data,
                                                                   layout,
                                                                   link),
-                                  aux_by = NULL) {
+                                  aux_by = NULL, baseline = NULL) {
   covs <- data$covariates
   z <- design$z
   tol <- design$tol
@@ -871,7 +888,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     if (!isTRUE(identified) && identical(data$family, "survival")) {
       reason <- .survival_slope_reason(data, layout, design, p, groups,
                                        reason, aux_by %||% ".study",
-                                       established = !is.na(identified))
+                                       established = !is.na(identified),
+                                       baseline = baseline)
     }
     data.frame(
       parameter = p,

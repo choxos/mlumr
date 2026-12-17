@@ -68,7 +68,7 @@
 #' The report for a fit of the second shape, or a fit to imputed data
 #' @noRd
 .slope_sources_fit <- function(x, verbose, fixed_args, reference,
-                               aux_by = NULL) {
+                               aux_by = NULL, baseline = NULL) {
   given <- names(fixed_args)[!vapply(fixed_args, is.null, logical(1))]
   if (length(given)) {
     stop(sprintf("%s %s determined by the fitted object and cannot be ",
@@ -78,10 +78,10 @@
   fits <- if (inherits(x, "mlumr_mi_fit")) x$fits else list(x)
   first <- fits[[1L]]
   layout <- first$layout
-  out <- .slope_sources(first$data, layout, first$link, aux_by)
+  out <- .slope_sources(first$data, layout, first$link, aux_by, baseline)
   if (length(fits) > 1L) {
     same <- vapply(fits[-1L], function(f) {
-      other <- .slope_sources(f$data, f$layout, f$link, aux_by)
+      other <- .slope_sources(f$data, f$layout, f$link, aux_by, baseline)
       identical(other[c("parameters", "sources")],
                 out[c("parameters", "sources")])
     }, logical(1))
@@ -120,15 +120,18 @@
 #' @param link The link the fit has or would have.
 #' @param aux_by For survival data, the `aux_by` of the fit or of the
 #'   planned fit.
+#' @param baseline For a survival fit, `.identification_baseline()`.
 #' @return A list: `shape`, `model`, `intercepts`, and the tables
 #'   `parameters`, `sources` and `geometry` documented in
 #'   [check_identification()]; for survival data also `family`, `aux_by`,
 #'   `shapes` (`.survival_shapes()`) and, once there is a shape regression,
 #'   `shape_regression`.
 #' @noRd
-.slope_sources <- function(data, layout, link, aux_by = NULL) {
+.slope_sources <- function(data, layout, link, aux_by = NULL,
+                           baseline = NULL) {
   design <- .identification_design(data, layout, link)
-  params <- .identification_table(data, layout, link, design, aux_by)
+  params <- .identification_table(data, layout, link, design, aux_by,
+                                  baseline)
   sources <- .slope_source_rows(data, layout, design, link)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
@@ -177,7 +180,8 @@
     aux_by <- aux_by %||% ".study"
     out$family <- "survival"
     out$aux_by <- aux_by
-    out$shapes <- .survival_shapes(data, layout, aux_by)
+    out$baseline <- baseline
+    out$shapes <- .survival_shapes(data, layout, aux_by, baseline)
     out$shape_regression <- .survival_shape_regression_identification(
       data, layout
     )
@@ -499,7 +503,7 @@
   params <- x$parameters
   src <- x$sources
   survival <- identical(x$family, "survival")
-  if (survival) .print_survival_shapes(x$shapes, x$aux_by)
+  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
