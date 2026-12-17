@@ -103,7 +103,17 @@
 #'   or studies the columns after `copula_repaired` are those of the summary
 #'   [marginal_effects()] returns with the arguments in `estimand`, one block
 #'   of its rows per scenario, and pooling weights are returned in the
-#'   `weights` attribute. Side effect: prints the table when
+#'   `weights` attribute. The `correlations` attribute is a data frame of the
+#'   correlation each scenario realizes in each drawn aggregate row (rows
+#'   given as strata and rows of subgroup tables are left out), with the
+#'   columns of [check_integration()]: `scenario`, `agd_row` (and
+#'   `input_row` for data with subgroup tables), `covariate_1`,
+#'   `covariate_2`, `pair`, `cor_method` (the scale of the study's
+#'   `cor_adjust`, Pearson for a latent matrix), `cor_target` (the
+#'   correlation requested on that scale), `cor_latent` (the latent value the
+#'   points were drawn with), `cor_implied` (the value the latent matrix
+#'   implies at the row's margins, under the exact maps) and `cor_realized`
+#'   (the value the points realize). Side effect: prints the table when
 #'   `verbose = TRUE`.
 #' @seealso [prior_sensitivity()] for the same analysis of the coefficient
 #'   prior; [add_integration()] for the integration points and their
@@ -209,6 +219,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   rownames(out) <- NULL
   if (!is.null(out$at_time) && all(is.na(out$at_time))) out$at_time <- NULL
   attr(out, "weights") <- weights
+  attr(out, "correlations") <- .scenario_correlations(rebuilt, data)
 
   if (verbose) {
     cat("\nIntegration sensitivity: posterior of marginal treatment effects\n")
@@ -229,6 +240,29 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   }
 
   invisible(out)
+}
+
+
+#' The correlations each scenario realizes, by aggregate row
+#'
+#' `.row_correlations()` on each scenario's rebuilt points: the columns of
+#' check_integration() (requested, latent, implied, realized), one block of
+#' rows per scenario.
+#' @param rebuilt The rebuilt data of each scenario, named by scenario.
+#' @noRd
+.scenario_correlations <- function(rebuilt, data) {
+  agd <- data$agd$data
+  tabs <- lapply(names(rebuilt), function(nm) {
+    d <- rebuilt[[nm]]$data
+    tab <- .row_correlations(d$integration_points, agd, d$integration_specs,
+                             .strata_rows_of(d), d$integration_counts)
+    if (is.null(tab)) return(NULL)
+    if (!is.null(agd[[".input_row"]])) tab <- .with_input_row(tab, agd)
+    cbind(scenario = nm, tab, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, tabs)
+  if (!is.null(out)) rownames(out) <- NULL
+  out
 }
 
 

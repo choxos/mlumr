@@ -61,7 +61,17 @@ time), \code{mean}, \code{sd}, and one column per requested quantile, named as i
 or studies the columns after \code{copula_repaired} are those of the summary
 \code{\link[=marginal_effects]{marginal_effects()}} returns with the arguments in \code{estimand}, one block
 of its rows per scenario, and pooling weights are returned in the
-\code{weights} attribute. Side effect: prints the table when
+\code{weights} attribute. The \code{correlations} attribute is a data frame of the
+correlation each scenario realizes in each drawn aggregate row (rows
+given as strata and rows of subgroup tables are left out), with the
+columns of \code{\link[=check_integration]{check_integration()}}: \code{scenario}, \code{agd_row} (and
+\code{input_row} for data with subgroup tables), \code{covariate_1},
+\code{covariate_2}, \code{pair}, \code{cor_method} (the scale of the study's
+\code{cor_adjust}, Pearson for a latent matrix), \code{cor_target} (the
+correlation requested on that scale), \code{cor_latent} (the latent value the
+points were drawn with), \code{cor_implied} (the value the latent matrix
+implies at the row's margins, under the exact maps) and \code{cor_realized}
+(the value the points realize). Side effect: prints the table when
 \code{verbose = TRUE}.
 }
 \description{
