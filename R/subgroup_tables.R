@@ -662,13 +662,18 @@
 #' @param copula_cor The copula correlation of the row's study.
 #' @param where The row named for messages.
 #' @param construction `"ranked"` or `"legacy"`.
+#' @param groups The declared categorical groups (`categorical()`), whose
+#'   level codes are among `cov_names`.
 #' @return The uniforms, `[n_int, n_cov]`, with attribute `share`, the
 #'   probability of the condition under the arm's distribution, and `cov`.
 #' @noRd
 .subgroup_row_uniforms <- function(text, row, ds, cov_names, n_int,
                                    copula_cor, where,
-                                   construction = "legacy") {
-  iv <- .subgroup_interval(text)
+                                   construction = "legacy",
+                                   groups = list()) {
+  # A condition on an indicator of a categorical group is a condition on
+  # the group's level code.
+  iv <- .categorical_condition(.subgroup_interval(text), groups, where)
   j <- match(iv$cov, cov_names)
   d <- ds[[iv$cov]]
   type <- do.call(get_distribution_type,
@@ -877,10 +882,11 @@
 #'
 #' By construction; a failure is an internal error.
 #' @noRd
-.check_subgroup_points <- function(X, agd, skip, where) {
+.check_subgroup_points <- function(X, agd, skip, where, groups = list()) {
   rows <- setdiff(.subgroup_rows(agd), skip)
   for (k in rows) {
-    iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
+    iv <- .categorical_condition(.subgroup_interval(agd[[".subgroup"]][[k]]),
+                                 groups, where[[k]])
     if (!all(.subgroup_in_interval(X[k, , iv$cov], iv))) {
       stop(sprintf("Internal error: points of %s break its condition.",
                    where[[k]]), call. = FALSE)

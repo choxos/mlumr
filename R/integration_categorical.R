@@ -1,0 +1,1035 @@
+# Categorical covariates in add_integration() -----------------------------------
+#
+# A categorical variable with K levels enters the model as K - 1 indicator
+# covariates. Drawn as separate binary margins, a point can hold two
+# indicators at 1, which no patient can, and the share of points in the
+# reference level need not be the declared one. `categorical()` declares
+# the indicators of one variable as one group: every point holds exactly one
+# level, and the indicators are derived from it.
+#
+# The points are built in the space of the generator's dimensions: one
+# dimension per covariate outside every group and one per group, named by
+# the group. A group's dimension is an integer score, its level code
+# `0, ..., K - 1`: the reference level first (or last, with `reference =
+# "last"`), then the levels in the order the declaration lists them. The
+# score is a discrete margin like any other (`.qcategorical()`), read at its
+# midpoint quantiles in the order of its latent ranks, and expanded to the
+# indicator columns at the end (`.expand_points()`).
+
+
+#' Declare a categorical covariate
+#'
+#' Used in [add_integration()], beside the [distr()] calls, to declare the
+#' indicator covariates of one categorical variable as one group, so that
+#' every integration point holds exactly one of its levels.
+#'
+#' @param ... The levels other than the reference, each named by its
+#'   indicator covariate in the model and given the probability of that
+#'   level: an expression evaluated on the aggregate row, like an argument
+#'   of [distr()], such as `stage2 = stage2_prop`. At least two levels are
+#'   needed; a variable with two levels is one binary covariate, declared
+#'   with `distr(qbern, prob = ...)`.
+#' @param ordered `TRUE` (the default) for an ordered factor, `FALSE` for a
+#'   nominal one. See Details.
+#' @param reference Where the reference level (every indicator 0) stands in
+#'   the order of an ordered factor: `"first"` (the default) or `"last"`.
+#'
+#' @details
+#' The name given to the group in [add_integration()], as in
+#' `stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)`, is a
+#' label for messages, the stored specification and the correlation matrix;
+#' it must not be a covariate of the model. Every name inside must be a
+#' covariate of the model, and none may also have a [distr()] call.
+#'
+#' **Levels and the reference.** The reference level takes the remainder,
+#' one minus the sum of the listed probabilities. A remainder below zero is
+#' an error that names the row and the sum, unless the listed probabilities
+#' exceed one by no more than `0.005` for each listed level, the rounding of
+#' published percentages to whole numbers: then the reference takes zero and
+#' the listed probabilities are divided by their sum, with a message.
+#'
+#' **One level per point.** Each point holds one level, coded
+#' `0, ..., K - 1` in the order of the levels (the reference first, or last,
+#' then the levels as listed), and the indicators are derived from it, so
+#' no point has two indicators at 1. The code is read at its midpoint
+#' quantiles in the order of its latent ranks, as every margin is: each
+#' cumulative probability of an ordered factor is within `1 / (2 n_int)` of
+#' its declaration, and each level's share within `1 / n_int`.
+#'
+#' **Ordered factors** (`ordered = TRUE`) are one latent normal score cut at
+#' the cumulative probabilities. The group takes one dimension of the
+#' generator and one row and column of the copula matrix, named by the
+#' group, and its association with the other covariates is declared on that
+#' score. A supplied `cor` names the group, not its indicators; with
+#' `cor = NULL` the correlation is estimated from the level code rebuilt
+#' from the patients' indicators, through the exact maps for a discrete
+#' margin. On the Pearson scale the code's values `0, ..., K - 1` are the
+#' scores, so a Spearman correlation, which does not depend on them, is the
+#' natural scale. Under `cor_mapping = "exact"` a supplied `cor` with a
+#' nonzero correlation of the group needs its source margin in
+#' `cor_margins`, given as a `categorical()` call with constant
+#' probabilities.
+#'
+#' **Nominal factors** (`ordered = FALSE`) are drawn independently of every
+#' other covariate, from a generator dimension of their own: one latent
+#' score would order the levels, and an arbitrary order changes the implied
+#' associations. A supplied `cor` that correlates a nominal group with
+#' another covariate is refused; with `cor = NULL` its association in the
+#' patient-level data is set aside, with a message. A nominal factor of two
+#' levels is one binary covariate and needs no declaration.
+#'
+#' **Patient-level data.** The indicators of a declared group must be 0 or 1
+#' and mutually exclusive in every patient row of every study; two
+#' indicators at 1 in one row is an error that names the study and the
+#' number of rows. When two binary covariates outside every group are never
+#' 1 together in the patient-level data and their names share a stem (the
+#' name without a trailing number, or without its last part after `_` or
+#' `.`), [add_integration()] suggests the declaration in a message.
+#'
+#' A declared group is refused under `construction = "legacy"` and
+#' `cor_mapping = "legacy"`, which reproduce release 0.2.2, which had no
+#' such declaration.
+#'
+#' @return A list of class `"mlumr_categorical"`.
+#' @seealso [add_integration()], [distr()]
+#' @export
+#'
+#' @examples
+#' categorical(stage2 = 0.3, stage3 = 0.2, ordered = TRUE)
+#' \dontrun{
+#' dat <- add_integration(
+#'   dat,
+#'   age = distr(qnorm, mean = age_mean, sd = age_sd),
+#'   stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)
+#' )
+#' }
+categorical <- function(..., ordered = TRUE, reference = c("first", "last")) {
+  args <- as.list(match.call(expand.dots = FALSE))[["..."]]
+  nms <- names(args)
+  if (!length(args) || is.null(nms) || any(!nzchar(nms))) {
+    stop("Every level of categorical() is named by its indicator covariate, ",
+         "such as `categorical(stage2 = stage2_prop, stage3 = stage3_prop)`.",
+         call. = FALSE)
+  }
+  if (anyDuplicated(nms)) {
+    stop(sprintf("categorical() names a level twice: %s.",
+                 paste(unique(nms[duplicated(nms)]), collapse = ", ")),
+         call. = FALSE)
+  }
+  if (length(args) < 2L) {
+    stop("categorical() needs two or more levels besides the reference. A ",
+         "variable with two levels is one binary covariate: declare it with ",
+         "distr(qbern, prob = ...).", call. = FALSE)
+  }
+  .validate_flag(ordered, "ordered")
+  if (!is.character(reference) || anyNA(reference) || !length(reference)) {
+    stop("`reference` must be \"first\" or \"last\".", call. = FALSE)
+  }
+  if (identical(reference, c("first", "last"))) reference <- "first"
+  if (length(reference) != 1L || !reference %in% c("first", "last")) {
+    stop("`reference` must be \"first\" or \"last\".", call. = FALSE)
+  }
+  structure(list(levels = nms, args = args, envir = parent.frame(),
+                 ordered = ordered, reference = reference),
+            class = "mlumr_categorical")
+}
+
+
+#' @export
+print.mlumr_categorical <- function(x, ...) {
+  cat(sprintf("Categorical covariate (%s), levels: %s; reference %s\n",
+              if (x$ordered) "ordered" else "nominal",
+              paste(vapply(seq_along(x$levels), function(k) {
+                sprintf("%s = %s", x$levels[[k]],
+                        paste(deparse(x$args[[k]]), collapse = " "))
+              }, ""), collapse = ", "), x$reference))
+  invisible(x)
+}
+
+
+# The level code -----------------------------------------------------------------
+
+#' The masses of the levels in code order
+#'
+#' `prob` holds the listed levels' probabilities; the reference takes the
+#' remainder. A sum above one (accepted only within the rounding of
+#' published percentages, `.check_categorical_rows()`) puts zero on the
+#' reference and divides the listed probabilities by their sum.
+#' @return The masses of codes `0, ..., K - 1`.
+#' @noRd
+.categorical_masses <- function(prob, reference = "first") {
+  prob <- pmax(as.numeric(prob), 0)
+  s <- sum(prob)
+  if (s > 1) {
+    prob <- prob / s
+    rest <- 0
+  } else {
+    rest <- 1 - s
+  }
+  if (identical(reference, "last")) c(prob, rest) else c(rest, prob)
+}
+
+
+#' Quantile function of the level code of a categorical group
+#'
+#' On the lower tail `Q(p)` is the least code whose cumulative probability
+#' is at least `p`: the number of the cumulative probabilities of codes
+#' `0, ..., K - 2` below `p`. On the upper tail (`lower.tail = FALSE`) it is
+#' the least code whose upper tail probability is at most `p`, the number of
+#' upper tail probabilities above `p`, each the sum of the masses above its
+#' code, so that a tail probability far below the spacing of doubles near
+#' one is read exactly (`.distr_levels()` reads a margin's levels so).
+#' @param p Probabilities.
+#' @param prob The probabilities of the listed levels, in the order listed.
+#' @param reference `"first"` or `"last"`.
+#' @param lower.tail Logical.
+#' @noRd
+.qcategorical <- function(p, prob, reference = "first", lower.tail = TRUE) {
+  m <- .categorical_masses(prob, reference)
+  K <- length(m)
+  if (isTRUE(lower.tail)) {
+    cum <- cumsum(m)[-K]
+    return(as.numeric(findInterval(p, cum, left.open = TRUE)))
+  }
+  upper <- rev(cumsum(rev(m)))[-1L]
+  as.numeric(vapply(p, function(u) sum(upper > u), numeric(1)))
+}
+
+
+#' The code of the `k`-th listed level, and of the reference
+#' @noRd
+.level_code <- function(g, k) {
+  if (identical(g$reference, "last")) k - 1L else k
+}
+
+#' @noRd
+.reference_code <- function(g) {
+  if (identical(g$reference, "last")) length(g$indicators) else 0L
+}
+
+
+#' The `distr()` of a group's level code
+#'
+#' The listed probabilities are one argument, `prob`, a call of `c()` named
+#' by the indicators, so the stored specification keeps them by value or as
+#' expressions of the aggregate row like any other argument
+#' (`.store_distr()`).
+#' @noRd
+.categorical_distr <- function(x) {
+  prob <- as.call(c(list(as.name("c")), x$args))
+  structure(list(qfun = .qcategorical,
+                 args = list(prob = prob, reference = x$reference),
+                 envir = x$envir, qfun_name = "qcategorical"),
+            class = "mlumr_distr")
+}
+
+
+#' The record of a declared group kept in the stored specification
+#' @noRd
+.categorical_record <- function(name, x) {
+  list(name = name, indicators = x$levels, ordered = x$ordered,
+       reference = x$reference)
+}
+
+
+# Declarations among the distributions ----------------------------------------
+
+#' Separate the categorical groups of `add_integration(...)`
+#'
+#' @param ds_all The named list of `...`: `distr()` and `categorical()`
+#'   objects.
+#' @param covariates The model's covariates.
+#' @param require_all Whether every covariate must be declared here
+#'   (`FALSE` for data of the second shape, whose `by_study` may declare
+#'   some).
+#' @return `NULL` when nothing is declared with `categorical()`; otherwise a
+#'   list: `ds` (the distributions by dimension of the generator: covariates
+#'   outside every group and each group's level code, in `draw` order),
+#'   `groups` (the records, `.categorical_record()`, named by group) and
+#'   `draw` (the dimensions, the model's covariate order with each group at
+#'   the place of its first indicator).
+#' @noRd
+.categorical_split <- function(ds_all, covariates, require_all = TRUE) {
+  if (!length(ds_all)) return(NULL)
+  is_cat <- vapply(ds_all, inherits, logical(1), "mlumr_categorical")
+  if (!any(is_cat)) return(NULL)
+  nms <- names(ds_all)
+  if (is.null(nms) || any(!nzchar(nms))) {
+    stop("Covariate distributions should be specified as named arguments ",
+         "using distr() or categorical()", call. = FALSE)
+  }
+  if (anyDuplicated(nms)) {
+    stop(sprintf("Duplicate distribution specifications for: %s",
+                 paste(unique(nms[duplicated(nms)]), collapse = ", ")),
+         call. = FALSE)
+  }
+  other <- !is_cat & !vapply(ds_all, inherits, logical(1), "mlumr_distr")
+  if (any(other)) {
+    stop("Covariate distributions should be specified as named arguments ",
+         "using distr() or categorical()", call. = FALSE)
+  }
+  groups <- list()
+  owner <- character(0)
+  for (g in nms[is_cat]) {
+    x <- ds_all[[g]]
+    if (g %in% covariates) {
+      stop(sprintf(paste0(
+        "`%s = categorical(...)`: the name of a categorical group is a label ",
+        "and must not be a covariate of the model. The covariates it ",
+        "declares are its indicators (%s); name the group otherwise."
+      ), g, paste(x$levels, collapse = ", ")), call. = FALSE)
+    }
+    unknown <- setdiff(x$levels, covariates)
+    if (length(unknown)) {
+      stop(sprintf(paste0(
+        "`%s = categorical(...)` names %s, which %s not %s of the model. ",
+        "The levels of a categorical group are named by its indicator ",
+        "covariates."
+      ), g, paste(unknown, collapse = ", "),
+      if (length(unknown) > 1L) "are" else "is",
+      if (length(unknown) > 1L) "covariates" else "a covariate"),
+      call. = FALSE)
+    }
+    twice <- intersect(x$levels, nms[!is_cat])
+    if (length(twice)) {
+      stop(sprintf(paste0(
+        "%s %s a distr() of %s and is also an indicator of the categorical ",
+        "group `%s`. Declare each indicator in one place: in the group, ",
+        "which draws one level per point."
+      ), paste(sprintf("`%s`", twice), collapse = ", "),
+      if (length(twice) > 1L) "have" else "has",
+      if (length(twice) > 1L) "their own" else "its own", g), call. = FALSE)
+    }
+    again <- intersect(x$levels, names(owner))
+    if (length(again)) {
+      stop(sprintf(paste0(
+        "`%s` is an indicator of two categorical groups, `%s` and `%s`. An ",
+        "indicator belongs to one variable."
+      ), again[[1L]], owner[[again[[1L]]]], g), call. = FALSE)
+    }
+    owner[x$levels] <- g
+    groups[[g]] <- .categorical_record(g, x)
+  }
+  unknown <- setdiff(nms[!is_cat], covariates)
+  if (length(unknown)) {
+    stop(sprintf("Unknown covariates: %s", paste(unknown, collapse = ", ")),
+         call. = FALSE)
+  }
+  missing <- setdiff(covariates, c(nms[!is_cat], names(owner)))
+  if (require_all && length(missing)) {
+    stop(sprintf("Missing distribution specifications for: %s",
+                 paste(missing, collapse = ", ")), call. = FALSE)
+  }
+  draw <- .draw_names(covariates, groups)
+  given <- intersect(draw, nms)
+  ds <- lapply(given, function(v) {
+    if (v %in% names(groups)) .categorical_distr(ds_all[[v]]) else ds_all[[v]]
+  })
+  names(ds) <- given
+  list(ds = ds, groups = groups[intersect(draw, names(groups))], draw = draw,
+       declarations = ds_all[is_cat])
+}
+
+
+#' The dimensions of the generator: the model's covariates, each group at the
+#' place of its first indicator
+#' @noRd
+.draw_names <- function(covariates, groups) {
+  if (!length(groups)) return(covariates)
+  owner <- character(0)
+  for (g in groups) owner[g$indicators] <- g$name
+  out <- character(0)
+  for (v in covariates) {
+    nm <- if (v %in% names(owner)) owner[[v]] else v
+    if (!nm %in% out) out <- c(out, nm)
+  }
+  out
+}
+
+
+#' The declared groups of a stored study specification
+#' @noRd
+.spec_groups <- function(st) st$categorical %||% list()
+
+
+#' The dimensions of a stored study specification
+#' @noRd
+.spec_draw_names <- function(st, covariates) {
+  .draw_names(covariates, .spec_groups(st))
+}
+
+
+#' The groups of a data set's stored specification, over its studies
+#'
+#' Every study of two-treatment data holds the same declaration. Data of
+#' the second shape may differ by study in the probabilities only, so the
+#' records agree too.
+#' @noRd
+.data_groups <- function(data) {
+  for (st in data$integration_specs$studies) {
+    g <- .spec_groups(st)
+    if (length(g)) return(g)
+  }
+  list()
+}
+
+
+#' The declared groups as text, for messages
+#' @noRd
+.groups_text <- function(groups) {
+  if (!length(groups)) return("no categorical declaration")
+  paste(vapply(groups, function(g) {
+    sprintf("`%s = categorical(%s, ordered = %s)`", g$name,
+            paste(g$indicators, collapse = ", "), g$ordered)
+  }, ""), collapse = " and ")
+}
+
+
+#' Refuse a declared group under the constructions of release 0.2.2
+#' @noRd
+.refuse_categorical_legacy <- function(groups, construction, mapping) {
+  if (!length(groups)) return(invisible(TRUE))
+  what <- if (identical(construction, "legacy")) {
+    "`construction = \"legacy\"`"
+  } else if (identical(mapping, "legacy")) {
+    "`cor_mapping = \"legacy\"`"
+  }
+  if (is.null(what)) return(invisible(TRUE))
+  stop(sprintf(paste0(
+    "%s reproduces release 0.2.2, which had no categorical declaration, and ",
+    "a declared group (%s) cannot be built under it. Use the defaults ",
+    "(`construction = \"ranked\"`, `cor_mapping = \"exact\"`), or declare the ",
+    "indicators with distr() to reproduce 0.2.2."
+  ), what, paste(sprintf("`%s`", names(groups)), collapse = ", ")),
+  call. = FALSE)
+}
+
+
+#' Check the level probabilities of each group on every drawn row
+#'
+#' Each listed probability must be finite and in `[0, 1]`. Their sum must
+#' be at most one; a sum above one by no more than `0.005` for each listed
+#' level (the rounding of published percentages to whole numbers) is
+#' accepted, the reference taking zero and the listed probabilities divided
+#' by their sum (`.categorical_masses()`), with one message.
+#' @param rows The drawn rows of the aggregate data (a data frame).
+#' @param labels The rows named for messages.
+#' @noRd
+.check_categorical_rows <- function(groups, ds, rows, labels, verbose = TRUE,
+                                    where = "") {
+  rounded <- character(0)
+  for (g in groups) {
+    d <- ds[[g$name]]
+    tol <- 0.005 * length(g$indicators)
+    for (r in seq_len(nrow(rows))) {
+      row <- as.list(rows[r, , drop = FALSE])
+      p <- tryCatch(eval_distr_arg(d$args$prob, row, d$envir),
+                    error = function(e) {
+                      stop(sprintf(paste0(
+                        "The level probabilities of the categorical group ",
+                        "`%s`%s cannot be evaluated on aggregate row %s: %s"
+                      ), g$name, where, labels[[r]], conditionMessage(e)),
+                      call. = FALSE)
+                    })
+      p <- suppressWarnings(as.numeric(p))
+      if (length(p) != length(g$indicators) || any(!is.finite(p)) ||
+            any(p < 0 | p > 1)) {
+        stop(sprintf(paste0(
+          "The level probabilities of the categorical group `%s`%s on ",
+          "aggregate row %s are not probabilities: %s. Each must be a finite ",
+          "number in [0, 1] (a proportion, not a percentage)."
+        ), g$name, where, labels[[r]],
+        paste(sprintf("%s %s", g$indicators,
+                      format(signif(p, 4L))[seq_along(g$indicators)]),
+              collapse = ", ")), call. = FALSE)
+      }
+      s <- sum(p)
+      if (s > 1 + tol + 1e-12) {
+        stop(sprintf(paste0(
+          "The level probabilities of the categorical group `%s`%s on ",
+          "aggregate row %s sum to %s (%s), so the reference level would take ",
+          "%s. They must sum to at most 1; a sum above 1 by no more than %s, ",
+          "the rounding of published percentages, is accepted."
+        ), g$name, where, labels[[r]], format(signif(s, 6L)),
+        paste(sprintf("%s %s", g$indicators, format(signif(p, 4L))),
+              collapse = ", "), format(signif(1 - s, 4L)), format(tol)),
+        call. = FALSE)
+      }
+      if (s > 1) {
+        rounded <- c(rounded, sprintf("`%s` on row %s (sum %s)", g$name,
+                                      labels[[r]], format(signif(s, 6L))))
+      }
+    }
+  }
+  if (length(rounded)) {
+    mlumr_message(sprintf(paste0(
+      "The level probabilities of %s%s exceed 1 by no more than the rounding ",
+      "of published percentages: the reference level takes 0 and the listed ",
+      "probabilities are divided by their sum."
+    ), paste(unique(rounded), collapse = "; "), where), verbose = verbose)
+  }
+  invisible(TRUE)
+}
+
+
+# Points ----------------------------------------------------------------------
+
+#' Expand points of the generator's dimensions to the model's covariates
+#'
+#' Each group's level code becomes its indicator columns: indicator `k` is 1
+#' where the code is that of level `k`. The covariates outside every group
+#' are copied.
+#' @param Xd Points `[rows, n_int, dimensions]`, the third dimension named.
+#' @noRd
+.expand_points <- function(Xd, groups, covariates) {
+  if (!length(groups)) return(Xd)
+  dn <- dimnames(Xd)
+  out <- array(NA_real_, c(dim(Xd)[1:2], length(covariates)),
+               dimnames = list(dn[[1L]], dn[[2L]], covariates))
+  plain <- intersect(covariates, dn[[3L]])
+  out[, , plain] <- Xd[, , plain, drop = FALSE]
+  for (g in groups) {
+    code <- Xd[, , g$name, drop = FALSE]
+    for (k in seq_along(g$indicators)) {
+      out[, , g$indicators[[k]]] <- as.numeric(code == .level_code(g, k))
+    }
+  }
+  out
+}
+
+
+#' Collapse points of the model's covariates to the generator's dimensions
+#'
+#' The inverse of `.expand_points()` on points whose groups are exclusive
+#' (`.check_categorical_points()`): each group's indicators give its code.
+#' @noRd
+.collapse_points <- function(X, groups) {
+  if (!length(groups)) return(X)
+  covs <- dimnames(X)[[3L]]
+  draw <- .draw_names(covs, groups)
+  dn <- dimnames(X)
+  out <- array(NA_real_, c(dim(X)[1:2], length(draw)),
+               dimnames = list(dn[[1L]], dn[[2L]], draw))
+  plain <- intersect(draw, covs)
+  out[, , plain] <- X[, , plain, drop = FALSE]
+  for (g in groups) {
+    ref <- .reference_code(g)
+    code <- array(ref, dim(X)[1:2])
+    for (k in seq_along(g$indicators)) {
+      code <- code + (.level_code(g, k) - ref) * X[, , g$indicators[[k]]]
+    }
+    out[, , g$name] <- code
+  }
+  out
+}
+
+
+#' Refuse points with an impossible profile of a declared group
+#'
+#' Every indicator of a group must be 0 or 1 at every point, and at most one
+#' of them 1.
+#' @param X Points `[rows, n_int, covariates]`.
+#' @param what The points named for the message.
+#' @noRd
+.check_categorical_points <- function(X, groups, what) {
+  for (g in groups) {
+    ind <- X[, , g$indicators, drop = FALSE]
+    off <- !(ind == 0 | ind == 1)
+    total <- apply(ind, c(1L, 2L), sum)
+    bad <- total > 1 | apply(off, c(1L, 2L), any)
+    if (any(bad)) {
+      rows <- which(apply(bad, 1L, any))
+      stop(sprintf(paste0(
+        "%s hold impossible profiles of the categorical group `%s` (%s): %s ",
+        "of the points of aggregate row%s %s have more than one indicator ",
+        "at 1 or an indicator that is not 0 or 1, which no patient can have. ",
+        "This is an error of the points, not a verdict on their accuracy: ",
+        "integrate with `%s = categorical(...)` in add_integration(), which ",
+        "draws one level per point."
+      ), what, g$name, paste(g$indicators, collapse = ", "),
+      format(signif(mean(bad[rows, , drop = FALSE]), 3L)),
+      if (length(rows) > 1L) "s" else "", paste(rows, collapse = ", "),
+      g$name), call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
+
+# Patient-level data ----------------------------------------------------------
+
+#' Check a group's indicators in the patient-level data and add its code
+#'
+#' Every indicator of a declared group must be 0 or 1 (or missing) and at
+#' most one of them 1 in each row of each patient-level study. The level
+#' code of each row (`NA` where an indicator is missing) is added as a
+#' column named by the group, for the correlation estimated from it.
+#' @return `ipd` with a column per group.
+#' @noRd
+.categorical_ipd <- function(ipd, groups) {
+  if (is.null(ipd) || !nrow(ipd) || !length(groups)) return(ipd)
+  study <- if (!is.null(ipd[[".study"]])) {
+    as.character(ipd[[".study"]])
+  } else {
+    rep("of the patient-level data", nrow(ipd))
+  }
+  for (g in groups) {
+    ind <- as.matrix(ipd[, g$indicators, drop = FALSE])
+    off <- !is.na(ind) & !(ind == 0 | ind == 1)
+    if (any(off)) {
+      col <- g$indicators[which(colSums(off) > 0)[[1L]]]
+      stop(sprintf(paste0(
+        "Patient-level column `%s`, an indicator of the categorical group ",
+        "`%s`, holds values other than 0 and 1."
+      ), col, g$name), call. = FALSE)
+    }
+    both <- rowSums(ind, na.rm = TRUE) > 1
+    if (any(both)) {
+      counts <- table(study[both])
+      stop(sprintf(paste0(
+        "The indicators of the categorical group `%s` (%s) are 1 together in ",
+        "%s. The indicators of one categorical variable are mutually ",
+        "exclusive: check the coding, or declare them with distr() if they ",
+        "are not one variable."
+      ), g$name, paste(g$indicators, collapse = ", "),
+      paste(sprintf("%d row%s of patient-level study %s", as.integer(counts),
+                    ifelse(as.integer(counts) > 1L, "s", ""), names(counts)),
+            collapse = "; ")), call. = FALSE)
+    }
+    ref <- .reference_code(g)
+    code <- rep(ref, nrow(ind))
+    for (k in seq_along(g$indicators)) {
+      code <- code + (.level_code(g, k) - ref) * ind[, k]
+    }
+    ipd[[g$name]] <- as.numeric(code)
+  }
+  ipd
+}
+
+
+#' The stem of a covariate's name: without a trailing number, or without its
+#' last part after `_` or `.`; `NA` when nothing is left or nothing removed
+#' @noRd
+.name_stem <- function(x) {
+  s <- sub("[._]?[0-9]+$", "", x)
+  s2 <- sub("[._][^._]+$", "", x)
+  out <- ifelse(s != x, s, s2)
+  out[out == x | !nzchar(out)] <- NA_character_
+  out
+}
+
+
+#' Suggest a declaration for binary covariates that look like one variable
+#'
+#' Binary covariates outside every group (values 0 and 1 only, both present)
+#' whose names share a stem (`.name_stem()`) and that are never 1 together
+#' in the patient-level data are named in one message. Nothing else changes.
+#' @noRd
+.suggest_categorical <- function(ipd, covs, verbose = TRUE) {
+  if (!isTRUE(verbose) || is.null(ipd) || !nrow(ipd) || length(covs) < 2L) {
+    return(invisible(NULL))
+  }
+  binary <- covs[vapply(covs, function(v) {
+    x <- ipd[[v]]
+    if (!is.numeric(x) && !is.logical(x)) return(FALSE)
+    x <- x[!is.na(x)]
+    length(x) > 0L && all(x == 0 | x == 1) && any(x == 1) && any(x == 0)
+  }, logical(1))]
+  if (length(binary) < 2L) return(invisible(NULL))
+  stems <- .name_stem(binary)
+  sets <- character(0)
+  for (s in unique(stems[!is.na(stems)])) {
+    members <- binary[!is.na(stems) & stems == s]
+    if (length(members) < 2L) next
+    x <- as.matrix(ipd[, members, drop = FALSE])
+    together <- crossprod(replace(x, is.na(x), 0))
+    diag(together) <- 0
+    if (any(together > 0)) next
+    sets <- c(sets, sprintf("%s (stem `%s`)", paste(members, collapse = ", "),
+                            s))
+  }
+  if (length(sets)) {
+    mlumr_message(sprintf(paste0(
+      "These binary covariates are never 1 together in the patient-level ",
+      "data and share a stem: %s. If they are the indicators of one ",
+      "categorical variable, declare them as one in add_integration(), such ",
+      "as `group = categorical(a = a_prop, b = b_prop, ordered = TRUE)`: ",
+      "drawn separately, a point can hold two of them at 1, which no patient ",
+      "can. See ?categorical."
+    ), paste(sets, collapse = "; ")), verbose = verbose)
+  }
+  invisible(NULL)
+}
+
+
+# Correlation -----------------------------------------------------------------
+
+#' The nominal groups among the declared ones
+#' @noRd
+.nominal_groups <- function(groups) {
+  names(groups)[!vapply(groups, function(g) isTRUE(g$ordered), logical(1))]
+}
+
+
+#' A supplied correlation matrix over the generator's dimensions
+#'
+#' With a declared group `cor` must be named by row and column. It must not
+#' name an indicator of a group: an ordered group takes one row and column,
+#' named by the group. A nominal group may be left out (it is independent of
+#' the others) or given zeros; a nonzero correlation of a nominal group is
+#' refused. Every other dimension must be named.
+#' @return The matrix over `draw`, in that order; a nominal group left out
+#'   takes zeros.
+#' @noRd
+.categorical_cor <- function(cor, draw, groups, where = "") {
+  cor <- as.matrix(cor)
+  rn <- rownames(cor)
+  cn <- colnames(cor)
+  if (is.null(rn) || is.null(cn) || !identical(sort(rn), sort(cn))) {
+    stop(sprintf(paste0(
+      "With a categorical group declared, `cor`%s must be named by its rows ",
+      "and columns: the covariates outside the groups and each group's name ",
+      "(%s)."
+    ), where, paste(draw, collapse = ", ")), call. = FALSE)
+  }
+  cor <- cor[rn, rn, drop = FALSE]
+  for (g in groups) {
+    hit <- intersect(rn, g$indicators)
+    if (length(hit)) {
+      stop(sprintf(paste0(
+        "`cor`%s names %s, %s of the categorical group `%s`. A declared ",
+        "group takes one row and column of the correlation matrix, named by ",
+        "the group (`%s`): an ordered group's association with the other ",
+        "covariates is declared on its one latent score, and the association ",
+        "of its indicators with one another follows from the level ",
+        "probabilities."
+      ), where, paste(sprintf("`%s`", hit), collapse = ", "),
+      if (length(hit) > 1L) "indicators" else "an indicator", g$name,
+      g$name), call. = FALSE)
+    }
+  }
+  unknown <- setdiff(rn, draw)
+  if (length(unknown)) {
+    stop(sprintf("`cor`%s names unknown covariates or groups: %s.", where,
+                 paste(unknown, collapse = ", ")), call. = FALSE)
+  }
+  nominal <- .nominal_groups(groups)
+  for (g in intersect(nominal, rn)) {
+    off <- cor[g, setdiff(rn, g)]
+    if (any(!is.finite(off)) || any(abs(off) > 0)) {
+      partners <- setdiff(rn, g)[!is.finite(off) | abs(off) > 0]
+      stop(sprintf(paste0(
+        "`cor`%s gives the nominal categorical group `%s` (declared with ",
+        "`ordered = FALSE`) a nonzero correlation with %s. A nominal factor ",
+        "is integrated as independent of the other covariates in this ",
+        "release: one latent score would order its levels, and an arbitrary ",
+        "order changes the implied associations. Give it zeros, leave it ",
+        "out of `cor`, or declare an ordered group."
+      ), where, g, paste(sprintf("`%s`", partners), collapse = ", ")),
+      call. = FALSE)
+    }
+  }
+  missing <- setdiff(draw, c(rn, nominal))
+  if (length(missing)) {
+    stop(sprintf(paste0(
+      "`cor`%s does not name %s. With a categorical group declared it names ",
+      "every covariate outside the groups and every ordered group."
+    ), where, paste(sprintf("`%s`", missing), collapse = ", ")),
+    call. = FALSE)
+  }
+  out <- diag(length(draw))
+  dimnames(out) <- list(draw, draw)
+  out[rn, rn] <- cor
+  out
+}
+
+
+#' `cor_margins` with each group's `categorical()` turned into the `distr()`
+#' of its level code, and any nominal group left out (it is independent of
+#' the others)
+#' @param drop Unused; kept for the call of data of the second shape.
+#' @noRd
+.categorical_cor_margins <- function(margins, groups, drop = NULL) {
+  if (is.null(margins) || !length(groups)) return(margins)
+  nominal <- .nominal_groups(groups)
+  convert <- function(one) {
+    if (!is.list(one) || inherits(one, "mlumr_distr")) return(one)
+    nms <- names(one)
+    for (k in seq_along(one)) {
+      x <- one[[k]]
+      nm <- nms[[k]]
+      ind <- unlist(lapply(groups, `[[`, "indicators"), use.names = FALSE)
+      if (nm %in% ind) {
+        stop(sprintf(paste0(
+          "`cor_margins` names `%s`, an indicator of a categorical group. A ",
+          "group's source margin is given under the group's name as a ",
+          "categorical() call with constant probabilities."
+        ), nm), call. = FALSE)
+      }
+      if (!inherits(x, "mlumr_categorical")) next
+      g <- groups[[nm]]
+      if (is.null(g) || !identical(x$levels, g$indicators) ||
+            !identical(x$ordered, g$ordered) ||
+            !identical(x$reference, g$reference)) {
+        stop(sprintf(paste0(
+          "`cor_margins$%s` is a categorical() call that does not match a ",
+          "declared group of the same name, its levels, `ordered` and ",
+          "`reference`."
+        ), nm), call. = FALSE)
+      }
+      one[[k]] <- .categorical_distr(x)
+    }
+    # A nominal group is independent of the others: no source margin.
+    one[setdiff(names(one), nominal)]
+  }
+  if (all(vapply(margins, function(x) {
+    inherits(x, "mlumr_distr") || inherits(x, "mlumr_categorical")
+  }, logical(1)))) {
+    return(convert(margins))
+  }
+  lapply(margins, convert)
+}
+
+
+#' `by_study` with each group's `categorical()` turned into the `distr()` of
+#' its level code
+#'
+#' A study may give its own probabilities for a group declared in `...`,
+#' with the same levels, `ordered` and `reference`; a `distr()` of an
+#' indicator of a declared group is refused.
+#' @noRd
+.categorical_by_study <- function(by_study, groups) {
+  if (is.null(by_study) || !is.list(by_study)) return(by_study)
+  ind <- unlist(lapply(groups, `[[`, "indicators"), use.names = FALSE)
+  for (s in names(by_study)) {
+    one <- by_study[[s]]
+    if (!is.list(one)) next
+    for (nm in names(one)) {
+      x <- one[[nm]]
+      if (nm %in% ind) {
+        stop(sprintf(paste0(
+          "`by_study$%s` gives `%s` its own distribution, and it is an ",
+          "indicator of a declared categorical group. Give the study's level ",
+          "probabilities as a categorical() call under the group's name."
+        ), s, nm), call. = FALSE)
+      }
+      if (!inherits(x, "mlumr_categorical")) next
+      g <- groups[[nm]]
+      if (is.null(g) || !identical(x$levels, g$indicators) ||
+            !identical(x$ordered, g$ordered) ||
+            !identical(x$reference, g$reference)) {
+        stop(sprintf(paste0(
+          "`by_study$%s$%s` is a categorical() call that does not match a ",
+          "group declared in `...` with the same name, levels, `ordered` and ",
+          "`reference`. A study may change the level probabilities only."
+        ), s, nm), call. = FALSE)
+      }
+      one[[nm]] <- .categorical_distr(x)
+    }
+    by_study[[s]] <- one
+  }
+  by_study
+}
+
+
+#' A matrix over some dimensions placed in the identity over all of them
+#' @noRd
+.embed_cor <- function(m, keep, draw, diagonal = 1) {
+  out <- diag(diagonal, length(draw))
+  dimnames(out) <- list(draw, draw)
+  if (length(keep)) out[keep, keep] <- m
+  out
+}
+
+
+#' Set aside the association of a nominal group, with a message
+#' @noRd
+.message_nominal_set_aside <- function(nominal, verbose, where = "") {
+  if (!length(nominal)) return(invisible(NULL))
+  mlumr_message(sprintf(paste0(
+    "%s declared with `ordered = FALSE`%s: a nominal factor is integrated ",
+    "as independent of the other covariates, because one latent score would ",
+    "order its levels and an arbitrary order changes the implied ",
+    "associations. Its association with them in the patient-level data is ",
+    "set aside."
+  ), paste(sprintf("`%s`", nominal), collapse = ", "),
+  if (nzchar(where)) where else ""), verbose = verbose)
+}
+
+
+#' The correlation of two-treatment data with declared groups
+#'
+#' `.resolve_integration_cor()` over the dimensions other than the nominal
+#' groups, on the patient-level data with each group's level code added
+#' (`.categorical_ipd()`), placed in the identity over every dimension: a
+#' nominal group is independent of the others.
+#' @noRd
+.categorical_resolve_cor <- function(data, decl, cor, cor_adjust, ds,
+                                     verbose, copula_args) {
+  draw <- decl$draw
+  nominal <- .nominal_groups(decl$groups)
+  keep <- setdiff(draw, nominal)
+  if (!is.null(cor)) cor <- .categorical_cor(cor, draw, decl$groups)
+  if (is.null(cor) && length(keep) && length(draw) > 1L) {
+    .message_nominal_set_aside(nominal, verbose)
+  }
+  args <- copula_args
+  if (is.list(args$margins)) {
+    args$margins <- args$margins[setdiff(names(args$margins), nominal)]
+    if (!length(args$margins)) args$margins <- NULL
+  }
+  if (length(keep) == 0L) {
+    one <- diag(length(draw))
+    dimnames(one) <- list(draw, draw)
+    return(list(cor = one, copula_cor = one, cor_adjust = "none",
+                unrepaired = one, repairs = list(),
+                mapping = copula_args$mapping, repair = copula_args$repair,
+                source = list(type = "identity")))
+  }
+  sub <- .resolve_integration_cor(
+    data = data, cov_names = keep, n_cov = length(keep),
+    cor = if (!is.null(cor)) cor[keep, keep, drop = FALSE],
+    cor_adjust = cor_adjust, ds = ds[keep], verbose = verbose,
+    copula_args = args
+  )
+  sub$cor <- .embed_cor(unname(sub$cor), keep, draw)
+  sub$copula_cor <- .embed_cor(unname(sub$copula_cor), keep, draw)
+  sub$unrepaired <- .embed_cor(unname(sub$unrepaired), keep, draw)
+  sub
+}
+
+
+#' The `distr()` calls of the model's covariates, groups expanded
+#'
+#' A covariate outside every group keeps its own; an indicator of a group
+#' takes the Bernoulli margin of its level, `P(level k)` from the group's
+#' declaration (`.categorical_masses()`). For readers of one covariate at a
+#' time: the margins of compare_populations() and the checks of subgroup
+#' tables.
+#' @noRd
+.covariate_distrs <- function(ds, groups, covariates) {
+  if (is.null(ds) || !length(groups)) return(ds)
+  out <- list()
+  for (v in covariates) {
+    owner <- Filter(function(g) v %in% g$indicators, groups)
+    if (!length(owner)) {
+      out[[v]] <- ds[[v]]
+      next
+    }
+    g <- owner[[1L]]
+    d <- ds[[g$name]]
+    if (is.null(d)) {
+      out[v] <- list(NULL)
+      next
+    }
+    k <- match(v, g$indicators)
+    out[[v]] <- structure(
+      list(qfun = .qcategorical_level,
+           args = c(d$args, list(level = .level_code(g, k))),
+           envir = d$envir, qfun_name = "qbern"),
+      class = "mlumr_distr"
+    )
+  }
+  out
+}
+
+
+#' Quantile function of one indicator of a group: Bernoulli with the mass
+#' of its level
+#' @noRd
+.qcategorical_level <- function(p, prob, reference = "first", level,
+                                lower.tail = TRUE) {
+  m <- .categorical_masses(prob, reference)[[level + 1L]]
+  qbern(p, m, lower.tail = lower.tail)
+}
+
+
+# Conditions of subgroup tables -----------------------------------------------
+
+#' A condition on an indicator of a group as a condition on its level code
+#'
+#' A condition of a subgroup table on an indicator (`stage2 == 1`, say)
+#' holds on a set of the group's levels: the level of that indicator, or
+#' every other level. The conditional constructions take an interval of the
+#' code, so the set must be contiguous in the code's order: the level
+#' itself always is; every other level only when the indicator's level is
+#' first or last in that order. Otherwise, and for a nominal group whose
+#' order is arbitrary, the condition is refused by name. A condition on a
+#' covariate outside every group is returned unchanged.
+#' @param iv The parsed condition (`.subgroup_interval()`).
+#' @return The interval of the code, with `cov` the group's name.
+#' @noRd
+.categorical_condition <- function(iv, groups, where = "A condition") {
+  if (!length(groups) || is.character(iv)) return(iv)
+  owner <- Filter(function(g) iv$cov %in% g$indicators, groups)
+  if (!length(owner)) return(iv)
+  g <- owner[[1L]]
+  k <- match(iv$cov, g$indicators)
+  K <- length(g$indicators) + 1L
+  code <- .level_code(g, k)
+  holds <- .subgroup_in_interval(c(0, 1), iv)
+  if (all(holds)) {
+    lo <- 0
+    hi <- K - 1
+  } else if (holds[[2L]]) {
+    lo <- hi <- code
+  } else if (holds[[1L]]) {
+    if (isTRUE(g$ordered) && code == 0L) {
+      lo <- 1
+      hi <- K - 1
+    } else if (isTRUE(g$ordered) && code == K - 1L) {
+      lo <- 0
+      hi <- K - 2
+    } else {
+      stop(sprintf(paste0(
+        "%s holds `%s` at 0, which is %s levels of the categorical group ",
+        "`%s` that %s. Rows of a subgroup table are drawn on an interval of ",
+        "the group's latent score, so a table on an indicator is taken only ",
+        "when its level is first or last in the order of an ordered group."
+      ), where, iv$cov, if (K > 3L) "several" else "two",
+      g$name, if (isTRUE(g$ordered)) {
+        "are not next to each other in its order"
+      } else {
+        "has no order (`ordered = FALSE`)"
+      }), call. = FALSE)
+    }
+  } else {
+    return(iv)
+  }
+  list(cov = g$name, lo = lo, hi = hi, lo_closed = TRUE, hi_closed = TRUE,
+       equality = lo == hi)
+}
+
+
+# predict() with newdata ------------------------------------------------------
+
+#' Refuse `newdata` rows that break a declared group's exclusivity
+#'
+#' Each indicator of a group declared in add_integration() must be 0 or 1
+#' in every row of `newdata`, and at most one of them 1.
+#' @noRd
+.check_newdata_categorical <- function(object, newdata) {
+  if (is.null(newdata) || !is.data.frame(newdata) || !is.list(object) ||
+        !is.list(object$data)) {
+    return(invisible(TRUE))
+  }
+  groups <- .data_groups(object$data)
+  for (g in groups) {
+    if (!all(g$indicators %in% names(newdata))) next
+    ind <- as.matrix(newdata[, g$indicators, drop = FALSE])
+    if (!is.numeric(ind)) next
+    bad <- (!is.na(ind) & !(ind == 0 | ind == 1))
+    rows <- which(rowSums(ind, na.rm = TRUE) > 1 | rowSums(bad) > 0)
+    if (length(rows)) {
+      stop(sprintf(paste0(
+        "`newdata` row%s %s %s the categorical group `%s` (%s), declared in ",
+        "add_integration(): each indicator must be 0 or 1 and at most one of ",
+        "them 1, as for a patient."
+      ), if (length(rows) > 1L) "s" else "",
+      paste(utils::head(rows, 10L), collapse = ", "),
+      if (length(rows) > 1L) "break" else "breaks", g$name,
+      paste(g$indicators, collapse = ", ")), call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}

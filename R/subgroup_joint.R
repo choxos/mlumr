@@ -790,8 +790,13 @@
 #'   `rho_se` for an estimated correlation.
 #' @noRd
 .joint_cells <- function(agd, k, st, cov_names, n_int,
-                         construction = "legacy") {
+                         construction = "legacy", covariates = cov_names) {
   label <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
+  # A declared categorical group is one dimension of the cells, its level
+  # code (`cov_names` holds the dimensions, `covariates` the model's
+  # covariates): as a further covariate it is ranked to its law in the cell
+  # and expanded to its indicators; as a table covariate it is refused.
+  groups <- .spec_groups(st)
   why <- if (!identical(st$cor_mapping, "exact")) {
     sprintf("its study %s was integrated with `cor_mapping = \"legacy\"`",
             st$study)
@@ -833,6 +838,17 @@
                 c(agd[[".joint_level2"]][[k]], agd[[".joint_rest2"]][[k]]))
   ivs <- lapply(conds, function(x) lapply(x, .subgroup_interval))
   covs <- vapply(ivs, function(x) x[[1L]]$cov, "")
+  for (g in groups) {
+    hit <- intersect(covs, g$indicators)
+    if (length(hit)) {
+      stop(sprintf(paste0(
+        "Arm %s is declared `subgroup_method = \"joint\"` with a table on ",
+        "`%s`, an indicator of the categorical group `%s`. The joint law of a ",
+        "binary split against a split of several levels is not available; ",
+        "give `subgroup_method = \"primary\"`."
+      ), label, hit[[1L]], g$name), call. = FALSE)
+    }
+  }
   j <- match(covs, cov_names)
   rho <- st$copula_cor[j[[1L]], j[[2L]]]
   if (abs(rho) >= 1) {
@@ -862,6 +878,7 @@
   pts <- .joint_cell_points(z[[1L]], z[[2L]], pi$log_pi, rho, j, st$ds, row,
                             cov_names, n_int, st$copula_cor, levels,
                             construction)
+  pts$X <- .expand_points(pts$X, groups, covariates)
   .check_joint_points(pts$X, ivs, label)
   shares <- .joint_reported_shares(pi$log_pi, agd[[".n"]][[k]],
                                    agd[[".joint_a"]][[k]],
@@ -869,7 +886,8 @@
   list(row = k, study = as.character(agd[[".study"]][[k]]),
        trt = as.character(agd[[".trt"]][[k]]),
        arm = if (!is.null(agd[[".arm"]])) agd[[".arm"]][[k]] else NA_integer_,
-       covs = covs, j = j, rho = rho, cor_source = origin,
+       covs = covs, j = match(covs, covariates), rho = rho,
+       cor_source = origin,
        scenario = st$scenario, node = st$joint_node, z = z,
        log_pi = pi$log_pi, pi = pi$pi,
        pi_check = c(abs_dev = pi$abs_dev, log_dev = pi$log_dev),
@@ -919,8 +937,9 @@
     k <- rows[[i]]
     s <- which(vapply(specs$studies, function(st) k %in% st$rows, logical(1)))
     st <- specs$studies[[s]]
-    out <- .joint_cells(agd, k, st, data$covariates, specs$n_int,
-                        .spec_construction(specs))
+    out <- .joint_cells(agd, k, st, .spec_draw_names(st, data$covariates),
+                        specs$n_int, .spec_construction(specs),
+                        covariates = data$covariates)
     if (out$cor_source == "estimated") {
       out$rho_se <- .joint_latent_se(data, st, out$covs, agd[k, , drop = FALSE])
       if (is.na(out$rho_se)) {
@@ -1667,7 +1686,8 @@
   for (s in names(specs$studies)) {
     st <- specs$studies[[s]]
     if (!st$study %in% attr(nodes, "studies")) next
-    j <- match(covs, rownames(st$copula_cor) %||% data$covariates)
+    j <- match(covs, rownames(st$copula_cor) %||%
+                 .spec_draw_names(st, data$covariates))
     m <- st$copula_cor
     m[j[[1L]], j[[2L]]] <- m[j[[2L]], j[[1L]]] <- nodes$rho[[k]]
     if (inherits(try(chol(m), silent = TRUE), "try-error")) {
