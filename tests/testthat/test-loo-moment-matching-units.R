@@ -164,3 +164,46 @@ test_that("units of survival data of the second shape are named by their arms", 
   ))
   expect_identical(got[[1L]], "patient 1 (study S1, treatment A)")
 })
+
+test_that("the study unit integrates a joint cohort over its own arm's intercept", {
+  fit <- .mm_mock_fit(.mm_joint_data(), model = "spfa",
+                      intercepts = "hierarchical",
+                      prior_het = prior_normal(0, 0.5), qr = TRUE)
+  sd <- fit$stan_data
+  model <- .loo_mm_model(fit)
+  u <- .mm_points(model, n = 2L)
+  got <- .study_integrated(model, fit, u)
+  # Study S2 holds the cohort alone: its term is the cohort's column
+  # integrated over its arm's intercept, mu = m + tau z with z standard
+  # normal, here on a fine grid of z.
+  a <- sd$mu_joint[[1L]]
+  z_col <- match(sprintf("z_mu.%d", a), model$pars)
+  z <- seq(-10, 10, by = 0.005)
+  for (s in seq_len(nrow(u))) {
+    grid <- matrix(u[s, ], length(z), ncol(u), byrow = TRUE)
+    grid[, z_col] <- z
+    ll <- .loo_mm_log_lik(model, fit, grid)[, sd$n_ipd + sd$joint_row]
+    h <- ll + stats::dnorm(z, log = TRUE)
+    want <- max(h) + log(sum(exp(h - max(h))) * 0.005)
+    expect_equal(got[s, 2L], want, tolerance = 1e-6, scale = 1,
+                 info = paste("point", s))
+  }
+})
+
+test_that("the study unit of tied survival data of three treatments is integrated as without tie aggregation", {
+  dat <- .mm_tied_survival_data()
+  fit_with <- function(opt) {
+    .mm_mock_fit(dat, model = "spfa", distribution = "weibull", aux_by = ".trt",
+                 intercepts = "hierarchical", prior_het = prior_normal(0, 0.5),
+                 optimization = opt)
+  }
+  tied <- fit_with("all")
+  plain <- fit_with("none")
+  expect_lt(tied$stan_data$n_agd, plain$stan_data$n_agd)
+  m_tied <- .loo_mm_model(tied)
+  m_plain <- .loo_mm_model(plain)
+  u <- .mm_points(m_plain, n = 2L)
+  expect_equal(.study_integrated(m_tied, tied, u),
+               .study_integrated(m_plain, plain, u), tolerance = 1e-10,
+               ignore_attr = TRUE)
+})
