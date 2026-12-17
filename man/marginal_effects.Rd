@@ -56,7 +56,9 @@ Ishak, Eq 9 and 10); \code{population} is then ignored. Column names must
 match the model covariates. The same survival scalar selector applies as
 without \code{newdata}. The rows are equally weighted, so to describe strata
 of unequal size, replicate each stratum's rows in proportion to its
-size.}
+size. A row is a patient: it must hold the indicators of each group
+declared with \code{\link[=categorical]{categorical()}} in \code{\link[=add_integration]{add_integration()}} at 0 or 1, at most
+one of them 1.}
 
 \item{at_time}{Evaluation times for the scalar marginal hazard ratio of a
 proportional-hazards fit: one or more distinct times, giving one row per
