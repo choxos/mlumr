@@ -564,9 +564,18 @@ print.mlumr_dic <- function(x, ...) {
 #' posterior without them is close to the full posterior but away from its
 #' bulk. It does not change what is estimated: a unit that alone informs
 #' some parameter (the comparator evidence of two-treatment data under
-#' `"arm"` or `"aggregate"`, which alone informs the comparator intercept) is
-#' predicted from that parameter's prior when held out, and matching can at
-#' best estimate that prediction, often with a Pareto k that stays high. Nor
+#' `"arm"` or `"aggregate"`, which alone informs the comparator intercept,
+#' and under `"observation"` too when that evidence is one aggregate row or
+#' one joint cohort) is predicted from that parameter's prior when held out,
+#' and matching can at best estimate that prediction, often with a Pareto k
+#' that stays high. The k need not stay high: the moved draws stay where the
+#' unit's likelihood is, and their weights can look regular while they miss
+#' most of the prior's mass. In simulated two-treatment fits whose one
+#' comparator record was one aggregate row or one joint cohort, matching
+#' ended below the threshold in five of sixteen fits, at a k of 0.32 to 0.44,
+#' with estimates 0.05 to 0.28 above the exact leave-one-out density, and
+#' above it in the others, with estimates 2 to 3.4 above; a refit without
+#' such a unit estimates it directly. Nor
 #' does it apply to rows whose likelihood can be zero, which are refused
 #' above. A message gives the number of units above the threshold before and
 #' after matching and names those still above it; a refit without each of
