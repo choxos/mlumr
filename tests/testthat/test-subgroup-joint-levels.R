@@ -339,6 +339,12 @@ test_that("cuts that hold the same patients under the margin are one cut", {
   # them, which holds no whole number, would take 4 patients.
   expect_identical(.refine_same_covariate(list(a, b), levels = TRUE)$.n,
                    c(36, 4, 60))
+  # A table of levels that leaves out a level of positive probability does
+  # not partition the covariate.
+  g <- data.frame(.subgroup = c("k == 1", "k == 2"), .n = c(84, 16),
+                  .r = c(25, 4))
+  expect_error(.refine_same_covariate(list(g, c2), key = key),
+               "no row holds values below 1")
   # A cut of probability zero counting patients is refused.
   e <- data.frame(.subgroup = c("k < 0", "k >= 0"), .n = c(3, 97),
                   .r = c(1, 28))
