@@ -778,3 +778,53 @@ test_that("an arm of zero weight takes no part in pooled ranks and contrasts", {
   expect_false(anyNA(me(tail)))
   expect_equal(me(tail), me(fit))
 })
+
+test_that("times and at_time past the fitted times warn once per call", {
+  dat <- .sim_survival_several("three")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
+  pt <- fit$stan_data$pred_times
+  last <- max(pt)
+  # predict(): the value at the last fitted time, with one warning.
+  w <- testthat::capture_warnings(
+    out <- predict(fit, population = "S2", times = c(last * 2, last * 3))
+  )
+  expect_length(w, 1L)
+  expect_match(w, "lie after the last fitted prediction time", fixed = TRUE)
+  expect_true(all(out$time == last))
+  # The marginal hazard ratio between shapes, read at the last fitted time.
+  w <- testthat::capture_warnings(
+    me <- marginal_effects(fit, population = "S2", effect = "hr",
+                           at_time = last * 2)
+  )
+  expect_length(w, 1L)
+  expect_match(w, "lies after the last fitted prediction time", fixed = TRUE)
+  expect_true(all(me$at_time == last))
+  # The ranks on survival at one time.
+  w <- testthat::capture_warnings(
+    posterior_ranks(fit, lower_better = FALSE, population = c("S1", "S2"),
+                    times = last * 2)
+  )
+  expect_length(w, 1L)
+})
+
+test_that("a pooled hazard ratio over pairs read at two times names none", {
+  # Layout "two_arm" with a shape per study: B of S3 and C of S3 share a
+  # shape and are read at t -> 0, B of S2 and C of S3 do not and are read at
+  # the first prediction time, so B pooled against C mixes the two.
+  dat <- .sim_survival_several("two_arm")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
+  expect_message(
+    me <- marginal_effects(fit, population = "S1", effect = "hr",
+                           pool = "treatment", weights = "n"),
+    "B vs C in S1 averages pairs of arms of one baseline shape", fixed = TRUE
+  )
+  expect_true(is.na(me$at_time[me$contrast == "B vs C"]))
+  expect_true(all(me$at_time[me$contrast != "B vs C"] ==
+                    fit$stan_data$pred_times[1]))
+  # Unpooled, every pair names its time and nothing is said.
+  msgs <- testthat::capture_messages(
+    arms <- marginal_effects(fit, population = "S1", effect = "hr")
+  )
+  expect_false(any(grepl("averages pairs", msgs)))
+  expect_false(anyNA(arms$at_time))
+})

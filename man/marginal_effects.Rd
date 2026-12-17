@@ -58,11 +58,14 @@ of unequal size, replicate each stratum's rows in proportion to its
 size.}
 
 \item{at_time}{Evaluation time for the scalar marginal hazard ratio of a
-proportional-hazards fit whose two studies have different baseline
-shapes. Snapped to the nearest fitted prediction time, with a message.
-\code{NULL} uses the first prediction time. Under a shared baseline the
-scalar is the \code{t -> 0} limit, so only \code{at_time = 0} is accepted; an
-error for AFT fits.}
+proportional-hazards fit between arms of different baseline shapes.
+Moved to the nearest fitted prediction time, with a message. A time
+after the last fitted prediction time (or before the first) is read at
+that last (or first) fitted time, which is not an extrapolation, with a
+warning; refit with \code{pred_times} covering it. \code{NULL} uses the first
+prediction time (see Details). Under a shared baseline the scalar is
+the \code{t -> 0} limit, so only \code{at_time = 0} is accepted; an error for AFT
+fits.}
 
 \item{standardize_by}{The standard deviation that divides the mean
 difference when \code{effect = "smd"}: \code{"pooled"} (default), the outcome SD the
@@ -137,14 +140,23 @@ reported with the restriction time in a \code{horizon} column. For the
 time-varying log hazard ratio curve (null 0) use \code{predict(type = "loghr")}.
 }
 \details{
-For survival proportional-hazards fits the scalar \code{"hr"} is always a
-marginal hazard ratio at one time, recorded in the \code{at_time} column: the
-\code{t -> 0} limit under a shared baseline shape (where an SPFA fit's value
-coincides with the conditional hazard ratio, since the shared
-coefficients cancel), and the value at the first prediction time, or at
-\code{at_time}, under study-specific shapes. Hazard ratios are non-collapsible,
-so the marginal ratio is time-varying; \code{predict(type = "loghr")} gives
-the curve, and the RMST effects are collapsible within a population.
+\strong{When the survival hazard ratio is read.} For a proportional-hazards fit
+the scalar \code{HR} is the marginal hazard ratio at one time, which the
+\code{at_time} column names (the \code{at_time} attribute with \code{summary = FALSE}).
+Between arms of one baseline shape (\code{aux_by = "none"}, or an exponential)
+it is the \code{t -> 0} limit, \code{at_time = 0}. Between arms of different shapes
+(the default \code{aux_by = ".study"}, or \code{".trt"}, with a Weibull, Gompertz,
+M-spline or piecewise exponential baseline) it is read at \code{at_time}, by
+default the first prediction time, \code{pred_times[1]}: for the default grid
+one fiftieth of the longest follow-up, so a hazard ratio at the very
+start of follow-up, not a summary over it. With more than two treatments
+this holds for each pair of arms; a contrast pooled over pairs of both
+kinds has no one time, so its \code{at_time} is \code{NA}, with a message.
+Accelerated-failure-time fits have no evaluation time and no \code{at_time}
+column. Hazard ratios are non-collapsible, so the marginal ratio varies
+with time even under conditional proportional hazards; with two
+treatments \code{predict(type = "loghr")} gives the curve, and the RMST effects
+are collapsible within a population.
 
 For accelerated-failure-time fits the scalar is
 \code{exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])}. With one shared shape

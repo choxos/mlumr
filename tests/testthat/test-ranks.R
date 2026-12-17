@@ -379,6 +379,23 @@ test_that("two-treatment survival fits rank RMST and survival at one time", {
                "apply to fits of data with more than two treatments")
 })
 
+test_that("survival ranked past the fitted times warns once for both populations", {
+  # The ranks read predict() once per population, so a time outside the
+  # fitted times warned once for each.
+  fit <- .classic_surv_fit()
+  d <- fit$draws
+  w <- testthat::capture_warnings(
+    surv <- posterior_ranks(fit, lower_better = FALSE, type = "survival",
+                            times = 10, summary = FALSE)
+  )
+  expect_length(w, 1L)
+  expect_match(w, "after the last fitted prediction time, 3", fixed = TRUE)
+  expect_identical(
+    surv[["rank[A, Index]"]] == 1L,
+    d[["surv_index_index[3]"]] > d[["surv_comparator_index[3]"]]
+  )
+})
+
 test_that("arguments that do not apply are refused", {
   fit <- .classic_rank_fit()
   expect_error(posterior_ranks(fit, FALSE, weights = "n"),

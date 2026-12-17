@@ -327,12 +327,17 @@ One consequence matters for reading everything below. The marginal hazard ratio
 is time-varying in *any* case, because it weights the covariate distribution by
 each arm's own survival and the two risk sets diverge; with two baseline shapes
 it additionally picks up the ratio of the baselines. So the scalar hazard ratio
-is only its value at one instant, and `marginal_effects()` records which one in
-an **`at_time`** column: the first prediction time here, since the prediction
-grid excludes zero. Changing `pred_times` moves that number, which is why it
-should never be read as "the" hazard ratio. `predict(type = "loghr")` gives the
-whole curve, and the **RMST difference is the estimand that does not depend on
-when you look**.
+is only its value at one instant, and the printed result names that instant
+in its **`at_time`** column. By default it is the $t \rightarrow 0$ limit
+(`at_time = 0`) when the arms share one baseline shape (`aux_by = "none"`, or
+an exponential), and otherwise the first prediction time, `pred_times[1]`: for
+the default grid one fiftieth of the longest follow-up, 1.4 months for every
+fit here (a shape per study, the default), so a hazard ratio at the very start
+of follow-up. Pass `at_time` to read it at another fitted time; an
+accelerated failure time fit has no evaluation time. Changing `pred_times`
+moves the default number, which is why it should never be read as "the" hazard
+ratio. `predict(type = "loghr")` gives the whole curve, and the **RMST
+difference is the estimand that does not depend on when you look**.
 
 ```{r fit-mspline}
 # Primary: cubic M-spline baseline (the multinma NDMM survival model)

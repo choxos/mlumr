@@ -89,7 +89,7 @@ survival time to the fitted horizon.}
 
 \item{times}{For a survival fit with \code{type = "survival"}: the one time,
 matched to the nearest fitted \code{pred_times} point as \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}
-matches it.}
+matches it, with a warning for a time outside the fitted times.}
 
 \item{summary}{Return summaries (\code{TRUE}) or the draws (\code{FALSE}).}
 

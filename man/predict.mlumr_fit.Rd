@@ -50,7 +50,12 @@ the mean conditional linear predictor \code{E[eta]}.}
 
 \item{times}{For survival fits, an optional vector of times at which to
 report curve predictions; each is matched to the nearest fitted
-\code{pred_times} grid point. If \code{NULL}, all fitted times are returned.
+\code{pred_times} grid point. If \code{NULL}, all fitted times are returned. A
+time between two fitted times moves to the nearer, with a message. A
+time after the last fitted time (or before the first) is answered with
+the value at that last (or first) fitted time, which is not an
+extrapolation: the model is not evaluated there, so this raises a
+warning that names the times; refit with \code{pred_times} covering them.
 
 When supplied, the result has one row per requested time for each
 treatment and population cell, in the order requested and including

@@ -431,6 +431,11 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
 #' (`"rmst"`, `"median"`, `"response"`) as
 #' point-intervals. The mlumr analogue of `plot(predict(multinma_fit))`.
 #'
+#' Curves are colored by treatment, with one curve per study arm: when a
+#' treatment has several arms in one population (data with more than two
+#' treatments or studies, a treatment given in several studies, read by
+#' study), its arms are drawn as separate curves with a line type per study.
+#'
 #' @param x A `predict()` result (an `mlumr_prediction`).
 #' @param ref_line Optional numeric null-reference line(s). Drawn as horizontal
 #'   line(s) for curve types and vertical line(s) for scalar types, mirroring the
@@ -469,21 +474,38 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
       cumhaz = "Cumulative hazard",
       loghr = "Marginal log hazard ratio"
     )
+    # One curve per series: the arms of a treatment given in several studies
+    # are separate curves, so group on every label column, not on color.
+    lab_cols <- intersect(c("treatment", "study", "study_effect", "population"),
+                          names(df))
+    df[[".series"]] <- do.call(paste, c(lapply(df[lab_cols], as.character),
+                                        sep = "\r"))
     aes_base <- if (has_trt) {
       ggplot2::aes(
-        x = .data$time, y = .data$mean,
+        x = .data$time, y = .data$mean, group = .data$.series,
         color = .data$treatment, fill = .data$treatment
       )
     } else {
-      ggplot2::aes(x = .data$time, y = .data$mean)
+      ggplot2::aes(x = .data$time, y = .data$mean, group = .data$.series)
     }
+    # A line type per study only where a treatment has several arms in one
+    # panel; otherwise the plot looks as before.
+    by_study <- has_trt && "study" %in% names(df) && any(
+      tapply(as.character(df$study), paste(df$population, df$treatment),
+             function(s) length(unique(s))) > 1L
+    )
+    if (by_study) df[[".line"]] <- ifelse(is.na(df$study), "none", df$study)
     p <- ggplot2::ggplot(df, aes_base)
     if (!is.null(ci)) {
       p <- p + ggplot2::geom_ribbon(ggplot2::aes(ymin = .data$.lo, ymax = .data$.hi),
         alpha = 0.18, color = NA
       )
     }
-    p <- p + ggplot2::geom_line(linewidth = 0.7)
+    p <- p + if (by_study) {
+      ggplot2::geom_line(ggplot2::aes(linetype = .data$.line), linewidth = 0.7)
+    } else {
+      ggplot2::geom_line(linewidth = 0.7)
+    }
     if (ptype == "survival") {
       p <- p + ggplot2::coord_cartesian(ylim = c(0, 1))
     }
@@ -496,6 +518,7 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
       )
     }
     if (has_pop) p <- p + ggplot2::facet_wrap(~ .data$population)
+    if (by_study) p <- p + ggplot2::labs(linetype = "Study")
     p <- p + ggplot2::labs(x = "Time", y = ylab, color = NULL, fill = NULL) +
       ggplot2::theme_minimal(base_size = 11) +
       ggplot2::theme(legend.position = "bottom")

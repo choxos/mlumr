@@ -26,6 +26,12 @@ credible bands at the coverage the result was summarized with; scalar types
 (\code{"rmst"}, \code{"median"}, \code{"response"}) as
 point-intervals. The mlumr analogue of \code{plot(predict(multinma_fit))}.
 }
+\details{
+Curves are colored by treatment, with one curve per study arm: when a
+treatment has several arms in one population (data with more than two
+treatments or studies, a treatment given in several studies, read by
+study), its arms are drawn as separate curves with a line type per study.
+}
 \examples{
 \dontrun{
 plot(predict(fit, type = "survival")) + geom_km(dat)

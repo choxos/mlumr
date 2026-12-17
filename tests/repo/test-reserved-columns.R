@@ -43,7 +43,7 @@
   # Copies of summaries for plotting: the columns written are the only ones
   # read.
   ".label", ".est", ".lo", ".hi", ".dlo", ".dhi", ".alo", ".ahi", ".clo",
-  ".chi", ".facet"
+  ".chi", ".facet", ".series", ".line"
 )
 
 test_that("every dotted column the package writes is reserved or apart", {

@@ -842,13 +842,7 @@
         stop("`at_time` must be a single finite positive time.",
              call. = FALSE)
       }
-      t_index <- which.min(abs(pred_times - at_time))
-      if (!isTRUE(all.equal(pred_times[t_index], at_time))) {
-        message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
-                "fitted prediction time; using the nearest one, t = ",
-                format(pred_times[t_index], digits = 4L),
-                ". Refit with that time in `pred_times` for an exact match.")
-      }
+      t_index <- .at_time_index(at_time, pred_times)
     }
   }
   effs <- if (effect == "all") c(scalar_effect, "rmstd", "rmstr") else effect
@@ -912,6 +906,20 @@
   horizon <- max(object$stan_data$rmst_grid_times)
   scalar_row <- tolower(labels$effect) == scalar_effect
   if (any(scalar_row)) labels$at_time <- ifelse(scalar_row, at, NA_real_)
+  # A pooled hazard ratio whose pairs are read at different times has no
+  # one time to name; say which rows those are.
+  mixed <- ph & scalar_row & is.na(at)
+  if (any(mixed)) {
+    which_rows <- unique(sprintf("%s in %s", labels$contrast[mixed],
+                                 labels$population[mixed]))
+    message("The pooled hazard ratio of ", paste(which_rows, collapse = "; "),
+            " averages pairs of arms of one baseline shape, read at the ",
+            "start of follow-up (t -> 0), with pairs of arms of different ",
+            "shapes, read at t = ",
+            format(pred_times[[t_index]], digits = 4L), "; it is not the ",
+            "hazard ratio at one time, so its `at_time` is NA. Compare the ",
+            "arms with pool = \"none\", or pool the RMST effects.")
+  }
   if (any(!scalar_row)) labels$horizon <- ifelse(scalar_row, NA_real_, horizon)
   attr(draws, "weights") <- set$table
   if (!summary) return(draws)

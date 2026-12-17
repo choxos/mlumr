@@ -149,6 +149,87 @@ test_that("prediction times moved onto the fitted grid are reported", {
   expect_true(any(grepl("Refit with", msg_of(c(2.1, 2.2)))))
 })
 
+test_that("a time outside the fitted prediction times warns, once", {
+  grid <- c(1, 2, 3, 4, 5)
+  sel <- mlumr:::.surv_time_selection
+  # A time after the last fitted time is answered with the value at that
+  # last time: not a rounding to the grid, as nothing is evaluated there.
+  # It was a message saying "7 -> 5", as for a move inside the grid.
+  expect_warning(idx <- sel(7, grid), class = "mlumr_time_outside_fit")
+  expect_equal(as.integer(idx), 5L)
+  w <- testthat::capture_warnings({
+    msgs <- testthat::capture_messages(sel(c(2.4, 7, 9), grid))
+  })
+  expect_length(w, 1L)
+  expect_match(w, "requested times 7, 9 lie after the last fitted prediction time, 5",
+               fixed = TRUE)
+  expect_match(w, "not an extrapolation", fixed = TRUE)
+  expect_match(w, "Refit with `pred_times` covering", fixed = TRUE)
+  # The move inside the grid stays a message, without the outside times.
+  expect_length(msgs, 1L)
+  expect_match(msgs, "2.4 -> 2", fixed = TRUE)
+  expect_no_match(msgs, "7 -> 5", fixed = TRUE)
+  # Before the first fitted time, symmetrically.
+  expect_warning(sel(0.5, grid), "before the first fitted prediction time, 1",
+                 fixed = TRUE)
+  # The fitted end times, with rounding error, are inside.
+  expect_silent(sel(c(1 - 1e-12, 5 + 1e-12), grid))
+})
+
+test_that("predict() reads a time past the fitted times with a warning", {
+  draws <- data.frame(
+    "surv_index_comparator[1]" = c(0.92, 0.90),
+    "surv_index_comparator[2]" = c(0.62, 0.60),
+    "surv_index_comparator[3]" = c(0.42, 0.40),
+    "surv_comparator_comparator[1]" = c(0.89, 0.87),
+    "surv_comparator_comparator[2]" = c(0.52, 0.50),
+    "surv_comparator_comparator[3]" = c(0.32, 0.30),
+    check.names = FALSE
+  )
+  fit <- structure(list(family = "survival", draws = draws,
+                        pred_times = c(10, 40, 70),
+                        data = list(index_treatment = "A",
+                                    comparator_treatment = "B")),
+                   class = "mlumr_fit")
+  w <- testthat::capture_warnings(
+    out <- predict(fit, population = "comparator", times = c(120, 150))
+  )
+  # One warning for the call, naming both times and the time used.
+  expect_length(w, 1L)
+  expect_match(w, "120, 150 lie after the last fitted prediction time, 70",
+               fixed = TRUE)
+  expect_equal(out$time, c(70, 70, 70, 70))
+  expect_equal(out$mean[out$treatment == "A"], c(0.41, 0.41))
+})
+
+test_that("an at_time past the fitted times warns instead of moving quietly", {
+  n <- 4L
+  fields <- list(surv_info = mlumr:::.survival_distribution_info("weibull"),
+                 stan_data = list(n_strata = 2L), family = "survival",
+                 model = "spfa", pred_times = c(10, 40, 70))
+  fit <- structure(fields, class = "mlumr_fit")
+  fit$draws <- as.data.frame(stats::setNames(
+    lapply(1:6, function(i) rep(i / 10, n)),
+    sprintf("loghr_%s[%d]", rep(c("index", "comparator"), each = 3), 1:3)
+  ), check.names = FALSE)
+  me <- function(at) {
+    mlumr:::.marginal_effects_survival(fit, "both", "hr", TRUE,
+                                       c(0.025, 0.975), at_time = at)
+  }
+  withr::local_options(mlumr.marginal_hr_note = TRUE)
+  w <- testthat::capture_warnings({
+    msgs <- testthat::capture_messages(out <- me(120))
+  })
+  expect_length(w, 1L)
+  expect_match(w, "`at_time = 120` lies after the last fitted prediction time, 70",
+               fixed = TRUE)
+  expect_length(msgs, 0L)
+  expect_equal(out$at_time, c(70, 70))
+  expect_equal(out$mean, exp(c(0.3, 0.6)))
+  # A move inside the fitted times is still a message.
+  expect_message(me(45), "using the nearest one, t = 40", fixed = TRUE)
+})
+
 # ---- the mlumr() signature does not rebind positional arguments -------------
 
 test_that("new formals are appended, so positional calls keep their meaning", {
