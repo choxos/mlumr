@@ -108,21 +108,31 @@
         ss <- suppressWarnings(as.numeric(agd[[paste0(k, "_sd")]][r]))
         if (!length(sm)) sm <- NA_real_
         if (!length(ss)) ss <- NA_real_
-        scale <- if (is.finite(ss) && ss > tol) ss else dm[[2L]]
-        declaration_error <- if (is.finite(sm) && !all(is.finite(dm))) {
+        # A reported SD is unreported when missing, zero when at most `tol`
+        # (a constant population), and a scale otherwise; a binary margin's
+        # SD is its prevalence's and is not compared.
+        continuous <- type == "continuous"
+        sd_known <- continuous && is.finite(ss)
+        sd_zero <- sd_known && ss <= tol
+        declaration_error <- if (!is.finite(sm)) {
+          NA_real_
+        } else if (!all(is.finite(dm))) {
           # A declared distribution without a finite mean and SD cannot
           # have the reported summaries.
           Inf
-        } else if (is.finite(sm) && constant && !(is.finite(ss) && ss > tol)) {
-          if (abs(dm[[1L]] - sm) <= tol) 0 else Inf
-        } else if (is.finite(sm) && is.finite(scale) && scale > tol) {
+        } else if (constant || sd_zero) {
+          # Zero spread on either side: the two must agree by equality, a
+          # constant against a variable population being an error at any
+          # mean.
+          same_spread <- constant && (!sd_known || sd_zero)
+          if (same_spread && abs(dm[[1L]] - sm) <= tol) 0 else Inf
+        } else {
+          scale <- if (sd_known) ss else dm[[2L]]
           e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * scale)
-          if (type == "continuous" && is.finite(ss) && ss > tol) {
+          if (sd_known) {
             e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * ss))
           }
           e
-        } else {
-          NA_real_
         }
         data.frame(covariate = k, type = type, grid_mean = gm, grid_sd = gs,
                    declared_mean = dm[[1L]], declared_sd = dm[[2L]],

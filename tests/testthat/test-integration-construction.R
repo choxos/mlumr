@@ -574,3 +574,44 @@ test_that("the capture rule keeps what each kind of name needs", {
   # Base R is not copied.
   expect_false(any(c("if", "+", "-", "[[", "::") %in% names(vals)))
 })
+
+test_that("the declaration check reads a reported SD of zero as a constant", {
+  judge <- function(dat, ...) {
+    out <- suppressWarnings(add_integration(dat, n_int = 64L, verbose = FALSE,
+                                            ...))
+    m <- .margin_judgments(out$integration_points, out$agd$data,
+                           out$integration_specs)
+    stats::setNames(m$declaration_error, m$covariate)
+  }
+  sex <- distr(qbern, prob = sex_mean)
+  # Reported constant, declared variable: an error at equal means.
+  expect_identical(judge(.gc_two(age_sd = 0),
+                         age = distr(qnorm, mean = age_mean, sd = 9),
+                         sex = sex)[["age"]], Inf)
+  expect_warning(
+    add_integration(.gc_two(age_sd = 0), n_int = 64L, verbose = FALSE,
+                    age = distr(qnorm, mean = age_mean, sd = 9), sex = sex),
+    class = "mlumr_integration_declaration"
+  )
+  # Declared constant, reported variable.
+  expect_identical(judge(.gc_two(age_sd = 9),
+                         age = distr(qnorm, mean = age_mean, sd = 0),
+                         sex = sex)[["age"]], Inf)
+  # Both constant at the same mean.
+  expect_identical(judge(.gc_two(age_sd = 0),
+                         age = distr(qnorm, mean = age_mean, sd = age_sd),
+                         sex = sex)[["age"]], 0)
+  # An unreported SD is not compared.
+  expect_lt(judge(.gc_two(age_sd = NA),
+                  age = distr(qnorm, mean = age_mean, sd = 12),
+                  sex = sex)[["age"]], 1e-9)
+  # A binary covariate reported at prevalence 0 or 1.
+  for (p in c(0, 1)) {
+    expect_identical(judge(.gc_two(sex_mean = p),
+                           age = distr(qnorm, mean = age_mean, sd = age_sd),
+                           sex = sex)[["sex"]], 0)
+    expect_identical(judge(.gc_two(sex_mean = p),
+                           age = distr(qnorm, mean = age_mean, sd = age_sd),
+                           sex = distr(qbern, prob = 0.3))[["sex"]] > 1, TRUE)
+  }
+})
