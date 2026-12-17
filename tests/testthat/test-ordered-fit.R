@@ -268,3 +268,106 @@ test_that("two categories equal a binomial glm in estimates and observed-informa
     }
   }
 })
+
+test_that("a set that reports only a later boundary borrows its location from a shared intercept", {
+  # Set a reports both boundaries, set b only the second; they share the
+  # intercept. mu = log(7/3), c_2 = 2 mu in set a and mu in set b reproduce
+  # every reported proportion.
+  counts <- rbind(c(30, 40, 30), c(50, NA, 50))
+  fit <- .fit_ordered_ml(counts, cut_set = c("a", "b"), link = "logit")
+  mu <- log(7 / 3)
+  expect_equal(unname(fit$coefficients[1]), mu, tolerance = 1e-8)
+  expect_equal(unname(fit$cut[, 2]), c(2 * mu, mu), tolerance = 1e-8)
+  expect_equal(unname(stats::plogis(mu - fit$cut["a", ])), c(0.7, 0.3),
+               tolerance = 1e-8)
+  expect_equal(stats::plogis(mu - fit$cut["b", 2]), 0.5, tolerance = 1e-8)
+  # A row whose only reported boundary is the first pins its intercept.
+  counts <- rbind(c(10, 20, 30), c(25, 35, NA))
+  fit <- .fit_ordered_ml(counts, intercept = c("a", "b"), link = "logit")
+  expect_equal(unname(fit$coefficients["mu[b]"]), stats::qlogis(35 / 60),
+               tolerance = 1e-8)
+})
+
+test_that("parameters the reported boundaries do not reach are refused by name", {
+  refused <- function(counts, ...) {
+    tryCatch({
+      .fit_ordered_ml(counts, ...)
+      ""
+    }, error = conditionMessage)
+  }
+  # A free boundary no row of its set reports.
+  expect_match(refused(rbind(c(10, 20, 30, 40), c(10, 20, 30, NA)),
+                       cut_set = c("a", "b")),
+               "categories 3 and 4, so cut point 3 of set b is not identified")
+  # A set that reports no boundary at all.
+  expect_match(refused(rbind(c(10, 20, 30), c(60, NA, NA)),
+                       cut_set = c("a", "b")),
+               "categories 2 and 3, so cut point 2 of set b is not identified")
+  # An intercept carried only by a row that reports no boundary.
+  expect_match(refused(rbind(c(10, 20, 30), c(60, NA, NA)),
+                       intercept = c("a", "b")),
+               paste("intercept b reports a boundary between categories,",
+                     "so intercept b is not identified"))
+  # An intercept and a set that only see each other.
+  expect_match(refused(rbind(c(10, 20, 30), c(25, NA, 35)),
+                       intercept = c("a", "b"), cut_set = c("a", "b")),
+               paste("intercept b, cut point 2 of set b are fixed only",
+                     "relative to one another"))
+  # A covariate that aliases with a set's cut point: set b reports only
+  # boundary 2 and x is 1 exactly on set b's rows.
+  expect_match(refused(rbind(c(30, 40, 30), c(50, NA, 50), c(20, NA, 60)),
+                       X = cbind(x = c(0, 1, 1)), cut_set = c("a", "b", "b")),
+               "rank deficient")
+})
+
+test_that("the identification certificate equals the rank of the Jacobian of the reported probabilities", {
+  set.seed(2026)
+  agree <- 0
+  for (rep_i in seq_len(200)) {
+    n_cat <- sample(2:5, 1)
+    n_set <- sample(1:3, 1)
+    n_int <- sample(1:3, 1)
+    n_row <- sample(1:6, 1)
+    a <- sample(n_int, n_row, replace = TRUE)
+    a <- match(a, unique(a))
+    n_int <- max(a)
+    t <- sample(n_set, n_row, replace = TRUE)
+    mask <- cbind(TRUE, matrix(stats::runif(n_row * (n_cat - 1)) < 0.5,
+                               n_row, n_cat - 1))
+    cert <- .ordered_identification(mask, a, t, n_int, n_set)
+    # The reported probabilities F(mu_a - c_k^(t)) as a function of the free
+    # parameters, differentiated numerically at a random point.
+    n_free <- n_cat - 2L
+    prob <- function(theta) {
+      mu <- theta[seq_len(n_int)]
+      cuts <- matrix(theta[-seq_len(n_int)], n_set, n_free, byrow = TRUE)
+      out <- numeric()
+      for (i in seq_len(n_row)) {
+        for (k in which(mask[i, -1L])) {
+          ck <- if (k == 1L) 0 else cuts[t[i], k - 1L]
+          out <- c(out, stats::plogis(mu[a[i]] - ck))
+        }
+      }
+      out
+    }
+    theta <- c(stats::rnorm(n_int), stats::runif(n_set * n_free, 0.5, 3))
+    p <- length(theta)
+    if (!length(prob(theta))) {
+      expect_false(any(cert$determined))
+      agree <- agree + 1
+      next
+    }
+    jac <- vapply(seq_len(p), function(j) {
+      e <- replace(numeric(p), j, 1e-6)
+      (prob(theta + e) - prob(theta - e)) / 2e-6
+    }, numeric(length(prob(theta))))
+    jac <- matrix(jac, ncol = p)
+    r <- qr(jac, tol = 1e-7)$rank
+    determined <- vapply(seq_len(p), function(j) {
+      qr(rbind(jac, replace(numeric(p), j, 1)), tol = 1e-7)$rank == r
+    }, logical(1))
+    agree <- agree + (identical(determined, cert$determined) &&
+                        (r == p) == all(cert$determined))
+  }
+  expect_identical(agree, 200)
+})

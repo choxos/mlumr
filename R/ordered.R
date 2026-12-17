@@ -806,26 +806,143 @@
   out
 }
 
-# Checks that refuse a fit whose maximum is not finite, read from the data
-# alone. Each names what it found; see .fit_ordered_ml().
-.ordered_ml_data_checks <- function(long, Z, n_cat, n_set, set_names) {
-  rank <- qr(Z)$rank
-  if (rank < ncol(Z)) {
+#' Which intercepts and cut points the reported boundaries determine
+#'
+#' The free parameters are the intercepts `mu_a` and the cut points
+#' `c_k^(t)`, `k = 2, ..., C - 1`, of every set `t`; `c_1^(t) = 0` in every
+#' set. A row of intercept `a` and set `t` that reports boundary `k` observes
+#' `F(mu_a + x' beta - c_k^(t))`. With the covariates held fixed, `F` strictly
+#' increasing and every reported boundary seen at a probability strictly
+#' between 0 and 1, the Jacobian of these probabilities in the free
+#' parameters is a positive diagonal matrix times the matrix with one row
+#' `e(mu_a) - e(c_k^(t))` per distinct reported triple `(a, t, k)`, where
+#' `e(c_1^(t)) = 0`.
+#'
+#' Read that matrix as the signed incidence matrix of a graph: one node per
+#' free parameter, one node `0` standing for every pinned `c_1^(t)`, and an
+#' edge `mu_a -- c_k^(t)` (to `0` when `k = 1`) per reported triple, with the
+#' column of `0` deleted. A vector `v` is in its null space exactly when
+#' `v_u = v_w` along every edge and `v` vanishes on the component of `0`,
+#' that is, when `v` is constant on each component and zero on the
+#' component of `0`. So the null space is spanned by the indicators of the
+#' components that do not contain `0`, the rank is the number of free
+#' parameters less the number of such components, and a parameter is
+#' determined (its unit vector lies in the row space, orthogonal to the null
+#' space) exactly when its component contains `0`. A parameter outside it
+#' moves, with the rest of its component, by a common shift that leaves every
+#' reported probability unchanged.
+#'
+#' Slopes add the columns `x_i` to that matrix. They cannot rescue a
+#' component without `0`: its indicator, with every slope at 0, is still in
+#' the null space, because each row of the component reads a difference of
+#' two of its own parameters. They can lose rank, through covariates that
+#' alias with intercepts or with a set's cut points, so the full matrix with
+#' the slopes is checked for rank after the graph.
+#' @param mask Logical matrix, one row per row with patients, `TRUE` where a
+#'   column starts a reported group (column 1 always).
+#' @param a_index,t_index Each row's intercept and set (integers).
+#' @return A list: `determined` (logical, one per free parameter, intercepts
+#'   first, then the free cut points of set 1, set 2, ...), `incidence` (the
+#'   matrix above) and `component` (the component label of each parameter, 0
+#'   for the component of the pinned cut points).
+#' @noRd
+.ordered_identification <- function(mask, a_index, t_index, n_int, n_set) {
+  n_cat <- ncol(mask)
+  n_free <- n_cat - 2L
+  n_par <- n_int + n_set * n_free
+  cut_node <- function(t, k) n_int + (t - 1L) * n_free + (k - 1L)
+  edges <- unique(do.call(rbind, lapply(seq_len(nrow(mask)), function(i) {
+    k <- which(mask[i, -1L])
+    if (!length(k)) return(NULL)
+    cbind(a = a_index[i], t = t_index[i], k = k)
+  })))
+  if (is.null(edges)) edges <- matrix(integer(), 0L, 3L)
+  # Union-find over the parameters and node 0 (stored as n_par + 1).
+  parent <- seq_len(n_par + 1L)
+  find <- function(u) {
+    while (parent[u] != u) u <- parent[u]
+    u
+  }
+  incidence <- matrix(0, nrow(edges), n_par)
+  for (r in seq_len(nrow(edges))) {
+    a <- edges[r, 1L]
+    other <- if (edges[r, 3L] == 1L) {
+      n_par + 1L
+    } else {
+      cut_node(edges[r, 2L], edges[r, 3L])
+    }
+    incidence[r, a] <- 1
+    if (other <= n_par) incidence[r, other] <- -1
+    ra <- find(a)
+    ro <- find(other)
+    if (ra != ro) parent[ra] <- ro
+  }
+  root <- vapply(seq_len(n_par + 1L), find, integer(1))
+  component <- match(root[seq_len(n_par)], unique(root[seq_len(n_par)]))
+  component[root[seq_len(n_par)] == root[n_par + 1L]] <- 0L
+  list(determined = component == 0L, incidence = incidence,
+       component = component)
+}
+
+# Checks that refuse a fit whose maximum is not finite or not identified,
+# read from the data alone. Each names what it found; see .fit_ordered_ml().
+.ordered_ml_data_checks <- function(long, mask, Z, a_index, t_index, n_cat,
+                                    n_set, set_names, a_names) {
+  n_int <- length(a_names)
+  n_free <- n_cat - 2L
+  id <- .ordered_identification(mask, a_index, t_index, n_int, n_set)
+  if (!all(id$determined)) {
+    label <- function(j) {
+      if (j <= n_int) return(paste0("intercept ", a_names[j]))
+      t <- (j - n_int - 1L) %/% n_free + 1L
+      k <- (j - n_int - 1L) %% n_free + 2L
+      paste0("cut point ", k, if (n_set > 1L) paste0(" of set ", set_names[t]))
+    }
+    bad <- which(!id$determined)
+    first <- bad[id$component[bad] == id$component[bad[1L]]]
+    if (length(first) == 1L && first > n_int) {
+      t <- (first - n_int - 1L) %/% n_free + 1L
+      k <- (first - n_int - 1L) %% n_free + 2L
+      in_set <- if (n_set > 1L) paste0(" in cut point set ", set_names[t])
+      stop("No row with patients", in_set, " reports the boundary between ",
+           "categories ", k, " and ", k + 1L, ", so ", label(first),
+           " is not identified.", call. = FALSE)
+    }
+    if (length(first) == 1L) {
+      stop("No row with patients of ", label(first), " reports a boundary ",
+           "between categories, so ", label(first), " is not identified.",
+           call. = FALSE)
+    }
+    stop(paste(vapply(first, label, ""), collapse = ", "), " are fixed only ",
+         "relative to one another: no chain of reported boundaries through ",
+         "shared intercepts and cut point sets reaches a boundary between ",
+         "categories 1 and 2, whose cut point is 0, so they are not ",
+         "identified.", call. = FALSE)
+  }
+  # The slopes: the full linear map, one row per row and reported boundary.
+  rows <- lapply(seq_len(nrow(mask)), function(i) {
+    k <- which(mask[i, -1L])
+    if (!length(k)) return(NULL)
+    m <- matrix(0, length(k), n_int + n_set * n_free)
+    m[, a_index[i]] <- 1
+    free <- k >= 2L
+    if (any(free)) {
+      m[cbind(which(free), n_int + (t_index[i] - 1L) * n_free + k[free] - 1L)] <- -1
+    }
+    cbind(m, Z[rep(i, length(k)), -seq_len(n_int), drop = FALSE])
+  })
+  full <- do.call(rbind, rows)
+  rank <- qr(full)$rank
+  if (rank < ncol(full)) {
     stop("The ordered maximum likelihood design is rank deficient (rank ",
-         rank, " of ", ncol(Z), " columns among the rows with patients): ",
-         "an intercept or a covariate is a linear combination of the others.",
-         call. = FALSE)
+         rank, " of ", ncol(full), " intercepts, cut points and slopes, read ",
+         "at the reported boundaries of the rows with patients): a covariate ",
+         "is a linear combination of the intercepts, the cut points or the ",
+         "other covariates.", call. = FALSE)
   }
   for (t in seq_len(n_set)) {
     g <- long[long$set == t, , drop = FALSE]
     label <- if (n_set > 1L) paste0(" in cut point set ", set_names[t]) else ""
-    for (k in seq_len(n_cat - 1L)) {
-      if (!any(g$lo == k | g$hi == k)) {
-        stop("No row with patients", label, " reports the boundary between ",
-             "categories ", k, " and ", k + 1L, ", so cut point ", k,
-             " is not identified.", call. = FALSE)
-      }
-    }
     for (k in seq_len(n_cat - 1L)[-1L]) {
       if (sum(g$count[g$lo >= k]) == 0) {
         stop("Categories ", k + 1L, " to ", n_cat, " are empty", label,
@@ -860,8 +977,12 @@
 #' per treatment each treatment has its own spacings, and `mu` is then the
 #' link value of `P(Y > 1)` in its set.
 #'
-#' Existence. A fit is refused by name when the design `[intercepts, X]` is
-#' rank deficient; when no row of a set reports a boundary; when the
+#' Existence. A fit is refused by name when an intercept or a free cut
+#' point is not determined by the reported boundaries (see
+#' `.ordered_identification()`: it must be linked, through rows that share
+#' intercepts and sets, to a reported boundary between categories 1 and 2,
+#' whose cut point is 0 in every set); when the intercepts, cut points and
+#' slopes read at the reported boundaries are rank deficient; when the
 #' categories above some boundary `k >= 2` are empty in a set (that cut
 #' point diverges); when the groups that end at, or start at, the category
 #' between two cut points are empty in a set (the gap collapses); and, after
@@ -920,8 +1041,10 @@
   Xs <- sweep(sweep(X, 2L, center), 2L, scale, "/")
   Z <- cbind(mu_dummy, Xs)
   n_set <- nlevels(cut_set)
-  .ordered_ml_data_checks(long, Z[used, , drop = FALSE], n_cat, n_set,
-                          levels(cut_set))
+  mask <- !is.na(counts[used, , drop = FALSE])
+  .ordered_ml_data_checks(long, mask, Z[used, , drop = FALSE],
+                          a_index[used], as.integer(cut_set)[used], n_cat,
+                          n_set, levels(cut_set), a_names)
   row_n <- rowSums(counts, na.rm = TRUE)
   constant <- sum(lgamma(row_n + 1)) -
     sum(lgamma(long$count + 1))
