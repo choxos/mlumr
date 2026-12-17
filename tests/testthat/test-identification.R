@@ -133,31 +133,17 @@ test_that("identity-link normal means retain the exact geometry screen", {
   expect_equal(out$eff_dim, 1)
 })
 
-test_that("check_identification refuses survival data", {
-  # A reconstructed curve contributes a likelihood term at every event and
-  # censoring time, not one scalar summary per row, so the row geometry does
-  # not apply. The guard runs before anything else is read.
-  dat <- list(family = "survival", covariates = "x1",
-              ipd = list(data = data.frame(x1 = c(0, 1))),
-              agd = list(data = data.frame(x1_mean = 0.5)))
-  class(dat) <- "mlumr_data"
-
-  expect_error(check_identification(dat), "not valid for reconstructed survival")
-  expect_error(check_identification(dat), "prior_sensitivity")
-  # Before any link or likelihood is read.
-  expect_error(check_identification(dat, link = "logit"),
-               "not valid for reconstructed survival")
-  expect_error(check_identification(dat, agd_likelihood = "binomial2"),
-               "not valid for reconstructed survival")
-
-  # A minimal binomial object may fail further in for its own reasons, so
-  # assert only that it is not this error.
-  dat$family <- "binomial"
-  err <- tryCatch({
-    check_identification(dat, verbose = FALSE)
-    NULL
-  }, error = conditionMessage)
-  expect_false(!is.null(err) && grepl("reconstructed survival", err))
+test_that("check_identification reads survival data instead of refusing them", {
+  # Each reconstructed arm is one location profile; the rest is in
+  # test-survival-identification.R.
+  out <- check_identification(sim_survival_data(n_int = 16), verbose = FALSE)
+  expect_identical(out$family, "survival")
+  expect_identical(out$n_rows, 1L)
+  expect_true(out$flagged)
+  # A survival fit has a distribution, not a link.
+  expect_error(check_identification(sim_survival_data(n_int = 16),
+                                    link = "logit"),
+               "`link` does not apply to survival data", fixed = TRUE)
 })
 
 # ---- a repeated row is not evidence ----------------------------------------

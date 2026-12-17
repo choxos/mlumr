@@ -259,7 +259,8 @@ A value above 0.2 does not prove identification.
    that their sample sizes or exposures represent the intended comparator
    population.
 2. Count the scalar outcome summaries. Fewer than $K+1$ rows cannot separate a
-   relaxed comparator intercept and $K$ slopes for the non-survival families.
+   relaxed comparator intercept and $K$ slopes for the non-survival families;
+   for survival data count the reconstructed arms, each once.
 3. For normal identity models, inspect design rank and `cond_inv`. Request
    jointly defined cells that vary across all covariates when the design is
    deficient.
@@ -300,13 +301,21 @@ the estimand is sensitive to them.
 
 ## Time-to-event outcomes
 
-The counting argument does not apply to reconstructed survival data. A
-comparator curve supplied through `set_agd_surv()` contributes event and
-censoring likelihood terms across time, not one scalar summary. Depending on
-the survival family and covariate distribution, one marginal curve may identify
-some combinations of comparator coefficients while leaving other directions
-weak. `check_identification()` therefore refuses survival rather than returning
-a misleading row-count result.
+A comparator curve supplied through `set_agd_surv()` contributes event and
+censoring likelihood terms across time, but its arm has one covariate
+distribution, so for the location of the linear predictor it counts once,
+whatever its number of events. At zero slopes the derivative of the arm's
+mixture curve in the slopes is the arm's mean covariate profile times its
+derivative in the intercept, for every survival distribution, so the counting
+argument holds there with arms in place of rows: a relaxed group needs as many
+arms beyond its intercepts, with means that are not on a lower-dimensional
+set, as it has slopes. `check_identification()` applies that rule to survival
+data and fits. Away from zero slopes a curve also reflects the spread of the
+linear predictor over its arm's covariate distribution, which can inform a
+slope weakly; that information rests on the parametric baseline, a free shape
+absorbs part of it, and it does not give the sign of a slope on a symmetric
+covariate. Such a slope is reported as not established rather than as
+identified.
 
 For a relaxed survival fit, inspect the comparator coefficient posterior and
 run `prior_sensitivity()` with `prior_beta_comparator_scales`. Also compare

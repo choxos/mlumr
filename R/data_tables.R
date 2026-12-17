@@ -72,7 +72,8 @@
 #' @noRd
 .second_shape_families <- list(
   mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival"),
-  check_identification = c("binomial", "normal", "poisson", "negbinomial"),
+  check_identification = c("binomial", "normal", "poisson", "negbinomial",
+                           "survival"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival"),
   stc = c("binomial", "normal", "poisson", "negbinomial", "survival")
 )

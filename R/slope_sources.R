@@ -37,7 +37,7 @@
 #' The report for data of the second shape, before fitting
 #' @noRd
 .slope_sources_data <- function(data, verbose, link, layout_args,
-                                reference) {
+                                reference, aux_by = NULL) {
   if (!is.null(reference)) {
     stop("`reference` names the reference treatment of the interactions a ",
          "relaxed fit reports; data have no posterior to take them from.",
@@ -49,9 +49,12 @@
          call. = FALSE)
   }
   layout <- do.call(.layout_skeleton, c(list(data), layout_args))
+  if (identical(data$family, "survival")) {
+    .validate_survival_studies(data, aux_by, layout)
+  }
   # `link` is resolved by check_identification() through
   # .resolve_likelihoods(), as mlumr() resolves it.
-  out <- .slope_sources(data, layout, link)
+  out <- .slope_sources(data, layout, link, aux_by)
   out$joint <- .joint_identification(
     data, check_link(data$family %||% "binomial", link)$link
   )
@@ -64,7 +67,8 @@
 
 #' The report for a fit of the second shape, or a fit to imputed data
 #' @noRd
-.slope_sources_fit <- function(x, verbose, fixed_args, reference) {
+.slope_sources_fit <- function(x, verbose, fixed_args, reference,
+                               aux_by = NULL) {
   given <- names(fixed_args)[!vapply(fixed_args, is.null, logical(1))]
   if (length(given)) {
     stop(sprintf("%s %s determined by the fitted object and cannot be ",
@@ -74,10 +78,10 @@
   fits <- if (inherits(x, "mlumr_mi_fit")) x$fits else list(x)
   first <- fits[[1L]]
   layout <- first$layout
-  out <- .slope_sources(first$data, layout, first$link)
+  out <- .slope_sources(first$data, layout, first$link, aux_by)
   if (length(fits) > 1L) {
     same <- vapply(fits[-1L], function(f) {
-      other <- .slope_sources(f$data, f$layout, f$link)
+      other <- .slope_sources(f$data, f$layout, f$link, aux_by)
       identical(other[c("parameters", "sources")],
                 out[c("parameters", "sources")])
     }, logical(1))
@@ -114,13 +118,17 @@
 #' @param data An `mlumr_data` object of the second shape.
 #' @param layout An `mlumr_layout` of it.
 #' @param link The link the fit has or would have.
+#' @param aux_by For survival data, the `aux_by` of the fit or of the
+#'   planned fit.
 #' @return A list: `shape`, `model`, `intercepts`, and the tables
 #'   `parameters`, `sources` and `geometry` documented in
-#'   [check_identification()].
+#'   [check_identification()]; for survival data also `family`, `aux_by`,
+#'   `shapes` (`.survival_shapes()`) and, once there is a shape regression,
+#'   `shape_regression`.
 #' @noRd
-.slope_sources <- function(data, layout, link) {
+.slope_sources <- function(data, layout, link, aux_by = NULL) {
   design <- .identification_design(data, layout, link)
-  params <- .identification_table(data, layout, link, design)
+  params <- .identification_table(data, layout, link, design, aux_by)
   sources <- .slope_source_rows(data, layout, design, link)
 
   informing <- sources[sources$role != "borrows", , drop = FALSE]
@@ -128,7 +136,8 @@
                                     levels = params$parameter))
   # Every basis that applies, in this order.
   bases <- c("patient-level", "aggregate rows", "aggregate row variances",
-             "aggregate row distributions", "aggregate follow-up times")
+             "aggregate row distributions", "aggregate follow-up times",
+             "aggregate curve shapes")
   params$basis <- vapply(by_par, function(s) {
     parts <- strsplit(s$role, " and ", fixed = TRUE)
     roles <- unlist(parts)
@@ -139,7 +148,7 @@
     agd <- s$type != "ipd"
     have <- c(any(!agd & means), any(agd & means),
               c("row variances", "row distributions",
-                "follow-up times") %in% roles)
+                "follow-up times", "curve shapes") %in% roles)
     if (any(have)) paste(bases[have], collapse = " and ") else "none"
   }, character(1), USE.NAMES = FALSE)
   params$n_studies <- vapply(by_par, function(s) length(unique(s$study)),
@@ -161,9 +170,19 @@
     params$geometry[hit] <- geometry$verdict[[g]]
   }
   rownames(params) <- NULL
-  list(shape = "network", model = layout$model,
-       intercepts = layout$intercepts, parameters = params,
-       sources = sources, geometry = geometry)
+  out <- list(shape = "network", model = layout$model,
+              intercepts = layout$intercepts, parameters = params,
+              sources = sources, geometry = geometry)
+  if (identical(data$family, "survival")) {
+    aux_by <- aux_by %||% ".study"
+    out$family <- "survival"
+    out$aux_by <- aux_by
+    out$shapes <- .survival_shapes(data, layout, aux_by)
+    out$shape_regression <- .survival_shape_regression_identification(
+      data, layout
+    )
+  }
+  out
 }
 
 #' One row per slope parameter and study of the slope groups that use it
@@ -197,7 +216,7 @@
   beyond <- if (identity) {
     function(p) {
       list(variances = integer(0), distributions = integer(0),
-           times = integer(0))
+           times = integer(0), curves = integer(0))
     }
   } else {
     .agd_rows_beyond_means(data, layout)
@@ -234,7 +253,7 @@
       hit[["distributions"]] <- is.null(main) &&
         (hit[["distributions"]] || patients)
       roles <- c(main, c("row variances", "row distributions",
-                         "follow-up times")[hit])
+                         "follow-up times", "curve shapes")[hit])
       if (!length(roles)) return("borrows")
       paste(roles, collapse = " and ")
     }, character(1))
@@ -338,7 +357,7 @@
     }, integer(1)))
     n_free <- n_distinct - length(unique(mu))
     verdict <- if (n_free < nrow(block)) {
-      "WEAK: too few rows"
+      if (family == "survival") "WEAK: too few arms" else "WEAK: too few rows"
     } else if (scope == "descriptive") {
       "DESCRIPTIVE ONLY"
     } else if (geom$cond_inv < 0.2) {
@@ -479,6 +498,8 @@
               intercept_label[[x$intercepts]]))
   params <- x$parameters
   src <- x$sources
+  survival <- identical(x$family, "survival")
+  if (survival) .print_survival_shapes(x$shapes, x$aux_by)
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
@@ -490,12 +511,15 @@
                "row distributions" = paste("possibly informed by the differing",
                                            "covariate distributions of"),
                "follow-up times" = "possibly informed by the follow-up times of",
+               "curve shapes" = paste("possibly informed by the curve shapes",
+                                      "of"),
                borrows = "borrowed by")
     has_role <- strsplit(s$role, " and ", fixed = TRUE)
     lines <- vapply(names(roles), function(r) {
       hit <- vapply(has_role, function(v) r %in% v, logical(1))
       if (!any(hit)) return(NA_character_)
-      noun <- ifelse(s$type[hit] == "ipd", "patient", "row")
+      noun <- ifelse(s$type[hit] == "ipd", "patient",
+                     if (survival) "arm" else "row")
       count <- .count_noun(s$rows[hit], noun)
       margins <- s$margins[hit] %||% s$rows[hit]
       count <- ifelse(margins > s$rows[hit],
@@ -510,20 +534,29 @@
     cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
         sep = "\n")
     if (isFALSE(p$identified)) {
-      cat(strwrap(sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.",
-                          p$reason), width = 78, indent = 2, exdent = 4),
-          sep = "\n")
+      # mlumr() reads the table of survival data only for its warning.
+      cat(strwrap(if (survival) {
+        sprintf("NOT IDENTIFIED: %s", p$reason)
+      } else {
+        sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.", p$reason)
+      }, width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (is.na(p$identified)) {
-      cat(strwrap(sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
-                          p$reason), width = 78, indent = 2, exdent = 4),
-          sep = "\n")
+      cat(strwrap(if (survival) {
+        sprintf("NOT ESTABLISHED: %s", p$reason)
+      } else {
+        sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
+                p$reason)
+      }, width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (isTRUE(p$caution)) {
       alone <- c("aggregate rows" = "the means of aggregate rows",
                  "aggregate row variances" = "the variances of aggregate rows",
                  "aggregate row distributions" = paste(
                    "the differing covariate distributions of aggregate rows"
                  ),
-                 "aggregate follow-up times" = "the follow-up times of aggregate rows")
+                 "aggregate follow-up times" = "the follow-up times of aggregate rows",
+                 "aggregate curve shapes" = paste(
+                   "the curve shapes of reconstructed arms"
+                 ))
       on <- names(alone)[.has_basis(p$basis, names(alone))]
       why <- c(if (p$n_studies == 1L) "a single study",
                if (!.has_basis(p$basis, "patient-level") && length(on)) {
@@ -543,9 +576,11 @@
   geo <- x$geometry
   for (i in seq_len(nrow(geo))) {
     g <- geo[i, ]
-    cat(sprintf("\nAggregate rows of group %s (%s):\n", g$label, g$covariates))
+    cat(sprintf("\nAggregate %s of group %s (%s):\n",
+                if (survival) "arms" else "rows", g$label, g$covariates))
     margins <- g$n_margins %||% g$n_rows
-    cat(sprintf(paste0("  Rows: %d%s (%d distinct) in %d intercept(s); %d ",
+    cat(sprintf(paste0("  ", if (survival) "Arms" else "Rows",
+                       ": %d%s (%d distinct) in %d intercept(s); %d ",
                        "needed beyond the intercepts\n"),
                 g$n_rows, if (margins > g$n_rows) {
                   sprintf(", %d margins", margins)
