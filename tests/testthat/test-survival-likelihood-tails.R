@@ -862,11 +862,14 @@ test_that("an overflowing Gamma endpoint has a finite gradient, not only a finit
   # right and the gradient came back NaN.
   #
   # CmdStan's own `diagnose test=gradient` is what reads the gradient here,
-  # which runs inside the compiled executable. cmdstanr's other route,
-  # `compile_model_methods = TRUE` plus `grad_log_prob()`, cannot be used
-  # from a test: it sourceCpp()s the model and dyn.load()s a second TBB into
-  # a session that already holds the one RcppParallel loaded, which is a
-  # missing-symbol error on macOS and a segfault on Linux.
+  # which runs inside the compiled executable, and which every cmdstanr
+  # version offers. cmdstanr's other route, its model methods and
+  # `grad_log_prob()`, cannot be used from a test under cmdstanr 0.9: it
+  # sourceCpp()s the model and dyn.load()s a second TBB into a session that
+  # already holds the one RcppParallel loaded, which is a missing-symbol
+  # error on macOS and a segfault on Linux. cmdstanr 1.0.0 builds those
+  # methods differently (`fit$init_model_methods()`; the
+  # `compile_model_methods` argument is gone).
   #
   # The likelihood is scaled by 1e-300 so the prior's gradient and the
   # likelihood's are the same size and both are readable. Unscaled, the

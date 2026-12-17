@@ -22,6 +22,7 @@
 ^LICENSE\.md$
 ^inst/stan/mlumr_[a-z_]+$
 ^inst/stan/mlumr_[a-z_]+\.hpp$
+^inst/stan/\.mlumr_[a-z_]+\.cmdstanr\.json$
 ^man/figures/logo_backup\.svg$
 ^src/Makevars$
 ^src/Makevars\.win$
