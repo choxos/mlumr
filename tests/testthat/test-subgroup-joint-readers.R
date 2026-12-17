@@ -61,7 +61,7 @@ test_that("the cells are centered and rotated like every other point set", {
   # The cells stored are those a fresh build gives.
   st <- dat$integration_specs$studies[[1L]]
   fresh <- .joint_cells(dat$agd$data, 1L, st, dat$covariates, 64L,
-                       .spec_construction(dat$integration_specs))
+                        .spec_construction(dat$integration_specs))
   for (f in c("X", "log_pi", "pi", "q", "jbar")) {
     expect_identical(dat$joint_cells[["1"]][[f]], fresh[[f]])
   }
@@ -257,7 +257,7 @@ test_that("regeneration and correlation scenarios rebuild the cells", {
     # probabilities, denominator shares and points.
     expect_identical(cells$rho, st$copula_cor[1, 2])
     fresh <- .joint_cells(out$agd$data, 1L, st, out$covariates, 64L,
-                         .spec_construction(out$integration_specs))
+                          .spec_construction(out$integration_specs))
     for (f in c("log_pi", "q", "jbar", "X")) {
       expect_identical(cells[[f]], fresh[[f]])
     }
@@ -364,7 +364,7 @@ test_that("the cells of a study read its own distributions under by_study", {
   k <- .joint_rows(got$agd$data)
   st <- got$integration_specs$studies[["S3"]]
   fresh <- .joint_cells(got$agd$data, k, st, got$covariates, 64L,
-                       .spec_construction(got$integration_specs))
+                        .spec_construction(got$integration_specs))
   cells <- got$joint_cells[[as.character(k)]]
   for (f in c("X", "log_pi", "pi", "q", "jbar", "z")) {
     expect_identical(cells[[f]], fresh[[f]])
