@@ -113,7 +113,7 @@ test_that("the reweighted estimates agree with refits at the finer points", {
   skip_if_not_installed("loo")
   cases <- list(
     binary = list(dat = .rc_binary(16L)),
-    normal = list(dat = .rc_normal(16L), args = list(link = "log")),
+    normal = list(dat = .rc_normal(16L)),
     poisson = list(dat = .rc_count("poisson", 16L)),
     negbinomial = list(dat = .rc_count("negbinomial", 16L)),
     weibull = list(dat = sim_survival_data(n_ipd = 150, n_agd = 150,
@@ -144,6 +144,12 @@ test_that("plainly too few points are beyond tolerance and the default within", 
                                         iter = 1000L, chains = 4L))
     expect_identical(default$verdict, "within tolerance")
   }
+  # With a large aggregate arm the posterior moves too far at 16 points to
+  # be reweighted: not assessed, which asks for a refit.
+  far <- check_resolution(.rc_fit(.rc_coarse(8L, n_agd = 2000), iter = 1000L,
+                                  chains = 4L))
+  expect_identical(far$verdict, "not assessed")
+  expect_false(all(far$components$trusted))
 })
 
 test_that("refit = TRUE refits until the check passes, under the cap", {

@@ -30,16 +30,17 @@
   .rc_integrate(combine_data(ipd, agd), n_int)
 }
 
-# Normal outcome under the log link, so that the mean of a row is not the
-# mean of its covariates.
+# Normal outcome under the identity link: the points move a row's mean
+# through the prevalence of the binary covariate they hold.
 .rc_normal <- function(n_int = 16L, seed = 2026) {
   x <- .rc_covariates(300, seed)
-  withr::local_seed(seed)
-  y <- exp(1 + 0.4 * x$x1 + 0.3 * x$x2) + stats::rnorm(300, 0, 0.5)
+  # Another stream than the covariates', or the noise would repeat x1.
+  withr::local_seed(seed + 1L)
+  y <- 1 + 0.4 * x$x1 + 1.5 * x$x2 + stats::rnorm(300, 0, 0.5)
   ipd <- set_ipd(cbind(trt = "A", y = y, x), "trt", "y", c("x1", "x2"),
                  family = "normal")
-  agd <- set_agd(data.frame(trt = "B", n = 250, y_mean = c(3.4, 4.3),
-                            y_se = 0.08, x1_mean = c(0.2, 0.6),
+  agd <- set_agd(data.frame(trt = "B", n = 250, y_mean = c(1.2, 1.6),
+                            y_se = 0.04, x1_mean = c(0.2, 0.6),
                             x1_sd = c(1, 1.2), x2_mean = c(0.35, 0.5)),
                  "trt", family = "normal", outcome_n = "n",
                  outcome_mean = "y_mean", outcome_se = "y_se",
@@ -76,8 +77,8 @@
 }
 
 # The constructed case: a strong binary effect modifier whose prevalence,
-# 0.3, 8 points cannot hold (they give 0.25), and a large aggregate arm.
-.rc_coarse <- function(n_int = 8L, seed = 2026) {
+# 0.3, 8 points cannot hold (they give 0.25, 16 points 0.3125).
+.rc_coarse <- function(n_int = 8L, seed = 2026, n_agd = 300) {
   withr::local_seed(seed)
   n <- 400
   x1 <- stats::rnorm(n)
@@ -85,7 +86,8 @@
   y <- stats::rbinom(n, 1, stats::plogis(-1 + 0.3 * x1 + 2 * x2))
   ipd <- set_ipd(data.frame(trt = "A", y = y, x1 = x1, x2 = x2), "trt", "y",
                  c("x1", "x2"))
-  agd <- set_agd(data.frame(trt = "B", n = 2000, r = 760, x1_mean = 0,
+  agd <- set_agd(data.frame(trt = "B", n = n_agd, r = round(0.38 * n_agd),
+                            x1_mean = 0,
                             x1_sd = 1, x2_mean = 0.3),
                  "trt", outcome_n = "n", outcome_r = "r",
                  cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
