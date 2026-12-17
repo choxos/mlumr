@@ -691,17 +691,29 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' reported subgroup that the declared distribution gives probability zero
 #' is refused. A latent correlation estimated from patient-level data has
 #' its standard error stored with the study's specification
-#' (`latent_se`) and printed with the arm; the fit does not propagate it.
+#' (`latent_se`) and printed with the arm.
 #' Where a covariate of the pair is binary or discrete and the other
 #' continuous, the standard error is a jackknife over groups of patients;
 #' when a level is held by one patient, or the estimate without some group
 #' reaches a bound, it is not defined, and is stored as `NA` with a
 #' warning.
+#' [mlumr()] fits the joint law: each cohort is one term of the likelihood,
+#' a cell's risk the mean of the inverse link over its points. With a
+#' latent correlation estimated from patient-level data it fits three times,
+#' at the nodes of a three-point Gauss Hermite rule for the estimate's
+#' Fisher z (`z_hat` and `z_hat -/+ sqrt(3) se_z`, `se_z` the stored
+#' standard error over `1 - rho^2`, weights 1/6, 2/3 and 1/6), and pools the
+#' draws in the proportions 1 : 4 : 1, so the posterior carries the
+#' estimate's sampling error. A supplied correlation, or an estimate whose
+#' standard error is `NA`, gives one fit, whose posterior does not carry
+#' its uncertainty. The population estimands of
+#' the arm's own population read its reported cohort (the cells at the
+#' cohort's shares given its patient margins); regeneration reproduces the
+#' declared distribution.
 #' [compare_populations()] reads such an arm as its reported cohort, and
-#' [check_identification()] as the three profiles of its margins. This
-#' version declares the joint law and builds its cells but does not fit it:
-#' [mlumr()], [naive()], [stc()] and [check_integration()] refuse such data
-#' and name `subgroup_method = "primary"`.
+#' [check_identification()] as the three profiles of its margins.
+#' [naive()], [stc()] and [check_integration()] have no joint law of two
+#' tables and refuse such data, naming `subgroup_method = "primary"`.
 #'
 #' [naive()] and [stc()] need the points of [add_integration()], which
 #' completes the checks of each table, and read the fitted table's rows as

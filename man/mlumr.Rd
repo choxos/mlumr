@@ -567,6 +567,27 @@ splitting a comparator population into subgroup rows leaves the estimand
 unchanged only when the rows' weights match the shares of the population
 that the subgroups hold.
 
+\strong{Two tables of one cohort.} An arm declared with
+\code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is fitted through the joint
+law of its three event margins given its three patient margins, one term
+per cohort (\code{log_lik_joint}; one unit of \code{\link[=calculate_loo]{calculate_loo()}} under every
+\code{unit}), its four cells' risks the mean of the inverse link over each
+cell's points. Its cohort is not an aggregate row: its population is
+weighted by its patients and reads its reported cohort, the cells at the
+cohort's shares given its patient margins. When the latent correlation of
+its two table covariates was estimated from patient-level data, the fit
+is three fits at the nodes \code{z_hat} and \verb{z_hat -/+ sqrt(3) se_z} of the
+estimate's Fisher z, pooled 1 : 4 : 1 (the middle node's first \verb{4 m}
+draws and every fourth draw of each outer node, \code{m} a quarter of the
+draws of a node), so that its sampling error is in the posterior; the
+node fits are kept in \code{fit$joint_pool}, \code{\link[=check_diagnostics]{check_diagnostics()}} reports
+the worst of them, \code{\link[=calculate_loo]{calculate_loo()}} mixes their leave-one-out densities
+(\verb{log(sum_k w_k exp(elpd_k))}) and \code{\link[=calculate_waic]{calculate_waic()}} and
+\code{\link[=calculate_dic]{calculate_dic()}} refuse the pooled fit. Joint arms whose estimated
+correlations differ are refused. A supplied correlation gives one fit,
+and print() and summary() say that its uncertainty is not in the
+posterior. Only the default \code{agd_likelihood} reads a joint arm.
+
 \strong{Identifying the relaxed model.} \code{beta_comparator} is informed only by
 the aggregate likelihood. Jointly defined subgroup rows, one \code{\link[=set_agd]{set_agd()}}
 row per stratum, are what can separate it from the comparator intercept;

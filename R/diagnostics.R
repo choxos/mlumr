@@ -51,7 +51,7 @@
   } else if (identical(object$family, "survival")) {
     sd$n_agd
   } else {
-    sd$n_agd_rows
+    sd$n_agd_rows + (sd$G %||% 0L)
   }
   sides <- list(list("log_lik_ipd", sd$n_ipd, length(ipd_cols)),
                 list("log_lik_agd", expected_agd, length(agd_cols)))
@@ -84,7 +84,7 @@
 #' @noRd
 .scoring_identity <- function(object) {
   keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
-            "ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
+            "H", "R", "ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
             "agd_time", "agd_start_time", "agd_delay_time", "agd_status",
             "agd_arm")
   # In the original row order, so a fit with tied rows aggregated pairs with
@@ -137,7 +137,7 @@ extract_log_lik <- function(object) {
   }
 
   ipd_cols <- .ordered_log_lik_columns(draws, "ipd")
-  agd_cols <- .ordered_log_lik_columns(draws, "agd")
+  agd_cols <- .agd_log_lik_columns(draws, object$stan_data)
   if (length(ipd_cols) == 0L && length(agd_cols) == 0L) {
     stop(
       "Pointwise log-likelihood columns not found in draws. ",
@@ -159,6 +159,49 @@ extract_log_lik <- function(object) {
   log_lik
 }
 
+
+#' The aggregate pointwise log-likelihood columns, one per aggregate row
+#'
+#' `log_lik_agd` in order; with joint arms, the program's `log_lik_agd`
+#' (the ordinary rows) and `log_lik_joint` (one per cohort) put back in the
+#' order of the aggregate rows of the data (`ordinary_row`, `joint_row`),
+#' so that each cohort is one column where its record is.
+#' @noRd
+.agd_log_lik_columns <- function(draws, sd) {
+  agd <- .ordered_log_lik_columns(draws, "agd")
+  joint <- .ordered_log_lik_columns(draws, "joint")
+  if (!length(joint)) return(agd)
+  .agd_row_order(agd, joint, sd)
+}
+
+#' Values of the program's AgD rows and joint cohorts in the order of the
+#' aggregate rows of the data
+#'
+#' @param agd,joint Vectors (or the columns of a matrix, given as their
+#'   positions or names) of the ordinary rows and of the cohorts.
+#' @noRd
+.agd_row_order <- function(agd, joint, sd) {
+  if (!isTRUE(sd$G > 0L)) return(agd)
+  if (length(agd) != length(sd$ordinary_row) ||
+        length(joint) != length(sd$joint_row)) {
+    stop(sprintf(paste0(
+      "The fit has %d aggregate row(s) and %d joint cohort(s) but stores %d ",
+      "`log_lik_agd` and %d `log_lik_joint` column(s)."
+    ), length(sd$ordinary_row), length(sd$joint_row), length(agd),
+    length(joint)), call. = FALSE)
+  }
+  out <- vector(typeof(agd), length(agd) + length(joint))
+  out[sd$ordinary_row] <- agd
+  out[sd$joint_row] <- joint
+  out
+}
+
+#' The intercept of each aggregate row of the data, as the program read it
+#' @noRd
+.agd_row_mu <- function(sd) {
+  if (is.null(sd$mu_agd)) return(NULL)
+  .agd_row_order(as.integer(sd$mu_agd), as.integer(sd$mu_joint), sd)
+}
 
 #' Ordered pointwise log-likelihood columns for one data source
 #' @noRd
@@ -253,6 +296,7 @@ extract_log_lik <- function(object) {
 #' }
 calculate_dic <- function(object) {
   .refuse_imputed(object, "calculate_dic")
+  .refuse_joint_pooled(object, "calculate_dic")
   .note_binomial2_scores(list(object))
   log_lik <- extract_log_lik(object)
   if (nrow(log_lik) < 2L) {
@@ -604,6 +648,15 @@ calculate_loo <- function(object,
   settings <- .moment_match_settings(moment_match)
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .refuse_zero_support_loo(object, "calculate_loo()")
+  if (!is.null(object$joint_pool)) {
+    if (!is.null(settings)) {
+      stop("Moment matching moves the draws of one program fit; a fit pooled ",
+           "over the nodes of an estimated correlation has three. Call ",
+           "calculate_loo() without `moment_match`, or on a node fit in ",
+           "`fit$joint_pool$fits`.", call. = FALSE)
+    }
+    return(.joint_pooled_loo(object, unit, ...))
+  }
   if (!is.null(settings)) {
     return(.loo_moment_match(object, unit, settings, ...))
   }
@@ -612,6 +665,92 @@ calculate_loo <- function(object,
   loo::loo(log_lik, r_eff = r_eff, ...)
 }
 
+
+#' LOO of a fit pooled over the nodes of an estimated correlation
+#'
+#' The pooled posterior is the mixture of the node posteriors at the rule's
+#' weights `w_k`, so the leave-one-out predictive density of a unit is the
+#' mixture of the nodes' (each node's posterior given the other units,
+#' weighted by `w_k` times its marginal likelihood of them, is approximated
+#' by the prior weight `w_k`, as the pooling itself does):
+#' `elpd_i = log(sum_k w_k exp(elpd_loo_i,k))`, with `elpd_loo_i,k` the
+#' PSIS-LOO term of node `k`. The in-sample term is mixed the same way,
+#' `lpd_i = log(sum_k w_k exp(lpd_i,k))`, and `p_loo_i = lpd_i - elpd_i`.
+#' The Pareto k of each unit is the largest of the three nodes'; each
+#' node's are kept in the attribute `pareto_k_nodes`, and the node objects
+#' in `node_loo`.
+#' @noRd
+.joint_pooled_loo <- function(object, unit, ...) {
+  nodes <- object$joint_pool$nodes
+  fits <- lapply(object$joint_pool$fits, function(f) {
+    f$joint_pool <- NULL
+    f
+  })
+  per <- lapply(fits, calculate_loo, unit = unit, ...)
+  w <- nodes$weight
+  mix <- function(col) {
+    v <- vapply(per, function(l) l$pointwise[, col], numeric(nrow(per[[1L]]$pointwise)))
+    v <- matrix(v, ncol = length(per))
+    m <- apply(v, 1L, max)
+    m + log(as.vector(exp(v - m) %*% w))
+  }
+  elpd <- mix("elpd_loo")
+  lpd <- {
+    v <- vapply(per, function(l) {
+      l$pointwise[, "elpd_loo"] + l$pointwise[, "p_loo"]
+    }, numeric(length(elpd)))
+    v <- matrix(v, ncol = length(per))
+    m <- apply(v, 1L, max)
+    m + log(as.vector(exp(v - m) %*% w))
+  }
+  out <- per[[2L]]
+  n <- length(elpd)
+  k_nodes <- vapply(per, function(l) l$diagnostics$pareto_k, numeric(n))
+  k_nodes <- matrix(k_nodes, nrow = n)
+  out$pointwise[, "elpd_loo"] <- elpd
+  out$pointwise[, "p_loo"] <- lpd - elpd
+  out$pointwise[, "looic"] <- -2 * elpd
+  if ("mcse_elpd_loo" %in% colnames(out$pointwise)) {
+    out$pointwise[, "mcse_elpd_loo"] <- NA_real_
+  }
+  if ("influence_pareto_k" %in% colnames(out$pointwise)) {
+    out$pointwise[, "influence_pareto_k"] <- apply(k_nodes, 1L, max)
+  }
+  out$diagnostics$pareto_k <- apply(k_nodes, 1L, max)
+  est <- function(x) c(sum(x), sqrt(n * stats::var(x)))
+  out$estimates["elpd_loo", 1:2] <- est(elpd)
+  out$estimates["p_loo", 1:2] <- est(lpd - elpd)
+  out$estimates["looic", 1:2] <- est(-2 * elpd)
+  out$elpd_loo <- sum(elpd)
+  out$p_loo <- sum(lpd - elpd)
+  out$looic <- -2 * sum(elpd)
+  out$se_elpd_loo <- out$estimates["elpd_loo", 2L]
+  out$se_p_loo <- out$estimates["p_loo", 2L]
+  out$se_looic <- out$estimates["looic", 2L]
+  attr(out, "pareto_k_nodes") <- k_nodes
+  attr(out, "node_loo") <- per
+  out
+}
+
+#' Refuse WAIC and DIC of a fit pooled over an estimated correlation
+#'
+#' Both read one posterior's pointwise terms: WAIC a mean and a variance of
+#' each unit's log density over the draws, DIC the variance of the
+#' deviance. Over the mixture of three node posteriors those mix the
+#' spread between the nodes, which the pooling puts in on purpose, with the
+#' spread of each, so neither has its meaning; LOO is mixed by node.
+#' @noRd
+.refuse_joint_pooled <- function(object, what) {
+  if (is.null(object$joint_pool)) return(invisible(TRUE))
+  stop(sprintf(paste0(
+    "%s() is refused for a fit pooled over the three nodes of an estimated ",
+    "latent correlation: WAIC and DIC read the spread of one posterior's ",
+    "log likelihood, and the pooled draws hold the spread between the ",
+    "nodes as well, which they would count as model complexity. Use ",
+    "calculate_loo(), which mixes the nodes' leave-one-out densities, or ",
+    "give the correlation in add_integration(cor = ...) for one fit."
+  ), what), call. = FALSE)
+}
 
 #' Warn that survival LOO/WAIC pointwise units are reconstructed pseudo-IPD
 #'
@@ -943,7 +1082,7 @@ calculate_loo <- function(object,
     return(as.integer(arm))
   }
   network <- .is_network_data(view$data)
-  arm <- if (network) view$layout$arm_agd else sd$mu_agd
+  arm <- if (network) view$layout$arm_agd else .agd_row_mu(sd)
   if (is.null(arm) && !network) return(rep(1L, n_agd))
   if (length(arm) != n_agd) {
     stop(sprintf(paste0("Cannot group the aggregate rows by arm: the arm map ",
@@ -1046,6 +1185,7 @@ calculate_waic <- function(object,
                            ...,
                            survival_unit = NULL) {
   .refuse_imputed(object, "calculate_waic")
+  .refuse_joint_pooled(object, "calculate_waic")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for calculate_waic(). ",
          "Install with install.packages('loo').", call. = FALSE)
@@ -1550,6 +1690,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     vapply(models, .mlumr_model_label, character(1))
   )
   .assert_same_shape(models, model_names)
+  .assert_same_arm_readings(models, model_names)
   if (criterion == "loo") {
     for (k in seq_along(models)) {
       .refuse_zero_support_loo(models[[k]], "compare_models()",
@@ -1708,6 +1849,48 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     "study as its own source have the second shape."
   ), paste(model_names[!network], collapse = ", "),
   paste(model_names[network], collapse = ", ")), call. = FALSE)
+}
+
+
+#' Stop when one fit reads an arm by the joint law and another by its rows
+#'
+#' A joint fit scores a joint arm's cohort as one observation, its three
+#' event margins given its patient margins; a fit of the same arm through
+#' one table (`subgroup_method = "primary"`) or its overall row scores that
+#' table's rows. They predict different reported outcomes, so their LOO,
+#' WAIC and DIC are not on the same observations, whatever their totals.
+#' Two joint fits of the same arm compare (for example at different
+#' correlations), as do two fits that read it by its rows.
+#' @noRd
+.assert_same_arm_readings <- function(models, model_names) {
+  reading <- lapply(models, function(m) {
+    agd <- m$data$agd$data
+    if (is.null(agd)) return(NULL)
+    key <- paste(agd[[".study"]], agd[[".trt"]], sep = "\r")
+    joint <- seq_len(nrow(agd)) %in% .joint_rows(agd)
+    list(joint = unique(key[joint]), rows = unique(key[!joint]),
+         label = stats::setNames(.subgroup_arm_label(agd[[".study"]],
+                                                     agd[[".trt"]]), key))
+  })
+  for (pair in utils::combn(length(models), 2L, simplify = FALSE)) {
+    for (ab in list(pair, rev(pair))) {
+      a <- reading[[ab[[1L]]]]
+      b <- reading[[ab[[2L]]]]
+      both <- intersect(a$joint, b$rows)
+      if (!length(both)) next
+      stop(sprintf(paste0(
+        "compare_models() cannot compare %s, which reads arm %s through the ",
+        "joint law of its two tables, with %s, which reads it through ",
+        "single tables or its overall row: the two predict different ",
+        "reported outcomes (the cohort's three event margins given its ",
+        "patient margins, against the rows of one table), so their LOO, ",
+        "WAIC and DIC do not score the same observations. Compare fits that ",
+        "read the arm the same way."
+      ), model_names[[ab[[1L]]]], .and_list(unname(a$label[both])),
+      model_names[[ab[[2L]]]]), call. = FALSE)
+    }
+  }
+  invisible(TRUE)
 }
 
 
@@ -1872,6 +2055,21 @@ check_diagnostics <- function(fit) {
 
   if (inherits(fit, "mlumr_mi_fit")) return(.mi_check_diagnostics(fit))
   .validate_mlumr_fit_object(fit)
+  if (!is.null(fit$joint_pool)) {
+    # A fit pooled over the nodes of an estimated correlation: the node
+    # with the worst diagnostics speaks for the three.
+    k <- .joint_worst_node(fit)
+    nodes <- fit$joint_pool$nodes
+    message(sprintf(paste0(
+      "This fit pools three fits at the nodes of an estimated latent ",
+      "correlation (%s). The diagnostics below are those of node %d (%s), ",
+      "the worst of the three; each node fit is in `fit$joint_pool$fits`."
+    ), paste(vapply(signif(nodes$rho, 4L), format, ""), collapse = ", "), k,
+    format(signif(nodes$rho[[k]], 4L))))
+    node <- fit$joint_pool$fits[[k]]
+    node$joint_pool <- NULL
+    return(check_diagnostics(node))
+  }
   diag <- fit$diagnostics %||% list()
   sampling_args <- fit$sampling_args %||% list()
 

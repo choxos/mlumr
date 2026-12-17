@@ -17,7 +17,10 @@
   array[n_pop] int n_ipd_pop = rep_array(0, n_pop);
   array[n_pop] int n_agd_pop = rep_array(0, n_pop);
   array[n_pop, n_ipd] int ipd_of_pop = rep_array(0, n_pop, n_ipd);
-  array[n_pop, n_agd_rows] int agd_of_pop = rep_array(0, n_pop, n_agd_rows);
+  // A program may list further AgD members after its rows in `pop_agd` (the
+  // binary program's joint cohorts), so the AgD members are `size(pop_agd)`.
+  array[n_pop, size(pop_agd)] int agd_of_pop = rep_array(0, n_pop,
+                                                         size(pop_agd));
 
   if (nB != n_mu + n_slope_par)
     reject("nB must equal n_mu + n_slope_par.");
@@ -62,7 +65,7 @@
       ipd_of_pop[pop_ipd[i], n_ipd_pop[pop_ipd[i]]] = i;
     }
   }
-  for (k in 1:n_agd_rows) {
+  for (k in 1:size(pop_agd)) {
     if (pop_agd[k] > 0) {
       n_agd_pop[pop_agd[k]] += 1;
       agd_of_pop[pop_agd[k], n_agd_pop[pop_agd[k]]] = k;

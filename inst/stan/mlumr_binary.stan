@@ -21,11 +21,19 @@
 //
 // The (intercepts + covariates) design is supplied as `Xq_*`, which is either
 // the raw centered design (qr = 0) or its scaled thin-QR factor Q (qr = 1).
+// (The joint arms below are read the same way, through `Xq_cell`.)
 // Its leading `n_mu` columns select a row's intercept and the remaining
 // columns hold the covariates in the row's slope group. Sampling is on
 // `beta_tilde`; original-scale coefficients are recovered as
 // `allbeta = R_inv * beta_tilde` (R_inv = identity when qr = 0). See R/mlumr.R
 // (.mlumr_qr_design()) for the centering and QR design construction.
+//
+// Joint arms (`G`, set_agd(subgroup_method = "joint")): an arm that reports
+// its events overall and by two binary splits of one cohort is read through
+// the joint law of the three event margins given the three patient margins
+// (include/joint_law_functions.stan), never as rows. Its cohort is not an
+// AgD row: it has no place in `n_agd`, `r_agd` or `X_int`. With G = 0 every
+// expression is the one the program had before joint arms.
 
 functions {
 #include include/priors_functions.stan
@@ -37,6 +45,7 @@ functions {
 #include include/strata_functions.stan
 #include include/count_functions.stan
 #include include/layout_functions.stan
+#include include/joint_law_functions.stan
 
   // One body for the aggregate rows whatever the coefficients are; the
   // model block passes `beta_tilde` itself, or with hierarchical intercepts
@@ -94,8 +103,38 @@ data {
 
   int<lower=1,upper=3> link;
 
-  // AgD rows of a population are weighted by their sample sizes.
-#include include/estimand_data.stan
+  // Joint arms. `mu_joint` is the arm's intercept; `H` its patient margins
+  // (N, a, b) and `R` its event margins (R, r_a, r_b), a and r_a in the
+  // designated level of the first split, b and r_b of the second; cells in
+  // the order 11, 10, 01, 00. `cell_in` is 0 for a cell of probability zero
+  // under the declared distribution, whose `log_pi` and points are not read.
+  // `Xq_cell` is the cells' design as `Xq_int` (equal-weight points), and
+  // `X_cell` their centered covariates as `X_int`; `q_joint` is the reported
+  // cohort's shares of the cells, the mixture its population estimands read.
+  int<lower=0> G;
+  array[G] int<lower=1,upper=n_mu> mu_joint;
+  array[G, 3] int<lower=0> H;
+  array[G, 3] int<lower=0> R;
+  array[G, 4] int<lower=0,upper=1> cell_in;
+  array[G] vector[4] log_pi;
+  array[G, 4] matrix[n_int, nB] Xq_cell;
+  array[G, 4] matrix[n_int, n_cov] X_cell;
+  array[G] vector<lower=0,upper=1>[4] q_joint;
+
+  // The estimand fields of include/estimand_data.stan, with `pop_agd` holding
+  // the population of each AgD row followed by that of each joint cohort.
+  // A population holds patients, equally weighted, or AgD rows and joint
+  // cohorts, weighted by their patients; not both. 0 = in none.
+  int<lower=1> n_pop;
+  array[n_ipd] int<lower=0,upper=n_pop> pop_ipd;
+  array[n_agd_rows + G] int<lower=0,upper=n_pop> pop_agd;
+  int<lower=0> n_effect;
+  array[n_effect] int<lower=1,upper=n_mu> effect_mu;
+  array[n_effect] int<lower=1,upper=n_mu> effect_ref;
+  array[n_effect] int<lower=1,upper=n_pop> effect_pop;
+  int<lower=0> n_delta;
+  array[n_delta] int<lower=1,upper=n_slope> delta_slope;
+  array[n_delta] int<lower=1,upper=n_slope> delta_ref;
 }
 
 transformed data {
@@ -127,6 +166,52 @@ transformed data {
   if (agd_family == 4)
     reject("Negative binomial AgD rows (agd_family = 4) are read by the ",
            "count program only.");
+  if (G > 0 && agd_family != 1)
+    reject("Joint arms are read with binomial AgD rows (agd_family = 1) only.");
+  // The summands of each joint cohort's three sums: its event and non-event
+  // summands are rows pos[g, 1] and pos[g, 2] on of `C_joint` and
+  // `base_joint`, len[g, 1] and len[g, 2] of them; den_joint[g] is the log of
+  // its patient sum, which no parameter changes.
+  array[G, 2] int pos_joint;
+  array[G, 2] int len_joint;
+  int K_joint = 0;
+  for (g in 1:G) {
+    len_joint[g, 1] = joint_n_terms(R[g, 1], R[g, 2], R[g, 3], cell_in[g]);
+    len_joint[g, 2] = joint_n_terms(H[g, 1] - R[g, 1], H[g, 2] - R[g, 2],
+                                    H[g, 3] - R[g, 3], cell_in[g]);
+    if (len_joint[g, 1] == 0 || len_joint[g, 2] == 0)
+      reject("Joint arm ", g, ": no table of its cells has its event margins.");
+    pos_joint[g, 1] = K_joint + 1;
+    pos_joint[g, 2] = K_joint + len_joint[g, 1] + 1;
+    K_joint += len_joint[g, 1] + len_joint[g, 2];
+  }
+  matrix[K_joint, 4] C_joint;
+  vector[K_joint] base_joint;
+  vector[G] den_joint;
+  for (g in 1:G) {
+    matrix[len_joint[g, 1], 4] ce = joint_counts(R[g, 1], R[g, 2], R[g, 3],
+                                                  cell_in[g]);
+    matrix[len_joint[g, 2], 4] cf = joint_counts(H[g, 1] - R[g, 1],
+                                                  H[g, 2] - R[g, 2],
+                                                  H[g, 3] - R[g, 3], cell_in[g]);
+    if (joint_n_terms(H[g, 1], H[g, 2], H[g, 3], cell_in[g]) == 0)
+      reject("Joint arm ", g, ": no table of its cells has its patient margins.");
+    C_joint[pos_joint[g, 1]:(pos_joint[g, 1] + len_joint[g, 1] - 1)] = ce;
+    C_joint[pos_joint[g, 2]:(pos_joint[g, 2] + len_joint[g, 2] - 1)] = cf;
+    base_joint[pos_joint[g, 1]:(pos_joint[g, 1] + len_joint[g, 1] - 1)]
+      = joint_base(ce, log_pi[g], cell_in[g]);
+    base_joint[pos_joint[g, 2]:(pos_joint[g, 2] + len_joint[g, 2] - 1)]
+      = joint_base(cf, log_pi[g], cell_in[g]);
+    den_joint[g] = log_sum_exp(joint_base(joint_counts(H[g, 1], H[g, 2],
+                                                       H[g, 3], cell_in[g]),
+                                          log_pi[g], cell_in[g]));
+  }
+  // Whether each population holds a joint cohort: its AgD members listed
+  // past `n_agd_rows` in `agd_of_pop`.
+  array[n_pop] int pop_has_joint = rep_array(0, n_pop);
+  for (g in 1:G) {
+    if (pop_agd[n_agd_rows + g] > 0) pop_has_joint[pop_agd[n_agd_rows + g]] = 1;
+  }
 }
 
 parameters {
@@ -244,6 +329,19 @@ model {
       binary_agd_lp(beta_tilde, Xq_int, r_agd, n_agd, link, n_int,
                     agd_family == 2);
   }
+
+  // Joint arms: one law per cohort, after the AgD rows.
+  for (g in 1:G) {
+    array[4] vector[n_int] eta_cell;
+    for (c in 1:4) {
+      if (hierarchical)
+        eta_cell[c] = Xq_cell[g, c] * append_row(mu, beta_tilde);
+      else
+        eta_cell[c] = Xq_cell[g, c] * beta_tilde;
+    }
+    target += joint_law(eta_cell, cell_in[g], link, C_joint, base_joint,
+                        pos_joint[g], len_joint[g], den_joint[g]);
+  }
 }
 
 generated quantities {
@@ -268,6 +366,8 @@ generated quantities {
   array[n_delta] vector[n_cov] delta_beta;
   vector[n_ipd] log_lik_ipd;
   vector[n_agd_rows] log_lik_agd;
+  // One term per joint cohort, log P(r | h).
+  vector[G] log_lik_joint;
 
   for (a in 1:n_mu) {
     vector[n_cov] b = beta[slope_of_mu[a]];
@@ -313,11 +413,40 @@ generated quantities {
         log_q_k[k] = log_mean_nonevent_binary(eta_k, link);
       }
     }
+    // Joint cohorts: the mean over their reported mixture of cells.
+    vector[G] log_p_g;
+    vector[G] log_q_g;
+    for (g in 1:G) {
+      array[4] vector[n_int] eta_cell;
+      for (c in 1:4) eta_cell[c] = mu[a] + X_cell[g, c] * b;
+      log_p_g[g] = joint_log_mean(eta_cell, q_joint[g], link, 1);
+      log_q_g[g] = joint_log_mean(eta_cell, q_joint[g], link, 0);
+    }
     for (p in 1:n_pop) {
       if (n_ipd_pop[p] > 0) {
         array[n_ipd_pop[p]] int rows = ipd_of_pop[p, 1:n_ipd_pop[p]];
         log_p_pop[a, p] = log_sum_exp(log_p_i[rows]) - log(n_ipd_pop[p]);
         log_q_pop[a, p] = log_sum_exp(log_q_i[rows]) - log(n_ipd_pop[p]);
+      } else if (pop_has_joint[p]) {
+        // AgD rows by their sample sizes and joint cohorts by their patients.
+        array[n_agd_pop[p]] int members = agd_of_pop[p, 1:n_agd_pop[p]];
+        vector[n_agd_pop[p]] lp;
+        vector[n_agd_pop[p]] lq;
+        vector[n_agd_pop[p]] weights;
+        for (j in 1:n_agd_pop[p]) {
+          int k = members[j];
+          if (k <= n_agd_rows) {
+            lp[j] = log_p_k[k];
+            lq[j] = log_q_k[k];
+            weights[j] = n_agd[k];
+          } else {
+            lp[j] = log_p_g[k - n_agd_rows];
+            lq[j] = log_q_g[k - n_agd_rows];
+            weights[j] = H[k - n_agd_rows, 1];
+          }
+        }
+        log_p_pop[a, p] = log_weighted_mean_exp_vec(lp, weights);
+        log_q_pop[a, p] = log_weighted_mean_exp_vec(lq, weights);
       } else {
         // AgD rows are weighted by their binomial sample sizes.
         array[n_agd_pop[p]] int rows = agd_of_pop[p, 1:n_agd_pop[p]];
@@ -370,5 +499,13 @@ generated quantities {
       log_lik_agd[k] = integrated_binomial2_lpmf(r_agd[k] | n_agd[k], eta_int, link);
     else
       log_lik_agd[k] = integrated_binomial_lpmf(r_agd[k] | n_agd[k], eta_int, link);
+  }
+
+  for (g in 1:G) {
+    array[4] vector[n_int] eta_cell;
+    for (c in 1:4)
+      eta_cell[c] = mu[mu_joint[g]] + X_cell[g, c] * beta[slope_of_mu[mu_joint[g]]];
+    log_lik_joint[g] = joint_law(eta_cell, cell_in[g], link, C_joint, base_joint,
+                                 pos_joint[g], len_joint[g], den_joint[g]);
   }
 }
