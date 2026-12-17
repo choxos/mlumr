@@ -40,8 +40,11 @@
 #'   [combine_data()]): a list named by aggregate study label, each element a
 #'   named list of [distr()] specifications that replace those in `...` for
 #'   that study. Covariates it does not name keep the specification in
-#'   `...`. Refused for two-treatment data, which take one specification in
-#'   `...`.
+#'   `...`. A study may give a [categorical()] call for a group declared in
+#'   `...`, with the same levels, `ordered` and `reference`, to change its
+#'   level probabilities; a [distr()] of an indicator of a declared group is
+#'   refused. Refused for two-treatment data, which take one specification
+#'   in `...`.
 #' @param cor_mapping How a covariate-scale correlation becomes the
 #'   correlation of the Gaussian copula: `"exact"` (the default) inverts the
 #'   exact map at the margins of the population in which the correlation was
@@ -59,8 +62,10 @@
 #'   covariate is ignored on the Spearman scale and must be Gaussian
 #'   ([stats::qnorm()]) on the Pearson scale. For data with more treatments,
 #'   studies or sources and `cor` a list named by aggregate study, it may
-#'   also be a list of such lists named by study. Refused under
-#'   `cor_mapping = "legacy"`.
+#'   also be a list of such lists named by study. For a group declared with
+#'   [categorical()], its source margin is a `categorical()` call with
+#'   constant probabilities under the group's name; a nominal group needs
+#'   none. Refused under `cor_mapping = "legacy"`.
 #' @param cor_repair `"none"` (the default) or `"regularize"`, under
 #'   `cor_mapping = "exact"`: whether a pair estimated at a bound from a
 #'   table, or a latent matrix that is not positive definite, is an error or
@@ -1839,7 +1844,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   .suggest_categorical(data$ipd$data, intersect(draw, covs), verbose)
   if (exact) {
     margins_by_study <- .check_cor_margins(
-      .categorical_cor_margins(copula_args$margins, groups, drop = draw), keep,
+      .categorical_cor_margins(copula_args$margins, groups), keep,
       agd_studies,
       names(Filter(Negate(is.null), cor_by_study)),
       is.list(cor) && !is.data.frame(cor)

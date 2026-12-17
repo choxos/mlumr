@@ -62,8 +62,11 @@ group with \code{\link[=categorical]{categorical()}}, such as
 \code{\link[=combine_data]{combine_data()}}): a list named by aggregate study label, each element a
 named list of \code{\link[=distr]{distr()}} specifications that replace those in \code{...} for
 that study. Covariates it does not name keep the specification in
-\code{...}. Refused for two-treatment data, which take one specification in
-\code{...}.}
+\code{...}. A study may give a \code{\link[=categorical]{categorical()}} call for a group declared in
+\code{...}, with the same levels, \code{ordered} and \code{reference}, to change its
+level probabilities; a \code{\link[=distr]{distr()}} of an indicator of a declared group is
+refused. Refused for two-treatment data, which take one specification
+in \code{...}.}
 
 \item{cor_mapping}{How a covariate-scale correlation becomes the
 correlation of the Gaussian copula: \code{"exact"} (the default) inverts the
@@ -83,8 +86,10 @@ a nonzero correlation in \code{cor}. A margin given for a continuous
 covariate is ignored on the Spearman scale and must be Gaussian
 (\code{\link[stats:qnorm]{stats::qnorm()}}) on the Pearson scale. For data with more treatments,
 studies or sources and \code{cor} a list named by aggregate study, it may
-also be a list of such lists named by study. Refused under
-\code{cor_mapping = "legacy"}.}
+also be a list of such lists named by study. For a group declared with
+\code{\link[=categorical]{categorical()}}, its source margin is a \code{categorical()} call with
+constant probabilities under the group's name; a nominal group needs
+none. Refused under \code{cor_mapping = "legacy"}.}
 
 \item{cor_repair}{\code{"none"} (the default) or \code{"regularize"}, under
 \code{cor_mapping = "exact"}: whether a pair estimated at a bound from a

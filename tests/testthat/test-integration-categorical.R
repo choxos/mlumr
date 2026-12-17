@@ -357,6 +357,25 @@ test_that("check_integration() judges level masses and refuses impossible points
   )
 })
 
+test_that("a group's declared levels are judged against the reported means", {
+  expect_warning(
+    loud <- add_integration(
+      .cat_data(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+      g = categorical(g2 = 0.3, g3 = g3_mean)
+    ),
+    paste0("g \\(AgD row 1\\): declared level probabilities g2 0.3, g3 0.4; ",
+           "reported means g2 0.4, g3 0.4"),
+    class = "mlumr_integration_declaration"
+  )
+  expect_true(all(loud$integration_points[1, , "g2"] +
+                    loud$integration_points[1, , "g3"] <= 1))
+  expect_no_warning(
+    add_integration(.cat_data(), n_int = 64L, verbose = FALSE, x = .cat_x(),
+                    g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    class = "mlumr_integration_declaration"
+  )
+})
+
 test_that("compare_populations() takes each level's margin from the declaration", {
   dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = 0.3))
   pops <- mlumr:::.agd_population_rows(dat, "AgD_Study", c("x", "g2", "g3"))
@@ -571,8 +590,30 @@ test_that("a joint arm ranks a group as a further covariate and refuses it as a 
 
 test_that("predict() refuses newdata rows that break a declared group", {
   dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
-  fit <- structure(list(data = dat), class = "mlumr_fit")
+  # A fit against a replaced backend, whose draws are placeholders.
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      result <- .capture_backend_result(
+        .program_variable_names(model_name, stan_data)
+      )
+      result$draws <- result$draws[rep(1L, 4L), , drop = FALSE]
+      result$draws[] <- rep(seq_len(ncol(result$draws)) / 100, each = 4L)
+      result$chain_ids <- rep(1L, 4L)
+      result
+    },
+    .package = "mlumr"
+  )
+  real <- suppressWarnings(suppressMessages(mlumr(
+    dat, engine = "rstan", chains = 1, iter = 40, warmup = 20, seed = 2026,
+    refresh = 0, verbose = FALSE
+  )))
   bad <- data.frame(x = c(0, 1), g2 = c(1, 1), g3 = c(0, 1))
+  expect_error(predict(real, newdata = bad),
+               "`newdata` row 2 breaks the categorical group `g`")
+  expect_error(marginal_effects(real, newdata = bad),
+               "`newdata` row 2 breaks the categorical group `g`")
+  expect_no_error(suppressWarnings(predict(real, newdata = bad[1, ])))
+  fit <- structure(list(data = dat), class = "mlumr_fit")
   expect_error(mlumr:::.check_newdata_categorical(fit, bad),
                "`newdata` row 2 breaks the categorical group `g` \\(g2, g3\\)")
   expect_no_error(mlumr:::.check_newdata_categorical(fit, bad[1, ]))

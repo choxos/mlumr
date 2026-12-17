@@ -19,7 +19,10 @@
 #'   correlation matrix for every aggregate study, or a list of matrices
 #'   named by aggregate study label, as [add_integration()] takes `cor` for
 #'   data of the second shape, in which a study not named keeps its own
-#'   correlation. A single matrix is taken as one scenario.
+#'   correlation. A single matrix is taken as one scenario. With a group
+#'   declared by [categorical()] in [add_integration()], a scenario matrix
+#'   names the group, not its indicators, and the points are rebuilt with
+#'   one level each; a scenario that correlates a nominal group is refused.
 #' @param cor_scale Numeric multipliers of the off-diagonal elements of each
 #'   study's own correlation; each multiplier is one scenario. `0` gives
 #'   independent covariates and `1` the fit's own correlation. The default

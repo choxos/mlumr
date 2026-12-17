@@ -135,9 +135,22 @@
       }, numeric(1))
       tab$summary_mean <- unname(sm)
       tab$summary_sd <- unname(ss)
+      # A categorical group reports no summary of its level code: each
+      # level's declared probability is judged against its indicator's
+      # reported mean, a binary prevalence's budget.
+      tab$declaration_detail <- NA_character_
+      for (i in which(tab$covariate %in% names(.spec_groups(st)))) {
+        k <- tab$covariate[[i]]
+        lv <- .categorical_level_judgment(.spec_groups(st)[[k]], st$ds[[k]],
+                                          as.list(agd[r, , drop = FALSE]),
+                                          agd, r, tab$tol[[i]])
+        tab$declaration_error[[i]] <- lv$error
+        tab$declaration_detail[[i]] <- lv$detail
+      }
       tab <- tab[, c("covariate", "type", "grid_mean", "grid_sd",
                      "declared_mean", "declared_sd", "summary_mean",
-                     "summary_sd", "grid_error", "declaration_error")]
+                     "summary_sd", "grid_error", "declaration_error",
+                     "declaration_detail")]
       out[[length(out) + 1L]] <- cbind(agd_row = r, tab)
     }
   }
@@ -332,6 +345,12 @@
       fmt(dec$summary_mean),
       ifelse(is.finite(dec$summary_sd), fmt(dec$summary_sd), "not reported")
     )
+    # A categorical group: its levels' declared probabilities beside the
+    # means its indicators report.
+    level <- !is.na(dec$declaration_detail)
+    lines[level] <- sprintf("%s (AgD row %s): %s", dec$covariate[level],
+                            row_text(dec$agd_row[level]),
+                            dec$declaration_detail[level])
     msg <- sprintf(paste0(
       "The distributions given in add_integration() disagree with the ",
       "summaries the aggregate rows report (a mean by more than 0.01 SD, an ",
