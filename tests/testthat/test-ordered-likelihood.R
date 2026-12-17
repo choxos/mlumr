@@ -208,3 +208,18 @@ test_that("cloglog stays finite beyond the overflow of exp()", {
   expect_true(all(is.finite(unlist(mid))))
   expect_identical(.ordered_log_below(710, "cloglog"), -Inf)
 })
+
+test_that("two categories give the binary masses, tails and whole-range group", {
+  set.seed(2026)
+  eta <- stats::rnorm(7, 0, 3)
+  w <- stats::runif(7)
+  for (link in links) {
+    lm <- .ordered_log_category_mass(eta, numeric(0), link, w)
+    p <- sum(w * cdf(eta, link)) / sum(w)
+    expect_equal(exp(lm$log_mass), c(1 - p, p), tolerance = 1e-12)
+    expect_equal(lm$log_exceed, log(p), tolerance = 1e-12)
+    expect_equal(lm$log_below, log1p(-p), tolerance = 1e-12)
+    expect_identical(.ordered_group_log_prob(eta, 0L, 2L, numeric(0), link),
+                     rep(0, 7))
+  }
+})

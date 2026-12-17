@@ -211,3 +211,60 @@ test_that("observed information differs from glm's expected information under no
   expect_gt(abs(se$probit[["observed"]] / se$probit[["expected"]] - 1), 1e-4)
   expect_gt(abs(se$cloglog[["observed"]] / se$cloglog[["expected"]] - 1), 1e-4)
 })
+
+test_that("two categories with a cut point set per treatment fit each arm's proportion", {
+  counts <- rbind(c(30, 70), c(60, 40))
+  for (link in names(polr_method)) {
+    g <- switch(link, logit = stats::qlogis, probit = stats::qnorm,
+                cloglog = function(q) log(-log1p(-q)))
+    fit <- .fit_ordered_ml(counts, intercept = c("a", "b"),
+                           cut_set = c("a", "b"), link = link)
+    expect_equal(unname(fit$coefficients), g(c(0.7, 0.4)), tolerance = 1e-8)
+    expect_identical(dim(fit$cut), c(2L, 1L))
+    expect_identical(unname(fit$cut[, 1]), c(0, 0))
+  }
+})
+
+# The observed information of a binary model, written from the binomial log
+# likelihood: d2l/deta2 = y (f'/F - (f/F)^2) - (1 - y) (f'/S + (f/S)^2).
+binary_observed_info <- function(X, y, beta, link) {
+  eta <- drop(X %*% beta)
+  cdf <- switch(link, logit = stats::plogis(eta), probit = stats::pnorm(eta),
+                cloglog = -expm1(-exp(eta)))
+  dens <- switch(link, logit = stats::dlogis(eta), probit = stats::dnorm(eta),
+                 cloglog = exp(eta - exp(eta)))
+  dens1 <- switch(link, logit = dens * (1 - 2 * cdf), probit = -eta * dens,
+                  cloglog = dens * (1 - exp(eta)))
+  w <- y * (dens1 / cdf - (dens / cdf)^2) -
+    (1 - y) * (dens1 / (1 - cdf) + (dens / (1 - cdf))^2)
+  -crossprod(X, X * w)
+}
+
+test_that("two categories equal a binomial glm in estimates and observed-information standard errors", {
+  set.seed(2026)
+  n <- 240
+  arm <- rep(c("a", "b"), each = n / 2)
+  x <- stats::rnorm(n)
+  for (link in names(polr_method)) {
+    cdf <- switch(link, logit = stats::plogis, probit = stats::pnorm,
+                  cloglog = function(z) -expm1(-exp(z)))
+    y <- as.integer(stats::runif(n) < cdf(ifelse(arm == "a", -0.3, 0.4) +
+                                            0.7 * x))
+    g <- stats::glm(y ~ 0 + arm + x, family = stats::binomial(link),
+                    control = list(epsilon = 1e-15, maxit = 100))
+    X <- stats::model.matrix(g)
+    se_glm <- sqrt(diag(solve(binary_observed_info(X, y, stats::coef(g),
+                                                   link))))
+    counts <- .ordered_counts_from_outcome(y + 1L, 2L)
+    for (sets in list(NULL, arm)) {
+      fit <- .fit_ordered_ml(counts, X = cbind(x = x), intercept = arm,
+                             cut_set = sets, link = link)
+      expect_equal(unname(fit$coefficients), unname(stats::coef(g)),
+                   tolerance = 1e-8)
+      expect_equal(unname(sqrt(diag(fit$vcov))), unname(se_glm),
+                   tolerance = 1e-7)
+      expect_equal(fit$loglik, as.numeric(stats::logLik(g)),
+                   tolerance = 1e-10)
+    }
+  }
+})

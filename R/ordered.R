@@ -365,6 +365,27 @@
 # Cut points from gaps: c_1 = 0, c_(k+1) = c_k + gap_k.
 .ordered_cuts <- function(gap) c(0, cumsum(gap))
 
+# Cumulative sums along the rows of a matrix, from the left or (reverse =
+# TRUE) from the right, keeping its dimensions whatever they are: apply()
+# would simplify a single column or a single row to a vector.
+.ordered_row_cumsum <- function(m, reverse = FALSE) {
+  m <- as.matrix(m)
+  k <- ncol(m)
+  if (k < 2L) return(m)
+  cols <- if (reverse) rev(seq_len(k)) else seq_len(k)
+  for (i in seq_along(cols)[-1L]) {
+    m[, cols[i]] <- m[, cols[i]] + m[, cols[i - 1L]]
+  }
+  m
+}
+
+# The cut points of several sets, one row per set, from their gaps (one row
+# per set, C - 2 columns, possibly none): c_1 = 0 in every row.
+.ordered_cut_matrix <- function(gap) {
+  gap <- as.matrix(gap)
+  cbind(0, .ordered_row_cumsum(gap))
+}
+
 #' Log probability of groups of adjacent categories
 #'
 #' @param eta Linear predictors.
@@ -548,8 +569,7 @@
   anchor <- .ordered_anchor(n_cat, link)
   out <- rep(lgamma(n_cat - 1) - n_gap * log(anchor$q), nrow(gap))
   if (n_gap == 0L) return(out)
-  cut <- t(apply(gap, 1L, cumsum))
-  if (n_gap == 1L) cut <- t(cut)
+  cut <- .ordered_row_cumsum(gap)
   out + rowSums(matrix(.ordered_log_density(anchor$eta - cut, link),
                        nrow = nrow(gap)))
 }
@@ -565,15 +585,14 @@
   e <- matrix(stats::rexp(n * (n_cat - 1L)), n)
   p <- e / rowSums(e)
   # s_k for k = 2, ..., C - 1: the share of the categories above k.
-  upper <- t(apply(p, 1L, function(row) rev(cumsum(rev(row)))))
-  s <- upper[, -1L, drop = FALSE]
+  s <- .ordered_row_cumsum(p, reverse = TRUE)[, -1L, drop = FALSE]
   q <- anchor$q * s
   inv <- switch(link,
     logit = stats::qlogis(q),
     probit = stats::qnorm(q),
     cloglog = log(-log1p(-q))
   )
-  cut <- cbind(0, anchor$eta - matrix(inv, nrow = n))
+  cut <- cbind(0, anchor$eta - matrix(inv, nrow = n, ncol = n_cat - 2L))
   cut[, -1L, drop = FALSE] - cut[, -ncol(cut), drop = FALSE]
 }
 
@@ -674,8 +693,7 @@
   p_z <- ncol(setup$Z)
   lam <- matrix(theta[-seq_len(p_z)], n_set, n_gap, byrow = TRUE)
   gap <- exp(lam)
-  cut <- cbind(0, if (n_gap) t(apply(gap, 1L, cumsum)) else NULL)
-  if (n_gap == 1L) cut <- cbind(0, gap)
+  cut <- .ordered_cut_matrix(gap)
   gap_sum <- array(0, c(n_set, n_cat, n_cat))
   for (t in seq_len(n_set)) {
     for (l in seq_len(n_cat - 1L)) {
@@ -896,7 +914,8 @@
   # Covariates are centered and scaled for the optimizer and the checks; the
   # coefficients are mapped back.
   center <- colMeans(X[used, , drop = FALSE])
-  scale <- apply(X[used, , drop = FALSE], 2L, stats::sd)
+  scale <- vapply(seq_len(ncol(X)), function(j) stats::sd(X[used, j]),
+                  numeric(1))
   scale[!is.finite(scale) | scale == 0] <- 1
   Xs <- sweep(sweep(X, 2L, center), 2L, scale, "/")
   Z <- cbind(mu_dummy, Xs)
@@ -1004,8 +1023,7 @@
   names(est) <- nm
   dimnames(vcov) <- list(nm, nm)
   lam <- matrix(est[-seq_len(k_mu + k_x)], n_set, n_gap, byrow = TRUE)
-  cut <- cbind(0, if (n_gap) t(apply(exp(lam), 1L, cumsum)) else NULL)
-  if (n_gap == 1L) cut <- cbind(0, exp(lam))
+  cut <- .ordered_cut_matrix(exp(lam))
   dimnames(cut) <- list(levels(cut_set), paste0("c", seq_len(n_cat - 1L)))
   inv_map <- solve(map)
   list(

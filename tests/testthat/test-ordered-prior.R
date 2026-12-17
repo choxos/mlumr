@@ -73,3 +73,23 @@ test_that("two categories have no gaps and the half-normal alternative is proper
   expect_equal(.ordered_halfnormal_gap_logdens(c(0.3, 1.2), 1.5),
                sum(log(2) + stats::dnorm(c(0.3, 1.2), 0, 1.5, log = TRUE)))
 })
+
+test_that("draws and densities keep their dimensions at two and three categories", {
+  set.seed(2026)
+  for (link in links) {
+    expect_identical(dim(.ordered_dirichlet_gap_draws(5, 2L, link)),
+                     c(5L, 0L))
+    expect_identical(dim(.ordered_dirichlet_gap_draws(1, 2L, link)),
+                     c(1L, 0L))
+    expect_identical(dim(.ordered_dirichlet_gap_draws(5, 3L, link)),
+                     c(5L, 1L))
+    expect_identical(dim(.ordered_dirichlet_gap_draws(1, 4L, link)),
+                     c(1L, 2L))
+    expect_identical(.ordered_dirichlet_gap_logdens(matrix(0, 3, 0), link),
+                     c(0, 0, 0))
+    g <- matrix(c(0.2, 1, 3), ncol = 1L)
+    expect_equal(.ordered_dirichlet_gap_logdens(g, link),
+                 vapply(g[, 1], .ordered_dirichlet_gap_logdens, 0,
+                        link = link))
+  }
+})

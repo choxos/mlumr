@@ -183,6 +183,22 @@ test_that("the Stan functions give the values of the R likelihood", {
                    .ordered_patient_loglik(y, 0.7, gap, link),
                    tolerance = 1e-13)
     }
+    # Two categories: the binary model, with no gaps.
+    e2 <- c(-1.2, 0.4, 2)
+    expect_equal(env$ordered_patient_lpmf(2L, 0.4, 0, numeric(0), li),
+                 .ordered_patient_loglik(2L, 0.4, numeric(0), link),
+                 tolerance = 1e-13)
+    expect_equal(env$ordered_row_lpmf(c(6L, 9L), c(1L, 1L), e2, rep(0, 3), 0,
+                                      numeric(0), li),
+                 .ordered_row_loglik(c(6, 9), e2, numeric(0), link),
+                 tolerance = 1e-13)
+    lm2 <- env$ordered_log_category_mass(e2, rep(0, 3), 0, numeric(0), li)
+    expect_equal(lm2, .ordered_log_category_mass(e2, numeric(0), link)$log_mass,
+                 tolerance = 1e-13)
+    expect_equal(env$ordered_log_exceed_from_mass(lm2), lm2[2],
+                 tolerance = 1e-15)
+    expect_equal(env$ordered_log_below_from_mass(lm2), lm2[1],
+                 tolerance = 1e-15)
     for (n_cat in 2:7) {
       g <- 10^stats::runif(n_cat - 2L, -2, 0.5)
       expect_equal(env$ordered_dirichlet_gap_lpdf(g, li),
