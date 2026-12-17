@@ -91,7 +91,9 @@
 #'   the smaller rule, and so, all but always, of the larger);
 #' * with `scan`, the log integrand on a fixed grid outside the rule's span
 #'   (`.study_unit_scan()`) stands for more than `.study_unit_tail` of the
-#'   integral.
+#'   integral; for the arms marked `fine`, whose likelihood may itself have
+#'   several modes, the grid's step is tied to the found mode's width
+#'   instead (`.study_unit_fine_scan()`), within a budget of points.
 #' A second mode inside the rule's span, or a start at the valley between
 #' two modes, makes the two rules differ; a mode outside the span is seen by
 #' the scan only.
@@ -114,6 +116,10 @@
 #' @param n_nodes Number of Gauss-Hermite nodes.
 #' @param max_rounds Rounds of the search for the mode.
 #' @param scan Scan the integrand outside the rule's span.
+#' @param fine Per arm: scan at a step tied to the found mode's width
+#'   (`.study_unit_fine_scan()`) instead of the fixed grid.
+#' @param budget The most points of that scan per draw and arm; an arm
+#'   that would need more is flagged `over_budget`, not integrated.
 #' @param check_nodes,check_tol Nodes of the rule that checks the main rule
 #'   (none at 0), and the largest difference of the two log integrals
 #'   accepted.
@@ -122,13 +128,15 @@
 #' @return Draws by arms, with attributes `passes` (calls of `arm_ll`),
 #'   `unconverged`, a logical draws by arms matrix of the arms whose mode
 #'   was not found, `composite`, those integrated by the composite rule,
-#'   `unresolved`, those whose composite rule did not converge, and `gap`,
+#'   `unresolved`, those whose composite rule did not converge,
+#'   `over_budget`, those whose scan would exceed `budget`, and `gap`,
 #'   the difference of the two rules.
 #' @noRd
 .integrate_arms <- function(arm_ll, m, tau, start, spacing,
                             n_nodes = .study_unit_nodes, max_rounds = 100L,
-                            scan = TRUE, check_nodes = 13L,
-                            check_tol = 1e-8, tol = 1e-10) {
+                            scan = TRUE, fine = FALSE, budget = 400L,
+                            check_nodes = 13L, check_tol = 1e-8,
+                            tol = 1e-10) {
   n_draws <- nrow(m)
   n_arms <- ncol(m)
   cell <- function(x) matrix(x, n_draws, n_arms)
@@ -232,8 +240,11 @@
     z_at <- .bind_points(z_at, chk$z)
     psi_at <- .bind_points(psi_at, chk$psi)
   }
-  if (scan) {
-    sc <- .study_unit_scan(arm_ll, zc, main$half, rows_of = ok)
+  fine <- matrix(rep_len(as.logical(fine), n_arms), n_draws, n_arms,
+                 byrow = TRUE) & scan
+  over <- matrix(FALSE, n_draws, n_arms)
+  if (scan && any(ok & !fine)) {
+    sc <- .study_unit_scan(arm_ll, zc, main$half, rows_of = ok & !fine)
     passes <- passes + sc$passes
     z_at <- .bind_points(z_at, sc$z)
     psi_at <- .bind_points(psi_at, sc$psi)
@@ -241,6 +252,16 @@
     above <- sc$psi - as.vector(out) + log(2) > log(.study_unit_tail)
     flag <- flag | (ok & apply(above & !is.na(above), c(1L, 2L), any))
   }
+  if (any(ok & fine)) {
+    fs <- .study_unit_fine_scan(arm_ll, zc, s, tau_m, main$half, out,
+                                rows_of = ok & fine, budget = budget)
+    passes <- passes + fs$passes
+    z_at <- .bind_points(z_at, fs$z)
+    psi_at <- .bind_points(psi_at, fs$psi)
+    flag <- flag | (ok & fine & fs$mass > .study_unit_tail)
+    over <- fs$over
+  }
+  flag <- flag & !over
   unresolved <- matrix(FALSE, n_draws, n_arms)
   if (any(flag)) {
     comp <- .composite_arms(arm_ll, which(flag, arr.ind = TRUE), zc, z_at,
@@ -253,6 +274,7 @@
   attr(out, "unconverged") <- !done
   attr(out, "unresolved") <- unresolved
   attr(out, "composite") <- flag
+  attr(out, "over_budget") <- over
   attr(out, "gap") <- gap
   out
 }
@@ -317,6 +339,85 @@
     passes <- passes + 1L
   }
   list(z = z, psi = psi, passes = passes)
+}
+
+#' A scan of each arm's integrand at a step tied to the width of its mode
+#'
+#' For arms whose likelihood can have several modes in the intercept itself
+#' (rows that average over points before the product), a second mode may be
+#' as narrow as the one the search found, far narrower than the fixed grid
+#' of `.study_unit_scan()`. Here the step in `z` is `2 w`, with
+#' `w = 1 / sqrt(1 / s^2 + tau (zc + 8)^+)`, where `s` is the found mode's
+#' local SD on the `z` scale. The points run from `min(-8, zc - half)` to
+#' `max(8, zc + half)`, the support of `phi` and the stretch to the rule's
+#' span, outside that span; the arm fails the check when the Riemann sum
+#' `2 w sum exp(psi(z_k))` over them exceeds `.study_unit_tail` times the
+#' integral.
+#'
+#' Why a mode of width `w` or wider cannot fall between the points: the
+#' Riemann sum with step `D` of a normal density of SD `sigma` and mass `M`
+#' is `M (1 + e)` with `|e| <= 2 exp(-2 pi^2 sigma^2 / D^2)` (Poisson
+#' summation), so with `D <= 2 sigma` it is at least `0.985 M` wherever the
+#' mode is placed between two points; a Gaussian-shaped mode outside the
+#' span with a share of `1.02 * .study_unit_tail` or more fails the check.
+#' A mode inside the span is seen by the nodes of the two rules.
+#'
+#' Why `w`: under proportional hazards a pseudo-individual's term at point
+#' `m` is `d eta - exp(eta) H` (`eta = mu + c_m`), and the arm's likelihood
+#' is a mixture, over the assignments of rows to points, of products whose
+#' log `l` has `l'' = -(D_e - l')`, `D_e` the arm's events. At a mode of
+#' `phi(z) exp(l)`, `tau l' = z`, so the curvature of the log integrand is
+#' `1 + tau^2 D_e - tau z`, the same law for every component; a mode at `z`
+#' is narrower than the found one only by `tau (zc - z)`, at most
+#' `tau (zc + 8)` within the support of `phi`, which `w` allows for. A
+#' narrower mode would need more events than the arm has. The same law
+#' holds for Poisson rows; for other averaged rows `w` is the found mode's
+#' width so adjusted, and the claim rests on it.
+#'
+#' An arm whose scan would take more than `budget` points is not scanned
+#' and is reported in `over`.
+#' @param s,tau_m Draws by arms: the found mode's SD on the `z` scale, and
+#'   `tau`.
+#' @param out Draws by arms: the rule's log integral.
+#' @return A list: `z` and `psi` (draws by arms by points), `mass` (the
+#'   Riemann sum over the integral), `over` and `passes`.
+#' @noRd
+.study_unit_fine_scan <- function(arm_ll, zc, s, tau_m, half, out, rows_of,
+                                  budget) {
+  n_draws <- nrow(zc)
+  n_arms <- ncol(zc)
+  w <- 1 / sqrt(1 / s^2 + tau_m * pmax(zc + 8, 0))
+  step <- 2 * w
+  lo <- pmin(-8, zc - half)
+  hi <- pmax(8, zc + half)
+  n_pts <- ceiling((hi - lo) / step)
+  over <- rows_of & n_pts > budget
+  use_cell <- rows_of & !over
+  n_pts[!use_cell] <- 0L
+  n_max <- max(0L, n_pts)
+  z <- psi <- array(NA_real_, c(n_draws, n_arms, n_max))
+  mass <- matrix(0, n_draws, n_arms)
+  passes <- 0L
+  for (k in seq_len(n_max)) {
+    zk <- lo + (k - 0.5) * step
+    use <- use_cell & k <= n_pts & (zk < zc - half | zk > zc + half)
+    rows <- which(rowSums(use) > 0L)
+    if (!length(rows)) next
+    u <- use[rows, , drop = FALSE]
+    zz <- ifelse(u, zk[rows, , drop = FALSE], zc[rows, , drop = FALSE])
+    h <- arm_ll(zz, rows)
+    h[is.nan(h)] <- -Inf
+    v <- h - zz^2 / 2 - 0.5 * log(2 * pi)
+    v[!u] <- NA
+    zz[!u] <- NA
+    z[rows, , k] <- zz
+    psi[rows, , k] <- v
+    add <- exp(v - out[rows, , drop = FALSE]) * step[rows, , drop = FALSE]
+    add[!u | is.na(add)] <- 0
+    mass[rows, ] <- mass[rows, ] + add
+    passes <- passes + 1L
+  }
+  list(z = z, psi = psi, mass = mass, over = over, passes = passes)
 }
 
 #' A composite rule on the arms whose Gauss-Hermite rule failed a check
@@ -542,6 +643,53 @@
     identical(code, .binary_agd_codes[["binomial_exact"]])
 }
 
+#' Is each arm's likelihood unimodal in its intercept?
+#'
+#' A weaker property than `.study_unit_log_concave()`: the likelihood alone
+#' has one mode, so a second mode of the integrand can only come from `phi`
+#' where the likelihood is flat, as wide as `phi`, and the fixed grid of
+#' `.study_unit_scan()` sees it. Shown for:
+#' * an arm of patients whose terms are concave (every family but survival
+#'   patients with delayed entry beyond proportional hazards);
+#' * an arm of one binomial row at averaged probabilities, plain or as
+#'   strata, under any link: `pbar(mu)` increases strictly, and the slope of
+#'   `r log pbar + (n - r) log(1 - pbar)` is `pbar'` times
+#'   `r / pbar - (n - r) / (1 - pbar)`, which changes sign once, at
+#'   `pbar = r / n`;
+#' * normal rows under the log link: every term is a quadratic in
+#'   `u = exp(mu)` with a negative leading coefficient, so their sum is, and
+#'   `mu` is a monotone transform of `u`.
+#' Every other arm (survival pseudo-individuals, two or more averaged
+#' binomial rows, exact rows under probit or cloglog, unknown codes) gets
+#' the scan of `.study_unit_fine_scan()`.
+#' @param arm_of_col The arm of each stored column, patients first.
+#' @param n_ipd The number of patient columns.
+#' @return One logical per arm.
+#' @noRd
+.study_unit_unimodal_arms <- function(object, arm_of_col, n_ipd) {
+  sd <- object$stan_data
+  n_mu <- sd$n_mu
+  if (.study_unit_log_concave(object)) return(rep(TRUE, n_mu))
+  rows <- tabulate(arm_of_col[-seq_len(n_ipd)], n_mu)
+  family <- object$family
+  if (identical(family, "survival")) {
+    info <- .survival_distribution_info(object$distribution)
+    ph <- info$is_ph || info$distribution %in% c("exponential-aft",
+                                                 "weibull-aft")
+    delay <- sd$ipd_delay_time
+    late <- if (length(delay) && !ph) {
+      tabulate(arm_of_col[seq_len(n_ipd)][delay > 0], n_mu) > 0
+    } else {
+      rep(FALSE, n_mu)
+    }
+    return(rows == 0L & !late)
+  }
+  if (identical(family, "normal")) return(rep(TRUE, n_mu))
+  code <- as.integer(sd$agd_family %||% NA_integer_)
+  plain <- isTRUE(code == .binary_agd_codes[["binomial"]])
+  rows == 0L | (plain & rows == 1L)
+}
+
 #' Does the study unit of a fit integrate the study intercepts?
 #' @noRd
 .integrates_study <- function(object) {
@@ -608,8 +756,12 @@
   realized <- m + tau * upars[, z_col, drop = FALSE]
   spread <- apply(realized, 2L, stats::sd)
   spread[!is.finite(spread) | spread <= 0] <- 1
-  arms <- .integrate_arms(arm_ll, m, tau, colMeans(realized), spread, n_nodes,
-                          scan = !.study_unit_log_concave(object))
+  concave <- .study_unit_log_concave(object)
+  arms <- .integrate_arms(
+    arm_ll, m, tau, colMeans(realized), spread, n_nodes, scan = !concave,
+    fine = !concave & !.study_unit_unimodal_arms(object, arm_of_col,
+                                                 length(lay$mu_ipd))
+  )
   study <- .study_columns(object, length(lay$mu_ipd), length(arm_agd))
   study_of_arm <- study[match(seq_len(sd$n_mu), arm_of_col)]
   name_bad <- function(lost) {
@@ -625,6 +777,15 @@
       "Check those draws (an intercept far from every value its study ",
       "supports), or use another unit."
     ), name_bad(lost), sum(rowSums(lost) > 0L)))
+  }
+  over <- attr(arms, "over_budget")
+  if (any(over)) {
+    .loo_mm_refuse(sprintf(paste0(
+      "the integral over the intercepts of %s may have a second mode as ",
+      "narrow as the one found, and the scan that looks for it at a step ",
+      "tied to that width would take more than %d evaluations at %d ",
+      "draw(s), so the integral is not computed. Use another unit."
+    ), name_bad(over), 400L, sum(rowSums(over) > 0L)))
   }
   open <- attr(arms, "unresolved")
   if (any(open)) {

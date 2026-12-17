@@ -153,6 +153,86 @@ test_that("mass outside the rule's span is found by the scan", {
   expect_gt(abs(as.numeric(blind) - ref$value), 1e-5)
 })
 
+test_that("pseudo-individuals with two narrow modes are integrated right", {
+  # Twenty exponential events at t = 1 over points at log hazard offsets
+  # -4 and 4, tau = 6: the likelihood has two modes as narrow as each
+  # other, about 0.04 wide in z and 1.3 apart, so from either mode the other
+  # lies outside the rule's span and between the points of the fixed grid.
+  # The rule and the fixed grid alone were off by up to 0.70.
+  f <- function(mu) {
+    eta <- outer(mu, c(-4, 4), "+")
+    20 * .lme(eta - exp(eta))
+  }
+  for (m in c(-4, 0, 4)) {
+    ref <- .modes_reference(f, m, 6, lim = 20, step = 0.0002)
+    expect_gte(sum(ref$share > 0.2), 2L)
+    for (st in m + 6 * ref$modes) {
+      got <- .modes_integrate(f, m, 6, st, fine = TRUE)
+      expect_lt(abs(as.numeric(got) - ref$value), 1e-8,
+                label = paste(m, round(st, 2)))
+      expect_true(attr(got, "composite")[1, 1])
+      expect_false(attr(got, "over_budget")[1, 1])
+    }
+  }
+  # At the found mode's own width the fixed grid misses the other mode.
+  blind <- .modes_integrate(f, 0, 6, -3.99)
+  expect_gt(abs(as.numeric(blind) -
+                  .modes_reference(f, 0, 6, lim = 20, step = 0.0002)$value),
+            0.5)
+})
+
+test_that("a scan beyond its budget is flagged, and refused by study", {
+  # 2000 events: the found mode is about 0.004 wide, so the scan would take
+  # some 2000 points.
+  f <- function(mu) {
+    eta <- outer(mu, c(-4, 4), "+")
+    2000 * .lme(eta - exp(eta))
+  }
+  got <- .modes_integrate(f, 0, 6, 3.6, fine = TRUE)
+  expect_true(attr(got, "over_budget")[1, 1])
+  expect_false(attr(got, "composite")[1, 1])
+  expect_lt(attr(got, "passes"), 100)
+  fit <- .isu_strata_fit("hierarchical", n_draws = 5L)
+  integrate_arms <- .integrate_arms
+  local_mocked_bindings(.integrate_arms = function(...) {
+    out <- integrate_arms(...)
+    attr(out, "over_budget")[2, 1] <- TRUE
+    out
+  }, .package = "mlumr")
+  arm1 <- fit$data$arms$study[fit$data$arms$arm == 1]
+  expect_error(suppressMessages(calculate_loo(fit, unit = "study")),
+               sprintf(paste0(
+                 "the integral over the intercepts of study %s may have a ",
+                 "second mode as narrow as the one found, and the scan that ",
+                 "looks for it at a step tied to that width would take more ",
+                 "than 400 evaluations at 1 draw(s)"
+               ), arm1), fixed = TRUE)
+})
+
+test_that("arms whose likelihood is unimodal are told apart from the others", {
+  obj <- function(family, ...) list(family = family, stan_data = list(...))
+  # Columns: two patients of arm 1, then rows: one of arm 2, two of arm 3.
+  arm_of_col <- c(1L, 1L, 2L, 3L, 3L)
+  um <- function(o) .study_unit_unimodal_arms(o, arm_of_col, 2L)
+  expect_identical(um(obj("binomial", n_mu = 3L, link = 2L, n_agd_rows = 3L,
+                          agd_family = 1L)), c(TRUE, TRUE, FALSE))
+  expect_identical(um(obj("binomial", n_mu = 3L, link = 2L, n_agd_rows = 3L,
+                          agd_family = 6L)), c(TRUE, FALSE, FALSE))
+  expect_identical(um(obj("poisson", n_mu = 3L, link = 1L, n_agd_rows = 3L,
+                          agd_family = 1L)), c(TRUE, TRUE, FALSE))
+  expect_identical(um(obj("normal", n_mu = 3L, link = 2L, n_agd_rows = 3L)),
+                   rep(TRUE, 3L))
+  surv <- list(family = "survival", distribution = "loglogistic",
+               stan_data = list(n_mu = 3L, n_agd = 3L,
+                                ipd_delay_time = c(0, 1)))
+  expect_identical(um(surv), rep(FALSE, 3L))
+  surv$stan_data$ipd_delay_time <- c(0, 0)
+  expect_identical(um(surv), c(TRUE, FALSE, FALSE))
+  surv$distribution <- "weibull"
+  surv$stan_data$ipd_delay_time <- c(0, 1)
+  expect_identical(um(surv), c(TRUE, FALSE, FALSE))
+})
+
 test_that("an arm whose integrand is flat on one side is integrated right", {
   # No events in 15 patients under logit: the integrand falls off like phi
   # on one side and steeply on the other, where the rule at the mode was
@@ -204,7 +284,8 @@ test_that("the fixture fits stay on the rule, and only some are scanned", {
   seen <- NULL
   local_mocked_bindings(.integrate_arms = function(...) {
     out <- integrate_arms(...)
-    seen <<- list(scan = list(...)$scan, composite = attr(out, "composite"),
+    seen <<- list(scan = list(...)$scan, fine = list(...)$fine,
+                  composite = attr(out, "composite"),
                   passes = attr(out, "passes"))
     out
   }, .package = "mlumr")
@@ -218,6 +299,12 @@ test_that("the fixture fits stay on the rule, and only some are scanned", {
     # Binomial rows at averaged probabilities are scanned; the others are
     # concave in the intercept.
     expect_identical(seen$scan, family == "binomial", label = family)
+    # Arms of two averaged binomial rows (S2, S6) get the finer scan.
+    lay <- fit$layout
+    rows <- tabulate(lay$mu$mu[match(.agd_lik_arms(lay), lay$mu$arm)],
+                     fit$stan_data$n_mu)
+    expect_identical(seen$fine, family == "binomial" & rows > 1L,
+                     label = family)
   }
   # Survival pseudo-individuals are scanned; a point of the scan in the
   # steep tail of an arm's own mode does not send it to the composite rule.
@@ -231,6 +318,9 @@ test_that("the fixture fits stay on the rule, and only some are scanned", {
   u <- .loo_mm_unconstrain(model, .loo_mm_draws(fit, model))
   .study_integrated(model, fit, u)
   expect_true(seen$scan)
+  # Arms of pseudo-individuals get the finer scan, arms of patients none.
+  expect_true(any(seen$fine))
+  expect_false(all(seen$fine))
   expect_false(any(seen$composite))
 })
 
