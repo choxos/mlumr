@@ -200,14 +200,16 @@
 #' Warn on grid and declaration errors of new integration points
 #'
 #' The points of the ranked construction are judged against the budgets of
-#' `.grid_budget`: a margin's grid error (`.margin_judgments()`) and, under
-#' the exact maps, a realized correlation more than `0.02` from its implied
-#' value, in one warning of class `mlumr_integration_grid`; a declared
+#' `.grid_budget`: a margin's grid error (`.margin_judgments()`), in one
+#' warning of class `mlumr_integration_grid`; a declared
 #' distribution whose moments depart from the row's reported summaries, in
 #' another, of class `mlumr_integration_declaration`. The legacy
 #' construction keeps the warning of release 0.2.2
 #' (`.warn_integration_vs_agd_moments()`). Both are silenced by
-#' `options(mlumr.quiet_integration_moments = TRUE)`.
+#' `options(mlumr.quiet_integration_moments = TRUE)`. Correlations are not
+#' judged here: the realized correlation of a discrete and a continuous
+#' margin converges slowly in `n_int` (about `n_int^(-3/4)`), more slowly
+#' than the estimates it feeds, and check_integration() reports it.
 #' @noRd
 .warn_integration_accuracy <- function(data, construction) {
   if (isTRUE(getOption("mlumr.quiet_integration_moments", FALSE))) {
@@ -235,26 +237,18 @@
   } else {
     character()
   }
-  cors <- .row_correlations(X, agd, data$integration_specs, skip,
-                            data$integration_counts)
-  if (!is.null(cors)) {
-    off <- is.finite(cors$cor_implied) &
-      abs(cors$cor_realized - cors$cor_implied) > .grid_budget$cor
-    lines <- c(lines, sprintf(
-      "%s (AgD row %s): realized %s correlation %s; implied %s",
-      cors$pair[off], row_text(cors$agd_row[off]), cors$cor_method[off],
-      fmt(cors$cor_realized[off]), fmt(cors$cor_implied[off])
-    ))
-  }
   if (length(lines)) {
     msg <- sprintf(paste0(
       "With n_int = %d the integration points depart from the declared ",
       "distributions by more than the accuracy budget (a binary prevalence ",
       "or a cumulative probability of a count within 1 / (2 n_int), a mean ",
-      "within 0.01 SD, an SD within 0.02 SD, a correlation within 0.02 of ",
-      "its implied value) for:\n  %s\nIncrease n_int; a margin with a heavy ",
-      "tail may need many more points. check_integration() reports the ",
-      "errors. Silence with options(mlumr.quiet_integration_moments = TRUE)."
+      "within 0.01 SD, an SD within 0.02 SD) for:\n  %s\nThe points weigh ",
+      "equally, so the outer 1 / n_int of each margin sits at its median and ",
+      "a margin with a heavy tail is understated at any n_int. Remedies: a ",
+      "larger n_int, or declaring the covariate on a scale where its tail is ",
+      "not heavy (its logarithm, for example). check_integration() reports ",
+      "the errors. Silence with ",
+      "options(mlumr.quiet_integration_moments = TRUE)."
     ), n_int, paste(unique(lines), collapse = "\n  "))
     .warn_classed(msg, "mlumr_integration_grid")
   }

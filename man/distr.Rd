@@ -36,7 +36,9 @@ stored as its value, and an argument that reads a column keeps its
 expression with the values of the other names it reads. The points
 rebuilt from the stored specification (as \code{\link[=integration_sensitivity]{integration_sensitivity()}}
 does) and \code{\link[=compare_populations]{compare_populations()}} read those values, so they do not
-depend on objects outside the data.
+depend on objects outside the data. A function passed as a quantile
+function or named in an argument is stored as it is, with whatever its
+own environment holds.
 }
 \examples{
 # Normal distribution

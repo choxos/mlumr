@@ -431,11 +431,55 @@ test_that("a row of a subgroup table reads its laws at their midpoints", {
     expect_lte(abs(mean(u[, 2] > 0.6) - p), 0.5 / n + 1e-12)
     # Z at the midpoint quantiles of its law given the condition.
     zs <- sort(stats::qnorm(u[, 3]))
-    F <- vapply(zs, function(t) {
+    cdf <- vapply(zs, function(t) {
       stats::integrate(function(z) {
         stats::dnorm(z) * stats::pnorm((t - 0.3 * z) / sqrt(0.91))
       }, 0.5, Inf, rel.tol = 1e-13)$value / stats::pnorm(-0.5)
     }, numeric(1))
-    expect_lt(max(abs(F - (1:n - 0.5) / n)), 1e-9)
+    expect_lt(max(abs(cdf - (1:n - 0.5) / n)), 1e-9)
+  }
+})
+
+test_that("a further covariate of a cell is read at the midpoints of its law", {
+  # X cut at 0, B binary 0.4, and W binary 0.3 correlated with both.
+  R <- matrix(c(1, 0.7, 0.4, 0.7, 1, 0.5, 0.4, 0.5, 1), 3,
+              dimnames = rep(list(c("X", "B", "W")), 2))
+  ds <- list(X = distr(qnorm, mean = 0, sd = 1), B = distr(qbern, prob = 0.4),
+             W = distr(qbern, prob = 0.3))
+  lat <- function(text, d) .subgroup_latent_z(.subgroup_interval(text), d, list())
+  z <- list(list(level = lat("X >= 0", ds$X), rest = lat("X < 0", ds$X)),
+            list(level = lat("B == 1", ds$B), rest = lat("B == 0", ds$B)))
+  pi <- .joint_cell_pi(z[[1]], z[[2]], 0.7)
+  b <- drop(R[3, 1:2] %*% solve(R[1:2, 1:2]))
+  s3 <- sqrt(1 - sum(b * R[3, 1:2]))
+  s2 <- sqrt(1 - 0.49)
+  lv <- list(c(1, 1), c(1, 2), c(2, 1), c(2, 2))
+  for (n in c(64L, 256L)) {
+    X <- .joint_cell_points(z[[1]], z[[2]], pi$log_pi, 0.7, 1:2, ds, list(),
+                            c("X", "B", "W"), n, R, NULL, "ranked")$X
+    for (c in 1:4) {
+      i1 <- z[[1]][[lv[[c]][1]]]
+      i2 <- z[[2]][[lv[[c]][2]]]
+      # P(W = 1 | cell) by quadrature over the first score, the second in
+      # closed form given the first.
+      inner <- function(z1) {
+        vapply(z1, function(v) {
+          stats::integrate(function(z2) {
+            stats::dnorm((z2 - 0.7 * v) / s2) / s2 *
+              stats::pnorm((b[1] * v + b[2] * z2 - stats::qnorm(0.7)) / s3)
+          }, max(i2[1], -40), min(i2[2], 40), rel.tol = 1e-12)$value
+        }, numeric(1))
+      }
+      g <- function(z1) {
+        stats::pnorm((i2[2] - 0.7 * z1) / s2) - stats::pnorm((i2[1] - 0.7 * z1) / s2)
+      }
+      lo <- max(i1[1], -40)
+      hi <- min(i1[2], 40)
+      p <- stats::integrate(function(v) stats::dnorm(v) * inner(v), lo, hi,
+                            rel.tol = 1e-11)$value /
+        stats::integrate(function(v) stats::dnorm(v) * g(v), lo, hi,
+                         rel.tol = 1e-11)$value
+      expect_lte(abs(mean(X[c, , "W"]) - p), 0.5 / n + 1e-9)
+    }
   }
 })

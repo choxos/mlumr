@@ -737,8 +737,6 @@
 .row_conditional_scores <- function(z, b, zends) {
   sd_e <- sqrt((1 - b) * (1 + b))
   if (sd_e < 1e-8) return(z)
-  n <- length(z)
-  p <- (rank(z, ties.method = "first") - 0.5) / n
   geo <- 2^-(40:2)
   edges <- c(0, geo, seq(0.25, 0.75, by = 0.0625), 1 - rev(geo), 1)
   gl <- .gauss_legendre(20L)
@@ -747,12 +745,24 @@
   v <- as.vector(outer(gl$x, half) + rep(mid, each = length(gl$x)))
   w <- as.vector(outer(gl$w, half))
   q <- .trunc_norm_q(v, rep(zends[[1L]], length(v)), rep(zends[[2L]], length(v)))
-  bq <- b * q
+  .midpoint_scores(z, b * q, w, sd_e)
+}
+
+#' Scores at the midpoint quantiles of a normal mixture, in rank order
+#'
+#' The law `F(t) = sum_i w_i pnorm((t - m_i) / sd_e)` (weights summing to
+#' one); each of `z` is replaced by `F^-1((r - 1/2) / n)`, `r` its rank (ties
+#' by position), by Newton steps within a bisection bracket until `F` is
+#' within `1e-12` of its level.
+#' @noRd
+.midpoint_scores <- function(z, m, w, sd_e) {
+  n <- length(z)
+  p <- (rank(z, ties.method = "first") - 0.5) / n
   t <- z
   lo <- rep(-45, n)
   hi <- rep(45, n)
   for (it in 1:200) {
-    a <- outer(t, bq, "-") / sd_e
+    a <- outer(t, m, "-") / sd_e
     r <- drop(stats::pnorm(a) %*% w) - p
     if (max(abs(r)) <= 1e-12) break
     lo[r < 0] <- t[r < 0]

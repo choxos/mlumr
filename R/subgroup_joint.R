@@ -645,7 +645,9 @@
 #' the construction (`.sobol_block()`, `n_int` by the number of
 #' covariates; under the ranked construction its coordinates are bin
 #' centers and the scores are formed in the canonical order of the
-#' covariates, `.construction_order()`). In each cell the
+#' covariates, `.construction_order()`, and each other score is read at the
+#' midpoint quantiles of its law in the cell, `.cell_conditional_scores()`).
+#' In each cell the
 #' first table's score is the inverse of its conditional distribution in the
 #' cell (`.joint_first_scores()`) at its Sobol coordinate, the second
 #' table's score is drawn from its truncated conditional normal given the
@@ -719,6 +721,11 @@
       z[, given$rest] <- .copula_given_scores(z[, jc, drop = FALSE],
                                               s[, given$rest, drop = FALSE],
                                               given)
+      if (!identical(construction, "legacy")) {
+        z[, given$rest] <- .cell_conditional_scores(
+          z[, given$rest, drop = FALSE], i1, i2, rho, given, n_int
+        )
+      }
     }
     u <- stats::pnorm(z[, o$back, drop = FALSE])
     for (i in seq_len(n_cov)) {
@@ -726,6 +733,38 @@
     }
   }
   list(X = X, inversion = info)
+}
+
+#' The other scores of a cell at the midpoint quantiles of their laws
+#'
+#' In a cell the other scores are `z_k = B_k (z_1, z_2) + e_k`, `e_k` normal
+#' with variance `sd_k^2` (the conditional factor, `.copula_given_factor()`),
+#' so the law of `z_k` in the cell is
+#' `F_k(t) = E[pnorm((t - B_k (z_1, z_2)) / sd_k) | cell]`. The expectation
+#' is the mean over `M = max(4096, 4 n_int)` pairs of the cell built as its
+#' points are (the first score by inversion, the second from its truncated
+#' law given the first) from the centered block of `M` points; the integrand
+#' is smooth, so this mean is accurate far below `1 / (2 n_int)`. Each score
+#' is then read at `F_k^-1((r - 1/2) / n_int)` in the order of its ranks
+#' (`.midpoint_scores()`). A score with `sd_k` below `1e-8`, a function of
+#' the two table scores, is kept.
+#' @param zr The other scores of the cell's points, one column each.
+#' @noRd
+.cell_conditional_scores <- function(zr, i1, i2, rho, given, n_int) {
+  m <- max(4096L, 4L * n_int)
+  ref <- .sobol_block(m, c("a", "b"), "ranked")
+  sd2 <- sqrt((1 - rho) * (1 + rho))
+  r1 <- pmin(pmax(as.vector(.joint_first_scores(ref[, 1L], i1, i2, rho)),
+                  max(i1[[1L]], -37)), min(i1[[2L]], 8.2))
+  w2 <- .trunc_norm_q(ref[, 2L], (i2[[1L]] - rho * r1) / sd2,
+                      (i2[[2L]] - rho * r1) / sd2)
+  y <- cbind(r1, rho * r1 + sd2 * w2) %*% t(given$B)
+  sd_e <- sqrt(colSums(given$L^2))
+  for (k in seq_len(ncol(zr))) {
+    if (sd_e[[k]] < 1e-8) next
+    zr[, k] <- .midpoint_scores(zr[, k], y[, k], rep(1 / m, m), sd_e[[k]])
+  }
+  zr
 }
 
 #' The cells of one joint arm under its study's integration specification

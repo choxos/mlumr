@@ -33,7 +33,9 @@
 #' expression with the values of the other names it reads. The points
 #' rebuilt from the stored specification (as [integration_sensitivity()]
 #' does) and [compare_populations()] read those values, so they do not
-#' depend on objects outside the data.
+#' depend on objects outside the data. A function passed as a quantile
+#' function or named in an argument is stored as it is, with whatever its
+#' own environment holds.
 #'
 #' @return A list with class `"mlumr_distr"` containing the distribution specification
 #' @export

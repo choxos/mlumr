@@ -72,7 +72,10 @@ sum of the two grids' rounding). A value at or below 1 is within budget.
 declared distributions) and \code{declaration} (the declared distributions
 against the reported summaries) from these, and, with two or more
 covariates, \code{target_correlation} and \code{resolution_correlation} against
-0.02. With
+0.02. The realized correlation of a discrete and a continuous margin
+converges slowly as \code{n_int} grows (about \code{n_int^(-3/4)}); a larger
+\code{n_int} is the remedy for a pair outside the budget, which
+\code{\link[=add_integration]{add_integration()}} does not warn about. With
 \code{check_joint = TRUE} and two or more covariates it also holds
 \code{correlations}, the pairwise correlations per AgD row on both grids, and
 \code{correlation_pairs}, which counts the pairs measured and names the rest.

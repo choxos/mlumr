@@ -119,17 +119,22 @@ A row of a subgroup table (\code{\link[=set_agd]{set_agd()}}) reads its table co
 midpoints of its condition's interval and each other covariate at the
 midpoint quantiles of its law given the condition, in the order of the
 latent ranks; the cells of a joint arm read the first table's score by
-inversion of its law in the cell at the bin centers, and the others from
-their conditional laws, without ranks. Every point weighs \code{1 / n_int}.
+inversion of its law in the cell at the bin centers, the second from its
+law given the first, and each further covariate at the midpoint
+quantiles of its law in the cell, in the order of the latent ranks.
+Every point weighs \code{1 / n_int}.
 
 Midpoint quantiles leave the outer \code{1 / n_int} of each margin at its
 median, so a margin with a heavy tail (a lognormal with a large log SD)
 has its mean and SD understated at any resolution; \code{add_integration()}
 warns when a grid's mean departs from the declared distribution's by more
-than 0.01 of its SD, an SD by more than 0.02 of it, a binary prevalence
-or a cumulative probability of a count by more than \verb{1 / (2 n_int)}, or,
-under the exact maps, a realized correlation by more than 0.02 from the
-value the latent matrix implies at the row's margins. It warns
+than 0.01 of its SD, an SD by more than 0.02 of it, or a binary
+prevalence or a cumulative probability of a count by more than
+\verb{1 / (2 n_int)}; the remedies are a larger \code{n_int} or declaring the
+covariate on a scale where its tail is not heavy (its logarithm, for
+example). Correlations are judged by \code{\link[=check_integration]{check_integration()}} only: the
+realized correlation of a discrete and a continuous margin converges
+slowly as \code{n_int} grows. It warns
 separately when a declared distribution's own mean or SD departs from the
 summaries the row reports by more than those fractions: that is an error
 of the declaration, not of the points.
@@ -329,7 +334,9 @@ as above and without the environment they were written in: an argument
 that reads no column of the aggregate data is stored as its value, and an
 argument that reads a column keeps its expression with the values of the
 other names it reads (a function of base R or of an attached package is
-looked up when the points are rebuilt). They are evaluated from these
+looked up when the points are rebuilt). A function passed as a quantile
+function or named in an argument is stored as it is, with whatever its
+own environment holds. They are evaluated from these
 values when the points are rebuilt and by \code{\link[=compare_populations]{compare_populations()}}, so a
 fit saved and loaded in a new session rebuilds the same points.
 
