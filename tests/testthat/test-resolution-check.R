@@ -43,6 +43,7 @@
 }
 
 test_that("the reweighted shift recovers a known move of the posterior", {
+  skip_if_not_installed("loo")
   withr::local_seed(2026)
   for (i in 1:5) {
     cmp <- .rc_toy(mu_f = 0.3, delta = 0.1)
@@ -58,6 +59,7 @@ test_that("the reweighted shift recovers a known move of the posterior", {
 })
 
 test_that("the verdicts follow the tolerance and the Monte Carlo error", {
+  skip_if_not_installed("loo")
   withr::local_seed(2026)
   cmp <- .rc_toy(S = 8000L, mu_f = 0, delta = 0)
   # No move: within tolerance.
@@ -86,6 +88,7 @@ test_that("the verdicts follow the tolerance and the Monte Carlo error", {
 })
 
 test_that("weights that are not trusted leave every estimand not assessed", {
+  skip_if_not_installed("loo")
   withr::local_seed(2026)
   far <- .rc_toy(S = 2000L, mu_f = 4)
   out <- .resolution_assess(list(far), 1, tolerance = 0.05)
@@ -112,6 +115,7 @@ test_that("weights that are not trusted leave every estimand not assessed", {
 })
 
 test_that("equal ratios give equal weights and no Pareto k", {
+  skip_if_not_installed("loo")
   wt <- .resolution_weights(rep(-3, 200), rep(1:2, each = 100))
   expect_identical(wt$w, rep(1 / 200, 200))
   expect_true(is.na(wt$k))
@@ -132,6 +136,7 @@ test_that("equal ratios give equal weights and no Pareto k", {
 })
 
 test_that("parts are reweighted on their own and mixed at fixed proportions", {
+  skip_if_not_installed("loo")
   withr::local_seed(2026)
   a <- .rc_toy(S = 2000L, mu_f = 0, label = "node 1")
   b <- .rc_toy(S = 2000L, mu_f = 0, label = "node 2")
@@ -247,6 +252,7 @@ test_that("the finer data are the fit's design at more points", {
 })
 
 test_that("a fit whose data or Stan data cannot be rebuilt is refused", {
+  skip_if_not_installed("loo")
   fit <- .rc_mock_fit(.rc_binary(16L))
   moved <- fit
   moved$data$integration_points[1, 1, 1] <- 99
@@ -267,6 +273,7 @@ test_that("a fit whose data or Stan data cannot be rebuilt is refused", {
 })
 
 test_that("a fit whose aggregate rows are all strata is refused", {
+  skip_if_not_installed("loo")
   src <- .strata_sources()
   # The strata are constant in age, which set_strata() notes.
   agd <- suppressWarnings(set_strata(src$agd, data.frame(
@@ -318,6 +325,7 @@ test_that("the refusals of the program's binding are worded for the check", {
 })
 
 test_that("check_resolution() reads the estimands at the finer points", {
+  skip_if_not_installed("loo")
   dat <- .rc_binary(16L)
   fit <- .rc_mock_fit(dat)
   local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
@@ -357,6 +365,7 @@ test_that("check_resolution() reads the estimands at the finer points", {
 })
 
 test_that("the log ratio reweights the draws toward the finer points", {
+  skip_if_not_installed("loo")
   fit <- .rc_mock_fit(.rc_binary(16L))
   local_mocked_bindings(.resolution_stan_engine = .rc_engine(lp_slope = 0),
                         .package = "mlumr")
@@ -380,6 +389,7 @@ test_that("check_resolution() checks its arguments", {
 })
 
 test_that("refits stop within tolerance or at the cap", {
+  skip_if_not_installed("loo")
   fit <- .rc_mock_fit(.rc_binary(16L))
   seen <- new.env()
   seen$refits <- integer(0)

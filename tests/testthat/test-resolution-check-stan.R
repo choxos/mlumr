@@ -49,6 +49,13 @@ test_that("every program and layout is checked, on both engines", {
     network_survival = list(dat = .sim_survival_several("three", n_int = 16L),
                             args = list(model = "spfa",
                                         distribution = "weibull")),
+    # Rows of the second shape, some of them given as strata.
+    strata = list(dat = .sim_strata("binomial", strata = TRUE)$data,
+                  args = list(model = "spfa", intercepts = "study",
+                              center = FALSE)),
+    legacy = list(dat = .rc_joint_strong("primary", subgroup_primary = "x1",
+                                         construction = "legacy"),
+                  args = list()),
     hierarchical = list(dat = .sim_several("binomial", "hierarchical",
                                            n_int = 16L)$data,
                         args = list(model = "spfa", intercepts = "hierarchical",
@@ -146,7 +153,9 @@ test_that("the reweighted estimates agree with refits at the finer points", {
     # At 8 points the subgroup rows move by about 0.6 posterior SD.
     subgroup_rows = list(dat = .rc_joint_strong("primary",
                                                 subgroup_primary = "x1")),
-    joint_arm = list(dat = .rc_joint_data())
+    # The legacy construction builds the cells less accurately, so the joint
+    # arm moves by about 0.28 posterior SD between 8 and 16 points.
+    joint_arm = list(dat = .rc_joint_strong("joint", construction = "legacy"))
   )
   for (nm in names(cases)) {
     for (seed in c(2026L, 2027L)) {

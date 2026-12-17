@@ -164,7 +164,8 @@
 # The cohort of `.rc_joint_agd()` with five times the patients and outcomes
 # that depend on both covariates, in the patients and in the rows, so that
 # the points move the aggregate likelihood.
-.rc_joint_strong <- function(method = "joint", n_int = 8L, ...) {
+.rc_joint_strong <- function(method = "joint", n_int = 8L,
+                             construction = "ranked", ...) {
   withr::local_seed(2026)
   risk <- function(x1, x2) stats::plogis(-0.5 + 1.2 * x1 + 1.5 * x2)
   big <- data.frame(x1 = stats::rnorm(2e5))
@@ -191,6 +192,7 @@
                             x1 = x1, x2 = x2), "trt", "y", c("x1", "x2"))
   suppressWarnings(add_integration(
     combine_data(ipd, agd), n_int = n_int, verbose = FALSE,
+    construction = construction,
     cor = matrix(c(1, 0.5, 0.5, 1), 2L), cor_adjust = "none",
     x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
     x2 = distr(qbern, prob = x2_mean)

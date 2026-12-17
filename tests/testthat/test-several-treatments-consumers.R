@@ -39,6 +39,7 @@
   # The program is replaced by functions of the Stan data: a mocked fit's
   # draws are not the program's.
   check_resolution = function(fit) {
+    if (!requireNamespace("loo", quietly = TRUE)) return(invisible(NULL))
     testthat::local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
                                     .package = "mlumr")
     check_resolution(.consumer_draws(fit), min_ess = 0)
