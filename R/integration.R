@@ -407,6 +407,8 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   decl <- .categorical_split(ds, data$covariates)
   groups <- decl$groups
   .refuse_categorical_legacy(groups, construction, copula_args$mapping)
+  # Tables by the levels of a group need its declaration.
+  .check_categorical_tables(data, groups)
   if (!is.null(decl)) {
     .validate_integration_args(data, n_int, cor_adjust, verbose, decl$ds)
     ds <- decl$ds
@@ -1000,9 +1002,23 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
     row_data <- as.list(agd_data[j, , drop = FALSE])
     u_row <- u_cor
     if (!is.null(condition) && !is.na(condition[[j]])) {
-      u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds, cov_names,
-                                      n_int, copula_cor, where[[j]],
-                                      construction, groups)
+      iv <- .categorical_condition(.subgroup_interval(condition[[j]]), groups,
+                                   where[[j]])
+      if (is.list(iv) && isTRUE(iv$nominal)) {
+        # A set of levels of a nominal group: the other columns are those
+        # of an ordinary row, the group's renormalized over the set.
+        d <- ds[[iv$cov]]
+        m <- .categorical_masses(eval_distr_arg(d$args$prob, row_data,
+                                                d$envir),
+                                 groups[[iv$cov]]$reference)
+        u_row[, match(iv$cov, cov_names)] <- .nominal_set_uniforms(
+          u_cor[, match(iv$cov, cov_names)], m, iv$codes
+        )
+      } else {
+        u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds,
+                                        cov_names, n_int, copula_cor,
+                                        where[[j]], construction, groups)
+      }
     }
     for (i in seq_along(cov_names)) {
       cov <- cov_names[i]
@@ -1814,6 +1830,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   decl <- .categorical_split(ds, covs, require_all = FALSE)
   groups <- decl$groups %||% list()
   .refuse_categorical_legacy(groups, construction, copula_args$mapping)
+  .check_categorical_tables(data, groups)
   if (length(groups)) ds <- decl$ds
   draw <- .draw_names(covs, groups)
   n_draw <- length(draw)

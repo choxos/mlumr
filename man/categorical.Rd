@@ -80,6 +80,18 @@ number of rows. When two binary covariates outside every group are never
 name without a trailing number, or without its last part after \verb{_} or
 \code{.}), \code{\link[=add_integration]{add_integration()}} suggests the declaration in a message.
 
+\strong{Subgroup tables.} A table with one row per level, or with rows that
+hold sets of levels, is declared in \code{\link[=set_agd]{set_agd()}} with
+\code{subgroup_categorical} naming the group and conditions such as
+\verb{"stage == \\"stage2\\""} or \verb{"stage \%in\% c(\\"stage2\\", \\"stage3\\")"}
+(the reference level is \code{"reference"}). A row of an ordered group holds a
+contiguous range of levels and is drawn on that band of the latent score,
+the other covariates given the band; a row of a nominal group holds any
+set, drawn from the declared probabilities renormalized over the set, the
+other covariates as on any row. A table on one indicator is read as the
+set of levels it holds. A table on a group cannot be one of the two
+tables of a joint arm.
+
 A declared group is refused under \code{construction = "legacy"} and
 \code{cor_mapping = "legacy"}, which reproduce release 0.2.2, which had no
 such declaration.

@@ -86,6 +86,18 @@
 #' name without a trailing number, or without its last part after `_` or
 #' `.`), [add_integration()] suggests the declaration in a message.
 #'
+#' **Subgroup tables.** A table with one row per level, or with rows that
+#' hold sets of levels, is declared in [set_agd()] with
+#' `subgroup_categorical` naming the group and conditions such as
+#' `"stage == \"stage2\""` or `"stage %in% c(\"stage2\", \"stage3\")"`
+#' (the reference level is `"reference"`). A row of an ordered group holds a
+#' contiguous range of levels and is drawn on that band of the latent score,
+#' the other covariates given the band; a row of a nominal group holds any
+#' set, drawn from the declared probabilities renormalized over the set, the
+#' other covariates as on any row. A table on one indicator is read as the
+#' set of levels it holds. A table on a group cannot be one of the two
+#' tables of a joint arm.
+#'
 #' A declared group is refused under `construction = "legacy"` and
 #' `cor_mapping = "legacy"`, which reproduce release 0.2.2, which had no
 #' such declaration.
@@ -965,6 +977,14 @@ print.mlumr_categorical <- function(x, ...) {
       class = "mlumr_distr"
     )
   }
+  # Each group's level code too, carrying its record, for the tables by its
+  # levels.
+  for (g in groups) {
+    if (is.null(ds[[g$name]])) next
+    d <- ds[[g$name]]
+    d$group <- g
+    out[[g$name]] <- d
+  }
   out
 }
 
@@ -995,7 +1015,9 @@ print.mlumr_categorical <- function(x, ...) {
 #' @return The interval of the code, with `cov` the group's name.
 #' @noRd
 .categorical_condition <- function(iv, groups, where = "A condition") {
-  if (!length(groups) || is.character(iv)) return(iv)
+  if (is.character(iv)) return(iv)
+  if (isTRUE(iv$categorical)) return(.categorical_level_codes(iv, groups, where))
+  if (!length(groups)) return(iv)
   owner <- Filter(function(g) iv$cov %in% g$indicators, groups)
   if (!length(owner)) return(iv)
   g <- owner[[1L]]
@@ -1009,30 +1031,260 @@ print.mlumr_categorical <- function(x, ...) {
   } else if (holds[[2L]]) {
     lo <- hi <- code
   } else if (holds[[1L]]) {
-    if (isTRUE(g$ordered) && code == 0L) {
+    if (!isTRUE(g$ordered)) {
+      # A nominal group is independent of the others: any set of levels.
+      codes <- setdiff(seq_len(K) - 1L, code)
+      return(list(cov = g$name, lo = min(codes), hi = max(codes),
+                  lo_closed = TRUE, hi_closed = TRUE, equality = FALSE,
+                  codes = codes, nominal = TRUE))
+    } else if (code == 0L) {
       lo <- 1
       hi <- K - 1
-    } else if (isTRUE(g$ordered) && code == K - 1L) {
+    } else if (code == K - 1L) {
       lo <- 0
       hi <- K - 2
     } else {
       stop(sprintf(paste0(
-        "%s holds `%s` at 0, which is %s levels of the categorical group ",
-        "`%s` that %s. Rows of a subgroup table are drawn on an interval of ",
-        "the group's latent score, so a table on an indicator is taken only ",
-        "when its level is first or last in the order of an ordered group."
-      ), where, iv$cov, if (K > 3L) "several" else "two",
-      g$name, if (isTRUE(g$ordered)) {
-        "are not next to each other in its order"
-      } else {
-        "has no order (`ordered = FALSE`)"
-      }), call. = FALSE)
+        "%s holds `%s` at 0, which is %s levels of the ordered categorical ",
+        "group `%s` that are not next to each other in its order. Rows of a ",
+        "subgroup table on an ordered group are bands of its latent score, ",
+        "so a table on an indicator is taken only when its level is first or ",
+        "last in the order; a table by the group's levels is declared with ",
+        "`subgroup_categorical` in set_agd()."
+      ), where, iv$cov, if (K > 3L) "several" else "two", g$name),
+      call. = FALSE)
     }
   } else {
     return(iv)
   }
   list(cov = g$name, lo = lo, hi = hi, lo_closed = TRUE, hi_closed = TRUE,
        equality = lo == hi)
+}
+
+
+# Tables by the levels of a group ---------------------------------------------
+
+#' The name of the reference level in a condition on a group's levels
+#' @noRd
+.reference_level_name <- "reference"
+
+
+#' Read a condition on the levels of a categorical group
+#'
+#' `g == "a"`, `"a" == g` or `g %in% c("a", "b")` (or `g %in% "a"`), with
+#' `g` a name and the levels text: the names of the group's indicators, and
+#' `"reference"` for its reference level.
+#' @param expr The parsed condition.
+#' @return `NULL` when `expr` is not of that form; otherwise the condition
+#'   as `.subgroup_interval()` returns it, with `categorical = TRUE`,
+#'   `levels` and placeholder ends (it is not an interval).
+#' @noRd
+.categorical_level_parse <- function(expr) {
+  while (is.call(expr) && identical(expr[[1L]], as.name("("))) {
+    expr <- expr[[2L]]
+  }
+  if (!is.call(expr) || length(expr) != 3L) return(NULL)
+  op <- as.character(expr[[1L]])
+  lhs <- expr[[2L]]
+  rhs <- expr[[3L]]
+  text_of <- function(e) {
+    if (is.character(e)) return(e)
+    if (is.call(e) && identical(e[[1L]], as.name("c")) && length(e) > 1L &&
+          all(vapply(as.list(e)[-1L], is.character, logical(1)))) {
+      return(unlist(as.list(e)[-1L]))
+    }
+    NULL
+  }
+  if (op == "==" && is.character(lhs) && is.symbol(rhs)) {
+    tmp <- lhs
+    lhs <- rhs
+    rhs <- tmp
+  }
+  if (!op %in% c("==", "%in%") || !is.symbol(lhs)) return(NULL)
+  levels <- text_of(rhs)
+  if (is.null(levels) || (op == "==" && length(levels) != 1L) ||
+        anyNA(levels) || !all(nzchar(levels))) {
+    return(NULL)
+  }
+  list(cov = as.character(lhs), lo = 0, hi = 0, lo_closed = TRUE,
+       hi_closed = TRUE, equality = FALSE, categorical = TRUE,
+       levels = unique(levels))
+}
+
+
+#' Check `set_agd(subgroup_categorical = )`
+#' @return The group names, or `character(0)`.
+#' @noRd
+.check_subgroup_categorical <- function(categorical, cov_names) {
+  if (is.null(categorical)) return(character(0))
+  if (!is.character(categorical) || anyNA(categorical) ||
+        !all(nzchar(categorical)) || anyDuplicated(categorical)) {
+    stop("`subgroup_categorical` must name categorical groups: distinct, ",
+         "non-empty text.", call. = FALSE)
+  }
+  clash <- intersect(categorical, cov_names)
+  if (length(clash)) {
+    stop(sprintf(paste0(
+      "`subgroup_categorical` names %s, a covariate of the model. It names ",
+      "the categorical groups that add_integration() declares with ",
+      "categorical() over their indicator covariates, under names of their ",
+      "own."
+    ), paste(sprintf("`%s`", clash), collapse = ", ")), call. = FALSE)
+  }
+  categorical
+}
+
+
+#' Rows of a table by the levels of a group that share a level
+#' @return `NULL`, or the overlap as text.
+#' @noRd
+.categorical_level_overlap <- function(iv, text) {
+  seen <- character(0)
+  for (k in seq_along(iv)) {
+    hit <- intersect(iv[[k]]$levels, seen)
+    if (length(hit)) {
+      return(sprintf("the level %s is in more than one row (`%s`)",
+                     paste(sprintf("`%s`", hit), collapse = ", "), text[[k]]))
+    }
+    seen <- c(seen, iv[[k]]$levels)
+  }
+  NULL
+}
+
+
+#' The level codes of a condition on a group's levels
+#'
+#' For an ordered group the levels must be a contiguous range in the
+#' declared order: the condition is then the band of the latent score
+#' between the first and the last, an interval of the code. A nominal
+#' group, independent of the other covariates, takes any set: the condition
+#' keeps its codes (`codes`, `nominal = TRUE`), and the row's points hold a
+#' level drawn from the declared masses renormalized over the set
+#' (`.nominal_set_uniforms()`).
+#' @noRd
+.categorical_level_codes <- function(iv, groups, where) {
+  g <- groups[[iv$cov]]
+  if (is.null(g)) {
+    stop(sprintf(paste0(
+      "%s names the levels of the categorical group `%s`, declared in ",
+      "set_agd() through `subgroup_categorical`, and add_integration() was ",
+      "given no `%s = categorical(...)`. Declare the group over its indicator ",
+      "covariates in add_integration()."
+    ), where, iv$cov, iv$cov), call. = FALSE)
+  }
+  names_all <- c(g$indicators, .reference_level_name)
+  unknown <- setdiff(iv$levels, names_all)
+  if (length(unknown)) {
+    stop(sprintf(paste0(
+      "%s names %s, which %s not a level of the categorical group `%s` ",
+      "declared in add_integration(). Its levels are %s."
+    ), where, paste(sprintf("`%s`", unknown), collapse = ", "),
+    if (length(unknown) > 1L) "are" else "is", iv$cov,
+    paste(sprintf("`%s`", names_all), collapse = ", ")), call. = FALSE)
+  }
+  codes <- vapply(iv$levels, function(l) {
+    if (l == .reference_level_name) .reference_code(g) else
+      .level_code(g, match(l, g$indicators))
+  }, numeric(1))
+  codes <- sort(unname(codes))
+  if (!isTRUE(g$ordered)) {
+    return(list(cov = g$name, lo = min(codes), hi = max(codes),
+                lo_closed = TRUE, hi_closed = TRUE,
+                equality = length(codes) == 1L, codes = codes,
+                nominal = TRUE))
+  }
+  if (any(diff(codes) != 1)) {
+    order_text <- names_all[order(c(vapply(seq_along(g$indicators), function(k) {
+      .level_code(g, k)
+    }, numeric(1)), .reference_code(g)))]
+    stop(sprintf(paste0(
+      "%s holds levels of the ordered categorical group `%s` that are not ",
+      "next to each other in its order (%s). A row of a table on an ordered ",
+      "group is a band of its latent score: a contiguous range of levels."
+    ), where, g$name, paste(order_text, collapse = ", ")), call. = FALSE)
+  }
+  list(cov = g$name, lo = min(codes), hi = max(codes), lo_closed = TRUE,
+       hi_closed = TRUE, equality = length(codes) == 1L, codes = codes)
+}
+
+
+#' Uniforms of a nominal group's column on a row that holds a set of levels
+#'
+#' The row's other columns are those of an ordinary row: a nominal group is
+#' independent of them. The group's uniforms, the midpoint ranks of its
+#' column, are carried piecewise linearly onto the union of the intervals of
+#' the set's levels, each of length its mass, so the code reads each level
+#' of the set at its mass renormalized over the set, within `1 / n_int`.
+#' @noRd
+.nominal_set_uniforms <- function(u, masses, codes) {
+  cum <- c(0, cumsum(masses))
+  m <- masses[codes + 1L]
+  if (sum(m) <= 0) return(NULL)
+  w <- c(0, cumsum(m)) / sum(m)
+  k <- pmin(findInterval(u, w, left.open = TRUE), length(m))
+  k <- pmax(k, 1L)
+  frac <- (u - w[k]) / (w[k + 1L] - w[k])
+  cum[codes[k] + 1L] + frac * m[k]
+}
+
+
+#' The conditions of subgroup tables on a group's levels need its declaration
+#'
+#' Every condition of the aggregate data, fitted or reported only, that
+#' names the levels of a group must find the group among those declared in
+#' add_integration(), with levels that match (`.categorical_level_codes()`).
+#' @noRd
+.check_categorical_tables <- function(data, groups) {
+  agd <- data$agd$data
+  conds <- c(agd[[".subgroup"]], data$agd$subgroups[[".subgroup"]])
+  conds <- unique(conds[!is.na(conds)])
+  for (text in conds) {
+    iv <- .subgroup_interval(text)
+    if (is.list(iv) && isTRUE(iv$categorical)) {
+      .categorical_level_codes(iv, groups,
+                               sprintf("The condition `%s`", text))
+    }
+  }
+  invisible(TRUE)
+}
+
+
+#' The probabilities of the rows of a table by a group's levels
+#'
+#' Each row's probability is the declared mass of its levels on the arm's
+#' row; every level of positive mass must be in a row.
+#' @param d The group's level code, with its record in `group`.
+#' @noRd
+.categorical_table_shares <- function(iv, d, row, cov, table, label) {
+  if (is.null(d) || is.null(d$group)) {
+    stop(sprintf(paste0(
+      "Table `%s` of arm %s splits by the levels of the categorical group ",
+      "`%s`, and add_integration() was given no `%s = categorical(...)`. ",
+      "Declare the group over its indicator covariates in add_integration()."
+    ), table, label, cov, cov), call. = FALSE)
+  }
+  g <- d$group
+  m <- .categorical_masses(eval_distr_arg(d$args$prob, row, d$envir),
+                           g$reference)
+  where <- sprintf("Table `%s` of arm %s", table, label)
+  codes <- lapply(iv, function(v) {
+    .categorical_level_codes(v, stats::setNames(list(g), cov), where)$codes
+  })
+  held <- sort(unique(unlist(codes)))
+  missing <- setdiff(which(m > 0) - 1L, held)
+  if (length(missing)) {
+    names_all <- c(g$indicators, .reference_level_name)
+    code_of <- c(vapply(seq_along(g$indicators), function(k) .level_code(g, k),
+                        numeric(1)), .reference_code(g))
+    stop(sprintf(paste0(
+      "%s does not hold the level%s %s of `%s`, which the declared ",
+      "probabilities give patients. A table must be complete, every patient ",
+      "in exactly one of its rows."
+    ), where, if (length(missing) > 1L) "s" else "",
+    paste(sprintf("`%s`", names_all[match(missing, code_of)]), collapse = ", "),
+    cov), call. = FALSE)
+  }
+  vapply(codes, function(k) sum(m[k + 1L]), numeric(1))
 }
 
 
