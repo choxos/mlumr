@@ -214,6 +214,12 @@
 #' the declaration: a Bernoulli margin with the level's probability, the
 #' reference level taking the remainder.
 #'
+#' The result's attribute `category_levels` holds, for each study and each
+#' declared group whose indicators are compared, the share of each level (the
+#' reference under the group's `reference_label`), from the patients of a
+#' patient-level study and from the points at their masses of an aggregate
+#' one, which equal the declared probabilities.
+#'
 #' **What each measure depends on.** The Euclidean distance and the SMDs
 #' depend for an aggregate study on its declared margins only, not on the
 #' correlation assumed in [add_integration()] nor on `n_int`. The
@@ -381,7 +387,11 @@ compare_populations <- function(data,
   }
   out$n1 <- n1
   out$n2 <- n2
+  # The shares of the levels of each declared categorical group, the
+  # reference under its label.
+  levels <- .categorical_level_shares(studies, .data_groups(data), covariates)
   .mlumr_result(out, "mlumr_population_comparison", method = method,
+                category_levels = levels,
                 covariates = covariates, pooled_sd = pooled_sd,
                 pooling = pooling, max_abs_smd = max_abs_smd,
                 no_patient_shares = shareless,

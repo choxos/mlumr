@@ -314,7 +314,8 @@ test_that("the stored specification holds the declaration by value", {
   st <- specs$studies[[1]]
   expect_identical(st$categorical,
                    list(g = list(name = "g", indicators = c("g2", "g3"),
-                                 ordered = TRUE, reference = "first")))
+                                 ordered = TRUE, reference = "first",
+                                 reference_label = "reference")))
   expect_identical(names(st$ds), c("x", "g"))
   expect_identical(specs$construction$order, c("g", "x"))
   expect_identical(dimnames(st$copula_cor), list(c("x", "g"), c("x", "g")))
@@ -880,4 +881,138 @@ test_that("every newdata reader refuses a row that breaks a declared group", {
     refresh = 0, verbose = FALSE
   )))
   expect_error(mlumr:::.target_rows(nfit, NA_integer_, bad), msg)
+})
+
+
+test_that("the reference level takes a label of its own", {
+  expect_error(categorical(a = 0.2, b = 0.3, reference_label = "a"),
+               "`reference_label` is \"a\", which is also a listed level")
+  expect_error(categorical(a = 0.2, b = 0.3, reference_label = NA_character_),
+               "`reference_label` must be one non-empty text value")
+  expect_error(.cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                              reference_label = "x")),
+               "labels its reference level \"x\", which is a covariate")
+  sub <- c(NA, 'g == "stage1"', 'g == "g2"', 'g == "g3"')
+  dat <- .cat_level_data(sub, g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                              reference_label = "stage1"))
+  expect_true(all(.cat_code(dat$integration_points, 1) == 0))
+  st <- dat$integration_specs$studies[[1]]
+  expect_identical(st$categorical$g$reference_label, "stage1")
+  shares <- attr(compare_populations(dat), "category_levels")
+  agd_share <- shares[shares$study == "AgD_Study", ]
+  expect_identical(agd_share$level, c("stage1", "g2", "g3"))
+  expect_equal(agd_share$share, c(0.4, 0.3, 0.3), tolerance = 1e-12)
+  # The default label is not a level of this group.
+  expect_error(.cat_level_data(.cat_per_level,
+                               g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                               reference_label = "stage1")),
+               "names `reference`, which is not a level.*`stage1`")
+})
+
+test_that("rows on a group's levels fix the indicators they hold to one value", {
+  # Covariates g2 and g3 only, before add_integration(): the declared
+  # distributions decide which covariates can vary on a row.
+  rows <- .cat_level_rows(.cat_per_level)
+  agd <- set_agd(rows[, setdiff(names(rows), c("x_mean", "x_sd"))], "trt",
+                 outcome_n = "n", outcome_r = "r",
+                 cov_means = c("g2_mean", "g3_mean"), subgroup = "sub",
+                 subgroup_categorical = "g")
+  dat <- combine_data(set_ipd(.cat_ipd_frame(), "trt", "y", c("g2", "g3")),
+                      agd)
+  spread <- mlumr:::.agd_row_spread(dat, x_int = NULL)
+  expect_false(any(spread))
+  # A consumer: the rows whose event probabilities can differ. A row of one
+  # level has none; the overall arm before the table held them all.
+  expect_identical(mlumr:::.binomial2_rows_that_vary(dat, function(n, r) TRUE),
+                   integer(0))
+  cum <- .cat_level_rows(c(NA, 'g == "reference"', 'g %in% c("g2", "g3")'),
+                         n = c(200, 80, 120), r = c(70, 20, 50))
+  agd <- set_agd(cum[, setdiff(names(cum), c("x_mean", "x_sd"))], "trt",
+                 outcome_n = "n", outcome_r = "r",
+                 cov_means = c("g2_mean", "g3_mean"), subgroup = "sub",
+                 subgroup_categorical = "g")
+  dat <- combine_data(set_ipd(.cat_ipd_frame(), "trt", "y", c("g2", "g3")),
+                      agd)
+  spread <- mlumr:::.agd_row_spread(dat, x_int = NULL)
+  expect_identical(unname(spread[1, ]), c(FALSE, FALSE))
+  expect_identical(unname(spread[2, ]), c(TRUE, TRUE))
+  expect_identical(mlumr:::.binomial2_rows_that_vary(dat, function(n, r) TRUE),
+                   2L)
+  # After add_integration() the declaration names the indicators.
+  int <- suppressWarnings(add_integration(
+    dat, n_int = 64L, verbose = FALSE,
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  ))
+  expect_identical(mlumr:::.agd_row_spread(int, x_int = NULL), spread)
+})
+
+# One arm reported by level (`lvl`) and by a cumulative split (`cum`).
+.cat_two_tables <- function(cum_n = c(80, 120), cum_r = c(20, 50),
+                            primary = "lvl") {
+  rows <- data.frame(
+    trt = "B",
+    sub = c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"',
+            'g == "reference"', 'g %in% c("g2", "g3")'),
+    tab = c(NA, "lvl", "lvl", "lvl", "cum", "cum"),
+    n = c(200, 80, 60, 60, cum_n), r = c(70, 20, 25, 25, cum_r),
+    x_mean = c(0, rep(NA, 5)), x_sd = c(1, rep(NA, 5)),
+    g2_mean = c(0.3, rep(NA, 5)), g3_mean = c(0.3, rep(NA, 5)),
+    stringsAsFactors = FALSE
+  )
+  set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+          cov_means = c("x_mean", "g2_mean", "g3_mean"),
+          cov_sds = c("x_sd", NA, NA), subgroup = "sub",
+          subgroup_table = "tab", subgroup_primary = primary,
+          subgroup_categorical = "g")
+}
+
+test_that("two tables of one group are checked against each other", {
+  expect_message(agd <- .cat_two_tables(),
+                 "table `lvl` of the categorical group `g` refines table `cum`")
+  expect_identical(agd$data$.subgroup,
+                   c('g == "reference"', 'g == "g2"', 'g == "g3"'))
+  # The totals agree overall (200 and 70) but not on {g2, g3}.
+  expect_error(
+    suppressMessages(.cat_two_tables(cum_n = c(80, 120), cum_r = c(25, 45))),
+    paste0("tables `lvl` and `cum` of the categorical group `g` disagree on ",
+           "the levels \\{reference\\}: `lvl` counts 20 events and `cum` ",
+           "counts 25")
+  )
+  expect_message(.cat_two_tables(primary = "cum"),
+                 "Naming `lvl` in `subgroup_primary` would fit the finer one")
+})
+
+test_that("the likelihood of two tables of one group counts each patient once", {
+  agd <- suppressMessages(.cat_two_tables())
+  dat <- suppressWarnings(add_integration(
+    combine_data(set_ipd(.cat_ipd_frame(), "trt", "y", c("x", "g2", "g3")),
+                 agd),
+    n_int = 64L, verbose = FALSE, x = .cat_x(),
+    g = categorical(g2 = g2_mean, g3 = g3_mean)
+  ))
+  local_mocked_bindings(
+    .mlumr_fit_backend = function(engine, model_name, stan_data, ...) {
+      stop(structure(class = c("cat_captured", "error", "condition"),
+                     list(message = "captured", call = NULL,
+                          stan_data = stan_data)))
+    },
+    .package = "mlumr"
+  )
+  sd <- tryCatch(
+    suppressWarnings(suppressMessages(mlumr(
+      dat, engine = "rstan", chains = 1, iter = 20, warmup = 10, seed = 2026,
+      refresh = 0, verbose = FALSE
+    ))),
+    cat_captured = function(e) e$stan_data
+  )
+  # The aggregate log likelihood at a common event probability is that of
+  # the fitted table alone: 200 patients, not 400.
+  p <- 0.35
+  ll <- sum(stats::dbinom(sd$r_agd, sd$n_agd, p, log = TRUE))
+  expect_identical(sum(sd$n_agd), 200L)
+  expect_equal(ll, sum(stats::dbinom(c(20, 25, 25), c(80, 60, 60), p,
+                                     log = TRUE)), tolerance = 1e-12)
+  both <- sum(stats::dbinom(c(20, 25, 25, 20, 50), c(80, 60, 60, 80, 120), p,
+                            log = TRUE))
+  expect_gt(abs(ll - both), 1)
 })
