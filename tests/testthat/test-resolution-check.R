@@ -495,3 +495,45 @@ test_that("a pooled fit is refitted from its data and pooled again", {
                    rep(32L, 3L))
   expect_identical(re$joint_pool$nodes$rho, fit$joint_pool$nodes$rho)
 })
+
+test_that("draws that have not converged leave every estimand not assessed", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  cmp <- .rc_toy(S = 2000L, mu_f = 0, delta = 0)
+  cmp$rhat <- 1.004
+  ok <- .resolution_assess(list(cmp), 1, 0.05)
+  expect_true(ok$components$converged)
+  expect_identical(ok$estimands$verdict, "within tolerance")
+  # One chain stuck elsewhere: the draws are not a sample of the posterior,
+  # whatever the weights say.
+  cmp$rhat <- 1.53
+  out <- .resolution_assess(list(cmp), 1, 0.05)
+  expect_false(out$components$converged)
+  expect_true(out$components$trusted)
+  expect_identical(out$estimands$verdict, "not assessed")
+  v <- .resolution_verdict(out$estimands, out$components, 16L, 32L)
+  expect_identical(v$verdict, "not assessed")
+  expect_match(v$advice, "have not converged \\(largest Rhat 1.53")
+  # A refit at more points does not mend it, so the refits stop there.
+  fit <- .rc_mock_fit(.rc_binary(16L))
+  seen <- new.env()
+  seen$refits <- 0L
+  local_mocked_bindings(
+    .resolution_once = function(fit, factor, ...) {
+      list(estimands = data.frame(estimand = "e", source = "s", shift = 0.1,
+                                  verdict = "not assessed"),
+           components = data.frame(pareto_k = 0.1, trusted = TRUE,
+                                   max_rhat = 1.53, converged = FALSE),
+           verdict = "not assessed", advice = "advice.", n_int = 16L,
+           n_int_fine = 32L)
+    },
+    .resolution_refit = function(fit, n_int, dots) {
+      seen$refits <- seen$refits + 1L
+      fit
+    },
+    .package = "mlumr"
+  )
+  res <- check_resolution(fit, refit = TRUE)
+  expect_identical(seen$refits, 0L)
+  expect_identical(nrow(res$history), 1L)
+})

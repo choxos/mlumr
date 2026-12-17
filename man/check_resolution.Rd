@@ -64,7 +64,8 @@ posterior), \code{fine_mean} (reweighted, on the finer points) and
 error and its two parts, in fitted posterior SDs) and \code{verdict}.}
 \item{\code{components}}{A data frame, one row per part of the fit:
 \code{component}, \code{proportion}, \code{n_int}, \code{n_int_fine}, \code{draws},
-\code{pareto_k}, \code{k_threshold}, \code{ess} and \code{trusted}.}
+\code{pareto_k}, \code{k_threshold}, \code{ess}, \code{trusted}, \code{max_rhat} and
+\code{converged}.}
 \item{\code{verdict}, \code{advice}}{The overall verdict and what to do.}
 \item{\code{n_int}, \code{n_int_fine}, \code{factor}, \code{tolerance}}{The settings of
 the last check.}
@@ -72,7 +73,10 @@ the last check.}
 \code{n_int_fine}, \code{verdict}, \code{max_shift} and \code{pareto_k}.}
 \item{\code{capped}}{\code{TRUE} when a refit would have exceeded \code{max_n_int}.}
 \item{\code{fit}}{The last fit checked (the fit given, unless refitted),
-with the result in \verb{$resolution}.}
+with the result in \verb{$resolution}. A fit without it says, in one
+message line of \code{check_diagnostics()}, that its resolution has not
+been checked; like that function's other lines it does not read a
+\code{verbose} setting.}
 }
 }
 \description{
@@ -104,10 +108,14 @@ estimand's own integral, and its posterior part \code{(m_f - m_i) / sd} the
 move of the posterior. An estimand of the patients' own population has no
 integral part.
 
-\strong{Verdicts.} Each estimand is within tolerance when \verb{|shift| + 2 mcse}
+\strong{Verdicts.} A shift counts as within or beyond tolerance only when it
+is clear of \code{tolerance} by twice its Monte Carlo error, and is otherwise
+not assessed: each estimand is within tolerance when \verb{|shift| + 2 mcse}
 is at most \code{tolerance}, beyond tolerance when \verb{|shift| - 2 mcse} exceeds
 it, and not assessed when its Monte Carlo error does not place it on one
-side, or when the weights are not trusted: a Pareto k above
+side, when the fit's draws have not converged (a largest Rhat above
+1.05, as \code{check_diagnostics()} warns; more points do not mend that, so a
+refit stops there), or when the weights are not trusted: a Pareto k above
 \code{k_threshold} (by default \code{min(1 - 1 / log10(S), 0.7)} for \code{S} draws) or
 an effective sample size below \code{min_ess}. Weights that are not trusted
 mean the posterior moves too far to be reweighted, which is itself a

@@ -369,7 +369,21 @@
   }
   list(lr = lr, chain_id = fit$chain_ids, coarse = coarse$draws,
        fine = fine_est$draws, labels = coarse$labels,
-       n_int = as.integer(fit$data$n_int), n_fine = as.integer(n_fine))
+       n_int = as.integer(fit$data$n_int), n_fine = as.integer(n_fine),
+       rhat = .resolution_max_rhat(fit))
+}
+
+
+#' The largest Rhat of a fit's summary
+#'
+#' `NA` when the summary has none. The check reads the stored draws as a
+#' sample of the posterior, so draws that have not converged (above 1.05,
+#' the level at which `check_diagnostics()` warns) leave it nothing to judge.
+#' @noRd
+.resolution_max_rhat <- function(fit) {
+  r <- suppressWarnings(as.numeric(fit$summary$Rhat))
+  r <- r[!is.na(r)]
+  if (!length(r)) NA_real_ else max(r)
 }
 
 
@@ -639,7 +653,8 @@
 #' `sum(p_k m_f,k)`, and the Monte Carlo SE `sqrt(sum(p_k^2 mcse_k^2))`.
 #' Every quantity is then in units of the fitted posterior SD.
 #'
-#' Verdicts: an estimand is not assessed when the weights of a component
+#' Verdicts: an estimand is not assessed when the draws of a component have
+#' not converged (largest Rhat above 1.05), when the weights of a component
 #' are not trusted (Pareto k above `k_threshold`, or an effective sample
 #' size below `min_ess`), or when the shift's Monte Carlo error does not
 #' place it on one side of the tolerance (`|shift| - 2 mcse <= tolerance <
@@ -660,12 +675,15 @@
     wt <- .resolution_weights(cmp$lr, cmp$chain_id)
     thr <- k_threshold %||% .resolution_k_threshold(S)
     trusted <- (is.na(wt$k) || wt$k <= thr) && wt$ess >= min_ess
+    rhat <- cmp$rhat %||% NA_real_
+    converged <- is.na(rhat) || rhat <= 1.05
     sh <- .resolution_shift(cmp$coarse, cmp$fine, wt$w, cmp$chain_id)
     parts[[i]] <- sh
     comp_rows[[i]] <- data.frame(
       component = cmp$label %||% "fit", proportion = proportions[[i]],
       n_int = cmp$n_int, n_int_fine = cmp$n_fine, draws = S,
       pareto_k = wt$k, k_threshold = thr, ess = wt$ess, trusted = trusted,
+      max_rhat = rhat, converged = converged,
       stringsAsFactors = FALSE
     )
   }
@@ -699,7 +717,7 @@
   verdict <- ifelse(abs(shift) - 2 * mcse_sd > tolerance, "beyond tolerance",
                     ifelse(abs(shift) + 2 * mcse_sd <= tolerance,
                            "within tolerance", "not assessed"))
-  if (!all(comp$trusted)) verdict[] <- "not assessed"
+  if (!all(comp$trusted) || !all(comp$converged)) verdict[] <- "not assessed"
   est <- data.frame(components[[1L]]$labels, mean = mean_c, sd = sd_c,
                     fine_mean = mean_f, fine_mcse = fine_mcse,
                     shift = shift, mcse = mcse_sd,
@@ -730,7 +748,14 @@
       "n_int = %d (add_integration(n_int = %d), or check_resolution(fit, ",
       "refit = TRUE)) and check again."
     ), n_int, n_fine, n_fine),
-    "not assessed" = if (!all(components$trusted)) {
+    "not assessed" = if (!all(components$converged %||% TRUE)) {
+      sprintf(paste0(
+        "The draws of the fit have not converged (largest Rhat %s, above ",
+        "1.05), and the check reads them as a sample of the posterior, so ",
+        "it cannot judge the shift. Resolve the sampling first ",
+        "(check_diagnostics()) and check again."
+      ), format(signif(max(components$max_rhat, na.rm = TRUE), 3)))
+    } else if (!all(components$trusted)) {
       sprintf(paste0(
         "The posterior moves too far at %d points for its draws to be ",
         "reweighted (Pareto k above its threshold or too few effective ",
@@ -895,10 +920,14 @@
 #' move of the posterior. An estimand of the patients' own population has no
 #' integral part.
 #'
-#' **Verdicts.** Each estimand is within tolerance when `|shift| + 2 mcse`
+#' **Verdicts.** A shift counts as within or beyond tolerance only when it
+#' is clear of `tolerance` by twice its Monte Carlo error, and is otherwise
+#' not assessed: each estimand is within tolerance when `|shift| + 2 mcse`
 #' is at most `tolerance`, beyond tolerance when `|shift| - 2 mcse` exceeds
 #' it, and not assessed when its Monte Carlo error does not place it on one
-#' side, or when the weights are not trusted: a Pareto k above
+#' side, when the fit's draws have not converged (a largest Rhat above
+#' 1.05, as `check_diagnostics()` warns; more points do not mend that, so a
+#' refit stops there), or when the weights are not trusted: a Pareto k above
 #' `k_threshold` (by default `min(1 - 1 / log10(S), 0.7)` for `S` draws) or
 #' an effective sample size below `min_ess`. Weights that are not trusted
 #' mean the posterior moves too far to be reweighted, which is itself a
@@ -958,7 +987,8 @@
 #'       error and its two parts, in fitted posterior SDs) and `verdict`.}
 #'     \item{`components`}{A data frame, one row per part of the fit:
 #'       `component`, `proportion`, `n_int`, `n_int_fine`, `draws`,
-#'       `pareto_k`, `k_threshold`, `ess` and `trusted`.}
+#'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat` and
+#'       `converged`.}
 #'     \item{`verdict`, `advice`}{The overall verdict and what to do.}
 #'     \item{`n_int`, `n_int_fine`, `factor`, `tolerance`}{The settings of
 #'       the last check.}
@@ -966,7 +996,10 @@
 #'       `n_int_fine`, `verdict`, `max_shift` and `pareto_k`.}
 #'     \item{`capped`}{`TRUE` when a refit would have exceeded `max_n_int`.}
 #'     \item{`fit`}{The last fit checked (the fit given, unless refitted),
-#'       with the result in `$resolution`.}
+#'       with the result in `$resolution`. A fit without it says, in one
+#'       message line of `check_diagnostics()`, that its resolution has not
+#'       been checked; like that function's other lines it does not read a
+#'       `verbose` setting.}
 #'   }
 #' @seealso [check_integration()] for the points against the declared
 #'   distributions, before fitting.
@@ -1023,6 +1056,8 @@ check_resolution <- function(fit, factor = 2, effects = list(),
       stringsAsFactors = FALSE
     )
     if (!refit || identical(res$verdict, "within tolerance")) break
+    # More points do not mend draws that have not converged.
+    if (!all(res$components$converged %||% TRUE)) break
     if (res$n_int_fine > max_n_int) {
       capped <- TRUE
       break
