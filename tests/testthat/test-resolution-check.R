@@ -29,28 +29,6 @@
   )))
 }
 
-# A stand-in for the program: the log density and the output at the stored
-# draws under any Stan data. The log density moves with the mean square of
-# the points times `lp_slope`; the comparator-population predictions with
-# the mean square of the points times 10.
-.rc_engine <- function(lp_slope = 0) {
-  function(fit) {
-    S <- nrow(fit$draws)
-    msq <- function(sd) mean(sd$X_int^2)
-    evaluate <- function(stan_data, rows = NULL, lp = TRUE) {
-      rows <- rows %||% seq_len(S)
-      gq <- as.matrix(fit$draws[rows, , drop = FALSE])
-      move <- grep("_comparator$", colnames(gq))
-      move <- intersect(move, grep("^p_", colnames(gq)))
-      gq[, move] <- gq[, move] + 10 * (msq(stan_data) - msq(fit$stan_data))
-      list(lp = if (lp) lp_slope * msq(stan_data) * seq_along(rows),
-           gq = gq)
-    }
-    list(lp_fitted = lp_slope * msq(fit$stan_data) * seq_len(S),
-         evaluate = evaluate)
-  }
-}
-
 # Draws of a known law: the fitted posterior N(0, 1), a finer posterior
 # N(mu_f, 1) through the log ratio, and an estimand whose own integral moves
 # by `delta`.
