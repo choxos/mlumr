@@ -465,6 +465,10 @@ build_layout <- function(id, spec) {
       delta_ref = as.array(rep(1L, n_slope - 1L))),
     hierarchical_fields(spec$K, spec$trt_of_mu))
   data <- homogeneous_fallback(c(data, strata_fields(data)))
+  # The binary program's joint arm fields, empty: these data have none.
+  if (programs[[family]] == "mlumr_binary") {
+    data <- ns$.joint_stan_fields(data, NULL, NULL)
+  }
   if (!is.null(spec$edit)) data <- spec$edit(data)
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data,
@@ -652,6 +656,10 @@ build_network <- function(id, link, model, relax = NULL, slope_class = NULL,
                  delta_slope = as.array(seq_len(n_slope)[-1L]),
                  delta_ref = as.array(rep(1L, n_slope - 1L))))
   data <- homogeneous_fallback(c(data, strata_fields(data)))
+  # The binary program's joint arm fields, empty: these data have none.
+  if (programs[[family]] == "mlumr_binary") {
+    data <- ns$.joint_stan_fields(data, NULL, NULL)
+  }
   cases[[id]] <<- list(type = "layout", family = family,
                        id = paste0(family, "_", id), data = data)
 }
