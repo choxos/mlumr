@@ -3,11 +3,25 @@
 # data-bound fit skeleton without sampling. Not a test file; source it from a
 # script that does not load mlumr (see reuse-parity-gate.R for why).
 
+# These helpers are written against the public interface of cmdstanr 1.0.0:
+# cmdstan_model() builds or reuses the executable and keeps the generated C++
+# on the model, and fit$init_model_methods() compiles the model methods once
+# per model object, so every fit of one model shares them. cmdstanr 0.9 had
+# neither; its executables carry no build record and are rebuilt.
+if (!"compile_stan_file" %in% getNamespaceExports("cmdstanr")) {
+  stop("The parity gates need cmdstanr 1.0.0 or later (a cmdstanr that ",
+       "exports compile_stan_file()); this one is ",
+       as.character(utils::packageVersion("cmdstanr")), ".", call. = FALSE)
+}
+
 # The executable is reused only when it was built from these sources, by
 # content, and by this CmdStan: an include edit changes the model as surely as
 # a model edit, and a cache directory may be shared by checkouts whose sources
-# differ or outlive a CmdStan upgrade. The key is written last, after the
-# generated C++ is saved, so a build that was interrupted is never reused.
+# differ or outlive a CmdStan upgrade. cmdstanr 1.0.0 makes the same checks
+# against the build record it writes next to the executable; the key here is
+# what lets a caller ask, before any build, whether one is needed. It is
+# written last, after a build succeeded, so a build that was interrupted is
+# never counted as cached.
 model_key <- function(stan_file, include_path) {
   sources <- c(stan_file, list.files(file.path(include_path, "include"),
                                      pattern = "[.]stan$", full.names = TRUE))
@@ -16,46 +30,29 @@ model_key <- function(stan_file, include_path) {
 }
 # Whether compile_model() would reuse the executable in `dir` rather than
 # compile it, so that a caller can wait for the load only before compiling a
-# program. cmdstanr also rebuilds an executable older than its program file,
-# whatever the key says (a checkout or a copied cache can leave it so), and
-# such an executable is not counted as cached here either. A reused
-# executable still has its model methods built in the session, a single
-# compiler process.
+# program. An executable without cmdstanr's build record (one built by
+# cmdstanr 0.9, say) is rebuilt by cmdstanr and so is not counted as cached.
+# The model methods are still built in the session, a single compiler
+# process, on the first fit of each model.
 compiled_already <- function(stan_file, include_path, dir) {
   stem <- sub("[.]stan$", "", basename(stan_file))
   exe <- file.path(dir, stem)
   key_file <- file.path(dir, paste0(stem, ".md5"))
-  file.exists(exe) && file.exists(file.path(dir, paste0(stem, ".hpp"))) &&
-    file.exists(key_file) &&
-    identical(readLines(key_file), model_key(stan_file, include_path)) &&
-    file.mtime(exe) >= file.mtime(stan_file)
+  record <- file.path(dir, paste0(".", stem, ".cmdstanr.json"))
+  file.exists(exe) && file.exists(record) && file.exists(key_file) &&
+    identical(readLines(key_file), model_key(stan_file, include_path))
 }
 
 compile_model <- function(stan_file, include_path, dir) {
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   key_file <- file.path(dir, sub("[.]stan$", ".md5", basename(stan_file)))
-  hpp <- file.path(dir, sub("[.]stan$", ".hpp", basename(stan_file)))
   key <- model_key(stan_file, include_path)
   reuse <- compiled_already(stan_file, include_path, dir)
   if (!reuse) unlink(key_file)
   mod <- cmdstanr::cmdstan_model(stan_file, include_paths = include_path,
-                                 dir = dir, compile_model_methods = !reuse,
-                                 force_recompile = !reuse, quiet = TRUE)
-  if (!reuse) {
-    mod$save_hpp_file(dir)
-    writeLines(key, key_file)
-  }
-  # cmdstanr keeps the generated C++ only for a model compiled in the same
-  # session and refuses model methods without it. Hand it the copy saved next
-  # to the executable and expose the methods once, on the model, so that every
-  # fit copies them instead of rebuilding them. (cmdstanr 0.9.0 internals.)
-  p <- mod$.__enclos_env__$private
-  if (is.null(p$model_methods_env_)) p$model_methods_env_ <- new.env()
-  env <- p$model_methods_env_
-  if (length(env$hpp_code_) == 0) env$hpp_code_ <- readLines(hpp, warn = FALSE)
-  if (is.null(env$model_ptr)) {
-    cmdstanr:::expose_model_methods(env, verbose = FALSE)
-  }
+                                 dir = dir, force_recompile = !reuse,
+                                 quiet = TRUE)
+  if (!reuse) writeLines(key, key_file)
   mod
 }
 
@@ -76,7 +73,7 @@ skeleton <- function(mod, sd) {
     stop("The fixed_param chain for ", mod$model_name(), " wrote no output:\n",
          paste(unlist(fit$output()), collapse = "\n"), call. = FALSE)
   }
-  fit$init_model_methods(verbose = FALSE)
+  fit$init_model_methods(verbose = FALSE, quiet = TRUE)
   fit
 }
 
