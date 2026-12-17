@@ -286,7 +286,14 @@ comparator record was one aggregate row or one joint cohort, matching
 ended below the threshold in five of sixteen fits, at a k of 0.32 to 0.44,
 with estimates 0.05 to 0.28 above the exact leave-one-out density, and
 above it in the others, with estimates 2 to 3.4 above; a refit without
-such a unit estimates it directly. Such units are therefore flagged. A
+such a unit estimates it directly. A weaker form needs more draws rather
+than a flag: a unit that informs no parameter alone but moves a weakly
+identified one far. In survival fits with an M-spline baseline per
+treatment (26 parameters), matched estimates of influential arms were on
+average 0.05 to 0.31 too high at 2000 draws, under every optimization and
+at every k after matching, and the error fell slowly with the number of
+draws (for the worst arm, from 0.24 at 2000 draws to 0.13 at 16000).
+Units that alone inform a parameter are flagged. A
 unit is a sole informer of a parameter when leaving it out removes every
 likelihood term that depends on that parameter, so that the parameter's
 leave-one-out posterior is its prior given the others: it holds every
