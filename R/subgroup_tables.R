@@ -269,10 +269,10 @@
     if (is.list(v) && isTRUE(v$categorical)) {
       if (!v$cov %in% categorical) {
         stop(sprintf(paste0(
-          "%s names levels of `%s` by text. A table by the levels of a ",
-          "categorical variable names its group, declared with ",
-          "categorical() in add_integration(), and lists the group in ",
-          "`subgroup_categorical`."
+          "%s names levels of `%s` by text: tables of a nominal variable ",
+          "are not supported, unless it is a categorical group whose ",
+          "indicators add_integration() declares with categorical() and ",
+          "which `subgroup_categorical` lists."
         ), where, v$cov), call. = FALSE)
       }
       if (joint) {
