@@ -2190,6 +2190,18 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' engines compute Rhat and the effective sample sizes from the draws with the
 #' same definitions. A diagnostic the backend did not supply is reported as
 #' unavailable rather than read as clean.
+#'
+#' A quantity the model fixes by construction is not judged and not
+#' mentioned: in a parametric survival fit, the shapes of a distribution
+#' that has none, `aux_of_mu` (`aux_val`, `aux_val_cmp`) under the
+#' exponential and exponential AFT distributions and `aux2_of_mu`
+#' (`aux2_val`, `aux2_val_cmp`) under every distribution but the
+#' generalized gamma, which the program sets to 1 in every draw. Which
+#' quantities these are is read from the distribution, not from the draws.
+#' A quantity the model lets vary whose draws are all the same value, a
+#' chain that did not move or a parameter held at a bound, gets a warning
+#' that names it, as does one with draws that are not finite; other
+#' quantities without a diagnostic are counted in a message.
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
 #' see the same verdict.
 #'
@@ -2276,12 +2288,24 @@ check_diagnostics <- function(fit) {
     ), call. = FALSE)
   }
 
+  # A quantity the program fixes is not judged (.fixed_by_construction()).
+  # One whose draws explain a missing diagnostic, all equal or not finite,
+  # is named once, and the notes below count the rest.
+  judged <- .judged_summary(fit)
+  causes <- .missing_diagnostic_causes(fit, judged)
+  .warn_missing_diagnostic_causes(causes)
+  explained <- unlist(causes, use.names = FALSE)
+  if (length(explained)) {
+    judged <- judged[!as.character(judged$variable) %in% explained, ,
+                     drop = FALSE]
+  }
+
   # Keep an infinite Rhat (chains that did not mix); count a missing one
   # rather than dropping it from the maximum.
-  n_par <- nrow(fit$summary)
-  rhat <- .usable_diagnostic_values(fit$summary$Rhat, n_par)
+  n_par <- nrow(judged)
+  rhat <- .usable_diagnostic_values(judged$Rhat, n_par)
   .report_missing_diagnostics(rhat, "Rhat", "convergence",
-                              fit$summary$variable)
+                              judged$variable)
   if (length(rhat$values) > 0L) {
     max_rhat <- max(rhat$values)
     if (max_rhat > 1.05) {
@@ -2297,9 +2321,9 @@ check_diagnostics <- function(fit) {
     }
   }
 
-  ess <- .usable_diagnostic_values(fit$summary$n_eff, n_par)
+  ess <- .usable_diagnostic_values(judged$n_eff, n_par)
   .report_missing_diagnostics(ess, "Bulk ESS", "effective sample size",
-                              fit$summary$variable)
+                              judged$variable)
   if (length(ess$values) > 0L) {
     min_ess <- min(ess$values)
     if (min_ess < 400) {
@@ -2312,8 +2336,8 @@ check_diagnostics <- function(fit) {
 
   # Tail ESS (Vehtari et al. 2021) guards the reported tail quantiles. An
   # absent or partly missing column is reported, not passed.
-  tail_all <- if ("ess_tail" %in% names(fit$summary)) {
-    fit$summary$ess_tail
+  tail_all <- if ("ess_tail" %in% names(judged)) {
+    judged$ess_tail
   } else {
     numeric(0)
   }
