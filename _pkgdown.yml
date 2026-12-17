@@ -154,6 +154,7 @@ reference:
   - calculate_loo
   - calculate_waic
   - r_squared
+  - fitted_rate
 - title: Plots
   desc: >
     The `plot()` methods, the Kaplan-Meier overlay, the method-comparison forest,
