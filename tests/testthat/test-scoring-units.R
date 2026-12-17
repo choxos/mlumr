@@ -1,0 +1,272 @@
+# compare_models() pairs the pointwise terms of fits that score the same
+# units: each term holds the same outcome, study and treatment, and the same
+# patient covariates or aggregate summaries where both fits hold them. Fits
+# of the same data in another row order are matched; anything else stops.
+# The fits come from mlumr() with the backend replaced, so nothing is
+# sampled; their pointwise terms are set by each test.
+
+# A binary two-treatment data set: twelve patients, one aggregate row.
+.su_ipd <- function() {
+  data.frame(trt = "Zeta", study = "S1",
+             y = c(1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1),
+             x1 = round(seq(-1.4, 1.4, length.out = 12), 2),
+             x2 = rep(0:1, 6), x3 = rep(c(0, 0, 1), 4))
+}
+
+.su_agd <- function() {
+  data.frame(trt = "Alpha", x1_mean = 0.3, x1_sd = 0.9, x2_mean = 0.5,
+             x3_mean = 0.4, n = 40L, r = 15L)
+}
+
+# The data with the covariates `covs`, integrated at four points.
+.su_data <- function(ipd = .su_ipd(), agd = .su_agd(), covs = c("x1", "x2")) {
+  continuous <- covs == "x1"
+  dat <- combine_data(
+    set_ipd(ipd, "trt", "y", covs, study = "study"),
+    set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = paste0(covs, "_mean"),
+            cov_sds = ifelse(continuous, "x1_sd", NA),
+            cov_types = ifelse(continuous, "continuous", "binary"))
+  )
+  marg <- list(x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+               x2 = distr(qbern, prob = x2_mean),
+               x3 = distr(qbern, prob = x3_mean))
+  suppressWarnings(do.call(add_integration, c(
+    list(dat, n_int = 4L, verbose = FALSE), marg[covs]
+  )))
+}
+
+# The pointwise terms `terms` (draws by terms, in the order of
+# extract_log_lik()) stored under the program's names.
+.su_terms <- function(fit, terms) {
+  n_ipd <- fit$stan_data$n_ipd
+  n <- ncol(terms)
+  colnames(terms) <- c(sprintf("log_lik_ipd[%d]", seq_len(n_ipd)),
+                       sprintf("log_lik_agd[%d]", seq_len(n - n_ipd)))
+  fit$draws <- as.data.frame(terms, optional = TRUE)
+  fit$chain_ids <- rep(1:2, each = nrow(terms) / 2L)
+  fit
+}
+
+.su_random_terms <- function(n_terms, n_draws = 200L, seed = 2026) {
+  withr::with_seed(seed, matrix(stats::rnorm(n_draws * n_terms, -1, 0.3),
+                                n_draws))
+}
+
+# A two-treatment fit of `data` with random terms.
+.su_fit <- function(data, seed = 2026, ...) {
+  fit <- .two_treatment_capture_fit(data, list(...))$fit
+  .su_terms(fit, .su_random_terms(fit$stan_data$n_ipd + 1L, seed = seed))
+}
+
+.su_compare <- function(...) {
+  utils::capture.output(out <- suppressWarnings(compare_models(...)))
+  out
+}
+
+test_that("compare_models() refuses fits whose rows hold other observations", {
+  skip_if_not_installed("loo")
+  a <- .su_fit(.su_data())
+  # The outcome vector is unchanged in each case.
+  covariate <- .su_ipd()
+  covariate$x1[2] <- 0.77
+  study <- .su_ipd()
+  study$study <- "S9"
+  summary <- .su_agd()
+  summary$x1_mean <- -0.3
+  cases <- list(
+    list(.su_data(covariate), "the patients' covariate `x1`"),
+    list(.su_data(study), "the study and treatment of each row"),
+    list(.su_data(agd = summary), "the aggregate rows' summary `x1_mean`")
+  )
+  for (case in cases) {
+    b <- .su_fit(case[[1]], seed = 1)
+    for (criterion in c("dic", "loo", "waic")) {
+      expect_error(
+        .su_compare(a = a, b = b, criterion = criterion),
+        paste0("a and b differ in ", case[[2]], ". Their rows are not the ",
+               "same observations in another order either"),
+        fixed = TRUE, info = paste(case[[2]], criterion)
+      )
+    }
+  }
+})
+
+test_that("a fit of the same rows in another order is paired by what each row holds", {
+  skip_if_not_installed("loo")
+  # Patients 1 and 3 have the same outcome and other covariates: the
+  # outcome vector of the reordered data is the same as the first's.
+  for (order in list(c(3L, 2L, 1L, 4:12), c(2:12, 1L))) {
+    moved <- .su_ipd()[order, ]
+    a_fit <- .two_treatment_capture_fit(.su_data(), list())$fit
+    b_fit <- .two_treatment_capture_fit(.su_data(moved), list(model = "relaxed"))$fit
+    # The second fit's terms are the first's, each at its patient's row.
+    terms <- .su_random_terms(13L)
+    a <- .su_terms(a_fit, terms)
+    b <- .su_terms(b_fit, terms[, c(order, 13L)])
+    for (criterion in c("loo", "waic")) {
+      expect_message(
+        cmp <- .su_compare(a = a, b = b, criterion = criterion),
+        "b holds the terms of a in another order", fixed = TRUE
+      )
+      # Paired by row, the two scores are the same, term by term.
+      expect_identical(unname(cmp[, "elpd_diff"]), c(0, 0), info = criterion)
+      expect_identical(unname(cmp[, "se_diff"]), c(0, 0), info = criterion)
+    }
+    expect_message(.su_compare(a = a, b = b, criterion = "dic"),
+                   "DIC sums over the terms", fixed = TRUE)
+  }
+})
+
+test_that("rows tied on what both fits hold are paired only when one fit cannot tell them apart", {
+  skip_if_not_installed("loo")
+  rev_ipd <- .su_ipd()[12:1, ]
+  a <- .su_fit(.su_data())
+  # Without x1, patients of equal outcome and x2 have the same inputs, so
+  # their terms are the same function and any pairing gives one score.
+  b <- .su_fit(.su_data(rev_ipd, covs = "x2"), seed = 1)
+  expect_message(.su_compare(a = a, b = b, criterion = "loo"),
+                 "b holds the terms of a in another order", fixed = TRUE)
+  # With x3 the second fit tells them apart by a covariate the first does
+  # not hold, and the first by x1: which row is which is not established.
+  c3 <- .su_fit(.su_data(rev_ipd, covs = c("x2", "x3")), seed = 1)
+  for (criterion in c("loo", "waic")) {
+    expect_error(.su_compare(a = a, c = c3, criterion = criterion),
+                 "which row of one is which row of the other cannot be established",
+                 fixed = TRUE, info = criterion)
+  }
+  # DIC sums the terms and pairs none.
+  expect_message(.su_compare(a = a, c = c3, criterion = "dic"),
+                 "DIC sums over the terms", fixed = TRUE)
+  # In the same order the fits are compared, as rows of one data set.
+  same <- .su_fit(.su_data(covs = c("x2", "x3")), seed = 1)
+  expect_no_message(.su_compare(a = a, same = same, criterion = "loo"),
+                    message = "another order")
+})
+
+test_that("models that use other covariates still compare, each field where both hold it", {
+  skip_if_not_installed("loo")
+  a <- .su_fit(.su_data(covs = "x2"))
+  b <- .su_fit(.su_data(), seed = 1)
+  x1 <- .su_ipd()
+  x1$x1[5] <- 0.11
+  c1 <- .su_fit(.su_data(x1), seed = 2)
+  for (criterion in c("dic", "loo")) {
+    expect_no_error(.su_compare(a = a, b = b, criterion = criterion))
+    # The first fit holds no x1, but the other two do and differ in it.
+    expect_error(.su_compare(a = a, b = b, c = c1, criterion = criterion),
+                 "b and c differ in the patients' covariate `x1`",
+                 fixed = TRUE, info = criterion)
+  }
+})
+
+test_that("the scoring table has one row per pointwise term in every family", {
+  two <- function(data, ...) .two_treatment_capture_fit(data, list(...))$fit
+  fits <- list(
+    binomial = two(.capture_glm_data("binomial", 2L)$integrated),
+    poisson = two(.capture_glm_data("poisson", 2L)$integrated),
+    survival = two(.capture_survival_data("right")$integrated,
+                   distribution = "weibull")
+  )
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  fits$several <- suppressWarnings(.several_fit(
+    .sim_several("normal")$data, model = "spfa", center = FALSE
+  ))
+  for (nm in names(fits)) {
+    u <- .scoring_units(fits[[nm]])
+    expect_true(u$rows, info = nm)
+    expect_identical(nrow(u$table), ncol(extract_log_lik(fits[[nm]])),
+                     info = nm)
+    expect_true(all(c(".study", ".trt") %in% names(u$table)), info = nm)
+  }
+  # The reconstructed survival rows carry their arm's study and summaries,
+  # and the arm number they were stored under is left out.
+  surv <- .scoring_units(fits$survival)$table
+  expect_false("agd_arm" %in% names(surv))
+  expect_false(anyNA(surv$`agd:x1_mean`[surv$.side == "agd"]))
+})
+
+test_that("tied survival rows aggregated or not pair with the patients in another order", {
+  skip_if_not_installed("loo")
+  withr::local_options(mlumr.quiet_survival_loo = TRUE)
+  d <- .capture_survival_data("right")
+  tied <- .two_treatment_capture_fit(d$integrated,
+                                     list(distribution = "weibull"))$fit
+  moved <- d$integrated
+  perm <- c(14:1)
+  moved$ipd$data <- moved$ipd$data[perm, ]
+  full <- .two_treatment_capture_fit(
+    moved, list(distribution = "weibull", optimization = "none")
+  )$fit
+  n_agd <- sum(tied$stan_data$agd_count)
+  terms <- .su_random_terms(14L + n_agd)
+  map <- attr(tied$stan_data, "tieagg_map")
+  # The tie-aggregated fit stores one term per retained row.
+  first <- match(seq_len(max(map)), map)
+  tied_terms <- cbind(terms[, 1:14], terms[, 14L + first])
+  colnames(tied_terms) <- c(sprintf("log_lik_ipd[%d]", 1:14),
+                            sprintf("log_lik_agd[%d]", seq_along(first)))
+  tied$draws <- as.data.frame(tied_terms, optional = TRUE)
+  tied$chain_ids <- rep(1:2, each = 100L)
+  # Tied pseudo-individuals have one term; the plain fit holds it for each.
+  full <- .su_terms(full, cbind(terms[, perm], terms[, 14L + first[map]]))
+  expect_message(
+    cmp <- .su_compare(tied = tied, full = full, criterion = "loo"),
+    "full holds the terms of tied in another order", fixed = TRUE
+  )
+  expect_identical(unname(cmp[, "elpd_diff"]), c(0, 0))
+})
+
+test_that("fits of data of the second shape in another row order are paired", {
+  skip_if_not_installed("loo")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  dat <- .sim_several("normal", "treatment", per_trt = 3L)$data
+  moved <- dat
+  n_ipd <- nrow(dat$ipd$data)
+  perm <- withr::with_seed(2026, sample.int(n_ipd))
+  moved$ipd$data <- moved$ipd$data[perm, ]
+  fit <- function(data, ...) {
+    suppressWarnings(.several_fit(data, model = "spfa", center = FALSE, ...))
+  }
+  a <- fit(dat, intercepts = "treatment")
+  b <- fit(moved, intercepts = "treatment")
+  n_agd <- a$stan_data$n_agd_rows
+  terms <- .su_random_terms(n_ipd + n_agd)
+  a <- .su_terms(a, terms)
+  b <- .su_terms(b, cbind(terms[, perm], terms[, n_ipd + seq_len(n_agd)]))
+  for (unit in c("observation", "arm", "study")) {
+    expect_message(
+      cmp <- .su_compare(a = a, b = b, criterion = "waic", unit = unit),
+      "b holds the terms of a in another order", fixed = TRUE
+    )
+    # A unit's terms are summed in the other fit's order, so to rounding.
+    expect_equal(unname(cmp[, "se_diff"]), c(0, 0), tolerance = 1e-10,
+                 info = unit)
+  }
+  # A patient recorded in another study is another observation.
+  other <- a
+  studies <- unique(other$data$ipd$data$.study)
+  other$data$ipd$data$.study[1] <- setdiff(studies,
+                                           other$data$ipd$data$.study[1])[[1]]
+  expect_error(.su_compare(a = a, other = other),
+               "differ in the study and treatment of each row", fixed = TRUE)
+})
+
+test_that("fits of two imputations of the same data are other data", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  mi <- suppressWarnings(.several_fit(.several_imputed(), model = "spfa",
+                                      intercepts = "treatment"))
+  n <- ncol(extract_log_lik(mi$fits[[1]]))
+  one <- .su_terms(mi$fits[[1]], .su_random_terms(n))
+  two <- .su_terms(mi$fits[[2]], .su_random_terms(n, seed = 1))
+  expect_error(compare_models(mi, mi), "multiply imputed")
+  expect_error(.su_compare(one = one, two = two),
+               "differ in the patients' covariate `x1`", fixed = TRUE)
+  expect_no_error(.su_compare(one = one, again = one))
+})

@@ -1,0 +1,352 @@
+#' The scoring units of a fit, one row per pointwise term
+#'
+#' A table with one row per column of `extract_log_lik()`, in its order: the
+#' patients, then the aggregate terms (one per aggregate row of the data, a
+#' joint cohort at the row that carries it, or for reconstructed survival
+#' data one per pseudo-individual once tied rows are expanded). Each row
+#' holds what identifies the observation set the term scores:
+#'
+#' * `.side`, `"ipd"` or `"agd"`;
+#' * the outcome inputs of the likelihood (`.scoring_identity()`), each
+#'   placed at its row: a patient's outcome, exposure, follow-up or times; an
+#'   aggregate row's summaries; a cohort's margins (`H`, `R`); a
+#'   pseudo-individual's time and status;
+#' * when the fit stores its data rows, the study and treatment of the row,
+#'   and its row identity: a patient's covariates; an aggregate row's
+#'   covariate summaries and, for subgroup and joint rows, the condition and
+#'   margins it reports; a pseudo-individual's arm summaries.
+#'
+#' Local numbering (`.arm`, `.source`, `.input_row`, `agd_arm`) is left out
+#' where the data rows are read, since two fits of the same data may number
+#' them differently. Fields with another shape (scalars, matrices other than
+#' the cohort margins) are returned in `whole`, compared as a whole.
+#'
+#' The data rows are read only when their number matches the terms on each
+#' side; otherwise `rows` is `FALSE` and the table holds the outcome inputs
+#' alone, which the caller compares in row order only.
+#' @param object An `mlumr_fit` object.
+#' @return A list: `table` (a data frame), `labels` (a named character
+#'   vector giving each column's description for messages), `family_fields`
+#'   (columns that only some likelihoods read), `whole` (a named list) and
+#'   `rows` (whether the data rows were read).
+#' @noRd
+.scoring_units <- function(object) {
+  raw <- .scoring_identity(object)
+  family_fields <- attr(raw, "family_fields")
+  sd <- .tieagg_expand_rows(object$stan_data)
+  survival <- identical(object$family, "survival")
+  n_ipd <- as.integer(sd$n_ipd %||% length(raw$y_ipd %||% raw$ipd_time))
+  G <- as.integer(sd$G %||% 0L)
+  n_rows <- as.integer(sd$n_agd_rows %||% 0L)
+  n_agd <- if (survival) {
+    times <- length(raw$agd_time)
+    as.integer(if (times) times else sum(raw$n_agd %||% 0L))
+  } else {
+    n_rows + G
+  }
+  n <- n_ipd + n_agd
+  ipd_at <- seq_len(n_ipd)
+  agd_at <- n_ipd + seq_len(n_agd)
+  ipd_fields <- c("y_ipd", "E_ipd", "ipd_time", "ipd_start_time",
+                  "ipd_delay_time", "ipd_status", "follow_up_ipd")
+  row_fields <- c("r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
+                  "n_agd_patients", "follow_up_agd")
+  pseudo_fields <- c("agd_time", "agd_start_time", "agd_delay_time",
+                     "agd_status", "agd_arm")
+  acc <- new.env(parent = emptyenv())
+  acc$tab <- list(.side = rep(c("ipd", "agd"), c(n_ipd, n_agd)))
+  acc$labels <- c(.side = "the number of patients and of aggregate terms")
+  label <- function(f) sprintf("`stan_data$%s`", f)
+  put <- function(at, values, name, lab) {
+    col <- rep(NA_real_, n)
+    col[at] <- as.numeric(values)
+    acc$tab[[name]] <- col
+    acc$labels[[name]] <- lab
+  }
+  whole <- list()
+  # The program's aggregate rows, at the rows of the data they read.
+  program_rows <- if (G > 0L && length(sd$ordinary_row) == n_rows) {
+    n_ipd + as.integer(sd$ordinary_row)
+  } else if (G == 0L) {
+    agd_at
+  }
+  for (f in names(raw)) {
+    v <- raw[[f]]
+    flat <- length(dim(v)) <= 1L
+    if (f %in% ipd_fields && flat && length(v) == n_ipd) {
+      put(ipd_at, v, f, label(f))
+    } else if (!survival && f %in% row_fields && flat &&
+                 length(v) == length(program_rows)) {
+      put(program_rows, v, f, label(f))
+    } else if (survival && f %in% pseudo_fields && flat &&
+                 length(v) == n_agd) {
+      put(agd_at, v, f, label(f))
+    } else if (f %in% c("H", "R") && G > 0L && identical(dim(v), c(G, 3L)) &&
+                 length(sd$joint_row) == G) {
+      for (j in seq_len(3L)) {
+        put(n_ipd + as.integer(sd$joint_row), v[, j],
+            sprintf("%s[,%d]", f, j), label(f))
+      }
+    } else if (!(f %in% c("H", "R") && G == 0L)) {
+      whole[[label(f)]] <- as.numeric(v)
+    }
+  }
+  tab <- acc$tab
+  labels <- acc$labels
+  data_cols <- .scoring_data_columns(object, sd, n_ipd, n_agd, survival)
+  rows <- !is.null(data_cols)
+  if (rows) {
+    # Local numbering, which the data columns replace.
+    tab$agd_arm <- NULL
+    labels <- labels[names(labels) != "agd_arm"]
+    for (nm in names(data_cols$table)) {
+      tab[[nm]] <- data_cols$table[[nm]]
+      labels[[nm]] <- data_cols$labels[[nm]]
+    }
+  }
+  list(table = as.data.frame(tab, stringsAsFactors = FALSE,
+                             check.names = FALSE, optional = TRUE),
+       labels = labels, family_fields = family_fields, whole = whole,
+       rows = rows)
+}
+
+
+#' The data columns of the scoring units: study, treatment and row identity
+#'
+#' @return `NULL` when the fit's data rows do not match its terms, else a
+#'   list with `table` (named columns of length `n_ipd + n_agd`) and
+#'   `labels`.
+#' @noRd
+.scoring_data_columns <- function(object, sd, n_ipd, n_agd, survival) {
+  data <- object$data
+  ipd <- data$ipd$data
+  agd <- data$agd$data
+  if (is.null(data) || (n_ipd > 0L && NROW(ipd) != n_ipd)) return(NULL)
+  n <- n_ipd + n_agd
+  # The data row of each aggregate term.
+  agd_row <- if (!n_agd) {
+    integer(0)
+  } else if (!survival) {
+    if (NROW(agd) != n_agd) return(NULL)
+    seq_len(n_agd)
+  } else if (.is_network_data(data)) {
+    arm <- .agd_lik_arms(object$layout)
+    if (length(arm) != n_agd) return(NULL)
+    match(arm, object$layout$arm_agd)
+  } else {
+    as.integer(sd$agd_arm)
+  }
+  if (anyNA(agd_row) || any(agd_row < 1L | agd_row > NROW(agd))) return(NULL)
+  acc <- new.env(parent = emptyenv())
+  acc$out <- list()
+  acc$labels <- character()
+  add <- function(name, ipd_values, agd_values, lab) {
+    col <- if (is.character(ipd_values) || is.character(agd_values)) {
+      rep(NA_character_, n)
+    } else {
+      rep(NA_real_, n)
+    }
+    cast <- if (is.character(col)) as.character else as.numeric
+    if (!is.null(ipd_values)) col[seq_len(n_ipd)] <- cast(ipd_values)
+    if (!is.null(agd_values)) col[n_ipd + seq_len(n_agd)] <- cast(agd_values)
+    acc$out[[name]] <- col
+    acc$labels[[name]] <- lab
+  }
+  at <- function(df, col) if (is.null(df[[col]])) NULL else df[[col]]
+  pick <- function(col) {
+    v <- at(agd, col)
+    if (is.null(v)) NULL else v[agd_row]
+  }
+  # Two vectors, joined by no separator, so no label can carry the other.
+  where <- "the study and treatment of each row"
+  add(".study", at(ipd, ".study"), pick(".study"), where)
+  add(".trt", at(ipd, ".trt"), pick(".trt"), where)
+  # A patient's covariates are the columns of the data not written by the
+  # package; an aggregate row's are its covariate summaries.
+  own <- function(df) {
+    if (is.null(df)) character() else grep("^[.]", names(df), value = TRUE,
+                                           invert = TRUE)
+  }
+  for (cv in own(ipd)) {
+    if (!is.numeric(ipd[[cv]]) && !is.logical(ipd[[cv]])) next
+    add(paste0("ipd:", cv), ipd[[cv]], NULL,
+        sprintf("the patients' covariate `%s`", cv))
+  }
+  for (cv in own(agd)) {
+    v <- agd[[cv]]
+    if (!is.numeric(v) && !is.logical(v) && !is.character(v)) next
+    add(paste0("agd:", cv), NULL, v[agd_row],
+        sprintf("the aggregate rows' summary `%s`", cv))
+  }
+  # What a subgroup or joint row reports: its condition, table and margins.
+  reported <- c(".subgroup", ".subgroup_table", ".subgroup_method",
+                ".joint_table1", ".joint_table2", ".joint_level1",
+                ".joint_rest1", ".joint_level2", ".joint_rest2", ".joint_a",
+                ".joint_b", ".joint_ra", ".joint_rb")
+  for (cv in intersect(reported, names(agd))) {
+    v <- agd[[cv]]
+    v <- if (is.numeric(v)) v[agd_row] else as.character(v[agd_row])
+    add(paste0("agd:", cv), NULL, v, sprintf("the aggregate rows' `%s`", cv))
+  }
+  # The strata a row is given as, covariate by covariate: each row's
+  # profiles' values with their counts, in a canonical order and printed
+  # with every digit, so that equal strata give equal text.
+  strata <- data$agd$strata
+  if (!survival && n_agd && is.data.frame(strata) && nrow(strata)) {
+    for (cv in setdiff(grep("^[.]", names(strata), value = TRUE,
+                            invert = TRUE), character(0))) {
+      text <- vapply(agd_row, function(k) {
+        s <- strata[strata$.row == k, , drop = FALSE]
+        if (!nrow(s)) return(NA_character_)
+        v <- sprintf("%.17g", as.numeric(s[[cv]]))
+        cnt <- sprintf("%.17g", as.numeric(s$.count))
+        o <- order(as.numeric(s[[cv]]), as.numeric(s$.count))
+        paste(v[o], cnt[o], sep = ":", collapse = ";")
+      }, character(1))
+      add(paste0("strata:", cv), NULL, text,
+          sprintf("the strata of the aggregate rows in `%s`", cv))
+    }
+  }
+  list(table = acc$out, labels = acc$labels)
+}
+
+
+#' Match the scoring units of two fits
+#'
+#' Compares `a` and `b` (`.scoring_units()` results) on the columns both
+#' hold, leaving out a family field only one reads. In row order, equal
+#' columns mean the same units. Otherwise, when both fits read their data
+#' rows and the rows of `b` are those of `a` in another order, the order is
+#' recovered: rows equal in every shared column are tied, and a tie is
+#' resolved only when its rows are also equal in every column of one of the
+#' two fits, whose terms for them are then the same function of the
+#' parameters, so any pairing gives the same comparison.
+#' @param ties Whether tied rows must be paired: `FALSE` for DIC, which sums
+#'   the terms and pairs none.
+#' @return A list: `perm` (the row of `b` paired with each row of `a`, or
+#'   `NULL` when the rows are in the same order), and when they cannot be
+#'   paired `why` (a sentence) and `fields` (the labels of the columns that
+#'   differ in row order).
+#' @noRd
+.match_scoring_units <- function(a, b, ties = TRUE) {
+  one_reads <- setdiff(union(a$family_fields, b$family_fields),
+                       intersect(names(a$table), names(b$table)))
+  common <- setdiff(intersect(names(a$table), names(b$table)), one_reads)
+  ta <- a$table[common]
+  tb <- b$table[common]
+  wa <- names(a$whole)
+  wb <- names(b$whole)
+  whole <- setdiff(union(wa, wb), .family_labels(one_reads))
+  bad_whole <- whole[!vapply(whole, function(f) {
+    identical(a$whole[[f]], b$whole[[f]])
+  }, logical(1))]
+  same_length <- nrow(ta) == nrow(tb)
+  differ <- if (same_length) {
+    common[!vapply(common, function(f) identical(ta[[f]], tb[[f]]),
+                   logical(1))]
+  } else {
+    common
+  }
+  fields <- unique(c(unname(a$labels[differ]), bad_whole))
+  if (!same_length) {
+    fields <- unique(c(unname(a$labels[".side"]), bad_whole))
+  }
+  if (length(bad_whole) || !same_length) {
+    return(list(why = "differ", fields = fields))
+  }
+  if (!length(differ)) return(list(perm = NULL))
+  if (!a$rows || !b$rows) return(list(why = "differ", fields = fields))
+  oa <- do.call(order, unname(as.list(ta)))
+  ob <- do.call(order, unname(as.list(tb)))
+  sa <- ta[oa, , drop = FALSE]
+  sb <- tb[ob, , drop = FALSE]
+  rownames(sa) <- rownames(sb) <- NULL
+  if (!identical(sa, sb)) return(list(why = "differ", fields = fields))
+  perm <- integer(nrow(ta))
+  perm[oa] <- ob
+  if (!ties) return(list(perm = perm))
+  # Runs of rows of `a` equal in every shared column.
+  n <- nrow(sa)
+  same_next <- if (n > 1L) {
+    Reduce(`&`, lapply(sa, function(v) {
+      x <- v[-n]
+      y <- v[-1L]
+      (is.na(x) & is.na(y)) | (!is.na(x) & !is.na(y) & x == y)
+    }))
+  } else {
+    logical(0)
+  }
+  run <- cumsum(c(TRUE, !same_next))
+  for (r in unique(run[duplicated(run)])) {
+    ia <- oa[run == r]
+    ib <- perm[ia]
+    if (.rows_alike(a$table, ia) || .rows_alike(b$table, ib)) next
+    return(list(why = "ties", fields = character(0), n_tied = length(ia)))
+  }
+  list(perm = perm)
+}
+
+
+#' Labels of stan fields, as `.scoring_units()` names them
+#' @noRd
+.family_labels <- function(fields) sprintf("`stan_data$%s`", fields)
+
+
+#' Whether rows of a scoring table agree in every column
+#' @noRd
+.rows_alike <- function(table, rows) {
+  sub <- table[rows, , drop = FALSE]
+  all(vapply(sub, function(v) {
+    length(unique(v)) == 1L
+  }, logical(1)))
+}
+
+
+#' Map the units of two fits through a pairing of their terms
+#'
+#' Each unit of `a` (a vector of its columns in `groups_a`) must become,
+#' through `perm`, exactly one unit of `b`.
+#' @return The unit of `b` paired with each unit of `a`, or `NULL` when the
+#'   units hold different terms.
+#' @noRd
+.match_scoring_groups <- function(groups_a, groups_b, perm) {
+  if (length(groups_a) != length(groups_b)) return(NULL)
+  n <- length(perm)
+  unit_b <- integer(n)
+  for (h in seq_along(groups_b)) unit_b[groups_b[[h]]] <- h
+  if (any(unit_b == 0L)) return(NULL)
+  out <- vapply(groups_a, function(g) {
+    h <- unique(unit_b[perm[g]])
+    if (length(h) != 1L || length(groups_b[[h]]) != length(g)) {
+      return(NA_integer_)
+    }
+    h
+  }, integer(1))
+  if (anyNA(out) || anyDuplicated(out)) return(NULL)
+  out
+}
+
+
+#' Put the units of a LOO or WAIC object in another order
+#'
+#' Reorders what is indexed by unit: the rows of `pointwise`, which
+#' `loo::loo_compare()` pairs, the unit vectors of `diagnostics`, and the
+#' unit index of the moment matching table.
+#' @param ic A `psis_loo` or `waic` object.
+#' @param perm The unit of `ic` to place at each position.
+#' @noRd
+.reorder_scoring_units <- function(ic, perm) {
+  n <- nrow(ic$pointwise)
+  ic$pointwise <- ic$pointwise[perm, , drop = FALSE]
+  if (is.list(ic$diagnostics)) {
+    for (nm in names(ic$diagnostics)) {
+      v <- ic$diagnostics[[nm]]
+      if (is.null(dim(v)) && length(v) == n) ic$diagnostics[[nm]] <- v[perm]
+    }
+  }
+  if (is.data.frame(ic$moment_match) && "unit" %in% names(ic$moment_match)) {
+    ic$moment_match$unit <- match(ic$moment_match$unit, perm)
+  }
+  if (!is.null(ic$psis_object)) ic$psis_object <- NULL
+  ic
+}

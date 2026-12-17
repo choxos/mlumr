@@ -53,13 +53,34 @@ ordered by DIC.
 }
 \details{
 A criterion ranks models only on one data set, so for every criterion the
-fits must score the same data in the same row order: the outcomes, the
-aggregate summaries and their sample sizes, exposures or standard errors,
-and for survival the times and event indicators are compared exactly, and
-for LOO and WAIC also the observations each pointwise unit holds. A
-difference stops the comparison and names the fields that differ. Rows are
-paired by position, so fit the models to the same data in the same row
-order. An input
+fits must score the same units: term by term, each pointwise term of one
+fit must hold the same observations as the term of the other. A patient's
+term is the same unit when its outcome (with its exposure, follow-up, or
+times and event indicator), its study and treatment, and its covariates
+agree; an aggregate row's when its reported summaries (events and sample
+size, mean and standard error, or exposure; its covariate summaries; for
+a subgroup or joint row its condition and margins; for rows given as
+strata their counts) and its study and treatment agree; a reconstructed
+survival patient's when its time, event indicator and arm agree. Values
+are compared exactly. Covariates and covariate summaries are compared
+where both fits hold them, so models that use different covariates still
+compare, as they do across priors, links, intercept modes and slope
+rules. For LOO and WAIC each unit of one fit must also hold exactly the
+terms of one unit of the other. A difference stops the comparison and
+names the fields that differ, never their values.
+
+When the rows of one fit are those of the first fit in another order,
+they are matched with a message, and the LOO or WAIC units are paired by
+what they hold, not by position; DIC sums over the terms and needs no
+pairing. Rows that agree in every field both fits hold are matched in
+either order only when one of the fits cannot tell them apart, since its
+terms for them are then the same; otherwise the pairing cannot be
+established and the comparison stops. The patient rows carry no
+identifier: two patients of the same study and treatment with the same
+outcome, swapped between the fits, are seen only through a covariate both
+fits hold. In the same row order such a swap in a covariate only one fit
+holds is not seen, and the rows are paired as given. A fit that does not
+store its data rows is compared on its outcomes, in row order. An input
 only some likelihoods read, such as the patients behind each negative
 binomial aggregate row, is compared only when both fits read it, so a
 negative binomial fit still ranks against a Poisson fit of the same counts.
