@@ -135,6 +135,179 @@ ord_grad <- function(d, u, jacobian = FALSE, h = 1e-3) {
   structure(out[1L, ], rounding = out[2L, ])
 }
 
+# The gradient of the R density in the unconstrained coordinates, written
+# analytically: per group the derivatives in the predictor and the two
+# bounding cut points from `.ordered_group_derivatives()` of R/ordered.R
+# (the fitter's exact first derivatives), a row's groups through the
+# point weights of its log mean, then the chain rule through the linear
+# predictor, the layout's coefficients (R_inv, hierarchical intercepts), the
+# cut points (c_k is the sum of the first k - 1 gaps, a gap the exponential
+# of its coordinate) and the priors. Finite differences check it
+# (`ord_grad()`); the program's gradient is held to it without an allowance.
+ord_prior_slope <- function(x, location, scale, dist, df) {
+  if (dist == 0L) return(-(x - location) / scale^2)
+  if (dist == 1L) return(-(df + 1) * (x - location) /
+                           (df * scale^2 + (x - location)^2))
+  rep(-1 / scale, length(x))
+}
+ord_grad_analytic <- function(d, u, jacobian = FALSE) {
+  parts <- ord_split(d, u)
+  co <- coefficients_of(d, parts)
+  link <- ord_link_name(d)
+  n_cat <- d$n_cat
+  set <- ord_set_of_mu(d)
+  n_set <- ord_n_set(d)
+  gap <- parts$gap
+  cut <- ord$.ordered_cut_matrix(gap)
+  gap_sum <- array(0, c(n_set, n_cat, n_cat))
+  for (t in seq_len(n_set)) {
+    for (l in seq_len(n_cat - 1L)) {
+      for (h in seq_len(n_cat - 1L)) {
+        if (h > l) gap_sum[t, l, h] <- sum(gap[t, l:(h - 1L)])
+      }
+    }
+  }
+  map <- matrix(d$slope_map, d$n_slope, d$n_cov)
+  n_theta <- d$n_mu + d$n_slope_par
+  # d eta / d (mu, slopes) for covariate rows X under intercept a.
+  dtheta <- function(a, X) {
+    out <- matrix(0, nrow(X), n_theta)
+    out[, a] <- 1
+    s <- d$slope_of_mu[a]
+    for (j in seq_len(d$n_cov)) {
+      p <- d$n_mu + map[s, j]
+      out[, p] <- out[, p] + X[, j]
+    }
+    out
+  }
+  g_theta <- numeric(n_theta)
+  g_cut <- matrix(0, n_set, n_cat - 1L)
+  # g_cut plus v at cut points (t, k); an open end (k = 0 or C) has none.
+  add_cut <- function(m, t, k, v) {
+    t <- rep_len(t, length(v))
+    k <- rep_len(k, length(v))
+    for (i in which(k >= 1L & k <= n_cat - 1L)) {
+      m[t[i], k[i]] <- m[t[i], k[i]] + v[i]
+    }
+    m
+  }
+  # Patients, each one group.
+  if (d$n_ipd > 0L) {
+    a_i <- d$mu_ipd
+    long <- data.frame(lo = d$y_ipd - 1L, hi = d$y_ipd, set = set[a_i])
+    eta <- vapply(seq_len(d$n_ipd), function(i) {
+      eta_under(d, co, a_i[i], d$X_ipd[i, , drop = FALSE])
+    }, numeric(1))
+    z <- ord$.ordered_group_derivatives(eta, long, cut, gap_sum, link)$z
+    for (i in seq_len(d$n_ipd)) {
+      g_theta <- g_theta + z[i, "ge"] *
+        drop(dtheta(a_i[i], d$X_ipd[i, , drop = FALSE]))
+    }
+    g_cut <- add_cut(g_cut, long$set, long$lo, z[, "gl"])
+    g_cut <- add_cut(g_cut, long$set, long$hi, z[, "gh"])
+  }
+  # Aggregate rows: count r times the log weighted mean of the group's
+  # probability over the points, whose derivative weights each point by its
+  # share of that mean.
+  for (k in seq_len(d$n_agd_rows)) {
+    a <- d$mu_agd[k]
+    X <- slice(d$X_int, k)
+    eta <- eta_under(d, co, a, X)
+    w <- ord_weights(d, k)
+    w <- if (is.null(w)) rep(1, length(eta)) else w
+    keep <- which(w > 0)
+    D <- dtheta(a, X)
+    groups <- ord$.ordered_groups(ord_counts(d, k))
+    for (g in which(groups$count > 0)) {
+      long <- data.frame(lo = rep(groups$lo[g], length(keep)),
+                         hi = rep(groups$hi[g], length(keep)),
+                         set = rep(set[a], length(keep)))
+      der <- ord$.ordered_group_derivatives(eta[keep], long, cut, gap_sum,
+                                            link)
+      lw <- log(w[keep]) + der$logp
+      share <- exp(lw - ord$.ordered_log_sum_exp(lw))
+      r <- groups$count[g]
+      g_theta <- g_theta + r * colSums(share * der$z[, "ge"] *
+                                         D[keep, , drop = FALSE])
+      g_cut <- add_cut(g_cut, set[a], groups$lo[g],
+                       r * sum(share * der$z[, "gl"]))
+      g_cut <- add_cut(g_cut, set[a], groups$hi[g],
+                       r * sum(share * der$z[, "gh"]))
+    }
+  }
+  # Priors of the slopes, one per slope parameter, from the first group
+  # that uses it (log_prior_slopes() checks they agree).
+  mean_of <- matrix(d$prior_slope_mean, d$n_slope, d$n_cov)
+  sd_of <- matrix(d$prior_slope_sd, d$n_slope, d$n_cov)
+  for (p in seq_len(d$n_slope_par)) {
+    at <- which(map == p, arr.ind = TRUE)[1L, ]
+    s <- at[[1L]]
+    g_theta[d$n_mu + p] <- g_theta[d$n_mu + p] +
+      ord_prior_slope(co$slopes[p], mean_of[s, at[[2L]]], sd_of[s, at[[2L]]],
+                      d$prior_slope_dist[s], d$prior_slope_df[s])
+  }
+  # The gap prior: the anchored Dirichlet through the cut points it reads,
+  # or a half family on each gap.
+  g_lam <- matrix(0, n_set, n_cat - 2L)
+  if (n_cat > 2L) {
+    if (d$prior_gap_dirichlet == 1L) {
+      eta_star <- ord$.ordered_anchor(n_cat, link)$eta
+      for (t in seq_len(n_set)) {
+        kk <- 2:(n_cat - 1L)
+        g_cut[t, kk] <- g_cut[t, kk] -
+          ord$.ordered_score(eta_star - cut[t, kk], link)
+      }
+    } else {
+      g_lam <- g_lam + gap * ord_prior_slope(gap, d$prior_aux_location,
+                                             d$prior_aux_scale,
+                                             d$prior_aux_dist,
+                                             d$prior_aux_df)
+    }
+    # c_k = sum_(j < k) gap_j, gap_j = exp(lam_j).
+    for (t in seq_len(n_set)) {
+      for (j in seq_len(n_cat - 2L)) {
+        g_lam[t, j] <- g_lam[t, j] +
+          gap[t, j] * sum(g_cut[t, (j + 1L):(n_cat - 1L)])
+      }
+    }
+    if (jacobian) g_lam <- g_lam + 1
+  }
+  g_gap <- as.numeric(t(g_lam))
+  mu_idx <- seq_len(d$n_mu)
+  slope_idx <- d$n_mu + seq_len(d$n_slope_par)
+  if (!hierarchical(d)) {
+    g_theta[mu_idx] <- g_theta[mu_idx] +
+      ord_prior_slope(co$mu, d$prior_intercept_mean, d$prior_intercept_sd,
+                      d$prior_intercept_dist, d$prior_intercept_df)
+    A <- if (d$qr == 1L) d$R_inv else diag(d$nB)
+    return(c(drop(crossprod(A, g_theta)), g_gap))
+  }
+  g_mu <- g_theta[mu_idx]
+  B <- if (d$qr == 1L) {
+    d$R_inv[slope_idx, slope_idx, drop = FALSE]
+  } else {
+    diag(d$n_slope_par)
+  }
+  g_bt <- drop(crossprod(B, g_theta[slope_idx]))
+  g_mu0 <- sum(g_mu) + ord_prior_slope(parts$mu_0, d$prior_intercept_mean,
+                                       d$prior_intercept_sd,
+                                       d$prior_intercept_dist,
+                                       d$prior_intercept_df)
+  g_dtrt <- vapply(seq_len(d$n_trt - 1L), function(t) {
+    sum(g_mu[d$trt_of_mu == t + 1L])
+  }, numeric(1)) + ord_prior_slope(parts$d_trt, d$prior_trt_mean,
+                                   d$prior_trt_sd, d$prior_trt_dist,
+                                   d$prior_trt_df)
+  tau <- parts$tau
+  g_logtau <- tau * (sum(g_mu * parts$z_mu) +
+                       ord_prior_slope(tau, d$prior_het_location,
+                                       d$prior_het_scale, d$prior_het_dist,
+                                       d$prior_het_df)) +
+    if (jacobian) 1 else 0
+  g_z <- tau * g_mu - parts$z_mu
+  c(g_bt, g_gap, g_mu0, g_dtrt, g_logtau, g_z)
+}
+
 # Coarsening, by another route: the log likelihood of aggregate row k with
 # each group's probability at a point the sum of its categories' masses there
 # (log sums of one-category intervals), averaged over the points, and the
@@ -213,10 +386,19 @@ ord_estimands <- function(d, u) {
        cut = cut, mu = co$mu)
 }
 
-# The points a case is evaluated at: the origin and six seeded draws, then any
-# the case adds in `case$points` to reach a branch the shared ones do not.
+# The points a case is evaluated at, 20 of them: the origin and six seeded
+# draws (SD 0.6), the ones the case adds in `case$points` to reach a branch
+# the shared ones do not, and seeded draws of SD 1.5 for the rest, which
+# reach far predictors, narrow and wide gaps and large between-study SDs at
+# random combinations.
+ord_n_points <- 20L
 ord_points <- function(case) {
-  c(points_for(ord_n_unconstrained(case$data)), case$points)
+  n <- ord_n_unconstrained(case$data)
+  pts <- c(points_for(n), case$points)
+  set.seed(2027)
+  wide <- replicate(ord_n_points - length(pts), stats::rnorm(n, 0, 1.5),
+                    simplify = FALSE)
+  c(pts, wide)
 }
 
 # The binary program's data for ordered data of two categories: category 2 is

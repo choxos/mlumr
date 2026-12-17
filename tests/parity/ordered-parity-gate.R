@@ -15,8 +15,9 @@
 #
 # * the log density without and with the Jacobian of the positive
 #   parameters, against the R density;
-# * its gradient, both ways, against Richardson central differences of the R
-#   density (the Jacobian adds 1 per log gap and for log tau);
+# * its gradient, both ways, against the analytic gradient of the R density
+#   (`ord_grad_analytic()`), and that analytic gradient against Richardson
+#   central differences of the R density, a check of the reference;
 # * the pointwise log likelihood of every patient and aggregate row;
 # * coarsening: every row's log likelihood against the same row formed from
 #   per point sums of one-category masses;
@@ -31,11 +32,11 @@
 # dichotomized at cut k is the binomial row at intercept mu - c_k.
 #
 # Acceptance is componentwise, |x - y| <= atol + rtol * max(|x|, |y|), with
-# atol = 1e-8 and rtol = 1e-10, and atol = 1e-7, rtol = 1e-6 for a gradient
-# against finite differences, under every link: the ordered functions have
-# exact derivatives, so there is no probit allowance. To the gradient's atol
-# is added the rounding bound of the reference's differences (`ord_grad()`),
-# which matters only where the log density is large and a component small. The binary program's
+# atol = 1e-8 and rtol = 1e-10; the program's gradient against the analytic
+# one with atol = 1e-8 and rtol = 1e-8, under every link (the ordered
+# functions have exact derivatives, so there is no probit allowance); the
+# analytic gradient against finite differences with atol = 1e-7 plus the
+# rounding bound of the differences (`ord_grad()`) and rtol = 1e-6. The binary program's
 # probit gradient carries the error of Stan's std_normal_lcdf() derivative, so
 # the two-category identity compares probit gradients within the allowance
 # of layout-reference.R and says so. A missing input, a nonfinite value or a
@@ -147,14 +148,6 @@ outputs <- function(fit, u) {
 
 # ---- comparisons -------------------------------------------------------------
 
-# 1 for every log gap and for log tau: the gradient of the log Jacobian.
-jacobian_gradient <- function(d) {
-  hier <- hierarchical(d)
-  n_bt <- if (hier) d$n_slope_par else d$nB
-  g <- c(numeric(n_bt), rep(1, ord_n_gap(d)))
-  if (hier) g <- c(g, 0, numeric(d$n_trt - 1L), 1, numeric(d$n_mu))
-  g
-}
 estimand_names <- c("log_mass_pop", "log_exceed_pop", "log_below_pop", "cut",
                     "mu")
 compare_case <- function(case, candidate = NULL, keep_values = FALSE) {
@@ -164,7 +157,6 @@ compare_case <- function(case, candidate = NULL, keep_values = FALSE) {
           gradient_jacobian = TRUE, pointwise_log_lik = TRUE,
           coarsening = TRUE, estimands = TRUE)
   pts <- ord_points(case)
-  jg <- jacobian_gradient(d)
   for (k in seq_along(pts)) {
     u <- pts[[k]]
     terms <- ord_terms(d, u)
@@ -180,15 +172,22 @@ compare_case <- function(case, candidate = NULL, keep_values = FALSE) {
       record(case$id, "log_prob", k, near(sum(unlist(terms)), lp))
     ok["log_prob_jacobian"] <- ok["log_prob_jacobian"] &
       record(case$id, "log_prob_jacobian", k, near(ord_lp(d, u, TRUE), lpj))
-    fd <- ord_grad(d, u)
-    atol_fd <- 1e-7 + attr(fd, "rounding")
+    # The program's gradients against the reference's analytic ones, with
+    # no allowance; the analytic gradient against finite differences of the
+    # reference's density, which checks the reference and not the program.
+    an <- ord_grad_analytic(d, u)
     ok["gradient"] <- ok["gradient"] & record(
-      case$id, "gradient", k, near(fd, grad, atol = atol_fd, rtol = 1e-6)
+      case$id, "gradient", k, near(an, grad, atol = 1e-8, rtol = 1e-8)
     )
     ok["gradient_jacobian"] <- ok["gradient_jacobian"] & record(
       case$id, "gradient_jacobian", k,
-      near(fd + jg, gradj, atol = atol_fd, rtol = 1e-6)
+      near(ord_grad_analytic(d, u, TRUE), gradj, atol = 1e-8, rtol = 1e-8)
     )
+    if (keep_values) {
+      fd <- ord_grad(d, u)
+      record(case$id, "reference_gradient_fd", k,
+             near(fd, an, atol = 1e-7 + attr(fd, "rounding"), rtol = 1e-6))
+    }
     v <- outputs(cand, u)
     ok["pointwise_log_lik"] <- ok["pointwise_log_lik"] & record(
       case$id, "pointwise_log_lik", k,
@@ -518,7 +517,7 @@ writeLines(capture.output(utils::sessionInfo()), file.path(out, "sessionInfo.txt
 largest <- function(rows) {
   if (any(rows)) max(parity$max_abs_err[rows], na.rm = TRUE) else 0
 }
-fd <- grepl("^gradient", parity$quantity)
+fd <- grepl("gradient", parity$quantity)
 by_quantity <- function(q) {
   rows <- grepl(paste0("^", q), parity$quantity)
   sprintf("  %-18s %5d comparisons, largest difference %.3g", q, sum(rows),
@@ -526,9 +525,10 @@ by_quantity <- function(q) {
 }
 summary_lines <- c(
   sprintf(paste("%d cases, %d comparisons, %d failures; largest absolute",
-                "difference %.3g (gradient against finite differences: %.3g)"),
+                "difference %.3g (gradients: %.3g)"),
           length(cases), nrow(parity), nrow(failed), largest(!fd), largest(fd)),
-  vapply(c("log_prob", "gradient", "pointwise_log_lik", "coarsening",
+  vapply(c("log_prob", "gradient", "reference_gradient_fd",
+           "pointwise_log_lik", "coarsening",
            "log_mass_pop", "qr_invariance", "binary_c2", "binomial_row"),
          by_quantity, character(1))
 )

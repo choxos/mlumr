@@ -13,8 +13,7 @@
 #   against CmdStan's values at the same points (CMDSTAN_VALUES.rds, written
 #   by the gate), with atol = 1e-8 and rtol = 1e-10;
 # * the log density against the model written in R, and the gradient
-#   against its central differences, with the gate's tolerances (and its
-#   rounding bound);
+#   against its analytic gradient, with the gate's tolerances;
 # * at two categories, the package's binary program on the same data.
 #
 # rstan reads data differently from CmdStan (a length-one vector is a scalar
@@ -82,17 +81,16 @@ for (case in cases) {
                               abs(mine[[q]] - want[[k]][[q]]))
     }
     ref <- ord_lp(d, u)
-    fd <- ord_grad(d, u)
+    an <- ord_grad_analytic(d, u)
     if (!close_to(mine$lp, ref)) {
       failures <- union(failures, paste(case$id, "log density"))
     }
-    if (!close_to(mine$grad, fd, atol = 1e-7 + attr(fd, "rounding"),
-                  rtol = 1e-6)) {
+    if (!close_to(mine$grad, an, atol = 1e-8, rtol = 1e-8)) {
       failures <- union(failures, paste(case$id, "gradient"))
     }
     worst["reference_lp"] <- max(worst["reference_lp"], abs(mine$lp - ref))
     worst["reference_grad"] <- max(worst["reference_grad"],
-                                   abs(mine$grad - fd))
+                                   abs(mine$grad - an))
     if (!is.null(binary)) {
       for (adjust in c(FALSE, TRUE)) {
         b <- as.numeric(rstan::log_prob(binary, u, adjust_transform = adjust))
@@ -106,7 +104,7 @@ for (case in cases) {
   }
 }
 cat(sprintf(paste("%d fixtures; largest difference from CmdStan %.3g;",
-                  "from the R density %.3g; gradient from its differences",
+                  "from the R density %.3g; gradient from its analytic gradient",
                   "%.3g; two categories from the binary program %.3g\n"),
             length(cases), worst["cmdstan"], worst["reference_lp"],
             worst["reference_grad"], worst["binary"]))
