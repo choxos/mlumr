@@ -4,7 +4,9 @@
 # mutation controls; in the mutation tier it runs them in one job per
 # program, the programs read from the "program:" rows of the gate's coverage
 # table, so that the jobs together run every control; the reuse gate runs
-# there without its controls, which edit only frozen copies.
+# there without its controls, which edit only frozen copies. The ordered gate
+# runs on every pull request without its controls, and with them in the
+# mutation tier.
 #
 # Pure R, no Stan compilation. Missing inputs fail rather than skip.
 
@@ -70,4 +72,26 @@ test_that("the reuse gate runs in the mutation tier without its controls", {
   expect_length(.calls(job, "tests/parity/reuse-parity-gate.R"), 1L)
   expect_false(any(grepl("--mutations\\b", job)))
   expect_length(.calls(.workflow, "tests/parity/reuse-parity-gate.R"), 1L)
+})
+
+test_that("every pull request runs the ordered gate on every case", {
+  job <- .job("parity-gates")
+  expect_length(.calls(job, "tests/parity/build-ordered-cases.R"), 1L)
+  gate <- .calls(job, "tests/parity/ordered-parity-gate.R")
+  expect_length(gate, 1L)
+  expect_length(.calls(job, "tests/parity/ordered-rstan-check.R"), 1L)
+  # The gate's call spans its folded lines up to the next step.
+  call <- job[gate:(gate + 3L)]
+  expect_false(any(grepl("--(mutations|only)\\b", call)))
+})
+
+test_that("the mutation tier runs the ordered gate's controls", {
+  job <- .job("ordered-mutations")
+  expect_true(any(grepl("^    if: needs.mutation-scope.outputs.run == 'true'\\s*$",
+                        job)))
+  expect_length(.calls(job, "tests/parity/build-ordered-cases.R"), 1L)
+  expect_length(.calls(job, "tests/parity/ordered-parity-gate.R"), 1L)
+  expect_true(any(grepl("--mutations --exe-dir", job, fixed = TRUE)))
+  expect_false(any(grepl("--only\\b", job)))
+  expect_length(.calls(.workflow, "tests/parity/ordered-parity-gate.R"), 2L)
 })
