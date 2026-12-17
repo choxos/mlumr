@@ -375,20 +375,29 @@
 
 #' Check that the log ratio is the change of the aggregate terms
 #'
-#' The program's pointwise terms at the finer data (`log_lik_agd`,
+#' The program's pointwise terms at the finer data (`log_lik_agd`, each
+#' survival row times the tied pseudo-individuals it holds, and
 #' `log_lik_joint`) less those stored, summed, must equal the log ratio of
 #' the densities at every draw, and the patients' terms must not move.
 #' @noRd
 .resolution_check_ratio <- function(fit, gq, lr) {
+  # A survival row that holds tied pseudo-individuals stands for
+  # `agd_count` of them; its term is one pseudo-individual's.
+  count <- fit$stan_data$agd_count
   pick <- function(x, pattern) {
     cols <- grep(pattern, colnames(x), value = TRUE)
     if (!length(cols)) return(rep(0, nrow(x)))
-    rowSums(as.matrix(x[, cols, drop = FALSE]))
+    m <- as.matrix(x[, cols, drop = FALSE])
+    if (!is.null(count) && startsWith(pattern, "^log_lik_agd")) {
+      k <- as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1", cols))
+      m <- sweep(m, 2L, as.numeric(count[k]), "*")
+    }
+    rowSums(m)
   }
   stored <- as.matrix(fit$draws[, grep("^log_lik_", names(fit$draws)),
                                 drop = FALSE])
-  agd <- "^log_lik_(agd|joint)\\["
-  d_agd <- pick(gq, agd) - pick(stored, agd)
+  d_agd <- pick(gq, "^log_lik_agd\\[") - pick(stored, "^log_lik_agd\\[") +
+    pick(gq, "^log_lik_joint\\[") - pick(stored, "^log_lik_joint\\[")
   d_ipd <- pick(gq, "^log_lik_ipd\\[") - pick(stored, "^log_lik_ipd\\[")
   scale <- pmax(1, abs(lr))
   worst <- max(abs(lr - d_agd) / scale, abs(d_ipd) / scale)
@@ -1067,13 +1076,15 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 #'
 #' For `mlumr()` and `check_diagnostics()`: `NULL` for a fit without
 #' integration points or whose aggregate rows are all strata, and for a fit
-#' checked within tolerance at its own `n_int`; else one line, saying that
+#' checked within tolerance at its own `n_int`, and for a part of a fit
+#' marked by `.resolution_quiet_parts()`; else one line, saying that
 #' the resolution was not checked (or was not within tolerance) and how to
 #' check it.
 #' @param fit An `mlumr_fit` or an `mlumr_mi_fit`.
 #' @return `NULL` or one string.
 #' @noRd
 .resolution_status_line <- function(fit) {
+  if (isTRUE(fit$resolution_part)) return(NULL)
   first <- if (inherits(fit, "mlumr_mi_fit")) fit$fits[[1L]] else fit
   data <- first$data
   if (!isTRUE(data$has_integration) || .all_rows_stratified(data)) {
@@ -1113,6 +1124,22 @@ check_resolution <- function(fit, factor = 2, effects = list(),
     ))
   }
   invisible(line)
+}
+
+
+#' The parts of a fit, marked to say no status line of their own
+#'
+#' For `check_diagnostics()` of a fit to imputed data, which checks each
+#' imputation's fit and then says the line once for the whole.
+#' @noRd
+.resolution_quiet_parts <- function(fit) {
+  if (inherits(fit, "mlumr_mi_fit")) {
+    fit$fits <- lapply(fit$fits, function(f) {
+      f$resolution_part <- TRUE
+      f
+    })
+  }
+  fit
 }
 
 

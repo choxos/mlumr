@@ -450,6 +450,11 @@ test_that("an imputed fit is checked and refitted imputation by imputation", {
                                            128L)$integration_points)
   }
   expect_match(.resolution_status_line(fit), "n_int = 64")
+  # Marked parts say nothing; the whole says the line once.
+  quiet <- .resolution_quiet_parts(fit)
+  expect_null(.resolution_status_line(quiet$fits[[1L]]))
+  expect_match(.resolution_status_line(fit$fits[[1L]]), "n_int = 64")
+  expect_match(.resolution_status_line(quiet), "n_int = 64")
 })
 
 test_that("a pooled fit is checked node by node at the rule's weights", {
@@ -465,4 +470,18 @@ test_that("a pooled fit is checked node by node at the rule's weights", {
   expect_identical(vapply(parts, function(p) p$fit$k, 1L), 1:3)
   expect_equal(vapply(parts, `[[`, 1, "proportion"), c(1, 4, 1) / 6)
   expect_match(parts[[2L]]$label, "^node 2 \\(rho 0.3\\)$")
+})
+
+test_that("a pooled fit is refitted from its data and pooled again", {
+  fit <- .rc_mock_fit(.rc_joint_data(cor = NULL))
+  expect_length(fit$joint_pool$fits, 3L)
+  parts <- .resolution_parts(fit)
+  expect_equal(vapply(parts, `[[`, 1, "proportion"), c(1, 4, 1) / 6)
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  re <- suppressMessages(suppressWarnings(.resolution_refit(fit, 32L, list())))
+  expect_length(re$joint_pool$fits, 3L)
+  expect_identical(re$data$n_int, 32L)
+  expect_identical(vapply(re$joint_pool$fits, function(f) f$data$n_int, 1L),
+                   rep(32L, 3L))
+  expect_identical(re$joint_pool$nodes$rho, fit$joint_pool$nodes$rho)
 })

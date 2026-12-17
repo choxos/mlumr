@@ -160,3 +160,39 @@
          evaluate = evaluate)
   }
 }
+
+# The cohort of `.rc_joint_agd()` with five times the patients and outcomes
+# that depend on both covariates, in the patients and in the rows, so that
+# the points move the aggregate likelihood.
+.rc_joint_strong <- function(method = "joint", n_int = 8L, ...) {
+  withr::local_seed(2026)
+  risk <- function(x1, x2) stats::plogis(-0.5 + 1.2 * x1 + 1.5 * x2)
+  big <- data.frame(x1 = stats::rnorm(2e5))
+  big$x2 <- stats::rbinom(2e5, 1, stats::pnorm(qnorm(0.4) + 0.5 * big$x1))
+  big$p <- risk(big$x1, big$x2)
+  rows <- list(TRUE, big$x1 < 0, big$x1 >= 0, big$x2 == 0, big$x2 == 1)
+  n <- c(1000, 500, 500, 600, 400)
+  r <- round(n * vapply(rows, function(i) mean(big$p[i]), 1))
+  # Each table splits the overall row's patients and events.
+  r[1L] <- r[2L] + r[3L]
+  r[5L] <- r[1L] - r[4L]
+  agd <- set_agd(data.frame(
+    trt = "B", sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+    n = n, r = r, x1_mean = c(0, NA, NA, NA, NA),
+    x1_sd = c(1, NA, NA, NA, NA), x2_mean = c(0.4, NA, NA, NA, NA),
+    stringsAsFactors = FALSE
+  ), "trt", outcome_n = "n", outcome_r = "r",
+  cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+  cov_types = c("continuous", "binary"), subgroup = "sub",
+  subgroup_method = method, ...)
+  x1 <- stats::rnorm(400)
+  x2 <- stats::rbinom(400, 1, stats::pnorm(qnorm(0.4) + 0.5 * x1))
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(400, 1, risk(x1, x2)),
+                            x1 = x1, x2 = x2), "trt", "y", c("x1", "x2"))
+  suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = n_int, verbose = FALSE,
+    cor = matrix(c(1, 0.5, 0.5, 1), 2L), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+}

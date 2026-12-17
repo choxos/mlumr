@@ -19,7 +19,11 @@ test_that("every program and layout is checked, on both engines", {
     weibull = list(dat = surv, args = list(distribution = "weibull",
                                            qr = TRUE)),
     mspline = list(dat = surv, args = list(distribution = "mspline",
-                                           n_knots = 3)),
+                                           n_knots = 3, qr = TRUE)),
+    # Tied comparator times, whose rows mlumr() aggregates by default.
+    tied = list(dat = sim_survival_data(n_ipd = 100, n_agd = 100, n_int = 16,
+                                        round_agd = 1),
+                args = list(distribution = "weibull")),
     subgroup_rows = list(dat = .rc_joint_data(.rc_joint_agd(
       "primary", subgroup_primary = "x1"
     )), args = list()),
@@ -29,6 +33,22 @@ test_that("every program and layout is checked, on both engines", {
     network = list(dat = .sim_several("binomial", "study", n_int = 16L)$data,
                    args = list(model = "spfa", intercepts = "study",
                                center = FALSE)),
+    network_normal = list(dat = .sim_several("normal", "study",
+                                             n_int = 16L)$data,
+                          args = list(model = "spfa", intercepts = "study",
+                                      center = FALSE)),
+    network_poisson = list(dat = .sim_several("poisson", "study",
+                                              n_int = 16L)$data,
+                           args = list(model = "spfa", intercepts = "study",
+                                       center = FALSE)),
+    network_negbinomial = list(dat = .sim_several("negbinomial", "study",
+                                                  n_int = 16L)$data,
+                               args = list(model = "spfa",
+                                           intercepts = "study",
+                                           center = FALSE)),
+    network_survival = list(dat = .sim_survival_several("three", n_int = 16L),
+                            args = list(model = "spfa",
+                                        distribution = "weibull")),
     hierarchical = list(dat = .sim_several("binomial", "hierarchical",
                                            n_int = 16L)$data,
                         args = list(model = "spfa", intercepts = "hierarchical",
@@ -123,9 +143,9 @@ test_that("the reweighted estimates agree with refits at the finer points", {
     weibull = list(dat = sim_survival_data(n_ipd = 150, n_agd = 150,
                                            n_int = 16),
                    args = list(distribution = "weibull")),
-    subgroup_rows = list(dat = .rc_joint_data(.rc_joint_agd(
-      "primary", subgroup_primary = "x1"
-    ))),
+    # At 8 points the subgroup rows move by about 0.6 posterior SD.
+    subgroup_rows = list(dat = .rc_joint_strong("primary",
+                                                subgroup_primary = "x1")),
     joint_arm = list(dat = .rc_joint_data())
   )
   for (nm in names(cases)) {
