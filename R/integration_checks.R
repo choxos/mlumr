@@ -80,8 +80,14 @@
                        error = function(e) c(NA_real_, NA_real_))
         gm <- mean(x)
         gs <- sqrt(mean((x - gm)^2))
+        # A margin whose SD is zero to rounding (a constant declared through
+        # a continuous quantile function) is judged by equality.
+        tol <- 1e-8 * max(1, abs(dm[[1L]]), na.rm = TRUE)
+        constant <- is.finite(dm[[2L]]) && dm[[2L]] <= tol
         grid_error <- if (type == "continuous") {
-          if (is.finite(dm[[2L]]) && dm[[2L]] > 0) {
+          if (constant) {
+            if (all(abs(x - dm[[1L]]) <= tol)) 0 else Inf
+          } else if (is.finite(dm[[2L]])) {
             max(abs(gm - dm[[1L]]) / (.grid_budget$mean * dm[[2L]]),
                 abs(gs - dm[[2L]]) / (.grid_budget$sd * dm[[2L]]))
           } else {
@@ -102,14 +108,16 @@
         ss <- suppressWarnings(as.numeric(agd[[paste0(k, "_sd")]][r]))
         if (!length(sm)) sm <- NA_real_
         if (!length(ss)) ss <- NA_real_
-        scale <- if (is.finite(ss) && ss > 0) ss else dm[[2L]]
+        scale <- if (is.finite(ss) && ss > tol) ss else dm[[2L]]
         declaration_error <- if (is.finite(sm) && !all(is.finite(dm))) {
           # A declared distribution without a finite mean and SD cannot
           # have the reported summaries.
           Inf
-        } else if (is.finite(sm) && is.finite(scale) && scale > 0) {
+        } else if (is.finite(sm) && constant && !(is.finite(ss) && ss > tol)) {
+          if (abs(dm[[1L]] - sm) <= tol) 0 else Inf
+        } else if (is.finite(sm) && is.finite(scale) && scale > tol) {
           e <- abs(dm[[1L]] - sm) / (.grid_budget$mean * scale)
-          if (type == "continuous" && is.finite(ss) && ss > 0) {
+          if (type == "continuous" && is.finite(ss) && ss > tol) {
             e <- max(e, abs(dm[[2L]] - ss) / (.grid_budget$sd * ss))
           }
           e

@@ -483,3 +483,28 @@ test_that("a further covariate of a cell is read at the midpoints of its law", {
     }
   }
 })
+
+test_that("a margin declared constant is judged by equality", {
+  dat <- .gc_data(c("age", "sex"))
+  dat$agd$data$age_sd <- 0
+  # A normal quantile function with SD zero: every point at the mean, which
+  # is neither a grid error nor a declaration error.
+  out <- withCallingHandlers(
+    add_integration(dat, n_int = 64L, verbose = FALSE,
+                    age = distr(qnorm, mean = age_mean, sd = age_sd),
+                    sex = distr(qbern, prob = sex_mean)),
+    mlumr_integration_grid = function(w) stop(conditionMessage(w)),
+    mlumr_integration_declaration = function(w) stop(conditionMessage(w))
+  )
+  m <- .margin_judgments(out$integration_points, out$agd$data,
+                         out$integration_specs)
+  expect_identical(m$grid_error[m$covariate == "age"], 0)
+  expect_identical(m$declaration_error[m$covariate == "age"], 0)
+  # A constant declared away from the reported mean is a declaration error.
+  expect_warning(
+    add_integration(dat, n_int = 64L, verbose = FALSE,
+                    age = distr(qnorm, mean = 50, sd = age_sd),
+                    sex = distr(qbern, prob = sex_mean)),
+    class = "mlumr_integration_declaration"
+  )
+})

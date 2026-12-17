@@ -22,8 +22,15 @@ add_integration(
 \item{data}{An \code{mlumr_data} object from \code{\link[=combine_data]{combine_data()}}}
 
 \item{n_int}{Number of integration points. \code{NULL} (the default) takes 256
-for binomial, normal and count data and 64 for survival data, whose
-likelihood costs most per point. A power of two is recommended. More
+for binomial, normal and count data and 64 for survival data. The
+defaults differ because the cost of a survival fit grows with the points
+far more than that of the other families. In a binary example the
+treatment estimate at 256 points was within 0.003 of its standard error
+of a 16,384-point reference; in Weibull and lognormal examples the
+standardized survival and restricted mean survival at 64 points were
+within 0.04 of the standard error of an arm of 200 patients, and
+\code{n_int = 256} halves that error for about 1.4 times the sampling time.
+A power of two is recommended. More
 points can improve quasi-Monte Carlo integration of the AgD likelihood
 and comparator-population estimands. Increase it when
 \code{\link[=check_integration]{check_integration()}} shows numerical sensitivity. Wider posterior
