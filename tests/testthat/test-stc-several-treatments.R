@@ -535,8 +535,10 @@ test_that("print() and summary() label the target and the unadjusted rows", {
   expect_true(any(grepl("Outcome model of S1 (A)", out, fixed = TRUE)))
 })
 
-test_that("stc() refuses imputed data of several treatments", {
+test_that("stc() pools imputed data of several treatments", {
   dat <- .several_imputed()
-  expect_error(stc(dat, population = "S1"),
-               "^stc\\(\\) does not take multiply imputed data of several")
+  res <- stc(dat, population = "S1")
+  expect_s3_class(res, "mlumr_stc_network")
+  expect_identical(attr(res, "mi")$m, 2L)
+  expect_length(attr(res, "imputations"), 2L)
 })

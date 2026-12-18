@@ -332,7 +332,8 @@ of the \code{\link[=naive]{naive()}} result for these data, \code{population} na
 or \code{NA} for the crude rows, and attributes \code{vcov}, \code{weights} (when
 pooled), \code{arms}, \code{models} (the fitted GLM of each modeled arm),
 \code{separation}, \code{phi}, \code{family}, \code{link} and \code{conf_level}. Multiply
-imputed data of this shape are refused; call \code{stc()} on each imputation.
+imputed data of this shape are pooled by Rubin's rules (see the section
+on multiple imputation).
 
 Survival data of this shape give the effects \code{\link[=marginal_effects]{marginal_effects()}}
 reports for a fit of the same data with the same \code{distribution} and
@@ -525,6 +526,8 @@ that differs (the outcome model \code{glm_fit}) is \code{NULL} and named in
 \verb{$mi$pooled} has the pooling table and \verb{$imputations} the \code{m} results.
 For survival every imputation's bootstrap uses the same \code{seed}; when \code{seed}
 is \code{NULL}, one is drawn from the session's random number stream.
+Data with more than two treatments or studies give a table, pooled row
+by row with its total covariance as \code{\link[=naive]{naive()}} describes.
 
 An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is
 refused: \code{stc()} has no joint law of two tables. Declare the arm with

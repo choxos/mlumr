@@ -625,7 +625,7 @@ test_that("ordered naive() prints its rows and refuses what it cannot take", {
   first <- ex[ex$label == "S1 (A)", ][1, ]
   ci <- stats::binom.test(first$above, first$n)$conf.int
   expect_equal(c(first$lower, first$upper), as.numeric(ci), tolerance = 1e-10)
-  # Multiply imputed ordered data are refused as the other tables are.
+  # Multiply imputed ordered data are pooled as the other tables are.
   set.seed(2026)
   df <- data.frame(trt = "A", study = "S1", x = stats::rnorm(40),
                    y = sample(.onv_cats, 40, replace = TRUE))
@@ -633,7 +633,7 @@ test_that("ordered naive() prints its rows and refuses what it cannot take", {
   ipd <- set_ipd(imputations(df, df2), "trt", "y", "x", family = "ordered",
                  study = "study", categories = .onv_cats)
   dat <- combine_data(ipd, .onv_agd(c(10, 14, 12, 8), "C", "S3"))
-  expect_error(naive(dat), "naive\\(\\) does not take multiply imputed data")
+  expect_identical(attr(naive(dat), "mi")$m, 2L)
 })
 
 test_that("the data print says which benchmark takes which families", {
