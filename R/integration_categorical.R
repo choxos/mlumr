@@ -40,6 +40,10 @@
 #'   covariate of the model.
 #'
 #' @details
+#' A categorical group is a covariate. An outcome of ordered categories is
+#' declared with `family = "ordered"` and `categories` in [set_ipd()] and
+#' [set_agd()], not here.
+#'
 #' The name given to the group in [add_integration()], as in
 #' `stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)`, is a
 #' label for messages, the stored specification and the correlation matrix;
