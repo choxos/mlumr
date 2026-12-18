@@ -81,7 +81,11 @@
   check_identification = c("binomial", "normal", "poisson", "negbinomial",
                            "survival"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival"),
-  stc = c("binomial", "normal", "poisson", "negbinomial", "survival")
+  stc = c("binomial", "normal", "poisson", "negbinomial", "survival"),
+  check_integration = c("binomial", "normal", "poisson", "negbinomial",
+                        "survival"),
+  unnest_integration = c("binomial", "normal", "poisson", "negbinomial",
+                         "survival")
 )
 
 #' The families of `.second_shape_families`, as words

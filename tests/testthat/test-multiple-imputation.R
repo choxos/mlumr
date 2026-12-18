@@ -1266,16 +1266,24 @@ test_that("imputed second-shape data are refused in the words of one imputation"
       "no error"
     }, error = conditionMessage)
   }
-  refused <- list(check_integration = check_integration,
-                  unnest_integration = unnest_integration,
-                  geom_km = geom_km,
-                  make_knots = make_knots)
+  refused <- list(geom_km = geom_km, make_knots = make_knots)
   for (nm in names(refused)) {
     msg <- message_of(refused[[nm]](dat))
     expect_match(msg, paste0("^", nm, "\\(\\) does not yet support data ",
                              "with more than two treatments"), info = nm)
     expect_identical(msg, message_of(refused[[nm]](one)), info = nm)
   }
+  # check_integration() and unnest_integration() take one imputation of
+  # this shape, and refuse imputed data as they do for two-treatment data.
+  for (nm in c("check_integration", "unnest_integration")) {
+    f <- get(nm)
+    expect_identical(message_of(f(dat)), sprintf(paste0(
+      "%s() does not take multiply imputed data. Call it on one ",
+      "imputation, `data$imputations[[k]]`. See ?imputations."
+    ), nm), info = nm)
+  }
+  expect_identical(nrow(check_integration(one, verbose = FALSE)$rows), 7L)
+  expect_true(all(c(".study", ".trt") %in% names(unnest_integration(one))))
   # naive() and stc() take one imputation, and refuse imputed data of this
   # shape: their table of contrasts is not pooled.
   expect_s3_class(naive(one), "mlumr_naive_network")

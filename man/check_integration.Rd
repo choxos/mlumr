@@ -116,3 +116,32 @@ difference between the two is a convergence heuristic, not an error
 bound. Agreement between the two grids does not establish accuracy for a
 final treatment-effect estimand.
 }
+\details{
+\strong{Data with more treatments, studies or sources} (see \code{\link[=combine_data]{combine_data()}}).
+Each aggregate row is judged as a row of two-treatment data, by the same
+budgets, under its own study's stored specification: its distributions
+(those given through \code{by_study} included), its latent matrix, its
+\code{cor_adjust}, mapping and source margins, and the construction of the
+points. The doubled grid is drawn from those specifications at twice
+\code{n_int}. Each row's correlation target is the value its study's latent
+matrix implies at the row's margins under the exact maps, or its study's
+covariate-scale \code{cor} under the legacy maps. Because the specification
+already holds them, the distributions in \code{...} and \code{cor_adjust},
+\code{cor_mapping}, \code{cor_margins} and \code{cor_repair} are refused for these data.
+\code{cor} may give one covariate-scale matrix for every aggregate study or a
+list named by study, read on each study's own scale, as
+\code{\link[=integration_sensitivity]{integration_sensitivity()}} reads a scenario: the doubled grid is drawn
+at it, and it becomes the target of the studies it names.
+
+The result holds the same tables as for two-treatment data, with \code{study}
+and \code{treatment} beside \code{agd_row} in \code{marginals} and \code{correlations}. Its
+\code{verdict} is formed over every row, as for two-treatment data: an entry
+is \code{"review"} when the worst row's error is beyond its budget. It also
+holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
+\code{treatment}, the row's own verdicts (\code{"close"}, \code{"review"} or
+\code{"unavailable"}), \code{worst} (its largest error in units of the budgets,
+correlation differences over 0.02) and \code{status} (\code{"review"} when any of
+its verdicts is). The printed summary counts the rows by status and
+lists the ten with the largest errors. Arms declared with
+\code{subgroup_method = "joint"} are refused, as for two-treatment data.
+}

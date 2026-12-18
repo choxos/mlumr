@@ -169,7 +169,8 @@ test_that("networks with integration points are fitted, not yet checked", {
   fit <- .several_fit(dat, model = "spfa")
   expect_s3_class(fit, "mlumr_fit")
   expect_identical(env$stan_data$n_mu, 4L)
-  # check_integration() compares the points with one correlation; these data
-  # have a specification per aggregate study.
-  expect_error(check_integration(dat), "^check_integration\\(\\) does not yet support")
+  # check_integration() judges each aggregate row under its own study's
+  # specification.
+  ck <- suppressWarnings(check_integration(dat, verbose = FALSE))
+  expect_identical(ck$rows$study, c("S3", "S3", "S3", "S4"))
 })

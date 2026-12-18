@@ -276,7 +276,9 @@ above: \code{"spearman"} for one computed from the patients, \code{"pearson"} fo
 one supplied, \code{"none"} for independence. All studies use the same
 \code{n_int}. \code{\link[=mlumr]{mlumr()}} fits these data for the binomial, normal, poisson and
 negbinomial families when they have two or more treatments;
-\code{\link[=check_integration]{check_integration()}} and \code{\link[=unnest_integration]{unnest_integration()}} do not take them yet.
+\code{\link[=check_integration]{check_integration()}} judges each aggregate row under its own study's
+specification, and \code{\link[=unnest_integration]{unnest_integration()}} keys each row by its study and
+treatment.
 Data with no aggregate rows (patient-level data alone) are refused, as
 there is nothing to integrate over; \code{\link[=mlumr]{mlumr()}} refuses them too, and
 \code{\link[=naive]{naive()}}, \code{\link[=stc]{stc()}}, \code{\link[=check_identification]{check_identification()}} and \code{\link[=compare_populations]{compare_populations()}}

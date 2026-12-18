@@ -377,14 +377,12 @@ test_that("add_integration() takes the second shape", {
   expect_named(dat$integration_specs$studies, c("S2", "S1"))
 })
 
-test_that("check_integration() refuses the second shape", {
-  .expect_shape_refusal(check_integration(.tables_three_treatments()),
-                        "check_integration")
-})
-
-test_that("unnest_integration() refuses the second shape", {
-  .expect_shape_refusal(unnest_integration(.tables_three_treatments()),
-                        "unnest_integration")
+test_that("check_integration() and unnest_integration() take the second shape", {
+  # Past the shape check, the data still need their integration points.
+  expect_error(check_integration(.tables_three_treatments()),
+               "^No integration points found")
+  expect_error(unnest_integration(.tables_three_treatments()),
+               "^No integration points found")
 })
 
 test_that("check_identification() takes the second shape, survival included", {
@@ -419,7 +417,7 @@ test_that("the refusal describes data with two treatments in two sources", {
   # Two patient-level sources, two treatments: the message must still be true.
   dat <- combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("B", "S2")))
   expect_error(
-    check_integration(dat),
+    make_knots(dat),
     "any layout other than one patient-level source.*treatments: 2; sources: 2; studies: 2; arms: 2"
   )
 })
