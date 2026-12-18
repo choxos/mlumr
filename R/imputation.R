@@ -794,7 +794,10 @@ print.mlumr_mi_fit <- function(x, ...) {
     cat("\nMarginal treatment effects (mixed draws):\n")
     print(.summary_columns(tab, .mi_print_cols), row.names = FALSE)
   }
-  if (needs_time) cat(.surv_hr_needs_time_note(), sep = "\n")
+  if (needs_time) {
+    cat(.surv_hr_needs_time_note(.has_aux_regression(x$fits[[1L]])),
+        sep = "\n")
+  }
   cat("\n")
   .cat_mi_divergences(.mi_diagnostics_table(x))
   cat("\nUse summary() for full results and check_diagnostics() for each",

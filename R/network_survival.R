@@ -954,7 +954,7 @@
   }
   rmst_effs <- intersect(c("rmstd", "rmstr", "chr"), effs)
   hr <- if (ph && scalar_effect %in% effs && !is.null(at_time)) {
-    .surv_hr_times(at_time, pred_times, !across)
+    .surv_hr_times(at_time, pred_times, !across, regressed)
   }
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
                                scalar = scalar_effect %in% effs,
@@ -1057,8 +1057,8 @@
     # by name, else leave it out and say so.
     named <- sprintf("%s in %s", labels$contrast[needs],
                      labels$population[needs])
-    if (effect != "all") .hr_needs_time_error(named)
-    .hr_omitted_message(named)
+    if (effect != "all") .hr_needs_time_error(named, regressed)
+    .hr_omitted_message(named, regressed)
     draws <- draws[, !needs, drop = FALSE]
     labels <- labels[!needs, , drop = FALSE]
     rownames(labels) <- NULL

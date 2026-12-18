@@ -881,6 +881,13 @@ predict.mlumr_fit <- function(object,
 #' shapes; pairs are never dropped from a pool. The hazard ratio the
 #' previous default reported for two treatments is
 #' `marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])`.
+#' Under a shape regression (`aux_regression`) the shape varies with the
+#' covariates, so the hazards of two arms are not proportional in any
+#' population, even with one shared shape: the hazard ratio has no default
+#' time, as between different shapes, `at_time = 0` is refused, and a
+#' positive `at_time` or `effect = "chr"` reads it. For the Gompertz the
+#' limit at the start of follow-up exists, and it is not offered under a
+#' shape regression.
 #' Accelerated-failure-time fits have no evaluation time. Hazard ratios are
 #' non-collapsible, so the marginal ratio varies with time even under
 #' conditional proportional hazards; with two treatments
@@ -2364,9 +2371,11 @@ marginal_effects <- function(object,
   trt <- .treatment_labels(object$data)
   effs <- .surv_effects_wanted(effect, scalar_effect, is_ph, stratified,
                                at_time, sprintf("%s vs %s in the target",
-                                                trt[1], trt[2]))
+                                                trt[1], trt[2]),
+                               .has_aux_regression(object))
   hr <- if (is_ph && scalar_effect %in% effs) {
-    .surv_hr_times(at_time, object$pred_times, !stratified)
+    .surv_hr_times(at_time, object$pred_times, !stratified,
+                   .has_aux_regression(object))
   }
 
   .transported_baseline_note(object)
@@ -2455,25 +2464,31 @@ marginal_effects <- function(object,
 #' `effect = "hr"` is refused.
 #' @param contrasts The contrasts the hazard ratio would compare, named in
 #'   the message and the error.
+#' @param regressed Whether the fit has a shape regression, which the
+#'   message and the error then name as the reason.
 #' @noRd
 .surv_effects_wanted <- function(effect, scalar_effect, is_ph, stratified,
-                                 at_time, contrasts) {
+                                 at_time, contrasts, regressed = FALSE) {
   effs <- if (effect == "all") {
     c("rmstd", "rmstr", "chr", scalar_effect)
   } else {
     effect
   }
   if (is_ph && stratified && is.null(at_time) && scalar_effect %in% effs) {
-    if (effect != "all") .hr_needs_time_error(contrasts)
-    .hr_omitted_message(contrasts)
+    if (effect != "all") .hr_needs_time_error(contrasts, regressed)
+    .hr_omitted_message(contrasts, regressed)
     effs <- setdiff(effs, scalar_effect)
   }
   effs
 }
 
 #' Refuse a hazard ratio that needs a time and was given none
+#' @param regressed Whether the reason is a shape regression.
 #' @noRd
-.hr_needs_time_error <- function(contrasts) {
+.hr_needs_time_error <- function(contrasts, regressed = FALSE) {
+  if (regressed) {
+    stop(.hr_regressed_text("error", contrasts), call. = FALSE)
+  }
   stop(sprintf(paste0(
     "The marginal hazard ratio between arms of different baseline shapes ",
     "changes with time and has no default time, so it needs `at_time`: %s. ",
@@ -2487,7 +2502,10 @@ marginal_effects <- function(object,
 #' A message of class `mlumr_hr_omitted`, so that a caller that summarizes
 #' several fits or profiles in one call can give it once.
 #' @noRd
-.hr_omitted_message <- function(contrasts) {
+.hr_omitted_message <- function(contrasts, regressed = FALSE) {
+  if (regressed) {
+    return(.hr_omitted_signal(.hr_regressed_text("omit", contrasts)))
+  }
   .hr_omitted_signal(sprintf(paste0(
     "The hazard ratio is left out for %s: between arms of different ",
     "baseline shapes it changes with time and has no default time. Pass ",
@@ -2513,13 +2531,15 @@ marginal_effects <- function(object,
 #' prediction time, as `.at_time_indices()` resolves it.
 #' @return `NULL`, or a list of `index` (0 for the origin, else the fitted
 #'   time's position) and `time` (the time read).
+#' @param regressed Whether the fit has a shape regression, the reason the
+#'   origin is refused.
 #' @noRd
-.surv_hr_times <- function(at_time, pred_times, origin_ok) {
+.surv_hr_times <- function(at_time, pred_times, origin_ok, regressed = FALSE) {
   if (is.null(at_time)) {
     if (!origin_ok) return(NULL)
     return(list(index = 0L, time = 0))
   }
-  idx <- .at_time_indices(at_time, pred_times, origin_ok)
+  idx <- .at_time_indices(at_time, pred_times, origin_ok, regressed)
   list(index = idx, time = ifelse(idx == 0L, 0, pred_times[pmax(idx, 1L)]))
 }
 
@@ -2531,7 +2551,8 @@ marginal_effects <- function(object,
 #' times must be distinct, and remain so on the grid.
 #' @return Integer positions in `pred_times`, `0` for the origin.
 #' @noRd
-.at_time_indices <- function(at_time, pred_times, origin_ok) {
+.at_time_indices <- function(at_time, pred_times, origin_ok,
+                             regressed = FALSE) {
   if (!is.numeric(at_time) || !length(at_time) || anyNA(at_time) ||
         any(!is.finite(at_time)) || any(at_time < 0)) {
     stop("`at_time` must be one or more finite non-negative times.",
@@ -2543,6 +2564,9 @@ marginal_effects <- function(object,
                collapse = ", "), ".", call. = FALSE)
   }
   origin <- at_time == 0
+  if (any(origin) && !origin_ok && regressed) {
+    stop(.hr_regressed_text("zero"), call. = FALSE)
+  }
   if (any(origin) && !origin_ok) {
     stop("`at_time = 0` is the limit at the start of follow-up, which has a ",
          "closed form only between arms of one baseline shape; these arms ",
@@ -2718,11 +2742,13 @@ marginal_effects <- function(object,
   trt <- .treatment_labels(object$data)
   effs <- .surv_effects_wanted(
     effect, "hr", is_ph, stratified, at_time,
-    sprintf("%s vs %s in the %s population", trt[1], trt[2], pops)
+    sprintf("%s vs %s in the %s population", trt[1], trt[2], pops),
+    .has_aux_regression(object)
   )
   # The evaluation time is an estimand choice, so it is a named argument.
   hr <- if (is_ph && "hr" %in% effs) {
-    .surv_hr_times(at_time, object$pred_times, !stratified)
+    .surv_hr_times(at_time, object$pred_times, !stratified,
+                   .has_aux_regression(object))
   }
   if (any(c("rmstd", "rmstr") %in% effs)) {
     .warn_coarse_rmst_grid_builtin(object, pops)

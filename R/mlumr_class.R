@@ -126,7 +126,7 @@ print.mlumr_fit <- function(x, ...) {
   }
   if (family == "survival" && isTRUE(x$surv_info$is_ph)) {
     if (.surv_hr_needs_time(x)) {
-      cat(.surv_hr_needs_time_note(), sep = "\n")
+      cat(.surv_hr_needs_time_note(.has_aux_regression(x)), sep = "\n")
     } else if (any(c("delta_index", "delta_comparator") %in%
                      x$summary$variable)) {
       cat("   (delta_index and delta_comparator are marginal log hazard",
@@ -352,7 +352,8 @@ summary.mlumr_fit <- function(object, ...) {
     if (length(delta_idx) > 0) {
       lab <- .surv_scalar_label(object, log_scale = TRUE)
       if (.surv_hr_needs_time(object)) {
-        cat(.surv_hr_needs_time_note(), sep = "\n")
+        cat(.surv_hr_needs_time_note(.has_aux_regression(object)),
+            sep = "\n")
       } else {
         heading <- switch(lab$label,
                           LOG_HR = "Log Hazard Ratios",
@@ -1015,17 +1016,28 @@ summary.mlumr_stc <- function(object, ...) {
 
 #' Whether a survival fit's hazard ratio needs a time to be read at
 #'
-#' Under proportional hazards with a baseline shape per study or treatment
-#' the marginal hazard ratio changes with time and has no default time.
+#' Under proportional hazards with a baseline shape per study or treatment,
+#' or under a shape regression, the marginal hazard ratio changes with time
+#' and has no default time ([.marginal_shapes_differ()]).
 #' @noRd
 .surv_hr_needs_time <- function(object) {
   identical(object$family, "survival") && isTRUE(object$surv_info$is_ph) &&
-    .aux_shapes_differ(object)
+    .marginal_shapes_differ(object)
 }
 
 #' The note printed in place of a hazard ratio that needs a time
+#' @param regressed Whether the reason is a shape regression.
 #' @noRd
-.surv_hr_needs_time_note <- function() {
+.surv_hr_needs_time_note <- function(regressed = FALSE) {
+  if (regressed) {
+    return(c(
+      "  Marginal hazard ratio: not shown. Under a shape regression the shape",
+      "  varies with the covariates, so the hazards of two arms are not",
+      "  proportional in any population and it has no default time. Use",
+      "  marginal_effects(fit, at_time = ) with positive fitted times, or",
+      "  effect = \"chr\", the cumulative hazard ratio at the RMST horizon."
+    ))
+  }
   c("  Marginal hazard ratio: not shown. Between arms of different baseline",
     "  shapes it changes with time and has no default time. Use",
     "  marginal_effects(fit, at_time = ) for the hazard ratio at chosen",

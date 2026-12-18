@@ -355,12 +355,13 @@
       stop("`at_time` must be distinct finite non-negative times.",
            call. = FALSE)
     }
+    if (by_time && !is.null(anc) && any(at_time == 0)) {
+      stop(.hr_regressed_text("zero"), call. = FALSE)
+    }
     if (by_time && any(at_time == 0)) {
-      stop(if (!is.null(anc)) .hr_regressed_text("zero") else {
-        paste0("`at_time = 0` is the limit at the start of follow-up, ",
-               "which has a closed form only between arms of one baseline ",
-               "shape; with a shape per arm give positive times.")
-      }, call. = FALSE)
+      stop("`at_time = 0` is the limit at the start of follow-up, which has ",
+           "a closed form only between arms of one baseline shape; with a ",
+           "shape per arm give positive times.", call. = FALSE)
     }
     at_time
   } else if (by_time) {

@@ -202,13 +202,14 @@ test_that("the scalar effect under shape regression is read at a time", {
   dat <- .reg_three()
   fit <- .reg_draws(.surv_several_fit(dat, aux_by = "none",
                                       aux_regression = ~ x1))
-  me <- marginal_effects(fit, population = "S1", effect = "hr")
-  expect_true(all(me$at_time == fit$stan_data$pred_times[1]))
+  t1 <- fit$stan_data$pred_times[1]
+  me <- marginal_effects(fit, population = "S1", effect = "hr", at_time = t1)
+  expect_true(all(me$at_time == t1))
   rows <- dat$ipd$data[, c("x1", "x2")]
   mirror <- marginal_effects(fit, newdata = rows, effect = "hr",
-                             summary = FALSE)
+                             at_time = t1, summary = FALSE)
   program <- marginal_effects(fit, population = "S1", effect = "hr",
-                              summary = FALSE)
+                              at_time = t1, summary = FALSE)
   expect_equal(.reg_num(mirror), .reg_num(program),
                tolerance = 1e-8)
   aft <- .reg_draws(.surv_several_fit(dat, aux_by = "none",
@@ -261,8 +262,9 @@ test_that("two-treatment readers take the shape at each profile", {
                                        seq_along(times))])
   index <- mirror[mirror$treatment == "A", sprintf("t_%.15g", times)]
   expect_equal(unname(as.matrix(index)), unname(program), tolerance = 1e-8)
-  # The marginal hazard ratio is read at the first prediction time.
-  me <- marginal_effects(fit, population = "index", effect = "hr")
+  # The marginal hazard ratio is read at the time given.
+  me <- marginal_effects(fit, population = "index", effect = "hr",
+                         at_time = times[1])
   expect_equal(unique(me$at_time), times[1])
   # A conditional curve at one profile, against the formula.
   x <- data.frame(x1 = 0.7, x2 = 1)
@@ -363,7 +365,8 @@ test_that("stc() fits the shape regression of every model mlumr() runs", {
   for (aux_by in c(".trt", "none")) {
     res <- suppressWarnings(stc(three, distribution = "weibull",
                                 aux_by = aux_by, aux_regression = ~ x1,
-                                n_boot = 0, population = "S2"))
+                                n_boot = 0, population = "S2",
+                                at_time = 0.5))
     # The contrasts the data inform (the others are not estimable).
     observed <- grepl("S1 (A) vs S2 (B)", res$variable, fixed = TRUE)
     expect_true(all(is.finite(res$estimate[observed])), info = aux_by)
@@ -613,4 +616,108 @@ test_that("the program's standardized hazard deep in the tail follows the last s
     got <- unname(log(as.matrix(gq)[1L, "haz_pop[1,1,1]"]))
     expect_equal(got, s$exact, tolerance = 1e-10, info = nm)
   }
+})
+
+# The hazard ratio time contract under a shape regression: the shape varies
+# with the covariates, so the marginal hazards of two arms are not
+# proportional in any population, even with one shared shape (aux_by =
+# "none"), and the hazard ratio has no default time.
+.reg_hr_why <- "shape regression.*not proportional in any population"
+.reg_hr_todo <- "effect = \"chr\""
+
+test_that("a shape regression gives the marginal hazard ratio no default time", {
+  two <- .sim_survival_several("two")
+  for (distribution in c("weibull", "gompertz")) {
+    fit <- .reg_draws(.surv_several_fit(two, aux_by = "none",
+                                        distribution = distribution,
+                                        aux_regression = ~ x1))
+    t1 <- fit$pred_times[1]
+    info <- distribution
+    expect_true(mlumr:::.surv_hr_needs_time(fit), info = info)
+    err <- expect_error(marginal_effects(fit, population = "index",
+                                         effect = "hr"), .reg_hr_why)
+    expect_match(conditionMessage(err), .reg_hr_todo, fixed = TRUE)
+    expect_message(all <- marginal_effects(fit, population = "index"),
+                   .reg_hr_why)
+    expect_false("HR" %in% all$effect, info = info)
+    expect_true("CHR" %in% all$effect, info = info)
+    # The limit at the start of follow-up is refused, the Gompertz too,
+    # whose limit exists.
+    expect_error(marginal_effects(fit, population = "index", effect = "hr",
+                                  at_time = 0),
+                 "`at_time = 0` is not offered.*shape regression")
+    # A positive time reads the standardized hazards at that time.
+    rows <- two$ipd$data[, c("x1", "x2")]
+    me <- marginal_effects(fit, newdata = rows, effect = "hr",
+                           at_time = t1, summary = FALSE)
+    lh <- mlumr:::.standardize_target_survival_log_h(fit, rows, t1)
+    expect_equal(unname(log(as.numeric(me[, 1]))),
+                 unname(lh$index[, 1] - lh$comparator[, 1]),
+                 tolerance = 1e-8, info = info)
+    out <- utils::capture.output(print(fit))
+    expect_true(any(grepl("Under a shape regression the shape", out)),
+                info = info)
+  }
+  # Without the regression the same fit keeps the limit at the start of
+  # follow-up.
+  plain <- .reg_draws(.surv_several_fit(two, aux_by = "none"))
+  expect_false(mlumr:::.surv_hr_needs_time(plain))
+  me <- marginal_effects(plain, population = "index", effect = "hr")
+  expect_equal(unique(me$at_time), 0)
+})
+
+test_that("a shape regression leaves every network hazard ratio without a default time", {
+  three <- .reg_three()
+  fit <- .reg_draws(.surv_several_fit(three, aux_by = "none",
+                                      aux_regression = ~ x1))
+  t1 <- fit$stan_data$pred_times[1]
+  expect_error(marginal_effects(fit, population = "S1", effect = "hr"),
+               .reg_hr_why)
+  expect_message(all <- marginal_effects(fit, population = "S1"),
+                 .reg_hr_why)
+  expect_false("HR" %in% all$effect)
+  expect_error(marginal_effects(fit, population = "S1", effect = "hr",
+                                at_time = 0),
+               "`at_time = 0` is not offered.*shape regression")
+  me <- marginal_effects(fit, population = "S1", effect = "hr", at_time = t1)
+  expect_true(all(me$at_time == t1))
+  # The benchmark follows the same contract.
+  skip_if_not_installed("flexsurv")
+  expect_message(res <- suppressWarnings(stc(
+    three, distribution = "weibull", aux_by = "none", aux_regression = ~ x1,
+    n_boot = 0, population = "S2"
+  )), .reg_hr_why)
+  expect_false("HR" %in% res$effect)
+  expect_error(suppressWarnings(stc(
+    three, distribution = "weibull", aux_by = "none", aux_regression = ~ x1,
+    n_boot = 0, population = "S2", at_time = 0
+  )), "`at_time = 0` is not offered.*shape regression")
+})
+
+test_that("at the start of follow-up the smallest shape decides the hazard ratio", {
+  # Two points of one population with shapes 1.5 exp(-0.2) and 1.5 exp(0.2)
+  # and treatment slopes 1 and -1 (relaxed): eta_index = z, eta_comp = -z at
+  # z = -1, 1. As t -> 0 the point of the smaller shape (z = -1) dominates
+  # both arms, so the log hazard ratio tends to eta_index(-1) - eta_comp(-1)
+  # = -2, while the closed form over the whole population,
+  # log mean exp(eta_index) - log mean exp(eta_comp), is 0.
+  three <- .reg_three()
+  fit <- .reg_draws(.surv_several_fit(three, aux_by = "none",
+                                      aux_regression = ~ x1), n_draws = 1L)
+  t <- 1e-12
+  fit$stan_data$pred_times <- t
+  fit$draws[["aux_raw[1,1]"]] <- 1.5
+  fit$draws[["beta_aux[1]"]] <- 0.2
+  rows <- list(x = cbind(c(-1, 1), 0), w = c(0.5, 0.5))
+  lh <- function(b) {
+    mlumr:::.surv_rows_estimands(fit, 0, cbind(b, 0), 1L, rows)$log_h[1, 1]
+  }
+  got <- lh(1) - lh(-1)
+  shape <- 1.5 * exp(0.2 * c(-1, 1))
+  num <- sum(shape * t^(shape - 1) * exp(c(-1, 1)))
+  den <- sum(shape * t^(shape - 1) * exp(c(1, -1)))
+  expect_equal(got, log(num / den), tolerance = 1e-8)
+  expect_equal(got, -2, tolerance = 1e-6)
+  closed <- log(mean(exp(c(-1, 1)))) - log(mean(exp(c(1, -1))))
+  expect_gt(abs(got - closed), 1.9)
 })

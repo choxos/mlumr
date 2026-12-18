@@ -215,7 +215,7 @@
 #'   under a proportional-hazards distribution: the times at which the
 #'   hazard ratio is read, as in [marginal_effects()]; `0` is the limit at
 #'   the start of follow-up, available only between arms of one baseline
-#'   shape. Each time is used as given: to compare like with like, pass the
+#'   shape and without `aux_regression`. Each time is used as given: to compare like with like, pass the
 #'   fit's fitted prediction times (`fit$stan_data$pred_times`), at which
 #'   [marginal_effects()] reads them. Refused for other data.
 #'

@@ -491,10 +491,12 @@ from the patients, so each covariate must vary within some arm of the
 patient-level data. Refused: the exponential distributions, which have
 no shape; \code{.trt} and \code{.study}, which \code{aux_by} sets; interactions; names
 that are not covariates of the model; \code{knots} given by study or group.
-Under proportional hazards the marginal hazard ratio is then read at the
-first prediction time (the \code{t -> 0} limit is no longer the closed form),
-and for an accelerated failure time distribution the scalar effect is
-the exponentiated location contrast. Generalized gamma gradients are
+Under proportional hazards the marginal hazards of two arms are then
+not proportional in any population, so the marginal hazard ratio has no
+default time: \code{\link[=marginal_effects]{marginal_effects()}} reads it at a positive \code{at_time}, or
+\code{effect = "chr"} gives the cumulative hazard ratio at the RMST horizon;
+for an accelerated failure time distribution the scalar effect is the
+exponentiated location contrast. Generalized gamma gradients are
 verified up to a shape \code{k} of 1e5 and down to 1e-3 at the shapes the
 regression reaches.}
 
