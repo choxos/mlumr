@@ -446,3 +446,88 @@ test_that("rows with other joint strata in another order are paired by their pro
                  "b holds the terms of a in another order", fixed = TRUE)
   expect_identical(unname(cmp[, "se_diff"]), c(0, 0))
 })
+
+# Two rows of one arm with the same outcome, given as strata over the
+# covariates `covs` (a subset of male and age), from the joint profiles
+# `profiles` (columns row, male, age, count), in the row order `rows`.
+.su_strata_subset_fit <- function(covs, profiles, summaries, rows = 1:2) {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+                    age = stats::rnorm(80, 0, 0.2),
+                    y = stats::rbinom(80, 1, 0.4))
+  s <- profiles[c("row", covs, "count")]
+  s$row <- match(s$row, rows)
+  s <- stats::aggregate(s["count"], s[c("row", covs)], sum)
+  summaries <- summaries[rep_len(seq_len(nrow(summaries)), 2L), , drop = FALSE]
+  agd <- cbind(data.frame(trt = "B", n = c(40, 40), r = c(12, 12)),
+               summaries)[rows, ]
+  src <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = unname(c(male = "male_prop",
+                                      age = "age_mean")[covs]),
+                 cov_sds = unname(c(male = NA, age = "age_sd")[covs]))
+  dat <- combine_data(set_ipd(ipd, "trt", "y", covs),
+                      suppressWarnings(set_strata(src, s)))
+  dat <- suppressWarnings(add_integration(dat, n_int = 4L, verbose = FALSE))
+  .two_treatment_capture_fit(dat, list(agd_likelihood = "binomial_exact"))$fit
+}
+
+# Terms for a fit of 80 patients and two rows, the rows in `rows` order.
+.su_strata_terms <- function(fit, terms, rows = 1:2) {
+  .su_terms(fit, terms[, c(seq_len(80L), 80L + rows)])
+}
+
+test_that("fits stratified on other covariates are paired by their shared profiles", {
+  skip_if_not_installed("loo")
+  # The same male and age summaries in both rows; their age profiles differ,
+  # so only the strata projected onto age tell the rows apart.
+  d <- sqrt(0.02)
+  profiles <- data.frame(
+    row = rep(1:2, each = 4), male = rep(c(0, 1), 4),
+    age = c(0, 0.2, 0.2, 0.4, 0.2 - d, 0.2 - d, 0.2 + d, 0.2 + d),
+    count = 10
+  )
+  summaries <- data.frame(male_prop = 0.5, age_mean = 0.2,
+                          age_sd = sqrt(0.02 * 40 / 39))
+  terms <- .su_random_terms(82L)
+  age <- .su_strata_terms(.su_strata_subset_fit("age", profiles, summaries),
+                          terms)
+  both <- .su_strata_terms(
+    .su_strata_subset_fit(c("male", "age"), profiles, summaries, 2:1),
+    terms, 2:1
+  )
+  expect_message(cmp <- .su_compare(age = age, both = both, criterion = "loo"),
+                 "both holds the terms of age in another order", fixed = TRUE)
+  expect_identical(unname(cmp[, "se_diff"]), c(0, 0))
+})
+
+test_that("three stratified fits keep each fit's strata with its reordered rows", {
+  skip_if_not_installed("loo")
+  # Other male strata in the two rows; the second fit lists them reversed.
+  profiles <- data.frame(row = c(1, 1, 2, 2), male = c(0, 1, 0, 1),
+                         age = c(0, 0.25, 0.25, 0), count = c(10, 30, 30, 10))
+  summaries <- data.frame(male_prop = c(0.75, 0.25), age_mean = 0.1875,
+                          age_sd = 0.1096)
+  terms <- .su_random_terms(82L)
+  male <- .su_strata_terms(.su_strata_subset_fit("male", profiles, summaries),
+                           terms)
+  both <- .su_strata_terms(
+    .su_strata_subset_fit(c("male", "age"), profiles, summaries, 2:1),
+    terms, 2:1
+  )
+  again <- .su_strata_terms(.su_strata_subset_fit("male", profiles,
+                                                  summaries), terms)
+  # Each pair compares, and so do the three together.
+  expect_no_error(.su_compare(m = male, b = both, criterion = "loo"))
+  expect_no_error(.su_compare(b = both, a = again, criterion = "loo"))
+  expect_message(cmp <- .su_compare(m = male, b = both, a = again,
+                                    criterion = "loo"),
+                 "b holds the terms of m in another order", fixed = TRUE)
+  expect_identical(unname(cmp[, "se_diff"]), c(0, 0, 0))
+  # The reordering keeps every per-term part with its row.
+  u <- .scoring_units(both)
+  moved <- .permute_scoring_unit(u, c(seq_len(80L), 82L, 81L))
+  expect_identical(moved$strata$per_term, rev(u$strata$per_term))
+  bad <- u
+  bad$table <- bad$table[c(seq_len(80L), 82L, 81L), ]
+  expect_error(.permute_scoring_unit(bad, NULL), "not in the order of their")
+})

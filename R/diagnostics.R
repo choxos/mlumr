@@ -2089,10 +2089,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
     perm[j] <- list(m$perm)
   }
   aligned <- lapply(seq_along(units), function(j) {
-    u <- units[[j]]
-    if (!is.null(perm[[j]])) u$table <- u$table[perm[[j]], , drop = FALSE]
-    rownames(u$table) <- NULL
-    u
+    .permute_scoring_unit(units[[j]], perm[[j]])
   })
   # Every other pair, in the first fit's order, on the fields both hold: a
   # field one fit skips against the first can still differ between two

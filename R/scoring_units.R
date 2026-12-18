@@ -277,6 +277,8 @@
   tb <- b$table[common]
   # Fits stratified on other covariates: their strata over the covariates
   # both stratify on, each row's profiles projected onto them.
+  .assert_scoring_unit_order(a)
+  .assert_scoring_unit_order(b)
   shared <- intersect(a$strata$covs, b$strata$covs)
   if (length(shared) && !identical(a$strata$covs, b$strata$covs)) {
     project <- function(u) {
@@ -445,4 +447,49 @@
 .strata_label <- function(covs) {
   sprintf("the strata of the aggregate rows over %s",
           paste0("`", covs, "`", collapse = ", "))
+}
+
+
+#' Put the terms of a scoring unit object in another order
+#'
+#' Every component indexed by term moves together: the rows of `table`,
+#' and the strata profiles of the aggregate terms (`strata$per_term`, one
+#' per aggregate row of `table`, in its order). The other components
+#' (`labels`, `family_fields`, `whole`, `outcome`, `kinds`, `rows`,
+#' `strata$covs`) describe the fit, not its terms.
+#' @param u A `.scoring_units()` result.
+#' @param perm The term of `u` to place at each position, or `NULL`.
+#' @noRd
+.permute_scoring_unit <- function(u, perm) {
+  if (!is.null(perm)) {
+    agd <- which(u$table$.side == "agd")
+    u$table <- u$table[perm, , drop = FALSE]
+    if (!is.null(u$strata)) {
+      # Aggregate terms go to aggregate positions, as `.side` is matched.
+      u$strata$per_term <- u$strata$per_term[match(perm[perm %in% agd], agd)]
+    }
+  }
+  rownames(u$table) <- NULL
+  .assert_scoring_unit_order(u)
+  u
+}
+
+
+#' Stop unless every per-term component follows the table's row order
+#'
+#' The strata profiles, read over all of the fit's stratifying covariates,
+#' must give the table's strata column at its aggregate rows.
+#' @noRd
+.assert_scoring_unit_order <- function(u) {
+  if (is.null(u$strata)) return(invisible(TRUE))
+  covs <- u$strata$covs
+  agd <- u$table$.side == "agd"
+  held <- u$table[[paste0("strata:", paste(covs, collapse = ","))]][agd]
+  from_terms <- vapply(u$strata$per_term, .strata_text, character(1),
+                       covs = covs)
+  if (!identical(unname(from_terms), unname(held))) {
+    stop("Internal error: the strata profiles of the scoring units are not ",
+         "in the order of their terms.", call. = FALSE)
+  }
+  invisible(TRUE)
 }
