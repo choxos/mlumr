@@ -234,16 +234,19 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 #'
 #' @param data An `mlumr_data` survival object from [combine_data()].
 #' @param treatments Optional character vector of treatment labels to draw. By
-#'   default both observed arms are drawn. This cannot separate the arms when
-#'   both carry the same label; use `population` there. A label that names no
-#'   observed arm is refused rather than drawn as nothing.
-#' @param population Optional cohort to draw, `"Index"` and/or `"Comparator"`.
-#'   Selects the arm itself rather than its display name, so
-#'   `population = "Comparator"` overlays only the comparator KM on a
-#'   comparator-population prediction whatever the treatments are called. Only
-#'   the selected cohorts are examined: a left- or interval-censored
-#'   observation in a cohort that is not drawn does not stop the plot, and one
-#'   in a cohort that is drawn refuses it.
+#'   default every observed arm is drawn. For two-treatment data this cannot
+#'   separate the arms when both carry the same label; use `population`
+#'   there. A label that names no observed arm is refused rather than drawn
+#'   as nothing.
+#' @param population Optional cohort to draw. For two-treatment data
+#'   `"Index"` and/or `"Comparator"`, which selects the arm itself rather than
+#'   its display name, so `population = "Comparator"` overlays only the
+#'   comparator KM on a comparator-population prediction whatever the
+#'   treatments are called. For data with more than two treatments or
+#'   studies, study labels: the arms observed in those studies. Only the
+#'   selected cohorts are examined: a left- or interval-censored observation
+#'   in a cohort that is not drawn does not stop the plot, and one in a
+#'   cohort that is drawn refuses it.
 #' @param marks Logical; draw censoring marks (default `TRUE`).
 #' @param linewidth Step line width (default `0.4`).
 #' @param ... Passed to [ggplot2::geom_step()].
@@ -253,6 +256,16 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 #'   population each curve appears only in its own panel. A plot standardized to
 #'   a `newdata` target therefore shows no observed curve, which is correct:
 #'   no arm was observed in that population.
+#'
+#'   For data with more than two treatments or studies there is one curve per
+#'   study arm: a patient-level arm from its patients, an aggregate arm from
+#'   its reconstructed patients, with delayed entry as for two treatments. Each
+#'   curve's population is its study, as [predict.mlumr_fit()] names a study
+#'   population. Curves are colored by treatment and, when a treatment has
+#'   arms in several studies, given a line type per study by the convention
+#'   of [plot.mlumr_prediction()] (the studies in sorted order) with a legend,
+#'   so each observed curve lies under its predicted curve in the same color
+#'   and line type.
 #' @seealso [plot.mlumr_prediction()]
 #' @export
 #' @examples
@@ -262,8 +275,12 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 #' }
 geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
                     linewidth = 0.4, ...) {
-  .require_classic_shape(data, "geom_km")
+  .refuse_imputed(data, "geom_km")
   .validate_km_data(data)
+  if (.is_network_data(data)) {
+    return(.geom_km_network(data, treatments, population, marks, linewidth,
+                            ...))
+  }
   # The cohorts are chosen before anything is examined. `population` selects
   # the cohort itself, which `treatments` cannot when both arms share a label.
   selected <- if (is.null(population)) {
@@ -325,6 +342,154 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   layers
 }
 
+#' Kaplan-Meier steps and censoring marks of one cohort
+#'
+#' Counting-process `Surv()` under delayed entry. The label columns of the
+#' cohort (`treatment`, `population`, and for data of the second shape
+#' `study`) are kept on every row.
+#' @param o A data frame with `entry`, `time`, `status` and label columns.
+#' @noRd
+.km_fit_cohort <- function(o) {
+  sf <- if (any(o$entry > 0)) {
+    survival::survfit(survival::Surv(entry, time, status) ~ 1, data = o)
+  } else {
+    survival::survfit(survival::Surv(time, status) ~ 1, data = o)
+  }
+  labels <- setdiff(names(o), c("entry", "time", "status"))
+  steps <- data.frame(time = sf$time, surv = sf$surv)
+  for (l in labels) steps[[l]] <- o[[l]][[1L]]
+  # Censoring marks are read off the fitted rows, before the origin is added.
+  cens <- if (!is.null(sf$n.censor)) {
+    steps[sf$n.censor > 0, , drop = FALSE]
+  } else {
+    steps[0, , drop = FALSE]
+  }
+  list(steps = steps, censor = cens)
+}
+
+#' geom_km() for data of the second shape
+#'
+#' One Kaplan-Meier curve per study arm, in the population of its study,
+#' colored by treatment, with a line type per study when a treatment has
+#' arms in several studies, as `plot.mlumr_prediction()` draws the arms.
+#' @noRd
+.geom_km_network <- function(data, treatments, population, marks, linewidth,
+                             ...) {
+  cohort <- function(df) {
+    data.frame(entry = df[[".delay_time"]] %||% rep(0, nrow(df)),
+               time = df[[".time"]], status = df[[".status"]],
+               treatment = as.character(df[[".trt"]][[1L]]),
+               study = as.character(df[[".study"]][[1L]]),
+               population = as.character(df[[".study"]][[1L]]),
+               stringsAsFactors = FALSE)
+  }
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  frames <- c(
+    if (!is.null(ipd) && nrow(ipd)) {
+      lapply(split(ipd, list(ipd[[".study"]], ipd[[".trt"]]), drop = TRUE),
+             cohort)
+    },
+    if (!is.null(pseudo) && nrow(pseudo)) {
+      lapply(split(pseudo, pseudo[[".arm"]], drop = TRUE), cohort)
+    }
+  )
+  arm_study <- vapply(frames, function(f) f$study[[1L]], character(1))
+  arm_trt <- vapply(frames, function(f) f$treatment[[1L]], character(1))
+  # Line types follow every arm of the data, whatever is selected, so a
+  # study keeps its line type in every plot of the data.
+  by_study <- any(tapply(arm_study, arm_trt,
+                         function(s) length(unique(s))) > 1L)
+  studies <- sort(unique(arm_study))
+  keep <- rep(TRUE, length(frames))
+  if (!is.null(population)) {
+    unknown <- setdiff(population, data$studies$study)
+    if (!is.character(population) || !length(population) || length(unknown)) {
+      stop("For data with more than two treatments or studies, `population` ",
+           "names the studies whose arms are drawn: ",
+           paste0("'", data$studies$study, "'", collapse = ", "), ".",
+           call. = FALSE)
+    }
+    keep <- keep & arm_study %in% population
+  }
+  if (!is.null(treatments)) {
+    unknown <- setdiff(treatments, arm_trt[keep])
+    if (length(unknown)) {
+      stop("`treatments` names an arm that was not observed",
+           if (!is.null(population)) " in the selected studies", ": ",
+           paste0("'", unknown, "'", collapse = ", "), ". The observed arms ",
+           "are of ", paste0("'", unique(arm_trt[keep]), "'",
+                             collapse = ", "), ".", call. = FALSE)
+    }
+    keep <- keep & arm_trt %in% treatments
+  }
+  frames <- frames[keep]
+  # A right-censored Kaplan-Meier curve cannot represent status 2 or 3.
+  unsupported <- vapply(frames, function(o) any(o$status %in% c(2L, 3L)),
+                        logical(1))
+  if (any(unsupported)) {
+    arms <- sprintf("%s (%s)", arm_study[keep][unsupported],
+                    arm_trt[keep][unsupported])
+    stop("`geom_km()` draws a right-censored Kaplan-Meier curve and cannot ",
+         "represent left- or interval-censored observations (internal status ",
+         "2 or 3), which the arm", if (length(arms) > 1L) "s ", " ",
+         paste(arms, collapse = " and "), if (length(arms) > 1L) " have" else
+           " has",
+         ". Select arms without them with `population` or `treatments`, or ",
+         "use an interval-censored estimator.", call. = FALSE)
+  }
+  fits <- lapply(frames, .km_fit_cohort)
+  steps <- do.call(rbind, lapply(fits, `[[`, "steps"))
+  cens <- do.call(rbind, lapply(fits, `[[`, "censor"))
+  # Start each curve at (0, 1), as survival::survfit0() would.
+  origin <- unique(steps[, c("treatment", "study", "population"),
+                         drop = FALSE])
+  origin$time <- 0
+  origin$surv <- 1
+  steps <- rbind(origin[, names(steps), drop = FALSE], steps)
+  steps <- steps[order(steps$study, steps$treatment, steps$time), ,
+                 drop = FALSE]
+  rownames(steps) <- NULL
+  rownames(cens) <- NULL
+  key <- function(d) paste(d$treatment, d$study, d$population, sep = "\r")
+  steps[[".series"]] <- key(steps)
+  cens[[".series"]] <- key(cens)
+  steps[[".line"]] <- steps$study
+  cens[[".line"]] <- cens$study
+  step_aes <- if (by_study) {
+    ggplot2::aes(x = .data$time, y = .data$surv, color = .data$treatment,
+                 group = .data$.series, linetype = .data$.line)
+  } else {
+    ggplot2::aes(x = .data$time, y = .data$surv, color = .data$treatment,
+                 group = .data$.series)
+  }
+  layers <- list(
+    ggplot2::geom_step(data = steps, step_aes, inherit.aes = FALSE,
+                       linewidth = linewidth, ...)
+  )
+  if (isTRUE(marks) && nrow(cens) > 0L) {
+    layers <- c(layers, list(
+      ggplot2::geom_point(
+        data = cens,
+        ggplot2::aes(x = .data$time, y = .data$surv, color = .data$treatment,
+                     group = .data$.series),
+        inherit.aes = FALSE, shape = 3, size = 1.6, show.legend = FALSE
+      )
+    ))
+  }
+  if (by_study) {
+    layers <- c(layers, list(ggplot2::labs(linetype = "Study")))
+    # ggplot2's palette has 13 line types; past it every study gets one.
+    if (length(studies) > 13L) {
+      layers <- c(layers, list(ggplot2::scale_linetype_manual(
+        values = stats::setNames(.study_linetypes(length(studies)), studies),
+        breaks = studies
+      )))
+    }
+  }
+  layers
+}
+
 #' Refuse anything but a survival `mlumr_data` for `geom_km()`
 #' @noRd
 .validate_km_data <- function(data) {
@@ -371,24 +536,7 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   # Counting-process Surv() under delayed entry. One fit per population, not
   # per treatment label, and the population column is kept on every row so a
   # faceted plot draws each curve in its own panel.
-  fit_one <- function(o) {
-    sf <- if (any(o$entry > 0)) {
-      survival::survfit(survival::Surv(entry, time, status) ~ 1, data = o)
-    } else {
-      survival::survfit(survival::Surv(time, status) ~ 1, data = o)
-    }
-    steps <- data.frame(time = sf$time, surv = sf$surv,
-                        treatment = o$treatment[[1L]],
-                        population = o$population[[1L]])
-    # Censoring marks are read off the fitted rows, before the origin is added.
-    cens <- if (!is.null(sf$n.censor)) {
-      steps[sf$n.censor > 0, , drop = FALSE]
-    } else {
-      steps[0, , drop = FALSE]
-    }
-    list(steps = steps, censor = cens)
-  }
-  fits <- lapply(frames, fit_one)
+  fits <- lapply(frames, .km_fit_cohort)
   steps <- do.call(rbind, lapply(fits, `[[`, "steps"))
   cens <- do.call(rbind, lapply(fits, `[[`, "censor"))
   rownames(cens) <- NULL
@@ -527,7 +675,9 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
     if (by_study) {
       # A line type for every study, in the order of the rows: the default
       # palette runs out, and a study without one has its curve dropped.
-      studies <- unique(df[[".line"]])
+      # Sorted, as geom_km() and ggplot2's own palette order them, so an
+      # observed curve takes its predicted curve's line type.
+      studies <- sort(unique(df[[".line"]]))
       p <- p + ggplot2::scale_linetype_manual(
         values = stats::setNames(.study_linetypes(length(studies)), studies),
         breaks = studies

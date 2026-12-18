@@ -1267,14 +1267,22 @@ test_that("imputed second-shape data are refused in the words of one imputation"
     }, error = conditionMessage)
   }
   refused <- list(check_integration = check_integration,
-                  unnest_integration = unnest_integration,
-                  geom_km = geom_km,
-                  make_knots = make_knots)
+                  unnest_integration = unnest_integration)
   for (nm in names(refused)) {
     msg <- message_of(refused[[nm]](dat))
     expect_match(msg, paste0("^", nm, "\\(\\) does not yet support data ",
                              "with more than two treatments"), info = nm)
     expect_identical(msg, message_of(refused[[nm]](one)), info = nm)
+  }
+  # geom_km() and make_knots() take survival data of this shape; they refuse
+  # imputed data as before, and one imputation of these binary data because
+  # they draw and place knots for survival data only.
+  for (nm in c("geom_km", "make_knots")) {
+    fun <- get(nm)
+    expect_match(message_of(fun(dat)), paste0(
+      "^", nm, "\\(\\) does not take multiply imputed data"
+    ), info = nm)
+    expect_match(message_of(fun(one)), "survival", info = nm)
   }
   # naive() and stc() take one imputation, and refuse imputed data of this
   # shape: their table of contrasts is not pooled.

@@ -395,7 +395,7 @@ test_that("check_identification() takes the second shape, survival included", {
   expect_error(check_identification(.tables_survival_network()),
                "^Data with more than two treatments or more than two sources need `model`")
   # The refusal names the functions that take such data, and their families.
-  expect_error(geom_km(.tables_three_treatments()),
+  expect_error(check_integration(.tables_three_treatments()),
                paste("mlumr() takes those with two or more treatments and",
                      "both patient-level and aggregate data, in the",
                      "binomial, normal, poisson, negbinomial and survival",
@@ -407,12 +407,17 @@ test_that("check_identification() takes the second shape, survival included", {
                fixed = TRUE)
 })
 
-test_that("geom_km() refuses the second shape", {
-  .expect_shape_refusal(geom_km(.tables_survival_network()), "geom_km")
+test_that("geom_km() takes the second shape", {
+  # It refused such data; now one curve per study arm.
+  layers <- geom_km(.tables_survival_network())
+  expect_true(all(vapply(layers[1:2], inherits, logical(1), "LayerInstance")))
+  expect_setequal(unique(layers[[1]]$data$study), c("S9", "S2", "S1"))
 })
 
-test_that("make_knots() refuses the second shape", {
-  .expect_shape_refusal(make_knots(.tables_survival_network()), "make_knots")
+test_that("make_knots() takes the second shape", {
+  # It refused such data; now one set of knots per study.
+  knots <- make_knots(.tables_survival_network(), n_knots = 0)
+  expect_named(knots, c("S9", "S2", "S1"), ignore.order = TRUE)
 })
 
 test_that("the refusal describes data with two treatments in two sources", {

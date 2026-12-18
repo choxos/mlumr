@@ -17,17 +17,20 @@ geom_km(
 \item{data}{An \code{mlumr_data} survival object from \code{\link[=combine_data]{combine_data()}}.}
 
 \item{treatments}{Optional character vector of treatment labels to draw. By
-default both observed arms are drawn. This cannot separate the arms when
-both carry the same label; use \code{population} there. A label that names no
-observed arm is refused rather than drawn as nothing.}
+default every observed arm is drawn. For two-treatment data this cannot
+separate the arms when both carry the same label; use \code{population}
+there. A label that names no observed arm is refused rather than drawn
+as nothing.}
 
-\item{population}{Optional cohort to draw, \code{"Index"} and/or \code{"Comparator"}.
-Selects the arm itself rather than its display name, so
-\code{population = "Comparator"} overlays only the comparator KM on a
-comparator-population prediction whatever the treatments are called. Only
-the selected cohorts are examined: a left- or interval-censored
-observation in a cohort that is not drawn does not stop the plot, and one
-in a cohort that is drawn refuses it.}
+\item{population}{Optional cohort to draw. For two-treatment data
+\code{"Index"} and/or \code{"Comparator"}, which selects the arm itself rather than
+its display name, so \code{population = "Comparator"} overlays only the
+comparator KM on a comparator-population prediction whatever the
+treatments are called. For data with more than two treatments or
+studies, study labels: the arms observed in those studies. Only the
+selected cohorts are examined: a left- or interval-censored observation
+in a cohort that is not drawn does not stop the plot, and one in a
+cohort that is drawn refuses it.}
 
 \item{marks}{Logical; draw censoring marks (default \code{TRUE}).}
 
@@ -42,6 +45,16 @@ population each observed arm was measured in, so on a plot faceted by
 population each curve appears only in its own panel. A plot standardized to
 a \code{newdata} target therefore shows no observed curve, which is correct:
 no arm was observed in that population.
+
+For data with more than two treatments or studies there is one curve per
+study arm: a patient-level arm from its patients, an aggregate arm from
+its reconstructed patients, with delayed entry as for two treatments. Each
+curve's population is its study, as \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} names a study
+population. Curves are colored by treatment and, when a treatment has
+arms in several studies, given a line type per study by the convention
+of \code{\link[=plot.mlumr_prediction]{plot.mlumr_prediction()}} (the studies in sorted order) with a legend,
+so each observed curve lies under its predicted curve in the same color
+and line type.
 }
 \description{
 Returns ggplot2 layers drawing the observed Kaplan-Meier step curves (the
