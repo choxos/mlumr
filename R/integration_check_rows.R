@@ -1,0 +1,395 @@
+# check_integration() for data with more treatments, studies or sources ------
+#
+# Each aggregate row is judged as the two-treatment check judges its rows,
+# under its own study's stored specification: its points against the declared
+# distributions, the declarations against the summaries the row reports, the
+# resolution against twice `n_int` under the same construction and latent
+# matrices, and its correlations, by the budgets of `.grid_budget`.
+
+
+#' check_integration() on data of the second shape
+#'
+#' The doubled grid is drawn from the stored specification of every study
+#' (`.regenerate_integration()` at `2 n_int`), so each study keeps its own
+#' distributions (`by_study` included), latent matrix, mapping and
+#' construction. `cor` may give one covariate-scale matrix for every study or
+#' a list named by study, read under each study's own `cor_adjust`, as
+#' [integration_sensitivity()] reads a scenario: the doubled grid is then
+#' drawn at that correlation and it becomes the target. The distributions in
+#' `...` and `cor_adjust`, `cor_mapping`, `cor_margins` and `cor_repair` name
+#' choices that the stored specification of each study already makes, and
+#' are refused by name.
+#' @return The list of the two-treatment check, its tables keyed by `study`
+#'   and `treatment` beside `agd_row`, with `rows`, one verdict per aggregate
+#'   row.
+#' @noRd
+.check_integration_studies <- function(data, dots, cor, cor_adjust,
+                                       check_joint, verbose, cor_mapping,
+                                       cor_margins, cor_repair) {
+  given <- c(`...` = length(dots) > 0L, cor_adjust = !is.null(cor_adjust),
+             cor_mapping = !is.null(cor_mapping),
+             cor_margins = !is.null(cor_margins),
+             cor_repair = !is.null(cor_repair))
+  if (any(given)) {
+    stop(sprintf(paste0(
+      "For data with more than two treatments or studies, check_integration() ",
+      "reads each aggregate study's distributions, correlation scale, ",
+      "mapping, source margins and repair from the specification ",
+      "add_integration() stored for it, so it takes none of %s. Give only ",
+      "`cor` to check the points at another correlation, one matrix for ",
+      "every study or a list named by study, read on each study's own scale."
+    ), paste0("`", names(given)[given], "`", collapse = ", ")), call. = FALSE)
+  }
+  specs <- data$integration_specs
+  if (is.null(specs)) {
+    stop("These data store no integration specification to rebuild the ",
+         "points from. Rerun add_integration().", call. = FALSE)
+  }
+  agd <- data$agd$data
+  X_orig <- data$integration_points
+  covs <- dimnames(X_orig)[[3L]]
+  n_agd <- dim(X_orig)[[1L]]
+  n_int_orig <- data$n_int
+  n_int_double <- n_int_orig * 2L
+  skip <- .strata_rows_of(data)
+  sub_rows <- .subgroup_rows(agd)
+  .warn_upper_tail_replay(.stored_upper_tail(data), paste0(
+    "check_integration() draws the doubled grid on the lower tail, so the ",
+    "correlations of the two grids differ in sign for those covariates."
+  ))
+
+  stats_orig <- .int_stats(X_orig, covs, n_agd, data$integration_counts)
+  # The doubled grid, and with `cor` the stored specifications at it.
+  doubled <- suppressMessages(suppressWarnings(
+    .regenerate_integration(data, cor, "`cor`", n_int = n_int_double)
+  ))$data
+  specs_used <- doubled$integration_specs
+  X_double <- doubled$integration_points
+  stats_double <- .int_stats(X_double, covs, n_agd,
+                             doubled$integration_counts)
+  rel_diff_mean <- abs(stats_orig$mean - stats_double$mean) /
+    (abs(stats_double$mean) + abs(stats_double$sd) + 1e-8)
+  rel_diff_sd <- abs(stats_orig$sd - stats_double$sd) /
+    (abs(stats_double$sd) + 1e-8)
+
+  # Each row's types from its own study's distributions.
+  study_of <- integer(n_agd)
+  dtypes_of <- vector("list", length(specs_used$studies))
+  for (s in seq_along(specs_used$studies)) {
+    st <- specs_used$studies[[s]]
+    study_of[st$rows] <- s
+    if (is.null(st$ds)) next
+    dtypes_of[[s]] <- do.call(get_distribution_type, c(
+      st$ds,
+      list(data = .drawn_type_rows(agd[st$rows, , drop = FALSE],
+                                   which(st$rows %in% skip)))
+    ))
+  }
+  type_at <- function(r, cv) {
+    d <- dtypes_of[[study_of[[r]]]]
+    if (is.null(d)) NA_character_ else unname(d[cv])
+  }
+  binary <- mapply(function(r, cv) isTRUE(type_at(r, cv) == "binary"),
+                   stats_orig$agd_row, stats_orig$covariate)
+
+  target_mean <- target_sd <- numeric(nrow(stats_orig))
+  for (i in seq_len(nrow(stats_orig))) {
+    cv <- stats_orig$covariate[i]
+    r <- stats_orig$agd_row[i]
+    target_mean[i] <- as.numeric(agd[[paste0(cv, "_mean")]][r])
+    sd_col <- paste0(cv, "_sd")
+    target_sd[i] <- if (binary[[i]]) {
+      if (isTRUE(target_mean[i] >= 0 && target_mean[i] <= 1)) {
+        sqrt(target_mean[i] * (1 - target_mean[i]))
+      } else {
+        NA_real_
+      }
+    } else if (sd_col %in% names(agd)) {
+      as.numeric(agd[[sd_col]][r])
+    } else {
+      NA_real_
+    }
+  }
+  conditional <- stats_orig$agd_row %in% sub_rows
+  target_mean[conditional] <- NA_real_
+  target_sd[conditional] <- NA_real_
+  target_scale <- abs(target_mean) +
+    ifelse(is.finite(target_sd), abs(target_sd), 0) + 1e-8
+  target_diff_mean <- abs(stats_orig$mean - target_mean) / target_scale
+  n_row <- .grid_row_patients(data$integration_counts, n_agd)
+  N <- n_row[stats_orig$agd_row]
+  sample_sd <- !binary & is.finite(N) & N > 1
+  sd_for_target <- stats_orig$sd
+  sd_for_target[sample_sd] <- sd_for_target[sample_sd] *
+    sqrt(N[sample_sd] / (N[sample_sd] - 1))
+  target_diff_sd <- abs(sd_for_target - target_sd) / (abs(target_sd) + 1e-8)
+
+  judged <- .margin_judgments(X_orig, agd, specs, skip)
+  key <- paste(stats_orig$agd_row, stats_orig$covariate)
+  at <- if (is.null(judged)) integer(0) else
+    match(key, paste(judged$agd_row, judged$covariate))
+  pick <- function(col) {
+    if (is.null(judged)) rep(NA_real_, length(key)) else judged[[col]][at]
+  }
+  sd_declared <- pick("declared_sd")
+  scale_res <- ifelse(is.finite(sd_declared) & sd_declared > 0, sd_declared,
+                      stats_double$sd)
+  res_ratio <- ifelse(
+    binary,
+    abs(stats_orig$mean - stats_double$mean) / (0.75 / n_int_orig),
+    pmax(abs(stats_orig$mean - stats_double$mean) /
+           (.grid_budget$mean * scale_res),
+         abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
+  )
+  res_ratio[!is.finite(res_ratio)] <- NA_real_
+
+  result <- data.frame(
+    covariate = stats_orig$covariate,
+    agd_row = stats_orig$agd_row,
+    study = as.character(agd[[".study"]])[stats_orig$agd_row],
+    treatment = as.character(agd[[".trt"]])[stats_orig$agd_row],
+    mean_current = round(stats_orig$mean, 6),
+    mean_doubled = round(stats_double$mean, 6),
+    rel_diff_mean = round(rel_diff_mean, 6),
+    mean_target = round(target_mean, 6),
+    rel_diff_mean_target = round(target_diff_mean, 6),
+    sd_current = round(stats_orig$sd, 6),
+    sd_doubled = round(stats_double$sd, 6),
+    rel_diff_sd = round(rel_diff_sd, 6),
+    sd_target = round(target_sd, 6),
+    rel_diff_sd_target = round(target_diff_sd, 6),
+    mean_declared = round(pick("declared_mean"), 6),
+    sd_declared = round(sd_declared, 6),
+    resolution_error = round(res_ratio, 4),
+    grid_error = round(pick("grid_error"), 4),
+    declaration_error = round(pick("declaration_error"), 4),
+    stringsAsFactors = FALSE
+  )
+
+  out <- list(marginals = result, verdict = .budget_verdicts(result))
+
+  cor_rows <- NULL
+  if (isTRUE(check_joint) && length(covs) >= 2L) {
+    cor_rows <- .study_correlations(data, doubled, specs_used, X_orig,
+                                    X_double, stats_orig, target_sd, covs,
+                                    skip, sub_rows)
+    out$verdict <- c(out$verdict, cor_rows$verdict)
+    out$correlations <- cor_rows$diff
+    out$correlation_pairs <- cor_rows$pairs
+  }
+  out$rows <- .row_verdicts(result, out$correlations,
+                            out$correlation_pairs$applicable, agd)
+  if (!is.null(agd[[".input_row"]])) {
+    out$marginals <- .with_input_row(out$marginals, agd)
+    out$correlations <- .with_input_row(out$correlations, agd)
+    out$rows <- .with_input_row(out$rows, agd)
+    for (k in c("omitted", "not_applicable", "unresolved")) {
+      if (!is.null(out$correlation_pairs[[k]])) {
+        out$correlation_pairs[[k]] <- .with_input_row(
+          out$correlation_pairs[[k]], agd
+        )
+      }
+    }
+  }
+  if (verbose) .print_study_check(out, n_int_orig, n_int_double, agd)
+  invisible(out)
+}
+
+
+#' The verdicts of the marginal tables over their rows, as the two-treatment
+#' check forms them
+#' @noRd
+.budget_verdicts <- function(result) {
+  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+  list(
+    resolution = .moment_verdict(max_known(result$resolution_error),
+                                 1 + 1e-9, "stable"),
+    target_moments = .moment_verdict(max_known(result$grid_error),
+                                     1 + 1e-9, "close"),
+    declaration = .moment_verdict(max_known(result$declaration_error),
+                                  1 + 1e-9, "close")
+  )
+}
+
+
+#' The correlations of the check, study by study
+#'
+#' Each study's rows on its own latent matrix (that of the doubled grid's
+#' specification, the stored one unless `cor` gave another), its own
+#' `cor_adjust` and its own target: the value its latent matrix implies at
+#' each row's margins under the exact maps, its covariate-scale `cor` under
+#' the legacy maps, none for a latent matrix given with `cor_adjust =
+#' "none"`. The arithmetic is that of the two-treatment check
+#' (`.exact_row_targets()`, `.int_cor_stats()`, `.int_cor_pair_status()`).
+#' @return A list: `diff` (the pair table with `study` and `treatment`),
+#'   `pairs`, and `verdict` (`target_correlation`, `resolution_correlation`).
+#' @noRd
+.study_correlations <- function(data, doubled, specs_used, X_orig, X_double,
+                                stats_orig, target_sd, covs, skip, sub_rows) {
+  agd <- data$agd$data
+  diffs <- list()
+  unresolved <- list()
+  compared_target <- FALSE
+  for (st in specs_used$studies) {
+    rows <- st$rows
+    if (is.null(st$ds) || all(rows %in% skip)) next
+    method <- st$cor_adjust %||% "pearson"
+    latent_target <- identical(method, "none")
+    cor_target <- if (latent_target) NULL else st$cor
+    latent <- implied <- NULL
+    if (identical(.spec_mapping(st), "exact") && !latent_target) {
+      latent <- st$copula_cor
+      dimnames(latent) <- list(covs, covs)
+      dtypes <- do.call(get_distribution_type, c(
+        st$ds,
+        list(data = .drawn_type_rows(agd[rows, , drop = FALSE],
+                                     which(rows %in% skip)))
+      ))
+      targets <- .exact_row_targets(latent, st$ds, dtypes,
+                                    agd[rows, , drop = FALSE], method,
+                                    which(rows %in% skip),
+                                    which(rows %in% sub_rows))
+      implied <- targets$implied
+      if (nrow(targets$unresolved)) {
+        targets$unresolved$agd_row <- rows[targets$unresolved$agd_row]
+        unresolved[[length(unresolved) + 1L]] <- targets$unresolved
+      }
+    }
+    if (latent_target) method <- "pearson"
+    compared_target <- compared_target || !is.null(cor_target) ||
+      !is.null(implied)
+    counts <- data$integration_counts
+    counts_d <- doubled$integration_counts
+    d <- .int_cor_stats(
+      X_orig[rows, , , drop = FALSE], X_double[rows, , , drop = FALSE], covs,
+      length(rows), cor_target = cor_target, cor_method = method,
+      counts = if (is.null(counts)) NULL else counts[rows, , drop = FALSE],
+      counts_double = if (is.null(counts_d)) NULL else
+        counts_d[rows, , drop = FALSE],
+      latent = latent, implied = implied
+    )$diff
+    d$agd_row <- rows[d$agd_row]
+    if (latent_target) d$cor_target <- NA_real_
+    d$abs_diff_target[d$agd_row %in% sub_rows] <- NA_real_
+    diffs[[length(diffs) + 1L]] <- d
+  }
+  diff <- do.call(rbind, diffs)
+  diff <- diff[order(diff$agd_row), , drop = FALSE]
+  rownames(diff) <- NULL
+  diff <- cbind(diff[1L], study = as.character(agd[[".study"]])[diff$agd_row],
+                treatment = as.character(agd[[".trt"]])[diff$agd_row],
+                diff[-1L], stringsAsFactors = FALSE)
+  pairs <- .int_cor_pair_status(diff, stats_orig, target_sd)
+  unresolved <- if (length(unresolved)) do.call(rbind, unresolved) else
+    data.frame(agd_row = integer(0), pair = character(0),
+               reason = character(0), stringsAsFactors = FALSE)
+  pairs$unresolved <- unresolved
+  applicable <- diff[pairs$applicable, , drop = FALSE]
+  max_cor_diff <- .max_finite(applicable$abs_diff)
+  max_target <- if (!compared_target) NA_real_ else
+    .max_finite(applicable$abs_diff_target)
+  qualify <- function(verdict, pass, measured) {
+    if (identical(verdict, pass) && measured < pairs$expected) "partial" else
+      verdict
+  }
+  verdict <- list(
+    target_correlation = if (!compared_target) {
+      "unavailable"
+    } else {
+      qualify(.moment_verdict(max_target, .grid_budget$cor, "close"), "close",
+              pairs$measured - nrow(unresolved))
+    },
+    resolution_correlation = qualify(
+      .moment_verdict(max_cor_diff, .grid_budget$cor, "stable"), "stable",
+      pairs$measured_resolution
+    )
+  )
+  list(diff = diff, pairs = pairs, verdict = verdict)
+}
+
+
+#' One verdict per aggregate row
+#'
+#' The verdicts of the check formed over one row's entries: `resolution`,
+#' `target_moments` and `declaration` from its marginal rows, and, with
+#' correlations, `target_correlation` and `resolution_correlation` from its
+#' pairs with a correlation to realize. `worst` is the largest of the row's
+#' errors in units of their budgets (the correlation differences over 0.02),
+#' by which the printed table orders the rows; `status` is `"review"` when
+#' any verdict of the row is, `"close"` when every one available passed, and
+#' `"unavailable"` when none could be formed.
+#' @noRd
+.row_verdicts <- function(result, correlations, applicable, agd) {
+  rows <- sort(unique(result$agd_row))
+  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+  out <- lapply(rows, function(r) {
+    m <- result[result$agd_row == r, , drop = FALSE]
+    e <- c(resolution = max_known(m$resolution_error),
+           target_moments = max_known(m$grid_error),
+           declaration = max_known(m$declaration_error))
+    if (!is.null(correlations)) {
+      keep <- correlations$agd_row == r
+      if (!is.null(applicable)) keep <- keep & applicable
+      cr <- correlations[keep, , drop = FALSE]
+      e <- c(e, target_correlation = .max_finite(cr$abs_diff_target) /
+               .grid_budget$cor,
+             resolution_correlation = .max_finite(cr$abs_diff) /
+               .grid_budget$cor)
+    }
+    v <- vapply(e, function(x) {
+      if (is.na(x)) "unavailable" else if (x <= 1 + 1e-9) "close" else "review"
+    }, "")
+    status <- if (any(v == "review")) "review" else if (all(v == "unavailable"))
+      "unavailable" else "close"
+    data.frame(agd_row = r, study = as.character(agd[[".study"]])[[r]],
+               treatment = as.character(agd[[".trt"]])[[r]],
+               t(v), worst = max_known(e), status = status,
+               stringsAsFactors = FALSE)
+  })
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res
+}
+
+
+#' Print the check of data of the second shape
+#'
+#' The overall verdicts, the rows counted by status, and the rows with the
+#' largest errors first (at most ten), each named by study, treatment and
+#' row.
+#' @noRd
+.print_study_check <- function(out, n_int_orig, n_int_double, agd) {
+  cat(sprintf("Integration check: n_int = %d vs %d, %d aggregate rows\n",
+              n_int_orig, n_int_double, nrow(out$rows)))
+  cat("Errors in units of the accuracy budget (within budget at 1 or below):",
+      "a binary prevalence\nor cumulative probability of a count within",
+      "1 / (2 n_int), a mean within 0.01 SD,\nan SD within 0.02 SD, a",
+      "correlation within 0.02.\n")
+  v <- unlist(out$verdict)
+  cat(paste(sprintf("  %s: %s", names(v), v), collapse = "\n"), "\n")
+  counts <- table(factor(out$rows$status,
+                         c("review", "close", "unavailable")))
+  cat(sprintf("Rows: %s.\n", paste(sprintf("%d %s", counts, names(counts)),
+                                   collapse = ", ")))
+  ord <- order(-ifelse(is.na(out$rows$worst), -Inf, out$rows$worst))
+  top <- utils::head(out$rows[ord, , drop = FALSE], 10L)
+  top <- top[!is.na(top$worst), , drop = FALSE]
+  if (nrow(top)) {
+    cat("Largest errors, by row:\n")
+    cat(paste(sprintf("  %-12s %-10s row %-8s %s, largest error %.3f",
+                      top$study, top$treatment,
+                      .agd_row_text(agd, top$agd_row), top$status, top$worst),
+              collapse = "\n"), "\n")
+    if (nrow(out$rows) > nrow(top)) {
+      cat(sprintf("  ... and %d more rows; see `rows`.\n",
+                  nrow(out$rows) - nrow(top)))
+    }
+  }
+  if (any(out$rows$status == "review")) {
+    cat("A row under review: increase n_int (a margin with a heavy tail may",
+        "need many more points),\nor check its declaration against the",
+        "summaries it reports. The realized correlation of a\ndiscrete and",
+        "a continuous margin converges slowly as n_int grows.\n")
+  }
+  invisible()
+}
