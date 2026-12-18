@@ -111,3 +111,27 @@
   arm <- c(paste(ipd$.study, ipd$.trt), paste(pseudo$.study, pseudo$.arm))
   min(tapply(c(ipd$.time, pseudo$.time), arm, max))
 }
+
+# Treatment A in two patient-level studies over disjoint times (S2 enters
+# at time 6), treatment B reconstructed over A's earlier times.
+.knots_layout_data <- function() {
+  withr::local_seed(2026)
+  a1 <- data.frame(trt = "A", study = "S1", time = stats::runif(30, 0.1, 2),
+                   status = 1L, entry = 0, x1 = stats::rnorm(30))
+  a2 <- data.frame(trt = "A", study = "S2", time = stats::runif(60, 6.5, 10),
+                   status = 1L, entry = 6, x1 = stats::rnorm(60))
+  ipd <- lapply(list(a1, a2), function(d) {
+    set_ipd(d, "trt", covariates = "x1", family = "survival", time = "time",
+            status = "status", entry_time = "entry", study = "study")
+  })
+  b <- data.frame(trt = "B", study = "S3", time = stats::runif(30, 0.1, 2.5),
+                  status = 1L, x1_mean = 0.2, x1_sd = 1)
+  agd <- set_agd_surv(b, "trt", time = "time", status = "status",
+                      cov_means = "x1_mean", cov_sds = "x1_sd",
+                      cov_types = "continuous", study = "study")
+  dat <- suppressMessages(combine_data(ipd, agd))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE,
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
+  ))
+}

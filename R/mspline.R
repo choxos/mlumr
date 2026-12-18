@@ -12,13 +12,15 @@
 #'   the number of events.
 #' @param type Internal-knot placement: `"quantile"` (default, at quantiles of
 #'   the pooled event times) or `"equal"` (evenly spaced between the boundaries).
-#' @param aux_by,distribution,mspline_degree For data with more than two
-#'   treatments or studies: the baseline grouping and the flexible baseline
-#'   of the planned fit, as in [mlumr()]. `aux_by = NULL` means `".study"`,
-#'   as in [mlumr()]; `distribution` is `"mspline"` (default) or `"pexp"`,
-#'   which sets the spline degree (3 or 0) unless `mspline_degree` is given.
-#'   For two-treatment data they are not used and must be left at their
-#'   defaults.
+#' @param aux_by,distribution,mspline_degree,intercepts For data with more
+#'   than two treatments or studies: the baseline grouping, the flexible
+#'   baseline and the intercepts of the planned fit, as in [mlumr()], with
+#'   its defaults. `aux_by = NULL` means `".study"` and `intercepts = NULL`
+#'   means `"study"`; `distribution` is `"mspline"` (default) or `"pexp"`,
+#'   which sets the spline degree (3 or 0), and `mspline_degree`, when
+#'   given, must agree with it, as in [mlumr()]. The intercepts decide which
+#'   arms must share a spline column under one baseline. For two-treatment
+#'   data they are not used and must be left at their defaults.
 #'
 #' @return A list with `internal` (internal knot locations), `boundary` (lower
 #'   and upper boundary knots) and `n_knots` (the realized number of internal
@@ -61,7 +63,7 @@
 #' @export
 make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
                        aux_by = NULL, distribution = c("mspline", "pexp"),
-                       mspline_degree = NULL) {
+                       mspline_degree = NULL, intercepts = NULL) {
   .refuse_imputed(data, "make_knots")
   type <- match.arg(type)
   if (!inherits(data, "mlumr_data")) {
@@ -77,12 +79,15 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 
   if (.is_network_data(data)) {
     return(.network_knots(data, n_knots, type, aux_by,
-                          match.arg(distribution), mspline_degree))
+                          match.arg(distribution), mspline_degree,
+                          intercepts))
   }
-  if (!is.null(aux_by) || !missing(distribution) || !is.null(mspline_degree)) {
-    stop("`aux_by`, `distribution` and `mspline_degree` apply to data with ",
-         "more than two treatments or studies. For two-treatment data ",
-         "make_knots() places the knots of a shared baseline.", call. = FALSE)
+  if (!is.null(aux_by) || !missing(distribution) ||
+        !is.null(mspline_degree) || !is.null(intercepts)) {
+    stop("`aux_by`, `distribution`, `mspline_degree` and `intercepts` apply ",
+         "to data with more than two treatments or studies. For ",
+         "two-treatment data make_knots() places the knots of a shared ",
+         "baseline.", call. = FALSE)
   }
 
   ipd <- data$ipd$data
@@ -95,61 +100,43 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 
 #' Knots of data of the second shape, as mlumr() places them
 #'
-#' The shape groups of `.survival_shape_groups()` and the rows of each, as
-#' `.survival_stan_data_by_group()` forms them, then the knots of
-#' `.shared_basis()` (one group) or `.matched_group_bases()` (one per
-#' group), with their checks and the message of a reduced `n_knots`.
+#' The layout of `.layout_skeleton()` with the planned intercepts (the
+#' slope model does not move the intercepts, so `"spfa"` stands for
+#' either), the study check of `.validate_survival_studies()`, the shape
+#' groups of `.survival_shape_groups()`, the rows of
+#' `.survival_group_rows()` and the bases of `.survival_group_basis_specs()`:
+#' the functions mlumr() calls, with their checks and messages.
 #' @noRd
 .network_knots <- function(data, n_knots, type, aux_by, distribution,
-                           mspline_degree) {
+                           mspline_degree, intercepts = NULL) {
   .resolve_aux_strata(aux_by)
-  degree <- if (is.null(mspline_degree)) {
-    c(mspline = 3L, pexp = 0L)[[distribution]]
-  } else {
-    if (!is.numeric(mspline_degree) || length(mspline_degree) != 1L ||
-          !is.finite(mspline_degree) || mspline_degree < 0 ||
-          mspline_degree != floor(mspline_degree)) {
-      stop("`mspline_degree` must be a non-negative integer.", call. = FALSE)
-    }
-    as.integer(mspline_degree)
+  # The degree and the controls as mlumr() resolves and checks them.
+  degree <- .survival_distribution_info(distribution)$mspline_degree
+  if (!is.null(mspline_degree)) {
+    degree <- .resolve_mspline_degree(mspline_degree, degree, distribution)
   }
-  # The rows' groups do not depend on the intercepts: each arm takes the
-  # group of its intercept, and mlumr() refuses a layout where they differ.
-  layout <- .layout_skeleton(data, model = "spfa", intercepts = "study")
+  .validate_survival_controls(NULL, NULL, mspline_degree, n_knots,
+                              distribution = distribution)
+  layout <- .layout_skeleton(data, model = "spfa", intercepts = intercepts)
+  .validate_survival_studies(data, aux_by, layout)
   groups <- .survival_shape_groups(data, layout, aux_by)
-  ipd <- data$ipd$data
-  pseudo <- data$agd$pseudo_ipd
-  cols <- c(".time", ".start_time", ".delay_time", ".status")
-  agd_arm <- match(pseudo[[".arm"]], data$agd$data[[".arm"]])
-  rows <- rbind(ipd[cols], pseudo[cols])
+  rows <- .survival_group_rows(data, layout, groups)
   shape <- function(knots) {
     list(internal = knots$internal, boundary = knots$boundary,
          n_knots = length(knots$internal))
   }
-  if (groups$n == 1L) {
-    if (type == "equal") {
-      return(.knots_from_times(rows[[".time"]],
-                               rows[[".time"]][rows[[".status"]] == 1],
-                               n_knots, "equal"))
-    }
-    mu_rows <- c(layout$mu_ipd, layout$mu_agd[agd_arm])
-    by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
-    names(by_mu) <- .layout_mu_labels(layout)
-    return(shape(.shared_basis(data, ipd, pseudo, NULL, n_knots, degree,
-                               parts = by_mu)))
-  }
-  g_rows <- c(groups$of_mu[layout$mu_ipd],
-              groups$of_mu[layout$mu_agd][agd_arm])
-  parts <- split(rows, factor(g_rows, levels = seq_len(groups$n)))
-  names(parts) <- groups$label
   if (type == "equal") {
-    return(lapply(parts, function(p) {
+    # Evenly spaced knots, which mlumr() does not place itself.
+    equal <- function(p) {
       .knots_from_times(p[[".time"]], p[[".time"]][p[[".status"]] == 1],
                         n_knots, "equal")
-    }))
+    }
+    if (groups$n == 1L) return(equal(do.call(rbind, rows$parts)))
+    return(lapply(rows$parts, equal))
   }
-  specs <- .matched_group_bases(parts, n_knots, degree,
-                                .shape_group_words(groups))
+  specs <- .survival_group_basis_specs(data, groups, rows, n_knots, NULL,
+                                       degree)
+  if (groups$n == 1L) return(shape(specs[[1L]]))
   stats::setNames(lapply(specs, shape), groups$label)
 }
 

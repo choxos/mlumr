@@ -10,7 +10,8 @@ make_knots(
   type = c("quantile", "equal"),
   aux_by = NULL,
   distribution = c("mspline", "pexp"),
-  mspline_degree = NULL
+  mspline_degree = NULL,
+  intercepts = NULL
 )
 }
 \arguments{
@@ -24,13 +25,15 @@ the number of events.}
 \item{type}{Internal-knot placement: \code{"quantile"} (default, at quantiles of
 the pooled event times) or \code{"equal"} (evenly spaced between the boundaries).}
 
-\item{aux_by, distribution, mspline_degree}{For data with more than two
-treatments or studies: the baseline grouping and the flexible baseline
-of the planned fit, as in \code{\link[=mlumr]{mlumr()}}. \code{aux_by = NULL} means \code{".study"},
-as in \code{\link[=mlumr]{mlumr()}}; \code{distribution} is \code{"mspline"} (default) or \code{"pexp"},
-which sets the spline degree (3 or 0) unless \code{mspline_degree} is given.
-For two-treatment data they are not used and must be left at their
-defaults.}
+\item{aux_by, distribution, mspline_degree, intercepts}{For data with more
+than two treatments or studies: the baseline grouping, the flexible
+baseline and the intercepts of the planned fit, as in \code{\link[=mlumr]{mlumr()}}, with
+its defaults. \code{aux_by = NULL} means \code{".study"} and \code{intercepts = NULL}
+means \code{"study"}; \code{distribution} is \code{"mspline"} (default) or \code{"pexp"},
+which sets the spline degree (3 or 0), and \code{mspline_degree}, when
+given, must agree with it, as in \code{\link[=mlumr]{mlumr()}}. The intercepts decide which
+arms must share a spline column under one baseline. For two-treatment
+data they are not used and must be left at their defaults.}
 }
 \value{
 A list with \code{internal} (internal knot locations), \code{boundary} (lower

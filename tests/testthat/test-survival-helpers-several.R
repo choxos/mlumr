@@ -36,6 +36,75 @@ test_that("make_knots() gives the knots mlumr() places, for each grouping", {
                    make_knots(dat, n_knots = 4, aux_by = ".study"))
 })
 
+# make_knots() and mlumr() on the same data and arguments: both refuse with
+# the same message, or both accept and the knots of make_knots() give
+# mlumr() the Stan data it builds on its own.
+# Hierarchical intercepts take a prior with no default, which places no
+# knots; the fit is given one.
+.agree_with_mlumr <- function(dat, info, n_knots = 4, ...) {
+  fit_args <- if (identical(list(...)$intercepts, "hierarchical")) {
+    list(prior_het = prior_normal(0, 0.5))
+  }
+  own <- tryCatch(do.call(.surv_several_fit,
+                          c(list(dat, n_knots = n_knots, ...), fit_args)),
+                  error = function(e) e)
+  kn <- tryCatch(make_knots(dat, n_knots = n_knots, ...),
+                 error = function(e) e)
+  if (inherits(own, "error")) {
+    expect_s3_class(kn, "error")
+    if (inherits(kn, "error")) {
+      expect_identical(conditionMessage(kn), conditionMessage(own),
+                       info = info)
+    }
+    return(invisible(FALSE))
+  }
+  expect_false(inherits(kn, "error"), info = info)
+  if (inherits(kn, "error")) return(invisible(FALSE))
+  args <- c(list(...), fit_args)
+  args$knots <- kn
+  given <- do.call(.surv_several_fit, c(list(dat), args))
+  .same_stan_data(own$sent, given$sent, info)
+  invisible(TRUE)
+}
+
+test_that("make_knots() agrees with mlumr() over the intercepts", {
+  for (layout in c("three", "replicated")) {
+    dat <- .sim_survival_several(layout)
+    for (d in c("mspline", "pexp")) {
+      for (a in c(".study", ".trt", "none")) {
+        for (ic in c("study", "treatment", "hierarchical")) {
+          .agree_with_mlumr(dat, paste(layout, d, a, ic), distribution = d,
+                            aux_by = a, intercepts = ic)
+        }
+      }
+    }
+  }
+  # mlumr() takes only the degree of its distribution, and make_knots() too.
+  dat <- .sim_survival_several("three")
+  .agree_with_mlumr(dat, "degree", distribution = "pexp", aux_by = "none",
+                    mspline_degree = 3)
+  .agree_with_mlumr(dat, "degree", distribution = "mspline", aux_by = "none",
+                    mspline_degree = 3)
+})
+
+test_that("make_knots() pools the intercepts mlumr() pools", {
+  # Treatment A in S1 and, from time 6, in S2; B over A's earlier times. One
+  # baseline over every arm: A's arms share no spline column, so their own
+  # intercepts leave the baseline unidentified, and one intercept for A
+  # connects them.
+  dat <- .knots_layout_data()
+  args <- list(distribution = "pexp", aux_by = "none", n_knots = 1)
+  pooled <- do.call(make_knots, c(list(dat, intercepts = "treatment"), args))
+  expect_named(pooled, c("internal", "boundary", "n_knots"))
+  expect_true(do.call(.agree_with_mlumr,
+                      c(list(dat, "treatment", intercepts = "treatment"),
+                        args)))
+  expect_error(do.call(make_knots, c(list(dat), args)),
+               "The shared baseline is unidentified")
+  expect_false(do.call(.agree_with_mlumr,
+                       c(list(dat, "study", intercepts = "study"), args)))
+})
+
 test_that("make_knots() reduces n_knots as mlumr() does when ties collapse knots", {
   dat <- .sim_survival_several("three")
   p <- dat$agd$pseudo_ipd
@@ -61,6 +130,8 @@ test_that("make_knots() of two-treatment data is unchanged", {
     )
   )
   expect_error(make_knots(dat, aux_by = ".study"),
+               "apply to data with more than two treatments")
+  expect_error(make_knots(dat, intercepts = "study"),
                "apply to data with more than two treatments")
   mi <- structure(list(), class = c("mlumr_mi_data", "list"))
   expect_error(make_knots(mi), "does not take multiply imputed data")
