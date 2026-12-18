@@ -71,17 +71,17 @@
 #' @param data An `mlumr_data` object with integration points (from
 #'   [add_integration()]): one patient-level source with one treatment and
 #'   one aggregate source with another, or, for the binomial, normal,
-#'   poisson and negbinomial families, data with more than two treatments or
-#'   studies that hold both patient-level and aggregate data (see "Several
-#'   treatments or studies" below).
+#'   poisson, negbinomial, survival and ordered families, data with more
+#'   than two treatments or studies that hold both patient-level and
+#'   aggregate data (see "Several treatments or studies" below).
 #' @param model Model type: `"spfa"` (shared prognostic factor assumption) or
 #'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"` for
 #'   two-treatment data; data with more than two treatments or studies have
 #'   no default, so the slope rule is always stated.
-#' @param link Link function. For binomial: `"logit"` (default), `"probit"`,
-#'   or `"cloglog"`. For normal: `"identity"` (default) or `"log"`. For
-#'   poisson, negbinomial and survival: `"log"` (default, only option). If
-#'   `NULL`, uses the canonical default for the family. For binary data
+#' @param link Link function. For binomial and ordered: `"logit"`
+#'   (default), `"probit"`, or `"cloglog"`. For normal: `"identity"`
+#'   (default) or `"log"`. For poisson, negbinomial and survival: `"log"`
+#'   (default, only option). If `NULL`, uses the canonical default for the family. For binary data
 #'   paired with count data (see "Binary and count data together" below):
 #'   `NULL`, `"log"` (the link of the shared rate) or `"cloglog"` (the link
 #'   of the binary side), which name the same model.
@@ -92,7 +92,19 @@
 #'   [default_prior_intercept()] (`prior_normal(0, 10)`), on the
 #'   linear-predictor scale; for `family = "normal"` with the identity link,
 #'   where the intercepts are in outcome units, `normal(0, 10 * sd(y))` with
-#'   `sd(y)` the IPD outcome SD. See [prior_normal()].
+#'   `sd(y)` the IPD outcome SD. For `family = "ordered"` with three or
+#'   more categories, an intercept prior left at its default is replaced by
+#'   the family's own, `normal(g((C - 1) / C), s)`: centered at the linear
+#'   predictor at which the lowest of the `C` categories has probability
+#'   `1 / C`, with `s` = 2.25 (logit), 1.15 (probit) or 1.25 (cloglog). Each
+#'   `s` is solved for its link under one criterion, not rescaled from
+#'   another: the widest scale at which, with the default gap prior, the
+#'   prior probability that one category exceeds 0.99 at the centered
+#'   profile of a typical study is at most 0.05 for every `C` from 3 to 10.
+#'   Two categories have no gaps and keep the binary default, so the default
+#'   jumps from `normal(0, 10)` at two categories to this prior at three. A
+#'   prior given is used as given, even one equal to
+#'   [default_prior_intercept()]. See [prior_normal()].
 #' @param prior_beta Prior for regression coefficients. A single prior
 #'   broadcast to all covariates, or a `list` of priors of length `n_cov`
 #'   sharing one family (and, for Student-t, one df). An unnamed list is
@@ -136,16 +148,27 @@
 #'   `"pexp"` (piecewise exponential). `"gengamma"` is the least numerically
 #'   robust option, so inspect its MCMC diagnostics. Must be `NULL` for other
 #'   families.
-#' @param prior_aux For `family = "survival"` parametric distributions: prior
-#'   for the shape or scale parameter(s), half-normal, half-t or exponential
-#'   through the `<lower=0>` constraint. Default [default_prior_aux()]. The
-#'   Gompertz shape has units of 1 / time, so set this explicitly for a
-#'   Gompertz baseline and check it against the time unit. For
-#'   `family = "negbinomial"`: prior for the dispersion `1 / sqrt(phi)`, the
-#'   standard deviation of the gamma multiplier on each patient's rate, with
-#'   the same three forms. Default [default_prior_dispersion()], a
-#'   half-normal(0, 1). The Poisson model is the value 0, so the prior says
-#'   how far from the Poisson the counts are expected to be.
+#' @param prior_aux The prior of the family's auxiliary parameters, which
+#'   differ by family. Each form is a half-normal, half Student t or half
+#'   Cauchy prior (through the parameter's `<lower=0>` constraint) or
+#'   [prior_exponential()].
+#'   * `family = "survival"`, parametric distributions: the shape or scale
+#'     parameter(s). Default [default_prior_aux()]. The Gompertz shape has
+#'     units of 1 / time, so set this explicitly for a Gompertz baseline and
+#'     check it against the time unit.
+#'   * `family = "negbinomial"`: the dispersion `1 / sqrt(phi)`, the
+#'     standard deviation of the gamma multiplier on each patient's rate.
+#'     Default [default_prior_dispersion()], a half-normal(0, 1). The
+#'     Poisson model is the value 0, so the prior says how far from the
+#'     Poisson the counts are expected to be.
+#'   * `family = "ordered"`: the gaps between successive cut points of each
+#'     set. `NULL` (the default) is the anchored conditional Dirichlet: at
+#'     the linear predictor `g((C - 1) / C)` the categories above the first
+#'     share their probability `(C - 1) / C` by a flat Dirichlet, which
+#'     puts no category near zero. A prior given here is put on each gap
+#'     independently instead.
+#'   * Other families have no auxiliary parameter; a prior given warns and
+#'     is ignored.
 #' @param prior_aux2 For `distribution = "gengamma"` only: prior for the
 #'   second auxiliary parameter. `NULL` (the default) reuses `prior_aux`.
 #'   Supplying it for any other distribution warns and has no effect.
@@ -362,7 +385,13 @@
 #'   treatment difference `d_trt` on the linear predictor scale, a normal,
 #'   Student t or Cauchy prior. Default from [default_prior_trt()],
 #'   `prior_normal(0, 10)`, times `sd(y)` for `family = "normal"` with the
-#'   identity link.
+#'   identity link. The default is the same for `family = "ordered"`: the
+#'   treatment difference is the estimand, and a narrower default would
+#'   shrink it toward zero, by 1 to 2 percent with 100 patients per
+#'   treatment and no heterogeneity and by 10 percent or more when the
+#'   between-study SD is large and a treatment has one study. To regularize
+#'   it, give `prior_trt = prior_normal(0, s)` with the `s` of the ordered
+#'   intercept prior.
 #' @param prior_het For `intercepts = "hierarchical"`: the prior of the
 #'   between-study SD `tau` on the linear predictor scale, a half-normal,
 #'   half Student t or half Cauchy prior (through its `<lower=0>` constraint)
@@ -451,6 +480,13 @@
 #'   [calculate_loo()] refuses such a fit on every unit and
 #'   [calculate_waic()] warns that it is then not a leave-one-out estimate
 #'   for those rows.
+#' @param cutpoints For `family = "ordered"` only: `"shared"` (the default),
+#'   one set of cut points for every intercept, so that the treatments
+#'   differ by a shift of the linear predictor; or `"treatment"`, one set per
+#'   treatment, each intercept taking its treatment's set. Every intercept
+#'   and every cut point must be tied by reported boundaries to the boundary
+#'   between the first two categories, whose cut point is 0; data that leave
+#'   one free are refused before sampling.
 #' @param ... Additional arguments passed to the Stan sampling function
 #'   ([rstan::sampling()] or cmdstanr's `$sample()` method). With cmdstanr,
 #'   `sig_figs` defaults to 18, so the draws keep the precision rstan gives
@@ -464,9 +500,10 @@
 #'
 #' **Several treatments or studies.** Data with more than two treatments or
 #' studies (built by [combine_data()] from several sources) are fitted for
-#' the binomial, normal, poisson, negbinomial and survival families; data
-#' with one treatment, aggregate data with no patient-level data and
-#' patient-level data with no aggregate data are refused. `intercepts` sets how the intercepts are
+#' the binomial, normal, poisson, negbinomial, survival and ordered
+#' families; data with one treatment, aggregate data with no patient-level
+#' data and patient-level data with no aggregate data are refused.
+#' `intercepts` sets how the intercepts are
 #' shared between studies, and `model`, `relax` and `slope_class` how the
 #' slopes are shared between treatments. The fit keeps the Stan program's
 #' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
@@ -589,6 +626,24 @@
 #' patient data; see the details of [set_agd()] for what those choices
 #' assume. Fit both families and compare them with [calculate_loo()] to see
 #' whether the extra parameter is needed.
+#'
+#' **Ordered categorical outcomes.** `family = "ordered"` (see [set_ipd()]
+#' and [set_agd()]) fits the cumulative link model
+#' `P(Y > k) = F(eta - c_k)`, with `F` the inverse link, `c_1 = 0` and
+#' positive gaps between successive cut points, on data of several
+#' treatments or studies. A patient contributes the probability of the
+#' patient's category; an aggregate row the multinomial probability of its
+#' reported groups, averaged over its integration points. The draws hold
+#' the cut points `cut[t,k]` of each set `t`, and `log_mass_pop[a,p,j]`,
+#' the log probability of category `j` under intercept `a` standardized to
+#' study population `p`, with its tails `log_exceed_pop` (`log P(Y > k)`)
+#' and `log_below_pop` (`log P(Y <= k)`). [calculate_loo()] and
+#' [calculate_waic()] score a patient and an aggregate row by their own log
+#' likelihood, on the observation, arm and aggregate units. The study unit,
+#' moment matching, [calculate_dic()], [predict()], [marginal_effects()]
+#' and the other functions that read the estimands do not read ordered fits
+#' yet, and say so by name. Before sampling, the identification table reads
+#' each aggregate row as one mean when it judges the slopes.
 #'
 #' **Binary and count data together.** Patient-level and aggregate data of
 #' different families are fitted on the scale they share: binomial with
@@ -719,7 +774,12 @@ mlumr <- function(data,
                   prior_trt = NULL,
                   prior_het = NULL,
                   agd_likelihood = NULL,
+                  cutpoints = c("shared", "treatment"),
                   ...) {
+  # Asked before any argument is changed: an ordered fit replaces an
+  # intercept prior left at its default by the family's own.
+  intercept_default <- missing(prior_intercept)
+  cutpoints_given <- !missing(cutpoints)
   # Before the imputations are read, so that a joint arm under another
   # likelihood is refused first.
   .refuse_joint_likelihood(data, agd_likelihood)
@@ -753,6 +813,16 @@ mlumr <- function(data,
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be created with combine_data()", call. = FALSE)
   }
+  ordered <- identical(data$family, "ordered")
+  cutpoints <- .resolve_cutpoints(cutpoints, data$family, cutpoints_given)
+  if (ordered) {
+    n_cat <- length(data$categories)
+    ordered_link <- check_link("ordered", link)$link
+    # A prior given is used as given, even one equal to the generic default.
+    if (intercept_default) {
+      prior_intercept <- .ordered_default_prior_intercept(n_cat, ordered_link)
+    }
+  }
   # Asked before the integration points, which add_integration() cannot add
   # to data without aggregate rows.
   if (network && is.null(data$agd)) .stop_patient_level_only()
@@ -784,7 +854,8 @@ mlumr <- function(data,
   # data do not identify.
   layout <- .build_layout(data, model = model, intercepts = intercepts,
                           slope_class = slope_class, relax = relax,
-                          link = link, agd_likelihood = agd_likelihood)
+                          link = link, agd_likelihood = agd_likelihood,
+                          cutpoints = cutpoints)
   model <- layout$model
   if (layout$hierarchical) {
     .warn_few_studies(data$arms, data$treatments$treatment)
@@ -945,6 +1016,15 @@ mlumr <- function(data,
                 "'negbinomial', whose one auxiliary parameter, the ",
                 "dispersion, takes `prior_aux`.", call. = FALSE)
       }
+    } else if (family == "ordered") {
+      # The gap prior: NULL is the anchored conditional Dirichlet.
+      .validate_ordered_gap_prior(prior_aux)
+      if (!is.null(prior_aux2) || !is.null(prior_smooth)) {
+        warning("`prior_aux2` / `prior_smooth` are ignored for family = ",
+                "'ordered', whose gaps between cut points take `prior_aux`.",
+                call. = FALSE)
+      }
+      prior_aux2 <- prior_smooth <- NULL
     } else if (!is.null(prior_aux) || !is.null(prior_aux2) ||
                  !is.null(prior_smooth)) {
       warning("`prior_aux` / `prior_aux2` / `prior_smooth` are ignored for ",
@@ -1086,7 +1166,8 @@ mlumr <- function(data,
     layout = layout,
     prior_trt = prior_trt,
     prior_het = prior_het,
-    likelihoods = likelihoods
+    likelihoods = likelihoods,
+    cutpoints = cutpoints
   )
   stan_data <- prepared$stan_data
   # Judged on the design the model fits, before any backend is chosen: the
@@ -1225,7 +1306,8 @@ mlumr <- function(data,
     sd_x = prepared$sd_x,
     intercept_resolved = prepared$prior_intercept,
     sigma_resolved = prepared$prior_sigma,
-    sd_y = prepared$sd_y
+    sd_y = prepared$sd_y,
+    link = link_info$link
   )
   if (network) {
     # Every slope group takes `prior_beta`; there is no comparator. The
@@ -1333,6 +1415,11 @@ mlumr <- function(data,
   # The second shape keeps the program's variable names; the layout maps them
   # to arms, studies, treatments, slope groups and populations.
   if (network) out$layout <- layout
+  # The categories, lowest first, and the cut point sets of an ordered fit.
+  if (ordered) {
+    out$categories <- data$categories
+    out$cutpoints <- cutpoints
+  }
   class(out) <- c("mlumr_fit", "list")
 
   .stop_on_strata_deficit(out)
@@ -1470,7 +1557,8 @@ mlumr <- function(data,
                                    optimization = TRUE,
                                    layout = .build_layout(data, model = model),
                                    prior_trt = NULL, prior_het = NULL,
-                                   likelihoods = NULL) {
+                                   likelihoods = NULL,
+                                   cutpoints = "shared") {
   ipd_data <- data$ipd$data
   agd_data <- data$agd$data
   # The likelihood of each side: the family's own unless the data pair two.
@@ -1561,6 +1649,16 @@ mlumr <- function(data,
     stan_data$E_agd <- array(numeric(0))
     stan_data$agd_target_weight <- array(numeric(0))
     stan_data$follow_up_ipd <- array(numeric(0))
+  } else if (family == "ordered") {
+    # The categories of the patients, the counts and mask of the aggregate
+    # rows and their totals, the cut point sets and the gap prior.
+    stan_data[c("n_cat", "y_ipd", "r_agd", "reported", "n_agd")] <-
+      .ordered_stan_outcomes(data)[c("n_cat", "y_ipd", "r_agd", "reported",
+                                     "n_agd")]
+    stan_data$cut_per_treatment <- as.integer(identical(cutpoints,
+                                                        "treatment"))
+    gap <- .ordered_gap_prior_fields(prior_aux)
+    stan_data[names(gap)] <- gap
   } else if (family == "normal") {
     sigma_fields <- stan_prior_fields(prior_sigma)
     stan_data$y_ipd <- as.numeric(ipd_data[[".outcome"]])
@@ -1745,6 +1843,8 @@ mlumr <- function(data,
 #' which the center does not change.
 #'
 #' * binomial: each patient 1; each aggregate row its `n_agd`.
+#' * ordered: each patient 1; each aggregate row its `n_agd`, the patients
+#'   it counts.
 #' * normal: each patient 1; each row its `agd_weight` (`outcome_n`, or 1 for
 #'   a row of unknown size that is a population of its own).
 #' * poisson and negbinomial: each patient its exposure `E_ipd`; each row its
@@ -1792,7 +1892,7 @@ mlumr <- function(data,
 .agd_center_weights <- function(stan_data, family, n_agd_rows) {
   fallback <- rep(1, n_agd_rows)
   field <- c(binomial = "n_agd", normal = "agd_weight", poisson = "E_agd",
-             negbinomial = "E_agd")[family]
+             negbinomial = "E_agd", ordered = "n_agd")[family]
   w <- if (!is.na(field)) stan_data[[field]] else NULL
   # Survival has no comparator weight field; the pseudo-IPD count per arm,
   # expanded by the tie-aggregation multiplicities, is the population size.
@@ -3268,7 +3368,7 @@ mlumr <- function(data,
                                   surv_info = NULL,
                                   intercept_resolved = NULL,
                                   sigma_resolved = NULL,
-                                  sd_y = 1) {
+                                  sd_y = 1, link = NULL) {
   # `intercept` and `sigma` are what the user passed, which a refit replays;
   # the `_resolved` entries are what the model used.
   priors <- list(
@@ -3315,6 +3415,14 @@ mlumr <- function(data,
   }
 
   if (family == "negbinomial") priors$aux <- prior_aux
+  # The gap prior of an ordered fit: what was passed (NULL for the anchored
+  # conditional Dirichlet), which a refit replays, and what it was.
+  if (family == "ordered") {
+    priors$aux <- prior_aux
+    priors$gap_resolved <- .ordered_gap_prior_resolved(
+      prior_aux, length(data$categories), link
+    )
+  }
 
   if (family == "survival") {
     if (!is.null(surv_info) && surv_info$n_aux > 0) {

@@ -80,7 +80,8 @@ test_that("check_link errors on invalid links", {
 
 test_that("check_link errors on unknown family", {
   expect_error(check_link("gamma"), "Unknown family")
-  expect_error(check_link("ordered"), "Unknown family")
+  expect_error(check_link("multinomial"), "Unknown family")
+  expect_identical(check_link("ordered")$link, "logit")
 })
 
 test_that("check_link rejects malformed scalar inputs cleanly", {

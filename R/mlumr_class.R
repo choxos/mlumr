@@ -472,6 +472,7 @@ summary.mlumr_fit <- function(object, ...) {
     hierarchical = "one per study arm, around a mean per treatment (hierarchical)"
   )
   cat("Intercepts:", intercept_label[[intercepts]], "\n")
+  if (identical(family, "ordered")) .cat_ordered_fit(x)
   trt <- x$data$treatments
   cat("Treatments:", paste(sprintf("%s (%d %s)", trt$treatment, trt$n_studies,
                                    ifelse(trt$n_studies == 1L, "study",
@@ -547,6 +548,11 @@ summary.mlumr_fit <- function(object, ...) {
           "intercepts are not\nmixed; summary() gives them per imputation.\n\n")
     }
   }
+  if (identical(family, "ordered")) {
+    cuts <- .ordered_cut_labels(x)
+    show(sprintf("Cut points (%s scale; the first is 0):", x$link),
+         rows(names(cuts), cuts))
+  }
   if (family == "normal") show("Residual SD:", rows("sigma", "sigma"))
   if (family == "negbinomial") {
     show("Dispersion (count variance = mean + mean^2 / phi):",
@@ -583,11 +589,17 @@ summary.mlumr_fit <- function(object, ...) {
         cat(paste("identified NA: the row means do not establish the slope,",
                   "and no alias in the likelihood is demonstrated.\n"))
       }
-      cat("check_identification() names the studies that inform each",
-          "slope.\n\n")
+      if (identical(family, "ordered")) {
+        cat("The table reads each aggregate row as one mean.\n\n")
+      } else {
+        cat("check_identification() names the studies that inform each",
+            "slope.\n\n")
+      }
     }
   } else if (is.null(layout$identification)) {
     cat("Use summary() for the slopes.\n")
+  } else if (identical(family, "ordered")) {
+    cat("Use summary() for the slopes and the identification table.\n")
   } else {
     cat("Use summary() for the slopes and the identification table, and",
         "check_identification()\nfor the studies that inform each slope.\n")
@@ -603,6 +615,13 @@ contrast the treatments in",
         "a named target population.\n")
     return(invisible(x))
   }
+  if (identical(family, "ordered")) {
+    cat("log_mass_pop[a,p,j] holds the log probability of category j under ",
+        "intercept a, standardized\nto study population p, and ",
+        "log_exceed_pop and log_below_pop its tails. predict() and\n",
+        "marginal_effects() do not read ordered fits yet.\n", sep = "")
+    return(invisible(x))
+  }
   estimand <- names(get_family_config(family)$program_estimands)[[1L]]
   cat(sprintf(paste0(
     "%s[a,p] holds the mean outcome of intercept a standardized to study ",
@@ -610,6 +629,36 @@ contrast the treatments in",
     "and contrast the treatments\nin a named target population.\n"
   ), estimand))
   invisible(x)
+}
+
+
+#' The categories and cut point sets of an ordered fit
+#' @noRd
+.cat_ordered_fit <- function(x) {
+  cats <- x$categories
+  cat(sprintf("Categories (%d, lowest to highest): %s\n", length(cats),
+              paste(cats, collapse = " < ")))
+  cat("Cut points:", if (identical(x$cutpoints, "treatment")) {
+    "one set per treatment (cutpoints = \"treatment\")"
+  } else {
+    "one set for every intercept (cutpoints = \"shared\")"
+  }, "\n")
+}
+
+#' Labels of the free cut points of an ordered fit, named by variable
+#' @noRd
+.ordered_cut_labels <- function(x) {
+  cats <- x$categories
+  n_cat <- length(cats)
+  if (n_cat < 3L) return(stats::setNames(character(0), character(0)))
+  per_trt <- identical(x$cutpoints, "treatment")
+  sets <- if (per_trt) x$data$treatments$treatment else ""
+  grid <- expand.grid(k = seq.int(2L, n_cat - 1L), t = seq_along(sets))
+  stats::setNames(
+    sprintf("%s%s | %s", if (per_trt) paste0(sets[grid$t], ": ") else "",
+            cats[grid$k], cats[grid$k + 1L]),
+    sprintf("cut[%d,%d]", grid$t, grid$k)
+  )
 }
 
 

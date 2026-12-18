@@ -104,6 +104,7 @@
 #' @export
 fitted_rate <- function(object, summary = TRUE,
                         probs = c(0.025, 0.5, 0.975), ...) {
+  .refuse_ordered_fit(object, "fitted_rate")
   .refuse_dots("fitted_rate", ...)
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)

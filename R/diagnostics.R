@@ -299,6 +299,7 @@ extract_log_lik <- function(object) {
 #' dic_relaxed <- calculate_dic(fit_relaxed)
 #' }
 calculate_dic <- function(object) {
+  .refuse_ordered_fit(object, "calculate_dic")
   .refuse_imputed(object, "calculate_dic")
   .refuse_joint_pooled(object, "calculate_dic")
   .note_binomial2_scores(list(object))
@@ -827,6 +828,7 @@ calculate_loo <- function(object,
   }
   settings <- .moment_match_settings(moment_match)
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .refuse_ordered_scores(object, unit, settings, "calculate_loo")
   .refuse_zero_support_loo(object, "calculate_loo()")
   if (!is.null(object$joint_pool)) {
     if (!is.null(settings)) {
@@ -1373,6 +1375,7 @@ calculate_waic <- function(object,
          "Install with install.packages('loo').", call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
+  .refuse_ordered_scores(object, unit, NULL, "calculate_waic")
   .note_binomial2_scores(list(object))
   log_lik <- .log_lik_by_unit(object, unit, "calculate_waic()")
   .warn_zero_support_waic(object)
@@ -1472,6 +1475,7 @@ NULL
 #' @export
 bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
                                probs = c(0.025, 0.5, 0.975)) {
+  .refuse_ordered_fit(object, "bayes_R2")
   summary <- .validate_flag(summary, "summary")
   .validate_probs(probs)
   fitted <- .ipd_fitted_means(object)
@@ -1511,6 +1515,7 @@ bayes_R2.mlumr_fit <- function(object, ..., summary = TRUE,
 #' @export
 loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
                              probs = c(0.025, 0.5, 0.975), seed = 2026) {
+  .refuse_ordered_fit(object, "loo_R2")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for loo_R2(). ",
          "Install with install.packages('loo').", call. = FALSE)

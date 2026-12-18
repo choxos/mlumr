@@ -77,7 +77,8 @@
 #' studies is not a comparison.
 #' @noRd
 .second_shape_families <- list(
-  mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival"),
+  mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival",
+            "ordered"),
   check_identification = c("binomial", "normal", "poisson", "negbinomial",
                            "survival"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival"),
@@ -585,8 +586,9 @@
   if (identical(x$family, "ordered")) .print_ordered_data(x)
   .print_covariates_and_integration(x)
   if (identical(x$family, "ordered")) {
-    cat("\nmlumr(), naive() and stc() do not take ordered categorical",
-        "outcomes yet.\n")
+    cat("\nmlumr() fits these data with two or more treatments and both",
+        "patient-level and aggregate data\n(see `cutpoints` in ?mlumr).",
+        "naive() and stc() do not take ordered categorical outcomes yet.\n")
     return(invisible(x))
   }
   cat("\nmlumr() fits data of this shape with two or more treatments and",

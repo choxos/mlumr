@@ -166,6 +166,7 @@ posterior_ranks <- function(object, lower_better, population = NULL,
                             probs = c(0.025, 0.5, 0.975),
                             baseline = NULL, baseline_trt = NULL,
                             baseline_type = c("response", "link")) {
+  .refuse_ordered_fit(object, "posterior_ranks")
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )
@@ -218,6 +219,7 @@ posterior_rank_probs <- function(object, lower_better, population = NULL,
                                  cumulative = FALSE, baseline = NULL,
                                  baseline_trt = NULL,
                                  baseline_type = c("response", "link")) {
+  .refuse_ordered_fit(object, "posterior_rank_probs")
   lower_better <- .validate_lower_better(
     if (!missing(lower_better)) lower_better
   )

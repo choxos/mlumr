@@ -31,9 +31,9 @@
 #'   \item{`comp_weight_field`}{The Stan-data field the comparator-population
 #'     marginal predictions are weighted by, which must match the field the
 #'     family's `generated quantities` block uses: `n_agd` (binomial),
-#'     `agd_target_weight` (poisson and negbinomial), `agd_weight` (normal)
-#'     and `NULL` for survival. `agd_target_weight` holds the rows'
-#'     patients or their exposures, as `rate_row_weights` of [set_agd()]
+#'     `agd_target_weight` (poisson and negbinomial), `agd_weight` (normal),
+#'     `n_agd` (ordered, the patients of each row) and `NULL` for survival.
+#'     `agd_target_weight` holds the rows' patients or their exposures, as `rate_row_weights` of [set_agd()]
 #'     declares (`.rate_target_weights()`), and for binary rows fitted
 #'     with counts their patients or `n * t`; the binomial program reads it
 #'     for its Poisson rows, and those rows' weights are read from it
@@ -106,6 +106,23 @@ family_config <- list(
       rr = c("delta_index", "delta_comparator")
     ),
     comp_weight_field    = "agd_target_weight"
+  ),
+  # Ordered categorical outcomes: one program for every layout. The program
+  # reports the log category probabilities and their tails by intercept and
+  # population; the readers that turn them into estimands come later, so no
+  # effect measure is listed yet.
+  ordered = list(
+    stan_prefix          = "mlumr_ordered",
+    general_layout       = TRUE,
+    program_estimands    = c(log_mass_pop = "log_mass",
+                             log_exceed_pop = "log_exceed",
+                             log_below_pop = "log_below"),
+    predict_prefix       = "p",
+    link_default         = "logit",
+    links                = c("logit", "probit", "cloglog"),
+    effect_measures      = character(0),
+    marginal_effect_vars = list(),
+    comp_weight_field    = "n_agd"
   ),
   survival = list(
     # NB stan_prefix is overridden to "mlumr_survival_mspline" in mlumr() for
