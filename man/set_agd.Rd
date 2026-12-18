@@ -138,8 +138,8 @@ below). The resolved method is stored with the rows, so it survives
 
 \item{categories}{For \code{family = "ordered"}: the categories of the outcome,
 from lowest to highest, one per column of \code{outcome_r}, as text labels or
-whole numbers in that order. Required for ordered rows and refused for
-other families.}
+finite numbers in that order, stored as in \code{\link[=set_ipd]{set_ipd()}}. Required for
+ordered rows and refused for other families.}
 
 \item{ordered_counts}{For \code{family = "ordered"}: \code{"exclusive"} (the
 default), where a column counts the patients in its category, or
@@ -333,8 +333,10 @@ others. The counts are stored in columns \code{.cat_1}, \code{.cat_2}, ... with
 their \code{NA}, and \code{.n} is the row total; \code{categories} is kept with the
 rows. Ordered data are always data of the second shape in
 \code{\link[=combine_data]{combine_data()}}, which checks that every boundary between adjacent
-categories is reported by some source. These categories are those of the
-outcome; categorical covariates are declared elsewhere. Subgroup tables
+categories is reported by some source; a category between the first and
+the last that no source has a patient in is named in a message. These
+categories are those of the outcome; categorical covariates are declared
+elsewhere. Subgroup tables
 and \code{\link[=set_strata]{set_strata()}} do not take ordered rows yet.
 
 \strong{Strata.} A row whose patients are known in whole counts per covariate

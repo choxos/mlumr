@@ -67,11 +67,17 @@ see "Binary and count data together" in \code{\link[=combine_data]{combine_data(
 finite, in the time unit of the aggregate exposures.}
 
 \item{categories}{For \code{family = "ordered"} only: the categories of the
-outcome, from lowest to highest, as text labels or whole numbers in that
-order. With an ordered factor \code{outcome} it may be left \code{NULL}, and the
-factor's levels are taken; any other outcome needs it. A value of
-\code{outcome} outside \code{categories} is refused, naming the rows that hold it;
-a missing value is a missing outcome.}
+outcome, from lowest to highest, as text labels or finite numbers in
+that order. With an ordered factor \code{outcome} it may be left \code{NULL}, and
+the factor's levels are taken; any other outcome needs it. Numeric
+labels are stored as text with 15 significant digits in fixed notation
+and no trailing zeros (\code{formatC(x, digits = 15, format = "fg")}), and a
+numeric value of \code{outcome} matches a label when their texts are equal:
+\code{0.5} matches \code{0.5}, and \code{1.50} matches \code{1.5}. Numeric labels not in
+increasing order are kept in the order given, which is the order of the
+outcome, with a warning. A value of \code{outcome} outside \code{categories} is
+refused, naming the rows that hold it; a missing value is a missing
+outcome.}
 }
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,

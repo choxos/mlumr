@@ -40,11 +40,17 @@
 #'   see "Binary and count data together" in [combine_data()]. Positive and
 #'   finite, in the time unit of the aggregate exposures.
 #' @param categories For `family = "ordered"` only: the categories of the
-#'   outcome, from lowest to highest, as text labels or whole numbers in that
-#'   order. With an ordered factor `outcome` it may be left `NULL`, and the
-#'   factor's levels are taken; any other outcome needs it. A value of
-#'   `outcome` outside `categories` is refused, naming the rows that hold it;
-#'   a missing value is a missing outcome.
+#'   outcome, from lowest to highest, as text labels or finite numbers in
+#'   that order. With an ordered factor `outcome` it may be left `NULL`, and
+#'   the factor's levels are taken; any other outcome needs it. Numeric
+#'   labels are stored as text with 15 significant digits in fixed notation
+#'   and no trailing zeros (`formatC(x, digits = 15, format = "fg")`), and a
+#'   numeric value of `outcome` matches a label when their texts are equal:
+#'   `0.5` matches `0.5`, and `1.50` matches `1.5`. Numeric labels not in
+#'   increasing order are kept in the order given, which is the order of the
+#'   outcome, with a warning. A value of `outcome` outside `categories` is
+#'   refused, naming the rows that hold it; a missing value is a missing
+#'   outcome.
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
 #'   study and outcome columns under internal names beginning with a dot,
@@ -627,8 +633,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   Data and fits made before this argument existed read as `"exposure"`.
 #' @param categories For `family = "ordered"`: the categories of the outcome,
 #'   from lowest to highest, one per column of `outcome_r`, as text labels or
-#'   whole numbers in that order. Required for ordered rows and refused for
-#'   other families.
+#'   finite numbers in that order, stored as in [set_ipd()]. Required for
+#'   ordered rows and refused for other families.
 #' @param ordered_counts For `family = "ordered"`: `"exclusive"` (the
 #'   default), where a column counts the patients in its category, or
 #'   `"inclusive"`, where it counts the patients in its category or above
@@ -809,8 +815,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' their `NA`, and `.n` is the row total; `categories` is kept with the
 #' rows. Ordered data are always data of the second shape in
 #' [combine_data()], which checks that every boundary between adjacent
-#' categories is reported by some source. These categories are those of the
-#' outcome; categorical covariates are declared elsewhere. Subgroup tables
+#' categories is reported by some source; a category between the first and
+#' the last that no source has a patient in is named in a message. These
+#' categories are those of the outcome; categorical covariates are declared
+#' elsewhere. Subgroup tables
 #' and [set_strata()] do not take ordered rows yet.
 #'
 #' **Strata.** A row whose patients are known in whole counts per covariate
@@ -1695,7 +1703,10 @@ set_agd <- function(data, treatment,
 #' reporting sources hold every patient on one side of it gives a warning
 #' naming it, since the likelihood then has its largest value at an
 #' infinite distance between that boundary and the linear predictors, and
-#' only the priors hold the fit there. `print()` lists the aggregate rows
+#' only the priors hold the fit there. A category between the first
+#' and the last that no source has a patient in is named in a message: the
+#' likelihood pulls the gap between its two cut points toward zero, and the
+#' gap prior holds it. `print()` lists the aggregate rows
 #' that merge categories, with their reported groups.
 #'
 #' @return An object of class `mlumr_data`. For the two-treatment shape:

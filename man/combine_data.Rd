@@ -119,7 +119,10 @@ two categories are to be merged in \code{categories}. A boundary whose
 reporting sources hold every patient on one side of it gives a warning
 naming it, since the likelihood then has its largest value at an
 infinite distance between that boundary and the linear predictors, and
-only the priors hold the fit there. \code{print()} lists the aggregate rows
+only the priors hold the fit there. A category between the first
+and the last that no source has a patient in is named in a message: the
+likelihood pulls the gap between its two cut points toward zero, and the
+gap prior holds it. \code{print()} lists the aggregate rows
 that merge categories, with their reported groups.
 }
 \examples{

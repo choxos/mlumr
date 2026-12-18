@@ -20,10 +20,27 @@
 #' @noRd
 .ordered_cat_pattern <- "^[.]cat_[0-9]+$"
 
+#' The text of numeric category labels and outcome values
+#'
+#' 15 significant digits in fixed notation, trailing zeros dropped
+#' (`formatC(x, digits = 15, format = "fg")`): `0.5` is `"0.5"`, `1.50` is
+#' `"1.5"`, `2` is `"2"`. Numbers that agree to 15 significant digits have
+#' the same text, so a value matches a label when their texts are equal.
+#' @noRd
+.ordered_number_text <- function(x) {
+  out <- rep(NA_character_, length(x))
+  ok <- !is.na(x)
+  out[ok] <- trimws(formatC(as.numeric(x[ok]), digits = 15L, format = "fg"))
+  out
+}
+
 #' Validate and store the categories of an ordered outcome
 #'
-#' Labels from lowest to highest: text, or whole numbers in the order
-#' given. Stored as character, so that they compare as labels.
+#' Labels from lowest to highest: text, or finite numbers in the order
+#' given. Stored as character, numbers by `.ordered_number_text()`, so that
+#' they compare as labels. Numeric labels not in increasing order are kept
+#' in the order given, with a warning naming it, since the order is the
+#' model.
 #' @return A character vector.
 #' @noRd
 .ordered_categories <- function(categories) {
@@ -33,12 +50,15 @@
     stop("`categories` must list at least two categories of the outcome, from ",
          "lowest to highest, with no missing label.", call. = FALSE)
   }
-  if (is.numeric(categories) &&
-        any(!is.finite(categories) | categories != round(categories))) {
-    stop("Numeric `categories` must be whole numbers, listed from lowest to ",
+  if (is.numeric(categories) && any(!is.finite(categories))) {
+    stop("Numeric `categories` must be finite numbers, listed from lowest to ",
          "highest.", call. = FALSE)
   }
-  labels <- as.character(categories)
+  labels <- if (is.numeric(categories)) {
+    .ordered_number_text(categories)
+  } else {
+    as.character(categories)
+  }
   if (any(!nzchar(trimws(labels)))) {
     stop("`categories` must not hold an empty label.", call. = FALSE)
   }
@@ -46,6 +66,12 @@
   if (length(twice)) {
     stop(sprintf("`categories` lists %s more than once.",
                  paste0("`", twice, "`", collapse = ", ")), call. = FALSE)
+  }
+  if (is.numeric(categories) && is.unsorted(categories, strictly = TRUE)) {
+    warning(sprintf(paste0(
+      "Numeric `categories` are not in increasing order. They are kept in ",
+      "the order given, which is the order of the outcome: %s."
+    ), paste(labels, collapse = " < ")), call. = FALSE)
   }
   labels
 }
@@ -74,12 +100,7 @@
 #' @noRd
 .ordered_value_labels <- function(values) {
   if (is.factor(values)) return(as.character(values))
-  if (is.numeric(values)) {
-    out <- rep(NA_character_, length(values))
-    ok <- !is.na(values)
-    out[ok] <- as.character(values[ok])
-    return(out)
-  }
+  if (is.numeric(values)) return(.ordered_number_text(values))
   as.character(values)
 }
 
@@ -327,6 +348,7 @@
       }
     }
   }
+  .inform_empty_categories(sources, type)
   missing <- which(!reported)
   if (length(missing)) {
     stop(sprintf(paste0(
@@ -349,6 +371,46 @@
              collapse = "; ")), call. = FALSE)
   }
   invisible(list(below = below, above = above))
+}
+
+#' Say which interior categories no source has a patient in
+#'
+#' A category between the first and the last is empty when no patient has
+#' it and every aggregate group that holds it counts no patient. The
+#' likelihood then pulls the gap between its two cut points toward zero,
+#' and the gap prior holds it. A category empty in one source but not in
+#' another is not empty. The first and the last category are the boundary
+#' warning's concern.
+#' @noRd
+.inform_empty_categories <- function(sources, type) {
+  categories <- sources[[1L]]$categories
+  n_cat <- length(categories)
+  if (n_cat < 3L) return(invisible(character(0)))
+  held <- numeric(n_cat)
+  for (i in seq_along(sources)) {
+    if (type[[i]] == "ipd") {
+      held <- held + tabulate(sources[[i]]$data[[".outcome"]], n_cat)
+      next
+    }
+    m <- .ordered_row_counts(sources[[i]]$data, n_cat)
+    for (r in seq_len(nrow(m))) {
+      starts <- which(!is.na(m[r, ]))
+      ends <- c(starts[-1L] - 1L, n_cat)
+      for (g in seq_along(starts)) {
+        cats <- starts[g]:ends[g]
+        held[cats] <- held[cats] + m[r, starts[g]]
+      }
+    }
+  }
+  empty <- which(held == 0)
+  empty <- empty[empty > 1L & empty < n_cat]
+  if (length(empty)) {
+    message(sprintf(paste0(
+      "No source has a patient in category %s. The likelihood pulls the gap ",
+      "between its two cut points toward zero, and the gap prior holds it."
+    ), paste0("`", categories[empty], "`", collapse = ", ")))
+  }
+  invisible(categories[empty])
 }
 
 #' Print the categories of ordered data and the rows that merge categories

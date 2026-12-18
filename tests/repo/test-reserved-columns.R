@@ -55,3 +55,27 @@ test_that("every dotted column the package writes is reserved or apart", {
   expect_setequal(setdiff(written, .not_beside_covariates), reserved)
   expect_true(all(.not_beside_covariates %in% written))
 })
+
+# The category counts of ordered aggregate rows are written as `.cat_1`,
+# `.cat_2`, ..., one per category, under computed names the scan above cannot
+# read, and their number depends on the data; they are reserved by the
+# pattern `.ordered_cat_pattern` rather than listed in `.reserved_columns`.
+test_that("a covariate named like an ordered count column is refused everywhere", {
+  pattern <- utils::getFromNamespace(".ordered_cat_pattern", "mlumr")
+  expect_true(grepl(pattern, ".cat_3"))
+  hit <- "collide with reserved internal columns: \\.cat_3"
+  ipd <- data.frame(trt = "A", y = c(0, 1, 1), .cat_3 = c(1, 2, 3),
+                    time = c(1, 2, 3), status = c(1, 0, 1),
+                    check.names = FALSE)
+  expect_error(set_ipd(ipd, "trt", "y", ".cat_3"), hit)
+  expect_error(set_ipd(ipd, "trt", covariates = ".cat_3", family = "survival",
+                       time = "time", status = "status"), hit)
+  agd <- data.frame(trt = "B", n = 30, r = 10, .cat_3_mean = 0.4,
+                    check.names = FALSE)
+  expect_error(set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                       cov_means = ".cat_3_mean"), hit)
+  surv <- data.frame(trt = "B", time = c(1, 2, 3), status = c(1, 0, 1),
+                     .cat_3_mean = 0.4, check.names = FALSE)
+  expect_error(set_agd_surv(surv, "trt", time = "time", status = "status",
+                            cov_means = ".cat_3_mean"), hit)
+})

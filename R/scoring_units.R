@@ -98,6 +98,12 @@
       whole[[label(f)]] <- as.numeric(v)
     }
   }
+  # The labels of an ordered outcome's categories: the codes of two fits
+  # mean the same outcome only under the same labels.
+  if (!is.null(object$data[["categories"]])) {
+    whole[["the outcome categories"]] <-
+      as.character(object$data[["categories"]])
+  }
   tab <- acc$tab
   labels <- acc$labels
   data_cols <- .scoring_data_columns(object, sd, n_ipd, n_agd, survival)

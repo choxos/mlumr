@@ -81,8 +81,8 @@ test_that("set_ipd() refuses ordered outcomes it cannot read, by message", {
                        study = "study", categories = c("none", " ")),
                "empty label")
   expect_error(set_ipd(df, "trt", "y", "x", family = "ordered",
-                       study = "study", categories = c(0, 1.5)),
-               "must be whole numbers")
+                       study = "study", categories = c(0, Inf)),
+               "must be finite numbers")
   df$E <- 1
   expect_error(set_ipd(df, "trt", "y", "x", family = "ordered",
                        study = "study", categories = .ord_cats,
@@ -384,4 +384,107 @@ test_that("an ordered row's counts and mask are compared row by row in scoring",
   expect_identical(merged$table[["reported[,2]"]], c(NA, NA, 0, 1))
   expect_false(identical(all$table, merged$table))
   expect_length(all$whole, 0L)
+})
+
+test_that("numeric categories are finite labels in the order given", {
+  set.seed(2026)
+  scale <- c(0, 0.5, 1, 2, 3)
+  df <- data.frame(trt = "A", x = stats::rnorm(6L),
+                   y = c(0, 0.5, 1, 2, 3, 1.5))
+  # Not a label: refused, naming the row.
+  expect_error(set_ipd(df, "trt", "y", "x", family = "ordered",
+                       categories = scale),
+               "not among `categories`.*`1.5` in row\\(s\\) 6")
+  df$y[6] <- 0.5
+  ipd <- set_ipd(df, "trt", "y", "x", family = "ordered", categories = scale)
+  # Stored as their text, 15 significant digits in fixed notation.
+  expect_identical(ipd$categories, c("0", "0.5", "1", "2", "3"))
+  expect_identical(ipd$data$.outcome, c(1L, 2L, 3L, 4L, 5L, 2L))
+  # A value matches a label when their texts agree: 1.50 is 1.5, and so is
+  # a value that differs from it beyond 15 significant digits.
+  df2 <- data.frame(trt = "A", x = stats::rnorm(3L),
+                    y = c(1.50, 1.5 + 1e-15, 2.5))
+  ipd2 <- set_ipd(df2, "trt", "y", "x", family = "ordered",
+                  categories = c(1.5, 2.5))
+  expect_identical(ipd2$data$.outcome, c(1L, 1L, 2L))
+  expect_identical(.ordered_number_text(c(0.1 + 0.2, 0.3, 1e6, 1e-7)),
+                   c("0.3", "0.3", "1000000", "0.0000001"))
+  # Fixed notation, where as.character() would write 1e+05: labels and
+  # values are both written so.
+  big <- set_ipd(data.frame(trt = "A", x = stats::rnorm(3L),
+                            y = c(1e5, 2.5e5, 1e6)),
+                 "trt", "y", "x", family = "ordered",
+                 categories = c(1e5, 2.5e5, 1e6))
+  expect_identical(big$categories, c("100000", "250000", "1000000"))
+  expect_identical(big$data$.outcome, 1:3)
+  # Labels out of increasing order are kept in the order given, with a
+  # warning naming it.
+  expect_warning(
+    rev_ipd <- set_ipd(df, "trt", "y", "x", family = "ordered",
+                       categories = rev(scale)),
+    "kept in the order given.*: 3 < 2 < 1 < 0.5 < 0"
+  )
+  expect_identical(rev_ipd$categories, c("3", "2", "1", "0.5", "0"))
+  expect_identical(rev_ipd$data$.outcome, 6L - ipd$data$.outcome)
+  # The same rule in set_agd().
+  agd <- data.frame(trt = "B", c1 = 5, c2 = 3, c3 = NA, c4 = 4, c5 = 2,
+                    x_mean = 0, x_sd = 1)
+  a <- set_agd(agd, "trt", family = "ordered",
+               outcome_r = paste0("c", 1:5), categories = scale,
+               cov_means = "x_mean", cov_sds = "x_sd")
+  expect_identical(a$categories, ipd$categories)
+  expect_warning(set_agd(agd, "trt", family = "ordered",
+                         outcome_r = paste0("c", 1:5), categories = rev(scale),
+                         cov_means = "x_mean", cov_sds = "x_sd"),
+                 "kept in the order given")
+})
+
+test_that("an interior category no source has a patient in is named", {
+  set.seed(2026)
+  df <- data.frame(trt = "A", study = "S1", x = stats::rnorm(30L),
+                   y = sample(c("none", "moderate", "severe"), 30L,
+                              replace = TRUE))
+  ipd <- set_ipd(df, "trt", "y", "x", family = "ordered", study = "study",
+                 categories = .ord_cats)
+  empty <- .ord_set_agd(.ord_agd_frame(c(10, 0, 12, 8)))
+  expect_message(combine_data(ipd, empty),
+                 paste0("No source has a patient in category `mild`. The ",
+                        "likelihood pulls the gap between its two cut points ",
+                        "toward zero, and the gap prior holds it."))
+  # Empty in the patient-level source, held by an aggregate row.
+  held <- .ord_set_agd(.ord_agd_frame(c(10, 3, 12, 8)))
+  expect_no_message(combine_data(ipd, held))
+  # Held by a merged group with patients: perhaps not empty.
+  merged <- .ord_set_agd(.ord_agd_frame(c(10, NA, 12, 8)))
+  expect_no_message(combine_data(ipd, merged))
+  # Empty within one source only.
+  two <- .ord_set_agd(.ord_agd_frame(rbind(c(10, 0, 12, 8), c(4, 2, 3, 1)),
+                                     trt = c("B", "C"), study = c("S2", "S3")))
+  expect_no_message(combine_data(ipd, two))
+  # An empty last category is the boundary warning's, not a message.
+  last <- .ord_set_agd(.ord_agd_frame(rbind(c(10, 4, 12, 0), c(5, 2, 3, 0)),
+                                      trt = c("B", "C"), study = c("S2", "S3")))
+  expect_no_message(suppressWarnings(combine_data(agd = last)))
+})
+
+test_that("fits of the same codes under other category labels do not pair", {
+  fit_of <- function(categories) {
+    structure(list(family = "ordered",
+                   data = list(family = "ordered", categories = categories),
+                   stan_data = list(n_ipd = 2L, y_ipd = c(1L, 3L),
+                                    n_agd_rows = 1L,
+                                    r_agd = rbind(c(10L, 0L, 20L)),
+                                    reported = rbind(c(1L, 1L, 1L)),
+                                    n_agd = 30L)),
+              class = "mlumr_fit")
+  }
+  a <- .scoring_units(fit_of(c("low", "mid", "high")))
+  same <- .scoring_units(fit_of(c("low", "mid", "high")))
+  other <- .scoring_units(fit_of(c("1", "2", "3")))
+  expect_identical(a$whole[["the outcome categories"]],
+                   c("low", "mid", "high"))
+  expect_null(.match_scoring_units(a, same)$why)
+  m <- .match_scoring_units(a, other)
+  expect_identical(m$why, "differ")
+  expect_true("the outcome categories" %in% m$fields)
 })
