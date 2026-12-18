@@ -71,7 +71,11 @@
 #' @noRd
 .effect_facet_labels <- function(df) {
   if (is.null(df$at_time)) return(df$effect)
-  at <- vapply(df$at_time, function(t) format(t, digits = 4L), character(1))
+  # Each distinct time keeps its own label, with the fewest digits that
+  # tell all the times present apart, so two close times are two panels.
+  times <- sort(unique(df$at_time[!is.na(df$at_time)]))
+  labels <- if (length(times)) .surv_time_labels(times) else character(0)
+  at <- labels[match(df$at_time, times)]
   ifelse(is.na(df$at_time), df$effect, sprintf("%s at t = %s", df$effect, at))
 }
 
@@ -166,22 +170,32 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 }
 
 
-#' Caption naming the RMST restriction time, when the panel shows one
+#' Caption naming the horizon, when the plot shows an effect that has one
 #'
-#' An RMST value is defined only together with its restriction time, so a plot
-#' that shows one has to name it: two forests drawn to different horizons look
-#' comparable and are not.
+#' An RMST value, and a cumulative hazard ratio, is defined only together
+#' with its horizon, so a plot that shows one has to name it: two forests
+#' drawn to different horizons look comparable and are not.
 #'
 #' @param x The `mlumr_marginal_effects` object (carries an `rmst_horizon`
 #'   attribute for survival fits).
 #' @param effects The effect labels on the panel.
-#' @return A caption string, or `NULL` when no RMST measure is shown.
+#' @return A caption string, or `NULL` when no effect with a horizon is shown.
 #' @noRd
 .rmst_caption <- function(x, effects) {
   tau <- attr(x, "rmst_horizon")
   if (is.null(tau) || !is.finite(tau)) return(NULL)
-  if (!any(effects %in% c("RMSTD", "RMSTR"))) return(NULL)
-  sprintf("RMST restricted to tau = %.4g", tau)
+  # Every effect that depends on the horizon names it.
+  parts <- c(
+    if (any(effects %in% c("RMSTD", "RMSTR"))) {
+      sprintf("RMST restricted to tau = %.4g", tau)
+    },
+    if (any(effects == "CHR")) {
+      sprintf("cumulative hazard ratio at tau = %.4g", tau)
+    }
+  )
+  if (!length(parts)) return(NULL)
+  substr(parts[1L], 1L, 1L) <- toupper(substr(parts[1L], 1L, 1L))
+  paste(parts, collapse = "; ")
 }
 
 #' Restriction time behind an RMST prediction, if it carries one

@@ -342,3 +342,37 @@ test_that("the network cumulative hazard ratio and its benchmark agree", {
   se <- sqrt(b$se^2 + (me$sd[me$variable == v] / me$mean[me$variable == v])^2)
   expect_lt(abs(diff), 3 * se)
 })
+
+test_that("close evaluation times are two panels", {
+  # Labels formatted to four digits made 1 and 1.0001 one panel, which
+  # overlaid two estimands.
+  mk <- function(class) {
+    rows <- data.frame(variable = c("hr_index at t = 1",
+                                    "hr_index at t = 1.0001"),
+                       effect = "HR", population = "Index",
+                       at_time = c(1, 1.0001), mean = c(0.8, 0.9), sd = 0.1,
+                       q2.5 = 0.6, q97.5 = 1.1, profile = 1L,
+                       contrast = "A vs B")
+    mlumr:::.mlumr_result(rows, class, family = "survival")
+  }
+  facets <- levels(ggplot2::ggplot_build(
+    plot(mk("mlumr_marginal_effects"))
+  )$plot$data$.facet)
+  expect_identical(facets, c("HR at t = 1", "HR at t = 1.0001"))
+  cond <- levels(ggplot2::ggplot_build(
+    plot(mk("mlumr_conditional_effects"))
+  )$plot$data$.facet)
+  expect_identical(cond, c("HR at t = 1", "HR at t = 1.0001"))
+})
+
+test_that("a plot of the cumulative hazard ratio names its horizon", {
+  fit <- .article_fit()
+  p <- plot(marginal_effects(fit, effect = "chr"))
+  expect_identical(p$labels$caption, "Cumulative hazard ratio at tau = 64.8")
+  both <- plot(marginal_effects(fit, effect = "rmstd"))
+  expect_identical(both$labels$caption, "RMST restricted to tau = 64.8")
+  all <- plot(suppressMessages(marginal_effects(fit)))
+  expect_identical(all$labels$caption, paste0(
+    "RMST restricted to tau = 64.8; cumulative hazard ratio at tau = 64.8"
+  ))
+})
