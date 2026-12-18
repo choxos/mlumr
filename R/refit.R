@@ -16,7 +16,7 @@
                       "rmst_horizon", "n_rmst_grid", "aux_by",
                       "intercepts", "relax", "slope_class", "prior_trt",
                       "prior_het", "agd_likelihood", "aux_regression",
-                      "prior_aux_reg", "prior_aux_reg_smooth")
+                      "prior_aux_reg", "prior_aux_reg_smooth", "cutpoints")
 
 
 #' Check the `...` a caller passes to every refit
@@ -210,6 +210,13 @@
   # The dispersion prior of a negative binomial fit is held at its fitted
   # value, like the intercept prior.
   if (identical(fit$family, "negbinomial")) args$prior_aux <- fit$priors$aux
+  # The gap prior (NULL, the anchored conditional Dirichlet, is left out)
+  # and the cut point sets of an ordered fit. Its intercept prior, and its
+  # treatment difference prior, are stored as used, family defaults included.
+  if (identical(fit$family, "ordered")) {
+    args$prior_aux <- fit$priors$aux
+    args$cutpoints <- fit$cutpoints %||% "shared"
+  }
   # A binary likelihood of aggregate rows other than the default.
   agd_lik <- fit$likelihood[["agd"]]
   if (length(agd_lik) == 1L && agd_lik %in% .agd_likelihood_names) {

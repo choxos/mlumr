@@ -169,6 +169,7 @@ conditional_effects <- function(object,
                                 study_effect = c("typical", "mean",
                                                  "observed"),
                                 at_time = NULL) {
+  .refuse_ordered_fit(object, "conditional_effects")
   .refuse_dots("conditional_effects", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), environment()))
@@ -652,6 +653,7 @@ conditional_predict <- function(object,
                                 study_effect = c("typical", "mean", "new",
                                                  "new_shared", "observed"),
                                 seed = 2026) {
+  .refuse_ordered_fit(object, "conditional_predict")
   .refuse_dots("conditional_predict", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_predict, match.call(), environment()))

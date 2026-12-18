@@ -33,7 +33,8 @@ predictive band (default \code{c(0.025, 0.975)}).}
 A ggplot object. Its data (\verb{$data}) hold one row per study arm:
 \code{study}, \code{treatment}, \code{by}, \code{median}, \code{lower}, \code{upper}; the attribute
 \code{"treatments"} holds one row per treatment: \code{treatment}, \code{mean}
-(posterior median of \code{mu_0 + d_k}), \code{pred_lower}, \code{pred_upper}.
+(posterior median of \code{mu_0 + d_k}), \code{pred_lower}, \code{pred_upper}, and
+\code{xmin}, \code{xmax}, the extent of the band in the class of the axis.
 }
 \description{
 For a fit with \code{intercepts = "hierarchical"}, each study arm's adjusted
@@ -59,7 +60,8 @@ mean \code{mu_0 + d_k} and SD \code{tau}, solved exactly (a band).
 
 With \code{scale = "response"} every number is mapped by the inverse link: the
 probability, mean or rate at the covariate profile the fit is centered
-at. The map is increasing, so medians and quantiles map onto medians and
+at; for an ordered fit, whose first cut point is 0, the probability of at
+least the second category. The map is increasing, so medians and quantiles map onto medians and
 quantiles. Survival fits have no response scale without a time and are
 refused there.
 

@@ -540,7 +540,9 @@ print.mlumr_mi_data <- function(x, ...) {
 #' For data of the second shape the slopes `beta[g,j]` and the between-study
 #' SD `tau` are mixed; the intercepts `mu[i]` and `mu_0` move with the center;
 #' a treatment difference `d_trt` is a difference of intercepts, as
-#' `delta_conditional` is. The parameters on the scale of the QR rotation,
+#' `delta_conditional` is. The free cut points `cut[t,k]` of an ordered fit
+#' and their gaps `cut_gap[t,g]` are differences of thresholds on the
+#' linear predictor, which no center moves, so they are mixed. The parameters on the scale of the QR rotation,
 #' the standardized study effects and the population estimands are not
 #' mixed.
 #' @noRd
@@ -551,7 +553,7 @@ print.mlumr_mi_data <- function(x, ...) {
              "^sigma_smooth(\\[[0-9]+\\])?$",
              "^(lor|rd|rr)_(index|comparator)$",
              "^delta_(index|comparator)$", "^rmst_diff_(index|comparator)$",
-             "^tau\\[")
+             "^tau\\[", "^cut(_gap)?\\[")
   centered <- c("^mu_(index|comparator)$", "^mu(_0)?\\[")
   differences <- c("^delta_conditional$", "^d_trt\\[")
   # With shared slopes the shift of the center cancels in the difference.
@@ -924,6 +926,7 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
+  .refuse_ordered_fit(object, "predict")
   if (any(.calibration_args %in% names(match.call()))) {
     return(.calibrated_estimand(predict.mlumr_fit, match.call(),
                                 environment()))
@@ -935,6 +938,7 @@ predict.mlumr_mi_fit <- function(object,
 #' @rdname imputations
 #' @export
 prior_summary.mlumr_mi_fit <- function(object, digits = 3, ...) {
+  .refuse_ordered_fit(object, "prior_summary")
   # Compared as printed: the stored metadata also holds each imputation's
   # covariate spread, which an autoscaled prior follows.
   shown <- lapply(object$fits, function(f) {

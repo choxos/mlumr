@@ -77,7 +77,8 @@
 #' studies is not a comparison.
 #' @noRd
 .second_shape_families <- list(
-  mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival"),
+  mlumr = c("binomial", "normal", "poisson", "negbinomial", "survival",
+            "ordered"),
   check_identification = c("binomial", "normal", "poisson", "negbinomial",
                            "survival"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival",

@@ -36,6 +36,7 @@ prior_summary.default <- function(object, ...) {
 #' @method prior_summary mlumr_fit
 #' @export
 prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
+  .refuse_ordered_fit(object, "prior_summary")
 
   .validate_mlumr_fit_object(object)
   digits <- .validate_prior_summary_digits(digits)
