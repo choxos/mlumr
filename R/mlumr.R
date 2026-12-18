@@ -474,10 +474,12 @@
 #'   patient-level data. Refused: the exponential distributions, which have
 #'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names
 #'   that are not covariates of the model; `knots` given by study or group.
-#'   Under proportional hazards the marginal hazard ratio is then read at the
-#'   first prediction time (the `t -> 0` limit is no longer the closed form),
-#'   and for an accelerated failure time distribution the scalar effect is
-#'   the exponentiated location contrast. Generalized gamma gradients are
+#'   Under proportional hazards the marginal hazards of two arms are then
+#'   not proportional in any population, so the marginal hazard ratio has no
+#'   default time: [marginal_effects()] reads it at a positive `at_time`, or
+#'   `effect = "chr"` gives the cumulative hazard ratio at the RMST horizon;
+#'   for an accelerated failure time distribution the scalar effect is the
+#'   exponentiated location contrast. Generalized gamma gradients are
 #'   verified up to a shape `k` of 1e5 and down to 1e-3 at the shapes the
 #'   regression reaches.
 #' @param prior_aux_reg For a parametric `aux_regression`: the prior of each

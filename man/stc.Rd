@@ -146,7 +146,7 @@ as in \code{\link[=naive]{naive()}} and \code{\link[=marginal_effects]{marginal_
 under a proportional-hazards distribution: the times at which the
 hazard ratio is read, as in \code{\link[=marginal_effects]{marginal_effects()}}; \code{0} is the limit at
 the start of follow-up, available only between arms of one baseline
-shape. Each time is used as given: to compare like with like, pass the
+shape and without \code{aux_regression}. Each time is used as given: to compare like with like, pass the
 fit's fitted prediction times (\code{fit$stan_data$pred_times}), at which
 \code{\link[=marginal_effects]{marginal_effects()}} reads them. Refused for other data.}
 

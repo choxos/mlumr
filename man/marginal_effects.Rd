@@ -163,6 +163,13 @@ when any pair it averages with a positive weight has arms of different
 shapes; pairs are never dropped from a pool. The hazard ratio the
 previous default reported for two treatments is
 \code{marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])}.
+Under a shape regression (\code{aux_regression}) the shape varies with the
+covariates, so the hazards of two arms are not proportional in any
+population, even with one shared shape: the hazard ratio has no default
+time, as between different shapes, \code{at_time = 0} is refused, and a
+positive \code{at_time} or \code{effect = "chr"} reads it. For the Gompertz the
+limit at the start of follow-up exists, and it is not offered under a
+shape regression.
 Accelerated-failure-time fits have no evaluation time. Hazard ratios are
 non-collapsible, so the marginal ratio varies with time even under
 conditional proportional hazards; with two treatments
