@@ -1148,5 +1148,7 @@
        weights = if (pooled) {
          data.frame(treatment = units$treatment, study = units$study,
                     weight = w, stringsAsFactors = FALSE)
-       })
+       },
+       reading = .rank_reading(type, object$stan_data$pred_times[idx],
+                               object$stan_data$rmst_grid_times))
 }

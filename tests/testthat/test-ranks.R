@@ -611,7 +611,8 @@ test_that("plot() of rank probabilities is a rankogram, cumulative as lines", {
   expect_s3_class(p, "ggplot")
   geoms <- .geoms(p)
   expect_identical(geoms, "GeomCol")
-  expect_s3_class(p$facet, "FacetWrap")
+  # One population keeps its strip: the grid names the target.
+  expect_s3_class(p$facet, "FacetGrid")
   expect_equal(nrow(p$data), 9L)
   sums <- tapply(p$data$probability, p$data$treatment, sum)
   expect_equal(as.vector(sums), rep(1, 3))

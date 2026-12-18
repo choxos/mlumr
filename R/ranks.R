@@ -320,7 +320,8 @@ print.mlumr_rank_probs <- print.mlumr_ranks
 #' @noRd
 .rank_result <- function(df, subclass, r) {
   .mlumr_result(df, subclass, lower_better = attr(r, "lower_better"),
-                effect = attr(r, "effect"), weights = attr(r, "weights"))
+                effect = attr(r, "effect"), weights = attr(r, "weights"),
+                reading = attr(r, "reading"))
 }
 
 #' Rank of each column within each row: one plus the columns strictly lower
@@ -412,6 +413,7 @@ print.mlumr_rank_probs <- print.mlumr_ranks
   attr(out, "lower_better") <- lower_better
   attr(out, "effect") <- scores$effect
   attr(out, "weights") <- scores$weights
+  attr(out, "reading") <- scores$reading
   out
 }
 
@@ -550,5 +552,20 @@ print.mlumr_rank_probs <- print.mlumr_ranks
     matrix(if (ptype == "cumhaz") -v else v, ncol = 2L)
   })
   label <- c(index = "Index", comparator = "Comparator", target = "Target")
-  list(values = values, treatments = trt, targets = unname(label[pops]))
+  list(values = values, treatments = trt, targets = unname(label[pops]),
+       reading = if (survival) {
+         .rank_reading(type, times, object$stan_data$rmst_grid_times)
+       })
+}
+
+#' What a survival rank is read at, in words
+#' @param times The fitted time a survival rank is read at.
+#' @noRd
+.rank_reading <- function(type, times, rmst_grid) {
+  if (type == "survival") {
+    return(sprintf("survival at t = %s", format(times, digits = 4L)))
+  }
+  # A fit that stores no RMST grid names no horizon rather than a false one.
+  if (!length(rmst_grid)) return("RMST")
+  sprintf("RMST to tau = %s", format(max(rmst_grid), digits = 4L))
 }

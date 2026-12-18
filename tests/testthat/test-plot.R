@@ -667,7 +667,14 @@ test_that("every study's curve is drawn whatever the number of studies", {
     expect_identical(nrow(drawn), k, info = paste(k, "studies"))
     # Each curve its own line type.
     expect_length(unique(drawn$linetype), k)
-    # Past a readable legend the caption says how the arms are told apart.
-    expect_identical(is.null(p$labels$caption), k <= 12L, info = paste(k, "studies"))
+    # Past a readable legend the caption says how the arms are told apart,
+    # and carries what the legend carried: the order of the studies.
+    expect_identical(is.null(p$labels$caption), k <= 12L,
+                     info = paste(k, "studies"))
+    if (k > 12L) {
+      expect_match(gsub("\n", " ", p$labels$caption),
+                   paste(sprintf("S%02d", seq_len(k)), collapse = ", "),
+                   fixed = TRUE)
+    }
   }
 })

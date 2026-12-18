@@ -376,3 +376,58 @@ test_that("a plot of the cumulative hazard ratio names its horizon", {
     "RMST restricted to tau = 64.8; cumulative hazard ratio at tau = 64.8"
   ))
 })
+
+test_that("a plot names its evaluation time with one panel or several", {
+  dat <- .sim_survival_several("three")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 4L)
+  withr::local_options(mlumr.transport_baseline_note = TRUE)
+  pt <- fit$stan_data$pred_times
+  prof <- data.frame(x1 = 0, x2 = 1)
+  strips <- function(p) {
+    b <- ggplot2::ggplot_build(p)
+    if (inherits(p$facet, "FacetNull")) character(0) else
+      levels(b$plot$data$.facet)
+  }
+  # One panel each: two plots at two times used to carry the same labels.
+  one <- lapply(pt[c(2L, 6L)], function(t) {
+    list(cond = plot(conditional_effects(fit, prof, effect = "hr",
+                                         at_time = t)),
+         marg = plot(marginal_effects(fit, population = "S2", effect = "hr",
+                                      at_time = t)))
+  })
+  for (k in 1:2) {
+    lab <- sprintf("HR at t = %s", format(pt[c(2L, 6L)][k], digits = 4L))
+    expect_identical(strips(one[[k]]$cond), lab)
+    expect_identical(strips(one[[k]]$marg), lab)
+  }
+  # Several panels.
+  two <- plot(conditional_effects(fit, prof, effect = "hr",
+                                  at_time = pt[c(2L, 6L)]))
+  expect_length(strips(two), 2L)
+  expect_true(all(grepl("^HR at t = ", strips(two))))
+  # A conditional RMST names its horizon.
+  rd <- plot(conditional_effects(fit, prof, effect = "rmstd"))
+  expect_identical(rd$labels$caption, sprintf(
+    "RMST restricted to tau = %.4g", max(fit$stan_data$rmst_grid_times)
+  ))
+})
+
+test_that("a survival rank plot names its time and its one population", {
+  dat <- .sim_survival_several("three")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 4L)
+  withr::local_options(mlumr.transport_baseline_note = TRUE)
+  t3 <- fit$stan_data$pred_times[3]
+  r <- posterior_ranks(fit, lower_better = FALSE, population = "S1",
+                       times = t3)
+  p <- plot(r)
+  expect_match(p$labels$caption,
+               sprintf("Ranked on survival at t = %s.", format(t3, digits = 4L)),
+               fixed = TRUE)
+  expect_s3_class(p$facet, "FacetWrap")
+  rmst <- plot(posterior_rank_probs(fit, lower_better = FALSE,
+                                    population = "S1", type = "rmst"))
+  expect_match(rmst$labels$caption, "Ranked on RMST to tau = ", fixed = TRUE)
+  expect_s3_class(rmst$facet, "FacetGrid")
+  # A fit that stores no RMST grid names no horizon, with no warning.
+  expect_identical(mlumr:::.rank_reading("rmst", NULL, NULL), "RMST")
+})

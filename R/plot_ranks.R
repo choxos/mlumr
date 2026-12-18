@@ -6,8 +6,10 @@
 #' that one value). `plot()` of a [posterior_rank_probs()] result is a
 #' rankogram: the probability of each rank, as bars, one panel per treatment;
 #' cumulative probabilities (`cumulative = TRUE`) are drawn as a line with
-#' points, rising to one at the last rank. With several target populations
-#' the panels are split by population as well. The mlumr analogues of
+#' points, rising to one at the last rank. The panels are split by target
+#' population, with a strip that names it also for one population, and for
+#' a survival fit the caption names what was ranked: the survival at its
+#' fitted time, or the RMST to its horizon. The mlumr analogues of
 #' `plot(multinma::posterior_ranks())` and
 #' `plot(multinma::posterior_rank_probs())`.
 #'
@@ -61,7 +63,7 @@ plot.mlumr_ranks <- function(x, quantity = c("rank", "sucra"), ...) {
     ggplot2::labs(
       x = sprintf("%s (%s)", if (quantity == "rank") "Rank" else "SUCRA",
                   interval),
-      y = NULL, caption = .rank_direction(x)
+      y = NULL, caption = .rank_caption(x)
     ) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank())
@@ -70,10 +72,8 @@ plot.mlumr_ranks <- function(x, quantity = c("rank", "sucra"), ...) {
   } else {
     ggplot2::scale_x_continuous(limits = c(0, 1))
   }
-  if (nlevels(df$population) > 1L) {
-    p <- p + ggplot2::facet_wrap(~ .data$population)
-  }
-  p
+  # The population strip is kept for one target too: it names the target.
+  p + ggplot2::facet_wrap(~ .data$population)
 }
 
 #' @rdname plot.mlumr_ranks
@@ -110,15 +110,24 @@ plot.mlumr_rank_probs <- function(x, ...) {
       x = "Rank",
       y = if (cumulative) "Probability of this rank or better" else
         "Probability of rank",
-      caption = .rank_direction(x)
+      caption = .rank_caption(x)
     ) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(panel.grid.minor = ggplot2::element_blank())
-  if (nlevels(long$population) > 1L) {
-    p + ggplot2::facet_grid(population ~ treatment)
-  } else {
-    p + ggplot2::facet_wrap(~ treatment)
-  }
+  # The population strip is kept for one target too: it names the target.
+  p + ggplot2::facet_grid(population ~ treatment)
+}
+
+#' Caption of a rank plot: what was ranked, and which end rank 1 is
+#'
+#' A survival rank is read at a time or to a horizon, which the result
+#' records in its `reading` attribute; the caption names it.
+#' @noRd
+.rank_caption <- function(x) {
+  reading <- attr(x, "reading")
+  direction <- .rank_direction(x)
+  if (is.null(reading)) return(direction)
+  paste0("Ranked on ", reading, ". ", direction)
 }
 
 #' Caption stating which end rank 1 is

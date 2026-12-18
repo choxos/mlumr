@@ -535,12 +535,17 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
       if (length(studies) > 12L) {
         # Every curve is still drawn, but a legend of so many dash patterns
         # cannot be read.
+        # The caption carries what the legend carried: which study each
+        # line type belongs to, by their order.
+        text <- sprintf(paste0(
+          "The arms of a treatment are drawn with a line type per study; ",
+          "with %d studies the legend is left out. The line types follow ",
+          "the studies in this order: %s. Predict fewer studies or one ",
+          "population at a time to read them."
+        ), length(studies), paste(studies, collapse = ", "))
         p <- p + ggplot2::guides(linetype = "none") +
-          ggplot2::labs(caption = sprintf(paste0(
-            "The arms of a treatment are drawn with a line type per study; ",
-            "with %d studies the line type legend is left out. Predict ",
-            "fewer studies or one population at a time to read it."
-          ), length(studies)))
+          ggplot2::labs(caption = paste(strwrap(text, 100L),
+                                        collapse = "\n"))
       }
     }
     if (ptype == "survival") {
@@ -700,14 +705,17 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
       orientation = "y", width = 0.16, position = pos
     ), fixed))
   }
-  if (has_effect && nlevels(df[[".facet"]]) > 1L) {
+  # The strip is kept for one panel too: it is where the effect and its
+  # evaluation time are named, as in the marginal forest.
+  if (has_effect) {
     p <- p + ggplot2::facet_wrap(~ .data$.facet, scales = "free_x")
   }
   p <- p + do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos),
                                           fixed)) +
     ggplot2::labs(x = sprintf("Conditional effect (%s)",
                               if (is.null(ci)) "point estimate" else .ci_label(ci)),
-                  y = if (by_contrast) NULL else "Covariate profile") +
+                  y = if (by_contrast) NULL else "Covariate profile",
+                  caption = if (has_effect) .rmst_caption(x, df$effect)) +
     ggplot2::theme_minimal(base_size = 11)
   if (colored) {
     p <- p + ggplot2::labs(color = "Covariate profile") +
