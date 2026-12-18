@@ -617,7 +617,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   [add_integration()] declares with [categorical()] over their indicator
 #'   covariates, by whose levels a table of `subgroup` splits (see "Tables by
 #'   the levels of a categorical variable" below). `NULL` (the default)
-#'   declares none.
+#'   declares none. These groups are covariates; the categories of an
+#'   ordered outcome are given in `categories`.
 #' @param rate_row_weights How the aggregate rows of one population are
 #'   weighted in its rates, for counts (`"poisson"`, `"negbinomial"`) and for
 #'   binary rows declared with `follow_up`, which are fitted with counts:
@@ -853,9 +854,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' [combine_data()], which checks that every boundary between adjacent
 #' categories is reported by some source; a category between the first and
 #' the last that no source has a patient in is named in a message. These
-#' categories are those of the outcome; categorical covariates are declared
-#' elsewhere. Subgroup tables
-#' and [set_strata()] do not take ordered rows yet.
+#' categories are those of the outcome; a categorical covariate, entered as
+#' indicator covariates, is declared as a group with [categorical()] in
+#' [add_integration()], which ordered rows take like any other. Subgroup
+#' tables (a table by the levels of a categorical group included) and
+#' [set_strata()] do not take ordered rows yet.
 #'
 #' **Strata.** A row whose patients are known in whole counts per covariate
 #' profile can be given as those profiles with [set_strata()], in every

@@ -40,6 +40,10 @@ indicator covariates of one categorical variable as one group, so that
 every integration point holds exactly one of its levels.
 }
 \details{
+A categorical group is a covariate. An outcome of ordered categories is
+declared with \code{family = "ordered"} and \code{categories} in \code{\link[=set_ipd]{set_ipd()}} and
+\code{\link[=set_agd]{set_agd()}}, not here.
+
 The name given to the group in \code{\link[=add_integration]{add_integration()}}, as in
 \code{stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)}, is a
 label for messages, the stored specification and the correlation matrix;
