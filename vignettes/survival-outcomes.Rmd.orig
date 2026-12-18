@@ -328,16 +328,15 @@ is time-varying in *any* case, because it weights the covariate distribution by
 each arm's own survival and the two risk sets diverge; with two baseline shapes
 it additionally picks up the ratio of the baselines. So the scalar hazard ratio
 is only its value at one instant, and the printed result names that instant
-in its **`at_time`** column. By default it is the $t \rightarrow 0$ limit
-(`at_time = 0`) when the arms share one baseline shape (`aux_by = "none"`, or
-an exponential), and otherwise the first prediction time, `pred_times[1]`: for
-the default grid one fiftieth of the longest follow-up, 1.4 months for every
-fit here (a shape per study, the default), so a hazard ratio at the very start
-of follow-up. Pass `at_time` to read it at another fitted time; an
-accelerated failure time fit has no evaluation time. Changing `pred_times`
-moves the default number, which is why it should never be read as "the" hazard
-ratio. `predict(type = "loghr")` gives the whole curve, and the **RMST
-difference is the estimand that does not depend on when you look**.
+in its **`at_time`** column. Between arms of different baseline shapes, as in
+every fit here (a shape per study, the default), it has no default time:
+`marginal_effects()` leaves it out of `effect = "all"`, with a message, and
+`effect = "hr"` needs `at_time`, one or more fitted prediction times. When the
+arms share one baseline shape (`aux_by = "none"`, or an exponential) its
+default is the $t \rightarrow 0$ limit (`at_time = 0`); an accelerated
+failure time fit has no evaluation time. `predict(type = "loghr")` gives the
+whole curve, and the **RMST difference is the estimand that does not depend on
+when you look**.
 
 ```{r fit-mspline}
 # Primary: cubic M-spline baseline (the multinma NDMM survival model)
@@ -402,20 +401,38 @@ data.frame(
 
 ## Treatment effects
 
-`marginal_effects()` reports, in each population, the marginal hazard ratio
-(`HR`, natural scale, null 1), the RMST difference (`RMSTD`, in months of
-follow-up, null 0), and the RMST ratio (`RMSTR`, natural scale, null 1). For
-accelerated failure time distributions the scalar is a time ratio (`TR`) only
-when the two studies share one baseline shape and one coefficient vector;
-otherwise it is the exponentiated linear-predictor contrast
-(`EXP_DELTA_ETA`). The hazard ratio is exponentiated from the log hazard ratio,
-while `predict(type = "loghr")` remains on the log scale. Each RMST row carries
-the restriction horizon it was integrated to, since RMST at a different horizon
-is a different estimand:
+`marginal_effects()` reports, in each population, the RMST difference
+(`RMSTD`, in months of follow-up, null 0), the RMST ratio (`RMSTR`, natural
+scale, null 1) and the cumulative hazard ratio at the RMST horizon (`CHR`,
+null 1). Each carries the horizon it is read at, since RMST at a different
+horizon is a different estimand. With a baseline shape per study, as here, the
+marginal hazard ratio (`HR`, natural scale, null 1) changes with time and has
+no default time, so `effect = "all"` leaves it out; it is asked for at chosen
+fitted times with `at_time`, and each row names its time. For accelerated
+failure time distributions the scalar is a time ratio (`TR`) only when the two
+studies share one baseline shape and one coefficient vector; otherwise it is
+the exponentiated linear-predictor contrast (`EXP_DELTA_ETA`). The hazard ratio
+is exponentiated from the log hazard ratio, while `predict(type = "loghr")`
+remains on the log scale:
 
 ```{r effects}
 knitr::kable(marginal_effects(fit_mspline, effect = "all"),
    caption = "M-spline population-standardized effects (Len vs Thal)")
+```
+
+The cumulative hazard ratio is the ratio of the two marginal cumulative
+hazards, `-log` of the standardized survival, at the horizon itself. The
+two-treatment STC benchmark reports the same quantity at the same horizon in
+the comparator population, so the two can be set side by side, but it is not
+a hazard ratio: it is specific to the population, not collapsible, depends on
+the horizon, is unstable when the comparator's cumulative hazard is near zero,
+and can hide hazards that cross. The hazard ratio itself, at three fitted
+times, shows how far it moves over follow-up:
+
+```{r hr-times}
+knitr::kable(marginal_effects(fit_mspline, effect = "hr",
+                              at_time = c(1.4, 22.4, 64.4)),
+   caption = "M-spline marginal hazard ratios at three fitted times (Len vs Thal)")
 ```
 
 Because hazard ratios are non-collapsible, the **marginal** hazard ratio is
@@ -543,8 +560,8 @@ knitr::kable(marginal_effects(fit_mspline_relaxed, effect = "rmstd"),
 Under the relaxed model the conditional hazard ratio depends on the covariates,
 so there is no single conditional HR. The scalar `HR` is then only the marginal
 hazard ratio at one instant, and the `at_time` column says which: the
-$t \rightarrow 0$ limit for an unstratified fit, and otherwise the first
-prediction time, which is positive and set by `pred_times`. Prefer
+$t \rightarrow 0$ limit for an unstratified fit, and otherwise a time that
+`at_time` must give, since there is no default. Prefer
 `predict(type = "loghr")` for the time-varying contrast, or the collapsible
 RMST estimands (`effect = "rmstd"` / `"rmstr"`), whose horizon is reported
 beside them. **Caveat (unanchored two-study setting).**
@@ -576,6 +593,9 @@ knitr::kable(marginal_effects(fit_weibull, effect = "all"),
    caption = "Weibull population-standardized effects (Len vs Thal), both populations")
 ```
 
+Its comparator-population cumulative hazard ratio, `r w <- marginal_effects(fit_weibull, effect = "chr", population = "comparator"); sprintf("%.3f (%.3f to %.3f)", w$q50, w$q2.5, w$q97.5)`, sits beside the STC
+benchmark's `r sprintf("%.3f (%.3f to %.3f)", res_stc$chr, exp(res_stc$log_chr_lower), exp(res_stc$log_chr_upper))`, read at the same horizon in the same population.
+
 ```{r weibull-surv, fig.height = 4}
 plot(predict(fit_weibull, type = "survival")) +
   scale_color_manual(values = surv_cols, aesthetics = c("colour", "fill"))
@@ -585,11 +605,22 @@ plot(predict(fit_weibull, type = "survival")) +
 
 The naive Cox estimate under *Frequentist benchmarks* is a log hazard ratio, so
 it is set against ML-UMR on that scale here, with ML-UMR in both target
-populations.
+populations. With a baseline shape per study ML-UMR's marginal hazard ratio
+has no default time, so it is read at a time given: t = 1.4 months, the first
+prediction time, the start of follow-up. It is larger later (the table under
+*Treatment effects*), so this compares one instant, not the whole follow-up.
 
 ```{r lhr-table}
-# ML-UMR reports a log HR in each population; pull both from the fit summary.
-lhr_row <- function(fit, var) fit$summary[fit$summary$variable == var, ]
+# ML-UMR's marginal log HR in each population at t = 1.4 months, the first
+# prediction time, given explicitly: between arms of different shapes it has
+# no default time.
+lhr_at <- function(fit, pop) {
+  d <- marginal_effects(fit, effect = "hr", population = pop,
+                        at_time = fit$pred_times[1], summary = FALSE)
+  v <- log(d[[1L]])
+  data.frame(mean = mean(v), `2.5%` = unname(stats::quantile(v, 0.025)),
+             `97.5%` = unname(stats::quantile(v, 0.975)), check.names = FALSE)
+}
 
 # `fit$summary` stores coefficients under Stan's positional names, `beta[1]`
 # and so on; only `print()` relabels them as `beta[age]`. Look them up by
@@ -606,10 +637,10 @@ beta_mean <- function(fit, cov) {
   out
 }
 
-lhr_i     <- lhr_row(fit_mspline, "delta_index")
-lhr_c     <- lhr_row(fit_mspline, "delta_comparator")
-lhr_rel_i <- lhr_row(fit_mspline_relaxed, "delta_index")
-lhr_rel_c <- lhr_row(fit_mspline_relaxed, "delta_comparator")
+lhr_i     <- lhr_at(fit_mspline, "index")
+lhr_c     <- lhr_at(fit_mspline, "comparator")
+lhr_rel_i <- lhr_at(fit_mspline_relaxed, "index")
+lhr_rel_c <- lhr_at(fit_mspline_relaxed, "comparator")
 
 knitr::kable(data.frame(
   Method = c("Naive Cox (unadjusted)",
@@ -629,7 +660,7 @@ knitr::kable(data.frame(
                lhr_i[["97.5%"]], lhr_c[["97.5%"]],
                lhr_rel_i[["97.5%"]], lhr_rel_c[["97.5%"]]),
   check.names = FALSE), digits = 3,
-  caption = "Naive and ML-UMR log hazard ratios, in both target populations (Len vs Thal)")
+  caption = "Naive and ML-UMR log hazard ratios (ML-UMR at t = 1.4 months), in both target populations (Len vs Thal)")
 ```
 
 The SPFA and relaxed fits separate in an informative way. In the
@@ -667,7 +698,7 @@ close (`delta_index` `r sprintf('%.3f', lhr_i$mean)`, `delta_comparator` `r spri
 which says the standardization population barely matters here, but they are not
 identical and neither is a conditional contrast. With a baseline hazard per study
 the marginal hazard ratio also varies with time, so these scalars are its value
-at the first prediction time. Compare the methods on the collapsible RMST
+at the one time they are read at, t = 1.4 months. Compare the methods on the collapsible RMST
 difference, or on the `predict(type = "loghr")` curve, when the distinction
 matters.
 
@@ -703,7 +734,7 @@ reported so that the contribution of the modeling assumptions is visible.
   conditional contrasts differ under effect modification. Prefer the
   time-varying log HR curve (`predict(type = "loghr")`) and the collapsible RMST
   estimands for scalar summaries; the scalar marginal HR is only the contrast at
-  the first prediction time.
+  the one time `at_time` names, here t = 1.4 months.
 * The **relaxed** model frees the shared-effect assumption but, with the
   comparator coefficients identified from one reconstructed likelihood, pays for
   it in precision. Reserve ML-UMR for genuinely unanchored evidence; when a common
