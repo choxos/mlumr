@@ -608,16 +608,19 @@ test_that("every computed number the check branches on may be undefined", {
   expect_identical(.resolution_relative_gap(numeric(0), numeric(0)), 0)
 })
 
-# The status lines a call says, counted.
+# The status lines a call says, counted, whether or not a caller passed
+# them on as plain messages.
 .rc_status_lines <- function(code) {
   lines <- character(0)
   withCallingHandlers(
     suppressWarnings(code),
-    mlumr_resolution_status = function(m) {
-      lines <<- c(lines, conditionMessage(m))
+    message = function(m) {
+      text <- conditionMessage(m)
+      if (grepl("resolution of the integration points", text)) {
+        lines <<- c(lines, text)
+      }
       invokeRestart("muffleMessage")
-    },
-    message = function(m) invokeRestart("muffleMessage")
+    }
   )
   lines
 }

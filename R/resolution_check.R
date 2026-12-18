@@ -585,8 +585,8 @@
 #' relative efficiency of the ratios over the chains, normalized to sum to
 #' one. Ratios equal at every draw (to `1e-10`) give equal weights, with no
 #' Pareto k. A draw whose density at the finer points is zero (`lr =
-#' -Inf`) has weight zero; a ratio that is not a number or is infinitely
-#' large has no weight, and the check refuses.
+#' -Inf`) has weight zero, as `loo::psis()` gives it; a ratio that is not a
+#' number or is infinitely large has no weight, and the check refuses.
 #' @return A list: `w`, `k` (`NA` for equal ratios), `ess`, `r_eff`.
 #' @noRd
 .resolution_weights <- function(lr, chain_id = NULL) {
@@ -600,8 +600,6 @@
       "so the draws cannot be reweighted."
     ), sum(is.na(lr) | lr == Inf | lr == -Inf), S))
   }
-  zero <- lr == -Inf
-  if (any(zero)) lr[zero] <- min(lr[!zero]) - 800
   if (diff(range(lr)) <= 1e-10) {
     return(list(w = rep(1 / S, S), k = NA_real_, ess = S, r_eff = 1))
   }
