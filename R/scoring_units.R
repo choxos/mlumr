@@ -204,17 +204,21 @@
   where <- "the study and treatment of each row"
   add(".study", at(ipd, ".study"), pick(".study"), where)
   add(".trt", at(ipd, ".trt"), pick(".trt"), where)
-  # A patient's covariates are those the data were declared with; an
-  # aggregate row's covariate summaries are its columns the package does not
-  # write (`.reserved_columns`), whatever their names.
-  internal <- unique(unlist(.reserved_columns, use.names = FALSE))
-  own <- function(df) setdiff(names(df), internal)
-  for (cv in intersect(data$covariates, names(ipd))) {
+  # Read from the covariates the data were declared with, whatever their
+  # names: a patient's covariates; an aggregate row's summaries, which
+  # set_agd() and set_agd_surv() store as `<covariate>_mean` and
+  # `<covariate>_sd`; the strata's profile columns. No list of reserved
+  # names is subtracted, since a name one constructor reserves may be a
+  # covariate of data another constructor built.
+  covariates <- as.character(data$covariates)
+  summaries <- intersect(c(rbind(paste0(covariates, "_mean"),
+                                 paste0(covariates, "_sd"))), names(agd))
+  for (cv in intersect(covariates, names(ipd))) {
     if (!is.numeric(ipd[[cv]]) && !is.logical(ipd[[cv]])) next
     add(paste0("ipd:", cv), ipd[[cv]], NULL,
         sprintf("the patients' covariate `%s`", cv))
   }
-  for (cv in own(agd)) {
+  for (cv in summaries) {
     v <- agd[[cv]]
     if (!is.numeric(v) && !is.logical(v) && !is.character(v)) next
     add(paste0("agd:", cv), NULL, v[agd_row],
@@ -237,7 +241,7 @@
   strata <- data$agd$strata
   profiles <- NULL
   if (!survival && n_agd && is.data.frame(strata) && nrow(strata)) {
-    covs <- sort(own(strata))
+    covs <- sort(intersect(covariates, names(strata)))
     per_term <- lapply(agd_row, function(k) {
       s <- strata[strata$.row == k, c(covs, ".count"), drop = FALSE]
       if (nrow(s)) s

@@ -531,3 +531,100 @@ test_that("three stratified fits keep each fit's strata with its reordered rows"
   bad$table <- bad$table[c(seq_len(80L), 82L, 81L), ]
   expect_error(.permute_scoring_unit(bad, NULL), "not in the order of their")
 })
+
+test_that("a stratifying covariate with a name another family reserves is kept", {
+  # `.time` is reserved by the survival constructors only; binary data may
+  # use it as a covariate and stratify on it.
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", male = stats::rbinom(80, 1, 0.5),
+                    .time = stats::rnorm(80, 0, 0.2),
+                    y = stats::rbinom(80, 1, 0.4), check.names = FALSE)
+  agd <- data.frame(trt = "B", n = c(40, 40), r = c(12, 12), male_prop = 0.5,
+                    .time_mean = 0.125, .time_sd = 0.1266, check.names = FALSE)
+  profiles <- data.frame(row = c(1, 1, 2, 2), male = c(0, 1, 0, 1),
+                         .time = c(0, 0.25, 0.25, 0), count = 20,
+                         check.names = FALSE)
+  build <- function(covs) {
+    s <- stats::aggregate(profiles["count"], profiles[c("row", covs)], sum)
+    src <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = unname(c(male = "male_prop",
+                                        .time = ".time_mean")[covs]),
+                   cov_sds = unname(c(male = NA, .time = ".time_sd")[covs]))
+    dat <- combine_data(set_ipd(ipd, "trt", "y", covs),
+                        suppressWarnings(set_strata(src, s)))
+    dat <- suppressWarnings(add_integration(dat, n_int = 4L,
+                                            verbose = FALSE))
+    .two_treatment_capture_fit(dat,
+                               list(agd_likelihood = "binomial_exact"))$fit
+  }
+  both <- .scoring_units(build(c("male", ".time")))
+  expect_identical(both$strata$covs, c(".time", "male"))
+  agd_rows <- both$table[both$table$.side == "agd", ]
+  expect_false(identical(agd_rows[1, "strata:.time,male"],
+                         agd_rows[2, "strata:.time,male"]))
+  # The only stratifying covariate: the identity is still built.
+  alone <- .scoring_units(build(".time"))
+  expect_identical(alone$strata$covs, ".time")
+  expect_true(all(c("ipd:.time", "agd:.time_mean", "strata:.time") %in%
+                    names(alone$table)))
+})
+
+test_that("in every family a covariate named like another family's internal column is kept", {
+  withr::local_seed(2026)
+  n <- 12L
+  # A non-survival family takes `.time`, which survival data reserve; survival
+  # data take `.outcome`, which the other families reserve.
+  build <- function(family) {
+    nm <- if (family == "survival") ".outcome" else ".time"
+    ipd <- data.frame(trt = "Zeta", v = round(stats::runif(n, -1, 1), 2),
+                      time = round(stats::runif(n, 0.5, 4), 1),
+                      status = rep(0:1, 6), E = 1.5,
+                      y = switch(family, binomial = rep(0:1, 6),
+                                 normal = round(stats::runif(n, 1, 3), 2),
+                                 rep(0:3, 3)))
+    names(ipd)[2] <- nm
+    agd <- data.frame(trt = "Alpha", m = 0.1, s = 0.5, n = 40L, r = 15L,
+                      y = 2.4, se = 0.2, E = 60)
+    names(agd)[2:3] <- paste0(nm, c("_mean", "_sd"))
+    cov <- list(cov_means = paste0(nm, "_mean"), cov_sds = paste0(nm, "_sd"))
+    if (family == "survival") {
+      pseudo <- data.frame(trt = "Alpha", time = round(stats::runif(16, 0.5, 4)),
+                           status = rep(0:1, 8), m = 0.1, s = 0.5)
+      names(pseudo)[4:5] <- names(agd)[2:3]
+      ipd_obj <- set_ipd(ipd, "trt", covariates = nm, family = "survival",
+                         time = "time", status = "status")
+      agd_obj <- do.call(set_agd_surv, c(list(pseudo, "trt", time = "time",
+                                              status = "status"), cov))
+    } else {
+      count <- family %in% c("poisson", "negbinomial")
+      ipd_obj <- set_ipd(ipd, "trt", "y", nm, family = family,
+                         exposure = if (count) "E")
+      out <- switch(family,
+                    binomial = list(outcome_n = "n", outcome_r = "r"),
+                    normal = list(outcome_n = "n", outcome_mean = "y",
+                                  outcome_se = "se"),
+                    list(outcome_n = "n", outcome_r = "r", outcome_E = "E"))
+      agd_obj <- do.call(set_agd, c(list(agd, "trt", family = family), cov,
+                                    out))
+    }
+    dist <- eval(bquote(distr(stats::qnorm,
+                              mean = .(as.name(paste0(nm, "_mean"))),
+                              sd = .(as.name(paste0(nm, "_sd"))))))
+    dat <- suppressWarnings(do.call(add_integration, c(
+      list(combine_data(ipd_obj, agd_obj), n_int = 4L, verbose = FALSE),
+      stats::setNames(list(dist), nm)
+    )))
+    fit <- .two_treatment_capture_fit(
+      dat, if (family == "survival") list(distribution = "weibull") else list()
+    )$fit
+    list(fit = fit, name = nm)
+  }
+  for (family in c("binomial", "normal", "poisson", "negbinomial",
+                   "survival")) {
+    b <- build(family)
+    cols <- names(.scoring_units(b$fit)$table)
+    expect_true(all(c(paste0("ipd:", b$name), paste0("agd:", b$name, "_mean"),
+                      paste0("agd:", b$name, "_sd")) %in% cols),
+                info = family)
+  }
+})
