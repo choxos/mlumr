@@ -48,8 +48,12 @@
 #' @param family The family the benchmark reports, whose effects the rows
 #'   take: for a pair of families the count family of the rate they share
 #'   (`.resolve_likelihoods()`).
+#' @param index For ordered outcomes, the rows of each contrast: a data frame
+#'   of `key` (passed to the cell function), `effect`, `cut`, `category` and
+#'   `suffix` (added to `variable`), one row per effect and cut or category.
+#'   `NULL` takes the family's effects, one row each.
 #' @noRd
-.bench_setup <- function(data, pool, weights, family) {
+.bench_setup <- function(data, pool, weights, family, index = NULL) {
   layout <- .layout_skeleton(data, model = "spfa", intercepts = "study")
   units <- .network_units(list(layout = layout))
   units$type <- data$arms$type
@@ -65,7 +69,12 @@
   list(layout = layout, units = units, family = family,
        pooled = pool == "treatment", w = w,
        in_rows = if (is.null(w)) rep(TRUE, nrow(units)) else w > 0,
-       effects = setdiff(get_family_config(family)$effect_measures, "smd"))
+       effects = if (is.null(index)) {
+         setdiff(get_family_config(family)$effect_measures, "smd")
+       } else {
+         index$key
+       },
+       index = index)
 }
 
 #' The arm table of a result: each arm, whether a row reads it, and its
@@ -392,12 +401,20 @@
   a <- get("a", integer(1))
   b <- get("b", integer(1))
   eff <- get("effect", character(1))
+  index <- setup$index
+  # Ordered outcomes: a key names the effect and its cut or category.
+  at <- if (!is.null(index)) match(eff, index$key)
+  if (!is.null(index)) eff <- index$effect[at]
   population <- targets$label[get("t", integer(1))]
   contrast <- sprintf("%s vs %s", get("label_a", character(1)),
                       get("label_b", character(1)))
-  variable <- ifelse(is.na(population),
-                     sprintf("%s[%s]", eff, contrast),
-                     sprintf("%s[%s, %s]", eff, contrast, population))
+  inner <- ifelse(is.na(population), contrast,
+                  sprintf("%s, %s", contrast, population))
+  if (!is.null(index)) {
+    inner <- ifelse(is.na(index$suffix[at]), inner,
+                    sprintf("%s, %s", inner, index$suffix[at]))
+  }
+  variable <- sprintf("%s[%s]", eff, inner)
   estimate <- get("estimate", numeric(1))
   load <- matrix(unlist(lapply(cells, `[[`, "load")), ncol = n_comp,
                  byrow = TRUE)
@@ -415,20 +432,28 @@
     contrast = contrast, population = population,
     stringsAsFactors = FALSE
   )
+  if (!is.null(index)) {
+    out$cut <- index$cut[at]
+    out$category <- index$category[at]
+  }
   if (setup$pooled) {
     averaged_on <- c(lor = "log odds", rd = "probability",
-                     rr = if (family == "binomial") "log probability" else
-                       "log rate",
+                     rr = if (family %in% c("binomial", "ordered")) {
+                       "log probability"
+                     } else {
+                       "log rate"
+                     },
                      md = "mean", hr = "log hazard", rmstd = "RMST",
                      rmstr = "log RMST", tr = "linear predictor",
-                     exp_delta_eta = "linear predictor")
+                     exp_delta_eta = "linear predictor",
+                     rd_category = "probability", link_effect = "link scale")
     out$averaged_on <- unname(averaged_on[eff])
   }
   out$estimate <- shown(estimate)
   out$se <- se
   # A risk difference lies in [-1, 1]; bounding its Wald interval there
   # keeps the coverage, since only values it cannot take are cut off.
-  bounded <- eff == "rd"
+  bounded <- eff %in% c("rd", "rd_category")
   out$lower <- ifelse(bounded, pmax(estimate - z * se, -1),
                       shown(estimate - z * se))
   out$upper <- ifelse(bounded, pmin(estimate + z * se, 1),
@@ -1028,6 +1053,10 @@ print.mlumr_naive_network <- function(x, ...) {
       "pooled arms of two\ntreatments, each in its own study population",
       "and without covariate adjustment:\nthere is no common target",
       "population.\n\n")
+  if (identical(attr(x, "family"), "ordered")) {
+    .print_naive_ordered(x)
+    return(invisible(x))
+  }
   .print_bench_table(x, c("contrast", "effect", "estimate", "se", "lower",
                           "upper"))
   .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
@@ -1058,7 +1087,46 @@ summary.mlumr_naive_network <- function(object, ...) {
   print(object)
   cat("\nArms:\n")
   print(attr(object, "arms"), row.names = FALSE, digits = 4)
+  if (identical(attr(object, "family"), "ordered")) {
+    cat("\nExceedance of each arm at each cut (the interval is Clopper-Pearson",
+        "of the arm's pooled\ncounts; the standard error is that of the",
+        "contrasts):\n")
+    print(attr(object, "exceedance"), row.names = FALSE, digits = 4)
+    shift <- attr(object, "shift")
+    if (!is.null(shift$mu)) {
+      cat(sprintf("\nThe %s model: arm intercepts and cut points\n",
+                  shift$name))
+      print(round(c(shift$mu, shift$cut), 4))
+    }
+  }
   invisible(object)
+}
+
+#' The ordered rows of naive(), with what each effect reads
+#' @noRd
+.print_naive_ordered <- function(x) {
+  categories <- attr(x, "categories")
+  cat(sprintf("Categories, lowest to highest: %s.\n",
+              paste(categories, collapse = " < ")))
+  cat("LOR, RD and RR compare the exceedance P(at least a category) at each",
+      "cut; RD_CATEGORY\ncompares the probability of each category.",
+      if (length(categories) > 2L) {
+        paste("LINK_EFFECT is the shift of one cumulative", attr(x, "link"),
+              "model of the\narms compared, with an intercept per arm and",
+              "shared cut points.")
+      } else {
+        paste("LINK_EFFECT is the", attr(x, "link"), "contrast of the",
+              "crude proportions.")
+      }, "\n\n")
+  .print_bench_table(x, c("contrast", "effect", "cut", "category", "estimate",
+                          "se", "lower", "upper"))
+  notes <- unique(stats::na.omit(x$note[x$adjustment == "not available" |
+                                          x$effect == "LINK_EFFECT"]))
+  if (length(notes)) {
+    cat("\nNotes:\n")
+    cat(paste0("  ", notes, "\n"), sep = "")
+  }
+  invisible(x)
 }
 
 #' @method print mlumr_stc_network

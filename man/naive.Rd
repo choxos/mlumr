@@ -29,7 +29,9 @@ where one side is binary, also \code{"cloglog"}, which names the same
 reading on the shared rate. \code{"logit"} and \code{"probit"} are refused, and
 so is \code{"cloglog"} for negative binomial patients beside Poisson rows or
 Poisson patients beside negative binomial rows. If \code{NULL}, uses the
-canonical default.}
+canonical default. For ordered outcomes: the link of the shift row,
+\code{"logit"} (default), \code{"probit"} or \code{"cloglog"}; the crude rows do not
+depend on it (see the section on ordered outcomes).}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
@@ -166,6 +168,60 @@ arms' own populations, as for the other families: a fit's hazard ratio
 and RMST are standardized to a target population, which a crude
 comparison has not. With two treatments in this shape the hazard ratio
 is that of the two-treatment comparison.
+}
+
+\section{Ordered categorical outcomes}{
+
+Ordered outcomes (\code{family = "ordered"} in \code{\link[=set_ipd]{set_ipd()}} and \code{\link[=set_agd]{set_agd()}})
+are always data of the second shape, so the result is the table of the
+section on several treatments, for two treatments or more, with two more
+columns, \code{cut} and \code{category}. Cut \code{k} lies between categories \code{k} and
+\code{k + 1}, and an arm's exceedance \code{Q_a(k)} there is the share of its
+patients in category \code{k + 1} or above (the \code{cut} label "at least" that
+category). The \code{LOR}, \code{RD} and \code{RR} rows at a cut are the rows the binary
+comparison gives for the dichotomy at that cut, with its boundary
+pseudo-count and its aggregate rows as strata, whatever \code{link}. The
+\code{RD_CATEGORY} rows are the differences of the category probabilities
+\code{Q_a(j - 1) - Q_a(j)}, with \code{Q_a(0) = 1} and \code{Q_a(C) = 0}.
+
+A row compares only what its arms report. An aggregate row whose \code{NA}
+merges two categories does not report the boundary between them, so an
+arm gives a cut only where every one of its rows reports that boundary,
+and a category only where every row reports both of its boundaries; the
+other rows are \code{NA}, with a note naming the arm. \code{summary()} shows each
+arm's counts on the partition all its rows report, and the \code{exceedance}
+attribute each arm's exceedance at each cut, with the Clopper-Pearson
+interval of its pooled counts.
+
+Covariance. The patients of a row are a multinomial sample, so its
+exceedances at cuts \code{k <= l} covary as \verb{(Q(l) - Q(k) Q(l)) / n}; the rows
+of an arm are pooled by their patients, as strata, and rows of different
+arms are independent. The \code{vcov} attribute holds the covariance of every
+row of the table: across cuts and categories, between pairs that share an
+arm, and through pooling. An exceedance of 0 or 1 is read at the
+pseudo-count \code{(r + 0.5) / (n + 1)} of its arm for its score and its
+variance, at every cut, so the corrected exceedances are still those of a
+distribution and their covariance stays positive semidefinite.
+
+The \code{LINK_EFFECT} rows are the shift of one cumulative link model of
+every arm in the rows, \code{P(Y > k) = F(mu_a - c_k)}, with an intercept
+\code{mu_a} per arm and cut points \verb{c_1 = 0 < c_2 < ...} shared by the arms,
+fitted by maximum likelihood to the arms' patients and reported groups;
+a row is \code{mu_a - mu_b}. Under the logit link this is the proportional odds
+model, and \code{exp()} of the row is its common odds ratio; under the probit
+and cloglog links it is a location shift on the scale of that link (the
+cloglog model is the one \code{\link[MASS:polr]{MASS::polr()}} fits with \code{method = "loglog"}).
+The cut points are shared, so arms outside a pair inform its shift.
+\code{\link[=marginal_effects]{marginal_effects()}} has no counterpart of these rows. Their standard
+error is the sandwich one, each row's scores centered within it: it does
+not need the model to hold, and it is the variance that covaries with the
+crude rows, which read the same counts. The \code{shift} attribute holds the
+intercepts, the cut points and their model-based covariance (the inverse
+observed information). With two categories the row is the binary
+comparison's link contrast of the corrected proportions. Where the model
+has no finite maximum, as when every patient of an arm is in the highest
+category, the rows are \code{NA} with the reason, a warning says so, and the
+crude rows are reported.
 }
 
 \section{Patient-level and aggregate data of two families}{
