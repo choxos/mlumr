@@ -81,8 +81,8 @@
   size-weighted average of the within-study correlations of the
   patient-level studies, and without patient-level data the covariates are
   taken as independent, with a message. Every study's specification is
-  stored in `integration_specs`. Integration of two-treatment data is
-  unchanged.
+  stored in `integration_specs`. Two-treatment data keep one specification
+  for every aggregate row.
 
 * Feature: `check_identification()` takes data with more than two treatments
   or studies, and fits to them. The new arguments `model`, `intercepts`,
@@ -183,7 +183,9 @@
   largest observed time. `predict()`, `marginal_effects()`,
   `conditional_predict()`, `conditional_effects()`, `posterior_ranks()` and
   `posterior_rank_probs()` read such fits in every study population and in
-  a `newdata` target.
+  a `newdata` target. `plot()` of a survival prediction draws each study
+  arm as its own curve, colored by treatment, with a line type per study
+  where a treatment has several arms in one population.
 
 * Feature: Under hierarchical intercepts, the survival readers take
   `study_effect = "mean"`: each curve is averaged over the between-study
@@ -221,7 +223,7 @@
   programs give a two-treatment fit the draws the old programs gave it under the
   same data and seed, apart from the changes listed under "Fixes that change
   results of the previous release", and `fit$draws`, `fit$summary` and
-  `fit$model_name` are unchanged. The package now installs five Stan programs.
+  `fit$model_name` are unchanged.
 
 ## Counts and the negative binomial family
 
@@ -426,15 +428,34 @@
 
 * Feature: `calculate_loo()` and `compare_models()` take `moment_match`.
   With `TRUE`, or a list of settings (`k_threshold`, `max_iters`, `split`,
-  `cov`), each unit whose Pareto k is above the threshold,
-  `min(0.5, 1 - 1 / log10(S))` by default, is matched by implicitly
-  adaptive importance sampling (Paananen et al. 2021), on every unit and
-  every family. The log density and the pointwise log likelihood at the
-  moved draws come from the fit's own Stan program, bound to the data
-  stored on the fit, so it works for fits from either engine and for fits
-  read back from disk; a fit the installed program does not reproduce is
-  refused by name. The result has a `moment_match` table with one row per
-  matched unit, and a message names the units still above the threshold.
+  `cov`, and `refit` with its controls), each unit whose Pareto k is above
+  the threshold, `min(0.5, 1 - 1 / log10(S))` by default, is matched by
+  implicitly adaptive importance sampling (Paananen et al. 2021), on every
+  unit and every family. The log density and the pointwise log likelihood
+  at the moved draws come from the fit's own Stan program, bound to the
+  data stored on the fit, so it works for fits from either engine and for
+  fits read back from disk; a fit the installed program does not reproduce
+  is refused by name. A Pareto k at or below the threshold after matching
+  shows that the weights of the moved draws can be smoothed, not that the
+  moved draws cover the posterior without the unit, so no matched unit is
+  called reliable: each has a `status`, `"matched"`, `"high k"`, `"sole
+  informer"` or `"refitted"`. A sole informer is a unit whose removal takes
+  away every likelihood term of some parameter (an intercept, a slope
+  group, a baseline shape group, a study effect, a residual SD or a
+  dispersion), so that the parameter's leave-one-out posterior is its
+  prior, which the moved draws never reach. The `moment_match` table has
+  one row per matched unit, with its status, its k before and after
+  matching, why matching stopped, the parameters it alone informs and four
+  indicators of how far its draws moved. The message names the units
+  still above the threshold; the message and `print()` give the counts by
+  status and name the sole informers with the parameters they alone
+  inform and the remedies. A matched unit's Monte Carlo SE is `NA`.
+  `moment_match = list(refit = "flagged")`, or unit numbers, samples the
+  fit's own program on its stored data without the unit's likelihood terms
+  and with everything else kept, and replaces the unit's estimate when the
+  refit's chains and its estimate pass their checks; a refit with
+  divergent transitions is declined, and `refit_adapt_delta` (by default
+  the fit's `adapt_delta`) lets it sample with a smaller step.
 
 * Feature: `bayes_R2()` and `loo_R2()` report how much of the variation in
   the patients' outcomes a binary, continuous or count fit explains. The
@@ -448,16 +469,23 @@
   survival fits are refused.
 
 * Feature: `compare_models()` checks, for every criterion, that the fits
-  score the same data in the same row order: outcomes, aggregate summaries
-  and their sizes, exposures or standard errors, survival times and event
-  indicators, and for LOO and WAIC the observations each unit holds. Every
-  pair is compared, and a difference stops the comparison, naming the
-  fields and the two models. An input only some likelihoods read is
-  compared only when both fits read it, so a negative binomial fit still
-  ranks against a Poisson fit of the same counts. It ranks fits of one data
-  set across slope models and intercept modes, and the plain, moment and
-  exact readings of binary rows with a note; it refuses a two-treatment fit
-  beside a fit of the second shape, a fit with
+  score the same units: each pointwise term must hold the same outcome
+  inputs (outcomes, aggregate summaries and their sizes, exposures or
+  standard errors, survival times and event indicators), the same study
+  and treatment, and the same patient covariates, aggregate covariate
+  summaries, subgroup margins and strata where both fits hold them; for
+  LOO and WAIC each unit must hold the terms of one unit of the other.
+  Every pair is compared, and a difference stops the comparison, naming
+  the fields and the two models, never their values. Fits of the same rows
+  in another order are matched with a message, and their LOO and WAIC
+  units are paired by what they hold. An input only some likelihoods read
+  is compared only when both fits read it, so a negative binomial fit
+  still ranks against a Poisson fit of the same counts; fits that read the
+  same data as different observations, such as 0 and 1 outcomes as binary
+  and as continuous, are refused. It ranks fits of one data set across
+  covariates, priors, links, slope models and intercept modes, and the
+  plain, moment and exact readings of binary rows with a note; it refuses
+  a two-treatment fit beside a fit of the second shape, a fit with
   `agd_likelihood = "binomial2"` beside a binomial fit, and `mlumr_dic`
   objects, which do not record the data they scored.
 
@@ -565,6 +593,43 @@
 
 ## Integration and population comparison
 
+* Feature: `add_integration()` builds the points of each aggregate row from
+  one complete block of the Sobol sequence, the origin included, with each
+  coordinate at the center of its bin and the generator's dimensions
+  assigned to the covariates in the order of their names, so the points do
+  not depend on the order in which the covariates are listed. After the
+  copula, every column is read at the midpoint quantiles of its margin in
+  the order of its latent ranks: a binary prevalence and every cumulative
+  probability of a count are within `1 / (2 n_int)` of the declaration, a
+  continuous margin sits at the midpoints of its law, and only the pairing
+  of the columns comes from the copula. Rows of subgroup tables and cells
+  of joint arms start from the same block. The new argument `construction`
+  is `"ranked"` (the default) or `"legacy"`, the construction of 0.2.2.
+  `n_int` now defaults to 256 for binomial, normal and count data and to
+  64 for survival data, whose cost grows fastest with the points;
+  `?add_integration` gives the accuracy behind both. `add_integration()`
+  warns when the points of a margin miss its declared distribution by more
+  than a budget (a prevalence or a cumulative probability by more than
+  `1 / (2 n_int)`, a mean by more than 0.01 SD, an SD by more than 0.02
+  SD), with the remedies of more points or a scale on which the margin's
+  tail is not heavy, and separately when a declared distribution disagrees
+  with the summaries its row reports. The stored specification records the
+  construction, its version and the order of the covariates, and holds the
+  value of every `distr()` argument that reads no column of the data in
+  place of the environment it was written in, so the points rebuilt from a
+  fit saved and loaded in a new session are the same. See "Fixes that
+  change results of the previous release".
+
+* Improvement: `check_integration()` judges the points against the declared
+  distributions, and the declared distributions against the summaries each
+  row reports, by the budgets of the warnings of `add_integration()` and a
+  budget of 0.02 for a correlation, and compares the points with those
+  built at twice `n_int` under the same construction. `marginals` gains
+  `mean_declared`, `sd_declared`, `grid_error`, `declaration_error` and
+  `resolution_error`, in units of the budget, and `verdict` gains
+  `declaration`. Under the ranked construction the doubled grid is a new
+  block of the sequence, not a superset of the current one.
+
 * Feature: `add_integration()` maps covariate correlations to the Gaussian
   copula exactly. The correlation of a pair with a binary or discrete member
   depends on both margins, and the default `cor_mapping = "exact"` inverts
@@ -600,7 +665,9 @@
   refit, the original scenario is rebuilt and must reproduce the stored
   points, and the stored specification must cover every aggregate row
   exactly once. Only the studies a scenario names are rebuilt, and rows
-  given as strata are kept.
+  given as strata are kept. The `correlations` attribute gives, by
+  scenario and drawn aggregate row, the requested, latent, implied and
+  realized correlation of every pair of covariates.
 
 * Feature: `compare_populations()` measures, before any fit, how similar the
   covariate distributions of every pair of studies are. With
@@ -617,8 +684,9 @@
   `"smd"` the standardized mean difference of every covariate. The SMDs
   and the Euclidean distance read an aggregate study's declared `distr()`
   margins; the integration points enter only the Mahalanobis correlations,
-  the energy distance and the overlap, so the percentage does not move
-  with `n_int`. The columns `n1` and `n2` are the study sizes; the
+  the energy distance and the overlap, so the percentage depends on
+  `n_int` only through how well the points follow the declared
+  distributions. The columns `n1` and `n2` are the study sizes; the
   percentage is `NA`, with a note, when a size is unknown, and completely
   separated samples are reported as 0 percent with a warning. `covariates`
   restricts the comparison to a subset, and `plot()` draws the pairs as a
@@ -640,18 +708,34 @@
 
 ## Fixes that change results of the previous release
 
+* Breaking: The 0.2.2 points of an aggregate row took the Sobol points as
+  the generator gives them, without the origin, so each coordinate sat off
+  the centers of its bins (at 64 points the first coordinate has mean
+  0.4926), and the margins of the points departed from their declarations.
+  Under the default `construction = "ranked"` and the new default `n_int`
+  (256 for binomial, normal and count data; 64 for survival data, as
+  before), the points of every aggregate row change, and with them the
+  estimates of every fit with aggregate data, the measures of
+  `compare_populations()` that read the points, and the rows of subgroup
+  tables and joint arms. `add_integration(construction = "legacy",
+  cor_mapping = "legacy", n_int = 64)` reproduces the 0.2.2 points exactly,
+  except for a margin declared on the upper tail (see below). Data and
+  fits integrated by 0.2.2 keep their stored points.
+
 * Breaking: The 0.2.2 maps of a covariate-scale correlation to the Gaussian
   copula ignored the margins, so for a pair with a binary, ordered or count
   member the points did not realize the stated correlation, and a pair at a
   bound was clamped and a matrix that was not positive definite repaired
   silently. Under the exact maps, the default integration points, and so the
   estimates, change for data with such a covariate correlated with another
-  covariate; two continuous covariates are unchanged. A supplied `cor` with a
-  nonzero correlation of a binary or discrete covariate now stops and asks for
-  `cor_margins`, and an estimate or target at a bound, or a matrix that is not
-  positive definite, is an error that names the pair. `cor_mapping = "legacy"`
-  reproduces the 0.2.2 points, warnings and messages exactly, except for a
-  margin declared on the upper tail (next item).
+  covariate; the map of two continuous covariates is unchanged. A supplied
+  `cor` with a nonzero correlation of a binary or discrete covariate now stops
+  and asks for `cor_margins`, and an estimate or target at a bound, or a matrix
+  that is not positive definite, is an error that names the pair.
+  `cor_mapping = "legacy"` restores the 0.2.2 maps with their warnings and
+  messages; with `construction = "legacy"` and `n_int = 64` it reproduces
+  the 0.2.2 points exactly, except for a margin declared on the upper tail
+  (next item).
 
 * Fix: A margin declared with `lower.tail = FALSE`, or through a quantile
   function whose `lower.tail` defaults to `FALSE`, gave points whose correlation
@@ -659,8 +743,8 @@
   estimated (for example -0.598 against a supplied 0.6). `add_integration()` now
   reads such a margin on its lower tail, the same distribution, and refuses a
   quantile function that cannot be read so. Data with independent covariates are
-  unchanged. No option reproduces the 0.2.2 points of such a margin; data and
-  fits integrated before keep their stored points.
+  unchanged by this reading. No option reproduces the 0.2.2 points of such a
+  margin; data and fits integrated before keep their stored points.
 
 * Breaking: Under the default `rate_row_weights = "patients"` the population
   rates of a comparator of several Poisson or negative binomial rows weigh each
@@ -752,8 +836,11 @@
 
 * Breaking: `compare_models()` refuses fits that score different data, such as
   one outcome in grams and in milligrams, which 0.2.2 ranked by DIC, and refuses
-  `mlumr_dic` objects. With LOO or WAIC it also refuses arms paired differently,
-  which the 0.2.2 check on the outcomes accepted.
+  `mlumr_dic` objects. It also refuses fits whose rows differ in a covariate
+  both use, in their study or treatment, or in an aggregate covariate summary,
+  and with LOO or WAIC arms paired differently, all of which the 0.2.2 check on
+  the outcomes accepted. Fits of the same rows in another order are matched
+  row by row, with a message.
 
 ## Other fixes
 
@@ -815,6 +902,28 @@
   label studies or treatments or give pooling weights, whether or not bit64
   is loaded; a value a double cannot hold exactly is refused.
 
+* Fix: A survival time requested after the last fitted prediction time, or
+  before the first, in the `times` of a survival prediction, the `at_time`
+  of a marginal hazard ratio or the time of a survival rank, is answered
+  with the value at that last or first fitted time, which is not an
+  extrapolation. It was reported by the message for a move to the nearest
+  fitted time; it now raises one warning per call, of class
+  `mlumr_time_outside_fit`, that names the times and asks for a refit with
+  `pred_times` covering them. A move inside the fitted times stays a
+  message.
+
+* Fix: `check_diagnostics()`, `summary()` and `print()` no longer count the
+  shapes a parametric survival fit holds at 1 (`aux_val` and `aux_val_cmp`
+  under the exponential distributions, `aux2_val` and `aux2_val_cmp` under
+  every distribution but the generalized gamma) among the quantities
+  without a diagnostic. A quantity the model lets vary whose draws are all
+  equal gets a warning that names it.
+
+* Fix: cmdstanr 1.0.0 refuses to sample from a model whose executable
+  another process rebuilt after the model was created, as when parallel
+  workers build one program at once. `mlumr()` then creates the model again
+  and samples again, up to three attempts in all.
+
 ## Changes to defaults and to stored objects
 
 * Breaking: `fit$stanfit`, the engine's own object, names its variables as the
@@ -841,10 +950,12 @@
   "Fixes that change results of the previous release" and the precision of
   cmdstanr draws do.
 
-* Breaking: Four defaults change results: `cor_mapping = "exact"` in
-  `add_integration()`, `rate_row_weights = "patients"` in `set_agd()`, the
-  exposure-weighted center of count fits under `center = TRUE`, and the
-  default `rmst_horizon` of `mlumr()` and `stc()`. Each is described, with
+* Breaking: Six defaults change results: `construction = "ranked"`, the
+  default `n_int` (256 for binomial, normal and count data) and
+  `cor_mapping = "exact"` in `add_integration()`,
+  `rate_row_weights = "patients"` in `set_agd()`, the exposure-weighted
+  center of count fits under `center = TRUE`, and the default
+  `rmst_horizon` of `mlumr()` and `stc()`. Each is described, with
   what reproduces 0.2.2, under "Fixes that change results of the previous
   release". Under the cmdstanr engine, the default `sig_figs = 18` changes
   the stored draws in their last digits (see "Diagnostics and model
@@ -888,9 +999,9 @@
 * Improvement: The README is a concise overview of the package, and the help
   pages and vignettes describe fits of several treatments or studies, the
   separately declared margins of `add_integration()` (the indicator columns
-  of one categorical variable can be 1 together at a point), the stored
-  `distr()` specifications, which are evaluated again when points are
-  rebuilt, and the shared default RMST horizon.
+  of one categorical variable can be 1 together at a point), the
+  construction of the points and the stored `distr()` specifications, and
+  the shared default RMST horizon.
 
 ## Dependencies
 
