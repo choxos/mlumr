@@ -25,6 +25,19 @@ depth, chains that did not come back, a rank-normalized split Rhat above
 engines compute Rhat and the effective sample sizes from the draws with the
 same definitions. A diagnostic the backend did not supply is reported as
 unavailable rather than read as clean.
+}
+\details{
+A quantity the model fixes by construction is not judged and not
+mentioned: in a parametric survival fit, the shapes of a distribution
+that has none, \code{aux_of_mu} (\code{aux_val}, \code{aux_val_cmp}) under the
+exponential and exponential AFT distributions and \code{aux2_of_mu}
+(\code{aux2_val}, \code{aux2_val_cmp}) under every distribution but the
+generalized gamma, which the program sets to 1 in every draw. Which
+quantities these are is read from the distribution, not from the draws.
+A quantity the model lets vary whose draws are all the same value, a
+chain that did not move or a parameter held at a bound, gets a warning
+that names it, as does one with draws that are not finite; other
+quantities without a diagnostic are counted in a message.
 \code{\link[=mlumr]{mlumr()}} runs this check after sampling; call it again on a stored fit to
 see the same verdict.
 }

@@ -178,9 +178,11 @@ summary.mlumr_fit <- function(object, ...) {
       .diagnostic_display(.transition_count(object$diagnostics$n_divergent)), "\n")
   cat("  Max treedepth hits:",
       .diagnostic_display(.transition_count(object$diagnostics$n_max_treedepth)), "\n")
-  # A summary without the column still prints the line, as unavailable.
-  n_par <- nrow(object$summary)
-  rhat <- .usable_diagnostic_values(object$summary$Rhat, n_par)
+  # A summary without the column still prints the line, as unavailable. A
+  # quantity the program fixes is not counted (.judged_summary()).
+  judged <- .judged_summary(object)
+  n_par <- nrow(judged)
+  rhat <- .usable_diagnostic_values(judged$Rhat, n_par)
   cat("  Max Rhat:",
       if (length(rhat$values)) {
         .format_diagnostic(max(rhat$values))
@@ -188,7 +190,7 @@ summary.mlumr_fit <- function(object, ...) {
         "unavailable"
       },
       .missing_suffix(rhat), "\n")
-  ess <- .usable_diagnostic_values(object$summary$n_eff, n_par)
+  ess <- .usable_diagnostic_values(judged$n_eff, n_par)
   cat("  Min ESS:",
       if (length(ess$values)) {
         .format_diagnostic(min(ess$values))
@@ -502,7 +504,8 @@ summary.mlumr_fit <- function(object, ...) {
         .diagnostic_display(.transition_count(d$n_divergent)), "\n")
     cat("  Max treedepth hits:",
         .diagnostic_display(.transition_count(d$n_max_treedepth)), "\n")
-    rhat <- .usable_diagnostic_values(x$summary$Rhat, nrow(x$summary))
+    judged <- .judged_summary(x)
+    rhat <- .usable_diagnostic_values(judged$Rhat, nrow(judged))
     cat("  Max Rhat:", if (length(rhat$values)) {
       .format_diagnostic(max(rhat$values))
     } else {

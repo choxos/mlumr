@@ -1633,13 +1633,50 @@ rstantools::loo_R2
 #' ordered by DIC.
 #'
 #' A criterion ranks models only on one data set, so for every criterion the
-#' fits must score the same data in the same row order: the outcomes, the
-#' aggregate summaries and their sample sizes, exposures or standard errors,
-#' and for survival the times and event indicators are compared exactly, and
-#' for LOO and WAIC also the observations each pointwise unit holds. A
-#' difference stops the comparison and names the fields that differ. Rows are
-#' paired by position, so fit the models to the same data in the same row
-#' order. An input
+#' fits must score the same units: term by term, each pointwise term of one
+#' fit must hold the same observations as the term of the other. A patient's
+#' term is the same unit when its outcome (with its exposure, follow-up, or
+#' times and event indicator), its study and treatment, and its covariates
+#' agree; an aggregate row's when its reported summaries (events and sample
+#' size, mean and standard error, or exposure; its covariate summaries; for
+#' a subgroup or joint row its condition and margins; for rows given as
+#' strata their complete profiles with their counts) and its study and treatment agree; a reconstructed
+#' survival patient's when its time, event indicator and arm agree. Values
+#' are compared exactly. Covariates and covariate summaries are compared
+#' where both fits hold them, so models that use different covariates still
+#' compare, as they do across priors, links, intercept modes and slope
+#' rules. For LOO and WAIC each unit of one fit must also hold exactly the
+#' terms of one unit of the other. A difference stops the comparison and
+#' names the fields that differ, never their values.
+#'
+#' The pointwise terms are log densities, so fits compare only when their
+#' likelihoods describe the same observations: on the patients' side a
+#' binary outcome, a continuous outcome, a count over an exposure or an
+#' event time; on the aggregate side events out of a sample size, a mean
+#' with its standard error, events over an exposure or reconstructed event
+#' times. Different likelihoods of one observation compare (the Poisson and
+#' the negative binomial of a count; the plain, two-moment and exact
+#' likelihoods of a binary row; parametric and spline survival models).
+#' Fits that read the same data as different observations, such as 0 and 1
+#' outcomes as binary by one fit and as continuous by another, are refused:
+#' a probability mass and a density have no common scale. Every outcome
+#' input a likelihood reads must be held, and agree, in both fits, except
+#' the patients behind each negative binomial row and the follow-up times
+#' of binary data paired with counts, which only some likelihoods of the
+#' same observation read.
+#'
+#' When the rows of one fit are those of the first fit in another order,
+#' they are matched with a message, and the LOO or WAIC units are paired by
+#' what they hold, not by position; DIC sums over the terms and needs no
+#' pairing. Rows that agree in every field both fits hold are matched in
+#' either order only when one of the fits cannot tell them apart, since its
+#' terms for them are then the same; otherwise the pairing cannot be
+#' established and the comparison stops. The patient rows carry no
+#' identifier: two patients of the same study and treatment with the same
+#' outcome, swapped between the fits, are seen only through a covariate both
+#' fits hold. In the same row order such a swap in a covariate only one fit
+#' holds is not seen, and the rows are paired as given. A fit that does not
+#' store its data rows is compared on its outcomes, in row order. An input
 #' only some likelihoods read, such as the patients behind each negative
 #' binomial aggregate row, is compared only when both fits read it, so a
 #' negative binomial fit still ranks against a Poisson fit of the same counts.
@@ -1768,8 +1805,9 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
                    model_names[[k]], why), call. = FALSE)
     }
   }
-  .assert_same_scoring_data(models, model_names,
-                            if (criterion != "dic") unit)
+  order <- attr(.assert_same_scoring_data(models, model_names,
+                                          if (criterion != "dic") unit),
+                "order")
   # Refused rather than warned: the approximation's scores are not log
   # probabilities of a normalized distribution, so its difference from a
   # binomial fit's mixes the fit with the missing probability, and the
@@ -1827,6 +1865,11 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
       calculate_waic(m, unit = unit)
     }
   })
+  # The units of a fit that lists them in another order, in the first
+  # fit's order, since loo_compare() pairs them by position.
+  for (k in which(!vapply(order, is.null, logical(1)))) {
+    ic_list[[k]] <- .reorder_scoring_units(ic_list[[k]], order[[k]])
+  }
   names(ic_list) <- model_names
 
   cat(sprintf("\nModel Comparison (%s)\n", toupper(criterion)))
@@ -1957,65 +2000,149 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 }
 
 
-#' Stop unless the fits score the same data in the same row order
+#' Stop unless the fits score the same units, and match their order
 #'
-#' Every field of `.scoring_identity()` must agree exactly, value by value in
-#' row order, whatever its storage type; a change of outcome units fails too.
-#' A field in `family_fields` that only one of two fits reads is skipped.
-#' With `unit`, the LOO and WAIC units must also hold the same columns, since
-#' `loo::loo_compare()` pairs them by position. The error names the fields and
-#' the models, never the values.
+#' Two fits score the same units when, term by term, each holds the same
+#' observations (`.scoring_units()`): the same outcome inputs, compared
+#' exactly whatever their storage type, so a change of outcome units fails
+#' too; the same study and treatment; and the same row identity, a patient's
+#' covariates or an aggregate row's reported summaries, compared where both
+#' fits hold them. The fits' likelihoods must describe the same
+#' observations on each side (`.observation_kinds()`), and every outcome
+#' input either likelihood reads must be held by both, but for a field only
+#' some likelihoods of one observation read (`family_fields`). A covariate
+#' only one model uses is not compared. With `unit`, each LOO or WAIC unit
+#' of one fit must hold exactly the terms of one unit of the other.
+#'
+#' Fits whose terms are those of the first fit in another order, as far as
+#' their stored data rows establish it (`.match_scoring_units()`), are
+#' matched to the first fit's order with a message; a fit that does not
+#' store its data rows is compared in row order only. Every pair is
+#' checked, each on the fields both fits hold, after the alignment. The
+#' error names the fields and the models, never the values.
 #' @param models A list of `mlumr_fit` objects.
 #' @param model_names Their labels.
 #' @param unit The LOO and WAIC unit, or `NULL` for DIC.
+#' @return `TRUE`, invisibly, with the attribute `order`: for each fit,
+#'   `NULL` when its units are in the first fit's order, else the unit of
+#'   that fit placed at each of the first fit's units.
 #' @noRd
 .assert_same_scoring_data <- function(models, model_names, unit = NULL) {
-  label <- function(f) sprintf("`stan_data$%s`", f)
-  scored <- lapply(models, function(m) {
-    raw <- .scoring_identity(m)
-    id <- lapply(raw, as.numeric)
-    names(id) <- label(names(id))
-    attr(id, "family_fields") <- label(attr(raw, "family_fields"))
-    # The second shape: the same outcomes in other arms are other data. An
-    # arm number is local to its data, so the study and treatment it names
-    # are compared, as two vectors: no separator joins them, so no label can
-    # carry part of the other.
-    if (.is_network_data(m$data)) {
-      arms <- m$data$arms
-      at <- function(a) {
-        i <- match(a, arms$arm)
-        list(study = as.character(arms$study[i]),
-             treatment = as.character(arms$treatment[i]))
-      }
-      id[["the study and treatment of each row"]] <-
-        lapply(m$layout[c("arm_ipd", "arm_agd")], at)
+  units <- lapply(models, .scoring_units)
+  refuse <- function(i, j, m) {
+    a <- model_names[[i]]
+    b <- model_names[[j]]
+    if (identical(m$why, "ties")) {
+      stop(sprintf(paste0(
+        "compare_models() cannot pair the terms of %s and %s: the rows of ",
+        "one are those of the other in another order, but %d rows that ",
+        "agree in every field both fits hold differ in a field only one of ",
+        "them holds (a covariate the other model does not use), so which ",
+        "row of one is which row of the other cannot be established. Fit ",
+        "the models to the data in the same row order."
+      ), a, b, m$n_tied), call. = FALSE)
     }
-    if (!is.null(unit)) {
-      id[[sprintf("the units of `unit = \"%s\"`", unit)]] <-
-        .log_lik_units(m, unit)$groups
+    fields <- paste(m$fields, collapse = ", ")
+    if (units[[i]]$rows && units[[j]]$rows) {
+      stop(sprintf(paste0(
+        "compare_models() needs fits that score the same units, but %s and ",
+        "%s differ in %s. Their rows are not the same observations in ",
+        "another order either: each term must hold the same outcome, study ",
+        "and treatment, and covariates or aggregate summaries where both ",
+        "fits hold them. Refit the models to one data set."
+      ), a, b, fields), call. = FALSE)
     }
-    id
-  })
-  # Every pair, not each against the first: a field one fit skips against
-  # the first can still differ between two later fits that both read it.
-  for (pair in utils::combn(length(scored), 2L, simplify = FALSE)) {
-    a <- scored[[pair[[1L]]]]
-    b <- scored[[pair[[2L]]]]
-    # A field only one of the two likelihoods reads is not data both scored.
-    one_reads <- setdiff(union(attr(a, "family_fields"),
-                               attr(b, "family_fields")),
-                         intersect(names(a), names(b)))
-    fields <- setdiff(union(names(a), names(b)), one_reads)
-    same <- vapply(fields, function(f) identical(b[[f]], a[[f]]), logical(1))
-    if (all(same)) next
     stop(sprintf(paste0(
       "compare_models() needs fits of the same data in the same row order, ",
-      "on the same outcome scale, but %s and %s differ in %s. Refit the ",
-      "models to one data set."
-    ), model_names[[pair[[1L]]]], model_names[[pair[[2L]]]],
-    paste(fields[!same], collapse = ", ")), call. = FALSE)
+      "on the same outcome scale, but %s and %s differ in %s. A fit that ",
+      "does not store its data rows is compared in row order only. Refit ",
+      "the models to one data set."
+    ), a, b, fields), call. = FALSE)
   }
-  invisible(TRUE)
+  # Terms are comparable only as densities of the same observations: a
+  # mass of a binary outcome against a density of a continuous one, or one
+  # aggregate summary against another, has no common scale.
+  for (pair in utils::combn(length(models), 2L, simplify = FALSE)) {
+    ka <- units[[pair[[1L]]]]$kinds
+    kb <- units[[pair[[2L]]]]$kinds
+    if (is.null(ka) || is.null(kb)) next
+    side <- intersect(names(ka), names(kb))
+    side <- side[ka[side] != kb[side]]
+    if (!length(side)) next
+    s <- side[[1L]]
+    stop(sprintf(paste0(
+      "compare_models() cannot compare %s, whose %s are read as %s, with ",
+      "%s, whose %s are read as %s: their pointwise terms are densities of ",
+      "different observations, so their sums are on no common scale. ",
+      "Compare fits whose likelihoods describe the same observations."
+    ), model_names[[pair[[1L]]]],
+    if (s == "ipd") "patients" else "aggregate rows", ka[[s]],
+    model_names[[pair[[2L]]]],
+    if (s == "ipd") "patients" else "aggregate rows", kb[[s]]),
+    call. = FALSE)
+  }
+  # The order of each fit's terms against the first fit's.
+  perm <- vector("list", length(models))
+  for (j in seq_along(models)[-1L]) {
+    m <- .match_scoring_units(units[[1L]], units[[j]], !is.null(unit))
+    if (!is.null(m$why)) refuse(1L, j, m)
+    perm[j] <- list(m$perm)
+  }
+  aligned <- lapply(seq_along(units), function(j) {
+    .permute_scoring_unit(units[[j]], perm[[j]])
+  })
+  # Every other pair, in the first fit's order, on the fields both hold: a
+  # field one fit skips against the first can still differ between two
+  # later fits that both read it.
+  for (pair in utils::combn(length(models), 2L, simplify = FALSE)) {
+    if (pair[[1L]] == 1L) next
+    m <- .match_scoring_units(aligned[[pair[[1L]]]], aligned[[pair[[2L]]]],
+                              !is.null(unit))
+    if (is.null(m$why) && !is.null(m$perm) && !is.null(unit)) {
+      m <- list(why = "ties", n_tied = sum(m$perm != seq_along(m$perm)))
+    }
+    if (!is.null(m$why)) refuse(pair[[1L]], pair[[2L]], m)
+  }
+  out <- perm
+  if (!is.null(unit)) {
+    unit_label <- sprintf("the units of `unit = \"%s\"`", unit)
+    groups <- lapply(models, function(m) .log_lik_units(m, unit)$groups)
+    for (j in seq_along(models)[-1L]) {
+      n_terms <- length(unlist(groups[[1L]]))
+      p <- perm[[j]] %||% seq_len(n_terms)
+      u <- if (length(p) == n_terms) {
+        .match_scoring_groups(groups[[1L]], groups[[j]], p)
+      }
+      if (is.null(u)) {
+        refuse(1L, j, list(why = "differ", fields = unit_label))
+      }
+      out[j] <- list(if (identical(u, seq_along(u))) NULL else u)
+    }
+  }
+  moved <- which(!vapply(perm, is.null, logical(1)))
+  regrouped <- setdiff(which(!vapply(out, is.null, logical(1))), moved)
+  for (j in moved) {
+    message(sprintf(paste0(
+      "compare_models(): %s holds the terms of %s in another order (%d of ",
+      "%d terms move), each with the same outcome, study and treatment, and ",
+      "the covariates or aggregate summaries both fits hold. %s"
+    ), model_names[[j]], model_names[[1L]],
+    sum(perm[[j]] != seq_along(perm[[j]])), length(perm[[j]]),
+    if (is.null(unit)) {
+      "DIC sums over the terms, so their order does not enter it."
+    } else {
+      sprintf(paste0("Its units are put in the order of %s's before they ",
+                     "are paired."), model_names[[1L]])
+    }))
+  }
+  for (j in regrouped) {
+    message(sprintf(paste0(
+      "compare_models(): %s lists the units of `unit = \"%s\"` in another ",
+      "order than %s, each holding the same terms; they are put in the ",
+      "order of %s's before they are paired."
+    ), model_names[[j]], unit, model_names[[1L]], model_names[[1L]]))
+  }
+  invisible(structure(TRUE, order = out))
 }
 
 
@@ -2101,6 +2228,18 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' engines compute Rhat and the effective sample sizes from the draws with the
 #' same definitions. A diagnostic the backend did not supply is reported as
 #' unavailable rather than read as clean.
+#'
+#' A quantity the model fixes by construction is not judged and not
+#' mentioned: in a parametric survival fit, the shapes of a distribution
+#' that has none, `aux_of_mu` (`aux_val`, `aux_val_cmp`) under the
+#' exponential and exponential AFT distributions and `aux2_of_mu`
+#' (`aux2_val`, `aux2_val_cmp`) under every distribution but the
+#' generalized gamma, which the program sets to 1 in every draw. Which
+#' quantities these are is read from the distribution, not from the draws.
+#' A quantity the model lets vary whose draws are all the same value, a
+#' chain that did not move or a parameter held at a bound, gets a warning
+#' that names it, as does one with draws that are not finite; other
+#' quantities without a diagnostic are counted in a message.
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
 #' see the same verdict.
 #'
@@ -2187,12 +2326,24 @@ check_diagnostics <- function(fit) {
     ), call. = FALSE)
   }
 
+  # A quantity the program fixes is not judged (.fixed_by_construction()).
+  # One whose draws explain a missing diagnostic, all equal or not finite,
+  # is named once, and the notes below count the rest.
+  judged <- .judged_summary(fit)
+  causes <- .missing_diagnostic_causes(fit, judged)
+  .warn_missing_diagnostic_causes(causes)
+  explained <- unlist(causes, use.names = FALSE)
+  if (length(explained)) {
+    judged <- judged[!as.character(judged$variable) %in% explained, ,
+                     drop = FALSE]
+  }
+
   # Keep an infinite Rhat (chains that did not mix); count a missing one
   # rather than dropping it from the maximum.
-  n_par <- nrow(fit$summary)
-  rhat <- .usable_diagnostic_values(fit$summary$Rhat, n_par)
+  n_par <- nrow(judged)
+  rhat <- .usable_diagnostic_values(judged$Rhat, n_par)
   .report_missing_diagnostics(rhat, "Rhat", "convergence",
-                              fit$summary$variable)
+                              judged$variable)
   if (length(rhat$values) > 0L) {
     max_rhat <- max(rhat$values)
     if (max_rhat > 1.05) {
@@ -2208,9 +2359,9 @@ check_diagnostics <- function(fit) {
     }
   }
 
-  ess <- .usable_diagnostic_values(fit$summary$n_eff, n_par)
+  ess <- .usable_diagnostic_values(judged$n_eff, n_par)
   .report_missing_diagnostics(ess, "Bulk ESS", "effective sample size",
-                              fit$summary$variable)
+                              judged$variable)
   if (length(ess$values) > 0L) {
     min_ess <- min(ess$values)
     if (min_ess < 400) {
@@ -2223,8 +2374,8 @@ check_diagnostics <- function(fit) {
 
   # Tail ESS (Vehtari et al. 2021) guards the reported tail quantiles. An
   # absent or partly missing column is reported, not passed.
-  tail_all <- if ("ess_tail" %in% names(fit$summary)) {
-    fit$summary$ess_tail
+  tail_all <- if ("ess_tail" %in% names(judged)) {
+    judged$ess_tail
   } else {
     numeric(0)
   }

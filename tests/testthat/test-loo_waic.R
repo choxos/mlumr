@@ -245,16 +245,37 @@ test_that("every criterion refuses fits scored on different data", {
 test_that("LOO and WAIC refuse units that hold different observations", {
   skip_if_not_installed("loo")
   p <- scored_pair()
-  regrouped <- p$b
-  # The two arms in the other order: as many units, paired the wrong way.
-  regrouped$stan_data$mu_agd <- c(3L, 2L)
-  expect_no_error(compare_quietly(p$a, regrouped, criterion = "loo"))
-  expect_no_error(compare_quietly(p$a, regrouped, criterion = "dic"))
+  # The two aggregate rows as one arm against two: other units.
+  merged <- p$b
+  merged$stan_data$mu_agd <- c(2L, 2L)
+  expect_no_error(compare_quietly(p$a, merged, criterion = "loo"))
+  expect_no_error(compare_quietly(p$a, merged, criterion = "dic"))
   for (criterion in c("loo", "waic")) {
     expect_error(
-      compare_quietly(p$a, regrouped, criterion = criterion, unit = "arm"),
+      compare_quietly(p$a, merged, criterion = criterion, unit = "arm"),
       "SPFA and Relaxed SPFA differ in the units of `unit = \"arm\"`",
       info = criterion
+    )
+  }
+})
+
+test_that("LOO and WAIC pair the units of fits that list them in another order", {
+  skip_if_not_installed("loo")
+  p <- scored_pair()
+  # The two arms numbered the other way: each unit holds the same row, so
+  # the units are paired by what they hold, not by their position.
+  regrouped <- p$b
+  regrouped$stan_data$mu_agd <- c(3L, 2L)
+  for (criterion in c("loo", "waic")) {
+    expect_message(
+      cmp <- compare_quietly(p$a, regrouped, criterion = criterion,
+                             unit = "arm"),
+      "lists the units of `unit = \"arm\"` in another order", fixed = TRUE
+    )
+    # The totals are summed over the units in another order: to rounding.
+    expect_equal(
+      cmp, compare_quietly(p$a, p$b, criterion = criterion, unit = "arm"),
+      tolerance = 1e-12, info = criterion
     )
   }
 })
