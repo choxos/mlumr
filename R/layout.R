@@ -94,6 +94,7 @@
 #'       second shape; `NULL` for two-treatment data, and here for survival
 #'       data, whose table [mlumr()] adds once it knows the distribution.}
 #'     \item{`agd_likelihood`}{The argument, when given.}
+#'     \item{`cutpoints`}{For ordered data, `"shared"` or `"treatment"`.}
 #'   }
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
@@ -101,12 +102,13 @@
                           agd_likelihood = NULL, cutpoints = NULL) {
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
                              slope_class = slope_class, relax = relax,
-                             agd_likelihood = agd_likelihood)
+                             agd_likelihood = agd_likelihood,
+                             cutpoints = cutpoints)
   # Ordered outcomes: the intercepts and cut points must be tied to the
-  # first boundary by reported boundaries. Their slopes are read below as
-  # those of one mean per row.
+  # first boundary by reported boundaries. The slopes are judged below, on
+  # the boundaries each row reports (`.ordered_slope_rule()`).
   if (identical(data$family, "ordered")) {
-    .check_ordered_layout(data, layout, cutpoints %||% "shared")
+    .check_ordered_layout(data, layout, layout$cutpoints)
   }
   # The survival table reads the baseline kind and `aux_by`, so mlumr()
   # builds it once it has resolved the distribution.
@@ -126,7 +128,7 @@
 #' @noRd
 .layout_skeleton <- function(data, model = NULL, intercepts = NULL,
                              slope_class = NULL, relax = NULL,
-                             agd_likelihood = NULL) {
+                             agd_likelihood = NULL, cutpoints = NULL) {
   network <- .is_network_data(data)
   covs <- data$covariates
   rows <- .layout_rows(data)
@@ -239,6 +241,7 @@
     identification = NULL
   )
   out$agd_likelihood <- agd_likelihood
+  if (identical(data$family, "ordered")) out$cutpoints <- cutpoints %||% "shared"
   class(out) <- c("mlumr_layout", "list")
   out
 }

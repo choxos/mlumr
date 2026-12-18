@@ -357,14 +357,13 @@ test_that("each further ordered refusal names its reason", {
                "ordered factor with levels `severe` <.*differ from `categories`")
 })
 
-test_that("the functions that do not fit ordered data yet refuse it by name", {
+test_that("every function takes ordered data of the second shape", {
   ipd <- set_ipd(.ord_ipd(), "trt", "y", "x", family = "ordered",
                  study = "study", categories = .ord_cats)
   dat <- combine_data(ipd, .ord_set_agd(.ord_agd_frame(c(10, NA, 12, 8))))
-  for (f in "check_identification") {
-    expect_error(do.call(f, list(dat)),
-                 paste0(f, "\\(\\) does not take ordered categorical outcomes yet"))
-  }
+  # check_identification() reads them, and needs the layout as mlumr() does.
+  expect_error(check_identification(dat),
+               "^Data with more than two treatments or more than two sources need `model`")
   expect_output(print(dat), "survival and ordered families \\(see `intercepts`")
   expect_no_match(paste(capture.output(print(dat)), collapse = "\n"),
                   "not take ordered categorical outcomes yet")

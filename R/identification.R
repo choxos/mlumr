@@ -100,7 +100,9 @@
 #' covariate, whose points can all be 0; a slope whose covariate takes one
 #' value over the points of the rows that would inform it is then not
 #' identified. The verdict after [add_integration()] is the one that
-#' describes the fit. The rows of a subgroup table, and the three margins of
+#' describes the fit, except for the mirror of ordered data (section
+#' Ordered categorical data), which is a finding about the declared law
+#' and says whether the fit's points share it. The rows of a subgroup table, and the three margins of
 #' an arm declared with `subgroup_method = "joint"`, have no declared means
 #' of their own: their profiles are those of the arm's distribution given
 #' each condition, which [add_integration()] builds, so such data are
@@ -210,6 +212,90 @@
 #' [mlumr()] fits such layouts and warns about slope groups that only
 #' reconstructed curves inform.
 #'
+#' @section Ordered categorical data:
+#' For ordered categorical outcomes (`family = "ordered"` in [set_ipd()] and
+#' [set_agd()]) a patient reports the probability \eqn{F(\eta - c_k)} of a
+#' category above each boundary \eqn{k}, and an aggregate row its mean over
+#' the row's integration points at the boundaries between its reported
+#' groups. The check first reads the intercepts and cut points: each is
+#' identified when a chain of reported boundaries through shared intercepts
+#' and cut points joins it to the boundary between the first two
+#' categories, whose cut point is 0. `boundaries` lists the boundaries of
+#' each cut point set with the studies that report them; with `cutpoints =
+#' "treatment"` each treatment has its own set. [mlumr()] refuses a layout
+#' that leaves an intercept or a cut point free. For a treatment without
+#' patients under `cutpoints = "treatment"`, the roles `"within-study"` and
+#' `"between-study"` read the rows after their intercepts and the free cut
+#' points, so a row whose only boundary a cut point of its own absorbs
+#' informs nothing through its mean.
+#'
+#' A slope is judged on every reported boundary. Rows of one intercept on
+#' one covariate distribution report the union of their boundaries, so two
+#' rows dichotomized at different boundaries of one distribution are two
+#' constraints, and rows of one intercept dichotomized at one boundary with
+#' different covariate means separate a slope as rows of a binary outcome
+#' do. A slope is identified (`TRUE`) when the rows at their mean profiles,
+#' one constraint per reported boundary, with the patients, separate it
+#' from the intercepts, the cut points and the other slopes: the expected
+#' information at zero slopes then identifies it, and when every slope
+#' those rows use is identified so, the information is of full rank there
+#' and so near zero and at almost every other value. It is not identified
+#' (`FALSE`) when
+#' a change of the slope, with the intercepts, cut points and other slopes
+#' moving, leaves every reported probability unchanged at every patient and
+#' integration point, once the constraints are set aside that a parameter
+#' informed by them alone solves: a cut point that one row reports, of a
+#' set without patients, or the intercept of an intercept without patients
+#' left with one constraint. An intercept without patients whose rows
+#' report one boundary on one distribution is the common case: its rows
+#' give one mean constraint, which the intercept absorbs.
+#'
+#' Otherwise the slope is not established (`NA`). A row that keeps two or
+#' more boundaries may inform it through the shape of its category counts
+#' (role `"category shapes"`, basis `"aggregate category shapes"`), which
+#' depends on the spread of the linear predictor over the row's points.
+#' That information vanishes as the slope goes to 0; for normal covariates
+#' it reads only the variance of the linear predictor; and for covariates
+#' distributed symmetrically about the row's mean it does not give the
+#' sign. When the rows of a slope group without patients keep fewer numbers
+#' than the unknowns they must determine (its own slopes whose covariates
+#' vary, and its intercepts and the free cut points only they reach,
+#' counted by the rank of their incidence), the reason says so with both
+#' counts: the information is short by at least their difference at every
+#' value of the parameters, and the slopes cannot be determined together.
+#' At a singular value they can still be unique, so this is a statement
+#' about the information and about the set, not about which slope.
+#'
+#' A mirror is reported as not identified. When the rows of a slope group
+#' without patients inform its own slopes through category shape, every
+#' covariate varying within them has a slope of that group alone, the
+#' declared distributions of those covariates are symmetric about the
+#' rows' centers (normal, logistic or uniform margins, or a binary
+#' covariate of mean 1/2), the rows of each intercept share one center,
+#' and no constraint of the group was absorbed by a cut point, then the
+#' slopes and their mirror image, with the intercepts moved, give the same
+#' likelihood and can transport differently to a population of another
+#' mean. Every varying covariate is reflected at once, so the joint law is
+#' needed, not only the margins: the Gaussian copula of [add_integration()]
+#' with symmetric margins is symmetric under reflecting all coordinates
+#' together, whatever their correlations, and a covariate whose slope
+#' another group shares is required not to vary, since reflecting part of
+#' a correlated vector is not a symmetry. A cut point that absorbed a
+#' constraint could need a value out of order after the reflection, so
+#' such groups get no certificate. The finding is about the declared law;
+#' the reason says whether the stored integration points, on which the fit
+#' computes its likelihood, are symmetric too (then the two fit exactly
+#' alike) or not (then nearly alike, by integration error, which is no
+#' evidence for a sign). This is the one finding that reads the declared
+#' law rather than the points, so it is judged after [add_integration()]
+#' only. [mlumr()] refuses such a layout; with
+#' `options(mlumr.mirror_slopes = "fit")` it fits it with a warning as a
+#' sensitivity analysis, and the finding stays as it is. The check is
+#' sufficient, not necessary: a slope it does not certify may still have a
+#' mirror image. With two categories the check is that of a binary
+#' outcome. Subgroup tables and strata do not take ordered rows yet
+#' ([set_agd()], [set_strata()]).
+#'
 #' @param x An `mlumr_data` object or a fitted relaxed `mlumr_fit`; for data
 #'   with more than two treatments or studies, a fit of either model, or a
 #'   fit to multiply imputed data.
@@ -230,6 +316,9 @@
 #' @param aux_by For survival data: the planned `aux_by` of [mlumr()], which
 #'   groups the baseline shapes; `NULL` takes `".study"`, as [mlumr()] does.
 #'   A fit uses its own, and other families take none.
+#' @param cutpoints For ordered data: the planned `cutpoints` of [mlumr()],
+#'   `"shared"` (the default) or `"treatment"`. A fit uses its own, and
+#'   other families take none.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
 #'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
@@ -269,8 +358,8 @@
 #'       rows of the groups that use it), `identified` and `reason`; `basis`
 #'       (every one that applies of `"patient-level"`, `"aggregate rows"`,
 #'       `"aggregate row variances"`, `"aggregate row distributions"`,
-#'       `"aggregate follow-up times"` and `"aggregate curve shapes"`, joined
-#'       by "and", or `"none"`),
+#'       `"aggregate follow-up times"`, `"aggregate curve shapes"` and
+#'       `"aggregate category shapes"`, joined by "and", or `"none"`),
 #'       `n_studies` and `studies` (the studies that inform it
 #'       or may), `between_study_only`,
 #'       `caution`, and `geometry` (the verdict of its group's aggregate rows,
@@ -281,8 +370,8 @@
 #'       those rows: one per row, three for an arm declared with
 #'       `subgroup_method = "joint"`) and `role` (`"within-study"`,
 #'       `"between-study"`, `"row variances"`, `"row distributions"`,
-#'       `"follow-up times"`, `"curve shapes"`, joined by "and" when several
-#'       apply, or `"borrows"`).}
+#'       `"follow-up times"`, `"curve shapes"`, `"category shapes"`, joined
+#'       by "and" when several apply, or `"borrows"`).}
 #'     \item{`geometry`}{One row per slope group whose own slopes rest on
 #'       aggregate rows alone: `group`, `label`, `covariates`, `n_rows`,
 #'       `n_margins` (as `margins` above), `n_distinct`, `n_intercepts`, `n_needed`, `cond_inv`, `eff_dim`,
@@ -298,6 +387,13 @@
 #'   identification differs from the first's anywhere in this result or in
 #'   the tables the fit stored) and `imputations_differ_in` (the names of
 #'   the fields that differ), and warns when there are any.
+#'
+#'   Ordered data and fits add `family` (`"ordered"`), `cutpoints` and
+#'   `boundaries`, a list of `table`, one row per cut point set and boundary
+#'   (`set`, `cut`, `between`, the two categories, `studies`, those that
+#'   report it in the set, `pinned`, the first boundary, and `identified`),
+#'   and `message`, the refusal of [mlumr()] when an intercept or a cut
+#'   point is not identified, else `NULL`.
 #'
 #'   Survival data and fits of either shape add `family`, `aux_by`,
 #'   `baseline` and `shapes`, one row per baseline shape group (none for a
@@ -318,17 +414,26 @@
 check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
                                  relax = NULL, reference = NULL,
-                                 agd_likelihood = NULL, aux_by = NULL) {
+                                 agd_likelihood = NULL, aux_by = NULL,
+                                 cutpoints = NULL) {
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   aux_by <- .identification_aux_by(x, aux_by)
   baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
-    fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
+    fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args,
+               list(cutpoints = cutpoints))
     return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
   }
   .require_classic_shape(x, "check_identification")
   shape_regression <- .fit_shape_regression(x)
+  if (is.list(x)) {
+    # As mlumr() reads it: ordered data take "shared" or "treatment", and
+    # other families refuse the argument.
+    cutpoints <- .resolve_cutpoints(cutpoints, x[["family"]],
+                                    !is.null(cutpoints))
+    if (!is.null(cutpoints)) layout_args$cutpoints <- cutpoints
+  }
   if (inherits(x, "mlumr_data") && identical(x$family, "survival")) {
     .refuse_survival_link_args(link, agd_likelihood)
   } else if (inherits(x, "mlumr_data")) {
@@ -875,19 +980,44 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   realized <- .realized_alias_test(data, layout, design, link)
   rows_likelihood <- .agd_row_likelihood(data, layout$agd_likelihood)
 
+  ord <- design$ordered
+  mirrored <- integer(0)
+  if (!is.null(ord)) {
+    # Ordered rows: the first order system with the cut points, and the
+    # alias test at the points of the units the nuisance does not absorb.
+    aliased <- ord$aliased
+    realized <- if (is.null(ord$l0_realized)) NULL else ord$aliased
+  }
   rows <- lapply(seq_len(n_par), function(p) {
     groups <- which(apply(map == p, 1L, any))
     j <- which(apply(map == p, 2L, any))
     shared <- length(groups) == nrow(map)
     informing <- group %in% groups
-    identified <- full - rank_of(z[, -p, drop = FALSE]) == 1L
+    identified <- if (is.null(ord)) {
+      full - rank_of(z[, -p, drop = FALSE]) == 1L
+    } else {
+      ord$l0(p)
+    }
     reason <- NA_character_
     one_label <- !shared || nrow(map) == 1L
-    if (identified && !is.null(realized) && realized(p)) {
+    ordered <- if (!is.null(ord)) {
+      .ordered_verdict(ord, p, .slope_words(covs[[j]], if (one_label) {
+        rownames(map)[groups[[1L]]]
+      }), .absorbed_by(length(unique(mu[informing])),
+                       all(abs(z[informing, p]) <= tol)))
+    }
+    if (!is.null(ordered)) {
+      identified <- ordered$identified
+      reason <- ordered$reason
+      if (isTRUE(ordered$mirror)) mirrored <<- c(mirrored, p)
+      if (isFALSE(identified) && ord$aliased(p)) {
+        reason <- .merged_reason(design, p, j, covs, groups) %||% reason
+      }
+    } else if (identified && !is.null(realized) && realized(p)) {
       identified <- FALSE
       reason <- .realized_alias_reason(data, layout, p, j)
     } else if (identified && !is.null(design$z_realized) &&
-                 !.identified_on(design$z_realized, p, design$tol_realized)) {
+                 !.identified_realized(design, ord, p)) {
       # The declared means separate the slope and the realized means do
       # not: the points may, but that is not established.
       identified <- NA
@@ -932,6 +1062,18 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
         ""
       })
     }
+    short <- if (!is.null(ord) && is.na(identified)) ord$count(p)
+    if (!is.null(short)) {
+      free <- short$n - short$e
+      reason <- paste0(reason, sprintf(paste(
+        " Its rows report %d numbers for %d unknowns (its own slopes whose",
+        "covariates vary, and the intercepts and free cut points only they",
+        "reach, counted by their rank), so the information is short by at",
+        "least %d %s at every value of the parameters, and these slopes",
+        "cannot be determined together."
+      ), short$e, short$n, free, if (free == 1L) "direction" else
+        "directions"))
+    }
     if (!isTRUE(identified) && identical(data$family, "survival")) {
       reason <- .survival_slope_reason(data, layout, design, p, groups,
                                        reason, aux_by %||% ".study",
@@ -955,7 +1097,20 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   rownames(out) <- NULL
   # Read by `.stop_unidentified()`, whose survival reasons are sentences.
   if (identical(data$family, "survival")) attr(out, "survival") <- TRUE
+  # Mirror findings, which an option lets mlumr() fit without changing them.
+  attr(out, "mirror") <- mirrored
   out
+}
+
+#' Do the means of the rows' points identify parameter `p`?
+#' @param ord `design$ordered`, or `NULL` for the design of one mean per
+#'   row.
+#' @noRd
+.identified_realized <- function(design, ord, p) {
+  if (is.null(ord)) {
+    return(.identified_on(design$z_realized, p, design$tol_realized))
+  }
+  ord$l0_realized(p)
 }
 
 #' The design the identification of a layout is judged on
@@ -1036,6 +1191,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     # covariate can make equal where the declared means differ.
     out$z_realized <- spread(stack(profiles$realized), mu)
     out$tol_realized <- tol_of(out$z_realized)
+  }
+  # Ordered rows of three or more categories: the rule of their reported
+  # boundaries, intercepts and cut points.
+  out$ordered <- if (length(layout$mu_agd)) {
+    .ordered_slope_rule(data, layout,
+                        if (is.null(profiles)) declared else profiles$x,
+                        declared, profiles$realized, scale_sd)
   }
   out
 }
@@ -1461,13 +1623,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 .not_established_reason <- function(data, slope_cov, label, from_intercepts,
                                     n_intercepts, merged,
                                     likelihood = .agd_row_likelihood(data)) {
-  slope <- if (is.null(label)) {
-    sprintf("the shared `%s` slope", slope_cov)
-  } else {
-    sprintf("the `%s` slope for group %s", slope_cov, label)
-  }
-  from <- paste0(if (n_intercepts == 1L) "its intercept" else "its intercepts",
-                 if (!from_intercepts) " and the other slopes")
+  slope <- .slope_words(slope_cov, label)
+  from <- .absorbed_by(n_intercepts, from_intercepts)
   check <- paste("check how the slope and the transported treatment effect",
                  "change under other priors or a shared slope.")
   out <- if (identical(likelihood, "survival")) {
@@ -1489,6 +1646,27 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   }
   if (is.null(merged)) return(out)
   paste0(out, " ", toupper(substr(merged, 1L, 1L)), substring(merged, 2L), ".")
+}
+
+#' A slope parameter in words
+#' @param label The slope group's label, `NULL` for a slope every group
+#'   shares.
+#' @noRd
+.slope_words <- function(slope_cov, label) {
+  if (is.null(label)) {
+    sprintf("the shared `%s` slope", slope_cov)
+  } else {
+    sprintf("the `%s` slope for group %s", slope_cov, label)
+  }
+}
+
+#' What explains the row means of a slope the means do not identify
+#' @param n_intercepts Intercepts of the rows that use the slope.
+#' @param from_intercepts The intercepts alone explain them.
+#' @noRd
+.absorbed_by <- function(n_intercepts, from_intercepts) {
+  paste0(if (n_intercepts == 1L) "its intercept" else "its intercepts",
+         if (!from_intercepts) " and the other slopes")
 }
 
 #' Warn when the identification table has a parameter not established
@@ -1523,7 +1701,16 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' Stop when the identification table has an unidentified parameter
 #' @noRd
 .stop_unidentified <- function(table) {
-  bad <- table[table$identified %in% FALSE, , drop = FALSE]
+  fit_mirror <- table$parameter %in% attr(table, "mirror") &
+    .ordered_mirror_override()
+  if (any(fit_mirror)) {
+    # The finding stays; only the decision to fit changes.
+    warning(paste0(
+      "Fitted although not identified, because options(mlumr.mirror_slopes",
+      " = \"fit\") is set: ", paste(table$reason[fit_mirror], collapse = " ")
+    ), call. = FALSE)
+  }
+  bad <- table[table$identified %in% FALSE & !fit_mirror, , drop = FALSE]
   if (!nrow(bad)) return(invisible(TRUE))
   what <- ifelse(is.na(bad$label),
                  sprintf("shared slope of %s", bad$covariate),

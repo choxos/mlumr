@@ -111,6 +111,19 @@
 
 #' Refuse intercepts and cut points that the reported boundaries leave free
 #'
+#' Stops with the message of `.ordered_layout_graph()`.
+#' @param data Ordered data of the second shape.
+#' @param layout The fit's layout.
+#' @param cutpoints `"shared"` or `"treatment"`.
+#' @noRd
+.check_ordered_layout <- function(data, layout, cutpoints = "shared") {
+  msg <- .ordered_layout_graph(data, layout, cutpoints)$message
+  if (!is.null(msg)) stop(msg, call. = FALSE)
+  invisible(TRUE)
+}
+
+#' Which intercepts and cut points the reported boundaries determine
+#'
 #' A patient reports every boundary; an aggregate row the boundaries between
 #' its reported groups. `.ordered_identification()` reads them as a graph of
 #' the intercepts and the free cut points of each set: a parameter is
@@ -118,10 +131,12 @@
 #' boundary between the first two categories, whose cut point is 0. The
 #' slopes are not judged here.
 #' @param data Ordered data of the second shape.
-#' @param layout The fit's layout.
+#' @param layout The layout.
 #' @param cutpoints `"shared"` or `"treatment"`.
+#' @return A list: `id` (`.ordered_identification()`) and `message`, the
+#'   refusal naming the first component that no chain anchors, or `NULL`.
 #' @noRd
-.check_ordered_layout <- function(data, layout, cutpoints = "shared") {
+.ordered_layout_graph <- function(data, layout, cutpoints = "shared") {
   cats <- data$categories
   n_cat <- length(cats)
   outcomes <- .ordered_stan_outcomes(data)
@@ -135,7 +150,7 @@
   n_set <- length(set_names)
   id <- .ordered_identification(mask, a_index, set_of_mu[a_index], nrow(mu),
                                 n_set)
-  if (all(id$determined)) return(invisible(TRUE))
+  if (all(id$determined)) return(list(id = id, message = NULL))
   n_int <- nrow(mu)
   n_free <- n_cat - 2L
   label <- function(j) {
@@ -155,20 +170,22 @@
   }
   bad <- which(!id$determined)
   first <- bad[id$component[bad] == id$component[bad[1L]]]
-  if (length(first) == 1L) {
-    stop("No patient and no reported boundary of an aggregate row ties ",
-         label(first), " to the boundary between `", cats[[1L]], "` and `",
-         cats[[2L]], "`, whose cut point is 0, so it is not identified. ",
-         "Report that boundary in the rows concerned, merge categories in ",
-         "`categories`, or use cutpoints = \"shared\".", call. = FALSE)
+  message <- if (length(first) == 1L) {
+    paste0("No patient and no reported boundary of an aggregate row ties ",
+           label(first), " to the boundary between `", cats[[1L]], "` and `",
+           cats[[2L]], "`, whose cut point is 0, so it is not identified. ",
+           "Report that boundary in the rows concerned, merge categories in ",
+           "`categories`, or use cutpoints = \"shared\".")
+  } else {
+    paste0(paste(vapply(first, label, ""), collapse = ", "), " are fixed ",
+           "only relative to one another: no chain of reported boundaries ",
+           "through shared intercepts and cut points reaches the boundary ",
+           "between `", cats[[1L]], "` and `", cats[[2L]], "`, whose cut ",
+           "point is 0, so they are not identified. Report that boundary in ",
+           "the rows concerned, merge categories in `categories`, or use ",
+           "cutpoints = \"shared\".")
   }
-  stop(paste(vapply(first, label, ""), collapse = ", "), " are fixed only ",
-       "relative to one another: no chain of reported boundaries through ",
-       "shared intercepts and cut points reaches the boundary between `",
-       cats[[1L]], "` and `", cats[[2L]], "`, whose cut point is 0, so they ",
-       "are not identified. Report that boundary in the rows concerned, ",
-       "merge categories in `categories`, or use cutpoints = \"shared\".",
-       call. = FALSE)
+  list(id = id, message = message)
 }
 
 #' Refuse a fit of ordered outcomes in a function that does not read it yet

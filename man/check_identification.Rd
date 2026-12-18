@@ -14,7 +14,8 @@ check_identification(
   relax = NULL,
   reference = NULL,
   agd_likelihood = NULL,
-  aux_by = NULL
+  aux_by = NULL,
+  cutpoints = NULL
 )
 }
 \arguments{
@@ -44,6 +45,10 @@ neither \code{link} nor \code{agd_likelihood}.}
 \item{aux_by}{For survival data: the planned \code{aux_by} of \code{\link[=mlumr]{mlumr()}}, which
 groups the baseline shapes; \code{NULL} takes \code{".study"}, as \code{\link[=mlumr]{mlumr()}} does.
 A fit uses its own, and other families take none.}
+
+\item{cutpoints}{For ordered data: the planned \code{cutpoints} of \code{\link[=mlumr]{mlumr()}},
+\code{"shared"} (the default) or \code{"treatment"}. A fit uses its own, and
+other families take none.}
 }
 \value{
 Invisibly, a list with \code{n_rows}, \code{n_distinct} (rows that do not
@@ -84,8 +89,8 @@ and \code{label} (its slope group; \code{NA} for a slope every group shares),
 rows of the groups that use it), \code{identified} and \code{reason}; \code{basis}
 (every one that applies of \code{"patient-level"}, \code{"aggregate rows"},
 \code{"aggregate row variances"}, \code{"aggregate row distributions"},
-\code{"aggregate follow-up times"} and \code{"aggregate curve shapes"}, joined
-by "and", or \code{"none"}),
+\code{"aggregate follow-up times"}, \code{"aggregate curve shapes"} and
+\code{"aggregate category shapes"}, joined by "and", or \code{"none"}),
 \code{n_studies} and \code{studies} (the studies that inform it
 or may), \code{between_study_only},
 \code{caution}, and \code{geometry} (the verdict of its group's aggregate rows,
@@ -96,8 +101,8 @@ that use it: \code{parameter}, \code{covariate}, \code{label}, \code{study},
 those rows: one per row, three for an arm declared with
 \code{subgroup_method = "joint"}) and \code{role} (\code{"within-study"},
 \code{"between-study"}, \code{"row variances"}, \code{"row distributions"},
-\code{"follow-up times"}, \code{"curve shapes"}, joined by "and" when several
-apply, or \code{"borrows"}).}
+\code{"follow-up times"}, \code{"curve shapes"}, \code{"category shapes"}, joined
+by "and" when several apply, or \code{"borrows"}).}
 \item{\code{geometry}}{One row per slope group whose own slopes rest on
 aggregate rows alone: \code{group}, \code{label}, \code{covariates}, \code{n_rows},
 \code{n_margins} (as \code{margins} above), \code{n_distinct}, \code{n_intercepts}, \code{n_needed}, \code{cond_inv}, \code{eff_dim},
@@ -112,6 +117,13 @@ imputed data adds \code{imputations_differing} (the imputations whose
 identification differs from the first's anywhere in this result or in
 the tables the fit stored) and \code{imputations_differ_in} (the names of
 the fields that differ), and warns when there are any.
+
+Ordered data and fits add \code{family} (\code{"ordered"}), \code{cutpoints} and
+\code{boundaries}, a list of \code{table}, one row per cut point set and boundary
+(\code{set}, \code{cut}, \code{between}, the two categories, \code{studies}, those that
+report it in the set, \code{pinned}, the first boundary, and \code{identified}),
+and \code{message}, the refusal of \code{\link[=mlumr]{mlumr()}} when an intercept or a cut
+point is not identified, else \code{NULL}.
 
 Survival data and fits of either shape add \code{family}, \code{aux_by},
 \code{baseline} and \code{shapes}, one row per baseline shape group (none for a
@@ -224,7 +236,9 @@ can realize less variation than declared, in particular for a rare binary
 covariate, whose points can all be 0; a slope whose covariate takes one
 value over the points of the rows that would inform it is then not
 identified. The verdict after \code{\link[=add_integration]{add_integration()}} is the one that
-describes the fit. The rows of a subgroup table, and the three margins of
+describes the fit, except for the mirror of ordered data (section
+Ordered categorical data), which is a finding about the declared law
+and says whether the fit's points share it. The rows of a subgroup table, and the three margins of
 an arm declared with \code{subgroup_method = "joint"}, have no declared means
 of their own: their profiles are those of the arm's distribution given
 each condition, which \code{\link[=add_integration]{add_integration()}} builds, so such data are
@@ -335,6 +349,91 @@ give against the group's slopes, and the ways out: share the slopes, add
 arms whose covariate distributions differ, or drop the covariate.
 \code{\link[=mlumr]{mlumr()}} fits such layouts and warns about slope groups that only
 reconstructed curves inform.
+}
+
+\section{Ordered categorical data}{
+
+For ordered categorical outcomes (\code{family = "ordered"} in \code{\link[=set_ipd]{set_ipd()}} and
+\code{\link[=set_agd]{set_agd()}}) a patient reports the probability \eqn{F(\eta - c_k)} of a
+category above each boundary \eqn{k}, and an aggregate row its mean over
+the row's integration points at the boundaries between its reported
+groups. The check first reads the intercepts and cut points: each is
+identified when a chain of reported boundaries through shared intercepts
+and cut points joins it to the boundary between the first two
+categories, whose cut point is 0. \code{boundaries} lists the boundaries of
+each cut point set with the studies that report them; with \code{cutpoints = "treatment"} each treatment has its own set. \code{\link[=mlumr]{mlumr()}} refuses a layout
+that leaves an intercept or a cut point free. For a treatment without
+patients under \code{cutpoints = "treatment"}, the roles \code{"within-study"} and
+\code{"between-study"} read the rows after their intercepts and the free cut
+points, so a row whose only boundary a cut point of its own absorbs
+informs nothing through its mean.
+
+A slope is judged on every reported boundary. Rows of one intercept on
+one covariate distribution report the union of their boundaries, so two
+rows dichotomized at different boundaries of one distribution are two
+constraints, and rows of one intercept dichotomized at one boundary with
+different covariate means separate a slope as rows of a binary outcome
+do. A slope is identified (\code{TRUE}) when the rows at their mean profiles,
+one constraint per reported boundary, with the patients, separate it
+from the intercepts, the cut points and the other slopes: the expected
+information at zero slopes then identifies it, and when every slope
+those rows use is identified so, the information is of full rank there
+and so near zero and at almost every other value. It is not identified
+(\code{FALSE}) when
+a change of the slope, with the intercepts, cut points and other slopes
+moving, leaves every reported probability unchanged at every patient and
+integration point, once the constraints are set aside that a parameter
+informed by them alone solves: a cut point that one row reports, of a
+set without patients, or the intercept of an intercept without patients
+left with one constraint. An intercept without patients whose rows
+report one boundary on one distribution is the common case: its rows
+give one mean constraint, which the intercept absorbs.
+
+Otherwise the slope is not established (\code{NA}). A row that keeps two or
+more boundaries may inform it through the shape of its category counts
+(role \code{"category shapes"}, basis \code{"aggregate category shapes"}), which
+depends on the spread of the linear predictor over the row's points.
+That information vanishes as the slope goes to 0; for normal covariates
+it reads only the variance of the linear predictor; and for covariates
+distributed symmetrically about the row's mean it does not give the
+sign. When the rows of a slope group without patients keep fewer numbers
+than the unknowns they must determine (its own slopes whose covariates
+vary, and its intercepts and the free cut points only they reach,
+counted by the rank of their incidence), the reason says so with both
+counts: the information is short by at least their difference at every
+value of the parameters, and the slopes cannot be determined together.
+At a singular value they can still be unique, so this is a statement
+about the information and about the set, not about which slope.
+
+A mirror is reported as not identified. When the rows of a slope group
+without patients inform its own slopes through category shape, every
+covariate varying within them has a slope of that group alone, the
+declared distributions of those covariates are symmetric about the
+rows' centers (normal, logistic or uniform margins, or a binary
+covariate of mean 1/2), the rows of each intercept share one center,
+and no constraint of the group was absorbed by a cut point, then the
+slopes and their mirror image, with the intercepts moved, give the same
+likelihood and can transport differently to a population of another
+mean. Every varying covariate is reflected at once, so the joint law is
+needed, not only the margins: the Gaussian copula of \code{\link[=add_integration]{add_integration()}}
+with symmetric margins is symmetric under reflecting all coordinates
+together, whatever their correlations, and a covariate whose slope
+another group shares is required not to vary, since reflecting part of
+a correlated vector is not a symmetry. A cut point that absorbed a
+constraint could need a value out of order after the reflection, so
+such groups get no certificate. The finding is about the declared law;
+the reason says whether the stored integration points, on which the fit
+computes its likelihood, are symmetric too (then the two fit exactly
+alike) or not (then nearly alike, by integration error, which is no
+evidence for a sign). This is the one finding that reads the declared
+law rather than the points, so it is judged after \code{\link[=add_integration]{add_integration()}}
+only. \code{\link[=mlumr]{mlumr()}} refuses such a layout; with
+\code{options(mlumr.mirror_slopes = "fit")} it fits it with a warning as a
+sensitivity analysis, and the finding stays as it is. The check is
+sufficient, not necessary: a slope it does not certify may still have a
+mirror image. With two categories the check is that of a binary
+outcome. Subgroup tables and strata do not take ordered rows yet
+(\code{\link[=set_agd]{set_agd()}}, \code{\link[=set_strata]{set_strata()}}).
 }
 
 \examples{
