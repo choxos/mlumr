@@ -28,9 +28,11 @@ test_that("naive() and stc() report the rows, effects and horizon of mlumr()", {
     info <- paste(s, collapse = ", ")
     fit <- .estimand_draws(.surv_several_fit(dat, distribution = s[[1L]],
                                              aux_by = s[[2L]]), 4L)
-    me <- marginal_effects(fit, population = ".all")
-    st <- suppressWarnings(stc(dat, population = ".all", n_boot = 0,
-                               distribution = s[[1L]], aux_by = s[[2L]]))
+    me <- suppressMessages(marginal_effects(fit, population = ".all"))
+    st <- suppressMessages(suppressWarnings(
+      stc(dat, population = ".all", n_boot = 0, distribution = s[[1L]],
+          aux_by = s[[2L]])
+    ))
     targeted <- st[!is.na(st$population), ]
     expect_identical(targeted$variable, me$variable, info = info)
     expect_identical(targeted$effect, me$effect, info = info)
@@ -38,6 +40,18 @@ test_that("naive() and stc() report the rows, effects and horizon of mlumr()", {
     expect_equal(targeted$horizon, me$horizon, info = info)
     expect_equal(attr(st, "rmst_horizon"), max(fit$sent$rmst_grid_times),
                  info = info)
+    # Proportional hazards only: an AFT contrast has no time.
+    if (!s[[1L]] %in% c("weibull", "mspline", "exponential")) next
+    # At times given, the estimate and its benchmark have the same rows,
+    # each read at the same time.
+    at <- fit$sent$pred_times[c(2L, 7L)]
+    me_t <- marginal_effects(fit, population = ".all", at_time = at)
+    st_t <- suppressWarnings(stc(dat, population = ".all", n_boot = 0,
+                                 distribution = s[[1L]], aux_by = s[[2L]],
+                                 at_time = at))
+    targeted <- st_t[!is.na(st_t$population), ]
+    expect_identical(targeted$variable, me_t$variable, info = info)
+    expect_equal(targeted$at_time, me_t$at_time, info = info)
   }
   res <- naive(dat)
   expect_identical(unique(res$effect), c("HR", "RMSTD", "RMSTR"))
@@ -137,9 +151,12 @@ test_that("stc() on three treatments is flexsurvreg() standardized", {
   # Population S3 has arms of 40 (B) and 20 (C) patients.
   x_s3 <- rbind(points(1), points(2))
   w_s3 <- rep(c(40, 20) / 60, each = dat$n_int) / dat$n_int
-  st <- stc(dat, population = c("S1", "S3"), n_boot = 0)
+  # A shape per arm: the hazard ratio has no default time, so one is given;
+  # the benchmark reads it there, as marginal_effects() does.
+  at <- max(stack$.time) / 50
+  st <- stc(dat, population = c("S1", "S3"), n_boot = 0, at_time = at)
   h <- attr(st, "rmst_horizon")
-  at <- unique(stats::na.omit(st$at_time))
+  expect_identical(unique(stats::na.omit(st$at_time)), at)
   fa <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ x1 + x2,
                               data = ipd_a, dist = "weibull")
   fb <- flexsurv::flexsurvreg(survival::Surv(.time, .status == 1) ~ 1,
@@ -161,7 +178,7 @@ test_that("stc() on three treatments is flexsurvreg() standardized", {
                tolerance = 1e-5)
   expect_equal(row("rmstr[S1 (A) vs S3 (B), S3]"), rmst_a / rmst_b,
                tolerance = 1e-5)
-  # The marginal hazards at the first time of mlumr()'s grid.
+  # The marginal hazards at the time given.
   haz <- function(shape, scale) {
     stats::dweibull(at, shape, scale) /
       stats::pweibull(at, shape, scale, lower.tail = FALSE)
@@ -368,8 +385,10 @@ test_that("every distribution and aux_by runs on three treatments", {
   dat <- .sim_survival_several("three")
   for (d in .surv_dists) {
     for (a in c(".study", ".trt", "none")) {
-      st <- suppressWarnings(stc(dat, population = ".all", n_boot = 0,
-                                 distribution = d, aux_by = a))
+      st <- suppressMessages(suppressWarnings(
+        stc(dat, population = ".all", n_boot = 0, distribution = d,
+            aux_by = a)
+      ))
       targeted <- st[!is.na(st$population), ]
       formed <- targeted$adjustment != "not available"
       expect_true(any(formed) && all(is.finite(targeted$estimate[formed])),
@@ -378,7 +397,12 @@ test_that("every distribution and aux_by runs on three treatments", {
       ratio <- if (d %in% c("exponential", "weibull", "gompertz", "mspline",
                             "pexp")) "HR" else
         if (a == "none" || d == "exponential-aft") "TR" else "EXP_DELTA_ETA"
-      expect_identical(unique(targeted$effect), c(ratio, "RMSTD", "RMSTR"),
+      # The RMST effects and the cumulative hazard ratio first, for every
+      # model; a hazard ratio between arms of different shapes has no
+      # default time and is left out, as in mlumr().
+      omitted <- ratio == "HR" && a != "none" && d != "exponential"
+      expect_identical(unique(targeted$effect),
+                       c("RMSTD", "RMSTR", "CHR", if (!omitted) ratio),
                        info = paste(d, a))
     }
   }

@@ -48,13 +48,15 @@ test_that("survival predict() returns valid curves, RMST, and median", {
   expect_equal(nrow(rmst_draws), 4L * n_draws)
   expect_equal(unique(rmst_draws$horizon), tau)
 
-  # marginal_effects() carries it on the RMST rows only: the hazard ratio has an
-  # evaluation time instead, and the two are different things.
+  # marginal_effects() carries it on the RMST and cumulative hazard ratio
+  # rows; a hazard ratio has an evaluation time instead, and with a shape per
+  # study it has no default one, so `effect = "all"` leaves it out.
   me_all <- suppressMessages(marginal_effects(fit, effect = "all"))
   expect_true("horizon" %in% names(me_all))
-  expect_equal(unique(me_all$horizon[me_all$effect %in% c("RMSTD", "RMSTR")]),
-               tau)
-  expect_true(all(is.na(me_all$horizon[!me_all$effect %in% c("RMSTD", "RMSTR")])))
+  expect_identical(unique(me_all$effect), c("RMSTD", "RMSTR", "CHR"))
+  expect_true(all(me_all$horizon == tau))
+  hr <- marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])
+  expect_true(all(is.na(hr$horizon)) || is.null(hr$horizon))
   expect_equal(attr(me_all, "rmst_horizon"), tau)
   me_raw <- suppressMessages(
     marginal_effects(fit, effect = "rmstd", summary = FALSE))
@@ -91,7 +93,9 @@ test_that("survival marginal and conditional effects are labeled correctly", {
 
   dat <- sim_survival_data(seed = 2026)
   fit_ph <- fit_survival_test(dat, distribution = "weibull")
-  me <- marginal_effects(fit_ph, effect = "hr")
+  # A shape per study: the hazard ratio has no default time.
+  expect_error(marginal_effects(fit_ph, effect = "hr"), "has no default time")
+  me <- marginal_effects(fit_ph, effect = "hr", at_time = fit_ph$pred_times[1])
   expect_true(all(me$effect == "HR"))
   rd <- marginal_effects(fit_ph, effect = "rmstd")
   expect_true(all(rd$effect == "RMSTD"))
@@ -199,12 +203,16 @@ test_that("relaxed-PH marginal HR is flagged and matches loghr at its stated tim
   dat <- sim_survival_data(seed = 2026)
   fit_rel <- fit_survival_test(dat, model = "relaxed", distribution = "weibull")
 
-  # The scalar is flagged with the time it is evaluated at. Left to itself that
-  # time comes from the OUTPUT GRID, so the note says so and points at the
-  # argument that makes it an explicit estimand choice instead.
+  # With a shape per study the time is not taken from the output grid: there
+  # is no default, and the note names the time given.
+  expect_error(
+    marginal_effects(fit_rel, effect = "hr", population = "comparator"),
+    "has no default time"
+  )
   expect_message(
-    me <- marginal_effects(fit_rel, effect = "hr", population = "comparator"),
-    "the first prediction time"
+    me <- marginal_effects(fit_rel, effect = "hr", population = "comparator",
+                           at_time = fit_rel$pred_times[1]),
+    "the requested time"
   )
   expect_true(all(me$effect == "HR"))
   expect_true("at_time" %in% names(me))
@@ -221,12 +229,10 @@ test_that("relaxed-PH marginal HR is flagged and matches loghr at its stated tim
   expect_equal(unname(me3$mean[1]),
                mean(exp(fit_rel$draws[["loghr_comparator[3]"]])),
                tolerance = 1e-8)
-  # Asking for the first grid time reproduces the default exactly, which is the
-  # cross-check that delta_* really is loghr_*[1] under a stratified baseline.
-  me1 <- suppressMessages(
-    marginal_effects(fit_rel, effect = "hr", population = "comparator",
-                     at_time = fit_rel$pred_times[1]))
-  expect_equal(me1$mean, me$mean, tolerance = 1e-10)
+  # The first grid time gives the stored `delta_*`, the cross-check that it
+  # really is loghr_*[1] under a stratified baseline.
+  expect_equal(me$mean, mean(exp(fit_rel$draws$delta_comparator)),
+               tolerance = 1e-10)
   # An off-grid request is snapped to the nearest fitted time, and says so.
   expect_message(
     me_off <- marginal_effects(fit_rel, effect = "hr",
@@ -274,9 +280,10 @@ test_that("survival reports natural-scale RMST ratio and time-varying log HR (po
   expect_true(all(rr$mean > 0))  # natural ratio is strictly positive
   expect_equal(nrow(rr), 2)  # index + comparator populations
 
-  # `all` returns HR, RMSTD, and RMSTR
-  me_all <- marginal_effects(fit, effect = "all")
-  expect_setequal(unique(me_all$effect), c("HR", "RMSTD", "RMSTR"))
+  # `all` returns the RMST effects and the cumulative hazard ratio; with a
+  # shape per study the hazard ratio has no default time and is left out
+  me_all <- suppressMessages(marginal_effects(fit, effect = "all"))
+  expect_identical(unique(me_all$effect), c("RMSTD", "RMSTR", "CHR"))
 
   # Time-varying marginal log hazard ratio at each fitted time, per population
   lhr <- predict(fit, type = "loghr")
@@ -301,7 +308,7 @@ test_that("survival print and summary methods render", {
   dat <- sim_survival_data(seed = 2026)
   fit <- fit_survival_test(dat, distribution = "weibull")
   expect_output(print(fit), "Time-to-event")
-  expect_output(summary(fit), "Hazard Ratios")
+  expect_output(summary(fit), "Marginal hazard ratio: not shown")
   expect_output(prior_summary(fit), "Survival auxiliary")
 })
 

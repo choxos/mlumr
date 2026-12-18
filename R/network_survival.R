@@ -562,6 +562,31 @@
        w = rows$w, share = .surv_grid_share(on_grid$log_s, rows$w))
 }
 
+#' Log standardized survival of a unit at the RMST horizon, per draw
+#'
+#' The rows' conditional survival at the last time of the RMST grid, the
+#' horizon itself, standardized as the RMST of `.surv_rows_estimands()` is
+#' (and, under `study_effect = "mean"`, averaged over the between-study
+#' distribution), so that `-log` of it is the marginal cumulative hazard
+#' there. Formed in R also for intercepts whose RMST the program reports.
+#' @noRd
+.surv_rows_log_s_horizon <- function(object, a, beta, g, rows, tau = NULL) {
+  sd <- object$stan_data
+  last <- length(sd$rmst_grid_times)
+  eta <- a + beta %*% t(rows$x)
+  shapes <- .surv_group_shapes(object, g)
+  flexible <- !is.null(shapes$scoef)
+  ph <- flexible || isTRUE(object$surv_info$is_ph)
+  basis <- if (flexible) {
+    list(m = NULL, i = matrix(sd$rmst_ibasis_group[g, last, ],
+                              ncol = sd$n_scoef))
+  }
+  logs <- .surv_conditional_logs(object, eta, shapes,
+                                 sd$rmst_grid_times[last], basis,
+                                 hazard = FALSE, tau = tau)
+  .surv_standardize_logs(logs, eta, rows$w, ph)$log_s[, 1L]
+}
+
 #' The resolution share of the RMST grid per draw
 #'
 #' The decay of each row's survival on the RMST grid, weighted by the rows'
@@ -639,7 +664,8 @@
 #' @noRd
 .surv_network_means <- function(object, units, targets, newdata,
                                 study_effect = NULL, seed = NULL,
-                                scalar = FALSE, share = FALSE) {
+                                scalar = FALSE, share = FALSE,
+                                horizon = FALSE) {
   u <- tau <- NULL
   if (identical(study_effect, "mean")) {
     .require_draw_columns(object$draws, "tau[1]", "between-study SD")
@@ -660,20 +686,25 @@
       unit <- units[j, ]
       a <- .unit_intercept(object, unit)
       beta <- .group_slopes(object, unit$group)
+      g <- .surv_unit_group(object, unit)
       if (!is.na(unit$mu) && !is.na(pop)) {
         m <- .surv_program_estimands(object, unit$mu, pop)
         if (scalar) m$eta <- a + beta %*% t(rows$x)
         if (share) {
-          m$share <- .surv_program_share(object, a, beta,
-                                         .surv_unit_group(object, unit), rows)
+          m$share <- .surv_program_share(object, a, beta, g, rows)
+        }
+        if (horizon) {
+          m$log_s_tau <- .surv_rows_log_s_horizon(object, a, beta, g, rows)
         }
         m$w <- rows$w
         m$mean <- m$rmst
         return(m)
       }
       if (!is.null(u)) a <- a + u[, j]
-      m <- .surv_rows_estimands(object, a, beta,
-                                .surv_unit_group(object, unit), rows, tau)
+      m <- .surv_rows_estimands(object, a, beta, g, rows, tau)
+      if (horizon) {
+        m$log_s_tau <- .surv_rows_log_s_horizon(object, a, beta, g, rows, tau)
+      }
       m$mean <- m$rmst
       m
     })
@@ -764,33 +795,43 @@
 #' marginal_effects() for a survival fit of the second shape
 #'
 #' For each target and pair of treatments, as for the other families: the
-#' scalar effect, the RMST difference and the RMST ratio of each pair of
+#' RMST difference, the RMST ratio and the scalar effect of each pair of
 #' units, or pooled over the arms of each treatment with weights `a_j` and
 #' `b_l` the pair-weighted average `sum_jl a_j b_l d_jl` of the unit
-#' contrasts `d_jl` on the scale the effect is averaged on (the log hazard
-#' or time ratio, the RMST, the log RMST). The scalar effect of units `j`
-#' and `l` is the program's: under proportional hazards, between intercepts
-#' of one shape group, the marginal log hazard ratio at the start of
-#' follow-up, `log sum_i w_i exp(eta_ji) - log sum_i w_i exp(eta_li)`, and
-#' between intercepts of different groups the difference of the log
-#' standardized hazards at `at_time` (by default the first prediction time);
-#' for an AFT distribution the location contrast `sum_i w_i (eta_ji -
-#' eta_li)`. Under `study_effect = "mean"` the units' curves are averaged
-#' over the between-study distribution and the scalar is read from the same
-#' linear predictors: the `t -> 0` hazard ratio of one shape group gains the
-#' factor `exp(tau^2 / 2)` in both treatments, and with one shape and SPFA
-#' slopes the averaged curves are rescaled copies in time by the typical
-#' time ratio, so both equal the typical study's; between shape groups the
-#' averaged hazards are read at `at_time`; the exponentiated location
-#' contrast describes no averaged curves and is refused.
+#' contrasts `d_jl` on the scale the effect is averaged on (the RMST, the
+#' log RMST, the log hazard or time ratio). Under proportional hazards the
+#' scalar is the marginal hazard ratio at one time, the same for every pair
+#' it averages: at each `at_time`, the difference of the log standardized
+#' hazards at that fitted time for every pair, or at `at_time = 0` (only
+#' when no pair has arms of different shape groups) the limit at the start
+#' of follow-up, `log sum_i w_i exp(eta_ji) - log sum_i w_i exp(eta_li)`.
+#' With no `at_time` a contrast whose pairs all share a shape group is read
+#' at the start of follow-up, and one with a pair of positive weight across
+#' groups has no default time: it is left out of `effect = "all"`, with a
+#' message, and refused under `effect = "hr"`. For an AFT distribution the
+#' scalar is the location contrast `sum_i w_i (eta_ji - eta_li)`. Under
+#' `study_effect = "mean"` the units' curves are averaged over the
+#' between-study distribution and the scalar is read from the same linear
+#' predictors: the `t -> 0` hazard ratio of one shape group gains the factor
+#' `exp(tau^2 / 2)` in both treatments, and with one shape and SPFA slopes
+#' the averaged curves are rescaled copies in time by the typical time
+#' ratio, so both equal the typical study's; at a fitted time the averaged
+#' hazards are read; the exponentiated location contrast describes no
+#' averaged curves and is refused.
 #' @noRd
 .marginal_effects_network_survival <- function(object, population, chosen,
                                                effect, summary, probs,
                                                newdata, pool, weights,
-                                               study_effect, at_time) {
+                                               study_effect, at_time,
+                                               chr = TRUE) {
   label <- .network_surv_label(object)
   scalar_effect <- .surv_scalar_effect_name(label)
-  valid <- c("all", scalar_effect, "rmstd", "rmstr")
+  if (!chr && identical(effect, "chr")) {
+    stop("`effect = \"chr\"`, the cumulative hazard ratio at the RMST ",
+         "horizon, is a contrast of two populations' marginal curves; ",
+         "conditional effects do not report it.", call. = FALSE)
+  }
+  valid <- c("all", scalar_effect, "rmstd", "rmstr", if (chr) "chr")
   if (!effect %in% valid) {
     stop(.surv_effect_scale_error(effect, label, scalar_effect,
                                   label == "EXP_DELTA_ETA" &&
@@ -814,115 +855,160 @@
       "\"rmstr\", which these curves define."
     ), effect), call. = FALSE)
   }
+  if (!is.null(at_time) && !ph) {
+    stop("`at_time` applies only to the marginal hazard ratio of a ",
+         "proportional-hazards distribution. This fit is AFT, whose scalar ",
+         "effect is a location contrast with no evaluation time.",
+         call. = FALSE)
+  }
   set <- .contrast_units(object, study_effect, opts$pooled, weights)
   units <- set$units
   shape <- .surv_has_shape(object)
   group <- vapply(seq_len(nrow(units)), function(j) {
     .surv_unit_group(object, units[j, ])
   }, integer(1))
-  t_index <- 1L
-  if (!is.null(at_time)) {
-    if (!ph) {
-      stop("`at_time` applies only to the marginal hazard ratio of a ",
-           "proportional-hazards distribution. This fit is AFT, whose scalar ",
-           "effect is a location contrast with no evaluation time.",
-           call. = FALSE)
-    }
-    if (!shape || length(unique(group)) < 2L) {
-      if (!isTRUE(all.equal(at_time, 0))) {
-        stop("`at_time` applies only between arms with different baseline ",
-             "shapes. With one shape the marginal hazard ratio is the ",
-             "closed-form t -> 0 limit and is not evaluated on the ",
-             "prediction grid; use predict(type = \"hazard\") for the ",
-             "curves.", call. = FALSE)
-      }
-    } else {
-      if (!is.numeric(at_time) || length(at_time) != 1L ||
-            !is.finite(at_time) || at_time <= 0) {
-        stop("`at_time` must be a single finite positive time.",
-             call. = FALSE)
-      }
-      t_index <- .at_time_index(at_time, pred_times)
-    }
+  # Whether some pair compared has arms of different shape groups, so that
+  # the start of follow-up has no closed form for it.
+  w_all <- set$w %||% rep(1, nrow(units))
+  live <- w_all > 0
+  across <- ph && shape && any(outer(units$trt, units$trt, "!=") &
+                                 outer(group, group, "!=") &
+                                 outer(live, live, "&"))
+  effs <- if (effect == "all") {
+    c("rmstd", "rmstr", if (chr) "chr", scalar_effect)
+  } else {
+    effect
   }
-  effs <- if (effect == "all") c(scalar_effect, "rmstd", "rmstr") else effect
+  rmst_effs <- intersect(c("rmstd", "rmstr", "chr"), effs)
+  hr <- if (ph && scalar_effect %in% effs && !is.null(at_time)) {
+    .surv_hr_times(at_time, pred_times, !across)
+  }
   means <- .surv_network_means(object, units, targets, newdata, study_effect,
                                scalar = scalar_effect %in% effs,
-                               share = any(c("rmstd", "rmstr") %in% effs))
+                               share = any(c("rmstd", "rmstr") %in% effs),
+                               horizon = "chr" %in% effs)
   if (any(c("rmstd", "rmstr") %in% effs)) {
     .warn_interval_share(unlist(lapply(means, function(m) {
       lapply(m, `[[`, "share")
     }), recursive = FALSE))
   }
-  # The scalar contrast of units j and l in target t, and its time.
-  scalar_of <- function(t, j, l) {
+  # The scalar contrast of units j and l in target t: at fitted time
+  # `t_index`, or with `t_index = 0` at the start of follow-up, which a pair
+  # across shape groups does not have.
+  scalar_of <- function(t, j, l, t_index) {
     mj <- means[[t]][[j]]
     ml <- means[[t]][[l]]
     if (!ph) {
-      return(list(d = as.vector((mj$eta - ml$eta) %*% mj$w), at = NA_real_))
+      return(list(d = as.vector((mj$eta - ml$eta) %*% mj$w), at = NA_real_,
+                  needs = FALSE))
+    }
+    if (t_index > 0L) {
+      return(list(d = mj$log_h[, t_index] - ml$log_h[, t_index],
+                  at = pred_times[[t_index]], needs = FALSE))
     }
     if (shape && group[[j]] != group[[l]]) {
-      return(list(d = mj$log_h[, t_index] - ml$log_h[, t_index],
-                  at = pred_times[[t_index]]))
+      return(list(d = rep(NA_real_, nrow(object$draws)), at = NA_real_,
+                  needs = TRUE))
     }
     list(d = .log_wmean_exp_rows(mj$eta, mj$w) -
-           .log_wmean_exp_rows(ml$eta, ml$w), at = 0)
+           .log_wmean_exp_rows(ml$eta, ml$w), at = 0, needs = FALSE)
   }
-  # The time of each contrast, in the order .contrast_draws() calls
-  # `finish`, which is the order of its rows.
-  record <- new.env(parent = emptyenv())
-  record$at <- list()
-  finish <- function(eff, t, ia, ib, diff) {
-    wa <- if (is.null(set$w)) rep(1, length(ia)) else set$w[ia]
-    wb <- if (is.null(set$w)) rep(1, length(ib)) else set$w[ib]
-    pairs <- expand.grid(l = seq_along(ib), j = seq_along(ia))
-    # An arm of zero weight takes no part: 0 * -Inf would make NaN.
-    pairs <- pairs[wa[pairs$j] * wb[pairs$l] > 0, , drop = FALSE]
-    parts <- lapply(seq_len(nrow(pairs)), function(k) {
-      j <- ia[[pairs$j[k]]]
-      l <- ib[[pairs$l[k]]]
-      wt <- wa[[pairs$j[k]]] * wb[[pairs$l[k]]]
-      if (eff == "rmstd") {
-        return(list(d = wt * (means[[t]][[j]]$rmst - means[[t]][[l]]$rmst),
-                    at = NA_real_))
-      }
-      if (eff == "rmstr") {
-        return(list(d = wt * (log(means[[t]][[j]]$rmst) -
-                                log(means[[t]][[l]]$rmst)), at = NA_real_))
-      }
-      s <- scalar_of(t, j, l)
-      list(d = wt * s$d, at = s$at)
-    })
-    d <- Reduce(`+`, lapply(parts, `[[`, "d"))
-    at <- unique(vapply(parts, `[[`, numeric(1), "at"))
-    record$at[[length(record$at) + 1L]] <- if (length(at) == 1L) at else NA_real_
-    if (eff == "rmstd") d else exp(d)
+  # One pass of .contrast_draws() over `eff_list`, with the time of each
+  # row and whether it needed a time, in the order of its rows.
+  run <- function(eff_list, t_index = 0L) {
+    record <- new.env(parent = emptyenv())
+    record$at <- list()
+    record$needs <- list()
+    finish <- function(eff, t, ia, ib, diff) {
+      wa <- if (is.null(set$w)) rep(1, length(ia)) else set$w[ia]
+      wb <- if (is.null(set$w)) rep(1, length(ib)) else set$w[ib]
+      pairs <- expand.grid(l = seq_along(ib), j = seq_along(ia))
+      # An arm of zero weight takes no part: 0 * -Inf would make NaN.
+      pairs <- pairs[wa[pairs$j] * wb[pairs$l] > 0, , drop = FALSE]
+      parts <- lapply(seq_len(nrow(pairs)), function(k) {
+        j <- ia[[pairs$j[k]]]
+        l <- ib[[pairs$l[k]]]
+        wt <- wa[[pairs$j[k]]] * wb[[pairs$l[k]]]
+        if (eff == "rmstd") {
+          return(list(d = wt * (means[[t]][[j]]$rmst - means[[t]][[l]]$rmst),
+                      at = NA_real_, needs = FALSE))
+        }
+        if (eff == "rmstr") {
+          return(list(d = wt * (log(means[[t]][[j]]$rmst) -
+                                  log(means[[t]][[l]]$rmst)),
+                      at = NA_real_, needs = FALSE))
+        }
+        if (eff == "chr") {
+          # The log of the ratio of the cumulative hazards -log S(tau).
+          return(list(d = wt * (log(-means[[t]][[j]]$log_s_tau) -
+                                  log(-means[[t]][[l]]$log_s_tau)),
+                      at = NA_real_, needs = FALSE))
+        }
+        s <- scalar_of(t, j, l, t_index)
+        list(d = wt * s$d, at = s$at, needs = s$needs)
+      })
+      d <- Reduce(`+`, lapply(parts, `[[`, "d"))
+      at <- unique(vapply(parts, `[[`, numeric(1), "at"))
+      record$at[[length(record$at) + 1L]] <- at[[1L]]
+      record$needs[[length(record$needs) + 1L]] <-
+        any(vapply(parts, `[[`, logical(1), "needs"))
+      if (eff == "rmstd") d else exp(d)
+    }
+    out <- .contrast_draws(object, units, targets, means, eff_list, set$w,
+                           study_effect, c(population = "label"), finish)
+    out$labels$at_time <- unlist(record$at)
+    list(draws = out$draws, labels = out$labels,
+         needs = unlist(record$needs))
   }
-  out <- .contrast_draws(object, units, targets, means, effs, set$w,
-                         study_effect, c(population = "label"), finish)
-  draws <- out$draws
-  at <- unlist(record$at)
-  labels <- out$labels
+  pieces <- list()
+  if (length(rmst_effs)) pieces[[1L]] <- run(rmst_effs)
+  if (scalar_effect %in% effs) {
+    times <- if (is.null(hr)) 0L else hr$index
+    for (k in seq_along(times)) {
+      p <- run(scalar_effect, times[[k]])
+      if (!is.null(hr) && length(hr$time) > 1L) {
+        named <- sprintf("%s at t = %s", p$labels$variable,
+                         .surv_time_labels(hr$time)[[k]])
+        p$labels$variable <- named
+        colnames(p$draws) <- named
+      }
+      pieces[[length(pieces) + 1L]] <- p
+    }
+  }
+  draws <- do.call(cbind, lapply(pieces, `[[`, "draws"))
+  labels <- do.call(rbind, lapply(pieces, `[[`, "labels"))
+  needs <- unlist(lapply(pieces, `[[`, "needs"))
+  rownames(labels) <- NULL
+  if (any(needs)) {
+    # No default time between shape groups: refuse a hazard ratio asked for
+    # by name, else leave it out and say so.
+    named <- sprintf("%s in %s", labels$contrast[needs],
+                     labels$population[needs])
+    if (effect != "all") .hr_needs_time_error(named)
+    .hr_omitted_message(named)
+    draws <- draws[, !needs, drop = FALSE]
+    labels <- labels[!needs, , drop = FALSE]
+    rownames(labels) <- NULL
+  }
   horizon <- max(object$stan_data$rmst_grid_times)
-  scalar_row <- tolower(labels$effect) == scalar_effect
-  if (any(scalar_row)) labels$at_time <- ifelse(scalar_row, at, NA_real_)
-  # A pooled hazard ratio whose pairs are read at different times has no
-  # one time to name; say which rows those are.
-  mixed <- ph & scalar_row & is.na(at)
-  if (any(mixed)) {
-    which_rows <- unique(sprintf("%s in %s", labels$contrast[mixed],
-                                 labels$population[mixed]))
-    message("The pooled hazard ratio of ", paste(which_rows, collapse = "; "),
-            " averages pairs of arms of one baseline shape, read at the ",
-            "start of follow-up (t -> 0), with pairs of arms of different ",
-            "shapes, read at t = ",
-            format(pred_times[[t_index]], digits = 4L), "; it is not the ",
-            "hazard ratio at one time, so its `at_time` is NA. Compare the ",
-            "arms with pool = \"none\", or pool the RMST effects.")
+  if (!is.null(labels$averaged_on)) {
+    labels$averaged_on[labels$effect == "CHR"] <- "log cumulative hazard"
   }
+  scalar_row <- tolower(labels$effect) == scalar_effect
+  if (!any(scalar_row)) labels$at_time <- NULL
   if (any(!scalar_row)) labels$horizon <- ifelse(scalar_row, NA_real_, horizon)
   attr(draws, "weights") <- set$table
-  if (!summary) return(draws)
+  if (!summary) {
+    # As for two treatments: the times and horizons on attributes.
+    if (!is.null(labels$at_time)) {
+      attr(draws, "at_time") <- stats::setNames(labels$at_time,
+                                                labels$variable)
+    }
+    attr(draws, "horizon") <- stats::setNames(
+      ifelse(scalar_row, NA_real_, horizon), labels$variable
+    )
+    return(draws)
+  }
   .mlumr_result(cbind(labels, .summarize_draw_matrix(draws, probs),
                       row.names = NULL),
                 "mlumr_marginal_effects", family = "survival",
@@ -947,10 +1033,21 @@
   args <- list(...)
   args["study_effect"] <- list(.surv_default_study_effect(object,
                                                           args$study_effect))
+  # A profile is not a population: no cumulative hazard ratio, as for two
+  # treatments.
+  if (contrast) args$chr <- FALSE
   first <- NULL
+  # A hazard ratio left out is left out for every profile: said once.
+  omitted <- FALSE
   parts <- lapply(rows, function(i) {
-    out <- do.call(fun, c(list(object, newdata = newdata[i, , drop = FALSE],
-                               summary = summary), args))
+    out <- withCallingHandlers(
+      do.call(fun, c(list(object, newdata = newdata[i, , drop = FALSE],
+                          summary = summary), args)),
+      mlumr_hr_omitted = function(m) {
+        if (omitted) invokeRestart("muffleMessage")
+        omitted <<- TRUE
+      }
+    )
     if (is.null(first)) first <<- out
     if (!summary && contrast) {
       names(out) <- sub(", Target]", sprintf(", %d]", i), names(out),

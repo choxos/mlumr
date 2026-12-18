@@ -266,7 +266,7 @@ test_that("prior_sensitivity() refuses what a fit of several treatments does not
   classic <- .several_fit(.net_integrate(.net_classic(), x1 = d$x1,
                                          x2 = d$x2), model = "spfa")
   calls <- length(sent$calls)
-  refuse("`estimand` applies to fits of data with more than two treatments",
+  refuse("`estimand` applies to survival fits and to fits of data with more",
          estimand = pop, x = classic)
   refuse("`prior_het_scales` sweeps a prior of hierarchical intercepts",
          prior_het_scales = 1, x = classic)

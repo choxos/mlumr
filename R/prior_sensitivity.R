@@ -50,17 +50,20 @@
 #'   scales for `prior_trt`, the prior of the treatment differences `d_trt`,
 #'   and for `prior_het`, the prior of the between-study SD `tau`. `NULL`
 #'   (default) holds the prior at the fit's own. Refused for any other fit.
-#' @param estimand For a fit to data with more than two treatments or
-#'   studies: a named list of arguments of [marginal_effects()] that define
+#' @param estimand For a survival fit, and for a fit to data with more than
+#'   two treatments or studies: a named list of arguments of
+#'   [marginal_effects()] that define
 #'   the effects summarized for each refit, such as `population`, `effect`,
 #'   `pool`, `weights`, `study_effect`, `newdata` and `standardize_by`. They
 #'   are passed as given, so marginal_effects() applies its own defaults and
 #'   requirements: `population` (or `newdata`) is required when the fit has
 #'   several study populations. Each is named once and in full (a partial
 #'   name is refused, not matched); `object`, `summary` and `probs` are set
-#'   by this function. They are checked on the fit itself before any refit.
-#'   Refused for a two-treatment fit, which is summarized by its effects in
-#'   both populations.
+#'   by this function. They are checked on the fit itself before any refit,
+#'   so that `effect = "hr"` with no `at_time` between arms of different
+#'   baseline shapes stops at once. Refused for a two-treatment fit of
+#'   another family, which is summarized by its effects in both
+#'   populations.
 #'
 #' @details
 #' Only the scale of `prior_beta` is varied; its family and mean, and every
@@ -100,6 +103,11 @@
 #'   `mean`, `sd`, and one column per requested quantile, named `q` followed by
 #'   the percentage (the default `probs` give `q2.5`, `q50`, `q97.5`), matching
 #'   [marginal_effects()]. Quantiles are columns, not a row dimension.
+#'   A survival fit of two treatments has the columns `scale` and
+#'   `scale_comparator` followed by those of the summary [marginal_effects()]
+#'   returns with the arguments in `estimand` (by default the RMST effects,
+#'   the cumulative hazard ratio and, where it has a default time, the
+#'   hazard ratio, on the natural scale), one block per refit.
 #'   For a fit to data with more than two treatments or studies the data
 #'   frame has one block of rows per refit, in the order described in
 #'   Details, and columns `prior` (`"beta"`, `"trt"` or `"het"`, the prior
@@ -201,10 +209,6 @@ prior_sensitivity <- function(fit,
     stop("Original `prior_beta` not found on the fit. ",
          "Was the model fitted with an older version of mlumr?", call. = FALSE)
   }
-  # The effects each refit is summarized by, checked on the fit itself so
-  # that a missing `population` stops before any refit.
-  weights <- .sensitivity_estimand(fit, estimand, probs)
-
   # The comparator prior is swept from the fit's own comparator prior.
   base_beta_cmp <- fit$priors$beta_comparator %||% base_beta
 
@@ -212,6 +216,10 @@ prior_sensitivity <- function(fit,
   replay <- .prior_sensitivity_args(fit, base_beta, verbose,
                                     if (is_relaxed) base_beta_cmp)
   dots <- .refit_dots(list(...), "prior_sensitivity", names(replay))
+  # The effects each refit is summarized by, checked on the fit itself so
+  # that a missing `population`, or a hazard ratio with no time, stops
+  # before any refit.
+  weights <- .sensitivity_estimand(fit, estimand, probs)
   cmp_scales <- if (is_relaxed) {
     prior_beta_comparator_scales %||% prior_beta_scales
   } else {
@@ -429,15 +437,26 @@ prior_sensitivity <- function(fit,
                         "marginal_effects(): %s."),
                  paste0("`", unknown, "`", collapse = ", ")), call. = FALSE)
   }
-  if (!.is_network_data(fit$data)) {
+  if (!.sensitivity_by_effects(fit)) {
     if (length(estimand)) {
-      stop("`estimand` applies to fits of data with more than two treatments ",
-           "or studies; a two-treatment fit is summarized by its marginal ",
-           "effects in both populations.", call. = FALSE)
+      stop("`estimand` applies to survival fits and to fits of data with ",
+           "more than two treatments or studies; a two-treatment fit of ",
+           "another family is summarized by its marginal effects in both ",
+           "populations.", call. = FALSE)
     }
     return(NULL)
   }
   attr(.sensitivity_effects(fit, estimand, probs), "weights")
+}
+
+#' Whether a refit is summarized by the rows of marginal_effects()
+#'
+#' A fit to data with more than two treatments or studies, and every
+#' survival fit, whose scalar effect may need an evaluation time that only
+#' marginal_effects() resolves.
+#' @noRd
+.sensitivity_by_effects <- function(fit) {
+  .is_network_data(fit$data) || identical(fit$family, "survival")
 }
 
 #' The marginal effects of a refit of the second shape
@@ -456,8 +475,15 @@ prior_sensitivity <- function(fit,
 .summarize_sensitivity <- function(fit, scale, scale_comparator = NA_real_,
                                    probs, what = sprintf("at scale %g", scale),
                                    estimand = list()) {
-  if (.is_network_data(fit$data)) {
-    return(as.data.frame(.sensitivity_effects(fit, estimand, probs)))
+  if (.sensitivity_by_effects(fit)) {
+    # The call on the fit itself said what is left out; each refit is quiet.
+    rows <- as.data.frame(withCallingHandlers(
+      .sensitivity_effects(fit, estimand, probs),
+      mlumr_hr_omitted = function(m) invokeRestart("muffleMessage")
+    ))
+    if (.is_network_data(fit$data)) return(rows)
+    return(data.frame(scale = scale, scale_comparator = scale_comparator,
+                      rows, stringsAsFactors = FALSE, check.names = FALSE))
   }
   draws <- fit$draws
   family <- fit$family %||% "binomial"
@@ -467,9 +493,7 @@ prior_sensitivity <- function(fit,
     binomial = c("lor_index",   "lor_comparator"),
     normal   = c("delta_index", "delta_comparator"),
     poisson  = c("delta_index", "delta_comparator"),
-    negbinomial = c("delta_index", "delta_comparator"),
-    # Log scale, like every other family here.
-    survival = c("delta_index", "delta_comparator")
+    negbinomial = c("delta_index", "delta_comparator")
   )
 
   # Both effects are part of the result. A refit whose draws lack one (for
@@ -485,16 +509,9 @@ prior_sensitivity <- function(fit,
   }
   effect_names <- effect_cols
 
-  # The label comes from the helper marginal_effects() uses.
-  if (identical(family, "survival")) {
-    lab <- .surv_scalar_label(fit, log_scale = TRUE)
-    eff_label <- lab$label
-    eff_at_time <- lab$at_time
-  } else {
-    eff_label <- switch(family, binomial = "LOR", normal = "MD",
-                        poisson = "RR", negbinomial = "RR")
-    eff_at_time <- NA_real_
-  }
+  eff_label <- switch(family, binomial = "LOR", normal = "MD",
+                      poisson = "RR", negbinomial = "RR")
+  eff_at_time <- NA_real_
 
   # Quantile column names as marginal_effects() names them.
   qnames <- .quantile_names(probs)

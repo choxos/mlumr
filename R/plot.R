@@ -20,7 +20,7 @@
 # Measures reported as natural ratios (null 1): the two exponentiated
 # survival contrasts are included so their reference line is not drawn at 0.
 #' @noRd
-.ratio_measures <- c("RR", "HR", "TR", "RMSTR",
+.ratio_measures <- c("RR", "HR", "TR", "RMSTR", "CHR",
                      "EXP_DELTA_ETA", "EXP_ETA_CONTRAST")
 
 # The additive counterparts (null 0). A label outside both lists is unknown,
@@ -67,24 +67,12 @@
 }
 
 # A marginal hazard ratio is an estimand only with its evaluation time, so
-# the time goes into the facet label and one panel cannot mix times.
+# each time has its own panel, named in its label, and no panel mixes times.
 #' @noRd
 .effect_facet_labels <- function(df) {
   if (is.null(df$at_time)) return(df$effect)
-  labs <- vapply(split(seq_len(nrow(df)), df$effect), function(idx) {
-    times <- unique(df$at_time[idx])
-    times <- times[!is.na(times)]
-    eff <- df$effect[idx[1]]
-    if (length(times) > 1L) {
-      stop("One `", eff, "` panel cannot mix evaluation times (",
-           paste(format(times, digits = 4L), collapse = ", "),
-           "): a marginal hazard ratio is non-collapsible, so those are ",
-           "different estimands. Plot them separately.", call. = FALSE)
-    }
-    if (length(times) == 0L) eff else sprintf("%s at t = %s", eff,
-                                              format(times, digits = 4L))
-  }, character(1))
-  unname(labs[as.character(df$effect)])
+  at <- vapply(df$at_time, function(t) format(t, digits = 4L), character(1))
+  ifelse(is.na(df$at_time), df$effect, sprintf("%s at t = %s", df$effect, at))
 }
 
 #' Forest plot of population-standardized marginal effects
@@ -658,10 +646,16 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   fixed <- if (colored) list() else list(color = "#3B6B9A")
   pos <- if (colored) ggplot2::position_dodge(width = 0.5) else "identity"
-  # Per-facet null line.
+  # Per-facet null line. A hazard ratio at each evaluation time has a panel
+  # of its own, as in the marginal forest.
   has_effect <- "effect" %in% names(df)
+  if (has_effect) {
+    df[[".facet"]] <- .effect_facet_labels(df)
+    df[[".facet"]] <- factor(df[[".facet"]], levels = unique(df[[".facet"]]))
+  }
   ref_df <- if (has_effect) {
-    data.frame(effect = unique(df$effect), stringsAsFactors = FALSE)
+    unique(data.frame(effect = df$effect, .facet = df[[".facet"]],
+                      stringsAsFactors = FALSE))
   } else {
     data.frame(effect = NA_character_, stringsAsFactors = FALSE)
   }
@@ -692,8 +686,8 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
       orientation = "y", width = 0.16, position = pos
     ), fixed))
   }
-  if ("effect" %in% names(df) && length(unique(df$effect)) > 1) {
-    p <- p + ggplot2::facet_wrap(~ .data$effect, scales = "free_x")
+  if (has_effect && nlevels(df[[".facet"]]) > 1L) {
+    p <- p + ggplot2::facet_wrap(~ .data$.facet, scales = "free_x")
   }
   p <- p + do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos),
                                           fixed)) +

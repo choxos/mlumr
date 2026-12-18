@@ -156,7 +156,8 @@ treatment has one study. A stratified fit carries each arm's shape with
 its treatment when predictions are transported; where that is
 doubtful, prefer the RMST estimands and report both settings. With a
 shape per study or treatment the marginal hazard ratio varies with
-time, so \code{\link[=marginal_effects]{marginal_effects()}} reports it at one \code{at_time}.}
+time and has no default time: \code{\link[=marginal_effects]{marginal_effects()}} reports it only at
+the \code{at_time} given.}
 
 \item{pred_times}{For \code{family = "survival"}: times at which survival,
 hazard and cumulative-hazard predictions are produced. If \code{NULL}, a grid

@@ -380,10 +380,17 @@ test_that("the scalar effect follows the shape groups and the family", {
   }
   expect_equal(scalar(fit), w_lme(eta(1), rows$w) - w_lme(eta(2), rows$w))
   expect_equal(scalar(fit, 0), scalar(fit))
-  expect_error(scalar(fit, 1), "applies only between arms with different")
-  # Shapes per study: the ratio of the marginal hazards at a time.
+  # A positive time is read at that time for arms of one shape too: the
+  # ratio of the marginal hazards there.
+  t1 <- fit$stan_data$pred_times[1]
+  expect_equal(scalar(fit, t1),
+               log(fit$draws[["haz_pop[1,2,1]"]] /
+                     fit$draws[["haz_pop[2,2,1]"]]))
+  # Shapes per study: the ratio of the marginal hazards at a time, which
+  # has no default.
   fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
-  expect_equal(scalar(fit),
+  expect_error(scalar(fit), "has no default time")
+  expect_equal(scalar(fit, t1),
                log(fit$draws[["haz_pop[1,2,1]"]] /
                      fit$draws[["haz_pop[2,2,1]"]]))
   t5 <- fit$stan_data$pred_times[5]
@@ -435,6 +442,8 @@ test_that("conditional contrasts are those of each profile as newdata", {
   prof <- data.frame(x1 = c(0, 1), x2 = c(1, 0))
   draws <- conditional_effects(fit, newdata = prof, summary = FALSE)
   one <- marginal_effects(fit, newdata = prof[2, ], summary = FALSE)
+  # A profile has no cumulative hazard ratio; every other contrast matches.
+  one <- one[!startsWith(names(one), "chr[")]
   expect_identical(ncol(draws), 2L * ncol(one))
   expect_equal(draws[[sub(", Target]", ", 2]", names(one)[4], fixed = TRUE)]],
                one[[4]])
@@ -807,24 +816,46 @@ test_that("times and at_time past the fitted times warn once per call", {
   expect_length(w, 1L)
 })
 
-test_that("a pooled hazard ratio over pairs read at two times names none", {
+test_that("no pooled hazard ratio mixes evaluation times", {
   # Layout "two_arm" with a shape per study: B of S3 and C of S3 share a
-  # shape and are read at t -> 0, B of S2 and C of S3 do not and are read at
-  # the first prediction time, so B pooled against C mixes the two.
+  # shape, B of S2 and C of S3 do not. B pooled against C used to average a
+  # pair read at t -> 0 with a pair read at the first prediction time, also
+  # when a time was given, with an `at_time` of NA.
   dat <- .sim_survival_several("two_arm")
   fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
+  pt <- fit$stan_data$pred_times
+  # No time: every pooled hazard ratio has a pair across shapes, so none is
+  # given, and asked for by name it is refused, naming the contrasts.
   expect_message(
-    me <- marginal_effects(fit, population = "S1", effect = "hr",
-                           pool = "treatment", weights = "n"),
-    "B vs C in S1 averages pairs of arms of one baseline shape", fixed = TRUE
+    all <- marginal_effects(fit, population = "S1", pool = "treatment",
+                            weights = "n"),
+    "The hazard ratio is left out for A vs B in S1", fixed = TRUE
   )
-  expect_true(is.na(me$at_time[me$contrast == "B vs C"]))
-  expect_true(all(me$at_time[me$contrast != "B vs C"] ==
-                    fit$stan_data$pred_times[1]))
-  # Unpooled, every pair names its time and nothing is said.
-  msgs <- testthat::capture_messages(
-    arms <- marginal_effects(fit, population = "S1", effect = "hr")
-  )
-  expect_false(any(grepl("averages pairs", msgs)))
-  expect_false(anyNA(arms$at_time))
+  expect_false("HR" %in% all$effect)
+  expect_identical(unique(all$effect), c("RMSTD", "RMSTR", "CHR"))
+  expect_error(marginal_effects(fit, population = "S1", effect = "hr",
+                                pool = "treatment", weights = "n"),
+               "B vs C in S1")
+  # At two times: every pair at each time, one row per time and contrast.
+  me <- marginal_effects(fit, population = "S1", effect = "hr",
+                         at_time = pt[c(1L, 5L)], pool = "treatment",
+                         weights = "n", summary = FALSE)
+  expect_identical(unname(attr(me, "weights")$weight),
+                   unname(attr(all, "weights")$weight))
+  m <- marginal_effects(fit, population = "S1", effect = "hr",
+                        at_time = pt[c(1L, 5L)], pool = "treatment",
+                        weights = "n")
+  expect_identical(nrow(m), 6L)
+  expect_equal(m$at_time, rep(pt[c(1L, 5L)], each = 3L))
+  expect_false(anyNA(m$at_time))
+  # The pooled value is the weighted average of the pairs' log hazard
+  # ratios at that one time, the same-shape pair included.
+  arms <- marginal_effects(fit, population = "S1", effect = "hr",
+                           at_time = pt[5L], summary = FALSE)
+  w <- attr(all, "weights")
+  wt <- function(study, trt) w$weight[w$study == study & w$treatment == trt]
+  pooled_bc <- wt("S2", "B") * log(arms[["hr[S2 (B) vs S3 (C), S1]"]]) +
+    wt("S3", "B") * log(arms[["hr[S3 (B) vs S3 (C), S1]"]])
+  bc <- me[[grep("^hr\\[B vs C, S1\\] at t = ", names(me))[2L]]]
+  expect_equal(log(bc), pooled_bc)
 })

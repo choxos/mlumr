@@ -32,11 +32,12 @@
 #' @param ... Sampler and backend controls forwarded to [mlumr()] on each
 #'   refit (e.g. `chains`, `iter`, `refresh`). Everything else, the seed
 #'   included, comes from the original fit.
-#' @param estimand For a fit to data with more than two treatments or
-#'   studies: a named list of arguments of [marginal_effects()] that define
-#'   the effects summarized for each refit, as in [prior_sensitivity()].
-#'   `population` (or `newdata`) is required when the fit has several study
-#'   populations. Refused for a two-treatment fit.
+#' @param estimand For a survival fit, and for a fit to data with more than
+#'   two treatments or studies: a named list of arguments of
+#'   [marginal_effects()] that define the effects summarized for each refit,
+#'   as in [prior_sensitivity()]. `population` (or `newdata`) is required
+#'   when the fit has several study populations. Refused for a two-treatment
+#'   fit of another family.
 #'
 #' @details
 #' Each matrix is a correlation on the covariate scale, read the way the
@@ -99,8 +100,9 @@
 #'   copula-scale matrix of some study was repaired), `parameter`, `effect`,
 #'   `at_time` (present only when the summarized effect has an evaluation
 #'   time), `mean`, `sd`, and one column per requested quantile, named as in
-#'   [prior_sensitivity()]. For a fit to data with more than two treatments
-#'   or studies the columns after `copula_repaired` are those of the summary
+#'   [prior_sensitivity()]. For a survival fit, and for a fit to data with
+#'   more than two treatments or studies, the columns after
+#'   `copula_repaired` are those of the summary
 #'   [marginal_effects()] returns with the arguments in `estimand`, one block
 #'   of its rows per scenario, and pooling weights are returned in the
 #'   `weights` attribute. The `correlations` attribute is a data frame of the
@@ -154,9 +156,9 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
     stop("This fit has one covariate, so there is no correlation to vary.",
          call. = FALSE)
   }
-  weights <- .sensitivity_estimand(fit, estimand, probs)
   base <- .refit_args(fit, verbose)
   dots <- .refit_dots(list(...), "integration_sensitivity", names(base))
+  weights <- .sensitivity_estimand(fit, estimand, probs)
   scenarios <- .integration_scenarios(data$integration_specs, cor, cor_scale)
 
   # Every scenario is rebuilt before any refit, so a bad one stops the call

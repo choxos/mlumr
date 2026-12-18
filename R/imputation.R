@@ -779,11 +779,17 @@ print.mlumr_mi_fit <- function(x, ...) {
   vars <- .mi_variables(x)
   effects <- grep("^(lor|rd|rr|delta|rmst_diff)_(index|comparator)$",
                   vars$fixed, value = TRUE)
+  # Between arms of different shapes `delta_*` is the hazard ratio at the
+  # first prediction time, which is no default: it is not shown.
+  needs_time <- .surv_hr_needs_time(x$fits[[1L]])
+  if (needs_time) effects <- grep("^delta_", effects, value = TRUE,
+                                  invert = TRUE)
   if (length(effects)) {
     tab <- .mi_param_table(x, effects, c(0.025, 0.5, 0.975))
     cat("\nMarginal treatment effects (mixed draws):\n")
     print(.summary_columns(tab, .mi_print_cols), row.names = FALSE)
   }
+  if (needs_time) cat(.surv_hr_needs_time_note(), sep = "\n")
   cat("\n")
   .cat_mi_divergences(.mi_diagnostics_table(x))
   cat("\nUse summary() for full results and check_diagnostics() for each",

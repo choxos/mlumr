@@ -215,7 +215,7 @@ test_that(".summarize_sensitivity rejects a refit missing one population's effec
   # `delta_comparator` used to return a valid-looking table with only the index
   # rows.
   fake_fit <- structure(
-    list(family = "survival", model = "spfa",
+    list(family = "normal", model = "spfa",
          draws = data.frame(delta_index = rnorm(200, -0.5, 0.2))),
     class = c("mlumr_fit", "list")
   )
@@ -223,6 +223,19 @@ test_that(".summarize_sensitivity rejects a refit missing one population's effec
     mlumr:::.summarize_sensitivity(fake_fit, scale = 2.5,
                                    probs = c(0.025, 0.5, 0.975)),
     "no draws for `delta_comparator`", fixed = TRUE
+  )
+  # A survival refit is summarized by marginal_effects(), which stops on the
+  # draws it lacks in the same way.
+  fake_fit$family <- "survival"
+  fake_fit$surv_info <- mlumr:::.survival_distribution_info("weibull")
+  fake_fit$stan_data <- list(n_strata = 1L)
+  fake_fit$pred_times <- c(1, 2)
+  fake_fit$data <- list(index_treatment = "A", comparator_treatment = "B")
+  expect_error(
+    mlumr:::.summarize_sensitivity(fake_fit, scale = 2.5,
+                                   probs = c(0.025, 0.5, 0.975),
+                                   estimand = list(effect = "rmstd")),
+    "Required survival draws not found", fixed = TRUE
   )
 })
 

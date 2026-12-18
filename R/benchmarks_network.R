@@ -314,7 +314,7 @@
 #' The effects a benchmark table reports as ratios, estimated on the log
 #' scale
 #' @noRd
-.bench_ratio_effects <- c("rr", "hr", "rmstr", "tr", "exp_delta_eta")
+.bench_ratio_effects <- c("rr", "hr", "rmstr", "chr", "tr", "exp_delta_eta")
 
 #' Assemble the rows of a benchmark in the order of marginal_effects()
 #'

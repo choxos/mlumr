@@ -304,7 +304,10 @@ test_that("a time-specific hazard ratio carries its evaluation time", {
                population = c("Index", "Comparator"), at_time = c(12, 36),
                mean = 0.8, sd = 0.1, q2.5 = 0.6, q97.5 = 1.1),
     "mlumr_marginal_effects", family = "survival")
-  expect_error(plot(mixed), "mix evaluation times")
+  # Two evaluation times are two estimands: each has its own panel, named by
+  # its time, and no panel mixes them.
+  facets <- ggplot2::ggplot_build(plot(mixed))$plot$data$.facet
+  expect_identical(levels(facets), c("HR at t = 12", "HR at t = 36"))
 })
 
 test_that("mlumr_forest keeps its null line on a log axis and in view", {
