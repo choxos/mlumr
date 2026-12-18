@@ -1099,8 +1099,8 @@ unnest_integration <- function(data) {
     # Data of the second shape: each row's study and treatment, and its
     # position in the data as given.
     if (network) {
-      df$.study <- as.character(agd[[".study"]])[[i]]
-      df$.trt <- as.character(agd[[".trt"]])[[i]]
+      df[[".study"]] <- as.character(agd[[".study"]])[[i]]
+      df[[".trt"]] <- as.character(agd[[".trt"]])[[i]]
       if (!is.null(agd[[".input_row"]])) {
         df$.input_row <- .agd_input_rows(agd, i)
       }

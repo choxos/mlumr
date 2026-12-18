@@ -689,8 +689,10 @@ test_that("the generic refusal sends mixed data to naive() and stc()", {
   )
   net <- add_integration(net, n_int = 32L, verbose = FALSE,
                          x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd))
-  msg <- tryCatch(unnest_integration(net), error = conditionMessage)
-  expect_match(msg, "unnest_integration() does not yet support", fixed = TRUE)
+  # unnest_integration() takes these data now; make_knots() still refuses.
+  expect_true(".study" %in% names(unnest_integration(net)))
+  msg <- tryCatch(make_knots(net), error = conditionMessage)
+  expect_match(msg, "make_knots() does not yet support", fixed = TRUE)
   expect_match(msg, "naive() and stc() those with two or more treatments",
                fixed = TRUE)
   expect_no_match(msg, "different families", fixed = TRUE)
