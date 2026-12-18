@@ -608,30 +608,72 @@ print.mlumr_categorical <- function(x, ...) {
 
 #' Refuse points with an impossible profile of a declared group
 #'
-#' Every indicator of a group must be 0 or 1 at every point, and at most one
-#' of them 1.
+#' Every indicator of a group must be 0 or 1 at every point that carries
+#' mass, and at most one of them 1. A point of zero mass (a copy that pads
+#' a row given as strata to the grid) neither raises nor hides the error,
+#' and the share reported is the row's mass at such points.
 #' @param X Points `[rows, n_int, covariates]`.
 #' @param what The points named for the message.
+#' @param weights Point weights `[rows, n_int]` (`.point_weights()`), or
+#'   `NULL` for equal weights.
 #' @noRd
-.check_categorical_points <- function(X, groups, what) {
+.check_categorical_points <- function(X, groups, what, weights = NULL) {
+  if (is.null(weights)) {
+    weights <- matrix(1 / dim(X)[[2L]], dim(X)[[1L]], dim(X)[[2L]])
+  }
   for (g in groups) {
     ind <- X[, , g$indicators, drop = FALSE]
     off <- !(ind == 0 | ind == 1)
     total <- apply(ind, c(1L, 2L), sum)
-    bad <- total > 1 | apply(off, c(1L, 2L), any)
+    bad <- (total > 1 | apply(off, c(1L, 2L), any)) & weights > 0
     if (any(bad)) {
       rows <- which(apply(bad, 1L, any))
+      share <- sum(weights[rows, , drop = FALSE] * bad[rows, , drop = FALSE]) /
+        length(rows)
       stop(sprintf(paste0(
         "%s hold impossible profiles of the categorical group `%s` (%s): %s ",
-        "of the points of aggregate row%s %s have more than one indicator ",
-        "at 1 or an indicator that is not 0 or 1, which no patient can have. ",
-        "This is an error of the points, not a verdict on their accuracy: ",
-        "integrate with `%s = categorical(...)` in add_integration(), which ",
-        "draws one level per point."
+        "of the mass of aggregate row%s %s is at points with more than one ",
+        "indicator at 1 or an indicator that is not 0 or 1, which no patient ",
+        "can have. This is an error of the points, not a verdict on their ",
+        "accuracy: integrate with `%s = categorical(...)` in ",
+        "add_integration(), which draws one level per point."
       ), what, g$name, paste(g$indicators, collapse = ", "),
-      format(signif(mean(bad[rows, , drop = FALSE]), 3L)),
+      format(signif(share, 3L)),
       if (length(rows) > 1L) "s" else "", paste(rows, collapse = ", "),
       g$name), call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
+
+#' Rows given as strata hold one level of each declared group per patient
+#'
+#' A row given as strata ([set_strata()]) holds patients: each stratum of
+#' positive count must hold each indicator of a declared group at 0 or 1
+#' and at most one of them at 1.
+#' @noRd
+.check_categorical_strata <- function(data, groups) {
+  st <- data$agd$strata
+  if (is.null(st) || !nrow(st) || !length(groups)) return(invisible(TRUE))
+  agd <- data$agd$data
+  for (g in groups) {
+    if (!all(g$indicators %in% names(st))) next
+    ind <- as.matrix(st[, g$indicators, drop = FALSE])
+    bad <- (rowSums(ind) > 1 | rowSums(!(ind == 0 | ind == 1)) > 0) &
+      st$.count > 0
+    if (any(bad)) {
+      rows <- sort(unique(st$.row[bad]))
+      stop(sprintf(paste0(
+        "The strata of aggregate row%s %s (set_strata()) hold profiles that ",
+        "break the categorical group `%s` (%s): %d patients are in strata ",
+        "with more than one indicator at 1 or an indicator that is not 0 or ",
+        "1. The indicators of one categorical variable are mutually exclusive: ",
+        "check the strata, or declare them with distr() if they are not one ",
+        "variable."
+      ), if (length(rows) > 1L) "s" else "", .agd_row_text(agd, rows),
+      g$name, paste(g$indicators, collapse = ", "),
+      as.integer(sum(st$.count[bad]))), call. = FALSE)
     }
   }
   invisible(TRUE)

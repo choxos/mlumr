@@ -1016,3 +1016,86 @@ test_that("the likelihood of two tables of one group counts each patient once", 
                             log = TRUE))
   expect_gt(abs(ll - both), 1)
 })
+
+# A drawn row and a row given as strata, one stratum per level of `g`.
+.cat_strata_data <- function(strata = data.frame(
+  row = 1, x = c(-0.5, 0, 0.5), g2 = c(0, 1, 0), g3 = c(0, 0, 1),
+  count = c(40, 30, 30)
+)) {
+  agd <- set_agd(data.frame(trt = "B", n = c(100, 120), r = c(40, 50),
+                            x_mean = c(0, 0.2), x_sd = 1,
+                            g2_mean = c(0.3, 0.3), g3_mean = c(0.3, 0.2)),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("x_sd", NA, NA))
+  agd <- suppressWarnings(set_strata(agd, strata))
+  combine_data(set_ipd(.cat_ipd_frame(), "trt", "y", c("x", "g2", "g3")), agd)
+}
+
+test_that("a row given as strata is judged at its patients' weights", {
+  for (n in c(64L, 256L)) {
+    dat <- .cat_integrate(.cat_strata_data(),
+                          g = categorical(g2 = g2_mean, g3 = g3_mean),
+                          n_int = n)
+    ci <- suppressWarnings(check_integration(
+      dat, x = .cat_x(), g = categorical(g2 = g2_mean, g3 = g3_mean),
+      verbose = FALSE
+    ))
+    m <- ci$marginals
+    # The padding copies weigh nothing: the CDFs of the two grids are both
+    # 0.4 and 0.7, so the resolution error is 0 at any n_int.
+    expect_identical(m$resolution_error[m$covariate == "g" & m$agd_row == 1],
+                     0)
+  }
+  # A padding copy given an impossible profile carries no mass and raises
+  # nothing; a stratum point with mass does.
+  pad <- which(dat$integration_counts[1, ] == 0)[[1L]]
+  odd <- dat
+  odd$integration_points[1, pad, c("g2", "g3")] <- 1
+  expect_no_error(suppressWarnings(check_integration(
+    odd, x = .cat_x(), g = categorical(g2 = g2_mean, g3 = g3_mean),
+    verbose = FALSE
+  )))
+  real <- which(dat$integration_counts[1, ] > 0)[[1L]]
+  odd$integration_points[1, real, c("g2", "g3")] <- 1
+  expect_error(suppressWarnings(check_integration(
+    odd, x = .cat_x(), g = categorical(g2 = g2_mean, g3 = g3_mean),
+    verbose = FALSE
+  )), "0.4 of the mass of aggregate row 1")
+})
+
+test_that("strata that break a declared group are refused", {
+  bad <- data.frame(row = 1, x = c(-0.5, 0, 0.5), g2 = c(0, 1, 1),
+                    g3 = c(0, 0, 1), count = c(40, 30, 30))
+  expect_error(
+    .cat_integrate(.cat_strata_data(bad),
+                   g = categorical(g2 = g2_mean, g3 = g3_mean)),
+    "strata of aggregate row 1 \\(set_strata\\(\\)\\) hold profiles that break"
+  )
+})
+
+test_that("strata rows give their patients' level shares and keep out of scenarios", {
+  dat <- .cat_integrate(.cat_strata_data(),
+                        g = categorical(g2 = g2_mean, g3 = g3_mean))
+  pops <- mlumr:::.agd_population_rows(dat, "AgD_Study", c("x", "g2", "g3"),
+                                       moments = FALSE)
+  rows <- mlumr:::.population_rows(dat, c("x", "g2", "g3"), FALSE)
+  shares <- mlumr:::.categorical_level_shares(rows, mlumr:::.data_groups(dat),
+                                              c("x", "g2", "g3"))
+  agd_share <- shares[shares$study == "AgD_Study", ]
+  # Row 1 (100 patients: 0.4, 0.3, 0.3) and row 2 (120, drawn: 0.5, 0.3,
+  # 0.2), mixed at their patients' shares.
+  expect_equal(agd_share$share,
+               (100 * c(0.4, 0.3, 0.3) + 120 * c(0.5, 0.3, 0.2)) / 220,
+               tolerance = 1 / 64)
+  expect_equal(sum(pops$q), 1, tolerance = 1e-12)
+  # A scenario rebuilds the drawn row; the row of strata keeps its strata
+  # and has no realized correlation to report.
+  sc <- mlumr:::.regenerate_integration(dat, .cat_latent(0), "Scenario s")$data
+  expect_identical(sc$integration_points[1, , ], dat$integration_points[1, , ])
+  tab <- mlumr:::.row_correlations(sc$integration_points, sc$agd$data,
+                                   sc$integration_specs,
+                                   mlumr:::.strata_rows_of(sc),
+                                   sc$integration_counts)
+  expect_identical(unique(tab$agd_row), 2L)
+})
