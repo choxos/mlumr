@@ -133,6 +133,26 @@ test_that("the plain mean is used when it is well estimated, the bridge otherwis
   expect_match(e$reason, "both too uncertain", fixed = TRUE)
 })
 
+test_that("the bridge stays finite when the two samples are far apart", {
+  skip_if_not_installed("loo")
+  # As where the refit samples a parameter from its prior: the unit's log
+  # likelihood at the refit's draws reaches far below the full posterior's.
+  withr::local_seed(2026)
+  ll_f <- stats::rnorm(2000L, -212, 2)
+  ll_h <- -212 - exp(stats::rnorm(4000L, 9, 3))
+  e <- NULL
+  expect_no_error(e <- .loo_refit_estimate(ll_h, rep(1:4, each = 1000L), ll_f,
+                                           rep(1:2, each = 1000L)))
+  expect_true(is.na(e$method))
+  expect_match(e$reason, "both too uncertain", fixed = TRUE)
+  # The same samples shifted by a constant move the bridge by that constant.
+  near <- .refit_gauss(4, 2)
+  a <- .loo_refit_estimate(near$ll_h, near$chain, near$ll_f, near$chain)
+  b <- .loo_refit_estimate(near$ll_h - 5000, near$chain, near$ll_f - 5000, near$chain)
+  expect_equal(b$bridge, a$bridge - 5000, tolerance = 1e-10)
+  expect_equal(b$bridge_mcse, a$bridge_mcse, tolerance = 1e-8)
+})
+
 test_that("the starting points are valid draws of the program without the unit", {
   fit <- .mm_program_fit()
   model <- .loo_mm_model(fit)

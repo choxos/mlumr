@@ -286,7 +286,10 @@
 #' posteriors; the effective size of each term is its sample's effective
 #' size times the squared mean over the mean square of its terms. It is
 #' used when its SE is at most `bridge_tol` and both effective sizes are at
-#' least 100. Otherwise no estimate is confirmed.
+#' least 100. Otherwise no estimate is confirmed. Every sum is taken on the
+#' log scale: where the refit samples a parameter from its prior, the unit's
+#' log likelihood at its draws can be millions of nats below the full
+#' posterior's.
 #' @return A list: `elpd`, `mcse`, `method` (`"mean"`, `"bridge"` or `NA`),
 #'   `reason` (why neither was used), and the diagnostics of both.
 #' @noRd
@@ -305,35 +308,50 @@
   by_chain <- vapply(split(ll_h, chain_h), lme, numeric(1))
   n_ch <- length(by_chain)
   spread <- max(abs(by_chain - plain))
-  plain_ok <- is.finite(mcse_plain) && mcse_plain <= tol && is.finite(k_plain) &&
-    k_plain <= 0.7 && spread <= 4 * mcse_plain * sqrt(n_ch)
+  plain_ok <- isTRUE(is.finite(mcse_plain) && mcse_plain <= tol &&
+                       is.finite(k_plain) && k_plain <= 0.7 &&
+                       spread <= 4 * mcse_plain * sqrt(n_ch))
 
-  # The bridge, on a common shift of the log likelihood.
-  c0 <- stats::median(c(ll_h, ll_f))
-  a_h <- exp(ll_h - c0)
-  a_f <- exp(ll_f - c0)
+  # The bridge, on the log scale throughout: the log likelihood of the two
+  # samples can be thousands of nats apart.
+  lse2 <- function(a, b) {
+    hi <- pmax(a, b)
+    hi + log1p(exp(pmin(a, b) - hi))
+  }
   n_h <- length(ll_h) * r_h
   n_f <- length(ll_f) * reff(ll_f, chain_f)
-  s_f <- n_f / (n_f + n_h)
-  s_h <- n_h / (n_f + n_h)
-  r <- exp(plain - c0)
+  lsf <- log(n_f / (n_f + n_h))
+  lsh <- log(n_h / (n_f + n_h))
+  lt_h <- function(lr) ll_h - lse2(lsf + ll_h, lsh + lr)
+  lt_f <- function(lr) -lse2(lsf + ll_f, lsh + lr)
+  lr <- plain
   for (it in seq_len(1000L)) {
-    r_new <- mean(a_h / (s_f * a_h + s_h * r)) / mean(1 / (s_f * a_f + s_h * r))
-    done <- abs(log(r_new) - log(r)) < 1e-12
-    r <- r_new
+    lr_new <- lme(lt_h(lr)) - lme(lt_f(lr))
+    if (!is.finite(lr_new)) {
+      lr <- NA_real_
+      break
+    }
+    done <- abs(lr_new - lr) < 1e-12
+    lr <- lr_new
     if (done) break
   }
-  t_h <- a_h / (s_f * a_h + s_h * r)
-  t_f <- 1 / (s_f * a_f + s_h * r)
-  mcse_bridge <- sqrt(stats::var(t_h) / mean(t_h)^2 / n_h +
-                        stats::var(t_f) / mean(t_f)^2 / n_f)
-  bridge <- log(r) + c0
-  overlap <- mean(c(mean(pmin(1, exp(ll_h - bridge))),
-                    mean(pmin(1, exp(bridge - ll_f)))))
-  ess_h <- n_h * mean(t_h)^2 / mean(t_h^2)
-  ess_f <- n_f * mean(t_f)^2 / mean(t_f^2)
-  bridge_ok <- is.finite(bridge) && is.finite(mcse_bridge) &&
-    mcse_bridge <= bridge_tol && min(ess_h, ess_f) >= 100
+  rel <- function(lt) {
+    t <- exp(lt - max(lt))
+    list(rmse = stats::var(t) / mean(t)^2, ess = mean(t)^2 / mean(t^2))
+  }
+  if (is.finite(lr)) {
+    th <- rel(lt_h(lr))
+    tf <- rel(lt_f(lr))
+    mcse_bridge <- sqrt(th$rmse / n_h + tf$rmse / n_f)
+    ess_h <- n_h * th$ess
+    ess_f <- n_f * tf$ess
+    overlap <- mean(c(mean(pmin(1, exp(ll_h - lr))), mean(pmin(1, exp(lr - ll_f)))))
+  } else {
+    mcse_bridge <- ess_h <- ess_f <- overlap <- NA_real_
+  }
+  bridge <- lr
+  bridge_ok <- isTRUE(is.finite(bridge) && is.finite(mcse_bridge) &&
+                        mcse_bridge <= bridge_tol && min(ess_h, ess_f) >= 100)
 
   method <- if (plain_ok) "mean" else if (bridge_ok) "bridge" else NA_character_
   reason <- if (!is.na(method)) "" else sprintf(paste0(
