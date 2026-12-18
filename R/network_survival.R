@@ -645,8 +645,8 @@
   sd <- object$stan_data
   last <- length(sd$rmst_grid_times)
   eta <- a + beta %*% t(rows$x)
-  shapes <- .surv_group_shapes(object, g)
-  flexible <- !is.null(shapes$scoef)
+  shapes <- .surv_row_shapes(object, g, rows$x)
+  flexible <- identical(object$surv_info$kind, "flexible")
   ph <- flexible || isTRUE(object$surv_info$is_ph)
   basis <- if (flexible) {
     list(m = NULL, i = matrix(sd$rmst_ibasis_group[g, last, ],
