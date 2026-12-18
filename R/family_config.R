@@ -109,8 +109,9 @@ family_config <- list(
   ),
   # Ordered categorical outcomes: one program for every layout. The program
   # reports the log category probabilities and their tails by intercept and
-  # population; the readers that turn them into estimands come later, so no
-  # effect measure is listed yet.
+  # population, which R/ordered_estimands.R reads: the log odds ratio, risk
+  # difference and risk ratio at each cut, and the risk difference of each
+  # category.
   ordered = list(
     stan_prefix          = "mlumr_ordered",
     general_layout       = TRUE,
@@ -120,7 +121,7 @@ family_config <- list(
     predict_prefix       = "p",
     link_default         = "logit",
     links                = c("logit", "probit", "cloglog"),
-    effect_measures      = character(0),
+    effect_measures      = c("lor", "rd", "rr", "rd_category"),
     marginal_effect_vars = list(),
     comp_weight_field    = "n_agd"
   ),

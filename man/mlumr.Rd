@@ -776,10 +776,13 @@ the log probability of category \code{j} under intercept \code{a} standardized t
 study population \code{p}, with its tails \code{log_exceed_pop} (\verb{log P(Y > k)})
 and \code{log_below_pop} (\verb{log P(Y <= k)}). \code{\link[=calculate_loo]{calculate_loo()}} and
 \code{\link[=calculate_waic]{calculate_waic()}} score a patient and an aggregate row by their own log
-likelihood, on the observation, arm and aggregate units. The study unit,
-moment matching, \code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=predict]{predict()}}, \code{\link[=marginal_effects]{marginal_effects()}}
-and the other functions that read the estimands do not read ordered fits
-yet, and say so by name. Before sampling, the identification table reads
+likelihood, on the observation, arm and aggregate units. \code{\link[=predict]{predict()}},
+\code{\link[=marginal_effects]{marginal_effects()}}, \code{\link[=conditional_effects]{conditional_effects()}}, \code{\link[=conditional_predict]{conditional_predict()}},
+\code{\link[=posterior_ranks]{posterior_ranks()}} and \code{\link[=posterior_rank_probs]{posterior_rank_probs()}} read the estimands at
+each cut and category (see "Ordered categorical outcomes" in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}). The study unit, moment matching,
+\code{\link[=calculate_dic]{calculate_dic()}} and the other diagnostics do not read ordered fits yet,
+and say so by name. Before sampling, the identification table reads
 each aggregate row as one mean when it judges the slopes.
 
 \strong{Binary and count data together.} Patient-level and aggregate data of

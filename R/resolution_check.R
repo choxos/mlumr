@@ -1263,8 +1263,6 @@ check_resolution <- function(fit, factor = 2, effects = list(),
     stop("`fit` must be an mlumr_fit or an mlumr_mi_fit object.",
          call. = FALSE)
   }
-  # Its watched estimands are read by predict() and marginal_effects().
-  .refuse_ordered_fit(fit, "check_resolution")
   .resolution_check_number(factor, "factor", lower = 1, open = TRUE)
   .resolution_check_number(tolerance, "tolerance", lower = 0, open = TRUE)
   .validate_flag(refit, "refit")

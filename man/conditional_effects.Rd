@@ -30,7 +30,15 @@ than two treatments or studies it is required.}
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"link_effect"},
 \code{"rd"}, or \code{"rr"}. For normal: \code{"all"} or \code{"md"}. For a count: \code{"all"}
 or \code{"rr"}. The legacy value \code{"lor"} is accepted as an alias for
-\code{"link_effect"} when the fitted link is logit.
+\code{"link_effect"} when the fitted link is logit. For an ordered fit:
+\code{"all"}, \code{"link_effect"}, \code{"rd"} and \code{"rr"} of the exceedance at each
+cut, or \code{"rd_category"}; \code{"lor"} as for the binomial. The link effect
+is one value per contrast and profile, \code{eta_A(x) - eta_B(x)}, when the
+treatments share their cut points and the intercepts are fixed or drawn
+(every \code{study_effect} but \code{"mean"}), since it is then the same at every
+cut; otherwise it is given at each cut, \code{g(Q_A(k)) - g(Q_B(k))} at the
+profile, which with a cut point set per treatment includes the
+difference of the two sets' cut points.
 
 For \strong{survival}, \code{exp(eta_index - eta_comparator)} is a conditional
 hazard ratio (\code{"hr"}, proportional-hazards distributions) or time ratio

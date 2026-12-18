@@ -644,7 +644,8 @@ contrast the treatments in",
     cat("log_mass_pop[a,p,j] holds the log probability of category j under ",
         "intercept a, standardized\nto study population p, and ",
         "log_exceed_pop and log_below_pop its tails. predict() and\n",
-        "marginal_effects() do not read ordered fits yet.\n", sep = "")
+        "marginal_effects() standardize them and contrast the treatments at ",
+        "each cut and category\nin a named target population.\n", sep = "")
     return(invisible(x))
   }
   estimand <- names(get_family_config(family)$program_estimands)[[1L]]

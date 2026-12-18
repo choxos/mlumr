@@ -22,7 +22,11 @@
 #'   (normal), or rates (count). For `"link"`: the fitted link applied to the
 #'   population-standardized response mean, `g(E[g^{-1}(eta)])`. This is the
 #'   marginal link-scale prediction used by G-computation; it is generally not
-#'   the mean conditional linear predictor `E[eta]`.
+#'   the mean conditional linear predictor `E[eta]`. For an ordered fit:
+#'   `"response"` (default, the probability of each category),
+#'   `"cumulative"` (the probability of at least each category above the
+#'   first), `"link"` (the fitted link of that probability) or `"score"`
+#'   (the mean of `scores`); see "Ordered categorical outcomes" in Details.
 #' @param summary Return summary statistics (`TRUE`) or full posterior draws (`FALSE`)
 #' @param probs Quantiles for summary (default `c(0.025, 0.5, 0.975)`)
 #' @param times For survival fits, an optional vector of times at which to
@@ -97,6 +101,9 @@
 #' @param baseline_type `"response"` (default): `baseline` is a probability
 #'   (binomial), mean (normal) or rate (count). `"link"`: it is the fitted
 #'   link of that marginal mean (log odds, log mean, log rate).
+#' @param scores For an ordered fit with `type = "score"`: one number per
+#'   category, in the order of the categories (or named by them). There is
+#'   no default: the mean score is defined only by the scores given.
 #' @param ... Additional arguments (unused)
 #'
 #' @details
@@ -195,6 +202,37 @@
 #' that is not finite, or a shift that cannot be resolved stops the call,
 #' with the count of draws for each reason.
 #'
+#' **Ordered categorical outcomes.** For a fit of `family = "ordered"` with
+#' categories `1, ..., C`, the exceedance of intercept or treatment `a` at
+#' cut `k` in target population P is `Q_a(k) = E_P[F(eta_a(x) - c_k)]`, the
+#' probability of at least category `k + 1`, with `F` the inverse link and
+#' `c_k` the cut points of `a`'s set (`c_1 = 0`); the probability of
+#' category `j` is `pi_a(j) = Q_a(j - 1) - Q_a(j)`, `Q_a(0) = 1` and
+#' `Q_a(C) = 0`. Each category's probability is averaged over the target's
+#' rows on the log scale, as the program forms it, and the exceedances are
+#' sums of the category probabilities, so in every draw the category
+#' probabilities are nonnegative and sum to one and the exceedances fall
+#' from cut to cut. A row of `type = "response"` has the category in its
+#' `category` column, one of `"cumulative"` or `"link"` the cut in its `cut`
+#' column, labeled `"at least <category>"`; the variable names end with the
+#' same label (`p[S1 (A), S1, at least moderate]`). The populations,
+#' `newdata`, `study_effect` and `seed` are those of the other families;
+#' with `study_effect = "mean"` each category is averaged over the
+#' between-study distribution (in closed form under the probit link, by the
+#' quadrature of the binary family under the logit and cloglog links, whose
+#' nodes depend on the between-study SD only and so are the same at every
+#' cut; an exceedance that the rule's refinement of a small tail moves above
+#' the one before it, by less than the rule's error, is put back in order),
+#' and a new study draws one residual per draw and treatment, shared by
+#' every cut. An ordered estimand at cut `k` is the binary estimand of the
+#' dichotomy "at least category `k + 1`": with two categories every function
+#' returns what it returns for the binary fit of the same data.
+#' `type = "score"` gives `sum_j s_j pi_a(j)` for the `scores` `s` given;
+#' no scores are assumed. Calibration to an external baseline (`baseline`)
+#' is refused: an ordered baseline is a distribution over the categories,
+#' and calibrating one intercept can match one exceedance but not the
+#' others. `times` is refused.
+#'
 #' **Marginalization on non-identity links.** For `type = "response"` the
 #' reported values are `E[g^{-1}(eta)]`, the population-average prediction
 #' for an individual drawn from that population, not `g^{-1}(E[eta])`; the
@@ -234,15 +272,16 @@ predict.mlumr_fit <- function(object,
                               baseline = NULL,
                               baseline_trt = NULL,
                               baseline_type = c("response", "link"),
+                              scores = NULL,
                               ...) {
-  .refuse_ordered_fit(object, "predict")
-
   .validate_mlumr_fit_object(object)
   # A row of `newdata` is a patient: it holds one level of each categorical
   # group declared in add_integration().
   .check_newdata_categorical(object, newdata)
+  ordered <- identical(object$family, "ordered")
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type)) {
+    if (ordered) .refuse_ordered_baseline("predict")
     return(.calibrated_estimand(predict.mlumr_fit, match.call(),
                                 environment()))
   }
@@ -256,6 +295,21 @@ predict.mlumr_fit <- function(object,
       newdata, if (!missing(study_effect)) study_effect,
       if (!missing(seed)) seed
     ))
+  }
+  if (ordered) {
+    if (!is.null(times)) {
+      stop("`times` applies to survival fits; an ordered fit has no time ",
+           "axis.", call. = FALSE)
+    }
+    return(.predict_ordered(
+      object, population, !missing(population), type, summary, probs, newdata,
+      if (!missing(study_effect)) study_effect, if (!missing(seed)) seed,
+      scores
+    ))
+  }
+  if (!is.null(scores)) {
+    stop("`scores` apply to fits of ordered categorical outcomes.",
+         call. = FALSE)
   }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.predict_network(
@@ -1018,7 +1072,14 @@ predict.mlumr_fit <- function(object,
 #'   name the fit's contrast is, `"hr"` for a proportional-hazards fit, `"tr"`
 #'   for a shared-shape SPFA accelerated-failure-time fit and
 #'   `"exp_delta_eta"` otherwise. There are no aliases: requesting a scale the
-#'   fit cannot supply is an error naming the one it can.
+#'   fit cannot supply is an error naming the one it can. For an ordered fit:
+#'   `"all"` (the next four), `"lor"`, `"rd"` and `"rr"` of the exceedance
+#'   at each cut, `"rd_category"` (the difference of each category's
+#'   probability), or `"md_score"` (the difference of the mean scores, with
+#'   `scores`). The link scale shift is a conditional effect, offered by
+#'   [conditional_effects()]; standardized to a population the link
+#'   contrast differs from cut to cut, and is the log odds ratio under the
+#'   logit link.
 #' @param at_time Evaluation times for the scalar marginal hazard ratio of a
 #'   proportional-hazards fit: one or more distinct times, giving one row per
 #'   time and contrast. Each positive time is moved to the nearest fitted
@@ -1078,6 +1139,8 @@ predict.mlumr_fit <- function(object,
 #'   which a message says.
 #' @param seed With `baseline`: the seed of the baseline draws. The
 #'   session's random number stream is left as it was.
+#' @param scores For an ordered fit with `effect = "md_score"`: one number
+#'   per category, as in [predict.mlumr_fit()]. No scores are assumed.
 #'
 #' @return A data frame. With `summary = FALSE` the raw posterior draws are
 #'   returned as a plain data frame whose column names carry the effect scale
@@ -1093,7 +1156,16 @@ predict.mlumr_fit <- function(object,
 #'   columns are named `effect[contrast, population]`, and the summary has
 #'   one row per column with `treatment_a`, `study_a`, `treatment_b`,
 #'   `study_b`, `contrast` and `population`, plus `averaged_on` when pooled
-#'   and `study_effect` under hierarchical intercepts.
+#'   and `study_effect` under hierarchical intercepts. An ordered fit's
+#'   table adds `cut` (`"at least <category>"`) and `category` after
+#'   `population`, the variable ends with the cut or category
+#'   (`lor[S1 (A) vs S2 (B), S1, at least mild]`), and `averaged_on` reads
+#'   `"log odds"`, `"probability"`, `"log probability"` or `"mean"`. Each
+#'   effect at cut `k` is the binary effect of the dichotomy
+#'   "at least category `k + 1`" (see "Ordered categorical outcomes" in
+#'   [predict.mlumr_fit()]); under shared cut points and slopes the
+#'   conditional log odds ratio is the same at every cut, but the marginal
+#'   one is not, since odds ratios are not collapsible.
 #' @seealso [predict.mlumr_fit()] for absolute predictions;
 #'   [conditional_effects()] for covariate-conditional effects at specific
 #'   profiles; [prior_sensitivity()] to check how strongly the marginal
@@ -1131,11 +1203,18 @@ marginal_effects <- function(object,
                              baseline = NULL,
                              baseline_trt = NULL,
                              baseline_type = c("response", "link"),
-                             seed = 2026) {
-  .refuse_ordered_fit(object, "marginal_effects")
-
+                             seed = 2026,
+                             scores = NULL) {
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type) || !missing(seed)) {
+    if (identical(object$family, "ordered")) {
+      if (is.null(baseline) && is.null(baseline_trt) && missing(baseline_type)) {
+        stop("`seed` of marginal_effects() sets the draws of a calibration ",
+             "baseline, which fits of ordered categorical outcomes do not ",
+             "take.", call. = FALSE)
+      }
+      .refuse_ordered_baseline("marginal_effects")
+    }
     return(.calibrated_estimand(marginal_effects, match.call(),
                                 environment()))
   }
@@ -1188,6 +1267,16 @@ marginal_effects <- function(object,
       newdata, pool, weights, if (!missing(study_effect)) study_effect,
       at_time
     ))
+  }
+  if (identical(object$family, "ordered")) {
+    return(.marginal_effects_ordered(
+      object, population, !missing(population), effect, summary, probs,
+      newdata, pool, weights, if (!missing(study_effect)) study_effect, scores
+    ))
+  }
+  if (!is.null(scores)) {
+    stop("`scores` apply to fits of ordered categorical outcomes.",
+         call. = FALSE)
   }
   if (.is_network_data(object$data)) {
     return(.label_rate_rows(.marginal_effects_network(

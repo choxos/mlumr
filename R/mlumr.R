@@ -746,10 +746,13 @@
 #' study population `p`, with its tails `log_exceed_pop` (`log P(Y > k)`)
 #' and `log_below_pop` (`log P(Y <= k)`). [calculate_loo()] and
 #' [calculate_waic()] score a patient and an aggregate row by their own log
-#' likelihood, on the observation, arm and aggregate units. The study unit,
-#' moment matching, [calculate_dic()], [predict()], [marginal_effects()]
-#' and the other functions that read the estimands do not read ordered fits
-#' yet, and say so by name. Before sampling, the identification table reads
+#' likelihood, on the observation, arm and aggregate units. [predict()],
+#' [marginal_effects()], [conditional_effects()], [conditional_predict()],
+#' [posterior_ranks()] and [posterior_rank_probs()] read the estimands at
+#' each cut and category (see "Ordered categorical outcomes" in
+#' [predict.mlumr_fit()]). The study unit, moment matching,
+#' [calculate_dic()] and the other diagnostics do not read ordered fits yet,
+#' and say so by name. Before sampling, the identification table reads
 #' each aggregate row as one mean when it judges the slopes.
 #'
 #' **Binary and count data together.** Patient-level and aggregate data of

@@ -306,7 +306,8 @@ test_that("an ordered fit prints its categories and cut points", {
   expect_true(any(grepl("one set per treatment (cutpoints = \"treatment\")",
                         out, fixed = TRUE)))
   expect_true(any(grepl("cut\\[3,3\\] +C: moderate \\| severe", out)))
-  expect_true(any(grepl("do not read ordered fits yet", out, fixed = TRUE)))
+  expect_true(any(grepl("contrast the treatments at each cut and category",
+                        out, fixed = TRUE)))
   full <- capture.output(summary(fit))
   expect_true(any(grepl("reads each aggregate row as one mean", full,
                         fixed = TRUE)))
@@ -317,14 +318,6 @@ test_that("the functions that do not read ordered fits yet refuse them by name",
   skip_if_not_installed("rstan")
   fit <- .om_fit(.om_data(), model = "spfa")$fit
   calls <- list(
-    predict = function() predict(fit),
-    marginal_effects = function() marginal_effects(fit),
-    conditional_effects = function() conditional_effects(fit),
-    conditional_predict = function() conditional_predict(fit),
-    posterior_ranks = function() posterior_ranks(fit, lower_better = TRUE),
-    posterior_rank_probs = function() {
-      posterior_rank_probs(fit, lower_better = TRUE)
-    },
     fitted_rate = function() fitted_rate(fit),
     bayes_R2 = function() bayes_R2(fit),
     loo_R2 = function() loo_R2(fit),
@@ -486,7 +479,7 @@ test_that("multiply imputed ordered data are fitted imputation by imputation", {
   expect_identical(got$stan_data$cut_per_treatment, 1L)
   expect_identical(fit$fits[[2L]]$cutpoints, "treatment")
   expect_output(print(fit), "Cut points")
-  expect_error(predict(fit), "^predict\\(\\) does not read fits of ordered")
+  expect_s3_class(predict(fit, population = "S1"), "mlumr_prediction")
   expect_error(prior_summary(fit),
                "^prior_summary\\(\\) does not read fits of ordered")
 })
@@ -514,8 +507,5 @@ test_that("the resolution check rebuilds an ordered fit's Stan data", {
     fine <- .resolution_fine_data(fit, 2L * fit$data$n_int)
     expect_identical(fine$stan_data[outcome], fit$stan_data[outcome])
     expect_identical(dim(fine$stan_data$X_int)[2L], 2L * fit$data$n_int)
-    # The watched estimands are read by the readers, not built yet.
-    expect_error(check_resolution(fit),
-                 "^check_resolution\\(\\) does not read fits of ordered")
   }
 })

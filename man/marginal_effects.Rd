@@ -19,7 +19,8 @@ marginal_effects(
   baseline = NULL,
   baseline_trt = NULL,
   baseline_type = c("response", "link"),
-  seed = 2026
+  seed = 2026,
+  scores = NULL
 )
 }
 \arguments{
@@ -44,7 +45,14 @@ Details), and the one scalar
 name the fit's contrast is, \code{"hr"} for a proportional-hazards fit, \code{"tr"}
 for a shared-shape SPFA accelerated-failure-time fit and
 \code{"exp_delta_eta"} otherwise. There are no aliases: requesting a scale the
-fit cannot supply is an error naming the one it can.}
+fit cannot supply is an error naming the one it can. For an ordered fit:
+\code{"all"} (the next four), \code{"lor"}, \code{"rd"} and \code{"rr"} of the exceedance
+at each cut, \code{"rd_category"} (the difference of each category's
+probability), or \code{"md_score"} (the difference of the mean scores, with
+\code{scores}). The link scale shift is a conditional effect, offered by
+\code{\link[=conditional_effects]{conditional_effects()}}; standardized to a population the link
+contrast differs from cut to cut, and is the log odds ratio under the
+logit link.}
 
 \item{summary}{Return summary (\code{TRUE}) or full draws (\code{FALSE})}
 
@@ -114,6 +122,9 @@ which a message says.}
 
 \item{seed}{With \code{baseline}: the seed of the baseline draws. The
 session's random number stream is left as it was.}
+
+\item{scores}{For an ordered fit with \code{effect = "md_score"}: one number
+per category, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. No scores are assumed.}
 }
 \value{
 A data frame. With \code{summary = FALSE} the raw posterior draws are
@@ -130,7 +141,16 @@ For a fit to data with more than two treatments or studies the draw
 columns are named \code{effect[contrast, population]}, and the summary has
 one row per column with \code{treatment_a}, \code{study_a}, \code{treatment_b},
 \code{study_b}, \code{contrast} and \code{population}, plus \code{averaged_on} when pooled
-and \code{study_effect} under hierarchical intercepts.
+and \code{study_effect} under hierarchical intercepts. An ordered fit's
+table adds \code{cut} (\code{"at least <category>"}) and \code{category} after
+\code{population}, the variable ends with the cut or category
+(\verb{lor[S1 (A) vs S2 (B), S1, at least mild]}), and \code{averaged_on} reads
+\code{"log odds"}, \code{"probability"}, \code{"log probability"} or \code{"mean"}. Each
+effect at cut \code{k} is the binary effect of the dichotomy
+"at least category \code{k + 1}" (see "Ordered categorical outcomes" in
+\code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}); under shared cut points and slopes the
+conditional log odds ratio is the same at every cut, but the marginal
+one is not, since odds ratios are not collapsible.
 }
 \description{
 Extract marginal treatment effects from a fitted ML-UMR model. For

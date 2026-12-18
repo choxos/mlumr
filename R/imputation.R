@@ -926,8 +926,10 @@ predict.mlumr_mi_fit <- function(object,
                                  times = NULL,
                                  newdata = NULL,
                                  ...) {
-  .refuse_ordered_fit(object, "predict")
   if (any(.calibration_args %in% names(match.call()))) {
+    if (identical(object$family, "ordered")) {
+      .refuse_ordered_baseline("predict")
+    }
     return(.calibrated_estimand(predict.mlumr_fit, match.call(),
                                 environment()))
   }

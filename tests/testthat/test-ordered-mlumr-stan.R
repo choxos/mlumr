@@ -81,5 +81,37 @@ test_that("a sampled ordered fit scores each patient and row as R/ordered.R", {
     expect_equal(unname(at$gq[, ipd]), unname(stored[, ipd]),
                  tolerance = 1e-10, label = paste(link, "patients"))
     expect_true(isTRUE(.resolution_check_ratio(fit, at$gq, lr)))
+    # The readers on the sampled draws: each study population's categories
+    # are the program's, sum to one, and give the binary contrasts per cut.
+    p <- predict(fit, population = "S1", summary = FALSE)
+    expect_true(all(as.matrix(p) >= 0))
+    m <- as.matrix(p[sprintf("p[S1 (A), S1, %s]", .om_cats)])
+    expect_equal(rowSums(m), rep(1, nrow(m)), tolerance = 1e-12)
+    pop <- match("S1", fit$layout$populations$label)
+    a <- match("S1", fit$layout$mu$study)
+    cols <- sprintf("log_mass_pop[%d,%d,%d]", a, pop, 1:4)
+    expect_equal(unname(m), exp(unname(as.matrix(fit$draws[cols]))),
+                 tolerance = 1e-12)
+    me <- marginal_effects(fit, population = "S1", pool = "treatment",
+                           weights = "n")
+    expect_true(all(is.finite(me$mean)), label = link)
+    ce <- conditional_effects(fit, newdata = data.frame(x = 0),
+                              pool = "treatment", weights = "n")
+    expect_true(all(is.finite(ce$mean)), label = link)
+    r <- posterior_ranks(fit, lower_better = TRUE, population = "S1",
+                         weights = "n", cut = "moderate", effect = "lor")
+    expect_true(all(is.finite(r$mean)), label = link)
+    # The resolution check reads its watched estimands with the readers.
+    if (link == "logit") {
+      res <- suppressMessages(suppressWarnings(check_resolution(fit)))
+      expect_s3_class(res, "mlumr_resolution")
+      est <- res$estimands
+      effects <- est$estimand[est$source == "marginal_effects"]
+      expect_true(all(c("LOR", "RD", "RR", "RD_CATEGORY") %in%
+                        unique(sub(",.*$", "", effects))))
+      expect_true(any(est$source == "predict"))
+      expect_true(all(c("at least mild", "severe") %in%
+                        unlist(strsplit(est$estimand, ", "))))
+    }
   }
 })

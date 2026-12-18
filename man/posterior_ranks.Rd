@@ -20,7 +20,9 @@ posterior_ranks(
   probs = c(0.025, 0.5, 0.975),
   baseline = NULL,
   baseline_trt = NULL,
-  baseline_type = c("response", "link")
+  baseline_type = c("response", "link"),
+  cut = NULL,
+  scores = NULL
 )
 
 posterior_rank_probs(
@@ -37,7 +39,9 @@ posterior_rank_probs(
   cumulative = FALSE,
   baseline = NULL,
   baseline_trt = NULL,
-  baseline_type = c("response", "link")
+  baseline_type = c("response", "link"),
+  cut = NULL,
+  scores = NULL
 )
 }
 \arguments{
@@ -98,6 +102,16 @@ matches it, with a warning for a time outside the fitted times.}
 \item{baseline, baseline_trt, baseline_type}{Rank on means calibrated to an
 external mean outcome on one treatment in the \code{newdata} target, as in
 \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}. See Calibrated means in Details.}
+
+\item{cut}{For an ordered fit: the cut the treatments are ranked at,
+named by the category it starts (\code{"moderate"} ranks on the probability
+of at least moderate) or by its label (\code{"at least moderate"}). Required
+when the order can differ between cuts; see Ordered outcomes in
+Details.}
+
+\item{scores}{For an ordered fit, instead of \code{cut}: one number per
+category; the treatments are ranked on the mean score. No scores are
+assumed.}
 
 \item{cumulative}{Return the probability of each rank or better
 (\code{TRUE}) instead of the probability of each rank (\code{FALSE}, default).}
@@ -160,6 +174,20 @@ rank is skipped. On draws with ties the probabilities of one rank summed
 over treatments can exceed one, and those of a skipped rank fall short. A
 draw in which any score is missing has no ranks; the summaries drop it
 and say so.
+
+\strong{Ordered outcomes.} An ordered fit is ranked on one scalar per
+treatment: the probability of at least the category that starts \code{cut},
+\code{Q(k)} of \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} (scored on its log odds, with arms pooled
+on \code{effect} among \code{"lor"}, \code{"rd"} and \code{"rr"}), or the mean of \code{scores}
+(arms pooled on that mean). Where every treatment has one unit, the
+slopes are shared (\code{model = "spfa"}) and so are the cut points, each
+exceedance orders the treatments as their intercepts do, at every cut
+and in every draw, so \code{cut} may be left out and the ranks are those of
+every cut. The result's \code{reading} attribute says what was ranked, and
+the rank plots name it in their caption. Otherwise, or where the arms of a
+treatment are pooled, the order can differ between cuts and a rank
+without \code{cut} or \code{scores} is refused. With two categories the ranks are
+those of the binary fit of the same data.
 
 \strong{SUCRA.} For each draw, \code{SUCRA_k = (K - R_k) / (K - 1)} for \code{K}
 treatments and rank \code{R_k}: one for the best, zero for the worst. Its
