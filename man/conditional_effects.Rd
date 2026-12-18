@@ -13,7 +13,8 @@ conditional_effects(
   ...,
   pool = c("none", "treatment"),
   weights = NULL,
-  study_effect = c("typical", "mean", "observed")
+  study_effect = c("typical", "mean", "observed"),
+  at_time = NULL
 )
 }
 \arguments{
@@ -66,6 +67,13 @@ prediction, so it is offered by \code{\link[=conditional_predict]{conditional_pr
 For a survival fit whose studies of a treatment have baseline shapes
 of their own, \code{"observed"} is used when \code{study_effect} is not given,
 with a message, as in \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}}.}
+
+\item{at_time}{For a survival fit to data with more than two treatments or
+studies under proportional hazards: the times at which the hazard ratio
+is read, as in \code{\link[=marginal_effects]{marginal_effects()}}. Between arms of different baseline
+shapes the hazard ratio has no default time: with \code{at_time = NULL} it
+is left out of \code{effect = "all"}, with one message, and \code{effect = "hr"}
+is refused.}
 }
 \value{
 A data frame. If \code{summary = TRUE}, contains columns \code{profile},

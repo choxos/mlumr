@@ -304,7 +304,10 @@ test_that("a time-specific hazard ratio carries its evaluation time", {
                population = c("Index", "Comparator"), at_time = c(12, 36),
                mean = 0.8, sd = 0.1, q2.5 = 0.6, q97.5 = 1.1),
     "mlumr_marginal_effects", family = "survival")
-  expect_error(plot(mixed), "mix evaluation times")
+  # Two evaluation times are two estimands: each has its own panel, named by
+  # its time, and no panel mixes them.
+  facets <- ggplot2::ggplot_build(plot(mixed))$plot$data$.facet
+  expect_identical(levels(facets), c("HR at t = 12", "HR at t = 36"))
 })
 
 test_that("mlumr_forest keeps its null line on a log axis and in view", {
@@ -664,7 +667,14 @@ test_that("every study's curve is drawn whatever the number of studies", {
     expect_identical(nrow(drawn), k, info = paste(k, "studies"))
     # Each curve its own line type.
     expect_length(unique(drawn$linetype), k)
-    # Past a readable legend the caption says how the arms are told apart.
-    expect_identical(is.null(p$labels$caption), k <= 12L, info = paste(k, "studies"))
+    # Past a readable legend the caption says how the arms are told apart,
+    # and carries what the legend carried: the order of the studies.
+    expect_identical(is.null(p$labels$caption), k <= 12L,
+                     info = paste(k, "studies"))
+    if (k > 12L) {
+      expect_match(gsub("\n", " ", p$labels$caption),
+                   paste(sprintf("S%02d", seq_len(k)), collapse = ", "),
+                   fixed = TRUE)
+    }
   }
 })

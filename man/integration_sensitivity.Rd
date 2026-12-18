@@ -43,11 +43,12 @@ printed summary table.}
 refit (e.g. \code{chains}, \code{iter}, \code{refresh}). Everything else, the seed
 included, comes from the original fit.}
 
-\item{estimand}{For a fit to data with more than two treatments or
-studies: a named list of arguments of \code{\link[=marginal_effects]{marginal_effects()}} that define
-the effects summarized for each refit, as in \code{\link[=prior_sensitivity]{prior_sensitivity()}}.
-\code{population} (or \code{newdata}) is required when the fit has several study
-populations. Refused for a two-treatment fit.}
+\item{estimand}{For a survival fit, and for a fit to data with more than
+two treatments or studies: a named list of arguments of
+\code{\link[=marginal_effects]{marginal_effects()}} that define the effects summarized for each refit,
+as in \code{\link[=prior_sensitivity]{prior_sensitivity()}}. \code{population} (or \code{newdata}) is required
+when the fit has several study populations. Refused for a two-treatment
+fit of another family.}
 }
 \value{
 A data frame with one row per (scenario, summarized parameter)
@@ -57,8 +58,9 @@ multiplier), \code{description}, \code{copula_repaired} (\code{TRUE} when the
 copula-scale matrix of some study was repaired), \code{parameter}, \code{effect},
 \code{at_time} (present only when the summarized effect has an evaluation
 time), \code{mean}, \code{sd}, and one column per requested quantile, named as in
-\code{\link[=prior_sensitivity]{prior_sensitivity()}}. For a fit to data with more than two treatments
-or studies the columns after \code{copula_repaired} are those of the summary
+\code{\link[=prior_sensitivity]{prior_sensitivity()}}. For a survival fit, and for a fit to data with
+more than two treatments or studies, the columns after
+\code{copula_repaired} are those of the summary
 \code{\link[=marginal_effects]{marginal_effects()}} returns with the arguments in \code{estimand}, one block
 of its rows per scenario, and pooling weights are returned in the
 \code{weights} attribute. The \code{correlations} attribute is a data frame of the

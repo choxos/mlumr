@@ -18,7 +18,8 @@ stc(
   mspline_degree = NULL,
   population = NULL,
   pool = c("none", "treatment"),
-  weights = NULL
+  weights = NULL,
+  at_time = NULL
 )
 }
 \arguments{
@@ -139,6 +140,14 @@ or \code{".all"}. Required when the data have several study populations.}
 \code{pool = "none"} (default) gives one contrast per pair of arms, and
 \code{pool = "treatment"} pools the arms of each treatment with \code{weights},
 as in \code{\link[=naive]{naive()}} and \code{\link[=marginal_effects]{marginal_effects()}}.}
+
+\item{at_time}{For survival data with more than two treatments or studies
+under a proportional-hazards distribution: the times at which the
+hazard ratio is read, as in \code{\link[=marginal_effects]{marginal_effects()}}; \code{0} is the limit at
+the start of follow-up, available only between arms of one baseline
+shape. Each time is used as given: to compare like with like, pass the
+fit's fitted prediction times (\code{fit$stan_data$pred_times}), at which
+\code{\link[=marginal_effects]{marginal_effects()}} reads them. Refused for other data.}
 }
 \value{
 An object of class \code{mlumr_stc}, or for data with more than two
@@ -329,9 +338,22 @@ reports for a fit of the same data with the same \code{distribution} and
 \code{aux_by}: the scalar effect (the hazard ratio \code{HR} for a
 proportional-hazards distribution; for an accelerated failure time one
 the time ratio \code{TR}, or \code{EXP_DELTA_ETA}, the exponentiated location
-contrast, where the arms' shapes differ), the RMST difference (\code{RMSTD})
-and the RMST ratio (\code{RMSTR}), with the \code{at_time} and \code{horizon} columns
-of \code{\link[=marginal_effects]{marginal_effects()}}. The RMST horizon is \code{rmst_horizon}, by default
+contrast, where the arms' shapes differ), the RMST difference (\code{RMSTD}),
+the RMST ratio (\code{RMSTR}) and the cumulative hazard ratio at the RMST
+horizon (\code{CHR}, the ratio of the cumulative hazards \code{-log} of each arm's
+standardized survival, pooled on its log as the hazard ratio is, its
+interval from the same resamples), with the \code{at_time} and \code{horizon}
+columns of \code{\link[=marginal_effects]{marginal_effects()}}. The hazard ratio follows the time contract of
+\code{\link[=marginal_effects]{marginal_effects()}}: between arms of one baseline shape it is the limit
+at the start of follow-up; with a baseline shape per arm it has no
+default time and is left out, with a message, unless \code{at_time} gives the
+times to read it at; at a time given every pair is read at that time,
+\verb{log E[h S] - log E[S]} of each arm standardized over the target, the
+same times for the point estimate and every bootstrap resample. Each time
+is used as given, while \code{\link[=marginal_effects]{marginal_effects()}} reads a time at its nearest
+fitted prediction time: to compare like with like, pass the fit's fitted
+times (\code{fit$stan_data$pred_times}), the ones \code{\link[=marginal_effects]{marginal_effects()}} reports
+in its \code{at_time} column. The RMST horizon is \code{rmst_horizon}, by default
 the rule of \code{\link[=mlumr]{mlumr()}}: the smallest over the study arms of each arm's
 largest observed time, censored or not, which is a fit's default under
 every \code{intercepts} and \code{aux_by}. A horizon past an arm's follow-up warns and

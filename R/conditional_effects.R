@@ -121,6 +121,13 @@
 #' `"lor"` is `"link_effect"` under the logit link). The SMD, whose pooled
 #' divisor is an outcome SD over a population, is not offered here.
 #'
+#' @param at_time For a survival fit to data with more than two treatments or
+#'   studies under proportional hazards: the times at which the hazard ratio
+#'   is read, as in [marginal_effects()]. Between arms of different baseline
+#'   shapes the hazard ratio has no default time: with `at_time = NULL` it
+#'   is left out of `effect = "all"`, with one message, and `effect = "hr"`
+#'   is refused.
+#'
 #' @return A data frame. If `summary = TRUE`, contains columns `profile`,
 #'   `effect`, `mean`, `sd` and quantile columns. If `summary = FALSE`,
 #'   returns a single combined data frame of full posterior draws with a
@@ -160,7 +167,8 @@ conditional_effects <- function(object,
                                 pool = c("none", "treatment"),
                                 weights = NULL,
                                 study_effect = c("typical", "mean",
-                                                 "observed")) {
+                                                 "observed"),
+                                at_time = NULL) {
   .refuse_dots("conditional_effects", ...)
   if (inherits(object, "mlumr_mi_fit")) {
     return(.mi_estimand(conditional_effects, match.call(), environment()))
@@ -179,8 +187,14 @@ conditional_effects <- function(object,
       object, newdata, summary, .marginal_effects_network_survival,
       population = NULL, chosen = FALSE, effect = effect, probs = probs,
       pool = pool, weights = weights,
-      study_effect = if (!missing(study_effect)) study_effect, at_time = NULL
+      study_effect = if (!missing(study_effect)) study_effect,
+      at_time = at_time
     ))
+  }
+  if (!is.null(at_time)) {
+    stop("`at_time` applies to the marginal hazard ratio of a survival fit ",
+         "of data with more than two treatments or studies; a conditional ",
+         "effect of two treatments has no evaluation time.", call. = FALSE)
   }
 
   if (effect == "lor") {

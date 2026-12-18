@@ -176,7 +176,8 @@
 #'   its treatment when predictions are transported; where that is
 #'   doubtful, prefer the RMST estimands and report both settings. With a
 #'   shape per study or treatment the marginal hazard ratio varies with
-#'   time, so [marginal_effects()] reports it at one `at_time`.
+#'   time and has no default time: [marginal_effects()] reports it only at
+#'   the `at_time` given.
 #' @param mspline_degree For `family = "survival"` flexible baselines: spline
 #'   degree override (default derived from `distribution`: 3 for `"mspline"`,
 #'   0 for `"pexp"`).

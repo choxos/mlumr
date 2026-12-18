@@ -20,7 +20,7 @@
 # Measures reported as natural ratios (null 1): the two exponentiated
 # survival contrasts are included so their reference line is not drawn at 0.
 #' @noRd
-.ratio_measures <- c("RR", "HR", "TR", "RMSTR",
+.ratio_measures <- c("RR", "HR", "TR", "RMSTR", "CHR",
                      "EXP_DELTA_ETA", "EXP_ETA_CONTRAST")
 
 # The additive counterparts (null 0). A label outside both lists is unknown,
@@ -67,24 +67,16 @@
 }
 
 # A marginal hazard ratio is an estimand only with its evaluation time, so
-# the time goes into the facet label and one panel cannot mix times.
+# each time has its own panel, named in its label, and no panel mixes times.
 #' @noRd
 .effect_facet_labels <- function(df) {
   if (is.null(df$at_time)) return(df$effect)
-  labs <- vapply(split(seq_len(nrow(df)), df$effect), function(idx) {
-    times <- unique(df$at_time[idx])
-    times <- times[!is.na(times)]
-    eff <- df$effect[idx[1]]
-    if (length(times) > 1L) {
-      stop("One `", eff, "` panel cannot mix evaluation times (",
-           paste(format(times, digits = 4L), collapse = ", "),
-           "): a marginal hazard ratio is non-collapsible, so those are ",
-           "different estimands. Plot them separately.", call. = FALSE)
-    }
-    if (length(times) == 0L) eff else sprintf("%s at t = %s", eff,
-                                              format(times, digits = 4L))
-  }, character(1))
-  unname(labs[as.character(df$effect)])
+  # Each distinct time keeps its own label, with the fewest digits that
+  # tell all the times present apart, so two close times are two panels.
+  times <- sort(unique(df$at_time[!is.na(df$at_time)]))
+  labels <- if (length(times)) .surv_time_labels(times) else character(0)
+  at <- labels[match(df$at_time, times)]
+  ifelse(is.na(df$at_time), df$effect, sprintf("%s at t = %s", df$effect, at))
 }
 
 #' Forest plot of population-standardized marginal effects
@@ -178,22 +170,32 @@ plot.mlumr_marginal_effects <- function(x, ref_line = NULL, ...) {
 }
 
 
-#' Caption naming the RMST restriction time, when the panel shows one
+#' Caption naming the horizon, when the plot shows an effect that has one
 #'
-#' An RMST value is defined only together with its restriction time, so a plot
-#' that shows one has to name it: two forests drawn to different horizons look
-#' comparable and are not.
+#' An RMST value, and a cumulative hazard ratio, is defined only together
+#' with its horizon, so a plot that shows one has to name it: two forests
+#' drawn to different horizons look comparable and are not.
 #'
 #' @param x The `mlumr_marginal_effects` object (carries an `rmst_horizon`
 #'   attribute for survival fits).
 #' @param effects The effect labels on the panel.
-#' @return A caption string, or `NULL` when no RMST measure is shown.
+#' @return A caption string, or `NULL` when no effect with a horizon is shown.
 #' @noRd
 .rmst_caption <- function(x, effects) {
   tau <- attr(x, "rmst_horizon")
   if (is.null(tau) || !is.finite(tau)) return(NULL)
-  if (!any(effects %in% c("RMSTD", "RMSTR"))) return(NULL)
-  sprintf("RMST restricted to tau = %.4g", tau)
+  # Every effect that depends on the horizon names it.
+  parts <- c(
+    if (any(effects %in% c("RMSTD", "RMSTR"))) {
+      sprintf("RMST restricted to tau = %.4g", tau)
+    },
+    if (any(effects == "CHR")) {
+      sprintf("cumulative hazard ratio at tau = %.4g", tau)
+    }
+  )
+  if (!length(parts)) return(NULL)
+  substr(parts[1L], 1L, 1L) <- toupper(substr(parts[1L], 1L, 1L))
+  paste(parts, collapse = "; ")
 }
 
 #' Restriction time behind an RMST prediction, if it carries one
@@ -533,12 +535,17 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
       if (length(studies) > 12L) {
         # Every curve is still drawn, but a legend of so many dash patterns
         # cannot be read.
+        # The caption carries what the legend carried: which study each
+        # line type belongs to, by their order.
+        text <- sprintf(paste0(
+          "The arms of a treatment are drawn with a line type per study; ",
+          "with %d studies the legend is left out. The line types follow ",
+          "the studies in this order: %s. Predict fewer studies or one ",
+          "population at a time to read them."
+        ), length(studies), paste(studies, collapse = ", "))
         p <- p + ggplot2::guides(linetype = "none") +
-          ggplot2::labs(caption = sprintf(paste0(
-            "The arms of a treatment are drawn with a line type per study; ",
-            "with %d studies the line type legend is left out. Predict ",
-            "fewer studies or one population at a time to read it."
-          ), length(studies)))
+          ggplot2::labs(caption = paste(strwrap(text, 100L),
+                                        collapse = "\n"))
       }
     }
     if (ptype == "survival") {
@@ -658,10 +665,16 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
   }
   fixed <- if (colored) list() else list(color = "#3B6B9A")
   pos <- if (colored) ggplot2::position_dodge(width = 0.5) else "identity"
-  # Per-facet null line.
+  # Per-facet null line. A hazard ratio at each evaluation time has a panel
+  # of its own, as in the marginal forest.
   has_effect <- "effect" %in% names(df)
+  if (has_effect) {
+    df[[".facet"]] <- .effect_facet_labels(df)
+    df[[".facet"]] <- factor(df[[".facet"]], levels = unique(df[[".facet"]]))
+  }
   ref_df <- if (has_effect) {
-    data.frame(effect = unique(df$effect), stringsAsFactors = FALSE)
+    unique(data.frame(effect = df$effect, .facet = df[[".facet"]],
+                      stringsAsFactors = FALSE))
   } else {
     data.frame(effect = NA_character_, stringsAsFactors = FALSE)
   }
@@ -692,14 +705,17 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
       orientation = "y", width = 0.16, position = pos
     ), fixed))
   }
-  if ("effect" %in% names(df) && length(unique(df$effect)) > 1) {
-    p <- p + ggplot2::facet_wrap(~ .data$effect, scales = "free_x")
+  # The strip is kept for one panel too: it is where the effect and its
+  # evaluation time are named, as in the marginal forest.
+  if (has_effect) {
+    p <- p + ggplot2::facet_wrap(~ .data$.facet, scales = "free_x")
   }
   p <- p + do.call(ggplot2::geom_point, c(list(size = 2.6, position = pos),
                                           fixed)) +
     ggplot2::labs(x = sprintf("Conditional effect (%s)",
                               if (is.null(ci)) "point estimate" else .ci_label(ci)),
-                  y = if (by_contrast) NULL else "Covariate profile") +
+                  y = if (by_contrast) NULL else "Covariate profile",
+                  caption = if (has_effect) .rmst_caption(x, df$effect)) +
     ggplot2::theme_minimal(base_size = 11)
   if (colored) {
     p <- p + ggplot2::labs(color = "Covariate profile") +

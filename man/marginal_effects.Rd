@@ -39,7 +39,8 @@ two treatments or studies: one or more study labels, or the selectors
 \item{effect}{Which effect measure. For binomial: \code{"all"}, \code{"lor"}, \code{"rd"},
 or \code{"rr"}. For normal: \code{"all"}, \code{"md"}, or \code{"smd"} (the standardized
 mean difference, which \code{"all"} does not include). For a count: \code{"all"} or
-\code{"rr"}. For survival: \code{"all"}, \code{"rmstd"}, \code{"rmstr"}, and the one scalar
+\code{"rr"}. For survival: \code{"all"}, \code{"rmstd"}, \code{"rmstr"}, \code{"chr"} (see
+Details), and the one scalar
 name the fit's contrast is, \code{"hr"} for a proportional-hazards fit, \code{"tr"}
 for a shared-shape SPFA accelerated-failure-time fit and
 \code{"exp_delta_eta"} otherwise. There are no aliases: requesting a scale the
@@ -57,15 +58,17 @@ without \code{newdata}. The rows are equally weighted, so to describe strata
 of unequal size, replicate each stratum's rows in proportion to its
 size.}
 
-\item{at_time}{Evaluation time for the scalar marginal hazard ratio of a
-proportional-hazards fit between arms of different baseline shapes.
-Moved to the nearest fitted prediction time, with a message. A time
-after the last fitted prediction time (or before the first) is read at
-that last (or first) fitted time, which is not an extrapolation, with a
-warning; refit with \code{pred_times} covering it. \code{NULL} uses the first
-prediction time (see Details). Under a shared baseline the scalar is
-the \code{t -> 0} limit, so only \code{at_time = 0} is accepted; an error for AFT
-fits.}
+\item{at_time}{Evaluation times for the scalar marginal hazard ratio of a
+proportional-hazards fit: one or more distinct times, giving one row per
+time and contrast. Each positive time is moved to the nearest fitted
+prediction time, with a message; a time after the last fitted
+prediction time (or before the first) is read at that last (or first)
+fitted time, which is not an extrapolation, with a warning; refit with
+\code{pred_times} covering it. Times must stay distinct on the grid. \code{0} is
+the limit at the start of follow-up, available only between arms of one
+baseline shape. \code{NULL}: that limit between arms of one shape, and no
+hazard ratio between arms of different shapes (see Details). An error
+for AFT fits and for the RMST effects and \code{"chr"}.}
 
 \item{standardize_by}{The standard deviation that divides the mean
 difference when \code{effect = "smd"}: \code{"pooled"} (default), the outcome SD the
@@ -117,8 +120,10 @@ returned as a plain data frame whose column names carry the effect scale
 \verb{exp_delta_eta_*}, \verb{rmst*}); with \code{summary = TRUE} the \code{effect} column
 names the measure. An SMD result carries the standardizer in a
 \code{standardize_by} attribute.
-For survival, RMST rows carry a \code{horizon} column and the scalar rows an
-\code{at_time} column (attributes of the same names on the raw-draw frame).
+For survival, RMST and CHR rows carry a \code{horizon} column and the scalar
+rows an \code{at_time} column (attributes of the same names on the raw-draw
+frame); with several \code{at_time} values each hazard ratio's name ends in
+its time (\verb{hr_index at t = 1.4}).
 For a fit to data with more than two treatments or studies the draw
 columns are named \code{effect[contrast, population]}, and the summary has
 one row per column with \code{treatment_a}, \code{study_a}, \code{treatment_b},
@@ -135,28 +140,49 @@ count: rate ratio. For survival: the hazard ratio
 coefficient vector, labeled \code{TR}), or the exponentiated linear-predictor
 contrast (\code{EXP_DELTA_ETA}, where neither of those holds); all natural-scale,
 null 1, like the poisson rate ratio. Plus the restricted-mean-survival-time
-difference (\code{RMSTD}, null 0) and the RMST ratio (\code{RMSTR}, null 1), both
-reported with the restriction time in a \code{horizon} column. For the
+difference (\code{RMSTD}, null 0), the RMST ratio (\code{RMSTR}, null 1) and the
+cumulative hazard ratio at the RMST horizon (\code{CHR}, null 1), each reported
+with the restriction time in a \code{horizon} column; for a survival fit
+\code{effect = "all"} gives them first. For the
 time-varying log hazard ratio curve (null 0) use \code{predict(type = "loghr")}.
 }
 \details{
 \strong{When the survival hazard ratio is read.} For a proportional-hazards fit
 the scalar \code{HR} is the marginal hazard ratio at one time, which the
 \code{at_time} column names (the \code{at_time} attribute with \code{summary = FALSE}).
-Between arms of one baseline shape (\code{aux_by = "none"}, or an exponential)
-it is the \code{t -> 0} limit, \code{at_time = 0}. Between arms of different shapes
-(the default \code{aux_by = ".study"}, or \code{".trt"}, with a Weibull, Gompertz,
-M-spline or piecewise exponential baseline) it is read at \code{at_time}, by
-default the first prediction time, \code{pred_times[1]}: for the default grid
-one fiftieth of the longest follow-up, so a hazard ratio at the very
-start of follow-up, not a summary over it. With more than two treatments
-this holds for each pair of arms; a contrast pooled over pairs of both
-kinds has no one time, so its \code{at_time} is \code{NA}, with a message.
-Accelerated-failure-time fits have no evaluation time and no \code{at_time}
-column. Hazard ratios are non-collapsible, so the marginal ratio varies
-with time even under conditional proportional hazards; with two
-treatments \code{predict(type = "loghr")} gives the curve, and the RMST effects
-are collapsible within a population.
+Between arms of different baseline shapes (the default \code{aux_by = ".study"}, or \code{".trt"}, with a Weibull, Gompertz, M-spline or piecewise
+exponential baseline) it changes with time and has no default time:
+with no \code{at_time}, \code{effect = "all"} leaves it out, with one message, and
+\code{effect = "hr"} is an error naming the contrasts. Give \code{at_time}, one or
+more fitted prediction times, for one row per time and contrast, every
+pair read at that time. Between arms of one shape (\code{aux_by = "none"}, or
+an exponential) the default is the \code{t -> 0} limit, \code{at_time = 0}, and a
+positive \code{at_time} reads the hazard ratio at that time. With more than
+two treatments a contrast, pooled or not, is left out with no \code{at_time}
+when any pair it averages with a positive weight has arms of different
+shapes; pairs are never dropped from a pool. The hazard ratio the
+previous default reported for two treatments is
+\code{marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])}.
+Accelerated-failure-time fits have no evaluation time. Hazard ratios are
+non-collapsible, so the marginal ratio varies with time even under
+conditional proportional hazards; with two treatments
+\code{predict(type = "loghr")} gives the curve, and the RMST effects are
+collapsible within a population.
+
+\strong{Cumulative hazard ratio.} \code{effect = "chr"} is per draw
+\verb{log S_A(tau) / log S_B(tau)}: the ratio of the marginal cumulative
+hazards, \code{-log} of the survival standardized over the target population,
+of the two treatments at the RMST horizon \code{tau} itself (not at a
+neighboring prediction time). With several arms of a treatment under
+\code{pool = "treatment"} it is pooled as the hazard ratio is, with the same
+weights, on the log of the pairwise ratio (\code{averaged_on} is \code{"log cumulative hazard"}); unpooled, each pair of arms has its row. It is the
+quantity \code{\link[=stc]{stc()}} reports at the same horizon, in the same targets and with
+the same pooling (for two treatments, in the comparator population), so
+the estimate and its benchmark can be read side by side. It is not a
+hazard ratio and does not replace one: it is specific to the population,
+not collapsible, depends on the horizon, is unstable when a cumulative
+hazard is near zero, and can hide hazards that cross. Conditional effects
+do not report it.
 
 For accelerated-failure-time fits the scalar is
 \code{exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])}. With one shared shape

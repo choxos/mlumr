@@ -413,23 +413,6 @@ predict.mlumr_fit <- function(object,
   after | before
 }
 
-#' Index of the fitted prediction time an `at_time` is read at
-#'
-#' The nearest fitted time, with a message for a move inside the fitted
-#' times and the warning of `.warn_outside_prediction_times()` outside them.
-#' @noRd
-.at_time_index <- function(at_time, pred_times) {
-  p <- which.min(abs(pred_times - at_time))
-  if (!.warn_outside_prediction_times(at_time, pred_times, "at_time") &&
-        !isTRUE(all.equal(pred_times[p], at_time))) {
-    message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
-            "fitted prediction time; using the nearest one, t = ",
-            format(pred_times[p], digits = 4L),
-            ". Refit with that time in `pred_times` for an exact match.")
-  }
-  p
-}
-
 #' Say when requested prediction times were moved onto the fitted grid
 #'
 #' A move, or two distinct requests landing on one grid point, is reported.
@@ -875,27 +858,50 @@ predict.mlumr_fit <- function(object,
 #' coefficient vector, labeled `TR`), or the exponentiated linear-predictor
 #' contrast (`EXP_DELTA_ETA`, where neither of those holds); all natural-scale,
 #' null 1, like the poisson rate ratio. Plus the restricted-mean-survival-time
-#' difference (`RMSTD`, null 0) and the RMST ratio (`RMSTR`, null 1), both
-#' reported with the restriction time in a `horizon` column. For the
+#' difference (`RMSTD`, null 0), the RMST ratio (`RMSTR`, null 1) and the
+#' cumulative hazard ratio at the RMST horizon (`CHR`, null 1), each reported
+#' with the restriction time in a `horizon` column; for a survival fit
+#' `effect = "all"` gives them first. For the
 #' time-varying log hazard ratio curve (null 0) use `predict(type = "loghr")`.
 #'
 #' **When the survival hazard ratio is read.** For a proportional-hazards fit
 #' the scalar `HR` is the marginal hazard ratio at one time, which the
 #' `at_time` column names (the `at_time` attribute with `summary = FALSE`).
-#' Between arms of one baseline shape (`aux_by = "none"`, or an exponential)
-#' it is the `t -> 0` limit, `at_time = 0`. Between arms of different shapes
-#' (the default `aux_by = ".study"`, or `".trt"`, with a Weibull, Gompertz,
-#' M-spline or piecewise exponential baseline) it is read at `at_time`, by
-#' default the first prediction time, `pred_times[1]`: for the default grid
-#' one fiftieth of the longest follow-up, so a hazard ratio at the very
-#' start of follow-up, not a summary over it. With more than two treatments
-#' this holds for each pair of arms; a contrast pooled over pairs of both
-#' kinds has no one time, so its `at_time` is `NA`, with a message.
-#' Accelerated-failure-time fits have no evaluation time and no `at_time`
-#' column. Hazard ratios are non-collapsible, so the marginal ratio varies
-#' with time even under conditional proportional hazards; with two
-#' treatments `predict(type = "loghr")` gives the curve, and the RMST effects
-#' are collapsible within a population.
+#' Between arms of different baseline shapes (the default `aux_by =
+#' ".study"`, or `".trt"`, with a Weibull, Gompertz, M-spline or piecewise
+#' exponential baseline) it changes with time and has no default time:
+#' with no `at_time`, `effect = "all"` leaves it out, with one message, and
+#' `effect = "hr"` is an error naming the contrasts. Give `at_time`, one or
+#' more fitted prediction times, for one row per time and contrast, every
+#' pair read at that time. Between arms of one shape (`aux_by = "none"`, or
+#' an exponential) the default is the `t -> 0` limit, `at_time = 0`, and a
+#' positive `at_time` reads the hazard ratio at that time. With more than
+#' two treatments a contrast, pooled or not, is left out with no `at_time`
+#' when any pair it averages with a positive weight has arms of different
+#' shapes; pairs are never dropped from a pool. The hazard ratio the
+#' previous default reported for two treatments is
+#' `marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])`.
+#' Accelerated-failure-time fits have no evaluation time. Hazard ratios are
+#' non-collapsible, so the marginal ratio varies with time even under
+#' conditional proportional hazards; with two treatments
+#' `predict(type = "loghr")` gives the curve, and the RMST effects are
+#' collapsible within a population.
+#'
+#' **Cumulative hazard ratio.** `effect = "chr"` is per draw
+#' `log S_A(tau) / log S_B(tau)`: the ratio of the marginal cumulative
+#' hazards, `-log` of the survival standardized over the target population,
+#' of the two treatments at the RMST horizon `tau` itself (not at a
+#' neighboring prediction time). With several arms of a treatment under
+#' `pool = "treatment"` it is pooled as the hazard ratio is, with the same
+#' weights, on the log of the pairwise ratio (`averaged_on` is `"log
+#' cumulative hazard"`); unpooled, each pair of arms has its row. It is the
+#' quantity [stc()] reports at the same horizon, in the same targets and with
+#' the same pooling (for two treatments, in the comparator population), so
+#' the estimate and its benchmark can be read side by side. It is not a
+#' hazard ratio and does not replace one: it is specific to the population,
+#' not collapsible, depends on the horizon, is unstable when a cumulative
+#' hazard is near zero, and can hide hazards that cross. Conditional effects
+#' do not report it.
 #'
 #' For accelerated-failure-time fits the scalar is
 #' `exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])`. With one shared shape
@@ -991,20 +997,23 @@ predict.mlumr_fit <- function(object,
 #' @param effect Which effect measure. For binomial: `"all"`, `"lor"`, `"rd"`,
 #'   or `"rr"`. For normal: `"all"`, `"md"`, or `"smd"` (the standardized
 #'   mean difference, which `"all"` does not include). For a count: `"all"` or
-#'   `"rr"`. For survival: `"all"`, `"rmstd"`, `"rmstr"`, and the one scalar
+#'   `"rr"`. For survival: `"all"`, `"rmstd"`, `"rmstr"`, `"chr"` (see
+#'   Details), and the one scalar
 #'   name the fit's contrast is, `"hr"` for a proportional-hazards fit, `"tr"`
 #'   for a shared-shape SPFA accelerated-failure-time fit and
 #'   `"exp_delta_eta"` otherwise. There are no aliases: requesting a scale the
 #'   fit cannot supply is an error naming the one it can.
-#' @param at_time Evaluation time for the scalar marginal hazard ratio of a
-#'   proportional-hazards fit between arms of different baseline shapes.
-#'   Moved to the nearest fitted prediction time, with a message. A time
-#'   after the last fitted prediction time (or before the first) is read at
-#'   that last (or first) fitted time, which is not an extrapolation, with a
-#'   warning; refit with `pred_times` covering it. `NULL` uses the first
-#'   prediction time (see Details). Under a shared baseline the scalar is
-#'   the `t -> 0` limit, so only `at_time = 0` is accepted; an error for AFT
-#'   fits.
+#' @param at_time Evaluation times for the scalar marginal hazard ratio of a
+#'   proportional-hazards fit: one or more distinct times, giving one row per
+#'   time and contrast. Each positive time is moved to the nearest fitted
+#'   prediction time, with a message; a time after the last fitted
+#'   prediction time (or before the first) is read at that last (or first)
+#'   fitted time, which is not an extrapolation, with a warning; refit with
+#'   `pred_times` covering it. Times must stay distinct on the grid. `0` is
+#'   the limit at the start of follow-up, available only between arms of one
+#'   baseline shape. `NULL`: that limit between arms of one shape, and no
+#'   hazard ratio between arms of different shapes (see Details). An error
+#'   for AFT fits and for the RMST effects and `"chr"`.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
 #' @param probs Quantiles for summary
 #' @param newdata Optional data frame of covariate profiles defining a target
@@ -1058,8 +1067,10 @@ predict.mlumr_fit <- function(object,
 #'   `exp_delta_eta_*`, `rmst*`); with `summary = TRUE` the `effect` column
 #'   names the measure. An SMD result carries the standardizer in a
 #'   `standardize_by` attribute.
-#'   For survival, RMST rows carry a `horizon` column and the scalar rows an
-#'   `at_time` column (attributes of the same names on the raw-draw frame).
+#'   For survival, RMST and CHR rows carry a `horizon` column and the scalar
+#'   rows an `at_time` column (attributes of the same names on the raw-draw
+#'   frame); with several `at_time` values each hazard ratio's name ends in
+#'   its time (`hr_index at t = 1.4`).
 #'   For a fit to data with more than two treatments or studies the draw
 #'   columns are named `effect[contrast, population]`, and the summary has
 #'   one row per column with `treatment_a`, `study_a`, `treatment_b`,
@@ -1139,8 +1150,8 @@ marginal_effects <- function(object,
     }
     if (!effect %in% c("all", "hr", "tr", "exp_delta_eta")) {
       stop("`at_time` applies to the scalar marginal hazard ratio, not to ",
-           "`effect = \"", effect, "\"`, which is an integral to the RMST ",
-           "horizon rather than a value at one time.", call. = FALSE)
+           "`effect = \"", effect, "\"`, which is defined by the RMST ",
+           "horizon rather than read at a chosen time.", call. = FALSE)
     }
   }
 
@@ -2255,11 +2266,13 @@ marginal_effects <- function(object,
 #' Marginal survival effects standardized to an arbitrary target population
 #'
 #' Internal dispatch for [marginal_effects()] (survival) when `newdata` is
-#' supplied. RMST effects are computed from the target-standardized survival
-#' curve. For proportional-hazards fits, `"hr"` is the time-specific marginal
-#' hazard ratio obtained from the survival-weighted hazards in that same target.
-#' RMST differences are directly collapsible, but no effect measure is assumed
-#' to be invariant across populations merely because it is collapsible.
+#' supplied. RMST effects and the cumulative hazard ratio are computed from
+#' the target-standardized survival curve. For proportional-hazards fits the
+#' hazard ratio is read at the times `.surv_hr_times()` resolves: from the
+#' survival-weighted hazards in that same target at a fitted time, or in
+#' closed form at the start of follow-up. RMST differences are directly
+#' collapsible, but no effect measure is assumed to be invariant across
+#' populations merely because it is collapsible.
 #' @noRd
 .marginal_effects_target_survival <- function(object, newdata, effect, summary,
                                               probs, at_time = NULL) {
@@ -2269,7 +2282,7 @@ marginal_effects <- function(object,
   # The same literal selector as the built-in route.
   lab <- .surv_scalar_label(object)
   scalar_effect <- .surv_scalar_effect_name(lab$label)
-  valid_effects <- c("all", scalar_effect, "rmstd", "rmstr")
+  valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
     stop(.surv_effect_scale_error(effect, lab$label, scalar_effect, stratified,
                                   valid_effects), call. = FALSE)
@@ -2279,17 +2292,23 @@ marginal_effects <- function(object,
          "fit uses an accelerated-failure-time distribution. Use RMST effects ",
          "for target-standardized comparisons.", call. = FALSE)
   }
+  trt <- .treatment_labels(object$data)
+  effs <- .surv_effects_wanted(effect, scalar_effect, is_ph, stratified,
+                               at_time, sprintf("%s vs %s in the target",
+                                                trt[1], trt[2]))
+  hr <- if (is_ph && scalar_effect %in% effs) {
+    .surv_hr_times(at_time, object$pred_times, !stratified)
+  }
 
   .transported_baseline_note(object)
 
   times <- object$stan_data$rmst_grid_times
   # The restriction time, carried with every RMST value.
   rmst_tau <- max(times)
-  # Standardizing over the whole grid is only paid for when RMST is wanted.
-  want_rmst <- effect %in% c("all", "rmstd", "rmstr")
   rmst_i <- NULL
   rmst_c <- NULL
-  if (want_rmst) {
+  # Standardizing over the whole grid is only paid for when RMST is wanted.
+  if (any(c("rmstd", "rmstr") %in% effs)) {
     sbar <- .standardize_target_survival_s(object, newdata, times,
                                            object$stan_data$rmst_ibasis,
                                            object$stan_data$rmst_ibasis_cmp)
@@ -2299,43 +2318,53 @@ marginal_effects <- function(object,
   }
 
   spec <- list()
-  if (is_ph && effect %in% c("all", "hr")) {
-    if (stratified) {
-      grid <- object$pred_times
-      requested <- at_time %||% grid[1]
-      if (!is.numeric(requested) || length(requested) != 1L ||
-            !is.finite(requested) || requested <= 0) {
-        stop("`at_time` must be a single finite positive time.", call. = FALSE)
-      }
-      p <- .at_time_index(requested, grid)
-      used_time <- grid[p]
-      log_h <- .standardize_target_survival_log_h(
-        object, newdata, grid[p],
-        .basis_rows(object$stan_data$pred_ibasis, p),
-        .basis_rows(object$stan_data$pred_ibasis_cmp, p),
-        .basis_rows(object$stan_data$pred_basis, p),
-        .basis_rows(object$stan_data$pred_basis_cmp, p)
-      )
-      hr_draws <- exp(log_h$index[, 1] - log_h$comparator[, 1])
-    } else {
-      # Shared shape: the marginal hazard ratio is the closed-form t -> 0
-      # limit E[exp(eta_index)] / E[exp(eta_cmp)], as Stan writes `delta_*`.
-      if (!is.null(at_time) && !isTRUE(all.equal(at_time, 0))) {
-        stop("`at_time` applies only when the two studies have different ",
-             "baseline shapes. With a shared baseline the marginal hazard ",
-             "ratio is the closed-form t -> 0 limit and is not evaluated on ",
-             "the prediction grid; use predict(type = \"loghr\", newdata = ) ",
-             "for the curve.", call. = FALSE)
-      }
-      hr_draws <- exp(.target_loghr_origin(object, newdata))
-      used_time <- 0
-    }
+  if ("rmstd" %in% effs) {
     spec[[length(spec) + 1L]] <- list(
-      variable = "hr_target", effect = "HR", population = "Target",
-      at_time = used_time, horizon = NA_real_, draws = hr_draws
+      variable = "rmst_diff_target", effect = "RMSTD", population = "Target",
+      at_time = NA_real_, horizon = rmst_tau, draws = rmst_i - rmst_c
     )
   }
-  if (!is_ph && effect %in% c("all", scalar_effect)) {
+  if ("rmstr" %in% effs) {
+    spec[[length(spec) + 1L]] <- list(
+      variable = "rmst_ratio_target", effect = "RMSTR", population = "Target",
+      at_time = NA_real_, horizon = rmst_tau, draws = rmst_i / rmst_c
+    )
+  }
+  if ("chr" %in% effs) {
+    spec[[length(spec) + 1L]] <- list(
+      variable = "chr_target", effect = "CHR", population = "Target",
+      at_time = NA_real_, horizon = rmst_tau,
+      draws = .surv_chr_draws(object, newdata)
+    )
+  }
+  if (!is.null(hr)) {
+    positive <- hr$index[hr$index > 0L]
+    log_h <- if (length(positive)) {
+      .standardize_target_survival_log_h(
+        object, newdata, object$pred_times[positive],
+        .basis_rows(object$stan_data$pred_ibasis, positive),
+        .basis_rows(object$stan_data$pred_ibasis_cmp, positive),
+        .basis_rows(object$stan_data$pred_basis, positive),
+        .basis_rows(object$stan_data$pred_basis_cmp, positive)
+      )
+    }
+    for (k in seq_along(hr$index)) {
+      # At the origin the closed form E[exp(eta_index)] / E[exp(eta_cmp)],
+      # as Stan writes `delta_*`; at a fitted time the averaged hazards.
+      d <- if (hr$index[[k]] == 0L) {
+        .target_loghr_origin(object, newdata)
+      } else {
+        j <- match(hr$index[[k]], positive)
+        log_h$index[, j] - log_h$comparator[, j]
+      }
+      spec[[length(spec) + 1L]] <- list(
+        variable = .surv_hr_variable("hr_target", hr$time, k), effect = "HR",
+        population = "Target", at_time = hr$time[[k]], horizon = NA_real_,
+        draws = exp(d)
+      )
+    }
+  }
+  if (!is_ph && scalar_effect %in% effs) {
     # The target-standardized location contrast; with shared coefficients the
     # covariate term cancels and this equals the built-in scalar exactly.
     spec[[length(spec) + 1L]] <- list(
@@ -2345,20 +2374,192 @@ marginal_effects <- function(object,
       draws = exp(.target_delta_eta(object, newdata))
     )
   }
-  if (effect %in% c("all", "rmstd")) {
-    spec[[length(spec) + 1L]] <- list(
-      variable = "rmst_diff_target", effect = "RMSTD", population = "Target",
-      at_time = NA_real_, horizon = rmst_tau, draws = rmst_i - rmst_c
-    )
-  }
-  if (effect %in% c("all", "rmstr")) {
-    spec[[length(spec) + 1L]] <- list(
-      variable = "rmst_ratio_target", effect = "RMSTR", population = "Target",
-      at_time = NA_real_, horizon = rmst_tau, draws = rmst_i / rmst_c
-    )
-  }
 
   .surv_effect_frame(spec, summary, probs, rmst_tau)
+}
+
+#' The survival effects a call reports, in order
+#'
+#' The RMST effects come first. Between arms of different baseline shapes a
+#' proportional-hazards fit has no default time for its hazard ratio: with
+#' no `at_time` it is left out of `effect = "all"`, with a message, and
+#' `effect = "hr"` is refused.
+#' @param contrasts The contrasts the hazard ratio would compare, named in
+#'   the message and the error.
+#' @noRd
+.surv_effects_wanted <- function(effect, scalar_effect, is_ph, stratified,
+                                 at_time, contrasts) {
+  effs <- if (effect == "all") {
+    c("rmstd", "rmstr", "chr", scalar_effect)
+  } else {
+    effect
+  }
+  if (is_ph && stratified && is.null(at_time) && scalar_effect %in% effs) {
+    if (effect != "all") .hr_needs_time_error(contrasts)
+    .hr_omitted_message(contrasts)
+    effs <- setdiff(effs, scalar_effect)
+  }
+  effs
+}
+
+#' Refuse a hazard ratio that needs a time and was given none
+#' @noRd
+.hr_needs_time_error <- function(contrasts) {
+  stop(sprintf(paste0(
+    "The marginal hazard ratio between arms of different baseline shapes ",
+    "changes with time and has no default time, so it needs `at_time`: %s. ",
+    "Pass `at_time` with one or more fitted prediction times (`pred_times`), ",
+    "or use the RMST effects (effect = \"rmstd\" or \"rmstr\")."
+  ), paste(unique(contrasts), collapse = "; ")), call. = FALSE)
+}
+
+#' Say that a hazard ratio with no default time was left out
+#'
+#' A message of class `mlumr_hr_omitted`, so that a caller that summarizes
+#' several fits or profiles in one call can give it once.
+#' @noRd
+.hr_omitted_message <- function(contrasts) {
+  .hr_omitted_signal(sprintf(paste0(
+    "The hazard ratio is left out for %s: between arms of different ",
+    "baseline shapes it changes with time and has no default time. Pass ",
+    "`at_time` with fitted prediction times for the hazard ratio at those ",
+    "times; the RMST effects reported do not depend on a time."
+  ), paste(unique(contrasts), collapse = "; ")))
+}
+
+#' Signal a message of class `mlumr_hr_omitted`
+#' @noRd
+.hr_omitted_signal <- function(text) {
+  message(structure(
+    class = c("mlumr_hr_omitted", "message", "condition"),
+    list(message = paste0(text, "\n"), call = NULL)
+  ))
+}
+
+#' Times at which the hazard ratio is read
+#'
+#' With no `at_time`: the start of follow-up when `origin_ok` (arms of one
+#' baseline shape), else nothing. Given: each time, `0` for the start of
+#' follow-up (only when `origin_ok`) and otherwise its nearest fitted
+#' prediction time, as `.at_time_indices()` resolves it.
+#' @return `NULL`, or a list of `index` (0 for the origin, else the fitted
+#'   time's position) and `time` (the time read).
+#' @noRd
+.surv_hr_times <- function(at_time, pred_times, origin_ok) {
+  if (is.null(at_time)) {
+    if (!origin_ok) return(NULL)
+    return(list(index = 0L, time = 0))
+  }
+  idx <- .at_time_indices(at_time, pred_times, origin_ok)
+  list(index = idx, time = ifelse(idx == 0L, 0, pred_times[pmax(idx, 1L)]))
+}
+
+#' Fitted prediction times of a vector `at_time`
+#'
+#' Each positive time is read at its nearest fitted prediction time: a move
+#' inside the fitted times is a message, a time outside them the warning of
+#' `.warn_outside_prediction_times()`; `0` is the start of follow-up. The
+#' times must be distinct, and remain so on the grid.
+#' @return Integer positions in `pred_times`, `0` for the origin.
+#' @noRd
+.at_time_indices <- function(at_time, pred_times, origin_ok) {
+  if (!is.numeric(at_time) || !length(at_time) || anyNA(at_time) ||
+        any(!is.finite(at_time)) || any(at_time < 0)) {
+    stop("`at_time` must be one or more finite non-negative times.",
+         call. = FALSE)
+  }
+  if (anyDuplicated(at_time)) {
+    stop("`at_time` names a time more than once: ",
+         paste(sprintf("%g", unique(at_time[duplicated(at_time)])),
+               collapse = ", "), ".", call. = FALSE)
+  }
+  origin <- at_time == 0
+  if (any(origin) && !origin_ok) {
+    stop("`at_time = 0` is the limit at the start of follow-up, which has a ",
+         "closed form only between arms of one baseline shape; these arms ",
+         "have different shapes. Give positive fitted prediction times.",
+         call. = FALSE)
+  }
+  idx <- integer(length(at_time))
+  positive <- at_time[!origin]
+  if (length(positive)) {
+    near <- vapply(positive, function(t) which.min(abs(pred_times - t)),
+                   integer(1))
+    outside <- .warn_outside_prediction_times(positive, pred_times, "at_time")
+    moved <- !outside &
+      abs(pred_times[near] - positive) > 1e-8 * pmax(1, abs(positive))
+    if (any(moved)) {
+      fmt <- paste0("`at_time = %s` is not a fitted prediction time; using ",
+                    "the nearest one, t = %s.")
+      moves <- sprintf(fmt, format(positive[moved], digits = 4L),
+                       format(pred_times[near[moved]], digits = 4L))
+      message(paste(moves, collapse = " "),
+              " Refit with these times in `pred_times` for an exact match.")
+    }
+    if (anyDuplicated(near)) {
+      shared <- positive[near %in% near[duplicated(near)]]
+      stop("Several `at_time` values are read at one fitted prediction ",
+           "time (", paste(sprintf("%g", shared), collapse = ", "),
+           "); give distinct fitted times.", call. = FALSE)
+    }
+    idx[!origin] <- near
+  }
+  idx
+}
+
+#' Name of a hazard ratio's draw column
+#'
+#' One time keeps the plain name; with several, each names its time.
+#' @noRd
+.surv_hr_variable <- function(base, times, k) {
+  if (length(times) == 1L) return(base)
+  sprintf("%s at t = %s", base, .surv_time_labels(times)[[k]])
+}
+
+#' Labels of distinct times, with the fewest digits that keep them distinct
+#' @noRd
+.surv_time_labels <- function(times) {
+  for (digits in 4:15) {
+    labels <- sprintf("%.*g", digits, times)
+    if (!anyDuplicated(labels)) return(labels)
+  }
+  sprintf("%.17g", times)
+}
+
+#' Cumulative hazard ratio at the RMST horizon, per draw
+#'
+#' `log S_index(tau) / log S_comparator(tau)`, the ratio of the marginal
+#' cumulative hazards `-log` of the survival standardized over `rows`, at
+#' the horizon `tau` itself, the last time of the RMST grid.
+#' @param rows Covariate rows of the population, equally weighted.
+#' @noRd
+.surv_chr_draws <- function(object, rows) {
+  sd <- object$stan_data
+  last <- length(sd$rmst_grid_times)
+  s <- .standardize_target_survival_s(
+    object, rows, sd$rmst_grid_times[last],
+    .basis_rows(sd$rmst_ibasis, last), .basis_rows(sd$rmst_ibasis_cmp, last),
+    log_scale = TRUE
+  )
+  s$index[, 1L] / s$comparator[, 1L]
+}
+
+#' Covariate rows of a built-in population of a two-treatment fit
+#'
+#' The patients of the index study, or the integration points of the
+#' comparator study, each equally weighted as the program weights them.
+#' @noRd
+.surv_population_rows <- function(object, pop) {
+  d <- object$data
+  cov <- d$covariates
+  if (pop == "index") return(d$ipd$data[, cov, drop = FALSE])
+  ip <- d$integration_points
+  if (is.null(ip) || length(dim(ip)) != 3L) {
+    stop("This fit's data hold no integration points to standardize the ",
+         "comparator population over.", call. = FALSE)
+  }
+  stats::setNames(as.data.frame(matrix(aperm(ip, c(2L, 1L, 3L)),
+                                       ncol = dim(ip)[3L])), cov)
 }
 
 #' Target-standardized location contrast for an AFT fit
@@ -2403,11 +2604,15 @@ marginal_effects <- function(object,
 
 #' Marginal survival treatment effects (internal dispatch for marginal_effects)
 #'
-#' Returns the marginal hazard ratio (PH) / time ratio (AFT) on the natural
-#' scale (null 1), the RMST difference (null 0), and the natural-scale RMST
-#' ratio (null 1), in the index and/or comparator populations, matching the
-#' estimands of Chandler & Ishak (ML-UMR survival). The Stan `delta_*` are log
-#' HR / log time ratios and are exponentiated here.
+#' Returns, in the index and/or comparator populations, the RMST difference
+#' (null 0), the natural-scale RMST ratio (null 1), the cumulative hazard
+#' ratio at the RMST horizon (null 1), and the scalar contrast: the marginal
+#' hazard ratio (PH) at the times `.surv_hr_times()` resolves, or the time
+#' ratio or location contrast (AFT), on the natural scale (null 1), matching
+#' the estimands of Chandler & Ishak (ML-UMR survival). The Stan `delta_*`
+#' (the limit at the start of follow-up between arms of one shape) and
+#' `loghr_*` (the curve at the fitted times) are log scale and are
+#' exponentiated here.
 #' @noRd
 .marginal_effects_survival <- function(object, population, effect, summary,
                                        probs, at_time = NULL) {
@@ -2415,81 +2620,56 @@ marginal_effects <- function(object,
   is_ph <- isTRUE(object$surv_info$is_ph)
   # `.aux_shapes_differ()` mirrors the Stan gate.
   stratified <- .aux_shapes_differ(object)
-  # Natural scale, null 1. The label and its evaluation time come from one
-  # derivation shared with prior_sensitivity().
+  # Natural scale, null 1. The label comes from one derivation shared with
+  # the fit's print.
   lab <- .surv_scalar_label(object)
   hr_label <- lab$label
   # The selector is literal: exactly one scalar name is valid per fit.
   scalar_effect <- .surv_scalar_effect_name(hr_label)
-  valid_effects <- c("all", scalar_effect, "rmstd", "rmstr")
+  valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
     stop(.surv_effect_scale_error(effect, hr_label, scalar_effect, stratified,
                                   valid_effects), call. = FALSE)
   }
   # All three scalar names reach the same computation branch.
   if (effect %in% c("tr", "exp_delta_eta")) effect <- "hr"
-  # The evaluation time is an estimand choice, so it is a named argument.
-  hr_index_p <- NULL
-  hr_at <- NULL
-  if (!is.null(at_time)) {
-    if (!is_ph) {
-      stop("`at_time` applies only to the marginal hazard ratio of a ",
-           "proportional-hazards distribution. This fit is AFT, whose scalar ",
-           "effect is a location contrast with no evaluation time.",
-           call. = FALSE)
-    }
-    if (!is.numeric(at_time) || length(at_time) != 1L || !is.finite(at_time) ||
-          at_time < 0) {
-      stop("`at_time` must be a single finite non-negative time.",
-           call. = FALSE)
-    }
-    if (!stratified && !isTRUE(all.equal(at_time, 0))) {
-      stop("`at_time` applies only when the two studies have different ",
-           "baseline shapes. With a shared baseline the scalar HR is the ",
-           "closed-form t -> 0 marginal limit, so the only evaluation time it ",
-           "accepts is 0; use predict(type = \"loghr\") for the curve.",
-           call. = FALSE)
-    }
-    if (stratified && at_time <= 0) {
-      stop("`at_time` must be a single finite positive time when the two ",
-           "studies have different baseline shapes. The prediction grid ",
-           "excludes 0, so a non-positive value has no nearest fitted time ",
-           "to snap to.", call. = FALSE)
-    }
-    if (stratified) {
-      # Only the stratified branch reads a time off the grid.
-      grid <- object$pred_times
-      hr_index_p <- .at_time_index(at_time, grid)
-      hr_at <- grid[hr_index_p]
-    }
+  if (!is.null(at_time) && !is_ph) {
+    stop("`at_time` applies only to the marginal hazard ratio of a ",
+         "proportional-hazards distribution. This fit is AFT, whose scalar ",
+         "effect is a location contrast with no evaluation time.",
+         call. = FALSE)
   }
 
   pops <- switch(population, index = "index", comparator = "comparator",
                  both = c("index", "comparator"))
-  effs <- if (effect == "all") c("hr", "rmstd", "rmstr") else effect
+  pop_label <- c(index = "Index", comparator = "Comparator")
+  trt <- .treatment_labels(object$data)
+  effs <- .surv_effects_wanted(
+    effect, "hr", is_ph, stratified, at_time,
+    sprintf("%s vs %s in the %s population", trt[1], trt[2], pops)
+  )
+  # The evaluation time is an estimand choice, so it is a named argument.
+  hr <- if (is_ph && "hr" %in% effs) {
+    .surv_hr_times(at_time, object$pred_times, !stratified)
+  }
   if (any(c("rmstd", "rmstr") %in% effs)) {
     .warn_coarse_rmst_grid_builtin(object, pops)
   }
 
   # Hazard ratios are non-collapsible, so the marginal HR drifts with time in
   # both models; say so once per session.
-  if (is_ph && "hr" %in% effs && !isTRUE(getOption("mlumr.marginal_hr_note"))) {
+  if (!is.null(hr) && !isTRUE(getOption("mlumr.marginal_hr_note"))) {
     extra <- if ((object$model %||% "spfa") == "relaxed") {
       " and additionally under the relaxed model's treatment-specific covariate effects"
     } else {
       ""
     }
-    where <- if (stratified) {
-      paste0("t = ", format(hr_at %||% object$pred_times[1], digits = 4L),
-             if (is.null(hr_at)) {
-               paste0(", the first prediction time, because the prediction grid ",
-                      "excludes 0. Pass `at_time` to choose the evaluation time ",
-                      "explicitly rather than inheriting it from `pred_times`")
-             } else {
-               ", the requested evaluation time"
-             })
-    } else {
+    where <- if (all(hr$index == 0L)) {
       "the start of follow-up (the t -> 0 limit)"
+    } else {
+      paste0("the requested time",
+             if (length(hr$time) > 1L) "s" else "", ", t = ",
+             paste(format(hr$time, digits = 4L), collapse = ", "))
     }
     message("Note: the scalar 'HR' is the marginal hazard ratio at ", where,
             ". The `at_time` column records it. ",
@@ -2507,58 +2687,60 @@ marginal_effects <- function(object,
     g <- object$stan_data$rmst_grid_times
     if (is.null(g)) NA_real_ else max(g)
   }
+  required <- function(vec) {
+    if (is.null(vec)) {
+      stop("Required survival draws not found; refit with mlumr (>= 0.2.0).",
+           call. = FALSE)
+    }
+    vec
+  }
 
-  spec <- list()
-  for (eff in effs) {
+  acc <- new.env(parent = emptyenv())
+  acc$spec <- list()
+  add <- function(variable, elabel, pop, at, horizon, vec) {
+    acc$spec[[length(acc$spec) + 1L]] <- list(
+      variable = variable, effect = elabel, population = pop_label[[pop]],
+      at_time = at, horizon = horizon, draws = required(vec)
+    )
+  }
+  for (eff in setdiff(effs, "hr")) {
     for (pop in pops) {
-      if (eff == "hr") {
-        d <- if (is.null(hr_index_p)) {
-          draws[[sprintf("delta_%s", pop)]]
-        } else {
-          # The `loghr_*` curve Stan computed; `delta_*` is its first element.
-          draws[[sprintf("loghr_%s[%d]", pop, hr_index_p)]]
-        }
-        vec <- if (is.null(d)) NULL else exp(d)
-        # The raw-draw column name tracks the label.
-        vname <- sprintf("%s_%s", .surv_scalar_effect_name(hr_label), pop)
-        elabel <- hr_label
-      } else if (eff == "rmstd") {
-        vec <- draws[[sprintf("rmst_diff_%s", pop)]]
-        vname <- sprintf("rmst_diff_%s", pop)
-        elabel <- "RMSTD"
-      } else {
+      if (eff == "rmstd") {
+        add(sprintf("rmst_diff_%s", pop), "RMSTD", pop, NA_real_, rmst_tau,
+            draws[[sprintf("rmst_diff_%s", pop)]])
+      } else if (eff == "rmstr") {
         # Natural-scale RMST ratio (index / comparator), null 1.
         ri <- draws[[sprintf("rmst_index_%s", pop)]]
         rc <- draws[[sprintf("rmst_comparator_%s", pop)]]
-        vec <- if (is.null(ri) || is.null(rc)) NULL else ri / rc
-        vname <- sprintf("rmst_ratio_%s", pop)
-        elabel <- "RMSTR"
-      }
-      if (is.null(vec)) {
-        stop("Required survival draws not found; refit with mlumr (>= 0.2.0).",
-             call. = FALSE)
-      }
-      # The scalar HR always carries its time: 0 for shared shapes, the
-      # requested or first prediction time otherwise.
-      eff_at_time <- if (eff != "hr") {
-        NA_real_
-      } else if (is_ph && stratified) {
-        hr_at %||% lab$at_time
+        add(sprintf("rmst_ratio_%s", pop), "RMSTR", pop, NA_real_, rmst_tau,
+            if (is.null(ri) || is.null(rc)) NULL else ri / rc)
       } else {
-        lab$at_time
+        add(sprintf("chr_%s", pop), "CHR", pop, NA_real_, rmst_tau,
+            .surv_chr_draws(object, .surv_population_rows(object, pop)))
       }
-      eff_horizon <- if (eff %in% c("rmstd", "rmstr")) rmst_tau else NA_real_
-      spec[[length(spec) + 1L]] <- list(
-        variable = vname, effect = elabel,
-        population = if (pop == "index") "Index" else "Comparator",
-        at_time = eff_at_time,
-        horizon = eff_horizon,
-        draws = vec
-      )
+    }
+  }
+  if ("hr" %in% effs) {
+    # The raw-draw column name tracks the label.
+    base <- .surv_scalar_effect_name(hr_label)
+    times <- if (is.null(hr)) NA_real_ else hr$time
+    for (k in seq_along(times)) {
+      for (pop in pops) {
+        d <- if (is.null(hr) || hr$index[[k]] == 0L) {
+          # The limit at the start of follow-up (PH), or the AFT contrast.
+          draws[[sprintf("delta_%s", pop)]]
+        } else {
+          # The `loghr_*` curve Stan computed at the fitted times.
+          draws[[sprintf("loghr_%s[%d]", pop, hr$index[[k]])]]
+        }
+        add(.surv_hr_variable(sprintf("%s_%s", base, pop), times, k),
+            hr_label, pop, times[[k]], NA_real_,
+            if (is.null(d)) NULL else exp(d))
+      }
     }
   }
 
-  .surv_effect_frame(spec, summary, probs, rmst_tau)
+  .surv_effect_frame(acc$spec, summary, probs, rmst_tau)
 }
 
 #' Assemble a survival marginal-effects frame from per-column draw records

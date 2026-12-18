@@ -285,7 +285,7 @@
 .stc_network_survival <- function(data, conf_level, population, pool,
                                   weights, distribution, n_boot, seed,
                                   rmst_horizon, n_knots, knots, shared,
-                                  mspline_degree) {
+                                  mspline_degree, at_time = NULL) {
   dist <- .stc_survival_distribution(distribution, mspline_degree)
   info <- .survival_distribution_info(distribution)
   .z_from_conf_level(conf_level)
@@ -316,9 +316,7 @@
     )
   )
 
-  # The scalar effect of mlumr() for this distribution and sharing, and the
-  # time a hazard ratio between different shapes is read at: the first time
-  # of mlumr()'s default prediction grid.
+  # The scalar effect of mlumr() for this distribution and sharing.
   scalar <- if (info$is_ph) {
     "hr"
   } else if (!shared && info$n_aux > 0L) {
@@ -326,18 +324,48 @@
   } else {
     "tr"
   }
-  setup$effects <- c(scalar, "rmstd", "rmstr")
-  # As marginal_effects() reads it: a hazard ratio changes with time only
-  # between arms of different shapes, so with one shared baseline, or a
-  # distribution without a shape (the exponential), it is the t -> 0 limit.
+  # The times the scalar is read at, as marginal_effects() reads them: a
+  # hazard ratio between arms of different shapes (a shape per arm, for a
+  # distribution with one) has no default time and is left out unless
+  # `at_time` gives times; between arms of one shape it is by default the
+  # limit at the start of follow-up. The same times serve the point
+  # estimate and every resample. `NA` stands for the AFT contrast.
   by_time <- info$is_ph && !shared && (dist$flexible || info$n_aux > 0L)
-  at_time <- if (by_time) {
-    max(unlist(lapply(rows, `[[`, ".time"))) / 50
-  } else if (info$is_ph) {
-    0
-  } else {
-    NA_real_
+  if (!is.null(at_time) && !info$is_ph) {
+    stop("`at_time` applies only to the hazard ratio of a ",
+         "proportional-hazards distribution; the scalar of this ",
+         "distribution is a location contrast with no evaluation time.",
+         call. = FALSE)
   }
+  slots <- if (!info$is_ph) {
+    NA_real_
+  } else if (!is.null(at_time)) {
+    if (!is.numeric(at_time) || !length(at_time) || anyNA(at_time) ||
+          any(!is.finite(at_time)) || any(at_time < 0) ||
+          anyDuplicated(at_time)) {
+      stop("`at_time` must be distinct finite non-negative times.",
+           call. = FALSE)
+    }
+    if (by_time && any(at_time == 0)) {
+      stop("`at_time = 0` is the limit at the start of follow-up, which has ",
+           "a closed form only between arms of one baseline shape; with a ",
+           "shape per arm give positive times.", call. = FALSE)
+    }
+    at_time
+  } else if (by_time) {
+    text <- paste0(
+      "The hazard ratio is left out: with a baseline shape per arm it ",
+      "changes with time and has no default time. Pass `at_time` with the ",
+      "fitted prediction times marginal_effects() reads it at for the ",
+      "hazard ratio at those times; the RMST effects do not depend on a ",
+      "time."
+    )
+    .hr_omitted_signal(text)
+    numeric(0)
+  } else {
+    0
+  }
+  setup$effects <- c("rmstd", "rmstr", "chr", rep(scalar, length(slots)))
   # mlumr()'s linear predictor of an accelerated failure time model is the
   # log time scale; flexsurv's exponential and gamma locate by the log rate.
   aft_sign <- if (isTRUE(dist$dist_fs %in% c("exp", "gamma"))) -1 else 1
@@ -455,27 +483,32 @@
     .surv_ml_covariance(fit, "both")
     list(fit = fit, shift = shift)
   }
-  # An arm's scores over rows `X` with weights `w`: the scalar, the RMST and
-  # its logarithm.
+  # An arm's scores over rows `X` with weights `w`: the scalar at each slot
+  # (`s1`, `s2`, ...), the RMST and its logarithm, and the log of the
+  # cumulative hazard -log S of the standardized curve at the horizon.
   score_arm <- function(fit, X, w) {
     lp <- if (length(fit$beta)) drop(X %*% fit$beta) else rep(0, nrow(X))
     std <- .surv_ml_standardize(fit, X, h$horizon, w)
-    s <- if (!info$is_ph) {
-      aft_sign * sum(w * (fit$base[fit$model$lp_base] + lp)) / sum(w)
-    } else {
-      at <- if (by_time) at_time else fit$time_scale
-      n <- length(lp)
-      log_h <- fit$model$hazard(rep(at, n))$logh(fit$base, lp)
-      if (!by_time) {
-        # One shape: the hazard ratio is constant in time, and its t -> 0
-        # limit is that of the hazards alone.
-        .weighted_log_mean_exp(log_h, w)
-      } else {
-        H <- fit$model$between(numeric(n), rep(at, n))$H(fit$base, lp)
-        .weighted_log_mean_exp(log_h - H, w) - .weighted_log_mean_exp(-H, w)
+    n <- length(lp)
+    s <- vapply(slots, function(at) {
+      if (!info$is_ph) {
+        return(aft_sign * sum(w * (fit$base[fit$model$lp_base] + lp)) /
+                 sum(w))
       }
-    }
-    c(s = s, r = std$rmst, l = log(std$rmst))
+      if (at == 0) {
+        # One shape: at the start of follow-up the survival weights are
+        # one, and the limit is that of the hazards alone, read where the
+        # baseline ratio of the two arms of a pair cancels.
+        log_h <- fit$model$hazard(rep(fit$time_scale, n))$logh(fit$base, lp)
+        return(.weighted_log_mean_exp(log_h, w))
+      }
+      # At a time: the marginal hazard E[h S] / E[S] over the rows.
+      log_h <- fit$model$hazard(rep(at, n))$logh(fit$base, lp)
+      H <- fit$model$between(numeric(n), rep(at, n))$H(fit$base, lp)
+      .weighted_log_mean_exp(log_h - H, w) - .weighted_log_mean_exp(-H, w)
+    }, numeric(1))
+    c(stats::setNames(s, sprintf("s%d", seq_along(s))), r = std$rmst,
+      l = log(std$rmst), c = log(std$cumhaz))
   }
   goals <- lapply(seq_len(nrow(targets)), function(t) {
     .bench_surv_target(data, layout, targets$pop[[t]])
@@ -589,11 +622,23 @@
     if (n_ok >= 2L) sigma <- stats::cov(t(boot[, ok, drop = FALSE]))
   }
 
-  quantity <- c(hr = "s", tr = "s", exp_delta_eta = "s", rmstd = "r",
-                rmstr = "l")
-  pair_row <- function(a, b, eff, t) {
-    names <- paste(c(key(a, b, a, t), key(a, b, b, t)), quantity[[eff]],
-                   sep = ".")
+  quantity <- c(rmstd = "r", rmstr = "l", chr = "c")
+  # .bench_table() reads the effects in order, every target and pair of
+  # each before the next, and the crude rows after them in the same order:
+  # the k-th block of the scalar is the k-th slot. Each row's slot is kept.
+  calls_per_effect <- NULL
+  slot_of_call <- function(eff, n_call) {
+    if (eff %in% names(quantity)) return(NA_integer_)
+    as.integer((n_call - 1L) %/% calls_per_effect) + 1L
+  }
+  slots_seen <- new.env(parent = emptyenv())
+  slots_seen$row <- integer(0)
+  slots_seen$crude <- integer(0)
+  slots_seen$n_scalar <- 0L
+  slots_seen$n_crude <- 0L
+  pair_row <- function(a, b, eff, t, slot = NA_integer_) {
+    q <- if (eff %in% names(quantity)) quantity[[eff]] else sprintf("s%d", slot)
+    names <- paste(c(key(a, b, a, t), key(a, b, b, t)), q, sep = ".")
     j <- match(names, names(point))
     load <- numeric(n_comp)
     load[j[1L]] <- 1
@@ -605,10 +650,16 @@
          adjustment = "not available", note = note)
   }
   cell <- function(ia, ib, eff, t) {
+    slot <- NA_integer_
+    if (!eff %in% names(quantity)) {
+      slots_seen$n_scalar <- slots_seen$n_scalar + 1L
+      slot <- slot_of_call(eff, slots_seen$n_scalar)
+    }
+    slots_seen$row <- c(slots_seen$row, slot)
     away <- .bench_unavailable(setup, targets, is_ipd, ia, ib, t)
     if (!is.null(away)) return(missing(away))
     row <- .bench_combine(ia, ib, setup$w, function(a, b) {
-      pair_row(a, b, eff, t)
+      pair_row(a, b, eff, t, slot)
     })
     if (any(is_ipd[c(ia, ib)])) {
       return(c(row, list(adjustment = "adjusted", note = NA_character_)))
@@ -618,14 +669,43 @@
   }
   crude <- function(ia, ib, eff) {
     note <- .bench_crude_note(units, is_ipd, ia, ib)
+    slot <- NA_integer_
+    if (!eff %in% names(quantity)) {
+      slots_seen$n_crude <- slots_seen$n_crude + 1L
+      slot <- as.integer((slots_seen$n_crude - 1L) %/% crude_per_effect) + 1L
+    }
     if (is.null(note)) return(NULL)
+    slots_seen$crude <- c(slots_seen$crude, slot)
     c(.bench_combine(ia, ib, setup$w, function(a, b) {
-      pair_row(a, b, eff, 0L)
+      pair_row(a, b, eff, 0L, slot)
     }), list(adjustment = "unadjusted", note = note))
   }
+  # Calls of `cell` per effect: every target and contrast.
+  trt_pairs <- utils::combn(seq_len(max(units$trt)), 2L)
+  n_sets <- sum(apply(trt_pairs, 2L, function(p) {
+    if (setup$pooled) 1L else sum(units$trt == p[1L]) * sum(units$trt == p[2L])
+  }))
+  calls_per_effect <- nrow(targets) * n_sets
+  crude_per_effect <- n_sets
   tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude)
+  slot <- c(slots_seen$row, slots_seen$crude)
+  if (!is.null(tab$table$averaged_on)) {
+    tab$table$averaged_on[tab$table$effect == "CHR"] <- "log cumulative hazard"
+  }
   scalar_row <- tab$table$effect == toupper(scalar)
-  tab$table$at_time <- ifelse(scalar_row, at_time, NA_real_)
+  # As in marginal_effects(): no `at_time` column without a scalar row.
+  tab$table$at_time <- if (any(scalar_row)) {
+    ifelse(scalar_row, slots[pmax(slot, 1L)], NA_real_)
+  }
+  if (length(slots) > 1L) {
+    # Several times: each row names its time.
+    named <- ifelse(scalar_row,
+                    sprintf("%s at t = %s", tab$table$variable,
+                            .surv_time_labels(slots)[pmax(slot, 1L)]),
+                    tab$table$variable)
+    tab$table$variable <- named
+    dimnames(tab$vcov) <- list(named, named)
+  }
   tab$table$horizon <- ifelse(scalar_row, NA_real_, h$horizon)
   summaries <- vector("list", nrow(units))
   summaries[keep] <- lapply(rows[keep], function(r) {

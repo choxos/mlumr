@@ -27,8 +27,10 @@ quantile column of the summary (with one quantile column the interval is
 that one value). \code{plot()} of a \code{\link[=posterior_rank_probs]{posterior_rank_probs()}} result is a
 rankogram: the probability of each rank, as bars, one panel per treatment;
 cumulative probabilities (\code{cumulative = TRUE}) are drawn as a line with
-points, rising to one at the last rank. With several target populations
-the panels are split by population as well. The mlumr analogues of
+points, rising to one at the last rank. The panels are split by target
+population, with a strip that names it also for one population, and for
+a survival fit the caption names what was ranked: the survival at its
+fitted time, or the RMST to its horizon. The mlumr analogues of
 \code{plot(multinma::posterior_ranks())} and
 \code{plot(multinma::posterior_rank_probs())}.
 }

@@ -214,11 +214,13 @@ test_that("survival transport (RMST) to newdata = index covariates matches index
   rd_idx <- marginal_effects(fit, population = "index", effect = "rmstd")
   rd_tgt <- marginal_effects(fit, newdata = ipd_cov, effect = "rmstd")
   expect_equal(rd_tgt$mean[1], rd_idx$mean[1], tolerance = 1e-6)
+  # A shape per study: the hazard ratio is read at a time given.
+  t1 <- fit$pred_times[1]
   hr_idx <- suppressMessages(
-    marginal_effects(fit, population = "index", effect = "hr")
+    marginal_effects(fit, population = "index", effect = "hr", at_time = t1)
   )
   hr_tgt <- suppressMessages(
-    marginal_effects(fit, newdata = ipd_cov, effect = "hr")
+    marginal_effects(fit, newdata = ipd_cov, effect = "hr", at_time = t1)
   )
   expect_equal(hr_tgt$mean[1], hr_idx$mean[1], tolerance = 1e-6)
   expect_equal(hr_tgt$at_time[1], hr_idx$at_time[1])
@@ -254,20 +256,14 @@ test_that("shared baseline shapes: the target HR is the same estimand as index",
   expect_equal(hr_tgt$at_time[1], 0)
   expect_equal(hr_idx$at_time[1], 0)
 
-  # The evaluation time is not a knob when the shapes are shared, on either
-  # route: there is no grid point to snap to. Both routes accept the one time
-  # that is true, 0, and reject any other, so the same call behaves the same
-  # way whether or not `newdata` is supplied.
-  expect_error(
-    suppressMessages(marginal_effects(fit, newdata = ipd_cov, effect = "hr",
-                                      at_time = 2)),
-    "different baseline shapes"
-  )
-  expect_error(
-    suppressMessages(marginal_effects(fit, population = "index",
-                                      effect = "hr", at_time = 2)),
-    "different baseline shapes"
-  )
+  # A positive time is read at that fitted time on both routes, for shared
+  # shapes too, and they agree; they used to refuse it.
+  at2 <- suppressMessages(marginal_effects(fit, newdata = ipd_cov,
+                                           effect = "hr", at_time = 2))
+  ix2 <- suppressMessages(marginal_effects(fit, population = "index",
+                                           effect = "hr", at_time = 2))
+  expect_equal(at2$at_time, ix2$at_time)
+  expect_equal(at2$mean[1], ix2$mean[1], tolerance = 1e-6)
   expect_equal(
     suppressMessages(marginal_effects(fit, population = "index", effect = "hr",
                                       at_time = 0))$mean[1],

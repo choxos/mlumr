@@ -79,6 +79,11 @@ print.mlumr_fit <- function(x, ...) {
     params <- c("mu_index", "mu_comparator", "aux_val", "aux_val_cmp",
                 "sigma_smooth", "sigma_smooth[1]", "sigma_smooth[2]",
                 "delta_conditional", "delta_index", "delta_comparator")
+    # Between arms of different shapes `delta_*` is the hazard ratio at the
+    # first prediction time, which is no default: it is not shown.
+    if (.surv_hr_needs_time(x)) {
+      params <- setdiff(params, c("delta_index", "delta_comparator"))
+    }
   }
 
   idx <- x$summary$variable %in% params
@@ -116,6 +121,15 @@ print.mlumr_fit <- function(x, ...) {
             " the\n    covariates and is not one number for the population.)\n",
             sep = "")
       }
+    }
+  }
+  if (family == "survival" && isTRUE(x$surv_info$is_ph)) {
+    if (.surv_hr_needs_time(x)) {
+      cat(.surv_hr_needs_time_note(), sep = "\n")
+    } else if (any(c("delta_index", "delta_comparator") %in%
+                     x$summary$variable)) {
+      cat("   (delta_index and delta_comparator are marginal log hazard",
+          "ratios at the\n    start of follow-up, t -> 0.)\n")
     }
   }
 
@@ -315,28 +329,7 @@ summary.mlumr_fit <- function(object, ...) {
             row.names = FALSE)
     }
   } else if (family == "survival") {
-    # Heading from the fit's own label helper, with its evaluation time.
-    delta_idx <- grep("^delta_(index|comparator)$", object$summary$variable)
-    if (length(delta_idx) > 0) {
-      lab <- .surv_scalar_label(object, log_scale = TRUE)
-      heading <- switch(lab$label,
-                        LOG_HR = "Log Hazard Ratios",
-                        LOG_TR = "Log Time Ratios",
-                        DELTA_ETA = "Location Contrasts (not a time ratio)")
-      at <- lab$at_time
-      when <- if (identical(lab$label, "LOG_HR")) {
-        if (isTRUE(at == 0)) {
-          " at the start of follow-up (t -> 0)"
-        } else {
-          paste0(" at t = ", format(at, digits = 4L))
-        }
-      } else {
-        ""
-      }
-      cat("  ", heading, when, ":\n", sep = "")
-      print(object$summary[delta_idx, c("variable", "mean", "sd", "2.5%", "97.5%")],
-            row.names = FALSE)
-    }
+    # The RMST effects first: they do not depend on a time.
     rmst_idx <- grep("^rmst_diff_(index|comparator)$", object$summary$variable)
     if (length(rmst_idx) > 0) {
       # An RMST without its horizon is not an estimand.
@@ -347,6 +340,29 @@ summary.mlumr_fit <- function(object, ...) {
           ":\n", sep = "")
       print(object$summary[rmst_idx, c("variable", "mean", "sd", "2.5%", "97.5%")],
             row.names = FALSE)
+    }
+    # Heading from the fit's own label helper. Between arms of different
+    # shapes the stored `delta_*` is the hazard ratio at the first
+    # prediction time, which is no default, so it is not shown.
+    delta_idx <- grep("^delta_(index|comparator)$", object$summary$variable)
+    if (length(delta_idx) > 0) {
+      lab <- .surv_scalar_label(object, log_scale = TRUE)
+      if (.surv_hr_needs_time(object)) {
+        cat(.surv_hr_needs_time_note(), sep = "\n")
+      } else {
+        heading <- switch(lab$label,
+                          LOG_HR = "Log Hazard Ratios",
+                          LOG_TR = "Log Time Ratios",
+                          DELTA_ETA = "Location Contrasts (not a time ratio)")
+        when <- if (identical(lab$label, "LOG_HR")) {
+          " at the start of follow-up (t -> 0)"
+        } else {
+          ""
+        }
+        cat("  ", heading, when, ":\n", sep = "")
+        print(object$summary[delta_idx, c("variable", "mean", "sd", "2.5%", "97.5%")],
+              row.names = FALSE)
+      }
     }
   } else if (.is_count_family(family)) {
     delta_idx <- grep("^delta_(index|comparator)$", object$summary$variable)
@@ -949,6 +965,26 @@ summary.mlumr_stc <- function(object, ...) {
     }
   }
   invisible(object)
+}
+
+
+#' Whether a survival fit's hazard ratio needs a time to be read at
+#'
+#' Under proportional hazards with a baseline shape per study or treatment
+#' the marginal hazard ratio changes with time and has no default time.
+#' @noRd
+.surv_hr_needs_time <- function(object) {
+  identical(object$family, "survival") && isTRUE(object$surv_info$is_ph) &&
+    .aux_shapes_differ(object)
+}
+
+#' The note printed in place of a hazard ratio that needs a time
+#' @noRd
+.surv_hr_needs_time_note <- function() {
+  c("  Marginal hazard ratio: not shown. Between arms of different baseline",
+    "  shapes it changes with time and has no default time. Use",
+    "  marginal_effects(fit, at_time = ) for the hazard ratio at chosen",
+    "  fitted times, or the RMST effects, which do not depend on a time.")
 }
 
 

@@ -178,6 +178,13 @@
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
 #'   `pool = "treatment"` pools the arms of each treatment with `weights`,
 #'   as in [naive()] and [marginal_effects()].
+#' @param at_time For survival data with more than two treatments or studies
+#'   under a proportional-hazards distribution: the times at which the
+#'   hazard ratio is read, as in [marginal_effects()]; `0` is the limit at
+#'   the start of follow-up, available only between arms of one baseline
+#'   shape. Each time is used as given: to compare like with like, pass the
+#'   fit's fitted prediction times (`fit$stan_data$pred_times`), at which
+#'   [marginal_effects()] reads them. Refused for other data.
 #'
 #' @section Several treatments or studies:
 #' For data of more than two treatments or studies in the binomial, normal,
@@ -264,9 +271,22 @@
 #' `aux_by`: the scalar effect (the hazard ratio `HR` for a
 #' proportional-hazards distribution; for an accelerated failure time one
 #' the time ratio `TR`, or `EXP_DELTA_ETA`, the exponentiated location
-#' contrast, where the arms' shapes differ), the RMST difference (`RMSTD`)
-#' and the RMST ratio (`RMSTR`), with the `at_time` and `horizon` columns
-#' of [marginal_effects()]. The RMST horizon is `rmst_horizon`, by default
+#' contrast, where the arms' shapes differ), the RMST difference (`RMSTD`),
+#' the RMST ratio (`RMSTR`) and the cumulative hazard ratio at the RMST
+#' horizon (`CHR`, the ratio of the cumulative hazards `-log` of each arm's
+#' standardized survival, pooled on its log as the hazard ratio is, its
+#' interval from the same resamples), with the `at_time` and `horizon`
+#' columns of [marginal_effects()]. The hazard ratio follows the time contract of
+#' [marginal_effects()]: between arms of one baseline shape it is the limit
+#' at the start of follow-up; with a baseline shape per arm it has no
+#' default time and is left out, with a message, unless `at_time` gives the
+#' times to read it at; at a time given every pair is read at that time,
+#' `log E[h S] - log E[S]` of each arm standardized over the target, the
+#' same times for the point estimate and every bootstrap resample. Each time
+#' is used as given, while [marginal_effects()] reads a time at its nearest
+#' fitted prediction time: to compare like with like, pass the fit's fitted
+#' times (`fit$stan_data$pred_times`), the ones [marginal_effects()] reports
+#' in its `at_time` column. The RMST horizon is `rmst_horizon`, by default
 #' the rule of [mlumr()]: the smallest over the study arms of each arm's
 #' largest observed time, censored or not, which is a fit's default under
 #' every `intercepts` and `aux_by`. A horizon past an arm's follow-up warns and
@@ -469,7 +489,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_boot = 200L, seed = NULL, rmst_horizon = NULL,
                 n_knots = 7L, knots = NULL, aux_by = ".study",
                 mspline_degree = NULL, population = NULL,
-                pool = c("none", "treatment"), weights = NULL) {
+                pool = c("none", "treatment"), weights = NULL,
+                at_time = NULL) {
 
   .refuse_joint_law(data, "stc")
   if (inherits(data, "mlumr_mi_data")) {
@@ -519,8 +540,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
         data, conf_level, population, pool, weights, distribution,
         n_boot = as.integer(n_boot), seed = seed, rmst_horizon = rmst_horizon,
         n_knots = as.integer(n_knots), knots = knots, shared = shared,
-        mspline_degree = mspline_degree
+        mspline_degree = mspline_degree, at_time = at_time
       ))
+    }
+    if (!is.null(at_time)) {
+      stop("`at_time` sets the times of the hazard ratio of survival data ",
+           "with more than two treatments or studies; the two-treatment ",
+           "survival STC reports the RMST difference and the cumulative ",
+           "hazard ratio at the horizon, which have no evaluation time.",
+           call. = FALSE)
     }
     out <- .stc_survival(data, conf_level, z, distribution,
                          n_boot = as.integer(n_boot), seed = seed,
@@ -535,6 +563,10 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     )
     class(out) <- c("mlumr_stc", "list")
     return(out)
+  }
+  if (!is.null(at_time)) {
+    stop("`at_time` applies to survival data, whose hazard ratio is read at ",
+         "a time; family '", family, "' has no time axis.", call. = FALSE)
   }
   # Refused as mlumr() refuses them: the other families have no baseline
   # hazard. `aux_by` has a default, so only a value given is refused.

@@ -53,17 +53,20 @@ scales for \code{prior_trt}, the prior of the treatment differences \code{d_trt}
 and for \code{prior_het}, the prior of the between-study SD \code{tau}. \code{NULL}
 (default) holds the prior at the fit's own. Refused for any other fit.}
 
-\item{estimand}{For a fit to data with more than two treatments or
-studies: a named list of arguments of \code{\link[=marginal_effects]{marginal_effects()}} that define
+\item{estimand}{For a survival fit, and for a fit to data with more than
+two treatments or studies: a named list of arguments of
+\code{\link[=marginal_effects]{marginal_effects()}} that define
 the effects summarized for each refit, such as \code{population}, \code{effect},
 \code{pool}, \code{weights}, \code{study_effect}, \code{newdata} and \code{standardize_by}. They
 are passed as given, so marginal_effects() applies its own defaults and
 requirements: \code{population} (or \code{newdata}) is required when the fit has
 several study populations. Each is named once and in full (a partial
 name is refused, not matched); \code{object}, \code{summary} and \code{probs} are set
-by this function. They are checked on the fit itself before any refit.
-Refused for a two-treatment fit, which is summarized by its effects in
-both populations.}
+by this function. They are checked on the fit itself before any refit,
+so that \code{effect = "hr"} with no \code{at_time} between arms of different
+baseline shapes stops at once. Refused for a two-treatment fit of
+another family, which is summarized by its effects in both
+populations.}
 }
 \value{
 A data frame with one row per (prior scale, summarized parameter)
@@ -74,6 +77,11 @@ non-survival family and for survival scalars that carry none),
 \code{mean}, \code{sd}, and one column per requested quantile, named \code{q} followed by
 the percentage (the default \code{probs} give \code{q2.5}, \code{q50}, \code{q97.5}), matching
 \code{\link[=marginal_effects]{marginal_effects()}}. Quantiles are columns, not a row dimension.
+A survival fit of two treatments has the columns \code{scale} and
+\code{scale_comparator} followed by those of the summary \code{\link[=marginal_effects]{marginal_effects()}}
+returns with the arguments in \code{estimand} (by default the RMST effects,
+the cumulative hazard ratio and, where it has a default time, the
+hazard ratio, on the natural scale), one block per refit.
 For a fit to data with more than two treatments or studies the data
 frame has one block of rows per refit, in the order described in
 Details, and columns \code{prior} (\code{"beta"}, \code{"trt"} or \code{"het"}, the prior

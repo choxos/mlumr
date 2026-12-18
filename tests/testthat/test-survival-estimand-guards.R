@@ -271,7 +271,8 @@ test_that("at_time rejects times that cannot be evaluated", {
   # nearest fitted time for a request at 0 to snap to. (With a SHARED baseline
   # the scalar IS the t -> 0 limit and 0 is the one accepted time; that is
   # asserted in test-transport-and-subgroup.R, on both routes.)
-  expect_error(marginal_effects(fit, effect = "hr", at_time = 0), "positive")
+  expect_error(marginal_effects(fit, effect = "hr", at_time = 0),
+               "start of follow-up")
   # A negative value is not an evaluation time under either configuration.
   expect_error(marginal_effects(fit, effect = "hr", at_time = -5),
                "non-negative")
@@ -286,7 +287,10 @@ test_that("at_time is refused where it cannot apply", {
   f <- fake_surv_fit("weibull", 2L)
   f$draws <- data.frame(rmst_diff_index = 1, rmst_diff_comparator = 1)
   expect_error(marginal_effects(f, effect = "rmstd", at_time = 12),
-               "integral to the RMST horizon")
+               "defined by the RMST horizon")
+  # The cumulative hazard ratio is read at the horizon, so it has no time.
+  expect_error(marginal_effects(f, effect = "chr", at_time = 12),
+               "defined by the RMST horizon")
 
   b <- structure(list(family = "binomial", model = "spfa",
                       draws = data.frame(lor_index = 1)),
