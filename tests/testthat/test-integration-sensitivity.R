@@ -573,3 +573,52 @@ test_that("a scenario that rebuilds an earlier scenario's points is named", {
   names(rebuilt) <- names(sc)
   expect_silent(.note_unchanged_scenarios(rebuilt, 64L))
 })
+
+test_that("a joint arm's cell probabilities count as the scenario's data", {
+  # Two binary covariates: the cells are four fixed profiles, and at 64
+  # points a small change of correlation moves no point, but the cell
+  # probabilities move and reach the likelihood.
+  withr::local_seed(2026)
+  n <- 200
+  x1 <- stats::rbinom(n, 1, 0.5)
+  x2 <- stats::rbinom(n, 1, stats::plogis(-0.4 + 1.2 * x1))
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4), x1 = x1,
+                            x2 = x2), "trt", "y", c("x1", "x2"))
+  rows <- data.frame(trt = "B",
+                     sub = c(NA, "x1 == 0", "x1 == 1", "x2 == 0", "x2 == 1"),
+                     n = c(200, 110, 90, 120, 80), r = c(60, 30, 30, 35, 25),
+                     x1_mean = c(0.45, NA, NA, NA, NA),
+                     x2_mean = c(0.4, NA, NA, NA, NA))
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_types = c("binary", "binary"), subgroup = "sub",
+                 subgroup_method = "joint")
+  lat <- function(r) {
+    matrix(c(1, r, r, 1), 2, dimnames = rep(list(c("x1", "x2")), 2))
+  }
+  dat <- suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = 64L, verbose = FALSE, cor = lat(0.3),
+    cor_adjust = "none", x1 = distr(qbern, prob = x1_mean),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  sc <- .integration_scenarios(dat$integration_specs,
+                               list(nudge = lat(0.32)), NULL)
+  rebuilt <- lapply(names(sc), function(nm) {
+    .regenerate_integration(dat, sc[[nm]]$cor)
+  })
+  names(rebuilt) <- names(sc)
+  # The points and the cell profiles are the original's ...
+  expect_identical(rebuilt$nudge$data$integration_points,
+                   rebuilt$original$data$integration_points)
+  expect_identical(rebuilt$nudge$data$joint_cells[[1L]]$X,
+                   rebuilt$original$data$joint_cells[[1L]]$X)
+  # ... the cell probabilities are not, so the scenario is not named.
+  expect_false(isTRUE(all.equal(rebuilt$nudge$data$joint_cells[[1L]]$log_pi,
+                                rebuilt$original$data$joint_cells[[1L]]$log_pi)))
+  expect_silent(.note_unchanged_scenarios(rebuilt, 64L))
+  # The same correlation again is a repeat, labels aside.
+  again <- c(rebuilt, list(same = rebuilt$nudge))
+  expect_message(.note_unchanged_scenarios(again, 64L),
+                 "`same` (those of `nudge`)", fixed = TRUE,
+                 class = "mlumr_scenario_points_unchanged")
+})

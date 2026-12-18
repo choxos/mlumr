@@ -82,9 +82,13 @@
 #' points: each margin is read at the same quantiles in every scenario
 #' (see the construction of the points in [add_integration()]). With few
 #' points a change of correlation may move no point, a binary covariate
-#' most easily, as it reads only which points rank above its cut; a
-#' message then names each scenario whose points equal those of an earlier
-#' one, which tests nothing, and more points are the remedy.
+#' most easily, as it reads only which points rank above its cut. A
+#' message then names each scenario that gives its refit the same data as
+#' an earlier one (the same points, counts and joint cells, the cells'
+#' probabilities and reported shares included), which tests nothing, and
+#' more points are the remedy. A joint arm whose cells are fixed profiles
+#' still changes its cell probabilities with the correlation, and such a
+#' scenario is not named.
 #'
 #' For data with more than two treatments or studies each aggregate study
 #' has its own specification, and a scenario given as a list of matrices
@@ -256,10 +260,11 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
 
 #' Say which scenarios rebuilt the points of an earlier scenario
 #'
-#' Each scenario's points (and the cells of any joint arm) are compared with
-#' those of every earlier scenario, the original first. A scenario whose
-#' points equal an earlier one's is refitted on the same points, so it tests
-#' nothing: with midpoint ranks only the pairing of the columns comes from
+#' What each scenario hands to its refit (`.scenario_fit_input()`: the
+#' points, the counts, the joint cells with their probabilities and shares)
+#' is compared with that of every earlier scenario, the original first. A
+#' scenario equal to an earlier one is refitted on the same data, so it
+#' tests nothing: with midpoint ranks only the pairing of the columns comes from
 #' the latent correlation, and at a small `n_int` a change of correlation can
 #' leave every rank that decides a point where it was (a binary column, for
 #' one, reads only which points rank above its cut). The message names each
@@ -269,10 +274,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
 #'   original first.
 #' @noRd
 .note_unchanged_scenarios <- function(rebuilt, n_int) {
-  pts <- lapply(rebuilt, function(r) {
-    list(r$data$integration_points,
-         lapply(r$data$joint_cells, `[[`, "X"))
-  })
+  pts <- lapply(rebuilt, function(r) .scenario_fit_input(r$data))
   same <- character()
   for (i in seq_along(pts)[-1L]) {
     j <- which(vapply(pts[seq_len(i - 1L)], identical, logical(1), pts[[i]]))
@@ -283,17 +285,43 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   }
   if (!length(same)) return(invisible(character()))
   msg <- sprintf(paste0(
-    "At n_int = %d these scenarios rebuild the integration points of an ",
-    "earlier scenario: %s. Only the pairing of the covariates comes from ",
-    "the correlation, and at this resolution the change of correlation ",
-    "moves no point, so each refits the same points and tests nothing. ",
-    "Use more integration points (`n_int` in add_integration()) to vary ",
-    "the correlation."
+    "At n_int = %d these scenarios give the refit the same data as an ",
+    "earlier scenario: %s. Only the pairing of the covariates at the points ",
+    "comes from the correlation, and at this resolution the change of ",
+    "correlation moves no point (and no cell probability of a joint arm), ",
+    "so each refits the same data and tests nothing. Use more integration ",
+    "points (`n_int` in add_integration()) to vary the correlation."
   ), n_int, paste(same, collapse = ", "))
   message(structure(class = c("mlumr_scenario_points_unchanged", "message",
                               "condition"),
                     list(message = msg, call = NULL)))
   invisible(same)
+}
+
+
+#' What a rebuilt scenario hands to its refit
+#'
+#' The scenario's data with the record of its specification taken out: the
+#' stored specifications and the two-treatment copies of the correlation
+#' (`integration_specs`, `int_cor`, `int_copula_cor`, `int_cor_adjust`),
+#' which describe the correlation rather than enter the fit, and in each
+#' joint arm the labels of where its correlation came from (`cor_source`,
+#' `scenario`, `node`). Everything else is kept: the points, the counts of
+#' rows given as strata, the subgroup rows and every field of the joint
+#' cells (their points, latent correlation, probabilities and reported
+#' shares), so a field added later counts as a difference unless it is
+#' named here as a record.
+#' @noRd
+.scenario_fit_input <- function(data) {
+  data[c("integration_specs", "int_cor", "int_copula_cor",
+         "int_cor_adjust")] <- NULL
+  if (!is.null(data$joint_cells)) {
+    data$joint_cells <- lapply(data$joint_cells, function(cl) {
+      cl[c("cor_source", "scenario", "node")] <- NULL
+      cl
+    })
+  }
+  data
 }
 
 
