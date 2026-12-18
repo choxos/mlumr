@@ -917,6 +917,7 @@ plot.mlumr_conditional_effects <- function(x, ref_line = NULL, ...) {
 #' }
 plot_prior_posterior <- function(object, pars = c("mu_index", "mu_comparator"),
                                  ...) {
+  .refuse_ordered_fit(object, "plot_prior_posterior")
   .validate_mlumr_fit_object(object)
   if (missing(pars)) pars <- .default_prior_pars(object)
   draws <- object$draws

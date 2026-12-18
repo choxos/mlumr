@@ -41,6 +41,7 @@ mlumr(
   prior_trt = NULL,
   prior_het = NULL,
   agd_likelihood = NULL,
+  cutpoints = c("shared", "treatment"),
   ...
 )
 }
@@ -48,19 +49,19 @@ mlumr(
 \item{data}{An \code{mlumr_data} object with integration points (from
 \code{\link[=add_integration]{add_integration()}}): one patient-level source with one treatment and
 one aggregate source with another, or, for the binomial, normal,
-poisson and negbinomial families, data with more than two treatments or
-studies that hold both patient-level and aggregate data (see "Several
-treatments or studies" below).}
+poisson, negbinomial, survival and ordered families, data with more
+than two treatments or studies that hold both patient-level and
+aggregate data (see "Several treatments or studies" below).}
 
 \item{model}{Model type: \code{"spfa"} (shared prognostic factor assumption) or
 \code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"} for
 two-treatment data; data with more than two treatments or studies have
 no default, so the slope rule is always stated.}
 
-\item{link}{Link function. For binomial: \code{"logit"} (default), \code{"probit"},
-or \code{"cloglog"}. For normal: \code{"identity"} (default) or \code{"log"}. For
-poisson, negbinomial and survival: \code{"log"} (default, only option). If
-\code{NULL}, uses the canonical default for the family. For binary data
+\item{link}{Link function. For binomial and ordered: \code{"logit"}
+(default), \code{"probit"}, or \code{"cloglog"}. For normal: \code{"identity"}
+(default) or \code{"log"}. For poisson, negbinomial and survival: \code{"log"}
+(default, only option). If \code{NULL}, uses the canonical default for the family. For binary data
 paired with count data (see "Binary and count data together" below):
 \code{NULL}, \code{"log"} (the link of the shared rate) or \code{"cloglog"} (the link
 of the binary side), which name the same model.}
@@ -72,7 +73,19 @@ treatment). Default from
 \code{\link[=default_prior_intercept]{default_prior_intercept()}} (\code{prior_normal(0, 10)}), on the
 linear-predictor scale; for \code{family = "normal"} with the identity link,
 where the intercepts are in outcome units, \code{normal(0, 10 * sd(y))} with
-\code{sd(y)} the IPD outcome SD. See \code{\link[=prior_normal]{prior_normal()}}.}
+\code{sd(y)} the IPD outcome SD. For \code{family = "ordered"} with three or
+more categories, an intercept prior left at its default is replaced by
+the family's own, \code{normal(g((C - 1) / C), s)}: centered at the linear
+predictor at which the lowest of the \code{C} categories has probability
+\code{1 / C}, with \code{s} = 2.25 (logit), 1.15 (probit) or 1.25 (cloglog). Each
+\code{s} is solved for its link under one criterion, not rescaled from
+another: the widest scale at which, with the default gap prior, the
+prior probability that one category exceeds 0.99 at the centered
+profile of a typical study is at most 0.05 for every \code{C} from 3 to 10.
+Two categories have no gaps and keep the binary default, so the default
+jumps from \code{normal(0, 10)} at two categories to this prior at three. A
+prior given is used as given, even one equal to
+\code{\link[=default_prior_intercept]{default_prior_intercept()}}. See \code{\link[=prior_normal]{prior_normal()}}.}
 
 \item{prior_beta}{Prior for regression coefficients. A single prior
 broadcast to all covariates, or a \code{list} of priors of length \code{n_cov}
@@ -111,16 +124,29 @@ Lawless \code{Q} subfamily). Flexible baseline hazard: \code{"mspline"} and
 robust option, so inspect its MCMC diagnostics. Must be \code{NULL} for other
 families.}
 
-\item{prior_aux}{For \code{family = "survival"} parametric distributions: prior
-for the shape or scale parameter(s), half-normal, half-t or exponential
-through the \verb{<lower=0>} constraint. Default \code{\link[=default_prior_aux]{default_prior_aux()}}. The
-Gompertz shape has units of 1 / time, so set this explicitly for a
-Gompertz baseline and check it against the time unit. For
-\code{family = "negbinomial"}: prior for the dispersion \code{1 / sqrt(phi)}, the
-standard deviation of the gamma multiplier on each patient's rate, with
-the same three forms. Default \code{\link[=default_prior_dispersion]{default_prior_dispersion()}}, a
-half-normal(0, 1). The Poisson model is the value 0, so the prior says
-how far from the Poisson the counts are expected to be.}
+\item{prior_aux}{The prior of the family's auxiliary parameters, which
+differ by family. Each form is a half-normal, half Student t or half
+Cauchy prior (through the parameter's \verb{<lower=0>} constraint) or
+\code{\link[=prior_exponential]{prior_exponential()}}.
+\itemize{
+\item \code{family = "survival"}, parametric distributions: the shape or scale
+parameter(s). Default \code{\link[=default_prior_aux]{default_prior_aux()}}. The Gompertz shape has
+units of 1 / time, so set this explicitly for a Gompertz baseline and
+check it against the time unit.
+\item \code{family = "negbinomial"}: the dispersion \code{1 / sqrt(phi)}, the
+standard deviation of the gamma multiplier on each patient's rate.
+Default \code{\link[=default_prior_dispersion]{default_prior_dispersion()}}, a half-normal(0, 1). The
+Poisson model is the value 0, so the prior says how far from the
+Poisson the counts are expected to be.
+\item \code{family = "ordered"}: the gaps between successive cut points of each
+set. \code{NULL} (the default) is the anchored conditional Dirichlet: at
+the linear predictor \code{g((C - 1) / C)} the categories above the first
+share their probability \code{(C - 1) / C} by a flat Dirichlet, which
+puts no category near zero. A prior given here is put on each gap
+independently instead.
+\item Other families have no auxiliary parameter; a prior given warns and
+is ignored.
+}}
 
 \item{prior_smooth}{For \code{family = "survival"} flexible baselines
 (\code{"mspline"}/\code{"pexp"}): prior for the random-walk smoothing SD. Default
@@ -387,7 +413,13 @@ each slope and those that only borrow it.}
 treatment difference \code{d_trt} on the linear predictor scale, a normal,
 Student t or Cauchy prior. Default from \code{\link[=default_prior_trt]{default_prior_trt()}},
 \code{prior_normal(0, 10)}, times \code{sd(y)} for \code{family = "normal"} with the
-identity link.}
+identity link. The default is the same for \code{family = "ordered"}: the
+treatment difference is the estimand, and a narrower default would
+shrink it toward zero, by 1 to 2 percent with 100 patients per
+treatment and no heterogeneity and by 10 percent or more when the
+between-study SD is large and a treatment has one study. To regularize
+it, give \code{prior_trt = prior_normal(0, s)} with the \code{s} of the ordered
+intercept prior.}
 
 \item{prior_het}{For \code{intercepts = "hierarchical"}: the prior of the
 between-study SD \code{tau} on the linear predictor scale, a half-normal,
@@ -465,6 +497,14 @@ refuses that comparison. The likelihood of \code{"binomial2"} and
 \code{\link[=calculate_waic]{calculate_waic()}} warns that it is then not a leave-one-out estimate
 for those rows.}
 
+\item{cutpoints}{For \code{family = "ordered"} only: \code{"shared"} (the default),
+one set of cut points for every intercept, so that the treatments
+differ by a shift of the linear predictor; or \code{"treatment"}, one set per
+treatment, each intercept taking its treatment's set. Every intercept
+and every cut point must be tied by reported boundaries to the boundary
+between the first two categories, whose cut point is 0; data that leave
+one free are refused before sampling.}
+
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,
 \code{sig_figs} defaults to 18, so the draws keep the precision rstan gives
@@ -486,9 +526,10 @@ heterogeneity are included.
 
 \strong{Several treatments or studies.} Data with more than two treatments or
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
-the binomial, normal, poisson, negbinomial and survival families; data
-with one treatment, aggregate data with no patient-level data and
-patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
+the binomial, normal, poisson, negbinomial, survival and ordered
+families; data with one treatment, aggregate data with no patient-level
+data and patient-level data with no aggregate data are refused.
+\code{intercepts} sets how the intercepts are
 shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
 slopes are shared between treatments. The fit keeps the Stan program's
 names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
@@ -611,6 +652,24 @@ exposure divided equally among them and with the \code{phi} of the individual
 patient data; see the details of \code{\link[=set_agd]{set_agd()}} for what those choices
 assume. Fit both families and compare them with \code{\link[=calculate_loo]{calculate_loo()}} to see
 whether the extra parameter is needed.
+
+\strong{Ordered categorical outcomes.} \code{family = "ordered"} (see \code{\link[=set_ipd]{set_ipd()}}
+and \code{\link[=set_agd]{set_agd()}}) fits the cumulative link model
+\code{P(Y > k) = F(eta - c_k)}, with \code{F} the inverse link, \code{c_1 = 0} and
+positive gaps between successive cut points, on data of several
+treatments or studies. A patient contributes the probability of the
+patient's category; an aggregate row the multinomial probability of its
+reported groups, averaged over its integration points. The draws hold
+the cut points \code{cut[t,k]} of each set \code{t}, and \code{log_mass_pop[a,p,j]},
+the log probability of category \code{j} under intercept \code{a} standardized to
+study population \code{p}, with its tails \code{log_exceed_pop} (\verb{log P(Y > k)})
+and \code{log_below_pop} (\verb{log P(Y <= k)}). \code{\link[=calculate_loo]{calculate_loo()}} and
+\code{\link[=calculate_waic]{calculate_waic()}} score a patient and an aggregate row by their own log
+likelihood, on the observation, arm and aggregate units. The study unit,
+moment matching, \code{\link[=calculate_dic]{calculate_dic()}}, \code{\link[=predict]{predict()}}, \code{\link[=marginal_effects]{marginal_effects()}}
+and the other functions that read the estimands do not read ordered fits
+yet, and say so by name. Before sampling, the identification table reads
+each aggregate row as one mean when it judges the slopes.
 
 \strong{Binary and count data together.} Patient-level and aggregate data of
 different families are fitted on the scale they share: binomial with

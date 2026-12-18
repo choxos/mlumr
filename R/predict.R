@@ -233,6 +233,7 @@ predict.mlumr_fit <- function(object,
                               baseline_trt = NULL,
                               baseline_type = c("response", "link"),
                               ...) {
+  .refuse_ordered_fit(object, "predict")
 
   .validate_mlumr_fit_object(object)
   if (!is.null(baseline) || !is.null(baseline_trt) ||
@@ -1103,6 +1104,7 @@ marginal_effects <- function(object,
                              baseline_trt = NULL,
                              baseline_type = c("response", "link"),
                              seed = 2026) {
+  .refuse_ordered_fit(object, "marginal_effects")
 
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type) || !missing(seed)) {

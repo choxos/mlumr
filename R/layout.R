@@ -32,6 +32,8 @@
 #' @param agd_likelihood The `agd_likelihood` of [mlumr()]: `NULL`, or
 #'   `"binomial2"`, whose rows also match their variance (see
 #'   `.agd_row_likelihood()`).
+#' @param cutpoints For ordered data, the `cutpoints` of [mlumr()]; `NULL`
+#'   is `"shared"`.
 #' @return An object of class `mlumr_layout`, a list with:
 #'   \describe{
 #'     \item{`shape`}{`"classic"` or `"network"`.}
@@ -96,10 +98,16 @@
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
                           slope_class = NULL, relax = NULL, link = NULL,
-                          agd_likelihood = NULL) {
+                          agd_likelihood = NULL, cutpoints = NULL) {
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
                              slope_class = slope_class, relax = relax,
                              agd_likelihood = agd_likelihood)
+  # Ordered outcomes: the intercepts and cut points must be tied to the
+  # first boundary by reported boundaries. Their slopes are read below as
+  # those of one mean per row.
+  if (identical(data$family, "ordered")) {
+    .check_ordered_layout(data, layout, cutpoints %||% "shared")
+  }
   # For survival data check_identification() reports this table, in which
   # a slope the arms' locations leave free is not established rather than
   # refused; mlumr() warns about the slope groups that reconstructed curves
