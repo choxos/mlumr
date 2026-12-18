@@ -14,8 +14,10 @@
                                   dimnames = list(NULL, v)), optional = TRUE)
     list(native_fit = NULL, draws = draws,
          chain_ids = rep(seq_len(chains), each = S),
-         summary_df = data.frame(variable = v, mean = 0, sd = 1, Rhat = 1,
-                                 n_eff = 1000, ess_tail = 1000),
+         summary_df = data.frame(variable = v, mean = 0, sd = 1,
+                                 `2.5%` = -2, `97.5%` = 2, Rhat = 1,
+                                 n_eff = 1000, ess_tail = 1000,
+                                 check.names = FALSE),
          n_divergent = 0L, n_max_td = 0L, n_chains_requested = chains,
          n_chains_returned = chains)
   }
@@ -169,6 +171,7 @@ test_that("the overall verdict is the worst and says what to do", {
   expect_identical(v$verdict, "beyond tolerance")
   expect_match(v$advice, "Refit at n_int = 128")
   est$verdict[2] <- "not assessed"
+  est$reason <- c("", "Monte Carlo error")
   v <- .resolution_verdict(est, comp, 64L, 128L)
   expect_identical(v$verdict, "not assessed")
   expect_match(v$advice, "Monte Carlo error")
@@ -538,4 +541,164 @@ test_that("draws that have not converged leave every estimand not assessed", {
   res <- check_resolution(fit, refit = TRUE)
   expect_identical(seen$refits, 0L)
   expect_identical(nrow(res$history), 1L)
+})
+
+test_that("an estimand undefined at some draws is not assessed, the others judged", {
+  skip_if_not_installed("loo")
+  withr::local_seed(2026)
+  cmp <- .rc_toy(S = 4000L, mu_f = 0, delta = 0)
+  cmp$coarse <- cbind(cmp$coarse, cmp$coarse[, 1] * 2)
+  cmp$fine <- cbind(cmp$fine, cmp$fine[, 1] * 2 + 0.6)
+  cmp$labels <- data.frame(estimand = c("median", "theta2"), source = "toy")
+  # A median not reached at five draws of the fitted reading, and a ratio
+  # over zero at one draw of the finer reading.
+  cmp$coarse[1:5, 1] <- NA
+  cmp$fine[9, 1] <- Inf
+  out <- .resolution_assess(list(cmp), 1, 0.05)
+  est <- out$estimands
+  expect_identical(est$verdict, c("not assessed", "beyond tolerance"))
+  expect_identical(est$reason, c("undefined at 6 of 4000 draws", ""))
+  expect_identical(est$undefined, c(6L, 0L))
+  expect_true(is.na(est$shift[1L]))
+  v <- .resolution_verdict(est, out$components, 16L, 32L)
+  expect_identical(v$verdict, "beyond tolerance")
+  expect_match(v$advice, "1 estimand\\(s\\) are not finite at some draws")
+  expect_match(v$advice, "median\\. They are not assessed; the others are judged")
+  # Only undefined estimands: the overall verdict is not assessed.
+  one <- cmp
+  one$coarse <- one$coarse[, 1, drop = FALSE]
+  one$fine <- one$fine[, 1, drop = FALSE]
+  one$labels <- one$labels[1L, ]
+  est1 <- .resolution_assess(list(one), 1, 0.05)
+  v1 <- .resolution_verdict(est1$estimands, est1$components, 16L, 32L)
+  expect_identical(v1$verdict, "not assessed")
+  expect_identical(.resolution_max_shift(c(NA, -0.2, 0.1)), 0.2)
+  expect_true(is.na(.resolution_max_shift(NA_real_)))
+})
+
+test_that("every computed number the check branches on may be undefined", {
+  skip_if_not_installed("loo")
+  # The Monte Carlo error of a series that is not finite is not a number.
+  expect_true(is.na(.resolution_mc_error(c(1, NA, -1), rep(1L, 3))))
+  expect_true(is.na(.resolution_mc_error(c(1, Inf, -1), rep(1L, 3))))
+  # Weights: a Pareto k or an effective sample size that is not a number is
+  # not trusted; equal weights (no k) are.
+  expect_true(.resolution_trusted(NA_real_, 500, 0.7, 100))
+  expect_false(.resolution_trusted(NaN, 500, 0.7, 100))
+  expect_false(.resolution_trusted(0.2, NA_real_, 0.7, 100))
+  # A draw whose density at the finer points is zero gets weight zero; a
+  # ratio that is not a number is refused.
+  withr::local_seed(2026)
+  lr <- stats::rnorm(400, 0, 0.1)
+  lr[3] <- -Inf
+  wt <- .resolution_weights(lr, rep(1:2, each = 200))
+  expect_identical(wt$w[3], 0)
+  expect_equal(sum(wt$w), 1)
+  lr[4] <- NaN
+  expect_error(.resolution_weights(lr), "not a number, infinite",
+               class = "mlumr_resolution_refusal")
+  expect_error(.resolution_weights(rep(-Inf, 10)), "minus infinity")
+  # Comparisons of stored and recomputed numbers: the same infinity, or
+  # both not a number, agree.
+  expect_identical(.resolution_relative_gap(c(1, -Inf, NA), c(1, -Inf, NA)),
+                   0)
+  expect_identical(.resolution_relative_gap(c(1, -Inf), c(1, Inf)), Inf)
+  expect_identical(.resolution_relative_gap(c(1, 2), c(1, NA)), Inf)
+  expect_equal(.resolution_relative_gap(2.5, 2), 0.25)
+  expect_identical(.resolution_relative_gap(numeric(0), numeric(0)), 0)
+})
+
+# The status lines a call says, counted.
+.rc_status_lines <- function(code) {
+  lines <- character(0)
+  withCallingHandlers(
+    suppressWarnings(code),
+    mlumr_resolution_status = function(m) {
+      lines <<- c(lines, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    },
+    message = function(m) invokeRestart("muffleMessage")
+  )
+  lines
+}
+
+test_that("a fit says once that its resolution was not checked", {
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  run <- function(dat, verbose, ...) {
+    mlumr(dat, ..., chains = 2, iter = 51, warmup = 1, seed = 2026,
+          refresh = 0, verbose = verbose)
+  }
+  said <- .rc_status_lines(fit <- run(.rc_binary(16L), TRUE))
+  expect_identical(said, paste0(
+    "The resolution of the integration points (n_int = 16) has not been ",
+    "checked; check_resolution(fit) checks it.\n"
+  ))
+  expect_length(.rc_status_lines(run(.rc_binary(16L), FALSE)), 0L)
+  expect_length(.rc_status_lines(check_diagnostics(fit)), 1L)
+  # A stored check within tolerance at the fit's own n_int: nothing; one at
+  # another n_int, or not within tolerance: the line again, or the verdict.
+  fit$resolution <- list(verdict = "within tolerance", n_int = 16L,
+                         n_int_fine = 32L, tolerance = 0.05, max_shift = 0.01)
+  expect_length(.rc_status_lines(check_diagnostics(fit)), 0L)
+  fit$resolution$verdict <- "beyond tolerance"
+  expect_match(.rc_status_lines(check_diagnostics(fit)),
+               "was checked: beyond tolerance")
+  # Imputed data: one line for the call, not one per imputation.
+  mi <- NULL
+  expect_length(.rc_status_lines(
+    mi <- run(.several_imputed(ks = 1:2), TRUE, model = "spfa",
+              intercepts = "treatment")
+  ), 1L)
+  expect_length(.rc_status_lines(check_diagnostics(mi)), 1L)
+  expect_length(.rc_status_lines(run(.several_imputed(ks = 1:2), FALSE,
+                                     model = "spfa",
+                                     intercepts = "treatment")), 0L)
+  # A fit pooled over an estimated correlation: one line, not one per node.
+  pooled <- NULL
+  expect_length(.rc_status_lines(
+    pooled <- run(.rc_joint_data(cor = NULL), TRUE)
+  ), 1L)
+  expect_length(.rc_status_lines(check_diagnostics(pooled)), 1L)
+})
+
+test_that("a fit whose rows are all strata says nothing about resolution", {
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  src <- .strata_sources()
+  agd <- suppressWarnings(set_strata(src$agd, data.frame(
+    row = c(1, 1, 2, 2), male = c(0, 1, 0, 1), age = c(0.1, 0.1, 0.2, 0.2),
+    count = c(60, 40, 25, 25)
+  )))
+  said <- .rc_status_lines(fit <- mlumr(
+    combine_data(src$ipd, agd), chains = 2, iter = 51, warmup = 1,
+    seed = 2026, refresh = 0, verbose = TRUE
+  ))
+  expect_length(said, 0L)
+  expect_length(.rc_status_lines(check_diagnostics(fit)), 0L)
+})
+
+test_that("print and summary show a stored check of the resolution", {
+  fit <- .rc_mock_fit(.rc_binary(16L))
+  plain <- utils::capture.output(print(fit))
+  expect_false(any(grepl("Resolution of the integration points", plain)))
+  fit$resolution <- list(verdict = "beyond tolerance", n_int = 16L,
+                         n_int_fine = 32L, tolerance = 0.05, max_shift = 0.31)
+  shown <- paste0("Resolution of the integration points: beyond tolerance ",
+                  "at n_int = 16 against 32 points (largest shift 0.31 ",
+                  "posterior SD, tolerance 0.05)")
+  expect_true(any(utils::capture.output(print(fit)) == shown))
+  expect_true(any(utils::capture.output(summary(fit)) == shown))
+  net <- .rc_mock_fit(.sim_several("binomial", "study", n_int = 16L)$data,
+                      model = "spfa", intercepts = "study", center = FALSE)
+  net$resolution <- fit$resolution
+  expect_true(any(utils::capture.output(print(net)) == shown))
+  expect_true(any(utils::capture.output(summary(net)) == shown))
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  mi <- suppressMessages(suppressWarnings(mlumr(
+    .several_imputed(ks = 1:2), model = "spfa", intercepts = "treatment",
+    chains = 2, iter = 51, warmup = 1, seed = 2026, refresh = 0,
+    verbose = FALSE
+  )))
+  mi$resolution <- fit$resolution
+  expect_true(any(utils::capture.output(print(mi)) == shown))
+  expect_true(any(utils::capture.output(summary(mi)) == shown))
 })

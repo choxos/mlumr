@@ -201,3 +201,23 @@ test_that("refit = TRUE refits until the check passes, under the cap", {
   expect_identical(capped$fit$data$n_int, 8L)
   expect_identical(nrow(capped$history), 1L)
 })
+
+test_that("a survival median not reached is not assessed and the rest judged", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  # On a prediction grid that ends before the median, every median draw is
+  # undefined.
+  fit <- .rc_fit(sim_survival_data(n_ipd = 100, n_agd = 100, n_int = 16),
+                 iter = 400L, distribution = "weibull",
+                 pred_times = c(0.05, 0.1, 0.2, 0.3))
+  res <- check_resolution(fit, predictions = list(type = "median"))
+  est <- res$estimands
+  median <- est$source == "predict"
+  expect_true(all(est$verdict[median] == "not assessed"))
+  expect_true(all(startsWith(est$reason[median], "undefined at")))
+  expect_true(all(est$undefined[median] > 0L))
+  expect_true(all(est$verdict[!median] != "not assessed" |
+                    est$reason[!median] != ""))
+  expect_true(all(is.finite(est$shift[!median])))
+  expect_match(res$advice, "not finite at some draws")
+})

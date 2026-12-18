@@ -347,9 +347,8 @@
   probe <- seq_len(min(10L, nrow(fit$draws)))
   again <- engine$evaluate(fit$stan_data, rows = probe, lp = FALSE)$gq
   stored <- as.matrix(fit$draws[probe, cols, drop = FALSE])
-  err <- abs(again[, cols, drop = FALSE] - stored) / pmax(1, abs(stored))
-  worst <- suppressWarnings(max(err, na.rm = TRUE))
-  if (!is.finite(worst) || worst > 1e-8) {
+  worst <- .resolution_relative_gap(again[, cols, drop = FALSE], stored)
+  if (worst > 1e-8) {
     .resolution_refuse(sprintf(paste0(
       "the installed program does not reproduce the generated quantities ",
       "stored on the fit at its stored draws (largest relative difference ",
@@ -371,6 +370,26 @@
        fine = fine_est$draws, labels = coarse$labels,
        n_int = as.integer(fit$data$n_int), n_fine = as.integer(n_fine),
        rhat = .resolution_max_rhat(fit))
+}
+
+
+#' The largest relative gap between two arrays of numbers
+#'
+#' `|a - b| / max(1, |b|)` elementwise; entries that are both the same
+#' infinity, or both not a number, agree; an entry that is finite on one
+#' side only, or `NA` on one side only, gives `Inf`.
+#' @return One number, `0` for empty arrays.
+#' @noRd
+.resolution_relative_gap <- function(a, b) {
+  a <- as.numeric(a)
+  b <- as.numeric(b)
+  if (!length(a)) return(0)
+  both <- (is.na(a) & is.na(b)) |
+    (is.infinite(a) & is.infinite(b) & sign(a) == sign(b))
+  gap <- abs(a - b) / pmax(1, abs(b))
+  gap[both] <- 0
+  gap[is.na(gap)] <- Inf
+  max(gap)
 }
 
 
@@ -413,9 +432,9 @@
   d_agd <- pick(gq, "^log_lik_agd\\[") - pick(stored, "^log_lik_agd\\[") +
     pick(gq, "^log_lik_joint\\[") - pick(stored, "^log_lik_joint\\[")
   d_ipd <- pick(gq, "^log_lik_ipd\\[") - pick(stored, "^log_lik_ipd\\[")
-  scale <- pmax(1, abs(lr))
-  worst <- max(abs(lr - d_agd) / scale, abs(d_ipd) / scale)
-  if (!is.finite(worst) || worst > 1e-8) {
+  worst <- max(.resolution_relative_gap(lr, d_agd),
+               .resolution_relative_gap(d_ipd, 0 * d_ipd))
+  if (worst > 1e-8) {
     .resolution_refuse(sprintf(paste0(
       "the change of its log density at the finer points is not the change ",
       "of its aggregate likelihood terms (largest relative difference %s), ",
@@ -565,13 +584,24 @@
 #' points. Weights are `exp(lr)`, Pareto smoothed by `loo::psis()` with the
 #' relative efficiency of the ratios over the chains, normalized to sum to
 #' one. Ratios equal at every draw (to `1e-10`) give equal weights, with no
-#' Pareto k.
+#' Pareto k. A draw whose density at the finer points is zero (`lr =
+#' -Inf`) has weight zero; a ratio that is not a number or is infinitely
+#' large has no weight, and the check refuses.
 #' @return A list: `w`, `k` (`NA` for equal ratios), `ess`, `r_eff`.
 #' @noRd
 .resolution_weights <- function(lr, chain_id = NULL) {
   S <- length(lr)
   chain_id <- if (length(chain_id) == S && !anyNA(chain_id)) chain_id else
     rep(1L, S)
+  if (anyNA(lr) || any(lr == Inf) || all(lr == -Inf)) {
+    .resolution_refuse(sprintf(paste0(
+      "the log density ratio of the finer to the fitted points is not a ",
+      "number, infinite, or minus infinity at every draw (%d of %d draws), ",
+      "so the draws cannot be reweighted."
+    ), sum(is.na(lr) | lr == Inf | lr == -Inf), S))
+  }
+  zero <- lr == -Inf
+  if (any(zero)) lr[zero] <- min(lr[!zero]) - 800
   if (diff(range(lr)) <= 1e-10) {
     return(list(w = rep(1 / S, S), k = NA_real_, ess = S, r_eff = 1))
   }
@@ -592,6 +622,17 @@
 .resolution_k_threshold <- function(S) min(1 - 1 / log10(S), 0.7)
 
 
+#' Are the weights of a part trusted?
+#'
+#' A Pareto k at most `threshold` (or none, for equal weights) and at least
+#' `min_ess` effective draws; a k or an effective sample size that is not a
+#' number is not trusted.
+#' @noRd
+.resolution_trusted <- function(k, ess, threshold, min_ess) {
+  (is.na(k) && !is.nan(k) || isTRUE(k <= threshold)) && isTRUE(ess >= min_ess)
+}
+
+
 #' Shift of each estimand of one fit, with its parts and Monte Carlo error
 #'
 #' With normalized weights `w` and draws `c` (fitted points) and `f` (finer
@@ -602,8 +643,12 @@
 #' is that of the mean of `S w (f - m_f) - (c - m_c)` over the draws, the
 #' linearized error of the difference (`.resolution_mc_error()`); that of
 #' the finer mean alone, of `S w (f - m_f)`.
+#' An estimand that is not finite at some draw, in the fitted or the finer
+#' reading (a median not reached, a ratio over zero, a link at its
+#' boundary), has none of these: its row is `NA` but for `undefined`, the
+#' number of such draws.
 #' @return A data frame, one row per estimand: `mean`, `var`, `fine_mean`,
-#'   `integral_mean`, `shift`, `mcse`, `fine_mcse`.
+#'   `integral_mean`, `shift`, `mcse`, `fine_mcse`, `undefined`.
 #' @noRd
 .resolution_shift <- function(coarse, fine, w, chain_id = NULL) {
   S <- nrow(coarse)
@@ -612,6 +657,12 @@
   out <- lapply(seq_len(ncol(coarse)), function(j) {
     c_j <- coarse[, j]
     f_j <- fine[, j]
+    undefined <- sum(!is.finite(c_j) | !is.finite(f_j))
+    if (undefined > 0L) {
+      return(c(mean = NA_real_, var = NA_real_, fine_mean = NA_real_,
+               integral_mean = NA_real_, shift = NA_real_, mcse = NA_real_,
+               fine_mcse = NA_real_, undefined = undefined))
+    }
     m_c <- mean(c_j)
     m_i <- mean(f_j)
     m_f <- sum(w * f_j)
@@ -619,7 +670,7 @@
     c(mean = m_c, var = stats::var(c_j), fine_mean = m_f,
       integral_mean = m_i, shift = m_f - m_c,
       mcse = .resolution_mc_error(psi - (c_j - m_c), chain_id),
-      fine_mcse = .resolution_mc_error(psi, chain_id))
+      fine_mcse = .resolution_mc_error(psi, chain_id), undefined = 0)
   })
   as.data.frame(do.call(rbind, out))
 }
@@ -633,6 +684,7 @@
 .resolution_mc_error <- function(x, chain_id) {
   S <- length(x)
   v <- sum(x^2) / S^2
+  if (!is.finite(v)) return(NA_real_)
   if (v > 0) {
     r <- suppressWarnings(loo::relative_eff(x - min(x) + 1,
                                             chain_id = chain_id))
@@ -674,7 +726,7 @@
     S <- length(cmp$lr)
     wt <- .resolution_weights(cmp$lr, cmp$chain_id)
     thr <- k_threshold %||% .resolution_k_threshold(S)
-    trusted <- (is.na(wt$k) || wt$k <= thr) && wt$ess >= min_ess
+    trusted <- .resolution_trusted(wt$k, wt$ess, thr, min_ess)
     rhat <- cmp$rhat %||% NA_real_
     converged <- is.na(rhat) || rhat <= 1.05
     sh <- .resolution_shift(cmp$coarse, cmp$fine, wt$w, cmp$chain_id)
@@ -697,32 +749,47 @@
   m_i <- as_mat(get("integral_mean"))
   se <- as_mat(get("mcse"))
   se_f <- as_mat(get("fine_mcse"))
+  undefined <- rowSums(as_mat(get("undefined")))
   mean_c <- drop(m_c %*% p)
   sd_c <- sqrt(drop((v_c + (m_c - mean_c)^2) %*% p))
   mean_f <- drop(m_f %*% p)
   mean_i <- drop(m_i %*% p)
   mcse <- sqrt(drop(se^2 %*% p^2))
   fine_mcse <- sqrt(drop(se_f^2 %*% p^2))
-  scale <- ifelse(sd_c > 0, sd_c, NA_real_)
-  shift <- (mean_f - mean_c) / scale
-  mcse_sd <- mcse / scale
+  defined <- undefined == 0
   # An estimand that does not vary over the draws has no posterior SD; it
   # is within tolerance when it does not move.
-  still <- is.na(scale)
+  still <- defined & !is.na(sd_c) & sd_c == 0
+  scale <- ifelse(defined & !is.na(sd_c) & sd_c > 0, sd_c, NA_real_)
+  shift <- (mean_f - mean_c) / scale
+  mcse_sd <- mcse / scale
   shift[still] <- ifelse(abs(mean_f - mean_c)[still] <= 1e-12, 0, Inf)
   mcse_sd[still] <- 0
   integral <- (mean_i - mean_c) / scale
   integral[still] <- shift[still]
   posterior <- shift - integral
-  verdict <- ifelse(abs(shift) - 2 * mcse_sd > tolerance, "beyond tolerance",
-                    ifelse(abs(shift) + 2 * mcse_sd <= tolerance,
-                           "within tolerance", "not assessed"))
-  if (!all(comp$trusted) || !all(comp$converged)) verdict[] <- "not assessed"
+  judged <- !is.na(shift) & !is.na(mcse_sd)
+  band_lo <- ifelse(judged, abs(shift) - 2 * mcse_sd, NA_real_)
+  band_hi <- ifelse(judged, abs(shift) + 2 * mcse_sd, NA_real_)
+  verdict <- rep("not assessed", length(shift))
+  reason <- rep("Monte Carlo error", length(shift))
+  verdict[judged & band_lo > tolerance] <- "beyond tolerance"
+  verdict[judged & band_hi <= tolerance] <- "within tolerance"
+  reason[verdict != "not assessed"] <- ""
+  total <- sum(comp$draws)
+  reason[defined & !judged] <- "no posterior SD"
+  reason[!defined] <- sprintf("undefined at %d of %d draws",
+                              undefined[!defined], total)
+  if (!all(comp$trusted)) reason[defined] <- "weights not trusted"
+  if (!all(comp$converged)) reason[] <- "draws not converged"
+  verdict[reason != ""] <- "not assessed"
   est <- data.frame(components[[1L]]$labels, mean = mean_c, sd = sd_c,
                     fine_mean = mean_f, fine_mcse = fine_mcse,
                     shift = shift, mcse = mcse_sd,
                     integral = integral, posterior = posterior,
-                    verdict = verdict, stringsAsFactors = FALSE)
+                    verdict = verdict, reason = reason,
+                    undefined = as.integer(undefined),
+                    stringsAsFactors = FALSE)
   rownames(est) <- NULL
   list(estimands = est, components = comp)
 }
@@ -762,14 +829,24 @@
         "draws). Refit at n_int = %d (check_resolution(fit, refit = TRUE)) ",
         "and compare."
       ), n_fine, n_fine)
-    } else {
+    } else if (any(estimands$reason %in% "Monte Carlo error")) {
       paste0(
         "The Monte Carlo error of the check does not place every shift on ",
         "one side of the tolerance. Draw more (a longer fit), or refit at ",
         sprintf("n_int = %d and compare.", n_fine)
       )
+    } else {
+      "Some estimands could not be judged; see their `reason`."
     }
   )
+  undefined <- startsWith(estimands$reason %||% character(0), "undefined")
+  if (any(undefined)) {
+    advice <- paste(advice, sprintf(paste0(
+      "%d estimand(s) are not finite at some draws (a median not reached, a ",
+      "ratio over zero, a link at its boundary): %s. They are not assessed; ",
+      "the others are judged."
+    ), sum(undefined), paste(estimands$estimand[undefined], collapse = "; ")))
+  }
   list(verdict = verdict, advice = advice)
 }
 
@@ -925,7 +1002,10 @@
 #' not assessed: each estimand is within tolerance when `|shift| + 2 mcse`
 #' is at most `tolerance`, beyond tolerance when `|shift| - 2 mcse` exceeds
 #' it, and not assessed when its Monte Carlo error does not place it on one
-#' side, when the fit's draws have not converged (a largest Rhat above
+#' side, when it is not finite at some draw in the fitted or the finer
+#' reading (a median not reached on the prediction grid, a ratio over zero,
+#' a link at its boundary; the others are still judged), when the fit's
+#' draws have not converged (a largest Rhat above
 #' 1.05, as `check_diagnostics()` warns; more points do not mend that, so a
 #' refit stops there), or when the weights are not trusted: a Pareto k above
 #' `k_threshold` (by default `min(1 - 1 / log10(S), 0.7)` for `S` draws) or
@@ -984,7 +1064,10 @@
 #'       `fine_mcse` (its Monte Carlo error, in the estimand's units),
 #'       `shift`,
 #'       `mcse`, `integral` and `posterior` (the shift, its Monte Carlo
-#'       error and its two parts, in fitted posterior SDs) and `verdict`.}
+#'       error and its two parts, in fitted posterior SDs), `verdict`,
+#'       `reason` (why an estimand is not assessed: draws not converged,
+#'       weights not trusted, undefined at some draws, Monte Carlo error)
+#'       and `undefined` (the draws at which the estimand is not finite).}
 #'     \item{`components`}{A data frame, one row per part of the fit:
 #'       `component`, `proportion`, `n_int`, `n_int_fine`, `draws`,
 #'       `pareto_k`, `k_threshold`, `ess`, `trusted`, `max_rhat` and
@@ -996,10 +1079,14 @@
 #'       `n_int_fine`, `verdict`, `max_shift` and `pareto_k`.}
 #'     \item{`capped`}{`TRUE` when a refit would have exceeded `max_n_int`.}
 #'     \item{`fit`}{The last fit checked (the fit given, unless refitted),
-#'       with the result in `$resolution`. A fit without it says, in one
-#'       message line of `check_diagnostics()`, that its resolution has not
-#'       been checked; like that function's other lines it does not read a
-#'       `verbose` setting.}
+#'       with the result in `$resolution`, which `print()` and `summary()`
+#'       of the fit show. A fit without it says, in one message line, that
+#'       its resolution has not been checked and how to check it: `mlumr()`
+#'       says it after fitting unless `verbose = FALSE`, as it says its other
+#'       fit messages, and `check_diagnostics()` beside its other lines,
+#'       which do not read `verbose`. A fit checked within tolerance at its
+#'       own `n_int` says nothing, and so does a fit without aggregate rows
+#'       or whose rows are all strata. No check is run by either.}
 #'   }
 #' @seealso [check_integration()] for the points against the declared
 #'   distributions, before fitting.
@@ -1051,7 +1138,7 @@ check_resolution <- function(fit, factor = 2, effects = list(),
     history[[length(history) + 1L]] <- data.frame(
       round = length(history) + 1L, n_int = res$n_int,
       n_int_fine = res$n_int_fine, verdict = res$verdict,
-      max_shift = suppressWarnings(max(abs(res$estimands$shift))),
+      max_shift = .resolution_max_shift(res$estimands$shift),
       pareto_k = suppressWarnings(max(res$components$pareto_k, na.rm = TRUE)),
       stringsAsFactors = FALSE
     )
@@ -1084,6 +1171,14 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 }
 
 
+#' The largest absolute shift that is a number, `NA` when none is
+#' @noRd
+.resolution_max_shift <- function(shift) {
+  shift <- shift[!is.na(shift)]
+  if (!length(shift)) NA_real_ else max(abs(shift))
+}
+
+
 #' Check a positive number argument
 #' @noRd
 .resolution_check_number <- function(x, name, lower = 0, open = FALSE) {
@@ -1103,7 +1198,7 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 .resolution_record <- function(res) {
   list(verdict = res$verdict, n_int = res$n_int, n_int_fine = res$n_int_fine,
        tolerance = res$tolerance,
-       max_shift = suppressWarnings(max(abs(res$estimands$shift))))
+       max_shift = .resolution_max_shift(res$estimands$shift))
 }
 
 
@@ -1148,17 +1243,49 @@ check_resolution <- function(fit, factor = 2, effects = list(),
 #' `mlumr_resolution_status`, so that a caller fitting several parts (the
 #' imputations, the nodes of a pooled fit) can muffle the parts' lines and
 #' say the line once for the whole.
+#' @param verbose `FALSE` says nothing, as `mlumr(verbose = FALSE)` says
+#'   none of its fit messages.
 #' @return The line, invisibly, or `NULL`.
 #' @noRd
-.resolution_message <- function(fit) {
+.resolution_message <- function(fit, verbose = TRUE) {
   line <- .resolution_status_line(fit)
-  if (!is.null(line)) {
+  if (!is.null(line) && isTRUE(verbose)) {
     message(structure(
       class = c("mlumr_resolution_status", "message", "condition"),
       list(message = paste0(line, "\n"), call = NULL)
     ))
   }
   invisible(line)
+}
+
+
+#' Evaluate `code` with the status lines of the fits it makes muffled
+#'
+#' For `mlumr()`, which says the line once for the fit it returns, and for
+#' the imputations and nodes it fits on the way.
+#' @noRd
+.resolution_quietly <- function(code) {
+  withCallingHandlers(code, mlumr_resolution_status = function(m) {
+    invokeRestart("muffleMessage")
+  })
+}
+
+
+#' A fit's stored check of its resolution, for print() and summary()
+#'
+#' One line when the fit carries the record `check_resolution()` leaves on
+#' the fit it returns; nothing otherwise.
+#' @noRd
+.print_resolution_record <- function(fit) {
+  rec <- fit$resolution
+  if (is.null(rec)) return(invisible(NULL))
+  cat(sprintf(paste0(
+    "Resolution of the integration points: %s at n_int = %d against %d ",
+    "points (largest shift %s posterior SD, tolerance %s)\n\n"
+  ), rec$verdict, as.integer(rec$n_int), as.integer(rec$n_int_fine),
+  if (is.na(rec$max_shift %||% NA)) "not a number" else
+    format(signif(rec$max_shift, 3)), format(rec$tolerance)))
+  invisible(rec)
 }
 
 

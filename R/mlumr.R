@@ -1336,9 +1336,10 @@ mlumr <- function(data,
   class(out) <- c("mlumr_fit", "list")
 
   .stop_on_strata_deficit(out)
-  check_diagnostics(out)
+  .resolution_quietly(check_diagnostics(out))
 
   mlumr_message("Fitting complete!", verbose = verbose)
+  .resolution_message(out, verbose = verbose)
   out
 }
 

@@ -61,7 +61,10 @@ posterior), \code{fine_mean} (reweighted, on the finer points) and
 \code{fine_mcse} (its Monte Carlo error, in the estimand's units),
 \code{shift},
 \code{mcse}, \code{integral} and \code{posterior} (the shift, its Monte Carlo
-error and its two parts, in fitted posterior SDs) and \code{verdict}.}
+error and its two parts, in fitted posterior SDs), \code{verdict},
+\code{reason} (why an estimand is not assessed: draws not converged,
+weights not trusted, undefined at some draws, Monte Carlo error)
+and \code{undefined} (the draws at which the estimand is not finite).}
 \item{\code{components}}{A data frame, one row per part of the fit:
 \code{component}, \code{proportion}, \code{n_int}, \code{n_int_fine}, \code{draws},
 \code{pareto_k}, \code{k_threshold}, \code{ess}, \code{trusted}, \code{max_rhat} and
@@ -73,10 +76,14 @@ the last check.}
 \code{n_int_fine}, \code{verdict}, \code{max_shift} and \code{pareto_k}.}
 \item{\code{capped}}{\code{TRUE} when a refit would have exceeded \code{max_n_int}.}
 \item{\code{fit}}{The last fit checked (the fit given, unless refitted),
-with the result in \verb{$resolution}. A fit without it says, in one
-message line of \code{check_diagnostics()}, that its resolution has not
-been checked; like that function's other lines it does not read a
-\code{verbose} setting.}
+with the result in \verb{$resolution}, which \code{print()} and \code{summary()}
+of the fit show. A fit without it says, in one message line, that
+its resolution has not been checked and how to check it: \code{mlumr()}
+says it after fitting unless \code{verbose = FALSE}, as it says its other
+fit messages, and \code{check_diagnostics()} beside its other lines,
+which do not read \code{verbose}. A fit checked within tolerance at its
+own \code{n_int} says nothing, and so does a fit without aggregate rows
+or whose rows are all strata. No check is run by either.}
 }
 }
 \description{
@@ -113,7 +120,10 @@ is clear of \code{tolerance} by twice its Monte Carlo error, and is otherwise
 not assessed: each estimand is within tolerance when \verb{|shift| + 2 mcse}
 is at most \code{tolerance}, beyond tolerance when \verb{|shift| - 2 mcse} exceeds
 it, and not assessed when its Monte Carlo error does not place it on one
-side, when the fit's draws have not converged (a largest Rhat above
+side, when it is not finite at some draw in the fitted or the finer
+reading (a median not reached on the prediction grid, a ratio over zero,
+a link at its boundary; the others are still judged), when the fit's
+draws have not converged (a largest Rhat above
 1.05, as \code{check_diagnostics()} warns; more points do not mend that, so a
 refit stops there), or when the weights are not trusted: a Pareto k above
 \code{k_threshold} (by default \code{min(1 - 1 / log10(S), 0.7)} for \code{S} draws) or
