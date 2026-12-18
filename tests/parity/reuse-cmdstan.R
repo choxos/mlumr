@@ -14,19 +14,54 @@ if (!"compile_stan_file" %in% getNamespaceExports("cmdstanr")) {
        as.character(utils::packageVersion("cmdstanr")), ".", call. = FALSE)
 }
 
+# On Linux, the first model methods built against a CmdStan whose SUNDIALS
+# flags lack -fPIC make cmdstanr 1.0.0 append `CPPFLAGS_SUNDIALS += -fPIC` to
+# make/local and rebuild CmdStan (check_sundials_fpic() in its R/expose.R).
+# make/local is one of the build inputs cmdstanr records, by content, so every
+# model object created before that is refused afterwards, as out of date. On a
+# fresh installation this happened in the middle of a gate. It is settled here,
+# before any model of the gate exists, by building the methods of a one-line
+# program once; where make/local already holds -fPIC, or off Linux, nothing
+# is done.
+settle_make_local <- function() {
+  if (!identical(Sys.info()[["sysname"]], "Linux")) return(invisible())
+  if (any(grepl("-fPIC", cmdstanr::cmdstan_make_local(), fixed = TRUE))) {
+    return(invisible())
+  }
+  dir <- tempfile("settle-")
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  file <- file.path(dir, "settle.stan")
+  writeLines("parameters { real x; } model { x ~ std_normal(); }", file)
+  mod <- cmdstanr::cmdstan_model(file, quiet = TRUE)
+  fit <- mod$sample(chains = 1, iter_warmup = 10, iter_sampling = 10,
+                    refresh = 0, seed = 2026, output_dir = dir,
+                    show_messages = FALSE, show_exceptions = FALSE)
+  fit$init_model_methods(verbose = FALSE, quiet = TRUE)
+  invisible()
+}
+settle_make_local()
+
 # The executable is reused only when it was built from these sources, by
 # content, and by this CmdStan: an include edit changes the model as surely as
 # a model edit, and a cache directory may be shared by checkouts whose sources
 # differ or outlive a CmdStan upgrade. cmdstanr 1.0.0 makes the same checks
-# against the build record it writes next to the executable; the key here is
+# against the build record it writes next to the executable, the content of
+# CmdStan's make/local among them; the key here is
 # what lets a caller ask, before any build, whether one is needed. It is
 # written last, after a build succeeded, so a build that was interrupted is
 # never counted as cached.
 model_key <- function(stan_file, include_path) {
   sources <- c(stan_file, list.files(file.path(include_path, "include"),
                                      pattern = "[.]stan$", full.names = TRUE))
+  make_local <- file.path(cmdstanr::cmdstan_path(), "make", "local")
   c(unname(tools::md5sum(sources)),
-    paste("cmdstan", cmdstanr::cmdstan_version()))
+    paste("cmdstan", cmdstanr::cmdstan_version()),
+    paste("make/local", if (file.exists(make_local)) {
+      unname(tools::md5sum(make_local))
+    } else {
+      "none"
+    }))
 }
 # Whether compile_model() would reuse the executable in `dir` rather than
 # compile it, so that a caller can wait for the load only before compiling a
@@ -49,13 +84,42 @@ compile_model <- function(stan_file, include_path, dir) {
   key <- model_key(stan_file, include_path)
   reuse <- compiled_already(stan_file, include_path, dir)
   if (!reuse) unlink(key_file)
+  # cmdstanr's own build record decides whether to rebuild: it compares the
+  # program, its includes, the options, make/local and the installation by
+  # content, so an executable whose key file is stale but whose record still
+  # matches is reused rather than built again.
   mod <- cmdstanr::cmdstan_model(stan_file, include_paths = include_path,
-                                 dir = dir, force_recompile = !reuse,
-                                 quiet = TRUE)
+                                 dir = dir, quiet = TRUE)
   if (!reuse) writeLines(key, key_file)
   mod
 }
 
+# The model that runs the executable now in a model's directory. cmdstanr
+# 1.0.0 refuses to run a model whose executable or build inputs changed after
+# the model object was created (class cmdstanr_stale_executable): the model is
+# then created again, which rebuilds the executable when its inputs changed,
+# and the new object stands in for the old one for the rest of the session,
+# so its model methods are compiled once.
+replacements <- new.env()
+current_model <- function(mod) {
+  if (isTRUE(mod$is_current())) return(mod)
+  exe <- mod$exe_file()
+  repl <- replacements[[exe]]
+  if (!is.null(repl) && isTRUE(repl$is_current())) return(repl)
+  message("  ", basename(exe), " is out of date; creating its model again")
+  repl <- cmdstanr::cmdstan_model(mod$stan_file(),
+                                  include_paths = mod$include_paths(),
+                                  dir = dirname(exe), quiet = TRUE)
+  replacements[[exe]] <- repl
+  repl
+}
+
+# A fit bound to `sd`, without sampling, with its model methods. The fit, its
+# executable and its methods all come from one model object, the current one:
+# a refused model is replaced before the chain runs, so a fit never pairs the
+# draws of one build with the methods of another. The two sides of a
+# comparison are two programs in two directories, each fit from its own
+# current model.
 skeleton <- function(mod, sd) {
   # One output directory per fit. cmdstanr names a CSV in the session
   # tempdir from a timestamp and a draw from R's RNG, and a garbage-collected
@@ -64,10 +128,18 @@ skeleton <- function(mod, sd) {
   # would remove the newer fit's output.
   out_dir <- tempfile("skeleton-")
   dir.create(out_dir)
-  fit <- mod$sample(data = sd, chains = 1, iter_warmup = 0, iter_sampling = 1,
-                    fixed_param = TRUE, refresh = 0, seed = 2026,
-                    output_dir = out_dir, show_messages = FALSE,
-                    show_exceptions = FALSE)
+  run <- function(m) {
+    m$sample(data = sd, chains = 1, iter_warmup = 0, iter_sampling = 1,
+             fixed_param = TRUE, refresh = 0, seed = 2026,
+             output_dir = out_dir, show_messages = FALSE,
+             show_exceptions = FALSE)
+  }
+  mod <- current_model(mod)
+  fit <- tryCatch(run(mod), cmdstanr_stale_executable = function(e) NULL)
+  if (is.null(fit)) {
+    mod <- current_model(mod)
+    fit <- run(mod)
+  }
   files <- fit$output_files(include_failed = FALSE)
   if (length(files) != 1L || !file.exists(files)) {
     stop("The fixed_param chain for ", mod$model_name(), " wrote no output:\n",
