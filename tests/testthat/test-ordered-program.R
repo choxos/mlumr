@@ -259,3 +259,54 @@ test_that("a sampled fit recovers known coefficients under each link", {
     expect_true(all(rhat[is.finite(rhat)] < 1.05), label = paste(link, "Rhat"))
   }
 })
+
+test_that("the program reads declared ordered data as R/ordered.R reads them", {
+  skip_on_cran()
+  skip_if_not_installed("rstan")
+  programs <- mlumr:::stanmodels
+  cats <- c("none", "mild", "moderate", "severe")
+  set.seed(2026)
+  ipd <- set_ipd(data.frame(trt = "A", study = "S1", x = stats::rnorm(30L),
+                            y = sample(cats, 30L, replace = TRUE)),
+                 "trt", "y", "x", family = "ordered", study = "study",
+                 categories = cats)
+  # Rows of one treatment: every category, a merged middle, a reported zero
+  # and a dichotomy.
+  agd <- set_agd(data.frame(trt = "B", study = "S2",
+                            c1 = c(10, 20, 5, 30), c2 = c(6, NA, 0, NA),
+                            c3 = c(12, 9, 7, 25), c4 = c(8, 5, 4, NA),
+                            x_mean = c(0.1, -0.2, 0.3, 0), x_sd = 1),
+                 "trt", family = "ordered",
+                 outcome_r = c("c1", "c2", "c3", "c4"), categories = cats,
+                 cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  dat <- suppressWarnings(add_integration(
+    combine_data(ipd, agd), n_int = 16L,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd), verbose = FALSE
+  ))
+  f <- .ordered_stan_outcomes(dat)
+  X_ipd <- as.matrix(dat$ipd$data["x"])
+  X_int <- dat$integration_points
+  stored <- as.matrix(dat$agd$data[paste0(".cat_", 1:4)])
+  for (link in .ord_links) {
+    d <- .ord_program_data(4L, link, X_ipd, f$y_ipd, X_int, f$r_agd,
+                           f$reported)
+    expect_identical(d$r_agd, f$r_agd)
+    expect_identical(d$reported, f$reported)
+    expect_identical(as.integer(d$n_agd), as.integer(dat$agd$data$.n))
+    fit <- .ord_loaded(programs$mlumr_ordered, d)
+    u <- c(-0.3, 0.4, 0.7, log(0.9), log(1.3))
+    v <- rstan::constrain_pars(fit, u)
+    gap <- diff(as.numeric(v$cut[1L, ]))
+    want_agd <- vapply(seq_len(nrow(stored)), function(k) {
+      eta <- v$mu[2L] + drop(matrix(X_int[k, , ], ncol = 1L) %*% v$beta[1L, ])
+      .ordered_row_loglik(stored[k, ], eta, gap, link)
+    }, numeric(1))
+    want_ipd <- .ordered_patient_loglik(dat$ipd$data$.outcome,
+                                        v$mu[1L] + drop(X_ipd %*% v$beta[1L, ]),
+                                        gap, link)
+    expect_true(.ord_close(v$log_lik_agd, want_agd),
+                label = paste(link, "aggregate rows"))
+    expect_true(.ord_close(v$log_lik_ipd, want_ipd),
+                label = paste(link, "patients"))
+  }
+})

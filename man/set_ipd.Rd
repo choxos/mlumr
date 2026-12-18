@@ -9,14 +9,15 @@ set_ipd(
   treatment,
   outcome = NULL,
   covariates,
-  family = c("binomial", "normal", "poisson", "negbinomial", "survival"),
+  family = c("binomial", "normal", "poisson", "negbinomial", "survival", "ordered"),
   exposure = NULL,
   study = NULL,
   Surv = NULL,
   time = NULL,
   status = NULL,
   entry_time = NULL,
-  follow_up = NULL
+  follow_up = NULL,
+  categories = NULL
 )
 }
 \arguments{
@@ -32,14 +33,17 @@ Missing or empty labels are refused.}
 \item{outcome}{Column name for outcome variable. For \code{family = "binomial"},
 must be binary (0/1). For \code{family = "normal"}, any numeric. For
 \code{family = "poisson"} and \code{family = "negbinomial"}, non-negative integer
-counts. Not used (leave \code{NULL}) for \code{family = "survival"}, which uses
-\code{Surv}/\code{time}/\code{status} instead.}
+counts. For \code{family = "ordered"}, the category of each patient: a value
+of \code{categories}, or an ordered factor. Not used (leave \code{NULL}) for
+\code{family = "survival"}, which uses \code{Surv}/\code{time}/\code{status} instead.}
 
 \item{covariates}{Character vector of covariate column names}
 
 \item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"},
 \code{"negbinomial"} (counts with more variation than the Poisson allows; see
-the details of \code{\link[=set_agd]{set_agd()}}), or \code{"survival"} (time-to-event)}
+the details of \code{\link[=set_agd]{set_agd()}}), \code{"survival"} (time-to-event), or
+\code{"ordered"} (ordered categories; see "Ordered categorical outcomes" in
+\code{\link[=set_agd]{set_agd()}})}
 
 \item{exposure}{Column name for exposure/time-at-risk (required when
 \code{family} is \code{"poisson"} or \code{"negbinomial"})}
@@ -61,6 +65,13 @@ the event happened. Required when the aggregate data are counts over
 person-time (\code{family = "poisson"} in \code{\link[=set_agd]{set_agd()}}) and refused otherwise;
 see "Binary and count data together" in \code{\link[=combine_data]{combine_data()}}. Positive and
 finite, in the time unit of the aggregate exposures.}
+
+\item{categories}{For \code{family = "ordered"} only: the categories of the
+outcome, from lowest to highest, as text labels or whole numbers in that
+order. With an ordered factor \code{outcome} it may be left \code{NULL}, and the
+factor's levels are taken; any other outcome needs it. A value of
+\code{outcome} outside \code{categories} is refused, naming the rows that hold it;
+a missing value is a missing outcome.}
 }
 \value{
 An object of class \code{mlumr_ipd}. Its \verb{$data} holds the treatment,
@@ -70,7 +81,11 @@ named as an internal column. Treatment and study labels are stored
 as character, whatever the class of their columns: a factor or numeric
 label enters as the text it prints as, and its level order plays no
 part. A column of class \code{integer64} is read as the doubles it converts
-to, also where it labels studies or treatments.
+to, also where it labels studies or treatments. For
+\code{family = "ordered"}, the outcome is stored as the position of each
+patient's category in \code{categories} (1 for the lowest), the categories
+are kept as \code{categories}, and \code{category_counts} counts the patients in
+each.
 }
 \description{
 Prepare IPD from the index treatment for an unanchored indirect comparison.

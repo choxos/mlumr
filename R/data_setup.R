@@ -14,12 +14,15 @@
 #' @param outcome Column name for outcome variable. For `family = "binomial"`,
 #'   must be binary (0/1). For `family = "normal"`, any numeric. For
 #'   `family = "poisson"` and `family = "negbinomial"`, non-negative integer
-#'   counts. Not used (leave `NULL`) for `family = "survival"`, which uses
-#'   `Surv`/`time`/`status` instead.
+#'   counts. For `family = "ordered"`, the category of each patient: a value
+#'   of `categories`, or an ordered factor. Not used (leave `NULL`) for
+#'   `family = "survival"`, which uses `Surv`/`time`/`status` instead.
 #' @param covariates Character vector of covariate column names
 #' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`,
 #'   `"negbinomial"` (counts with more variation than the Poisson allows; see
-#'   the details of [set_agd()]), or `"survival"` (time-to-event)
+#'   the details of [set_agd()]), `"survival"` (time-to-event), or
+#'   `"ordered"` (ordered categories; see "Ordered categorical outcomes" in
+#'   [set_agd()])
 #' @param exposure Column name for exposure/time-at-risk (required when
 #'   `family` is `"poisson"` or `"negbinomial"`)
 #' @param study Column name for study identifier (optional; required when
@@ -36,6 +39,12 @@
 #'   person-time (`family = "poisson"` in [set_agd()]) and refused otherwise;
 #'   see "Binary and count data together" in [combine_data()]. Positive and
 #'   finite, in the time unit of the aggregate exposures.
+#' @param categories For `family = "ordered"` only: the categories of the
+#'   outcome, from lowest to highest, as text labels or whole numbers in that
+#'   order. With an ordered factor `outcome` it may be left `NULL`, and the
+#'   factor's levels are taken; any other outcome needs it. A value of
+#'   `outcome` outside `categories` is refused, naming the rows that hold it;
+#'   a missing value is a missing outcome.
 #'
 #' @return An object of class `mlumr_ipd`. Its `$data` holds the treatment,
 #'   study and outcome columns under internal names beginning with a dot,
@@ -44,7 +53,11 @@
 #'   as character, whatever the class of their columns: a factor or numeric
 #'   label enters as the text it prints as, and its level order plays no
 #'   part. A column of class `integer64` is read as the doubles it converts
-#'   to, also where it labels studies or treatments.
+#'   to, also where it labels studies or treatments. For
+#'   `family = "ordered"`, the outcome is stored as the position of each
+#'   patient's category in `categories` (1 for the lowest), the categories
+#'   are kept as `categories`, and `category_counts` counts the patients in
+#'   each.
 #' @export
 #'
 #' @examples
@@ -78,18 +91,20 @@
 #' }
 set_ipd <- function(data, treatment, outcome = NULL, covariates,
                     family = c("binomial", "normal", "poisson", "negbinomial",
-                               "survival"),
+                               "survival", "ordered"),
                     exposure = NULL, study = NULL,
                     Surv = NULL, time = NULL, status = NULL, entry_time = NULL,
-                    follow_up = NULL) {
+                    follow_up = NULL, categories = NULL) {
 
   family <- match.arg(family)
   .validate_follow_up_family(follow_up, family)
+  .ordered_args_family(family, categories, FALSE)
 
   if (inherits(data, c("mids", "mlumr_imputations"))) {
     return(.set_ipd_imputations(imputations(data), treatment, outcome,
                                 covariates, family, exposure, study, Surv,
-                                time, status, entry_time, follow_up))
+                                time, status, entry_time, follow_up,
+                                categories))
   }
   if (!is.data.frame(data)) {
     stop("`data` must be a data frame, or imputed data from imputations() ",
@@ -104,8 +119,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   }
 
   if (is.null(outcome)) {
-    stop("`outcome` is required for binomial, normal, poisson, and ",
-         "negbinomial families", call. = FALSE)
+    stop("`outcome` is required for binomial, normal, poisson, ",
+         "negbinomial and ordered families", call. = FALSE)
+  }
+  if (family == "ordered" && !is.null(exposure)) {
+    stop("`exposure` is the time at risk of counts; family = \"ordered\" ",
+         "does not use it.", call. = FALSE)
   }
   .validate_non_empty_data(data, "IPD")
   .validate_required_covariates(covariates, "covariates")
@@ -117,11 +136,18 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   # Before the complete-case filter, which would drop such rows unnamed.
   .require_identity(data[[treatment]], "treatment", treatment)
   if (!is.null(study)) .require_identity(data[[study]], "study", study)
-  .validate_ipd_outcome(data, outcome, family, exposure)
+  # The categories, checked on every row as given, so that a refusal names
+  # the rows of `data`.
+  ordered <- if (family == "ordered") {
+    .ordered_ipd_outcome(data[[outcome]], categories)
+  }
+  if (family != "ordered") .validate_ipd_outcome(data, outcome, family, exposure)
   .validate_reserved_internal_names(covariates, "Covariate name(s)",
                                     .reserved_columns$ipd)
   .validate_ipd_covariates(data, covariates)
-  .validate_ipd_finite_columns(data, outcome, exposure, family)
+  if (family != "ordered") {
+    .validate_ipd_finite_columns(data, outcome, exposure, family)
+  }
   if (!is.null(follow_up)) {
     .validate_follow_up(data[[follow_up]][!is.na(data[[follow_up]])])
   }
@@ -132,7 +158,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
   .warn_collinear_ipd_covariates(data, covariates)
   .validate_treatment_labels(data, treatment, "IPD", !is.null(study))
   ipd_data <- .standardize_ipd_data(data, treatment, outcome, covariates,
-                                    family, exposure, study)
+                                    family, exposure, study,
+                                    ordered$categories)
   if (!is.null(follow_up)) {
     ipd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
   }
@@ -146,7 +173,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
       family = family,
       type = "ipd"
     ),
-    .ipd_outcome_summary(ipd_data, family)
+    if (family == "ordered") list(categories = ordered$categories),
+    .ipd_outcome_summary(ipd_data, family, ordered$categories)
   )
 
   # The follow-up column the caller named: timing is read from the argument,
@@ -303,10 +331,14 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' covariate of one of those names is refused. The treatment, outcome and
 #' other columns are read into the internal columns and not kept under their
 #' own names, so they may be named anything. Internal columns are read by exact name (`[[`), so a name that
-#' only begins with an internal one is not read in its place.
+#' only begins with an internal one is not read in its place. The count
+#' columns of ordered rows, `.cat_` and a number, are reserved by pattern.
 #' @noRd
 .validate_reserved_internal_names <- function(user_names, label, reserved) {
   user_names <- unique(as.character(user_names))
+  # The category counts of ordered aggregate rows, `.cat_1`, `.cat_2`, ...,
+  # one per category, are reserved by their pattern.
+  reserved <- c(reserved, grep(.ordered_cat_pattern, user_names, value = TRUE))
   hit <- user_names[user_names %in% reserved]
   if (length(hit)) {
     msg <- sprintf(paste(
@@ -452,7 +484,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' Standardize IPD to mlumr's internal column contract
 #' @noRd
 .standardize_ipd_data <- function(data, treatment, outcome, covariates,
-                                  family, exposure = NULL, study = NULL) {
+                                  family, exposure = NULL, study = NULL,
+                                  categories = NULL) {
   # Labels are stored as character, whatever the class of the column: a
   # factor would print its code and a number would be a continuous scale.
   ipd_data <- data.frame(
@@ -463,6 +496,10 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 
   if (family == "normal") {
     ipd_data[[".outcome"]] <- as.numeric(data[[outcome]])
+  } else if (family == "ordered") {
+    # The position of each patient's category, 1 for the lowest.
+    ipd_data[[".outcome"]] <- .ordered_ipd_outcome(data[[outcome]],
+                                                   categories)$code
   } else {
     ipd_data[[".outcome"]] <- .as_count_integer(data[[outcome]])
   }
@@ -478,8 +515,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 
 #' Summarize standardized IPD outcomes
 #' @noRd
-.ipd_outcome_summary <- function(ipd_data, family) {
+.ipd_outcome_summary <- function(ipd_data, family, categories = NULL) {
   switch(family,
+    ordered = list(category_counts = stats::setNames(
+      tabulate(ipd_data[[".outcome"]], length(categories)), categories
+    )),
     binomial = list(n_events = sum(ipd_data[[".outcome"]])),
     normal = list(mean_outcome = mean(ipd_data[[".outcome"]]),
                   sd_outcome = sd(ipd_data[[".outcome"]])),
@@ -501,9 +541,11 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' @param treatment Column name for treatment variable. With more than one
 #'   treatment, `study` is required: an arm is one treatment in one study.
 #'   Missing or empty labels are refused.
-#' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`, or
-#'   `"negbinomial"`. Time-to-event comparator data go to [set_agd_surv()] instead, which takes
-#'   reconstructed pseudo-IPD rather than a scalar outcome summary.
+#' @param family Outcome family: `"binomial"`, `"normal"`, `"poisson"`,
+#'   `"negbinomial"`, or `"ordered"` (counts of ordered categories; see
+#'   "Ordered categorical outcomes" below). Time-to-event comparator data go
+#'   to [set_agd_surv()] instead, which takes reconstructed pseudo-IPD rather
+#'   than a scalar outcome summary.
 #' @param outcome_n Column name for sample size. Required for binomial and
 #'   for negbinomial, where the variation of a row's total count depends on
 #'   how many patients it sums over. For normal, required when a study has
@@ -520,9 +562,12 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   [compare_populations()], and `print()` shows it; in the propensity
 #'   overlap of [compare_populations()] it also gives the patient shares of
 #'   a study's rows, which without it are unknown for a study with several
-#'   rows.
+#'   rows. Optional for ordered, whose row totals are the sums of the
+#'   category counts: when given it must equal them.
 #' @param outcome_r Column name for number of events (required for binomial,
-#'   poisson and negbinomial)
+#'   poisson and negbinomial). For ordered, one column name per category, in
+#'   the order of `categories`: the count of each category, `NA` where a row
+#'   does not report the category separately.
 #' @param outcome_mean Column name for mean outcome (required for normal)
 #' @param outcome_se Column name for standard error of outcome (required for
 #'   normal)
@@ -580,6 +625,16 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #'   none, so a Poisson row that is a study of its own may leave
 #'   `outcome_n` missing. Given for data of another family, it is refused.
 #'   Data and fits made before this argument existed read as `"exposure"`.
+#' @param categories For `family = "ordered"`: the categories of the outcome,
+#'   from lowest to highest, one per column of `outcome_r`, as text labels or
+#'   whole numbers in that order. Required for ordered rows and refused for
+#'   other families.
+#' @param ordered_counts For `family = "ordered"`: `"exclusive"` (the
+#'   default), where a column counts the patients in its category, or
+#'   `"inclusive"`, where it counts the patients in its category or above
+#'   ("at least" counts, such as PASI 50, 75 and 90 responders), so that the
+#'   first column is the row's total. Inclusive counts are converted: each
+#'   reported count less the next reported one.
 #'
 #'   Patient shares across rows give a rate standardized to the patients
 #'   when, within each row, exposure carries no information about the
@@ -739,6 +794,25 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' as `rate_row_weights` declares. For `family = "binomial"`,
 #' `outcome_r` and `outcome_n` are counts of events and trials.
 #'
+#' **Ordered categorical outcomes.** `family = "ordered"` takes the counts of
+#' an outcome of ordered categories, one column per category (`outcome_r`,
+#' in the order of `categories`). `NA` in a cell marks a category the row
+#' does not report separately: its patients are counted in the nearest
+#' reported category below it. A row therefore reports a partition of the
+#' categories into groups of adjacent categories, each named by its lowest
+#' category. The first category is never `NA`, a row reports at least two
+#' groups, and a zero is a count, which keeps its category reported: the
+#' rows `(10, 0, 20)` and `(10, NA, 20)` are different data. A binary row,
+#' "`r` of `n` reached the third category or above", is an ordered row with
+#' two groups: `n - r` in the first column, `r` in the third and `NA` in the
+#' others. The counts are stored in columns `.cat_1`, `.cat_2`, ... with
+#' their `NA`, and `.n` is the row total; `categories` is kept with the
+#' rows. Ordered data are always data of the second shape in
+#' [combine_data()], which checks that every boundary between adjacent
+#' categories is reported by some source. These categories are those of the
+#' outcome; categorical covariates are declared elsewhere. Subgroup tables
+#' and [set_strata()] do not take ordered rows yet.
+#'
 #' **Strata.** A row whose patients are known in whole counts per covariate
 #' profile can be given as those profiles with [set_strata()], in every
 #' family of `set_agd()`. A normal row given as strata keeps its reported
@@ -807,7 +881,8 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' )
 #' }
 set_agd <- function(data, treatment,
-                    family = c("binomial", "normal", "poisson", "negbinomial"),
+                    family = c("binomial", "normal", "poisson", "negbinomial",
+                               "ordered"),
                     outcome_n = NULL, outcome_r = NULL,
                     outcome_mean = NULL, outcome_se = NULL,
                     outcome_E = NULL,
@@ -816,9 +891,17 @@ set_agd <- function(data, treatment,
                     subgroup_table = NULL, subgroup_primary = NULL,
                     subgroup_tolerance = 0,
                     rate_row_weights = c("patients", "exposure"),
-                    subgroup_method = c("primary", "joint")) {
+                    subgroup_method = c("primary", "joint"),
+                    categories = NULL,
+                    ordered_counts = c("exclusive", "inclusive")) {
 
   family <- match.arg(family)
+  .ordered_args_family(family, categories, !missing(ordered_counts))
+  ordered_counts <- match.arg(ordered_counts)
+  if (family == "ordered" && !is.null(subgroup)) {
+    stop("Subgroup tables (`subgroup`) do not take ordered rows yet.",
+         call. = FALSE)
+  }
   if (is.null(subgroup) &&
         (!is.null(subgroup_table) || !is.null(subgroup_primary))) {
     stop("`subgroup_table` and `subgroup_primary` describe the tables that ",
@@ -844,7 +927,8 @@ set_agd <- function(data, treatment,
   .validate_required_covariates(cov_means, "cov_means")
 
   .validate_agd_outcome_args(family, outcome_n, outcome_r, outcome_mean,
-                             outcome_se, outcome_E)
+                             outcome_se, outcome_E, categories)
+  categories <- if (family == "ordered") .ordered_categories(categories)
   spec <- .agd_covariate_spec(cov_means, cov_sds, cov_types)
   cov_sds <- spec$cov_sds
   cov_types <- spec$cov_types
@@ -872,12 +956,17 @@ set_agd <- function(data, treatment,
     c(.reserved_columns$agd, .reserved_columns$agd_strata)
   )
   .validate_agd_covariate_names(cov_means)
-  .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
-                         outcome_se, outcome_E, study)
+  counts <- if (family == "ordered") {
+    .ordered_agd_counts(data, outcome_r, categories, ordered_counts,
+                        outcome_n)
+  } else {
+    .validate_agd_outcomes(data, family, outcome_n, outcome_r, outcome_mean,
+                           outcome_se, outcome_E, study)
+  }
   # Counts that pass the whole-count checks are whole numbers from here on,
   # so the subgroup checks and every reader see the integers the fit
   # receives. An integer column is kept as it is.
-  for (col in c(outcome_n, outcome_r)) {
+  for (col in if (family != "ordered") c(outcome_n, outcome_r)) {
     if (!is.integer(data[[col]])) data[[col]] <- round(data[[col]])
   }
   sg <- if (!is.null(subgroup)) {
@@ -910,6 +999,12 @@ set_agd <- function(data, treatment,
   if (!is.null(follow_up)) {
     agd_data[[".follow_up"]] <- as.numeric(data[[follow_up]])
   }
+  if (family == "ordered") {
+    # The category counts with their NA, and the row totals.
+    cat_cols <- .ordered_cat_columns(length(categories))
+    for (j in seq_along(cat_cols)) agd_data[[cat_cols[[j]]]] <- counts[, j]
+    agd_data[[".n"]] <- as.integer(rowSums(counts, na.rm = TRUE))
+  }
   # Stored with every row, the default too, so that it survives stacking and
   # rebuilding; rows without it are read as "exposure".
   if (!is.null(rate_rows)) agd_data[[".rate_row_weights"]] <- rate_rows
@@ -939,6 +1034,7 @@ set_agd <- function(data, treatment,
       family = family,
       type = "agd"
     ),
+    if (family == "ordered") list(categories = categories),
     .agd_outcome_summary(data, agd_data, family, outcome_mean, outcome_se,
                          outcome_E)
   )
@@ -955,7 +1051,30 @@ set_agd <- function(data, treatment,
 #' Validate AgD outcome column arguments
 #' @noRd
 .validate_agd_outcome_args <- function(family, outcome_n, outcome_r,
-                                       outcome_mean, outcome_se, outcome_E) {
+                                       outcome_mean, outcome_se, outcome_E,
+                                       categories = NULL) {
+  if (family == "ordered") {
+    if (is.null(outcome_r) || is.null(categories)) {
+      stop("`outcome_r` and `categories` are required for ordered family: ",
+           "one count column per category, and the categories from lowest ",
+           "to highest.", call. = FALSE)
+    }
+    given <- c(outcome_mean = !is.null(outcome_mean),
+               outcome_se = !is.null(outcome_se),
+               outcome_E = !is.null(outcome_E))
+    if (any(given)) {
+      stop(sprintf("%s %s not read for ordered family; leave %s out.",
+                   paste0("`", names(given)[given], "`", collapse = " and "),
+                   if (sum(given) > 1L) "are" else "is",
+                   if (sum(given) > 1L) "them" else "it"), call. = FALSE)
+    }
+    return(invisible(TRUE))
+  }
+  if (length(outcome_r) > 1L) {
+    stop("`outcome_r` names one column for this family; several columns, one ",
+         "per category, are read for family = \"ordered\" only.",
+         call. = FALSE)
+  }
   if (family == "binomial" && (is.null(outcome_n) || is.null(outcome_r))) {
     stop("`outcome_n` and `outcome_r` are required for binomial family",
          call. = FALSE)
@@ -1425,6 +1544,8 @@ set_agd <- function(data, treatment,
   if (family == "binomial") {
     agd_data[[".n"]] <- whole(data[[outcome_n]])
     agd_data[[".r"]] <- whole(data[[outcome_r]])
+  } else if (family == "ordered") {
+    # The category counts are written by set_agd(), which holds them.
   } else if (family == "normal") {
     agd_data[[".y"]] <- data[[outcome_mean]]
     agd_data[[".se"]] <- data[[outcome_se]]
@@ -1484,7 +1605,8 @@ set_agd <- function(data, treatment,
     normal = list(y = data[[outcome_mean]], se = data[[outcome_se]], n = n),
     poisson = list(n = n, n_events = r, total_exposure = data[[outcome_E]]),
     negbinomial = list(n = n, n_events = r,
-                       total_exposure = data[[outcome_E]])
+                       total_exposure = data[[outcome_E]]),
+    ordered = list(n = n)
   )
 }
 
@@ -1561,6 +1683,21 @@ set_agd <- function(data, treatment,
 #' [set_agd_surv()]) is the analysis to use. Any other pair of families is
 #' refused.
 #'
+#' **Ordered categorical outcomes.** Every source of ordered data must have
+#' `family = "ordered"` and the same `categories` in the same order; anything
+#' else is refused, naming the sources and their categories. Ordered data
+#' always give the second shape, also with one patient-level and one
+#' aggregate source. A boundary between two adjacent categories is reported
+#' by a source with patient-level data, and by an aggregate row that has the
+#' upper category as the lowest of one of its groups. A boundary no source
+#' reports is refused: its cut point would be informed by nothing, and the
+#' two categories are to be merged in `categories`. A boundary whose
+#' reporting sources hold every patient on one side of it gives a warning
+#' naming it, since the likelihood then has its largest value at an
+#' infinite distance between that boundary and the linear predictors, and
+#' only the priors hold the fit there. `print()` lists the aggregate rows
+#' that merge categories, with their reported groups.
+#'
 #' @return An object of class `mlumr_data`. For the two-treatment shape:
 #'   `ipd`, `agd`, `family`, `covariates`, `n_covariates`, `treatments` (the
 #'   two labels, as character), `index_treatment`, `comparator_treatment` and
@@ -1584,6 +1721,7 @@ set_agd <- function(data, treatment,
 #'   arm label), `.source` (the source position) and, on rows from
 #'   [set_agd()], `.table` (the table a row belongs to; one table per arm for
 #'   now). The survival arm table `agd$data` gets `.arm` and `.source` only.
+#'   Ordered data also carry `categories`, at the top and in `ipd` and `agd`.
 #' @export
 #'
 #' @examples
@@ -1720,6 +1858,16 @@ combine_data <- function(ipd = NULL, agd = NULL) {
   agd_family <- if (length(agd_list)) one_family(agd_list, agd_labels)
   mixed <- !is.null(ipd_family) && !is.null(agd_family) &&
     ipd_family != agd_family
+  if (mixed && "ordered" %in% c(ipd_family, agd_family)) {
+    stop(sprintf(paste0(
+      "Family mismatch: IPD uses '%s' but AgD uses '%s'. Ordered outcomes ",
+      "combine with ordered outcomes only. A binary aggregate row (r of n ",
+      "patients reached a category or above) is an ordered row with two ",
+      "reported groups: declare it with set_agd(family = \"ordered\"), n - r ",
+      "in the first category's column, r in that category's column and NA ",
+      "in the others."
+    ), ipd_family, agd_family), call. = FALSE)
+  }
   if (mixed && !.is_likelihood_pair(ipd_family, agd_family)) {
     msg <- paste0(
       "Family mismatch: IPD uses '%s' but AgD uses '%s'. Patient-level and ",
@@ -1848,6 +1996,7 @@ print.mlumr_data <- function(x, ...) {
     normal   = "Continuous",
     poisson  = "Count",
     negbinomial = "Count, negative binomial",
-    survival = "Time-to-event"
+    survival = "Time-to-event",
+    ordered = "Ordered categorical"
   )
 }

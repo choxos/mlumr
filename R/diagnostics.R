@@ -80,10 +80,14 @@
 #' binomial reads and the Poisson does not, and the follow-up times of binary
 #' data paired with counts. Such a field is compared only between two fits
 #' that both read it. A field the fit sends empty is left out, so a fit is
-#' compared on the inputs it has.
+#' compared on the inputs it has. For ordered rows the counts `r_agd` are a
+#' matrix, one column per category, and `reported` marks the categories
+#' that start a reported group: a reported zero and a merged category give
+#' the same counts and different masks, so the mask is an input too.
 #' @noRd
 .scoring_identity <- function(object) {
-  keep <- c("y_ipd", "E_ipd", "r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
+  keep <- c("y_ipd", "E_ipd", "r_agd", "reported", "n_agd", "y_agd", "se_agd",
+            "E_agd",
             "H", "R", "ipd_time", "ipd_start_time", "ipd_delay_time", "ipd_status",
             "agd_time", "agd_start_time", "agd_delay_time", "agd_status",
             "agd_arm")

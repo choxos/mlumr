@@ -7,7 +7,7 @@
 set_agd(
   data,
   treatment,
-  family = c("binomial", "normal", "poisson", "negbinomial"),
+  family = c("binomial", "normal", "poisson", "negbinomial", "ordered"),
   outcome_n = NULL,
   outcome_r = NULL,
   outcome_mean = NULL,
@@ -23,7 +23,9 @@ set_agd(
   subgroup_primary = NULL,
   subgroup_tolerance = 0,
   rate_row_weights = c("patients", "exposure"),
-  subgroup_method = c("primary", "joint")
+  subgroup_method = c("primary", "joint"),
+  categories = NULL,
+  ordered_counts = c("exclusive", "inclusive")
 )
 }
 \arguments{
@@ -33,9 +35,11 @@ set_agd(
 treatment, \code{study} is required: an arm is one treatment in one study.
 Missing or empty labels are refused.}
 
-\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"}, or
-\code{"negbinomial"}. Time-to-event comparator data go to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes
-reconstructed pseudo-IPD rather than a scalar outcome summary.}
+\item{family}{Outcome family: \code{"binomial"}, \code{"normal"}, \code{"poisson"},
+\code{"negbinomial"}, or \code{"ordered"} (counts of ordered categories; see
+"Ordered categorical outcomes" below). Time-to-event comparator data go
+to \code{\link[=set_agd_surv]{set_agd_surv()}} instead, which takes reconstructed pseudo-IPD rather
+than a scalar outcome summary.}
 
 \item{outcome_n}{Column name for sample size. Required for binomial and
 for negbinomial, where the variation of a row's total count depends on
@@ -53,10 +57,13 @@ whose likelihood uses the exposure: when given, it is the study size of
 \code{\link[=compare_populations]{compare_populations()}}, and \code{print()} shows it; in the propensity
 overlap of \code{\link[=compare_populations]{compare_populations()}} it also gives the patient shares of
 a study's rows, which without it are unknown for a study with several
-rows.}
+rows. Optional for ordered, whose row totals are the sums of the
+category counts: when given it must equal them.}
 
 \item{outcome_r}{Column name for number of events (required for binomial,
-poisson and negbinomial)}
+poisson and negbinomial). For ordered, one column name per category, in
+the order of \code{categories}: the count of each category, \code{NA} where a row
+does not report the category separately.}
 
 \item{outcome_mean}{Column name for mean outcome (required for normal)}
 
@@ -119,15 +126,7 @@ several rows under \code{"patients"} needs \code{outcome_n} for every row, and
 whose counts are not read as its size. A population of one row needs
 none, so a Poisson row that is a study of its own may leave
 \code{outcome_n} missing. Given for data of another family, it is refused.
-Data and fits made before this argument existed read as \code{"exposure"}.
-
-Patient shares across rows give a rate standardized to the patients
-when, within each row, exposure carries no information about the
-covariates (its mean given the covariates is the same throughout the
-row); this is needed for every treatment projected to the population,
-not only for the one observed in it. Where follow-up differs by a
-covariate, finer rows or a \code{newdata} target are the remedy. Within a row
-nothing changes: its likelihood reads its events and its person-time.}
+Data and fits made before this argument existed read as \code{"exposure"}.}
 
 \item{subgroup_method}{How the tables of an arm are fitted, declared by
 the analyst and never chosen from the data: \code{"primary"} (the default)
@@ -136,6 +135,26 @@ joint law of two tables of one cohort (see "Two tables of one cohort"
 below). The resolved method is stored with the rows, so it survives
 \code{\link[=combine_data]{combine_data()}} and refits; data built without it read as
 \code{"primary"}.}
+
+\item{categories}{For \code{family = "ordered"}: the categories of the outcome,
+from lowest to highest, one per column of \code{outcome_r}, as text labels or
+whole numbers in that order. Required for ordered rows and refused for
+other families.}
+
+\item{ordered_counts}{For \code{family = "ordered"}: \code{"exclusive"} (the
+default), where a column counts the patients in its category, or
+\code{"inclusive"}, where it counts the patients in its category or above
+("at least" counts, such as PASI 50, 75 and 90 responders), so that the
+first column is the row's total. Inclusive counts are converted: each
+reported count less the next reported one.
+
+Patient shares across rows give a rate standardized to the patients
+when, within each row, exposure carries no information about the
+covariates (its mean given the covariates is the same throughout the
+row); this is needed for every treatment projected to the population,
+not only for the one observed in it. Where follow-up differs by a
+covariate, finer rows or a \code{newdata} target are the remedy. Within a row
+nothing changes: its likelihood reads its events and its person-time.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
@@ -298,6 +317,25 @@ information about the rate within the row. The rows of one population
 are weighed against each other by their patients or by their exposures,
 as \code{rate_row_weights} declares. For \code{family = "binomial"},
 \code{outcome_r} and \code{outcome_n} are counts of events and trials.
+
+\strong{Ordered categorical outcomes.} \code{family = "ordered"} takes the counts of
+an outcome of ordered categories, one column per category (\code{outcome_r},
+in the order of \code{categories}). \code{NA} in a cell marks a category the row
+does not report separately: its patients are counted in the nearest
+reported category below it. A row therefore reports a partition of the
+categories into groups of adjacent categories, each named by its lowest
+category. The first category is never \code{NA}, a row reports at least two
+groups, and a zero is a count, which keeps its category reported: the
+rows \verb{(10, 0, 20)} and \verb{(10, NA, 20)} are different data. A binary row,
+"\code{r} of \code{n} reached the third category or above", is an ordered row with
+two groups: \code{n - r} in the first column, \code{r} in the third and \code{NA} in the
+others. The counts are stored in columns \code{.cat_1}, \code{.cat_2}, ... with
+their \code{NA}, and \code{.n} is the row total; \code{categories} is kept with the
+rows. Ordered data are always data of the second shape in
+\code{\link[=combine_data]{combine_data()}}, which checks that every boundary between adjacent
+categories is reported by some source. These categories are those of the
+outcome; categorical covariates are declared elsewhere. Subgroup tables
+and \code{\link[=set_strata]{set_strata()}} do not take ordered rows yet.
 
 \strong{Strata.} A row whose patients are known in whole counts per covariate
 profile can be given as those profiles with \code{\link[=set_strata]{set_strata()}}, in every

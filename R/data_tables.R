@@ -48,10 +48,16 @@
 #'
 #' One patient-level source with one treatment, one aggregate source with
 #' another treatment, and one reconstructed arm when the aggregate data are
-#' survival data. Everything else is the second shape.
+#' survival data. Everything else is the second shape, and so are ordered
+#' outcomes, whatever their layout.
 #' @noRd
 .is_two_treatment_input <- function(ipd_list, agd_list) {
   if (length(ipd_list) != 1L || length(agd_list) != 1L) return(FALSE)
+  # Ordered outcomes are always data of the second shape.
+  if (identical(ipd_list[[1L]]$family, "ordered") ||
+        identical(agd_list[[1L]]$family, "ordered")) {
+    return(FALSE)
+  }
   ipd_trt <- unique(as.character(ipd_list[[1L]]$treatment))
   agd_trt <- unique(as.character(agd_list[[1L]]$treatment))
   length(ipd_trt) == 1L && length(agd_trt) == 1L && ipd_trt != agd_trt &&
@@ -105,6 +111,13 @@
   if ((x$family %||% "binomial") %in% .second_shape_families[[what]] &&
         nrow(x$treatments) >= 2L) {
     return(invisible(TRUE))
+  }
+  if (identical(x$family, "ordered")) {
+    stop(sprintf(paste0(
+      "%s() does not take ordered categorical outcomes yet. The data ",
+      "functions declare and combine them (set_ipd(), set_agd(), ",
+      "combine_data(), add_integration())."
+    ), what), call. = FALSE)
   }
   msg <- paste0(
     "%s() does not yet support data with more than two treatments or more ",
@@ -287,6 +300,9 @@
 .check_network_sources <- function(sources, type, label) {
   .check_source_families(sources[type == "ipd"], sources[type == "agd"],
                          label[type == "ipd"], label[type == "agd"])
+  if (identical(sources[[1L]]$family, "ordered")) {
+    .check_ordered_categories(sources, label)
+  }
   ref <- sources[[1L]]$covariates
   for (i in seq_along(sources)[-1L]) {
     covs <- sources[[i]]$covariates
@@ -349,6 +365,9 @@
   position <- c(seq_along(ipd_list), seq_along(agd_list))
   label <- sprintf("%s[[%d]]", type, position)
   .check_network_sources(sources, type, label)
+  if (identical(sources[[1L]]$family, "ordered")) {
+    .check_ordered_boundaries(sources, type)
+  }
 
   tabs <- .network_tables(sources, type, position)
   arms <- tabs$arms
@@ -417,6 +436,7 @@
     arms = arms,
     has_integration = FALSE
   )
+  if (identical(family, "ordered")) out$categories <- sources[[1L]]$categories
   class(out) <- c("mlumr_data", "list")
   out
 }
@@ -503,10 +523,11 @@
   # The follow-up flag of set_ipd(), so that the stacked source can be
   # combined again (`.check_source_families()`).
   out$follow_up <- first[["follow_up"]]
+  out$categories <- first[["categories"]]
   out <- c(out, if (first$family == "survival") {
     list(n_events = sum(data[[".status"]] != 0L))
   } else {
-    .ipd_outcome_summary(data, first$family)
+    .ipd_outcome_summary(data, first$family, first[["categories"]])
   })
   class(out) <- c("mlumr_ipd", "list")
   out
@@ -525,6 +546,7 @@
     type = "agd"
   )
   out$follow_up <- first[["follow_up"]]
+  out$categories <- first[["categories"]]
   if (!inherits(first, "mlumr_agd_surv")) {
     class(out) <- c("mlumr_agd", "list")
     return(out)
@@ -560,7 +582,13 @@
   print(x$arms[c("arm", "study", "treatment", "type", "n", "n_rows")],
         row.names = FALSE)
   cat("\n")
+  if (identical(x$family, "ordered")) .print_ordered_data(x)
   .print_covariates_and_integration(x)
+  if (identical(x$family, "ordered")) {
+    cat("\nmlumr(), naive() and stc() do not take ordered categorical",
+        "outcomes yet.\n")
+    return(invisible(x))
+  }
   cat("\nmlumr() fits data of this shape with two or more treatments and",
       "both patient-level and aggregate data,\nfor the",
       .second_shape_family_text("mlumr"), "families (see `intercepts` in",
