@@ -27,7 +27,12 @@
 #' @param probs Quantiles for summary (default `c(0.025, 0.5, 0.975)`)
 #' @param times For survival fits, an optional vector of times at which to
 #'   report curve predictions; each is matched to the nearest fitted
-#'   `pred_times` grid point. If `NULL`, all fitted times are returned.
+#'   `pred_times` grid point. If `NULL`, all fitted times are returned. A
+#'   time between two fitted times moves to the nearer, with a message. A
+#'   time after the last fitted time (or before the first) is answered with
+#'   the value at that last (or first) fitted time, which is not an
+#'   extrapolation: the model is not evaluated there, so this raises a
+#'   warning that names the times; refit with `pred_times` covering them.
 #'
 #'   When supplied, the result has one row per requested time for each
 #'   treatment and population cell, in the order requested and including
@@ -356,9 +361,73 @@ predict.mlumr_fit <- function(object,
   if (is.null(times)) return(seq_along(pred_times))
   .validate_survival_prediction_times(times)
   idx <- vapply(times, function(t) which.min(abs(pred_times - t)), integer(1))
-  .warn_snapped_prediction_times(times, pred_times[idx])
+  # A time outside the fitted times is a warning; a move inside them is not.
+  outside <- .warn_outside_prediction_times(times, pred_times)
+  .warn_snapped_prediction_times(times[!outside], pred_times[idx][!outside])
   # Order and multiplicity are part of the request; carry the requested times.
   structure(idx, requested = times)
+}
+
+#' Warn when requested times lie outside the fitted prediction times
+#'
+#' The nearest fitted time of a time after the last one is the last one, so
+#' such a time is answered with the value at the last fitted time (and one
+#' before the first with the value at the first): the model is not evaluated
+#' there and nothing is extrapolated. One warning, of class
+#' `mlumr_time_outside_fit`, names every such time of the request.
+#' @param requested The requested times.
+#' @param pred_times The fitted prediction times.
+#' @param arg `"times"` or `"at_time"`, the argument the times came from.
+#' @return A logical vector, `TRUE` for each requested time outside.
+#' @noRd
+.warn_outside_prediction_times <- function(requested, pred_times,
+                                           arg = "times") {
+  first <- min(pred_times)
+  last <- max(pred_times)
+  # The relative tolerance of the snapping message, so a fitted end time
+  # given with rounding error is not outside.
+  tol <- 1e-8 * pmax(1, abs(requested))
+  after <- requested - last > tol
+  before <- first - requested > tol
+  if (!any(after | before)) return(after | before)
+  side <- function(hit, where, end) {
+    if (!any(hit)) return(NULL)
+    v <- unique(requested[hit])
+    who <- if (arg == "at_time") {
+      sprintf("`at_time = %g` lies", v)
+    } else if (length(v) == 1L) {
+      sprintf("The requested time %g lies", v)
+    } else {
+      sprintf("The requested times %s lie",
+              paste(sprintf("%g", v), collapse = ", "))
+    }
+    sprintf(paste0("%s %s the %s fitted prediction time, %g: the value ",
+                   "returned is the one at t = %g, not an extrapolation, ",
+                   "as the model is not evaluated there."),
+            who, if (where == "last") "after" else "before", where, end, end)
+  }
+  warning(warningCondition(paste(c(
+    side(after, "last", last), side(before, "first", first),
+    "Refit with `pred_times` covering these times to evaluate them."
+  ), collapse = " "), class = "mlumr_time_outside_fit"))
+  after | before
+}
+
+#' Index of the fitted prediction time an `at_time` is read at
+#'
+#' The nearest fitted time, with a message for a move inside the fitted
+#' times and the warning of `.warn_outside_prediction_times()` outside them.
+#' @noRd
+.at_time_index <- function(at_time, pred_times) {
+  p <- which.min(abs(pred_times - at_time))
+  if (!.warn_outside_prediction_times(at_time, pred_times, "at_time") &&
+        !isTRUE(all.equal(pred_times[p], at_time))) {
+    message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
+            "fitted prediction time; using the nearest one, t = ",
+            format(pred_times[p], digits = 4L),
+            ". Refit with that time in `pred_times` for an exact match.")
+  }
+  p
 }
 
 #' Say when requested prediction times were moved onto the fitted grid
@@ -810,14 +879,23 @@ predict.mlumr_fit <- function(object,
 #' reported with the restriction time in a `horizon` column. For the
 #' time-varying log hazard ratio curve (null 0) use `predict(type = "loghr")`.
 #'
-#' For survival proportional-hazards fits the scalar `"hr"` is always a
-#' marginal hazard ratio at one time, recorded in the `at_time` column: the
-#' `t -> 0` limit under a shared baseline shape (where an SPFA fit's value
-#' coincides with the conditional hazard ratio, since the shared
-#' coefficients cancel), and the value at the first prediction time, or at
-#' `at_time`, under study-specific shapes. Hazard ratios are non-collapsible,
-#' so the marginal ratio is time-varying; `predict(type = "loghr")` gives
-#' the curve, and the RMST effects are collapsible within a population.
+#' **When the survival hazard ratio is read.** For a proportional-hazards fit
+#' the scalar `HR` is the marginal hazard ratio at one time, which the
+#' `at_time` column names (the `at_time` attribute with `summary = FALSE`).
+#' Between arms of one baseline shape (`aux_by = "none"`, or an exponential)
+#' it is the `t -> 0` limit, `at_time = 0`. Between arms of different shapes
+#' (the default `aux_by = ".study"`, or `".trt"`, with a Weibull, Gompertz,
+#' M-spline or piecewise exponential baseline) it is read at `at_time`, by
+#' default the first prediction time, `pred_times[1]`: for the default grid
+#' one fiftieth of the longest follow-up, so a hazard ratio at the very
+#' start of follow-up, not a summary over it. With more than two treatments
+#' this holds for each pair of arms; a contrast pooled over pairs of both
+#' kinds has no one time, so its `at_time` is `NA`, with a message.
+#' Accelerated-failure-time fits have no evaluation time and no `at_time`
+#' column. Hazard ratios are non-collapsible, so the marginal ratio varies
+#' with time even under conditional proportional hazards; with two
+#' treatments `predict(type = "loghr")` gives the curve, and the RMST effects
+#' are collapsible within a population.
 #'
 #' For accelerated-failure-time fits the scalar is
 #' `exp(E_X[eta_index(X)] - E_X[eta_comparator(X)])`. With one shared shape
@@ -919,11 +997,14 @@ predict.mlumr_fit <- function(object,
 #'   `"exp_delta_eta"` otherwise. There are no aliases: requesting a scale the
 #'   fit cannot supply is an error naming the one it can.
 #' @param at_time Evaluation time for the scalar marginal hazard ratio of a
-#'   proportional-hazards fit whose two studies have different baseline
-#'   shapes. Snapped to the nearest fitted prediction time, with a message.
-#'   `NULL` uses the first prediction time. Under a shared baseline the
-#'   scalar is the `t -> 0` limit, so only `at_time = 0` is accepted; an
-#'   error for AFT fits.
+#'   proportional-hazards fit between arms of different baseline shapes.
+#'   Moved to the nearest fitted prediction time, with a message. A time
+#'   after the last fitted prediction time (or before the first) is read at
+#'   that last (or first) fitted time, which is not an extrapolation, with a
+#'   warning; refit with `pred_times` covering it. `NULL` uses the first
+#'   prediction time (see Details). Under a shared baseline the scalar is
+#'   the `t -> 0` limit, so only `at_time = 0` is accepted; an error for AFT
+#'   fits.
 #' @param summary Return summary (`TRUE`) or full draws (`FALSE`)
 #' @param probs Quantiles for summary
 #' @param newdata Optional data frame of covariate profiles defining a target
@@ -2226,13 +2307,8 @@ marginal_effects <- function(object,
             !is.finite(requested) || requested <= 0) {
         stop("`at_time` must be a single finite positive time.", call. = FALSE)
       }
-      p <- which.min(abs(grid - requested))
+      p <- .at_time_index(requested, grid)
       used_time <- grid[p]
-      if (!isTRUE(all.equal(used_time, requested))) {
-        message("`at_time = ", format(requested, digits = 4L), "` is not a fitted ",
-                "prediction time; using the nearest one, t = ",
-                format(used_time, digits = 4L), ".")
-      }
       log_h <- .standardize_target_survival_log_h(
         object, newdata, grid[p],
         .basis_rows(object$stan_data$pred_ibasis, p),
@@ -2383,14 +2459,8 @@ marginal_effects <- function(object,
     if (stratified) {
       # Only the stratified branch reads a time off the grid.
       grid <- object$pred_times
-      hr_index_p <- which.min(abs(grid - at_time))
+      hr_index_p <- .at_time_index(at_time, grid)
       hr_at <- grid[hr_index_p]
-      if (!isTRUE(all.equal(hr_at, at_time))) {
-        message("`at_time = ", format(at_time, digits = 4L), "` is not a ",
-                "fitted prediction time; using the nearest one, t = ",
-                format(hr_at, digits = 4L),
-                ". Refit with that time in `pred_times` for an exact match.")
-      }
     }
   }
 

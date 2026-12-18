@@ -578,3 +578,93 @@ test_that("a time asked for twice is not an ambiguous pair of series", {
   expect_match(msg, "label 'C'", fixed = TRUE)
   expect_false(grepl("label 'A'", msg, fixed = TRUE))
 })
+
+test_that("the arms of one treatment in one population are separate curves", {
+  # A fit of several treatments read by study has one curve per arm, and a
+  # treatment given in two studies has two arms in one population. Color and
+  # fill are the treatment, so with no group on the study the line and the
+  # band of that treatment ran through both arms as one path.
+  arm <- function(study, trt, shift) {
+    m <- 0.9 - 0.1 * (1:3) - shift
+    data.frame(study = study, treatment = trt, population = "S1", time = 1:3,
+               mean = m, sd = 0.02, q2.5 = m - 0.05, q97.5 = m + 0.05)
+  }
+  rows <- rbind(arm("S1", "A", 0), arm("S2", "B", 0.05), arm("S3", "B", 0.1))
+  pred <- mlumr:::.mlumr_result(rows, "mlumr_prediction", ptype = "survival",
+                                family = "survival")
+  p <- plot(pred)
+  built <- ggplot2::ggplot_build(p)$data
+  # The band, then the line: one curve per arm in each.
+  expect_length(unique(built[[1]]$group), 3L)
+  expect_length(unique(built[[2]]$group), 3L)
+  # Color stays the treatment; the two arms of B differ in line type, which
+  # only the line layer maps, with a legend of the studies.
+  line <- unique(built[[2]][c("group", "colour", "linetype")])
+  expect_length(unique(line$colour), 2L)
+  expect_length(unique(line$linetype), 3L)
+  expect_true("linetype" %in% names(p$layers[[2]]$mapping))
+  expect_false("linetype" %in% names(p$layers[[1]]$mapping))
+  expect_identical(p$labels$linetype, "Study")
+})
+
+test_that("a prediction with one arm per treatment looks as before", {
+  # One arm per treatment and population: one curve per treatment, colored
+  # by it, with no line type mapped and no study legend.
+  arm <- function(study, trt, pop, shift) {
+    m <- 0.9 - 0.1 * (1:3) - shift
+    data.frame(study = study, treatment = trt, population = pop, time = 1:3,
+               mean = m, sd = 0.02, q2.5 = m - 0.05, q97.5 = m + 0.05)
+  }
+  rows <- rbind(arm("S1", "A", "S1", 0), arm("S2", "B", "S1", 0.05),
+                arm("S1", "A", "S2", 0.02), arm("S2", "B", "S2", 0.07))
+  pred <- mlumr:::.mlumr_result(rows, "mlumr_prediction", ptype = "survival",
+                                family = "survival")
+  p <- plot(pred)
+  built <- ggplot2::ggplot_build(p)$data
+  per_panel <- tapply(built[[2]]$group, built[[2]]$PANEL,
+                      function(g) length(unique(g)))
+  expect_equal(as.vector(per_panel), c(2, 2))
+  expect_length(unique(built[[2]]$linetype), 1L)
+  expect_false("linetype" %in% names(p$layers[[2]]$mapping))
+  expect_null(p$labels$linetype)
+})
+
+test_that("predict() of a treatment in two studies plots one curve per arm", {
+  # Layout "two_arm": B is given in S2 and in S3, beside C in S3, so every
+  # population holds four arms of three treatments.
+  dat <- .sim_survival_several("two_arm")
+  fit <- .estimand_draws(.surv_several_fit(dat, distribution = "weibull"), 6L)
+  pred <- suppressMessages(predict(fit, population = "S1"))
+  built <- ggplot2::ggplot_build(plot(pred))$data
+  expect_length(unique(built[[2]]$group), 4L)
+  # Three colors, and four curves told apart by color and line type.
+  line <- unique(built[[2]][c("colour", "linetype")])
+  expect_length(unique(line$colour), 3L)
+  expect_identical(nrow(line), 4L)
+})
+
+test_that("every study's curve is drawn whatever the number of studies", {
+  # ggplot2's line type palette has 13 values; a 14th study had no line type
+  # and its curve was dropped, although its band stayed.
+  arms <- function(k) {
+    do.call(rbind, lapply(seq_len(k), function(i) {
+      m <- 0.9 - 0.1 * (1:3) - i / 100
+      data.frame(study = sprintf("S%02d", i),
+                 treatment = c("A", "B")[1 + i %% 2], population = "P",
+                 time = 1:3, mean = m, sd = 0.02, q2.5 = m - 0.05,
+                 q97.5 = m + 0.05)
+    }))
+  }
+  for (k in c(7L, 13L, 30L)) {
+    pred <- mlumr:::.mlumr_result(arms(k), "mlumr_prediction",
+                                  ptype = "survival", family = "survival")
+    p <- plot(pred)
+    line <- ggplot2::ggplot_build(p)$data[[2]]
+    drawn <- unique(line[!is.na(line$linetype), c("group", "linetype")])
+    expect_identical(nrow(drawn), k, info = paste(k, "studies"))
+    # Each curve its own line type.
+    expect_length(unique(drawn$linetype), k)
+    # Past a readable legend the caption says how the arms are told apart.
+    expect_identical(is.null(p$labels$caption), k <= 12L, info = paste(k, "studies"))
+  }
+})

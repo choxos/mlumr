@@ -795,13 +795,20 @@ hazard ratio is time-varying in <em>any</em> case, because it weights
 the covariate distribution by each arm’s own survival and the two risk
 sets diverge; with two baseline shapes it additionally picks up the
 ratio of the baselines. So the scalar hazard ratio is only its value at
-one instant, and <code>marginal_effects()</code> records which one in an
-<strong><code>at_time</code></strong> column: the first prediction time
-here, since the prediction grid excludes zero. Changing
-<code>pred_times</code> moves that number, which is why it should never
-be read as “the” hazard ratio. <code>predict(type = &quot;loghr&quot;)</code>
-gives the whole curve, and the <strong>RMST difference is the estimand
-that does not depend on when you look</strong>.</p>
+one instant, and the printed result names that instant in its
+<strong><code>at_time</code></strong> column. By default it is the <span class="math inline">\(t \rightarrow 0\)</span> limit
+(<code>at_time = 0</code>) when the arms share one baseline shape
+(<code>aux_by = &quot;none&quot;</code>, or an exponential), and otherwise the
+first prediction time, <code>pred_times[1]</code>: for the default grid
+one fiftieth of the longest follow-up, 1.4 months for every fit here (a
+shape per study, the default), so a hazard ratio at the very start of
+follow-up. Pass <code>at_time</code> to read it at another fitted time;
+an accelerated failure time fit has no evaluation time. Changing
+<code>pred_times</code> moves the default number, which is why it should
+never be read as “the” hazard ratio.
+<code>predict(type = &quot;loghr&quot;)</code> gives the whole curve, and the
+<strong>RMST difference is the estimand that does not depend on when you
+look</strong>.</p>
 <div class="sourceCode" id="cb9"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" tabindex="-1"></a><span class="co"># Primary: cubic M-spline baseline (the multinma NDMM survival model)</span></span>
 <span id="cb9-2"><a href="#cb9-2" tabindex="-1"></a>fit_mspline <span class="ot">&lt;-</span> <span class="fu">mlumr</span>(dat, <span class="at">model =</span> <span class="st">&quot;spfa&quot;</span>, <span class="at">distribution =</span> <span class="st">&quot;mspline&quot;</span>, <span class="at">n_knots =</span> <span class="dv">7</span>,</span>
 <span id="cb9-3"><a href="#cb9-3" tabindex="-1"></a>                     <span class="at">rmst_horizon =</span> tau_rmst,</span>

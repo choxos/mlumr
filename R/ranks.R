@@ -49,7 +49,7 @@
 #'   survival time to the fitted horizon.
 #' @param times For a survival fit with `type = "survival"`: the one time,
 #'   matched to the nearest fitted `pred_times` point as [predict.mlumr_fit()]
-#'   matches it.
+#'   matches it, with a warning for a time outside the fitted times.
 #' @param summary Return summaries (`TRUE`) or the draws (`FALSE`).
 #' @param probs Quantiles for the summaries.
 #' @param cumulative Return the probability of each rank or better
@@ -495,6 +495,12 @@ print.mlumr_rank_probs <- print.mlumr_ranks
     if (type == "survival" && length(times) != 1L) {
       stop("Ranking on survival needs one time: give `times` a single value, ",
            "or rank on type = \"rmst\".", call. = FALSE)
+    }
+    # Matched to the fitted time once here, so the message or warning of the
+    # match is given once however many populations are ranked.
+    if (type == "survival") {
+      times <- object$pred_times[.surv_time_selection(times,
+                                                      object$pred_times)]
     }
   } else if (!is.null(type) || !is.null(times)) {
     stop("`type` and `times` apply to survival fits; other fits are ranked ",
