@@ -407,8 +407,10 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   decl <- .categorical_split(ds, data$covariates)
   groups <- decl$groups
   .refuse_categorical_legacy(groups, construction, copula_args$mapping)
-  # Tables by the levels of a group need its declaration.
+  # Tables by the levels of a group need its declaration; rows given as
+  # strata hold one level per patient.
   .check_categorical_tables(data, groups)
+  .check_categorical_strata(data, groups)
   if (!is.null(decl)) {
     .validate_integration_args(data, n_int, cor_adjust, verbose, decl$ds)
     ds <- decl$ds
@@ -1219,7 +1221,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   decl <- .categorical_split(dots, data$covariates)
   stored_groups <- .data_groups(data)
   if (!is.null(decl)) {
-    .check_categorical_points(X_orig, decl$groups, "The integration points")
+    .check_categorical_points(X_orig, decl$groups, "The integration points",
+                              .point_weights(data$integration_counts))
   }
   given_groups <- decl$groups %||% list()
   if ((length(stored_groups) || length(given_groups)) &&
@@ -1374,13 +1377,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
   # A categorical group's level code: its largest difference of a
-  # cumulative probability over the sum of the two grids' rounding.
+  # cumulative probability over the sum of the two grids' rounding. Each
+  # grid's points weigh what the row integrates over: equally on a drawn
+  # row, by their counts on a row given as strata, whose padding has none.
+  w_orig <- .point_weights(data$integration_counts)
+  w_double <- .point_weights(data_doubled$integration_counts)
+  cdf <- function(x, w, k) if (is.null(w)) mean(x <= k) else sum(w * (x <= k))
   for (i in which(stats_orig$covariate %in% names(groups))) {
     v <- stats_orig$covariate[[i]]
     r <- stats_orig$agd_row[[i]]
     lv <- seq_along(groups[[v]]$indicators) - 1
-    f_o <- vapply(lv, function(k) mean(X_orig[r, , v] <= k), 0)
-    f_d <- vapply(lv, function(k) mean(X_double[r, , v] <= k), 0)
+    f_o <- vapply(lv, function(k) cdf(X_orig[r, , v], w_orig[r, ], k), 0)
+    f_d <- vapply(lv, function(k) cdf(X_double[r, , v], w_double[r, ], k), 0)
     res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int_orig)
   }
   res_ratio[!is.finite(res_ratio)] <- NA_real_
@@ -1831,6 +1839,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   groups <- decl$groups %||% list()
   .refuse_categorical_legacy(groups, construction, copula_args$mapping)
   .check_categorical_tables(data, groups)
+  .check_categorical_strata(data, groups)
   if (length(groups)) ds <- decl$ds
   draw <- .draw_names(covs, groups)
   n_draw <- length(draw)
