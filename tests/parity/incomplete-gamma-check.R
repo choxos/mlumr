@@ -148,9 +148,9 @@ sd <- list(n_tail = nrow(tl), tail_k = tl$k, tail_log_x = tl$log_x,
 fit <- skeleton(mod, sd)
 data_file <- file.path(build, "active.json")
 cmdstanr::write_stan_json(utils::modifyList(sd, list(active = 1L)), data_file)
-# cmdstanr 0.9.0 internals: rebind the fit's model methods to new data.
-cmdstanr:::initialize_model_pointer(fit$.__enclos_env__$private$model_methods_env_,
-                                    data_file, 2026)
+# Rebind the fit's model methods to the other data, through cmdstanr 1.0.0's
+# `data` argument; the methods themselves are not compiled again.
+fit$init_model_methods(data = data_file, seed = 2026, quiet = TRUE)
 n_t <- nrow(tl)
 n_r <- nrow(lk)
 u <- numeric(4L * n_t + 2L * n_r)

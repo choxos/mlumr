@@ -168,8 +168,8 @@ fixture_sources <- function() {
   paste(unname(tools::md5sum(files)), rel(files))
 }
 # The executable a run uses must be current: built from the program and
-# includes it would be built from now (reuse-cmdstan.R's key) and not older
-# than its program.
+# includes it would be built from now (reuse-cmdstan.R's key), with
+# cmdstanr's build record beside it.
 require_current <- function(side, stem) {
   stan_file <- file.path(src[[side]], paste0(stem, ".stan"))
   if (!compiled_already(stan_file, src[[side]], exe_dir(side))) {
@@ -229,11 +229,9 @@ build_programs <- function() {
       dir.create(dir, recursive = TRUE, showWarnings = FALSE)
       unlink(file.path(dir, paste0(stem, ".md5")))
       t0 <- Sys.time()
-      mod <- cmdstanr::cmdstan_model(stan_file, include_paths = src[[side]],
-                                     dir = dir, compile_model_methods = FALSE,
-                                     force_recompile = TRUE, quiet = TRUE)
+      cmdstanr::cmdstan_model(stan_file, include_paths = src[[side]],
+                              dir = dir, force_recompile = TRUE, quiet = TRUE)
       seconds <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
-      mod$save_hpp_file(dir)
       writeLines(model_key(stan_file, src[[side]]),
                  file.path(dir, paste0(stem, ".md5")))
       cat(sprintf("compiled %s/%s in %.0f s\n", basename(dir), stem, seconds))
