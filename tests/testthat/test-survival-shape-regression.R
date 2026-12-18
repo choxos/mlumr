@@ -721,3 +721,98 @@ test_that("at the start of follow-up the smallest shape decides the hazard ratio
   closed <- log(mean(exp(c(-1, 1)))) - log(mean(exp(c(1, -1))))
   expect_gt(abs(got - closed), 1.9)
 })
+
+# Every scalar a reader returns for a regressed fit, against the curves
+# predict() returns for the same fit, target and draws: the RMST difference
+# and ratio from the RMST, the hazard ratio at a time from the standardized
+# hazards there, and the cumulative hazard ratio from the standardized
+# survival at the RMST horizon, put on a fitted prediction time so that
+# predict() reads it there.
+.reg_on_horizon <- function(fit, k) {
+  sd <- fit$stan_data
+  last <- length(sd$rmst_grid_times)
+  fit$stan_data$rmst_grid_times[last] <- sd$pred_times[k]
+  for (b in c("rmst_ibasis", "rmst_ibasis_cmp")) {
+    if (!is.null(sd[[b]])) fit$stan_data[[b]][last, ] <- sd[[sub("rmst", "pred", b)]][k, ]
+  }
+  if (!is.null(sd$rmst_ibasis_group)) {
+    fit$stan_data$rmst_ibasis_group[, last, ] <- sd$pred_ibasis_group[, k, ]
+  }
+  fit
+}
+
+.reg_check_scalars <- function(fit, target, info) {
+  times <- fit$stan_data$pred_times
+  t1 <- times[5]
+  tau <- times[30]
+  fit <- .reg_on_horizon(fit, 30L)
+  args <- c(list(fit), target)
+  # An AFT fit's scalar is a location contrast, which no curve gives; its
+  # RMST effects and cumulative hazard ratio are checked.
+  ph <- isTRUE(fit$surv_info$is_ph)
+  me <- suppressMessages(do.call(marginal_effects, c(args, list(
+    at_time = if (ph) t1, summary = FALSE,
+    effect = "all"
+  ))))
+  if (!ph) {
+    me <- me[, grepl("^(rmst|chr)", colnames(me)), drop = FALSE]
+  }
+  curve <- function(type, at = NULL) {
+    p <- suppressMessages(do.call(predict, c(args, list(type = type,
+                                                        times = at,
+                                                        summary = FALSE))))
+    unit <- if (is.null(p$study)) as.character(p$treatment) else
+      sprintf("%s (%s)", p$study, p$treatment)
+    value <- if (is.null(at)) p$value else p[[grep("^t_", names(p))[1L]]]
+    split(value, unit)
+  }
+  rmst <- curve("rmst")
+  haz <- curve("hazard", t1)
+  surv <- curve("survival", tau)
+  network <- grepl("\\[", colnames(me)[1L])
+  pairs <- if (network) {
+    regmatches(colnames(me), regexpr("[^[]+ vs [^,]+", colnames(me)))
+  } else {
+    rep(paste(names(rmst), collapse = " vs "), ncol(me))
+  }
+  for (j in seq_len(ncol(me))) {
+    ab <- strsplit(pairs[[j]], " vs ", fixed = TRUE)[[1L]]
+    eff <- sub("[_[].*$", "", colnames(me)[j])
+    want <- switch(eff,
+      rmstd = , rmst = rmst[[ab[1]]] - rmst[[ab[2]]],
+      rmstr = log(rmst[[ab[1]]] / rmst[[ab[2]]]),
+      chr = log(-log(surv[[ab[1]]])) - log(-log(surv[[ab[2]]])),
+      hr = log(haz[[ab[1]]] / haz[[ab[2]]])
+    )
+    got <- as.numeric(me[, j])
+    if (eff %in% c("rmstr", "chr", "hr")) got <- log(got)
+    if (identical(eff, "rmst") && grepl("ratio", colnames(me)[j])) {
+      got <- log(got)
+      want <- log(rmst[[ab[1]]] / rmst[[ab[2]]])
+    }
+    expect_equal(got, want, tolerance = 1e-8,
+                 info = paste(info, colnames(me)[j]))
+  }
+}
+
+test_that("every scalar of a regressed fit agrees with its predicted curves", {
+  two <- .sim_survival_several("two")
+  three <- .reg_three()
+  rows <- two$ipd$data[, c("x1", "x2")]
+  for (distribution in c("weibull", "gengamma", "mspline")) {
+    fit2 <- .reg_draws(.surv_several_fit(two, aux_by = "none",
+                                         distribution = distribution,
+                                         aux_regression = ~ x1),
+                       n_draws = 3L)
+    .reg_check_scalars(fit2, list(newdata = rows),
+                       paste("two", distribution, "newdata"))
+    fit3 <- .reg_draws(.surv_several_fit(three, aux_by = ".trt",
+                                         distribution = distribution,
+                                         aux_regression = ~ x1),
+                       n_draws = 3L)
+    .reg_check_scalars(fit3, list(newdata = rows),
+                       paste("network", distribution, "newdata"))
+    .reg_check_scalars(fit3, list(population = "S1"),
+                       paste("network", distribution, "S1"))
+  }
+})
