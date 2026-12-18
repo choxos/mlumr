@@ -400,6 +400,22 @@ geom_km <- function(data, treatments = NULL, population = NULL, marks = TRUE,
   list(steps = steps, censor = cens)
 }
 
+#' Line types for `n` studies, in order
+#'
+#' The 13 line types of ggplot2's palette, then two-segment and four-segment
+#' dash patterns of hexadecimal lengths, so that any number of studies has
+#' a line type of its own.
+#' @noRd
+.study_linetypes <- function(n) {
+  base <- c("solid", "22", "42", "44", "13", "1343", "73", "2262",
+            "12223242", "F282", "F4448444", "224282F2", "F1")
+  if (n <= length(base)) return(base[seq_len(n)])
+  digits <- c(as.character(1:9), LETTERS[1:6])
+  two <- as.vector(outer(digits, digits, paste0))
+  four <- as.vector(outer(two, two, paste0))
+  unique(c(base, two, four))[seq_len(n)]
+}
+
 #' Refuse a prediction frame whose two arms cannot be told apart
 #'
 #' Colour and fill are keyed on `treatment`, so two arms with one label fall
@@ -505,6 +521,25 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
       ggplot2::geom_line(ggplot2::aes(linetype = .data$.line), linewidth = 0.7)
     } else {
       ggplot2::geom_line(linewidth = 0.7)
+    }
+    if (by_study) {
+      # A line type for every study, in the order of the rows: the default
+      # palette runs out, and a study without one has its curve dropped.
+      studies <- unique(df[[".line"]])
+      p <- p + ggplot2::scale_linetype_manual(
+        values = stats::setNames(.study_linetypes(length(studies)), studies),
+        breaks = studies
+      )
+      if (length(studies) > 12L) {
+        # Every curve is still drawn, but a legend of so many dash patterns
+        # cannot be read.
+        p <- p + ggplot2::guides(linetype = "none") +
+          ggplot2::labs(caption = sprintf(paste0(
+            "The arms of a treatment are drawn with a line type per study; ",
+            "with %d studies the line type legend is left out. Predict ",
+            "fewer studies or one population at a time to read it."
+          ), length(studies)))
+      }
     }
     if (ptype == "survival") {
       p <- p + ggplot2::coord_cartesian(ylim = c(0, 1))

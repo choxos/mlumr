@@ -642,3 +642,29 @@ test_that("predict() of a treatment in two studies plots one curve per arm", {
   expect_length(unique(line$colour), 3L)
   expect_identical(nrow(line), 4L)
 })
+
+test_that("every study's curve is drawn whatever the number of studies", {
+  # ggplot2's line type palette has 13 values; a 14th study had no line type
+  # and its curve was dropped, although its band stayed.
+  arms <- function(k) {
+    do.call(rbind, lapply(seq_len(k), function(i) {
+      m <- 0.9 - 0.1 * (1:3) - i / 100
+      data.frame(study = sprintf("S%02d", i),
+                 treatment = c("A", "B")[1 + i %% 2], population = "P",
+                 time = 1:3, mean = m, sd = 0.02, q2.5 = m - 0.05,
+                 q97.5 = m + 0.05)
+    }))
+  }
+  for (k in c(7L, 13L, 30L)) {
+    pred <- mlumr:::.mlumr_result(arms(k), "mlumr_prediction",
+                                  ptype = "survival", family = "survival")
+    p <- plot(pred)
+    line <- ggplot2::ggplot_build(p)$data[[2]]
+    drawn <- unique(line[!is.na(line$linetype), c("group", "linetype")])
+    expect_identical(nrow(drawn), k, info = paste(k, "studies"))
+    # Each curve its own line type.
+    expect_length(unique(drawn$linetype), k)
+    # Past a readable legend the caption says how the arms are told apart.
+    expect_identical(is.null(p$labels$caption), k <= 12L, info = paste(k, "studies"))
+  }
+})
