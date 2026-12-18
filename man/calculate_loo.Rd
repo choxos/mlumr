@@ -344,7 +344,9 @@ any whose last split weights have a higher k than an earlier split of the
 same unit, and ends with the counts by status, the two sentences above on
 what the k shows, and the note on sole informers; the result has class
 \code{mlumr_psis_loo} before \code{psis_loo}, and prints the same note after loo's
-output. A matched unit's Pareto k is that of the weights its
+output. \code{\link[=compare_models]{compare_models()}} does not yet repeat the statuses: its table
+holds the totals only, so read each fit's \code{moment_match} before comparing.
+A matched unit's Pareto k is that of the weights its
 estimate uses: the split weights when the split is used. Its
 \code{mcse_elpd_loo} is \code{NA}, and so is the total Monte Carlo SE that \code{print()}
 shows: in simulated fits with a known leave-one-out density, the
@@ -422,16 +424,23 @@ Wong (1996, Statistica Sinica 6, 831) between the full posterior's stored
 draws (\code{f}, proportional to \verb{h L}) and the refit's, the \code{m} that solves
 \verb{mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]} with
 \code{s_f} and \code{s_h} the shares of the two samples' effective sizes, when its
-SE (Fruhwirth-Schnatter 2004) is at most 0.05 and the effective sizes of
-both of its terms are at least 100. A unit that passes gets that estimate
-and its Monte Carlo SE in the pointwise table and status \code{"refitted"}
-(its Pareto k in the diagnostics stays that of matching); one that fails a
-check keeps its matched estimate and status, and the message names it
-with the reason. The element \code{refit} has one row per unit tried: the
-result, the method, the estimate and its SE, the matched estimate, the
-sampler's diagnostics, the plain mean with its SE, k and the spread of
-the chains' estimates, the bridge with its SE, overlap and the effective
-sizes of its terms, the deviation of the identity, and the seconds.
+SE (Fruhwirth-Schnatter 2004) is at most 0.05, the effective sizes of
+both of its terms are at least 100, and its fixed-point iteration met its
+tolerance within 1000 iterations (a bridge that did not converge is never
+accepted). A unit that passes gets that estimate and its Monte Carlo SE
+in the pointwise table and status \code{"refitted"}, and its Pareto k and
+effective size in the diagnostics, which \code{print()} reads, become those of
+the refit's estimate (for the plain mean, of the largest values of \code{L};
+for the bridge, of its terms), so its k from matching, which no longer
+describes its estimate, is not counted there; matching's k stays in
+\code{moment_match$k}. One that fails a check keeps its matched estimate and
+status, and the message names it with the reason. The element \code{refit}
+has one row per unit tried: the result, the method, the estimate with its
+SE, k and effective size, the matched estimate and k, the sampler's
+diagnostics, the plain mean with its SE, k and the spread of the chains'
+estimates, the bridge with its SE, k, whether it converged, its
+iterations and last change, its overlap and the effective sizes of its
+terms, the deviation of the identity, and the seconds.
 Every prior of mlumr is proper, so a unit that alone informs a parameter
 can be refit: the parameter is sampled from its prior, where the unit's
 likelihood is mostly small, so the plain mean of \code{L} has a heavy tail and

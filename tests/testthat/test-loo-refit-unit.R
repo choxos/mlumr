@@ -130,7 +130,7 @@ test_that("the plain mean is used when it is well estimated, the bridge otherwis
   e <- .loo_refit_estimate(apart$ll_h, apart$chain, apart$ll_f, apart$chain)
   expect_true(is.na(e$method))
   expect_true(is.na(e$elpd))
-  expect_match(e$reason, "both too uncertain", fixed = TRUE)
+  expect_match(e$reason, "both too uncertain|the bridge did not converge")
 })
 
 test_that("the bridge stays finite when the two samples are far apart", {
@@ -144,13 +144,45 @@ test_that("the bridge stays finite when the two samples are far apart", {
   expect_no_error(e <- .loo_refit_estimate(ll_h, rep(1:4, each = 1000L), ll_f,
                                            rep(1:2, each = 1000L)))
   expect_true(is.na(e$method))
-  expect_match(e$reason, "both too uncertain", fixed = TRUE)
+  expect_match(e$reason, "both too uncertain|the bridge did not converge")
   # The same samples shifted by a constant move the bridge by that constant.
   near <- .refit_gauss(4, 2)
   a <- .loo_refit_estimate(near$ll_h, near$chain, near$ll_f, near$chain)
   b <- .loo_refit_estimate(near$ll_h - 5000, near$chain, near$ll_f - 5000, near$chain)
   expect_equal(b$bridge, a$bridge - 5000, tolerance = 1e-10)
   expect_equal(b$bridge_mcse, a$bridge_mcse, tolerance = 1e-8)
+})
+
+test_that("a bridge whose iteration does not converge is not accepted", {
+  skip_if_not_installed("loo")
+  # Samples 1000 nats apart with no spread: the terms of both sides are
+  # constant, so their SE is zero and their effective sizes are the draws,
+  # yet the fixed point oscillates and never settles.
+  ch <- rep(1:4, each = 1000L)
+  e <- suppressWarnings(.loo_refit_estimate(rep(-1000, 4000L), ch, rep(0, 4000L), ch))
+  expect_false(e$bridge_converged)
+  expect_identical(e$bridge_iterations, 1000L)
+  expect_gt(abs(e$bridge_change), 1)
+  expect_true(is.na(e$method))
+  expect_true(is.na(e$elpd))
+  expect_match(e$reason, "the bridge did not converge", fixed = TRUE)
+  # A bridge that converges says so, with the k and effective size of its
+  # terms as the estimate's.
+  near <- .refit_gauss(4, 2)
+  b <- .loo_refit_estimate(near$ll_h, near$chain, near$ll_f, near$chain)
+  expect_identical(b$method, "bridge")
+  expect_true(b$bridge_converged)
+  expect_lt(b$bridge_iterations, 1000L)
+  expect_identical(b$k, b$bridge_k)
+  expect_equal(b$n_eff, min(b$ess_refit, b$ess_full))
+})
+
+test_that("no dispersed start is made up where the program has no density", {
+  fit <- .mm_program_fit()
+  cut <- .loo_refit_model(fit, .loo_refit_cut(fit, 121L))
+  x <- matrix(NaN, 10L, cut$n_upars)
+  expect_error(.loo_refit_inits(cut, x, 4L, 2026L),
+               "no dispersed starting point has a finite log density", fixed = TRUE)
 })
 
 test_that("the starting points are valid draws of the program without the unit", {
@@ -226,6 +258,13 @@ test_that("a refitted unit replaces its matched estimate, with status refitted",
   i <- 121L
   expect_identical(res$moment_match$status[res$moment_match$unit == i], "refitted")
   rf <- res$refit
+  # The printed diagnostics read the refit's k and effective size; matching's
+  # k stays in moment_match and in the refit's record.
+  expect_identical(unname(res$diagnostics$pareto_k[i]), rf$k)
+  expect_identical(unname(res$diagnostics$n_eff[i]), rf$n_eff)
+  expect_identical(rf$matched_k, res$moment_match$k[res$moment_match$unit == i])
+  expect_identical(rf$matched_k, unname(plain$diagnostics$pareto_k[i]))
+  expect_true(is.finite(rf$k))
   expect_identical(rf$unit, i)
   expect_identical(rf$result, "refitted")
   expect_lt(rf$identity, 1e-10)

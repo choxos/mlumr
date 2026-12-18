@@ -200,7 +200,8 @@
 #' or the stored ones for a unit that was not moved); the last starts at a
 #' dispersed point, `m + 2 (x_r - m)` for another draw `x_r` and the mean `m`
 #' of `x`, pulled toward `m` until the program without the unit has a finite
-#' log density there.
+#' log density there; if it has none even at the draw itself, an error, which
+#' declines the unit by name.
 #' @return A list of initial values, one per chain, on the constrained scale.
 #' @noRd
 .loo_refit_inits <- function(model_cut, x, chains, seed) {
@@ -211,9 +212,16 @@
                              gradient = FALSE), error = function(e) -Inf)
   }
   far <- x[pick[chains], ]
+  start <- NULL
   for (stretch in c(2, 1.5, 1.25, 1)) {
-    start <- m + stretch * (far - m)
-    if (is.finite(lp(start))) break
+    if (is.finite(lp(m + stretch * (far - m)))) {
+      start <- m + stretch * (far - m)
+      break
+    }
+  }
+  if (is.null(start)) {
+    stop("no dispersed starting point has a finite log density without the unit",
+         call. = FALSE)
   }
   starts <- c(lapply(pick[-chains], function(r) x[r, ]), list(start))
   names_par <- model_cut$sfi$param_names()
@@ -286,12 +294,20 @@
 #' posteriors; the effective size of each term is its sample's effective
 #' size times the squared mean over the mean square of its terms. It is
 #' used when its SE is at most `bridge_tol` and both effective sizes are at
-#' least 100. Otherwise no estimate is confirmed. Every sum is taken on the
+#' least 100 and its fixed-point iteration met its tolerance (a change of the
+#' log estimate below 1e-12) within 1000 iterations; a last iterate of an
+#' iteration that hit its cap is never accepted. Otherwise no estimate is
+#' confirmed. Every sum is taken on the
 #' log scale: where the refit samples a parameter from its prior, the unit's
 #' log likelihood at its draws can be millions of nats below the full
 #' posterior's.
 #' @return A list: `elpd`, `mcse`, `method` (`"mean"`, `"bridge"` or `NA`),
-#'   `reason` (why neither was used), and the diagnostics of both.
+#'   `reason` (why neither was used), `k` and `n_eff` of the estimate used
+#'   (for the plain mean, the Pareto k of the largest values of `L` and the
+#'   draws times the relative efficiency; for the bridge, the larger Pareto k
+#'   of its two sets of terms and the smaller of their effective sizes), and
+#'   the diagnostics of both, the bridge's convergence, iteration count and
+#'   last change included.
 #' @noRd
 .loo_refit_estimate <- function(ll_h, chain_h, ll_f, chain_f, tol = 0.02,
                                 bridge_tol = 0.05) {
@@ -325,15 +341,22 @@
   lt_h <- function(lr) ll_h - lse2(lsf + ll_h, lsh + lr)
   lt_f <- function(lr) -lse2(lsf + ll_f, lsh + lr)
   lr <- plain
+  converged <- FALSE
+  change <- NA_real_
+  iterations <- 0L
   for (it in seq_len(1000L)) {
+    iterations <- it
     lr_new <- lme(lt_h(lr)) - lme(lt_f(lr))
     if (!is.finite(lr_new)) {
       lr <- NA_real_
       break
     }
-    done <- abs(lr_new - lr) < 1e-12
+    change <- lr_new - lr
     lr <- lr_new
-    if (done) break
+    if (abs(change) < 1e-12) {
+      converged <- TRUE
+      break
+    }
   }
   rel <- function(lt) {
     t <- exp(lt - max(lt))
@@ -346,26 +369,45 @@
     ess_h <- n_h * th$ess
     ess_f <- n_f * tf$ess
     overlap <- mean(c(mean(pmin(1, exp(ll_h - lr))), mean(pmin(1, exp(lr - ll_f)))))
+    # The Pareto k of the larger terms of each side, the bridge's
+    # counterpart of the k of the weights.
+    k_bridge <- max(vapply(list(lt_h(lr), lt_f(lr)), function(lt) {
+      suppressWarnings(loo::psis(lt - max(lt), r_eff = 1, cores = 1))$diagnostics$pareto_k
+    }, numeric(1)))
   } else {
-    mcse_bridge <- ess_h <- ess_f <- overlap <- NA_real_
+    mcse_bridge <- ess_h <- ess_f <- overlap <- k_bridge <- NA_real_
   }
   bridge <- lr
-  bridge_ok <- isTRUE(is.finite(bridge) && is.finite(mcse_bridge) &&
+  bridge_ok <- isTRUE(converged && is.finite(bridge) && is.finite(mcse_bridge) &&
                         mcse_bridge <= bridge_tol && min(ess_h, ess_f) >= 100)
 
   method <- if (plain_ok) "mean" else if (bridge_ok) "bridge" else NA_character_
-  reason <- if (!is.na(method)) "" else sprintf(paste0(
-    "the plain mean (SE %s, k %s, chains %s apart) and the bridge (SE %s, ",
-    "overlap %s) are both too uncertain"
-  ), format(signif(mcse_plain, 2)), format(signif(k_plain, 2)),
-  format(signif(spread, 2)), format(signif(mcse_bridge, 2)),
-  format(signif(overlap, 2)))
+  reason <- if (!is.na(method)) "" else if (!converged && is.finite(lr)) {
+    sprintf(paste0(
+      "the plain mean is too uncertain (SE %s, k %s, chains %s apart) and ",
+      "the bridge did not converge (its last step moved it by %s after %d ",
+      "iterations)"
+    ), format(signif(mcse_plain, 2)), format(signif(k_plain, 2)),
+    format(signif(spread, 2)), format(signif(change, 2)), iterations)
+  } else {
+    sprintf(paste0(
+      "the plain mean (SE %s, k %s, chains %s apart) and the bridge (SE %s, ",
+      "overlap %s) are both too uncertain"
+    ), format(signif(mcse_plain, 2)), format(signif(k_plain, 2)),
+    format(signif(spread, 2)), format(signif(mcse_bridge, 2)),
+    format(signif(overlap, 2)))
+  }
   list(elpd = switch(method %||% "none", mean = plain, bridge = bridge, NA_real_),
        mcse = switch(method %||% "none", mean = mcse_plain, bridge = mcse_bridge,
                      NA_real_),
        method = method, reason = reason,
+       k = switch(method %||% "none", mean = k_plain, bridge = k_bridge, NA_real_),
+       n_eff = switch(method %||% "none", mean = length(ll_h) * r_h,
+                      bridge = min(ess_h, ess_f), NA_real_),
        mean = plain, mean_mcse = mcse_plain, mean_k = k_plain,
        chain_spread = spread, bridge = bridge, bridge_mcse = mcse_bridge,
+       bridge_k = k_bridge, bridge_converged = converged,
+       bridge_iterations = iterations, bridge_change = change,
        overlap = overlap, ess_refit = ess_h, ess_full = ess_f)
 }
 
@@ -408,12 +450,16 @@
     i <- which[j]
     g <- groups[[i]]
     row <- list(unit = i, label = labels[i], result = "refitted", method = NA_character_,
-                elpd = NA_real_, mcse = NA_real_, matched_elpd = pw[i, "elpd_loo"],
+                elpd = NA_real_, mcse = NA_real_, k = NA_real_, n_eff = NA_real_,
+                matched_elpd = pw[i, "elpd_loo"],
+                matched_k = out$diagnostics$pareto_k[i],
                 chains = chains, draws = NA_integer_, divergent = NA_real_,
                 treedepth = NA_real_, rhat = NA_real_, ess_bulk = NA_real_,
                 ess_tail = NA_real_, mean = NA_real_, mean_mcse = NA_real_,
                 mean_k = NA_real_, chain_spread = NA_real_, bridge = NA_real_,
-                bridge_mcse = NA_real_, overlap = NA_real_, ess_refit = NA_real_,
+                bridge_mcse = NA_real_, bridge_k = NA_real_,
+                bridge_converged = NA, bridge_iterations = NA_integer_,
+                bridge_change = NA_real_, overlap = NA_real_, ess_refit = NA_real_,
                 ess_full = NA_real_, identity = NA_real_, seconds = NA_real_)
     fail <- function(why) {
       row$result <- paste("not refitted:", why)
@@ -464,12 +510,12 @@
             ll_f <- if (integrated) engine$ll[, i] else
               rowSums(engine$ll[, g, drop = FALSE])
             e <- .loo_refit_estimate(ll_h, s$chain_id, ll_f, engine$chain_id)
-            row[c("method", "elpd", "mcse", "mean", "mean_mcse", "mean_k",
-                  "chain_spread", "bridge", "bridge_mcse", "overlap",
-                  "ess_refit", "ess_full")] <-
-              e[c("method", "elpd", "mcse", "mean", "mean_mcse", "mean_k",
-                  "chain_spread", "bridge", "bridge_mcse", "overlap",
-                  "ess_refit", "ess_full")]
+            keys <- c("method", "elpd", "mcse", "k", "mean", "mean_mcse",
+                      "mean_k", "chain_spread", "bridge", "bridge_mcse",
+                      "bridge_k", "bridge_converged", "bridge_iterations",
+                      "bridge_change", "overlap", "ess_refit", "ess_full")
+            row[keys] <- e[keys]
+            row$n_eff <- e$n_eff
             if (is.na(e$method)) fail(e$reason) else row
           }
         }
@@ -482,6 +528,10 @@
       pw[i, "p_loo"] <- lpd - row$elpd
       pw[i, "looic"] <- -2 * row$elpd
       pw[i, "mcse_elpd_loo"] <- row$mcse
+      # The k and effective size of the refit's estimate replace matching's,
+      # which stay in moment_match and in the row's matched_k.
+      out$diagnostics$pareto_k[i] <- row$k
+      out$diagnostics$n_eff[i] <- row$n_eff
       mm$status[mm$unit == i] <- "refitted"
     }
   }
