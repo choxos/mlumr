@@ -116,8 +116,8 @@
 #' every row is pooled, so an arm of weight zero is read by no row and
 #' nothing of it is estimated: not its summary (`NA`, with `in_rows` false
 #' in `arms`) nor, for the negative binomial, its share of the dispersion.
-#' Multiply imputed data of this shape are refused; call `naive()` on each
-#' imputation.
+#' Multiply imputed data of this shape are pooled by Rubin's rules (see the
+#' section on multiple imputation).
 #'
 #' Survival data of this shape give the effects of [marginal_effects()] for
 #' a survival fit: the hazard ratio (`HR`), the RMST difference (`RMSTD`)
@@ -327,6 +327,26 @@
 #' reports for the quantity (`NA` where it reports none); `$imputations`
 #' holds the `m` results. `naive()` reads no covariates, so its estimates are the same
 #' in every imputation and `B` is 0.
+#'
+#' Data with more than two treatments or studies give a table, and every
+#' row of it is pooled: its estimate on the scale of `vcov` (the log of a
+#' ratio, the effect itself otherwise) is the mean over imputations, its
+#' variance the total `W + (1 + 1/m) B`, and its interval the t interval on
+#' its own degrees of freedom, as for one scalar; a ratio is shown as the
+#' exponential of the pooled log and a risk difference is bounded to
+#' `[-1, 1]`. The `vcov` attribute is the total covariance of all the rows,
+#' `W + (1 + 1/m) B` with `W` the mean of the imputations' `vcov` and `B`
+#' the covariance of their rows across imputations; it has no degrees of
+#' freedom of its own. Rows pooled over arms (`pool = "treatment"`) are
+#' linear in the pair rows on that scale, so they equal the same pooling
+#' of the pooled pairs. A row that some imputation cannot give is `NA`,
+#' with that imputation's note. The `mi` attribute holds, per row, the
+#' within, between and total variances, the degrees of freedom, `lambda`
+#' and the fraction of missing information `fmi`; an attribute that differs
+#' between imputations is averaged where it is a number (named in
+#' `mi$averaged`) and `NULL` otherwise (named in `mi$unpooled`, as the
+#' outcome models of [stc()] are), and the `imputations` attribute holds
+#' the `m` tables.
 #'
 #' An arm declared with `subgroup_method = "joint"` in [set_agd()] is
 #' refused: `naive()` has no joint law of two tables. Declare the arm with

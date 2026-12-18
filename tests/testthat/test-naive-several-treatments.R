@@ -278,10 +278,12 @@ test_that("print() and summary() say the comparisons are unadjusted", {
   expect_true(any(grepl("Arms:", out)))
 })
 
-test_that("naive() refuses imputed data of several treatments", {
+test_that("naive() pools imputed data of several treatments", {
   dat <- .several_imputed()
-  expect_error(naive(dat), "^naive\\(\\) does not take multiply imputed data of several")
-  expect_s3_class(naive(dat$imputations[[1L]]), "mlumr_naive_network")
+  res <- naive(dat)
+  expect_s3_class(res, "mlumr_naive_network")
+  expect_identical(attr(res, "mi")$m, 2L)
+  expect_identical(res$variable, naive(dat$imputations[[1L]])$variable)
 })
 
 test_that("data of one treatment are still refused", {

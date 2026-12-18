@@ -202,8 +202,8 @@ is \code{\link[=check_identification]{check_identification()}}, which takes it a
 imputation for the interactions of a relaxed fit. R squared of imputed
 data would need a pooling rule of its own. A function that refuses data
 of this shape refuses imputed data of it in the same words, before
-anything is computed, and \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} refuse imputed data of
-this shape.
+anything is computed. \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} pool their table of
+contrasts over the imputations, row by row with its total covariance.
 }
 \examples{
 \dontrun{

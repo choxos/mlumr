@@ -670,7 +670,7 @@ test_that("Poisson aggregate arms with no modeled arm need no dispersion", {
                   "none beyond the Poisson model", fixed = TRUE)
 })
 
-test_that("imputed data of several treatments of a pair stay refused", {
+test_that("imputed data of several treatments of a pair are pooled", {
   frames <- lapply(1:2, function(k) {
     data.frame(trt = "A", study = "S1", y = c(0, 2, 1, 3, 0, 1, 4, 2),
                x = seq(-1, 1, length.out = 8) + k / 10, E = 1)
@@ -683,10 +683,12 @@ test_that("imputed data of several treatments of a pair stay refused", {
                    exposure = "E")
   dat <- combine_data(list(ipd, ipd_c), .pair_sources("poisson",
                                                       "binomial")$agd)
-  for (f in list(naive, stc)) {
-    expect_error(f(dat), paste("does not take multiply imputed data of",
-                               "several treatments or studies"),
-                 fixed = TRUE)
+  calls <- list(naive = function(d) naive(d),
+                stc = function(d) stc(d, population = "S1"))
+  for (f in calls) {
+    res <- f(dat)
+    expect_identical(attr(res, "mi")$m, dat$m)
+    expect_identical(res$variable, f(dat$imputations[[1L]])$variable)
   }
 })
 
