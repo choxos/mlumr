@@ -647,21 +647,27 @@
 #' The arm's Gaussian copula restricted to the row's condition. With `j` the
 #' table's covariate and `Q_j` its quantile function on the row's data, the
 #' condition holds for `u_j` in `[u_lo, u_hi]` (`.subgroup_latent_ends()`).
-#' The Sobol points `s` that `.generate_copula_uniforms()` uses give
+#' The Sobol block `s` of the construction (`.sobol_block()`) gives
 #' `u_j = u_lo + s_j (u_hi - u_lo)`, uniform on that interval, and the normal
 #' score `z_j = qnorm(u_j)` the others' scores
 #' `z_k = R_kj z_j + (qnorm(s_-j) chol(R_-j,-j - R_-j,j R_j,-j))_k`: the
-#' copula's conditional law given `z_j`. Each point weighs `1 / n_int`, as
-#' on every other row.
+#' copula's conditional law given `z_j`. Under the ranked construction the
+#' block's coordinates are bin centers, so `u_j` is read at the midpoints of
+#' the condition's interval, and the scores are formed in the canonical
+#' order of the covariates (`.construction_order()`); the other columns are
+#' not ranked, as their margins in the row are conditional laws. Each point
+#' weighs `1 / n_int`, as on every other row.
 #' @param text The row's condition.
 #' @param row The row as a list, read by the distributions.
 #' @param copula_cor The copula correlation of the row's study.
 #' @param where The row named for messages.
+#' @param construction `"ranked"` or `"legacy"`.
 #' @return The uniforms, `[n_int, n_cov]`, with attribute `share`, the
 #'   probability of the condition under the arm's distribution, and `cov`.
 #' @noRd
 .subgroup_row_uniforms <- function(text, row, ds, cov_names, n_int,
-                                   copula_cor, where) {
+                                   copula_cor, where,
+                                   construction = "legacy") {
   iv <- .subgroup_interval(text)
   j <- match(iv$cov, cov_names)
   d <- ds[[iv$cov]]
@@ -677,26 +683,95 @@
                  where, text, iv$cov, iv$cov, .fmt_cut(iv$lo), iv$cov,
                  .fmt_cut(iv$lo)), call. = FALSE)
   }
-  ends <- .subgroup_latent_ends(iv, d, row)
+  zends <- .subgroup_latent_z(iv, d, row)
+  ends <- if (!is.null(zends)) stats::pnorm(zends)
   if (is.null(ends) || ends[[2L]] <= ends[[1L]]) {
     stop(sprintf(paste0("%s: the arm's distribution of `%s` in ",
                         "add_integration() puts no patients in `%s`."),
                  where, iv$cov, text), call. = FALSE)
   }
   n_cov <- length(cov_names)
-  s <- as.matrix(randtoolbox::sobol(n = n_int, dim = n_cov))
+  # Worked in the construction's order, restored to the covariates' order.
+  o <- .construction_order(cov_names, construction)
+  s <- .sobol_block(n_int, cov_names, construction)[, o$to, drop = FALSE]
+  j <- o$back[[j]]
   u <- s
   uj <- ends[[1L]] + s[, j] * (ends[[2L]] - ends[[1L]])
   u[, j] <- pmin(pmax(uj, ends[[1L]]), ends[[2L]])
   if (n_cov > 1L) {
-    given <- .copula_given_factor(copula_cor, j)
+    given <- .copula_given_factor(copula_cor[o$to, o$to, drop = FALSE], j)
     z <- .copula_given_scores(stats::qnorm(u[, j]),
                               s[, given$rest, drop = FALSE], given)
+    if (!identical(construction, "legacy")) {
+      # Each other score is read at the midpoint quantiles of its law in the
+      # row, in the order of its ranks, as on an ordinary row.
+      for (k in seq_along(given$rest)) {
+        z[, k] <- .row_conditional_scores(z[, k], given$B[[k]], zends)
+      }
+    }
     u[, given$rest] <- stats::pnorm(z)
   }
+  u <- u[, o$back, drop = FALSE]
   attr(u, "share") <- ends[[2L]] - ends[[1L]]
   attr(u, "interval") <- iv
   u
+}
+
+#' Midpoint quantiles of a score's law in a row of a subgroup table
+#'
+#' On a row whose condition puts the table's score `z_j` in `[za, zb]`,
+#' another score is `z_k = b z_j + e`, `e ~ N(0, 1 - b^2)` independent of
+#' `z_j`, so its law in the row has the distribution function
+#' `F(t) = E[pnorm((t - b z_j) / sqrt(1 - b^2)) | za <= z_j <= zb]`. The
+#' expectation is a Gauss Legendre sum over the levels of `z_j`'s truncated
+#' normal law (`.trunc_norm_q()`), on panels that shrink geometrically
+#' toward both ends; each point's score is replaced by `F^-1((r - 1/2) / n)`,
+#' `r` its rank among the row's scores (ties by point), found by Newton
+#' steps within a bisection bracket until `F` is within `1e-12` of its level.
+#' A score with `|b|` within `1e-8` of one is a multiple of `z_j`, which the
+#' row already reads at the midpoints of its law, and is kept.
+#' @param z The scores of the row's points.
+#' @param b The correlation of the score with the table's score.
+#' @param zends `c(za, zb)`.
+#' @noRd
+.row_conditional_scores <- function(z, b, zends) {
+  sd_e <- sqrt((1 - b) * (1 + b))
+  if (sd_e < 1e-8) return(z)
+  geo <- 2^-(40:2)
+  edges <- c(0, geo, seq(0.25, 0.75, by = 0.0625), 1 - rev(geo), 1)
+  gl <- .gauss_legendre(20L)
+  half <- diff(edges) / 2
+  mid <- (edges[-1L] + edges[-length(edges)]) / 2
+  v <- as.vector(outer(gl$x, half) + rep(mid, each = length(gl$x)))
+  w <- as.vector(outer(gl$w, half))
+  q <- .trunc_norm_q(v, rep(zends[[1L]], length(v)), rep(zends[[2L]], length(v)))
+  .midpoint_scores(z, b * q, w, sd_e)
+}
+
+#' Scores at the midpoint quantiles of a normal mixture, in rank order
+#'
+#' The law `F(t) = sum_i w_i pnorm((t - m_i) / sd_e)` (weights summing to
+#' one); each of `z` is replaced by `F^-1((r - 1/2) / n)`, `r` its rank (ties
+#' by position), by Newton steps within a bisection bracket until `F` is
+#' within `1e-12` of its level.
+#' @noRd
+.midpoint_scores <- function(z, m, w, sd_e) {
+  n <- length(z)
+  p <- (rank(z, ties.method = "first") - 0.5) / n
+  t <- z
+  lo <- rep(-45, n)
+  hi <- rep(45, n)
+  for (it in 1:200) {
+    a <- outer(t, m, "-") / sd_e
+    r <- drop(stats::pnorm(a) %*% w) - p
+    if (max(abs(r)) <= 1e-12) break
+    lo[r < 0] <- t[r < 0]
+    hi[r > 0] <- t[r > 0]
+    step <- t - r / (drop(stats::dnorm(a) %*% w) / sd_e)
+    inside <- is.finite(step) & step > lo & step < hi
+    t <- ifelse(inside, step, (lo + hi) / 2)
+  }
+  t
 }
 
 #' The uniforms of a covariate's margin at which a condition holds
@@ -919,10 +994,15 @@
     }
     for (cov in names(d_all)) {
       d <- d_all[[cov]]
-      enc <- if (is.environment(d$envir)) d$envir else globalenv()
+      enc <- if (is.environment(d$envir) ||
+                   inherits(d$envir, "mlumr_distr_values")) {
+        d$envir
+      } else {
+        globalenv()
+      }
       for (arg in names(d$args)) {
         vals <- lapply(rows, function(row) {
-          tryCatch(eval(d$args[[arg]], envir = row, enclos = enc),
+          tryCatch(eval_distr_arg(d$args[[arg]], row, enc),
                    error = function(e) NULL)
         })
         ok <- !vapply(vals, is.null, logical(1))

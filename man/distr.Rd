@@ -30,10 +30,15 @@ another (\code{x^2} beside \code{x}) is not kept equal to that function. See the
 details of \code{\link[=add_integration]{add_integration()}}.
 
 The arguments are kept unevaluated, with the environment \code{distr()} was
-called from, and are evaluated again when the points are rebuilt (as
-\code{\link[=integration_sensitivity]{integration_sensitivity()}} does) and by \code{\link[=compare_populations]{compare_populations()}}. Values
-taken from outside the aggregate data must still exist then, so keep them
-as columns of the aggregate data.
+called from. \code{\link[=add_integration]{add_integration()}} stores each specification without that
+environment: an argument that reads no column of the aggregate data is
+stored as its value, and an argument that reads a column keeps its
+expression with the values of the other names it reads. The points
+rebuilt from the stored specification (as \code{\link[=integration_sensitivity]{integration_sensitivity()}}
+does) and \code{\link[=compare_populations]{compare_populations()}} read those values, so they do not
+depend on objects outside the data. A function passed as a quantile
+function or named in an argument is stored as it is, with whatever its
+own environment holds.
 }
 \examples{
 # Normal distribution

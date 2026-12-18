@@ -150,8 +150,11 @@ test_that("cor_scale 1 is the fit's correlation and 0 is independence", {
   expect_identical(
     zero, .sens_classic(cor = diag(2), cor_adjust = "spearman")$integration_points
   )
-  # Independence: each margin's quantile function at its own Sobol column.
-  u <- randtoolbox::sobol(64L, 2L)
+  # Independence: each margin's quantile function at the midpoint ranks of
+  # its own column of the centered Sobol block (the ranked construction,
+  # whose latent scores under independence are those columns' scores).
+  u <- apply(.sobol_block(64L, c("x1", "x2"), "ranked"), 2L,
+             function(v) (rank(v) - 0.5) / 64)
   agd <- dat$agd$data
   expect_equal(zero[1, , "x1"], stats::qnorm(u[, 1], agd$x1_mean, agd$x1_sd),
                tolerance = 1e-12)
@@ -499,4 +502,40 @@ test_that("a refit with the original correlation reproduces the fit", {
                        info = paste(scenario, p))
     }
   }
+})
+
+test_that("each scenario reports the correlation it realizes by row", {
+  sent <- .sens_mock()
+  dat <- .sens_classic()
+  fit <- .sens_fit(dat)
+  out <- integration_sensitivity(fit, cor_scale = c(0, 0.5), verbose = FALSE)
+  cors <- attr(out, "correlations")
+  expect_s3_class(cors, "data.frame")
+  expect_identical(unique(cors$scenario),
+                   c("original", "cor_scale 0", "cor_scale 0.5"))
+  expect_true(all(c("agd_row", "pair", "cor_method", "cor_target",
+                    "cor_latent", "cor_implied", "cor_realized") %in%
+                    names(cors)))
+  # The original scenario's columns are those of check_integration() on the
+  # fit's own points.
+  orig <- cors[cors$scenario == "original", ]
+  ref <- .row_correlations(dat$integration_points, dat$agd$data,
+                           dat$integration_specs)
+  expect_equal(orig$cor_realized, ref$cor_realized)
+  expect_equal(orig$cor_implied, ref$cor_implied)
+  # Independence: latent zero, implied zero, realized near zero.
+  ind <- cors[cors$scenario == "cor_scale 0", ]
+  expect_true(all(ind$cor_latent == 0))
+  expect_true(all(abs(ind$cor_realized) <= 0.02))
+  half <- cors[cors$scenario == "cor_scale 0.5", ]
+  expect_true(all(abs(half$cor_latent) < abs(orig$cor_latent)))
+  expect_true(all(abs(half$cor_implied) < abs(orig$cor_implied)))
+  # The realized value is the correlation of the scenario's own points.
+  pts <- .regenerate_integration(
+    dat, .integration_scenarios(dat$integration_specs, NULL,
+                                0.5)[["cor_scale 0.5"]]$cor
+  )$data$integration_points
+  expect_equal(half$cor_realized[[1L]],
+               round(stats::cor(pts[1L, , ], method = half$cor_method[[1L]])[1, 2],
+                     4))
 })

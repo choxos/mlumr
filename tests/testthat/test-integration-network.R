@@ -15,8 +15,9 @@ test_that("one specification for every study gives one set per study", {
   expect_true(dat$has_integration)
   expect_identical(dim(dat$integration_points), c(4L, 64L, 2L))
   specs <- dat$integration_specs
-  expect_named(specs, c("n_int", "studies"))
+  expect_named(specs, c("format", "n_int", "construction", "studies"))
   expect_identical(specs$n_int, 64L)
+  expect_identical(specs$construction$method, "ranked")
   expect_named(specs$studies, c("S3", "S4"))
   s3 <- specs$studies$S3
   expect_named(s3, c("study", "rows", "ds", "cor_source", "cor_adjust", "cor",
@@ -30,7 +31,8 @@ test_that("one specification for every study gives one set per study", {
                ignore_attr = TRUE)
   expect_s3_class(s3$ds$x1, "mlumr_distr")
   # Each row's points are its own specification at the study's correlation.
-  u <- mlumr:::.generate_copula_uniforms(64L, 2L, s3$copula_cor)
+  u <- mlumr:::.generate_copula_uniforms(64L, 2L, s3$copula_cor,
+                                         c("x1", "x2"), "ranked")
   row2 <- as.list(dat$agd$data[2, , drop = FALSE])
   expect_identical(dat$integration_points[2, , "x1"],
                    mlumr:::eval_distr(s3$ds$x1, u[, 1], row2))
@@ -127,8 +129,11 @@ test_that("two-treatment integration is unchanged and stores its specification",
     mlumr:::.copula_margin(c(0, 1), freq), "spearman"
   )$rho
   expect_identical(unname(dat$int_copula_cor), matrix(c(1, rho, rho, 1), 2))
-  u <- stats::pnorm(stats::qnorm(randtoolbox::sobol(64L, 2L)) %*%
-                      chol(dat$int_copula_cor))
+  # The ranked construction: the centered block (x1 and x2 are already in
+  # the canonical order), correlated, each column at its midpoint ranks.
+  z <- stats::qnorm(mlumr:::.sobol_block(64L, c("x1", "x2"), "ranked")) %*%
+    chol(dat$int_copula_cor)
+  u <- apply(z, 2L, function(v) (rank(v, ties.method = "first") - 0.5) / 64)
   agd <- dat$agd$data
   expect_identical(dat$integration_points,
                    array(c(stats::qnorm(u[, 1], agd$x1_mean, agd$x1_sd),
@@ -144,7 +149,8 @@ test_that("two-treatment integration is unchanged and stores its specification",
                      "copula_cor", "cor_mapping", "copula_cor_unrepaired",
                      "repairs", "cor_repair", "source"))
   expect_identical(s4$rows, 1L)
-  expect_identical(s4$ds, d)
+  # Stored with values in place of the environment they were written in.
+  expect_identical(s4$ds, mlumr:::.store_distrs(d, names(dat$agd$data)))
   expect_identical(s4$cor_source, "ipd")
   expect_identical(s4$cor_adjust, dat$int_cor_adjust)
   expect_identical(s4$cor, dat$int_cor)

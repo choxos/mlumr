@@ -65,13 +65,15 @@ test_that("an intercept per arm absorbs every arm's location", {
 })
 
 test_that("the rule reads declared means where a coarse grid moves the points", {
-  # Declared on a line, but 16 points realize the binary proportion 0.75 as
-  # another value, so the points' means are not on a line: the check, on the
-  # declared means, counts one profile and reports x1 and x2 of B as not
-  # established, while the information at zero slopes has a second, weak
-  # direction.
+  # Declared on a line, but 16 points realize the binary proportions 0.1,
+  # 0.4 and 0.7 as 2, 6 and 11 points at one (the midpoint ranks round 16 p),
+  # 0.125, 0.375 and 0.6875, so the points' means are not on a line: the
+  # check, on the declared means, counts one profile and reports x1 and x2 of
+  # B as not established, while the information at zero slopes has a second,
+  # weak direction. (The proportions of the earlier version, 0.25, 0.5 and
+  # 0.75, are held exactly by 16 midpoint ranks and no longer move.)
   b <- data.frame(x1_mean = c(0, 0.5, 1), x1_sd = 1,
-                  x2_mean = c(0.25, 0.5, 0.75))
+                  x2_mean = c(0.1, 0.4, 0.7))
   dat <- .si_data(b)
   rows <- dat$agd$data[[".trt"]] == "B"
   realized <- apply(dat$integration_points[rows, , 2L], 1L, mean)

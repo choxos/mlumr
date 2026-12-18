@@ -179,7 +179,8 @@ public_data <- function(n_cov = 2L, agd_rows = 1L, n_int = 32L,
                 score = distr(stats::qnorm, mean = score_mean, sd = score_sd))
   suppressWarnings(suppressMessages(do.call(
     add_integration,
-    c(list(combine_data(ipd_obj, agd_obj), n_int = n_int, verbose = FALSE),
+    c(list(combine_data(ipd_obj, agd_obj), n_int = n_int, verbose = FALSE,
+           construction = "legacy"),
       dists[covs]))))
 }
 
@@ -595,7 +596,8 @@ network_data <- function() {
     x1 <- distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
     x2 <- distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
     integrated <- suppressWarnings(add_integration(dat, n_int = 16L, x1 = x1,
-                                                   x2 = x2, verbose = FALSE))
+                                                   x2 = x2, verbose = FALSE,
+                                                   construction = "legacy"))
     network_cache$made <- integrated
     integrated
   })

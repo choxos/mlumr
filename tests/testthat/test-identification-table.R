@@ -110,7 +110,9 @@ test_that("a slope the realized means do not separate is not established", {
     verbose = FALSE, b = distr(qbern, prob = b_mean),
     x = distr(qnorm, mean = x_mean, sd = x_sd)
   ))
-  expect_identical(rowSums(dat$integration_points[, , 1L]), c(4, 4, 4))
+  # The midpoint ranks give each row round(16 p) = 5 points at one, so the
+  # rows' realized means of b do not differ.
+  expect_identical(rowSums(dat$integration_points[, , 1L]), c(5, 5, 5))
   skeleton <- mlumr:::.layout_skeleton(dat, model = "relaxed",
                                        intercepts = "study")
   tab <- mlumr:::.identification_table(dat, skeleton)

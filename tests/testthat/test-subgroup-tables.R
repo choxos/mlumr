@@ -860,7 +860,8 @@ test_that("messages name aggregate rows by their positions as given", {
     add_integration(combine_data(.sg_ipd(), agd), n_int = 64L,
                     verbose = FALSE, x1 = distr(stats::qnorm, mean = 0, sd = 1),
                     x2 = distr(qbern, prob = x2_mean)),
-    "x1 (AgD row 6 of agd[[1]]): declared mean=3", fixed = TRUE
+    "x1 (AgD row 6 of agd[[1]]): declared mean 0, SD 1; reported mean 3",
+    fixed = TRUE
   )
   # Two studies of aggregate rows make data of the second shape, whose
   # positions count within each source.

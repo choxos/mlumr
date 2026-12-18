@@ -27,10 +27,15 @@
 #' details of [add_integration()].
 #'
 #' The arguments are kept unevaluated, with the environment `distr()` was
-#' called from, and are evaluated again when the points are rebuilt (as
-#' [integration_sensitivity()] does) and by [compare_populations()]. Values
-#' taken from outside the aggregate data must still exist then, so keep them
-#' as columns of the aggregate data.
+#' called from. [add_integration()] stores each specification without that
+#' environment: an argument that reads no column of the aggregate data is
+#' stored as its value, and an argument that reads a column keeps its
+#' expression with the values of the other names it reads. The points
+#' rebuilt from the stored specification (as [integration_sensitivity()]
+#' does) and [compare_populations()] read those values, so they do not
+#' depend on objects outside the data. A function passed as a quantile
+#' function or named in an argument is stored as it is, with whatever its
+#' own environment holds.
 #'
 #' @return A list with class `"mlumr_distr"` containing the distribution specification
 #' @export
@@ -85,10 +90,14 @@ eval_distr <- function(d, p, data = list()) {
     nms <- rep("", length(d$args))
   }
   enc <- if (is.environment(d$envir)) d$envir else parent.frame(2)
+  # A stored specification holds values in place of its environment.
+  stored <- inherits(d$envir, "mlumr_distr_values")
+  scope <- if (stored) .distr_values_scope(data, d$envir) else data
+  if (stored) enc <- baseenv()
   vals <- lapply(seq_along(d$args), function(i) {
     label <- if (nzchar(nms[[i]])) nms[[i]] else paste0("[[", i, "]]")
     tryCatch(
-      eval(d$args[[i]], envir = data, enclos = enc),
+      eval(d$args[[i]], envir = scope, enclos = enc),
       error = function(e) {
         stop(sprintf(
           "Error evaluating distribution argument '%s': %s\nAvailable data columns: %s",
@@ -388,12 +397,28 @@ get_distribution_type <- function(..., data = list()) {
 #' @param expr An unevaluated expression
 #' @param data Data context
 #' @param enclos The environment the specification was written in, from
-#'   `distr()`; anything else falls back to the caller's frame, as before.
+#'   `distr()`, or the values a stored specification keeps in its place
+#'   (`.store_distr()`); anything else falls back to the caller's frame, as
+#'   before.
 #' @return Evaluated value
 #' @noRd
 eval_distr_arg <- function(expr, data, enclos = NULL) {
+  if (inherits(enclos, "mlumr_distr_values")) {
+    return(eval(expr, envir = .distr_values_scope(data, enclos),
+                enclos = baseenv()))
+  }
   if (!is.environment(enclos)) enclos <- parent.frame(2)
   eval(expr, envir = data, enclos = enclos)
+}
+
+#' The scope of a stored specification's arguments: the aggregate row, and
+#' the values kept in place of the environment for the names the row does
+#' not hold (`.store_distr()`)
+#' @noRd
+.distr_values_scope <- function(data, values) {
+  data <- as.list(data)
+  values <- unclass(values)
+  c(data, values[setdiff(names(values), names(data))])
 }
 
 #' Convert Spearman correlations to Gaussian copula correlations

@@ -71,10 +71,13 @@
 
 # Four points keep the references small; the two warnings a grid that coarse
 # raises are expected here and nothing else is silenced. The references were
-# made by the legacy copula maps, which they keep.
+# made by the legacy copula maps and the legacy construction of the points
+# (the construction of release 0.2.2), which they keep: they test that
+# reproduction.
 .capture_integrate <- function(dat) {
   withCallingHandlers(
     add_integration(dat, n_int = 4L, cor_mapping = "legacy",
+                    construction = "legacy",
                     x1 = distr(qnorm, mean = x1_mean, sd = x1_sd),
                     x2 = distr(qbern, prob = x2_mean),
                     verbose = FALSE),

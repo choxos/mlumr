@@ -170,7 +170,8 @@ make_data <- function(seed = 2026, n_ipd = 60, n_agd = 80, n_cov = 2,
              male = distr(qbern, prob = male_mean),
              score = distr(qnorm, mean = score_mean, sd = score_sd))[covs]
   suppressWarnings(do.call(add_integration, c(
-    list(data = dat, n_int = n_int, verbose = FALSE), ds)))
+    list(data = dat, n_int = n_int, verbose = FALSE,
+         construction = "legacy"), ds)))
 }
 
 # Defensive multi-arm fixture: the arm designs must differ, otherwise a
