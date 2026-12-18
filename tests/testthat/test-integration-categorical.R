@@ -1099,3 +1099,45 @@ test_that("strata rows give their patients' level shares and keep out of scenari
                                    sc$integration_counts)
   expect_identical(unique(tab$agd_row), 2L)
 })
+
+test_that("a source margin in cor_margins is checked as a declaration is", {
+  supplied <- function(margin) {
+    .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean),
+                   cor = .cat_latent(0.3), cor_adjust = "spearman",
+                   cor_margins = list(g = margin))
+  }
+  expect_error(supplied(categorical(g2 = 0.6, g3 = 0.6)),
+               paste0("source margin of the categorical group `g` in ",
+                      "`cor_margins` sum to 1.2 \\(g2 0.6, g3 0.6\\)"))
+  expect_error(supplied(categorical(g2 = -0.2, g3 = 0.5)),
+               paste0("source margin of the categorical group `g` in ",
+                      "`cor_margins` are not probabilities: g2 -0.2, g3 0.5"))
+  expect_message(supplied(categorical(g2 = 0.503, g3 = 0.503)),
+                 "source margin of the categorical group `g` in `cor_margins`")
+  expect_no_error(supplied(categorical(g2 = 0.2, g3 = 0.2)))
+})
+
+test_that("level masses refuse what is not a set of probabilities", {
+  expect_error(mlumr:::.categorical_masses(c(0.6, 0.6)),
+               "not those of a categorical group")
+  expect_error(mlumr:::.categorical_masses(c(-0.2, 0.5)),
+               "not those of a categorical group")
+  expect_error(mlumr:::.qcategorical(0.5, c(0.6, 0.6)),
+               "not those of a categorical group")
+  expect_identical(mlumr:::.categorical_masses(c(0.2, 0.3)), c(0.5, 0.2, 0.3))
+})
+
+test_that("a stored specification is checked again when its points are rebuilt", {
+  dat <- .cat_integrate(g = categorical(g2 = g2_mean, g3 = g3_mean))
+  dat$integration_specs$studies[[1]]$ds$g$args$prob <- c(g2 = 0.6, g3 = 0.6)
+  expect_error(mlumr:::.regenerate_integration(dat),
+               "categorical group `g` on aggregate row 1 sum to 1.2")
+})
+
+test_that("a row of a nominal table that holds no declared mass is refused", {
+  expect_error(
+    .cat_level_data(c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"'),
+                    g = categorical(g2 = g2_mean, g3 = 0, ordered = FALSE)),
+    "holds only levels to which the declared probabilities give no patients"
+  )
+})

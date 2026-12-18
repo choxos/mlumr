@@ -51,7 +51,11 @@
 #' an error that names the row and the sum, unless the listed probabilities
 #' exceed one by no more than `0.005` for each listed level, the rounding of
 #' published percentages to whole numbers: then the reference takes zero and
-#' the listed probabilities are divided by their sum, with a message.
+#' the listed probabilities are divided by their sum, with a message. A
+#' negative probability is an error. The same rules apply on every row, to
+#' the probabilities a study gives in `by_study`, to a source margin given
+#' in `cor_margins`, and to a stored specification whose points are
+#' rebuilt; nothing else changes a declaration.
 #'
 #' **One level per point.** Each point holds one level, coded
 #' `0, ..., K - 1` in the order of the levels (the reference first, or last,
@@ -180,17 +184,86 @@ print.mlumr_categorical <- function(x, ...) {
 
 # The level code -----------------------------------------------------------------
 
+#' The tolerance of the sum of a group's listed probabilities above one
+#'
+#' `0.005` for each listed level: the rounding of published percentages to
+#' whole numbers.
+#' @noRd
+.categorical_tolerance <- function(n_listed) 0.005 * n_listed
+
+
+#' Check a vector of listed level probabilities
+#'
+#' Each must be finite and in `[0, 1]`, and their sum at most one, or above
+#' one by no more than `.categorical_tolerance()`, the rounding of published
+#' percentages. Every declaration of a group's probabilities is read through
+#' this before it becomes a distribution: those of `...` and `by_study` on
+#' every drawn row, those of `cor_margins`, and those of a stored
+#' specification when its points are rebuilt.
+#' @param subject What the probabilities belong to, for the messages: "the
+#'   categorical group `g` on aggregate row 1", say.
+#' @return `TRUE` when the sum is above one within the tolerance (the
+#'   reference then takes 0), `FALSE` otherwise.
+#' @noRd
+.check_level_probabilities <- function(p, indicators, subject) {
+  p <- suppressWarnings(as.numeric(p))
+  if (length(p) != length(indicators) || any(!is.finite(p)) ||
+        any(p < 0 | p > 1)) {
+    stop(sprintf(paste0(
+      "The level probabilities of %s are not probabilities: %s. Each must be ",
+      "a finite number in [0, 1] (a proportion, not a percentage)."
+    ), subject,
+    paste(sprintf("%s %s", indicators,
+                  .fmt_levels(p)[seq_along(indicators)]),
+          collapse = ", ")), call. = FALSE)
+  }
+  s <- sum(p)
+  tol <- .categorical_tolerance(length(indicators))
+  if (s > 1 + tol + 1e-12) {
+    stop(sprintf(paste0(
+      "The level probabilities of %s sum to %s (%s), so the reference level ",
+      "would take %s. They must sum to at most 1; a sum above 1 by no more ",
+      "than %s, the rounding of published percentages, is accepted."
+    ), subject, format(signif(s, 6L)),
+    paste(sprintf("%s %s", indicators, .fmt_levels(p)),
+          collapse = ", "), format(signif(1 - s, 4L)), format(tol)),
+    call. = FALSE)
+  }
+  s > 1 + 1e-12
+}
+
+
+#' Level probabilities as text, each on its own (no shared width)
+#' @noRd
+.fmt_levels <- function(p) {
+  vapply(p, function(v) format(signif(v, 4L)), character(1))
+}
+
+
 #' The masses of the levels in code order
 #'
 #' `prob` holds the listed levels' probabilities; the reference takes the
-#' remainder. A sum above one (accepted only within the rounding of
-#' published percentages, `.check_categorical_rows()`) puts zero on the
-#' reference and divides the listed probabilities by their sum.
+#' remainder. A sum above one within the rounding of published percentages
+#' (`.categorical_tolerance()`) puts zero on the reference and divides the
+#' listed probabilities by their sum, the one rule by which a declaration is
+#' changed. Anything else that is not a set of probabilities (a negative
+#' value, a sum above one beyond the tolerance) is refused: the
+#' declarations are checked before they get here
+#' (`.check_level_probabilities()`), so this refusal guards later callers.
 #' @return The masses of codes `0, ..., K - 1`.
 #' @noRd
 .categorical_masses <- function(prob, reference = "first") {
-  prob <- pmax(as.numeric(prob), 0)
+  prob <- as.numeric(prob)
   s <- sum(prob)
+  tol <- .categorical_tolerance(length(prob))
+  if (any(!is.finite(prob)) || any(prob < 0) || s > 1 + tol + 1e-12) {
+    stop(sprintf(paste0(
+      "Level probabilities %s are not those of a categorical group: each ",
+      "must be in [0, 1] and their sum at most 1, or above 1 by no more than ",
+      "%s, the rounding of published percentages."
+    ), paste(format(signif(prob, 4L)), collapse = ", "), format(tol)),
+    call. = FALSE)
+  }
   if (s > 1) {
     prob <- prob / s
     rest <- 0
@@ -466,7 +539,6 @@ print.mlumr_categorical <- function(x, ...) {
   rounded <- character(0)
   for (g in groups) {
     d <- ds[[g$name]]
-    tol <- 0.005 * length(g$indicators)
     for (r in seq_len(nrow(rows))) {
       row <- as.list(rows[r, , drop = FALSE])
       p <- tryCatch(eval_distr_arg(d$args$prob, row, d$envir),
@@ -477,33 +549,12 @@ print.mlumr_categorical <- function(x, ...) {
                       ), g$name, where, labels[[r]], conditionMessage(e)),
                       call. = FALSE)
                     })
-      p <- suppressWarnings(as.numeric(p))
-      if (length(p) != length(g$indicators) || any(!is.finite(p)) ||
-            any(p < 0 | p > 1)) {
-        stop(sprintf(paste0(
-          "The level probabilities of the categorical group `%s`%s on ",
-          "aggregate row %s are not probabilities: %s. Each must be a finite ",
-          "number in [0, 1] (a proportion, not a percentage)."
-        ), g$name, where, labels[[r]],
-        paste(sprintf("%s %s", g$indicators,
-                      format(signif(p, 4L))[seq_along(g$indicators)]),
-              collapse = ", ")), call. = FALSE)
-      }
-      s <- sum(p)
-      if (s > 1 + tol + 1e-12) {
-        stop(sprintf(paste0(
-          "The level probabilities of the categorical group `%s`%s on ",
-          "aggregate row %s sum to %s (%s), so the reference level would take ",
-          "%s. They must sum to at most 1; a sum above 1 by no more than %s, ",
-          "the rounding of published percentages, is accepted."
-        ), g$name, where, labels[[r]], format(signif(s, 6L)),
-        paste(sprintf("%s %s", g$indicators, format(signif(p, 4L))),
-              collapse = ", "), format(signif(1 - s, 4L)), format(tol)),
-        call. = FALSE)
-      }
-      if (s > 1 + 1e-12) {
+      subject <- sprintf("the categorical group `%s`%s on aggregate row %s",
+                         g$name, where, labels[[r]])
+      if (.check_level_probabilities(p, g$indicators, subject)) {
         rounded <- c(rounded, sprintf("`%s` on row %s (sum %s)", g$name,
-                                      labels[[r]], format(signif(s, 6L))))
+                                      labels[[r]],
+                                      format(signif(sum(as.numeric(p)), 6L))))
       }
     }
   }
@@ -900,6 +951,25 @@ print.mlumr_categorical <- function(x, ...) {
           "`reference`."
         ), nm), call. = FALSE)
       }
+      # The source margin is checked as a declaration is: constants, read
+      # once.
+      subject <- sprintf(paste0("the source margin of the categorical group ",
+                                "`%s` in `cor_margins`"), nm)
+      p <- tryCatch(
+        vapply(x$args, function(a) as.numeric(eval(a, envir = x$envir)), 0),
+        error = function(e) {
+          stop(sprintf(paste0(
+            "The level probabilities of %s must be constants: %s"
+          ), subject, conditionMessage(e)), call. = FALSE)
+        }
+      )
+      if (.check_level_probabilities(p, g$indicators, subject)) {
+        mlumr_message(sprintf(paste0(
+          "The level probabilities of %s exceed 1 by no more than the ",
+          "rounding of published percentages: the reference level takes 0 ",
+          "and the listed probabilities are divided by their sum."
+        ), subject))
+      }
       one[[k]] <- .categorical_distr(x)
     }
     # A nominal group is independent of the others: no source margin.
@@ -1284,19 +1354,42 @@ print.mlumr_categorical <- function(x, ...) {
 }
 
 
+#' The masses of a set of levels renormalized over the set
+#'
+#' The one place level probabilities are rescaled on purpose: a row of a
+#' table by the levels of a nominal group holds a set of levels, drawn at
+#' their declared masses divided by the set's total. A set whose levels the
+#' declaration gives no mass holds no patient of the declared population and
+#' is refused.
+#' @param where The row named for the message.
+#' @noRd
+.renormalize_over_set <- function(masses, codes, where) {
+  m <- masses[codes + 1L]
+  if (!(sum(m) > 0)) {
+    stop(sprintf(paste0(
+      "%s holds only levels to which the declared probabilities give no ",
+      "patients, so it has no population to integrate over. Check the ",
+      "declared probabilities and the table's conditions."
+    ), where), call. = FALSE)
+  }
+  m / sum(m)
+}
+
+
 #' Uniforms of a nominal group's column on a row that holds a set of levels
 #'
 #' The row's other columns are those of an ordinary row: a nominal group is
 #' independent of them. The group's uniforms, the midpoint ranks of its
 #' column, are carried piecewise linearly onto the union of the intervals of
 #' the set's levels, each of length its mass, so the code reads each level
-#' of the set at its mass renormalized over the set, within `1 / n_int`.
+#' of the set at its mass renormalized over the set
+#' (`.renormalize_over_set()`), within `1 / n_int`.
 #' @noRd
-.nominal_set_uniforms <- function(u, masses, codes) {
+.nominal_set_uniforms <- function(u, masses, codes, where = "A row") {
   cum <- c(0, cumsum(masses))
+  share <- .renormalize_over_set(masses, codes, where)
   m <- masses[codes + 1L]
-  if (sum(m) <= 0) return(NULL)
-  w <- c(0, cumsum(m)) / sum(m)
+  w <- c(0, cumsum(share))
   k <- pmin(findInterval(u, w, left.open = TRUE), length(m))
   k <- pmax(k, 1L)
   frac <- (u - w[k]) / (w[k + 1L] - w[k])

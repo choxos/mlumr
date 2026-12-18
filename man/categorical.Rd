@@ -51,7 +51,11 @@ one minus the sum of the listed probabilities. A remainder below zero is
 an error that names the row and the sum, unless the listed probabilities
 exceed one by no more than \code{0.005} for each listed level, the rounding of
 published percentages to whole numbers: then the reference takes zero and
-the listed probabilities are divided by their sum, with a message.
+the listed probabilities are divided by their sum, with a message. A
+negative probability is an error. The same rules apply on every row, to
+the probabilities a study gives in \code{by_study}, to a source margin given
+in \code{cor_margins}, and to a stored specification whose points are
+rebuilt; nothing else changes a declaration.
 
 \strong{One level per point.} Each point holds one level, coded
 \verb{0, ..., K - 1} in the order of the levels (the reference first, or last,

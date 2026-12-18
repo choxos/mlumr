@@ -1014,7 +1014,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
                                                 d$envir),
                                  groups[[iv$cov]]$reference)
         u_row[, match(iv$cov, cov_names)] <- .nominal_set_uniforms(
-          u_cor[, match(iv$cov, cov_names)], m, iv$codes
+          u_cor[, match(iv$cov, cov_names)], m, iv$codes, where[[j]]
         )
       } else {
         u_row <- .subgroup_row_uniforms(condition[[j]], row_data, ds,
@@ -2218,8 +2218,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       .drawn_type_rows(agd, skip)
     }
     # A declared categorical group is one dimension, its level code; a
-    # nominal group is independent of the others.
+    # nominal group is independent of the others. Its probabilities are
+    # checked again on the rows they are read on, as when the data were
+    # integrated, so a specification read back from a fit is not taken on
+    # trust.
     groups <- .spec_groups(st)
+    if (length(groups)) {
+      drawn_s <- setdiff(st$rows, skip)
+      .check_categorical_rows(groups, st$ds, agd[drawn_s, , drop = FALSE],
+                              .agd_row_text(agd, drawn_s), verbose = FALSE,
+                              where = if (network) sprintf(" in study %s", s)
+                              else "")
+    }
     draw <- .draw_names(covs, groups)
     n_draw <- length(draw)
     keep <- setdiff(draw, .nominal_groups(groups))
