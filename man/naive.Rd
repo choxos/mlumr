@@ -212,10 +212,12 @@ model, and \code{exp()} of the row is its common odds ratio; under the probit
 and cloglog links it is a location shift on the scale of that link (the
 cloglog model is the one \code{\link[MASS:polr]{MASS::polr()}} fits with \code{method = "loglog"}).
 The cut points are shared, so arms outside a pair inform its shift.
+The shift is the estimate of a working model with shared cut points, and
+its standard error does not assume that this model holds.
 \code{\link[=marginal_effects]{marginal_effects()}} has no counterpart of these rows. Their standard
-error is the sandwich one, each row's scores centered within it: it does
-not need the model to hold, and it is the variance that covaries with the
-crude rows, which read the same counts. The \code{shift} attribute holds the
+error is the sandwich one, each row's scores centered within it, and it
+is the variance that covaries with the crude rows, which read the same
+counts. The \code{shift} attribute holds the
 intercepts, the cut points and their model-based covariance (the inverse
 observed information). With two categories the row is the binary
 comparison's link contrast of the corrected proportions. Where the model
