@@ -403,7 +403,9 @@
 #'
 #' Reorders what is indexed by unit: the rows of `pointwise`, which
 #' `loo::loo_compare()` pairs, the unit vectors of `diagnostics`, and the
-#' unit index of the moment matching table.
+#' unit numbers of the moment matching records (`moment_match`,
+#' `moment_match_blocks` and `refit`), so that each status, indicator and
+#' refit stays with its unit.
 #' @param ic A `psis_loo` or `waic` object.
 #' @param perm The unit of `ic` to place at each position.
 #' @noRd
@@ -416,8 +418,12 @@
       if (is.null(dim(v)) && length(v) == n) ic$diagnostics[[nm]] <- v[perm]
     }
   }
-  if (is.data.frame(ic$moment_match) && "unit" %in% names(ic$moment_match)) {
-    ic$moment_match$unit <- match(ic$moment_match$unit, perm)
+  # Every record of moment matching names its units by number: the matched
+  # units, their indicators by parameter block and their refits.
+  for (nm in c("moment_match", "moment_match_blocks", "refit")) {
+    if (is.data.frame(ic[[nm]]) && "unit" %in% names(ic[[nm]])) {
+      ic[[nm]]$unit <- match(ic[[nm]]$unit, perm)
+    }
   }
   if (!is.null(ic$psis_object)) ic$psis_object <- NULL
   ic

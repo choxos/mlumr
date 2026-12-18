@@ -345,8 +345,8 @@ any whose last split weights have a higher k than an earlier split of the
 same unit, and ends with the counts by status, the two sentences above on
 what the k shows, and the note on sole informers; the result has class
 \code{mlumr_psis_loo} before \code{psis_loo}, and prints the same note after loo's
-output. \code{\link[=compare_models]{compare_models()}} does not yet repeat the statuses: its table
-holds the totals only, so read each fit's \code{moment_match} before comparing.
+output. \code{\link[=compare_models]{compare_models()}} repeats the statuses of each fit it ranks
+(see there).
 A matched unit's Pareto k is that of the weights its
 estimate uses: the split weights when the split is used. Its
 \code{mcse_elpd_loo} is \code{NA}, and so is the total Monte Carlo SE that \code{print()}
@@ -434,15 +434,25 @@ draws (\code{f}, proportional to \verb{h L}) and the refit's, the \code{m} that 
 SE (Fruhwirth-Schnatter 2004, with each sample's effective size from the
 serial correlation of its own bridge terms at the estimate, by chain) is
 at most 0.05, the effective sizes of
-both of its terms are at least 100, and its fixed-point iteration met its
-tolerance within 1000 iterations (a bridge that did not converge is never
-accepted). A unit that passes gets that estimate and its Monte Carlo SE
-in the pointwise table and status \code{"refitted"}, and its Pareto k and
-effective size in the diagnostics, which \code{print()} reads, become those of
-the refit's estimate (for the plain mean, of the largest values of \code{L};
-for the bridge, of its terms), so its k from matching, which no longer
-describes its estimate, is not counted there; matching's k stays in
-\code{moment_match$k}. One that fails a check keeps its matched estimate and
+both of its terms are at least 100, the Pareto k of its terms is at most
+loo's threshold for the fit's draws, \code{min(1 - 1 / log10(S), 0.7)}, and its
+fixed-point iteration met its tolerance within 1000 iterations (a bridge
+that did not converge is never accepted); the plain mean's k is held to
+the same threshold. A unit that passes gets that estimate and its Monte
+Carlo SE in the pointwise table and status \code{"refitted"}. Its estimate no
+longer rests on importance weights of the stored draws, so the Pareto k
+and effective size that loo's methods read (\code{diagnostics$pareto_k},
+\code{diagnostics$n_eff} and the pointwise \code{influence_pareto_k}) become those
+of the estimate it reports: for the plain mean, of the largest values of
+\code{L} over the refit's draws; for a unit refitted through the bridge, where
+the plain mean was poorly estimated, the bridge's own diagnostic, the k
+of its terms, which is no k of importance weights. Held to the threshold,
+a refitted unit is never counted among high k values by \code{print()},
+\code{\link[loo:pareto_k_table]{loo::pareto_k_table()}} or \code{\link[loo:loo_compare]{loo::loo_compare()}}, whose methods all read a
+number there (loo counts a model's high k without dropping a missing
+value, so a missing k would hide that model's other high k units).
+Matching's k stays in \code{moment_match$k} and in the refit record as
+\code{matched_k}. One that fails a check keeps its matched estimate and
 status, and the message names it with the reason. The element \code{refit}
 has one row per unit tried: the result, the method, the estimate with its
 SE, k and effective size, the matched estimate and k, the sampler's

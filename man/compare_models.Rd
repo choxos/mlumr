@@ -38,12 +38,21 @@ Ignored for \code{criterion = "dic"}.}
 \item{moment_match}{For \code{criterion = "loo"}, passed to \code{\link[=calculate_loo]{calculate_loo()}}
 for every fit: \code{FALSE} (default), \code{TRUE}, or a list of settings. The
 checks that the fits score the same data read the fits, so they apply
-as they do without it. Refused for the other criteria.}
+as they do without it. When some fit matched a unit, the comparison
+prints, for each fit, its units by status (matched, high k, sole
+informer, refitted), the units matched in one fit and not in another
+(counted on the paired units, after the units of a fit in another row
+order are put in the first fit's order, its matching records with them),
+and one line on what an elpd difference that rests on matched units
+rests on. Refused for the other criteria.}
 }
 \value{
 For \code{"loo"} / \code{"waic"}: a \code{compare.loo} table from
-\code{\link[loo:loo_compare]{loo::loo_compare()}}. For \code{"dic"}: a data frame (invisibly) with
-columns \code{Model}, \code{DIC}, \code{pD}, \code{Delta_DIC}.
+\code{\link[loo:loo_compare]{loo::loo_compare()}}; when some fit matched a unit, with the attributes
+\code{moment_match} (for each model, its units by status) and
+\code{moment_match_pairs} (for each pair of models, the units matched in
+one only). For \code{"dic"}: a data frame (invisibly) with columns \code{Model},
+\code{DIC}, \code{pD}, \code{Delta_DIC}.
 }
 \description{
 Compare two or more \code{mlumr_fit} objects by DIC (default), LOO, or WAIC.

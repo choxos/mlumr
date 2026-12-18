@@ -632,8 +632,8 @@ print.mlumr_dic <- function(x, ...) {
 #' same unit, and ends with the counts by status, the two sentences above on
 #' what the k shows, and the note on sole informers; the result has class
 #' `mlumr_psis_loo` before `psis_loo`, and prints the same note after loo's
-#' output. [compare_models()] does not yet repeat the statuses: its table
-#' holds the totals only, so read each fit's `moment_match` before comparing.
+#' output. [compare_models()] repeats the statuses of each fit it ranks
+#' (see there).
 #' A matched unit's Pareto k is that of the weights its
 #' estimate uses: the split weights when the split is used. Its
 #' `mcse_elpd_loo` is `NA`, and so is the total Monte Carlo SE that `print()`
@@ -721,15 +721,25 @@ print.mlumr_dic <- function(x, ...) {
 #' SE (Fruhwirth-Schnatter 2004, with each sample's effective size from the
 #' serial correlation of its own bridge terms at the estimate, by chain) is
 #' at most 0.05, the effective sizes of
-#' both of its terms are at least 100, and its fixed-point iteration met its
-#' tolerance within 1000 iterations (a bridge that did not converge is never
-#' accepted). A unit that passes gets that estimate and its Monte Carlo SE
-#' in the pointwise table and status `"refitted"`, and its Pareto k and
-#' effective size in the diagnostics, which `print()` reads, become those of
-#' the refit's estimate (for the plain mean, of the largest values of `L`;
-#' for the bridge, of its terms), so its k from matching, which no longer
-#' describes its estimate, is not counted there; matching's k stays in
-#' `moment_match$k`. One that fails a check keeps its matched estimate and
+#' both of its terms are at least 100, the Pareto k of its terms is at most
+#' loo's threshold for the fit's draws, `min(1 - 1 / log10(S), 0.7)`, and its
+#' fixed-point iteration met its tolerance within 1000 iterations (a bridge
+#' that did not converge is never accepted); the plain mean's k is held to
+#' the same threshold. A unit that passes gets that estimate and its Monte
+#' Carlo SE in the pointwise table and status `"refitted"`. Its estimate no
+#' longer rests on importance weights of the stored draws, so the Pareto k
+#' and effective size that loo's methods read (`diagnostics$pareto_k`,
+#' `diagnostics$n_eff` and the pointwise `influence_pareto_k`) become those
+#' of the estimate it reports: for the plain mean, of the largest values of
+#' `L` over the refit's draws; for a unit refitted through the bridge, where
+#' the plain mean was poorly estimated, the bridge's own diagnostic, the k
+#' of its terms, which is no k of importance weights. Held to the threshold,
+#' a refitted unit is never counted among high k values by `print()`,
+#' [loo::pareto_k_table()] or [loo::loo_compare()], whose methods all read a
+#' number there (loo counts a model's high k without dropping a missing
+#' value, so a missing k would hide that model's other high k units).
+#' Matching's k stays in `moment_match$k` and in the refit record as
+#' `matched_k`. One that fails a check keeps its matched estimate and
 #' status, and the message names it with the reason. The element `refit`
 #' has one row per unit tried: the result, the method, the estimate with its
 #' SE, k and effective size, the matched estimate and k, the sampler's
@@ -1870,11 +1880,20 @@ rstantools::loo_R2
 #' @param moment_match For `criterion = "loo"`, passed to [calculate_loo()]
 #'   for every fit: `FALSE` (default), `TRUE`, or a list of settings. The
 #'   checks that the fits score the same data read the fits, so they apply
-#'   as they do without it. Refused for the other criteria.
+#'   as they do without it. When some fit matched a unit, the comparison
+#'   prints, for each fit, its units by status (matched, high k, sole
+#'   informer, refitted), the units matched in one fit and not in another
+#'   (counted on the paired units, after the units of a fit in another row
+#'   order are put in the first fit's order, its matching records with them),
+#'   and one line on what an elpd difference that rests on matched units
+#'   rests on. Refused for the other criteria.
 #'
 #' @return For `"loo"` / `"waic"`: a `compare.loo` table from
-#'   [loo::loo_compare()]. For `"dic"`: a data frame (invisibly) with
-#'   columns `Model`, `DIC`, `pD`, `Delta_DIC`.
+#'   [loo::loo_compare()]; when some fit matched a unit, with the attributes
+#'   `moment_match` (for each model, its units by status) and
+#'   `moment_match_pairs` (for each pair of models, the units matched in
+#'   one only). For `"dic"`: a data frame (invisibly) with columns `Model`,
+#'   `DIC`, `pD`, `Delta_DIC`.
 #' @export
 compare_models <- function(..., criterion = c("dic", "loo", "waic"),
                            unit = c("observation", "arm", "aggregate", "study"),
@@ -1991,6 +2010,13 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   cat(strrep("=", 22), "\n\n", sep = "")
   cmp <- loo::loo_compare(ic_list)
   print(cmp)
+  # The statuses of moment matching, with the units already paired.
+  matching <- .compare_matching_status(ic_list, model_names)
+  if (!is.null(matching)) {
+    .print_compare_matching(matching)
+    attr(cmp, "moment_match") <- matching$counts
+    attr(cmp, "moment_match_pairs") <- matching$pairs
+  }
   cat(.model_comparison_interpretation(), sep = "\n")
   cat("\n")
   invisible(cmp)
