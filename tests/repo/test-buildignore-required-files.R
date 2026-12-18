@@ -55,6 +55,7 @@ test_that("the built source tarball contains what the package promises", {
     "R/predict.R", "R/survival.R",
     "inst/stan/mlumr_binary.stan",
     "inst/stan/mlumr_normal.stan",
+    "inst/stan/mlumr_ordered.stan",
     "inst/stan/mlumr_poisson.stan",
     "inst/stan/mlumr_survival.stan",
     "inst/stan/mlumr_survival_mspline.stan",

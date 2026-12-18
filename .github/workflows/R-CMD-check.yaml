@@ -4,10 +4,10 @@ name: R-CMD-check
 #
 # * Every pull request, every dispatch and the weekly run: the R CMD check
 #   matrix, Stan export parity, the full test suite with the Stan tests, and
-#   the survival and layout parity gates on every comparison, without their
-#   mutation controls. These jobs run in parallel, the longest in about an
+#   the survival, layout and ordered parity gates on every comparison,
+#   without their mutation controls. These jobs run in parallel, the longest in about an
 #   hour.
-# * The mutation controls of both gates, which show that each gate can fail,
+# * The mutation controls of the three gates, which show that each gate can fail,
 #   and the reuse gate, which compares two frozen copies of the four
 #   two-treatment survival programs and judges nothing the package installs:
 #   the weekly run, every dispatch, and a pull request whose changes touch
@@ -343,6 +343,25 @@ jobs:
       - name: Layout programs through rstan
         run: Rscript tests/parity/layout-rstan-check.R "${{ runner.temp }}/layout/cases.rds"
 
+      # The ordered categorical program against the model written in R from
+      # its definition, with the two identities against the binary program,
+      # on hand-built layouts and the nine studies of the layout fixtures.
+      # Two processes, as above; the rstan check reads the CmdStan values
+      # the gate writes.
+      - name: Build the ordered parity fixtures
+        run: Rscript tests/parity/build-ordered-cases.R "${{ runner.temp }}/ordered/cases.rds"
+
+      - name: Ordered parity gate
+        run: >-
+          Rscript tests/parity/ordered-parity-gate.R
+          "${{ runner.temp }}/ordered/cases.rds" "${{ runner.temp }}/ordered/out"
+          --exe-dir "${{ runner.temp }}/ordered/exe"
+
+      - name: Ordered program through rstan
+        run: >-
+          Rscript tests/parity/ordered-rstan-check.R
+          "${{ runner.temp }}/ordered/cases.rds" "${{ runner.temp }}/ordered/out/cmdstan_values.rds"
+
   # ---- mutation controls -----------------------------------------------------
 
   mutation-scope:
@@ -543,3 +562,45 @@ jobs:
           Rscript tests/parity/layout-parity-gate.R
           "${{ runner.temp }}/layout/cases.rds" "${{ runner.temp }}/layout/out"
           --mutations --family "${{ matrix.family }}" --exe-dir "${{ runner.temp }}/layout/exe"
+
+  ordered-mutations:
+    # The ordered parity gate with its mutation controls, one job: they
+    # compile about twenty mutants of one program.
+    name: 'Mutation controls: ordered parity gate'
+    needs: mutation-scope
+    if: needs.mutation-scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: |
+            any::testthat
+            any::pkgload
+            stan-dev/cmdstanr
+          needs: check
+
+      - name: Install CmdStan
+        run: cmdstanr::install_cmdstan(cores = 2)
+        shell: Rscript {0}
+
+      - name: Build the ordered parity fixtures
+        run: Rscript tests/parity/build-ordered-cases.R "${{ runner.temp }}/ordered/cases.rds"
+
+      - name: Ordered parity gate with mutation controls
+        run: >-
+          Rscript tests/parity/ordered-parity-gate.R
+          "${{ runner.temp }}/ordered/cases.rds" "${{ runner.temp }}/ordered/out"
+          --mutations --exe-dir "${{ runner.temp }}/ordered/exe"
