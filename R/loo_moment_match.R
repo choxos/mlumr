@@ -20,13 +20,13 @@
 #'   `TRUE` with them.
 #' @return `NULL` when moment matching is not asked for, otherwise a list
 #'   with any of `k_threshold`, `max_iters`, `split`, `cov`, `refit`,
-#'   `refit_chains`, `refit_iter` and `refit_seed`.
+#'   `refit_chains`, `refit_iter`, `refit_seed` and `refit_adapt_delta`.
 #' @noRd
 .moment_match_settings <- function(moment_match) {
   if (isFALSE(moment_match)) return(NULL)
   if (isTRUE(moment_match)) return(list())
   allowed <- c("k_threshold", "max_iters", "split", "cov", "refit",
-               "refit_chains", "refit_iter", "refit_seed")
+               "refit_chains", "refit_iter", "refit_seed", "refit_adapt_delta")
   nms <- names(moment_match)
   unnamed <- length(moment_match) &&
     (is.null(nms) || any(!nzchar(nms)) || anyDuplicated(nms))
@@ -71,6 +71,11 @@
   }
   if (!is.null(s$refit_iter) && !whole(s$refit_iter, 200)) {
     stop("`moment_match$refit_iter` must be one whole number of at least 200.",
+         call. = FALSE)
+  }
+  ad <- s[["refit_adapt_delta"]]
+  if (!is.null(ad) && !(number(ad) && ad > 0 && ad < 1)) {
+    stop("`moment_match$refit_adapt_delta` must be one number between 0 and 1.",
          call. = FALSE)
   }
   if (!is.null(s$refit_seed) && !whole(s$refit_seed, 1)) {

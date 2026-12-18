@@ -283,7 +283,8 @@ test_that("a refit samples the posterior without the unit and checks its estimat
   msgs <- character(0)
   res <- withCallingHandlers(
     suppressWarnings(calculate_loo(
-      fit, moment_match = list(refit = i, refit_iter = 4000L)
+      fit, moment_match = list(refit = i, refit_iter = 4000L,
+                               refit_adapt_delta = 0.99)
     )),
     message = function(m) {
       msgs <<- c(msgs, conditionMessage(m))

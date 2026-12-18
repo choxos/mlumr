@@ -42,8 +42,9 @@ Pareto k above which a unit is matched and at which matching stops;
 \code{min(0.5, 1 - 1 / log10(S))} for \code{S} draws), \code{max_iters} (30), \code{split}
 (\code{TRUE}), \code{cov} (\code{TRUE}), \code{refit} (\code{"none"}, \code{"flagged"} or unit
 numbers: the units to refit without their data), \code{refit_chains} (4),
-\code{refit_iter} (2000, half of them warmup) and \code{refit_seed}. See the note
-on moment matching. Given after \code{...}, by its full name.}
+\code{refit_iter} (2000, half of them warmup), \code{refit_seed} and
+\code{refit_adapt_delta} (the fit's \code{adapt_delta}). See the note on moment
+matching. Given after \code{...}, by its full name.}
 }
 \value{
 An object of class \code{psis_loo} (see \code{\link[loo:loo]{loo::loo()}}).
@@ -409,11 +410,17 @@ without the unit must equal the sum of the unit's terms, up to one
 constant, at 20 stored draws (relative error 1e-8), or the unit is not
 refitted. \code{refit_chains} chains of \code{refit_iter} iterations start at
 distinct moved draws of the unit and, for the last chain, at a point
-twice as far from their mean as another moved draw; the sampler uses the
-fit's \code{adapt_delta} and \code{max_treedepth}, and \code{refit_seed}. The chains must
-have no divergent transition and none at the largest tree depth, and every
-parameter a rank-normalized Rhat of at most 1.01 and bulk and tail
-effective sizes of at least 400. The unit's log predictive density
+twice as far from their mean as another moved draw; the sampler uses
+\code{refit_adapt_delta} (by default the fit's \code{adapt_delta}), the fit's
+\code{max_treedepth}, and \code{refit_seed}. The chains must have no divergent
+transition and none at the largest tree depth, and every parameter a
+rank-normalized Rhat of at most 1.01 and bulk and tail effective sizes of
+at least 400. This is stricter than \code{\link[=check_diagnostics]{check_diagnostics()}}, which reports
+divergent transitions of a fit with a warning and leaves the fit to be
+used: a refit runs inside \code{calculate_loo()}, where no such warning
+reaches the user, and its one product replaces an estimate that was
+already in doubt, so a refit with a divergent transition is declined, by
+name, and the message says to raise \code{refit_adapt_delta}. The unit's log predictive density
 \verb{log m}, \code{m = E_h[L]} with \code{h} the posterior without it and \code{L} its
 likelihood, is then the plain mean \verb{log mean(L)} over the refit's draws
 when its Monte Carlo SE (from the relative efficiency of \code{L} over the
@@ -424,7 +431,9 @@ Wong (1996, Statistica Sinica 6, 831) between the full posterior's stored
 draws (\code{f}, proportional to \verb{h L}) and the refit's, the \code{m} that solves
 \verb{mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]} with
 \code{s_f} and \code{s_h} the shares of the two samples' effective sizes, when its
-SE (Fruhwirth-Schnatter 2004) is at most 0.05, the effective sizes of
+SE (Fruhwirth-Schnatter 2004, with each sample's effective size from the
+serial correlation of its own bridge terms at the estimate, by chain) is
+at most 0.05, the effective sizes of
 both of its terms are at least 100, and its fixed-point iteration met its
 tolerance within 1000 iterations (a bridge that did not converge is never
 accepted). A unit that passes gets that estimate and its Monte Carlo SE

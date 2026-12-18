@@ -212,6 +212,9 @@ test_that("refit settings are checked", {
   expect_error(.moment_match_settings(list(refit_chains = 1)), "at least 2")
   expect_error(.moment_match_settings(list(refit_iter = 100)), "at least 200")
   expect_error(.moment_match_settings(list(refit_seed = 1.5)), "whole number")
+  expect_error(.moment_match_settings(list(refit_adapt_delta = 1)),
+               "`moment_match$refit_adapt_delta` must be one number between 0 and 1.",
+               fixed = TRUE)
   expect_identical(.moment_match_settings(list(refit = "flagged"))$refit, "flagged")
   skip_if_not_installed("loo")
   fit <- .mm_program_fit()
@@ -222,13 +225,14 @@ test_that("refit settings are checked", {
 
 # The sampler replaced by draws given here, so that the wiring is checked
 # without sampling.
-.refit_mocked <- function(fit, draws_of, rhat = 1, ...) {
+.refit_mocked <- function(fit, draws_of, rhat = 1, divergent = 0, ...) {
   local_mocked_bindings(
-    .loo_refit_sample = function(object, model_cut, sd_cut, inits, iter, seed) {
+    .loo_refit_sample = function(object, model_cut, sd_cut, inits, iter, seed,
+                                 adapt_delta = NULL) {
       d <- draws_of(model_cut)
       list(draws = d, chain_id = rep(seq_along(inits), each = nrow(d) / length(inits)),
-           divergent = 0, treedepth = 0, rhat = rhat, ess_bulk = 1000,
-           ess_tail = 1000, seconds = 0)
+           adapt_delta = adapt_delta %||% 0.8, divergent = divergent, treedepth = 0,
+           rhat = rhat, ess_bulk = 1000, ess_tail = 1000, seconds = 0)
     },
     .package = "mlumr"
   )
@@ -302,6 +306,67 @@ test_that("a refit that fails its checks keeps the matched estimate and says why
                fixed = TRUE)
 })
 
+test_that("a refit with a divergent transition is declined and names the remedy", {
+  skip_if_not_installed("loo")
+  fit <- .mm_program_fit()
+  model <- .loo_mm_model(fit)
+  stored <- .loo_mm_draws(fit, model)
+  plain <- suppressMessages(suppressWarnings(
+    calculate_loo(fit, unit = "aggregate", moment_match = list(max_iters = 3L))
+  ))
+  # One divergence among thousands of draws declines the refit, and the
+  # adapt_delta asked for reaches the sampler and the message.
+  r <- .refit_mocked(fit, function(m) stored, divergent = 1, max_iters = 3L,
+                     refit = 121L, refit_adapt_delta = 0.95)
+  expect_identical(r$res$pointwise, plain$pointwise)
+  expect_identical(r$res$moment_match$status, plain$moment_match$status)
+  declined <- paste0("did not pass the convergence checks (divergent 1, ",
+                     "at the largest tree depth 0")
+  remedy <- "raise moment_match$refit_adapt_delta (it was 0.95) and refit"
+  expect_match(r$res$refit$result, declined, fixed = TRUE)
+  expect_match(r$res$refit$result, remedy, fixed = TRUE)
+  ok <- .refit_mocked(fit, function(m) stored, max_iters = 3L, refit = 121L)
+  expect_no_match(ok$res$refit$result, "refit_adapt_delta", fixed = TRUE)
+})
+
+test_that("the bridge's SE rests on the serial correlation of its own terms", {
+  skip_if_not_installed("loo")
+  # Slow chains with rare independent jumps where the unit's likelihood is
+  # large: the likelihood looks uncorrelated, the bounded bridge terms do
+  # not. f = N(0, 1), h = N(3, 2^2), L = f / h.
+  withr::local_seed(2026)
+  ar <- function(n, rho) {
+    as.numeric(stats::filter(sqrt(1 - rho^2) * stats::rnorm(n), rho,
+                             method = "recursive"))
+  }
+  ch <- rep(1:4, each = 1000L)
+  xh <- 3 + 2 * unlist(lapply(1:4, function(c) ar(1000L, 0.99)))
+  jump <- stats::runif(4000L) < 0.01
+  xh[jump] <- stats::rnorm(sum(jump), -0.5, 0.3)
+  xf <- unlist(lapply(1:4, function(c) ar(1000L, 0.99)))
+  ll <- function(x) stats::dnorm(x, log = TRUE) - stats::dnorm(x, 3, 2, log = TRUE)
+  e <- suppressWarnings(.loo_refit_estimate(ll(xh), ch, ll(xf), ch))
+  expect_true(e$bridge_converged)
+  reff <- function(x) {
+    loo::relative_eff(matrix(exp(x - max(x)), ncol = 1L), chain_id = ch)
+  }
+  n_h <- 4000 * reff(ll(xh))
+  n_f <- 4000 * reff(ll(xf))
+  s_f <- n_f / (n_f + n_h)
+  s_h <- n_h / (n_f + n_h)
+  t_h <- ll(xh) - log(s_f * exp(ll(xh)) + s_h * exp(e$bridge))
+  t_f <- -log(s_f * exp(ll(xf)) + s_h * exp(e$bridge))
+  rel <- function(lt) {
+    t <- exp(lt - max(lt))
+    stats::var(t) / mean(t)^2
+  }
+  own <- sqrt(rel(t_h) / (4000 * reff(t_h)) + rel(t_f) / (4000 * reff(t_f)))
+  by_lik <- sqrt(rel(t_h) / n_h + rel(t_f) / n_f)
+  expect_equal(e$bridge_mcse, own, tolerance = 1e-8)
+  # Here the two differ: the likelihood's efficiency would understate it.
+  expect_gt(own / by_lik, 1.1)
+})
+
 test_that("a unit named for a refit is matched even below the threshold", {
   skip_if_not_installed("loo")
   fit <- .mm_program_fit()
@@ -310,7 +375,8 @@ test_that("a unit named for a refit is matched even below the threshold", {
   k <- suppressWarnings(calculate_loo(fit))$diagnostics$pareto_k
   low <- which.min(k)
   local_mocked_bindings(
-    .loo_refit_sample = function(object, model_cut, sd_cut, inits, iter, seed) {
+    .loo_refit_sample = function(object, model_cut, sd_cut, inits, iter, seed,
+                                 adapt_delta = NULL) {
       list(draws = stored, chain_id = rep(1:4, each = nrow(stored) / 4L),
            divergent = 0, treedepth = 0, rhat = 1, ess_bulk = 1000,
            ess_tail = 1000, seconds = 0)

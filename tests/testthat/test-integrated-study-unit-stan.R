@@ -78,7 +78,8 @@ test_that("a study refit without its data scores its integrated term", {
   # its estimate agrees with PSIS within their Monte Carlo errors.
   j <- which.min(plain$diagnostics$pareto_k)
   res <- suppressMessages(suppressWarnings(calculate_loo(
-    fit, unit = "study", moment_match = list(refit = j, refit_iter = 4000L)
+    fit, unit = "study",
+    moment_match = list(refit = j, refit_iter = 4000L, refit_adapt_delta = 0.99)
   )))
   rf <- res$refit
   expect_identical(rf$unit, j)

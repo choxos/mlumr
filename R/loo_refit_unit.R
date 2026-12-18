@@ -235,8 +235,8 @@
 
 #' Sample the program without a unit
 #'
-#' rstan with the installed program, the fit's `adapt_delta` and
-#' `max_treedepth`, and the given starting points. The convergence summary is
+#' rstan with the installed program, `adapt_delta` (the fit's unless given)
+#' and the fit's `max_treedepth`, and the given starting points. The convergence summary is
 #' the package's own (`.add_convergence_columns()`): rank-normalized split
 #' Rhat and bulk and tail effective sizes over the chains, for every
 #' parameter; and the divergent transitions and the transitions at the
@@ -245,9 +245,10 @@
 #'   program), `chain_id`, `divergent`, `treedepth`, `rhat`, `ess_bulk`,
 #'   `ess_tail` (the worst over the parameters) and `seconds`.
 #' @noRd
-.loo_refit_sample <- function(object, model_cut, sd_cut, inits, iter, seed) {
+.loo_refit_sample <- function(object, model_cut, sd_cut, inits, iter, seed,
+                              adapt_delta = NULL) {
   args <- object$sampling_args %||% list()
-  control <- list(adapt_delta = args$adapt_delta %||% 0.8,
+  control <- list(adapt_delta = adapt_delta %||% args$adapt_delta %||% 0.8,
                   max_treedepth = args$max_treedepth %||% 10L)
   t0 <- proc.time()[["elapsed"]]
   sf <- suppressWarnings(suppressMessages(rstan::sampling(
@@ -262,7 +263,7 @@
                                    as.data.frame(draws), chain_id)
   sp <- rstan::get_sampler_params(sf, inc_warmup = FALSE)
   worst <- function(x, f) if (all(is.na(x))) NA_real_ else f(x, na.rm = TRUE)
-  list(draws = draws, chain_id = chain_id,
+  list(draws = draws, chain_id = chain_id, adapt_delta = control$adapt_delta,
        divergent = sum(vapply(sp, function(x) sum(x[, "divergent__"]), numeric(1))),
        treedepth = .count_treedepth_hits(sp, control$max_treedepth),
        rhat = worst(conv$Rhat, max), ess_bulk = worst(conv$n_eff, min),
@@ -288,11 +289,13 @@
 #' `mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]`, the
 #' optimal bridge of the two samples, with `s_f` and `s_h` the shares of
 #' their effective sizes (draws times the relative efficiency of `L`). Its
-#' SE is the relative mean squared error of Fruhwirth-Schnatter (2004);
+#' SE is the relative mean squared error of Fruhwirth-Schnatter (2004), with
+#' each sample's effective size from the relative efficiency, by chain, of
+#' its own bridge terms at the converged estimate;
 #' the overlap is the mean over both samples of `min(1, L / m)` under `h`
 #' and `min(1, m / L)` under `f`, estimates of the shared mass of the two
-#' posteriors; the effective size of each term is its sample's effective
-#' size times the squared mean over the mean square of its terms. It is
+#' posteriors; the effective size of each term is that effective size
+#' times the squared mean over the mean square of its terms. It is
 #' used when its SE is at most `bridge_tol` and both effective sizes are at
 #' least 100 and its fixed-point iteration met its tolerance (a change of the
 #' log estimate below 1e-12) within 1000 iterations; a last iterate of an
@@ -363,11 +366,19 @@
     list(rmse = stats::var(t) / mean(t)^2, ess = mean(t)^2 / mean(t^2))
   }
   if (is.finite(lr)) {
-    th <- rel(lt_h(lr))
-    tf <- rel(lt_f(lr))
-    mcse_bridge <- sqrt(th$rmse / n_h + tf$rmse / n_f)
-    ess_h <- n_h * th$ess
-    ess_f <- n_f * tf$ess
+    # The SE and effective sizes of the bridge's terms rest on the terms'
+    # own serial correlation by chain, not on that of L: the bounded terms
+    # and L can be correlated very differently. The shares above only
+    # weight the two samples; any shares give a consistent bridge.
+    lth <- lt_h(lr)
+    ltf <- lt_f(lr)
+    m_h <- length(ll_h) * reff(lth, chain_h)
+    m_f <- length(ll_f) * reff(ltf, chain_f)
+    th <- rel(lth)
+    tf <- rel(ltf)
+    mcse_bridge <- sqrt(th$rmse / m_h + tf$rmse / m_f)
+    ess_h <- m_h * th$ess
+    ess_f <- m_f * tf$ess
     overlap <- mean(c(mean(pmin(1, exp(ll_h - lr))), mean(pmin(1, exp(lr - ll_f)))))
     # The Pareto k of the larger terms of each side, the bridge's
     # counterpart of the k of the weights.
@@ -485,7 +496,8 @@
             upars
           }
           inits <- .loo_refit_inits(model_cut, x, chains, seed + i)
-          s <- .loo_refit_sample(object, model_cut, sd_cut, inits, iter, seed + i)
+          s <- .loo_refit_sample(object, model_cut, sd_cut, inits, iter, seed + i,
+                                 adapt_delta = settings[["refit_adapt_delta"]])
           row[c("draws", "divergent", "treedepth", "rhat", "ess_bulk", "ess_tail",
                 "seconds")] <- list(nrow(s$draws), s$divergent, s$treedepth, s$rhat,
                                     s$ess_bulk, s$ess_tail, s$seconds)
@@ -496,10 +508,14 @@
             fail(sprintf(paste0(
               "its chains did not pass the convergence checks (divergent %d, ",
               "at the largest tree depth %d, largest Rhat %s, smallest bulk and ",
-              "tail effective sizes %s and %s)"
+              "tail effective sizes %s and %s)%s"
             ), as.integer(s$divergent), as.integer(s$treedepth),
             format(signif(s$rhat, 3)), format(round(s$ess_bulk)),
-            format(round(s$ess_tail))))
+            format(round(s$ess_tail)),
+            if (isTRUE(s$divergent > 0)) sprintf(paste0(
+              "; with divergent transitions, raise moment_match$refit_adapt_delta ",
+              "(it was %s) and refit"
+            ), format(s$adapt_delta %||% NA)) else ""))
           } else {
             u_h <- .loo_mm_unconstrain(model, s$draws)
             ll_h <- if (integrated) {

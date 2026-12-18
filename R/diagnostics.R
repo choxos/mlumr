@@ -697,11 +697,17 @@ print.mlumr_dic <- function(x, ...) {
 #' constant, at 20 stored draws (relative error 1e-8), or the unit is not
 #' refitted. `refit_chains` chains of `refit_iter` iterations start at
 #' distinct moved draws of the unit and, for the last chain, at a point
-#' twice as far from their mean as another moved draw; the sampler uses the
-#' fit's `adapt_delta` and `max_treedepth`, and `refit_seed`. The chains must
-#' have no divergent transition and none at the largest tree depth, and every
-#' parameter a rank-normalized Rhat of at most 1.01 and bulk and tail
-#' effective sizes of at least 400. The unit's log predictive density
+#' twice as far from their mean as another moved draw; the sampler uses
+#' `refit_adapt_delta` (by default the fit's `adapt_delta`), the fit's
+#' `max_treedepth`, and `refit_seed`. The chains must have no divergent
+#' transition and none at the largest tree depth, and every parameter a
+#' rank-normalized Rhat of at most 1.01 and bulk and tail effective sizes of
+#' at least 400. This is stricter than [check_diagnostics()], which reports
+#' divergent transitions of a fit with a warning and leaves the fit to be
+#' used: a refit runs inside `calculate_loo()`, where no such warning
+#' reaches the user, and its one product replaces an estimate that was
+#' already in doubt, so a refit with a divergent transition is declined, by
+#' name, and the message says to raise `refit_adapt_delta`. The unit's log predictive density
 #' `log m`, `m = E_h[L]` with `h` the posterior without it and `L` its
 #' likelihood, is then the plain mean `log mean(L)` over the refit's draws
 #' when its Monte Carlo SE (from the relative efficiency of `L` over the
@@ -712,7 +718,9 @@ print.mlumr_dic <- function(x, ...) {
 #' draws (`f`, proportional to `h L`) and the refit's, the `m` that solves
 #' `mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]` with
 #' `s_f` and `s_h` the shares of the two samples' effective sizes, when its
-#' SE (Fruhwirth-Schnatter 2004) is at most 0.05, the effective sizes of
+#' SE (Fruhwirth-Schnatter 2004, with each sample's effective size from the
+#' serial correlation of its own bridge terms at the estimate, by chain) is
+#' at most 0.05, the effective sizes of
 #' both of its terms are at least 100, and its fixed-point iteration met its
 #' tolerance within 1000 iterations (a bridge that did not converge is never
 #' accepted). A unit that passes gets that estimate and its Monte Carlo SE
@@ -785,8 +793,9 @@ print.mlumr_dic <- function(x, ...) {
 #'   `min(0.5, 1 - 1 / log10(S))` for `S` draws), `max_iters` (30), `split`
 #'   (`TRUE`), `cov` (`TRUE`), `refit` (`"none"`, `"flagged"` or unit
 #'   numbers: the units to refit without their data), `refit_chains` (4),
-#'   `refit_iter` (2000, half of them warmup) and `refit_seed`. See the note
-#'   on moment matching. Given after `...`, by its full name.
+#'   `refit_iter` (2000, half of them warmup), `refit_seed` and
+#'   `refit_adapt_delta` (the fit's `adapt_delta`). See the note on moment
+#'   matching. Given after `...`, by its full name.
 #'
 #' @return An object of class `psis_loo` (see [loo::loo()]).
 #' @export
