@@ -183,12 +183,14 @@ print.mlumr_imputations <- function(x, ...) {
 #' @noRd
 .set_ipd_imputations <- function(imps, treatment, outcome, covariates,
                                  family, exposure, study, Surv, time, status,
-                                 entry_time, follow_up = NULL) {
+                                 entry_time, follow_up = NULL,
+                                 categories = NULL) {
   one <- function(d) {
     set_ipd(d, treatment = treatment, outcome = outcome,
             covariates = covariates, family = family, exposure = exposure,
             study = study, Surv = Surv, time = time, status = status,
-            entry_time = entry_time, follow_up = follow_up)
+            entry_time = entry_time, follow_up = follow_up,
+            categories = categories)
   }
   m <- length(imps)
   if (m == 1L) return(one(imps[[1L]]))

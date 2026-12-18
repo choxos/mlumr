@@ -40,6 +40,7 @@ sources' rows stacked, with three more columns:
 arm label), \code{.source} (the source position) and, on rows from
 \code{\link[=set_agd]{set_agd()}}, \code{.table} (the table a row belongs to; one table per arm for
 now). The survival arm table \code{agd$data} gets \code{.arm} and \code{.source} only.
+Ordered data also carry \code{categories}, at the top and in \code{ipd} and \code{agd}.
 }
 \description{
 Combine IPD and AgD for unanchored comparison
@@ -105,6 +106,24 @@ kinds of data describe different quantities, and a survival fit
 (\code{family = "survival"}, with reconstructed comparator data from
 \code{\link[=set_agd_surv]{set_agd_surv()}}) is the analysis to use. Any other pair of families is
 refused.
+
+\strong{Ordered categorical outcomes.} Every source of ordered data must have
+\code{family = "ordered"} and the same \code{categories} in the same order; anything
+else is refused, naming the sources and their categories. Ordered data
+always give the second shape, also with one patient-level and one
+aggregate source. A boundary between two adjacent categories is reported
+by a source with patient-level data, and by an aggregate row that has the
+upper category as the lowest of one of its groups. A boundary no source
+reports is refused: its cut point would be informed by nothing, and the
+two categories are to be merged in \code{categories}. A boundary whose
+reporting sources hold every patient on one side of it gives a warning
+naming it, since the likelihood then has its largest value at an
+infinite distance between that boundary and the linear predictors, and
+only the priors hold the fit there. A category between the first
+and the last that no source has a patient in is named in a message: the
+likelihood pulls the gap between its two cut points toward zero, and the
+gap prior holds it. \code{print()} lists the aggregate rows
+that merge categories, with their reported groups.
 }
 \examples{
 \dontrun{

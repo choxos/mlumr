@@ -51,6 +51,8 @@
                   "ipd_delay_time", "ipd_status", "follow_up_ipd")
   row_fields <- c("r_agd", "n_agd", "y_agd", "se_agd", "E_agd",
                   "n_agd_patients", "follow_up_agd")
+  # Ordered rows: a count and a mask per category, one row per program row.
+  matrix_row_fields <- c("r_agd", "reported")
   pseudo_fields <- c("agd_time", "agd_start_time", "agd_delay_time",
                      "agd_status", "agd_arm")
   acc <- new.env(parent = emptyenv())
@@ -78,6 +80,11 @@
     } else if (!survival && f %in% row_fields && flat &&
                  length(v) == length(program_rows)) {
       put(program_rows, v, f, label(f))
+    } else if (!survival && f %in% matrix_row_fields &&
+                 length(dim(v)) == 2L && nrow(v) == length(program_rows)) {
+      for (j in seq_len(ncol(v))) {
+        put(program_rows, v[, j], sprintf("%s[,%d]", f, j), label(f))
+      }
     } else if (survival && f %in% pseudo_fields && flat &&
                  length(v) == n_agd) {
       put(agd_at, v, f, label(f))
@@ -90,6 +97,12 @@
     } else if (!(f %in% c("H", "R") && G == 0L)) {
       whole[[label(f)]] <- as.numeric(v)
     }
+  }
+  # The labels of an ordered outcome's categories: the codes of two fits
+  # mean the same outcome only under the same labels.
+  if (!is.null(object$data[["categories"]])) {
+    whole[["the outcome categories"]] <-
+      as.character(object$data[["categories"]])
   }
   tab <- acc$tab
   labels <- acc$labels
@@ -139,12 +152,13 @@
   ipd <- c(binomial = "a binary outcome", normal = "a continuous outcome",
            poisson = "a count over an exposure",
            negbinomial = "a count over an exposure",
-           survival = "an event time")
+           survival = "an event time", ordered = "an ordered category")
   agd <- c(binomial = "events out of a sample size",
            normal = "a mean with its standard error",
            poisson = "events over an exposure",
            negbinomial = "events over an exposure",
-           survival = "reconstructed event times")
+           survival = "reconstructed event times",
+           ordered = "counts of reported groups of ordered categories")
   ipd_family <- data$family %||% "binomial"
   agd_family <- .agd_row_likelihood(data)
   if (agd_family %in% .agd_likelihood_names) agd_family <- "binomial"
