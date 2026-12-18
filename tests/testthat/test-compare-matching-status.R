@@ -180,3 +180,33 @@ test_that("an estimate whose k is above the threshold given is not accepted", {
   no <- .loo_refit_estimate(near$h, near$chain, near$f, near$chain, k_max = -Inf)
   expect_true(is.na(no$method))
 })
+
+test_that("a pooled fit's node k and node objects move with their units", {
+  skip_if_not_installed("loo")
+  fit <- .mm_program_fit()
+  # Three node fits of the same data with other terms each, pooled 1 : 4 : 1.
+  node <- function(k) {
+    f <- fit
+    cols <- grepl("^log_lik_", names(f$draws))
+    ll <- as.matrix(f$draws[, cols])
+    f$draws[, cols] <- ll + withr::with_seed(2026 + k, stats::rnorm(length(ll), 0, 0.05))
+    f
+  }
+  pooled <- fit
+  pooled$joint_pool <- list(nodes = data.frame(rho = c(-0.5, 0, 0.5),
+                                               weight = c(1, 4, 1) / 6),
+                            fits = lapply(1:3, node))
+  ic <- suppressWarnings(calculate_loo(pooled))
+  n <- nrow(ic$pointwise)
+  perm <- c(n, seq_len(n - 1L))
+  moved <- .reorder_scoring_units(ic, perm)
+  expect_identical(attr(moved, "pareto_k_nodes"),
+                   attr(ic, "pareto_k_nodes")[perm, , drop = FALSE])
+  # The pooled k is still the largest of the nodes' at each unit.
+  expect_identical(moved$diagnostics$pareto_k,
+                   apply(attr(moved, "pareto_k_nodes"), 1L, max))
+  for (k in 1:3) {
+    expect_identical(attr(moved, "node_loo")[[k]]$pointwise,
+                     attr(ic, "node_loo")[[k]]$pointwise[perm, , drop = FALSE])
+  }
+})

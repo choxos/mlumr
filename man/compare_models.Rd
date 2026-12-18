@@ -42,7 +42,8 @@ as they do without it. When some fit matched a unit, the comparison
 prints, for each fit, its units by status (matched, high k, sole
 informer, refitted), the units matched in one fit and not in another
 (counted on the paired units, after the units of a fit in another row
-order are put in the first fit's order, its matching records with them),
+order are put in the first fit's order, its matching records, and for a
+pooled fit its per-node k and node LOO objects, with them),
 and one line on what an elpd difference that rests on matched units
 rests on. Refused for the other criteria.}
 }
