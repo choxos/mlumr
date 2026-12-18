@@ -402,8 +402,8 @@ test_that("check_identification() takes the second shape, survival included", {
                      "families; check_identification() those with two or more",
                      "treatments and patient-level data, and naive() and",
                      "stc() those with two or more treatments, in the",
-                     "binomial, normal, poisson, negbinomial and survival",
-                     "families, and naive() also the ordered family."),
+                     "binomial, normal, poisson, negbinomial, survival and",
+                     "ordered families."),
                fixed = TRUE)
 })
 
