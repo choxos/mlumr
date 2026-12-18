@@ -101,6 +101,15 @@ test_that("the installed programs reproduce the stored terms on both engines", {
                    info = info)
   expect_identical(res$moment_match$k_before, k[matched], info = info)
   expect_true(all(is.na(res$pointwise[matched, "mcse_elpd_loo"])), info = info)
+  # Every matched unit carries a status and a reason for stopping, and its
+  # indicators, which need no evaluation of the program, are finite.
+  mm <- res$moment_match
+  expect_true(all(mm$status %in% c("matched", "high k", "sole informer")), info = info)
+  expect_true(all(mm$stop %in% c("threshold reached", "no step accepted",
+                                 "iteration cap", "numerical failure")), info = info)
+  expect_identical(mm$status == "sole informer", nzchar(mm$sole_informer), info = info)
+  expect_true(all(is.finite(mm$shift_max) & is.finite(mm$resid_mean_max)), info = info)
+  expect_identical(sort(unique(res$moment_match_blocks$unit)), sort(matched), info = info)
   # The totals are the sums of the pointwise terms.
   for (col in c("elpd_loo", "p_loo", "looic")) {
     expect_equal(res$estimates[col, "Estimate"], sum(res$pointwise[, col]),
@@ -262,4 +271,34 @@ test_that("matching keeps its invariants on tied survival data of three treatmen
                      ifelse(mm$unit > n_ipd & unit == "aggregate", flag, ""),
                      info = unit)
   }
+})
+
+test_that("a refit samples the posterior without the unit and checks its estimate", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  # Row 4 of 200 disagrees with the other rows; its leave-one-out density by
+  # quadrature on these data is -8.4577 (the earlier refit studies).
+  fit <- .mm_fit(.mm_binary_data(r4 = 100), model = "spfa")
+  i <- fit$stan_data$n_ipd + 4L
+  msgs <- character(0)
+  res <- withCallingHandlers(
+    suppressWarnings(calculate_loo(
+      fit, moment_match = list(refit = i, refit_iter = 4000L,
+                               refit_adapt_delta = 0.99)
+    )),
+    message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  rf <- res$refit
+  expect_identical(rf$unit, i)
+  expect_lt(rf$identity, 1e-8)
+  expect_identical(rf$result, "refitted")
+  expect_identical(res$moment_match$status[res$moment_match$unit == i], "refitted")
+  expect_identical(rf$divergent, 0)
+  expect_lte(rf$rhat, 1.01)
+  expect_lt(abs(rf$elpd - (-8.4577)), 0.1 + 4 * rf$mcse)
+  expect_equal(unname(res$pointwise[i, "elpd_loo"]), rf$elpd)
+  expect_match(paste(msgs, collapse = " "), "Refitted without the unit", fixed = TRUE)
 })

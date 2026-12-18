@@ -2,105 +2,6 @@
 # with closed-form leave-one-out (no Stan), and the refusals of fits that do
 # not match the installed programs. Pass rules are fixed here, seed 2026.
 
-# Draws are exact posterior draws, four "chains" of 1000.
-.toy_chain <- rep(1:4, each = 1000L)
-.toy_y <- c(-0.3, 0.2, 0.4, -0.1, 0.1, 5.5)   # the last one is an outlier
-
-# The log Jacobian of sigma^2 = exp(2 u) is added to the toy's log density
-# in the unconstrained space, where the densities of moved draws are compared.
-.toy_jacobian <- TRUE
-
-# The default threshold at 4000 draws.
-.toy_threshold <- 0.5
-
-# Normal mean, known variance one, prior N(0, 10^2). The posterior and each
-# leave-one-out posterior are normal; the predictive density of a held-out
-# point is N(m_-i, 1 + v_-i).
-.toy_known_variance <- function() {
-  y <- .toy_y
-  post <- function(yy) {
-    p <- length(yy) + 1 / 100
-    c(m = sum(yy) / p, v = 1 / p)
-  }
-  withr::local_seed(2026)
-  pp <- post(y)
-  mu <- stats::rnorm(4000L, pp[["m"]], sqrt(pp[["v"]]))
-  exact <- vapply(seq_along(y), function(i) {
-    q <- post(y[-i])
-    stats::dnorm(y[i], q[["m"]], sqrt(1 + q[["v"]]), log = TRUE)
-  }, numeric(1))
-  lik <- function(m) {
-    vapply(y, function(yi) stats::dnorm(yi, m, 1, log = TRUE), numeric(length(m)))
-  }
-  ll <- lik(mu)
-  engine <- list(
-    draws = cbind(mu = mu),
-    unconstrain = function(p) p,
-    log_prob = function(u) {
-      stats::dnorm(u[, 1], 0, 10, log = TRUE) + rowSums(lik(u[, 1]))
-    },
-    log_lik = function(u) lik(u[, 1]),
-    ll = ll
-  )
-  list(engine = engine, exact = exact, ll = ll)
-}
-
-# Normal mean and variance with the conjugate normal inverse gamma prior:
-# sigma^2 ~ IG(2, 2), mu | sigma^2 ~ N(0, sigma^2 / 0.1). The leave-one-out
-# predictive density is Student t with 2 a_-i degrees of freedom, location
-# m_-i and squared scale b_-i (k_-i + 1) / (a_-i k_-i). The engine moves
-# (mu, log sigma).
-.toy_scale <- function(jacobian = .toy_jacobian) {
-  y <- .toy_y
-  m0 <- 0
-  k0 <- 0.1
-  a0 <- 2
-  b0 <- 2
-  nig <- function(yy) {
-    n <- length(yy)
-    kn <- k0 + n
-    c(m = (k0 * m0 + sum(yy)) / kn, k = kn, a = a0 + n / 2,
-      b = b0 + 0.5 * sum((yy - mean(yy))^2) +
-        k0 * n * (mean(yy) - m0)^2 / (2 * kn))
-  }
-  withr::local_seed(2026)
-  q <- nig(y)
-  s2 <- 1 / stats::rgamma(4000L, q[["a"]], q[["b"]])
-  mu <- stats::rnorm(4000L, q[["m"]], sqrt(s2 / q[["k"]]))
-  exact <- vapply(seq_along(y), function(i) {
-    r <- nig(y[-i])
-    sc <- sqrt(r[["b"]] * (r[["k"]] + 1) / (r[["a"]] * r[["k"]]))
-    stats::dt((y[i] - r[["m"]]) / sc, 2 * r[["a"]], log = TRUE) - log(sc)
-  }, numeric(1))
-  lik <- function(m, s) {
-    vapply(y, function(yi) stats::dnorm(yi, m, s, log = TRUE), numeric(length(m)))
-  }
-  engine <- list(
-    draws = cbind(mu = mu, sigma = sqrt(s2)),
-    unconstrain = function(p) cbind(p[, 1], log(p[, 2])),
-    log_prob = function(u) {
-      s2 <- exp(2 * u[, 2])
-      dens <- -(a0 + 1) * log(s2) - b0 / s2 +
-        stats::dnorm(u[, 1], m0, sqrt(s2 / k0), log = TRUE) +
-        rowSums(lik(u[, 1], sqrt(s2)))
-      if (jacobian) dens + log(2) + 2 * u[, 2] else dens
-    },
-    log_lik = function(u) lik(u[, 1], exp(u[, 2])),
-    ll = lik(mu, sqrt(s2))
-  )
-  list(engine = engine, exact = exact, ll = engine$ll)
-}
-
-.toy_run <- function(toy) {
-  ll <- toy$ll
-  r_eff <- .relative_eff_from_log_lik(ll, .toy_chain)
-  loo0 <- suppressWarnings(loo::loo(ll, r_eff = r_eff))
-  loo1 <- suppressWarnings(.loo_mm_run(loo0, toy$engine,
-                                       as.list(seq_len(ncol(ll))), r_eff,
-                                       list(), .toy_threshold))
-  list(before = loo0, after = loo1)
-}
-
 test_that("moment matching moves an outlier's PSIS estimate to the exact value", {
   skip_if_not_installed("loo")
   toy <- .toy_known_variance()
@@ -179,7 +80,7 @@ test_that("a matched unit reports the Pareto k of the weights its estimate uses"
   s <- .loo_mm_split_ratios(u, m$map, seq_len(nrow(u) %/% 2L), e$log_prob,
                             function(x) e$log_lik(x)[, out] - max(ll0))
   k_split <- .loo_mm_psis(s$lr, r_eff)$k
-  expect_gt(abs(k_split - mm$k_last_move), 0.01)
+  expect_gt(abs(k_split - mm$k_moved), 0.01)
   expect_equal(mm$k, k_split, tolerance = 1e-12)
 })
 
@@ -198,7 +99,7 @@ test_that("matching goes on while the k of the split weights is above the thresh
   expect_identical(mm$unit, length(.toy_y))
   expect_true(mm$split_used)
   expect_lte(mm$k, 0.2)
-  expect_lte(mm$k_last_move, 0.2)
+  expect_lte(mm$k_moved, 0.2)
 })
 
 test_that("a unit is matched with the relative efficiency of its own chains", {
@@ -449,40 +350,6 @@ test_that("a fit that names no installed program is refused", {
                fixed = TRUE)
 })
 
-# A two-treatment binary fit whose stored draws and terms come from the
-# installed program at drawn parameter values, as a fit's would.
-.mm_program_fit <- function(S = 400L) {
-  withr::local_seed(2026)
-  n <- 120
-  x1 <- stats::rbinom(n, 1, 0.5)
-  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4), x1 = x1),
-                 "trt", "y", "x1")
-  agd <- set_agd(data.frame(trt = "B", n = c(150, 100), r = c(50, 70),
-                            x1_mean = c(0.4, 0.5)),
-                 "trt", outcome_n = "n", outcome_r = "r", cov_means = "x1_mean")
-  dat <- add_integration(combine_data(ipd, agd), n_int = 32, verbose = FALSE,
-                         x1 = distr(qbern, prob = x1_mean))
-  env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
-                        .package = "mlumr")
-  fit <- suppressWarnings(.several_fit(dat, model = "spfa"))
-  model <- .loo_mm_model(fit)
-  withr::local_seed(2026)
-  center <- c(-0.4, -0.2, 0.3)[seq_along(model$pars)]
-  pars <- sweep(matrix(stats::rnorm(S * length(model$pars), 0, 0.15), S), 2,
-                center, "+")
-  colnames(pars) <- .loo_mm_column_names(model$pars)
-  upars <- .loo_mm_unconstrain(model, pars)
-  ll <- .loo_mm_log_lik(model, fit, upars)
-  colnames(ll) <- c(sprintf("log_lik_ipd[%d]", seq_len(n)),
-                    sprintf("log_lik_agd[%d]", 1:2))
-  lp__ <- apply(upars, 1L, function(u) {
-    rstan::log_prob(model$instance, u, adjust_transform = TRUE)
-  })
-  fit$draws <- as.data.frame(cbind(pars, ll, lp__ = lp__), optional = TRUE)
-  fit$chain_ids <- rep(1:2, each = S / 2L)
-  fit
-}
 
 test_that("the installed program reproduces terms it wrote, and refuses others", {
   skip_if_not_installed("loo")
@@ -722,5 +589,7 @@ test_that("a matched unit that alone informs a parameter is flagged, not verifie
   )))
   expect_gt(NROW(obs$moment_match), 0L)
   expect_true(all(obs$moment_match$sole_informer == ""))
-  expect_false(inherits(obs, "mlumr_psis_loo"))
+  expect_no_match(attr(obs, "moment_match_note"), "alone inform a parameter",
+                  fixed = TRUE)
+  expect_true(all(obs$moment_match$status != "sole informer"))
 })

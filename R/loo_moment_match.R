@@ -19,12 +19,14 @@
 #' @param moment_match `FALSE`, `TRUE`, or a list of settings, which means
 #'   `TRUE` with them.
 #' @return `NULL` when moment matching is not asked for, otherwise a list
-#'   with any of `k_threshold`, `max_iters`, `split` and `cov`.
+#'   with any of `k_threshold`, `max_iters`, `split`, `cov`, `refit`,
+#'   `refit_chains`, `refit_iter`, `refit_seed` and `refit_adapt_delta`.
 #' @noRd
 .moment_match_settings <- function(moment_match) {
   if (isFALSE(moment_match)) return(NULL)
   if (isTRUE(moment_match)) return(list())
-  allowed <- c("k_threshold", "max_iters", "split", "cov")
+  allowed <- c("k_threshold", "max_iters", "split", "cov", "refit",
+               "refit_chains", "refit_iter", "refit_seed", "refit_adapt_delta")
   nms <- names(moment_match)
   unnamed <- length(moment_match) &&
     (is.null(nms) || any(!nzchar(nms)) || anyDuplicated(nms))
@@ -40,12 +42,12 @@
   }
   s <- moment_match
   number <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
+  whole <- function(x, low) number(x) && x >= low && x == round(x)
   flag <- function(x) is.logical(x) && length(x) == 1L && !is.na(x)
   if (!is.null(s$k_threshold) && !number(s$k_threshold)) {
     stop("`moment_match$k_threshold` must be one finite number.", call. = FALSE)
   }
-  if (!is.null(s$max_iters) && !(number(s$max_iters) && s$max_iters >= 1 &&
-                                   s$max_iters == round(s$max_iters))) {
+  if (!is.null(s$max_iters) && !whole(s$max_iters, 1)) {
     stop("`moment_match$max_iters` must be one whole number of at least 1.",
          call. = FALSE)
   }
@@ -54,6 +56,31 @@
       stop(sprintf("`moment_match$%s` must be TRUE or FALSE.", nm),
            call. = FALSE)
     }
+  }
+  r <- s[["refit"]]
+  if (!is.null(r) && !((is.character(r) && length(r) == 1L &&
+                          r %in% c("none", "flagged")) ||
+                         (is.numeric(r) && length(r) >= 1L && all(is.finite(r)) &&
+                            all(r >= 1) && all(r == round(r)) && !anyDuplicated(r)))) {
+    stop("`moment_match$refit` must be \"none\", \"flagged\", or the numbers ",
+         "of distinct units.", call. = FALSE)
+  }
+  if (!is.null(s$refit_chains) && !whole(s$refit_chains, 2)) {
+    stop("`moment_match$refit_chains` must be one whole number of at least 2.",
+         call. = FALSE)
+  }
+  if (!is.null(s$refit_iter) && !whole(s$refit_iter, 200)) {
+    stop("`moment_match$refit_iter` must be one whole number of at least 200.",
+         call. = FALSE)
+  }
+  ad <- s[["refit_adapt_delta"]]
+  if (!is.null(ad) && !(number(ad) && ad > 0 && ad < 1)) {
+    stop("`moment_match$refit_adapt_delta` must be one number between 0 and 1.",
+         call. = FALSE)
+  }
+  if (!is.null(s$refit_seed) && !whole(s$refit_seed, 1)) {
+    stop("`moment_match$refit_seed` must be one whole number of at least 1.",
+         call. = FALSE)
   }
   s
 }
@@ -97,7 +124,15 @@
   loo0 <- loo::loo(log_lik, r_eff = r_eff, ...)
   threshold <- settings$k_threshold %||% min(1 - 1 / log10(nrow(log_lik)), 0.5)
   high <- which(loo0$diagnostics$pareto_k > threshold)
-  if (!length(high)) {
+  named <- if (is.numeric(settings[["refit"]])) as.integer(settings[["refit"]]) else integer(0)
+  if (any(named > ncol(log_lik))) {
+    stop(sprintf(paste0(
+      "`moment_match$refit` names unit(s) %s, but under unit = \"%s\" the ",
+      "fit has %d unit(s)."
+    ), paste(named[named > ncol(log_lik)], collapse = ", "), unit,
+    ncol(log_lik)), call. = FALSE)
+  }
+  if (!length(high) && !length(named)) {
     message(sprintf(paste0(
       "Moment matching: no unit has a Pareto k above %s, so the PSIS-LOO ",
       "result is returned as it is."
@@ -106,41 +141,140 @@
   }
   units <- .log_lik_units(object, unit)
   engine <- .loo_mm_stan_engine(object, units$log_lik)
+  engine$chain_id <- chain_id
+  integrated <- identical(unit, "study") && .integrates_study(object)
+  engine$coords <- .loo_mm_coords(object, engine$model, integrated)
   # log_lik is units$log_lik with each unit's columns summed, so r_eff[i] is
   # the relative efficiency of the terms unit i is matched on.
   groups <- units$groups
-  if (identical(unit, "study") && .integrates_study(object)) {
+  if (integrated) {
     # Each study is matched on its integrated term, which the engine's
     # program gives at moved draws by the same quadrature.
     model <- engine$model
     engine$ll <- log_lik
+    engine$ll_conditional <- units$log_lik
     engine$log_lik <- function(u) .study_integrated(model, object, u)
     groups <- as.list(seq_len(ncol(log_lik)))
   }
-  out <- .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold)
+  # Units named for a refit are matched too, so that their chains start
+  # from moved draws.
+  out <- .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold,
+                     also = named)
+  maps <- attr(out, "mm_maps")
+  attr(out, "mm_maps") <- NULL
   view <- .tieagg_diagnostic_view(object)
   n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
   labels <- .loo_unit_labels(view, unit, units$groups, n_ipd,
                              ncol(units$log_lik) - n_ipd)
-  mm <- out$moment_match
-  mm$label <- labels[mm$unit]
-  integrated <- identical(unit, "study") && .integrates_study(object)
   sole <- .loo_sole_informers(object, units$groups, integrated)
+  out$moment_match <- .loo_mm_frame(out$moment_match, labels, sole, threshold)
+  refit <- .loo_refit_which(settings[["refit"]], out$moment_match)
+  if (length(refit)) {
+    out <- .loo_refit_units(object, out, engine, units$groups, maps, refit,
+                            integrated, settings, labels)
+  }
+  .loo_mm_finish(out, loo0, threshold, labels, sole, settings,
+                 hierarchical = isTRUE(as.logical(object$stan_data$hierarchical)) &&
+                   !integrated)
+}
+
+
+#' The `moment_match` data frame in its reported order
+#'
+#' Adds each matched unit's `label`, `sole_informer` (the blocks it alone
+#' informs) and `status`, the qualifier every matched unit carries, from the
+#' first that applies: `"sole informer"` (it alone informs a parameter),
+#' `"high k"` (its k after matching is above the threshold), `"matched"`.
+#' A refit (`.loo_refit_units()`) sets `"refitted"`.
+#' @noRd
+.loo_mm_frame <- function(mm, labels, sole, threshold) {
+  mm$label <- labels[mm$unit]
   mm$sole_informer <- vapply(sole[mm$unit], paste, character(1),
                              collapse = "; ")
-  out$moment_match <- mm
+  mm$status <- ifelse(nzchar(mm$sole_informer), "sole informer",
+                      ifelse(mm$k > threshold, "high k", "matched"))
+  first <- c("unit", "label", "status", "k_before", "k", "k_moved", "k_split",
+             "k_split_best", "split_used", "stop", "steps", "failed_candidates",
+             "n_eff", "n_eff_numerator", "mcse_delta", "sole_informer")
+  mm[, c(first, setdiff(names(mm), first)), drop = FALSE]
+}
+
+
+#' Class, note and message of a matched result
+#' @noRd
+.loo_mm_finish <- function(out, loo0, threshold, labels, sole, settings,
+                           hierarchical = FALSE) {
+  mm <- out$moment_match
   # The split is formed only after a kept step; one that was asked for and
   # not used failed.
   failed <- mm$unit[(settings$split %||% TRUE) & nzchar(mm$steps) & !mm$split_used]
-  flagged <- mm$unit[nzchar(mm$sole_informer)]
-  note <- .loo_sole_note(labels, sole, flagged,
-                         hierarchical = isTRUE(as.logical(object$stan_data$hierarchical)) &&
-                           !integrated)
-  if (length(flagged)) {
-    attr(out, "sole_informer_note") <- note
-    class(out) <- c("mlumr_psis_loo", class(out))
+  flagged <- mm$unit[mm$status == "sole informer"]
+  sole_note <- .loo_sole_note(labels, sole, flagged, hierarchical = hierarchical)
+  note <- .loo_mm_note(mm, sole_note)
+  attr(out, "moment_match_note") <- note
+  class(out) <- c("mlumr_psis_loo", setdiff(class(out), "mlumr_psis_loo"))
+  .loo_mm_report(loo0, out, threshold, labels, failed,
+                 paste(c(.loo_refit_sentence(out$refit), note), collapse = " "))
+  out
+}
+
+
+#' What the message says about the refitted units
+#' @noRd
+.loo_refit_sentence <- function(refit) {
+  if (is.null(refit) || !nrow(refit)) return(character(0))
+  done <- refit$result == "refitted"
+  out <- character(0)
+  if (any(done)) {
+    out <- sprintf(paste0(
+      "Refitted without the unit, by sampling the posterior without it: %s; ",
+      "their estimates and Monte Carlo SEs replace the matched ones (details ",
+      "in $refit)."
+    ), paste(sprintf("%s (%s)", refit$label[done],
+                     ifelse(refit$method[done] == "mean", "plain mean", "bridge")),
+             collapse = "; "))
   }
-  .loo_mm_report(loo0, out, threshold, labels, failed, note)
+  if (any(!done)) {
+    out <- c(out, sprintf(paste0(
+      "Not refitted, so their matched estimates stand: %s."
+    ), paste(sprintf("%s (%s)", refit$label[!done],
+                     sub("^not refitted: ", "", refit$result[!done])),
+             collapse = "; ")))
+  }
+  paste(out, collapse = " ")
+}
+
+
+#' What the Pareto k after matching does and does not show
+#' @noRd
+.loo_mm_k_caveat <- function() {
+  paste0(
+    "A Pareto k at or below the threshold after matching shows that the ",
+    "weights of the moved draws have a tail that can be smoothed; it does ",
+    "not show that those draws cover the posterior without the unit, so the ",
+    "estimate of a unit whose removal moves the posterior far can be off, ",
+    "usually too high, with a low k. Where a matched unit could change a ",
+    "conclusion, refit without it (moment_match = list(refit = \"flagged\") ",
+    "or its number), which samples that posterior directly."
+  )
+}
+
+
+#' The note a matched result carries and prints
+#'
+#' The count of matched units by status, what their k does and does not
+#' show, and the note on units that alone inform a parameter.
+#' @noRd
+.loo_mm_note <- function(mm, sole_note = "") {
+  order <- c("matched", "high k", "sole informer", "refitted")
+  tab <- table(factor(mm$status, levels = order))
+  tab <- tab[tab > 0L]
+  counts <- paste(sprintf("%d %s", as.integer(tab), names(tab)), collapse = ", ")
+  out <- sprintf(paste0(
+    "Moment matching qualifies each matched unit in moment_match$status ",
+    "(%s). %s"
+  ), counts, .loo_mm_k_caveat())
+  if (nzchar(sole_note)) out <- paste(out, sole_note)
   out
 }
 
@@ -183,10 +317,12 @@
 }
 
 
-#' Print a PSIS-LOO object with its note on sole informers
+#' Print a PSIS-LOO object with its note on moment matching
 #'
-#' The object `calculate_loo()` returns when moment matching flags a matched
-#' unit that alone informs a parameter: loo's print, then the note.
+#' The object `calculate_loo()` returns when moment matching ran on some
+#' unit: loo's print, then the note (`.loo_mm_note()`): the statuses of the
+#' matched units, what their Pareto k does and does not show, and the units
+#' that alone inform a parameter.
 #' @param x An `mlumr_psis_loo` object.
 #' @param ... Passed to loo's print method.
 #' @return `x`, invisibly.
@@ -194,7 +330,7 @@
 #' @noRd
 print.mlumr_psis_loo <- function(x, ...) {
   NextMethod()
-  note <- attr(x, "sole_informer_note")
+  note <- attr(x, "moment_match_note")
   if (length(note) == 1L && nzchar(note)) {
     cat("\n", paste(strwrap(note), collapse = "\n"), "\n", sep = "")
   }
@@ -203,13 +339,17 @@ print.mlumr_psis_loo <- function(x, ...) {
 
 
 #' Say how many units were above the threshold before and after matching
+#'
+#' Then the units still above it, the units whose split failed or ended
+#' with a higher k than an earlier split, and the note.
 #' @noRd
 .loo_mm_report <- function(before, after, threshold, labels, failed = integer(0),
                            note = "") {
   k0 <- before$diagnostics$pareto_k
   k1 <- after$diagnostics$pareto_k
   thr <- format(signif(threshold, 3))
-  still <- which(k1 > threshold)
+  mm <- after$moment_match
+  still <- intersect(which(k1 > threshold), mm$unit)
   named <- function(i) {
     shown <- labels[i]
     if (length(shown) > 10L) {
@@ -220,12 +360,11 @@ print.mlumr_psis_loo <- function(x, ...) {
   msg <- sprintf(paste0(
     "Moment matching: %d of %d unit(s) had a Pareto k above %s before ",
     "matching and %d after."
-  ), sum(k0 > threshold), length(k0), thr, length(still))
+  ), sum(k0 > threshold), length(k0), thr, sum(k1 > threshold))
   if (length(still)) {
     msg <- paste0(msg, sprintf(paste0(
       " Still above %s after matching: %s. Their estimates rest on ",
-      "importance weights with a Pareto k above the threshold; a refit ",
-      "without each of them estimates its leave-one-out density directly."
+      "importance weights with a Pareto k above the threshold."
     ), thr, named(still)))
   }
   if (length(failed)) {
@@ -233,6 +372,14 @@ print.mlumr_psis_loo <- function(x, ...) {
       " The split estimate failed for %s, whose estimates use the moved ",
       "draws alone."
     ), named(failed)))
+  }
+  worse <- mm$unit[mm$split_used & is.finite(mm$k_split_best) &
+                     mm$k_split > mm$k_split_best]
+  if (length(worse)) {
+    msg <- paste0(msg, sprintf(paste0(
+      " The split weights of %s ended with a higher Pareto k than an ",
+      "earlier split of the same unit (moment_match$k_split_best)."
+    ), named(worse)))
   }
   if (nzchar(note)) msg <- paste(msg, note)
   message(msg)
@@ -256,20 +403,25 @@ print.mlumr_psis_loo <- function(x, ...) {
 #' @return The updated `psis_loo` object, with a data frame
 #'   `moment_match` of the matched units' diagnostics.
 #' @noRd
-.loo_mm_run <- function(loo0, engine, groups, r_eff, settings, threshold) {
-  moved <- which(loo0$diagnostics$pareto_k > threshold)
+.loo_mm_run <- function(loo0, engine, groups, r_eff, settings, threshold,
+                        also = integer(0)) {
+  moved <- sort(union(which(loo0$diagnostics$pareto_k > threshold), also))
   upars <- engine$unconstrain(engine$draws)
   lp0 <- engine$lp %||% engine$log_prob(upars)
+  coords <- engine$coords %||% .loo_mm_plain_coords(upars, engine$draws)
   out <- loo0
   pw <- out$pointwise
   rows <- vector("list", length(moved))
+  blocks <- vector("list", length(moved))
+  maps <- list()
   for (j in seq_along(moved)) {
     i <- moved[j]
     g <- groups[[i]]
     ll0 <- rowSums(engine$ll[, g, drop = FALSE])
     m <- .loo_mm_unit(upars, lp0, ll0, engine$log_prob,
                       function(u) rowSums(engine$log_lik(u)[, g, drop = FALSE]),
-                      r_eff[i], threshold, settings)
+                      r_eff[i], threshold, settings, chain_id = engine$chain_id,
+                      readout = coords$readout)
     pw[i, "elpd_loo"] <- m$elpd
     pw[i, "p_loo"] <- .log_sum_exp(ll0) - log(length(ll0)) - m$elpd
     pw[i, "looic"] <- -2 * m$elpd
@@ -278,13 +430,32 @@ print.mlumr_psis_loo <- function(x, ...) {
     pw[i, "mcse_elpd_loo"] <- NA_real_
     out$diagnostics$pareto_k[i] <- m$k
     out$diagnostics$n_eff[i] <- m$n_eff
-    rows[[j]] <- data.frame(unit = i, k_before = loo0$diagnostics$pareto_k[i],
-                            k = m$k, k_last_move = m$k_move,
-                            split_used = m$split_used, n_eff = m$n_eff,
-                            n_eff_numerator = m$n_eff_num, steps = m$steps,
-                            mcse_delta = m$mcse)
+    maps[[as.character(i)]] <- m$map
+    by_block <- .loo_mm_block_summary(m$indicators, coords)
+    blocks[[j]] <- cbind(data.frame(unit = rep(i, nrow(by_block))), by_block)
+    rows[[j]] <- cbind(
+      data.frame(unit = i, k_before = loo0$diagnostics$pareto_k[i],
+                 k = m$k, k_moved = m$k_move, k_split = m$k_split,
+                 k_split_best = m$k_split_best, split_used = m$split_used,
+                 stop = m$stop, steps = m$steps,
+                 failed_candidates = m$failed, n_eff = m$n_eff,
+                 n_eff_numerator = m$n_eff_num, mcse_delta = m$mcse),
+      .loo_mm_unit_maxima(by_block)
+    )
   }
   out$pointwise <- pw
+  out <- .loo_mm_totals(out)
+  out$moment_match <- do.call(rbind, rows)
+  out$moment_match_blocks <- do.call(rbind, blocks)
+  attr(out, "mm_maps") <- maps
+  out
+}
+
+
+#' Recompute the totals of a `psis_loo` object from its pointwise table
+#' @noRd
+.loo_mm_totals <- function(out) {
+  pw <- out$pointwise
   cols <- setdiff(colnames(pw), c("mcse_elpd_loo", "influence_pareto_k"))
   est <- cbind(Estimate = colSums(pw[, cols, drop = FALSE]),
                SE = sqrt(nrow(pw) * apply(pw[, cols, drop = FALSE], 2L,
@@ -297,7 +468,6 @@ print.mlumr_psis_loo <- function(x, ...) {
   out$se_elpd_loo <- est["elpd_loo", "SE"]
   out$se_p_loo <- est["p_loo", "SE"]
   out$se_looic <- est["looic", "SE"]
-  out$moment_match <- do.call(rbind, rows)
   out
 }
 
@@ -315,39 +485,55 @@ print.mlumr_psis_loo <- function(x, ...) {
 #' unweighted onto the weighted covariance (covariance), and is composed
 #' into the map in the order kept. The importance ratio of a moved draw is
 #' `f(T(u)) |det A| / (L(T(u)) f(u))`. A step is kept only if the Pareto k
-#' of the ratios falls; after a kept step the shift is tried first again.
+#' of the ratios falls; after a kept step the shift is tried first again. A
+#' candidate step whose map cannot be built (a covariance without a Cholesky
+#' factor) or whose ratios cannot all be evaluated (`log_prob` or `log_lik`
+#' not a number at some moved draw) is a failed candidate: it is counted and
+#' not kept, and is never read as a weight of zero.
 #'
-#' With `split`, the estimate reads the first half of the draws moved and
-#' the second half as they are, under the proposal `(f + g) / 2`, with
+#' With `split`, the estimate reads the first half of each chain's draws
+#' moved and the others as they are (`.loo_mm_split_rows()`), under the
+#' proposal `(1 - a) f + a g`, with `a` the share of moved draws and
 #' `g(v) = f(T^{-1}(v)) / |det A|` the density of moved draws. Once the k of
 #' the moved draws is at or below the threshold the split weights are
 #' formed; while their k is above it, further steps are tried as before
 #' (kept when the k of the moved draws falls) and the split is formed again
 #' after each kept step. Matching stops when the k of the weights the
-#' estimate would use is at or below the threshold, when no step is kept,
-#' or after `max_iters` kept steps. The estimate
-#' is the log of the self-normalized mean of `L` under the smoothed weights;
-#' its Monte Carlo SE by the delta method, from the weights and the
-#' likelihood at the same draws, is returned for the diagnostics only: on
-#' the studied fits it described the error only when the k of the weights
-#' was at most 0.5. Every `psis()` call and the SE use `r_eff`, the relative
-#' efficiency of the unit's stored terms; the moved and split samples have
-#' their own, which are not estimated, a known deviation. If the split
-#' fails (an error, or a k that is not finite), the estimate is the one of
-#' the moved draws alone. Of loo only `psis()` is used here.
+#' estimate would use is at or below the threshold ("threshold reached"),
+#' when no candidate lowers the k ("no step accepted", or "numerical
+#' failure" when every candidate of the round failed), or after `max_iters`
+#' kept steps ("iteration cap"). The estimate is the log of the
+#' self-normalized mean of `L` under the smoothed weights; its Monte Carlo SE
+#' by the delta method, from the weights and the likelihood at the same
+#' draws, is returned for the diagnostics only: on the studied fits it
+#' described the error only when the k of the weights was at most 0.5. Every
+#' `psis()` call and the SE use `r_eff`, the relative efficiency of the
+#' unit's stored terms; the moved and split samples have their own, which
+#' are not estimated, a known deviation. If the split fails (an error, or a
+#' k that is not finite), the estimate is the one of the moved draws alone.
+#' Of loo only `psis()` is used here.
+#'
+#' Before the weights and the moved draws are discarded, the indicators of
+#' `.loo_mm_indicators()` are computed on them (no further evaluation).
 #' @param upars Unconstrained draws, one row each.
 #' @param lp0,ll0 `log_prob` and the unit's log likelihood at `upars`.
 #' @param log_prob,log_lik Functions of an unconstrained matrix.
 #' @param r_eff The unit's relative efficiency.
 #' @param threshold Pareto k threshold.
 #' @param settings From `.moment_match_settings()`.
+#' @param chain_id The chain of each row of `upars`; `NULL` for one chain.
+#' @param readout A matrix taking the unconstrained coordinates to those the
+#'   indicators are reported on (`.loo_mm_coords()`); `NULL` for the
+#'   identity.
 #' @return A list: `elpd`, `mcse`, `k` (of the weights of the estimate),
-#'   `k_move` (of the last kept move of all draws), `split_used`, `n_eff`
-#'   and `n_eff_num` (of the weights, and of the weights times the
-#'   likelihood), `steps` and `map`.
+#'   `k_move` (of the last kept move of all draws), `k_split` (of the last
+#'   split formed, `NA` when none was), `k_split_best` (the lowest k of the
+#'   split weights formed on the way), `split_used`, `stop`, `failed` (the
+#'   failed candidates), `n_eff` and `n_eff_num` (of the weights, and of the
+#'   weights times the likelihood), `steps`, `map` and `indicators`.
 #' @noRd
 .loo_mm_unit <- function(upars, lp0, ll0, log_prob, log_lik, r_eff,
-                         threshold, settings) {
+                         threshold, settings, chain_id = NULL, readout = NULL) {
   # The terms are shifted by their largest stored value before they are
   # exponentiated; the shift is added back to the estimate.
   top <- max(ll0)
@@ -359,48 +545,71 @@ print.mlumr_psis_loo <- function(x, ...) {
   cur <- c(.loo_mm_psis(-(ll0 - top), r_eff), list(ll = ll0 - top))
   steps <- character(0)
   split <- settings$split %||% TRUE
+  if (length(chain_id) != nrow(upars)) chain_id <- rep(1L, nrow(upars))
+  moved <- .loo_mm_split_rows(chain_id)
+  failed <- 0L
+  split_k <- numeric(0)
   split_at <- function() {
     tryCatch({
-      s <- .loo_mm_split_ratios(upars, map, seq_len(nrow(upars) %/% 2L),
-                                log_prob, ll_shifted)
-      c(.loo_mm_psis(s$lr, r_eff), list(ll = s$ll))
+      s <- .loo_mm_split_ratios(upars, map, moved, log_prob, ll_shifted)
+      c(.loo_mm_psis(s$lr, r_eff), list(ll = s$ll, v = s$v))
     }, error = function(e) NULL)
   }
   sp <- NULL
   formed <- FALSE
+  stop_reason <- "threshold reached"
   repeat {
     if (cur$k <= threshold) {
       if (!split || !length(steps)) break
       sp <- split_at()
       formed <- TRUE
+      if (!is.null(sp) && is.finite(sp$k)) split_k <- c(split_k, sp$k)
       if (is.null(sp) || !is.finite(sp$k) || sp$k <= threshold) break
     }
-    if (length(steps) >= (settings$max_iters %||% 30L)) break
+    if (length(steps) >= (settings$max_iters %||% 30L)) {
+      stop_reason <- "iteration cap"
+      break
+    }
     x <- .loo_mm_affine(upars, map)
     kept <- FALSE
+    evaluated <- 0L
     for (type in types) {
-      cand_map <- .loo_mm_compose(map, .loo_mm_step(type, x, exp(cur$lw)))
+      # Building the step's map is part of the candidate: a covariance
+      # without a Cholesky factor fails this candidate only.
       cand <- tryCatch({
+        cand_map <- .loo_mm_compose(map, .loo_mm_step(type, x, exp(cur$lw)))
         x_new <- .loo_mm_affine(upars, cand_map)
         ll_new <- ll_shifted(x_new)
         c(.loo_mm_psis(log_prob(x_new) + cand_map$logdet - ll_new - lp0, r_eff),
-          list(ll = ll_new))
+          list(ll = ll_new, map = cand_map))
       }, error = function(e) NULL)
-      if (!is.null(cand) && is.finite(cand$k) && cand$k < cur$k) {
-        map <- cand_map
-        cur <- cand
+      if (is.null(cand) || !is.finite(cand$k)) {
+        failed <- failed + 1L
+        next
+      }
+      evaluated <- evaluated + 1L
+      if (cand$k < cur$k) {
+        map <- cand$map
+        cur <- cand[c("lw", "k", "ll")]
         steps <- c(steps, type)
         kept <- TRUE
         formed <- FALSE
         break
       }
     }
-    if (!kept) break
+    if (!kept) {
+      stop_reason <- if (evaluated) "no step accepted" else "numerical failure"
+      break
+    }
   }
-  fin <- cur
+  x <- .loo_mm_affine(upars, map)
+  fin <- c(cur, list(v = x))
   split_used <- FALSE
   if (split && length(steps)) {
-    if (!formed) sp <- split_at()
+    if (!formed) {
+      sp <- split_at()
+      if (!is.null(sp) && is.finite(sp$k)) split_k <- c(split_k, sp$k)
+    }
     if (!is.null(sp) && is.finite(sp$k)) {
       fin <- sp
       split_used <- TRUE
@@ -409,10 +618,115 @@ print.mlumr_psis_loo <- function(x, ...) {
   elpd <- .log_sum_exp(fin$ll + fin$lw)
   w <- exp(fin$lw)
   wl <- exp(fin$ll + fin$lw - elpd)
-  list(elpd = elpd + top, k = fin$k, k_move = cur$k, split_used = split_used,
+  list(elpd = elpd + top, k = fin$k, k_move = cur$k,
+       k_split = if (length(split_k)) split_k[length(split_k)] else NA_real_,
+       k_split_best = if (length(split_k)) min(split_k) else NA_real_,
+       split_used = split_used, stop = stop_reason, failed = failed,
        n_eff = r_eff / sum(w^2), n_eff_num = r_eff / sum(wl^2),
        mcse = sqrt(sum(w^2 * (exp(fin$ll - elpd) - 1)^2) / r_eff),
-       steps = paste(steps, collapse = ", "), map = map)
+       steps = paste(steps, collapse = ", "), map = map,
+       indicators = .loo_mm_indicators(upars, x, fin$v, w, readout))
+}
+
+
+#' The rows of the stored draws that the split moves
+#'
+#' The first half of each chain's draws, in their stored order, so that
+#' every chain contributes moved and unmoved draws alike whatever the order
+#' the draws are stored in (a chain of odd length moves one draw fewer than
+#' it keeps).
+#' @param chain_id The chain of each stored draw.
+#' @return The row numbers, increasing.
+#' @noRd
+.loo_mm_split_rows <- function(chain_id) {
+  rows <- split(seq_along(chain_id), factor(chain_id, levels = unique(chain_id)))
+  sort(unlist(lapply(rows, function(r) r[seq_len(length(r) %/% 2L)]),
+              use.names = FALSE))
+}
+
+
+#' Indicators of how far a unit's draws were moved, and how far their
+#' weighted estimation sample still is from the moved draws
+#'
+#' On the coordinates `readout %*% u` (the unconstrained coordinates, with
+#' the QR rotation undone where the fit has one), with `u` the stored draws,
+#' `x = T(u)` all draws moved by the final map, `v` the sample the estimate
+#' reads (the split draws, or `x`) and `w` its normalized weights:
+#' displacement `shift = (mean(x) - mean(u)) / sd(u)` and `log_scale =
+#' log(sd(x) / sd(u))`; residual discrepancy `resid_mean = (sum(w v) -
+#' mean(x)) / sd(x)` and `resid_log_sd = log(sd_w(v) / sd(x))`, with
+#' `sd_w` the weighted SD. No evaluation of the program.
+#' @return A data frame, one row per coordinate.
+#' @noRd
+.loo_mm_indicators <- function(u, x, v, w, readout = NULL) {
+  if (!is.null(readout)) {
+    u <- u %*% t(readout)
+    x <- x %*% t(readout)
+    v <- v %*% t(readout)
+  }
+  sd_of <- function(z) sqrt(colMeans(sweep(z, 2L, colMeans(z))^2))
+  s0 <- sd_of(u)
+  sx <- sd_of(x)
+  mw <- colSums(w * v)
+  sw <- sqrt(colSums(w * sweep(v, 2L, mw)^2))
+  data.frame(shift = (colMeans(x) - colMeans(u)) / s0,
+             log_scale = log(sx / s0),
+             resid_mean = (mw - colMeans(x)) / sx,
+             resid_log_sd = log(sw / sx))
+}
+
+
+#' Coordinates of the indicators when the engine gives none
+#'
+#' The unconstrained coordinates as they are, each its own block, named by
+#' the draw columns when the transform keeps one coordinate per column.
+#' @noRd
+.loo_mm_plain_coords <- function(upars, draws) {
+  nm <- colnames(draws)
+  if (length(nm) != ncol(upars)) nm <- sprintf("coordinate %d", seq_len(ncol(upars)))
+  list(readout = NULL, names = nm,
+       blocks = lapply(seq_along(nm), function(j) list(label = nm[j], coords = j)))
+}
+
+
+#' The indicators of a unit by parameter block
+#'
+#' For each block, the signed value of largest absolute size of each
+#' indicator over the block's coordinates, and the coordinate that attains
+#' it.
+#' @param ind From `.loo_mm_indicators()`.
+#' @param coords The engine's coordinates: `names` and `blocks`, each block
+#'   a list of `label` and `coords`.
+#' @return A data frame, one row per block.
+#' @noRd
+.loo_mm_block_summary <- function(ind, coords) {
+  rows <- lapply(coords$blocks, function(b) {
+    one <- lapply(names(ind), function(nm) {
+      vals <- ind[[nm]][b$coords]
+      j <- if (all(is.na(vals))) 1L else which.max(abs(vals))
+      stats::setNames(list(vals[j], coords$names[b$coords[j]]),
+                      c(nm, paste0(nm, "_at")))
+    })
+    cbind(data.frame(block = b$label), as.data.frame(do.call(c, one)))
+  })
+  do.call(rbind, rows)
+}
+
+
+#' A unit's largest indicators over its blocks
+#'
+#' For each indicator, the signed value of largest absolute size over every
+#' block and where it is (`"<block>: <coordinate>"`).
+#' @noRd
+.loo_mm_unit_maxima <- function(by_block) {
+  out <- lapply(c("shift", "log_scale", "resid_mean", "resid_log_sd"), function(nm) {
+    vals <- by_block[[nm]]
+    j <- if (all(is.na(vals))) 1L else which.max(abs(vals))
+    stats::setNames(list(vals[j], sprintf("%s: %s", by_block$block[j],
+                                          by_block[[paste0(nm, "_at")]][j])),
+                    c(paste0(nm, "_max"), paste0(nm, "_at")))
+  })
+  as.data.frame(do.call(c, out))
 }
 
 
@@ -427,28 +741,40 @@ print.mlumr_psis_loo <- function(x, ...) {
 
 #' Log importance ratios of the split sample
 #'
-#' Rows `moved` of `upars` carry `T(u)`, the others `u`; the proposal is
-#' `(f + g) / 2` with `g(v) = f(T^{-1}(v)) / |det A|`, so the ratio of the
-#' posterior without the unit, `f / L`, is `f(v) / (L(v) q(v))` up to a
-#' constant, computed on the log scale.
-#' @return A list: `lr`, the log ratios, and `ll`, the unit's log
-#'   likelihood at the split draws.
+#' Rows `moved` of `upars` carry `T(u)`, the others `u`; with `a` the share
+#' of moved rows, the proposal is `(1 - a) f + a g` with `g(v) =
+#' f(T^{-1}(v)) / |det A|`, so the ratio of the posterior without the unit,
+#' `f / L`, is `f(v) / (L(v) q(v))` up to a constant, computed on the log
+#' scale.
+#' @return A list: `lr`, the log ratios, `ll`, the unit's log likelihood at
+#'   the split draws, and `v`, the split draws.
 #' @noRd
 .loo_mm_split_ratios <- function(upars, map, moved, log_prob, log_lik) {
   v <- upars
   v[moved, ] <- .loo_mm_affine(upars[moved, , drop = FALSE], map)
+  a <- length(moved) / nrow(upars)
   lf <- log_prob(v)
   lg <- log_prob(.loo_mm_affine_inverse(v, map)) - map$logdet
-  hi <- pmax(lf, lg)
+  p1 <- lf + log1p(-a)
+  p2 <- lg + log(a)
+  hi <- pmax(p1, p2)
   ll <- log_lik(v)
-  list(lr = lf - ll - (hi + log1p(exp(pmin(lf, lg) - hi))), ll = ll)
+  list(lr = lf - ll - (hi + log1p(exp(pmin(p1, p2) - hi))), ll = ll, v = v)
 }
 
 
 #' Smoothed normalized log weights and Pareto k of log importance ratios
+#'
+#' A ratio that is not a number is a failed evaluation of the program at
+#' that draw, not a weight of zero: it is an error, which the caller counts
+#' as a failed candidate or a failed split.
 #' @noRd
 .loo_mm_psis <- function(lr, r_eff) {
-  lr[is.na(lr)] <- -Inf
+  bad <- is.na(lr)
+  if (any(bad)) {
+    stop(sprintf("%d importance ratio(s) could not be evaluated.", sum(bad)),
+         call. = FALSE)
+  }
   p <- suppressWarnings(loo::psis(lr, r_eff = r_eff, cores = 1))
   list(lw = as.vector(stats::weights(p)), k = p$diagnostics$pareto_k)
 }
@@ -1049,6 +1375,55 @@ print.mlumr_psis_loo <- function(x, ...) {
     add("the negative binomial dispersion", cols, "inv_sqrt_phi.1")
   }
   Filter(function(b) length(b$cols) > 0L, acc$blocks)
+}
+
+
+#' The coordinates the indicators of a Stan fit are reported on
+#'
+#' One coordinate per unconstrained parameter, in the program's order,
+#' grouped into the parameter blocks of `.sole_informer_blocks()`; the
+#' parameters of no block (under the integrated study unit, the study
+#' effects) form the block "other parameters". With the QR rotation the
+#' coordinates of `beta_tilde` are read through `R_inv` (the intercept block
+#' of `R_inv` is the identity under hierarchical intercepts, so only the
+#' slopes are rotated there), which gives the program's `allbeta`, the
+#' intercepts and slopes the blocks name; the map is linear, so this needs no
+#' evaluation. A program whose unconstrained coordinates are not one per
+#' constrained parameter gets plain coordinates in one block.
+#' @param model From `.loo_mm_model()`.
+#' @param integrated Whether the study unit integrates the intercepts.
+#' @return A list: `readout` (a matrix, or `NULL`), `names` and `blocks`.
+#' @noRd
+.loo_mm_coords <- function(object, model, integrated = FALSE) {
+  d <- model$n_upars
+  pars <- model$pars
+  if (length(pars) != d) {
+    return(list(readout = NULL, names = sprintf("coordinate %d", seq_len(d)),
+                blocks = list(list(label = "unconstrained parameters",
+                                   coords = seq_len(d)))))
+  }
+  names <- .loo_mm_column_names(pars)
+  sd <- object$stan_data
+  readout <- NULL
+  bt <- which(startsWith(pars, "beta_tilde."))
+  if (isTRUE(as.integer(sd$qr) == 1L) && length(bt)) {
+    R_inv <- as.matrix(sd$R_inv)
+    n_mu <- as.integer(sd$n_mu)
+    hier <- isTRUE(as.logical(sd$hierarchical))
+    at <- if (hier) n_mu + seq_along(bt) else seq_along(bt)
+    readout <- diag(d)
+    readout[bt, bt] <- R_inv[at, at, drop = FALSE]
+    names[bt] <- sprintf("allbeta[%d]", at)
+  }
+  blocks <- lapply(.sole_informer_blocks(object, integrated), function(b) {
+    list(label = b$label, coords = which(pars %in% b$pars))
+  })
+  blocks <- Filter(function(b) length(b$coords) > 0L, blocks)
+  rest <- setdiff(seq_len(d), unlist(lapply(blocks, `[[`, "coords")))
+  if (length(rest)) {
+    blocks <- c(blocks, list(list(label = "other parameters", coords = rest)))
+  }
+  list(readout = readout, names = names, blocks = blocks)
 }
 
 
