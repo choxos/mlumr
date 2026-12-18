@@ -265,7 +265,10 @@ The result's attribute \code{category_levels} holds, for each study and each
 declared group whose indicators are compared, the share of each level (the
 reference under the group's \code{reference_label}), from the patients of a
 patient-level study and from the points at their masses of an aggregate
-one, which equal the declared probabilities.
+one, which equal the declared probabilities. With a nominal group, the
+attribute \code{nominal_independence} holds the table of
+\code{\link[=nominal_independence]{nominal_independence()}} stored by \code{\link[=add_integration]{add_integration()}}, and the print
+method shows the pairs with a clear association.
 
 \strong{What each measure depends on.} The Euclidean distance and the SMDs
 depend for an aggregate study on its declared margins only, not on the

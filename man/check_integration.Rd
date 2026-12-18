@@ -84,6 +84,9 @@ converges slowly as \code{n_int} grows (about \code{n_int^(-3/4)}); a larger
 \code{check_joint = TRUE} and two or more covariates it also holds
 \code{correlations}, the pairwise correlations per AgD row on both grids, and
 \code{correlation_pairs}, which counts the pairs measured and names the rest.
+With a nominal categorical group and patient-level data, the result
+also holds \code{nominal_independence}, the table of \code{\link[=nominal_independence]{nominal_independence()}},
+and a warning names each clear association.
 Rows are given by \code{agd_row}, their index in \code{data$agd$data}; for data
 with subgroup tables (\code{\link[=set_agd]{set_agd()}}) an \code{input_row} column beside each
 \code{agd_row} gives the row's position in the data as given, which the
