@@ -78,6 +78,14 @@
 #' so the rows differ only in the correlation. The points of the original
 #' scenario are rebuilt first and must equal the fit's own.
 #'
+#' The correlation decides only how the covariates are paired at the
+#' points: each margin is read at the same quantiles in every scenario
+#' (see the construction of the points in [add_integration()]). With few
+#' points a change of correlation may move no point, a binary covariate
+#' most easily, as it reads only which points rank above its cut; a
+#' message then names each scenario whose points equal those of an earlier
+#' one, which tests nothing, and more points are the remedy.
+#'
 #' For data with more than two treatments or studies each aggregate study
 #' has its own specification, and a scenario given as a list of matrices
 #' named by study rebuilds the points of the studies it names only; the
@@ -174,6 +182,7 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
          "fit's integration points. Rerun add_integration() and mlumr().",
          call. = FALSE)
   }
+  .note_unchanged_scenarios(rebuilt, data$n_int)
   # A specification stored before every margin was read on its lower tail
   # is replayed as stored, its reversed sign reported once.
   .warn_upper_tail_replay(.stored_upper_tail(data), paste0(
@@ -242,6 +251,49 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   }
 
   invisible(out)
+}
+
+
+#' Say which scenarios rebuilt the points of an earlier scenario
+#'
+#' Each scenario's points (and the cells of any joint arm) are compared with
+#' those of every earlier scenario, the original first. A scenario whose
+#' points equal an earlier one's is refitted on the same points, so it tests
+#' nothing: with midpoint ranks only the pairing of the columns comes from
+#' the latent correlation, and at a small `n_int` a change of correlation can
+#' leave every rank that decides a point where it was (a binary column, for
+#' one, reads only which points rank above its cut). The message names each
+#' such scenario and the one it repeats; class
+#' `mlumr_scenario_points_unchanged`.
+#' @param rebuilt The rebuilt data of each scenario, named by scenario, the
+#'   original first.
+#' @noRd
+.note_unchanged_scenarios <- function(rebuilt, n_int) {
+  pts <- lapply(rebuilt, function(r) {
+    list(r$data$integration_points,
+         lapply(r$data$joint_cells, `[[`, "X"))
+  })
+  same <- character()
+  for (i in seq_along(pts)[-1L]) {
+    j <- which(vapply(pts[seq_len(i - 1L)], identical, logical(1), pts[[i]]))
+    if (length(j)) {
+      same <- c(same, sprintf("`%s` (those of `%s`)", names(pts)[[i]],
+                              names(pts)[[j[[1L]]]]))
+    }
+  }
+  if (!length(same)) return(invisible(character()))
+  msg <- sprintf(paste0(
+    "At n_int = %d these scenarios rebuild the integration points of an ",
+    "earlier scenario: %s. Only the pairing of the covariates comes from ",
+    "the correlation, and at this resolution the change of correlation ",
+    "moves no point, so each refits the same points and tests nothing. ",
+    "Use more integration points (`n_int` in add_integration()) to vary ",
+    "the correlation."
+  ), n_int, paste(same, collapse = ", "))
+  message(structure(class = c("mlumr_scenario_points_unchanged", "message",
+                              "condition"),
+                    list(message = msg, call = NULL)))
+  invisible(same)
 }
 
 
