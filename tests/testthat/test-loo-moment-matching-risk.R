@@ -155,16 +155,19 @@ test_that("the indicators measure the move and what is left of it", {
   expect_equal(ind$log_scale, log(c(2, 1, 0.6)), tolerance = 1e-12)
   expect_equal(ind$resid_mean, rep(0, 3), tolerance = 1e-12)
   expect_equal(ind$resid_log_sd, rep(0, 3), tolerance = 1e-12)
-  # Weights that put the mean one moved SD above the moved mean, read on a
+  # Weights that move the mean up and halve the variance, read on a
   # rotated coordinate.
   z <- x[, 1]
-  w2 <- exp(z / sd_of(z))
+  w2 <- exp(z / sd_of(z) - (z - mean(z))^2 / (2 * sd_of(z)^2))
   w2 <- w2 / sum(w2)
   R <- matrix(c(1, 1, 0, 0, 1, 0, 0, 0, 1), 3, byrow = TRUE)
   rot <- .loo_mm_indicators(u, x, x, w2, R)
   y <- x %*% t(R)
   expect_equal(rot$resid_mean[1], (sum(w2 * y[, 1]) - mean(y[, 1])) / sd_of(y[, 1]),
                tolerance = 1e-12)
+  wsd <- sqrt(sum(w2 * (y[, 1] - sum(w2 * y[, 1]))^2))
+  expect_equal(rot$resid_log_sd[1], log(wsd / sd_of(y[, 1])), tolerance = 1e-12)
+  expect_lt(rot$resid_log_sd[1], -0.05)
   by_block <- .loo_mm_block_summary(
     ind, list(names = c("a", "b", "c"),
               blocks = list(list(label = "first", coords = 1L),
