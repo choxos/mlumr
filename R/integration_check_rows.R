@@ -176,6 +176,11 @@
            (.grid_budget$mean * scale_res),
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
+  # A declared group's level code: its cumulative probabilities, as the
+  # two-treatment check compares them.
+  res_ratio <- .group_resolution(res_ratio, stats_orig, groups, X_orig,
+                                 X_double, data$integration_counts,
+                                 doubled$integration_counts, n_int_orig)
   res_ratio[!is.finite(res_ratio)] <- NA_real_
   res_ratio[strata_row] <- NA_real_
 

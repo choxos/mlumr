@@ -49,14 +49,15 @@
 
 # Patient-level studies S1 (A) and S3 (B); a drawn row of S2 (A) and a study
 # S4 (B) given wholly as strata.
-.cc_network <- function(ordered, cor = .cc_cor(ordered)) {
+.cc_network <- function(ordered, cor = .cc_cor(ordered), rows = .cc_row,
+                        n_int = 64L) {
   ipd <- lapply(list(c("A", "S1", 1), c("B", "S3", 2)), function(s) {
     d <- .cc_ipd_frame(200, 2026 + as.integer(s[3]))
     d$trt <- s[1]
     d$study <- s[2]
     set_ipd(d, "trt", "y", .cc_covs, study = "study")
   })
-  rows <- rbind(.cc_row, data.frame(
+  rows <- rbind(rows, data.frame(
     trt = "B", study = "S4", n = 100, r = 40, x_mean = 0.2, x_sd = 1,
     b_mean = 0.35, g2_mean = 0.3, g3_mean = 0.3
   ))
@@ -64,7 +65,7 @@
                                      cbind(row = 2, .cc_strata)))
   dat <- suppressMessages(combine_data(ipd = ipd, agd = list(agd)))
   suppressWarnings(do.call(add_integration, c(
-    list(dat, n_int = 64L, verbose = FALSE, cor = cor,
+    list(dat, n_int = n_int, verbose = FALSE, cor = cor,
          cor_adjust = if (!is.null(cor)) "none"),
     .cc_distr(ordered)
   )))
@@ -72,7 +73,7 @@
 
 # The two-treatment data of one aggregate row: the patients of S1, the row
 # (`strata` given: as strata), the same declarations and correlation.
-.cc_two <- function(ordered, row, strata = NULL) {
+.cc_two <- function(ordered, row, strata = NULL, n_int = 64L) {
   d <- .cc_ipd_frame(200, 2027)
   d$trt <- "A"
   row$trt <- "Q"
@@ -83,7 +84,7 @@
   }
   dat <- combine_data(set_ipd(d, "trt", "y", .cc_covs), agd)
   suppressWarnings(do.call(add_integration, c(
-    list(dat, n_int = 64L, verbose = FALSE, cor = .cc_cor(ordered),
+    list(dat, n_int = n_int, verbose = FALSE, cor = .cc_cor(ordered),
          cor_adjust = "none"),
     .cc_distr(ordered)
   )))

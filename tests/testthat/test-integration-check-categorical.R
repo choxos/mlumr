@@ -82,3 +82,20 @@ test_that("an impossible point of a declared group is an error", {
   expect_error(suppressWarnings(check_integration(odd, verbose = FALSE)),
                "of the mass of aggregate row 2")
 })
+
+test_that("a group's resolution is its cumulative probabilities in both shapes", {
+  # Level probabilities 0.98, 0.01 and 0.01 at 32 points: the moments of
+  # the code move between the grids by far more than their budget, its
+  # cumulative probabilities by 0.667 of theirs.
+  row <- transform(.cc_row, g2_mean = 0.01, g3_mean = 0.01)
+  net <- .cc_network(TRUE, rows = row, n_int = 32L)
+  ck <- suppressWarnings(check_integration(net, verbose = FALSE))
+  one <- .cc_check_two(.cc_two(TRUE, row, n_int = 32L), TRUE)
+  g <- ck$marginals[ck$marginals$agd_row == 1L &
+                      ck$marginals$covariate == "g", ]
+  g_two <- one$marginals[one$marginals$covariate == "g", ]
+  expect_equal(g$resolution_error, g_two$resolution_error, tolerance = 1e-12)
+  expect_equal(g$resolution_error, 0.6667, tolerance = 1e-4)
+  expect_identical(ck$rows$resolution[[1L]], "close")
+  expect_identical(one$verdict$resolution, "stable")
+})

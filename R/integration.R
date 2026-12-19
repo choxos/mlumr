@@ -1442,21 +1442,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
            (.grid_budget$mean * scale_res),
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
-  # A categorical group's level code: its largest difference of a
-  # cumulative probability over the sum of the two grids' rounding. Each
-  # grid's points weigh what the row integrates over: equally on a drawn
-  # row, by their counts on a row given as strata, whose padding has none.
-  w_orig <- .point_weights(data$integration_counts)
-  w_double <- .point_weights(data_doubled$integration_counts)
-  cdf <- function(x, w, k) if (is.null(w)) mean(x <= k) else sum(w * (x <= k))
-  for (i in which(stats_orig$covariate %in% names(groups))) {
-    v <- stats_orig$covariate[[i]]
-    r <- stats_orig$agd_row[[i]]
-    lv <- seq_along(groups[[v]]$indicators) - 1
-    f_o <- vapply(lv, function(k) cdf(X_orig[r, , v], w_orig[r, ], k), 0)
-    f_d <- vapply(lv, function(k) cdf(X_double[r, , v], w_double[r, ], k), 0)
-    res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int_orig)
-  }
+  res_ratio <- .group_resolution(res_ratio, stats_orig, groups, X_orig,
+                                 X_double, data$integration_counts,
+                                 data_doubled$integration_counts, n_int_orig)
   res_ratio[!is.finite(res_ratio)] <- NA_real_
 
   result <- data.frame(
@@ -1676,6 +1664,34 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
 
   invisible(out)
 }
+
+#' The resolution error of each declared categorical group's level code
+#'
+#' The largest difference of a cumulative probability of the code between
+#' the grid and the doubled grid, over the sum of the two grids' rounding,
+#' `3 / (4 n_int)`. Each grid's points weigh what the row integrates over:
+#' equally on a drawn row, by their counts on a row given as strata, whose
+#' padding has none. Used by both shapes of check_integration().
+#' @param res_ratio The resolution errors of the rows of `stats_orig`; the
+#'   entries of the groups are replaced.
+#' @param counts,counts_double `integration_counts` of the two grids.
+#' @noRd
+.group_resolution <- function(res_ratio, stats_orig, groups, X_orig,
+                              X_double, counts, counts_double, n_int) {
+  w_orig <- .point_weights(counts)
+  w_double <- .point_weights(counts_double)
+  cdf <- function(x, w, k) if (is.null(w)) mean(x <= k) else sum(w * (x <= k))
+  for (i in which(stats_orig$covariate %in% names(groups))) {
+    v <- stats_orig$covariate[[i]]
+    r <- stats_orig$agd_row[[i]]
+    lv <- seq_along(groups[[v]]$indicators) - 1
+    f_o <- vapply(lv, function(k) cdf(X_orig[r, , v], w_orig[r, ], k), 0)
+    f_d <- vapply(lv, function(k) cdf(X_double[r, , v], w_double[r, ], k), 0)
+    res_ratio[[i]] <- max(abs(f_o - f_d)) / (0.75 / n_int)
+  }
+  res_ratio
+}
+
 
 #' Add `input_row` beside `agd_row`: the row's position in the data as given
 #' @noRd
