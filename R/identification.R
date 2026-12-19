@@ -418,8 +418,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     means <- .agd_declared_means(data, covs)
     if (all(is.finite(means))) {
       colnames(means) <- covs
-      ipd_cov <- data$ipd$data[, covs, drop = FALSE]
-      ref_sd <- apply(as.matrix(ipd_cov), 2L, stats::sd)
+      ref_sd <- .reference_covariate_sds(data)
       if (!.realized_matches_declared(means, realized, ref_sd)) {
         warning("The integration distributions do not reproduce the declared ",
                 "aggregate covariate means, so the realized integration ",

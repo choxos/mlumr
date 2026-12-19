@@ -1615,7 +1615,7 @@ rstantools::loo_R2
     stop("R squared is defined for the binomial, normal, poisson and ",
          "negbinomial families, not \"", family, "\".", call. = FALSE)
   }
-  if (.is_network_data(object$data) && is.null(object$data$ipd)) {
+  if (.fit_without_patients(object)) {
     stop("R squared is defined on the outcomes of patients, and this fit ",
          "has no patient-level data: an aggregate row reports a summary of ",
          "its patients, not their outcomes, so the variance the fit explains ",

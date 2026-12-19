@@ -525,8 +525,9 @@
 #' follows its prior, the fit says so, and `effect = "smd"` is refused.
 #' [bayes_R2()] and [loo_R2()], defined on patients' outcomes, are refused;
 #' [calculate_loo()] and [calculate_waic()] take every unit but
-#' `"aggregate"`, which would hold all the data; [stc()] is refused and
-#' [naive()] compares the arms unadjusted. Survival data whose every arm is
+#' `"aggregate"`, which would hold all the data; [naive()] compares the arms
+#' unadjusted and [stc()] gives the contrasts observed within a study and
+#' the crude ones, having no arm to model. Survival data whose every arm is
 #' reconstructed are refused: their slopes rest on what the reconstructed
 #' arms identify, which a survival fit does not yet check. A model with no
 #' covariates is not available: every data function and Stan program needs

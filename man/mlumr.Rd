@@ -545,8 +545,9 @@ rows' likelihood reads their means and standard errors only: \code{sigma}
 follows its prior, the fit says so, and \code{effect = "smd"} is refused.
 \code{\link[=bayes_R2]{bayes_R2()}} and \code{\link[=loo_R2]{loo_R2()}}, defined on patients' outcomes, are refused;
 \code{\link[=calculate_loo]{calculate_loo()}} and \code{\link[=calculate_waic]{calculate_waic()}} take every unit but
-\code{"aggregate"}, which would hold all the data; \code{\link[=stc]{stc()}} is refused and
-\code{\link[=naive]{naive()}} compares the arms unadjusted. Survival data whose every arm is
+\code{"aggregate"}, which would hold all the data; \code{\link[=naive]{naive()}} compares the arms
+unadjusted and \code{\link[=stc]{stc()}} gives the contrasts observed within a study and
+the crude ones, having no arm to model. Survival data whose every arm is
 reconstructed are refused: their slopes rest on what the reconstructed
 arms identify, which a survival fit does not yet check. A model with no
 covariates is not available: every data function and Stan program needs
