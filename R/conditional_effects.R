@@ -434,6 +434,7 @@ conditional_effects <- function(object,
 #' Build covariate profiles for conditional summaries
 #' @noRd
 .conditional_profiles <- function(object, newdata = NULL) {
+  .check_newdata_categorical(object, newdata)
   covariates <- object$data$covariates
 
   if (is.null(newdata)) {

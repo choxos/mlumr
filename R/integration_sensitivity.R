@@ -19,7 +19,10 @@
 #'   correlation matrix for every aggregate study, or a list of matrices
 #'   named by aggregate study label, as [add_integration()] takes `cor` for
 #'   data of the second shape, in which a study not named keeps its own
-#'   correlation. A single matrix is taken as one scenario.
+#'   correlation. A single matrix is taken as one scenario. With a group
+#'   declared by [categorical()] in [add_integration()], a scenario matrix
+#'   names the group, not its indicators, and the points are rebuilt with
+#'   one level each; a scenario that correlates a nominal group is refused.
 #' @param cor_scale Numeric multipliers of the off-diagonal elements of each
 #'   study's own correlation; each multiplier is one scenario. `0` gives
 #'   independent covariates and `1` the fit's own correlation. The default
@@ -155,6 +158,23 @@ integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
   if (length(data$covariates) < 2L) {
     stop("This fit has one covariate, so there is no correlation to vary.",
          call. = FALSE)
+  }
+  # A categorical group is one dimension of the points, and a nominal group
+  # is independent of the others: the pairs that can vary are those of the
+  # other dimensions.
+  groups <- .data_groups(data)
+  if (length(groups)) {
+    free <- setdiff(.draw_names(data$covariates, groups),
+                    .nominal_groups(groups))
+    if (length(free) < 2L) {
+      stop(sprintf(paste0(
+        "This fit's points have no pair of dimensions whose correlation can ",
+        "vary: %s %s one dimension each, and a nominal group is independent ",
+        "of the others. There is no correlation to vary."
+      ), paste(sprintf("`%s`", names(groups)), collapse = ", "),
+      if (length(groups) > 1L) "are categorical groups," else
+        "is a categorical group,"), call. = FALSE)
+    }
   }
   base <- .refit_args(fit, verbose)
   dots <- .refit_dots(list(...), "integration_sensitivity", names(base))

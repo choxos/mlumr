@@ -105,6 +105,7 @@ reference:
   desc: Marginal-distribution helpers for the comparator integration points.
   contents:
   - distr
+  - categorical
   - qbern
   - pbern
   - dbern

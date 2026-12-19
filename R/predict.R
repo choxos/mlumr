@@ -41,7 +41,9 @@
 #'   column. Refit with `pred_times` containing the exact times to avoid the
 #'   approximation.
 #' @param newdata Optional data frame of covariate profiles defining an arbitrary
-#'   **target population**. When supplied, per-treatment absolute predictions are
+#'   **target population** (each row a patient, holding at most one indicator
+#'   at 1 of each group declared with [categorical()] in [add_integration()],
+#'   or it is refused). When supplied, per-treatment absolute predictions are
 #'   standardized to this population by g-computation (averaging model-based
 #'   predictions over the rows at each posterior draw), and `population` is
 #'   ignored. Supports `type = "response"`/`"link"` (binomial/normal/count) and
@@ -235,6 +237,9 @@ predict.mlumr_fit <- function(object,
                               ...) {
 
   .validate_mlumr_fit_object(object)
+  # A row of `newdata` is a patient: it holds one level of each categorical
+  # group declared in add_integration().
+  .check_newdata_categorical(object, newdata)
   if (!is.null(baseline) || !is.null(baseline_trt) ||
         !missing(baseline_type)) {
     return(.calibrated_estimand(predict.mlumr_fit, match.call(),
@@ -1022,7 +1027,9 @@ predict.mlumr_fit <- function(object,
 #'   match the model covariates. The same survival scalar selector applies as
 #'   without `newdata`. The rows are equally weighted, so to describe strata
 #'   of unequal size, replicate each stratum's rows in proportion to its
-#'   size.
+#'   size. A row is a patient: it must hold the indicators of each group
+#'   declared with [categorical()] in [add_integration()] at 0 or 1, at most
+#'   one of them 1.
 #' @param standardize_by The standard deviation that divides the mean
 #'   difference when `effect = "smd"`: `"pooled"` (default), the outcome SD the
 #'   model implies in the population pooled over the two treatments, or

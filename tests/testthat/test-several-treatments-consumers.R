@@ -111,7 +111,8 @@
 # Exports that take data, priors, distribution parameters, or the output of a
 # function above, and never an mlumr_fit.
 .consumers_no_fit <- c(
-  "add_integration", "check_integration", "combine_data", "compare_populations",
+  "add_integration", "categorical", "check_integration", "combine_data",
+  "compare_populations",
   "dbern", "default_prior_aux", "imputations", "default_prior_beta",
   "default_prior_dispersion", "default_prior_intercept", "default_prior_sigma",
   "default_prior_smooth", "default_prior_trt", "dgamma", "distr", "dlogitnorm", "geom_km",
@@ -125,7 +126,8 @@
   "print.mlumr_marginal_effects", "print.mlumr_prediction",
   "print.mlumr_rank_probs",
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
-  "print.mlumr_agd_surv", "print.mlumr_binomial2_check", "print.mlumr_data",
+  "print.mlumr_agd_surv", "print.mlumr_binomial2_check",
+  "print.mlumr_categorical", "print.mlumr_data",
   "print.mlumr_dic", "print.mlumr_fitted_rate", "print.mlumr_psis_loo",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",

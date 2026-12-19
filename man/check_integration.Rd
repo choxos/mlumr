@@ -20,7 +20,12 @@ check_integration(
 \item{data}{An \code{mlumr_data} object with integration points}
 
 \item{...}{Distribution specifications (same as passed to
-\code{\link[=add_integration]{add_integration()}})}
+\code{\link[=add_integration]{add_integration()}}), with the same \code{\link[=categorical]{categorical()}} declarations. A
+declared group is judged on its level code: each cumulative probability
+against \verb{1 / (2 n_int)}, and the two grids by the largest difference of
+a cumulative probability over \verb{3 / (4 n_int)}. Points that hold two
+indicators of a declared group at 1 are an error, not a verdict: no
+patient has that profile.}
 
 \item{cor}{Correlation matrix (same as passed to \code{\link[=add_integration]{add_integration()}}).
 Under the exact maps with \code{cor = NULL} the doubled grid is drawn from the
