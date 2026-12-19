@@ -416,9 +416,12 @@ test_that("make_knots() refuses the second shape", {
 test_that("the refusal describes data with two treatments in two sources", {
   # Two patient-level sources, two treatments: the message must still be true.
   dat <- combine_data(list(.tables_ipd("A", "S1"), .tables_ipd("B", "S2")))
+  # The guard itself, under a name no function's scope can change.
   expect_error(
-    make_knots(dat),
-    "any layout other than one patient-level source.*treatments: 2; sources: 2; studies: 2; arms: 2"
+    .require_classic_shape(dat, "a_function_not_taking_it"),
+    paste0("^a_function_not_taking_it\\(\\) does not yet support.*any ",
+           "layout other than one patient-level source.*treatments: 2; ",
+           "sources: 2; studies: 2; arms: 2")
   )
 })
 
