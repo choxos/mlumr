@@ -165,6 +165,39 @@
 #'   fit to the data, and a spline baseline's smoothing is chosen again in
 #'   each. For data with more than two treatments or studies see the section
 #'   on several treatments.
+#' @param aux_regression For `family = "survival"` only: the shape
+#'   regression of [mlumr()], a one-sided formula of covariates on which the
+#'   baseline shape depends, with the same refusals. The arms with
+#'   patient-level data take the covariates in their shapes as well as in
+#'   their linear predictor; an aggregate arm fitted on its own has no
+#'   covariates, so nothing changes there; under `aux_by = "none"` the
+#'   shared-shape fit takes the shape regression, the comparator's
+#'   likelihood averaged over its integration points with each point's
+#'   shapes. A parametric distribution multiplies each ancillary parameter
+#'   by `exp(z' gamma)`: for the Weibull, log-logistic and gamma shape, the
+#'   lognormal `sdlog` and the generalized gamma `sigma` that is
+#'   `flexsurv::flexsurvreg()`'s `anc` model; for the Gompertz shape and the
+#'   generalized gamma `Q` it is [mlumr()]'s model (a factor on the Gompertz
+#'   shape, and `log k` linear for `Q = 1 / sqrt(k)`), which flexsurv's
+#'   `anc`, linear on those parameters' own scale, is not. A flexible
+#'   baseline puts every arm on one set of knots and adds `z' B` to its
+#'   log-ratio coefficients, each covariate's row of `B` a random walk whose
+#'   standardized steps carry a standard normal penalty. Its SD, one for
+#'   every shape covariate and per IPD SD of each, the scale on which
+#'   [mlumr()] puts [default_prior_aux_reg_smooth()], is chosen as the
+#'   baseline's smoothing is: where the Laplace approximation to its
+#'   posterior under that half-normal(0, 1) prior peaks, again in every
+#'   bootstrap resample, and `aux_reg_sd` reports it. The covariates are
+#'   centered for the fit, as in [mlumr()]. A flexible baseline's fit has an
+#'   analytic gradient and an analytic curvature for the choice of the SD; a
+#'   parametric one's is found by quasi-Newton steps on numerical
+#'   derivatives. These fits and their bootstrap take longer than those
+#'   without shape regression: with the default 200 resamples on
+#'   two-treatment data of 60 patients and 50 pseudo-individuals, measured
+#'   at about 35 seconds for a Weibull and 140 seconds for an M-spline with
+#'   one shared shape and one shape covariate (4 and 7 seconds without shape
+#'   regression); the M-spline's cost grows with the patients and the
+#'   integration points.
 #' @param mspline_degree For `family = "survival"` only: the spline degree,
 #'   as [mlumr()] takes it. It names the distribution (3 for `"mspline"`, 0
 #'   for `"pexp"`), so it confirms the degree and cannot change it: any
@@ -182,7 +215,7 @@
 #'   under a proportional-hazards distribution: the times at which the
 #'   hazard ratio is read, as in [marginal_effects()]; `0` is the limit at
 #'   the start of follow-up, available only between arms of one baseline
-#'   shape. Each time is used as given: to compare like with like, pass the
+#'   shape and without `aux_regression`. Each time is used as given: to compare like with like, pass the
 #'   fit's fitted prediction times (`fit$stan_data$pred_times`), at which
 #'   [marginal_effects()] reads them. Refused for other data.
 #'
@@ -490,7 +523,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 n_knots = 7L, knots = NULL, aux_by = ".study",
                 mspline_degree = NULL, population = NULL,
                 pool = c("none", "treatment"), weights = NULL,
-                at_time = NULL) {
+                at_time = NULL, aux_regression = NULL) {
 
   .refuse_joint_law(data, "stc")
   if (inherits(data, "mlumr_mi_data")) {
@@ -535,12 +568,19 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
       .validate_mlumr_integer(seed, "seed", lower = 0L)
     }
     .validate_mlumr_integer(n_knots, "n_knots", lower = 0L)
+    aux_reg <- if (!is.null(aux_regression)) {
+      .stc_survival_distribution(distribution, mspline_degree)
+      .resolve_aux_regression(aux_regression, data,
+                              .survival_distribution_info(distribution),
+                              knots)
+    }
     if (network) {
       return(.stc_network_survival(
         data, conf_level, population, pool, weights, distribution,
         n_boot = as.integer(n_boot), seed = seed, rmst_horizon = rmst_horizon,
         n_knots = as.integer(n_knots), knots = knots, shared = shared,
-        mspline_degree = mspline_degree, at_time = at_time
+        mspline_degree = mspline_degree, at_time = at_time,
+        aux_reg = aux_reg
       ))
     }
     if (!is.null(at_time)) {
@@ -554,7 +594,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                          n_boot = as.integer(n_boot), seed = seed,
                          rmst_horizon = rmst_horizon,
                          n_knots = as.integer(n_knots), knots = knots,
-                         shared = shared, mspline_degree = mspline_degree)
+                         shared = shared, mspline_degree = mspline_degree,
+                         aux_reg = aux_reg)
     # No binomial GLM, so the separation field says so instead of being absent.
     out$separation <- list(
       status = "not_applicable",
@@ -570,6 +611,11 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   # Refused as mlumr() refuses them: the other families have no baseline
   # hazard. `aux_by` has a default, so only a value given is refused.
+  if (!is.null(aux_regression)) {
+    stop("`aux_regression` is only used for family = 'survival': it ",
+         "regresses the baseline shape, which the other families do not ",
+         "have.", call. = FALSE)
+  }
   if (!missing(aux_by)) {
     stop("`aux_by` is only used for family = 'survival': it stratifies the ",
          "baseline hazard, which the other families do not have.",
@@ -1763,7 +1809,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 .stc_survival <- function(data, conf_level, z, distribution, n_boot = 200L,
                           seed = NULL, rmst_horizon = NULL, n_knots = 7L,
                           knots = NULL, shared = FALSE,
-                          mspline_degree = NULL) {
+                          mspline_degree = NULL, aux_reg = NULL) {
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   cov_names <- data$covariates
@@ -1791,7 +1837,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   .validate_stc_survival_events(ipd, pseudo)
   models <- .stc_survival_models(ipd, pseudo, distribution, dist_fs, n_knots,
                                  knots, cov_names, shared = shared,
-                                 data = data, comp_cov = comp_cov)
+                                 data = data, comp_cov = comp_cov,
+                                 aux_reg = aux_reg)
+  if (!is.null(aux_reg)) {
+    models$aux_cols <- aux_reg$index
+    models$aux_scale <- .stc_aux_scale(ipd, cov_names[aux_reg$index])
+  }
 
   point <- .stc_survival_point(ipd, pseudo, cov_names, comp_cov, dist_fs,
                                horizon, models)
@@ -1846,6 +1897,10 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
         if (flexible) {
           models_b <- .stc_smooth_baselines(models, ib, pb, cov_names,
                                             comp_cov, warm = point$fit)
+          if (!is.null(aux_reg)) {
+            models_b$aux_cols <- models$aux_cols
+            models_b$aux_scale <- models$aux_scale
+          }
         }
         pt <- .stc_survival_point(ib, pb, cov_names, comp_cov, dist_fs,
                                   horizon, models_b, warm = point$fit)
@@ -1914,16 +1969,25 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     distribution_fit = dist_fit,
     approximated = approximated,
     aux_by = if (shared) "none" else ".study",
+    # The shape regression's covariates, and its coefficients of the point
+    # estimate (parametric: per unit of each covariate, one column per
+    # ancillary parameter of flexsurv's parameterization).
+    aux_regression = aux_reg$covariates,
+    aux_reg_coef = point$aux_coef,
+    # A flexible baseline's random walk SD of the shape coefficients, per
+    # IPD SD of each covariate, as chosen for the data.
+    aux_reg_sd = point$aux_sd,
     # The knots of a flexible baseline, as realized for each arm, and the
     # smoothing standard deviation chosen for it; a shared baseline's knots
     # in the form `knots` takes them.
     knots = if (flexible && shared) {
       models$shared$spec[c("internal", "boundary")]
     } else if (flexible) {
-      lapply(models, function(m) m$spec[c("internal", "boundary")])
+      lapply(Filter(is.list, models), function(m) m$spec[c("internal", "boundary")])
     },
     smoothing_sd = if (flexible) {
-      vapply(models, function(m) m$smoothing_sd %||% NA_real_, numeric(1))
+      vapply(Filter(is.list, models), function(m) m$smoothing_sd %||% NA_real_,
+             numeric(1))
     },
     # Non-NULL when the fitted shape/Q left the Bayesian model's parameter
     # space; names the parameter that did so.
@@ -2025,7 +2089,7 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 .stc_survival_models <- function(ipd, pseudo, distribution, dist_fs, n_knots,
                                  knots = NULL, cov_names = character(0),
                                  shared = FALSE, data = NULL,
-                                 comp_cov = NULL) {
+                                 comp_cov = NULL, aux_reg = NULL) {
   flexible <- distribution %in% c("mspline", "pexp")
   if (!is.null(knots) && !flexible) {
     stop("`knots` applies only to `distribution = \"mspline\"` or ",
@@ -2038,6 +2102,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     spec <- .shared_basis(data, ipd, pseudo, knots, n_knots, degree)
     return(.stc_smooth_baselines(list(shared = .surv_model_spline(spec)),
                                  ipd, pseudo, cov_names, comp_cov))
+  }
+  if (flexible && !is.null(aux_reg)) {
+    # Shape regression: one set of knots for both arms, as in mlumr().
+    degree <- if (distribution == "mspline") 3L else 0L
+    spec <- .shared_basis(data, ipd, pseudo, knots, n_knots, degree)
+    return(.stc_smooth_baselines(
+      list(index = .surv_model_spline(spec),
+           comparator = .surv_model_spline(spec)),
+      ipd, pseudo, cov_names
+    ))
   }
   if (flexible) {
     degree <- if (distribution == "mspline") 3L else 0L
@@ -2055,7 +2129,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   status <- c(ipd[[".status"]], pseudo[[".status"]])
   delay <- c(ipd[[".delay_time"]], pseudo[[".delay_time"]])
-  if (all(status %in% c(0L, 1L)) && !any(delay > 0, na.rm = TRUE)) {
+  # flexsurvreg() has no shape regression in mlumr()'s parameterization.
+  if (is.null(aux_reg) && all(status %in% c(0L, 1L)) &&
+        !any(delay > 0, na.rm = TRUE)) {
     return(NULL)
   }
   list(index = .surv_model_parametric(dist_fs),
@@ -2164,6 +2240,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   family_par <- NULL
   natural <- function(fit) unname(fit$model$natural_base(fit$base)[par_name])
   fit <- NULL
+  aux_cols <- models$aux_cols
+  aux_coef <- NULL
 
   if (!is.null(models$shared)) {
     # One fit of both arms; the comparator is the index arm shifted, so each
@@ -2174,8 +2252,15 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
     } else {
       .surv_joint_fit_spline
     }
-    fit <- fitter(ipd, .stc_survival_design(ipd, cov_names), pseudo, X_int,
-                  models$shared, warm = warm)
+    fit <- if (!is.null(aux_cols)) {
+      .stc_anc_fit(ipd, .stc_survival_design(ipd, cov_names), models$shared,
+                   aux_cols, models$aux_scale, obs_b = pseudo, X_int = X_int,
+                   warm = warm)
+    } else {
+      fitter(ipd, .stc_survival_design(ipd, cov_names), pseudo, X_int,
+             models$shared, warm = warm)
+    }
+    aux_coef <- fit$anc$coef
     .validate_surv_ml_fit(fit, "both")
     .surv_ml_covariance(fit, "both")
     std_a <- .surv_ml_standardize(fit, cbind(0, X_int), horizon)
@@ -2225,7 +2310,12 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   } else {
     design <- function(frame) .stc_survival_design(frame, cov_names)
     none <- function(n) matrix(numeric(0), nrow = n, ncol = 0L)
-    fit_a <- .surv_ml_fit(ipd, design(ipd), models$index)
+    fit_a <- if (!is.null(aux_cols)) {
+      .stc_anc_fit(ipd, design(ipd), models$index, aux_cols, models$aux_scale)
+    } else {
+      .surv_ml_fit(ipd, design(ipd), models$index)
+    }
+    aux_coef <- fit_a$anc$coef
     fit_b <- .surv_ml_fit(pseudo, none(nrow(pseudo)), models$comparator)
     .validate_surv_ml_fit(fit_a, "index")
     .validate_surv_ml_fit(fit_b, "comparator")
@@ -2256,7 +2346,38 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 
   list(rmst_index = rmst_index, rmst_comparator = rmst_b,
        rmst_diff = rmst_index - rmst_b, log_chr = log_chr,
-       family_par = family_par, family_par_name = par_name, fit = fit)
+       family_par = family_par, family_par_name = par_name, fit = fit,
+       aux_coef = aux_coef,
+       aux_sd = if (!is.null(aux_cols) && !is.null(models[[1L]]$spec)) {
+         (fit %||% fit_a)$anc$aux_sd
+       })
+}
+
+#' A survival fit with shape regression, as `stc()` makes it
+#'
+#' [.surv_ml_fit_anc()] with the shape covariates on the scale of their IPD
+#' SDs (`scale`), as [mlumr()] puts its prior on them; a flexible baseline's
+#' random walk SD is chosen first for the data given
+#' ([.surv_anc_smoothing_sd()]), so the bootstrap carries that choice.
+#' @noRd
+.stc_anc_fit <- function(obs, X, model, cols, scale, obs_b = NULL,
+                         X_int = NULL, warm = NULL) {
+  aux_sd <- 1
+  if (!is.null(model$spec)) {
+    aux_sd <- .surv_anc_smoothing_sd(obs, X, model, cols, obs_b = obs_b,
+                                     X_int = X_int, aux_scale = scale,
+                                     warm = warm)
+  }
+  .surv_ml_fit_anc(obs, X, model, cols, obs_b = obs_b, X_int = X_int,
+                   warm = warm, aux_sd = aux_sd, aux_scale = scale)
+}
+
+#' The IPD SDs of the shape covariates, the unit of [mlumr()]'s prior
+#' @noRd
+.stc_aux_scale <- function(ipd, covs) {
+  out <- vapply(covs, function(v) stats::sd(ipd[[v]]), numeric(1))
+  out[!is.finite(out) | out <= 0] <- 1
+  out
 }
 
 #' Map an mlumr survival distribution to a flexsurv distribution name

@@ -881,6 +881,13 @@ predict.mlumr_fit <- function(object,
 #' shapes; pairs are never dropped from a pool. The hazard ratio the
 #' previous default reported for two treatments is
 #' `marginal_effects(fit, effect = "hr", at_time = fit$pred_times[1])`.
+#' Under a shape regression (`aux_regression`) the shape varies with the
+#' covariates, so the hazards of two arms are not proportional in any
+#' population, even with one shared shape: the hazard ratio has no default
+#' time, as between different shapes, `at_time = 0` is refused, and a
+#' positive `at_time` or `effect = "chr"` reads it. For the Gompertz the
+#' limit at the start of follow-up exists, and it is not offered under a
+#' shape regression.
 #' Accelerated-failure-time fits have no evaluation time. Hazard ratios are
 #' non-collapsible, so the marginal ratio varies with time even under
 #' conditional proportional hazards; with two treatments
@@ -1802,14 +1809,14 @@ marginal_effects <- function(object,
 #' @noRd
 .surv_s_at_times <- function(object, eta, times, ibasis,
                              treatment = c("index", "comparator"),
-                             log_scale = FALSE) {
+                             log_scale = FALSE, x = NULL) {
   treatment <- match.arg(treatment)
   draws <- object$draws
   # The baseline belongs to the study, so it travels with the treatment.
   log_s <- if (object$surv_info$kind == "parametric") {
     dist <- object$surv_info$dist_code
-    aux  <- .surv_aux_draws(object, "aux_val", treatment, length(eta))
-    aux2 <- .surv_aux_draws(object, "aux2_val", treatment, length(eta))
+    aux  <- .surv_profile_aux(object, "aux_val", treatment, length(eta), x)
+    aux2 <- .surv_profile_aux(object, "aux2_val", treatment, length(eta), x)
     matrix(
       vapply(times,
              function(t) .r_log_surv(dist, t, eta, aux, aux2),
@@ -1817,11 +1824,49 @@ marginal_effects <- function(object,
       nrow = length(eta), ncol = length(times)
     )
   } else {
-    scoef <- .surv_scoef_draws(object, treatment)
+    scoef <- .surv_profile_scoef(object, treatment, x)
     cum_haz <- scoef %*% t(ibasis)             # [n_draws, n_times]
     -exp(log(cum_haz) + eta)                    # eta recycled down columns
   }
   if (log_scale) log_s else exp(log_s)
+}
+
+#' Shape draws of one treatment at a covariate profile
+#'
+#' The treatment's group shape ([.surv_aux_draws()]), times
+#' `exp(z' beta_aux)` at the centered profile `x` under shape regression
+#' (`beta_aux2` for the generalized gamma's second shape).
+#' @param x The centered profile, one row; needed under shape regression.
+#' @noRd
+.surv_profile_aux <- function(object, base, treatment, n, x = NULL) {
+  aux <- .surv_aux_draws(object, base, treatment, n)
+  if (!.has_aux_regression(object)) return(aux)
+  if (is.null(x)) {
+    stop("Internal error: a shape regression fit needs the covariate ",
+         "profile of its shapes.", call. = FALSE)
+  }
+  which <- if (identical(base, "aux2_val")) "aux2" else "aux"
+  aux * exp(.aux_reg_log_factor(object, x, which)[, 1L])
+}
+
+#' Spline coefficient draws of one treatment at a covariate profile
+#'
+#' The treatment's group coefficients ([.surv_scoef_draws()]), or under
+#' shape regression the softmax of its group's log-ratio coefficients plus
+#' `z' beta_aux` at the centered profile `x`.
+#' @noRd
+.surv_profile_scoef <- function(object, treatment, x = NULL) {
+  if (!.has_aux_regression(object)) {
+    return(.surv_scoef_draws(object, treatment))
+  }
+  if (is.null(x)) {
+    stop("Internal error: a shape regression fit needs the covariate ",
+         "profile of its shapes.", call. = FALSE)
+  }
+  sd <- object$stan_data
+  groups <- sd$aux_group_of_mu %||% c(1L, sd$n_strata %||% 1L)
+  g <- groups[[if (identical(treatment, "index")) 1L else 2L]]
+  .aux_reg_scoef(object, g, x, 1L)
 }
 
 #' Spline coefficient draws for one treatment's baseline
@@ -1943,9 +1988,11 @@ marginal_effects <- function(object,
   }
   for (i in seq_len(n_target)) {
     eta <- .conditional_eta(params, x_centered[i, , drop = FALSE])
-    si <- .surv_s_at_times(object, eta$index, times, ibasis, "index", log_scale)
+    x <- x_centered[i, , drop = FALSE]
+    si <- .surv_s_at_times(object, eta$index, times, ibasis, "index", log_scale,
+                           x = x)
     sc <- .surv_s_at_times(object, eta$comparator, times, ibasis_cmp,
-                           "comparator", log_scale)
+                           "comparator", log_scale, x = x)
     decay_idx <- add_decay(decay_idx, si)
     decay_cmp <- add_decay(decay_cmp, sc)
     if (is.null(s_idx)) {
@@ -1974,12 +2021,13 @@ marginal_effects <- function(object,
 #' Conditional log hazard at arbitrary times for one predictor draw vector
 #' @noRd
 .surv_log_h_at_times <- function(object, eta, times, mbasis = NULL,
-                                 treatment = c("index", "comparator")) {
+                                 treatment = c("index", "comparator"),
+                                 x = NULL) {
   treatment <- match.arg(treatment)
   if (object$surv_info$kind == "parametric") {
     dist <- object$surv_info$dist_code
-    aux <- .surv_aux_draws(object, "aux_val", treatment, length(eta))
-    aux2 <- .surv_aux_draws(object, "aux2_val", treatment, length(eta))
+    aux <- .surv_profile_aux(object, "aux_val", treatment, length(eta), x)
+    aux2 <- .surv_profile_aux(object, "aux2_val", treatment, length(eta), x)
     return(matrix(
       vapply(times,
              function(t) .r_log_haz(dist, t, eta, aux, aux2),
@@ -1988,7 +2036,7 @@ marginal_effects <- function(object,
     ))
   }
 
-  scoef <- .surv_scoef_draws(object, treatment)
+  scoef <- .surv_profile_scoef(object, treatment, x)
   h0 <- scoef %*% t(mbasis)
   log(h0) + eta
 }
@@ -1998,12 +2046,13 @@ marginal_effects <- function(object,
 #' @noRd
 .surv_log_f_at_times <- function(object, eta, times, ibasis = NULL,
                                  mbasis = NULL,
-                                 treatment = c("index", "comparator")) {
+                                 treatment = c("index", "comparator"),
+                                 x = NULL) {
   treatment <- match.arg(treatment)
   if (object$surv_info$kind == "parametric") {
     dist <- object$surv_info$dist_code
-    aux <- .surv_aux_draws(object, "aux_val", treatment, length(eta))
-    aux2 <- .surv_aux_draws(object, "aux2_val", treatment, length(eta))
+    aux <- .surv_profile_aux(object, "aux_val", treatment, length(eta), x)
+    aux2 <- .surv_profile_aux(object, "aux2_val", treatment, length(eta), x)
     return(matrix(
       vapply(times,
              function(t) .r_log_density(dist, t, eta, aux, aux2),
@@ -2013,8 +2062,8 @@ marginal_effects <- function(object,
   }
 
   log_s <- .surv_s_at_times(object, eta, times, ibasis, treatment,
-                            log_scale = TRUE)
-  log_h <- .surv_log_h_at_times(object, eta, times, mbasis, treatment)
+                            log_scale = TRUE, x = x)
+  log_h <- .surv_log_h_at_times(object, eta, times, mbasis, treatment, x = x)
   out <- log_s + log_h
   out[is.nan(out) & is.infinite(log_s) & log_s < 0] <- -Inf
   out
@@ -2037,12 +2086,23 @@ marginal_effects <- function(object,
   ibasis_cmp <- ibasis_cmp %||% ibasis
   mbasis_cmp <- mbasis_cmp %||% mbasis
   prefer_lower_eta <- isTRUE(object$surv_info$is_ph)
+  regressed <- .has_aux_regression(object)
 
-  update_state <- function(old, log_s, log_f, log_h, eta) {
+  # Where every profile's survival has underflowed, the hazard is that of the
+  # profile whose survival vanishes last. With one shape the linear predictor
+  # orders the profiles (the lowest under proportional hazards, the highest
+  # otherwise); under shape regression it does not, and the log cumulative
+  # hazard does (`key`, the smallest wins). `best_eta` holds the ordering
+  # quantity, written so that a smaller value wins.
+  update_state <- function(old, log_s, log_f, log_h, eta, key = NULL) {
     log_s <- matrix(log_s, nrow = length(eta), ncol = length(times))
     log_f <- matrix(log_f, nrow = length(eta), ncol = length(times))
     log_h <- matrix(log_h, nrow = length(eta), ncol = length(times))
-    eta_mat <- matrix(eta, nrow = length(eta), ncol = length(times))
+    eta_mat <- if (regressed) {
+      matrix(key, nrow = length(eta), ncol = length(times))
+    } else {
+      matrix(eta, nrow = length(eta), ncol = length(times))
+    }
     if (is.null(old)) {
       return(list(max = log_s,
                   den = array(0, dim(log_s)),
@@ -2057,7 +2117,7 @@ marginal_effects <- function(object,
     both_inf <- is.infinite(old$max) & old$max < 0 &
       is.infinite(log_s) & log_s < 0
     if (any(both_inf)) {
-      new_better <- if (prefer_lower_eta) {
+      new_better <- if (prefer_lower_eta || regressed) {
         eta_mat < old$best_eta
       } else {
         eta_mat > old$best_eta
@@ -2069,7 +2129,7 @@ marginal_effects <- function(object,
       new_shift[both_inf & !new_better & !tied] <- -Inf
       new_shift[both_inf & tied] <- 0
     }
-    new_better <- if (prefer_lower_eta) {
+    new_better <- if (prefer_lower_eta || regressed) {
       eta_mat < old$best_eta
     } else {
       eta_mat > old$best_eta
@@ -2086,8 +2146,11 @@ marginal_effects <- function(object,
       num = .logspace_add(old_num, new_num),
       direct_num = .logspace_add(old$direct_num, log_f),
       best_h = ifelse(new_better, log_h, old$best_h),
-      best_eta = if (prefer_lower_eta) pmin(old$best_eta, eta_mat) else
+      best_eta = if (prefer_lower_eta || regressed) {
+        pmin(old$best_eta, eta_mat)
+      } else {
         pmax(old$best_eta, eta_mat)
+      }
     )
   }
 
@@ -2095,19 +2158,28 @@ marginal_effects <- function(object,
   state_c <- NULL
   for (i in seq_len(nrow(x_centered))) {
     eta <- .conditional_eta(params, x_centered[i, , drop = FALSE])
+    x <- x_centered[i, , drop = FALSE]
     log_si <- .surv_s_at_times(object, eta$index, times, ibasis,
-                               "index", log_scale = TRUE)
+                               "index", log_scale = TRUE, x = x)
     log_sc <- .surv_s_at_times(object, eta$comparator, times, ibasis_cmp,
-                               "comparator", log_scale = TRUE)
-    log_hi <- .surv_log_h_at_times(object, eta$index, times, mbasis, "index")
+                               "comparator", log_scale = TRUE, x = x)
+    log_hi <- .surv_log_h_at_times(object, eta$index, times, mbasis, "index",
+                                   x = x)
     log_hc <- .surv_log_h_at_times(object, eta$comparator, times, mbasis_cmp,
-                                   "comparator")
+                                   "comparator", x = x)
     log_fi <- .surv_log_f_at_times(object, eta$index, times, ibasis, mbasis,
-                                   "index")
+                                   "index", x = x)
     log_fc <- .surv_log_f_at_times(object, eta$comparator, times, ibasis_cmp,
-                                   mbasis_cmp, "comparator")
-    state_i <- update_state(state_i, log_si, log_fi, log_hi, eta$index)
-    state_c <- update_state(state_c, log_sc, log_fc, log_hc, eta$comparator)
+                                   mbasis_cmp, "comparator", x = x)
+    key_i <- key_c <- NULL
+    if (regressed) {
+      key_i <- .surv_tail_key(object, eta$index, times, ibasis, "index", x)
+      key_c <- .surv_tail_key(object, eta$comparator, times, ibasis_cmp,
+                              "comparator", x)
+    }
+    state_i <- update_state(state_i, log_si, log_fi, log_hi, eta$index, key_i)
+    state_c <- update_state(state_c, log_sc, log_fc, log_hc, eta$comparator,
+                            key_c)
   }
   finish <- function(state) {
     out <- state$num - state$den
@@ -2277,15 +2349,19 @@ marginal_effects <- function(object,
 .marginal_effects_target_survival <- function(object, newdata, effect, summary,
                                               probs, at_time = NULL) {
   is_ph <- isTRUE(object$surv_info$is_ph)
-  # Differing shapes decide the estimand: no closed form, read off the grid.
-  stratified <- .aux_shapes_differ(object)
+  # Differing shapes, or shapes that vary with the covariates, decide the
+  # estimand: no closed form, read off the grid.
+  stratified <- .marginal_shapes_differ(object)
   # The same literal selector as the built-in route.
   lab <- .surv_scalar_label(object)
   scalar_effect <- .surv_scalar_effect_name(lab$label)
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
     stop(.surv_effect_scale_error(effect, lab$label, scalar_effect, stratified,
-                                  valid_effects), call. = FALSE)
+                                  valid_effects,
+                                  regressed = !.aux_shapes_differ(object) &&
+                                    .has_aux_regression(object)),
+         call. = FALSE)
   }
   if (!is.null(at_time) && !is_ph) {
     stop("`at_time` applies to a time-specific marginal hazard ratio, but this ",
@@ -2295,9 +2371,11 @@ marginal_effects <- function(object,
   trt <- .treatment_labels(object$data)
   effs <- .surv_effects_wanted(effect, scalar_effect, is_ph, stratified,
                                at_time, sprintf("%s vs %s in the target",
-                                                trt[1], trt[2]))
+                                                trt[1], trt[2]),
+                               .has_aux_regression(object))
   hr <- if (is_ph && scalar_effect %in% effs) {
-    .surv_hr_times(at_time, object$pred_times, !stratified)
+    .surv_hr_times(at_time, object$pred_times, !stratified,
+                   .has_aux_regression(object))
   }
 
   .transported_baseline_note(object)
@@ -2386,25 +2464,31 @@ marginal_effects <- function(object,
 #' `effect = "hr"` is refused.
 #' @param contrasts The contrasts the hazard ratio would compare, named in
 #'   the message and the error.
+#' @param regressed Whether the fit has a shape regression, which the
+#'   message and the error then name as the reason.
 #' @noRd
 .surv_effects_wanted <- function(effect, scalar_effect, is_ph, stratified,
-                                 at_time, contrasts) {
+                                 at_time, contrasts, regressed = FALSE) {
   effs <- if (effect == "all") {
     c("rmstd", "rmstr", "chr", scalar_effect)
   } else {
     effect
   }
   if (is_ph && stratified && is.null(at_time) && scalar_effect %in% effs) {
-    if (effect != "all") .hr_needs_time_error(contrasts)
-    .hr_omitted_message(contrasts)
+    if (effect != "all") .hr_needs_time_error(contrasts, regressed)
+    .hr_omitted_message(contrasts, regressed)
     effs <- setdiff(effs, scalar_effect)
   }
   effs
 }
 
 #' Refuse a hazard ratio that needs a time and was given none
+#' @param regressed Whether the reason is a shape regression.
 #' @noRd
-.hr_needs_time_error <- function(contrasts) {
+.hr_needs_time_error <- function(contrasts, regressed = FALSE) {
+  if (regressed) {
+    stop(.hr_regressed_text("error", contrasts), call. = FALSE)
+  }
   stop(sprintf(paste0(
     "The marginal hazard ratio between arms of different baseline shapes ",
     "changes with time and has no default time, so it needs `at_time`: %s. ",
@@ -2418,7 +2502,10 @@ marginal_effects <- function(object,
 #' A message of class `mlumr_hr_omitted`, so that a caller that summarizes
 #' several fits or profiles in one call can give it once.
 #' @noRd
-.hr_omitted_message <- function(contrasts) {
+.hr_omitted_message <- function(contrasts, regressed = FALSE) {
+  if (regressed) {
+    return(.hr_omitted_signal(.hr_regressed_text("omit", contrasts)))
+  }
   .hr_omitted_signal(sprintf(paste0(
     "The hazard ratio is left out for %s: between arms of different ",
     "baseline shapes it changes with time and has no default time. Pass ",
@@ -2444,13 +2531,15 @@ marginal_effects <- function(object,
 #' prediction time, as `.at_time_indices()` resolves it.
 #' @return `NULL`, or a list of `index` (0 for the origin, else the fitted
 #'   time's position) and `time` (the time read).
+#' @param regressed Whether the fit has a shape regression, the reason the
+#'   origin is refused.
 #' @noRd
-.surv_hr_times <- function(at_time, pred_times, origin_ok) {
+.surv_hr_times <- function(at_time, pred_times, origin_ok, regressed = FALSE) {
   if (is.null(at_time)) {
     if (!origin_ok) return(NULL)
     return(list(index = 0L, time = 0))
   }
-  idx <- .at_time_indices(at_time, pred_times, origin_ok)
+  idx <- .at_time_indices(at_time, pred_times, origin_ok, regressed)
   list(index = idx, time = ifelse(idx == 0L, 0, pred_times[pmax(idx, 1L)]))
 }
 
@@ -2462,7 +2551,8 @@ marginal_effects <- function(object,
 #' times must be distinct, and remain so on the grid.
 #' @return Integer positions in `pred_times`, `0` for the origin.
 #' @noRd
-.at_time_indices <- function(at_time, pred_times, origin_ok) {
+.at_time_indices <- function(at_time, pred_times, origin_ok,
+                             regressed = FALSE) {
   if (!is.numeric(at_time) || !length(at_time) || anyNA(at_time) ||
         any(!is.finite(at_time)) || any(at_time < 0)) {
     stop("`at_time` must be one or more finite non-negative times.",
@@ -2474,6 +2564,9 @@ marginal_effects <- function(object,
                collapse = ", "), ".", call. = FALSE)
   }
   origin <- at_time == 0
+  if (any(origin) && !origin_ok && regressed) {
+    stop(.hr_regressed_text("zero"), call. = FALSE)
+  }
   if (any(origin) && !origin_ok) {
     stop("`at_time = 0` is the limit at the start of follow-up, which has a ",
          "closed form only between arms of one baseline shape; these arms ",
@@ -2618,8 +2711,8 @@ marginal_effects <- function(object,
                                        probs, at_time = NULL) {
   draws <- object$draws
   is_ph <- isTRUE(object$surv_info$is_ph)
-  # `.aux_shapes_differ()` mirrors the Stan gate.
-  stratified <- .aux_shapes_differ(object)
+  # `.marginal_shapes_differ()` mirrors the Stan gate.
+  stratified <- .marginal_shapes_differ(object)
   # Natural scale, null 1. The label comes from one derivation shared with
   # the fit's print.
   lab <- .surv_scalar_label(object)
@@ -2629,7 +2722,10 @@ marginal_effects <- function(object,
   valid_effects <- c("all", scalar_effect, "rmstd", "rmstr", "chr")
   if (!effect %in% valid_effects) {
     stop(.surv_effect_scale_error(effect, hr_label, scalar_effect, stratified,
-                                  valid_effects), call. = FALSE)
+                                  valid_effects,
+                                  regressed = !.aux_shapes_differ(object) &&
+                                    .has_aux_regression(object)),
+         call. = FALSE)
   }
   # All three scalar names reach the same computation branch.
   if (effect %in% c("tr", "exp_delta_eta")) effect <- "hr"
@@ -2646,11 +2742,13 @@ marginal_effects <- function(object,
   trt <- .treatment_labels(object$data)
   effs <- .surv_effects_wanted(
     effect, "hr", is_ph, stratified, at_time,
-    sprintf("%s vs %s in the %s population", trt[1], trt[2], pops)
+    sprintf("%s vs %s in the %s population", trt[1], trt[2], pops),
+    .has_aux_regression(object)
   )
   # The evaluation time is an estimand choice, so it is a named argument.
   hr <- if (is_ph && "hr" %in% effs) {
-    .surv_hr_times(at_time, object$pred_times, !stratified)
+    .surv_hr_times(at_time, object$pred_times, !stratified,
+                   .has_aux_regression(object))
   }
   if (any(c("rmstd", "rmstr") %in% effs)) {
     .warn_coarse_rmst_grid_builtin(object, pops)
@@ -2814,8 +2912,15 @@ marginal_effects <- function(object,
     "\"none\"` and prefer the RMST estimands for headline numbers. Suppress ",
     "with options(mlumr.transport_baseline_note = TRUE)."
   )
-  message(sprintf(fmt, if (by_trt) "treatment" else "study",
-                  if (by_trt) ".trt" else ".study"))
+  msg <- sprintf(fmt, if (by_trt) "treatment" else "study",
+                 if (by_trt) ".trt" else ".study")
+  if (.has_aux_regression(object)) {
+    msg <- sub(" Suppress with", paste0(
+      " The shape also depends on covariates (`aux_regression`); that part ",
+      "is transported with the population's covariates. Suppress with"
+    ), msg, fixed = TRUE)
+  }
+  message(msg)
   options(mlumr.transport_baseline_note = TRUE)
   invisible(TRUE)
 }

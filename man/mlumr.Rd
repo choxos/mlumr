@@ -41,6 +41,9 @@ mlumr(
   prior_trt = NULL,
   prior_het = NULL,
   agd_likelihood = NULL,
+  aux_regression = NULL,
+  prior_aux_reg = NULL,
+  prior_aux_reg_smooth = NULL,
   ...
 )
 }
@@ -465,6 +468,49 @@ refuses that comparison. The likelihood of \code{"binomial2"} and
 \code{\link[=calculate_loo]{calculate_loo()}} refuses such a fit on every unit and
 \code{\link[=calculate_waic]{calculate_waic()}} warns that it is then not a leave-one-out estimate
 for those rows.}
+
+\item{aux_regression}{For \code{family = "survival"}: a one-sided formula of
+covariates of the model on which the baseline shape depends, such as
+\code{~ age}, multinma's \code{aux_regression} on mlumr's own shapes. \code{NULL} (the
+default) gives none. For a parametric distribution each positive shape
+is multiplied by \verb{exp(z' beta_aux)}, \code{z} the covariates centered as the
+linear predictor's are, so the shape of each group of \code{aux_by} is the
+shape at the covariate center: the Weibull, Gompertz, log-logistic and
+gamma shape, the lognormal \code{sdlog}, and both the \code{sigma} and the \code{k} of
+the generalized gamma (\code{Q = 1 / sqrt(k)}), with coefficients of their
+own (\code{beta_aux2} for \code{k}). For \code{"mspline"} and \code{"pexp"}, \verb{z' beta_aux}
+is added to the log-ratio spline coefficients, each covariate's row of
+\code{beta_aux} a random walk over the basis index, so a covariate changes
+the shape of the hazard smoothly in time; every arm then shares one set
+of knots over all the times, whatever \code{aux_by} is, and a message says
+so. One set of coefficients serves every intercept. A patient's shape is
+read from the patient's covariates, and an aggregate arm's
+pseudo-individual averages its likelihood over the arm's integration
+points, each with its own shape; the coefficients are learned mostly
+from the patients, so each covariate must vary within some arm of the
+patient-level data. Refused: the exponential distributions, which have
+no shape; \code{.trt} and \code{.study}, which \code{aux_by} sets; interactions; names
+that are not covariates of the model; \code{knots} given by study or group.
+Under proportional hazards the marginal hazards of two arms are then
+not proportional in any population, so the marginal hazard ratio has no
+default time: \code{\link[=marginal_effects]{marginal_effects()}} reads it at a positive \code{at_time}, or
+\code{effect = "chr"} gives the cumulative hazard ratio at the RMST horizon;
+for an accelerated failure time distribution the scalar effect is the
+exponentiated location contrast. Generalized gamma gradients are
+verified up to a shape \code{k} of 1e5 and down to 1e-3 at the shapes the
+regression reaches.}
+
+\item{prior_aux_reg}{For a parametric \code{aux_regression}: the prior of each
+coefficient of the log shape for one IPD SD of its covariate, a normal,
+Student t or Cauchy prior; the coefficient per covariate unit takes it
+divided by that SD. Default \code{\link[=default_prior_aux_reg]{default_prior_aux_reg()}}, normal(0, 1). The
+generalized gamma's \code{k} coefficients take the same prior.}
+
+\item{prior_aux_reg_smooth}{For an \code{aux_regression} of \code{"mspline"} or
+\code{"pexp"}: the prior of each covariate's random-walk SD, for one IPD SD of
+the covariate, half-normal, half-t or exponential through the
+\verb{<lower=0>} constraint. Default \code{\link[=default_prior_aux_reg_smooth]{default_prior_aux_reg_smooth()}},
+half-normal(0, 1).}
 
 \item{...}{Additional arguments passed to the Stan sampling function
 (\code{\link[rstan:sampling]{rstan::sampling()}} or cmdstanr's \verb{$sample()} method). With cmdstanr,

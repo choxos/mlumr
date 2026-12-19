@@ -285,7 +285,14 @@
 .stc_network_survival <- function(data, conf_level, population, pool,
                                   weights, distribution, n_boot, seed,
                                   rmst_horizon, n_knots, knots, shared,
-                                  mspline_degree, at_time = NULL) {
+                                  mspline_degree, at_time = NULL,
+                                  aux_reg = NULL) {
+  # The shape regression's covariates, or NULL, and their SDs over the
+  # patient-level data, the unit of mlumr()'s prior.
+  anc <- aux_reg$index
+  anc_scale <- if (!is.null(anc)) {
+    .stc_aux_scale(data$ipd$data, data$covariates[anc])
+  }
   dist <- .stc_survival_distribution(distribution, mspline_degree)
   info <- .survival_distribution_info(distribution)
   .z_from_conf_level(conf_level)
@@ -319,18 +326,20 @@
   # The scalar effect of mlumr() for this distribution and sharing.
   scalar <- if (info$is_ph) {
     "hr"
-  } else if (!shared && info$n_aux > 0L) {
+  } else if ((!shared && info$n_aux > 0L) || !is.null(anc)) {
     "exp_delta_eta"
   } else {
     "tr"
   }
   # The times the scalar is read at, as marginal_effects() reads them: a
   # hazard ratio between arms of different shapes (a shape per arm, for a
-  # distribution with one) has no default time and is left out unless
+  # distribution with one), or under a shape regression, where the shape
+  # varies with the covariates, has no default time and is left out unless
   # `at_time` gives times; between arms of one shape it is by default the
   # limit at the start of follow-up. The same times serve the point
   # estimate and every resample. `NA` stands for the AFT contrast.
-  by_time <- info$is_ph && !shared && (dist$flexible || info$n_aux > 0L)
+  by_time <- info$is_ph && (dist$flexible || info$n_aux > 0L) &&
+    (!shared || !is.null(anc))
   if (!is.null(at_time) && !info$is_ph) {
     stop("`at_time` applies only to the hazard ratio of a ",
          "proportional-hazards distribution; the scalar of this ",
@@ -346,6 +355,9 @@
       stop("`at_time` must be distinct finite non-negative times.",
            call. = FALSE)
     }
+    if (by_time && !is.null(anc) && any(at_time == 0)) {
+      stop(.hr_regressed_text("zero"), call. = FALSE)
+    }
     if (by_time && any(at_time == 0)) {
       stop("`at_time = 0` is the limit at the start of follow-up, which has ",
            "a closed form only between arms of one baseline shape; with a ",
@@ -353,7 +365,7 @@
     }
     at_time
   } else if (by_time) {
-    text <- paste0(
+    text <- if (!is.null(anc)) .hr_regressed_text("omit") else paste0(
       "The hazard ratio is left out: with a baseline shape per arm it ",
       "changes with time and has no default time. Pass `at_time` with the ",
       "fitted prediction times marginal_effects() reads it at for the ",
@@ -383,10 +395,11 @@
   # flexsurvreg() where it fits the data as they stand, as in the
   # two-treatment STC.
   use_flexsurv <- !dist$flexible && !shared && all(status %in% c(0L, 1L)) &&
-    !any(delay > 0, na.rm = TRUE)
+    !any(delay > 0, na.rm = TRUE) && is.null(anc)
   parts <- stats::setNames(rows[keep], units$label[keep])
   degree <- info$mspline_degree
-  specs <- if (dist$flexible && shared) {
+  specs <- if (dist$flexible && (shared || !is.null(anc))) {
+    # One set of knots for every arm, shared or under shape regression.
     cols <- c(".time", ".start_time", ".delay_time", ".status")
     every <- do.call(rbind, lapply(parts, `[`, cols))
     list(.shared_basis(data, every, every[0L, ], knots, n_knots, degree,
@@ -399,7 +412,9 @@
     stop("`knots` applies only to `distribution = \"mspline\"` or ",
          "\"pexp\".", call. = FALSE)
   }
-  spec_of <- function(a) if (shared) specs[[1L]] else specs[[match(a, keep)]]
+  spec_of <- function(a) {
+    if (shared || !is.null(anc)) specs[[1L]] else specs[[match(a, keep)]]
+  }
 
   # One arm on its own.
   fit_arm <- function(a, frame) {
@@ -431,7 +446,11 @@
     } else {
       .surv_model_parametric(dist$dist_fs)
     }
-    fit <- .surv_ml_fit(frame, X, model)
+    fit <- if (!is.null(anc) && ncol(X) > 0L) {
+      .stc_anc_fit(frame, X, model, anc, anc_scale)
+    } else {
+      .surv_ml_fit(frame, X, model)
+    }
     .validate_surv_ml_fit(fit, label)
     .surv_ml_covariance(fit, label)
     fit
@@ -463,7 +482,12 @@
       } else {
         .surv_joint_fit_parametric
       }
-      fit <- fitter(obs_i, X_i, obs_m, X_int, model, warm = warm)
+      fit <- if (!is.null(anc)) {
+        .stc_anc_fit(obs_i, X_i, model, anc, anc_scale, obs_b = obs_m,
+                     X_int = X_int, warm = warm)
+      } else {
+        fitter(obs_i, X_i, obs_m, X_int, model, warm = warm)
+      }
       shift <- stats::setNames(c(0, 1), c(i, m))
     } else {
       cols <- c(".time", ".start_time", ".delay_time", ".status")
@@ -476,7 +500,11 @@
       } else {
         .surv_model_parametric(dist$dist_fs)
       }
-      fit <- .surv_ml_fit(obs, X, model)
+      fit <- if (!is.null(anc) && ncol(X) > 1L) {
+        .stc_anc_fit(obs, X, model, anc + 1L, anc_scale)
+      } else {
+        .surv_ml_fit(obs, X, model)
+      }
       shift <- stats::setNames(c(0, 1), c(a, b))
     }
     .validate_surv_ml_fit(fit, "both")
@@ -490,6 +518,8 @@
     lp <- if (length(fit$beta)) drop(X %*% fit$beta) else rep(0, nrow(X))
     std <- .surv_ml_standardize(fit, X, h$horizon, w)
     n <- length(lp)
+    # The shifts of the regressed shapes at these rows (zero without one).
+    la <- .surv_anc_shift(fit, X)
     s <- vapply(slots, function(at) {
       if (!info$is_ph) {
         return(aft_sign * sum(w * (fit$base[fit$model$lp_base] + lp)) /
@@ -503,8 +533,8 @@
         return(.weighted_log_mean_exp(log_h, w))
       }
       # At a time: the marginal hazard E[h S] / E[S] over the rows.
-      log_h <- fit$model$hazard(rep(at, n))$logh(fit$base, lp)
-      H <- fit$model$between(numeric(n), rep(at, n))$H(fit$base, lp)
+      log_h <- fit$model$hazard(rep(at, n))$logh(fit$base, lp, la)
+      H <- fit$model$between(numeric(n), rep(at, n))$H(fit$base, lp, la)
       .weighted_log_mean_exp(log_h - H, w) - .weighted_log_mean_exp(-H, w)
     }, numeric(1))
     c(stats::setNames(s, sprintf("s%d", seq_along(s))), r = std$rmst,

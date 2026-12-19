@@ -20,7 +20,11 @@
 // factor assumption (SPFA) and one per treatment, or class of treatments,
 // under the relaxed model. The spline coefficients belong to a shape group,
 // and intercept a takes those of group `aux_group_of_mu[a]`
-// (survival_shape_data.stan).
+// (survival_shape_data.stan). With shape regression (n_aux_cov > 0) every
+// group has the same knots, and the log-ratio coefficients of a patient or
+// an integration point are its group's plus z' beta_aux, z its centered
+// covariates `aux_cov` and each row of beta_aux a random walk over the basis
+// index, so a covariate moves the hazard's shape smoothly in time.
 //
 // For two treatments, mu[1] is the index and mu[2] the comparator intercept,
 // population 1 the patients and population 2 the aggregate arms, and the
@@ -134,6 +138,106 @@ functions {
     }
     return agd_ll;
   }
+
+  // Shape regression. The spline coefficients of each row of Z, one column
+  // per row: the softmax of the group's log-ratio coefficients `lscoef_g`
+  // plus the row's z' beta_aux.
+  matrix point_scoef(vector lscoef_g, matrix Z, matrix beta_aux) {
+    int n = rows(Z);
+    int k = num_elements(lscoef_g);
+    matrix[n, k] shift = Z * beta_aux;
+    matrix[k + 1, n] S;
+    for (i in 1:n) S[, i] = softmax(append_row(0, lscoef_g + shift[i]'));
+    return S;
+  }
+
+  // The weighted population averages with a baseline cumulative hazard
+  // `h0cum[i]` (and hazard `h0haz[i]`) per point.
+  real mspline_log_mean_surv(vector h0cum, vector eta, vector log_w) {
+    int n = num_elements(eta);
+    vector[n] log_s;
+    for (i in 1:n) log_s[i] = -mspline_cumhaz(h0cum[i], eta[i]);
+    return log_sum_exp(log_w + log_s);
+  }
+
+  real mspline_mean_surv(vector h0cum, vector eta, vector log_w) {
+    return exp(mspline_log_mean_surv(h0cum, eta, log_w));
+  }
+
+  // The weighted E[h S] / E[S], every survival taken relative to that of
+  // the point with the smallest cumulative hazard, H_i - H_min formed as
+  // exp(lc_i + log1m_exp(lc_min - lc_i)) from the log cumulative hazards
+  // lc, so the hazards are not lost in the rounding of large cumulative
+  // hazards deep in the tail.
+  real mspline_log_mean_haz(vector h0cum, vector h0haz, vector eta,
+                            vector log_w) {
+    int n = num_elements(eta);
+    vector[n] lc;
+    vector[n] rel;
+    real lc_min;
+    for (i in 1:n)
+      lc[i] = h0cum[i] == 0 ? negative_infinity() : log(h0cum[i]) + eta[i];
+    lc_min = min(lc);
+    for (i in 1:n)
+      rel[i] = lc[i] == lc_min ? 0 : -exp(lc[i] + log1m_exp(lc_min - lc[i]));
+    return log_sum_exp(log_w + log(h0haz) + eta + rel)
+           - log_sum_exp(rel + log_w);
+  }
+
+  // Restricted mean survival time, with the coefficients S of each point.
+  real mspline_rmst(matrix ib_grid, vector grid_times, matrix S, vector eta,
+                    vector log_w) {
+    int g = num_elements(grid_times);
+    vector[g] sbar;
+    real area = 0;
+    for (p in 1:g)
+      sbar[p] = mspline_mean_surv((ib_grid[p] * S)', eta, log_w);
+    for (p in 2:g)
+      area += 0.5 * (grid_times[p] - grid_times[p - 1]) * (sbar[p] + sbar[p - 1]);
+    return area;
+  }
+
+  // Log likelihood of each aggregate likelihood row under shape regression:
+  // the coefficients of arm a's integration points are formed once per
+  // evaluation (`point_scoef()`), and each row's increments and hazard are
+  // products of its bases with them, one value per point.
+  vector mspline_agd_ll_reg(vector coef, data array[] matrix Xq_int,
+                            int n_int, data matrix b_agd, data matrix ib_agd,
+                            data matrix ib_agd_start, data matrix ib_agd_delay,
+                            data array[] int agd_status,
+                            data array[] int agd_arm, data array[] int mu_agd,
+                            data array[] int aux_group_of_mu, matrix lscoef,
+                            data array[] matrix X_aux_int, matrix beta_aux,
+                            int reuse_arm_eta) {
+    int n_agd = rows(b_agd);
+    int n_agd_rows = size(Xq_int);
+    int n_scoef = cols(b_agd);
+    array[n_agd_rows] vector[n_int] eta_agd_arm;
+    array[n_agd_rows] matrix[n_scoef, n_int] S;
+    vector[n_agd] out;
+    for (a in 1:n_agd_rows) {
+      S[a] = point_scoef(col(lscoef, aux_group_of_mu[mu_agd[a]]),
+                         X_aux_int[a], beta_aux);
+      if (reuse_arm_eta)
+        eta_agd_arm[a] = Xq_int[a] * coef;
+    }
+    for (j in 1:n_agd) {
+      int a = agd_arm[j];
+      if (!reuse_arm_eta)
+        eta_agd_arm[a] = Xq_int[a] * coef;
+      row_vector[n_int] d_et = (ib_agd[j] - ib_agd_delay[j]) * S[a];
+      row_vector[n_int] d_es = (ib_agd_start[j] - ib_agd_delay[j]) * S[a];
+      row_vector[n_int] d_st = (ib_agd[j] - ib_agd_start[j]) * S[a];
+      row_vector[n_int] h0 = b_agd[j] * S[a];
+      vector[n_int] ll;
+      for (m in 1:n_int)
+        ll[m] = mspline_ll_status(fmax(d_et[m], 0), fmax(d_es[m], 0),
+                                  fmax(d_st[m], 0), h0[m], eta_agd_arm[a][m],
+                                  agd_status[j]);
+      out[j] = log_sum_exp(ll) - log(n_int);
+    }
+    return out;
+  }
 }
 
 data {
@@ -199,6 +303,12 @@ data {
   real<lower=0> prior_sigma_smooth_scale;
   int<lower=0,upper=2> prior_sigma_smooth_dist;
   real<lower=0> prior_sigma_smooth_df;
+  // Shape regression: the prior of each covariate's smoothing SD, for one
+  // IPD SD of the covariate.
+  real prior_aux_reg_smooth_location;
+  real<lower=0> prior_aux_reg_smooth_scale;
+  int<lower=0,upper=2> prior_aux_reg_smooth_dist;
+  real<lower=0> prior_aux_reg_smooth_df;
 
   // An aggregate population averages over its arms' integration points,
   // each arm weighted by `agd_row_weight`.
@@ -221,6 +331,12 @@ transformed data {
     ipd_of_group[g, n_ipd_group[g]] = i;
   }
 #include include/survival_population_data.stan
+  // Shape regression: the covariates of the coefficients for the patients,
+  // the integration points of each arm and the points of each population.
+  matrix[n_ipd, n_aux_cov] X_aux_ipd = X_ipd[, aux_cov];
+  array[n_agd_rows] matrix[n_int, n_aux_cov] X_aux_int;
+  matrix[n_pt_all, n_aux_cov] X_aux_pt = X_pt[, aux_cov];
+  for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov];
 }
 
 parameters {
@@ -239,6 +355,10 @@ parameters {
   vector[hierarchical ? n_trt - 1 : 0] d_trt;
   vector<lower=0>[hierarchical] tau;
   vector[hierarchical ? n_mu : 0] z_mu;
+  // Shape regression (sizes zero otherwise): standard-normal innovations of
+  // each covariate's random walk and its smoothing SD.
+  matrix[n_aux_cov, n_scoef - 1] u_beta_aux;
+  vector<lower=0>[n_aux_cov] sigma_beta_aux;
 }
 
 transformed parameters {
@@ -276,13 +396,33 @@ transformed parameters {
   array[n_mu] vector[n_scoef] scoef_of_mu;
   for (a in 1:n_mu)
     scoef_of_mu[a] = col(scoef, aux_group_of_mu[a]);
+  // Shape regression: each covariate's change in the log-ratio coefficients
+  // per unit of the covariate, a random walk over the basis index on the
+  // weights of the common knots.
+  matrix[n_aux_cov, n_scoef - 1] beta_aux;
+  for (c in 1:n_aux_cov)
+    beta_aux[c] = (cumulative_sum(u_beta_aux[c]' .* col(lscoef_weights, 1))
+                   * sigma_beta_aux[c] / aux_cov_sd[c])';
 
   // Patient log likelihood contributions (status-aware, delayed entry as a
   // no-op when the entry basis row is zero). The baseline hazards are one
   // product per shape group; a group holding every patient multiplies the
   // whole basis, in the patients' order.
   vector[n_ipd] log_L_ipd;
-  {
+  if (n_aux_cov > 0) {
+    // Shape regression: each patient's own coefficients.
+    matrix[n_ipd, n_scoef - 1] shift = X_aux_ipd * beta_aux;
+    for (i in 1:n_ipd) {
+      vector[n_scoef] s
+        = softmax(append_row(0, col(lscoef, aux_group_of_mu[mu_ipd[i]])
+                                + shift[i]'));
+      log_L_ipd[i] = mspline_ll_status(
+        fmax(dot_product(ib_ipd[i] - ib_ipd_delay[i], s), 0),
+        fmax(dot_product(ib_ipd_start[i] - ib_ipd_delay[i], s), 0),
+        fmax(dot_product(ib_ipd[i] - ib_ipd_start[i], s), 0),
+        dot_product(b_ipd[i], s), eta_ipd[i], ipd_status[i]);
+    }
+  } else {
     vector[n_ipd] h0;
     for (g in 1:n_aux_group) {
       int n = n_ipd_group[g];
@@ -338,6 +478,14 @@ model {
     target += log_prior_sigma(sigma_smooth[g], prior_sigma_smooth_location,
                               prior_sigma_smooth_scale,
                               prior_sigma_smooth_dist, prior_sigma_smooth_df);
+  if (n_aux_cov > 0) {
+    target += std_normal_lpdf(to_vector(u_beta_aux));
+    for (c in 1:n_aux_cov)
+      target += log_prior_sigma(sigma_beta_aux[c], prior_aux_reg_smooth_location,
+                                prior_aux_reg_smooth_scale,
+                                prior_aux_reg_smooth_dist,
+                                prior_aux_reg_smooth_df);
+  }
 
   // Patient likelihood.
   target += sum(log_L_ipd);
@@ -345,7 +493,17 @@ model {
   // Aggregate likelihood rows, each with its multiplicity.
   {
     vector[n_agd] agd_ll;
-    if (hierarchical)
+    if (n_aux_cov > 0 && hierarchical)
+      agd_ll = mspline_agd_ll_reg(append_row(mu, beta_tilde), Xq_int, n_int,
+                                  b_agd, ib_agd, ib_agd_start, ib_agd_delay,
+                                  agd_status, agd_arm, mu_agd, aux_group_of_mu,
+                                  lscoef, X_aux_int, beta_aux, reuse_arm_eta);
+    else if (n_aux_cov > 0)
+      agd_ll = mspline_agd_ll_reg(beta_tilde, Xq_int, n_int, b_agd, ib_agd,
+                                  ib_agd_start, ib_agd_delay, agd_status,
+                                  agd_arm, mu_agd, aux_group_of_mu, lscoef,
+                                  X_aux_int, beta_aux, reuse_arm_eta);
+    else if (hierarchical)
       agd_ll = mspline_agd_ll(append_row(mu, beta_tilde), Xq_int, n_int, b_agd,
                               ib_agd, ib_agd_start, ib_agd_delay, agd_status,
                               agd_arm, mu_agd, scoef_of_mu, reuse_arm_eta);
@@ -365,7 +523,8 @@ generated quantities {
   // population `effect_pop`. `delta` is the marginal log hazard ratio at the
   // start of follow-up; between intercepts of one shape group it has a
   // closed form, between intercepts of different groups the baselines do not
-  // cancel and it is read from `loghr` at the first prediction time.
+  // cancel, nor under shape regression, and it is read from `loghr` at the
+  // first prediction time.
   // `delta_conditional` is the intercept contrast, a conditional log hazard
   // ratio only between intercepts of one shape group.
   vector[n_effect] delta_conditional;
@@ -397,9 +556,32 @@ generated quantities {
     for (p in 1:n_pop) {
       matrix[n_pt[p], n_cov] X = X_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
       vector[n_pt[p]] lw = log_w_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
+      matrix[n_pt[p], n_aux_cov] Z
+        = X_aux_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
       for (a in 1:n_mu) {
         int g = aux_group_of_mu[a];
         vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];
+        if (n_aux_cov > 0) {
+          // Shape regression: each point's own coefficients, always through
+          // the weighted functions.
+          matrix[n_scoef, n_pt[p]] S = point_scoef(col(lscoef, g), Z, beta_aux);
+          vector[n_pred_times] lhv;
+          for (r in 1:n_pred_times) {
+            vector[n_pt[p]] H0v = (pred_ibasis_group[g][r] * S)';
+            real ls = mspline_log_mean_surv(H0v, eta, lw);
+            surv_pop[a, p][r] = exp(ls);
+            cumhaz_pop[a, p][r] = -ls;
+            lhv[r] = mspline_log_mean_haz(H0v, (pred_basis_group[g][r] * S)',
+                                          eta, lw);
+            haz_pop[a, p][r] = exp(lhv[r]);
+          }
+          log_haz_pop[a, p] = lhv;
+          {
+            matrix[n_rmst_grid, n_scoef] ib_rmst = rmst_ibasis_group[g];
+            rmst_pop[a, p] = mspline_rmst(ib_rmst, rmst_grid_times, S, eta, lw);
+          }
+          continue;
+        }
         // The log hazards are built in a local vector and each is
         // exponentiated as a scalar, as the two-treatment programs did: exp()
         // of an indexed array element yields an expression that the
@@ -440,7 +622,7 @@ generated quantities {
       // With one baseline the hazard ratio at t -> 0 has a closed form; with
       // two it picks up log(h0_a(t) / h0_r(t)), so it is read from the
       // marginal hazards at the first prediction time.
-      if (aux_group_of_mu[a] != aux_group_of_mu[r]) {
+      if (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0) {
         delta[e] = loghr[e][1];
       } else {
         matrix[n_pt[p], n_cov] X = X_pt[pt_start[p]:(pt_start[p] + n_pt[p] - 1)];
@@ -459,7 +641,18 @@ generated quantities {
     delta_beta[d] = beta[delta_slope[d]] - beta[delta_ref[d]];
 
   log_lik_ipd = log_L_ipd;
-  if (hierarchical)
+  if (n_aux_cov > 0 && hierarchical)
+    log_lik_agd = mspline_agd_ll_reg(append_row(mu, beta_tilde), Xq_int, n_int,
+                                     b_agd, ib_agd, ib_agd_start, ib_agd_delay,
+                                     agd_status, agd_arm, mu_agd,
+                                     aux_group_of_mu, lscoef, X_aux_int,
+                                     beta_aux, reuse_arm_eta);
+  else if (n_aux_cov > 0)
+    log_lik_agd = mspline_agd_ll_reg(beta_tilde, Xq_int, n_int, b_agd, ib_agd,
+                                     ib_agd_start, ib_agd_delay, agd_status,
+                                     agd_arm, mu_agd, aux_group_of_mu, lscoef,
+                                     X_aux_int, beta_aux, reuse_arm_eta);
+  else if (hierarchical)
     log_lik_agd = mspline_agd_ll(append_row(mu, beta_tilde), Xq_int, n_int,
                                  b_agd, ib_agd, ib_agd_start, ib_agd_delay,
                                  agd_status, agd_arm, mu_agd, scoef_of_mu,

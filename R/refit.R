@@ -15,7 +15,8 @@
                       "pred_times",
                       "rmst_horizon", "n_rmst_grid", "aux_by",
                       "intercepts", "relax", "slope_class", "prior_trt",
-                      "prior_het", "agd_likelihood")
+                      "prior_het", "agd_likelihood", "aux_regression",
+                      "prior_aux_reg", "prior_aux_reg_smooth")
 
 
 #' Check the `...` a caller passes to every refit
@@ -242,6 +243,13 @@
       rmst_horizon = sc$rmst_horizon,
       n_rmst_grid  = sc$n_rmst_grid  %||% 100L
     ))
+    # The shape regression, only where the fit has one, so the replay of
+    # any other fit is unchanged.
+    if (!is.null(sc$aux_regression)) {
+      args$aux_regression <- sc$aux_regression
+      args$prior_aux_reg <- fit$priors$aux_reg
+      args$prior_aux_reg_smooth <- fit$priors$aux_reg_smooth
+    }
   }
   args
 }
