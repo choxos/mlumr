@@ -39,7 +39,9 @@ chain that did not move or a parameter held at a bound, gets a warning
 that names it, as does one with draws that are not finite; other
 quantities without a diagnostic are counted in a message.
 \code{\link[=mlumr]{mlumr()}} runs this check after sampling; call it again on a stored fit to
-see the same verdict.
+see the same verdict. It also says whether the resolution of the fit's
+integration points has been checked, as described under the status line
+in \code{\link[=check_resolution]{check_resolution()}}.
 }
 \seealso{
 \code{\link[=mlumr]{mlumr()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}.

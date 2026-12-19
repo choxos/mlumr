@@ -279,7 +279,9 @@ fitting messages.}
 uses the engine set by \code{\link[=mlumr_engine]{mlumr_engine()}}. See \code{\link[=mlumr_engine]{mlumr_engine()}} for setup.}
 
 \item{verbose}{Logical; if \code{FALSE}, suppresses mlumr progress messages
-and notes.
+and notes, among them the line saying whether the resolution of the
+integration points has been checked (see the status line in
+\code{\link[=check_resolution]{check_resolution()}}).
 Stan sampler progress is still controlled by \code{refresh}.}
 
 \item{prior_beta_comparator}{Relaxed model only: prior for the

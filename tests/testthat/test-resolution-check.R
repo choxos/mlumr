@@ -212,7 +212,7 @@ test_that("the draws of a reader become one column per estimand", {
   s2 <- data.frame(treatment = c("A", "B"), horizon = 5, mean = c(2, 20))
   r2 <- .resolution_read_draws(long, s2)
   expect_identical(r2$draws, cbind(c(1, 2, 3), c(10, 20, 30)))
-  expect_identical(r2$labels, c("A, 5", "B, 5"))
+  expect_identical(r2$labels, c("A, to t = 5", "B, to t = 5"))
 })
 
 test_that("the finer data are the fit's design at more points", {
@@ -765,4 +765,99 @@ test_that("a family the builder does not know is refused by name", {
   expect_true(.resolution_known_family(fit))
   fit$likelihood[["agd"]] <- "binomial2"
   expect_true(.resolution_known_family(fit))
+})
+
+test_that("an estimand label leaves out missing fields and contrast parts", {
+  expect_identical(.estimand_label(data.frame(
+    variable = "lor[A vs B, S1]", effect = "LOR", treatment_a = "A",
+    study_a = NA, treatment_b = "B", study_b = NA, contrast = "A vs B",
+    population = "S1", study_effect = "typical", mean = 0.1
+  )), "LOR, A vs B, S1, typical")
+  expect_identical(.estimand_label(list(effect = "HR", population = "Index",
+                                        at_time = 2.5)),
+                   "HR, Index, at t = 2.5")
+  expect_identical(.estimand_label(list(treatment = "A", study = NA,
+                                        population = "", horizon = 5)),
+                   "A, to t = 5")
+  expect_identical(.estimand_label(list(study = NA_character_)), "")
+  # A row without a contrast keeps its treatments and studies.
+  expect_identical(.estimand_label(list(treatment_a = "A", study_a = "S1",
+                                        treatment_b = "B", study_b = NA)),
+                   "A, S1, B")
+})
+
+test_that("labels of every reader carry no missing field", {
+  local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
+                        .package = "mlumr")
+  read <- function(fit, fun, ...) {
+    d <- suppressMessages(suppressWarnings(fun(fit, ..., summary = FALSE)))
+    s <- suppressMessages(suppressWarnings(fun(fit, ..., summary = TRUE)))
+    .resolution_read_draws(d, s)$labels
+  }
+  clean <- function(lab, label) {
+    expect_false(any(grepl("(^|, )NA(,|$)", lab)), label = label)
+    expect_false(anyDuplicated(lab) > 0L, label = label)
+    expect_true(all(nzchar(lab)), label = label)
+  }
+  target <- data.frame(x1 = c(0, 1), x2 = c(0, 1))
+  # Two treatments: effects, predictions, a target population.
+  two <- .rc_mock_fit(.rc_binary(16L))
+  lab <- read(two, marginal_effects)
+  clean(lab, "two treatments, effects")
+  expect_true("LOR, Comparator" %in% lab)
+  clean(read(two, predict.mlumr_fit), "two treatments, predictions")
+  lab <- read(two, marginal_effects, newdata = target)
+  clean(lab, "two treatments, target")
+  expect_true("LOR, Target" %in% lab)
+  # Several treatments: by study, by treatment (no study in the rows),
+  # hierarchical (with the study effect), and a target population.
+  for (ic in c("study", "treatment", "hierarchical")) {
+    fit <- .rc_mock_fit(.sim_several("binomial", ic, n_int = 16L)$data,
+                        model = "spfa", intercepts = ic, center = FALSE,
+                        prior_het = if (ic == "hierarchical") {
+                          prior_normal(0, 0.5)
+                        })
+    lab <- read(fit, marginal_effects, population = ".all")
+    clean(lab, paste(ic, "effects"))
+    clean(read(fit, predict.mlumr_fit, population = ".all"),
+          paste(ic, "predictions"))
+    clean(read(fit, marginal_effects, newdata = target),
+          paste(ic, "target"))
+    if (ic == "treatment") expect_true("LOR, A vs B, S1" %in% lab)
+    if (ic == "hierarchical") expect_true("LOR, A vs B, S1, typical" %in% lab)
+    res <- check_resolution(fit, min_ess = 0)
+    clean(res$estimands$estimand, paste(ic, "check_resolution()"))
+    out <- utils::capture.output(print(res))
+    expect_false(any(grepl("(^|, )NA(,| \\()", out)), label = ic)
+  }
+  # Conditional effects at a covariate profile.
+  cond <- suppressMessages(suppressWarnings(conditional_effects(
+    two, newdata = data.frame(x1 = 0, x2 = 1)
+  )))
+  labs <- vapply(seq_len(nrow(cond)), function(i) {
+    .estimand_label(as.data.frame(cond)[i, , drop = FALSE])
+  }, "")
+  clean(labs, "conditional effects")
+})
+
+test_that("survival labels name the time of a hazard ratio", {
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  surv <- suppressMessages(suppressWarnings(mlumr(
+    sim_survival_data(n_ipd = 60, n_agd = 60, n_int = 16),
+    distribution = "weibull", chains = 2, iter = 51, warmup = 1,
+    seed = 2026, refresh = 0, verbose = FALSE
+  )))
+  read <- function(...) {
+    d <- suppressMessages(suppressWarnings(marginal_effects(
+      surv, ..., summary = FALSE
+    )))
+    s <- suppressMessages(suppressWarnings(marginal_effects(
+      surv, ..., summary = TRUE
+    )))
+    .resolution_read_draws(d, s)$labels
+  }
+  t2 <- surv$pred_times[[2L]]
+  lab <- read(effect = "hr", at_time = t2)
+  expect_true(all(grepl(sprintf("at t = %s", format(t2)), lab, fixed = TRUE)))
+  expect_false(any(grepl("NA", lab)))
 })
