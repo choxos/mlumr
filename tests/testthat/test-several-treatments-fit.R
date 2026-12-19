@@ -216,14 +216,19 @@ test_that("priors that do not apply to the data are refused or ignored", {
   expect_identical(env$stan_data, plain)
 })
 
-test_that("aggregate data alone are refused by name", {
+test_that("aggregate data alone are fitted where the table identifies them", {
   d <- .net_distr()
   agd_only <- .net_integrate(combine_data(agd = list(
     .net_agd(.net_c_rows(3L)),
     .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5, n = 80, r = 30))
   )), x1 = d$x1, x2 = d$x2)
-  expect_error(.several_fit(agd_only, model = "spfa"),
-               "does not yet fit aggregate data alone")
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  # Study C's three rows identify the shared slopes within the study.
+  fit <- .several_fit(agd_only, model = "spfa")
+  expect_true(all(fit$layout$identification$identified))
+  expect_identical(env$stan_data$n_ipd, 0L)
 })
 
 test_that("two-treatment data take intercepts = \"treatment\" and nothing else new", {

@@ -263,13 +263,16 @@ test_that("the arguments of the second shape are checked", {
                                     relax = "x1"),
                "`model` and `relax` apply to data with more than two",
                fixed = TRUE)
-  # Aggregate data alone are refused, as mlumr() refuses them.
+  # Aggregate data alone are read like any other: here study C's three rows
+  # inform its slopes and study B's one row is absorbed by its intercept.
   agd_only <- combine_data(agd = list(
     .net_agd(.net_c_rows(3L)),
     .net_agd(.net_agd_frame("B", "S4", 0.1, 0.5))
   ))
-  expect_error(check_identification(agd_only, model = "relaxed"),
-               "needs patient-level data")
+  out <- check_identification(agd_only, model = "relaxed", verbose = FALSE)
+  expect_identical(unique(out$sources$type), "agd")
+  expect_false(any(out$parameters$identified[out$parameters$label == "B"],
+                   na.rm = TRUE))
 })
 
 test_that("under the identity link no study is credited through row spread", {

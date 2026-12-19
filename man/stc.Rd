@@ -328,9 +328,6 @@ population; \code{estimate} is \code{NA} and \code{note} says why. Populations a
 never mixed.
 }
 
-Data that hold aggregate sources only have no arm with a model, so
-\code{stc()} refuses them by name; \code{\link[=naive]{naive()}} gives their crude contrasts.
-
 A pair of aggregate arms of different studies has no target in which
 both are observed. Its crude contrast, the \code{\link[=naive]{naive()}} number, comes once,
 after the rows of the targets, as an \code{"unadjusted"} row with

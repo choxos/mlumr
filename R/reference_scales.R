@@ -175,3 +175,13 @@
             paste("Aggregate rows", .and_list(text)),
           .and_list(studies), if (length(rows) == 1L) "has" else "have")
 }
+
+#' Was this fit made without patients?
+#'
+#' Read from the Stan data the fit was sampled with, which hold no patient
+#' rows exactly when the data held no patient-level source.
+#' @param object An `mlumr_fit`.
+#' @noRd
+.fit_without_patients <- function(object) {
+  identical(object$stan_data$n_ipd, 0L)
+}

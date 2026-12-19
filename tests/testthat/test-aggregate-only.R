@@ -402,9 +402,12 @@ test_that("functions defined on patients refuse a fit without them by name", {
                         "this fit has none: every study is aggregate")
     expect_no_match(conditionMessage(err), "every patient-level study),",
                     fixed = TRUE)
-    expect_error(stc(f$data, population = "S1"),
-                 "hold aggregate sources only")
     expect_s3_class(naive(f$data), "mlumr_naive_network")
+    # No arm has an outcome model: the targeted rows are not available and
+    # the crude contrasts are naive()'s.
+    res <- suppressWarnings(stc(f$data, population = "S1"))
+    expect_identical(unique(res$adjustment[!is.na(res$population)]),
+                     "not available")
   }
   expect_error(marginal_effects(fits$normal$fit, effect = "smd",
                                 population = "S1"),

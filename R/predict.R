@@ -1159,8 +1159,7 @@ marginal_effects <- function(object,
     stop("`effect = \"smd\"` is defined for the normal family only; this fit's ",
          "family is \"", object$family %||% "binomial", "\".", call. = FALSE)
   }
-  if (identical(effect, "smd") && .is_network_data(object$data) &&
-        is.null(object$data$ipd)) {
+  if (identical(effect, "smd") && .fit_without_patients(object)) {
     stop("`effect = \"smd\"` divides by an outcome SD built on the residual ",
          "SD `sigma`, and a fit without patient-level data does not estimate ",
          "`sigma`: the aggregate rows' likelihood reads their means and ",
