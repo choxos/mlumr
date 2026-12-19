@@ -39,14 +39,17 @@ test_that("the statistic does not depend on level labels or source order", {
   gl <- sample(0:2, 300, TRUE)
   xl <- stats::rbinom(300, 1, 0.5)
   sl <- rep(c("A", "B"), each = 150)
-  p1 <- mlumr:::.independence_pair(gl, xl, sl, "discrete", 7, 199)
-  p2 <- mlumr:::.independence_pair(c(1, 2, 0)[gl + 1], xl, sl, "discrete", 7,
-                                   199)
-  p3 <- mlumr:::.independence_pair(gl[c(151:300, 1:150)], xl[c(151:300, 1:150)],
-                                   sl[c(151:300, 1:150)], "discrete", 7, 199)
+  pair <- function(g, x, s) {
+    mlumr:::.independence_pair(g, x, s, "discrete", 7, 199,
+                               asymptotic = FALSE)
+  }
+  p1 <- pair(gl, xl, sl)
+  p2 <- pair(c(1, 2, 0)[gl + 1], xl, sl)
+  o <- c(151:300, 1:150)
+  p3 <- pair(gl[o], xl[o], sl[o])
   expect_identical(p1$null, "permutation")
-  expect_identical(p2$p_value, p1$p_value)
-  expect_identical(p3$p_value, p1$p_value)
+  expect_equal(p2$p_value, p1$p_value, tolerance = 1e-12)
+  expect_equal(p3$p_value, p1$p_value, tolerance = 1e-12)
 })
 
 test_that("the covariate is permuted within each source", {
@@ -56,7 +59,7 @@ test_that("the covariate is permuted within each source", {
   x <- c(rep(c(1, 1, 1, 1, 0), 8), rep(c(0, 0, 0, 0, 1), 8))
   src <- rep(c("S1", "S2"), each = 40)
   r <- mlumr:::.independence_pair(g, x, src, "discrete", 2026, 999)
-  expect_identical(r$null, "permutation")
+  expect_identical(r$null, "exact")
   expect_gt(r$p_value, 0.5)
   pooled <- mlumr:::.independence_pair(g, x, rep("all", 80), "discrete", 2026,
                                        999)
@@ -64,9 +67,11 @@ test_that("the covariate is permuted within each source", {
 })
 
 test_that("the permutation p value carries the plus-one correction", {
-  g <- rep(0:2, each = 100)
-  x <- rep(c(0, 1, 1), each = 100)
-  r <- mlumr:::.independence_pair(g, x, rep("s", 300), "discrete", 2026, 99)
+  # Two sources of 300: too many tables to list, and permutations asked for.
+  g <- rep(rep(0:2, each = 100), 2)
+  x <- rep(rep(c(0, 1, 1), each = 100), 2)
+  r <- mlumr:::.independence_pair(g, x, rep(c("s", "t"), each = 300),
+                                  "discrete", 2026, 99, asymptotic = FALSE)
   expect_identical(r$null, "permutation")
   expect_identical(r$p_value, 1 / 100)
 })
@@ -123,16 +128,24 @@ test_that("the p values are adjusted by Holm's method over the pairs", {
 })
 
 test_that("the permutations leave the session's random numbers alone", {
-  g <- rep(0:2, each = 50)
-  x <- rep(c(0, 1), 75)
-  set.seed(11)
-  first <- stats::runif(1)
-  set.seed(11)
-  r1 <- mlumr:::.independence_pair(g, x, rep("s", 150), "discrete", 2026, 99)
-  second <- stats::runif(1)
-  expect_identical(first, second)
-  r2 <- mlumr:::.independence_pair(g, x, rep("s", 150), "discrete", 2026, 99)
-  expect_identical(r1$p_value, r2$p_value)
+  g <- rep(rep(0:2, each = 50), 2)
+  x <- rep(c(0, 1), 150)
+  src <- rep(c("s", "t"), each = 150)
+  pair <- function(kind) {
+    mlumr:::.independence_pair(g, if (kind == "continuous") seq_along(x) %% 7 +
+                                 x / 10 else x, src, kind, 2026, 99,
+                               asymptotic = FALSE)
+  }
+  for (kind in c("discrete", "continuous")) {
+    set.seed(11)
+    first <- stats::runif(1)
+    set.seed(11)
+    r1 <- pair(kind)
+    second <- stats::runif(1)
+    expect_identical(r1$null, "permutation")
+    expect_identical(first, second)
+    expect_identical(pair(kind)$p_value, r1$p_value)
+  }
 })
 
 # Patients with an association of `x` with the nominal group (and `w`
@@ -315,4 +328,244 @@ test_that("a difference of spread is seen beside a shift of ranks", {
     unname(stats::kruskal.test(rank(dev), factor(code[i]))$statistic)
   }, 0))
   expect_equal(tab$statistic[[2]], h, tolerance = 1e-10)
+})
+
+# Every distinct arrangement of a vector, one per column: the null by brute
+# force, against which the listed tables are checked.
+.ni_arrangements <- function(x) {
+  vals <- unique(x)
+  if (length(vals) <= 1L) return(matrix(x, length(x), 1L))
+  first <- vals[[1L]]
+  rest <- x[x != first]
+  sub <- .ni_arrangements(rest)
+  pos <- utils::combn(length(x), sum(x == first), simplify = FALSE)
+  do.call(cbind, lapply(pos, function(p) {
+    b <- matrix(NA_real_, length(x), ncol(sub))
+    b[p, ] <- first
+    b[-p, ] <- sub
+    b
+  }))
+}
+
+.ni_brute <- function(g, x, src, kind) {
+  parts <- lapply(sort(unique(src)), function(s) {
+    i <- src == s
+    list(g = g[i], x = if (kind == "continuous") rank(x[i]) else x[i])
+  })
+  stat <- function(p, xs) {
+    if (kind == "continuous") {
+      n <- length(xs)
+      tt <- table(xs)
+      mlumr:::.independence_kw(xs, p$g, 1 - sum(tt^3 - tt) / (n^3 - n))
+    } else {
+      mlumr:::.independence_pearson(xs, p$g)
+    }
+  }
+  observed <- sum(vapply(parts, function(p) stat(p, p$x), 0))
+  per <- lapply(parts, function(p) {
+    a <- .ni_arrangements(p$x)
+    vapply(seq_len(ncol(a)), function(k) stat(p, a[, k]), 0)
+  })
+  total <- Reduce(function(a, b) as.vector(outer(a, b, `+`)), per)
+  mean(total >= observed - 1e-9 * max(1, abs(observed)))
+}
+
+test_that("the listed tables give the p value of every arrangement", {
+  withr::local_seed(2026)
+  checked <- 0L
+  for (rep in 1:200) {
+    ns <- sample(4:9, sample(1:2, 1))
+    src <- rep(c("a", "b")[seq_along(ns)], ns)
+    g <- unlist(lapply(ns, function(n) sample(0:sample(1:3, 1), n, TRUE)))
+    kind <- sample(c("discrete", "continuous"), 1)
+    x <- unlist(lapply(ns, function(n) {
+      if (kind == "discrete") sample(0:sample(1:3, 1), n, TRUE) else
+        round(stats::rnorm(n), sample(0:1, 1))
+    }))
+    # Only cases the brute force can reach: at most 10,000 arrangements.
+    arr <- sum(vapply(split(x, src), function(v) {
+      mlumr:::.log_arrangements(if (kind == "continuous") rank(v) else v)
+    }, 0))
+    if (arr > log(1e4)) next
+    r <- mlumr:::.independence_pair(g, x, src, kind, 2026, 99)
+    if (is.na(r$p_value)) next
+    expect_identical(r$null, "exact")
+    expect_equal(r$p_value, .ni_brute(g, x, src, kind), tolerance = 1e-12)
+    checked <- checked + 1L
+  }
+  expect_gt(checked, 50L)
+  # Deterministic cases: three values against three levels; a table listed
+  # by its columns (one patient per level, so the columns bound is smaller);
+  # statistics that tie with the observed one.
+  cases <- list(
+    list(g = c(0, 0, 0, 1, 1, 1, 2, 2, 2), x = c(0, 1, 2, 0, 0, 1, 2, 2, 1)),
+    list(g = c(0, 1, 2, 3), x = c(0, 0, 1, 1)),
+    list(g = c(0, 0, 1, 1), x = c(0, 1, 0, 1))
+  )
+  for (cs in cases) {
+    st <- mlumr:::.source_table(list(g = cs$g, x = cs$x), "discrete")
+    r <- mlumr:::.independence_pair(cs$g, cs$x, rep("s", length(cs$g)),
+                                    "discrete", 2026, 99)
+    expect_equal(r$p_value, .ni_brute(cs$g, cs$x, rep("s", length(cs$g)),
+                                      "discrete"), tolerance = 1e-12)
+  }
+  b <- mlumr:::.margin_table_bound(c(2, 2), c(1, 1, 1, 1))
+  expect_lt(b[["cols"]], b[["rows"]])
+})
+
+test_that("a two by two table gives the hypergeometric p value", {
+  # 60 patients, 30 at each level, 25 with the covariate: the table is fixed
+  # by k, the patients with it at the first level, hypergeometric.
+  g <- rep(0:1, each = 30)
+  x <- c(rep(1, 17), rep(0, 13), rep(1, 8), rep(0, 22))
+  k <- 0:25
+  e <- 25 * 30 / 60
+  stat <- function(k) {
+    o <- c(k, 25 - k, 30 - k, 5 + k)
+    ex <- c(e, e, 30 - e, 30 - e)
+    sum((o - ex)^2 / ex)
+  }
+  t_k <- vapply(k, stat, 0)
+  expected <- sum(stats::dhyper(k, 25, 35, 30)[t_k >= stat(17) - 1e-9])
+  r <- mlumr:::.independence_pair(g, x, rep("s", 60), "discrete", 2026, 99)
+  expect_identical(r$null, "exact")
+  expect_equal(r$statistic, stat(17), tolerance = 1e-12)
+  expect_equal(r$p_value, expected, tolerance = 1e-12)
+})
+
+test_that("a rare covariate in a large source is listed, not arranged", {
+  # 5,000 patients, one with the covariate: 5,000 arrangements but 3 tables.
+  n <- 5000
+  g <- rep(0:2, length.out = n)
+  x <- c(rep(0, n - 1), 1)
+  setTimeLimit(elapsed = 30, transient = TRUE)
+  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+  r <- mlumr:::.independence_pair(g, x, rep("s", n), "discrete", 2026, 9999)
+  setTimeLimit(elapsed = Inf)
+  expect_identical(r$null, "exact")
+  expect_equal(r$p_value, 1, tolerance = 1e-9)
+  # What is held: the three tables, not a matrix of arrangements.
+  tabs <- mlumr:::.margin_tables(c(n - 1, 1), c(1667, 1667, 1666))
+  expect_identical(dim(tabs), c(3L, 6L))
+  expect_lt(as.numeric(utils::object.size(tabs)), 1e3)
+})
+
+test_that("large sources are referred to the chi-square distribution", {
+  withr::local_seed(4)
+  n <- 600
+  g <- sample(0:2, n, TRUE)
+  x <- stats::rbinom(n, 1, c(0.4, 0.45, 0.5)[g + 1])
+  src <- rep(c("A", "B"), each = 300)
+  r <- mlumr:::.independence_pair(g, x, src, "discrete", 2026, 9999)
+  expect_identical(r$null, "asymptotic")
+  expect_equal(r$p_value, stats::pchisq(r$statistic, 4, lower.tail = FALSE),
+               tolerance = 1e-12)
+  perm <- mlumr:::.independence_pair(g, x, src, "discrete", 2026, 9999,
+                                     asymptotic = FALSE)
+  expect_identical(perm$null, "permutation")
+  expect_lt(abs(perm$p_value - r$p_value), 4 * sqrt(r$p_value / 9999) + 0.01)
+  # Three values against three levels in two sources: 2 x 2 x 2 degrees.
+  x3 <- stats::rbinom(n, 2, 0.5)
+  r3 <- mlumr:::.independence_pair(g, x3, src, "discrete", 2026, 9999)
+  expect_identical(r3$null, "asymptotic")
+  expect_equal(r3$p_value, stats::pchisq(r3$statistic, 8, lower.tail = FALSE),
+               tolerance = 1e-12)
+  y <- stats::rnorm(n) + 0.15 * g
+  k <- mlumr:::.independence_pair(g, y, src, "continuous", 2026, 9999)
+  expect_identical(k$null, "asymptotic")
+  expect_equal(k$p_value, stats::pchisq(k$statistic, 4, lower.tail = FALSE),
+               tolerance = 1e-12)
+  # A level with fewer than 20 patients in a source: permutations.
+  few <- mlumr:::.independence_pair(c(rep(2, 10), g[-(1:10)] %% 2), y, src,
+                                    "continuous", 2026, 99)
+  expect_identical(few$null, "permutation")
+})
+
+# Patients with `x` associated with the nominal group, and aggregate rows
+# given as strata: `assoc` says whether the strata hold the association,
+# `rows` how many rows there are and which of them are given as strata.
+.ni_strata_data <- function(assoc = TRUE, rows = 1L, stratified = 1L) {
+  withr::local_seed(2026)
+  n <- 400
+  code <- sample(0:2, n, TRUE)
+  ipd <- data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4),
+                    x = stats::rnorm(n) + 0.8 * code, w = stats::rnorm(n),
+                    g2 = as.integer(code == 1), g3 = as.integer(code == 2))
+  st <- expand.grid(code = 0:2, dx = c(-0.5, 0.5), w = c(-1, 1))
+  st$x <- (if (assoc) 0.8 * st$code else 0.8) + st$dx
+  st$g2 <- as.integer(st$code == 1)
+  st$g3 <- as.integer(st$code == 2)
+  st$count <- 20
+  m <- function(v) sum(st[[v]] * st$count) / sum(st$count)
+  s <- function(v) sqrt(sum((st[[v]] - m(v))^2 * st$count) / (sum(st$count) - 1))
+  agd <- data.frame(trt = "B", n = sum(st$count), r = 100 + seq_len(rows),
+                    x_mean = m("x"), x_sd = s("x"), w_mean = m("w"),
+                    w_sd = s("w"), g2_mean = m("g2"), g3_mean = m("g3"))
+  agd <- set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x_mean", "w_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("x_sd", "w_sd", NA, NA))
+  strata <- do.call(rbind, lapply(stratified, function(k) {
+    cbind(row = k, st[, c("x", "w", "g2", "g3", "count")])
+  }))
+  agd <- suppressWarnings(set_strata(agd, strata))
+  combine_data(set_ipd(ipd, "trt", "y", c("x", "w", "g2", "g3")), agd)
+}
+
+test_that("rows given as strata are not warned of, and their association is shown", {
+  # Every row given as strata that hold the association: no warning, the
+  # table kept, and the strata's effect near the patients'.
+  expect_no_warning(d <- suppressMessages(.ni_integrate(.ni_strata_data())))
+  tab <- d$integration_specs$independence
+  expect_s3_class(tab, "mlumr_nominal_independence")
+  expect_identical(attr(tab, "drawn_rows"), character(0))
+  expect_identical(attr(tab, "strata_rows"), "row 1 (study AgD_Study)")
+  loc <- tab$test == "location" & tab$covariate == "x"
+  expect_lte(tab$p_adjusted[loc], 0.01)
+  expect_gt(tab$strata_effect[loc], 0.5 * tab$effect[loc])
+  expect_identical(nominal_independence(d), tab)
+  cp <- suppressWarnings(suppressMessages(compare_populations(d)))
+  out <- capture.output(print(cp))
+  expect_true(any(grepl("Every aggregate row is given as", out)))
+  expect_true(any(grepl("describes the patients only", out)))
+  expect_true(any(grepl("in the strata: epsilon squared", out)))
+  expect_false(any(grepl("integrated as independent but", out)))
+  expect_output(print(tab), "the table describes the patients only")
+  # Strata that hold the group independent of `x`: the strata effect shows it.
+  d0 <- suppressWarnings(suppressMessages(.ni_integrate(
+    .ni_strata_data(assoc = FALSE)
+  )))
+  tab0 <- d0$integration_specs$independence
+  expect_lt(tab0$strata_effect[loc], 0.05)
+  # A drawn row beside a row given as strata: the warning names the drawn
+  # row only.
+  expect_warning(
+    d2 <- suppressMessages(.ni_integrate(.ni_strata_data(rows = 2L))),
+    "aggregate row 2 \\(study AgD_Study\\) draw the group.*row 1 .* is given as strata",
+    class = "mlumr_nominal_association"
+  )
+  tab2 <- d2$integration_specs$independence
+  expect_identical(attr(tab2, "drawn_rows"), "row 2 (study AgD_Study)")
+  expect_identical(attr(tab2, "strata_rows"), "row 1 (study AgD_Study)")
+  expect_output(print(suppressWarnings(compare_populations(d2))),
+                "drawn independently in aggregate row 2")
+  # No strata: every row drawn, and no strata effect.
+  tab3 <- suppressWarnings(.ni_integrate(.ni_data()))$integration_specs$independence
+  expect_true(all(is.na(tab3$strata_effect)))
+  expect_identical(attr(tab3, "strata_rows"), character(0))
+})
+
+test_that("the warning reacts at an adjusted p of 0.01", {
+  tab <- data.frame(group = "g", covariate = "x", kind = "discrete",
+                    test = "table", statistic = 9, p_value = 0.005,
+                    p_adjusted = 0.005, null = "asymptotic", effect = 0.2,
+                    effect_measure = "cramer_v", strata_effect = NA_real_,
+                    n = 100L, by_level = "reference 0.2, g2 0.5",
+                    left_out = NA_character_)
+  attr(tab, "drawn_rows") <- "row 1"
+  attr(tab, "strata_rows") <- character(0)
+  expect_warning(mlumr:::.warn_nominal_association(tab),
+                 "aggregate row 1 draw the group",
+                 class = "mlumr_nominal_association")
+  tab$p_adjusted <- 0.02
+  expect_no_warning(mlumr:::.warn_nominal_association(tab))
 })

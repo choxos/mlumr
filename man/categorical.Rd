@@ -92,9 +92,11 @@ patient-level data is set aside, with a message that gives its strongest
 association there. \code{\link[=add_integration]{add_integration()}} and \code{\link[=check_integration]{check_integration()}} test
 each nominal group against every other covariate in the patient-level
 data (\code{\link[=nominal_independence]{nominal_independence()}}) and warn when the association is clear
-(Holm-adjusted p at or below 0.01): the points then hold independent
-what the patients do not, and a table by the group would ascribe to the
-group what belongs to the other covariate. An insignificant test in a
+(Holm-adjusted p at or below 0.01) and some aggregate row draws its
+points: those points then hold independent what the patients do not, and
+a table by the group would ascribe to the group what belongs to the other
+covariate. A row given as strata (\code{\link[=set_strata]{set_strata()}}) integrates over its own
+joint profiles instead. An insignificant test in a
 small source is weak reassurance. A nominal factor of two levels is one
 binary covariate and needs no declaration.
 

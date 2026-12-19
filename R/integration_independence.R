@@ -3,8 +3,8 @@
 # A nominal categorical group (`categorical(ordered = FALSE)`) is drawn
 # independently of every other covariate. When a patient-level source holds
 # the group and another covariate, their association is measured there: a
-# permutation test within each source, a Holm adjustment over the pairs, and
-# an effect size. add_integration() and check_integration() warn when the
+# test within each source (exact, chi-square or by permutation), a Holm
+# adjustment over the rows, and an effect size. add_integration() and check_integration() warn when the
 # association is clear; nominal_independence() returns the table.
 
 
@@ -23,7 +23,10 @@
 #' @param seed Seed of the permutations, drawn from a stream of their own so
 #'   that the session's random numbers are left untouched.
 #' @param n_perm Number of random permutations when the null distribution is
-#'   too large to enumerate.
+#'   neither enumerated nor read from the chi-square reference.
+#' @param asymptotic Whether a pair whose every source is large is referred
+#'   to the chi-square distribution (`TRUE`, as [add_integration()] and
+#'   [check_integration()] do) or to `n_perm` permutations (`FALSE`).
 #'
 #' @details
 #' **Sources.** Each patient-level study is a source (the study label of
@@ -65,45 +68,81 @@
 #' epsilon squared, `sum_s H_s / sum_s (N_s - 1)`, for a rank statistic,
 #' both 0 under independence and at most 1.
 #'
-#' **Null distribution.** The arrangements of the covariate within the
-#' sources are enumerated when there are at most 10,000 of them, and the p
-#' value is the share of arrangements with a statistic at least the
-#' observed one; otherwise `n_perm` random permutations give
-#' `(1 + #{T_b >= T}) / (n_perm + 1)`. Permuting the covariate within a
-#' source permutes its absolute deviations from the source's median too, so
-#' both rank statistics share that null. The p values are adjusted by Holm's
-#' method over all the rows (pairs and statistics).
+#' **Null distribution.** Permuting the covariate within a source gives
+#' each table of its values by level with the source's margins the
+#' probability `prod(r_v!) prod(c_j!) / (N! prod(cells!))`, and both kinds of
+#' statistic depend on the arrangement only through that table (the rank
+#' statistics through the rank sums of the levels); permuting the covariate
+#' permutes its absolute deviations from the source's median too, so both
+#' rank statistics share the null. Three references, in this order:
+#'
+#' * Exact: every table of every source, with its probability, when the
+#'   product over sources of the number of tables is at most 100,000 and
+#'   listing them costs at most 10^7 cells. The number of tables is bounded
+#'   by the product of `choose(m + L - 1, L - 1)` over every row of total
+#'   `m` but the largest (or the same over the columns, whichever is smaller,
+#'   and never more than the arrangements); a rank statistic is listed only
+#'   in sources of at most 1,000 patients. A covariate positive in one
+#'   patient of a source of 5,000 has 3 tables against 3 levels, whatever
+#'   the size of the source.
+#' * Chi-square: when every source is large, the chi-square distribution
+#'   with `sum_s (r_s - 1)(L_s - 1)` degrees of freedom for a table (every
+#'   expected count of every source at least 5) and `sum_s (L_s - 1)` for a
+#'   rank statistic (every level of every source at least 20 patients).
+#'   `asymptotic = FALSE` uses permutations instead.
+#' * Permutation: otherwise, `n_perm` random tables with the source's
+#'   margins (a table statistic) or permutations of the ranks (a rank
+#'   statistic), and `(1 + #{T_b >= T}) / (n_perm + 1)`.
+#'
+#' The `null` column says which was used. The p values are adjusted by
+#' Holm's method over all the rows (pairs and statistics).
 #'
 #' **Reading it.** A clear association (adjusted p at or below 0.01) means
-#' the integration points hold the two independent while the patient-level
-#' data do not; [add_integration()] and [check_integration()] warn. An
-#' insignificant test in a small source is weak reassurance: for three
-#' equally frequent levels whose prevalence of a binary covariate is 0.4,
-#' 0.5 and 0.6 (largest odds ratio 2.25), the test at 1% detects the
-#' association in a single source of 60, 120, 300 and 600 patients with
-#' probability about 0.06, 0.15, 0.49 and 0.87. It checks only the pairs
-#' the data hold. [add_integration()], [check_integration()] and this
-#' function read the same table, from the stored specification.
+#' the patient-level data do not hold the two independent. An aggregate row
+#' whose points are drawn holds them independent, and [add_integration()]
+#' and [check_integration()] warn, naming those rows. An aggregate row given
+#' as strata ([set_strata()]) integrates over its own joint profiles, which
+#' can carry the association: `strata_effect` is the effect size of the same
+#' statistic on those strata, their counts read as patients and each row a
+#' source, so a strata effect near the patients' says the strata reproduce
+#' the association. When every aggregate row is given as strata there is no
+#' warning, and the table describes the patients only. An insignificant test
+#' in a small source is weak reassurance: for three equally frequent levels
+#' whose prevalence of a binary covariate is 0.4, 0.5 and 0.6 (largest odds
+#' ratio 2.25), the test at 1% detects the association in a single source
+#' of 60, 120, 300 and 600 patients with probability about 0.06, 0.15, 0.49
+#' and 0.87. It checks only the pairs the data hold. [add_integration()],
+#' [check_integration()] and this function read the same table, from the
+#' stored specification.
 #'
 #' @return A data frame of class `"mlumr_nominal_independence"`, one row per
 #'   pair and statistic: `group`, `covariate`, `kind` (`"discrete"` or
 #'   `"continuous"`), `test` (`"table"`, `"location"` or `"spread"`),
-#'   `statistic`, `p_value`, `p_adjusted` (Holm), `null` (`"exact"` or
-#'   `"permutation"`), `effect`, `effect_measure` (`"cramer_v"` or
-#'   `"epsilon_squared"`), `n` (patients in the informative sources),
+#'   `statistic`, `p_value`, `p_adjusted` (Holm), `null` (`"exact"`,
+#'   `"asymptotic"` or `"permutation"`), `effect`, `effect_measure`
+#'   (`"cramer_v"` or `"epsilon_squared"`), `strata_effect` (the effect size
+#'   on the strata of the rows given as strata, `NA` without them), `n`
+#'   (patients in the informative sources),
 #'   `by_level` (by level of the group, as text: the covariate's mean, its
 #'   prevalence when binary, or for `spread` its mean absolute deviation from
 #'   the source median) and `left_out` (sources left out, with the reason);
-#'   `NULL` without a nominal group or patient-level data.
+#'   `NULL` without a nominal group or patient-level data. The attributes
+#'   `drawn_rows` and `strata_rows` name the aggregate rows whose points are
+#'   drawn and those given as strata.
 #' @seealso [categorical()], [add_integration()], [check_integration()]
 #' @export
-nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
+nominal_independence <- function(data, seed = 2026, n_perm = 9999,
+                                 asymptotic = TRUE) {
   if (inherits(data, "mlumr_mi_data")) data <- data$imputations[[1L]]
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
   .check_independence_args(seed, n_perm)
-  .data_independence(data, seed, n_perm)
+  if (!is.logical(asymptotic) || length(asymptotic) != 1L ||
+        is.na(asymptotic)) {
+    stop("`asymptotic` must be TRUE or FALSE.", call. = FALSE)
+  }
+  .data_independence(data, seed, n_perm, asymptotic)
 }
 
 
@@ -115,15 +154,74 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #' study whose points are drawn, read from `integration_specs`, and the
 #' patient-level data.
 #' @noRd
-.data_independence <- function(data, seed = 2026, n_perm = 9999) {
+.data_independence <- function(data, seed = 2026, n_perm = 9999,
+                               asymptotic = TRUE) {
   groups <- .data_groups(data)
   if (!length(.nominal_groups(groups))) return(NULL)
   ds_lists <- lapply(Filter(function(x) !is.null(x$ds),
                             data$integration_specs$studies), `[[`, "ds")
   kinds <- .independence_kinds(data$ipd$data, groups, data$covariates,
                                ds_lists, data$agd$data)
-  .nominal_association(data$ipd$data, groups, data$covariates, kinds,
-                       seed, n_perm)
+  tab <- .nominal_association(data$ipd$data, groups, data$covariates, kinds,
+                              seed, n_perm, asymptotic)
+  if (is.null(tab)) return(NULL)
+  .independence_rows(tab, data, groups, kinds)
+}
+
+
+#' The aggregate rows given as strata, by position
+#' @noRd
+.stratified_rows <- function(data) {
+  s <- data$agd$strata
+  if (is.null(s)) integer(0) else sort(unique(as.integer(s$.row)))
+}
+
+
+#' Aggregate rows as text: their positions, and their studies when known
+#' @noRd
+.independence_row_names <- function(agd, rows) {
+  if (!length(rows)) return(character(0))
+  pos <- .agd_row_text(agd, rows)
+  st <- agd[[".study"]]
+  if (is.null(st)) return(sprintf("row %s", pos))
+  sprintf("row %s (study %s)", pos, as.character(st[rows]))
+}
+
+
+#' What the integration points do with each pair, and what the strata hold
+#'
+#' An aggregate row given as strata integrates over its own joint profiles;
+#' every other row draws the nominal group independently of the other
+#' covariates. The rows of each kind are kept as the attributes
+#' `drawn_rows` and `strata_rows`, and `strata_effect` is the effect size of
+#' the same statistic on the strata, their counts read as patients and each
+#' row a source; `NA` without strata.
+#' @noRd
+.independence_rows <- function(tab, data, groups, kinds) {
+  agd <- data$agd$data
+  stratified <- .stratified_rows(data)
+  drawn <- setdiff(seq_len(nrow(agd)), stratified)
+  tab$strata_effect <- NA_real_
+  if (length(stratified)) {
+    s <- data$agd$strata
+    take <- rep(seq_len(nrow(s)), as.integer(s$.count))
+    pseudo <- s[take, data$covariates, drop = FALSE]
+    pseudo[[".study"]] <- .independence_row_names(agd, as.integer(s$.row[take]))
+    held <- .nominal_association(pseudo, groups, data$covariates, kinds,
+                                 with_null = FALSE)
+    if (!is.null(held)) {
+      key <- function(x) paste(x$group, x$covariate, x$test, sep = "\r")
+      tab$strata_effect <- held$effect[match(key(tab), key(held))]
+    }
+  }
+  cols <- names(tab)
+  at <- match("effect_measure", cols)
+  tab <- tab[, c(cols[seq_len(at)], "strata_effect",
+                 setdiff(cols[-seq_len(at)], "strata_effect"))]
+  attr(tab, "drawn_rows") <- .independence_row_names(agd, drawn)
+  attr(tab, "strata_rows") <- .independence_row_names(agd, stratified)
+  class(tab) <- c("mlumr_nominal_independence", "data.frame")
+  tab
 }
 
 
@@ -140,7 +238,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   nominal <- .nominal_groups(groups)
   if (!length(nominal)) return(data)
   independence <- .data_independence(data)
-  if (isTRUE(set_aside)) {
+  drawn <- setdiff(seq_len(nrow(data$agd$data)), .stratified_rows(data))
+  if (isTRUE(set_aside) && length(drawn)) {
     .message_nominal_set_aside(nominal, verbose, independence = independence)
   }
   .warn_nominal_association(independence)
@@ -226,33 +325,158 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 }
 
 
-#' The distinct arrangements of a vector, one per column
+#' Bounds of the exact null
+#'
+#' The exact null is listed when the product over sources of the number of
+#' tables with the source's margins is at most `.independence_max_tables`
+#' and listing them costs at most `.independence_max_work` cells.
 #' @noRd
-.multiset_arrangements <- function(x) {
-  if (length(x) <= 1L) return(matrix(x, length(x), 1L))
-  vals <- unique(x)
-  if (length(vals) == 1L) return(matrix(x, length(x), 1L))
-  first <- vals[[1L]]
-  k <- sum(x == first)
-  rest <- x[x != first]
-  pos <- utils::combn(length(x), k, simplify = FALSE)
-  sub <- .multiset_arrangements(rest)
-  out <- NULL
-  for (p in pos) {
-    block <- matrix(NA, length(x), ncol(sub))
-    block[p, ] <- first
-    block[-p, ] <- sub
-    out <- cbind(out, block)
+.independence_max_tables <- 1e5
+#' @rdname dot-independence_max_tables
+#' @noRd
+.independence_max_work <- 1e7
+#' @rdname dot-independence_max_tables
+#' @noRd
+.independence_max_rank_exact <- 1000L
+
+
+#' When the chi-square reference is used
+#'
+#' A source is large for a table statistic when every expected count of its
+#' table is at least `.independence_min_expected`, and for a rank statistic
+#' when every level of the group holds at least `.independence_min_level`
+#' patients.
+#' @noRd
+.independence_min_expected <- 5
+#' @rdname dot-independence_min_expected
+#' @noRd
+.independence_min_level <- 20L
+
+
+#' Log of the number of distinct arrangements of a vector
+#' @noRd
+.log_arrangements <- function(x) {
+  counts <- tabulate(match(x, unique(x)))
+  lfactorial(length(x)) - sum(lfactorial(counts))
+}
+
+
+#' Log upper bounds on the number of tables with margins `rs` and `cs`
+#'
+#' A table is fixed by all its rows but one, and a row of total `m` over `L`
+#' columns takes at most `choose(m + L - 1, L - 1)` values; so the number of
+#' tables is at most the product of that over every row but the largest, and
+#' likewise over the columns.
+#' @return `c(rows = , cols = )`, the logs of the two bounds.
+#' @noRd
+.margin_table_bound <- function(rs, cs) {
+  one <- function(a, k) {
+    a <- sort(a)
+    sum(lchoose(a[-length(a)] + k - 1, k - 1))
+  }
+  c(rows = one(rs, length(cs)), cols = one(cs, length(rs)))
+}
+
+
+#' Every split of `m` into `k` ordered parts, one per row
+#' @noRd
+.compositions <- function(m, k) {
+  if (k == 1L) return(matrix(m, 1L, 1L))
+  if (m == 0) return(matrix(0, 1L, k))
+  bars <- utils::combn(m + k - 1, k - 1)
+  t(diff(rbind(0, bars, m + k)) - 1)
+}
+
+
+#' Every table with row margins `rs` and column margins `cs`
+#'
+#' Listed row by row, each row a split of its total within what the columns
+#' have left; the largest row is the remainder. One table per row of the
+#' result, flattened by columns.
+#' @noRd
+.margin_tables <- function(rs, cs) {
+  r <- length(rs)
+  big <- which.max(rs)
+  cap <- matrix(cs, 1L, length(cs))
+  rows <- vector("list", r)
+  done <- integer(0)
+  for (i in setdiff(seq_len(r), big)) {
+    comp <- .compositions(rs[[i]], length(cs))
+    a <- rep(seq_len(nrow(cap)), each = nrow(comp))
+    b <- rep(seq_len(nrow(comp)), times = nrow(cap))
+    rest <- cap[a, , drop = FALSE] - comp[b, , drop = FALSE]
+    ok <- rowSums(rest < 0) == 0
+    for (j in done) rows[[j]] <- rows[[j]][a[ok], , drop = FALSE]
+    rows[[i]] <- comp[b[ok], , drop = FALSE]
+    cap <- rest[ok, , drop = FALSE]
+    done <- c(done, i)
+  }
+  rows[[big]] <- cap
+  out <- matrix(0, nrow(cap), r * length(cs))
+  for (i in seq_len(r)) {
+    out[, i + (seq_along(cs) - 1L) * r] <- rows[[i]]
   }
   out
 }
 
 
-#' The number of distinct arrangements of a vector
+#' The table of one source and the statistic of tables like it
+#'
+#' Under the null, permuting the covariate within the source gives each
+#' table with the source's margins the probability
+#' `prod(rs!) prod(cs!) / (n! prod(cells!))`, and both statistics depend on
+#' the arrangement only through the table of the covariate's values by level:
+#' the Pearson statistic through its cells, the Kruskal and Wallis statistic
+#' through the rank sums of the levels.
+#' @return A list: `vals`, `rs`, `cs`, `n`, `observed` (the flattened
+#'   table) and `stat`, a function of a matrix of flattened tables.
 #' @noRd
-.n_arrangements <- function(x) {
-  counts <- tabulate(match(x, unique(x)))
-  exp(lfactorial(length(x)) - sum(lfactorial(counts)))
+.source_table <- function(part, kind) {
+  vals <- sort(unique(part$x))
+  # Levels in the order they first appear, so that random tables do not
+  # depend on how the levels are labeled.
+  levs <- unique(part$g)
+  tab <- table(factor(part$x, levels = vals), factor(part$g, levels = levs))
+  rs <- rowSums(tab)
+  cs <- colSums(tab)
+  n <- sum(tab)
+  r <- length(vals)
+  stat <- if (kind == "continuous") {
+    function(m) {
+      sums <- vapply(seq_along(cs), function(j) {
+        m[, (j - 1L) * r + seq_len(r), drop = FALSE] %*% vals
+      }, numeric(nrow(m)))
+      sums <- matrix(sums, nrow(m))
+      (12 / (n * (n + 1)) * colSums(t(sums)^2 / cs) - 3 * (n + 1)) /
+        part$ties
+    }
+  } else {
+    e <- as.vector(outer(rs, cs)) / n
+    function(m) colSums((t(m) - e)^2 / e)
+  }
+  list(vals = vals, rs = rs, cs = cs, n = n, observed = as.vector(tab),
+       stat = stat)
+}
+
+
+#' The exact null of a source: its statistic and probability on every table
+#' @noRd
+.source_exact <- function(st, by_cols) {
+  if (by_cols) {
+    # Listed with the roles of rows and columns exchanged, then read back.
+    m <- .margin_tables(st$cs, st$rs)
+    r <- length(st$rs)
+    l <- length(st$cs)
+    idx <- as.vector(t(matrix(seq_len(r * l), r, l)))
+    back <- integer(r * l)
+    back[idx] <- seq_len(r * l)
+    m <- m[, back, drop = FALSE]
+  } else {
+    m <- .margin_tables(st$rs, st$cs)
+  }
+  lp <- sum(lfactorial(st$rs)) + sum(lfactorial(st$cs)) - lfactorial(st$n) -
+    rowSums(lfactorial(m))
+  list(stat = st$stat(m), prob = exp(lp))
 }
 
 
@@ -267,7 +491,7 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #'   `left_out` (the sources left out, with the reason).
 #' @noRd
 .independence_pair <- function(g, x, src, kind, seed, n_perm,
-                               max_exact = 10000) {
+                               asymptotic = TRUE, with_null = TRUE) {
   sources <- sort(unique(src))
   left <- character(0)
   parts <- list()
@@ -303,60 +527,86 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   }
   observed <- sum(vapply(parts, function(p) stat_of(p, p$x), numeric(1)))
   tol <- 1e-9 * max(1, abs(observed))
-  size <- prod(vapply(parts, function(p) .n_arrangements(p$x), numeric(1)))
-  if (size <= max_exact) {
-    # Every arrangement of the covariate within every source, equally likely
-    # under the null.
-    per <- lapply(parts, function(p) {
-      a <- .multiset_arrangements(p$x)
-      vapply(seq_len(ncol(a)), function(k) stat_of(p, a[, k]), numeric(1))
-    })
-    total <- Reduce(function(a, b) as.vector(outer(a, b, `+`)), per)
-    p_value <- mean(total >= observed - tol)
-    null <- "exact"
+  tabs <- lapply(parts, .source_table, kind = kind)
+  if (!with_null) {
+    p_value <- NA_real_
+    null <- NA_character_
   } else {
-    # Random permutations within each source, in blocks: the statistic of a
-    # block of arrangements from the level sums (ranks) or the level counts
-    # of each value (a table whose margins the permutation keeps).
-    stat_block <- function(part, idx) {
-      xs <- matrix(part$x[idx], nrow = length(part$x))
-      G <- outer(part$g, sort(unique(part$g)), `==`) * 1
-      if (kind == "continuous") {
-        n <- length(part$x)
-        sums <- crossprod(G, xs)
-        (12 / (n * (n + 1)) * colSums(sums^2 / colSums(G)) - 3 * (n + 1)) /
-          part$ties
-      } else {
-        vals <- sort(unique(part$x))
-        n <- length(part$x)
-        cs <- colSums(G)
-        tot <- 0
-        for (v in vals) {
-          o <- crossprod(G, xs == v)
-          e <- cs * sum(part$x == v) / n
-          tot <- tot + colSums(o^2 / e)
-        }
-        tot - n
-      }
-    }
-    count <- .with_local_seed(seed, {
-      hits <- 0L
-      done <- 0L
-      while (done < n_perm) {
-        m <- min(1000L, n_perm - done)
-        t_b <- numeric(m)
-        for (p in parts) {
-          n <- length(p$x)
-          idx <- vapply(seq_len(m), function(b) sample.int(n), integer(n))
-          t_b <- t_b + stat_block(p, idx)
-        }
-        hits <- hits + sum(t_b >= observed - tol)
-        done <- done + m
-      }
-      hits
+    # The tables of each source, bounded: listing them costs the bound times
+    # the cells of a table, and the null combines every table of every source.
+    bounds <- lapply(seq_along(parts), function(k) {
+      b <- .margin_table_bound(tabs[[k]]$rs, tabs[[k]]$cs)
+      list(by_cols = b[["cols"]] < b[["rows"]],
+           list = min(b),
+           tables = min(b, .log_arrangements(parts[[k]]$x)),
+           cells = length(tabs[[k]]$rs) * length(tabs[[k]]$cs))
     })
-    p_value <- (1 + count) / (n_perm + 1)
-    null <- "permutation"
+    work <- sum(vapply(bounds, function(b) exp(b$list) * b$cells, numeric(1)))
+    tables <- sum(vapply(bounds, `[[`, numeric(1), "tables"))
+    n_src <- vapply(parts, function(p) length(p$x), numeric(1))
+    large <- all(vapply(tabs, function(st) {
+      if (kind == "continuous") {
+        min(st$cs) >= .independence_min_level
+      } else {
+        min(outer(st$rs, st$cs)) / st$n >= .independence_min_expected
+      }
+    }, logical(1)))
+    if (tables <= log(.independence_max_tables) &&
+          work <= .independence_max_work &&
+          (kind != "continuous" || max(n_src) <= .independence_max_rank_exact)) {
+      # Every table of every source, with its probability under the null.
+      dist <- list(stat = 0, prob = 1)
+      for (k in seq_along(parts)) {
+        one <- .source_exact(tabs[[k]], bounds[[k]]$by_cols)
+        dist <- list(stat = as.vector(outer(dist$stat, one$stat, `+`)),
+                     prob = as.vector(outer(dist$prob, one$prob)))
+      }
+      p_value <- min(1, sum(dist$prob[dist$stat >= observed - tol]))
+      null <- "exact"
+    } else if (asymptotic && large) {
+      # Every source large: the chi-square reference, its degrees of freedom
+      # summed over the sources.
+      df <- sum(vapply(tabs, function(st) {
+        (length(st$cs) - 1) * if (kind == "continuous") 1 else length(st$rs) - 1
+      }, numeric(1)))
+      p_value <- stats::pchisq(observed, df, lower.tail = FALSE)
+      null <- "asymptotic"
+    } else {
+      # Random permutations within each source, in blocks. A table statistic
+      # draws the tables with the source's margins directly (as a permutation
+      # would give them); a rank statistic permutes the ranks.
+      stat_block <- function(k, m) {
+        part <- parts[[k]]
+        if (kind == "continuous") {
+          n <- length(part$x)
+          idx <- vapply(seq_len(m), function(b) sample.int(n), integer(n))
+          xs <- matrix(part$x[idx], nrow = n)
+          G <- outer(part$g, sort(unique(part$g)), `==`) * 1
+          sums <- crossprod(G, xs)
+          (12 / (n * (n + 1)) * colSums(sums^2 / colSums(G)) - 3 * (n + 1)) /
+            part$ties
+        } else {
+          st <- tabs[[k]]
+          drawn <- stats::r2dtable(m, st$rs, st$cs)
+          st$stat(matrix(unlist(drawn, use.names = FALSE), nrow = m,
+                         byrow = TRUE))
+        }
+      }
+      count <- .with_local_seed(seed, {
+        hits <- 0L
+        done <- 0L
+        while (done < n_perm) {
+          m <- min(1000L, n_perm - done)
+          t_b <- numeric(m)
+          for (k in seq_along(parts)) t_b <- t_b + stat_block(k, m)
+          hits <- hits + sum(t_b >= observed - tol)
+          done <- done + m
+        }
+        hits
+      })
+      p_value <- (1 + count) / (n_perm + 1)
+      null <- "permutation"
+    }
   }
   n_all <- vapply(parts, function(p) length(p$x), numeric(1))
   effect <- if (kind == "continuous") {
@@ -382,7 +632,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #' @return The table of `nominal_independence()`, or `NULL`.
 #' @noRd
 .nominal_association <- function(ipd, groups, covariates, types,
-                                 seed = 2026, n_perm = 9999) {
+                                 seed = 2026, n_perm = 9999,
+                                 asymptotic = TRUE, with_null = TRUE) {
   nominal <- .nominal_groups(groups)
   if (!length(nominal) || is.null(ipd) || !nrow(ipd)) return(NULL)
   ipd <- .categorical_ipd(ipd, groups)
@@ -414,7 +665,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
         }
         res <- .independence_pair(ipd[[gname]][ok], xt, sv,
                                   if (test == "table") "discrete" else
-                                    "continuous", seed, n_perm)
+                                    "continuous", seed, n_perm,
+                                  asymptotic, with_null)
         m <- res$means
         by_level <- if (is.null(m)) {
           NA_character_
@@ -474,34 +726,77 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #'
 #' One warning of class `mlumr_nominal_association` naming each pair whose
 #' Holm-adjusted p value is at or below 0.01, with its effect size and the
-#' covariate's mean by level. Never an error.
-#' @param tab The table of `.nominal_association()`.
+#' covariate's mean by level, when at least one aggregate row draws the group
+#' independently of the other covariates; it names those rows. When every
+#' row is given as strata, which carry their own joint profiles, there is no
+#' warning. Never an error.
+#' @param tab The table of `.data_independence()`.
 #' @noRd
 .warn_nominal_association <- function(tab) {
   if (is.null(tab)) return(invisible(NULL))
-  hit <- tab[!is.na(tab$p_adjusted) &
-               tab$p_adjusted <= .independence_alpha, , drop = FALSE]
-  if (!nrow(hit)) return(invisible(NULL))
-  lines <- sprintf("`%s` and `%s`%s: %s; %s by level of `%s`: %s",
+  hit <- .independence_hits(tab)
+  drawn <- attr(tab, "drawn_rows")
+  if (!nrow(hit) || (!is.null(drawn) && !length(drawn))) {
+    return(invisible(NULL))
+  }
+  strata <- attr(tab, "strata_rows")
+  lines <- sprintf("`%s` and `%s`%s: %s; %s by level of `%s`: %s%s",
                    hit$group, hit$covariate,
                    ifelse(hit$test == "table", "", sprintf(" (%s)", hit$test)),
                    .independence_effect_text(hit),
                    .independence_summary_name(hit$test), hit$group,
-                   hit$by_level)
+                   hit$by_level, .independence_strata_text(hit))
+  where <- if (is.null(drawn)) {
+    "The integration points hold these independent"
+  } else {
+    sprintf(paste("The integration points of aggregate %s draw the group",
+                  "independently of the other covariates"),
+            paste(drawn, collapse = ", "))
+  }
+  held <- if (length(strata)) {
+    sprintf(paste0(" Aggregate %s %s given as strata and carry their own ",
+                   "joint profiles; the association those strata hold is ",
+                   "given with each pair."),
+            paste(strata, collapse = ", "),
+            if (length(strata) == 1L) "is" else "are")
+  } else {
+    ""
+  }
   .warn_classed(sprintf(paste0(
     "The patient-level data associate a nominal categorical group with ",
-    "another covariate (Holm-adjusted p at or below %s):\n  %s\nThe ",
-    "integration points hold these independent; the patient-level data do ",
-    "not. A nominal group is integrated as independent of every other ",
-    "covariate, so the population the fit integrates over lacks this ",
-    "association, and a table by the group would ascribe to the group ",
-    "differences that belong to the other covariate. Remedies: give the ",
-    "aggregate population as strata (set_strata()), which carry its joint ",
+    "another covariate (Holm-adjusted p at or below %s):\n  %s\n%s; the ",
+    "patient-level data do not hold them independent.%s A nominal group is ",
+    "integrated as independent of every other covariate in a row whose ",
+    "points are drawn, so the population the fit integrates over there lacks ",
+    "this association, and a table by the group would ascribe to the group ",
+    "differences that belong to the other covariate. Remedies: give those ",
+    "aggregate rows as strata (set_strata()), which carry their joint ",
     "profiles; and do not read a table by this group as evidence about the ",
     "group without a sensitivity analysis. See ?nominal_independence."
-  ), format(.independence_alpha), paste(lines, collapse = "\n  ")),
-  "mlumr_nominal_association")
+  ), format(.independence_alpha), paste(lines, collapse = "\n  "), where,
+  held), "mlumr_nominal_association")
   invisible(NULL)
+}
+
+
+#' The rows of the association table at or below the threshold
+#' @noRd
+.independence_hits <- function(tab) {
+  tab[!is.na(tab$p_adjusted) & tab$p_adjusted <= .independence_alpha, ,
+      drop = FALSE]
+}
+
+
+#' The association the strata hold, as text to follow a pair
+#' @noRd
+.independence_strata_text <- function(tab) {
+  se <- tab$strata_effect
+  if (is.null(se)) return(rep("", nrow(tab)))
+  ifelse(is.na(se), "",
+         sprintf("; in the strata: %s %s",
+                 ifelse(tab$effect_measure == "cramer_v", "Cramer's V",
+                        "epsilon squared"),
+                 format(signif(se, 2L))))
 }
 
 
@@ -539,21 +834,40 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 
 
 #' The pairs of a clear association, printed under a population comparison
+#'
+#' Read as the warning reads them: the rows whose points draw the group
+#' independently are named; when every row is given as strata the table
+#' describes the patients only.
 #' @noRd
 .print_nominal_association <- function(tab) {
   if (is.null(tab)) return(invisible(NULL))
-  hit <- tab[!is.na(tab$p_adjusted) &
-               tab$p_adjusted <= .independence_alpha, , drop = FALSE]
+  hit <- .independence_hits(tab)
   if (!nrow(hit)) {
     cat("No nominal group is clearly associated with another covariate in the",
         "patient-level\ndata (nominal_independence()).\n")
     return(invisible(NULL))
   }
-  cat("Nominal groups integrated as independent but associated in the ",
-      "patient-level data\n(nominal_independence()):\n",
-      paste(sprintf("  %s ~ %s%s: %s\n", hit$group, hit$covariate,
-                    ifelse(hit$test == "table", "", sprintf(" (%s)", hit$test)),
-                    .independence_effect_text(hit)), collapse = ""), sep = "")
+  drawn <- attr(tab, "drawn_rows")
+  head <- if (!is.null(drawn) && !length(drawn)) {
+    paste0("Nominal groups associated in the patient-level data ",
+           "(nominal_independence()).\nEvery aggregate row is given as ",
+           "strata, which carry their own joint distribution;\nthe table ",
+           "describes the patients only:\n")
+  } else if (is.null(drawn)) {
+    paste0("Nominal groups integrated as independent but associated in the ",
+           "patient-level data\n(nominal_independence()):\n")
+  } else {
+    paste0("Nominal groups drawn independently in aggregate ",
+           paste(drawn, collapse = ", "),
+           "\nbut associated in the patient-level data ",
+           "(nominal_independence()):\n")
+  }
+  cat(head, paste(sprintf("  %s ~ %s%s: %s%s\n", hit$group, hit$covariate,
+                          ifelse(hit$test == "table", "",
+                                 sprintf(" (%s)", hit$test)),
+                          .independence_effect_text(hit),
+                          .independence_strata_text(hit)), collapse = ""),
+      sep = "")
   invisible(NULL)
 }
 
@@ -561,18 +875,33 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #' @export
 print.mlumr_nominal_independence <- function(x, digits = 3, ...) {
   cat("Association of nominal categorical groups with the other covariates",
-      "in the\npatient-level data (permutation within source; Holm",
-      "adjustment over the pairs)\n")
-  show <- as.data.frame(x)[, c("group", "covariate", "test", "statistic",
-                               "p_adjusted", "effect", "effect_measure",
-                               "by_level")]
-  show$statistic <- signif(show$statistic, digits)
-  show$p_adjusted <- signif(show$p_adjusted, digits)
-  show$effect <- signif(show$effect, digits)
+      "in the\npatient-level data (Holm adjustment over the rows)\n")
+  cols <- c("group", "covariate", "test", "statistic", "null", "p_adjusted",
+            "effect", "effect_measure", "strata_effect", "by_level")
+  show <- as.data.frame(x)[, intersect(cols, names(x))]
+  if (all(is.na(show$strata_effect))) show$strata_effect <- NULL
+  for (v in intersect(c("statistic", "p_adjusted", "effect", "strata_effect"),
+                      names(show))) {
+    show[[v]] <- signif(show[[v]], digits)
+  }
   print(show, row.names = FALSE)
   left <- x$left_out[!is.na(x$left_out)]
   if (length(left)) {
     cat("Sources left out:", paste(unique(left), collapse = "; "), "\n")
+  }
+  drawn <- attr(x, "drawn_rows")
+  strata <- attr(x, "strata_rows")
+  if (length(drawn)) {
+    cat("Aggregate rows whose points draw the groups independently:",
+        paste(drawn, collapse = ", "), "\n")
+  }
+  if (length(strata)) {
+    cat("Aggregate rows given as strata, with their own joint profiles",
+        "(strata_effect):", paste(strata, collapse = ", "), "\n")
+  }
+  if (!is.null(drawn) && !length(drawn)) {
+    cat("Every aggregate row is given as strata: the table describes the",
+        "patients only.\n")
   }
   invisible(x)
 }

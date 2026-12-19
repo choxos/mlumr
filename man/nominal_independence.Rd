@@ -4,7 +4,7 @@
 \alias{nominal_independence}
 \title{Association of nominal categorical groups with the other covariates}
 \usage{
-nominal_independence(data, seed = 2026, n_perm = 9999)
+nominal_independence(data, seed = 2026, n_perm = 9999, asymptotic = TRUE)
 }
 \arguments{
 \item{data}{An \code{mlumr_data} object integrated with \code{\link[=add_integration]{add_integration()}}
@@ -15,19 +15,27 @@ read).}
 that the session's random numbers are left untouched.}
 
 \item{n_perm}{Number of random permutations when the null distribution is
-too large to enumerate.}
+neither enumerated nor read from the chi-square reference.}
+
+\item{asymptotic}{Whether a pair whose every source is large is referred
+to the chi-square distribution (\code{TRUE}, as \code{\link[=add_integration]{add_integration()}} and
+\code{\link[=check_integration]{check_integration()}} do) or to \code{n_perm} permutations (\code{FALSE}).}
 }
 \value{
 A data frame of class \code{"mlumr_nominal_independence"}, one row per
 pair and statistic: \code{group}, \code{covariate}, \code{kind} (\code{"discrete"} or
 \code{"continuous"}), \code{test} (\code{"table"}, \code{"location"} or \code{"spread"}),
-\code{statistic}, \code{p_value}, \code{p_adjusted} (Holm), \code{null} (\code{"exact"} or
-\code{"permutation"}), \code{effect}, \code{effect_measure} (\code{"cramer_v"} or
-\code{"epsilon_squared"}), \code{n} (patients in the informative sources),
+\code{statistic}, \code{p_value}, \code{p_adjusted} (Holm), \code{null} (\code{"exact"},
+\code{"asymptotic"} or \code{"permutation"}), \code{effect}, \code{effect_measure}
+(\code{"cramer_v"} or \code{"epsilon_squared"}), \code{strata_effect} (the effect size
+on the strata of the rows given as strata, \code{NA} without them), \code{n}
+(patients in the informative sources),
 \code{by_level} (by level of the group, as text: the covariate's mean, its
 prevalence when binary, or for \code{spread} its mean absolute deviation from
 the source median) and \code{left_out} (sources left out, with the reason);
-\code{NULL} without a nominal group or patient-level data.
+\code{NULL} without a nominal group or patient-level data. The attributes
+\code{drawn_rows} and \code{strata_rows} name the aggregate rows whose points are
+drawn and those given as strata.
 }
 \description{
 A nominal group declared with \code{categorical(ordered = FALSE)} in
@@ -77,25 +85,53 @@ Cramer's V, \verb{sqrt(T / sum_s N_s (min(r_s, L_s) - 1))}, for a table, and
 epsilon squared, \verb{sum_s H_s / sum_s (N_s - 1)}, for a rank statistic,
 both 0 under independence and at most 1.
 
-\strong{Null distribution.} The arrangements of the covariate within the
-sources are enumerated when there are at most 10,000 of them, and the p
-value is the share of arrangements with a statistic at least the
-observed one; otherwise \code{n_perm} random permutations give
-\verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}. Permuting the covariate within a
-source permutes its absolute deviations from the source's median too, so
-both rank statistics share that null. The p values are adjusted by Holm's
-method over all the rows (pairs and statistics).
+\strong{Null distribution.} Permuting the covariate within a source gives
+each table of its values by level with the source's margins the
+probability \verb{prod(r_v!) prod(c_j!) / (N! prod(cells!))}, and both kinds of
+statistic depend on the arrangement only through that table (the rank
+statistics through the rank sums of the levels); permuting the covariate
+permutes its absolute deviations from the source's median too, so both
+rank statistics share the null. Three references, in this order:
+\itemize{
+\item Exact: every table of every source, with its probability, when the
+product over sources of the number of tables is at most 100,000 and
+listing them costs at most 10^7 cells. The number of tables is bounded
+by the product of \code{choose(m + L - 1, L - 1)} over every row of total
+\code{m} but the largest (or the same over the columns, whichever is smaller,
+and never more than the arrangements); a rank statistic is listed only
+in sources of at most 1,000 patients. A covariate positive in one
+patient of a source of 5,000 has 3 tables against 3 levels, whatever
+the size of the source.
+\item Chi-square: when every source is large, the chi-square distribution
+with \code{sum_s (r_s - 1)(L_s - 1)} degrees of freedom for a table (every
+expected count of every source at least 5) and \code{sum_s (L_s - 1)} for a
+rank statistic (every level of every source at least 20 patients).
+\code{asymptotic = FALSE} uses permutations instead.
+\item Permutation: otherwise, \code{n_perm} random tables with the source's
+margins (a table statistic) or permutations of the ranks (a rank
+statistic), and \verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}.
+}
+
+The \code{null} column says which was used. The p values are adjusted by
+Holm's method over all the rows (pairs and statistics).
 
 \strong{Reading it.} A clear association (adjusted p at or below 0.01) means
-the integration points hold the two independent while the patient-level
-data do not; \code{\link[=add_integration]{add_integration()}} and \code{\link[=check_integration]{check_integration()}} warn. An
-insignificant test in a small source is weak reassurance: for three
-equally frequent levels whose prevalence of a binary covariate is 0.4,
-0.5 and 0.6 (largest odds ratio 2.25), the test at 1\% detects the
-association in a single source of 60, 120, 300 and 600 patients with
-probability about 0.06, 0.15, 0.49 and 0.87. It checks only the pairs
-the data hold. \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}} and this
-function read the same table, from the stored specification.
+the patient-level data do not hold the two independent. An aggregate row
+whose points are drawn holds them independent, and \code{\link[=add_integration]{add_integration()}}
+and \code{\link[=check_integration]{check_integration()}} warn, naming those rows. An aggregate row given
+as strata (\code{\link[=set_strata]{set_strata()}}) integrates over its own joint profiles, which
+can carry the association: \code{strata_effect} is the effect size of the same
+statistic on those strata, their counts read as patients and each row a
+source, so a strata effect near the patients' says the strata reproduce
+the association. When every aggregate row is given as strata there is no
+warning, and the table describes the patients only. An insignificant test
+in a small source is weak reassurance: for three equally frequent levels
+whose prevalence of a binary covariate is 0.4, 0.5 and 0.6 (largest odds
+ratio 2.25), the test at 1\% detects the association in a single source
+of 60, 120, 300 and 600 patients with probability about 0.06, 0.15, 0.49
+and 0.87. It checks only the pairs the data hold. \code{\link[=add_integration]{add_integration()}},
+\code{\link[=check_integration]{check_integration()}} and this function read the same table, from the
+stored specification.
 }
 \seealso{
 \code{\link[=categorical]{categorical()}}, \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}}

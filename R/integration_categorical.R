@@ -92,9 +92,11 @@
 #' association there. [add_integration()] and [check_integration()] test
 #' each nominal group against every other covariate in the patient-level
 #' data ([nominal_independence()]) and warn when the association is clear
-#' (Holm-adjusted p at or below 0.01): the points then hold independent
-#' what the patients do not, and a table by the group would ascribe to the
-#' group what belongs to the other covariate. An insignificant test in a
+#' (Holm-adjusted p at or below 0.01) and some aggregate row draws its
+#' points: those points then hold independent what the patients do not, and
+#' a table by the group would ascribe to the group what belongs to the other
+#' covariate. A row given as strata ([set_strata()]) integrates over its own
+#' joint profiles instead. An insignificant test in a
 #' small source is weak reassurance. A nominal factor of two levels is one
 #' binary covariate and needs no declaration.
 #'

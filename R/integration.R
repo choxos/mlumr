@@ -1614,11 +1614,12 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
       tested <- independence[!is.na(independence$effect), , drop = FALSE]
       if (nrow(tested)) {
         cat("Nominal groups against the other covariates in the patient-level",
-            "data:\n", paste(sprintf("  %s ~ %s%s: %s\n", tested$group,
+            "data:\n", paste(sprintf("  %s ~ %s%s: %s%s\n", tested$group,
                                      tested$covariate,
                                      ifelse(tested$test == "table", "",
                                             sprintf(" (%s)", tested$test)),
-                                     .independence_effect_text(tested)),
+                                     .independence_effect_text(tested),
+                                     .independence_strata_text(tested)),
                              collapse = ""), sep = "")
       }
     }
