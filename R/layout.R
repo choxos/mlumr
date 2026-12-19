@@ -34,6 +34,7 @@
 #'   `.agd_row_likelihood()`).
 #' @param cutpoints For ordered data, the `cutpoints` of [mlumr()]; `NULL`
 #'   is `"shared"`.
+#' @param allow_unidentified The `allow_unidentified` of [mlumr()].
 #' @return An object of class `mlumr_layout`, a list with:
 #'   \describe{
 #'     \item{`shape`}{`"classic"` or `"network"`.}
@@ -95,15 +96,20 @@
 #'       data, whose table [mlumr()] adds once it knows the distribution.}
 #'     \item{`agd_likelihood`}{The argument, when given.}
 #'     \item{`cutpoints`}{For ordered data, `"shared"` or `"treatment"`.}
+#'     \item{`allow_unidentified`}{The findings a fit may proceed with
+#'       (`"set"`, `"mirror"`).}
+#'     \item{`deficient_sets`}{`.deficient_sets()` for the second shape.}
 #'   }
 #' @noRd
 .build_layout <- function(data, model = NULL, intercepts = NULL,
                           slope_class = NULL, relax = NULL, link = NULL,
-                          agd_likelihood = NULL, cutpoints = NULL) {
+                          agd_likelihood = NULL, cutpoints = NULL,
+                          allow_unidentified = NULL) {
   layout <- .layout_skeleton(data, model = model, intercepts = intercepts,
                              slope_class = slope_class, relax = relax,
                              agd_likelihood = agd_likelihood,
-                             cutpoints = cutpoints)
+                             cutpoints = cutpoints,
+                             allow_unidentified = allow_unidentified)
   # Ordered outcomes: the intercepts and cut points must be tied to the
   # first boundary by reported boundaries. The slopes are judged below, on
   # the boundaries each row reports (`.ordered_slope_rule()`).
@@ -115,7 +121,11 @@
   if (identical(layout$shape, "network") &&
         !identical(data$family, "survival")) {
     layout$identification <- .identification_table(data, layout, link)
-    .stop_unidentified(layout$identification)
+    .stop_unidentified(layout$identification, layout$allow_unidentified)
+    # Slopes not identified as a set: refused unless allowed.
+    layout$deficient_sets <- .deficient_sets(data, layout,
+                                             layout$identification)
+    .stop_deficient_sets(layout$deficient_sets, layout$allow_unidentified)
     .warn_not_established(layout$identification)
   }
   layout
@@ -128,7 +138,8 @@
 #' @noRd
 .layout_skeleton <- function(data, model = NULL, intercepts = NULL,
                              slope_class = NULL, relax = NULL,
-                             agd_likelihood = NULL, cutpoints = NULL) {
+                             agd_likelihood = NULL, cutpoints = NULL,
+                             allow_unidentified = NULL) {
   network <- .is_network_data(data)
   covs <- data$covariates
   rows <- .layout_rows(data)
@@ -157,6 +168,11 @@
       stop("`slope_class` and `relax` apply to data with more treatments, ",
            "studies or sources; two-treatment data take model = \"spfa\" or ",
            "\"relaxed\".", call. = FALSE)
+    }
+    if (length(.resolve_allow_unidentified(allow_unidentified))) {
+      stop("`allow_unidentified` applies to data with more treatments, ",
+           "studies or sources, whose slopes check_identification() judges.",
+           call. = FALSE)
     }
     model <- model %||% "spfa"
     intercepts <- "treatment"
@@ -241,6 +257,7 @@
     identification = NULL
   )
   out$agd_likelihood <- agd_likelihood
+  out$allow_unidentified <- .resolve_allow_unidentified(allow_unidentified)
   if (identical(data$family, "ordered")) out$cutpoints <- cutpoints %||% "shared"
   class(out) <- c("mlumr_layout", "list")
   out

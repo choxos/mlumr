@@ -349,7 +349,10 @@ test_that("the weighting moves the target weights and nothing else", {
                         .package = "mlumr")
   fit_of <- function(weights) {
     sim <- .sim_strata("poisson", outcome_n = TRUE, weights = weights)
-    suppressWarnings(.several_fit(sim$data, model = "relaxed"))$stan_data
+    # C's two strata rows of one intercept cannot determine its two slopes
+    # together; the weights, not the slopes, are tested here.
+    suppressWarnings(.several_fit(sim$data, model = "relaxed",
+                                  allow_unidentified = "set"))$stan_data
   }
   pat <- fit_of("patients")
   exp <- fit_of("exposure")

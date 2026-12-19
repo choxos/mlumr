@@ -114,6 +114,33 @@
 #' it), that no distant value fits as well, or that the data estimate the
 #' slope precisely.
 #'
+#' @section Slopes not identified as a set:
+#' Beside the slopes, the check reports sets of slopes the data cannot
+#' determine together (`deficient_sets`). Hold every parameter a slope
+#' group without patients shares with other groups fixed: its aggregate
+#' rows then report `E` numbers (one per distinct constraint for a row read
+#' through its mean, one per reported boundary of a row of ordered data,
+#' two for a negative binomial row or a row of the two-parameter or
+#' moment-matched binomial, at most one per cell of positive weight for an
+#' arm declared with `subgroup_method = "joint"`), and they depend on the
+#' group's own slopes whose covariates vary (`n`) and on the nuisance only
+#' its rows reach (its intercepts, the free cut points of a set no other row
+#' or patient reports, and the dispersion when no other row or patient
+#' informs it), counted by the rank `q` of its incidence in those numbers. A
+#' shared cut point, dispersion or slope is held fixed rather than counted.
+#' When `d = n + q - E` is positive, the information is short by at least
+#' `d` directions at every value of the parameters, and these slopes cannot
+#' be determined together: no continuous map into fewer dimensions is one
+#' to one. At a singular value the slopes can still be unique (a row
+#' symmetric about the origin reports `(cosh(b) + cosh(c)) / 2`, which
+#' equals 1 only at `b = c = 0`), so this is a statement about the
+#' information and about the set, not about a value or about which slope.
+#' Rows of the exact strata likelihood and reconstructed survival arms are
+#' not counted. The per-slope verdicts are unchanged by the finding.
+#' [mlumr()] refuses a layout with such a set unless `allow_unidentified`
+#' includes `"set"`; with it the fit proceeds with a warning, and the
+#' finding stays on the fit and in `summary()`.
+#'
 #' Not identified is an exact statement. A numerical rank only proposes an
 #' alias; it is confirmed on the stored values (the patients' covariates,
 #' the integration points or, before [add_integration()], the declared
@@ -322,7 +349,7 @@
 #' integration error, which is no evidence for a sign). This is the one finding that reads the declared
 #' law rather than the points, so it is judged after [add_integration()]
 #' only. [mlumr()] refuses such a layout; with
-#' `options(mlumr.mirror_slopes = "fit")` it fits it with a warning as a
+#' `allow_unidentified = "mirror"` it fits it with a warning as a
 #' sensitivity analysis, and the finding stays as it is. The check is
 #' sufficient, not necessary: a slope it does not certify may still have a
 #' mirror image. With two categories the check is that of a binary
@@ -352,6 +379,9 @@
 #' @param cutpoints For ordered data: the planned `cutpoints` of [mlumr()],
 #'   `"shared"` (the default) or `"treatment"`. A fit uses its own, and
 #'   other families take none.
+#' @param allow_unidentified For data with more than two treatments or
+#'   studies: the planned `allow_unidentified` of [mlumr()], which changes
+#'   only what the report says [mlumr()] decides. A fit uses its own.
 #'
 #' @return Invisibly, a list with `n_rows`, `n_distinct` (rows that do not
 #'   repeat another's integration grid), `n_cov`, `n_rows_needed` (`K + 1`,
@@ -421,6 +451,11 @@
 #'   the tables the fit stored) and `imputations_differ_in` (the names of
 #'   the fields that differ), and warns when there are any.
 #'
+#'   Data of the second shape and their fits add `deficient_sets`, one row
+#'   per set of slopes not identified as a set (`set`, `group`, `label`,
+#'   `parameters`, `covariates`, `rows`, `observables`, `nuisance_rank`,
+#'   `slopes`, `deficiency` and `proof`), and `allow_unidentified`.
+#'
 #'   Ordered data and fits add `family` (`"ordered"`), `cutpoints` and
 #'   `boundaries`, a list of `table`, one row per cut point set and boundary
 #'   (`set`, `cut`, `between`, the two categories, `studies`, those that
@@ -448,14 +483,15 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
                                  intercepts = NULL, slope_class = NULL,
                                  relax = NULL, reference = NULL,
                                  agd_likelihood = NULL, aux_by = NULL,
-                                 cutpoints = NULL) {
+                                 cutpoints = NULL, allow_unidentified = NULL) {
   layout_args <- list(model = model, intercepts = intercepts,
                       slope_class = slope_class, relax = relax)
   aux_by <- .identification_aux_by(x, aux_by)
   baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args,
-               list(cutpoints = cutpoints))
+               list(cutpoints = cutpoints,
+                    allow_unidentified = allow_unidentified))
     return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
   }
   .require_classic_shape(x, "check_identification")
@@ -466,6 +502,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     cutpoints <- .resolve_cutpoints(cutpoints, x[["family"]],
                                     !is.null(cutpoints))
     if (!is.null(cutpoints)) layout_args$cutpoints <- cutpoints
+  }
+  if (!is.null(allow_unidentified)) {
+    layout_args$allow_unidentified <- .resolve_allow_unidentified(
+      allow_unidentified
+    )
   }
   if (inherits(x, "mlumr_data") && identical(x$family, "survival")) {
     .refuse_survival_link_args(link, agd_likelihood)
@@ -1840,14 +1881,14 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 
 #' Stop when the identification table has an unidentified parameter
 #' @noRd
-.stop_unidentified <- function(table) {
+.stop_unidentified <- function(table, allow = character(0)) {
   fit_mirror <- table$parameter %in% attr(table, "mirror") &
-    .ordered_mirror_override()
+    "mirror" %in% allow
   if (any(fit_mirror)) {
     # The finding stays; only the decision to fit changes.
     warning(paste0(
-      "Fitted although not identified, because options(mlumr.mirror_slopes",
-      " = \"fit\") is set: ", paste(table$reason[fit_mirror], collapse = " ")
+      "Fitted although not identified, because allow_unidentified includes ",
+      "\"mirror\": ", paste(table$reason[fit_mirror], collapse = " ")
     ), call. = FALSE)
   }
   bad <- table[table$identified %in% FALSE & !fit_mirror, , drop = FALSE]

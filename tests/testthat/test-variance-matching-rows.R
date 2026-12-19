@@ -159,8 +159,14 @@ test_that("rows of two families are judged by the aggregate likelihood", {
   expect_match(v$error, "integration merged", fixed = TRUE)
 
   # Negative binomial rows match the variance next to Poisson patients;
-  # Poisson rows do not next to negative binomial patients.
+  # Poisson rows do not next to negative binomial patients. The merged
+  # rows report one mean and one size for C's intercept, the dispersion
+  # only they inform and the slope, so mlumr() refuses them as a set
+  # unless allowed.
   v <- .rows_verdict(.rows_data("poisson", "negbinomial"))
+  expect_match(v$error, "not identified as a set: group C", fixed = TRUE)
+  v <- .rows_verdict(.rows_data("poisson", "negbinomial"),
+                     allow_unidentified = "set")
   expect_true(is.na(v$row$identified))
   expect_true(startsWith(v$row$reason, .variance_reason))
   expect_null(v$error)

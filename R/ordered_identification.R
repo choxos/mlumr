@@ -21,7 +21,7 @@
 #   through their means at each boundary. A slope the units inform only
 #   through category shape, on covariates declared symmetric about the
 #   units' means, has an exact mirror image and is refused (`FALSE`) unless
-#   the option `mlumr.mirror_slopes = "fit"` is set.
+#   `allow_unidentified` includes "mirror".
 
 #' The cut point set of each intercept
 #' @param layout A layout of ordered data; `layout$cutpoints` is `"shared"`
@@ -536,12 +536,6 @@
     identical(rowSums(near(x, y)), rowSums(near(x, x)))
 }
 
-#' Is the mirror override set?
-#' @noRd
-.ordered_mirror_override <- function() {
-  identical(getOption("mlumr.mirror_slopes"), "fit")
-}
-
 #' The verdict of the ordered slope rule on one parameter
 #'
 #' @param ord `.ordered_slope_rule()`.
@@ -584,8 +578,8 @@
       "them are symmetric about the rows' centers, so these slopes and ",
       "their mirror image, with the intercepts moved, give the same ",
       "likelihood (", scope, ") and transport to other populations ",
-      "differently; mlumr() fits it as a sensitivity analysis when ",
-      "options(mlumr.mirror_slopes = \"fit\") is set"
+      "differently; mlumr() fits it as a sensitivity analysis with ",
+      "allow_unidentified = \"mirror\""
     )))
   }
   if (!length(ord$shapes(p))) return(NULL)

@@ -235,7 +235,11 @@
   rownames(params) <- NULL
   out <- list(shape = "network", model = layout$model,
               intercepts = layout$intercepts, parameters = params,
-              sources = sources, geometry = geometry)
+              sources = sources, geometry = geometry,
+              deficient_sets = layout$deficient_sets %||%
+                .deficient_sets(data, layout, params),
+              allow_unidentified = layout$allow_unidentified %||%
+                character(0))
   if (identical(data$family, "ordered")) {
     out$family <- "ordered"
     out$cutpoints <- layout$cutpoints
@@ -565,6 +569,28 @@
   out
 }
 
+#' Print the slopes not identified as a set
+#' @param sets `.deficient_sets()`, or `NULL`.
+#' @param allow The `allow_unidentified` of the fit or planned fit.
+#' @noRd
+.print_deficient_sets <- function(sets, allow, survival = FALSE) {
+  if (is.null(sets) || !nrow(sets) || survival) return(invisible())
+  for (i in seq_len(nrow(sets))) {
+    tail <- if ("set" %in% allow) {
+      paste("mlumr() fits this layout, with a warning, because",
+            "allow_unidentified includes \"set\".")
+    } else {
+      paste("mlumr() refuses this layout unless allow_unidentified includes",
+            "\"set\". Share the slopes, relax fewer covariates, or add rows",
+            "of other covariate distributions or more reported boundaries.")
+    }
+    cat(strwrap(sprintf("NOT IDENTIFIED AS A SET: %s. %s",
+                        .deficient_set_text(sets[i, ]), tail),
+                width = 78, exdent = 4), sep = "\n")
+  }
+  invisible()
+}
+
 #' Print the cut points of ordered data and the studies that report them
 #' @param b `.ordered_boundary_table()`.
 #' @param cutpoints `"shared"` or `"treatment"`.
@@ -678,9 +704,10 @@
       cat(strwrap(if (survival) {
         sprintf("NOT IDENTIFIED: %s mlumr() refuses this layout.", p$reason)
       } else if (ordered && p$parameter %in% attr(params, "mirror") &&
-                   .ordered_mirror_override()) {
+                   "mirror" %in% x$allow_unidentified) {
         sprintf(paste("NOT IDENTIFIED: %s. mlumr() fits this layout, with",
-                      "a warning, because the option is set."), p$reason)
+                      "a warning, because allow_unidentified includes",
+                      "\"mirror\"."), p$reason)
       } else if (ordered) {
         sprintf(paste(
           "NOT IDENTIFIED: %s; mlumr() refuses this layout. Share the slope",
@@ -693,10 +720,15 @@
         sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.", p$reason)
       }, width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (is.na(p$identified)) {
-      cat(strwrap(sprintf(
-        "NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
-        p$reason
-      ), width = 78, indent = 2, exdent = 4), sep = "\n")
+      in_set <- p$parameter %in% unlist(x$deficient_sets$parameters)
+      cat(strwrap(if (in_set && !"set" %in% x$allow_unidentified) {
+        sprintf(paste("NOT ESTABLISHED: %s It belongs to a set of slopes not",
+                      "identified together (below), which mlumr() refuses."),
+                p$reason)
+      } else {
+        sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
+                p$reason)
+      }, width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (isTRUE(p$caution)) {
       alone <- c("aggregate rows" = "the means of aggregate rows",
                  "aggregate row variances" = "the variances of aggregate rows",
@@ -726,6 +758,7 @@
                   width = 78, indent = 2, exdent = 4), sep = "\n")
     }
   }
+  .print_deficient_sets(x$deficient_sets, x$allow_unidentified, survival)
   geo <- x$geometry
   for (i in seq_len(nrow(geo))) {
     g <- geo[i, ]
