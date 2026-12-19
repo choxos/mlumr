@@ -674,7 +674,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "family = '", family, "' does not have.", call. = FALSE)
   }
   if (identical(family, "ordered")) {
-    return(.stc_ordered(data, link, conf_level, population, pool, weights))
+    return(.stc_mark_patients(
+      .stc_ordered(data, link, conf_level, population, pool, weights), data
+    ))
   }
   if (.is_network_data(data)) {
     return(.stc_mark_patients(

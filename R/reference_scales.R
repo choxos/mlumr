@@ -59,7 +59,9 @@
 #'
 #' A row whose points are drawn takes the [distr()] its study declared
 #' (`integration_specs`), evaluated on the row's summaries at the midpoints
-#' of `.reference_quadrature_bins` equal-probability bins. A row of a
+#' of `.reference_quadrature_bins` equal-probability bins. An indicator of a
+#' group declared with [categorical()] is Bernoulli with the declared mass
+#' of its level, taken exactly. A row of a
 #' one-way subgroup table carries its arm's summaries, so it takes the
 #' arm's law; mixed over the table's rows by their patients that is the
 #' arm. A row given as strata takes its strata, weighted by their counts.
@@ -82,12 +84,24 @@
     .reference_quadrature_bins
   strata <- data$agd$strata
   for (st in data$integration_specs$studies) {
+    groups <- .spec_groups(st)
     # A row given as strata is never drawn, and its study may declare no
     # distribution for it.
     for (k in setdiff(st$rows, strata$.row)) {
       row_data <- as.list(agd[k, , drop = FALSE])
       for (j in seq_along(covs)) {
-        mv <- moments(eval_distr(st$ds[[covs[[j]]]], u, row_data), 1)
+        owner <- Filter(function(g) covs[[j]] %in% g$indicators, groups)
+        if (length(owner)) {
+          # An indicator of a declared group: Bernoulli with the mass of its
+          # level, exactly.
+          g <- owner[[1L]]
+          mass <- .group_level_masses(st$ds[[g$name]], row_data)[[
+            .level_code(g, match(covs[[j]], g$indicators)) + 1L
+          ]]
+          mv <- c(mass, mass * (1 - mass))
+        } else {
+          mv <- moments(eval_distr(st$ds[[covs[[j]]]], u, row_data), 1)
+        }
         m[k, j] <- mv[[1L]]
         v[k, j] <- mv[[2L]]
       }
@@ -110,6 +124,22 @@
     }
   }
   list(mean = m, var = v)
+}
+
+#' The level masses of a declared categorical group on one aggregate row
+#'
+#' The group's stored [distr()] holds the listed probabilities as its
+#' argument `prob`; evaluated on the row as any argument is, they give the
+#' masses of the codes `0, ..., K - 1` (`.categorical_masses()`).
+#' @param d The group's stored [distr()] (`.categorical_distr()`).
+#' @param row_data The aggregate row, as a list.
+#' @return The masses, in code order.
+#' @noRd
+.group_level_masses <- function(d, row_data) {
+  d$qfun <- function(p, prob, reference = "first", ...) {
+    .categorical_masses(prob, reference)
+  }
+  eval_distr(d, 0, row_data)
 }
 
 #' Covariate SDs of the population the aggregate rows describe together

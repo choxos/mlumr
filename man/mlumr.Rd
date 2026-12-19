@@ -625,7 +625,8 @@ mixture of their declared laws with the same weights,
 \verb{sqrt(sum_k w_k (s_k^2 + (m_k - xbar)^2) / sum_k w_k)} with \code{m_k} and
 \code{s_k^2} the mean and variance of row \code{k}'s law, taken at the midpoints of
 4096 equal-probability bins of its quantile function (its strata, for a
-row given as strata). They do not depend on the integration points, so
+row given as strata; the declared level mass, exactly, for an indicator
+of a group declared with \code{\link[=categorical]{categorical()}}). They do not depend on the integration points, so
 every refit at other points has the same priors. The outcome SD that the normal
 family's default priors are multiples of is the SD of the rows' patients
 stacked, computed from their summaries: with \verb{s_k = se_k sqrt(n_k)},

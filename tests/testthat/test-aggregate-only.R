@@ -521,23 +521,29 @@ test_that("autoscale names the rows when a covariate has no SD without patients"
   )
 })
 
-test_that("ordered data without patients are refused for the family first", {
+test_that("ordered data without patients: mlumr() refuses the family, stc() reads rows", {
   cats <- c("none", "mild", "moderate", "severe")
   arm <- function(counts, trt, study) {
-    df <- data.frame(trt = trt, study = study, c1 = counts[[1]],
-                     c2 = counts[[2]], c3 = counts[[3]], c4 = counts[[4]],
+    counts <- matrix(counts, ncol = 4L)
+    df <- data.frame(trt = trt, study = study, c1 = counts[, 1],
+                     c2 = counts[, 2], c3 = counts[, 3], c4 = counts[, 4],
                      x_mean = 0.1, x_sd = 1)
     set_agd(df, "trt", family = "ordered",
             outcome_r = c("c1", "c2", "c3", "c4"), categories = cats,
             cov_means = "x_mean", cov_sds = "x_sd", study = "study")
   }
-  dat <- combine_data(agd = list(arm(c(10, 14, 12, 8), "A", "S1"),
-                                 arm(c(20, 10, 6, 5), "B", "S2"),
-                                 arm(c(5, 10, 12, 9), "C", "S3")))
-  dat <- suppressWarnings(add_integration(
-    dat, n_int = 8L, verbose = FALSE,
-    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
-  ))
+  integrate <- function(dat) {
+    suppressWarnings(add_integration(
+      dat, n_int = 8L, verbose = FALSE,
+      x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+    ))
+  }
+  # A and B in study S1, B again in S2, C in S3.
+  dat <- integrate(combine_data(agd = list(
+    arm(rbind(c(10, 14, 12, 8), c(5, 10, 12, 9)), c("A", "B"), "S1"),
+    arm(c(20, 10, 6, 5), "B", "S2"),
+    arm(c(5, 10, 12, 9), "C", "S3")
+  )))
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
@@ -546,9 +552,96 @@ test_that("ordered data without patients are refused for the family first", {
                paste("mlumr()", ordered), fixed = TRUE)
   expect_error(check_identification(dat, model = "spfa"),
                paste("check_identification()", ordered), fixed = TRUE)
-  expect_error(stc(dat, population = "S1"), paste("stc()", ordered),
-               fixed = TRUE)
   expect_null(env$calls)
-  # naive() takes ordered data, without patients too.
+  # stc() keeps its rows: observed within S1, not available elsewhere, the
+  # crude contrasts unadjusted; nothing adjusted, and the printout says why
+  # once.
+  res <- suppressWarnings(stc(dat, population = "S1"))
+  expect_setequal(unique(res$adjustment),
+                  c("observed", "not available", "unadjusted"))
+  expect_false(any(res$adjustment == "adjusted"))
+  out <- utils::capture.output(print(res))
+  expect_identical(sum(grepl("No row is adjusted", out, fixed = TRUE)), 1L)
   expect_s3_class(suppressWarnings(naive(dat)), "mlumr_naive_network")
+})
+
+# Data without patients with a categorical group declared in
+# add_integration(): three levels, the reference and g2, g3.
+.agd_only_categorical <- function(ordered = TRUE, table = FALSE) {
+  rows <- data.frame(trt = rep(c("A", "B", "C"), each = 2L),
+                     study = paste0("S", 1:6),
+                     n = c(300, 420, 360, 500, 280, 440),
+                     r = c(90, 150, 120, 200, 70, 160),
+                     x_mean = c(-0.4, 0.3, 0.1, 0.6, -0.2, 0.5), x_sd = 1,
+                     g2_mean = c(0.2, 0.3, 0.25, 0.4, 0.35, 0.15),
+                     g3_mean = c(0.3, 0.1, 0.35, 0.2, 0.25, 0.4),
+                     sub = NA_character_, stringsAsFactors = FALSE)
+  if (table) {
+    # Study S1 reported overall and by the levels of the group.
+    s1 <- rows[rep(1L, 4L), ]
+    s1$sub <- c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"')
+    s1$n <- c(300, 150, 60, 90)
+    s1$r <- c(90, 40, 20, 30)
+    s1[-1L, c("x_mean", "x_sd", "g2_mean", "g3_mean")] <- NA
+    rows <- rbind(s1, rows[-1L, ])
+  }
+  src <- lapply(split(rows, factor(rows$study, levels = unique(rows$study))),
+                function(d) {
+                  args <- list(d, "trt", outcome_n = "n", outcome_r = "r",
+                               cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                               cov_sds = c("x_sd", NA, NA), study = "study")
+                  if (any(!is.na(d$sub))) {
+                    args$subgroup <- "sub"
+                    args$subgroup_categorical <- "g"
+                  }
+                  do.call(set_agd, args)
+                })
+  suppressMessages(suppressWarnings(add_integration(
+    combine_data(agd = unname(src)), n_int = 32L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
+    g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = ordered)
+  )))
+}
+
+test_that("a declared categorical group enters the reference by its level masses", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  plain <- .agd_only_categorical()
+  n <- plain$agd$data$.n
+  for (ordered in c(TRUE, FALSE)) {
+    for (table in c(FALSE, TRUE)) {
+      what <- sprintf("ordered %s, table %s", ordered, table)
+      dat <- .agd_only_categorical(ordered, table)
+      mo <- .agd_row_moments(dat)
+      # Each indicator is Bernoulli with its declared level mass, exactly.
+      p <- dat$agd$data[, c("g2_mean", "g3_mean")]
+      expect_identical(unname(mo$mean[, c("g2", "g3")]), unname(as.matrix(p)),
+                       label = what)
+      expect_identical(unname(mo$var[, c("g2", "g3")]),
+                       unname(as.matrix(p * (1 - p))), label = what)
+      # The pooled indicator SD is that of a Bernoulli at the weighted mean
+      # level mass, and a table by level enters as its arm.
+      pbar <- colSums(as.matrix(plain$agd$data[, c("g2_mean", "g3_mean")]) *
+                        n) / sum(n)
+      expect_equal(unname(.agd_pooled_covariate_sds(dat)[c("g2", "g3")]),
+                   unname(sqrt(pbar * (1 - pbar))), tolerance = 1e-14,
+                   label = what)
+      # The table splits S1 into its levels; the center and the identification
+      # read them as before.
+      out <- .agd_only_fit(dat, model = "spfa", intercepts = "treatment")
+      means <- as.matrix(plain$agd$data[, c("x_mean", "g2_mean", "g3_mean")])
+      expect_equal(unname(env$stan_data$cov_center),
+                   unname(colSums(means * n) / sum(n)), tolerance = 1e-14,
+                   label = what)
+      expect_true(all(out$fit$layout$identification$identified), label = what)
+    }
+  }
+  # Under study intercepts only the table of S1 informs the slopes of its
+  # indicators, within the study.
+  tab <- check_identification(.agd_only_categorical(TRUE, TRUE),
+                              model = "spfa", intercepts = "study",
+                              verbose = FALSE)
+  g <- tab$parameters[tab$parameters$covariate %in% c("g2", "g3"), ]
+  expect_true(all(g$identified))
 })
