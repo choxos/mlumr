@@ -1123,8 +1123,23 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   }
   # Columns other than the pooled ones that differ between imputations.
   unpooled <- averaged <- character()
+  # The standard errors at the Poisson limit, where a dispersion is not
+  # estimated: a lower bound pools as one, from each imputation's standard
+  # error or, without it, its limit (`.pool_poisson_limit()`).
+  if (any(vapply(results, function(r) !is.null(r$se_poisson_limit),
+                 logical(1)))) {
+    lim <- vapply(results, function(r) {
+      ifelse(is.na(r$se), r$se_poisson_limit %||% NA_real_, r$se)
+    }, numeric(n))
+    out$se_poisson_limit <- ifelse(
+      no_var & !no_est,
+      .pool_poisson_limit(matrix(lim, n), rows$between, inflate, weights),
+      NA_real_
+    )
+  }
   for (col in setdiff(names(first), c("estimate", "se", "lower", "upper",
-                                      "adjustment", "note"))) {
+                                      "adjustment", "note",
+                                      "se_poisson_limit"))) {
     vals <- lapply(results, `[[`, col)
     if (!all(vapply(vals, identical, logical(1), vals[[1L]]))) {
       out[[col]] <- NA
@@ -1211,6 +1226,24 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 # when they differ, and those that are estimates, averaged when they differ.
 .bench_mi_counts <- c("n_boot", "n_boot_requested")
 .bench_mi_estimates <- "phi"
+
+
+#' A lower bound of a pooled standard error from lower bounds per imputation
+#'
+#' Where an imputation has no standard error for want of a dispersion, its
+#' standard error at the Poisson limit `l_k` bounds it from below, and so
+#' `sqrt(mean(l_k^2) + inflate * B)` (with mixture weights,
+#' `sqrt(sum(w l_k^2) + B)`) bounds the pooled standard error from below;
+#' `NA` where an imputation has neither.
+#' @param l Rows by imputations: each imputation's standard error, or its
+#'   limit where it has none.
+#' @param between The between-imputation (or between-node) variance of each
+#'   row.
+#' @noRd
+.pool_poisson_limit <- function(l, between, inflate, weights = NULL) {
+  within <- if (is.null(weights)) rowMeans(l^2) else drop(l^2 %*% weights)
+  sqrt(within + inflate * between)
+}
 
 
 #' Rubin's rules for one scalar estimate
@@ -1343,6 +1376,25 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
       out[[p[4L]]] <- min(rr$upper, bound[2L])
       done <- c(done, p[3:4])
     }
+  }
+  # The standard errors at the Poisson limit (lower bounds, where a
+  # dispersion is not estimated) pool as lower bounds of the total.
+  for (lp in list(c("estimate", "se", "se_poisson_limit"),
+                  c("rd", "rd_se", "rd_se_poisson_limit"))) {
+    has <- vapply(results, function(r) !is.null(r[[lp[3L]]]), logical(1))
+    if (!any(has) || is.null(pooled[[lp[1L]]])) next
+    l <- vapply(results, function(r) {
+      se <- as.numeric(r[[lp[2L]]])
+      if (is.na(se)) as.numeric(r[[lp[3L]]] %||% NA_real_) else se
+    }, numeric(1))
+    out[[lp[3L]]] <- if (is.na(out[[lp[2L]]]) &&
+                           !is.na(pooled[[lp[1L]]]$estimate)) {
+      .pool_poisson_limit(matrix(l, 1L), pooled[[lp[1L]]]$between,
+                          if (is.null(weights)) 1 + 1 / m else 1, weights)
+    } else {
+      NULL
+    }
+    done <- c(done, lp[3L])
   }
   unpooled <- averaged <- character()
   # The caller sets `data`.

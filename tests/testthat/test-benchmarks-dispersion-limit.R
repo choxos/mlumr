@@ -89,3 +89,38 @@ test_that("tables give the Poisson-limit SE in the rows whose SE is NA", {
   # Data whose dispersion is estimated have no such column.
   expect_null(naive(.sim_several("negbinomial")$data)$se_poisson_limit)
 })
+
+test_that("the Poisson-limit SE pools as the Poisson SE of the same data", {
+  mi_of <- function(dat, shifts) {
+    dats <- lapply(shifts, function(s) {
+      d <- dat
+      d$ipd$data$x1 <- d$ipd$data$x1 + s
+      d
+    })
+    structure(list(imputations = dats, m = length(dats), family = dat$family,
+                   covariates = dat$covariates,
+                   index_treatment = dat$index_treatment,
+                   comparator_treatment = dat$comparator_treatment,
+                   has_integration = FALSE),
+              class = "mlumr_mi_data")
+  }
+  shifts <- c(0, 0.2, -0.1)
+  quiet <- function(e) suppressWarnings(suppressMessages(e))
+  # Two treatments: stc() moves with the imputations.
+  nb <- quiet(stc(mi_of(.dl_two("poisson", "negbinomial"), shifts)))
+  po <- quiet(stc(mi_of(.dl_two("poisson", "poisson"), shifts)))
+  expect_true(is.na(nb$se))
+  expect_equal(nb$estimate, po$estimate, tolerance = 1e-12)
+  expect_equal(nb$se_poisson_limit, po$se, tolerance = 1e-12)
+  expect_equal(nb$rd_se_poisson_limit, po$rd_se, tolerance = 1e-12)
+  # Several treatments.
+  nb3 <- quiet(stc(mi_of(.dl_three("poisson", "negbinomial"), shifts),
+                   population = "SC"))
+  po3 <- quiet(stc(mi_of(.dl_three("poisson", "poisson"), shifts),
+                   population = "SC"))
+  need <- is.na(nb3$se) & !is.na(po3$se)
+  expect_true(any(need))
+  expect_equal(nb3$se_poisson_limit[need], po3$se[need], tolerance = 1e-12)
+  expect_true(all(is.na(nb3$se_poisson_limit[!is.na(nb3$se)])))
+  expect_false("se_poisson_limit" %in% attr(nb3, "mi")$unpooled)
+})
