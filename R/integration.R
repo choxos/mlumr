@@ -1234,11 +1234,23 @@ unnest_integration <- function(data) {
 #' `verdict` is formed over every row, as for two-treatment data: an entry
 #' is `"review"` when the worst row's error is beyond its budget. It also
 #' holds `rows`, one line per aggregate row: `agd_row`, `study`,
-#' `treatment`, the row's own verdicts (`"close"`, `"review"` or
-#' `"unavailable"`), `worst` (its largest error in units of the budgets,
+#' `treatment`, `points` (how the row reached its points: `"drawn"`,
+#' `"given as strata"` or `"drawn given a subgroup"`), the row's own
+#' verdicts (`"close"`, `"review"`, `"unavailable"` or `"given as
+#' strata"`), `worst` (its largest error in units of the budgets,
 #' correlation differences over 0.02) and `status` (`"review"` when any of
 #' its verdicts is). The printed summary counts the rows by status and
-#' lists the ten with the largest errors. Arms declared with
+#' lists the ten with the largest errors.
+#'
+#' A row given as strata ([set_strata()]) takes its strata as points,
+#' weighted by their counts, the same at any `n_int` and not drawn from a
+#' declaration. Its resolution, its points against its declarations and its
+#' correlations against a target do not apply and read `"given as strata"`;
+#' its declarations against the summaries it reports are judged when its
+#' study declares distributions, and its realized correlations, weighted by
+#' the counts, are reported. Data whose rows are all given as strata are
+#' checked in the same way, whether or not distributions were declared;
+#' `cor` is refused for them, as no point is drawn at any correlation. Arms declared with
 #' `subgroup_method = "joint"` are refused, as for two-treatment data.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,

@@ -41,9 +41,18 @@
     ), paste0("`", names(given)[given], "`", collapse = ", ")), call. = FALSE)
   }
   specs <- data$integration_specs
-  if (is.null(specs)) {
+  # Data whose rows are all given as strata take their strata as points
+  # (.strata_grid()) and store no specification: there is nothing to draw,
+  # at `n_int` or at twice it.
+  strata_only <- is.null(specs) && .all_rows_stratified(data)
+  if (is.null(specs) && !strata_only) {
     stop("These data store no integration specification to rebuild the ",
          "points from. Rerun add_integration().", call. = FALSE)
+  }
+  if (strata_only && !is.null(cor)) {
+    stop("Every aggregate row of these data is given as strata, so no ",
+         "points are drawn at any correlation; `cor` has nothing to change.",
+         call. = FALSE)
   }
   agd <- data$agd$data
   X_orig <- data$integration_points
@@ -59,11 +68,13 @@
   ))
 
   stats_orig <- .int_stats(X_orig, covs, n_agd, data$integration_counts)
-  # The doubled grid, and with `cor` the stored specifications at it.
-  doubled <- suppressMessages(suppressWarnings(
+  # The doubled grid, and with `cor` the stored specifications at it. Strata
+  # do not depend on `n_int`.
+  doubled <- if (strata_only) data else suppressMessages(suppressWarnings(
     .regenerate_integration(data, cor, "`cor`", n_int = n_int_double)
   ))$data
-  specs_used <- doubled$integration_specs
+  specs_used <- doubled$integration_specs %||%
+    list(studies = list(list(rows = seq_len(n_agd), ds = NULL)))
   X_double <- doubled$integration_points
   stats_double <- .int_stats(X_double, covs, n_agd,
                              doubled$integration_counts)
@@ -125,6 +136,19 @@
   target_diff_sd <- abs(sd_for_target - target_sd) / (abs(target_sd) + 1e-8)
 
   judged <- .margin_judgments(X_orig, agd, specs, skip)
+  if (length(skip) && !is.null(specs)) {
+    # A row given as strata in a study with declarations: its declarations
+    # are judged against its summaries; its points, the strata, are not
+    # judged against them. Judged alone, so that no drawn row shares a
+    # representative with it.
+    strata_judged <- .margin_judgments(X_orig, agd, specs,
+                                       setdiff(seq_len(n_agd), skip))
+    if (!is.null(strata_judged)) {
+      strata_judged$grid_error <- NA_real_
+      judged <- rbind(judged, strata_judged)
+    }
+  }
+  strata_row <- stats_orig$agd_row %in% skip
   key <- paste(stats_orig$agd_row, stats_orig$covariate)
   at <- if (is.null(judged)) integer(0) else
     match(key, paste(judged$agd_row, judged$covariate))
@@ -142,6 +166,7 @@
          abs(stats_orig$sd - stats_double$sd) / (.grid_budget$sd * scale_res))
   )
   res_ratio[!is.finite(res_ratio)] <- NA_real_
+  res_ratio[strata_row] <- NA_real_
 
   result <- data.frame(
     covariate = stats_orig$covariate,
@@ -166,7 +191,9 @@
     stringsAsFactors = FALSE
   )
 
-  out <- list(marginals = result, verdict = .budget_verdicts(result))
+  all_strata <- all(seq_len(n_agd) %in% skip)
+  out <- list(marginals = result,
+              verdict = .budget_verdicts(result, all_strata))
 
   cor_rows <- NULL
   if (isTRUE(check_joint) && length(covs) >= 2L) {
@@ -178,12 +205,14 @@
     out$correlation_pairs <- cor_rows$pairs
   }
   out$rows <- .row_verdicts(result, out$correlations,
-                            out$correlation_pairs$applicable, agd)
+                            out$correlation_pairs$applicable, agd, skip,
+                            sub_rows)
   if (!is.null(agd[[".input_row"]])) {
     out$marginals <- .with_input_row(out$marginals, agd)
     out$correlations <- .with_input_row(out$correlations, agd)
     out$rows <- .with_input_row(out$rows, agd)
-    for (k in c("omitted", "not_applicable", "unresolved")) {
+    for (k in c("omitted", "not_applicable", "unresolved",
+                "given_as_strata")) {
       if (!is.null(out$correlation_pairs[[k]])) {
         out$correlation_pairs[[k]] <- .with_input_row(
           out$correlation_pairs[[k]], agd
@@ -198,14 +227,18 @@
 
 #' The verdicts of the marginal tables over their rows, as the two-treatment
 #' check forms them
+#'
+#' With every row given as strata, no point is drawn: the resolution and the
+#' points against the declarations are `"given as strata"`.
 #' @noRd
-.budget_verdicts <- function(result) {
+.budget_verdicts <- function(result, all_strata = FALSE) {
   max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+  drawn <- function(v) if (all_strata) "given as strata" else v
   list(
-    resolution = .moment_verdict(max_known(result$resolution_error),
-                                 1 + 1e-9, "stable"),
-    target_moments = .moment_verdict(max_known(result$grid_error),
-                                     1 + 1e-9, "close"),
+    resolution = drawn(.moment_verdict(max_known(result$resolution_error),
+                                       1 + 1e-9, "stable")),
+    target_moments = drawn(.moment_verdict(max_known(result$grid_error),
+                                           1 + 1e-9, "close")),
     declaration = .moment_verdict(max_known(result$declaration_error),
                                   1 + 1e-9, "close")
   )
@@ -232,12 +265,14 @@
   compared_target <- FALSE
   for (st in specs_used$studies) {
     rows <- st$rows
-    if (is.null(st$ds) || all(rows %in% skip)) next
+    # A study wholly given as strata declares nothing: its rows' realized
+    # correlations, weighted by their counts, are reported, with no target.
     method <- st$cor_adjust %||% "pearson"
     latent_target <- identical(method, "none")
     cor_target <- if (latent_target) NULL else st$cor
     latent <- implied <- NULL
-    if (identical(.spec_mapping(st), "exact") && !latent_target) {
+    if (!is.null(st$ds) && identical(.spec_mapping(st), "exact") &&
+          !latent_target) {
       latent <- st$copula_cor
       dimnames(latent) <- list(covs, covs)
       dtypes <- do.call(get_distribution_type, c(
@@ -271,6 +306,8 @@
     d$agd_row <- rows[d$agd_row]
     if (latent_target) d$cor_target <- NA_real_
     d$abs_diff_target[d$agd_row %in% sub_rows] <- NA_real_
+    # Strata are the same at any `n_int` and are not drawn to a target.
+    d[d$agd_row %in% skip, c("abs_diff", "abs_diff_target")] <- NA_real_
     diffs[[length(diffs) + 1L]] <- d
   }
   diff <- do.call(rbind, diffs)
@@ -279,7 +316,15 @@
   diff <- cbind(diff[1L], study = as.character(agd[[".study"]])[diff$agd_row],
                 treatment = as.character(agd[[".trt"]])[diff$agd_row],
                 diff[-1L], stringsAsFactors = FALSE)
-  pairs <- .int_cor_pair_status(diff, stats_orig, target_sd)
+  drawn_pair <- !diff$agd_row %in% skip
+  pairs <- .int_cor_pair_status(diff[drawn_pair, , drop = FALSE], stats_orig,
+                                target_sd)
+  applicable <- logical(nrow(diff))
+  applicable[drawn_pair] <- pairs$applicable
+  pairs$applicable <- applicable
+  pairs$given_as_strata <- diff[!drawn_pair, c("agd_row", "pair"),
+                                drop = FALSE]
+  rownames(pairs$given_as_strata) <- NULL
   unresolved <- if (length(unresolved)) do.call(rbind, unresolved) else
     data.frame(agd_row = integer(0), pair = character(0),
                reason = character(0), stringsAsFactors = FALSE)
@@ -293,16 +338,20 @@
       verdict
   }
   verdict <- list(
-    target_correlation = if (!compared_target) {
+    target_correlation = if (!any(drawn_pair)) {
+      "given as strata"
+    } else if (!compared_target) {
       "unavailable"
     } else {
       qualify(.moment_verdict(max_target, .grid_budget$cor, "close"), "close",
               pairs$measured - nrow(unresolved))
     },
-    resolution_correlation = qualify(
-      .moment_verdict(max_cor_diff, .grid_budget$cor, "stable"), "stable",
-      pairs$measured_resolution
-    )
+    resolution_correlation = if (!any(drawn_pair)) {
+      "given as strata"
+    } else {
+      qualify(.moment_verdict(max_cor_diff, .grid_budget$cor, "stable"),
+              "stable", pairs$measured_resolution)
+    }
   )
   list(diff = diff, pairs = pairs, verdict = verdict)
 }
@@ -313,15 +362,26 @@
 #' The verdicts of the check formed over one row's entries: `resolution`,
 #' `target_moments` and `declaration` from its marginal rows, and, with
 #' correlations, `target_correlation` and `resolution_correlation` from its
-#' pairs with a correlation to realize. `worst` is the largest of the row's
-#' errors in units of their budgets (the correlation differences over 0.02),
-#' by which the printed table orders the rows; `status` is `"review"` when
-#' any verdict of the row is, `"close"` when every one available passed, and
-#' `"unavailable"` when none could be formed.
+#' pairs with a correlation to realize. `points` says how the row reached
+#' its points: `"drawn"`, `"given as strata"` (set_strata()) or `"drawn
+#' given a subgroup"` (a row of a subgroup table). A row given as strata
+#' takes its strata as points, the same at any `n_int` and not drawn from
+#' its declarations, so its resolution, its points against its declarations
+#' and its correlations against a target are `"given as strata"`; its
+#' declarations against its summaries are judged when its study declares
+#' distributions. `worst` is the largest of the row's errors in units of
+#' their budgets (the correlation differences over 0.02), by which the
+#' printed table orders the rows; `status` is `"review"` when any verdict of
+#' the row is, `"close"` when none is and one passed, `"given as strata"`
+#' for a row given as strata with nothing to judge, and `"unavailable"`
+#' when no verdict could be formed.
 #' @noRd
-.row_verdicts <- function(result, correlations, applicable, agd) {
+.row_verdicts <- function(result, correlations, applicable, agd,
+                          skip = integer(0), sub_rows = integer(0)) {
   rows <- sort(unique(result$agd_row))
   max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+  drawn_only <- c("resolution", "target_moments", "target_correlation",
+                  "resolution_correlation")
   out <- lapply(rows, function(r) {
     m <- result[result$agd_row == r, , drop = FALSE]
     e <- c(resolution = max_known(m$resolution_error),
@@ -339,10 +399,21 @@
     v <- vapply(e, function(x) {
       if (is.na(x)) "unavailable" else if (x <= 1 + 1e-9) "close" else "review"
     }, "")
-    status <- if (any(v == "review")) "review" else if (all(v == "unavailable"))
-      "unavailable" else "close"
+    strata <- r %in% skip
+    if (strata) v[names(v) %in% drawn_only] <- "given as strata"
+    status <- if (any(v == "review")) {
+      "review"
+    } else if (any(v == "close")) {
+      "close"
+    } else if (strata) {
+      "given as strata"
+    } else {
+      "unavailable"
+    }
+    points <- if (strata) "given as strata" else if (r %in% sub_rows)
+      "drawn given a subgroup" else "drawn"
     data.frame(agd_row = r, study = as.character(agd[[".study"]])[[r]],
-               treatment = as.character(agd[[".trt"]])[[r]],
+               treatment = as.character(agd[[".trt"]])[[r]], points = points,
                t(v), worst = max_known(e), status = status,
                stringsAsFactors = FALSE)
   })
@@ -359,8 +430,13 @@
 #' row.
 #' @noRd
 .print_study_check <- function(out, n_int_orig, n_int_double, agd) {
-  cat(sprintf("Integration check: n_int = %d vs %d, %d aggregate rows\n",
-              n_int_orig, n_int_double, nrow(out$rows)))
+  if (all(out$rows$points == "given as strata")) {
+    cat(sprintf(paste("Integration check: every one of %d aggregate rows is",
+                      "given as strata\n"), nrow(out$rows)))
+  } else {
+    cat(sprintf("Integration check: n_int = %d vs %d, %d aggregate rows\n",
+                n_int_orig, n_int_double, nrow(out$rows)))
+  }
   cat("Errors in units of the accuracy budget (within budget at 1 or below):",
       "a binary prevalence\nor cumulative probability of a count within",
       "1 / (2 n_int), a mean within 0.01 SD,\nan SD within 0.02 SD, a",
@@ -368,7 +444,9 @@
   v <- unlist(out$verdict)
   cat(paste(sprintf("  %s: %s", names(v), v), collapse = "\n"), "\n")
   counts <- table(factor(out$rows$status,
-                         c("review", "close", "unavailable")))
+                         c("review", "close", "given as strata",
+                           "unavailable")))
+  counts <- counts[counts > 0 | names(counts) != "given as strata"]
   cat(sprintf("Rows: %s.\n", paste(sprintf("%d %s", counts, names(counts)),
                                    collapse = ", ")))
   ord <- order(-ifelse(is.na(out$rows$worst), -Inf, out$rows$worst))
@@ -384,6 +462,12 @@
       cat(sprintf("  ... and %d more rows; see `rows`.\n",
                   nrow(out$rows) - nrow(top)))
     }
+  }
+  if (any(out$rows$points == "given as strata")) {
+    cat("A row given as strata takes its strata as points, at any n_int:",
+        "its resolution and its\npoints against its declarations do not",
+        "apply; its declarations against its summaries\nand its realized",
+        "correlations, weighted by the counts, do.\n")
   }
   if (any(out$rows$status == "review")) {
     cat("A row under review: increase n_int (a margin with a heavy tail may",

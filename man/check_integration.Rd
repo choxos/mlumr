@@ -143,10 +143,21 @@ and \code{treatment} beside \code{agd_row} in \code{marginals} and \code{correla
 \code{verdict} is formed over every row, as for two-treatment data: an entry
 is \code{"review"} when the worst row's error is beyond its budget. It also
 holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
-\code{treatment}, the row's own verdicts (\code{"close"}, \code{"review"} or
-\code{"unavailable"}), \code{worst} (its largest error in units of the budgets,
+\code{treatment}, \code{points} (how the row reached its points: \code{"drawn"},
+\code{"given as strata"} or \code{"drawn given a subgroup"}), the row's own
+verdicts (\code{"close"}, \code{"review"}, \code{"unavailable"} or \code{"given as strata"}), \code{worst} (its largest error in units of the budgets,
 correlation differences over 0.02) and \code{status} (\code{"review"} when any of
 its verdicts is). The printed summary counts the rows by status and
-lists the ten with the largest errors. Arms declared with
+lists the ten with the largest errors.
+
+A row given as strata (\code{\link[=set_strata]{set_strata()}}) takes its strata as points,
+weighted by their counts, the same at any \code{n_int} and not drawn from a
+declaration. Its resolution, its points against its declarations and its
+correlations against a target do not apply and read \code{"given as strata"};
+its declarations against the summaries it reports are judged when its
+study declares distributions, and its realized correlations, weighted by
+the counts, are reported. Data whose rows are all given as strata are
+checked in the same way, whether or not distributions were declared;
+\code{cor} is refused for them, as no point is drawn at any correlation. Arms declared with
 \code{subgroup_method = "joint"} are refused, as for two-treatment data.
 }
