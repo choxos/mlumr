@@ -187,6 +187,12 @@
     st <- Filter(function(s) k %in% s$rows,
                  data$integration_specs$studies)[[1L]]
     row <- as.list(agd[k, , drop = FALSE])
+    # A declared categorical group, a further covariate of the cells, is
+    # judged on its level code, as the rows are.
+    groups <- .spec_groups(st)
+    dcovs <- .spec_draw_names(st, covs)
+    X1 <- .collapse_points(cl$X, groups)
+    X2 <- .collapse_points(cl2$X, groups)
     # The cell probabilities against the declared margins: the two tables'
     # level probabilities from the declared distributions, and one in all.
     margin <- vapply(1:2, function(t) {
@@ -202,12 +208,12 @@
     # A cell of probability zero holds no patient and no point; any other
     # cell is judged, one whose probability is not a number included.
     for (cell in which(!cl$log_pi %in% -Inf)) {
-      law <- tryCatch(.cell_law(cl, cell, st, row, covs),
+      law <- tryCatch(.cell_law(cl, cell, st, row, dcovs),
                       error = function(e) NULL)
       share_z <- .share_z(cl$q[[cell]], pi[[cell]], big_n)
-      for (v in covs) {
-        x <- cl$X[cell, , v]
-        x2 <- cl2$X[cell, , v]
+      for (v in dcovs) {
+        x <- X1[cell, , v]
+        x2 <- X2[cell, , v]
         g <- law[[v]] %||% list(type = "continuous", mean = NaN, sd = NaN)
         gm <- mean(x)
         gs <- sqrt(mean((x - gm)^2))

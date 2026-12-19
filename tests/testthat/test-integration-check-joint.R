@@ -297,3 +297,44 @@ test_that("an error that is not a number is never left out", {
   expect_identical(ck$verdict$cell_probabilities, "not finite")
   expect_identical(ck$verdict$cell_shares, "not finite")
 })
+
+test_that("a declared group in a joint arm is judged on its level code", {
+  keys <- c("agd_row", "study", "treatment")
+  for (ordered in c(TRUE, FALSE)) {
+    info <- if (ordered) "ordered" else "nominal"
+    cor <- .cc_cor(ordered)
+    two <- .cj_group_data(ordered, cor, FALSE)
+    ck_two <- suppressWarnings(do.call(check_integration, c(
+      list(two, verbose = FALSE), .cc_distr(ordered)
+    )))
+    net <- .cj_group_data(ordered, cor, TRUE)
+    ck_net <- suppressWarnings(check_integration(net, verbose = FALSE))
+    expect_identical(unique(ck_net$cells$covariate), c("x", "b", "g"),
+                     info = info)
+    # The arm's cells are those of the same arm in two-treatment data.
+    got <- ck_net$cells[, setdiff(names(ck_net$cells), keys)]
+    want <- ck_two$cells[, setdiff(names(ck_two$cells), keys)]
+    rownames(got) <- rownames(want) <- NULL
+    expect_equal(got, want, tolerance = 1e-12, info = info)
+    expect_identical(ck_net$rows$cell_moments[ck_net$rows$points ==
+                                                "joint cells"],
+                     ck_two$verdict$cell_moments, info = info)
+    # Independent of the tables (a nominal group always; an ordered group
+    # at a latent correlation of zero), the group has its margin in every
+    # cell: levels 0, 1, 2 at 0.4, 0.3, 0.3.
+    if (!ordered) {
+      g <- ck_net$cells[ck_net$cells$covariate == "g", ]
+      expect_equal(g$mean_target, rep(0.9, 4L), tolerance = 1e-6, info = info)
+      expect_equal(g$sd_target, rep(sqrt(0.69), 4L), tolerance = 1e-6,
+                   info = info)
+    }
+  }
+  zero <- .cc_cor(TRUE)
+  zero["x", "g"] <- zero["g", "x"] <- 0
+  ck <- suppressWarnings(check_integration(.cj_group_data(TRUE, zero, TRUE),
+                                           verbose = FALSE))
+  g <- ck$cells[ck$cells$covariate == "g", ]
+  expect_equal(g$mean_target, rep(0.9, 4L), tolerance = 1e-6)
+  expect_equal(g$sd_target, rep(sqrt(0.69), 4L), tolerance = 1e-6)
+  expect_true(all(g$grid_error <= 1))
+})

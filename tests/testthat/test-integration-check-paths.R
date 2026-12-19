@@ -140,14 +140,21 @@
 test_that("every way a row reaches its points is checked in the second shape", {
   paths <- c(.cp_network_paths, list(
     declared_ordered_group_and_strata_study = list(group = TRUE),
-    declared_nominal_group_and_strata_study = list(group = FALSE)
+    declared_nominal_group_and_strata_study = list(group = FALSE),
+    declared_ordered_group_in_joint_arm = list(joint_group = TRUE),
+    declared_nominal_group_in_joint_arm = list(joint_group = FALSE)
   ))
   for (nm in names(paths)) {
     p <- paths[[nm]]
     # A declared categorical group (categorical()) beside a study given
     # wholly as strata (helper-check-categorical.R).
-    dat <- if (is.null(p$group)) do.call(.cp_network, p) else
+    dat <- if (!is.null(p$group)) {
       .cc_network(p$group)
+    } else if (!is.null(p$joint_group)) {
+      .cj_group_data(p$joint_group, .cc_cor(p$joint_group), TRUE)
+    } else {
+      do.call(.cp_network, p)
+    }
     agd <- dat$agd$data
     strata <- as.integer(.strata_rows_of(dat))
     sub <- .subgroup_rows(agd)
@@ -156,7 +163,7 @@ test_that("every way a row reaches its points is checked in the second shape", {
     rows <- ck$rows
     expect_identical(rows$agd_row, seq_len(nrow(agd)), info = nm)
     # A declared group is judged on its level code, not its indicators.
-    if (!is.null(p$group)) {
+    if (!is.null(p$group) || !is.null(p$joint_group)) {
       expect_identical(unique(ck$marginals$covariate), c("x", "b", "g"),
                        info = nm)
     }
