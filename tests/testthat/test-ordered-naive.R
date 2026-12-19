@@ -274,87 +274,98 @@ test_that("the shift is the polr fit of complete counts under each link", {
   }
 })
 
-# Category probabilities of the polr parameterization, from the definitions.
-.onv_cell_logp <- function(theta, arm, n_arm, link) {
-  beta <- c(0, theta[seq_len(n_arm - 1L)])
-  zeta <- theta[n_arm - 1L + 1:3]
-  cdf <- switch(link, logit = stats::plogis, probit = stats::pnorm,
-                cloglog = function(z) exp(-exp(-z)))
-  below <- c(0, cdf(zeta - beta[arm]), 1)
-  log(diff(below))
+# The polr parameterization, P(Y <= k) = G(zeta_k - beta_arm), with
+# theta = (beta_2, ..., beta_m, zeta_1, ..., zeta_3): G, its density g and
+# g', from the definitions, for the three links (cloglog is polr's loglog).
+.onv_links <- list(
+  logit = list(G = stats::plogis, g = stats::dlogis,
+               gp = function(z) stats::dlogis(z) * (1 - 2 * stats::plogis(z))),
+  probit = list(G = stats::pnorm, g = stats::dnorm,
+                gp = function(z) -z * stats::dnorm(z)),
+  cloglog = list(G = function(z) exp(-exp(-z)),
+                 g = function(z) exp(-z - exp(-z)),
+                 gp = function(z) exp(-z - exp(-z)) * (exp(-z) - 1))
+)
+
+# The analytic score and Hessian of one cell's log probability:
+# p = G(z_hi) - G(z_lo), z = zeta - beta_arm; the score is
+# (g(z_hi) e_hi - g(z_lo) e_lo) / p and the Hessian
+# (g'(z_hi) e_hi e_hi' - g'(z_lo) e_lo e_lo') / p - score score'.
+.onv_cell <- function(theta, arm, y, n_arm, f) {
+  n_beta <- n_arm - 1L
+  beta <- c(0, theta[seq_len(n_beta)])
+  zeta <- c(-Inf, theta[n_beta + 1:3], Inf)
+  e <- function(k) {
+    v <- numeric(length(theta))
+    if (is.finite(zeta[k])) {
+      v[n_beta + k - 1L] <- 1
+      if (arm > 1L) v[arm - 1L] <- -1
+    }
+    v
+  }
+  at <- function(fun, z, inf) if (is.finite(z)) fun(z) else inf
+  zl <- zeta[y] - beta[arm]
+  zh <- zeta[y + 1L] - beta[arm]
+  p <- at(f$G, zh, 1) - at(f$G, zl, 0)
+  s <- (at(f$g, zh, 0) * e(y + 1L) - at(f$g, zl, 0) * e(y)) / p
+  h <- (at(f$gp, zh, 0) * outer(e(y + 1L), e(y + 1L)) -
+          at(f$gp, zl, 0) * outer(e(y), e(y))) / p - outer(s, s)
+  list(s = s, h = h)
 }
 
 test_that("the shift's covariance with every row is its sandwich", {
   skip_if_not_installed("MASS")
   dat <- .onv_complete(boundary = FALSE)
   rows <- .onv_arm_rows(dat)
+  n_arm <- length(rows)
+  counts <- lapply(rows, colSums)
   for (link in c("logit", "probit", "cloglog")) {
-    method <- c(logit = "logistic", probit = "probit",
-                cloglog = "loglog")[[link]]
-    fit <- .onv_polr(rows, method)
-    theta <- c(stats::coef(fit), fit$zeta)
-    n_arm <- length(rows)
-    # Per cell score by central differences; every patient of a cell has it.
-    score <- function(arm, y) {
-      vapply(seq_along(theta), function(i) {
-        h <- 1e-6 * max(1, abs(theta[i]))
-        up <- theta
-        dn <- theta
-        up[i] <- up[i] + h
-        dn[i] <- dn[i] - h
-        (.onv_cell_logp(up, arm, n_arm, link)[y] -
-           .onv_cell_logp(dn, arm, n_arm, link)[y]) / (2 * h)
-      }, numeric(1))
-    }
-    total_score <- function(th) {
-      out <- 0
+    f <- .onv_links[[link]]
+    fit <- .onv_polr(rows, c(logit = "logistic", probit = "probit",
+                             cloglog = "loglog")[[link]])
+    total <- function(theta) {
+      s <- 0
+      h <- 0
       for (a in seq_len(n_arm)) {
-        cnt <- colSums(rows[[a]])
-        for (y in 1:4) {
-          if (cnt[y] == 0) next
-          h <- 1e-6
-          g <- vapply(seq_along(th), function(i) {
-            up <- th
-            dn <- th
-            up[i] <- up[i] + h
-            dn[i] <- dn[i] - h
-            (.onv_cell_logp(up, a, n_arm, link)[y] -
-               .onv_cell_logp(dn, a, n_arm, link)[y]) / (2 * h)
-          }, numeric(1))
-          out <- out + cnt[y] * g
+        for (y in which(counts[[a]] > 0)) {
+          cc <- .onv_cell(theta, a, y, n_arm, f)
+          s <- s + counts[[a]][y] * cc$s
+          h <- h + counts[[a]][y] * cc$h
         }
       }
-      out
+      list(s = s, h = h)
     }
-    info <- -vapply(seq_along(theta), function(i) {
-      h <- 1e-5
-      up <- theta
-      dn <- theta
-      up[i] <- up[i] + h
-      dn[i] <- dn[i] - h
-      (total_score(up) - total_score(dn)) / (2 * h)
-    }, numeric(length(theta)))
-    info <- (info + t(info)) / 2
-    A <- solve(info)
+    # polr's estimate, polished by Newton steps on the analytic score and
+    # Hessian until the step is below 1e-14, so the reference is at the
+    # maximum to rounding.
+    theta <- unname(c(stats::coef(fit), fit$zeta))
+    for (i in 1:50) {
+      tt <- total(theta)
+      step <- solve(-tt$h, tt$s)
+      theta <- theta + step
+      if (max(abs(step)) < 1e-14) break
+    }
+    A <- solve(-total(theta)$h)
     # Influence of each patient: the shift through its score, centered
     # within its row (each arm here is one row, or rows given as strata),
     # and the crude log odds through its indicators.
     infl <- list()
     for (a in seq_len(n_arm)) {
       m <- rows[[a]]
+      n_a <- sum(m)
+      q_a <- rev(cumsum(rev(colSums(m) / n_a)))[-1L]
+      s <- t(vapply(1:4, function(y) {
+        .onv_cell(theta, a, y, n_arm, f)$s
+      }, numeric(length(theta))))
       for (r in seq_len(nrow(m))) {
         cnt <- m[r, ]
         n_r <- sum(cnt)
-        n_a <- sum(m)
-        s <- t(vapply(1:4, function(y) score(a, y), numeric(length(theta))))
         s_bar <- colSums(cnt * s) / n_r
-        q_a <- rev(cumsum(rev(colSums(m) / n_a)))[-1L]
+        q_row <- rev(cumsum(rev(cnt / n_r)))[-1L]
         for (y in which(cnt > 0)) {
-          if_theta <- A %*% (s[y, ] - s_bar)
-          q_row <- rev(cumsum(rev(cnt / n_r)))[-1L]
           if_q <- ((y > 1:3) - q_row) / n_a
           infl[[length(infl) + 1L]] <- list(
-            w = cnt[y], arm = a, theta = drop(if_theta),
+            w = cnt[y], arm = a, theta = drop(A %*% (s[y, ] - s_bar)),
             lor = if_q / (q_a * (1 - q_a))
           )
         }
@@ -373,8 +384,28 @@ test_that("the shift's covariance with every row is its sandwich", {
     }))
     res <- naive(dat, link = link)
     V <- attr(res, "vcov")
-    expect_equal(unname(V[vars, vars]), unname(expected), tolerance = 1e-5,
+    # The reference is analytic at a maximum polished to rounding, so its
+    # error is a few units of 1e-15; the fitter stops when its Newton step
+    # is below 1e-10. A finite-difference reference (nested differences)
+    # carries rounding error near 1e-5 that differs between platforms.
+    expect_equal(unname(V[vars, vars]), unname(expected), tolerance = 1e-8,
                  info = link)
+  }
+})
+
+test_that("the shift's covariance does not depend on where the fitter starts", {
+  dat <- .onv_complete(boundary = FALSE)
+  base <- naive(dat)
+  fitter <- .fit_ordered_ml
+  # A stopping tolerance far looser than the default, and a quasi-Newton
+  # phase cut short so that the Newton steps start from another point.
+  for (ctl in list(list(reltol = 1e-6), list(maxit = 3L))) {
+    local_mocked_bindings(.fit_ordered_ml = function(...) {
+      fitter(..., control = ctl)
+    })
+    alt <- naive(dat)
+    expect_equal(attr(alt, "vcov"), attr(base, "vcov"), tolerance = 1e-8)
+    expect_equal(alt$estimate, base$estimate, tolerance = 1e-8)
   }
 })
 
