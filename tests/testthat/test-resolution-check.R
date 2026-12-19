@@ -861,3 +861,78 @@ test_that("survival labels name the time of a hazard ratio", {
   expect_true(all(grepl(sprintf("at t = %s", format(t2)), lab, fixed = TRUE)))
   expect_false(any(grepl("NA", lab)))
 })
+
+test_that("a table's labels keep the contrast parts that tell rows apart", {
+  # The same two treatments contrasted in two studies and the same target:
+  # the contrast text alone would repeat, so the studies are kept.
+  tab <- data.frame(
+    variable = c("lor[1]", "lor[2]", "lor[3]"), effect = "LOR",
+    treatment_a = c("A", "A", "A"), study_a = c("S1", "S2", "S1"),
+    treatment_b = "B", study_b = c("S3", "S4", "S3"),
+    contrast = "A vs B", population = c("S1", "S1", "S2"),
+    stringsAsFactors = FALSE
+  )
+  lab <- .estimand_labels(tab)
+  expect_false(anyDuplicated(lab) > 0L)
+  # The first part that tells them apart is enough.
+  expect_identical(lab, c("LOR, S1, A vs B, S1", "LOR, S2, A vs B, S1",
+                          "LOR, S1, A vs B, S2"))
+  # Where the contrast names its rows, its parts stay out.
+  tab$contrast <- c("S1 (A) vs S3 (B)", "S2 (A) vs S4 (B)", "S1 (A) vs S3 (B)")
+  expect_identical(.estimand_labels(tab),
+                   c("LOR, S1 (A) vs S3 (B), S1", "LOR, S2 (A) vs S4 (B), S1",
+                     "LOR, S1 (A) vs S3 (B), S2"))
+  # Rows a label cannot tell apart keep the program's name.
+  same <- data.frame(variable = c("a", "b"), effect = "LOR", mean = 1:2)
+  expect_identical(.estimand_labels(same), c("LOR, a", "LOR, b"))
+})
+
+test_that("the labels of one check are unique for every shape of data", {
+  local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
+                        .package = "mlumr")
+  unique_labels <- function(res, label) {
+    key <- paste(res$estimands$source, res$estimands$estimand)
+    expect_false(anyDuplicated(key) > 0L, label = label)
+    expect_false(any(grepl("(^|, )NA(,|$)", res$estimands$estimand)),
+                 label = label)
+  }
+  target <- data.frame(x1 = c(0, 1), x2 = c(0, 1))
+  two <- .rc_mock_fit(.rc_binary(16L))
+  unique_labels(check_resolution(two, min_ess = 0), "two treatments")
+  unique_labels(check_resolution(two, effects = list(newdata = target),
+                                 predictions = list(newdata = target),
+                                 min_ess = 0), "two treatments, target")
+  for (ic in c("study", "treatment", "hierarchical")) {
+    fit <- .rc_mock_fit(.sim_several("binomial", ic, n_int = 16L)$data,
+                        model = "spfa", intercepts = ic, center = FALSE,
+                        prior_het = if (ic == "hierarchical") {
+                          prior_normal(0, 0.5)
+                        })
+    unique_labels(check_resolution(fit, min_ess = 0), ic)
+    unique_labels(check_resolution(fit, effects = list(newdata = target),
+                                   predictions = list(newdata = target),
+                                   min_ess = 0), paste(ic, "target"))
+  }
+  cond <- as.data.frame(suppressMessages(suppressWarnings(conditional_effects(
+    two, newdata = data.frame(x1 = c(0, 1), x2 = c(1, 0))
+  ))))
+  # Covariate profiles differ in a number the label shows only when needed.
+  cl <- .estimand_labels(cond)
+  expect_false(anyDuplicated(cl) > 0L)
+  expect_true(all(grepl("^profile [12], ", cl)))
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  surv <- suppressMessages(suppressWarnings(mlumr(
+    sim_survival_data(n_ipd = 60, n_agd = 60, n_int = 16),
+    distribution = "weibull", chains = 2, iter = 51, warmup = 1,
+    seed = 2026, refresh = 0, verbose = FALSE
+  )))
+  times <- surv$pred_times[2:3]
+  res <- suppressWarnings(check_resolution(
+    surv, effects = list(effect = "hr", at_time = times), min_ess = 0
+  ))
+  unique_labels(res, "survival at several times")
+  for (t in times) {
+    expect_true(any(grepl(sprintf("at t = %s", format(t)),
+                          res$estimands$estimand, fixed = TRUE)))
+  }
+})

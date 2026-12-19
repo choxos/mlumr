@@ -574,18 +574,24 @@
 #' the row in their order (the effect, the treatments, the studies, the
 #' contrast, the population, the study effect), then the times: `at_time`
 #' as "at t = x", `horizon` as "to t = x", `time` as "t = x". A field that is
-#' missing or empty is left out, never written as `NA`; the column
-#' `variable` (the program's name) is left out; and where the row names a
-#' `contrast`, its parts (`treatment_a`, `study_a`, `treatment_b`,
-#' `study_b`) are left out, since the contrast already says them.
+#' missing or empty is left out, never written as `NA`; the columns in `drop`
+#' are left out. Alone, a row that names a `contrast` drops its parts
+#' (`treatment_a`, `study_a`, `treatment_b`, `study_b`), which the contrast
+#' says; a table's labels are composed by `.estimand_labels()`, which keeps
+#' a part wherever it is needed to tell rows apart.
 #' @param row A one-row data frame or a named list.
+#' @param drop The columns left out; `NULL` for the default above.
+#' @param show Numeric columns written as "name value" (an identifier such
+#'   as a covariate profile's number), after the text columns.
 #' @return One string, empty when the row has no field to show.
 #' @noRd
-.estimand_label <- function(row) {
+.estimand_label <- function(row, drop = NULL, show = character(0)) {
   row <- as.list(row)
-  drop <- "variable"
-  if (!is.null(row$contrast) && !is.na(row$contrast)) {
-    drop <- c(drop, "treatment_a", "study_a", "treatment_b", "study_b")
+  if (is.null(drop)) {
+    drop <- "variable"
+    if (!is.null(row$contrast) && !is.na(row$contrast)) {
+      drop <- c(drop, .estimand_contrast_parts)
+    }
   }
   times <- c(at_time = "at t = %s", horizon = "to t = %s", time = "t = %s")
   shown <- character(0)
@@ -594,12 +600,80 @@
     if (length(v) != 1L || is.na(v)) next
     if (nm %in% names(times) && is.numeric(v)) {
       shown <- c(shown, sprintf(times[[nm]], format(v)))
+    } else if (nm %in% show) {
+      shown <- c(shown, sprintf("%s %s", nm, format(v)))
     } else if (!is.numeric(v)) {
       v <- as.character(v)
       if (nzchar(v)) shown <- c(shown, v)
     }
   }
   paste(shown, collapse = ", ")
+}
+
+
+#' The columns of a contrast row that its `contrast` text says
+#' @noRd
+.estimand_contrast_parts <- c("treatment_a", "study_a", "treatment_b",
+                              "study_b")
+
+
+#' The labels of the rows of an effect or prediction table
+#'
+#' Each row's label by `.estimand_label()`. The parts of a contrast are left
+#' out while the labels stay distinct; where two rows would share a label, a
+#' part that varies between them is put back, part by part, and then a
+#' numeric identifier that varies between them (a covariate profile's
+#' number; never a summary such as `mean` or a quantile), until the labels
+#' tell the rows apart. Rows that still share a label keep the program's
+#' `variable` name as a last resort.
+#' @param tab A data frame, one row per estimand.
+#' @return A character vector, one label per row.
+#' @noRd
+.estimand_labels <- function(tab) {
+  tab <- as.data.frame(tab, stringsAsFactors = FALSE)
+  if (!nrow(tab)) return(character(0))
+  drop <- "variable"
+  if ("contrast" %in% names(tab)) {
+    drop <- c(drop, intersect(.estimand_contrast_parts, names(tab)))
+  }
+  show <- character(0)
+  make <- function(drop) {
+    vapply(seq_len(nrow(tab)), function(i) {
+      .estimand_label(tab[i, , drop = FALSE], drop = drop, show = show)
+    }, "")
+  }
+  lab <- make(drop)
+  repeat {
+    dup <- lab %in% lab[duplicated(lab)]
+    if (!any(dup)) return(lab)
+    varies <- Filter(function(p) {
+      any(tapply(as.character(tab[[p]][dup]), lab[dup], function(v) {
+        length(unique(v)) > 1L
+      }))
+    }, intersect(drop, .estimand_contrast_parts))
+    if (length(varies)) {
+      drop <- setdiff(drop, varies[[1L]])
+    } else {
+      summary_col <- paste0("^(mean|sd|median|se|mcse|rhat|ess.*|n_eff|",
+                            "q[0-9.]+|[0-9.]+%|lower|upper|p_.*)$")
+      ids <- names(tab)[vapply(tab, is.numeric, logical(1)) &
+                          !grepl(summary_col, names(tab), ignore.case = TRUE)]
+      ids <- setdiff(ids, c(show, "at_time", "horizon", "time"))
+      ids <- Filter(function(nm) {
+        any(tapply(tab[[nm]][dup], lab[dup], function(v) {
+          length(unique(v)) > 1L
+        }))
+      }, ids)
+      if (!length(ids)) break
+      show <- c(show, ids[[1L]])
+    }
+    lab <- make(drop)
+  }
+  dup <- lab %in% lab[duplicated(lab)]
+  if ("variable" %in% names(tab)) {
+    lab[dup] <- paste(lab[dup], as.character(tab$variable[dup]), sep = ", ")
+  }
+  lab
 }
 
 
@@ -615,9 +689,7 @@
     m <- as.matrix(d[vals])
     lab <- vals
     if (nrow(s) == length(vals)) {
-      lab <- vapply(seq_len(nrow(s)), function(i) {
-        .estimand_label(s[i, , drop = FALSE])
-      }, "")
+      lab <- .estimand_labels(s)
       lab[!nzchar(lab)] <- vals[!nzchar(lab)]
     }
     return(list(draws = unname(m), labels = unname(lab)))
@@ -634,9 +706,10 @@
          "of draws.", call. = FALSE)
   }
   m <- do.call(cbind, per)
+  keys_lab <- .estimand_labels(groups)
   lab <- unlist(lapply(seq_len(nrow(groups)), function(g) {
-    key <- .estimand_label(groups[g, , drop = FALSE])
-    if (length(vals) == 1L) key else paste(key, vals, sep = ", ")
+    if (length(vals) == 1L) keys_lab[[g]] else
+      paste(keys_lab[[g]], vals, sep = ", ")
   }))
   list(draws = unname(m), labels = lab)
 }

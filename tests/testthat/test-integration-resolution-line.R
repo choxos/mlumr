@@ -70,3 +70,45 @@ test_that("under the legacy construction every margin is read", {
   expect_lte(abs(value - max(m$resolution_error)), 6e-4)
   expect_false(any(grepl("left out", ck$printed)))
 })
+
+test_that("data of binary or categorical covariates keep their other verdicts", {
+  withr::local_seed(2026)
+  ipd <- data.frame(trt = "A", y = stats::rbinom(200, 1, 0.4),
+                    b1 = stats::rbinom(200, 1, 0.4),
+                    b2 = stats::rbinom(200, 1, 0.3))
+  code <- sample(0:2, 200, TRUE, prob = c(0.6, 0.2, 0.2))
+  ipd$g2 <- as.integer(code == 1)
+  ipd$g3 <- as.integer(code == 2)
+  agd <- data.frame(trt = "B", n = 100, r = 40, b1_mean = 0.4, b2_mean = 0.3,
+                    g2_mean = 0.2, g3_mean = 0.3)
+  cases <- list(
+    binary = list(covs = c("b1", "b2"),
+                  ds = list(b1 = distr(qbern, prob = b1_mean),
+                            b2 = distr(qbern, prob = b2_mean))),
+    categorical = list(covs = c("g2", "g3"),
+                       ds = list(g = categorical(g2 = g2_mean,
+                                                 g3 = g3_mean)))
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    dat <- combine_data(
+      set_ipd(ipd, "trt", "y", cs$covs),
+      set_agd(agd, "trt", outcome_n = "n", outcome_r = "r",
+              cov_means = paste0(cs$covs, "_mean"))
+    )
+    d <- suppressWarnings(do.call(add_integration, c(
+      list(dat, n_int = 64L, verbose = FALSE), cs$ds
+    )))
+    out <- NULL
+    printed <- utils::capture.output(expect_no_warning(
+      out <- do.call(check_integration, c(list(d), cs$ds))
+    ))
+    expect_identical(out$verdict$resolution, "unavailable", label = nm)
+    expect_identical(out$verdict$target_moments, "close", label = nm)
+    expect_identical(out$verdict$declaration, "close", label = nm)
+    expect_false(any(grepl("beyond budget|Increase n_int", printed)),
+                 label = nm)
+    expect_true(any(grepl("^Grid against the declared distributions",
+                          printed)), label = nm)
+  }
+})
