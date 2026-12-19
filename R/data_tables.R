@@ -82,7 +82,8 @@
                            "survival"),
   naive = c("binomial", "normal", "poisson", "negbinomial", "survival",
             "ordered"),
-  stc = c("binomial", "normal", "poisson", "negbinomial", "survival")
+  stc = c("binomial", "normal", "poisson", "negbinomial", "survival",
+          "ordered")
 )
 
 #' The families of `.second_shape_families`, as words
@@ -91,35 +92,6 @@
   fam <- .second_shape_families[[what]]
   paste0(paste(utils::head(fam, -1L), collapse = ", "), " and ",
          utils::tail(fam, 1L))
-}
-
-#' The families both naive() and stc() take in the second shape, and those
-#' only one of them takes, as words
-#'
-#' @return A list: `both` (the families of both, as words) and `extra` (a
-#'   clause naming the families only one of them takes, such as ", and
-#'   naive() also the ordered family"; empty when they take the same).
-#' @noRd
-.second_shape_bench_text <- function() {
-  naive_f <- .second_shape_families$naive
-  stc_f <- .second_shape_families$stc
-  words <- function(f) {
-    if (length(f) == 1L) return(f)
-    paste0(paste(utils::head(f, -1L), collapse = ", "), " and ",
-           utils::tail(f, 1L))
-  }
-  extra <- ""
-  for (what in c("naive", "stc")) {
-    only <- setdiff(if (what == "naive") naive_f else stc_f,
-                    if (what == "naive") stc_f else naive_f)
-    if (length(only)) {
-      extra <- paste0(extra, sprintf(", and %s() also the %s %s", what,
-                                     words(only),
-                                     if (length(only) == 1L) "family" else
-                                       "families"))
-    }
-  }
-  list(both = words(intersect(naive_f, stc_f)), extra = extra)
 }
 
 #' Refuse the second shape in a function that does not take it yet
@@ -157,12 +129,11 @@
     "treatments and both patient-level and aggregate data, in the %s ",
     "families; check_identification() those with two or more treatments and ",
     "patient-level data, and naive() and stc() those with two or more ",
-    "treatments, in the %s families%s. ",
+    "treatments, in the %s families. ",
     "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
-  bench <- .second_shape_bench_text()
   stop(sprintf(msg, what, .second_shape_family_text("mlumr"),
-               bench$both, bench$extra, x$family %||% "binomial",
+               .second_shape_family_text("naive"), x$family %||% "binomial",
                nrow(x$treatments), .n_sources(x$studies), nrow(x$studies),
                nrow(x$arms)),
        call. = FALSE)
@@ -631,10 +602,10 @@
       "both patient-level and aggregate data,\nfor the",
       .second_shape_family_text("mlumr"), "families (see `intercepts` in",
       "?mlumr);\n")
-  bench <- .second_shape_bench_text()
-  cat("naive() and stc() compare its arms for the ", bench$both,
-      " families", bench$extra, ",\nwith two or more treatments (see the ",
-      "sections on several treatments in ?naive and ?stc).\n", sep = "")
+  cat("naive() and stc() compare its arms for the",
+      .second_shape_family_text("naive"), "families\nwith two or more",
+      "treatments (see the sections on several treatments in ?naive and",
+      "?stc).\n")
   invisible(x)
 }
 

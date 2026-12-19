@@ -38,7 +38,8 @@ where one side is binary, also \code{"cloglog"}, which names the same
 reading on the shared rate. \code{"logit"} and \code{"probit"} are refused, and
 so is \code{"cloglog"} for negative binomial patients beside Poisson rows or
 Poisson patients beside negative binomial rows. If \code{NULL}, uses the
-canonical default.}
+canonical default. For ordered outcomes: the link of the cumulative
+link models, \code{"logit"} (default), \code{"probit"} or \code{"cloglog"}.}
 
 \item{conf_level}{Confidence level for the interval (default 0.95)}
 
@@ -402,6 +403,41 @@ row, with a warning. The result has the attributes of the other families
 but the dispersion, link, models and separation, and also
 \code{distribution}, \code{aux_by}, \code{rmst_horizon}, \code{n_boot} (the resamples used),
 \code{knots} and \code{fits}.
+}
+
+\section{Ordered categorical outcomes}{
+
+Ordered outcomes (\code{family = "ordered"} in \code{\link[=set_ipd]{set_ipd()}} and \code{\link[=set_agd]{set_agd()}})
+are data of the second shape, so the result is the table of the section
+on several treatments, with the columns \code{cut} and \code{category} and the rows
+of the ordered \code{\link[=naive]{naive()}}: at each cut \code{k} (the label "at least" category
+\code{k + 1}) the \code{LOR}, \code{RD} and \code{RR} of the exceedance \code{Q(k)}, and per
+category the \code{RD_CATEGORY} of its probability. There is no \code{LINK_EFFECT}
+row: each arm has cut points of its own, so no shift is common to two
+arms.
+
+Each patient-level arm in the rows gets its own cumulative link
+regression, \verb{P(Y > k | x) = F(mu + x' beta - c_k)} with \code{c_1 = 0}, fitted
+by maximum likelihood (the model \code{\link[MASS:polr]{MASS::polr()}} fits, with \code{method = "loglog"} for the cloglog link). In a target population its exceedance
+is standardized at each cut, \verb{Q(k) = sum_i w_i F(mu + x_i' beta - c_k)}
+over the target's rows and weights as for the other families, the
+integration points of an aggregate population being those \code{\link[=mlumr]{mlumr()}}
+reads. A category's probability is the difference of the exceedances at
+its two boundaries, formed from the standardized category masses. The
+standard errors come from the delta method in the coefficients
+\verb{(mu, beta, log gaps)}, with their covariance the inverse observed
+information. An aggregate arm in its own population is read as the
+ordered \code{\link[=naive]{naive()}} reads it, at the cuts all its rows report and with the
+multinomial covariance of its rows. The \code{vcov} attribute holds the
+covariance of every row: across cuts and categories, between rows that
+share an arm, across targets and through pooling.
+
+An arm whose model has no finite maximum is refused, naming the arm: a
+category no patient of the arm is in sends a cut point or a gap to the
+boundary, and a covariate that separates the categories sends a
+coefficient to infinity. With two categories the model is the binomial
+\code{glm()} of the binary comparison, with its covariance, so the rows equal
+those of binary data.
 }
 
 \section{Patient-level and aggregate data of two families}{

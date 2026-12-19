@@ -642,7 +642,7 @@ test_that("the data print says which benchmark takes which families", {
                collapse = " ")
   expect_match(out, paste(
     "naive\\(\\) and stc\\(\\) compare its arms for the binomial,",
-    "normal, poisson, negbinomial and survival families, and naive\\(\\)",
-    "also the ordered family, with two or more treatments"
+    "normal, poisson, negbinomial, survival and ordered families with two",
+    "or more treatments"
   ))
 })
