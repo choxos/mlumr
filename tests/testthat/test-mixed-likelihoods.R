@@ -1312,11 +1312,16 @@ test_that("PSIS-LOO of two-treatment binomial2 rows is refused on every unit", {
   skip_if_not_installed("loo")
   fits <- .binomial2_pair_fits(.sim_exponential(n_ipd = 40L, n_agd = 40L))
   withr::local_options(mlumr.binomial2_scores_noted = TRUE)
-  for (unit in c("observation", "arm", "aggregate", "study")) {
+  for (unit in c("observation", "arm", "aggregate")) {
     expect_error(calculate_loo(fits$binomial2, unit = unit),
                  "calculate_loo() cannot compute PSIS-LOO for this fit",
                  fixed = TRUE)
   }
+  # Each source holds one study, a reason that holds for every estimator
+  # and so comes first.
+  expect_error(calculate_loo(fits$binomial2, unit = "study"),
+               "`unit = \"study\"` is not available in calculate_loo(): ",
+               fixed = TRUE)
   expect_error(compare_models(fits$binomial2, fits$binomial2,
                               criterion = "loo"),
                "agd_likelihood = \"binomial2\", whose likelihood is zero",

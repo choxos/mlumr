@@ -222,10 +222,13 @@ intercepts its \code{d_trt}, or \code{mu_0} for the first treatment) to its prio
 when that study is held out. Refused.
 \item Aggregate rows read with \code{agd_likelihood = "binomial2"} or
 \code{"binomial_moments"} have likelihood zero for some parameter values, so
-PSIS-LOO is refused on every unit (see above); \code{\link[=calculate_waic]{calculate_waic()}}
-refuses the study unit too, since WAIC reads the full posterior only
-and the posterior without a study can reach values at which its rows
-cannot occur.
+without a refit LOO is refused on every unit (see above). With
+\code{moment_match = list(refit = "flagged")} or unit numbers, each study
+that holds such a row is scored by a refit without the study, as an
+arm or a row is, and a study of patients only keeps its PSIS or
+matched term. \code{\link[=calculate_waic]{calculate_waic()}} refuses the study unit, since WAIC
+reads the full posterior only and the posterior without a study can
+reach values at which its rows cannot occur.
 \item For two-treatment data a study is a \code{study} label of \code{\link[=set_ipd]{set_ipd()}} or
 \code{\link[=set_agd]{set_agd()}}: its patients and its aggregate rows (or pseudo-individuals)
 are held out together, and a label both sources use is one study. Such
@@ -501,7 +504,8 @@ scored outcomes, or the survival times and event indicators; remove it with
 \code{\link[loo:loo_compare]{loo::loo_compare()}} gets no check from mlumr that two objects score the
 same data; \code{\link[=compare_models]{compare_models()}} checks that on the fits.
 
-A fit with \code{agd_likelihood = "binomial2"} is refused here (see above).
+A fit with \code{agd_likelihood = "binomial2"} is refused here unless a refit
+is asked for (see above).
 The message \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=calculate_dic]{calculate_dic()}} give for it, that
 its aggregate rows are scored by the two-parameter binomial approximation
 and not comparable with binomial rows, applies to its scores taken out of
