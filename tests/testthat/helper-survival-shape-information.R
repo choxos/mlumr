@@ -272,3 +272,40 @@
   if (any(identified %in% FALSE)) "stop" else
     if (anyNA(identified)) "warn" else "fit"
 }
+
+# Multiply imputed survival data of the second shape: treatment A in S1,
+# 40 patients, half followed to time 1 and half to time 5; B and C
+# reconstructed over 6. In imputation 1 the long-followed patients vary in
+# x1; in imputation 2 only the short-followed ones do, with the same
+# overall spread. `ks` gives the imputations.
+.ssi_imputed_reach <- function(ks = 1:2) {
+  withr::local_seed(2026)
+  long <- rep(c(FALSE, TRUE), each = 20)
+  time <- ifelse(long, stats::runif(40, 4, 5), stats::runif(40, 0.1, 1))
+  wave <- rep(c(-1, 1), 10)
+  x2 <- stats::rnorm(40)
+  frame <- function(k) {
+    x1 <- if (k == 1L) ifelse(long, wave, 0) else ifelse(long, 0, wave)
+    data.frame(trt = "A", study = "S1", time = time, status = 1L, x1 = x1,
+               x2 = x2)
+  }
+  ipd <- suppressWarnings(set_ipd(imputations(lapply(ks, frame)), "trt",
+                                  covariates = c("x1", "x2"),
+                                  family = "survival", time = "time",
+                                  status = "status", study = "study"))
+  agd <- lapply(c(B = "S2", C = "S3"), function(s) {
+    d <- data.frame(trt = if (s == "S2") "B" else "C", study = s,
+                    time = stats::runif(30, 0.1, 6), status = 1L,
+                    x1_mean = 0, x1_sd = 0.7, x2_mean = 0, x2_sd = 1)
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  })
+  dat <- suppressMessages(combine_data(list(ipd), unname(agd)))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}

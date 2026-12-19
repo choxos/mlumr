@@ -208,3 +208,83 @@ test_that("every fit with a shape regression reports its verdicts", {
   }
   expect_identical(fitted, 44L)
 })
+
+test_that("imputations whose shape verdicts differ are named", {
+  dat <- .ssi_imputed_reach()
+  fit <- suppressWarnings(suppressMessages(mocked_fit(
+    dat, model = "spfa", distribution = "mspline", n_knots = 3,
+    aux_regression = ~ x1
+  )))
+  expect_s3_class(fit, "mlumr_mi_fit")
+  sr <- lapply(fit$fits, `[[`, "shape_identification")
+  # The slopes agree; the later spline coefficients do not.
+  expect_true(sr[[1L]]$identified)
+  expect_true(is.na(sr[[2L]]$identified))
+  got <- warnings_of(check_identification(fit, verbose = FALSE))
+  expect_identical(got$value$imputations_differing, 2L)
+  expect_true(all(c("shape_regression", "stored") %in%
+                    got$value$imputations_differ_in))
+  expect_false("parameters" %in% got$value$imputations_differ_in)
+  expect_match(got$warnings, paste("imputation 2 differs from the first in",
+                                   "the shape regression verdicts"),
+               all = FALSE)
+  expect_output(suppressWarnings(check_identification(fit)),
+                "imputation 2 differs from the first")
+})
+
+test_that("every field of the verdict is compared across imputations", {
+  dat <- .ssi_imputed_reach(ks = c(1L, 1L))
+  fit <- suppressWarnings(suppressMessages(mocked_fit(
+    dat, model = "relaxed", relax = "x1", distribution = "weibull",
+    aux_regression = ~ x1
+  )))
+  verdicts <- lapply(fit$fits, function(f) {
+    mlumr:::.slope_sources(f$data, f$layout, f$link, ".study", "parametric",
+                           mlumr:::.fit_shape_regression(f))
+  })
+  none <- mlumr:::.imputations_differ(verdicts, fit$fits)
+  expect_identical(none$imputations, integer(0))
+  # Each field, changed in imputation 2 alone, is named.
+  for (field in names(verdicts[[1L]])) {
+    changed <- verdicts
+    changed[[2L]][[field]] <- list(changed = TRUE)
+    d <- mlumr:::.imputations_differ(changed, fit$fits)
+    expect_identical(d$imputations, 2L, info = field)
+    expect_identical(d$fields, field, info = field)
+    expect_match(mlumr:::.imputations_differ_text(d), "imputation 2 differs",
+                 info = field)
+  }
+  for (stored in c("identification", "shape_identification")) {
+    fits <- fit$fits
+    if (stored == "identification") {
+      fits[[2L]]$layout$identification$identified[[1L]] <- NA
+    } else {
+      fits[[2L]]$shape_identification$identified <- NA
+    }
+    d <- mlumr:::.imputations_differ(verdicts, fits)
+    expect_identical(d$fields, "stored", info = stored)
+  }
+  # A field one imputation has and another lacks is a difference too.
+  added <- verdicts
+  added[[2L]]$new_field <- 1
+  expect_identical(mlumr:::.imputations_differ(added, fit$fits)$fields,
+                   "new_field")
+  expect_match(mlumr:::.imputations_differ_text(
+    mlumr:::.imputations_differ(added, fit$fits)
+  ), "in `new_field`")
+})
+
+test_that("a stop in one imputation refuses the whole imputed fit", {
+  # Imputation 2 makes x1 constant over every shape group's stored values.
+  dat <- .ssi_imputed_reach()
+  flat <- dat$imputations[[2L]]
+  flat$ipd$data$x1 <- 0
+  flat$integration_points[, , 1L] <- 0
+  dat$imputations[[2L]] <- flat
+  expect_error(
+    suppressWarnings(suppressMessages(mocked_fit(
+      dat, model = "spfa", distribution = "weibull", aux_regression = ~ x1
+    ))),
+    "The fit to imputation 2 of 2 failed, so no result is returned"
+  )
+})

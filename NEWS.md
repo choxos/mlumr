@@ -233,7 +233,9 @@
   change a verdict. On a flexible baseline each
   spline coefficient is judged on the rows followed past the start of its
   basis function. `check_identification()` of the fit reports each
-  verdict.
+  verdict, and for a fit to imputed data it compares each imputation's
+  whole identification, the shape verdicts and the verdicts `mlumr()` acted
+  on included, and warns naming the imputations and what differs.
 
 * Improvement: When knots given by hand leave a spline column without data
   in a study, the refusal of `mlumr()` and `stc()` names the study and the

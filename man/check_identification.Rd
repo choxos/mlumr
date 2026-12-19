@@ -108,7 +108,10 @@ prognostic slope and interaction: \code{covariate}, \code{term} (\code{"prognost
 \code{"interaction"}), \code{contrast} (the group, or \code{"<group> minus <reference group>"}), \code{treatments} (of the group), \code{mean}, \code{sd}, \code{q2.5}
 and \code{q97.5} (with \code{between_var} and \code{between_share} for imputed data),
 \code{identified}, \code{basis}, \code{single_study}, \code{geometry} and \code{studies}. A fit to
-imputed data adds \code{imputations_differing}.
+imputed data adds \code{imputations_differing} (the imputations whose
+identification differs from the first's anywhere in this result or in
+the tables the fit stored) and \code{imputations_differ_in} (the names of
+the fields that differ), and warns when there are any.
 
 Survival data and fits of either shape add \code{family}, \code{aux_by},
 \code{baseline} and \code{shapes}, one row per baseline shape group (none for a

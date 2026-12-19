@@ -291,7 +291,10 @@
 #'   <reference group>"`), `treatments` (of the group), `mean`, `sd`, `q2.5`
 #'   and `q97.5` (with `between_var` and `between_share` for imputed data),
 #'   `identified`, `basis`, `single_study`, `geometry` and `studies`. A fit to
-#'   imputed data adds `imputations_differing`.
+#'   imputed data adds `imputations_differing` (the imputations whose
+#'   identification differs from the first's anywhere in this result or in
+#'   the tables the fit stored) and `imputations_differ_in` (the names of
+#'   the fields that differ), and warns when there are any.
 #'
 #'   Survival data and fits of either shape add `family`, `aux_by`,
 #'   `baseline` and `shapes`, one row per baseline shape group (none for a
@@ -319,8 +322,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
-    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline,
-                              .fit_shape_regression(x)))
+    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
   }
   .require_classic_shape(x, "check_identification")
   shape_regression <- .fit_shape_regression(x)
