@@ -1150,8 +1150,30 @@ unnest_integration <- function(data) {
 #' `"unavailable"`), `worst` (its largest error in units of the budgets,
 #' correlation differences over 0.02) and `status` (`"review"` when any of
 #' its verdicts is). The printed summary counts the rows by status and
-#' lists the ten with the largest errors. Arms declared with
-#' `subgroup_method = "joint"` are refused, as for two-treatment data.
+#' lists the ten with the largest errors.
+#'
+#' **Joint arms** (`subgroup_method = "joint"` in [set_agd()]), in data of
+#' either shape. Each of an arm's four cells, the crossings of its two
+#' tables, is judged as a row, under its study's stored specification, and
+#' the result holds `cells`, one line per arm, cell and covariate. A cell's
+#' points are judged against the law they are drawn from: the first table's
+#' latent score given both cell conditions, the second given the first, and
+#' each other covariate given both, its moments computed by quadrature
+#' (`mean_target`, `sd_target`; a covariate constant in the cell, such as a
+#' binary table covariate, by equality; a binary or count one through its
+#' cumulative probabilities). The budgets are those of a row: `grid_error`
+#' for the points against that law, `resolution_error` for the points against
+#' the cell rebuilt at twice `n_int`. `probability_error` is the largest
+#' departure, over the arm, of the cell probabilities from one in all and
+#' from the declared margins of the two tables, in units of `1e-8`.
+#' `share_error` compares the reported share of each cell (`reported_share`,
+#' the share the arm's reported table margins imply under the joint law)
+#' with its probability, the mean budget at a prevalence's SD. A latent
+#' correlation estimated from patient-level data, which [mlumr()] fits at
+#' the three nodes of its sampling distribution, is judged at each node
+#' (`node`; `NA` otherwise). `verdict` gains `cell_moments`,
+#' `cell_resolution`, `cell_probabilities` and `cell_shares`. Earlier
+#' versions refused joint arms.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE,
@@ -1161,7 +1183,6 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   if (!inherits(data, "mlumr_data")) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
-  .refuse_joint_law(data, "check_integration")
   .validate_flag(verbose, "verbose")
   .validate_flag(check_joint, "check_joint")
   if (!data$has_integration) {
@@ -1528,6 +1549,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     }
   }
 
+  # The cells of joint arms, judged as rows.
+  out <- .with_joint_cell_checks(out, data, verbose)
   invisible(out)
 }
 

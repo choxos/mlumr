@@ -289,7 +289,7 @@ test_that("the cells need the exact maps of an unrepaired matrix", {
 test_that("the benchmarks refuse a joint arm and mlumr() takes the binomial", {
   # compare_populations() and check_identification() read it
   # (test-subgroup-joint-readers.R); mlumr() fits it
-  # (test-subgroup-joint-fit.R).
+  # (test-subgroup-joint-fit.R); check_integration() judges its cells.
   dat <- .jl_data()
   msg <- function(what) {
     sprintf(paste0(
@@ -301,8 +301,13 @@ test_that("the benchmarks refuse a joint arm and mlumr() takes the binomial", {
   }
   expect_error(naive(dat), msg("naive"), fixed = TRUE)
   expect_error(stc(dat), msg("stc"), fixed = TRUE)
-  expect_error(check_integration(dat, verbose = FALSE),
-               msg("check_integration"), fixed = TRUE)
+  # check_integration() judges the arm's cells
+  # (test-integration-check-joint.R).
+  ck <- suppressWarnings(check_integration(
+    dat, verbose = FALSE, x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  expect_false(is.null(ck$cells))
   for (lik in c("binomial2", "binomial_moments", "binomial_exact")) {
     expect_error(mlumr(dat, seed = 2026, verbose = FALSE,
                        agd_likelihood = lik),
