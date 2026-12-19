@@ -112,8 +112,8 @@ test_that("aux_regression is refused where it has no meaning", {
   flat <- dat
   flat$ipd$data$x2 <- 1
   fit <- .surv_several_fit(flat, aux_regression = ~ x2)
-  expect_true(is.na(fit$layout$shape_regression$identified))
-  expect_match(fit$layout$shape_regression$reason,
+  expect_true(is.na(fit$shape_identification$identified))
+  expect_match(fit$shape_identification$reason,
                "only over the integration points of reconstructed arms")
   expect_error(naive(dat, aux_regression = ~ x1), "fits no covariates")
   expect_error(stc(dat, aux_regression = ~ .study, n_boot = 0),

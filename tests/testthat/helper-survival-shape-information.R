@@ -243,3 +243,32 @@
     .ssi_gamma_rank(.ssi_info(th, u$units, L, zcol, knots), L)
   }, integer(1))
 }
+
+# The data with covariate `x1` moved to `scale * x1 + shift` everywhere it
+# is stored: the patients, the integration points and the declared means
+# and SDs of the aggregate arms. With `collinear`, `x2` is set to `2 * x1`
+# afterwards, so the two stay exactly collinear on the stored values.
+.ssi_transform <- function(dat, scale = 1, shift = 0, collinear = FALSE) {
+  move <- function(v) scale * v + shift
+  dat$ipd$data$x1 <- move(dat$ipd$data$x1)
+  pts <- dat$integration_points
+  pts[, , 1L] <- move(pts[, , 1L])
+  agd <- dat$agd$data
+  agd$x1_mean <- move(agd$x1_mean)
+  agd$x1_sd <- scale * agd$x1_sd
+  if (collinear) {
+    dat$ipd$data$x2 <- 2 * dat$ipd$data$x1
+    pts[, , 2L] <- 2 * pts[, , 1L]
+    agd$x2_mean <- 2 * agd$x1_mean
+    agd$x2_sd <- 2 * agd$x1_sd
+  }
+  dat$integration_points <- pts
+  dat$agd$data <- agd
+  dat
+}
+
+# What mlumr() does with a table of verdicts: stop on FALSE, warn on NA.
+.ssi_decision <- function(identified) {
+  if (any(identified %in% FALSE)) "stop" else
+    if (anyNA(identified)) "warn" else "fit"
+}

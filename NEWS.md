@@ -226,7 +226,11 @@
   warning, when only the integration points of reconstructed arms vary
   within a group, since at zero coefficients an arm's shape moves only with
   its mean; and the fit stops when the covariate varies nowhere within a
-  group or is collinear with the others there. On a flexible baseline each
+  group or is collinear with the others there, exactly on the stored
+  values; a design only close to such an alias is not established. A
+  survival slope is likewise refused only on an exact alias. The ranks are
+  taken within the shape groups, so a covariate's offset and units do not
+  change a verdict. On a flexible baseline each
   spline coefficient is judged on the rows followed past the start of its
   basis function. `check_identification()` of the fit reports each
   verdict.
