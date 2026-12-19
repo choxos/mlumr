@@ -79,8 +79,10 @@ test_that("tables give the Poisson-limit SE in the rows whose SE is NA", {
       expect_equal(nb$se_poisson_limit[need], po$se[need],
                    tolerance = 1e-12, info = nm)
       expect_true(all(is.na(nb$se_poisson_limit[!is.na(nb$se)])))
+      withr::local_options(width = 250)
       out <- utils::capture.output(print(nb))
-      expect_true(any(grepl("se_poisson_limit", out)), info = nm)
+      # The column, beside the interval, and the line that explains it.
+      expect_true(any(grepl("upper .*se_poisson_limit", out)), info = nm)
       expect_true(any(grepl("a lower bound", out)), info = nm)
     }
   }

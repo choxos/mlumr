@@ -253,6 +253,11 @@ test_that("an estimated correlation is pooled over the nodes mlumr() fits", {
       expect_equal(unname(attr(pooled, "vcov")[ok, ok]), unname(V[ok, ok]),
                    tolerance = 1e-12)
       expect_identical(attr(pooled, "joint_pool")$nodes$weight, w)
+      # What is not pooled is the central node's: its line names the
+      # estimated correlation, not an outer node's.
+      expect_identical(attr(pooled, "left_out"), attr(each[[2L]], "left_out"))
+      expect_false(identical(attr(each[[1L]], "left_out"),
+                             attr(each[[2L]], "left_out")))
     }
   }
 })
