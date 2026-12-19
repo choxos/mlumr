@@ -106,27 +106,100 @@ test_that("the outcome SD of the rows is the SD of their stacked patients", {
                stats::sd(unlist(y)), tolerance = 1e-12)
 })
 
-test_that("the covariate SDs of the rows are those of their pooled points", {
+test_that("the covariate SDs of the rows are those of their declared laws", {
   sim <- .agd_only_sim("binomial", n_int = 8L,
                        n = c(300, 420, 360, 500, 280, 440))
   dat <- sim$data
-  # Each row's points repeated by its patients: the pooled population.
-  n <- dat$agd$data$.n
-  pooled <- do.call(rbind, lapply(seq_along(n), function(k) {
-    x <- matrix(dat$integration_points[k, , ], 8L, 2L)
-    x[rep(seq_len(8L), times = n[[k]]), , drop = FALSE]
-  }))
-  pop_sd <- apply(pooled, 2L, function(v) sqrt(mean((v - mean(v))^2)))
-  expect_equal(unname(.agd_pooled_covariate_sds(dat)), pop_sd,
-               tolerance = 1e-12)
+  # Normal laws: the mixture of N(m_k, s_k^2) weighted by the patients, in
+  # closed form; the quadrature of 4096 bins understates a normal variance
+  # by 3.2e-4 of itself.
+  agd <- dat$agd$data
+  n <- agd$.n
+  closed <- vapply(c("x1", "x2"), function(cv) {
+    m <- agd[[paste0(cv, "_mean")]]
+    s <- agd[[paste0(cv, "_sd")]]
+    xbar <- sum(n * m) / sum(n)
+    sqrt(sum(n * (s^2 + (m - xbar)^2)) / sum(n))
+  }, 1)
+  expect_equal(.agd_pooled_covariate_sds(dat), closed, tolerance = 1e-3)
   # And autoscaling divides by them.
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
   .agd_only_fit(dat, model = "spfa", intercepts = "treatment",
                 prior_beta = prior_normal(0, 1, autoscale = "scale"))
-  expect_equal(as.vector(env$stan_data$prior_slope_sd), 1 / pop_sd,
-               tolerance = 1e-12)
+  expect_equal(as.vector(env$stan_data$prior_slope_sd),
+               unname(1 / .agd_pooled_covariate_sds(dat)), tolerance = 1e-14)
+})
+
+test_that("the reference SDs do not move with the integration points", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  prior_fields <- function(dat) {
+    .agd_only_fit(dat, model = "spfa", intercepts = "treatment",
+                  prior_beta = prior_normal(0.2, 1,
+                                            autoscale = "standardized"))
+    env$stan_data[grep("^prior_", names(env$stan_data))]
+  }
+  base <- .agd_only_sim("normal", n_int = 32L)$data
+  ref <- prior_fields(base)
+  for (n_int in c(64L, 256L)) {
+    again <- .agd_only_sim("normal", n_int = n_int)$data
+    expect_identical(prior_fields(again), ref, label = paste("n_int", n_int))
+  }
+  legacy <- suppressWarnings(add_integration(
+    base, n_int = 32L, verbose = FALSE, construction = "legacy",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+  expect_identical(prior_fields(legacy), ref, label = "legacy construction")
+})
+
+test_that("a row given as strata enters the reference by its strata", {
+  df <- data.frame(trt = c("A", "B"), study = c("S1", "S2"), n = c(100, 80),
+                   r = c(30, 20), male_mean = c(0.4, 0.5),
+                   age_mean = c(0.1, 0.2), age_sd = c(0.2, 0.3))
+  src <- lapply(split(df, df$study), function(x) {
+    set_agd(x, "trt", outcome_n = "n", outcome_r = "r",
+            cov_means = c("male_mean", "age_mean"), cov_sds = c(NA, "age_sd"),
+            study = "study")
+  })
+  # Row 1 of S1: 60 patients at (0, 0) and 40 at (1, 0.25).
+  src[[1]] <- suppressWarnings(set_strata(src[[1]], .strata_table()))
+  dat <- .strata_integrate(combine_data(agd = unname(src)), n_int = 16L)
+  mo <- .agd_row_moments(dat)
+  expect_equal(unname(mo$mean[1, ]), c(0.4, 0.1), tolerance = 1e-14)
+  expect_equal(unname(mo$var[1, ]), c(0.24, 0.24 * 0.25^2), tolerance = 1e-14)
+})
+
+test_that("a one-way subgroup table enters the reference as its arm", {
+  df <- data.frame(trt = c("A", "A", "A", "B"),
+                   study = c("S1", "S1", "S1", "S2"),
+                   sub = c(NA, "x2 == 0", "x2 == 1", NA),
+                   n = c(200, 140, 60, 150), r = c(60, 35, 25, 40),
+                   x1_mean = c(-0.4, NA, NA, 0.3), x1_sd = c(1, NA, NA, 0.8),
+                   x2_mean = c(0.3, NA, NA, 0.6))
+  make <- function(d, subgroup) {
+    src <- lapply(split(d, d$study), function(x) {
+      args <- list(x, "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x1_mean", "x2_mean"),
+                   cov_sds = c("x1_sd", NA),
+                   cov_types = c("continuous", "binary"), study = "study")
+      if (subgroup && any(!is.na(x$sub))) args$subgroup <- "sub"
+      do.call(set_agd, args)
+    })
+    suppressMessages(suppressWarnings(add_integration(
+      combine_data(agd = unname(src)), n_int = 16L, verbose = FALSE,
+      x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+      x2 = distr(qbern, prob = x2_mean)
+    )))
+  }
+  table <- make(df, TRUE)
+  overall <- make(df[!(df$sub %in% c("x2 == 0", "x2 == 1")), ], FALSE)
+  expect_identical(nrow(table$agd$data), 3L)
+  expect_equal(.agd_pooled_covariate_sds(table),
+               .agd_pooled_covariate_sds(overall), tolerance = 1e-14)
 })
 
 test_that("the weights of the rows' reference are the center's, by family", {
@@ -383,6 +456,8 @@ test_that("baseline calibration and refits read a fit without patients", {
   )))
   expect_s3_class(isens, "data.frame")
   expect_gt(env$calls, before)
+  # The scenario's correlation does not enter a marginal SD.
+  expect_identical(env$stan_data$prior_slope_sd, f$fit$stan_data$prior_slope_sd)
   # Every refit had no patients.
   expect_identical(env$stan_data$n_ipd, 0L)
 })
@@ -408,7 +483,15 @@ test_that("functions defined on patients refuse a fit without them by name", {
     res <- suppressWarnings(stc(f$data, population = "S1"))
     expect_identical(unique(res$adjustment[!is.na(res$population)]),
                      "not available")
+    out <- utils::capture.output(print(res))
+    expect_identical(sum(grepl("No row is adjusted", out, fixed = TRUE)), 1L)
   }
+  # Data with patients do not say it.
+  several <- .sim_several("binomial", "treatment", n_int = 8L)$data
+  out <- utils::capture.output(print(suppressWarnings(
+    stc(several, population = "S1")
+  )))
+  expect_false(any(grepl("No row is adjusted", out, fixed = TRUE)))
   expect_error(marginal_effects(fits$normal$fit, effect = "smd",
                                 population = "S1"),
                "follows its prior")
