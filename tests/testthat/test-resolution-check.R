@@ -705,3 +705,64 @@ test_that("print and summary show a stored check of the resolution", {
   expect_true(any(utils::capture.output(print(mi)) == shown))
   expect_true(any(utils::capture.output(summary(mi)) == shown))
 })
+
+test_that("the status line follows verbose on every path that fits", {
+  local_mocked_bindings(.mlumr_fit_backend = .rc_backend(), .package = "mlumr")
+  run <- function(dat, verbose, ...) {
+    mlumr(dat, ..., chains = 2, iter = 51, warmup = 1, seed = 2026,
+          refresh = 0, verbose = verbose)
+  }
+  # A fit pooled over an estimated correlation, quiet.
+  expect_length(.rc_status_lines(run(.rc_joint_data(cor = NULL), FALSE)), 0L)
+  # Imputed data whose imputations are each pooled: one line for the call
+  # when verbose, none otherwise.
+  mi_pooled <- .rc_joint_imputed()
+  fit <- NULL
+  expect_length(.rc_status_lines(fit <- run(mi_pooled, TRUE)), 1L)
+  expect_s3_class(fit, "mlumr_mi_fit")
+  expect_false(is.null(fit$fits[[1L]]$joint_pool))
+  expect_length(.rc_status_lines(run(mi_pooled, FALSE)), 0L)
+  expect_length(.rc_status_lines(check_diagnostics(fit)), 1L)
+  # Refits read for their estimates say none, whatever `verbose` says, and
+  # their other messages still follow it.
+  one <- run(.rc_binary(16L), FALSE)
+  said <- character(0)
+  withCallingHandlers(
+    suppressWarnings(integration_sensitivity(one, cor_scale = 0,
+                                             verbose = TRUE)),
+    message = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_true(any(grepl("Fitting complete", said)))
+  expect_false(any(grepl("resolution of the integration points", said)))
+  expect_length(.rc_status_lines(prior_sensitivity(
+    one, prior_beta_scales = 1, verbose = TRUE
+  )), 0L)
+  expect_length(.rc_status_lines(prior_sensitivity(
+    one, prior_beta_scales = 1, verbose = FALSE
+  )), 0L)
+  # The refit of check_resolution(refit = TRUE) carries its own check, which
+  # print() shows; it says no line on the way.
+  expect_length(.rc_status_lines(.resolution_refit(one, 32L, list())), 0L)
+})
+
+test_that("a family the builder does not know is refused by name", {
+  fit <- .rc_mock_fit(.rc_binary(16L))
+  made_up <- fit
+  made_up$family <- "made_up_family"
+  expect_error(.resolution_stan_data(made_up, made_up$data), paste0(
+    "check_resolution\\(\\) cannot check this fit: its family or likelihood ",
+    "\"made_up_family\" is not one whose Stan data this check rebuilds"
+  ), class = "mlumr_resolution_refusal")
+  expect_error(check_resolution(made_up), "\"made_up_family\"",
+               class = "mlumr_resolution_refusal")
+  side <- fit
+  side$likelihood[["agd"]] <- "made_up_rows"
+  expect_error(.resolution_stan_data(side, side$data), "\"made_up_rows\"")
+  # The families and aggregate likelihoods it knows pass the guard.
+  expect_true(.resolution_known_family(fit))
+  fit$likelihood[["agd"]] <- "binomial2"
+  expect_true(.resolution_known_family(fit))
+})

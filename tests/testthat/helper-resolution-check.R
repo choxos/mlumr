@@ -198,3 +198,37 @@
     x2 = distr(qbern, prob = x2_mean)
   ))
 }
+
+# Imputed patients beside the cohort of `.rc_joint_agd()`, with the latent
+# correlation estimated from each imputation's patients, so that mlumr()
+# pools three fits within each imputation.
+.rc_joint_imputed <- function(n_int = 16L) {
+  withr::local_seed(2026)
+  y <- stats::rbinom(300, 1, 0.4)
+  # Only the covariates move between imputations.
+  frame <- function(k) {
+    withr::local_seed(2026 + k)
+    x1 <- stats::rnorm(300)
+    data.frame(trt = "A", y = y, x1 = x1,
+               x2 = stats::rbinom(300, 1, stats::plogis(1.2 * x1)))
+  }
+  ipd <- set_ipd(imputations(frame(1), frame(2)), "trt", "y", c("x1", "x2"))
+  suppressWarnings(add_integration(
+    combine_data(ipd, .rc_joint_agd()), n_int = n_int, verbose = FALSE,
+    cor = NULL, cor_adjust = "spearman",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+}
+
+# Completed patient data set `k` of two-treatment data: the outcome is the
+# same in every imputation, the covariates move with `k`.
+.rcl_mi_frame <- function(k) {
+  withr::local_seed(2026)
+  x1 <- stats::rnorm(200)
+  x2 <- stats::rbinom(200, 1, 0.5)
+  y <- stats::rbinom(200, 1, stats::plogis(-0.4 + 0.7 * x1 + 0.5 * x2))
+  withr::local_seed(2026 + k)
+  data.frame(trt = "A", y = y, x1 = x1 + stats::rnorm(200, 0, 0.2),
+             x2 = x2)
+}
