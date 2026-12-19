@@ -1209,6 +1209,11 @@ summary.mlumr_stc_network <- function(object, ...) {
     "the t distribution\nwith its own degrees of freedom (attr(x, \"mi\")",
     "$pooled); `vcov` is the total covariance.\n"
   ), mi$m))
+  if (any(!is.na(x$estimate) & is.na(x$se))) {
+    cat("Rows with an estimate but no SE in some imputation give the pooled",
+        "estimate only; their\nbetween-imputation variance",
+        "(attr(x, \"mi\")$pooled$between) is not a standard error.\n")
+  }
   if (length(mi$unpooled)) {
     cat("Differing between imputations and not pooled:",
         paste(mi$unpooled, collapse = ", "), "(see attr(x, \"imputations\")).\n")

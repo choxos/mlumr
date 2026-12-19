@@ -380,7 +380,12 @@ linear in the pair rows on that scale, so they equal the same pooling
 of the pooled pairs. A row that some imputation cannot give is \code{NA},
 with that imputation's note. The \code{mi} attribute holds, per row, the
 within, between and total variances, the degrees of freedom, \code{lambda}
-and the fraction of missing information \code{fmi}; an attribute that differs
+and the fraction of missing information \code{fmi}. A row with an estimate in
+every imputation but no standard error in some (survival \code{\link[=stc]{stc()}} with
+\code{n_boot = 0}, an unknown negative binomial dispersion) has the pooled
+estimate and no variance, interval, degrees of freedom or \code{fmi}, and its
+row and column of \code{vcov} are \code{NA}; its \code{between} is kept, and is not a
+standard error; an attribute that differs
 between imputations is averaged where it is a number (named in
 \code{mi$averaged}) and \code{NULL} otherwise (named in \code{mi$unpooled}, as the
 outcome models of \code{\link[=stc]{stc()}} are), and the \code{imputations} attribute holds

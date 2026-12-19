@@ -1058,7 +1058,13 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     .rubin_rules(q[, j], vapply(vcovs, function(v) v[j, j], numeric(1)),
                  conf_level)
   }))
-  missing <- is.na(rows$total)
+  # Three states of a row in an imputation: an estimate with its variance,
+  # an estimate without a variance (survival stc() with `n_boot = 0`, an
+  # unknown dispersion), or no estimate. A row is pooled when every
+  # imputation gives an estimate; its variance, interval, degrees of freedom
+  # and fraction of missing information need every imputation's variance.
+  no_est <- is.na(rows$estimate)
+  no_var <- is.na(rows$total)
   # The mean over the imputations, as the first plus the mean of the
   # differences from it, so it is the first exactly where they agree.
   w <- vcovs[[1L]] + Reduce(`+`, lapply(vcovs, function(v) {
@@ -1067,23 +1073,25 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   b <- if (m > 1L) stats::cov(q) else matrix(0, n, n)
   # A row whose estimate is the same infinite number in every imputation
   # has no spread.
-  b[!is.finite(b) & !missing[row(b)] & !missing[col(b)]] <- 0
+  b[!is.finite(b) & !no_var[row(b)] & !no_var[col(b)]] <- 0
   total <- w + (1 + 1 / m) * b
-  total[missing, ] <- NA_real_
-  total[, missing] <- NA_real_
+  total[no_var, ] <- NA_real_
+  total[, no_var] <- NA_real_
   dimnames(total) <- list(vars, vars)
   r <- (1 + 1 / m) * rows$between / rows$within
-  fmi <- ifelse(rows$between == 0, 0,
-                ifelse(rows$within == 0, 1,
-                       (r + 2 / (rows$df + 3)) / (r + 1)))
+  fmi <- ifelse(no_var, NA_real_,
+                ifelse(rows$between == 0, 0,
+                       ifelse(rows$within == 0, 1,
+                              (r + 2 / (rows$df + 3)) / (r + 1))))
   out <- first
   shown <- function(x) ifelse(ratio, exp(x), x)
-  out$estimate <- ifelse(missing, NA_real_, shown(rows$estimate))
+  out$estimate <- ifelse(no_est, NA_real_, shown(rows$estimate))
   out$se <- sqrt(rows$total)
   out$lower <- ifelse(bounded, pmax(rows$lower, -1), shown(rows$lower))
   out$upper <- ifelse(bounded, pmin(rows$upper, 1), shown(rows$upper))
-  # Rows some imputation cannot give.
-  lacking <- which(missing & !vapply(seq_len(n), function(j) {
+  # Rows some imputation cannot give (and others can): the estimate is
+  # missing in some imputation, not only its variance.
+  lacking <- which(no_est & !vapply(seq_len(n), function(j) {
     all(is.na(q[, j]))
   }, logical(1)))
   for (j in lacking) {
@@ -1134,7 +1142,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     }
   }
   attr(out, "vcov") <- total
-  attr(out, "estimate_vcov_scale") <- ifelse(missing, NA_real_, rows$estimate)
+  attr(out, "estimate_vcov_scale") <- ifelse(no_est, NA_real_, rows$estimate)
   attr(out, "mi") <- list(
     m = m,
     pooled = data.frame(variable = vars, estimate = rows$estimate,

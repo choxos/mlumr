@@ -342,7 +342,12 @@
 #' of the pooled pairs. A row that some imputation cannot give is `NA`,
 #' with that imputation's note. The `mi` attribute holds, per row, the
 #' within, between and total variances, the degrees of freedom, `lambda`
-#' and the fraction of missing information `fmi`; an attribute that differs
+#' and the fraction of missing information `fmi`. A row with an estimate in
+#' every imputation but no standard error in some (survival [stc()] with
+#' `n_boot = 0`, an unknown negative binomial dispersion) has the pooled
+#' estimate and no variance, interval, degrees of freedom or `fmi`, and its
+#' row and column of `vcov` are `NA`; its `between` is kept, and is not a
+#' standard error; an attribute that differs
 #' between imputations is averaged where it is a number (named in
 #' `mi$averaged`) and `NULL` otherwise (named in `mi$unpooled`, as the
 #' outcome models of [stc()] are), and the `imputations` attribute holds
