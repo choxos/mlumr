@@ -816,3 +816,76 @@ test_that("every scalar of a regressed fit agrees with its predicted curves", {
                        paste("network", distribution, "S1"))
   }
 })
+
+test_that("the interval weight and its curvature stay finite and exact for every increment", {
+  # The derivatives of log(1 - exp(-w)) in log w: g = w / (exp(w) - 1) and
+  # curve = g (1 - g - w), with references from a 256-bit computation
+  # (Rmpfr) at increments from 1e-12 to 745, where g is subnormal.
+  w <- c(1e-12, 1e-8, 9.9e-5, 1.01e-4, 0.1, 1, 10, 100, 700, 709, 710)
+  ref_g <- c(9.9999999999949996e-01, 9.9999999500000003e-01,
+             9.9995050081674997e-01, 9.9994950085008338e-01,
+             9.5083319447750492e-01, 5.8197670686932645e-01,
+             4.5401991009687769e-04, 3.7200759760208357e-42,
+             6.9017735806318399e-302, 8.6269755219200697e-306,
+             3.1781632202293424e-306)
+  ref_curve <- c(-5.0000000000e-13, -4.9999999833e-09, -4.9498366500e-05,
+                 -5.0498299833e-05, -4.8333888691e-02, -3.3869688734e-01,
+                 -4.0863853250e-03, -3.6828752163e-40, -4.8243397329e-299,
+                 -6.1078986695e-303, -2.2533177231e-303)
+  k <- mlumr:::.surv_interval_curvature(w)
+  # Relative error element by element: the values span 300 decades.
+  rel <- function(x, ref) abs(x - ref) / abs(ref)
+  expect_lt(max(rel(k$g, ref_g)), 1e-14)
+  expect_lt(max(rel(k$curve, ref_curve)), 1e-9)
+  # Far beyond, both are zero, as the true values underflow; at the ends
+  # the limits.
+  far <- mlumr:::.surv_interval_curvature(c(800, 1e4, Inf, 0))
+  expect_identical(far$g, c(0, 0, 0, 1))
+  expect_identical(far$curve, c(0, 0, 0, 0))
+  skip_if_not_installed("Rmpfr")
+  W <- Rmpfr::mpfr(w, 256)
+  G <- W / (exp(W) - 1)
+  expect_lt(max(rel(k$g, as.numeric(G))), 1e-14)
+  expect_lt(max(rel(k$curve, as.numeric(G * (1 - G - W)))), 1e-11)
+})
+
+test_that("an interval row with a large increment keeps the flexible fit's curvature", {
+  # A patient far out on the shape covariate, interval censored: at the
+  # fitted coefficients its increment of the cumulative hazard is far above
+  # 710, where exp(w) overflows. Its log likelihood and curvature are
+  # finite, and the analytic Hessian equals central differences of the
+  # gradient there.
+  a <- .reg_mixed_rows(80, 2026)
+  i <- which(a$obs$.status == 3L)[1]
+  a$obs$.start_time[i] <- 0.5
+  a$obs$.time[i] <- max(a$obs$.time)
+  a$obs$.delay_time[i] <- 0
+  a$X[i, 1] <- 45
+  times <- a$obs$.time
+  events <- a$obs$.time[a$obs$.status == 1]
+  spec <- mlumr:::.build_mspline_basis(
+    mlumr:::.knots_from_times(times, events, 3L), 3L
+  )
+  model <- mlumr:::.surv_model_spline(spec, 0.6)
+  fit <- mlumr:::.surv_ml_fit_anc(a$obs, a$X, model, 1:2, aux_sd = 1,
+                                  aux_scale = c(1, 0.5))
+  theta <- fit$par
+  expect_true(is.finite(fit$negloglik(theta)))
+  H <- fit$hessian(theta)
+  expect_true(all(is.finite(H)))
+  numeric_hess <- vapply(seq_along(theta), function(j) {
+    h <- 1e-6
+    (fit$gradient(replace(theta, j, theta[j] + h)) -
+       fit$gradient(replace(theta, j, theta[j] - h))) / (2 * h)
+  }, numeric(length(theta)))
+  expect_equal(H, numeric_hess, tolerance = 1e-6)
+  numeric_grad <- vapply(seq_along(theta), function(j) {
+    h <- 1e-5
+    (fit$negloglik(replace(theta, j, theta[j] + h)) -
+       fit$negloglik(replace(theta, j, theta[j] - h))) / (2 * h)
+  }, numeric(1))
+  expect_equal(fit$gradient(theta), numeric_grad, tolerance = 1e-6)
+  # The information is positive definite, so the smoothing search keeps
+  # every standard deviation of its grid.
+  expect_false(is.null(tryCatch(chol((H + t(H)) / 2), error = function(e) NULL)))
+})
