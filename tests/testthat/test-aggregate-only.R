@@ -507,3 +507,48 @@ test_that("multiply imputed data do not apply to aggregate rows", {
   expect_error(set_agd(imputations(list(df, df)), "trt", outcome_n = "n",
                        outcome_r = "r", cov_means = "x1_mean"))
 })
+
+test_that("autoscale names the rows when a covariate has no SD without patients", {
+  sim <- .agd_only_sim("binomial", n_int = 8L, strata = TRUE)
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(new.env()),
+                        .package = "mlumr")
+  ref <- .prior_reference_sds(sim$data, "binomial", "logit")
+  ref$sd_x[["x2"]] <- 0
+  expect_warning(
+    stan_prior_fields_beta(prior_normal(0, 1, autoscale = "scale"), 2L,
+                           sd_x = ref$sd_x, covariate_names = c("x1", "x2")),
+    "no usable empirical SD in the aggregate rows' covariate distributions"
+  )
+})
+
+test_that("ordered data without patients are refused for the family first", {
+  cats <- c("none", "mild", "moderate", "severe")
+  arm <- function(counts, trt, study) {
+    df <- data.frame(trt = trt, study = study, c1 = counts[[1]],
+                     c2 = counts[[2]], c3 = counts[[3]], c4 = counts[[4]],
+                     x_mean = 0.1, x_sd = 1)
+    set_agd(df, "trt", family = "ordered",
+            outcome_r = c("c1", "c2", "c3", "c4"), categories = cats,
+            cov_means = "x_mean", cov_sds = "x_sd", study = "study")
+  }
+  dat <- combine_data(agd = list(arm(c(10, 14, 12, 8), "A", "S1"),
+                                 arm(c(20, 10, 6, 5), "B", "S2"),
+                                 arm(c(5, 10, 12, 9), "C", "S3")))
+  dat <- suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE,
+    x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
+  ))
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  ordered <- "does not take ordered categorical outcomes yet"
+  expect_error(.agd_only_fit(dat, model = "spfa", intercepts = "treatment"),
+               paste("mlumr()", ordered), fixed = TRUE)
+  expect_error(check_identification(dat, model = "spfa"),
+               paste("check_identification()", ordered), fixed = TRUE)
+  expect_error(stc(dat, population = "S1"), paste("stc()", ordered),
+               fixed = TRUE)
+  expect_null(env$calls)
+  # naive() takes ordered data, without patients too.
+  expect_s3_class(suppressWarnings(naive(dat)), "mlumr_naive_network")
+})

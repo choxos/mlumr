@@ -460,6 +460,8 @@ validate_prior <- function(prior, param_name = "parameter") {
     # Without patients: the population the aggregate rows describe together.
     sd_x <- .reference_covariate_sds(data, family)
     sd_x[!is.finite(sd_x)] <- 0
+    # Named in the warning about a covariate with no SD.
+    attr(sd_x, "source") <- "the aggregate rows' covariate distributions"
     sd_y <- if (family == "normal" && identical(link, "identity")) {
       .agd_outcome_sd(data)
     } else {
@@ -748,9 +750,9 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
       }
       warning(sprintf(
         paste0("`autoscale` is requested for covariate(s) with no ",
-               "usable empirical SD in the IPD (zero or undefined): %s. ",
+               "usable empirical SD in %s (zero or undefined): %s. ",
                "Their prior is not divided by a covariate SD."),
-        paste(bad, collapse = ", ")
+        attr(sd_x, "source") %||% "the IPD", paste(bad, collapse = ", ")
       ), call. = FALSE)
     }
     sd_x_safe <- ifelse(no_scale, 1, sd_x)
