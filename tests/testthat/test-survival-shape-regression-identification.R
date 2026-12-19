@@ -250,3 +250,17 @@ test_that("a stop needs the stored values to confirm the alias exactly", {
   expect_true(all(is.na(v$identified)))
   expect_match(v$reason, "close to an alias, which the stored values do not")
 })
+
+test_that("the spline rule reads the one basis a shape regression shares", {
+  d <- designs()$between_patient_arms
+  dat <- .ssi_data(d$ipd, d$agd, ipd_tau = 1)
+  # make_knots() takes what mlumr() takes: patient arms constant within
+  # and differing between, which identify the coefficient.
+  kn <- make_knots(dat, n_knots = 3, aux_by = ".study",
+                   aux_regression = ~ x1)
+  expect_named(kn, c("internal", "boundary", "n_knots"))
+  spec <- verdict_of(dat, ".study", "mspline")$spec
+  aug <- c(rep(kn$boundary[[1L]], 4L), kn$internal,
+           rep(kn$boundary[[2L]], 4L))
+  expect_identical(spec$starts, aug[seq_len(length(kn$internal) + 4L)][-1L])
+})

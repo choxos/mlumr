@@ -83,9 +83,12 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
     stop("`n_knots` must be an integer in [0, 50]", call. = FALSE)
   }
 
-  # The shape regression's own checks, as mlumr() makes them.
+  # The shape regression's own checks, as mlumr() makes them; mlumr()
+  # judges the coefficients' identification over every arm, not within the
+  # patient-level arms.
   aux_reg <- .resolve_aux_regression(
-    aux_regression, data, .survival_distribution_info(match.arg(distribution))
+    aux_regression, data, .survival_distribution_info(match.arg(distribution)),
+    check_ipd = FALSE
   )
   if (.is_network_data(data)) {
     return(.network_knots(data, n_knots, type, aux_by,
