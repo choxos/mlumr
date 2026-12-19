@@ -430,6 +430,8 @@ print.mlumr_psis_loo <- function(x, ...) {
     pw[i, "mcse_elpd_loo"] <- NA_real_
     out$diagnostics$pareto_k[i] <- m$k
     out$diagnostics$n_eff[i] <- m$n_eff
+    # loo's pointwise copy of the k, which pareto_k_influence_values() reads.
+    if ("influence_pareto_k" %in% colnames(pw)) pw[i, "influence_pareto_k"] <- m$k
     maps[[as.character(i)]] <- m$map
     by_block <- .loo_mm_block_summary(m$indicators, coords)
     blocks[[j]] <- cbind(data.frame(unit = rep(i, nrow(by_block))), by_block)
@@ -1442,4 +1444,73 @@ print.mlumr_psis_loo <- function(x, ...) {
     hit <- vapply(blocks, function(b) all(b$cols %in% g), logical(1))
     vapply(blocks[hit], `[[`, character(1), "label")
   })
+}
+
+#' The moment matching status of every unit of a LOO object
+#' @return One status per row of `pointwise`, `NA` for a unit not matched.
+#' @noRd
+.loo_mm_unit_status <- function(ic) {
+  out <- rep(NA_character_, NROW(ic$pointwise))
+  mm <- ic$moment_match
+  if (is.data.frame(mm) && nrow(mm) && all(c("unit", "status") %in% names(mm))) {
+    out[mm$unit] <- mm$status
+  }
+  out
+}
+
+
+#' The moment matching statuses of the fits a comparison ranks
+#'
+#' For each fit, the number of its units of each status; for each pair of
+#' fits, in the paired order of their units, the units matched in one fit
+#' and not in the other.
+#' @param ic_list The LOO objects, their units already in one order.
+#' @return `NULL` when no fit matched a unit, otherwise a list of `counts`
+#'   and `pairs` data frames.
+#' @noRd
+.compare_matching_status <- function(ic_list, model_names) {
+  status <- lapply(ic_list, .loo_mm_unit_status)
+  if (all(vapply(status, function(x) all(is.na(x)), logical(1)))) return(NULL)
+  levels <- c("matched", "high k", "sole informer", "refitted")
+  counts <- do.call(rbind, lapply(seq_along(status), function(k) {
+    tab <- table(factor(status[[k]], levels = levels))
+    data.frame(model = model_names[[k]], matched = tab[["matched"]],
+               high_k = tab[["high k"]], sole_informer = tab[["sole informer"]],
+               refitted = tab[["refitted"]])
+  }))
+  one_pair <- function(p) {
+    a <- status[[p[[1L]]]]
+    b <- status[[p[[2L]]]]
+    data.frame(model_a = model_names[[p[[1L]]]], model_b = model_names[[p[[2L]]]],
+               matched_in_a_only = sum(!is.na(a) & is.na(b)),
+               matched_in_b_only = sum(is.na(a) & !is.na(b)))
+  }
+  pairs <- do.call(rbind, lapply(utils::combn(length(status), 2L, simplify = FALSE),
+                                 one_pair))
+  list(counts = counts, pairs = pairs)
+}
+
+
+#' Print the moment matching statuses of a comparison
+#' @noRd
+.print_compare_matching <- function(st) {
+  cat("\nMoment matching, units of each fit by status (moment_match of each fit):\n")
+  shown <- st$counts
+  names(shown) <- c("model", "matched", "high k", "sole informer", "refitted")
+  print(shown, row.names = FALSE)
+  differ <- st$pairs[st$pairs$matched_in_a_only + st$pairs$matched_in_b_only > 0L, ]
+  if (nrow(differ)) {
+    cat(sprintf("Units matched in one fit and not the other: %s.\n", paste(sprintf(
+      "%s and %s, %d matched in %s only and %d in %s only", differ$model_a,
+      differ$model_b, differ$matched_in_a_only, differ$model_a,
+      differ$matched_in_b_only, differ$model_b
+    ), collapse = "; ")))
+  }
+  cat(paste(strwrap(paste0(
+    "An elpd difference that rests on matched units rests on moved draws: a ",
+    "Pareto k at or below the threshold after matching does not show that ",
+    "they cover the posterior without the unit; refitted units rest on ",
+    "samples without them."
+  )), collapse = "\n"), "\n", sep = "")
+  invisible(st)
 }

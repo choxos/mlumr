@@ -282,8 +282,10 @@
 #' of `L` from its relative efficiency over the chains, divided by the mean
 #' (an SE on the log scale), the Pareto k of the largest values of `L`, and
 #' the estimate of each chain. It is used when its SE is at most `tol`, its
-#' k at most 0.7, and no chain's estimate is further from the pooled one
-#' than four times the SE of one chain.
+#' k at most `k_max`, and no chain's estimate is further from the pooled one
+#' than four times the SE of one chain. The caller sets `k_max` to loo's
+#' threshold for the fit's draws, so a refitted unit, whose k is that of
+#' the estimate it reports, is never counted among high k values.
 #'
 #' Otherwise the bridge (Meng and Wong 1996): `m` solves
 #' `mean_h[s_f L / (s_f L + s_h m)] = mean_f[s_h m / (s_f L + s_h m)]`, the
@@ -296,8 +298,9 @@
 #' and `min(1, m / L)` under `f`, estimates of the shared mass of the two
 #' posteriors; the effective size of each term is that effective size
 #' times the squared mean over the mean square of its terms. It is
-#' used when its SE is at most `bridge_tol` and both effective sizes are at
-#' least 100 and its fixed-point iteration met its tolerance (a change of the
+#' used when its SE is at most `bridge_tol`, both effective sizes are at
+#' least 100, the larger Pareto k of its two sets of terms is at most
+#' `k_max`, and its fixed-point iteration met its tolerance (a change of the
 #' log estimate below 1e-12) within 1000 iterations; a last iterate of an
 #' iteration that hit its cap is never accepted. Otherwise no estimate is
 #' confirmed. Every sum is taken on the
@@ -313,7 +316,7 @@
 #'   last change included.
 #' @noRd
 .loo_refit_estimate <- function(ll_h, chain_h, ll_f, chain_f, tol = 0.02,
-                                bridge_tol = 0.05) {
+                                bridge_tol = 0.05, k_max = 0.7) {
   lme <- function(x) .log_sum_exp(x) - log(length(x))
   reff <- function(x, ch) {
     r <- loo::relative_eff(matrix(exp(x - max(x)), ncol = 1L), chain_id = ch)
@@ -328,7 +331,7 @@
   n_ch <- length(by_chain)
   spread <- max(abs(by_chain - plain))
   plain_ok <- isTRUE(is.finite(mcse_plain) && mcse_plain <= tol &&
-                       is.finite(k_plain) && k_plain <= 0.7 &&
+                       is.finite(k_plain) && k_plain <= k_max &&
                        spread <= 4 * mcse_plain * sqrt(n_ch))
 
   # The bridge, on the log scale throughout: the log likelihood of the two
@@ -390,7 +393,8 @@
   }
   bridge <- lr
   bridge_ok <- isTRUE(converged && is.finite(bridge) && is.finite(mcse_bridge) &&
-                        mcse_bridge <= bridge_tol && min(ess_h, ess_f) >= 100)
+                        mcse_bridge <= bridge_tol && min(ess_h, ess_f) >= 100 &&
+                        is.finite(k_bridge) && k_bridge <= k_max)
 
   method <- if (plain_ok) "mean" else if (bridge_ok) "bridge" else NA_character_
   reason <- if (!is.na(method)) "" else if (!converged && is.finite(lr)) {
@@ -525,7 +529,10 @@
             }
             ll_f <- if (integrated) engine$ll[, i] else
               rowSums(engine$ll[, g, drop = FALSE])
-            e <- .loo_refit_estimate(ll_h, s$chain_id, ll_f, engine$chain_id)
+            # The k the estimate is read with is held to loo's threshold for
+            # the fit's draws, so a refitted unit never counts among high k.
+            e <- .loo_refit_estimate(ll_h, s$chain_id, ll_f, engine$chain_id,
+                                     k_max = min(1 - 1 / log10(nrow(upars)), 0.7))
             keys <- c("method", "elpd", "mcse", "k", "mean", "mean_mcse",
                       "mean_k", "chain_spread", "bridge", "bridge_mcse",
                       "bridge_k", "bridge_converged", "bridge_iterations",
@@ -548,6 +555,7 @@
       # which stay in moment_match and in the row's matched_k.
       out$diagnostics$pareto_k[i] <- row$k
       out$diagnostics$n_eff[i] <- row$n_eff
+      if ("influence_pareto_k" %in% colnames(pw)) pw[i, "influence_pareto_k"] <- row$k
       mm$status[mm$unit == i] <- "refitted"
     }
   }
