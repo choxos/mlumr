@@ -126,6 +126,18 @@ fit's data, priors, model, design controls, seed and sampler settings,
 so the rows differ only in the correlation. The points of the original
 scenario are rebuilt first and must equal the fit's own.
 
+The correlation decides only how the covariates are paired at the
+points: each margin is read at the same quantiles in every scenario
+(see the construction of the points in \code{\link[=add_integration]{add_integration()}}). With few
+points a change of correlation may move no point, a binary covariate
+most easily, as it reads only which points rank above its cut. A
+message then names each scenario that gives its refit the same data as
+an earlier one (the same points, counts and joint cells, the cells'
+probabilities and reported shares included), which tests nothing, and
+more points are the remedy. A joint arm whose cells are fixed profiles
+still changes its cell probabilities with the correlation, and such a
+scenario is not named.
+
 For data with more than two treatments or studies each aggregate study
 has its own specification, and a scenario given as a list of matrices
 named by study rebuilds the points of the studies it names only; the
