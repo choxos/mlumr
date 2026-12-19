@@ -1,0 +1,158 @@
+# plot_study_intercepts(): the layers it builds carry the posterior medians
+# and quantiles of the study intercepts, the treatments' mean intercepts and
+# the predictive interval of a new study; the study-level variable; the
+# refusals.
+
+# A backend whose draws vary: standard normal, the between-study SD
+# positive.
+.psi_backend <- function(S = 100L) {
+  function(engine, model_name, stan_data, chains, ...) {
+    v <- .program_variable_names(model_name, stan_data)
+    n <- S * chains
+    withr::local_seed(2026)
+    draws <- as.data.frame(matrix(stats::rnorm(n * length(v)), n, length(v),
+                                  dimnames = list(NULL, v)), optional = TRUE)
+    if (!is.null(draws[["tau[1]"]])) {
+      draws[["tau[1]"]] <- abs(draws[["tau[1]"]]) + 0.1
+    }
+    list(native_fit = NULL, draws = draws,
+         chain_ids = rep(seq_len(chains), each = S),
+         summary_df = data.frame(variable = v, mean = 0, sd = 1, Rhat = 1,
+                                 n_eff = 1000, ess_tail = 1000),
+         n_divergent = 0L, n_max_td = 0L, n_chains_requested = chains,
+         n_chains_returned = chains)
+  }
+}
+
+.psi_fit <- function(intercepts = "hierarchical", family = "binomial") {
+  local_mocked_bindings(.mlumr_fit_backend = .psi_backend(),
+                        .package = "mlumr")
+  dat <- .sim_several(family, intercepts, n_int = 16L)$data
+  suppressMessages(suppressWarnings(mlumr(
+    dat, model = "spfa", intercepts = intercepts,
+    prior_het = if (intercepts == "hierarchical") prior_normal(0, 0.5),
+    center = FALSE, chains = 2, iter = 101, warmup = 1, seed = 2026,
+    refresh = 0, verbose = FALSE
+  )))
+}
+
+.psi_layer <- function(p, geom) {
+  b <- ggplot2::ggplot_build(p)
+  hit <- vapply(p$layers, function(l) inherits(l$geom, geom), logical(1))
+  b$data[[which(hit)[[1L]]]]
+}
+
+test_that("the layers carry each study's intercept and its treatment's laws", {
+  fit <- .psi_fit()
+  p <- plot_study_intercepts(fit)
+  expect_s3_class(p, "ggplot")
+  mu <- fit$layout$mu
+  v <- sprintf("mu[%d]", mu$mu)
+  med <- vapply(v, function(x) stats::median(fit$draws[[x]]), 1)
+  lo <- vapply(v, function(x) {
+    stats::quantile(fit$draws[[x]], 0.025, names = FALSE)
+  }, 1)
+  hi <- vapply(v, function(x) {
+    stats::quantile(fit$draws[[x]], 0.975, names = FALSE)
+  }, 1)
+  pts <- .psi_layer(p, "GeomPoint")
+  expect_equal(pts$y, unname(med), tolerance = 1e-12)
+  bars <- .psi_layer(p, "GeomErrorbar")
+  expect_equal(bars$ymin, unname(lo), tolerance = 1e-12)
+  expect_equal(bars$ymax, unname(hi), tolerance = 1e-12)
+  expect_identical(as.character(p$data$study), mu$study)
+  expect_identical(as.character(p$data$treatment), mu$treatment)
+  # The treatments' mean intercepts mu_0 + d_k and the predictive interval
+  # of a new study, checked against their definition.
+  trt <- fit$data$treatments$treatment
+  mu0 <- fit$draws[["mu_0[1]"]]
+  tau <- fit$draws[["tau[1]"]]
+  means <- vapply(seq_along(trt), function(k) {
+    d <- if (k == 1L) 0 else fit$draws[[sprintf("d_trt[%d]", k - 1L)]]
+    stats::median(mu0 + d)
+  }, 1)
+  lines <- .psi_layer(p, "GeomHline")
+  expect_equal(lines$yintercept, means, tolerance = 1e-12)
+  band <- .psi_layer(p, "GeomRect")
+  for (k in seq_along(trt)) {
+    d <- if (k == 1L) 0 else fit$draws[[sprintf("d_trt[%d]", k - 1L)]]
+    cdf <- function(y) mean(stats::pnorm(y, mu0 + d, tau))
+    expect_equal(cdf(band$ymin[[k]]), 0.025, tolerance = 1e-8)
+    expect_equal(cdf(band$ymax[[k]]), 0.975, tolerance = 1e-8)
+  }
+  expect_identical(attr(p, "treatments")$mean, means)
+  # One label level: the treatment in the legend, the study alone on the
+  # axis.
+  expect_identical(p$labels$colour, "Treatment")
+  expect_identical(levels(p$data$by), unique(mu$study))
+})
+
+test_that("the response scale maps every number by the inverse link", {
+  fit <- .psi_fit()
+  link <- plot_study_intercepts(fit)
+  resp <- plot_study_intercepts(fit, scale = "response",
+                                probs = c(0.1, 0.9))
+  link9 <- plot_study_intercepts(fit, probs = c(0.1, 0.9))
+  expect_equal(resp$data$median, stats::plogis(link$data$median),
+               tolerance = 1e-12)
+  expect_equal(resp$data$lower, stats::plogis(link9$data$lower),
+               tolerance = 1e-12)
+  expect_equal(attr(resp, "treatments")$pred_upper,
+               stats::plogis(attr(link9, "treatments")$pred_upper),
+               tolerance = 1e-12)
+  expect_match(resp$labels$y, "probability")
+  surv <- fit
+  surv$family <- "survival"
+  expect_error(plot_study_intercepts(surv, scale = "response"),
+               "link scale only")
+  expect_s3_class(plot_study_intercepts(surv), "ggplot")
+})
+
+test_that("the study-level variable is read by study", {
+  fit <- .psi_fit()
+  studies <- unique(fit$layout$mu$study)
+  year <- stats::setNames(2000 + 3 * seq_along(studies), rev(studies))
+  p <- plot_study_intercepts(fit, by = year)
+  expect_identical(p$data$by, unname(year[fit$layout$mu$study]))
+  expect_identical(p$labels$x, "Study-level variable")
+  # A value for a study the fit does not have is not read.
+  extra <- c(year, S99 = NA)
+  expect_identical(plot_study_intercepts(fit, by = extra)$data$by, p$data$by)
+  expect_equal(.psi_layer(p, "GeomPoint")$x, unname(year[fit$layout$mu$study]))
+  # From a column of the user's data, one value per study, rows repeated.
+  tab <- data.frame(trial = rep(names(year), each = 3), year = rep(year,
+                                                                   each = 3))
+  q <- plot_study_intercepts(fit, by = "year", data = tab, study = "trial")
+  expect_identical(q$data$by, p$data$by)
+  expect_identical(q$labels$x, "year")
+  # Refusals by name.
+  tab$year[2] <- 1990
+  expect_error(plot_study_intercepts(fit, by = "year", data = tab,
+                                     study = "trial"),
+               "not a study-level variable: it takes more than one value")
+  expect_error(plot_study_intercepts(fit, by = "year"),
+               "give the data frame that holds it in `data`")
+  expect_error(plot_study_intercepts(fit, by = year[-1L]),
+               "gives no value for study")
+  expect_error(plot_study_intercepts(fit, by = unname(year)),
+               "vector named by study")
+  expect_error(plot_study_intercepts(fit, data = tab), "only with `by`")
+  expect_error(plot_study_intercepts(fit, by = "yr", data = tab,
+                                     study = "trial"), "no column `yr`")
+})
+
+test_that("other intercept structures and imputed fits are refused by name", {
+  expect_error(plot_study_intercepts(.psi_fit("study")),
+               "intercepts = \"hierarchical\"; this fit has intercepts = \"study\"")
+  expect_error(plot_study_intercepts(.psi_fit("treatment")),
+               "this fit has intercepts = \"treatment\"")
+  two <- .psi_fit()
+  two$layout <- NULL
+  expect_error(plot_study_intercepts(two), "data of two treatments")
+  mi <- structure(list(fits = list(two)), class = "mlumr_mi_fit")
+  expect_error(plot_study_intercepts(mi),
+               "does not take a fit to multiply imputed data")
+  expect_error(plot_study_intercepts(.psi_fit(), probs = c(0.9, 0.1)),
+               "two increasing probabilities")
+  expect_error(plot_study_intercepts(list()), "must be an mlumr_fit")
+})

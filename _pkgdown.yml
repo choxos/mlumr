@@ -168,6 +168,7 @@ reference:
   - geom_km
   - mlumr_forest
   - plot_prior_posterior
+  - plot_study_intercepts
 - title: Example datasets
   desc: >
     Bundled index IPD and comparator AgD for the worked examples, one pair per
