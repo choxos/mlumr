@@ -500,9 +500,26 @@
 #' Data with more than two treatments or studies give a table, pooled row
 #' by row with its total covariance as [naive()] describes.
 #'
-#' An arm declared with `subgroup_method = "joint"` in [set_agd()] is
-#' refused: `stc()` has no joint law of two tables. Declare the arm with
-#' `subgroup_method = "primary"` to benchmark it on one table.
+#' @section Joint arms:
+#' An arm declared with `subgroup_method = "joint"` in [set_agd()] is read
+#' as the fit reads it. Its own outcome is its overall row's, as in
+#' [naive()]. Its population, where a modeled arm is standardized to it, is
+#' its reported cohort: the points of the four cells of its two tables
+#' (from [add_integration()]), each cell weighted by the share of the
+#' cohort the reported margins give it, as [mlumr()]'s population
+#' estimands read the arm. Where the latent correlation of the two table
+#' covariates was estimated from patient-level data with a standard error,
+#' [mlumr()] fits three nodes of its sampling distribution and pools them;
+#' `stc()` standardizes at the same three nodes and pools the results as the
+#' same mixture, at weights 1/6, 2/3 and 1/6: the estimate is
+#' `sum(w theta)` and its variance `sum(w se^2) + sum(w (theta - thetabar)^2)`
+#' (for a table, the same with covariance matrices), with normal intervals.
+#' So the benchmark carries the uncertainty of the arm's population that
+#' the fit carries, and it estimates the same quantity. The outcome models
+#' are the same at every node. The `joint_pool` element (an attribute for a
+#' table) holds the nodes, each node's result and the pooling table; the
+#' central node's result is the one at the estimated correlation. A
+#' supplied correlation gives one standardization.
 #'
 #' @return An object of class `mlumr_stc`, or for data with more than two
 #'   treatments or studies one of class `mlumr_stc_network` (see the
@@ -573,11 +590,16 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
                 pool = c("none", "treatment"), weights = NULL,
                 at_time = NULL, aux_regression = NULL) {
 
-  .refuse_joint_law(data, "stc")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(stc, match.call(), environment()))
   }
   .validate_mlumr_data_object(data)
+  # A joint arm whose latent correlation was estimated: the nodes mlumr()
+  # pools over, each read at its own cells.
+  nodes <- .joint_pooling_nodes(data)
+  if (!is.null(nodes)) {
+    return(.stc_joint_pooled(match.call(), environment(), nodes, data))
+  }
   .require_classic_shape(data, "stc")
   .note_subgroup_tables(data)
   .refuse_network_arguments(
@@ -1239,7 +1261,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @noRd
 .stc_binomial <- function(data, fit, ipd, agd, newdata, link_resolved,
                           conf_level, z, beta_hat, V, n_int) {
-  weights <- if (data$has_integration) {
+  weights <- if (!is.null(attr(newdata, "point_weights"))) {
+    attr(newdata, "point_weights")
+  } else if (data$has_integration) {
     .stacked_point_weights(data, agd[[".n"]], n_int)
   } else {
     agd[[".n"]]
@@ -1821,6 +1845,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   agd <- data$agd$data
   n_int <- NULL
 
+  if (data$has_integration && length(.joint_rows(agd))) {
+    # A joint cohort: its cells, at its reported shares, as mlumr() reads it;
+    # the points carry their weights.
+    jp <- .joint_population(data, seq_len(nrow(agd)), agd[[".n"]])
+    newdata <- jp$newdata
+    attr(newdata, "point_weights") <- jp$w
+    return(list(newdata = newdata, n_int = dim(data$integration_points)[2L]))
+  }
   if (data$has_integration) {
     X_int <- data$integration_points
     n_agd_rows <- dim(X_int)[1]

@@ -1041,9 +1041,9 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #'   `r = (1 + 1 / m) B / W`), `lower` and `upper`), `averaged` and
 #'   `unpooled`.
 #' @noRd
-.rubin_pool_table <- function(results, conf_level) {
+.rubin_pool_table <- function(results, conf_level, weights = NULL) {
   m <- length(results)
-  first <- results[[1L]]
+  first <- results[[if (is.null(weights)) 1L else which.max(weights)]]
   vars <- first$variable
   if (!all(vapply(results, function(r) identical(r$variable, vars),
                   logical(1)))) {
@@ -1066,7 +1066,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   vcovs <- lapply(results, attr, "vcov")
   rows <- do.call(rbind, lapply(seq_len(n), function(j) {
     .rubin_rules(q[, j], vapply(vcovs, function(v) v[j, j], numeric(1)),
-                 conf_level)
+                 conf_level, weights)
   }))
   # Three states of a row in an imputation: an estimate with its variance,
   # an estimate without a variance (survival stc() with `n_boot = 0`, an
@@ -1075,20 +1075,30 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   # and fraction of missing information need every imputation's variance.
   no_est <- is.na(rows$estimate)
   no_var <- is.na(rows$total)
-  # The mean over the imputations, as the first plus the mean of the
-  # differences from it, so it is the first exactly where they agree.
-  w <- vcovs[[1L]] + Reduce(`+`, lapply(vcovs, function(v) {
-    v - vcovs[[1L]]
-  })) / m
-  b <- if (m > 1L) stats::cov(q) else matrix(0, n, n)
+  if (is.null(weights)) {
+    # The mean over the imputations, as the first plus the mean of the
+    # differences from it, so it is the first exactly where they agree.
+    w <- vcovs[[1L]] + Reduce(`+`, lapply(vcovs, function(v) {
+      v - vcovs[[1L]]
+    })) / m
+    b <- if (m > 1L) stats::cov(q) else matrix(0, n, n)
+    inflate <- 1 + 1 / m
+  } else {
+    # A mixture: the weighted mean covariance and the weighted spread of the
+    # members' rows about their weighted mean.
+    w <- Reduce(`+`, Map(`*`, weights, vcovs))
+    dev <- sweep(q, 2L, colSums(weights * q))
+    b <- crossprod(dev * sqrt(weights))
+    inflate <- 1
+  }
   # A row whose estimate is the same infinite number in every imputation
   # has no spread.
   b[!is.finite(b) & !no_var[row(b)] & !no_var[col(b)]] <- 0
-  total <- w + (1 + 1 / m) * b
+  total <- w + inflate * b
   total[no_var, ] <- NA_real_
   total[, no_var] <- NA_real_
   dimnames(total) <- list(vars, vars)
-  r <- (1 + 1 / m) * rows$between / rows$within
+  r <- inflate * rows$between / rows$within
   fmi <- ifelse(no_var, NA_real_,
                 ifelse(rows$between == 0, 0,
                        ifelse(rows$within == 0, 1,
@@ -1107,8 +1117,9 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   for (j in lacking) {
     k <- which(is.na(q[, j]))[[1L]]
     out$adjustment[[j]] <- "not available"
-    out$note[[j]] <- sprintf("not available in imputation %d: %s", k,
-                             results[[k]]$note[[j]])
+    out$note[[j]] <- sprintf("not available %s %d: %s",
+                             if (is.null(weights)) "in imputation" else
+                               "at node", k, results[[k]]$note[[j]])
   }
   # Columns other than the pooled ones that differ between imputations.
   unpooled <- averaged <- character()
@@ -1145,7 +1156,8 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     if (all(vapply(vals, same_fits, logical(1), vals[[1L]]))) next
     if (nm %in% .bench_mi_counts) {
       # A count (bootstrap resamples kept, which can differ where a resample
-      # fails to fit in one imputation) is not averaged: one per imputation.
+      # fails to fit in one imputation or at one node) is not averaged: one
+      # per imputation or node.
       attr(out, nm) <- vapply(vals, function(v) {
         if (length(v) == 1L) as.integer(v) else NA_integer_
       }, integer(1))
@@ -1154,15 +1166,20 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
       # The horizon labels the estimand of the RMST rows: rows to different
       # horizons are not one quantity, so there is nothing to pool.
       stop(sprintf(paste0(
-        "The RMST horizon differs between imputations (%s), so their RMST ",
-        "rows are not of one estimand; give `rmst_horizon`."
-      ), paste(vapply(vals, function(v) format(v, digits = 4L), ""),
-               collapse = ", ")), call. = FALSE)
+        "The RMST horizon differs between %s (%s), so their RMST rows are ",
+        "not of one estimand; give `rmst_horizon`."
+      ), if (is.null(weights)) "imputations" else "the fits at the nodes",
+      paste(vapply(vals, function(v) format(v, digits = 4L), ""),
+            collapse = ", ")), call. = FALSE)
     } else if (nm %in% .bench_mi_estimates && all(vapply(vals, function(v) {
       is.numeric(v) && length(v) == 1L
     }, logical(1)))) {
-      attr(out, nm) <- mean(vapply(vals, as.numeric, numeric(1)))
+      v <- vapply(vals, as.numeric, numeric(1))
+      attr(out, nm) <- if (is.null(weights)) mean(v) else sum(weights * v)
       averaged <- c(averaged, nm)
+    } else if (!is.null(weights)) {
+      # In a mixture, the central member's.
+      unpooled <- c(unpooled, nm)
     } else {
       attr(out, nm) <- NULL
       unpooled <- c(unpooled, nm)
@@ -1170,16 +1187,22 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   }
   attr(out, "vcov") <- total
   attr(out, "estimate_vcov_scale") <- ifelse(no_est, NA_real_, rows$estimate)
-  attr(out, "mi") <- list(
-    m = m,
-    pooled = data.frame(variable = vars, estimate = rows$estimate,
-                        within = rows$within, between = rows$between,
-                        total = rows$total, df = rows$df,
-                        lambda = rows$lambda, fmi = fmi, lower = rows$lower,
-                        upper = rows$upper, stringsAsFactors = FALSE),
-    averaged = averaged, per_imputation = per_imputation,
-    unpooled = unpooled
-  )
+  pooled <- data.frame(variable = vars, estimate = rows$estimate,
+                       within = rows$within, between = rows$between,
+                       total = rows$total, df = rows$df,
+                       lambda = rows$lambda, fmi = fmi, lower = rows$lower,
+                       upper = rows$upper, stringsAsFactors = FALSE)
+  if (!is.null(weights)) {
+    pooled$fmi <- NULL
+    attr(out, "joint_pool") <- list(weights = weights, pooled = pooled,
+                                    averaged = averaged,
+                                    per_node = per_imputation,
+                                    central = unpooled, results = results)
+    return(out)
+  }
+  attr(out, "mi") <- list(m = m, pooled = pooled, averaged = averaged,
+                          per_imputation = per_imputation,
+                          unpooled = unpooled)
   attr(out, "imputations") <- results
   out
 }
@@ -1202,12 +1225,34 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' imputations, and only the variance, interval and degrees of freedom are
 #' `NA`.
 #' @param q,u The `m` estimates and their squared standard errors.
+#' @param weights `NULL` for Rubin's rules; otherwise the weights of a
+#'   mixture (summing to one): the estimate is `sum(w q)` and its variance
+#'   that of the mixture, `sum(w u) + sum(w (q - qbar)^2)`, with a normal
+#'   interval. A joint arm's estimated latent correlation pools results this
+#'   way (`.joint_node_pool()`).
 #' @noRd
-.rubin_rules <- function(q, u, conf_level) {
+.rubin_rules <- function(q, u, conf_level, weights = NULL) {
   m <- length(q)
   # An infinite estimate is a crude rate of an arm with every event: passed
   # through when every imputation has it, NA where they disagree.
   if (any(is.infinite(q)) && !isTRUE(all(q == q[[1L]]))) q[] <- NA_real_
+  if (!is.null(weights)) {
+    finite <- !any(is.infinite(q))
+    qbar <- if (finite) sum(weights * q) else q[[1L]]
+    b <- if (finite) sum(weights * (q - qbar)^2) else 0
+    if (anyNA(q) || anyNA(u)) {
+      if (anyNA(q)) qbar <- b <- NA_real_
+      return(data.frame(estimate = qbar, within = NA_real_, between = b,
+                        total = NA_real_, df = NA_real_, lambda = NA_real_,
+                        lower = NA_real_, upper = NA_real_))
+    }
+    w <- sum(weights * u)
+    total <- w + b
+    half <- stats::qnorm(1 - (1 - conf_level) / 2) * sqrt(total)
+    return(data.frame(estimate = qbar, within = w, between = b, total = total,
+                      df = Inf, lambda = if (total > 0) b / total else 0,
+                      lower = qbar - half, upper = qbar + half))
+  }
   qbar <- mean(q)
   b <- if (any(is.infinite(q))) 0 else stats::var(q)
   if (anyNA(q) || anyNA(u)) {
@@ -1242,9 +1287,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' `mi$averaged`; anything else that differs is set to `NULL`. Limits and
 #' other values not pooled are named in `mi$unpooled`.
 #' @noRd
-.rubin_pool <- function(results, conf_level) {
+.rubin_pool <- function(results, conf_level, weights = NULL) {
   m <- length(results)
-  first <- results[[1L]]
+  # A mixture (`weights`) starts from its heaviest member, the central node
+  # of an estimated latent correlation: what is not pooled is taken from it.
+  first <- results[[if (is.null(weights)) 1L else which.max(weights)]]
   z <- stats::qnorm(1 - (1 - conf_level) / 2)
   scalar <- function(v) is.numeric(v) && length(v) == 1L
   field <- function(nm) lapply(results, `[[`, nm)
@@ -1262,7 +1309,7 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   for (p in pairs) {
     q <- vapply(field(p[1L]), as.numeric, numeric(1))
     se <- vapply(field(p[2L]), as.numeric, numeric(1))
-    rr <- .rubin_rules(q, se^2, conf_level)
+    rr <- .rubin_rules(q, se^2, conf_level, weights)
     pooled[[p[1L]]] <- cbind(quantity = p[1L], rr)
     out[[p[1L]]] <- rr$estimate
     out[[p[2L]]] <- sqrt(rr$total)
@@ -1319,9 +1366,14 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
       unpooled <- c(unpooled, nm)
     } else if (all(vapply(vals, scalar, logical(1)))) {
       # A point estimate without a standard error, such as a dispersion:
-      # Rubin's point estimate, the mean.
-      out[[nm]] <- mean(vapply(vals, as.numeric, numeric(1)))
+      # Rubin's point estimate, the mean (of the mixture, its weighted mean).
+      v <- vapply(vals, as.numeric, numeric(1))
+      out[[nm]] <- if (is.null(weights)) mean(v) else sum(weights * v)
       averaged <- c(averaged, nm)
+    } else if (!is.null(weights)) {
+      # In a mixture, the central member's (its outcome model is every
+      # member's; only the target population moves).
+      unpooled <- c(unpooled, nm)
     } else {
       out[nm] <- list(NULL)
       unpooled <- c(unpooled, nm)
@@ -1335,6 +1387,12 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   for (p in pairs) {
     table[table$quantity == p[1L], c("lower", "upper")] <-
       list(limit(p[3L]), limit(p[4L]))
+  }
+  if (!is.null(weights)) {
+    out$joint_pool <- list(weights = weights, pooled = table,
+                           averaged = averaged, central = unpooled,
+                           results = results)
+    return(out)
   }
   out$mi <- list(m = m, pooled = table, averaged = averaged,
                  unpooled = unpooled)

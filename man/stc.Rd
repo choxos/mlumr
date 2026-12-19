@@ -573,10 +573,29 @@ For survival every imputation's bootstrap uses the same \code{seed}; when \code{
 is \code{NULL}, one is drawn from the session's random number stream.
 Data with more than two treatments or studies give a table, pooled row
 by row with its total covariance as \code{\link[=naive]{naive()}} describes.
+}
 
-An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is
-refused: \code{stc()} has no joint law of two tables. Declare the arm with
-\code{subgroup_method = "primary"} to benchmark it on one table.
+\section{Joint arms}{
+
+An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is read
+as the fit reads it. Its own outcome is its overall row's, as in
+\code{\link[=naive]{naive()}}. Its population, where a modeled arm is standardized to it, is
+its reported cohort: the points of the four cells of its two tables
+(from \code{\link[=add_integration]{add_integration()}}), each cell weighted by the share of the
+cohort the reported margins give it, as \code{\link[=mlumr]{mlumr()}}'s population
+estimands read the arm. Where the latent correlation of the two table
+covariates was estimated from patient-level data with a standard error,
+\code{\link[=mlumr]{mlumr()}} fits three nodes of its sampling distribution and pools them;
+\code{stc()} standardizes at the same three nodes and pools the results as the
+same mixture, at weights 1/6, 2/3 and 1/6: the estimate is
+\verb{sum(w theta)} and its variance \verb{sum(w se^2) + sum(w (theta - thetabar)^2)}
+(for a table, the same with covariance matrices), with normal intervals.
+So the benchmark carries the uncertainty of the arm's population that
+the fit carries, and it estimates the same quantity. The outcome models
+are the same at every node. The \code{joint_pool} element (an attribute for a
+table) holds the nodes, each node's result and the pooling table; the
+central node's result is the one at the estimated correlation. A
+supplied correlation gives one standardization.
 }
 
 \examples{

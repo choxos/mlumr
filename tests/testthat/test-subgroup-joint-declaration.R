@@ -299,8 +299,10 @@ test_that("the benchmarks refuse a joint arm and mlumr() takes the binomial", {
       "others."
     ), what)
   }
-  expect_error(naive(dat), msg("naive"), fixed = TRUE)
-  expect_error(stc(dat), msg("stc"), fixed = TRUE)
+  # naive() and stc() read it (test-benchmarks-joint.R); check_integration()
+  # refuses it.
+  expect_s3_class(suppressMessages(naive(dat)), "mlumr_naive")
+  expect_s3_class(suppressMessages(stc(dat)), "mlumr_stc")
   expect_error(check_integration(dat, verbose = FALSE),
                msg("check_integration"), fixed = TRUE)
   for (lik in c("binomial2", "binomial_moments", "binomial_exact")) {
@@ -402,8 +404,8 @@ test_that("imputation and integration again keep the record and the cells", {
     "declared `subgroup_method = \"joint\"`: the joint law reads binomial",
     fixed = TRUE
   ))
-  expect_no_warning(expect_error(naive(dat), "naive() has no joint law",
-                                 fixed = TRUE))
+  expect_no_warning(expect_s3_class(suppressMessages(naive(dat)),
+                                    "mlumr_naive"))
   # The points drawn again from the stored specification give the cells
   # stored.
   one <- .jl_data()

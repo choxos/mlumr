@@ -356,9 +356,18 @@
 #' outcome models of [stc()] are), and the `imputations` attribute holds
 #' the `m` tables.
 #'
-#' An arm declared with `subgroup_method = "joint"` in [set_agd()] is
-#' refused: `naive()` has no joint law of two tables. Declare the arm with
-#' `subgroup_method = "primary"` to benchmark it on one table.
+#' @section Joint arms:
+#' An arm declared with `subgroup_method = "joint"` in [set_agd()] reports
+#' its events overall and by two one-way subgroup tables of the same
+#' patients. `naive()` reads its overall row, the cohort's crude outcome,
+#' exactly as for the arm declared without its tables: the two tables split
+#' the same patients two ways, so they carry no further information on the
+#' arm's crude outcome, and reading them as well would count its patients
+#' twice. They are not reported as contrasts of their own: a crude contrast
+#' of a subgroup against a whole patient-level arm compares two different
+#' populations twice over, and the subgroup comparison that adjusts for the
+#' split is that of [mlumr()]. The message on subgroup tables, and the
+#' `left_out` attribute of a table, name the tables.
 #'
 #' @return An object of class `mlumr_naive`; for data with more than two
 #'   treatments or studies, one of class `mlumr_naive_network` (see the
@@ -388,7 +397,6 @@ naive <- function(data, link = NULL, conf_level = 0.95,
                   pool = c("none", "treatment"), weights = NULL,
                   rmst_horizon = NULL, aux_regression = NULL) {
 
-  .refuse_joint_law(data, "naive")
   if (inherits(data, "mlumr_mi_data")) {
     return(.mi_benchmark(naive, match.call(), environment()))
   }

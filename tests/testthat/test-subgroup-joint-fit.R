@@ -409,7 +409,7 @@ test_that("comparisons across readings of an arm are refused", {
   }
 })
 
-test_that("naive(), stc() and check_integration() keep refusing a joint arm", {
+test_that("naive() and stc() read a joint arm; check_integration() refuses it", {
   dat <- .jf_data(cor = .jf_cor())
   msg <- function(what) {
     sprintf(paste0(
@@ -417,8 +417,8 @@ test_that("naive(), stc() and check_integration() keep refusing a joint arm", {
       "no joint law of two tables; mlumr() fits it."
     ), what)
   }
-  expect_error(naive(dat), msg("naive"), fixed = TRUE)
-  expect_error(stc(dat), msg("stc"), fixed = TRUE)
+  expect_s3_class(suppressMessages(naive(dat)), "mlumr_naive")
+  expect_s3_class(suppressMessages(stc(dat)), "mlumr_stc")
   expect_error(check_integration(dat, verbose = FALSE),
                msg("check_integration"), fixed = TRUE)
 })

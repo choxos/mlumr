@@ -540,7 +540,13 @@
     } else {
       .bench_row_weights(agd, family)
     }
-    if (isTRUE(data$has_integration)) {
+    if (any(rows %in% .joint_rows(data$agd$data))) {
+      # A joint cohort: its cells, at its reported shares, as mlumr() reads it.
+      if (is.null(data$joint_cells)) .bench_refuse_no_points()
+      jp <- .joint_population(data, rows, row_w)
+      newdata <- jp$newdata
+      w <- jp$w
+    } else if (isTRUE(data$has_integration)) {
       newdata <- .bench_points(data, rows)
       w <- .stacked_point_weights(data, row_w,
                                   dim(data$integration_points)[2L], rows)
@@ -1135,7 +1141,11 @@ print.mlumr_stc_network <- function(x, ...) {
     ), .family_label("survival"), attr(x, "distribution"),
     if (identical(attr(x, "aux_by"), "none")) "one per pair of arms" else
       "one per arm", attr(x, "rmst_horizon"),
-    .bench_boot_count(attr(x, "n_boot"))))
+    .bench_boot_count(attr(x, "n_boot"), if (is.null(attr(x, "joint_pool"))) {
+      "imputations"
+    } else {
+      "fits at the nodes of the latent correlation"
+    })))
   } else {
     cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
                 attr(x, "link")))
@@ -1200,14 +1210,14 @@ summary.mlumr_stc_network <- function(object, ...) {
   invisible(object)
 }
 
-#' The bootstrap resamples kept, one count or one per imputation
+#' The bootstrap resamples kept, one count or one per imputation or node
 #' @noRd
-.bench_boot_count <- function(n) {
+.bench_boot_count <- function(n, over = "imputations") {
   if (length(unique(n)) == 1L) {
     return(sprintf("%d bootstrap resamples", n[[1L]]))
   }
   sprintf(paste("%d to %d bootstrap resamples (the fewest and the most of",
-                "%d imputations)"), min(n), max(n), length(n))
+                "%d %s)"), min(n), max(n), length(n), over)
 }
 
 #' The line of a benchmark pooled over imputations
