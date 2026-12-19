@@ -231,6 +231,8 @@
     }
   }
   if (verbose) .print_study_check(out, n_int_orig, n_int_double, agd)
+  # The cells of joint arms, judged as rows.
+  out <- .with_joint_cell_checks(out, data, verbose)
   invisible(out)
 }
 

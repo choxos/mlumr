@@ -286,25 +286,21 @@ test_that("the cells need the exact maps of an unrepaired matrix", {
                fixed = TRUE)
 })
 
-test_that("the benchmarks refuse a joint arm and mlumr() takes the binomial", {
+test_that("the benchmarks read a joint arm and mlumr() takes the binomial", {
   # compare_populations() and check_identification() read it
   # (test-subgroup-joint-readers.R); mlumr() fits it
-  # (test-subgroup-joint-fit.R).
+  # (test-subgroup-joint-fit.R); check_integration() judges its cells.
   dat <- .jl_data()
-  msg <- function(what) {
-    sprintf(paste0(
-      "Arm AgD_Study (B) is declared `subgroup_method = \"joint\"`. %s() has ",
-      "no joint law of two tables; mlumr() fits it. Give `subgroup_method = ",
-      "\"primary\"` in set_agd() to read one table here and report the ",
-      "others."
-    ), what)
-  }
-  # naive() and stc() read it (test-benchmarks-joint.R); check_integration()
-  # refuses it.
+  # naive() and stc() read it (test-benchmarks-joint.R).
   expect_s3_class(suppressMessages(naive(dat)), "mlumr_naive")
   expect_s3_class(suppressMessages(stc(dat)), "mlumr_stc")
-  expect_error(check_integration(dat, verbose = FALSE),
-               msg("check_integration"), fixed = TRUE)
+  # check_integration() judges the arm's cells
+  # (test-integration-check-joint.R).
+  ck <- suppressWarnings(check_integration(
+    dat, verbose = FALSE, x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(qbern, prob = x2_mean)
+  ))
+  expect_false(is.null(ck$cells))
   for (lik in c("binomial2", "binomial_moments", "binomial_exact")) {
     expect_error(mlumr(dat, seed = 2026, verbose = FALSE,
                        agd_likelihood = lik),
