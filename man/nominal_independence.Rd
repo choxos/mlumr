@@ -19,13 +19,15 @@ too large to enumerate.}
 }
 \value{
 A data frame of class \code{"mlumr_nominal_independence"}, one row per
-pair: \code{group}, \code{covariate}, \code{kind} (\code{"discrete"} or \code{"continuous"}),
+pair and statistic: \code{group}, \code{covariate}, \code{kind} (\code{"discrete"} or
+\code{"continuous"}), \code{test} (\code{"table"}, \code{"location"} or \code{"spread"}),
 \code{statistic}, \code{p_value}, \code{p_adjusted} (Holm), \code{null} (\code{"exact"} or
 \code{"permutation"}), \code{effect}, \code{effect_measure} (\code{"cramer_v"} or
 \code{"epsilon_squared"}), \code{n} (patients in the informative sources),
-\code{by_level} (the covariate's mean, its prevalence when binary, by level
-of the group, as text) and \code{left_out} (sources left out, with the
-reason); \code{NULL} without a nominal group or patient-level data.
+\code{by_level} (by level of the group, as text: the covariate's mean, its
+prevalence when binary, or for \code{spread} its mean absolute deviation from
+the source median) and \code{left_out} (sources left out, with the reason);
+\code{NULL} without a nominal group or patient-level data.
 }
 \description{
 A nominal group declared with \code{categorical(ordered = FALSE)} in
@@ -44,27 +46,45 @@ do not count as association. A source in which the covariate is constant,
 or the group takes one level, carries no information on the pair and is
 left out and named.
 
-\strong{Statistics.} For a binary or discrete covariate (a count, an ordered
-category or another group's levels) with \code{r} values and a group with \code{L}
-levels in a source, the Pearson statistic of the \code{r} by \code{L} table,
-\code{X^2 = sum (O - E)^2 / E} over its cells with positive expected count; for
-a binary covariate this is \verb{sum_j (k_j - f b_j)^2 / (b_j f (1 - f))}, with
-\code{b_j} the patients of level \code{j}, \code{k_j} those with the covariate at 1 and
-\code{f} the covariate's prevalence in the source. For a continuous covariate,
-the Kruskal and Wallis statistic of its ranks across the levels, with the
-correction for ties: the copula reads a continuous covariate through its
-ranks, so a rank statistic tests the association the points could carry,
-whatever the scale of the covariate. The effect size is Cramer's V,
-\verb{sqrt(T / sum_s N_s (min(r_s, L_s) - 1))}, for a discrete covariate, and
-epsilon squared, \verb{sum_s H_s / sum_s (N_s - 1)}, for a continuous one,
+\strong{Kind of a covariate.} Read from the patient-level data the test reads,
+whatever its declaration: a covariate whose complete values take at most
+10 distinct values (a binary covariate, a count with few values, an
+ordered category) and another group's levels are read as a table; a
+covariate with more distinct values is read through its ranks, unless it
+is declared binary or discrete in some study and its values are whole
+numbers, which breaks the doubt toward a table.
+
+\strong{Statistics.} For a covariate read as a table, with \code{r} values against
+a group with \code{L} levels in a source, the Pearson statistic of the \code{r} by
+\code{L} table, \code{X^2 = sum (O - E)^2 / E} over its cells with positive expected
+count; for a binary covariate this is
+\verb{sum_j (k_j - f b_j)^2 / (b_j f (1 - f))}, with \code{b_j} the patients of
+level \code{j}, \code{k_j} those with the covariate at 1 and \code{f} the covariate's
+prevalence in the source. The table sees any difference of the
+covariate's distribution between levels. For a covariate read through
+its ranks, two statistics (two rows): \code{location}, the Kruskal and Wallis
+statistic of its ranks across the levels, which sees a shift of the
+distribution; and \code{spread}, the same statistic of the ranks of its
+absolute deviations from its median in the source, which sees a
+difference of spread that leaves the ranks centered (a covariate more
+variable at one level than another). Neither sees every difference of
+shape: two distributions with the same center and spread but different
+shapes pass both. The copula reads a continuous covariate through its
+ranks, but the points assume the whole distribution of the covariate the
+same at every level, so a difference of spread is as much a departure as
+a shift. Both rank statistics are corrected for ties. The effect size is
+Cramer's V, \verb{sqrt(T / sum_s N_s (min(r_s, L_s) - 1))}, for a table, and
+epsilon squared, \verb{sum_s H_s / sum_s (N_s - 1)}, for a rank statistic,
 both 0 under independence and at most 1.
 
 \strong{Null distribution.} The arrangements of the covariate within the
 sources are enumerated when there are at most 10,000 of them, and the p
 value is the share of arrangements with a statistic at least the
 observed one; otherwise \code{n_perm} random permutations give
-\verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}. The p values are adjusted by Holm's
-method over the pairs tested.
+\verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}. Permuting the covariate within a
+source permutes its absolute deviations from the source's median too, so
+both rank statistics share that null. The p values are adjusted by Holm's
+method over all the rows (pairs and statistics).
 
 \strong{Reading it.} A clear association (adjusted p at or below 0.01) means
 the integration points hold the two independent while the patient-level
@@ -74,7 +94,8 @@ equally frequent levels whose prevalence of a binary covariate is 0.4,
 0.5 and 0.6 (largest odds ratio 2.25), the test at 1\% detects the
 association in a single source of 60, 120, 300 and 600 patients with
 probability about 0.06, 0.15, 0.49 and 0.87. It checks only the pairs
-the data hold.
+the data hold. \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}} and this
+function read the same table, from the stored specification.
 }
 \seealso{
 \code{\link[=categorical]{categorical()}}, \code{\link[=add_integration]{add_integration()}}, \code{\link[=check_integration]{check_integration()}}

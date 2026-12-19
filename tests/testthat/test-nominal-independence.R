@@ -163,13 +163,14 @@ test_that("the permutations leave the session's random numbers alone", {
 
 test_that("add_integration() warns on a clear association, never refuses", {
   expect_warning(dat <- .ni_integrate(.ni_data()),
-                 paste0("`g` and `x`: epsilon squared .*; mean by level of `g`: ",
-                        "reference"),
+                 paste0("`g` and `x` \\(location\\): epsilon squared .*; mean ",
+                        "by level of `g`: reference"),
                  class = "mlumr_nominal_association")
   tab <- dat$integration_specs$independence
-  expect_identical(tab$covariate, c("x", "w"))
+  expect_identical(tab$covariate, c("x", "x", "w", "w"))
+  expect_identical(tab$test, c("location", "spread", "location", "spread"))
   expect_lte(tab$p_adjusted[[1]], 0.01)
-  expect_gt(tab$p_adjusted[[2]], 0.01)
+  expect_true(all(tab$p_adjusted[3:4] > 0.01))
   expect_identical(nominal_independence(dat)$p_value, tab$p_value)
   # Without an association: no warning, and the message gives the effect.
   msgs <- character()
@@ -211,6 +212,107 @@ test_that("check_integration() and compare_populations() read the table", {
   cp <- compare_populations(dat)
   expect_identical(attr(cp, "nominal_independence"),
                    dat$integration_specs$independence)
-  expect_output(print(cp), "g ~ x: epsilon squared")
+  expect_output(print(cp), "g ~ x \\(location\\): epsilon squared")
   expect_output(print(nominal_independence(dat)), "Holm")
+})
+
+
+test_that("a count declared only through by_study is read as a table", {
+  # The count is 2 at level 0, 0 or 4 at level 1, 1 or 3 at level 2: its
+  # distribution differs between levels, its mean ranks do not.
+  ipd_of <- function(trt, study) {
+    withr::local_seed(if (study == "S1") 1 else 2)
+    n <- 150
+    code <- rep(0:2, length.out = n)
+    k <- ifelse(code == 0, 2, ifelse(code == 1, sample(c(0, 4), n, TRUE),
+                                     sample(c(1, 3), n, TRUE)))
+    set_ipd(data.frame(trt = trt, study = study, y = rep(0:1, 75), k = k,
+                       g2 = as.integer(code == 1), g3 = as.integer(code == 2)),
+            "trt", "y", c("k", "g2", "g3"), study = "study")
+  }
+  agd <- set_agd(data.frame(trt = c("C", "B"), study = c("S3", "S4"), n = 100,
+                            r = 40, k_mean = 2, k_sd = 1.4, g2_mean = 1 / 3,
+                            g3_mean = 1 / 3),
+                 "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("k_mean", "g2_mean", "g3_mean"),
+                 cov_sds = c("k_sd", NA, NA), study = "study")
+  dat <- combine_data(ipd = list(ipd_of("A", "S1"), ipd_of("B", "S2")),
+                      agd = list(agd))
+  expect_warning(
+    d <- add_integration(
+      dat, n_int = 64L, verbose = FALSE,
+      g = categorical(g2 = g2_mean, g3 = g3_mean, ordered = FALSE),
+      by_study = list(S3 = list(k = distr(qpois, lambda = k_mean)),
+                      S4 = list(k = distr(qpois, lambda = k_mean)))
+    ),
+    "`g` and `k`: Cramer's V", class = "mlumr_nominal_association"
+  )
+  tab <- d$integration_specs$independence
+  expect_identical(tab$kind, "discrete")
+  expect_identical(tab$test, "table")
+  expect_identical(tab, nominal_independence(d))
+})
+
+test_that("the kind of a covariate is read from the patient-level data", {
+  groups <- list(g = list(name = "g", indicators = c("g2", "g3"),
+                          ordered = FALSE, reference = "first",
+                          reference_label = "reference"))
+  ipd <- data.frame(few = rep(c(1.5, 2.5, 3.5), 20),
+                    many_whole = rep(1:20, 3),
+                    many = seq(0.05, 3, by = 0.05),
+                    g2 = rep(c(0, 1, 0), 20), g3 = rep(c(0, 0, 1), 20))
+  ds <- list(few = distr(qnorm, mean = 0, sd = 1),
+             many_whole = distr(qpois, lambda = 10),
+             many = distr(qnorm, mean = 0, sd = 1))
+  kinds <- mlumr:::.independence_kinds(
+    ipd, groups, c("few", "many_whole", "many", "g2", "g3"), list(ds),
+    data.frame(x = 1)
+  )
+  expect_identical(kinds, c(few = "discrete", many_whole = "discrete",
+                            many = "continuous", g = "discrete"))
+  # Without the declaration, a whole-valued covariate of many values is read
+  # through its ranks.
+  ds$many_whole <- distr(qnorm, mean = 10, sd = 3)
+  kinds <- mlumr:::.independence_kinds(
+    ipd, groups, c("few", "many_whole", "many", "g2", "g3"), list(ds),
+    data.frame(x = 1)
+  )
+  expect_identical(kinds[["many_whole"]], "continuous")
+})
+
+test_that("a difference of spread is seen beside a shift of ranks", {
+  set.seed(9)
+  code <- rep(0:2, each = 100)
+  x <- stats::rnorm(300, 0, c(0.5, 1, 2)[code + 1])
+  ipd <- data.frame(x = x, g2 = as.integer(code == 1),
+                    g3 = as.integer(code == 2))
+  groups <- list(g = list(name = "g", indicators = c("g2", "g3"),
+                          ordered = FALSE, reference = "first",
+                          reference_label = "reference"))
+  tab <- mlumr:::.nominal_association(ipd, groups, c("x", "g2", "g3"),
+                                      c(x = "continuous", g = "discrete"),
+                                      2026, 999)
+  expect_identical(tab$test, c("location", "spread"))
+  expect_gt(tab$p_value[[1]], 0.05)
+  expect_lt(tab$p_value[[2]], 0.01)
+  d <- abs(x - stats::median(x))
+  expect_equal(tab$statistic[[2]],
+               unname(stats::kruskal.test(d, factor(code))$statistic),
+               tolerance = 1e-10)
+  # Two sources with different centers: the deviations are from each
+  # source's own median, and the statistic is the sum over sources.
+  ipd$.study <- rep(c("A", "B"), 150)
+  ipd$x <- x + ifelse(ipd$.study == "B", 10, 0)
+  tab <- mlumr:::.nominal_association(ipd, groups, c("x", "g2", "g3"),
+                                      c(x = "continuous", g = "discrete"),
+                                      2026, 999)
+  h <- sum(vapply(c("A", "B"), function(s) {
+    i <- ipd$.study == s
+    # Ranks, not the deviations: kruskal.test() counts ties on values
+    # printed to 15 digits, and two deviations about the median can differ
+    # in the last bit.
+    dev <- abs(ipd$x[i] - stats::median(ipd$x[i]))
+    unname(stats::kruskal.test(rank(dev), factor(code[i]))$statistic)
+  }, 0))
+  expect_equal(tab$statistic[[2]], h, tolerance = 1e-10)
 })

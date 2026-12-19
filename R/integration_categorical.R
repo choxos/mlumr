@@ -1072,15 +1072,11 @@ print.mlumr_categorical <- function(x, ...) {
 #' nominal group is independent of the others.
 #' @noRd
 .categorical_resolve_cor <- function(data, decl, cor, cor_adjust, ds,
-                                     verbose, copula_args,
-                                     independence = NULL) {
+                                     verbose, copula_args) {
   draw <- decl$draw
   nominal <- .nominal_groups(decl$groups)
   keep <- setdiff(draw, nominal)
   if (!is.null(cor)) cor <- .categorical_cor(cor, draw, decl$groups)
-  if (is.null(cor) && length(keep) && length(draw) > 1L) {
-    .message_nominal_set_aside(nominal, verbose, independence = independence)
-  }
   args <- copula_args
   if (is.list(args$margins)) {
     args$margins <- args$margins[setdiff(names(args$margins), nominal)]

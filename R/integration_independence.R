@@ -34,27 +34,45 @@
 #' or the group takes one level, carries no information on the pair and is
 #' left out and named.
 #'
-#' **Statistics.** For a binary or discrete covariate (a count, an ordered
-#' category or another group's levels) with `r` values and a group with `L`
-#' levels in a source, the Pearson statistic of the `r` by `L` table,
-#' `X^2 = sum (O - E)^2 / E` over its cells with positive expected count; for
-#' a binary covariate this is `sum_j (k_j - f b_j)^2 / (b_j f (1 - f))`, with
-#' `b_j` the patients of level `j`, `k_j` those with the covariate at 1 and
-#' `f` the covariate's prevalence in the source. For a continuous covariate,
-#' the Kruskal and Wallis statistic of its ranks across the levels, with the
-#' correction for ties: the copula reads a continuous covariate through its
-#' ranks, so a rank statistic tests the association the points could carry,
-#' whatever the scale of the covariate. The effect size is Cramer's V,
-#' `sqrt(T / sum_s N_s (min(r_s, L_s) - 1))`, for a discrete covariate, and
-#' epsilon squared, `sum_s H_s / sum_s (N_s - 1)`, for a continuous one,
+#' **Kind of a covariate.** Read from the patient-level data the test reads,
+#' whatever its declaration: a covariate whose complete values take at most
+#' 10 distinct values (a binary covariate, a count with few values, an
+#' ordered category) and another group's levels are read as a table; a
+#' covariate with more distinct values is read through its ranks, unless it
+#' is declared binary or discrete in some study and its values are whole
+#' numbers, which breaks the doubt toward a table.
+#'
+#' **Statistics.** For a covariate read as a table, with `r` values against
+#' a group with `L` levels in a source, the Pearson statistic of the `r` by
+#' `L` table, `X^2 = sum (O - E)^2 / E` over its cells with positive expected
+#' count; for a binary covariate this is
+#' `sum_j (k_j - f b_j)^2 / (b_j f (1 - f))`, with `b_j` the patients of
+#' level `j`, `k_j` those with the covariate at 1 and `f` the covariate's
+#' prevalence in the source. The table sees any difference of the
+#' covariate's distribution between levels. For a covariate read through
+#' its ranks, two statistics (two rows): `location`, the Kruskal and Wallis
+#' statistic of its ranks across the levels, which sees a shift of the
+#' distribution; and `spread`, the same statistic of the ranks of its
+#' absolute deviations from its median in the source, which sees a
+#' difference of spread that leaves the ranks centered (a covariate more
+#' variable at one level than another). Neither sees every difference of
+#' shape: two distributions with the same center and spread but different
+#' shapes pass both. The copula reads a continuous covariate through its
+#' ranks, but the points assume the whole distribution of the covariate the
+#' same at every level, so a difference of spread is as much a departure as
+#' a shift. Both rank statistics are corrected for ties. The effect size is
+#' Cramer's V, `sqrt(T / sum_s N_s (min(r_s, L_s) - 1))`, for a table, and
+#' epsilon squared, `sum_s H_s / sum_s (N_s - 1)`, for a rank statistic,
 #' both 0 under independence and at most 1.
 #'
 #' **Null distribution.** The arrangements of the covariate within the
 #' sources are enumerated when there are at most 10,000 of them, and the p
 #' value is the share of arrangements with a statistic at least the
 #' observed one; otherwise `n_perm` random permutations give
-#' `(1 + #{T_b >= T}) / (n_perm + 1)`. The p values are adjusted by Holm's
-#' method over the pairs tested.
+#' `(1 + #{T_b >= T}) / (n_perm + 1)`. Permuting the covariate within a
+#' source permutes its absolute deviations from the source's median too, so
+#' both rank statistics share that null. The p values are adjusted by Holm's
+#' method over all the rows (pairs and statistics).
 #'
 #' **Reading it.** A clear association (adjusted p at or below 0.01) means
 #' the integration points hold the two independent while the patient-level
@@ -64,16 +82,19 @@
 #' 0.5 and 0.6 (largest odds ratio 2.25), the test at 1% detects the
 #' association in a single source of 60, 120, 300 and 600 patients with
 #' probability about 0.06, 0.15, 0.49 and 0.87. It checks only the pairs
-#' the data hold.
+#' the data hold. [add_integration()], [check_integration()] and this
+#' function read the same table, from the stored specification.
 #'
 #' @return A data frame of class `"mlumr_nominal_independence"`, one row per
-#'   pair: `group`, `covariate`, `kind` (`"discrete"` or `"continuous"`),
+#'   pair and statistic: `group`, `covariate`, `kind` (`"discrete"` or
+#'   `"continuous"`), `test` (`"table"`, `"location"` or `"spread"`),
 #'   `statistic`, `p_value`, `p_adjusted` (Holm), `null` (`"exact"` or
 #'   `"permutation"`), `effect`, `effect_measure` (`"cramer_v"` or
 #'   `"epsilon_squared"`), `n` (patients in the informative sources),
-#'   `by_level` (the covariate's mean, its prevalence when binary, by level
-#'   of the group, as text) and `left_out` (sources left out, with the
-#'   reason); `NULL` without a nominal group or patient-level data.
+#'   `by_level` (by level of the group, as text: the covariate's mean, its
+#'   prevalence when binary, or for `spread` its mean absolute deviation from
+#'   the source median) and `left_out` (sources left out, with the reason);
+#'   `NULL` without a nominal group or patient-level data.
 #' @seealso [categorical()], [add_integration()], [check_integration()]
 #' @export
 nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
@@ -82,13 +103,49 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
     stop("`data` must be an mlumr_data object", call. = FALSE)
   }
   .check_independence_args(seed, n_perm)
+  .data_independence(data, seed, n_perm)
+}
+
+
+#' The association table of a data set, from its stored specification
+#'
+#' The one reader behind add_integration() (after the specification is
+#' stored), check_integration() and nominal_independence(), so that the three
+#' give the same table: the groups and the declared distributions of every
+#' study whose points are drawn, read from `integration_specs`, and the
+#' patient-level data.
+#' @noRd
+.data_independence <- function(data, seed = 2026, n_perm = 9999) {
   groups <- .data_groups(data)
   if (!length(.nominal_groups(groups))) return(NULL)
-  st <- Filter(function(x) !is.null(x$ds), data$integration_specs$studies)
-  if (!length(st)) return(NULL)
-  types <- .independence_types(st[[1L]]$ds, groups, data$agd$data)
-  .nominal_association(data$ipd$data, groups, data$covariates, types,
+  ds_lists <- lapply(Filter(function(x) !is.null(x$ds),
+                            data$integration_specs$studies), `[[`, "ds")
+  kinds <- .independence_kinds(data$ipd$data, groups, data$covariates,
+                               ds_lists, data$agd$data)
+  .nominal_association(data$ipd$data, groups, data$covariates, kinds,
                        seed, n_perm)
+}
+
+
+#' Store the association table, warn, and say the association is set aside
+#'
+#' Called by add_integration() once the specification is stored: the table
+#' of `.data_independence()` is kept as `integration_specs$independence`, a
+#' clear association is a warning, and when the association was set aside
+#' (estimated from the patients, not supplied) the message says so with the
+#' strongest association.
+#' @noRd
+.store_nominal_independence <- function(data, verbose, set_aside) {
+  groups <- .data_groups(data)
+  nominal <- .nominal_groups(groups)
+  if (!length(nominal)) return(data)
+  independence <- .data_independence(data)
+  if (isTRUE(set_aside)) {
+    .message_nominal_set_aside(nominal, verbose, independence = independence)
+  }
+  .warn_nominal_association(independence)
+  if (!is.null(independence)) data$integration_specs$independence <- independence
+  data
 }
 
 
@@ -106,19 +163,42 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 }
 
 
+#' The most distinct values a covariate can take and be read as discrete
+#' @noRd
+.independence_max_levels <- 10L
+
+
 #' The kind of each dimension for the association test
 #'
-#' A group's level code and a binary or discrete covariate are read as a
-#' contingency table; a continuous covariate by its ranks.
+#' Read from the patient-level data the test reads, not from how the
+#' distribution was declared: a group's level code, and a covariate whose
+#' complete values take at most `.independence_max_levels` distinct values,
+#' are discrete (a contingency table); a covariate with more distinct values
+#' is continuous (ranks), unless every declaration of it is binary or
+#' discrete in some study and its values are whole numbers, which breaks the
+#' doubt toward a table.
+#' @param ds_lists The declared distributions of each study whose points are
+#'   drawn.
 #' @return A named character vector over the dimensions.
 #' @noRd
-.independence_types <- function(ds, groups, agd) {
-  vapply(names(ds), function(v) {
+.independence_kinds <- function(ipd, groups, covariates, ds_lists, agd) {
+  draw <- .draw_names(covariates, groups)
+  declared <- function(v) {
+    any(vapply(ds_lists, function(ds) {
+      if (is.null(ds[[v]])) return(FALSE)
+      t <- tryCatch(unname(get_distribution_type(ds[[v]],
+                                                 data = as.list(agd[1L, ]))),
+                    error = function(e) "continuous")
+      t != "continuous"
+    }, logical(1)))
+  }
+  vapply(draw, function(v) {
     if (v %in% names(groups)) return("discrete")
-    t <- tryCatch(unname(get_distribution_type(ds[[v]],
-                                               data = as.list(agd[1L, ]))),
-                  error = function(e) "continuous")
-    if (t == "continuous") "continuous" else "discrete"
+    x <- ipd[[v]]
+    x <- x[!is.na(x)]
+    if (length(unique(x)) <= .independence_max_levels) return("discrete")
+    whole <- all(abs(x - round(x)) < sqrt(.Machine$double.eps))
+    if (whole && declared(v)) "discrete" else "continuous"
   }, character(1))
 }
 
@@ -298,7 +378,7 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
 #' The association of each nominal group with each other dimension
 #'
 #' @param ipd The patient-level data (indicators as columns).
-#' @param types The kind of each dimension (`.independence_types()`).
+#' @param types The kind of each dimension (`.independence_kinds()`).
 #' @return The table of `nominal_independence()`, or `NULL`.
 #' @noRd
 .nominal_association <- function(ipd, groups, covariates, types,
@@ -321,29 +401,42 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
       ok <- !is.na(ipd[[gname]]) & !is.na(ipd[[v]])
       kind <- if (v %in% names(types)) types[[v]] else "continuous"
       xv <- ipd[[v]][ok]
-      res <- .independence_pair(ipd[[gname]][ok], xv, src[ok], kind, seed,
-                                n_perm)
-      m <- res$means
-      by_level <- if (is.null(m)) {
-        NA_character_
-      } else {
-        paste(sprintf("%s %s", labels[as.numeric(names(m)) + 1L],
-                      format(signif(m, 3L))), collapse = ", ")
-      }
-      rows[[length(rows) + 1L]] <- data.frame(
-        group = gname, covariate = v, kind = kind,
-        statistic = res$statistic, p_value = res$p_value,
-        null = res$null, effect = res$effect,
-        effect_measure = if (kind == "continuous") "epsilon_squared" else
-          "cramer_v",
-        n = res$n, by_level = by_level,
-        left_out = if (length(res$left_out)) {
-          paste(res$left_out, collapse = "; ")
+      sv <- src[ok]
+      # A continuous covariate is tested for a shift of its ranks across
+      # levels and, beside it, for a difference of spread: the ranks of its
+      # absolute deviations from its median in the source.
+      tests <- if (kind == "continuous") c("location", "spread") else "table"
+      for (test in tests) {
+        xt <- if (test == "spread") {
+          abs(xv - stats::ave(xv, sv, FUN = stats::median))
         } else {
+          xv
+        }
+        res <- .independence_pair(ipd[[gname]][ok], xt, sv,
+                                  if (test == "table") "discrete" else
+                                    "continuous", seed, n_perm)
+        m <- res$means
+        by_level <- if (is.null(m)) {
           NA_character_
-        },
-        stringsAsFactors = FALSE
-      )
+        } else {
+          paste(sprintf("%s %s", labels[as.numeric(names(m)) + 1L],
+                        format(signif(m, 3L))), collapse = ", ")
+        }
+        rows[[length(rows) + 1L]] <- data.frame(
+          group = gname, covariate = v, kind = kind, test = test,
+          statistic = res$statistic, p_value = res$p_value,
+          null = res$null, effect = res$effect,
+          effect_measure = if (test == "table") "cramer_v" else
+            "epsilon_squared",
+          n = res$n, by_level = by_level,
+          left_out = if (length(res$left_out)) {
+            paste(res$left_out, collapse = "; ")
+          } else {
+            NA_character_
+          },
+          stringsAsFactors = FALSE
+        )
+      }
     }
   }
   if (!length(rows)) return(NULL)
@@ -352,7 +445,7 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   out$p_adjusted <- NA_real_
   out$p_adjusted[tested] <- stats::p.adjust(out$p_value[tested],
                                             method = "holm")
-  out <- out[, c("group", "covariate", "kind", "statistic", "p_value",
+  out <- out[, c("group", "covariate", "kind", "test", "statistic", "p_value",
                  "p_adjusted", "null", "effect", "effect_measure", "n",
                  "by_level", "left_out")]
   rownames(out) <- NULL
@@ -389,10 +482,12 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   hit <- tab[!is.na(tab$p_adjusted) &
                tab$p_adjusted <= .independence_alpha, , drop = FALSE]
   if (!nrow(hit)) return(invisible(NULL))
-  lines <- sprintf("`%s` and `%s`: %s; %s by level of `%s`: %s",
-                   hit$group, hit$covariate, .independence_effect_text(hit),
-                   ifelse(hit$kind == "continuous", "mean", "mean (share)"),
-                   hit$group, hit$by_level)
+  lines <- sprintf("`%s` and `%s`%s: %s; %s by level of `%s`: %s",
+                   hit$group, hit$covariate,
+                   ifelse(hit$test == "table", "", sprintf(" (%s)", hit$test)),
+                   .independence_effect_text(hit),
+                   .independence_summary_name(hit$test), hit$group,
+                   hit$by_level)
   .warn_classed(sprintf(paste0(
     "The patient-level data associate a nominal categorical group with ",
     "another covariate (Holm-adjusted p at or below %s):\n  %s\nThe ",
@@ -407,6 +502,14 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   ), format(.independence_alpha), paste(lines, collapse = "\n  ")),
   "mlumr_nominal_association")
   invisible(NULL)
+}
+
+
+#' What the `by_level` column summarizes, by test
+#' @noRd
+.independence_summary_name <- function(test) {
+  c(table = "mean (share)", location = "mean",
+    spread = "mean absolute deviation from the source median")[test]
 }
 
 
@@ -429,8 +532,9 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   one <- tab[tab$group == group & !is.na(tab$effect), , drop = FALSE]
   if (!nrow(one)) return("")
   top <- one[which.max(one$effect), , drop = FALSE]
-  sprintf(" (strongest association in the patient-level data: `%s`, %s)",
-          top$covariate, .independence_effect_text(top))
+  sprintf(" (strongest association in the patient-level data: `%s`%s, %s)",
+          top$covariate, if (top$test == "table") "" else
+            sprintf(" (%s)", top$test), .independence_effect_text(top))
 }
 
 
@@ -447,7 +551,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999) {
   }
   cat("Nominal groups integrated as independent but associated in the ",
       "patient-level data\n(nominal_independence()):\n",
-      paste(sprintf("  %s ~ %s: %s\n", hit$group, hit$covariate,
+      paste(sprintf("  %s ~ %s%s: %s\n", hit$group, hit$covariate,
+                    ifelse(hit$test == "table", "", sprintf(" (%s)", hit$test)),
                     .independence_effect_text(hit)), collapse = ""), sep = "")
   invisible(NULL)
 }
@@ -458,7 +563,7 @@ print.mlumr_nominal_independence <- function(x, digits = 3, ...) {
   cat("Association of nominal categorical groups with the other covariates",
       "in the\npatient-level data (permutation within source; Holm",
       "adjustment over the pairs)\n")
-  show <- as.data.frame(x)[, c("group", "covariate", "statistic",
+  show <- as.data.frame(x)[, c("group", "covariate", "test", "statistic",
                                "p_adjusted", "effect", "effect_measure",
                                "by_level")]
   show$statistic <- signif(show$statistic, digits)
