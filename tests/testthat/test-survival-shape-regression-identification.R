@@ -186,3 +186,67 @@ test_that("two-treatment data take the rule with their two shape groups", {
     mlumr:::.survival_shape_regression_identification(dat, layout, NULL)
   )
 })
+
+test_that("offsets and units leave every verdict and decision unchanged", {
+  moves <- list(c(1, 1e6), c(1, 1e9), c(1e-6, 0), c(1e6, 0), c(1e-6, 1e6),
+                c(1e6, 1e9))
+  cases <- c(lapply(designs(), function(d) c(d, collinear = FALSE)), list(
+    collinear = list(ipd = arm("A", "S1"),
+                     agd = rbind(arm("B", "S2", 0.3, 0, 0.6, 0),
+                                 arm("C", "S3", -0.2, 0, -0.4, 0)),
+                     aux_by = ".study", collinear = TRUE)
+  ))
+  for (nm in names(cases)) {
+    d <- cases[[nm]]
+    dat <- .ssi_data(d$ipd, d$agd, collinear = d$collinear)
+    covs <- if (d$collinear) c("x1", "x2") else "x1"
+    base <- verdict_of(dat, d$aux_by, "weibull", covs)$table
+    layout <- mlumr:::.layout_skeleton(dat, model = "relaxed")
+    slopes <- mlumr:::.identification_table(dat, layout, NULL,
+                                            aux_by = d$aux_by,
+                                            baseline = "parametric")
+    for (m in moves) {
+      info <- paste(nm, m[[1L]], m[[2L]])
+      moved <- .ssi_transform(dat, m[[1L]], m[[2L]], d$collinear)
+      v <- verdict_of(moved, d$aux_by, "weibull", covs)$table
+      expect_identical(v$identified, base$identified, info = info)
+      expect_identical(v$basis, base$basis, info = info)
+      expect_identical(.ssi_decision(v$identified),
+                       .ssi_decision(base$identified), info = info)
+      ms <- mlumr:::.identification_table(moved, layout, NULL,
+                                          aux_by = d$aux_by,
+                                          baseline = "parametric")
+      expect_identical(ms$identified, slopes$identified, info = info)
+      expect_identical(.ssi_decision(ms$identified),
+                       .ssi_decision(slopes$identified), info = info)
+    }
+  }
+})
+
+test_that("a large offset against small variation is identified", {
+  # 1e6 - 1 and 1e6 + 1 alternating: the centered design is ten times the
+  # unit, whatever the offset.
+  dat <- .ssi_data(arm("A", "S1"), rbind(arm("B", "S2", 0.3, 1),
+                                         arm("C", "S3", -0.2, 0.8)), n = 100L)
+  dat$ipd$data$x1 <- 1e6 + rep(c(-1, 1), 50)
+  v <- verdict_of(dat, ".study", "weibull")$table
+  expect_true(v$identified)
+  expect_identical(v$basis, "patient-level")
+})
+
+test_that("a stop needs the stored values to confirm the alias exactly", {
+  # x2 is twice x1 except in one patient's last bit: numerically aliased,
+  # not exactly, so not established with the close-to-alias sentence.
+  dat <- .ssi_data(arm("A", "S1"),
+                   rbind(arm("B", "S2", 0.3, 0, 0.6, 0),
+                         arm("C", "S3", -0.2, 0, -0.4, 0)),
+                   collinear = TRUE)
+  exact <- verdict_of(dat, ".study", "weibull", c("x1", "x2"))$table
+  expect_identical(exact$identified, c(FALSE, FALSE))
+  near <- dat
+  near$ipd$data$x2[[1L]] <- near$ipd$data$x2[[1L]] *
+    (1 + 4 * .Machine$double.eps)
+  v <- verdict_of(near, ".study", "weibull", c("x1", "x2"))$table
+  expect_true(all(is.na(v$identified)))
+  expect_match(v$reason, "close to an alias, which the stored values do not")
+})

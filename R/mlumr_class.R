@@ -736,12 +736,15 @@ contrast the treatments in",
     out <- .summary_columns(rows, keep)
     out$covariate <- covs[as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1",
                                          out$variable))]
-    # The verdict mlumr() stored, on fits made since it stores one.
-    sr <- x$layout$shape_regression
-    if (!is.null(sr)) {
-      out$identified <- sr$identified[match(out$covariate, sr$covariate)]
-    }
     print(out, row.names = FALSE)
+  }
+  # The verdict mlumr() stored, on fits made since it stores one.
+  sr <- x$shape_identification
+  if (!is.null(sr)) {
+    cat("Identification of the shape coefficients",
+        "(check_identification() gives the reasons):\n")
+    print(sr[, c("covariate", "parameters", "identified", "basis")],
+          row.names = FALSE)
   }
   invisible(TRUE)
 }

@@ -347,6 +347,28 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     stop("`agd_likelihood` is determined by the fitted object and cannot be ",
          "overridden.", call. = FALSE)
   }
+  if (is_fit && !identical(x$model, "relaxed") && !is.null(shape_regression)) {
+    # The shape regression does not depend on the slope model, so a fit
+    # with shared slopes still has its shape coefficients to report.
+    out <- list(
+      family = "survival", model = x$model, aux_by = aux_by,
+      baseline = baseline,
+      shapes = .survival_shapes(x$data, x$layout, aux_by, baseline),
+      shape_regression = .survival_shape_regression_identification(
+        x$data, x$layout, shape_regression, aux_by
+      )
+    )
+    if (verbose) {
+      cat("\nShape regression identification (SPFA model)\n\n")
+      .print_survival_shapes(out$shapes, aux_by, baseline)
+      .print_shape_regression_identification(out$shape_regression)
+      cat(strwrap(paste(
+        "The slopes are shared (model = \"spfa\"), so the fit has no",
+        "comparator-only coefficients to diagnose."
+      ), width = 78), sep = "\n")
+    }
+    return(invisible(out))
+  }
   if (is_fit && !identical(x$model, "relaxed")) {
     stop("check_identification() diagnoses the comparator coefficients of a ",
          "relaxed fit. This fit used model = \"", x$model, "\", which shares ",
@@ -891,6 +913,20 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
         )
       }
     }
+    # A survival slope is refused only when the stored values confirm the
+    # alias exactly; a numerical alias alone is not established.
+    if (isFALSE(identified) && identical(data$family, "survival") &&
+          !.survival_slope_alias_exact(data, layout, p)) {
+      identified <- NA
+      reason <- sprintf(paste(
+        "The rows nearly fail to separate the `%s` slope%s; their design is",
+        "close to an alias, which the stored values do not confirm exactly."
+      ), covs[[j]], if (one_label) {
+        paste(" for group", rownames(map)[groups[[1L]]])
+      } else {
+        ""
+      })
+    }
     if (!isTRUE(identified) && identical(data$family, "survival")) {
       reason <- .survival_slope_reason(data, layout, design, p, groups,
                                        reason, aux_by %||% ".study",
@@ -1202,8 +1238,13 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 .spread_design <- function(x, by, group, map, n_par, scale_sd) {
   for (a in unique(by)) {
     in_a <- by == a
-    x[in_a, ] <- sweep(x[in_a, , drop = FALSE], 2L,
-                       colMeans(x[in_a, , drop = FALSE]))
+    xa <- x[in_a, , drop = FALSE]
+    # Exactly 0 where the set's stored values are all equal, which
+    # subtracting a rounded mean would leave as rounding.
+    flat <- apply(xa, 2L, function(v) all(v == v[[1L]]))
+    xa <- sweep(xa, 2L, colMeans(xa))
+    xa[, flat] <- 0
+    x[in_a, ] <- xa
   }
   x <- sweep(x, 2L, scale_sd, "/")
   z <- matrix(0, nrow(x), n_par)

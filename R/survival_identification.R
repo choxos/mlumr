@@ -354,19 +354,24 @@
     m <- matrix(x_int[a, , j], n_int, length(j))
     m[pw[a, ] > 0, , drop = FALSE]
   })
+  # An arm's mean, exactly its points' value when they all share one.
   means <- matrix(vapply(seq_len(n_agd), function(a) {
-    colSums(matrix(x_int[a, , j], n_int, length(j)) * pw[a, ])
+    m <- matrix(x_int[a, , j], n_int, length(j))
+    vapply(seq_along(j), function(c) {
+      v <- m[pw[a, ] > 0, c]
+      if (all(v == v[[1L]])) v[[1L]] else sum(m[, c] * pw[a, ])
+    }, numeric(1))
   }, numeric(length(j))), ncol = length(j), byrow = TRUE)
   g_agd <- arm_group[rows$arm_agd]
   pseudo <- data$agd$pseudo_ipd
   t_agd <- vapply(data$agd$data[[".arm"]], function(a) {
     max(pseudo[[".time"]][pseudo[[".arm"]] == a])
   }, numeric(1))
-  scale_sd <- apply(rbind(x_ipd, means), 2L, stats::sd)
-  scale_sd[!is.finite(scale_sd) | scale_sd <= 0] <- 1
 
-  # The rows followed past `start`: patients and arm means (`first`), or
-  # patients and the points of the arms, centered within the shape groups.
+  # The rows followed past `start`: patients and arm means (`first`), the
+  # patients alone (`ipd`), or patients and the points of the arms
+  # (`points`), as stored and as `.within_group_design()` centers and
+  # scales them within the shape groups.
   design <- function(start, use = c("first", "points", "ipd")) {
     use <- match.arg(use)
     ki <- t_ipd > start
@@ -379,14 +384,8 @@
     } else {
       rep(g_agd[ka], vapply(pts[ka], nrow, integer(1)))
     }
-    g <- c(g_ipd[ki], g_rows)
-    x <- sweep(x, 2L, scale_sd, "/")
-    # Centering leaves rounding of the size of the values, so the rank
-    # tolerance is relative to the uncentered design.
-    tol <- sqrt(.Machine$double.eps) *
-      max(c(.design_singular_values(x), 0)) * max(1, nrow(x))
-    if (nrow(x)) x <- x - apply(x, 2L, function(v) stats::ave(v, g))
-    list(x = x, tol = tol)
+    c(list(raw = x, g = c(g_ipd[ki], g_rows)),
+      .within_group_design(x, c(g_ipd[ki], g_rows)))
   }
   separates <- function(d, p) {
     if (!nrow(d$x)) return(FALSE)
@@ -398,11 +397,17 @@
     "prior_aux_reg"
   arm_names <- sprintf("%s, %s", rows$arms$study, rows$arms$treatment)
   out <- lapply(seq_along(covs), function(p) {
-    verdict <- vapply(starts, function(s) {
-      if (separates(design(s, "first"), p)) return(TRUE)
-      if (separates(design(s, "points"), p)) return(NA)
-      FALSE
-    }, logical(1))
+    # Per coefficient: identified at first order, or beyond it only (the
+    # points of reconstructed arms), or not separated, which is a verdict
+    # of not identified only when the stored values confirm it exactly.
+    kind <- vapply(starts, function(s) {
+      if (separates(design(s, "first"), p)) return("first")
+      d <- design(s, "points")
+      if (separates(d, p)) return("second")
+      .exact_design_alias(d, p)
+    }, character(1))
+    verdict <- ifelse(kind == "first", TRUE,
+                      ifelse(kind %in% c("flat", "collinear"), FALSE, NA))
     by_ipd <- all(vapply(starts[verdict %in% TRUE], function(s) {
       separates(design(s, "ipd"), p)
     }, logical(1)))
@@ -421,9 +426,7 @@
       ""
     }
     if (isFALSE(identified)) {
-      flat <- all(abs(design(0, "points")$x[, p]) <=
-                    design(0, "points")$tol)
-      reason <- if (flat) {
+      reason <- if ("flat" %in% kind[worst]) {
         sprintf(paste0("`%s` takes one value within every baseline shape ",
                        "group (aux_by = \"%s\"), over the patients and the ",
                        "integration points of reconstructed arms alike%s, ",
@@ -432,15 +435,22 @@
       } else {
         sprintf(paste0("`%s` is collinear with the other covariates of ",
                        "`aux_regression` within the baseline shape groups ",
-                       "(aux_by = \"%s\")%s, so their shape coefficients ",
-                       "are aliased with one another"), covs[[p]], aux_by,
-                later)
+                       "(aux_by = \"%s\")%s, exactly on the stored values, ",
+                       "so their shape coefficients are aliased with one ",
+                       "another"), covs[[p]], aux_by, later)
       }
+    } else if (is.na(identified) && "weak" %in% kind[worst]) {
+      reason <- sprintf(paste(
+        "The rows nearly fail to separate the shape coefficient of `%s`",
+        "within the baseline shape groups (aux_by = \"%s\")%s; their design",
+        "is close to an alias, which the stored values do not confirm",
+        "exactly. mlumr() fits it with a warning; check how the coefficient",
+        "and the transported treatment effect change under other priors",
+        "(`%s`)."
+      ), covs[[p]], aux_by, later, prior)
     } else if (is.na(identified)) {
       spread <- vapply(seq_len(n_agd), function(a) {
-        nrow(pts[[a]]) > 1L &&
-          diff(range(pts[[a]][, p])) > sqrt(.Machine$double.eps) *
-            scale_sd[[p]]
+        nrow(pts[[a]]) > 1L && any(pts[[a]][, p] != pts[[a]][1L, p])
       }, logical(1))
       arms <- unique(arm_names[rows$arm_agd[spread]])
       reason <- sprintf(paste(
@@ -476,6 +486,113 @@
   out <- do.call(rbind, out)
   rownames(out) <- NULL
   out
+}
+
+#' A design centered and scaled within groups, for its rank
+#'
+#' Each column is centered within each group, to exactly 0 where the
+#' group's stored values are all equal, and scaled by the root mean square
+#' of its centered values, so that the rank depends neither on a
+#' covariate's offset nor on its units. The tolerance is relative to the
+#' largest singular value of that design.
+#' @param x The stored rows.
+#' @param g The group of each row.
+#' @return A list: `x` (the design), `scale` (each column's scale, 1 for a
+#'   column that is 0) and `tol`.
+#' @noRd
+.within_group_design <- function(x, g) {
+  for (a in unique(g)) {
+    in_a <- g == a
+    for (c in seq_len(ncol(x))) {
+      v <- x[in_a, c]
+      x[in_a, c] <- if (all(v == v[[1L]])) 0 else v - mean(v)
+    }
+  }
+  scale <- if (nrow(x)) sqrt(colMeans(x^2)) else rep(1, ncol(x))
+  scale[!is.finite(scale) | scale == 0] <- 1
+  x <- sweep(x, 2L, scale, "/")
+  tol <- max(dim(x)) * .Machine$double.eps *
+    max(c(.design_singular_values(x), 0))
+  list(x = x, scale = scale, tol = tol)
+}
+
+#' Is a column that the numerical rank does not separate aliased exactly?
+#'
+#' The numerical rank only proposes that column `p` of a within-group
+#' design (`.within_group_design()`, with its stored rows `raw` and groups
+#' `g`) is not separated. The proposal is confirmed on the stored values:
+#' the column takes one stored value within every group (`"flat"`), or the
+#' null direction of the design nearest to the column's axis, in rational
+#' weights (`.rational_weights()`), gives every row of a group exactly the
+#' same value, by error-free arithmetic (`"collinear"`). Otherwise the
+#' design is only close to an alias (`"weak"`).
+#' @param d A design with `raw`, `g`, `x`, `scale` and `tol`.
+#' @return `"flat"`, `"collinear"` or `"weak"`.
+#' @noRd
+.exact_design_alias <- function(d, p) {
+  raw <- d$raw
+  if (all(tapply(raw[, p], d$g, function(v) all(v == v[[1L]])))) {
+    return("flat")
+  }
+  x <- d$x
+  pad <- max(0L, ncol(x) - nrow(x))
+  s <- svd(rbind(x, matrix(0, pad, ncol(x))), nu = 0L, nv = ncol(x))
+  null <- s$v[, s$d <= d$tol, drop = FALSE]
+  if (!ncol(null)) return("weak")
+  v <- drop(null %*% null[p, ])
+  if (abs(v[[p]]) <= 1e-12) return("weak")
+  w <- .rational_weights(v / d$scale, p)
+  if (is.null(w)) return("weak")
+  for (a in unique(d$g)) {
+    idx <- which(d$g == a)
+    ref <- .eft_products(raw[idx[[1L]], ], w)
+    for (i in idx[-1L]) {
+      row <- .eft_products(raw[i, ], w)
+      # Outside the range of the exact arithmetic: not confirmed.
+      if (is.null(ref) || is.null(row)) return("weak")
+      if (!isTRUE(.exact_sum_is_zero(c(row, -ref)))) return("weak")
+    }
+  }
+  "collinear"
+}
+
+#' Is a survival slope that the table finds aliased aliased exactly?
+#'
+#' The point system of the likelihood: each patient, and each point of
+#' each reconstructed arm, spread into the slope parameters of its slope
+#' group, centered within its intercept (`.within_group_design()`). The
+#' alias the numerical rank proposes stands only if `.exact_design_alias()`
+#' confirms it on the stored values.
+#' @param p The slope parameter.
+#' @return `TRUE` when confirmed.
+#' @noRd
+.survival_slope_alias_exact <- function(data, layout, p) {
+  covs <- data$covariates
+  x_int <- data$integration_points
+  n_agd <- length(layout$mu_agd)
+  pts <- if (n_agd && length(dim(x_int)) == 3L) {
+    n_int <- dim(x_int)[[2L]]
+    pw <- .point_weights(data$integration_counts) %||%
+      matrix(1 / n_int, n_agd, n_int)
+    lapply(seq_len(n_agd), function(k) {
+      m <- matrix(x_int[k, , ], n_int, length(covs))
+      m[pw[k, ] > 0, , drop = FALSE]
+    })
+  } else {
+    list()
+  }
+  x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]),
+             do.call(rbind, c(list(matrix(0, 0L, length(covs))), pts)))
+  storage.mode(x) <- "double"
+  mu <- c(layout$mu_ipd,
+          rep(layout$mu_agd[seq_along(pts)], vapply(pts, nrow, integer(1))))
+  group <- layout$slope_of_mu[mu]
+  raw <- matrix(0, nrow(x), layout$n_slope_par)
+  for (c in seq_along(covs)) {
+    raw[cbind(seq_len(nrow(x)), layout$slope_map[group, c])] <- x[, c]
+  }
+  d <- c(list(raw = raw, g = mu), .within_group_design(raw, mu))
+  .exact_design_alias(d, p) != "weak"
 }
 
 #' Stop when a shape regression coefficient is not identified

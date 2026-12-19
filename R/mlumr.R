@@ -504,9 +504,11 @@
 #'   between the arms of the group. Varying only over the points of
 #'   reconstructed arms, it is not established, since at zero coefficients
 #'   an arm's shape moves only with its mean, and the fit warns; varying
-#'   nowhere, or collinear with the other covariates within the groups, it
-#'   is refused. On a flexible baseline a coefficient of a basis function
-#'   sees only the rows followed past the function's start.
+#'   nowhere, or collinear with the other covariates within the groups,
+#'   exactly on the stored values, it is refused. A design only close to
+#'   such an alias is not established, and the fit warns. On a flexible
+#'   baseline a coefficient of a basis function sees only the rows followed
+#'   past the function's start.
 #'   [check_identification()] of the fit reports each verdict. Refused also:
 #'   the exponential distributions, which have
 #'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names
@@ -1527,6 +1529,9 @@ mlumr <- function(data,
     out$categories <- data$categories
     out$cutpoints <- cutpoints
   }
+  # The verdicts of the shape regression coefficients, for data of either
+  # shape (two-treatment fits keep no layout).
+  out$shape_identification <- layout$shape_regression
   class(out) <- c("mlumr_fit", "list")
 
   .stop_on_strata_deficit(out)
