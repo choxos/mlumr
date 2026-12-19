@@ -1061,6 +1061,14 @@ summary.mlumr_naive_network <- function(object, ...) {
   invisible(object)
 }
 
+#' Record on an STC result of the second shape whether its data held no
+#' patient-level source, which its printout says once
+#' @noRd
+.stc_mark_patients <- function(res, data) {
+  attr(res, "aggregate_only") <- is.null(data$ipd)
+  res
+}
+
 #' @method print mlumr_stc_network
 #' @export
 #' @noRd
@@ -1090,6 +1098,11 @@ print.mlumr_stc_network <- function(x, ...) {
       "                 note\n",
       "Rows without a population are the crude contrasts of aggregate arms of\n",
       "different studies, unadjusted, each given once.\n\n", sep = "")
+  if (isTRUE(attr(x, "aggregate_only"))) {
+    cat("No row is adjusted: these data hold aggregate sources only, so no ",
+        "arm has a\npatient-level outcome model to standardize.\n\n",
+        sep = "")
+  }
   .print_bench_table(x, c("contrast", "population", "effect", "estimate",
                           "lower", "upper", "adjustment"))
   .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)

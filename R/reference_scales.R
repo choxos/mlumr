@@ -43,22 +43,90 @@
   w
 }
 
+#' Equal-probability bins of the quadrature of a declared law
+#'
+#' The marginal mean and variance of an aggregate row's declared law are
+#' taken at the midpoints `(i - 0.5) / G`, `i = 1, ..., G`, of its quantile
+#' function, a fixed resolution that does not depend on `n_int`, the
+#' construction of the points or their correlation. A heavy tail is
+#' understated as the integration points understate it (the outer `1 / G`
+#' of each margin sits at its midpoint); a binary or categorical law is
+#' exact to `1 / (2 G)` in each mass.
+#' @noRd
+.reference_quadrature_bins <- 4096L
+
+#' Marginal means and variances of each aggregate row's declared law
+#'
+#' A row whose points are drawn takes the [distr()] its study declared
+#' (`integration_specs`), evaluated on the row's summaries at the midpoints
+#' of `.reference_quadrature_bins` equal-probability bins. A row of a
+#' one-way subgroup table carries its arm's summaries, so it takes the
+#' arm's law; mixed over the table's rows by their patients that is the
+#' arm. A row given as strata takes its strata, weighted by their counts.
+#' Data without a stored specification fall back to each row's points.
+#' @param data An `mlumr_data` object with integration points.
+#' @return A list of two matrices, `mean` and `var`, rows by covariates.
+#' @noRd
+.agd_row_moments <- function(data) {
+  agd <- data$agd$data
+  covs <- data$covariates
+  n_rows <- nrow(agd)
+  m <- v <- matrix(NA_real_, n_rows, length(covs),
+                   dimnames = list(NULL, covs))
+  moments <- function(x, w) {
+    w <- rep_len(w, length(x))
+    mu <- sum(w * x) / sum(w)
+    c(mu, sum(w * (x - mu)^2) / sum(w))
+  }
+  u <- (seq_len(.reference_quadrature_bins) - 0.5) /
+    .reference_quadrature_bins
+  strata <- data$agd$strata
+  for (st in data$integration_specs$studies) {
+    # A row given as strata is never drawn, and its study may declare no
+    # distribution for it.
+    for (k in setdiff(st$rows, strata$.row)) {
+      row_data <- as.list(agd[k, , drop = FALSE])
+      for (j in seq_along(covs)) {
+        mv <- moments(eval_distr(st$ds[[covs[[j]]]], u, row_data), 1)
+        m[k, j] <- mv[[1L]]
+        v[k, j] <- mv[[2L]]
+      }
+    }
+  }
+  for (k in unique(strata$.row)) {
+    sk <- strata[strata$.row == k, , drop = FALSE]
+    for (j in seq_along(covs)) {
+      mv <- moments(sk[[covs[[j]]]], sk$.count)
+      m[k, j] <- mv[[1L]]
+      v[k, j] <- mv[[2L]]
+    }
+  }
+  x_int <- data$integration_points
+  for (k in which(!stats::complete.cases(m))) {
+    for (j in seq_along(covs)) {
+      mv <- moments(x_int[k, , j], 1)
+      m[k, j] <- mv[[1L]]
+      v[k, j] <- mv[[2L]]
+    }
+  }
+  list(mean = m, var = v)
+}
+
 #' Covariate SDs of the population the aggregate rows describe together
 #'
 #' Data without patients have no patient-level covariates to take an SD
 #' from. Their reference is the population the aggregate rows describe
-#' together: the mixture of the rows' covariate distributions, as the
-#' integration points realize them, each row weighted by
-#' `.agd_reference_weights()`. With `w_k` the weight of row `k` and `x_km`
-#' its `M` integration points, the SD of covariate `j` is
+#' together: the mixture of the rows' declared laws, each row weighted by
+#' `.agd_reference_weights()`. With `w_k` the weight of row `k` and `m_kj`,
+#' `s_kj^2` the mean and variance of covariate `j` under its law
+#' (`.agd_row_moments()`), the SD is
 #'
-#' `sqrt(sum_k w_k / M * sum_m (x_kmj - xbar_j)^2 / sum_k w_k)`,
-#' `xbar_j = sum_k w_k / M * sum_m x_kmj / sum_k w_k`,
+#' `sqrt(sum_k w_k (s_kj^2 + (m_kj - xbar_j)^2) / sum_k w_k)`,
+#' `xbar_j = sum_k w_k m_kj / sum_k w_k`:
 #'
-#' which is `sqrt(sum_k w_k (s_kj^2 + (m_kj - xbar_j)^2) / sum_k w_k)` for
-#' rows of point means `m_kj` and point variances `s_kj^2`: the spread
-#' within the rows and between them. A binary covariate needs no declared SD,
-#' since its points carry it.
+#' the spread within the rows and between them. It does not depend on the
+#' number, the construction or the correlation of the integration points,
+#' so the same data give the same prior in every refit.
 #' @inheritParams .agd_reference_weights
 #' @return Numeric vector, one SD per covariate (named), or `NULL` when the
 #'   data have no integration points.
@@ -66,16 +134,12 @@
 .agd_pooled_covariate_sds <- function(data, family = NULL) {
   x_int <- data$integration_points
   if (is.null(x_int) || length(dim(x_int)) != 3L) return(NULL)
-  d <- dim(x_int)
   w <- .agd_reference_weights(data, family)
-  # Each point of row k carries w_k / M of the total weight.
-  pw <- rep(w / d[[2L]], times = d[[2L]])
-  sds <- vapply(seq_len(d[[3L]]), function(j) {
-    x <- as.numeric(x_int[, , j])
-    xbar <- sum(pw * x) / sum(pw)
-    sqrt(sum(pw * (x - xbar)^2) / sum(pw))
-  }, numeric(1))
-  stats::setNames(sds, data$covariates)
+  mo <- .agd_row_moments(data)
+  xbar <- colSums(mo$mean * w) / sum(w)
+  dev <- sweep(mo$mean, 2L, xbar)^2
+  stats::setNames(sqrt(colSums((mo$var + dev) * w) / sum(w)),
+                  data$covariates)
 }
 
 #' The covariate SDs that scale priors and identification tolerances

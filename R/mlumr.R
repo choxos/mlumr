@@ -513,9 +513,12 @@
 #' (person-time for count fits), `sum_k w_k m_k / sum_k w_k`, the center with
 #' patients less the patients' terms. The covariate SDs that `autoscale`
 #' divides by are those of the population the rows describe together, the
-#' mixture of their integration points with the same weights,
-#' `sqrt(sum_k w_k (s_k^2 + (m_k - xbar)^2) / sum_k w_k)` for rows of point
-#' means `m_k` and point variances `s_k^2`. The outcome SD that the normal
+#' mixture of their declared laws with the same weights,
+#' `sqrt(sum_k w_k (s_k^2 + (m_k - xbar)^2) / sum_k w_k)` with `m_k` and
+#' `s_k^2` the mean and variance of row `k`'s law, taken at the midpoints of
+#' 4096 equal-probability bins of its quantile function (its strata, for a
+#' row given as strata). They do not depend on the integration points, so
+#' every refit at other points has the same priors. The outcome SD that the normal
 #' family's default priors are multiples of is the SD of the rows' patients
 #' stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
 #' `sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))`; a prior
