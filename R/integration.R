@@ -1152,9 +1152,27 @@ unnest_integration <- function(data) {
 #'   or for a binary or count margin the largest error of a cumulative
 #'   probability over `1 / (2 n_int)`), `declaration_error` (the declared
 #'   distribution's departure from the row's reported mean and SD, in the
-#'   same units) and `resolution_error` (the difference between the two
-#'   grids in the same units; for a binary margin over `3 / (4 n_int)`, the
-#'   sum of the two grids' rounding). A value at or below 1 is within budget.
+#'   same units) and `resolution_error` (the difference between the grid
+#'   at `n_int` and the grid at `2 n_int`: for a continuous or count margin
+#'   `max(|m_1 - m_2| / (0.01 s), |s_1 - s_2| / (0.02 s))`, with `m` and `s`
+#'   the grids' means and SDs and `s` the declared SD; for a binary margin
+#'   `|p_1 - p_2| / (3 / (4 n_int))`; for a categorical group the largest
+#'   difference of a cumulative level probability over `3 / (4 n_int)`). A
+#'   value at or below 1 is within budget.
+#'
+#'   The printed resolution line is the largest `resolution_error` over the
+#'   margins it can judge. Under the ranked construction a binary or
+#'   categorical margin is held to within `1 / (2 n_int)` of its declared
+#'   masses at `n_int` and `1 / (4 n_int)` at `2 n_int`, so its difference
+#'   is within `3 / (4 n_int)` by construction and its `resolution_error`
+#'   stays near one fraction of the budget whatever `n_int` is (a
+#'   prevalence of 0.4 gives 0.667 at 64, 256 and 1024 points): it does not
+#'   measure resolution. Those margins are left out of the line, which says
+#'   so, and their level masses are judged against the declarations by the
+#'   grid line; their `resolution_error` is still reported. When every
+#'   margin is binary or categorical the line says that resolution is not
+#'   measured and `verdict$resolution` is `"unavailable"`. Under the legacy
+#'   construction no bound holds and every margin is read.
 #'   `verdict` holds `resolution`, `target_moments` (the grid against the
 #'   declared distributions) and `declaration` (the declared distributions
 #'   against the reported summaries) from these, and, with two or more
@@ -1417,7 +1435,18 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   # An infinite error (a declared distribution without a finite mean and
   # SD) is beyond budget, not missing.
   max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
-  max_diff <- max_known(res_ratio)
+  # Under the ranked construction a binary or categorical margin sits on the
+  # lattice of its midpoint quantiles: each grid is within 1 / (2 n_int) of
+  # the declared mass (1 / (4 n_int) for the doubled one), so their
+  # difference is within 3 / (4 n_int) by construction and its error stays
+  # near the same fraction of the budget at every n_int. It says nothing of
+  # resolution, so the line reads the other margins; the level masses of the
+  # discrete ones are judged against their declarations (the grid line).
+  # Under the legacy construction no such bound holds and every margin is
+  # read.
+  lattice <- identical(construction, "ranked") &
+    (binary | stats_orig$covariate %in% names(groups))
+  max_diff <- max_known(res_ratio[!lattice])
   max_grid <- max_known(result$grid_error)
   max_declared <- max_known(result$declaration_error)
 
@@ -1434,8 +1463,27 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                     if (v > 1 + 1e-9) " (beyond budget)" else ""))
       }
     }
-    budget_line("Resolution, largest difference between the two grids",
-                max_diff)
+    if (any(lattice) && all(lattice)) {
+      cat(paste0(
+        "Resolution: not measured, every margin is binary or categorical. ",
+        "Their two grids\ndiffer only by rounding, within 3 / (4 n_int) by ",
+        "construction; their level masses\nare judged against the ",
+        "declarations below.\n"
+      ))
+    } else {
+      budget_line(paste(
+        if (any(lattice)) "Resolution of the other margins," else "Resolution,",
+        "largest difference between the two grids"
+      ), max_diff)
+      if (any(lattice)) {
+        cat(paste0(
+          "Binary and categorical margins are left out of that line: their ",
+          "two grids differ only\nby rounding, within 3 / (4 n_int) by ",
+          "construction; their level masses are judged\nagainst the ",
+          "declarations below.\n"
+        ))
+      }
+    }
     if (any(conditional)) {
       cat("Rows of subgroup tables are drawn given their conditions: their",
           "declared arm\nsummaries are not their targets, and only their",
