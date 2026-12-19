@@ -1896,6 +1896,10 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                            cor_source = "strata", cor_adjust = NULL,
                            cor = NULL, copula_cor = NULL,
                            cor_mapping = mapping)
+      # Its strata hold the group's levels (checked above), and the
+      # declaration is stored as for every other study, for the readers
+      # that enforce or report it.
+      if (length(groups)) studies[[s]]$categorical <- groups
       next
     }
     missing <- setdiff(draw, names(ds_s))

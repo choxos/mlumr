@@ -1187,3 +1187,176 @@ test_that("a table by a group's levels on ordered rows keeps the ordered refusal
     fixed = TRUE
   )
 })
+
+# Every path by which data reach a stored specification with a declared
+# group. Each builder returns integrated data (or imputed data); the same
+# invariants are asserted on all of them, so that a path added later meets
+# them too.
+.cat_paths <- function() {
+  g <- function(...) categorical(g2 = g2_mean, g3 = g3_mean, ...)
+  strata3 <- function(rows) {
+    data.frame(row = rep(rows, each = 3), x = rep(c(-0.5, 0, 0.5), length(rows)),
+               g2 = rep(c(0, 1, 0), length(rows)),
+               g3 = rep(c(0, 0, 1), length(rows)), count = 40)
+  }
+  network_strata <- function() {
+    agd <- set_agd(data.frame(trt = c("C", "B"), study = c("S3", "S4"),
+                              n = 120, r = 40, x_mean = 0, x_sd = 1,
+                              g2_mean = 1 / 3, g3_mean = 1 / 3),
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                   cov_sds = c("x_sd", NA, NA), study = "study")
+    agd <- suppressWarnings(set_strata(agd, strata3(1:2)))
+    ipd <- function(trt, study) {
+      d <- .cat_ipd_frame(150)
+      d$trt <- trt
+      d$study <- study
+      set_ipd(d, "trt", "y", c("x", "g2", "g3"), study = "study")
+    }
+    combine_data(ipd = list(ipd("A", "S1"), ipd("B", "S2")), agd = list(agd))
+  }
+  joint <- function() {
+    ipd <- .cat_ipd_frame(300)
+    ipd$b <- as.integer(sin(1.3 * seq_len(300)) > 0)
+    rows <- data.frame(
+      trt = "B", sub = c(NA, "x < 0", "x >= 0", "b == 0", "b == 1"),
+      n = c(200, 100, 100, 120, 80), r = c(60, 20, 40, 30, 30),
+      x_mean = c(0, NA, NA, NA, NA), x_sd = c(1, NA, NA, NA, NA),
+      b_mean = c(0.4, NA, NA, NA, NA), g2_mean = c(0.3, NA, NA, NA, NA),
+      g3_mean = c(0.3, NA, NA, NA, NA)
+    )
+    agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x_mean", "b_mean", "g2_mean", "g3_mean"),
+                   cov_sds = c("x_sd", NA, NA, NA),
+                   cov_types = c("continuous", "binary", "binary", "binary"),
+                   subgroup = "sub", subgroup_method = "joint")
+    suppressWarnings(add_integration(
+      combine_data(set_ipd(ipd, "trt", "y", c("x", "b", "g2", "g3")), agd),
+      n_int = 64L, verbose = FALSE, x = .cat_x(),
+      b = distr(qbern, prob = b_mean), g = g()
+    ))
+  }
+  alone <- function() {
+    ipd <- .cat_ipd_frame()
+    cols <- c("trt", "n", "r", "g2_mean", "g3_mean")
+    agd <- set_agd(.cat_agd_frame()[, cols],
+                   "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("g2_mean", "g3_mean"))
+    suppressWarnings(add_integration(
+      combine_data(set_ipd(ipd, "trt", "y", c("g2", "g3")), agd),
+      n_int = 64L, verbose = FALSE, g = g()
+    ))
+  }
+  imputed <- function() {
+    frame <- function(k) {
+      d <- .cat_ipd_frame(200)
+      d$x <- d$x + 0.4 * k * d$g3
+      d
+    }
+    agd <- set_agd(.cat_agd_frame(), "trt", outcome_n = "n", outcome_r = "r",
+                   cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                   cov_sds = c("x_sd", NA, NA))
+    suppressWarnings(add_integration(
+      combine_data(set_ipd(imputations(frame(1), frame(2)), "trt", "y",
+                           c("x", "g2", "g3")), agd),
+      n_int = 64L, verbose = FALSE, x = .cat_x(), g = g()
+    ))
+  }
+  net <- function(...) {
+    suppressWarnings(add_integration(.cat_network(), n_int = 64L,
+                                     verbose = FALSE, x = .cat_x(), ...))
+  }
+  list(
+    "two treatments, drawn rows" = function() .cat_integrate(g = g()),
+    "two treatments, nominal group" = function() {
+      .cat_integrate(g = g(ordered = FALSE))
+    },
+    "two treatments, the group alone" = alone,
+    "two treatments, supplied correlation" = function() {
+      .cat_integrate(g = g(), cor = .cat_latent(0.3), cor_adjust = "none")
+    },
+    "two treatments, one row given as strata" = function() {
+      .cat_integrate(.cat_strata_data(), g = g())
+    },
+    "two treatments, every row given as strata" = function() {
+      both <- strata3(1:2)
+      both$count <- c(40, 30, 30, 40, 40, 40)
+      .cat_integrate(.cat_strata_data(both), g = g())
+    },
+    "two treatments, table by level" = function() {
+      .cat_level_data(.cat_per_level, g = g())
+    },
+    "two treatments, joint arm" = joint,
+    "several studies, estimated correlation" = function() net(g = g()),
+    "several studies, by_study" = function() {
+      net(g = g(), by_study = list(S4 = list(g = categorical(g2 = 0.1,
+                                                             g3 = 0.6))))
+    },
+    "several studies, supplied correlation" = function() {
+      net(g = g(), cor = .cat_latent(0.3), cor_adjust = "none")
+    },
+    "several studies, every aggregate row given as strata" = function() {
+      suppressWarnings(add_integration(network_strata(), n_int = 64L,
+                                       verbose = FALSE, x = .cat_x(),
+                                       g = g()))
+    },
+    "imputations" = imputed
+  )
+}
+
+test_that("every path to a stored specification keeps the declaration", {
+  check <- function(d, label) {
+    info <- function(what) sprintf("%s: %s", label, what)
+    groups <- mlumr:::.data_groups(d)
+    expect_identical(names(groups), "g", label = info("stored declaration"))
+    # Every study holds the declaration, its strata-only studies included.
+    held <- vapply(d$integration_specs$studies, function(st) {
+      identical(names(mlumr:::.spec_groups(st)), "g")
+    }, logical(1))
+    expect_true(all(held), label = info("declaration in every study"))
+    bad <- as.data.frame(as.list(stats::setNames(rep(0, length(d$covariates)),
+                                                 d$covariates)))
+    bad$g2 <- 1
+    bad$g3 <- 1
+    expect_error(mlumr:::.check_newdata_categorical(list(data = d), bad),
+                 "breaks the categorical group `g`",
+                 label = info("impossible newdata profile"))
+    shares <- attr(compare_populations(d), "category_levels")
+    agd_studies <- unique(as.character(d$agd$data$.study))
+    expect_true(all(agd_studies %in% shares$study),
+                label = info("level shares of every aggregate study"))
+    expect_no_error(mlumr:::.check_categorical_points(
+      d$integration_points, groups, "points",
+      mlumr:::.point_weights(d$integration_counts)
+    ))
+    again <- mlumr:::.regenerate_integration(d)$data
+    expect_identical(again$integration_points, d$integration_points,
+                     label = info("rebuild"))
+    finer <- mlumr:::.integration_at_n_int(d, 128L)
+    expect_identical(names(mlumr:::.data_groups(finer)), "g",
+                     label = info("declaration at another resolution"))
+    expect_no_error(mlumr:::.check_categorical_points(
+      finer$integration_points, groups, "points",
+      mlumr:::.point_weights(finer$integration_counts)
+    ))
+    # Saved and read back, as a fit's data are.
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(d, path)
+    back <- readRDS(path)
+    expect_identical(mlumr:::.data_groups(back), groups,
+                     label = info("declaration read back"))
+    expect_identical(mlumr:::.regenerate_integration(back)$data$integration_points,
+                     d$integration_points, label = info("rebuild read back"))
+  }
+  for (label in names(.cat_paths())) {
+    d <- .cat_paths()[[label]]()
+    if (inherits(d, "mlumr_mi_data")) {
+      for (k in seq_along(d$imputations)) {
+        check(d$imputations[[k]], sprintf("%s %d", label, k))
+      }
+    } else {
+      check(d, label)
+    }
+  }
+})
