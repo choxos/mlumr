@@ -60,7 +60,9 @@
 #'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
 #'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
 #'   Poisson patients beside negative binomial rows. If `NULL`, uses the
-#'   canonical default.
+#'   canonical default. For ordered outcomes: the link of the shift row,
+#'   `"logit"` (default), `"probit"` or `"cloglog"`; the crude rows do not
+#'   depend on it (see the section on ordered outcomes).
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param pool,weights For data with more than two treatments or studies:
 #'   `pool = "none"` (default) gives one contrast per pair of arms, and
@@ -140,6 +142,58 @@
 #' and RMST are standardized to a target population, which a crude
 #' comparison has not. With two treatments in this shape the hazard ratio
 #' is that of the two-treatment comparison.
+#'
+#' @section Ordered categorical outcomes:
+#' Ordered outcomes (`family = "ordered"` in [set_ipd()] and [set_agd()])
+#' are always data of the second shape, so the result is the table of the
+#' section on several treatments, for two treatments or more, with two more
+#' columns, `cut` and `category`. Cut `k` lies between categories `k` and
+#' `k + 1`, and an arm's exceedance `Q_a(k)` there is the share of its
+#' patients in category `k + 1` or above (the `cut` label "at least" that
+#' category). The `LOR`, `RD` and `RR` rows at a cut are the rows the binary
+#' comparison gives for the dichotomy at that cut, with its boundary
+#' pseudo-count and its aggregate rows as strata, whatever `link`. The
+#' `RD_CATEGORY` rows are the differences of the category probabilities
+#' `Q_a(j - 1) - Q_a(j)`, with `Q_a(0) = 1` and `Q_a(C) = 0`.
+#'
+#' A row compares only what its arms report. An aggregate row whose `NA`
+#' merges two categories does not report the boundary between them, so an
+#' arm gives a cut only where every one of its rows reports that boundary,
+#' and a category only where every row reports both of its boundaries; the
+#' other rows are `NA`, with a note naming the arm. `summary()` shows each
+#' arm's counts on the partition all its rows report, and the `exceedance`
+#' attribute each arm's exceedance at each cut, with the Clopper-Pearson
+#' interval of its pooled counts.
+#'
+#' Covariance. The patients of a row are a multinomial sample, so its
+#' exceedances at cuts `k <= l` covary as `(Q(l) - Q(k) Q(l)) / n`; the rows
+#' of an arm are pooled by their patients, as strata, and rows of different
+#' arms are independent. The `vcov` attribute holds the covariance of every
+#' row of the table: across cuts and categories, between pairs that share an
+#' arm, and through pooling. An exceedance of 0 or 1 is read at the
+#' pseudo-count `(r + 0.5) / (n + 1)` of its arm for its score and its
+#' variance, at every cut, so the corrected exceedances are still those of a
+#' distribution and their covariance stays positive semidefinite.
+#'
+#' The `LINK_EFFECT` rows are the shift of one cumulative link model of
+#' every arm in the rows, `P(Y > k) = F(mu_a - c_k)`, with an intercept
+#' `mu_a` per arm and cut points `c_1 = 0 < c_2 < ...` shared by the arms,
+#' fitted by maximum likelihood to the arms' patients and reported groups;
+#' a row is `mu_a - mu_b`. Under the logit link this is the proportional odds
+#' model, and `exp()` of the row is its common odds ratio; under the probit
+#' and cloglog links it is a location shift on the scale of that link (the
+#' cloglog model is the one [MASS::polr()] fits with `method = "loglog"`).
+#' The cut points are shared, so arms outside a pair inform its shift.
+#' [marginal_effects()] has no counterpart of these rows. Their standard
+#' error is the sandwich one, each row's scores centered within it: it does
+#' not need the model to hold, and it is the variance that covaries with the
+#' crude rows, which read the same counts. The `shift` attribute holds the
+#' intercepts, the cut points and their model-based covariance (the inverse
+#' observed information). With two categories the row is the binary
+#' comparison's link contrast of the corrected proportions. Where the model
+#' has no finite maximum, as when every patient of an arm is in the highest
+#' category, the rows are `NA` with the reason, a warning says so, and the
+#' crude rows are reported.
 #'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
@@ -322,6 +376,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
   }
   if (!is.null(rmst_horizon)) {
     stop("`rmst_horizon` applies to survival data.", call. = FALSE)
+  }
+  if (identical(data$family, "ordered")) {
+    return(.naive_ordered(data, link, conf_level, pool, weights))
   }
   if (.is_network_data(data)) {
     return(.naive_network(data, link, conf_level, pool, weights))
