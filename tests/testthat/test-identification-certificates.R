@@ -253,3 +253,29 @@ test_that("systems without patients or rows are empty, not errors", {
   # No row left (no patients, every row absorbed): every slope is aliased.
   expect_identical(.exact_alias_test(both, lay, 1L, 1)(1L), "alias")
 })
+
+test_that("rank certificates are lower bounds with a stated margin", {
+  set.seed(2026)
+  a <- matrix(stats::rnorm(40), 20L, 2L)
+  u <- stats::rnorm(20)
+  u <- qr.resid(qr(a), u)
+  near <- function(delta) {
+    cbind(a, a %*% c(0.3, -1.7) + delta * u / sqrt(sum(u^2)))
+  }
+  # Full column rank to the floating point rank, inside the margin.
+  m <- near(2e-13)
+  expect_identical(.verdict_rank(m), 3L)
+  expect_false(.verdict_full(m))
+  expect_false(.verdict_drop(m, 3L))
+  # Well beyond it.
+  m <- near(1e-6)
+  expect_true(.verdict_full(m))
+  expect_true(.verdict_drop(m, 3L))
+  # An intercept column is eliminated exactly, whatever the location.
+  big <- cbind(1, 1e9 + c(0.25, 0.5, 0.75), 1e9 + c(0.5, 1, 1.5))
+  expect_identical(.verdict_rank(big, 1L), 2L)
+  expect_false(.verdict_drop(big, 3L, 1L))
+  # Rows that each solve their own intercept leave nothing to rank.
+  one <- cbind(diag(2), c(1e9, 2e9))
+  expect_identical(.verdict_rank(one, 1:2), 2L)
+})

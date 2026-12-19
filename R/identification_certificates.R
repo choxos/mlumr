@@ -276,6 +276,10 @@
     if (full - .verdict_rank(a[, -col, drop = FALSE], mu_cols) == 1L) {
       return("none")
     }
+    if (is.null(null) && !nrow(red$m)) {
+      # Every row solved an intercept: every slope direction is free.
+      null <<- diag(ncol(red$m))
+    }
     if (is.null(null)) {
       b <- red$m
       s <- svd(b)
