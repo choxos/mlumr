@@ -305,13 +305,16 @@
 #'   replays one horizon, so its extrapolation warning is reported once.
 #' @noRd
 .refit <- function(args, dots, once = new.env()) {
-  withCallingHandlers(
+  # A refit is read for its estimates and not returned, so the line about
+  # checking its resolution, which names a fit the caller does not hold,
+  # is not said; its other messages follow `verbose`.
+  .resolution_quietly(withCallingHandlers(
     do.call(mlumr, .refit_merge_dots(args, dots)),
     mlumr_rmst_extrapolation = function(w) {
       if (isTRUE(once$horizon_warned)) invokeRestart("muffleWarning")
       once$horizon_warned <- TRUE
     }
-  )
+  ))
 }
 
 
