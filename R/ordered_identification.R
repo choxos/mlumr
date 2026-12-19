@@ -174,20 +174,43 @@
 #' Which slope parameters a linear system identifies
 #'
 #' A parameter is identified when deleting its column lowers the rank of
-#' `[N, S]`, which equals the rank of `S` less its projection on the
-#' columns of `N`. The rank of that residual is numerical, with the
+#' `[N, S]`. The intercepts are eliminated exactly first: the rows of an
+#' intercept have its first row subtracted (`.center_on_first()`), and that
+#' first row, the only one left on the intercept's column, is dropped with
+#' the column, which lowers the rank of the system and of every system
+#' without a slope column by one alike. The cut point columns left hold
+#' small integers, and the slope columns keep the covariate scales. The
+#' rank of `S` less its projection on those columns is numerical, with the
 #' tolerance the other identification designs use (`max(dim) * eps *` the
-#' largest singular value).
-#' @return A function of a parameter number, `TRUE` when identified.
+#' largest singular value), and a slope it calls identified must also
+#' clear the rounding bound of `.column_separated()`.
+#' @return A function of a parameter number: `TRUE` when identified,
+#'   `FALSE` when not, `NA` when the rank calls it identified but only at
+#'   the scale of rounding.
 #' @noRd
 .ordered_identifies <- function(system) {
   N <- system$N
   S <- system$S
+  keep <- rep(TRUE, nrow(N))
+  drop_col <- rep(FALSE, ncol(N))
+  for (a in seq_len(ncol(N))) {
+    on_a <- which(N[, a] != 0)
+    if (!length(on_a) || any(N[on_a, a] != 1)) next
+    N[on_a, ] <- .center_on_first(N[on_a, , drop = FALSE])
+    S[on_a, ] <- .center_on_first(S[on_a, , drop = FALSE])
+    keep[[on_a[[1L]]]] <- FALSE
+    drop_col[[a]] <- TRUE
+  }
+  N <- N[keep, !drop_col, drop = FALSE]
+  S <- S[keep, , drop = FALSE]
   R <- if (nrow(N) && ncol(N)) qr.resid(qr(N), S) else S
   tol <- max(dim(R)) * .Machine$double.eps *
     max(c(.design_singular_values(R), 0))
   full <- .design_rank(R, tol)
-  function(p) full - .design_rank(R[, -p, drop = FALSE], tol) == 1L
+  function(p) {
+    if (full - .design_rank(R[, -p, drop = FALSE], tol) != 1L) return(FALSE)
+    if (.column_separated(cbind(N, S), ncol(N) + p)) TRUE else NA
+  }
 }
 
 #' The patients' rows of an ordered system
@@ -256,7 +279,8 @@
     blk <- .ordered_system(mu_agd[rows], set_of_mu[mu_agd[rows]], at[, 2L],
                            scale(prof)[rows, , drop = FALSE], layout, n_set,
                            n_cat)
-    .ordered_identifies(.ordered_stack(c(patients, list(blk))))
+    identifies <- .ordered_identifies(.ordered_stack(c(patients, list(blk))))
+    function(p) isTRUE(identifies(p))
   }
   units <- .ordered_units(data, layout)
   kept <- .ordered_peel(units, set_of_mu, layout$mu_ipd)
@@ -348,7 +372,7 @@
     }
   }
   identifies <- .ordered_identifies(.ordered_stack(blocks))
-  function(p) !identifies(p)
+  function(p) isFALSE(identifies(p))
 }
 
 #' Quantile functions whose distributions are symmetric about their mean

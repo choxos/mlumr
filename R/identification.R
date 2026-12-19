@@ -603,7 +603,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' included, as `.profile_rank()` does.
 #' @noRd
 .subgroup_geometry <- function(means, ref_sd) {
-  M <- scale(as.matrix(means), center = TRUE, scale = FALSE)
+  M <- .center_exact(as.matrix(means))
   k <- ncol(M)
   ref_sd <- as.numeric(ref_sd)
   ref_sd[!is.finite(ref_sd) | ref_sd <= 0] <- 1
@@ -648,7 +648,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' that cannot be decomposed returns 0.
 #' @noRd
 .profile_rank <- function(profiles, ref_sd, min_spread = 0.05) {
-  M <- scale(as.matrix(profiles), center = TRUE, scale = FALSE)
+  M <- .center_exact(as.matrix(profiles))
   ref_sd <- as.numeric(ref_sd)
   ref_sd[!is.finite(ref_sd) | ref_sd <= 0] <- 1
   M <- sweep(M, 2L, ref_sd, "/")
@@ -668,7 +668,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' down there.
 #' @noRd
 .profile_numeric_rank <- function(profiles, ref_sd) {
-  M <- scale(as.matrix(profiles), center = TRUE, scale = FALSE)
+  M <- .center_exact(as.matrix(profiles))
   ref_sd <- as.numeric(ref_sd)
   ref_sd[!is.finite(ref_sd) | ref_sd <= 0] <- 1
   M <- sweep(M, 2L, ref_sd, "/")
@@ -998,6 +998,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     } else {
       ord$l0(p)
     }
+    # A floating point rank that calls the slope identified must clear the
+    # rounding bound; otherwise the verdict is not established.
+    weak <- is.null(ord) && identified && !.column_separated(z, p)
     reason <- NA_character_
     one_label <- !shared || nrow(map) == 1L
     ordered <- if (!is.null(ord)) {
@@ -1013,6 +1016,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
       if (isFALSE(identified) && ord$aliased(p)) {
         reason <- .merged_reason(design, p, j, covs, groups) %||% reason
       }
+    } else if (weak) {
+      identified <- NA
+      reason <- .rounding_scale_reason(.slope_words(
+        covs[[j]], if (one_label) rownames(map)[groups[[1L]]]
+      ))
     } else if (identified && !is.null(realized) && realized(p)) {
       identified <- FALSE
       reason <- .realized_alias_reason(data, layout, p, j)
@@ -1108,7 +1116,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .identified_realized <- function(design, ord, p) {
   if (is.null(ord)) {
-    return(.identified_on(design$z_realized, p, design$tol_realized))
+    z <- design$z_realized
+    return(.identified_on(z, p, design$tol_realized) &&
+             .column_separated(z, p))
   }
   ord$l0_realized(p)
 }
@@ -1391,6 +1401,78 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
        remedy = .merged_remedy(declared, realized, ref_sd))
 }
 
+#' Center rows on the first row of their set
+#'
+#' Subtracting the set's first row rather than its mean removes the
+#' constant direction exactly: two stored values within a factor of two of
+#' each other differ by an exactly representable number (Sterbenz), so a
+#' covariate constant within the set gives exact zeros however large its
+#' location, and any other difference carries a relative error of at most
+#' one rounding.
+#' @param x A numeric matrix, the rows of one set.
+#' @noRd
+.center_on_first <- function(x) {
+  if (!nrow(x)) return(x)
+  sweep(x, 2L, x[1L, ], "-")
+}
+
+#' Center rows on their mean, the constant direction removed exactly
+#'
+#' The differences from the first row (`.center_on_first()`), centered on
+#' their mean: the rounding of that mean is relative to the spread of the
+#' rows, not their location, and a constant column gives exact zeros.
+#' @noRd
+.center_exact <- function(x) {
+  d <- .center_on_first(x)
+  if (!nrow(d)) return(d)
+  sweep(d, 2L, colMeans(d))
+}
+
+#' Is column `p` of `z` separated from the others by more than rounding?
+#'
+#' The distance of the column from the span of the other columns, against
+#' a bound on what rounding can produce when the column lies in that span:
+#' if `z[, p] = z[, -p] w` exactly, the computed residual of a backward
+#' stable least squares solve is of order `max(dim) * eps * (||z[, p]|| +
+#' ||z[, -p]|| ||w||)`. The bound takes the computed `w` and a factor of
+#' 16; a column that does not clear it is not certified separated. Every
+#' slope that the floating point rank calls identified must clear it, so
+#' that such a verdict is a lower bound on the rank with a stated margin.
+#' @noRd
+.column_separated <- function(z, p) {
+  zp <- z[, p]
+  others <- z[, -p, drop = FALSE]
+  size <- function(v) sqrt(sum(v^2))
+  if (!length(others) || all(others == 0)) {
+    res <- zp
+    w <- 0
+    spread <- 0
+  } else {
+    q <- qr(others, tol = max(dim(z)) * .Machine$double.eps)
+    res <- qr.resid(q, zp)
+    w <- qr.coef(q, zp)
+    w[is.na(w)] <- 0
+    spread <- max(svd(others, nu = 0L, nv = 0L)$d)
+  }
+  bound <- 16 * max(dim(z)) * .Machine$double.eps *
+    (size(zp) + spread * size(w))
+  size(res) > bound
+}
+
+#' The reason of a slope separated only at the scale of rounding
+#' @param slope The slope's words (`.slope_words()`).
+#' @noRd
+.rounding_scale_reason <- function(slope) {
+  sprintf(paste(
+    "%s is separated from the intercepts and the other slopes only by",
+    "differences at the scale of rounding: over the patients and the",
+    "integration points its covariate is nearly, not exactly, a",
+    "combination of the others, so the rows inform it at best weakly.",
+    "Check how the slope and the transported treatment effect change",
+    "under other priors or a shared slope."
+  ), paste0(toupper(substr(slope, 1L, 1L)), substring(slope, 2L)))
+}
+
 #' Center covariate rows within sets and spread them into slope columns
 #'
 #' @param x Covariate rows, one column per covariate.
@@ -1403,14 +1485,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
 #' @noRd
 .spread_design <- function(x, by, group, map, n_par, scale_sd) {
   for (a in unique(by)) {
-    in_a <- by == a
-    xa <- x[in_a, , drop = FALSE]
-    # Exactly 0 where the set's stored values are all equal, which
-    # subtracting a rounded mean would leave as rounding.
-    flat <- apply(xa, 2L, function(v) all(v == v[[1L]]))
-    xa <- sweep(xa, 2L, colMeans(xa))
-    xa[, flat] <- 0
-    x[in_a, ] <- xa
+    x[by == a, ] <- .center_exact(x[by == a, , drop = FALSE])
   }
   x <- sweep(x, 2L, scale_sd, "/")
   z <- matrix(0, nrow(x), n_par)

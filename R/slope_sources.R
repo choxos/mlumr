@@ -434,8 +434,7 @@
     m <- means[k[kept], block$covariate, drop = FALSE]
     for (a in unique(mu[kept])) {
       in_a <- mu[kept] == a
-      m[in_a, ] <- sweep(m[in_a, , drop = FALSE], 2L,
-                         colMeans(m[in_a, , drop = FALSE]))
+      m[in_a, ] <- .center_exact(m[in_a, , drop = FALSE])
     }
     geom <- .subgroup_geometry(m, ref_sd[block$covariate])
     key <- if (is.null(x_int)) {
