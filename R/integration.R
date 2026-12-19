@@ -1221,7 +1221,9 @@ unnest_integration <- function(data) {
 #' points. The doubled grid is drawn from those specifications at twice
 #' `n_int`. Each row's correlation target is the value its study's latent
 #' matrix implies at the row's margins under the exact maps, or its study's
-#' covariate-scale `cor` under the legacy maps. Because the specification
+#' covariate-scale `cor` under the legacy maps. A group declared with
+#' [categorical()] is judged on its level code and its points must hold one
+#' level each, as for two-treatment data. Because the specification
 #' already holds them, the distributions in `...` and `cor_adjust`,
 #' `cor_mapping`, `cor_margins` and `cor_repair` are refused for these data.
 #' `cor` may give one covariate-scale matrix for every aggregate study or a

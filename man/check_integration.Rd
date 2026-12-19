@@ -130,7 +130,9 @@ budgets, under its own study's stored specification: its distributions
 points. The doubled grid is drawn from those specifications at twice
 \code{n_int}. Each row's correlation target is the value its study's latent
 matrix implies at the row's margins under the exact maps, or its study's
-covariate-scale \code{cor} under the legacy maps. Because the specification
+covariate-scale \code{cor} under the legacy maps. A group declared with
+\code{\link[=categorical]{categorical()}} is judged on its level code and its points must hold one
+level each, as for two-treatment data. Because the specification
 already holds them, the distributions in \code{...} and \code{cor_adjust},
 \code{cor_mapping}, \code{cor_margins} and \code{cor_repair} are refused for these data.
 \code{cor} may give one covariate-scale matrix for every aggregate study or a

@@ -108,9 +108,16 @@
                     "resolution_correlation")
 
 test_that("every way a row reaches its points is checked in the second shape", {
-  for (nm in names(.cp_network_paths)) {
-    p <- .cp_network_paths[[nm]]
-    dat <- do.call(.cp_network, p)
+  paths <- c(.cp_network_paths, list(
+    declared_ordered_group_and_strata_study = list(group = TRUE),
+    declared_nominal_group_and_strata_study = list(group = FALSE)
+  ))
+  for (nm in names(paths)) {
+    p <- paths[[nm]]
+    # A declared categorical group (categorical()) beside a study given
+    # wholly as strata (helper-check-categorical.R).
+    dat <- if (is.null(p$group)) do.call(.cp_network, p) else
+      .cc_network(p$group)
     agd <- dat$agd$data
     strata <- as.integer(.strata_rows_of(dat))
     sub <- .subgroup_rows(agd)
@@ -118,6 +125,11 @@ test_that("every way a row reaches its points is checked in the second shape", {
                   nm)
     rows <- ck$rows
     expect_identical(rows$agd_row, seq_len(nrow(agd)), info = nm)
+    # A declared group is judged on its level code, not its indicators.
+    if (!is.null(p$group)) {
+      expect_identical(unique(ck$marginals$covariate), c("x", "b", "g"),
+                       info = nm)
+    }
     expect_true(all(rows$status %in% .cp_statuses), info = nm)
     for (v in c(.cp_drawn_only, "declaration")) {
       expect_true(all(rows[[v]] %in% .cp_statuses), info = paste(nm, v))

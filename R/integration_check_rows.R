@@ -55,7 +55,17 @@
          call. = FALSE)
   }
   agd <- data$agd$data
-  X_orig <- data$integration_points
+  # A declared categorical group is judged on its level code, as for
+  # two-treatment data: the points must hold one level each (an impossible
+  # profile is an error, at the points that carry mass), and are collapsed
+  # to the group's dimension.
+  groups <- .data_groups(data)
+  if (length(groups)) {
+    .check_categorical_points(data$integration_points, groups,
+                              "The integration points",
+                              .point_weights(data$integration_counts))
+  }
+  X_orig <- .collapse_points(data$integration_points, groups)
   covs <- dimnames(X_orig)[[3L]]
   n_agd <- dim(X_orig)[[1L]]
   n_int_orig <- data$n_int
@@ -75,7 +85,7 @@
   ))$data
   specs_used <- doubled$integration_specs %||%
     list(studies = list(list(rows = seq_len(n_agd), ds = NULL)))
-  X_double <- doubled$integration_points
+  X_double <- .collapse_points(doubled$integration_points, groups)
   stats_double <- .int_stats(X_double, covs, n_agd,
                              doubled$integration_counts)
   rel_diff_mean <- abs(stats_orig$mean - stats_double$mean) /
@@ -107,7 +117,8 @@
   for (i in seq_len(nrow(stats_orig))) {
     cv <- stats_orig$covariate[i]
     r <- stats_orig$agd_row[i]
-    target_mean[i] <- as.numeric(agd[[paste0(cv, "_mean")]][r])
+    # A categorical group reports no mean of its level code.
+    target_mean[i] <- .agd_summary(agd, cv, "_mean", r)
     sd_col <- paste0(cv, "_sd")
     target_sd[i] <- if (binary[[i]]) {
       if (isTRUE(target_mean[i] >= 0 && target_mean[i] <= 1)) {
