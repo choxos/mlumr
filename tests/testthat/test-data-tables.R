@@ -392,8 +392,10 @@ test_that("check_identification() takes the second shape, survival included", {
   # Survival data of the second shape pass the shape check too.
   expect_error(check_identification(.tables_survival_network()),
                "^Data with more than two treatments or more than two sources need `model`")
-  # The refusal names the functions that take such data, and their families.
-  expect_error(check_integration(.tables_three_treatments()),
+  # The refusal names the functions that take such data, and their families
+  # (the guard itself, as no exported function refuses these data now).
+  expect_error(.require_classic_shape(.tables_three_treatments(),
+                                      "a_function_not_taking_it"),
                paste("mlumr() takes those with two or more treatments and",
                      "both patient-level and aggregate data, in the",
                      "binomial, normal, poisson, negbinomial and survival",
