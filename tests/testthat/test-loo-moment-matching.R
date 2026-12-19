@@ -280,12 +280,6 @@ test_that("with no unit above the threshold the PSIS result is returned, with a 
 test_that("the refusals in front of moment matching keep their texts", {
   skip_if_not_installed("loo")
   fit <- .mm_scored_fit()
-  # Two-treatment data have no study unit.
-  two <- fit
-  two$data$arms <- NULL
-  expect_error(calculate_loo(two, unit = "study", moment_match = TRUE),
-               "the study unit is not implemented for two-treatment data",
-               fixed = TRUE)
   zero <- fit
   zero$stan_data$agd_family <- 5L
   expect_error(calculate_loo(zero, moment_match = TRUE),

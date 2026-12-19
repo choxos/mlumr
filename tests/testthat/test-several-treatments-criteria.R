@@ -155,7 +155,7 @@ test_that("unit = \"study\" is refused where it predicts from a prior", {
                "A has only one study", fixed = TRUE)
 })
 
-test_that("a two-treatment fit keeps its units and has no study unit", {
+test_that("a two-treatment fit keeps its units and has no study unit of one-study sources", {
   skip_if_not_installed("loo")
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
@@ -172,9 +172,12 @@ test_that("a two-treatment fit keeps its units and has no study unit", {
   expect_identical(.log_lik_units(fit, "arm")$groups,
                    c(as.list(seq_len(n_ipd)),
                      list(n_ipd + seq_along(fit$stan_data$mu_agd))))
+  # Each source holds one study, so a held-out study would be predicted
+  # from its intercept's prior.
   expect_error(calculate_loo(fit, unit = "study"),
-               "give each study to combine_data() as its own source",
-               fixed = TRUE)
+               "hold one study", fixed = TRUE)
+  expect_error(calculate_loo(fit, unit = "study"),
+               "a two-treatment fit gives a source one intercept", fixed = TRUE)
 })
 
 test_that("DIC is the mean deviance plus half its variance, per family", {

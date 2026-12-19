@@ -502,12 +502,18 @@ print.mlumr_dic <- function(x, ...) {
 #'   refuses the study unit too, since WAIC reads the full posterior only
 #'   and the posterior without a study can reach values at which its rows
 #'   cannot occur.
-#' * For two-treatment data the study unit is not implemented. These data
-#'   are scored by source, the index and the comparator, although a source
-#'   may hold several studies (a `study` column of [set_ipd()] or
-#'   [set_agd()]). To get the study unit, give each study to
-#'   [combine_data()] as its own source, which gives data of the second
-#'   shape, and refit.
+#' * For two-treatment data a study is a `study` label of [set_ipd()] or
+#'   [set_agd()]: its patients and its aggregate rows (or pseudo-individuals)
+#'   are held out together, and a label both sources use is one study. Such
+#'   a fit gives each source one intercept, which the source's studies
+#'   share, so leaving one study out leaves out some of the rows that inform
+#'   that intercept and the source's other studies still inform it: the
+#'   held-out study is predicted from them, as under treatment intercepts.
+#'   Every source with rows must hold two or more studies; a source of one
+#'   study would be predicted from its intercept's prior and is refused.
+#'   The unit's term is the sum of its rows' terms, with the weights and tie
+#'   multiplicities of the other units, and moment matching and the refit
+#'   (below) take it as they take any unit.
 #'
 #' Under treatment intercepts, with the intercept prior `N(m, s^2)`, the
 #' normal calculation above gives `k = n_j / (n_t + sigma^2 / s^2)`, with `n_t` the
@@ -798,8 +804,10 @@ print.mlumr_dic <- function(x, ...) {
 #'   treatment or hierarchical intercepts with two or more studies of every
 #'   treatment; under hierarchical intercepts each study's intercepts are
 #'   integrated over the between-study distribution (see the note on such
-#'   data). A fit without patients refuses `"aggregate"`, whose one unit
-#'   would hold all of its data.
+#'   data). For two-treatment data `"study"` holds out each `study` label
+#'   of the sources, when every source holds two or more. A fit without
+#'   patients refuses `"aggregate"`, whose one unit would hold all of its
+#'   data.
 #' @param ... Further arguments passed to [loo::loo()]; `r_eff` is computed
 #'   from the fit's chains.
 #' @param survival_unit Deprecated; use `unit`.
@@ -1113,15 +1121,7 @@ calculate_loo <- function(object,
 #' @return A sentence, or `NULL`.
 #' @noRd
 .study_unit_refusal <- function(view) {
-  if (!.is_network_data(view$data)) {
-    return(paste0(
-      "the study unit is not implemented for two-treatment data, which are ",
-      "scored by source (the index and the comparator) although a source ",
-      "may hold several studies. To score by study, give each study to ",
-      "combine_data() as its own source and refit. Here use ",
-      "`unit = \"arm\"` or `\"aggregate\"`."
-    ))
-  }
+  if (!.is_network_data(view$data)) return(.two_treatment_study_refusal(view))
   # PSIS-LOO of such a fit is refused on every unit before this is reached,
   # so the reason is that of WAIC.
   name <- .zero_support_likelihood(view)
@@ -1162,15 +1162,100 @@ calculate_loo <- function(object,
 }
 
 
-#' The study of each pointwise column of a fit of the second shape
+#' Why a two-treatment fit has no leave-one-study-out unit, or `NULL`
+#'
+#' A two-treatment fit gives each source one intercept: the index patients
+#' one, the comparator's aggregate rows (or pseudo-individuals) another. The
+#' studies a source holds (the `study` column of [set_ipd()] or [set_agd()])
+#' share that intercept, so leaving one study out leaves out some of the
+#' rows that inform it, and the other studies of the same source still
+#' inform it: the held-out study is predicted from the other studies, as
+#' under treatment intercepts for data of the second shape. A source of one
+#' study is left to its intercept's prior when that study is held out, so
+#' every source with rows must hold two or more studies.
+#' @noRd
+.two_treatment_study_refusal <- function(view) {
+  name <- .zero_support_likelihood(view)
+  if (!is.null(name)) {
+    return(sprintf(paste0(
+      "the aggregate rows are read with agd_likelihood = \"%s\", whose ",
+      "likelihood is zero %s. WAIC reads the full posterior only, and the ",
+      "posterior without a study can reach values at which the study's rows ",
+      "cannot occur, so WAIC is not an estimate of the held-out study's ",
+      "predictive density."
+    ), name, .zero_support_where(name)))
+  }
+  sides <- .two_treatment_side_studies(view)
+  single <- vapply(sides, function(s) length(unique(s)) == 1L, logical(1))
+  if (!any(single)) return(NULL)
+  what <- c(ipd = "the index patients", agd = "the comparator rows")
+  sprintf(paste0(
+    "%s hold one study (%s), and a two-treatment fit gives a source one ",
+    "intercept, so leaving that study out leaves the intercept to its prior: ",
+    "the criterion would score a prediction from the prior. The study unit ",
+    "needs two or more studies in every source, given by the `study` column ",
+    "of set_ipd() and set_agd(); here use `unit = \"arm\"` or `\"aggregate\"`."
+  ), .and_list(unname(what[names(sides)[single]])),
+  paste(vapply(sides[single], function(s) unique(s), character(1)),
+        collapse = ", "))
+}
+
+
+#' The study of each row of a two-treatment fit, by source
+#'
+#' The `.study` labels of the index patients and of the comparator's
+#' aggregate likelihood rows, in the order of `extract_log_lik()` on the
+#' expanded view (a survival pseudo-individual reads the study of its arm).
+#' @return A named list, `ipd` and `agd`, for the sources with rows.
+#' @noRd
+.two_treatment_side_studies <- function(view) {
+  view <- .tieagg_diagnostic_view(view)
+  sd <- view$stan_data
+  n_ipd <- as.integer(sd$n_ipd %||% 0L)
+  ipd <- as.character(view$data$ipd$data[[".study"]] %||% character(0))
+  agd_data <- view$data$agd$data
+  agd <- if (identical(view$family, "survival")) {
+    as.character(agd_data[[".study"]])[as.integer(sd$agd_arm)]
+  } else {
+    as.character(agd_data[[".study"]])
+  }
+  n_agd <- if (identical(view$family, "survival")) length(sd$agd_arm) else
+    as.integer(sd$n_agd_rows %||% 0L) + as.integer(sd$G %||% 0L)
+  if (length(ipd) != n_ipd || length(agd) != n_agd || anyNA(c(ipd, agd))) {
+    stop(sprintf(paste0(
+      "Cannot group the pointwise log likelihood by study: the data hold %d ",
+      "patient and %d aggregate study labels for %d `log_lik_ipd` and %d ",
+      "`log_lik_agd` columns."
+    ), length(ipd), length(agd), n_ipd, n_agd), call. = FALSE)
+  }
+  Filter(length, list(ipd = ipd, agd = agd))
+}
+
+
+#' The names of the studies `.study_columns()` numbers
+#' @noRd
+.study_names <- function(view) {
+  if (.is_network_data(view$data)) return(as.character(view$data$studies$study))
+  unique(unlist(.two_treatment_side_studies(view), use.names = FALSE))
+}
+
+
+#' The study of each pointwise column of a fit
 #'
 #' Patients first, then the aggregate likelihood rows, as `extract_log_lik()`
-#' orders them; the study is the position in `data$studies`, reached through
-#' each row's arm. An aggregate likelihood row is a row of `data$agd$data`,
-#' or for reconstructed survival data a pseudo-individual, one column each
-#' once tied rows are expanded (`.agd_lik_arms()`).
+#' orders them; the study is a position in `.study_names()`. For data of the
+#' second shape that is `data$studies`, reached through each row's arm; an
+#' aggregate likelihood row is a row of `data$agd$data`, or for reconstructed
+#' survival data a pseudo-individual, one column each once tied rows are
+#' expanded (`.agd_lik_arms()`). For two-treatment data it is the `study`
+#' label of each patient and aggregate row; a label both sources use is one
+#' study.
 #' @noRd
 .study_columns <- function(view, n_ipd, n_agd) {
+  if (!.is_network_data(view$data)) {
+    labels <- unlist(.two_treatment_side_studies(view), use.names = FALSE)
+    return(match(labels, .study_names(view)))
+  }
   lay <- view$layout
   arm_agd <- .agd_lik_arms(lay)
   if (length(lay$arm_ipd) != n_ipd || length(arm_agd) != n_agd) {
@@ -1891,7 +1976,8 @@ rstantools::loo_R2
 #'   comparator pseudo-individual for a survival fit), `"arm"`, or
 #'   `"aggregate"`. Choose `"arm"` or `"aggregate"` to select on how well the
 #'   models predict a whole comparator arm or all of the aggregate evidence.
-#'   For fits to data with more than two treatments or studies, also
+#'   For fits to data with more than two treatments or studies, and for
+#'   two-treatment fits whose sources hold two or more studies each, also
 #'   `"study"`, where every fit compared has it (see [calculate_loo()]); a
 #'   fit without it is refused by name. Fits with treatment and
 #'   hierarchical intercepts of the same data hold the same studies out and

@@ -1222,7 +1222,7 @@ print.mlumr_psis_loo <- function(x, ...) {
   }
   if (identical(unit, "study")) {
     study <- .study_columns(view, n_ipd, n_agd)
-    return(paste("study", view$data$studies$study[sort(unique(study))]))
+    return(paste("study", .study_names(view)[sort(unique(study))]))
   }
   ipd_label <- function(i) {
     if (network) {

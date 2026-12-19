@@ -29,8 +29,10 @@ study's patients and aggregate rows held out as one unit), under
 treatment or hierarchical intercepts with two or more studies of every
 treatment; under hierarchical intercepts each study's intercepts are
 integrated over the between-study distribution (see the note on such
-data). A fit without patients refuses \code{"aggregate"}, whose one unit
-would hold all of its data.}
+data). For two-treatment data \code{"study"} holds out each \code{study} label
+of the sources, when every source holds two or more. A fit without
+patients refuses \code{"aggregate"}, whose one unit would hold all of its
+data.}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}
@@ -211,12 +213,18 @@ PSIS-LOO is refused on every unit (see above); \code{\link[=calculate_waic]{calc
 refuses the study unit too, since WAIC reads the full posterior only
 and the posterior without a study can reach values at which its rows
 cannot occur.
-\item For two-treatment data the study unit is not implemented. These data
-are scored by source, the index and the comparator, although a source
-may hold several studies (a \code{study} column of \code{\link[=set_ipd]{set_ipd()}} or
-\code{\link[=set_agd]{set_agd()}}). To get the study unit, give each study to
-\code{\link[=combine_data]{combine_data()}} as its own source, which gives data of the second
-shape, and refit.
+\item For two-treatment data a study is a \code{study} label of \code{\link[=set_ipd]{set_ipd()}} or
+\code{\link[=set_agd]{set_agd()}}: its patients and its aggregate rows (or pseudo-individuals)
+are held out together, and a label both sources use is one study. Such
+a fit gives each source one intercept, which the source's studies
+share, so leaving one study out leaves out some of the rows that inform
+that intercept and the source's other studies still inform it: the
+held-out study is predicted from them, as under treatment intercepts.
+Every source with rows must hold two or more studies; a source of one
+study would be predicted from its intercept's prior and is refused.
+The unit's term is the sum of its rows' terms, with the weights and tie
+multiplicities of the other units, and moment matching and the refit
+(below) take it as they take any unit.
 }
 
 Under treatment intercepts, with the intercept prior \code{N(m, s^2)}, the
