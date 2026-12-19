@@ -195,7 +195,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 #' covariates. The rows of each kind are kept as the attributes
 #' `drawn_rows` and `strata_rows`, and `strata_effect` is the effect size of
 #' the same statistic on the strata, their counts read as patients and each
-#' row a source; `NA` without strata.
+#' row a source, computed from the counts (`.weighted_pair_effect()`); `NA`
+#' without strata.
 #' @noRd
 .independence_rows <- function(tab, data, groups, kinds) {
   agd <- data$agd$data
@@ -203,12 +204,14 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
   drawn <- setdiff(seq_len(nrow(agd)), stratified)
   tab$strata_effect <- NA_real_
   if (length(stratified)) {
+    # Read from the profiles and their counts, never repeated into rows: a
+    # few profiles can stand for a population of any size.
     s <- data$agd$strata
-    take <- rep(seq_len(nrow(s)), as.integer(s$.count))
-    pseudo <- s[take, data$covariates, drop = FALSE]
-    pseudo[[".study"]] <- .independence_row_names(agd, as.integer(s$.row[take]))
-    held <- .nominal_association(pseudo, groups, data$covariates, kinds,
-                                 with_null = FALSE)
+    prof <- s[, data$covariates, drop = FALSE]
+    prof[[".study"]] <- .independence_row_names(agd, as.integer(s$.row))
+    held <- .nominal_association(prof, groups, data$covariates, kinds,
+                                 with_null = FALSE,
+                                 weights = as.numeric(s$.count))
     if (!is.null(held)) {
       key <- function(x) paste(x$group, x$covariate, x$test, sep = "\r")
       tab$strata_effect <- held$effect[match(key(tab), key(held))]
@@ -480,6 +483,95 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 }
 
 
+#' The median of `x` repeated by the whole counts `w`
+#'
+#' As `stats::median(rep(x, w))`, without the repetition: the middle value of
+#' the counts' cumulative distribution, or the mean of the two middle values
+#' when the total is even.
+#' @noRd
+.weighted_median <- function(x, w) {
+  o <- order(x)
+  x <- x[o]
+  cw <- cumsum(w[o])
+  n <- cw[length(cw)]
+  at <- function(k) x[[which(cw >= k)[[1L]]]]
+  half <- (n + 1) %/% 2
+  if (n %% 2 == 1) at(half) else mean(c(at(half), at(half + 1)))
+}
+
+
+#' The effect size of one pair on profiles with whole counts
+#'
+#' What `.independence_pair()` gives on the profiles repeated by their
+#' counts, computed from the counts: a table of the covariate's distinct
+#' values by level, weighted, per source; the Pearson statistic from its
+#' cells, or the Kruskal and Wallis statistic from midranks of the weighted
+#' distinct values (ties by count). The cost grows with the profiles, not
+#' with the counts. No null distribution.
+#' @param test `"table"`, `"location"` or `"spread"`.
+#' @return A list as `.independence_pair()`'s, with `p_value` and `null`
+#'   missing and no means.
+#' @noRd
+.weighted_pair_effect <- function(g, x, w, src, test) {
+  keep <- w > 0
+  g <- g[keep]
+  x <- x[keep]
+  w <- w[keep]
+  src <- src[keep]
+  observed <- 0
+  denom <- 0
+  n_all <- 0
+  left <- character(0)
+  for (s in sort(unique(src))) {
+    i <- which(src == s)
+    xs <- x[i]
+    if (test == "spread") xs <- abs(xs - .weighted_median(xs, w[i]))
+    if (length(unique(xs)) < 2L) {
+      left <- c(left, sprintf("%s (the covariate is constant)", s))
+      next
+    }
+    if (length(unique(g[i])) < 2L) {
+      left <- c(left, sprintf("%s (one level of the group)", s))
+      next
+    }
+    vals <- sort(unique(xs))
+    levs <- sort(unique(g[i]))
+    tab <- matrix(0, length(vals), length(levs))
+    idx <- cbind(match(xs, vals), match(g[i], levs))
+    for (k in seq_len(nrow(idx))) {
+      tab[idx[k, 1L], idx[k, 2L]] <- tab[idx[k, 1L], idx[k, 2L]] + w[i][[k]]
+    }
+    rs <- rowSums(tab)
+    cs <- colSums(tab)
+    n <- sum(tab)
+    if (test == "table") {
+      e <- outer(rs, cs) / n
+      ok <- e > 0
+      observed <- observed + sum((tab[ok] - e[ok])^2 / e[ok])
+      denom <- denom + n * (min(length(vals), length(levs)) - 1)
+    } else {
+      mid <- cumsum(rs) - (rs - 1) / 2
+      ties <- 1 - sum(rs^3 - rs) / (n^3 - n)
+      sums <- colSums(tab * mid)
+      observed <- observed +
+        (12 / (n * (n + 1)) * sum(sums^2 / cs) - 3 * (n + 1)) / ties
+      denom <- denom + (n - 1)
+    }
+    n_all <- n_all + n
+  }
+  effect <- if (n_all == 0) {
+    NA_real_
+  } else if (test == "table") {
+    sqrt(observed / denom)
+  } else {
+    observed / denom
+  }
+  list(statistic = if (n_all == 0) NA_real_ else observed,
+       p_value = NA_real_, null = NA_character_, effect = effect,
+       n = n_all, means = NULL, left_out = left)
+}
+
+
 #' The association test of one nominal group with one covariate
 #'
 #' @param g The group's level code by patient; `x` the covariate; `src` the
@@ -633,7 +725,8 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 #' @noRd
 .nominal_association <- function(ipd, groups, covariates, types,
                                  seed = 2026, n_perm = 9999,
-                                 asymptotic = TRUE, with_null = TRUE) {
+                                 asymptotic = TRUE, with_null = TRUE,
+                                 weights = NULL) {
   nominal <- .nominal_groups(groups)
   if (!length(nominal) || is.null(ipd) || !nrow(ipd)) return(NULL)
   ipd <- .categorical_ipd(ipd, groups)
@@ -658,15 +751,21 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
       # absolute deviations from its median in the source.
       tests <- if (kind == "continuous") c("location", "spread") else "table"
       for (test in tests) {
-        xt <- if (test == "spread") {
-          abs(xv - stats::ave(xv, sv, FUN = stats::median))
+        if (!is.null(weights)) {
+          # Profiles with whole counts: the effect from the counts.
+          res <- .weighted_pair_effect(ipd[[gname]][ok], xv, weights[ok], sv,
+                                       test)
         } else {
-          xv
+          xt <- if (test == "spread") {
+            abs(xv - stats::ave(xv, sv, FUN = stats::median))
+          } else {
+            xv
+          }
+          res <- .independence_pair(ipd[[gname]][ok], xt, sv,
+                                    if (test == "table") "discrete" else
+                                      "continuous", seed, n_perm,
+                                    asymptotic, with_null)
         }
-        res <- .independence_pair(ipd[[gname]][ok], xt, sv,
-                                  if (test == "table") "discrete" else
-                                    "continuous", seed, n_perm,
-                                  asymptotic, with_null)
         m <- res$means
         by_level <- if (is.null(m)) {
           NA_character_

@@ -569,3 +569,70 @@ test_that("the warning reacts at an adjusted p of 0.01", {
   tab$p_adjusted <- 0.02
   expect_no_warning(mlumr:::.warn_nominal_association(tab))
 })
+
+test_that("the strata effect from the counts equals the repeated rows", {
+  withr::local_seed(2026)
+  for (rep in 1:60) {
+    m <- sample(4:12, 1)
+    src <- sample(c("r1", "r2"), m, TRUE)
+    g <- sample(0:2, m, TRUE)
+    x <- if (rep %% 2) sample(0:3, m, TRUE) else round(stats::rnorm(m), 1)
+    x[2] <- x[1]
+    w <- sample(0:9, m, TRUE)
+    rows <- rep(seq_len(m), w)
+    for (test in if (rep %% 2) "table" else c("location", "spread")) {
+      got <- mlumr:::.weighted_pair_effect(g, x, w, src, test)
+      xs <- x[rows]
+      ss <- src[rows]
+      if (test == "spread") xs <- abs(xs - stats::ave(xs, ss, FUN = stats::median))
+      want <- mlumr:::.independence_pair(g[rows], xs, ss,
+                                         if (test == "table") "discrete" else
+                                           "continuous", 2026, 9,
+                                         with_null = FALSE)
+      expect_equal(got$effect, want$effect, tolerance = 1e-12)
+      expect_equal(got$statistic, want$statistic, tolerance = 1e-12)
+      expect_identical(got$left_out, want$left_out)
+    }
+  }
+  # Through the reader: the table's strata effect against the strata
+  # repeated into patients.
+  dat <- .ni_strata_data()
+  d <- suppressWarnings(suppressMessages(.ni_integrate(dat)))
+  # Unequal counts, so that reading the profiles without them would differ.
+  d$agd$strata$.count <- as.integer(3 * seq_len(nrow(d$agd$strata)))
+  tab <- nominal_independence(d)
+  s <- d$agd$strata
+  take <- rep(seq_len(nrow(s)), s$.count)
+  pseudo <- s[take, d$covariates, drop = FALSE]
+  pseudo[[".study"]] <- "row 1 (study AgD_Study)"
+  groups <- mlumr:::.data_groups(d)
+  kinds <- stats::setNames(tab$kind[!duplicated(tab$covariate)],
+                           tab$covariate[!duplicated(tab$covariate)])
+  held <- mlumr:::.nominal_association(pseudo, groups, d$covariates,
+                                       c(kinds, g = "discrete"),
+                                       with_null = FALSE)
+  expect_equal(tab$strata_effect, held$effect, tolerance = 1e-12)
+})
+
+test_that("strata standing for 10^8 patients cost what their profiles cost", {
+  d <- suppressWarnings(suppressMessages(.ni_integrate(.ni_strata_data())))
+  small <- d$integration_specs$independence
+  d$agd$strata$.count <- rep(8333333L, nrow(d$agd$strata))
+  setTimeLimit(elapsed = 10, transient = TRUE)
+  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+  tab <- mlumr:::.data_independence(d)
+  setTimeLimit(elapsed = Inf)
+  # The same pairs measured as with counts of 20 (`w` against the group has
+  # no spread to rank: its deviations from the median are all 1), and the
+  # same effects, the profiles' shares being unchanged.
+  expect_identical(is.na(tab$strata_effect), is.na(small$strata_effect))
+  expect_equal(tab$strata_effect, small$strata_effect, tolerance = 1e-3)
+  # Nothing of the size of the population is built: the weighted table of a
+  # pair holds one cell per distinct value and level.
+  x <- d$agd$strata$x
+  g <- d$agd$strata$g2 + 2 * d$agd$strata$g3
+  w <- d$agd$strata$.count
+  expect_lt(as.numeric(utils::object.size(list(x, g, w))), 1e3)
+  e <- mlumr:::.weighted_pair_effect(g, x, w, rep("r", length(x)), "location")
+  expect_equal(e$n, sum(as.numeric(w)))
+})
