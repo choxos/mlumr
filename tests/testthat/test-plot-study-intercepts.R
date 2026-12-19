@@ -115,6 +115,9 @@ test_that("the study-level variable is read by study", {
   p <- plot_study_intercepts(fit, by = year)
   expect_identical(p$data$by, unname(year[fit$layout$mu$study]))
   expect_identical(p$labels$x, "Study-level variable")
+  # A value for a study the fit does not have is not read.
+  extra <- c(year, S99 = NA)
+  expect_identical(plot_study_intercepts(fit, by = extra)$data$by, p$data$by)
   expect_equal(.psi_layer(p, "GeomPoint")$x, unname(year[fit$layout$mu$study]))
   # From a column of the user's data, one value per study, rows repeated.
   tab <- data.frame(trial = rep(names(year), each = 3), year = rep(year,

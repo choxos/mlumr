@@ -36,6 +36,8 @@
   check_diagnostics = function(fit) check_diagnostics(fit),
   check_binomial2 = function(fit) check_binomial2(fit),
   check_identification = function(fit) check_identification(fit),
+  # Every second-shape fit of these tests has hierarchical intercepts.
+  plot_study_intercepts = function(fit) invisible(plot_study_intercepts(fit)),
   # The program is replaced by functions of the Stan data: a mocked fit's
   # draws are not the program's.
   check_resolution = function(fit) {
@@ -101,7 +103,7 @@
   "calculate_dic", "calculate_loo", "calculate_waic", "compare_models",
   "bayes_R2", "bayes_R2.mlumr_fit", "bayes_R2.mlumr_mi_fit", "loo_R2",
   "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit", "prior_sensitivity",
-  "integration_sensitivity", "plot_prior_posterior"
+  "integration_sensitivity", "plot_prior_posterior", "plot_study_intercepts"
 )
 
 # A mocked fit has one draw of zeros; the criteria need draws whose pointwise
