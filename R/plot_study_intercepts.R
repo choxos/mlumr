@@ -61,7 +61,8 @@
 #' @return A ggplot object. Its data (`$data`) hold one row per study arm:
 #'   `study`, `treatment`, `by`, `median`, `lower`, `upper`; the attribute
 #'   `"treatments"` holds one row per treatment: `treatment`, `mean`
-#'   (posterior median of `mu_0 + d_k`), `pred_lower`, `pred_upper`.
+#'   (posterior median of `mu_0 + d_k`), `pred_lower`, `pred_upper`, and
+#'   `xmin`, `xmax`, the extent of the band in the class of the axis.
 #' @seealso `summary()` of the fit, which reports `tau`, `mu_0` and the
 #'   treatment differences; [predict.mlumr_fit()] with `study_effect`.
 #' @examples
@@ -134,6 +135,15 @@ plot_study_intercepts <- function(fit, by = NULL, data = NULL, study = "study",
     unname(by_values$values[arms$study])
   }
   trt <- .study_intercept_treatments(fit, probs, map)
+  # The band spans the whole axis, in the class of the axis, so that a date
+  # or date-time axis is not handed plain numbers.
+  edge <- c(-Inf, Inf)
+  if (inherits(arms$by, "Date")) edge <- structure(edge, class = "Date")
+  if (inherits(arms$by, "POSIXct")) {
+    edge <- as.POSIXct(edge, tz = attr(arms$by, "tzone") %||% "")
+  }
+  trt$xmin <- edge[1L]
+  trt$xmax <- edge[2L]
   arms$treatment <- factor(arms$treatment, levels = trt$treatment)
   trt$treatment <- factor(trt$treatment, levels = trt$treatment)
   center <- if (any(fit$stan_data$cov_center != 0)) {
@@ -152,7 +162,8 @@ plot_study_intercepts <- function(fit, by = NULL, data = NULL, study = "study",
                                           color = .data$treatment)) +
     ggplot2::geom_rect(
       data = trt, inherit.aes = FALSE,
-      ggplot2::aes(xmin = -Inf, xmax = Inf, ymin = .data$pred_lower,
+      ggplot2::aes(xmin = .data$xmin, xmax = .data$xmax,
+                   ymin = .data$pred_lower,
                    ymax = .data$pred_upper, fill = .data$treatment),
       alpha = 0.12
     ) +

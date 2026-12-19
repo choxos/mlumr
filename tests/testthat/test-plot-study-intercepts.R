@@ -189,7 +189,7 @@ test_that("each type of study-level variable gets its own axis", {
                  plot_study_intercepts(fit, by = named(start)))) {
     expect_s3_class(p$data$by, "Date")
     expect_identical(p$data$by, unname(named(start)[arms]))
-    sc <- .psi_x_scale(p)
+    expect_no_warning(sc <- .psi_x_scale(p))
     expect_true(inherits(sc, "ScaleContinuousDate"))
     labels <- sc$get_labels()
     expect_true(all(grepl("^[0-9]{4}", labels[!is.na(labels)])))
@@ -200,7 +200,7 @@ test_that("each type of study-level variable gets its own axis", {
   p <- plot_study_intercepts(fit, by = named(when))
   expect_s3_class(p$data$by, "POSIXct")
   expect_identical(attr(p$data$by, "tzone"), "Asia/Tokyo")
-  sc <- .psi_x_scale(p)
+  expect_no_warning(sc <- .psi_x_scale(p))
   expect_true(inherits(sc, "ScaleContinuousDatetime"))
   expect_identical(sc$timezone, "Asia/Tokyo")
   # A factor and an ordered factor: a discrete axis in the order of the
