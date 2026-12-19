@@ -51,6 +51,15 @@
 #   judged against the reference on the patients' weights (recorded on the
 #   reference side, and on the candidate side, where the reference stands in
 #   for the frozen program, as for the network cases).
+# * zero coefficient: on a shape regression case (`n_aux_cov > 0`), the
+#   program with every regression coefficient zero (the flexible baselines'
+#   innovations `u_beta_aux` zero) against the same program on the data
+#   without shape regression at the point without those coordinates: the log
+#   density, with and without the Jacobian, must differ by the regression
+#   parameters' own log prior (and Jacobian) alone, the gradient in every
+#   other coordinate must be equal, and so must every output but the scalar
+#   effect `delta`, which shape regression reads at the first prediction time
+#   under proportional hazards.
 # * finite difference: the frozen program's gradient, without the Jacobian,
 #   against central differences of the reference log density. Coordinate j
 #   takes the step 1e-4 * max(1, |u_j|), halved five times, and Richardson
@@ -280,7 +289,8 @@ coefficient <- c("beta_tilde", "allbeta", "mu_index", "mu_comparator", "beta",
                  "aux2_raw", "aux_val", "aux_val_cmp", "aux2_val",
                  "aux2_val_cmp", "u_lscoef", "sigma_smooth", "lscoef",
                  "scoef", "scoef_idx", "scoef_cmp", "mu", "aux_of_mu",
-                 "aux2_of_mu", "scoef_of_mu", "mu_0", "d_trt", "tau", "z_mu")
+                 "aux2_of_mu", "scoef_of_mu", "mu_0", "d_trt", "tau", "z_mu",
+                 "beta_aux", "beta_aux2", "u_beta_aux", "sigma_beta_aux")
 group_of <- function(name) {
   if (name %in% pointwise) return("pointwise_log_lik")
   if (name %in% coefficient) return("coefficients")
@@ -523,9 +533,13 @@ against_flexsurv <- function(case) {
 # by incomplete-gamma-check.R. The frozen gradient is not judged there.
 above_cap <- function(case, u) {
   if (!case$distribution %in% c("gamma", "gengamma")) return(FALSE)
+  which <- if (case$distribution == "gamma") "aux" else "aux2"
+  # Under shape regression, the largest shape of any patient or point.
+  if (n_aux_cov(case$data) > 0L) {
+    return(largest_row_shape(case$data, u, which) > 500)
+  }
   parts <- split_survival(survival_layout(case$data), u)
-  shape <- if (case$distribution == "gamma") parts$aux else parts$aux2
-  any(shape > 500)
+  any(parts[[which]] > 500)
 }
 
 # The outputs of a layout program for two-treatment data under the names the
@@ -771,15 +785,25 @@ compare_network <- function(case, seat = NULL) {
   passed <- logical(0)
   for (k in names(case$points)) {
     u <- case$points[[k]]
+    # A gamma or second shape above 500 at some row: the gradient is judged
+    # against differences of the program's own log density (see above_cap()).
+    above <- above_cap(case, u)
+    if (above && is.null(seat)) state$above_cap <- state$above_cap + 1L
     for (jac in c(FALSE, TRUE)) {
       lp_new <- new$log_prob(u, jacobian = jac)
       passed <- c(passed, record(case$id, "reference", "log_prob", "", k, jac,
                                  near(survival_lp(d, u, jac), lp_new)))
-      if (!jac && is.null(seat) && fd_judged(case, lp_new)) {
+      if (!jac && is.null(seat) && (fd_judged(case, lp_new) || above)) {
+        own <- if (above) function(x) new$log_prob(x, jacobian = FALSE)
         passed <- c(passed, record(
           case$id, "finite_difference", "gradient", "inst/stan", k, FALSE,
-          against_differences(case, u, new$grad_log_prob(u, jacobian = FALSE),
-                              FALSE)
+          if (above) {
+            against_differences(case, u, new$grad_log_prob(u, jacobian = FALSE),
+                                FALSE, own)
+          } else {
+            against_differences(case, u, new$grad_log_prob(u, jacobian = FALSE),
+                                FALSE)
+          }
         ))
       }
     }
@@ -791,7 +815,54 @@ compare_network <- function(case, seat = NULL) {
                                  NA, near(want[[name]], v_new[[name]])))
     }
   }
+  if (is.null(seat) && n_aux_cov(d) > 0L) {
+    passed <- c(passed, zero_coefficient(case, new))
+  }
   vapply(split(passed, names(passed)), all, logical(1))
+}
+
+# The zero-coefficient identity of a shape regression case (see the header).
+# At each point the regression coordinates are set to zero (for the
+# flexible baselines the innovations `u_beta_aux`; their smoothing SDs keep
+# their values), and the program on these data is compared with the program
+# on the data without shape regression at the point without them.
+zero_coefficient <- function(case, fit) {
+  d <- case$data
+  d0 <- d
+  d0$n_aux_cov <- 0L
+  d0$aux_cov <- array(integer(0))
+  d0$aux_cov_sd <- array(numeric(0))
+  base <- skeleton(candidate(case$stem), d0)
+  n <- n_survival_unconstrained(d)
+  sizes <- aux_reg_sizes(survival_layout(d))
+  reg <- n - sum(sizes) + seq_len(sum(sizes))
+  zeroed <- if (is_mspline(d)) reg[seq_len(sizes[["u_beta_aux"]])] else reg
+  passed <- logical(0)
+  for (k in names(case$points)) {
+    u <- replace(case$points[[k]], zeroed, 0)
+    u0 <- u[-reg]
+    for (jac in c(FALSE, TRUE)) {
+      # The regression parameters' own terms: the reference log density with
+      # them less the one without.
+      own <- survival_lp(d, u, jac) - survival_lp(d0, u0, jac)
+      passed <- c(passed,
+                  record(case$id, "zero_coefficient", "log_prob", "", k, jac,
+                         near(fit$log_prob(u, jacobian = jac) - own,
+                              base$log_prob(u0, jacobian = jac))),
+                  record(case$id, "zero_coefficient", "gradient", "", k, jac,
+                         near(fit$grad_log_prob(u, jacobian = jac)[-reg],
+                              base$grad_log_prob(u0, jacobian = jac))))
+    }
+    v <- fit$constrain_variables(u, transformed_parameters = TRUE,
+                                 generated_quantities = TRUE)
+    v0 <- base$constrain_variables(u0, transformed_parameters = TRUE,
+                                   generated_quantities = TRUE)
+    for (name in setdiff(names(v0)[lengths(v0) > 0L], "delta")) {
+      passed <- c(passed, record(case$id, "zero_coefficient", group_of(name),
+                                 name, k, NA, near(v[[name]], v0[[name]])))
+    }
+  }
+  passed
 }
 
 # ---- mutation controls -------------------------------------------------------
@@ -858,7 +929,13 @@ coverage_rows <- c(
   "layout: arms weighed by patients", "layout: weighted averages", "layout: hierarchical intercepts",
   "layout: slope map", "layout: effects",
   "layout (spline): knots by group", "layout (spline): hazard basis",
-  "layout (spline): integrated basis", "layout (spline): smoothing prior"
+  "layout (spline): integrated basis", "layout (spline): smoothing prior",
+  "shape regression: likelihood", "shape regression: second shape",
+  "shape regression: centered covariates", "shape regression: prior",
+  "shape regression: estimands", "shape regression: effects",
+  "shape regression (spline): likelihood",
+  "shape regression (spline): random walk",
+  "shape regression (spline): prior", "shape regression (spline): estimands"
 )
 
 # `reject` names, for each case the mutant must fail, the comparison that
@@ -1293,11 +1370,59 @@ define_mutations <- function() {
          covers = "layout: effects")
   # The closed-form effect kept between intercepts of different shape groups.
   mutate(lay, "closed_form_effect_kept",
-         "if (dist <= 3 && nonexp && aux_group_of_mu[a] != aux_group_of_mu[r]) {",
-         "if (0) {",
+         "&& (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0)) {",
+         "&& 0) {",
          reject = c(weibull_spfa_study = "estimands",
                     net_weibull_spfa_study = "estimands"),
          covers = "layout: effects")
+  # Shape regression. The aggregate rows' shapes with the coefficients'
+  # sign reversed; the patients' shapes at their groups'; the second
+  # shape's regression on the first shape's coefficients; the integration
+  # points' covariates moved off the center; the coefficient prior per
+  # covariate unit read as per SD; the population points' shapes at their
+  # groups'; the closed-form effect kept under shape regression.
+  mutate(lay, "reg_agd_sign_reversed",
+         "aux_arm[a] = regressed_shape(aux_of_mu[mu_agd[a]], X_aux_int[a], beta_aux);",
+         "aux_arm[a] = regressed_shape(aux_of_mu[mu_agd[a]], X_aux_int[a], -beta_aux);",
+         reject = c(net_weibull_aux_reg_none = "log_prob",
+                    mlumr_weibull_aux_reg = "log_prob"),
+         covers = "shape regression: likelihood")
+  mutate(lay, "reg_ipd_dropped",
+         "vector[n_ipd] aux_ipd = aux_of_mu[mu_ipd] .* exp(X_aux_ipd * beta_aux);",
+         "vector[n_ipd] aux_ipd = aux_of_mu[mu_ipd];", occurrence = 1L,
+         reject = c(net_gompertz_aux_reg_trt_relaxed = "log_prob",
+                    net_lognormal_aux_reg_mixed_entry = "log_prob"),
+         covers = "shape regression: likelihood")
+  mutate(lay, "reg_second_shape_first_coefficients",
+         "if (is_gengamma) aux2_ipd = aux2_ipd .* exp(X_aux_ipd * beta_aux2);",
+         "if (is_gengamma) aux2_ipd = aux2_ipd .* exp(X_aux_ipd * beta_aux);",
+         occurrence = 1L,
+         reject = c(net_gengamma_aux_reg_relaxed = "log_prob",
+                    mlumr_net_gengamma_aux_reg = "log_prob"),
+         covers = "shape regression: second shape")
+  mutate(lay, "reg_points_uncentered",
+         "for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov];",
+         "for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov] + 0.5;",
+         reject = c(net_gamma_aux_reg_none = "log_prob",
+                    net_loglogistic_aux_reg_tied_kept = "log_prob"),
+         covers = "shape regression: centered covariates")
+  mutate(lay, "reg_prior_per_unit",
+         "vector[n_aux_cov] prior_aux_reg_sd = prior_aux_reg_scale ./ aux_cov_sd;",
+         "vector[n_aux_cov] prior_aux_reg_sd = rep_vector(prior_aux_reg_scale, n_aux_cov);",
+         reject = c(`net_weibull-aft_aux_reg_hierarchical` = "log_prob",
+                    net_gamma_aux_reg_none = "log_prob"),
+         covers = "shape regression: prior")
+  mutate(lay, "reg_points_group_shape",
+         "vector[n_pt[p]] axv = regressed_shape(ax, Z, beta_aux);",
+         "vector[n_pt[p]] axv = rep_vector(ax, n_pt[p]);",
+         reject = c(net_weibull_aux_reg_none = "estimands",
+                    mlumr_weibull_aux_reg = "estimands"),
+         covers = "shape regression: estimands")
+  mutate(lay, "reg_closed_form_effect_kept",
+         "&& (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0)) {",
+         "&& (aux_group_of_mu[a] != aux_group_of_mu[r])) {",
+         reject = c(net_weibull_aux_reg_none = "estimands"),
+         covers = "shape regression: effects")
 
   # mlumr_survival_mspline.stan: the same, and the spline's own parts.
   flex <- layout_programs[["flexible"]]
@@ -1396,7 +1521,8 @@ define_mutations <- function() {
                     net_mspline_spfa_study = "estimands"),
          covers = "layout: effects")
   mutate(flex, "closed_form_effect_kept",
-         "if (aux_group_of_mu[a] != aux_group_of_mu[r]) {", "if (0) {",
+         "if (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0) {",
+         "if (0) {",
          reject = c(mspline_spfa_study = "estimands",
                     net_mspline_spfa_study = "estimands"),
          covers = "layout: effects")
@@ -1472,6 +1598,52 @@ define_mutations <- function() {
          reject = c(mspline_spfa_study = "log_prob",
                     net_mspline_hierarchical = "log_prob"),
          covers = "layout (spline): smoothing prior")
+  # Shape regression: the aggregate rows' coefficients with the sign of
+  # the regression reversed; the patients' shift dropped; the random walk of
+  # the coefficients dropped; the integration points' covariates moved off
+  # the center; the smoothing SD prior dropped; the population points at
+  # their groups' coefficients; the closed-form effect kept.
+  mutate(flex, "reg_agd_sign_reversed",
+         "X_aux_int[a], beta_aux);", "X_aux_int[a], -beta_aux);",
+         reject = c(net_mspline_aux_reg_none = "log_prob",
+                    mlumr_mspline_aux_reg_relaxed = "log_prob"),
+         covers = "shape regression (spline): likelihood")
+  mutate(flex, "reg_ipd_dropped",
+         "matrix[n_ipd, n_scoef - 1] shift = X_aux_ipd * beta_aux;",
+         "matrix[n_ipd, n_scoef - 1] shift = 0 * (X_aux_ipd * beta_aux);",
+         reject = c(net_mspline_aux_reg_study_mixed = "log_prob",
+                    net_pexp_aux_reg_hierarchical = "log_prob"),
+         covers = "shape regression (spline): likelihood")
+  mutate(flex, "reg_random_walk_dropped",
+         "beta_aux[c] = (cumulative_sum(u_beta_aux[c]' .* col(lscoef_weights, 1))",
+         "beta_aux[c] = ((u_beta_aux[c]' .* col(lscoef_weights, 1))",
+         reject = c(net_mspline_aux_reg_none = "log_prob",
+                    net_pexp_aux_reg_hierarchical = "log_prob"),
+         covers = "shape regression (spline): random walk")
+  mutate(flex, "reg_points_uncentered",
+         "for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov];",
+         "for (k in 1:n_agd_rows) X_aux_int[k] = X_int[k][, aux_cov] + 0.5;",
+         reject = c(net_mspline_aux_reg_none = "log_prob",
+                    mlumr_mspline_aux_reg_relaxed = "log_prob"),
+         covers = "shape regression (spline): likelihood")
+  mutate(flex, "reg_smoothing_prior_dropped",
+         "target += log_prior_sigma(sigma_beta_aux[c], prior_aux_reg_smooth_location,",
+         "target += 0 * log_prior_sigma(sigma_beta_aux[c], prior_aux_reg_smooth_location,",
+         reject = c(net_mspline_aux_reg_study_mixed = "log_prob",
+                    net_pexp_aux_reg_hierarchical = "log_prob"),
+         covers = "shape regression (spline): prior")
+  mutate(flex, "reg_points_group_coefficients",
+         "matrix[n_scoef, n_pt[p]] S = point_scoef(col(lscoef, g), Z, beta_aux);",
+         "matrix[n_scoef, n_pt[p]] S = point_scoef(col(lscoef, g), Z, 0 * beta_aux);",
+         reject = c(net_mspline_aux_reg_none = "estimands",
+                    mlumr_mspline_aux_reg_relaxed = "estimands"),
+         covers = "shape regression (spline): estimands")
+  mutate(flex, "reg_closed_form_effect_kept",
+         "if (aux_group_of_mu[a] != aux_group_of_mu[r] || n_aux_cov > 0) {",
+         "if (aux_group_of_mu[a] != aux_group_of_mu[r]) {",
+         reject = c(net_mspline_aux_reg_none = "estimands"),
+         covers = c("shape regression: effects",
+                    "shape regression (spline): estimands"))
   mutate(flex, "smoothing_prior_scale_shifted",
          "prior_sigma_smooth_scale,",
          "prior_sigma_smooth_scale + 0.5,",
@@ -1595,6 +1767,11 @@ summary_lines <- c(
           sum(parity$exact[weight_rows]), sum(weight_rows),
           sum(moved_rows), sum(!parity$exact[moved_rows]),
           largest(moved_rows, "max_abs_err")),
+  sprintf(paste("zero coefficient: %d shape regression cases, %d comparisons,",
+                "%d of them exactly equal"),
+          length(unique(parity$case[parity$side == "zero_coefficient"])),
+          sum(parity$side == "zero_coefficient"),
+          sum(parity$exact[parity$side == "zero_coefficient"])),
   sprintf("nonfinite values passed by name: %d comparisons",
           sum(parity$reason == "allowed nonfinite")),
   sprintf(paste("points above a gamma or second shape of 500: %d, their",
@@ -1615,8 +1792,8 @@ summary_lines <- c(
           state$flexsurv_compared, state$flexsurv_skipped),
   "largest differences (relative to max(1, |x|, |y|)):"
 )
-for (side in c("reference", "candidate", "weights", "finite_difference",
-               "flexsurv")) {
+for (side in c("reference", "candidate", "weights", "zero_coefficient",
+               "finite_difference", "flexsurv")) {
   for (q in unique(parity$quantity[parity$side == side])) {
     # The moved outputs are counted on their own line above.
     rows <- parity$side == side & parity$quantity == q & !moved_rows

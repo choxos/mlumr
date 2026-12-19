@@ -786,7 +786,7 @@ conditional_predict <- function(object,
   idx_trt <- .treatment_labels(object$data)[1]
   cmp_trt <- .treatment_labels(object$data)[2]
   sd <- object$stan_data
-  curve <- function(eta, treatment) {
+  curve <- function(eta, treatment, x) {
     # Each study has its own basis under `aux_by = ".study"`.
     basis <- function(b) {
       if (identical(treatment, "comparator")) {
@@ -797,12 +797,13 @@ conditional_predict <- function(object,
     }
     switch(type,
       survival = .surv_s_at_times(object, eta, pred_times,
-                                  basis("pred_ibasis"), treatment),
+                                  basis("pred_ibasis"), treatment, x = x),
       cumhaz = -.surv_s_at_times(object, eta, pred_times,
                                  basis("pred_ibasis"), treatment,
-                                 log_scale = TRUE),
+                                 log_scale = TRUE, x = x),
       hazard = exp(.surv_log_h_at_times(object, eta, pred_times,
-                                        basis("pred_basis"), treatment))
+                                        basis("pred_basis"), treatment,
+                                        x = x))
     )
   }
 
@@ -811,8 +812,9 @@ conditional_predict <- function(object,
   for (i in seq_len(n_profiles)) {
     eta <- .conditional_eta(params, X[i, , drop = FALSE])
     cells <- list(
-      list(trt = idx_trt, mat = curve(eta$index, "index")),
-      list(trt = cmp_trt, mat = curve(eta$comparator, "comparator"))
+      list(trt = idx_trt, mat = curve(eta$index, "index", X[i, , drop = FALSE])),
+      list(trt = cmp_trt, mat = curve(eta$comparator, "comparator",
+                                      X[i, , drop = FALSE]))
     )
     for (cell in cells) {
       if (!summary) {

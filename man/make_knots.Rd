@@ -11,7 +11,8 @@ make_knots(
   aux_by = NULL,
   distribution = c("mspline", "pexp"),
   mspline_degree = NULL,
-  intercepts = NULL
+  intercepts = NULL,
+  aux_regression = NULL
 )
 }
 \arguments{
@@ -34,6 +35,12 @@ which sets the spline degree (3 or 0), and \code{mspline_degree}, when
 given, must agree with it, as in \code{\link[=mlumr]{mlumr()}}. The intercepts decide which
 arms must share a spline column under one baseline. For two-treatment
 data they are not used and must be left at their defaults.}
+
+\item{aux_regression}{The shape regression of the planned fit, as in
+\code{\link[=mlumr]{mlumr()}}, with its refusals. Under it every arm shares one set of
+knots over all the times, whatever \code{aux_by} is, and the result is that
+one set, the only form \code{knots} then takes. For two-treatment data the
+knots are those of the shared baseline either way.}
 }
 \value{
 A list with \code{internal} (internal knot locations), \code{boundary} (lower

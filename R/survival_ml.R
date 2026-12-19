@@ -14,6 +14,11 @@
 #' The parameters are optimized on flexsurv's transformed scale, with the
 #' covariates on its location parameter, so a fit is the one
 #' `flexsurv::flexsurvreg()` reports wherever that function can fit the data.
+#' Under shape regression each closure also takes `la`, a matrix with one
+#' column per ancillary parameter (`anc`) and one row per row of `lp`: that
+#' parameter is multiplied by `exp(anc_power * la)`. The power is 1, except
+#' for the generalized gamma's `Q = 1 / sqrt(k)`, whose regression is on
+#' `log k` as in [mlumr()], so `Q` takes `exp(-la / 2)`.
 #' @param dist_fs A flexsurv distribution name from [.stc_flexsurv_dist()].
 #' @return A baseline model for [.surv_ml_fit()].
 #' @noRd
@@ -23,19 +28,27 @@
   cumhaz <- getExportedValue("flexsurv", paste0("H", dist_fs))
   hazard_takes_log <- "log" %in% names(formals(hazard))
   location <- match(def$location, def$pars)
-  natural <- function(base, lp) {
+  anc <- setdiff(seq_along(def$pars), location)
+  anc_power <- ifelse(def$pars[anc] == "Q", -0.5, 1)
+  natural <- function(base, lp, la = NULL) {
     stats::setNames(lapply(seq_along(def$pars), function(j) {
-      def$inv.transforms[[j]](base[j] + if (j == location) lp else 0)
+      v <- def$inv.transforms[[j]](base[j] + if (j == location) lp else 0)
+      k <- match(j, anc)
+      if (!is.null(la) && !is.na(k)) v <- v * exp(anc_power[k] * la[, k])
+      v
     }), def$pars)
   }
   list(
     n_base = length(def$pars),
     # The parameter a constant added to the linear predictor moves.
     lp_base = location,
+    # The ancillary parameters a shape regression multiplies.
+    anc = anc,
+    anc_power = anc_power,
     kinks = numeric(0),
     hazard = function(times) {
-      list(logh = function(base, lp) {
-        args <- c(list(times), natural(base, lp))
+      list(logh = function(base, lp, la = NULL) {
+        args <- c(list(times), natural(base, lp, la))
         # On the log scale where flexsurv has it: a hazard can underflow.
         if (hazard_takes_log) {
           do.call(hazard, c(args, list(log = TRUE)))
@@ -49,8 +62,8 @@
     # from the log distribution function, as the Stan programs do, would
     # keep them.
     between = function(from, to) {
-      list(H = function(base, lp) {
-        pars <- natural(base, lp)
+      list(H = function(base, lp, la = NULL) {
+        pars <- natural(base, lp, la)
         do.call(cumhaz, c(list(to), pars)) -
           do.call(cumhaz, c(list(from), pars))
       })
@@ -58,8 +71,8 @@
     # The cumulative hazard from time zero alone, which the shared-shape fit
     # takes for the many rows that entered at zero.
     from_zero = function(times) {
-      list(H = function(base, lp) {
-        do.call(cumhaz, c(list(times), natural(base, lp)))
+      list(H = function(base, lp, la = NULL) {
+        do.call(cumhaz, c(list(times), natural(base, lp, la)))
       })
     },
     # flexsurvreg() on the nearest data it can fit: a left- or
@@ -148,10 +161,17 @@
     spec = spec,
     # The cumulative hazard is exp(lp) times a function of time alone.
     proportional = TRUE,
+    # Under shape regression `la` holds each row's shift of the log
+    # coefficients (one column per coefficient).
     hazard = function(times) {
       basis <- .eval_basis(spec, times)
       list(
-        logh = function(base, lp) {
+        logh = function(base, lp, la = NULL) {
+          if (!is.null(la)) {
+            b <- la + rep(base, each = nrow(la))
+            top <- .row_max(b)
+            return(top + log(.rowSums(basis * exp(b - top), nrow(b), ncol(b))) + lp)
+          }
           top <- max(base)
           top + log(drop(basis %*% exp(base - top))) + lp
         },
@@ -167,7 +187,13 @@
           .eval_basis(spec, from, integral = TRUE), 0
       )
       list(
-        H = function(base, lp) exp(lp) * drop(increment %*% exp(base)),
+        H = function(base, lp, la = NULL) {
+          if (!is.null(la)) {
+            shifted <- increment * exp(la + rep(base, each = nrow(la)))
+            return(exp(lp) * .rowSums(shifted, nrow(la), ncol(la)))
+          }
+          exp(lp) * drop(increment %*% exp(base))
+        },
         increment = increment
       )
     },
@@ -220,6 +246,33 @@
   out[w < 1e-8] <- 1
   out[!is.finite(w) | w > 700] <- 0
   out
+}
+
+#' The interval weight and its curvature, with their limits
+#'
+#' For an interval row, the log likelihood holds `log(1 - exp(-w))`, `w` the
+#' row's increment of the cumulative hazard. Written in `log w`, its first
+#' derivative is the weight `g = w / (exp(w) - 1)` and its second is
+#' `curve = w g'(w) = g (1 - g - w)`; in `w` itself the second derivative
+#' is `(curve - g) / w^2 = -g (g + w) / w^2`. Each stays finite where `w`
+#' does. `g` is `w / expm1(w)` below 1 and `w exp(-w) / -expm1(-w)` above,
+#' which never forms `exp(w)`: it underflows to zero only where the true
+#' value does, beyond about 745, and is one at zero. `curve` follows the
+#' series `-w / 2 + w^2 / 6` below `1e-4` (its next term is of order
+#' `w^4`), where `1 - g - w` would lose digits. Against a 256-bit reference
+#' over `w` from `1e-12` to `1e4`, both are within `2e-12` relative where
+#' they are not zero. Every curvature is formed from these and the row's
+#' shares of `w`, never from `exp(w)`.
+#' @param w Nonnegative increments.
+#' @return A list of `g` and `curve`, each the length of `w`.
+#' @noRd
+.surv_interval_curvature <- function(w) {
+  g <- ifelse(w < 1, w / expm1(w), w * exp(-w) / -expm1(-w))
+  g[w == 0] <- 1
+  g[is.infinite(w)] <- 0
+  curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
+  curve[is.infinite(w)] <- 0
+  list(g = g, curve = curve)
 }
 
 #' What a likelihood fit needs of the data and of the baseline's basis
@@ -393,14 +446,11 @@
     }
     if (any(inside)) {
       s <- shares(interval$increment)
-      w <- p$H_interval
-      g <- .surv_interval_weight(w)
-      # With the interval weight g = w / (exp(w) - 1), the curvature is
-      # w g'(w) = g (1 - g - w). Near zero `1 - g` loses digits, and the
-      # series -w / 2 + w^2 / 6 holds them; for large w it goes to zero with
-      # g, which is zero there even where w is infinite.
-      curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
-      curve[g == 0] <- 0
+      # The interval weight and its curvature in log w, finite for every w
+      # (.surv_interval_curvature()).
+      k <- .surv_interval_curvature(p$H_interval)
+      g <- k$g
+      curve <- k$curve
       h_bb <- h_bb + diag(colSums(g * s), n_base) +
         crossprod(s, (curve - g) * s)
       h_bl[inside, ] <- h_bl[inside, ] + curve * s
@@ -813,9 +863,17 @@
   lp <- if (length(fit$beta) > 0L) drop(X_new %*% fit$beta) else 0
   n_x <- length(lp)
   w <- w %||% rep(1, n_x)
+  la <- .surv_anc_shift(fit, X_new)
+  if (!is.null(la) && n_x == 1L) lp <- rep(lp, nrow(la))
+  n_x <- length(lp)
   log_surv <- function(times) {
     n_t <- length(times)
-    H <- if (isTRUE(fit$model$proportional)) {
+    H <- if (!is.null(la)) {
+      # Shape regression: each row with its own baseline.
+      lan <- la[rep(seq_len(n_x), times = n_t), , drop = FALSE]
+      each <- fit$model$between(numeric(n_x * n_t), rep(times, each = n_x))
+      matrix(each$H(fit$base, rep(lp, times = n_t), lan), nrow = n_x)
+    } else if (isTRUE(fit$model$proportional)) {
       baseline <- fit$model$between(numeric(n_t), times)$H(fit$base, 0)
       outer(exp(lp), baseline)
     } else {
@@ -1450,6 +1508,452 @@
          "fitted at any smoothing standard deviation: the likelihood has no ",
          "maximum, or a covariate is constant or repeats another.",
          call. = FALSE)
+  }
+  refined <- stats::optimize(
+    log_posterior,
+    interval = grid[c(max(best - 1L, 1L), min(best + 1L, length(grid)))],
+    maximum = TRUE, tol = 0.01
+  )
+  exp(if (refined$objective >= on_grid[best]) refined$maximum else grid[best])
+}
+
+# Shape regression
+#
+# With `aux_regression`, mlumr()'s shapes depend on covariates, and the
+# benchmarks fit the same model: one arm's likelihood, or the shared-shape
+# likelihood of an index arm and a comparator averaged over its integration
+# points, with the covariates `cols` in the shapes as well as in the linear
+# predictor. A parametric distribution multiplies each ancillary parameter by
+# `exp(z' gamma)` (flexsurv's `anc` model where flexsurv keeps the parameter
+# on the log scale, mlumr()'s for the Gompertz shape and the generalized
+# gamma's `Q`). A flexible baseline adds `z' B` to its log-ratio
+# coefficients, each covariate's row of `B` a random walk over the basis
+# index whose standardized steps carry a standard normal penalty, as the
+# Bayesian model's `u_beta_aux` do, with the walk's SD `aux_sd` per SD of the
+# covariate, chosen by .surv_anc_smoothing_sd(). The parameters are found by
+# quasi-Newton steps, on the analytic gradient for a flexible baseline and
+# on numerical derivatives for a parametric one.
+
+#' The shifts of the shapes of rows `Zc` (the shape covariates, standardized)
+#'
+#' Parametric: one column per ancillary parameter, `Zc %*% G`. Flexible: one
+#' column per spline coefficient, the log of the row's coefficients less
+#' those of the baseline: `[0, z' B]` with the softmax's normalization, so
+#' that the coefficients of every row sum to the baseline's.
+#' @param g The coefficients: `G` by column, or the standardized steps of
+#'   `B` by column.
+#' @noRd
+.surv_anc_la <- function(model, base, Zc, g, aux_sd = 1) {
+  n_c <- ncol(Zc)
+  if (is.null(model$spec)) {
+    return(Zc %*% matrix(g, n_c, length(model$anc)))
+  }
+  B <- .surv_anc_la_steps(model, g, n_c, aux_sd)
+  full <- cbind(0, Zc %*% B)
+  b <- full + rep(base, each = nrow(full))
+  top <- .row_max(b)
+  lse <- top + log(.rowSums(exp(b - top), nrow(b), ncol(b)))
+  full - lse + (max(base) + log(sum(exp(base - max(base)))))
+}
+
+#' The coefficients `B` of a flexible baseline's shape regression
+#'
+#' Each covariate's row the random walk `cumsum(u * w) * aux_sd` of its
+#' standardized steps `u` on the basis's weights `w`.
+#' @noRd
+.surv_anc_la_steps <- function(model, g, n_c, aux_sd) {
+  k <- model$n_base - 1L
+  w <- .rw1_prior_weights(model$spec)
+  U <- matrix(g, n_c, k)
+  matrix(t(apply(U, 1L, function(u) cumsum(u * w) * aux_sd)), n_c, k)
+}
+
+#' The shifts of the shapes of new rows under a fit's shape regression
+#'
+#' `NULL` for a fit without one.
+#' @param X_new Rows of the fit's design (the covariates, led by the
+#'   comparator's column for a shared-shape fit).
+#' @noRd
+.surv_anc_shift <- function(fit, X_new) {
+  a <- fit$anc
+  if (is.null(a)) return(NULL)
+  Xc <- X_new[, a$zcols, drop = FALSE]
+  Zc <- sweep(sweep(Xc, 2L, a$center), 2L, a$spread, `/`)
+  .surv_anc_la(fit$model, fit$base, Zc, a$g, a$aux_sd)
+}
+
+#' Fit a survival model whose shapes depend on covariates
+#'
+#' One arm (`obs`, `X`), or with `obs_b` and `X_int` the shared-shape model
+#' of [.surv_joint_fit_parametric()]: the comparator's pseudo-patients each
+#' a mean over the integration points, the comparator a shift of the linear
+#' predictor. The covariates are centered and scaled for the optimizer; the
+#' location coefficients are returned on the scale of `X`, and the shape
+#' coefficients in `anc`, with the center and scale of their covariates.
+#' @param cols The columns of `X` (and of `X_int`) the shapes depend on.
+#' @param aux_sd For a flexible baseline, the SD of the random walk of each
+#'   covariate's coefficients per SD of the covariate.
+#' @param aux_scale The SD of each shape covariate that `aux_sd` is per, the
+#'   IPD SDs [mlumr()] puts its prior on; `NULL` for the SDs of the fit's
+#'   rows.
+#' @param prepared The rows as [.surv_ml_data()] prepares them for `model`
+#'   (with a shared-shape fit's comparator rows once per point), or `NULL`
+#'   to prepare them here.
+#' @return As [.surv_ml_fit()] returns, with `anc`: `cols`, `zcols` (their
+#'   columns in the fit's design), `center`, `spread`, `g` (the shape
+#'   coefficients, standardized), `coef` (parametric: a matrix of the
+#'   coefficients per unit of each covariate, one column per ancillary
+#'   parameter) and `aux_sd`.
+#' @noRd
+.surv_ml_fit_anc <- function(obs, X, model, cols, obs_b = NULL, X_int = NULL,
+                             warm = NULL, aux_sd = 1, aux_scale = NULL,
+                             prepared = NULL) {
+  joint <- !is.null(obs_b)
+  if (joint) {
+    design <- .surv_joint_design(X, X_int)
+    n_int <- nrow(X_int)
+    n_a <- nrow(obs)
+    n_b <- nrow(obs_b)
+    rows <- .surv_joint_rows(obs, obs_b, n_int)
+    Z <- rbind(design$Za,
+               design$Zm[rep(seq_len(n_int), times = n_b), , drop = FALSE])
+    center <- design$center
+    spread <- design$spread
+    zcols <- cols + 1L
+  } else {
+    rows <- obs
+    center <- colMeans(X)
+    spread <- vapply(seq_len(ncol(X)), function(j) stats::sd(X[, j]),
+                     numeric(1))
+    spread[!is.finite(spread) | spread == 0] <- 1
+    Z <- sweep(sweep(X, 2L, center), 2L, spread, `/`)
+    zcols <- cols
+  }
+  # The shape covariates on the scale the random walk's SD is per: their
+  # IPD SDs when given, so that the penalty is mlumr()'s prior.
+  anc_spread <- if (is.null(aux_scale)) spread[zcols] else aux_scale
+  n <- nrow(rows)
+  n_base <- model$n_base
+  n_beta <- ncol(Z)
+  spline <- !is.null(model$spec)
+  smoothed <- !is.null(model$smoothing_sd)
+  n_g <- length(cols) * (if (spline) n_base - 1L else length(model$anc))
+  X_rows <- if (joint) {
+    rbind(X, X_int[rep(seq_len(n_int), times = n_b), , drop = FALSE])
+  } else {
+    X
+  }
+  Zc <- sweep(sweep(X_rows[, cols, drop = FALSE], 2L, center[zcols]), 2L,
+              anc_spread, `/`)
+  # The rows' stretches of time with the baseline evaluated over them, which
+  # depend on neither the parameters nor the smoothing: a search over the
+  # smoothing passes them in once.
+  prepared <- prepared %||% .surv_ml_data(rows, matrix(numeric(0), n, 0L),
+                                          model)
+  event <- prepared$event
+  inside <- prepared$inside
+  to_base <- function(theta) {
+    own <- theta[seq_len(n_base)]
+    if (smoothed) model$offset + drop(model$map %*% own) else own
+  }
+  g_of <- function(theta) theta[n_base + n_beta + seq_len(n_g)]
+  row_ll <- function(theta) {
+    base <- to_base(theta)
+    lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
+    la <- .surv_anc_la(model, base, Zc, g_of(theta), aux_sd)
+    ll <- -prepared$certain$H(base, lp, la)
+    if (any(event)) {
+      ll[event] <- ll[event] +
+        prepared$at_event$logh(base, lp[event], la[event, , drop = FALSE])
+    }
+    if (any(inside)) {
+      w <- prepared$interval$H(base, lp[inside], la[inside, , drop = FALSE])
+      ll[inside] <- ll[inside] +
+        ifelse(w > log(2), log1p(-exp(-w)), log(-expm1(-w)))
+    }
+    ll
+  }
+  terms <- function(theta) {
+    ll <- row_ll(theta)
+    if (!joint) return(ll)
+    L <- matrix(ll[n_a + seq_len(n_b * n_int)], nrow = n_int)
+    top <- .row_max(t(L))
+    top[!is.finite(top)] <- 0
+    c(ll[seq_len(n_a)], top + log(colMeans(exp(L - rep(top, each = n_int)))))
+  }
+  penalty <- function(theta) {
+    steps <- if (smoothed) theta[2:n_base] else numeric(0)
+    sum(steps^2) / 2 + if (spline) sum(g_of(theta)^2) / 2 else 0
+  }
+  loglik <- function(theta) sum(terms(theta))
+  undefined <- .Machine$double.xmax^0.5
+  negloglik <- function(theta) {
+    total <- loglik(theta) - penalty(theta)
+    if (is.finite(total)) -total else undefined
+  }
+  # A flexible baseline's gradient, analytic. Each row's log likelihood
+  # depends on the parameters through its log coefficients L_ik = base_k +
+  # f_ik - lse_i + lse_0 (f_i = [0, z_i' B], lse_i = log sum_k exp(base_k +
+  # f_ik), lse_0 that of the baseline) and its linear predictor. With A_ik
+  # its derivative in L_ik and s_i = sum_k A_ik, the derivative in base_j is
+  # sum_i A_ij - s_i p_ij + s_i q_j (p_i and q the softmax of base + f_i and
+  # of base), and in f_ij it is A_ij - s_i p_ij; B is a running sum of the
+  # standardized steps, so their derivatives are reversed running sums.
+  gradient <- if (spline) function(theta) {
+    base <- to_base(theta)
+    lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
+    g <- g_of(theta)
+    la <- .surv_anc_la(model, base, Zc, g, aux_sd)
+    rs <- function(m) .rowSums(m, nrow(m), ncol(m))
+    C <- exp(la + rep(base, each = nrow(la)))
+    er <- exp(lp)
+    A <- -er * prepared$certain$increment * C
+    d_lp <- -er * rs(prepared$certain$increment * C)
+    if (any(event)) {
+      be <- prepared$at_event$basis * C[event, , drop = FALSE]
+      A[event, ] <- A[event, ] + be / rs(be)
+      d_lp[event] <- d_lp[event] + 1
+    }
+    if (any(inside)) {
+      ic <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
+      w <- rs(ic)
+      A[inside, ] <- A[inside, ] + ic / expm1(w)
+      d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
+    }
+    if (joint) {
+      # A comparator pseudo-patient is the mean of its points: each point's
+      # derivative weighs by its share of the mean.
+      ll <- row_ll(theta)
+      cmp <- n_a + seq_len(n_b * n_int)
+      L <- matrix(ll[cmp], nrow = n_int)
+      top <- .row_max(t(L))
+      E <- exp(L - rep(top, each = n_int))
+      wt <- c(rep(1, n_a), as.vector(E / rep(colSums(E), each = n_int)))
+      A <- A * wt
+      d_lp <- d_lp * wt
+    }
+    # The softmax of base + f_i is the row's coefficients over the sum of
+    # the baseline's, which the normalization of `la` makes them.
+    q <- exp(base - max(base))
+    P <- C / (sum(q) * exp(max(base)))
+    q <- q / sum(q)
+    s_i <- rs(A)
+    d_base <- .colSums(A, nrow(A), ncol(A)) -
+      .colSums(s_i * P, nrow(P), ncol(P)) + sum(s_i) * q
+    Fm <- (A - s_i * P)[, -1L, drop = FALSE]
+    d_B <- crossprod(Zc, Fm)
+    w <- .rw1_prior_weights(model$spec)
+    d_u <- t(apply(d_B, 1L, function(v) rev(cumsum(rev(v))))) * aux_sd
+    d_u <- matrix(d_u, ncol(Zc)) * rep(w, each = ncol(Zc))
+    d_own <- if (smoothed) drop(crossprod(model$map, d_base)) else d_base
+    steps <- if (smoothed) c(0, theta[2:n_base]) else numeric(n_base)
+    out <- -unname(c(d_own - steps, drop(crossprod(Z, d_lp)),
+                     as.vector(d_u) - g))
+    if (all(is.finite(out))) out else numeric(length(out))
+  }
+  # A flexible baseline's Hessian of `negloglik`, analytic. The Jacobian of
+  # row i's log coefficients L_i in the parameters is (I - 1 p_i') J_i +
+  # 1 (q' M, 0, 0), J_i that of eta_i = base + f_i (M the baseline's map, the
+  # shape steps entering f through the covariates and the running sums of
+  # their weights). The row's curvature in (L_i, lp_i) is a diagonal plus a
+  # term of rank one for an exact event (its hazard's shares) and one for an
+  # interval (its cumulative hazard), and L is curved in eta through the
+  # normalizations: -s_i (diag p_i - p_i p_i') in eta and s_i (diag q - q q')
+  # in the baseline. A comparator pseudo-patient's mean adds the spread of
+  # its points' gradients, as in .surv_joint_fit_parametric().
+  hessian <- if (spline) function(theta) {
+    base <- to_base(theta)
+    lp <- drop(Z %*% theta[n_base + seq_len(n_beta)])
+    g <- g_of(theta)
+    la <- .surv_anc_la(model, base, Zc, g, aux_sd)
+    rs <- function(m) .rowSums(m, nrow(m), ncol(m))
+    K <- n_base
+    p_all <- n_base + n_beta + n_g
+    Mb <- if (smoothed) model$map else diag(K)
+    C <- exp(la + rep(base, each = nrow(la)))
+    er <- exp(lp)
+    q <- exp(base - max(base))
+    P <- C / (sum(q) * exp(max(base)))
+    q <- q / sum(q)
+    # The derivatives of each row's log likelihood in L and lp.
+    A <- -er * prepared$certain$increment * C
+    dd <- rs(A)
+    cc <- A
+    dg <- A
+    d_lp <- dd
+    pi_ev <- matrix(0, n, K)
+    v_in <- matrix(0, n, K)
+    r2 <- numeric(n)
+    if (any(event)) {
+      be <- prepared$at_event$basis * C[event, , drop = FALSE]
+      pi_ev[event, ] <- be / rs(be)
+      A[event, ] <- A[event, ] + pi_ev[event, ]
+      dg[event, ] <- dg[event, ] + pi_ev[event, ]
+      d_lp[event] <- d_lp[event] + 1
+    }
+    if (any(inside)) {
+      # With v the row's increments by coefficient, w = sum(v) and the
+      # shares s = v / w, the derivatives of log(1 - exp(-w)) enter as
+      # g s (first, in L), curve s (mixed, in L and lp), curve (in lp) and
+      # (curve - g) s s' (in L), g and curve those of
+      # .surv_interval_curvature(), finite for every w.
+      v <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
+      w <- rs(v)
+      k <- .surv_interval_curvature(w)
+      s <- v / w
+      v_in[inside, ] <- s
+      r2[inside] <- k$curve - k$g
+      A[inside, ] <- A[inside, ] + k$g * s
+      dg[inside, ] <- dg[inside, ] + k$g * s
+      cc[inside, ] <- cc[inside, ] + k$curve * s
+      dd[inside] <- dd[inside] + k$curve
+      d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
+    }
+    wt <- rep(1, n)
+    if (joint) {
+      ll <- row_ll(theta)
+      L <- matrix(ll[n_a + seq_len(n_b * n_int)], nrow = n_int)
+      top <- .row_max(t(L))
+      E <- exp(L - rep(top, each = n_int))
+      wt <- c(rep(1, n_a), as.vector(E / rep(.colSums(E, n_int, n_b),
+                                             each = n_int)))
+    }
+    # The Jacobian of eta_i (one n x p slice per coefficient k) and of lp.
+    D <- aux_sd * .rw1_prior_weights(model$spec) *
+      outer(seq_len(K - 1L), seq_len(K - 1L), `<=`)
+    ib <- seq_len(n_base)
+    ig <- n_base + n_beta + seq_len(n_g)
+    Jeta <- lapply(seq_len(K), function(k) {
+      out <- matrix(0, n, p_all)
+      out[, ib] <- rep(Mb[k, ], each = n)
+      if (k > 1L) out[, ig] <- kronecker(matrix(D[, k - 1L], 1L), Zc)
+      out
+    })
+    Jlp <- matrix(0, n, p_all)
+    Jlp[, n_base + seq_len(n_beta)] <- Z
+    Peta <- Reduce(`+`, lapply(seq_len(K), function(k) P[, k] * Jeta[[k]]))
+    q_map <- matrix(0, n, p_all)
+    q_map[, ib] <- rep(drop(q %*% Mb), each = n)
+    JL <- lapply(seq_len(K), function(k) Jeta[[k]] - Peta + q_map)
+    cp <- function(a, w, b = a) crossprod(a, w * b)
+    H <- matrix(0, p_all, p_all)
+    G <- d_lp * Jlp
+    Jpi <- matrix(0, n, p_all)
+    Jv <- matrix(0, n, p_all)
+    JC <- matrix(0, n, p_all)
+    for (k in seq_len(K)) {
+      H <- H + cp(JL[[k]], wt * dg[, k])
+      G <- G + A[, k] * JL[[k]]
+      Jpi <- Jpi + pi_ev[, k] * JL[[k]]
+      Jv <- Jv + v_in[, k] * JL[[k]]
+      JC <- JC + cc[, k] * JL[[k]]
+      H <- H - cp(Jeta[[k]], wt * rs(A) * P[, k])
+    }
+    s_i <- rs(A)
+    H <- H - cp(Jpi, wt) + cp(Jv, wt * r2) + cp(Peta, wt * s_i) +
+      cp(JC, wt, Jlp) + cp(Jlp, wt, JC) + cp(Jlp, wt * dd)
+    H[ib, ib] <- H[ib, ib] +
+      sum(wt * s_i) * crossprod(Mb, (diag(q, K) - tcrossprod(q)) %*% Mb)
+    if (joint) {
+      block <- c(seq_len(n_a), n_a + rep(seq_len(n_b), each = n_int))
+      H <- H + cp(G, wt) - crossprod(rowsum(wt * G, block))
+    }
+    pen <- numeric(p_all)
+    if (smoothed) pen[2:n_base] <- 1
+    pen[ig] <- 1
+    -H + diag(pen, p_all)
+  }
+  start <- if (!is.null(warm$anc) && length(warm$par) == n_base + n_beta + n_g) {
+    warm$par
+  } else if (joint) {
+    c(model$init(.surv_joint_rows(obs, obs_b, 1L),
+                 rbind(design$Za, matrix(colMeans(design$Zm), n_b, n_beta,
+                                         byrow = TRUE))), numeric(n_g))
+  } else {
+    c(model$init(obs, Z), numeric(n_g))
+  }
+  # Quasi-Newton steps; Newton steps on the analytic curvature were slower
+  # here, each costing more than the steps they save.
+  opt <- tryCatch(
+    stats::optim(start, negloglik, gradient, method = "BFGS",
+                 control = list(maxit = 2000L, reltol = 1e-12)),
+    error = function(e) list(par = start, convergence = 99L)
+  )
+  par <- opt$par
+  if (!(negloglik(par) < undefined)) opt$convergence <- 98L
+  base <- to_base(par)
+  beta <- par[n_base + seq_len(n_beta)] / spread
+  base[model$lp_base] <- base[model$lp_base] - sum(center * beta)
+  n_par <- n_base + n_beta + n_g
+  to_original <- diag(n_par)
+  if (smoothed) to_original[seq_len(n_base), seq_len(n_base)] <- model$map
+  columns <- n_base + seq_len(n_beta)
+  to_original[cbind(columns, columns)] <- 1 / spread
+  to_original[model$lp_base, columns] <- rep(-center / spread,
+                                             each = length(model$lp_base))
+  g <- g_of(par)
+  list(base = base, beta = beta, par = par, loglik = loglik(par),
+       penalty = penalty(par), convergence = opt$convergence,
+       at_bound = rep(FALSE, n_par), negloglik = negloglik, gradient = gradient,
+       hessian = hessian, to_original = to_original,
+       time_scale = max(c(obs[[".time"]], obs_b[[".time"]])), model = model,
+       anc = list(cols = cols, zcols = zcols, center = center[zcols],
+                  spread = anc_spread, g = g, aux_sd = aux_sd,
+                  coef = if (spline) {
+                    .surv_anc_la_steps(model, g, length(cols), aux_sd) /
+                      anc_spread
+                  } else {
+                    matrix(g, length(cols), length(model$anc)) / anc_spread
+                  }))
+}
+
+#' Choose the random walk SD of a flexible baseline's shape regression
+#'
+#' As [.surv_smoothing_sd()] chooses the baseline's: the value at which the
+#' posterior of the SD is largest, with the other parameters integrated out
+#' by Laplace's approximation and the prior the default of [mlumr()],
+#' half-normal(0, 1) on the SD per IPD SD of each covariate
+#' ([default_prior_aux_reg_smooth()]): the penalized likelihood at its
+#' maximum, less half the log determinant of its curvature in the parameters
+#' the fit is made in (the shape steps standardized), less `sd^2 / 2`. One SD
+#' serves every shape covariate. The curvature is taken numerically.
+#' @inheritParams .surv_ml_fit_anc
+#' @return The SD.
+#' @noRd
+.surv_anc_smoothing_sd <- function(obs, X, model, cols, obs_b = NULL,
+                                   X_int = NULL, aux_scale = NULL,
+                                   warm = NULL) {
+  no_fit <- -.Machine$double.xmax^0.5
+  rows <- if (is.null(obs_b)) obs else .surv_joint_rows(obs, obs_b, nrow(X_int))
+  prepared <- .surv_ml_data(rows, matrix(numeric(0), nrow(rows), 0L), model)
+  # Each fit starts from the last one that converged, which is near.
+  last <- new.env()
+  last$fit <- warm
+  log_posterior <- function(log_sd) {
+    fit <- .surv_ml_fit_anc(obs, X, model, cols, obs_b = obs_b, X_int = X_int,
+                            warm = last$fit, aux_sd = exp(log_sd),
+                            aux_scale = aux_scale, prepared = prepared)
+    if (!identical(as.integer(fit$convergence), 0L) ||
+          !is.finite(fit$loglik)) {
+      return(no_fit)
+    }
+    last$fit <- fit
+    information <- if (is.null(fit$hessian)) {
+      stats::optimHess(fit$par, fit$negloglik, fit$gradient)
+    } else {
+      fit$hessian(fit$par)
+    }
+    root <- tryCatch(chol((information + t(information)) / 2),
+                     error = function(e) NULL)
+    if (is.null(root)) return(no_fit)
+    fit$loglik - fit$penalty - sum(log(diag(root))) - exp(2 * log_sd) / 2
+  }
+  grid <- log(10^seq(-2, 1, by = 0.5))
+  on_grid <- vapply(grid, log_posterior, numeric(1))
+  best <- which.max(on_grid)
+  if (on_grid[best] <= no_fit) {
+    stop("The shape regression of the flexible baseline could not be fitted ",
+         "at any smoothing standard deviation.", call. = FALSE)
   }
   refined <- stats::optimize(
     log_posterior,

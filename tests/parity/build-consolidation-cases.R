@@ -59,7 +59,9 @@
 #   treatment, or one; SPFA, relaxed, classes of treatments and a partly
 #   relaxed slope map; patients in two studies and none; an aggregate study
 #   with two arms whose population weights them by size; all four statuses
-#   with entry; tied rows. The parametric ones are fitted by
+#   with entry; tied rows. The shape regression cases add `aux_reg`, the
+#   covariates the shapes depend on (every flexible group then on one set
+#   of knots over all the times). The parametric ones are fitted by
 #   mlumr_survival.stan and the M-spline and piecewise exponential ones by
 #   mlumr_survival_mspline.stan, each shape group with knots of its own
 #   placed on its own times, and they are checked against the reference only.
@@ -300,7 +302,8 @@ network_data <- function(seed, dist, arms, model = "spfa",
                          slope_class = NULL, relax = NULL, n_cov = 2L,
                          n_int = 6L, mixed = FALSE, ties = FALSE,
                          reuse = 1L, baseline = "parametric",
-                         smooth_prior = c(0, 1, 0, 3)) {
+                         smooth_prior = c(0, 1, 0, 3), aux_reg = integer(0),
+                         reg_prior = c(0, 1, 0, 3)) {
   withr::local_seed(seed)
   n_arm <- nrow(arms)
   arms$shift <- 0.25 * (seq_len(n_arm) - 1L)
@@ -459,10 +462,29 @@ network_data <- function(seed, dist, arms, model = "spfa",
               "pop_agd", "effect_mu", "effect_ref", "effect_pop",
               "delta_slope", "delta_ref", "agd_row_weight")
   out[arrays] <- lapply(out[arrays], as.array)
-  if (baseline == "parametric") return(out)
-  spline_fields(out, baseline, group_of_ipd = group_of_mu[mu_ipd],
-                group_of_agd = group_of_mu[mu_agd[rows$arm]],
-                smooth_prior = smooth_prior)
+  # Shape regression on the covariates `aux_reg`: their IPD SDs, and the
+  # coefficient prior (parametric) or smoothing SD prior (flexible) as
+  # location, scale, family code and degrees of freedom.
+  reg <- list(n_aux_cov = length(aux_reg), aux_cov = as.array(as.integer(aux_reg)),
+              aux_cov_sd = as.array(vapply(aux_reg, function(c) {
+                stats::sd(X_ipd[, c])
+              }, numeric(1))))
+  reg_fields <- function(stem) {
+    stats::setNames(as.list(reg_prior),
+                    paste0(stem, c("location", "scale", "dist", "df")))
+  }
+  if (baseline == "parametric") {
+    out <- c(out, reg, reg_fields("prior_aux_reg_"))
+    out$prior_aux_reg_dist <- as.integer(out$prior_aux_reg_dist)
+    return(out)
+  }
+  out <- spline_fields(out, baseline, group_of_ipd = group_of_mu[mu_ipd],
+                       group_of_agd = group_of_mu[mu_agd[rows$arm]],
+                       smooth_prior = smooth_prior,
+                       common = length(aux_reg) > 0L)
+  out <- c(out, reg, reg_fields("prior_aux_reg_smooth_"))
+  out$prior_aux_reg_smooth_dist <- as.integer(out$prior_aux_reg_smooth_dist)
+  out
 }
 
 # The flexible baseline's fields in place of the parametric ones: each shape
@@ -473,13 +495,16 @@ network_data <- function(seed, dist, arms, model = "spfa",
 # anchor and weights are those of each group's basis. `smooth_prior` is the
 # smoothing SD prior: location, scale, family code and degrees of freedom.
 spline_fields <- function(out, baseline, group_of_ipd, group_of_agd,
-                          smooth_prior, n_knots = 3L) {
+                          smooth_prior, n_knots = 3L, common = FALSE) {
   degree <- if (baseline == "pexp") 0L else 3L
   n_group <- out$n_aux_group
+  # With `common`, one set of knots over every group's times.
   specs <- lapply(seq_len(n_group), function(g) {
-    times <- c(out$ipd_time[group_of_ipd == g], out$agd_time[group_of_agd == g])
-    events <- c(out$ipd_time[group_of_ipd == g & out$ipd_status == 1L],
-                out$agd_time[group_of_agd == g & out$agd_status == 1L])
+    in_i <- if (common) rep(TRUE, length(group_of_ipd)) else group_of_ipd == g
+    in_a <- if (common) rep(TRUE, length(group_of_agd)) else group_of_agd == g
+    times <- c(out$ipd_time[in_i], out$agd_time[in_a])
+    events <- c(out$ipd_time[in_i & out$ipd_status == 1L],
+                out$agd_time[in_a & out$agd_status == 1L])
     ns$.build_mspline_basis(ns$.knots_from_times(times, events, n_knots), degree)
   })
   n_scoef <- unique(vapply(specs, function(x) x$n_scoef, 1L))
@@ -835,6 +860,130 @@ for (s in mlumr_network_specs) {
                                                           sep = " x",
                                                           collapse = ", "))
               else ""))
+}
+
+# ---- shape regression ----------------------------------------------------------
+
+# The shapes depend on covariates (`aux_reg`), written directly as the
+# networks above are, and judged against the reference: one and two
+# covariates over the seven distributions with a shape and the two flexible
+# baselines, under every `aux_by`, intercepts per arm and hierarchical,
+# SPFA and relaxed, entry with all four statuses, tied rows. Registered
+# last, so that every case above keeps its seed.
+reg_specs <- list(
+  list(id = "net_weibull_aux_reg_none", dist = 2L, arms = three,
+       aux_by = "none", aux_reg = 1L),
+  list(id = "net_gompertz_aux_reg_trt_relaxed", dist = 3L, arms = three,
+       model = "relaxed", aux_by = "trt", aux_reg = 1:2),
+  list(id = "net_weibull-aft_aux_reg_hierarchical", dist = 5L,
+       arms = replicated, intercepts = "hierarchical", aux_by = "trt",
+       aux_reg = 1L),
+  list(id = "net_lognormal_aux_reg_mixed_entry", dist = 6L, arms = two_arm,
+       mixed = TRUE, aux_reg = 1:2),
+  list(id = "net_loglogistic_aux_reg_tied_kept", dist = 7L, arms = three,
+       ties = TRUE, reuse = 0L, aux_reg = 2L),
+  list(id = "net_gamma_aux_reg_none", dist = 8L, arms = four, aux_by = "none",
+       aux_reg = 1:2, reg_prior = c(0.1, 0.5, 1, 4)),
+  list(id = "net_gengamma_aux_reg_relaxed", dist = 9L, arms = three,
+       model = "relaxed", aux_reg = 1:2),
+  list(id = "net_mspline_aux_reg_none", baseline = "mspline", arms = three,
+       aux_by = "none", aux_reg = 1L),
+  list(id = "net_mspline_aux_reg_study_mixed", baseline = "mspline",
+       arms = two_arm, mixed = TRUE, aux_reg = 1:2,
+       reg_prior = c(0, 0.5, 1, 4)),
+  list(id = "net_pexp_aux_reg_hierarchical", baseline = "pexp",
+       arms = replicated, intercepts = "hierarchical", aux_by = "trt",
+       aux_reg = 2L),
+  # The shapes the regression can reach: a gamma shape and a generalized
+  # gamma second shape of 1e3 at the covariate center whose largest point
+  # reaches 1e5, and one of 0.05 whose smallest reaches 1e-3.
+  list(id = "net_gamma_aux_reg_extreme_k", dist = 8L, arms = three,
+       aux_by = "none", aux_reg = 1L, extreme = TRUE),
+  list(id = "net_gengamma_aux_reg_extreme_k", dist = 9L, arms = three,
+       aux_by = "none", aux_reg = 1L, extreme = TRUE)
+)
+# Points with the shape of every group at `k` and the regression coefficient
+# of that shape set so that the shape of the row with the largest covariate
+# is `reach` (the largest shape when `reach > k`, the smallest otherwise);
+# every other coordinate zero.
+extreme_k_point <- function(sd, k, reach) {
+  d <- survival_layout(sd)
+  n <- n_survival_unconstrained(d)
+  z <- c(d$X_ipd[, d$aux_cov], as.vector(d$X_int[, , d$aux_cov]))
+  b <- log(reach / k) / max(z)
+  u <- numeric(n)
+  g <- d$n_aux_group
+  first <- n_beta_tilde(d)
+  gamma <- d$dist == 8L
+  # aux (k for the gamma, sigma for the generalized gamma), then aux2.
+  u[first + seq_len(g)] <- if (gamma) log(k) else 0
+  if (!gamma) u[first + g + seq_len(g)] <- log(k)
+  reg <- n - d$n_aux_cov * (1L + !gamma) + seq_len(d$n_aux_cov)
+  u[if (gamma) reg else reg + d$n_aux_cov] <- b
+  u
+}
+for (s in reg_specs) {
+  args <- s[setdiff(names(s), c("id", "extreme"))]
+  flexible <- !is.null(s$baseline)
+  if (flexible) args$dist <- NA_integer_
+  sd <- do.call(network_data, c(list(seed = 2026L + length(cases)), args))
+  spec <- list(id = s$id, group = "networks", shape_points = NULL)
+  distribution <- if (flexible) s$baseline else parametric[[sd$dist]]
+  stem <- if (flexible) "mlumr_survival_mspline" else "mlumr_survival"
+  stopifnot(sd$n_aux_cov == length(s$aux_reg))
+  pts <- case_points(sd, spec)
+  if (isTRUE(s$extreme)) {
+    which <- if (sd$dist == 8L) "aux" else "aux2"
+    pts$points$extreme_high <- extreme_k_point(sd, 1e3, 1e5)
+    pts$points$extreme_low <- extreme_k_point(sd, 0.05, 1e-3)
+    reached <- largest_row_shape(sd, pts$points$extreme_high, which)
+    for (nm in c("extreme_high", "extreme_low")) {
+      if (!finite_at(sd, pts$points[[nm]])) {
+        stop(s$id, ": the model is not finite at ", nm)
+      }
+      pts$scale[[nm]] <- 1
+    }
+    cat(sprintf("%s: largest %s %.4g\n", s$id, which, reached))
+  }
+  cases[[s$id]] <- list(id = s$id, group = "networks", stem = stem,
+                        model = s$model %||% "spfa",
+                        distribution = distribution, fixture = list(),
+                        fit = args, data = sd, points = pts$points,
+                        scale = pts$scale)
+  cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d aux_cov=%d\n",
+              s$id, stem, sd$n_ipd, sd$n_agd, sd$n_agd_rows, sd$n_mu,
+              sd$n_aux_group, sd$n_aux_cov))
+}
+
+# Shape regression through mlumr(): two-treatment data, and data of three
+# treatments, so that the Stan data are those R sends.
+mlumr_reg_specs <- list(
+  list(id = "mlumr_weibull_aux_reg", fit = list(distribution = "weibull",
+                                                aux_regression = ~ age)),
+  list(id = "mlumr_mspline_aux_reg_relaxed",
+       fit = list(distribution = "mspline", model = "relaxed",
+                  aux_regression = ~ age + male, n_knots = 3)),
+  list(id = "mlumr_net_gengamma_aux_reg", arms = "three",
+       fit = list(distribution = "gengamma", aux_regression = ~ age))
+)
+for (s in mlumr_reg_specs) {
+  seed <- 2026L + length(cases)
+  dat <- if (is.null(s$arms)) make_data(seed = seed) else
+    network_survival_data(seed, s$arms)
+  fit <- utils::modifyList(list(model = "spfa"), s$fit)
+  cap <- do.call(capture_stan_data, c(list(dat), fit))
+  sd <- cap$stan_data
+  stopifnot(sd$n_aux_cov > 0L)
+  spec <- list(id = s$id, group = "networks", shape_points = NULL)
+  pts <- case_points(sd, spec)
+  cases[[s$id]] <- list(id = s$id, group = "networks", stem = cap$program,
+                        model = fit$model, distribution = fit$distribution,
+                        fixture = list(arms = s$arms %||% "two"),
+                        fit = fit, data = sd, points = pts$points,
+                        scale = pts$scale)
+  cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d aux_cov=%d\n",
+              s$id, cap$program, sd$n_ipd, sd$n_agd, sd$n_agd_rows, sd$n_mu,
+              sd$n_aux_group, sd$n_aux_cov))
 }
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))

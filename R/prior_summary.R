@@ -153,6 +153,36 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     .print_default_tag(priors$smooth)
     cat("\n")
   }
+  # Shape regression: the prior per IPD SD of each covariate, and the scale
+  # each coefficient per covariate unit takes from it.
+  reg <- priors$aux_reg %||% priors$aux_reg_smooth
+  if (!is.null(reg) && .has_aux_regression(object)) {
+    sd <- object$stan_data
+    covs <- object$data$covariates[sd$aux_cov]
+    smooth <- !is.null(priors$aux_reg_smooth)
+    cat(if (smooth) {
+      paste0("Shape regression smoothing (random-walk SD of beta_aux per ",
+             "covariate, ", .constrained_prior_label(reg), "),\n",
+             "  for one IPD SD of the covariate:\n")
+    } else {
+      paste0("Shape regression coefficients (beta_aux",
+             if (identical(object$surv_info$dist_code, 9L)) " and beta_aux2",
+             ", log shape) for one IPD SD of the covariate:\n")
+    }, sep = "")
+    cat("  ", .format_prior(reg, digits = digits), "\n", sep = "")
+    .print_default_tag(reg)
+    cat(sprintf("  %s: IPD SD %s, so per unit %s\n", covs,
+                format(sd$aux_cov_sd, digits = digits),
+                if (smooth) {
+                  sprintf("SD scale %s", format(reg$sd / sd$aux_cov_sd,
+                                                digits = digits))
+                } else {
+                  sprintf("location %s, scale %s",
+                          format(reg$mean / sd$aux_cov_sd, digits = digits),
+                          format(reg$sd / sd$aux_cov_sd, digits = digits))
+                }), sep = "")
+    cat("\n")
+  }
 
   invisible(priors)
 }

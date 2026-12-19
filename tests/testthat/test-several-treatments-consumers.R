@@ -125,6 +125,7 @@
   "compare_populations",
   "dbern", "default_prior_aux", "imputations", "default_prior_beta",
   "default_prior_dispersion", "default_prior_intercept", "default_prior_sigma",
+  "default_prior_aux_reg", "default_prior_aux_reg_smooth",
   "default_prior_smooth", "default_prior_trt", "dgamma", "distr", "dlogitnorm", "geom_km",
   "make_knots", "mlumr", "mlumr_engine", "mlumr_forest", "naive", "pbern",
   "pgamma", "plogitnorm", "prior_cauchy", "prior_exponential", "prior_normal",

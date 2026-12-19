@@ -126,13 +126,14 @@ print.mlumr_fit <- function(x, ...) {
   }
   if (family == "survival" && isTRUE(x$surv_info$is_ph)) {
     if (.surv_hr_needs_time(x)) {
-      cat(.surv_hr_needs_time_note(), sep = "\n")
+      cat(.surv_hr_needs_time_note(.has_aux_regression(x)), sep = "\n")
     } else if (any(c("delta_index", "delta_comparator") %in%
                      x$summary$variable)) {
       cat("   (delta_index and delta_comparator are marginal log hazard",
           "ratios at the\n    start of follow-up, t -> 0.)\n")
     }
   }
+  if (identical(family, "survival")) .cat_shape_regression(x)
 
   cat("\nUse summary() for full results\n")
   invisible(x)
@@ -298,6 +299,7 @@ summary.mlumr_fit <- function(object, ...) {
                                  keep_cols)
       print(aux_df, row.names = FALSE)
     }
+    .cat_shape_regression(object)
   }
 
   # Marginal effects
@@ -350,7 +352,8 @@ summary.mlumr_fit <- function(object, ...) {
     if (length(delta_idx) > 0) {
       lab <- .surv_scalar_label(object, log_scale = TRUE)
       if (.surv_hr_needs_time(object)) {
-        cat(.surv_hr_needs_time_note(), sep = "\n")
+        cat(.surv_hr_needs_time_note(.has_aux_regression(object)),
+            sep = "\n")
       } else {
         heading <- switch(lab$label,
                           LOG_HR = "Log Hazard Ratios",
@@ -644,6 +647,46 @@ contrast the treatments in",
                      shared = "one, shared by every arm",
                      treatment = "one per treatment",
                      study = "one per study"), aux_by))
+  .cat_shape_regression(x)
+}
+
+#' The shape regression of a survival fit, if it has one
+#'
+#' The formula and its coefficients: `beta_aux` (and `beta_aux2`), the
+#' change in each log shape per unit of the covariate, for a parametric
+#' distribution; for a flexible baseline the random-walk SD of each
+#' covariate's coefficients, `sigma_beta_aux`, for one IPD SD of it.
+#' @noRd
+.cat_shape_regression <- function(x) {
+  if (!.has_aux_regression(x)) return(invisible(FALSE))
+  sd <- x$stan_data
+  covs <- x$data$covariates[sd$aux_cov]
+  form <- x$surv_controls$aux_regression
+  cat("\nShape regression: ",
+      if (!is.null(form)) paste(deparse(form), collapse = " ") else
+        paste("~", paste(covs, collapse = " + ")),
+      if (identical(x$surv_info$kind, "flexible")) {
+        "\n  (random-walk SD of each covariate's spline coefficients, per IPD SD)"
+      } else {
+        "\n  (change in the log shape per unit of each covariate)"
+      }, "\n", sep = "")
+  stems <- if (identical(x$surv_info$kind, "flexible")) {
+    "sigma_beta_aux"
+  } else {
+    c("beta_aux", "beta_aux2")
+  }
+  vars <- unlist(lapply(stems, function(s) {
+    sprintf("%s[%d]", s, seq_along(covs))
+  }))
+  rows <- x$summary[x$summary$variable %in% vars, , drop = FALSE]
+  if (nrow(rows)) {
+    keep <- c("variable", "mean", "sd", "2.5%", "97.5%", "Rhat")
+    out <- .summary_columns(rows, keep)
+    out$covariate <- covs[as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1",
+                                         out$variable))]
+    print(out, row.names = FALSE)
+  }
+  invisible(TRUE)
 }
 
 
@@ -973,17 +1016,28 @@ summary.mlumr_stc <- function(object, ...) {
 
 #' Whether a survival fit's hazard ratio needs a time to be read at
 #'
-#' Under proportional hazards with a baseline shape per study or treatment
-#' the marginal hazard ratio changes with time and has no default time.
+#' Under proportional hazards with a baseline shape per study or treatment,
+#' or under a shape regression, the marginal hazard ratio changes with time
+#' and has no default time ([.marginal_shapes_differ()]).
 #' @noRd
 .surv_hr_needs_time <- function(object) {
   identical(object$family, "survival") && isTRUE(object$surv_info$is_ph) &&
-    .aux_shapes_differ(object)
+    .marginal_shapes_differ(object)
 }
 
 #' The note printed in place of a hazard ratio that needs a time
+#' @param regressed Whether the reason is a shape regression.
 #' @noRd
-.surv_hr_needs_time_note <- function() {
+.surv_hr_needs_time_note <- function(regressed = FALSE) {
+  if (regressed) {
+    return(c(
+      "  Marginal hazard ratio: not shown. Under a shape regression the shape",
+      "  varies with the covariates, so the hazards of two arms are not",
+      "  proportional in any population and it has no default time. Use",
+      "  marginal_effects(fit, at_time = ) with positive fitted times, or",
+      "  effect = \"chr\", the cumulative hazard ratio at the RMST horizon."
+    ))
+  }
   c("  Marginal hazard ratio: not shown. Between arms of different baseline",
     "  shapes it changes with time and has no default time. Use",
     "  marginal_effects(fit, at_time = ) for the hazard ratio at chosen",
