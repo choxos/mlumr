@@ -72,19 +72,87 @@
        scale_col = scale_col)
 }
 
-#' Numerical rank with the tolerance of the identification designs
+#' Eliminate the intercept columns of a verdict system exactly
+#'
+#' For each intercept column whose entries are 0 or 1, the rows on it have
+#' its first row subtracted (`.center_on_first()`) and that first row, then
+#' alone on the column, is dropped with the column: the rank falls by one,
+#' alike with or without any other column. The differences are exact for
+#' stored values within a factor of two of each other, so a covariate far
+#' from zero relative to its spread leaves no constant direction at the
+#' size of rounding. The slope columns keep the covariate scales of
+#' `.verdict_matrices()`, so the tolerance stays relative to the whole
+#' system, as in the identification design.
+#' @param m A verdict system, `[N, S]` or columns of it.
+#' @param mu_cols The positions of the intercept columns in `m`.
+#' @return A list: the reduced matrix `m`, the number `add` of eliminated
+#'   intercepts, and the positions `cols` in `m` of its columns.
 #' @noRd
-.verdict_rank <- function(m) {
+.verdict_reduce <- function(m, mu_cols = integer(0)) {
+  keep <- rep(TRUE, nrow(m))
+  gone <- integer(0)
+  for (a in mu_cols) {
+    on_a <- which(m[, a] != 0)
+    if (!length(on_a) || any(m[on_a, a] != 1)) next
+    m[on_a, ] <- .center_on_first(m[on_a, , drop = FALSE])
+    keep[[on_a[[1L]]]] <- FALSE
+    gone <- c(gone, a)
+  }
+  cols <- setdiff(seq_len(ncol(m)), gone)
+  list(m = m[keep, cols, drop = FALSE], add = length(gone), cols = cols)
+}
+
+#' Numerical rank with the tolerance of the identification designs
+#'
+#' Taken on the system with its intercepts eliminated exactly
+#' (`.verdict_reduce()`).
+#' @param mu_cols The positions of the intercept columns in `m`.
+#' @noRd
+.verdict_rank <- function(m, mu_cols = integer(0)) {
+  if (!length(m) || !nrow(m) || !ncol(m)) return(0L)
+  red <- .verdict_reduce(m, mu_cols)
+  red$add + .verdict_rank_plain(red$m)
+}
+
+#' Numerical rank of a matrix, `max(dim) * eps *` its norm the tolerance
+#' @noRd
+.verdict_rank_plain <- function(m) {
   if (!length(m) || !nrow(m) || !ncol(m)) return(0L)
   d <- .design_singular_values(m)
   if (!length(d) || max(d) == 0) return(0L)
   sum(d > max(dim(m)) * .Machine$double.eps * max(d))
 }
 
-#' Does deleting column `p` lower the rank?
+#' Full column rank with a stated margin
+#'
+#' Every intercept column eliminated, and the smallest singular value of
+#' the reduced system above 16 times the rounding bound
+#' `max(dim) * eps *` its largest: by Weyl's inequality a perturbation of
+#' that size cannot lower the rank, so this is a lower bound.
 #' @noRd
-.verdict_drop <- function(m, col) {
-  .verdict_rank(m) - .verdict_rank(m[, -col, drop = FALSE]) == 1L
+.verdict_full <- function(m, mu_cols = integer(0)) {
+  if (!length(m) || !nrow(m) || !ncol(m)) return(FALSE)
+  red <- .verdict_reduce(m, mu_cols)
+  if (red$add != length(mu_cols)) return(FALSE)
+  if (!ncol(red$m)) return(TRUE)
+  if (nrow(red$m) < ncol(red$m)) return(FALSE)
+  d <- .design_singular_values(red$m)
+  min(d) > 16 * max(dim(red$m)) * .Machine$double.eps * max(d)
+}
+
+#' Does deleting column `col` lower the rank, by more than rounding?
+#'
+#' The rank drop on the reduced system, and the column's distance from the
+#' span of the others clearing the bound of `.column_separated()`.
+#' @noRd
+.verdict_drop <- function(m, col, mu_cols = integer(0)) {
+  if (.verdict_rank(m, mu_cols) -
+        .verdict_rank(m[, -col, drop = FALSE], mu_cols) != 1L) {
+    return(FALSE)
+  }
+  red <- .verdict_reduce(m, mu_cols)
+  at <- match(col, red$cols)
+  !is.na(at) && .column_separated(red$m, at)
 }
 
 #' Certificates of `TRUE` for one slope parameter
@@ -144,12 +212,13 @@
     cols <- which(colSums(dep[obs %in% obs_set, , drop = FALSE]) > 0)
     if (!col %in% cols) return(NA_character_)
     zb <- az[zero$obs %in% obs_set, cols, drop = FALSE]
-    r0 <- .verdict_rank(zb)
-    if (r0 == ncol(zb)) return("full")
+    mu_cols <- which(cols <= layout$n_mu)
+    if (.verdict_full(zb, mu_cols)) return("full")
     j <- match(col, cols)
+    r0 <- .verdict_rank(zb, mu_cols)
     pb <- ap[points$obs %in% obs_set, cols[-j], drop = FALSE]
-    if (r0 - .verdict_rank(zb[, -j, drop = FALSE]) == 1L &&
-          .verdict_rank(pb) == r0 - 1L) {
+    if (.verdict_drop(zb, j, mu_cols) &&
+          .verdict_rank(pb, which(cols[-j] <= layout$n_mu)) == r0 - 1L) {
       return("bound")
     }
     NA_character_
@@ -158,7 +227,8 @@
   map <- layout$slope_map
   function(p) {
     col <- off + p
-    if (any(ipd) && .verdict_drop(az[ipd, , drop = FALSE], col)) {
+    if (any(ipd) && .verdict_drop(az[ipd, , drop = FALSE], col,
+                                  seq_len(layout$n_mu))) {
       return("patients")
     }
     # The patients with the rows of the slope's own groups.
@@ -193,16 +263,25 @@
   m <- .verdict_matrices(rows, layout, n_set, scale_sd)
   a <- cbind(m$N, m$S)
   off <- ncol(m$N)
-  full <- .verdict_rank(a)
+  mu_cols <- seq_len(layout$n_mu)
+  full <- .verdict_rank(a, mu_cols)
+  # The null directions of the system with its intercepts eliminated
+  # exactly, in its own columns; the slope coordinates are those of the
+  # full system.
+  red <- .verdict_reduce(a, mu_cols)
+  slope_at <- match(off + seq_len(layout$n_slope_par), red$cols)
   null <- NULL
   function(p) {
     col <- off + p
-    if (full - .verdict_rank(a[, -col, drop = FALSE]) == 1L) return("none")
+    if (full - .verdict_rank(a[, -col, drop = FALSE], mu_cols) == 1L) {
+      return("none")
+    }
     if (is.null(null)) {
-      s <- svd(a)
-      d <- c(s$d, rep(0, ncol(a) - length(s$d)))
-      tol <- max(dim(a)) * .Machine$double.eps * max(c(d, 0))
-      v <- if (length(s$d) < ncol(a)) {
+      b <- red$m
+      s <- svd(b)
+      d <- c(s$d, rep(0, ncol(b) - length(s$d)))
+      tol <- max(dim(b)) * .Machine$double.eps * max(c(d, 0))
+      v <- if (length(s$d) < ncol(b)) {
         full_v <- qr.Q(qr(s$v), complete = TRUE)
         full_v[, -seq_len(sum(s$d > tol)), drop = FALSE]
       } else {
@@ -210,10 +289,10 @@
       }
       null <<- v
     }
-    v <- if (ncol(null)) drop(null %*% null[col, ]) else numeric(0)
-    if (length(v) && abs(v[[col]]) > 1e-12) {
-      w <- .rational_weights(v[off + seq_len(layout$n_slope_par)] /
-                               m$scale_col, p)
+    at <- slope_at[[p]]
+    v <- if (ncol(null)) drop(null %*% null[at, ]) else numeric(0)
+    if (length(v) && abs(v[[at]]) > 1e-12) {
+      w <- .rational_weights(v[slope_at] / m$scale_col, p)
       if (!is.null(w) && isTRUE(.exact_in_nuisance(rows, layout, w))) {
         return("alias")
       }
@@ -477,14 +556,7 @@
     ), slope)))
   }
   if (isFALSE(identified) && !mirror && sys$alias(p) != "alias") {
-    return(list(identified = NA, reason = sprintf(paste(
-      "%s is separated from the intercepts and the other slopes only by",
-      "differences at the scale of rounding: over the patients and the",
-      "integration points its covariate is nearly, not exactly, a",
-      "combination of the others, so the rows inform it at best weakly.",
-      "Check how the slope and the transported treatment effect change",
-      "under other priors or a shared slope."
-    ), paste0(toupper(substr(slope, 1L, 1L)), substring(slope, 2L)))))
+    return(list(identified = NA, reason = .rounding_scale_reason(slope)))
   }
   list(identified = identified, reason = reason)
 }
