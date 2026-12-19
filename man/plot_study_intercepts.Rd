@@ -83,6 +83,6 @@ plot_study_intercepts(fit, by = "year", data = trial_table)
 }
 }
 \seealso{
-\code{\link[=summary.mlumr_fit]{summary.mlumr_fit()}}, which reports \code{tau}, \code{mu_0} and the
+\code{summary()} of the fit, which reports \code{tau}, \code{mu_0} and the
 treatment differences; \code{\link[=predict.mlumr_fit]{predict.mlumr_fit()}} with \code{study_effect}.
 }

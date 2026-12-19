@@ -50,7 +50,7 @@
 #'   `study`, `treatment`, `by`, `median`, `lower`, `upper`; the attribute
 #'   `"treatments"` holds one row per treatment: `treatment`, `mean`
 #'   (posterior median of `mu_0 + d_k`), `pred_lower`, `pred_upper`.
-#' @seealso [summary.mlumr_fit()], which reports `tau`, `mu_0` and the
+#' @seealso `summary()` of the fit, which reports `tau`, `mu_0` and the
 #'   treatment differences; [predict.mlumr_fit()] with `study_effect`.
 #' @examples
 #' \dontrun{
