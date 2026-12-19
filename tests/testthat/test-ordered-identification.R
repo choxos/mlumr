@@ -929,3 +929,27 @@ test_that("an arm whose constraints a cut point absorbs enters no contrast", {
   expect_false(startsWith(src$role[src$label %in% "C" & src$study == "S4"],
                           "between-study"))
 })
+
+test_that("a declared categorical group is aliased only on its exact relation", {
+  # The indicators of a group are never 1 together, so with the intercept
+  # they carry an exact linear relation only when the reference level is
+  # absent from the row's points. A row holding one level makes both of
+  # C's group slopes constant over its points (aliased with the intercept
+  # or zero); a row without the reference makes g2 + g3 = 1 at every
+  # point, so each is the intercept less the other; a row holding every
+  # level carries no such relation, and its slopes are not established.
+  for (ordered in c(TRUE, FALSE)) {
+    what <- if (ordered) "ordered group" else "nominal group"
+    for (one in list(c(1, 0), c(0, 0), c(0.6, 0.4))) {
+      v <- .cg_c(.cg_data(one[[1L]], one[[2L]], ordered))
+      expect_false(v$identified[["g2"]], label = paste(what, one[[1L]]))
+      expect_false(v$identified[["g3"]], label = paste(what, one[[1L]]))
+    }
+    v <- .cg_c(.cg_data(0.3, 0.2, ordered))
+    expect_true(all(is.na(v$identified[c("x", "g2", "g3")])), label = what)
+    # The patients' slopes, every level present in each study, are
+    # identified.
+    pat <- v$table[v$table$label %in% c("A", "B"), ]
+    expect_true(all(pat$identified), label = what)
+  }
+})
