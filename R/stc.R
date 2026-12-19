@@ -301,7 +301,8 @@
 #' arm that is the two-treatment calculation. The `phi` attribute holds the
 #' shared dispersion. With no modeled arm, the standard errors of the
 #' negative binomial aggregate arms are `NA`, as in [naive()], with a
-#' warning.
+#' warning, and the `se_poisson_limit` column gives in those rows the
+#' standard error at the Poisson limit, a lower bound.
 #'
 #' The result has class `mlumr_stc_network`: a data frame with the columns
 #' of the [naive()] result for these data, `population` naming the target,
@@ -437,7 +438,11 @@
 #' carry no information on the dispersion of negative binomial rows, and
 #' `stc()` does not estimate it from the rows' totals: the point estimates
 #' are reported, the standard errors and intervals that need the dispersion
-#' are `NA`, `phi` is `NA`, and a warning names the arm. The exact
+#' are `NA`, `phi` is `NA`, and a warning names the arm. Beside them the
+#' result gives the standard errors at the Poisson limit, without the
+#' variation the dispersion adds (`se_poisson_limit`,
+#' `rd_se_poisson_limit`, or a column `se_poisson_limit` of a table): lower
+#' bounds, from which no interval is formed. The exact
 #' separation check of binary patients runs on the design without the
 #' offset, which does not change whether the outcome is separated.
 #'
@@ -759,8 +764,18 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
         .warn_agd_dispersion(.treatment_labels(data)[[2L]])
         NA_real_
       }
-      .stc_count(data, fit, ipd, agd, newdata, link_resolved, conf_level, z,
-                 beta_hat, V, n_int, family, agd_inv_phi)
+      res <- .stc_count(data, fit, ipd, agd, newdata, link_resolved,
+                        conf_level, z, beta_hat, V, n_int, family,
+                        agd_inv_phi)
+      if (is.na(agd_inv_phi)) {
+        # The standard errors at the Poisson limit, beside the NA: lower
+        # bounds, without the variation the rows' dispersion adds.
+        limit <- .stc_count(data, fit, ipd, agd, newdata, link_resolved,
+                            conf_level, z, beta_hat, V, n_int, family, 0)
+        res$se_poisson_limit <- limit$se
+        res$rd_se_poisson_limit <- limit$rd_se
+      }
+      res
     },
     stop("Unsupported outcome family.", call. = FALSE)
   )

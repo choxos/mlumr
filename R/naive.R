@@ -108,7 +108,10 @@
 #' once from every patient-level arm, with one rate per arm and the exposure
 #' offset, which is the two-treatment model when there is one such arm; with
 #' none, or none with events, it is not estimated, and the standard errors
-#' and intervals that need it are `NA`, with a warning.
+#' and intervals that need it are `NA`, with a warning; the
+#' `se_poisson_limit` column gives, in those rows, the standard error at the
+#' Poisson limit, without the variation the dispersion adds: a lower bound,
+#' from which no interval is formed.
 #'
 #' The result has class `mlumr_naive_network`: a data frame with columns
 #' `variable`, `effect`, `treatment_a`, `study_a`, `treatment_b`, `study_b`,
@@ -237,7 +240,8 @@
 #' dispersion and `naive()` does not estimate it from the rows' totals, so
 #' the point estimates are reported while the standard errors and intervals
 #' that need the dispersion are `NA`, `phi` is `NA`, and a warning names the
-#' arms.
+#' arms. Beside them the result gives the standard errors at the Poisson
+#' limit, as for negative binomial counts.
 #'
 #' Two limits of scope hold for a binary side. Its rows are taken to be
 #' disjoint groups of patients. Its `exposure` is the planned person-time
@@ -299,7 +303,11 @@
 #' dispersion is not estimated: `phi` is `NA`, a warning says so, and the
 #' standard errors and intervals that need it are `NA`, as are those of
 #' Poisson patients beside negative binomial rows; the point estimates are
-#' reported. The result holds `phi`; each limit
+#' reported. Beside each such `NA` the result gives the standard error at
+#' the Poisson limit, without the variation the dispersion adds
+#' (`se_poisson_limit` for the log rate ratio, `rd_se_poisson_limit` for the
+#' rate difference; a column `se_poisson_limit` of a table): a lower bound,
+#' from which no interval is formed. The result holds `phi`; each limit
 #' of an arm interval is the wider of the exact Poisson limit and the Wald
 #' limit on the log scale, since the exact Poisson interval does not allow
 #' for the extra variation. The comparator rows are taken to share one
@@ -587,9 +595,14 @@ naive <- function(data, link = NULL, conf_level = 0.95,
 #' the variation of its patients beyond the Poisson: `sum(m^2) / phi` over
 #' the patients' means `m`, which are proportional to their exposures when
 #' the arm has one rate. `1 / phi` comes from the index patients and is zero
-#' for the Poisson family.
+#' for the Poisson family. Where the dispersion is not estimated the
+#' standard errors that need it are `NA`, and the result also holds them at
+#' the Poisson limit, with no variation beyond the Poisson
+#' (`se_poisson_limit`, `rd_se_poisson_limit`): lower bounds.
+#' @param poisson_limit Read a dispersion that is not estimated as none.
 #' @noRd
-.naive_count <- function(data, ipd, agd, conf_level, z, family) {
+.naive_count <- function(data, ipd, agd, conf_level, z, family,
+                         poisson_limit = FALSE) {
   # Each arm is read with its own side's family: a pair of families reports
   # the count family of the rate they share.
   ipd_family <- data$family %||% "binomial"
@@ -599,7 +612,9 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     count_fit <- .fit_count_glm(.outcome ~ 1 + offset(log(.exposure)), ipd,
                                 family)
     inv_phi <- count_fit$inv_phi
-    if (count_fit$dispersion == "not_estimated") {
+    if (count_fit$dispersion == "not_estimated" && poisson_limit) {
+      inv_phi <- 0
+    } else if (count_fit$dispersion == "not_estimated") {
       # Nothing to estimate it from: say so, and do not call it Poisson.
       inv_phi <- NA_real_
       warning("The dispersion of the negative binomial model could not be ",
@@ -638,7 +653,8 @@ naive <- function(data, link = NULL, conf_level = 0.95,
       extra_comparator <- inv_phi * sum(share_comparator^2 / agd[[".n"]])
     }
   }
-  if (agd_family == "negbinomial" && ipd_family != "negbinomial") {
+  if (agd_family == "negbinomial" && ipd_family != "negbinomial" &&
+        !poisson_limit) {
     extra_comparator <- NA_real_
     .warn_agd_dispersion(.treatment_labels(data)[[2L]])
   }
@@ -703,6 +719,13 @@ naive <- function(data, link = NULL, conf_level = 0.95,
     # The dispersion of the patient-level counts; for Poisson patients beside
     # negative binomial rows, that of the rows, which is not estimated.
     out$phi <- if (ipd_family == "negbinomial") 1 / inv_phi else NA_real_
+  }
+  if (!poisson_limit && (is.na(extra_index) || is.na(extra_comparator))) {
+    # The standard errors at the Poisson limit, beside the NA: lower bounds.
+    limit <- .naive_count(data, ipd, agd, conf_level, z, family,
+                          poisson_limit = TRUE)
+    out$se_poisson_limit <- limit$se
+    out$rd_se_poisson_limit <- limit$rd_se
   }
   out
 }

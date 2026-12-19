@@ -136,7 +136,10 @@ interval are ratios and \code{se} is that of the log ratio, the scale of
 once from every patient-level arm, with one rate per arm and the exposure
 offset, which is the two-treatment model when there is one such arm; with
 none, or none with events, it is not estimated, and the standard errors
-and intervals that need it are \code{NA}, with a warning.
+and intervals that need it are \code{NA}, with a warning; the
+\code{se_poisson_limit} column gives, in those rows, the standard error at the
+Poisson limit, without the variation the dispersion adds: a lower bound,
+from which no interval is formed.
 
 The result has class \code{mlumr_naive_network}: a data frame with columns
 \code{variable}, \code{effect}, \code{treatment_a}, \code{study_a}, \code{treatment_b}, \code{study_b},
@@ -269,7 +272,8 @@ beside negative binomial rows: the patients carry no information on the
 dispersion and \code{naive()} does not estimate it from the rows' totals, so
 the point estimates are reported while the standard errors and intervals
 that need the dispersion are \code{NA}, \code{phi} is \code{NA}, and a warning names the
-arms.
+arms. Beside them the result gives the standard errors at the Poisson
+limit, as for negative binomial counts.
 
 Two limits of scope hold for a binary side. Its rows are taken to be
 disjoint groups of patients. Its \code{exposure} is the planned person-time
@@ -337,7 +341,11 @@ where no maximum of the likelihood over the dispersion is found, the
 dispersion is not estimated: \code{phi} is \code{NA}, a warning says so, and the
 standard errors and intervals that need it are \code{NA}, as are those of
 Poisson patients beside negative binomial rows; the point estimates are
-reported. The result holds \code{phi}; each limit
+reported. Beside each such \code{NA} the result gives the standard error at
+the Poisson limit, without the variation the dispersion adds
+(\code{se_poisson_limit} for the log rate ratio, \code{rd_se_poisson_limit} for the
+rate difference; a column \code{se_poisson_limit} of a table): a lower bound,
+from which no interval is formed. The result holds \code{phi}; each limit
 of an arm interval is the wider of the exact Poisson limit and the Wald
 limit on the log scale, since the exact Poisson interval does not allow
 for the extra variation. The comparator rows are taken to share one

@@ -862,6 +862,12 @@ print.mlumr_naive <- function(x, ...) {
   } else {
     cat("Dispersion (from the index IPD): none beyond the Poisson model\n")
   }
+  if (!is.null(x$se_poisson_limit)) {
+    cat(sprintf(paste0(
+      "Poisson-limit SE of the log rate ratio: %.4f, a lower bound (the ",
+      "variation the\ndispersion adds is left out)\n"
+    ), x$se_poisson_limit))
+  }
 }
 
 

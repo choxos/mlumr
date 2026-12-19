@@ -370,7 +370,8 @@ one intercept per arm and common slopes (the shape of the model
 arm that is the two-treatment calculation. The \code{phi} attribute holds the
 shared dispersion. With no modeled arm, the standard errors of the
 negative binomial aggregate arms are \code{NA}, as in \code{\link[=naive]{naive()}}, with a
-warning.
+warning, and the \code{se_poisson_limit} column gives in those rows the
+standard error at the Poisson limit, a lower bound.
 
 The result has class \code{mlumr_stc_network}: a data frame with the columns
 of the \code{\link[=naive]{naive()}} result for these data, \code{population} naming the target,
@@ -509,7 +510,11 @@ negative binomial model adds nothing to Poisson rows. Poisson patients
 carry no information on the dispersion of negative binomial rows, and
 \code{stc()} does not estimate it from the rows' totals: the point estimates
 are reported, the standard errors and intervals that need the dispersion
-are \code{NA}, \code{phi} is \code{NA}, and a warning names the arm. The exact
+are \code{NA}, \code{phi} is \code{NA}, and a warning names the arm. Beside them the
+result gives the standard errors at the Poisson limit, without the
+variation the dispersion adds (\code{se_poisson_limit},
+\code{rd_se_poisson_limit}, or a column \code{se_poisson_limit} of a table): lower
+bounds, from which no interval is formed. The exact
 separation check of binary patients runs on the design without the
 offset, which does not change whether the outcome is separated.
 
