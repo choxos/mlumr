@@ -326,7 +326,7 @@ test_that("ordered stc() refuses what it cannot fit, by name", {
   expect_true(any(grepl("Categories, lowest to highest: none < mild", out)))
   s <- utils::capture.output(summary(stc(good, population = "S3")))
   expect_true(any(grepl("Outcome model of S1 \\(A\\)", s)))
-  # Multiply imputed ordered data are refused as the other tables are.
+  # Multiply imputed ordered data are pooled as the other tables are.
   df2 <- transform(.ost_frame("A", "S1", 150, 0.5, 2026), x = x + 0.1)
   mi <- combine_data(
     set_ipd(imputations(.ost_frame("A", "S1", 150, 0.5, 2026), df2), "trt",
@@ -334,6 +334,7 @@ test_that("ordered stc() refuses what it cannot fit, by name", {
             categories = .ost_cats),
     .ost_agd(c(25, 20, 15, 10), "C", "S3", 0.3)
   )
-  expect_error(stc(mi, population = "S3"),
-               "stc\\(\\) does not take multiply imputed data")
+  mi <- add_integration(mi, n_int = 64L, verbose = FALSE,
+                        x = distr(stats::qnorm, mean = x_mean, sd = x_sd))
+  expect_identical(attr(stc(mi, population = "S3"), "mi")$m, 2L)
 })

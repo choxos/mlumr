@@ -142,8 +142,8 @@ outcome), \code{phi}, \code{family} and \code{conf_level}. With \code{pool = "tr
 every row is pooled, so an arm of weight zero is read by no row and
 nothing of it is estimated: not its summary (\code{NA}, with \code{in_rows} false
 in \code{arms}) nor, for the negative binomial, its share of the dispersion.
-Multiply imputed data of this shape are refused; call \code{naive()} on each
-imputation.
+Multiply imputed data of this shape are pooled by Rubin's rules (see the
+section on multiple imputation).
 
 Survival data of this shape give the effects of \code{\link[=marginal_effects]{marginal_effects()}} for
 a survival fit: the hazard ratio (\code{HR}), the RMST difference (\code{RMSTD})
@@ -365,6 +365,26 @@ due to the missing data), and \code{lower} and \code{upper}, the limits the resu
 reports for the quantity (\code{NA} where it reports none); \verb{$imputations}
 holds the \code{m} results. \code{naive()} reads no covariates, so its estimates are the same
 in every imputation and \code{B} is 0.
+
+Data with more than two treatments or studies give a table, and every
+row of it is pooled: its estimate on the scale of \code{vcov} (the log of a
+ratio, the effect itself otherwise) is the mean over imputations, its
+variance the total \verb{W + (1 + 1/m) B}, and its interval the t interval on
+its own degrees of freedom, as for one scalar; a ratio is shown as the
+exponential of the pooled log and a risk difference is bounded to
+\verb{[-1, 1]}. The \code{vcov} attribute is the total covariance of all the rows,
+\verb{W + (1 + 1/m) B} with \code{W} the mean of the imputations' \code{vcov} and \code{B}
+the covariance of their rows across imputations; it has no degrees of
+freedom of its own. Rows pooled over arms (\code{pool = "treatment"}) are
+linear in the pair rows on that scale, so they equal the same pooling
+of the pooled pairs. A row that some imputation cannot give is \code{NA},
+with that imputation's note. The \code{mi} attribute holds, per row, the
+within, between and total variances, the degrees of freedom, \code{lambda}
+and the fraction of missing information \code{fmi}; an attribute that differs
+between imputations is averaged where it is a number (named in
+\code{mi$averaged}) and \code{NULL} otherwise (named in \code{mi$unpooled}, as the
+outcome models of \code{\link[=stc]{stc()}} are), and the \code{imputations} attribute holds
+the \code{m} tables.
 
 An arm declared with \code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}} is
 refused: \code{naive()} has no joint law of two tables. Declare the arm with
