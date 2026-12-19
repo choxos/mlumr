@@ -21,6 +21,7 @@
 #' @return The Stan data, with the attributes the fit's own carry.
 #' @noRd
 .resolution_stan_data <- function(fit, data) {
+  .resolution_known_family(fit)
   args <- .refit_args(fit, verbose = FALSE)
   mc <- fit$model_controls %||% list()
   network <- .is_network_data(data)
@@ -74,6 +75,35 @@
     )
   }
   .resolution_hold_rotation(stan_data, fit$stan_data)
+}
+
+
+#' The families whose Stan data `.resolution_stan_data()` rebuilds
+#' @noRd
+.resolution_families <- c("binomial", "normal", "poisson", "negbinomial",
+                          "survival")
+
+
+#' Refuse a fit of a family the builder does not know
+#'
+#' The fit's family and the likelihood of each of its sides must be ones
+#' whose Stan data the builder makes as `mlumr()` makes them; another
+#' would fail inside the builder, or build data that are not the fit's.
+#' @noRd
+.resolution_known_family <- function(fit) {
+  known <- c(.resolution_families, .agd_likelihood_names)
+  given <- unique(c(fit$family %||% NA_character_,
+                    unname(fit$likelihood %||% character(0))))
+  unknown <- given[is.na(given) | !given %in% known]
+  if (length(unknown)) {
+    .resolution_refuse(sprintf(paste0(
+      "its family or likelihood %s is not one whose Stan data this check ",
+      "rebuilds (families %s; aggregate likelihoods %s)."
+    ), paste0("\"", unknown, "\"", collapse = ", "),
+    paste(.resolution_families, collapse = ", "),
+    paste(.agd_likelihood_names, collapse = ", ")))
+  }
+  invisible(TRUE)
 }
 
 
