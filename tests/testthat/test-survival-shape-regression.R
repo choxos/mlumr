@@ -819,34 +819,39 @@ test_that("every scalar of a regressed fit agrees with its predicted curves", {
 
 test_that("the interval weight and its curvature stay finite and exact for every increment", {
   # The derivatives of log(1 - exp(-w)) in log w: g = w / (exp(w) - 1) and
-  # curve = g (1 - g - w), with references from a 256-bit computation
-  # (Rmpfr) at increments from 1e-12 to 745, where g is subnormal.
+  # curve = g (1 - g - w), at increments from 1e-12 to 710, where exp(w)
+  # overflows. The references were computed once in 256-bit arithmetic by
+  # tests/parity/build-interval-curvature-reference.R (Rmpfr, 19 December
+  # 2026) and are stored here as hexadecimal doubles, which R reads exactly
+  # (its reading of a decimal near 1e-299 can be off by 1e-9 relative);
+  # tests/repo/test-interval-curvature-reference.R checks them against that
+  # script where Rmpfr is installed. In decimal, g is 0.99999999999949996,
+  # 0.99999999500000003, 0.99995050081674997, 0.99994950085008338,
+  # 0.95083319447750492, 0.58197670686932645, 4.5401991009687769e-04,
+  # 3.7200759760208357e-42, 6.9017735806318399e-302, 8.6269755219200697e-306
+  # and 3.1781632202293424e-306.
   w <- c(1e-12, 1e-8, 9.9e-5, 1.01e-4, 0.1, 1, 10, 100, 700, 709, 710)
-  ref_g <- c(9.9999999999949996e-01, 9.9999999500000003e-01,
-             9.9995050081674997e-01, 9.9994950085008338e-01,
-             9.5083319447750492e-01, 5.8197670686932645e-01,
-             4.5401991009687769e-04, 3.7200759760208357e-42,
-             6.9017735806318399e-302, 8.6269755219200697e-306,
-             3.1781632202293424e-306)
-  ref_curve <- c(-5.0000000000e-13, -4.9999999833e-09, -4.9498366500e-05,
-                 -5.0498299833e-05, -4.8333888691e-02, -3.3869688734e-01,
-                 -4.0863853250e-03, -3.6828752163e-40, -4.8243397329e-299,
-                 -6.1078986695e-303, -2.2533177231e-303)
+  ref_g <- c(0x1.fffffffffee68p-1, 0x1.ffffffd50ce24p-1, 0x1.fff9831540e7p-1,
+             0x1.fff961879af2ap-1, 0x1.e6d39bc476d4bp-1, 0x1.29f8d9d61337ep-1,
+             0x1.dc130aa64b15ap-12, 0x1.4bd78485119p-138,
+             0x1.7aa3cdf7f304ep-1001, 0x1.83b763cfdc18bp-1014,
+             0x1.1dab0943dc51ep-1015)
+  ref_curve <- c(-0x1.19799812de39ep-41, -0x1.5798ee0fd1a1ep-28,
+                 -0x1.9f38eec2e6ce2p-15, -0x1.a79c45ecc1f83p-15,
+                 -0x1.8bf382e6dc3acp-5, -0x1.5ad35b5980b97p-2,
+                 -0x1.0bce2b545b412p-8, -0x1.00a8b07eeb956p-131,
+                 -0x1.027750d901239p-991, -0x1.0c11cc02b72d1p-1004,
+                 -0x1.8b95585478976p-1006)
   k <- mlumr:::.surv_interval_curvature(w)
   # Relative error element by element: the values span 300 decades.
   rel <- function(x, ref) abs(x - ref) / abs(ref)
   expect_lt(max(rel(k$g, ref_g)), 1e-14)
-  expect_lt(max(rel(k$curve, ref_curve)), 1e-9)
+  expect_lt(max(rel(k$curve, ref_curve)), 1e-11)
   # Far beyond, both are zero, as the true values underflow; at the ends
   # the limits.
   far <- mlumr:::.surv_interval_curvature(c(800, 1e4, Inf, 0))
   expect_identical(far$g, c(0, 0, 0, 1))
   expect_identical(far$curve, c(0, 0, 0, 0))
-  skip_if_not_installed("Rmpfr")
-  W <- Rmpfr::mpfr(w, 256)
-  G <- W / (exp(W) - 1)
-  expect_lt(max(rel(k$g, as.numeric(G))), 1e-14)
-  expect_lt(max(rel(k$curve, as.numeric(G * (1 - G - W)))), 1e-11)
 })
 
 test_that("an interval row with a large increment keeps the flexible fit's curvature", {

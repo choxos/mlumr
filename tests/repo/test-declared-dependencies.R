@@ -14,11 +14,17 @@
 
 test_that("every namespace the tests reach into is declared", {
   desc <- testthat::test_path("..", "..", "DESCRIPTION")
-  tdir <- testthat::test_path(".")
   skip_if_not(file.exists(desc),
               "run from a source checkout, not an installed package")
+  # The package's own tests, which `R CMD check` scans, besides these: a
+  # namespace reached from tests/testthat alone was missed while only this
+  # directory was read. tests/repo and tests/parity are not in the built
+  # package, so the check does not read them.
+  tdir <- testthat::test_path("..", "testthat")
+  skip_if_not(dir.exists(tdir), "no tests/testthat beside tests/repo")
 
-  files <- list.files(tdir, pattern = "[.][Rr]$", full.names = TRUE)
+  files <- c(list.files(tdir, pattern = "[.][Rr]$", full.names = TRUE),
+             list.files(dirname(tdir), pattern = "[.][Rr]$", full.names = TRUE))
   skip_if(length(files) == 0L, "no test files")
   txt <- unlist(lapply(files, readLines, warn = FALSE))
   # Strip comments first: a package named only in a comment is not a dependency,
