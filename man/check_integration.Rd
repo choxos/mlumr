@@ -142,6 +142,28 @@ holds \code{rows}, one line per aggregate row: \code{agd_row}, \code{study},
 \code{"unavailable"}), \code{worst} (its largest error in units of the budgets,
 correlation differences over 0.02) and \code{status} (\code{"review"} when any of
 its verdicts is). The printed summary counts the rows by status and
-lists the ten with the largest errors. Arms declared with
-\code{subgroup_method = "joint"} are refused, as for two-treatment data.
+lists the ten with the largest errors.
+
+\strong{Joint arms} (\code{subgroup_method = "joint"} in \code{\link[=set_agd]{set_agd()}}), in data of
+either shape. Each of an arm's four cells, the crossings of its two
+tables, is judged as a row, under its study's stored specification, and
+the result holds \code{cells}, one line per arm, cell and covariate. A cell's
+points are judged against the law they are drawn from: the first table's
+latent score given both cell conditions, the second given the first, and
+each other covariate given both, its moments computed by quadrature
+(\code{mean_target}, \code{sd_target}; a covariate constant in the cell, such as a
+binary table covariate, by equality; a binary or count one through its
+cumulative probabilities). The budgets are those of a row: \code{grid_error}
+for the points against that law, \code{resolution_error} for the points against
+the cell rebuilt at twice \code{n_int}. \code{probability_error} is the largest
+departure, over the arm, of the cell probabilities from one in all and
+from the declared margins of the two tables, in units of \code{1e-8}.
+\code{share_error} compares the reported share of each cell (\code{reported_share},
+the share the arm's reported table margins imply under the joint law)
+with its probability, the mean budget at a prevalence's SD. A latent
+correlation estimated from patient-level data, which \code{\link[=mlumr]{mlumr()}} fits at
+the three nodes of its sampling distribution, is judged at each node
+(\code{node}; \code{NA} otherwise). \code{verdict} gains \code{cell_moments},
+\code{cell_resolution}, \code{cell_probabilities} and \code{cell_shares}. Earlier
+versions refused joint arms.
 }

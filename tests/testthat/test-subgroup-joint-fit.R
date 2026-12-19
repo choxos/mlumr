@@ -409,7 +409,7 @@ test_that("comparisons across readings of an arm are refused", {
   }
 })
 
-test_that("naive(), stc() and check_integration() keep refusing a joint arm", {
+test_that("naive() and stc() keep refusing a joint arm", {
   dat <- .jf_data(cor = .jf_cor())
   msg <- function(what) {
     sprintf(paste0(
@@ -419,8 +419,12 @@ test_that("naive(), stc() and check_integration() keep refusing a joint arm", {
   }
   expect_error(naive(dat), msg("naive"), fixed = TRUE)
   expect_error(stc(dat), msg("stc"), fixed = TRUE)
-  expect_error(check_integration(dat, verbose = FALSE),
-               msg("check_integration"), fixed = TRUE)
+  # check_integration() judges the arm's cells instead
+  # (test-integration-check-joint.R).
+  ck <- check_integration(dat, verbose = FALSE,
+                          x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+                          x2 = distr(qbern, prob = x2_mean))
+  expect_identical(sort(unique(ck$cells$cell)), c("00", "01", "10", "11"))
 })
 
 test_that("the population of a joint arm reads the reported cohort", {
