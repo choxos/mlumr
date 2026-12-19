@@ -40,17 +40,19 @@
 #' The rows of each contrast of an ordered benchmark
 #'
 #' The log odds ratio, risk difference and risk ratio of the exceedance at
-#' each cut, the difference of each category's probability, and one shift.
+#' each cut, the difference of each category's probability, and with `shift`
+#' one shift.
 #' @return A data frame for the `index` of `.bench_setup()`.
 #' @noRd
-.ordered_bench_index <- function(categories) {
+.ordered_bench_index <- function(categories, shift = TRUE) {
   n_cat <- length(categories)
   k <- seq_len(n_cat - 1L)
   per_cut <- c("lor", "rd", "rr")
   cuts <- .ordered_cut_labels(categories)
   effect <- c(rep(per_cut, each = length(k)), rep("rd_category", n_cat),
-              "link_effect")
-  index <- c(rep(k, length(per_cut)), seq_len(n_cat), NA_integer_)
+              if (shift) "link_effect")
+  index <- c(rep(k, length(per_cut)), seq_len(n_cat),
+             if (shift) NA_integer_)
   is_cut <- effect %in% per_cut
   is_category <- effect == "rd_category"
   out <- data.frame(
@@ -185,6 +187,85 @@
   list(fit = fit, mu = theta[seq_len(n_arm)], load = load)
 }
 
+#' The components of the observed arms of ordered data
+#'
+#' Each row's exceedances at the cuts it reports, with the multinomial
+#' covariance of `.ordered_row_sigma()` at its corrected exceedances.
+#' @param crude A list over the arms of `.ordered_crude_arm()` results.
+#' @param arms The arms whose rows are components, in order.
+#' @return A list: `comp` (a data frame of `arm`, `row` and `cut`), `sigma`,
+#'   and `load(a, d)`, the loadings of a summary of arm `a` that is linear in
+#'   its pooled exceedances with derivative `d[k]` at cut k, applied to each
+#'   row with its share.
+#' @noRd
+.ordered_crude_components <- function(crude, arms) {
+  comp <- do.call(rbind, lapply(arms, function(a) {
+    rk <- which(crude[[a]]$reported, arr.ind = TRUE)
+    rk <- rk[order(rk[, 1L], rk[, 2L]), , drop = FALSE]
+    data.frame(arm = rep(a, nrow(rk)), row = rk[, 1L], cut = rk[, 2L])
+  }))
+  if (is.null(comp)) comp <- data.frame(arm = integer(), row = integer(),
+                                        cut = integer())
+  n_comp <- nrow(comp)
+  sigma <- matrix(0, n_comp, n_comp)
+  for (a in arms) {
+    for (r in seq_along(crude[[a]]$n_row)) {
+      idx <- which(comp$arm == a & comp$row == r)
+      q <- crude[[a]]$q_row_eff[r, comp$cut[idx]]
+      sigma[idx, idx] <- .ordered_row_sigma(q, crude[[a]]$n_row[[r]])
+    }
+  }
+  load <- function(a, d) {
+    out <- numeric(n_comp)
+    idx <- which(comp$arm == a)
+    out[idx] <- crude[[a]]$w[comp$row[idx]] * d[comp$cut[idx]]
+    out
+  }
+  list(comp = comp, sigma = sigma, load = load)
+}
+
+#' An observed arm's score at one cut or category, or why it has none
+#'
+#' At cut k the binary benchmark's scores of the corrected exceedance (the
+#' risk difference reads the raw one); a category's probability is the
+#' difference of the exceedances at its two boundaries.
+#' @param cr The arm's `.ordered_crude_arm()` result.
+#' @param load Function of the derivatives `d` (one per cut) giving the
+#'   loadings.
+#' @return A list of `score` and `load`, or the note of why the arm cannot
+#'   give the row.
+#' @noRd
+.ordered_crude_term <- function(cr, eff, k, label, categories, load) {
+  n_cut <- length(categories) - 1L
+  if (eff == "rd_category") {
+    below <- k - 1L
+    need <- c(if (below >= 1L) below, if (k <= n_cut) k)
+    if (!all(cr$common[need])) {
+      return(sprintf(paste0(
+        "not available: the rows of %s do not report category `%s` ",
+        "apart from its neighbors"
+      ), label, categories[[k]]))
+    }
+    q_lo <- if (below >= 1L) cr$q[[below]] else 1
+    q_hi <- if (k <= n_cut) cr$q[[k]] else 0
+    d <- numeric(n_cut)
+    if (below >= 1L) d[below] <- 1
+    if (k <= n_cut) d[k] <- -1
+    return(list(score = q_lo - q_hi, load = load(d)))
+  }
+  if (!cr$common[[k]]) {
+    return(sprintf(paste0(
+      "not available: the rows of %s do not report the boundary between ",
+      "categories `%s` and `%s`"
+    ), label, categories[[k]], categories[[k + 1L]]))
+  }
+  p <- cr$q_eff[[k]]
+  d <- numeric(n_cut)
+  d[k] <- switch(eff, lor = 1 / (p * (1 - p)), rd = 1, rr = 1 / p)
+  score <- switch(eff, lor = stats::qlogis(p), rd = cr$q[[k]], rr = log(p))
+  list(score = score, load = load(d))
+}
+
 #' naive() for ordered categorical outcomes
 #' @noRd
 .naive_ordered <- function(data, link, conf_level, pool, weights) {
@@ -203,30 +284,11 @@
   })
   crude <- lapply(rows, function(m) if (!is.null(m)) .ordered_crude_arm(m))
 
-  # The components: each row's exceedances at the cuts it reports.
-  comp <- do.call(rbind, lapply(keep, function(a) {
-    rep_k <- crude[[a]]$reported
-    rk <- which(rep_k, arr.ind = TRUE)
-    rk <- rk[order(rk[, 1L], rk[, 2L]), , drop = FALSE]
-    data.frame(arm = rep(a, nrow(rk)), row = rk[, 1L], cut = rk[, 2L])
-  }))
+  components <- .ordered_crude_components(crude, keep)
+  comp <- components$comp
+  sigma <- components$sigma
   n_comp <- nrow(comp)
-  sigma <- matrix(0, n_comp, n_comp)
-  for (a in keep) {
-    for (r in seq_len(nrow(rows[[a]]))) {
-      idx <- which(comp$arm == a & comp$row == r)
-      q <- crude[[a]]$q_row_eff[r, comp$cut[idx]]
-      sigma[idx, idx] <- .ordered_row_sigma(q, crude[[a]]$n_row[[r]])
-    }
-  }
-  # Loadings of an arm summary that is linear in the arm's pooled
-  # exceedances: `d[k]` per cut, applied to each row with its share.
-  arm_load <- function(a, d) {
-    out <- numeric(n_comp)
-    idx <- which(comp$arm == a)
-    out[idx] <- crude[[a]]$w[comp$row[idx]] * d[comp$cut[idx]]
-    out
-  }
+  arm_load <- components$load
 
   shift <- if (n_cat > 2L) .ordered_shift(rows[keep], link)
   if (!is.null(shift$reason)) {
@@ -267,33 +329,8 @@
       }
       return(list(score = shift$mu[[j]], load = out))
     }
-    if (eff == "rd_category") {
-      below <- k - 1L
-      need <- c(if (below >= 1L) below, if (k <= n_cut) k)
-      if (!all(cr$common[need])) {
-        return(sprintf(paste0(
-          "not available: the rows of %s do not report category `%s` ",
-          "apart from its neighbors"
-        ), units$label[[a]], categories[[k]]))
-      }
-      q_lo <- if (below >= 1L) cr$q[[below]] else 1
-      q_hi <- if (k <= n_cut) cr$q[[k]] else 0
-      d <- numeric(n_cut)
-      if (below >= 1L) d[below] <- 1
-      if (k <= n_cut) d[k] <- -1
-      return(list(score = q_lo - q_hi, load = arm_load(a, d)))
-    }
-    if (!cr$common[[k]]) {
-      return(sprintf(paste0(
-        "not available: the rows of %s do not report the boundary between ",
-        "categories `%s` and `%s`"
-      ), units$label[[a]], categories[[k]], categories[[k + 1L]]))
-    }
-    p <- cr$q_eff[[k]]
-    d <- numeric(n_cut)
-    d[k] <- switch(eff, lor = 1 / (p * (1 - p)), rd = 1, rr = 1 / p)
-    score <- switch(eff, lor = stats::qlogis(p), rd = cr$q[[k]], rr = log(p))
-    list(score = score, load = arm_load(a, d))
+    .ordered_crude_term(cr, eff, k, units$label[[a]], categories,
+                        function(d) arm_load(a, d))
   }
   cell <- function(ia, ib, key, t) {
     terms <- lapply(c(ia, ib), term, key = key)
@@ -379,4 +416,267 @@
                 weights = tab$weights,
                 arms = .bench_arm_table(units, setup$in_rows, summaries),
                 exceedance = exceedance, shift = shift_out)
+}
+
+# stc() ------------------------------------------------------------------------
+
+#' The outcome model of one patient-level arm of ordered data
+#'
+#' A cumulative link regression on the covariates, fitted by
+#' `.fit_ordered_ml()`, with the design the binary [stc()] builds from the
+#' same covariates. With two categories it is the binary outcome model of
+#' the binary [stc()] (`glm()` and its covariance), so the two agree.
+#' @return A list: `binary`, `fit`, `beta` and `V` (the coefficients and
+#'   their covariance), `terms` (for C > 2) and `separation` (for C = 2).
+#' @noRd
+.ordered_stc_model <- function(ipd, cov_names, link, n_cat) {
+  formula <- .stc_formula(cov_names, "binomial")
+  if (n_cat == 2L) {
+    ipd[[".outcome"]] <- as.integer(ipd[[".outcome"]] == 2L)
+    m <- .stc_outcome_model(ipd, cov_names, "binomial", link)
+    return(list(binary = TRUE, fit = m$fit, beta = m$params$beta_hat,
+                V = m$params$V, separation = m$params$separation))
+  }
+  tt <- stats::delete.response(stats::terms(formula))
+  X <- stats::model.matrix(tt, ipd)[, -1L, drop = FALSE]
+  fit <- .fit_ordered_ml(.ordered_counts_from_outcome(ipd[[".outcome"]],
+                                                      n_cat), X, link = link)
+  list(binary = FALSE, fit = fit, beta = fit$coefficients, V = fit$vcov,
+       terms = tt)
+}
+
+#' One arm's ordered outcome model standardized to a target, at each cut
+#'
+#' With `w_i` the target's normalized weights and `z_ik = mu + x_i' beta -
+#' c_k`, the standardized exceedance is `Q(k) = sum_i w_i F(z_ik)`, formed as
+#' the log of a weighted mean of `F` on the log scale, and so is `1 - Q(k)`;
+#' the category probabilities are the log masses of
+#' `.ordered_log_category_mass()`, so no averaged tail is subtracted. The
+#' gradient of `log Q(k)` in (mu, beta, log gaps) is
+#' `sum_i (w_i f(z_ik) / Q(k)) dz_ik`, with `dz_ik = (1, x_i, -dc_k)` and
+#' `dc_k / d log gap_j = gap_j` for `j < k`; that of `log(1 - Q(k))` has
+#' `-f / (1 - Q(k))` in its place.
+#' @return A list: `log_q`, `log_b` (cuts), `log_mass` (categories), and
+#'   `g_q`, `g_b` (one gradient per cut, as columns).
+#' @noRd
+.ordered_standardize <- function(model, target, link, n_cat) {
+  X <- stats::model.matrix(model$terms, target$newdata)[, -1L, drop = FALSE]
+  theta <- model$beta
+  k_x <- ncol(X)
+  n_gap <- n_cat - 2L
+  gap <- exp(theta[1L + k_x + seq_len(n_gap)])
+  cut <- c(0, cumsum(gap))
+  eta <- theta[[1L]] + drop(X %*% theta[1L + seq_len(k_x)])
+  keep <- target$w > 0
+  eta <- eta[keep]
+  X <- X[keep, , drop = FALSE]
+  lw <- log(target$w[keep] / sum(target$w[keep]))
+  out <- list(log_q = numeric(n_cat - 1L), log_b = numeric(n_cat - 1L),
+              g_q = matrix(0, length(theta), n_cat - 1L),
+              g_b = matrix(0, length(theta), n_cat - 1L))
+  for (k in seq_len(n_cat - 1L)) {
+    z <- eta - cut[[k]]
+    ld <- .ordered_log_density(z, link)
+    log_q <- .ordered_log_sum_exp(lw + .ordered_log_exceed(z, link))
+    log_b <- .ordered_log_sum_exp(lw + .ordered_log_below(z, link))
+    dz <- cbind(1, X, matrix(rep(-gap * (seq_len(n_gap) < k), each = length(z)),
+                             length(z), n_gap))
+    out$log_q[[k]] <- log_q
+    out$log_b[[k]] <- log_b
+    out$g_q[, k] <- colSums(exp(lw + ld - log_q) * dz)
+    out$g_b[, k] <- -colSums(exp(lw + ld - log_b) * dz)
+  }
+  out$log_mass <- .ordered_log_category_mass(eta, gap, link,
+                                             weights = exp(lw))$log_mass
+  out
+}
+
+#' A modeled arm's terms for every row key, in one target
+#'
+#' Scores of the standardized exceedances on each effect's scale, with
+#' their gradients in the arm's coefficients; the risk difference and the
+#' category probabilities keep their logs, so a contrast of two of them is
+#' formed from the logs.
+#' @return A named list over the keys of `index`, each a list of `score`,
+#'   `grad` and possibly `log`.
+#' @noRd
+.ordered_model_terms <- function(model, target, link, index, n_cat) {
+  if (model$binary) {
+    s <- .bench_standardize(model$fit, target, "binomial", link, model$beta)
+    q <- s$rd$score
+    s$rd_category_1 <- list(score = 1 - q, grad = -s$rd$grad)
+    s$rd_category_2 <- s$rd
+    out <- lapply(seq_len(nrow(index)), function(i) {
+      eff <- index$effect[[i]]
+      if (eff == "rd_category") s[[paste0("rd_category_", index$at[[i]])]] else
+        s[[eff]]
+    })
+    return(stats::setNames(out, index$key))
+  }
+  st <- .ordered_standardize(model, target, link, n_cat)
+  q_grad <- function(k) {
+    if (k == 0L || k == n_cat) return(numeric(length(model$beta)))
+    exp(st$log_q[[k]]) * st$g_q[, k]
+  }
+  out <- lapply(seq_len(nrow(index)), function(i) {
+    eff <- index$effect[[i]]
+    k <- index$at[[i]]
+    switch(eff,
+      lor = list(score = st$log_q[[k]] - st$log_b[[k]],
+                 grad = st$g_q[, k] - st$g_b[, k]),
+      rd = list(score = exp(st$log_q[[k]]), log = st$log_q[[k]],
+                grad = q_grad(k)),
+      rr = list(score = st$log_q[[k]], grad = st$g_q[, k]),
+      rd_category = list(score = exp(st$log_mass[[k]]),
+                         grad = q_grad(k - 1L) - q_grad(k))
+    )
+  })
+  stats::setNames(out, index$key)
+}
+
+#' stc() for ordered categorical outcomes
+#'
+#' Each patient-level arm in the rows gets its own cumulative link
+#' regression, standardized to each target population at each cut; an
+#' aggregate arm is read in its own population as `naive()` reads it. Every
+#' row is a difference of arm scores, and its covariance is `L Sigma L'`
+#' over the coefficients of the models and the exceedances of the aggregate
+#' rows, so rows covary across cuts, categories, treatments and targets.
+#' @noRd
+.stc_ordered <- function(data, link, conf_level, population, pool, weights) {
+  link <- .ordered_link(link %||% "logit")
+  .z_from_conf_level(conf_level)
+  categories <- data$categories
+  n_cat <- length(categories)
+  index <- .ordered_bench_index(categories, shift = FALSE)
+  setup <- .bench_setup(data, pool, weights, "ordered", index)
+  layout <- setup$layout
+  units <- setup$units
+  pops <- layout$populations
+  if (is.null(population) && nrow(pops) == 1L) population <- pops$label
+  targets <- .network_targets(list(layout = layout), population,
+                              !is.null(population), NULL, newdata_ok = FALSE)
+  is_ipd <- units$type == "ipd"
+  fitted <- which(is_ipd & setup$in_rows)
+  observed <- which(!is_ipd & setup$in_rows)
+
+  models <- vector("list", nrow(units))
+  for (a in fitted) {
+    models[[a]] <- tryCatch(
+      .ordered_stc_model(.bench_arm_rows(data, layout, a, "ipd"),
+                         data$covariates, link, n_cat),
+      error = function(e) {
+        stop(sprintf("The outcome model of %s: %s", units$label[[a]],
+                     conditionMessage(e)), call. = FALSE)
+      }
+    )
+  }
+  crude <- lapply(seq_len(nrow(units)), function(a) {
+    if (a %in% observed) {
+      .ordered_crude_arm(.ordered_arm_counts(data, layout, a))
+    }
+  })
+  # The components: each model's coefficients, then the aggregate rows'
+  # exceedances.
+  size <- vapply(seq_len(nrow(units)), function(a) {
+    if (a %in% fitted) length(models[[a]]$beta) else 0L
+  }, integer(1))
+  first <- cumsum(c(0L, size))[seq_along(size)]
+  n_model <- sum(size)
+  components <- .ordered_crude_components(crude, observed)
+  n_comp <- n_model + nrow(components$comp)
+  sigma <- matrix(0, n_comp, n_comp)
+  for (a in fitted) {
+    idx <- first[[a]] + seq_len(size[[a]])
+    sigma[idx, idx] <- models[[a]]$V
+  }
+  crude_idx <- n_model + seq_len(nrow(components$comp))
+  sigma[crude_idx, crude_idx] <- components$sigma
+
+  cache <- new.env(parent = emptyenv())
+  model_term <- function(a, key, t) {
+    id <- paste(a, t)
+    if (is.null(cache[[id]])) {
+      if (is.null(cache[[paste("target", t)]])) {
+        cache[[paste("target", t)]] <- .bench_target_rows(
+          data, layout, targets$pop[[t]], "ordered", link
+        )
+      }
+      cache[[id]] <- .ordered_model_terms(models[[a]],
+                                          cache[[paste("target", t)]], link,
+                                          index, n_cat)
+    }
+    s <- cache[[id]][[key]]
+    load <- numeric(n_comp)
+    load[first[[a]] + seq_len(size[[a]])] <- s$grad
+    list(score = s$score, log = s$log, load = load)
+  }
+  agg_term <- function(a, key) {
+    i <- match(key, index$key)
+    out <- .ordered_crude_term(crude[[a]], index$effect[[i]], index$at[[i]],
+                               units$label[[a]], categories, function(d) {
+                                 c(numeric(n_model), components$load(a, d))
+                               })
+    # A risk difference beside a modeled arm is formed from the logs, as the
+    # binary stc() forms it.
+    if (is.list(out) && index$effect[[i]] == "rd") out$log <- log(out$score)
+    out
+  }
+  missing_row <- function(note) {
+    list(estimate = NA_real_, load = rep(NA_real_, n_comp),
+         adjustment = "not available", note = note)
+  }
+  combine <- function(ia, ib, terms) {
+    names(terms) <- c(ia, ib)
+    .bench_combine(ia, ib, setup$w, function(a, b) {
+      .bench_pair(terms[[as.character(a)]], terms[[as.character(b)]])
+    })
+  }
+  cell <- function(ia, ib, key, t) {
+    away <- .bench_unavailable(setup, targets, is_ipd, ia, ib, t)
+    if (!is.null(away)) return(missing_row(away))
+    terms <- lapply(c(ia, ib), function(a) {
+      if (is_ipd[[a]]) model_term(a, key, t) else agg_term(a, key)
+    })
+    notes <- unlist(Filter(is.character, terms))
+    if (length(notes)) return(missing_row(paste(unique(notes), collapse = "; ")))
+    row <- combine(ia, ib, terms)
+    if (any(is_ipd[c(ia, ib)])) {
+      return(c(row, list(adjustment = "adjusted", note = NA_character_)))
+    }
+    c(row, list(adjustment = "observed",
+                note = .bench_observed_note(setup$pooled)))
+  }
+  crude_row <- function(ia, ib, key) {
+    note <- .bench_crude_note(units, is_ipd, ia, ib)
+    if (is.null(note)) return(NULL)
+    terms <- lapply(c(ia, ib), agg_term, key = key)
+    notes <- unlist(Filter(is.character, terms))
+    if (length(notes)) return(missing_row(paste(unique(notes), collapse = "; ")))
+    c(combine(ia, ib, terms), list(adjustment = "unadjusted", note = note))
+  }
+  tab <- .bench_table(setup, targets, cell, sigma, conf_level, crude_row)
+
+  arms <- .bench_arm_table(units, setup$in_rows, lapply(
+    seq_len(nrow(units)), function(a) {
+      if (!setup$in_rows[[a]]) return(NULL)
+      n <- if (is_ipd[[a]]) {
+        nrow(.bench_arm_rows(data, layout, a, "ipd"))
+      } else {
+        crude[[a]]$n
+      }
+      data.frame(model = a %in% fitted, n = n)
+    }
+  ))
+  .mlumr_result(tab$table, "mlumr_stc_network", family = "ordered",
+                link = link, categories = categories,
+                left_out = .subgroup_left_out(data),
+                conf_level = conf_level, vcov = tab$vcov,
+                weights = tab$weights, arms = arms,
+                models = stats::setNames(lapply(models[fitted], `[[`, "fit"),
+                                         units$label[fitted]),
+                separation = stats::setNames(
+                  lapply(models[fitted], `[[`, "separation"),
+                  units$label[fitted]
+                ))
 }

@@ -361,12 +361,12 @@ test_that("the fitting functions refuse ordered data by name", {
   ipd <- set_ipd(.ord_ipd(), "trt", "y", "x", family = "ordered",
                  study = "study", categories = .ord_cats)
   dat <- combine_data(ipd, .ord_set_agd(.ord_agd_frame(c(10, NA, 12, 8))))
-  for (f in c("mlumr", "stc", "check_identification")) {
+  for (f in c("mlumr", "check_identification")) {
     expect_error(do.call(f, list(dat)),
                  paste0(f, "\\(\\) does not take ordered categorical outcomes yet"))
   }
   expect_output(print(dat),
-                "mlumr\\(\\) and stc\\(\\) do not take ordered categorical outcomes yet")
+                "mlumr\\(\\) does not take ordered categorical outcomes yet")
 })
 
 test_that("an ordered row's counts and mask are compared row by row in scoring", {

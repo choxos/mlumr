@@ -86,7 +86,8 @@
 #'   reading on the shared rate. `"logit"` and `"probit"` are refused, and
 #'   so is `"cloglog"` for negative binomial patients beside Poisson rows or
 #'   Poisson patients beside negative binomial rows. If `NULL`, uses the
-#'   canonical default.
+#'   canonical default. For ordered outcomes: the link of the cumulative
+#'   link models, `"logit"` (default), `"probit"` or `"cloglog"`.
 #' @param conf_level Confidence level for the interval (default 0.95)
 #' @param distribution For `family = "survival"`: the distribution of the
 #'   survival G-computation (default `"weibull"`), any of those [mlumr()]
@@ -336,6 +337,40 @@
 #' `distribution`, `aux_by`, `rmst_horizon`, `n_boot` (the resamples used),
 #' `knots` and `fits`.
 #'
+#' @section Ordered categorical outcomes:
+#' Ordered outcomes (`family = "ordered"` in [set_ipd()] and [set_agd()])
+#' are data of the second shape, so the result is the table of the section
+#' on several treatments, with the columns `cut` and `category` and the rows
+#' of the ordered [naive()]: at each cut `k` (the label "at least" category
+#' `k + 1`) the `LOR`, `RD` and `RR` of the exceedance `Q(k)`, and per
+#' category the `RD_CATEGORY` of its probability. There is no `LINK_EFFECT`
+#' row: each arm has cut points of its own, so no shift is common to two
+#' arms.
+#'
+#' Each patient-level arm in the rows gets its own cumulative link
+#' regression, `P(Y > k | x) = F(mu + x' beta - c_k)` with `c_1 = 0`, fitted
+#' by maximum likelihood (the model [MASS::polr()] fits, with `method =
+#' "loglog"` for the cloglog link). In a target population its exceedance
+#' is standardized at each cut, `Q(k) = sum_i w_i F(mu + x_i' beta - c_k)`
+#' over the target's rows and weights as for the other families, the
+#' integration points of an aggregate population being those [mlumr()]
+#' reads. A category's probability is the difference of the exceedances at
+#' its two boundaries, formed from the standardized category masses. The
+#' standard errors come from the delta method in the coefficients
+#' `(mu, beta, log gaps)`, with their covariance the inverse observed
+#' information. An aggregate arm in its own population is read as the
+#' ordered [naive()] reads it, at the cuts all its rows report and with the
+#' multinomial covariance of its rows. The `vcov` attribute holds the
+#' covariance of every row: across cuts and categories, between rows that
+#' share an arm, across targets and through pooling.
+#'
+#' An arm whose model has no finite maximum is refused, naming the arm: a
+#' category no patient of the arm is in sends a cut point or a gap to the
+#' boundary, and a covariate that separates the categories sends a
+#' coefficient to infinity. With two categories the model is the binomial
+#' `glm()` of the binary comparison, with its covariance, so the rows equal
+#' those of binary data.
+#'
 #' @section Patient-level and aggregate data of two families:
 #' The patient-level and the aggregate data may be of two families that
 #' share one rate, the pairs [mlumr()] fits (see [naive()]). The outcome
@@ -578,6 +613,9 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   if (!is.null(mspline_degree)) {
     stop("`mspline_degree` describes a survival baseline hazard, which ",
          "family = '", family, "' does not have.", call. = FALSE)
+  }
+  if (identical(family, "ordered")) {
+    return(.stc_ordered(data, link, conf_level, population, pool, weights))
   }
   if (.is_network_data(data)) {
     return(.stc_network(data, link, conf_level, population, pool, weights))

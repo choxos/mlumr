@@ -1158,7 +1158,17 @@ print.mlumr_stc_network <- function(x, ...) {
       "                 note\n",
       "Rows without a population are the crude contrasts of aggregate arms of\n",
       "different studies, unadjusted, each given once.\n\n", sep = "")
-  .print_bench_table(x, c("contrast", "population", "effect", "estimate",
+  ordered <- identical(attr(x, "family"), "ordered")
+  if (ordered) {
+    cat(sprintf(paste0(
+      "Categories, lowest to highest: %s.\nEach patient-level arm has its ",
+      "own cumulative %s model. LOR, RD and RR compare the\nexceedance ",
+      "P(at least a category) at each cut; RD_CATEGORY compares the ",
+      "probability\nof each category.\n\n"
+    ), paste(attr(x, "categories"), collapse = " < "), attr(x, "link")))
+  }
+  .print_bench_table(x, c("contrast", "population", "effect",
+                          if (ordered) c("cut", "category"), "estimate",
                           "lower", "upper", "adjustment"))
   .print_rate_row_table(attr(x, "rate_row_weights"), lead = TRUE)
   notes <- unique(stats::na.omit(x$note))
