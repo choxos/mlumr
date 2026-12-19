@@ -259,6 +259,9 @@
 #'   population; `estimate` is `NA` and `note` says why. Populations are
 #'   never mixed.
 #'
+#' Data that hold aggregate sources only have no arm with a model, so
+#' `stc()` refuses them by name; [naive()] gives their crude contrasts.
+#'
 #' A pair of aggregate arms of different studies has no target in which
 #' both are observed. Its crude contrast, the [naive()] number, comes once,
 #' after the rows of the targets, as an `"unadjusted"` row with
@@ -579,6 +582,14 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   }
   .validate_mlumr_data_object(data)
   .require_classic_shape(data, "stc")
+  if (.is_network_data(data) && is.null(data$ipd)) {
+    stop("stc() standardizes an outcome model fitted to the patients of an ",
+         "arm, and these data hold aggregate sources only, so it has no ",
+         "model to fit and no contrast to adjust. naive() gives the ",
+         "unadjusted comparisons of the aggregate arms, and mlumr() fits ",
+         "the data where check_identification() finds the slopes ",
+         "identified.", call. = FALSE)
+  }
   .note_subgroup_tables(data)
   .refuse_network_arguments(
     data, c("population", "pool", "weights")[

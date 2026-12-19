@@ -67,7 +67,8 @@ the numerator, as \code{loo_R2()} in rstanarm does, give a value that differs
 from this one by a term of order \code{1 / n}.
 
 Only the index patients enter: the aggregate rows have no patient-level
-outcomes, so both functions say so in a message, and only the index
+outcomes, so both functions say so in a message (and refuse a fit
+without patients by name), and only the index
 intercept, the index slopes and the patients' pointwise log likelihood
 (\code{log_lik_ipd}) are read.
 

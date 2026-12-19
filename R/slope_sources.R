@@ -43,11 +43,6 @@
          "relaxed fit reports; data have no posterior to take them from.",
          call. = FALSE)
   }
-  if (is.null(data$ipd)) {
-    stop("check_identification() needs patient-level data: the slopes rest ",
-         "on them, and mlumr() does not fit aggregate data alone.",
-         call. = FALSE)
-  }
   layout <- do.call(.layout_skeleton, c(list(data), layout_args))
   if (identical(data$family, "survival")) {
     .validate_survival_studies(data, aux_by, layout)
@@ -331,8 +326,7 @@
     .agd_mean_profiles(data)
   }
   by_points <- !is.null(x_int) && scope != "identity"
-  ref_sd <- apply(as.matrix(data$ipd$data[, covs, drop = FALSE]), 2L,
-                  stats::sd)
+  ref_sd <- .reference_covariate_sds(data)
   n_ipd <- sum(design$is_ipd)
   rows <- lapply(split(own, own$group), function(block) {
     g <- block$group[[1L]]
@@ -624,4 +618,62 @@
   }
   cat("\n")
   invisible(x)
+}
+
+#' Slope parameters a fit learns between studies only
+#'
+#' A parameter is informed between studies only when no row that uses it,
+#' patient or aggregate, varies in its covariate around the row's own arm,
+#' and some row varies around the mean of an intercept several studies
+#' share: the design of `.identification_design()` centered within each arm
+#' (`z_arm`) is zero for the parameter and centered within each intercept
+#' (`z`) is not. Parameters the table refuses are left out.
+#' @param data,layout The data and the layout of a fit of the second shape,
+#'   with its identification table.
+#' @param link The fit's link.
+#' @return The rows of `layout$identification` for those parameters.
+#' @noRd
+.between_study_slopes <- function(data, layout, link) {
+  tab <- layout$identification
+  if (is.null(tab) || !nrow(tab)) return(tab)
+  design <- .identification_design(data, layout, link)
+  map <- layout$slope_map
+  keep <- vapply(seq_len(nrow(tab)), function(p) {
+    if (isFALSE(tab$identified[[p]])) return(FALSE)
+    use <- design$group %in% which(apply(map == p, 1L, any))
+    within <- any(abs(design$z_arm[use, p]) > design$tol)
+    between <- any(abs(design$z[use, p]) > design$tol)
+    between && !within
+  }, logical(1))
+  tab[keep, , drop = FALSE]
+}
+
+#' Say once that some slopes are associations between studies
+#'
+#' @inheritParams .between_study_slopes
+#' @param verbose The fit's `verbose`; nothing is computed without it.
+#' @return `invisible(TRUE)` when it gave the message.
+#' @noRd
+.message_between_study_slopes <- function(data, layout, link, verbose) {
+  if (!isTRUE(verbose)) return(invisible(FALSE))
+  rows <- .between_study_slopes(data, layout, link)
+  if (is.null(rows) || !nrow(rows)) return(invisible(FALSE))
+  one_group <- nrow(layout$slope_map) == 1L
+  what <- ifelse(is.na(rows$label) | one_group,
+                 paste0("`", rows$covariate, "`"),
+                 sprintf("`%s` (group '%s')", rows$covariate, rows$label))
+  mlumr_message(sprintf(paste0(
+    "The %s of %s %s informed between studies only: no patient-level data ",
+    "and no rows within one study (strata or subgroup rows) vary in %s. ",
+    "Such a slope is the association between the studies' outcomes and ",
+    "their covariate distributions. It is the patient-level effect of the ",
+    "covariate only under the model's assumption that its patient-level ",
+    "model holds in every study, and differences between the studies that ",
+    "the covariates do not capture enter it. check_identification(fit) ",
+    "lists the studies behind each slope."
+  ), if (nrow(rows) == 1L) "slope" else "slopes", .and_list(what),
+  if (nrow(rows) == 1L) "is" else "are",
+  if (nrow(rows) == 1L) "that covariate" else "those covariates"),
+  verbose = verbose)
+  invisible(TRUE)
 }
