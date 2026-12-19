@@ -1295,6 +1295,18 @@ test_that("a table by a group's levels on ordered rows keeps the ordered refusal
     "several studies, supplied correlation" = function() {
       net(g = g(), cor = .cat_latent(0.3), cor_adjust = "none")
     },
+    "several studies, no patient-level data" = function() {
+      agd <- set_agd(data.frame(trt = c("C", "B"), study = c("S3", "S4"),
+                                n = 100, r = 40, x_mean = 0, x_sd = 1,
+                                g2_mean = 0.3, g3_mean = 0.3),
+                     "trt", outcome_n = "n", outcome_r = "r",
+                     cov_means = c("x_mean", "g2_mean", "g3_mean"),
+                     cov_sds = c("x_sd", NA, NA), study = "study")
+      suppressWarnings(suppressMessages(add_integration(
+        combine_data(agd = list(agd)), n_int = 64L, verbose = FALSE,
+        x = .cat_x(), g = g()
+      )))
+    },
     "several studies, every aggregate row given as strata" = function() {
       suppressWarnings(add_integration(network_strata(), n_int = 64L,
                                        verbose = FALSE, x = .cat_x(),
