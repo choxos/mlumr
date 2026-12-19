@@ -745,15 +745,21 @@ plot.mlumr_prediction <- function(x, ref_line = NULL, ...) {
   panel <- .ordered_panel_labels(df)
   if (!is.null(panel)) df$.panel <- factor(panel, levels = unique(panel))
   xlab <- switch(ptype,
-    response = if (is.null(panel)) "Predicted response" else
-      "Category probability",
-    cumulative = "Probability of at least the category",
-    link = "Link of the probability of at least the category",
-    score = "Mean score",
+    response = "Predicted response",
     rmst = "Restricted mean survival time",
     median = "Median survival",
     ptype
   )
+  # The labels of an ordered prediction, decided by its own family.
+  if (identical(attr(x, "family"), "ordered")) {
+    xlab <- switch(ptype,
+      response = "Category probability",
+      cumulative = "Probability of at least the category",
+      link = "Link of the probability of at least the category",
+      score = "Mean score",
+      xlab
+    )
+  }
   # Name tau on the plot itself.
   cap <- NULL
   if (identical(ptype, "rmst")) {
