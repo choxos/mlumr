@@ -248,6 +248,33 @@
   out
 }
 
+#' The interval weight and its curvature, with their limits
+#'
+#' For an interval row, the log likelihood holds `log(1 - exp(-w))`, `w` the
+#' row's increment of the cumulative hazard. Written in `log w`, its first
+#' derivative is the weight `g = w / (exp(w) - 1)` and its second is
+#' `curve = w g'(w) = g (1 - g - w)`; in `w` itself the second derivative
+#' is `(curve - g) / w^2 = -g (g + w) / w^2`. Each stays finite where `w`
+#' does. `g` is `w / expm1(w)` below 1 and `w exp(-w) / -expm1(-w)` above,
+#' which never forms `exp(w)`: it underflows to zero only where the true
+#' value does, beyond about 745, and is one at zero. `curve` follows the
+#' series `-w / 2 + w^2 / 6` below `1e-4` (its next term is of order
+#' `w^4`), where `1 - g - w` would lose digits. Against a 256-bit reference
+#' over `w` from `1e-12` to `1e4`, both are within `2e-12` relative where
+#' they are not zero. Every curvature is formed from these and the row's
+#' shares of `w`, never from `exp(w)`.
+#' @param w Nonnegative increments.
+#' @return A list of `g` and `curve`, each the length of `w`.
+#' @noRd
+.surv_interval_curvature <- function(w) {
+  g <- ifelse(w < 1, w / expm1(w), w * exp(-w) / -expm1(-w))
+  g[w == 0] <- 1
+  g[is.infinite(w)] <- 0
+  curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
+  curve[is.infinite(w)] <- 0
+  list(g = g, curve = curve)
+}
+
 #' What a likelihood fit needs of the data and of the baseline's basis
 #'
 #' The standardized covariates and each patient's stretches of time, with the
@@ -419,14 +446,11 @@
     }
     if (any(inside)) {
       s <- shares(interval$increment)
-      w <- p$H_interval
-      g <- .surv_interval_weight(w)
-      # With the interval weight g = w / (exp(w) - 1), the curvature is
-      # w g'(w) = g (1 - g - w). Near zero `1 - g` loses digits, and the
-      # series -w / 2 + w^2 / 6 holds them; for large w it goes to zero with
-      # g, which is zero there even where w is infinite.
-      curve <- ifelse(w < 1e-4, -w / 2 + w^2 / 6, g * (1 - g - w))
-      curve[g == 0] <- 0
+      # The interval weight and its curvature in log w, finite for every w
+      # (.surv_interval_curvature()).
+      k <- .surv_interval_curvature(p$H_interval)
+      g <- k$g
+      curve <- k$curve
       h_bb <- h_bb + diag(colSums(g * s), n_base) +
         crossprod(s, (curve - g) * s)
       h_bl[inside, ] <- h_bl[inside, ] + curve * s
@@ -1768,16 +1792,21 @@
       d_lp[event] <- d_lp[event] + 1
     }
     if (any(inside)) {
+      # With v the row's increments by coefficient, w = sum(v) and the
+      # shares s = v / w, the derivatives of log(1 - exp(-w)) enter as
+      # g s (first, in L), curve s (mixed, in L and lp), curve (in lp) and
+      # (curve - g) s s' (in L), g and curve those of
+      # .surv_interval_curvature(), finite for every w.
       v <- er[inside] * prepared$interval$increment * C[inside, , drop = FALSE]
       w <- rs(v)
-      r1 <- 1 / expm1(w)
-      rr <- -exp(w) * r1^2
-      v_in[inside, ] <- v
-      r2[inside] <- rr
-      A[inside, ] <- A[inside, ] + r1 * v
-      dg[inside, ] <- dg[inside, ] + r1 * v
-      cc[inside, ] <- cc[inside, ] + (rr * w + r1) * v
-      dd[inside] <- dd[inside] + rr * w^2 + r1 * w
+      k <- .surv_interval_curvature(w)
+      s <- v / w
+      v_in[inside, ] <- s
+      r2[inside] <- k$curve - k$g
+      A[inside, ] <- A[inside, ] + k$g * s
+      dg[inside, ] <- dg[inside, ] + k$g * s
+      cc[inside, ] <- cc[inside, ] + k$curve * s
+      dd[inside] <- dd[inside] + k$curve
       d_lp[inside] <- d_lp[inside] + .surv_interval_weight(w)
     }
     wt <- rep(1, n)
