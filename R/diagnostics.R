@@ -1659,15 +1659,9 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
          "variance to explain. `bayes_R2()` does not use the observed ",
          "outcomes and is still defined.", call. = FALSE)
   }
-  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
-  if (length(ll_cols) != n) {
-    stop("`loo_R2()` needs the pointwise log likelihood of every index ",
-         "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
-  }
-  # Only the patients' own columns; the aggregate terms are not part of it.
-  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
-  .validate_log_lik_matrix(log_lik)
-  r_eff <- .relative_eff_from_log_lik(log_lik, .chain_id(object))
+  inp <- .loo_ipd_log_lik(object, n, "loo_R2()")
+  log_lik <- inp$log_lik
+  r_eff <- inp$r_eff
   psis <- loo::psis(-log_lik, r_eff = r_eff)
   e_loo <- loo::E_loo(fitted$mu, psis, log_ratios = -log_lik)
   # psis() warns on the k of the ratios alone; the k of each mean also
@@ -1687,6 +1681,79 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
   w <- w / rowSums(w)
   .r_squared_result(.loo_r2_from_weights(fitted$y, mu_loo, w), "loo_R2",
                     summary, probs)
+}
+
+#' The patients' pointwise log likelihood and its relative efficiency
+#'
+#' Only the patients' own columns (`log_lik_ipd`): the aggregate terms are
+#' not part of the patient-level predictive checks.
+#' @param n The number of index patients.
+#' @param caller The function asking, as `"name()"`.
+#' @noRd
+.loo_ipd_log_lik <- function(object, n, caller) {
+  ll_cols <- .ordered_log_lik_columns(object$draws, "ipd")
+  if (length(ll_cols) != n) {
+    stop("`", caller, "` needs the pointwise log likelihood of every index ",
+         "patient (`log_lik_ipd`). Refit with it saved.", call. = FALSE)
+  }
+  log_lik <- as.matrix(object$draws[, ll_cols, drop = FALSE])
+  .validate_log_lik_matrix(log_lik)
+  list(log_lik = log_lik,
+       r_eff = .relative_eff_from_log_lik(log_lik, .chain_id(object)))
+}
+
+#' Leave-one-out predictive metrics of the index patients
+#'
+#' A method of [loo::loo_predictive_metric()] for `mlumr_fit` objects: the
+#' mean absolute error, root mean squared error or mean squared error of the
+#' patients' outcomes against their PSIS leave-one-out predicted means, or
+#' for binary outcomes the accuracy or balanced accuracy of predicting a
+#' patient's outcome by whether its leave-one-out probability is above 0.5.
+#' It passes loo's function the fitted means `mu` of [loo_R2()] (draws by
+#' patients, on the outcome scale), the observed outcomes and the patients'
+#' pointwise log likelihood with its relative efficiency, and returns what
+#' loo returns. The inputs and refusals are those of [loo_R2()]: only the
+#' index patients enter (the aggregate rows have no patient-level outcomes),
+#' survival fits are refused, and for data with more than two treatments or
+#' studies the patients of every patient-level study enter together.
+#' Accuracy and balanced accuracy are for binary outcomes only. A fit to
+#' multiply imputed data is refused, as by [loo_R2()].
+#' @param x An `mlumr_fit` object of the binomial, normal, Poisson or
+#'   negative binomial family.
+#' @param ... Passed to [loo::loo_predictive_metric()] (for example
+#'   `cores`).
+#' @param metric `"mae"` (default), `"rmse"`, `"mse"`, `"acc"` or
+#'   `"balanced_acc"`.
+#' @return A list with the `estimate` and its standard error `se`, as from
+#'   [loo::loo_predictive_metric()].
+#' @seealso [loo_R2()], [calculate_loo()]
+#' @exportS3Method loo::loo_predictive_metric
+loo_predictive_metric.mlumr_fit <- function(x, ...,
+                                            metric = c("mae", "rmse", "mse", "acc",
+                                                       "balanced_acc")) {
+  if (!requireNamespace("loo", quietly = TRUE)) {
+    stop("The 'loo' package is required for loo_predictive_metric(). ",
+         "Install with install.packages('loo').", call. = FALSE)
+  }
+  metric <- match.arg(metric)
+  fitted <- .ipd_fitted_means(x, aux = FALSE,
+                              what = "The leave-one-out predictive metric")
+  if (metric %in% c("acc", "balanced_acc") &&
+        !identical(x$likelihood[["ipd"]] %||% x$family, "binomial")) {
+    stop(sprintf(paste0(
+      "loo_predictive_metric(metric = \"%s\") is for binary outcomes; this ",
+      "fit's patients are read as %s. Use \"mae\", \"rmse\" or \"mse\"."
+    ), metric, x$likelihood[["ipd"]] %||% x$family), call. = FALSE)
+  }
+  inp <- .loo_ipd_log_lik(x, ncol(fitted$mu), "loo_predictive_metric()")
+  loo::loo_predictive_metric(fitted$mu, fitted$y, inp$log_lik, ...,
+                             metric = metric, r_eff = inp$r_eff)
+}
+
+#' @rdname loo_predictive_metric.mlumr_fit
+#' @exportS3Method loo::loo_predictive_metric
+loo_predictive_metric.mlumr_mi_fit <- function(x, ...) {
+  .refuse_imputed(x, "loo_predictive_metric")
 }
 
 #' @importFrom rstantools bayes_R2
@@ -1711,23 +1778,25 @@ rstantools::loo_R2
 #' left out.
 #' @param aux `TRUE` to read and return the draws of `sigma` or `phi`;
 #'   only bayes_R2() needs them.
+#' @param what What the caller computes, as its refusals and messages name
+#'   it.
 #' @return A list with `mu` (draws by patients), `y` (the outcomes),
 #'   `likelihood`, the patients' likelihood, `nonevent` (binary only) and
 #'   `aux`, the draws of `sigma` or `phi` where the likelihood has one and
 #'   they are asked for.
 #' @noRd
-.ipd_fitted_means <- function(object, aux = TRUE) {
+.ipd_fitted_means <- function(object, aux = TRUE, what = "R squared") {
   want_aux <- aux
   .validate_mlumr_fit_object(object)
   family <- object$family %||% "binomial"
   if (identical(family, "survival")) {
-    stop("R squared is not defined for survival fits. Compare the predicted ",
+    stop(what, " is not defined for survival fits. Compare the predicted ",
          "survival curves with the observed Kaplan-Meier curves instead: ",
          "`plot(predict(fit, type = \"survival\")) + geom_km(data)`.",
          call. = FALSE)
   }
   if (!family %in% c("binomial", "normal", "poisson", "negbinomial")) {
-    stop("R squared is defined for the binomial, normal, poisson and ",
+    stop(what, " is defined for the binomial, normal, poisson and ",
          "negbinomial families, not \"", family, "\".", call. = FALSE)
   }
   if (.fit_without_patients(object)) {
@@ -1740,7 +1809,7 @@ rstantools::loo_R2
   y <- sd$y_ipd
   x <- as.matrix(sd$X_ipd)
   if (is.null(y) || length(y) < 2L || nrow(x) != length(y)) {
-    stop("R squared needs the outcomes and covariates of at least two index ",
+    stop(what, " needs the outcomes and covariates of at least two index ",
          "patients (`stan_data$y_ipd` and `stan_data$X_ipd`).", call. = FALSE)
   }
   # The patients' own likelihood, which differs from the family's when the
@@ -1752,7 +1821,7 @@ rstantools::loo_R2
       switch(likelihood, normal = "sigma", negbinomial = "phi[1]", NULL)
     }
     eta <- .ipd_eta_by_intercept(object, x, aux)
-    message("R squared uses the patients of every patient-level study; the ",
+    message(what, " uses the patients of every patient-level study; the ",
             "aggregate rows have no patient-level outcomes and are not part ",
             "of it.")
   } else {
@@ -1763,8 +1832,8 @@ rstantools::loo_R2
     aux <- if (want_aux) {
       switch(likelihood, normal = "sigma", negbinomial = "phi", NULL)
     }
-    .require_draw_columns(draws, c("mu_index", slopes, aux), "R squared")
-    message("R squared uses the index patients only; the aggregate rows have ",
+    .require_draw_columns(draws, c("mu_index", slopes, aux), what)
+    message(what, " uses the index patients only; the aggregate rows have ",
             "no patient-level outcomes and are not part of it.")
     eta <- draws$mu_index + as.matrix(draws[, slopes, drop = FALSE]) %*% t(x)
   }

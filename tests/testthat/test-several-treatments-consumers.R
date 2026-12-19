@@ -73,6 +73,12 @@
   loo_R2.mlumr_mi_fit = function(fit) {
     suppressMessages(suppressWarnings(loo_R2(.consumer_draws(fit))))
   },
+  `loo::loo_predictive_metric.mlumr_fit` = function(fit) {
+    suppressMessages(suppressWarnings(loo::loo_predictive_metric(.consumer_draws(fit))))
+  },
+  `loo::loo_predictive_metric.mlumr_mi_fit` = function(fit) {
+    suppressMessages(suppressWarnings(loo::loo_predictive_metric(.consumer_draws(fit))))
+  },
   # The refits repeat the warnings the fit gave.
   prior_sensitivity = function(fit) {
     suppressWarnings(prior_sensitivity(fit, prior_beta_scales = 1,
@@ -102,7 +108,9 @@
 .consumers_imputed_refused <- c(
   "calculate_dic", "calculate_loo", "calculate_waic", "compare_models",
   "bayes_R2", "bayes_R2.mlumr_fit", "bayes_R2.mlumr_mi_fit", "loo_R2",
-  "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit", "prior_sensitivity",
+  "loo_R2.mlumr_fit", "loo_R2.mlumr_mi_fit",
+  "loo::loo_predictive_metric.mlumr_fit", "loo::loo_predictive_metric.mlumr_mi_fit",
+  "prior_sensitivity",
   "integration_sensitivity", "plot_prior_posterior", "plot_study_intercepts"
 )
 
@@ -237,7 +245,7 @@ test_that("the same consumers take a fit to imputed second-shape data", {
                     message = name)
   }
   for (name in .consumers_imputed_refused) {
-    what <- sub("\\.mlumr_(mi_)?fit$", "", name)
+    what <- sub("^loo::", "", sub("\\.mlumr_(mi_)?fit$", "", name))
     expect_error(.consumers_working[[name]](fit), paste0(
       what, "() does not take a fit to multiply imputed data"
     ), fixed = TRUE, info = name)

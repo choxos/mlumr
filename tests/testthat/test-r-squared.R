@@ -414,3 +414,33 @@ test_that("a fitted model of each family gives both values", {
     expect_gt(stats::median(l), 0, label = paste(family, "loo_R2"))
   }
 })
+
+test_that("loo_predictive_metric() is loo's function on the inputs of loo_R2()", {
+  skip_if_not_installed("loo")
+  for (family in rsq_families) {
+    fit <- rsq_mock_fit(family)
+    ll <- as.matrix(fit$draws[, paste0("log_lik_ipd[", 1:30, "]")])
+    r_eff <- loo::relative_eff(exp(sweep(ll, 2, apply(ll, 2, max))),
+                               chain_id = rep(1:2, each = 100))
+    metrics <- c("mae", "rmse", "mse",
+                 if (family == "binomial") c("acc", "balanced_acc"))
+    for (m in metrics) {
+      got <- quiet_r2(loo::loo_predictive_metric(fit, metric = m))
+      want <- suppressWarnings(loo::loo_predictive_metric(
+        unname(fit$mu_true), fit$stan_data$y_ipd, ll, metric = m, r_eff = r_eff
+      ))
+      expect_equal(got, want, tolerance = 1e-12, info = paste(family, m))
+    }
+  }
+  expect_error(quiet_r2(loo::loo_predictive_metric(rsq_mock_fit("normal"),
+                                                   metric = "acc")),
+               "is for binary outcomes", fixed = TRUE)
+  surv <- rsq_mock_fit("normal")
+  surv$family <- "survival"
+  expect_error(quiet_r2(loo::loo_predictive_metric(surv)),
+               "The leave-one-out predictive metric is not defined for survival fits",
+               fixed = TRUE)
+  expect_message(loo::loo_predictive_metric(rsq_mock_fit("normal")),
+                 "The leave-one-out predictive metric uses the index patients only",
+                 fixed = TRUE)
+})
