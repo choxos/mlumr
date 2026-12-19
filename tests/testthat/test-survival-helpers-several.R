@@ -30,8 +30,28 @@ test_that("make_knots() gives the knots mlumr() places, for each grouping", {
       }
     }
   }
-  # NULL is the grouping mlumr() resolves, a baseline per study.
+  # Under shape regression mlumr() places one set of knots for every group,
+  # and make_knots() returns that set.
+  for (layout in c("three", "replicated")) {
+    dat <- .sim_survival_several(layout)
+    for (d in c("mspline", "pexp")) {
+      for (a in c(".study", ".trt", "none")) {
+        info <- paste(layout, d, a, "aux_regression")
+        own <- .surv_several_fit(dat, distribution = d, aux_by = a,
+                                 n_knots = 4, aux_regression = ~ x1)
+        kn <- make_knots(dat, n_knots = 4, aux_by = a, distribution = d,
+                         aux_regression = ~ x1)
+        expect_named(kn, c("internal", "boundary", "n_knots"))
+        given <- .surv_several_fit(dat, distribution = d, aux_by = a,
+                                   knots = kn, aux_regression = ~ x1)
+        .same_stan_data(own$sent, given$sent, info)
+      }
+    }
+  }
   dat <- .sim_survival_several("three")
+  expect_error(make_knots(dat, aux_regression = ~ .study),
+               "cannot hold `.study`")
+  # NULL is the grouping mlumr() resolves, a baseline per study.
   expect_identical(make_knots(dat, n_knots = 4),
                    make_knots(dat, n_knots = 4, aux_by = ".study"))
 })

@@ -21,6 +21,11 @@
 #'   given, must agree with it, as in [mlumr()]. The intercepts decide which
 #'   arms must share a spline column under one baseline. For two-treatment
 #'   data they are not used and must be left at their defaults.
+#' @param aux_regression The shape regression of the planned fit, as in
+#'   [mlumr()], with its refusals. Under it every arm shares one set of
+#'   knots over all the times, whatever `aux_by` is, and the result is that
+#'   one set, the only form `knots` then takes. For two-treatment data the
+#'   knots are those of the shared baseline either way.
 #'
 #' @return A list with `internal` (internal knot locations), `boundary` (lower
 #'   and upper boundary knots) and `n_knots` (the realized number of internal
@@ -63,7 +68,8 @@
 #' @export
 make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
                        aux_by = NULL, distribution = c("mspline", "pexp"),
-                       mspline_degree = NULL, intercepts = NULL) {
+                       mspline_degree = NULL, intercepts = NULL,
+                       aux_regression = NULL) {
   .refuse_imputed(data, "make_knots")
   type <- match.arg(type)
   if (!inherits(data, "mlumr_data")) {
@@ -77,10 +83,14 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
     stop("`n_knots` must be an integer in [0, 50]", call. = FALSE)
   }
 
+  # The shape regression's own checks, as mlumr() makes them.
+  aux_reg <- .resolve_aux_regression(
+    aux_regression, data, .survival_distribution_info(match.arg(distribution))
+  )
   if (.is_network_data(data)) {
     return(.network_knots(data, n_knots, type, aux_by,
                           match.arg(distribution), mspline_degree,
-                          intercepts))
+                          intercepts, shared_knots = !is.null(aux_reg)))
   }
   if (!is.null(aux_by) || !missing(distribution) ||
         !is.null(mspline_degree) || !is.null(intercepts)) {
@@ -105,10 +115,13 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 #' either), the study check of `.validate_survival_studies()`, the shape
 #' groups of `.survival_shape_groups()`, the rows of
 #' `.survival_group_rows()` and the bases of `.survival_group_basis_specs()`:
-#' the functions mlumr() calls, with their checks and messages.
+#' the functions mlumr() calls, with their checks and messages. Under shape
+#' regression (`shared_knots`) one set of knots for every group, as mlumr()
+#' places it.
 #' @noRd
 .network_knots <- function(data, n_knots, type, aux_by, distribution,
-                           mspline_degree, intercepts = NULL) {
+                           mspline_degree, intercepts = NULL,
+                           shared_knots = FALSE) {
   .resolve_aux_strata(aux_by)
   # The degree and the controls as mlumr() resolves and checks them.
   degree <- .survival_distribution_info(distribution)$mspline_degree
@@ -131,12 +144,14 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
       .knots_from_times(p[[".time"]], p[[".time"]][p[[".status"]] == 1],
                         n_knots, "equal")
     }
-    if (groups$n == 1L) return(equal(do.call(rbind, rows$parts)))
+    if (groups$n == 1L || shared_knots) {
+      return(equal(do.call(rbind, rows$parts)))
+    }
     return(lapply(rows$parts, equal))
   }
   specs <- .survival_group_basis_specs(data, groups, rows, n_knots, NULL,
-                                       degree)
-  if (groups$n == 1L) return(shape(specs[[1L]]))
+                                       degree, shared_knots = shared_knots)
+  if (groups$n == 1L || shared_knots) return(shape(specs[[1L]]))
   stats::setNames(lapply(specs, shape), groups$label)
 }
 
