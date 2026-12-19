@@ -156,3 +156,110 @@ test_that("other intercept structures and imputed fits are refused by name", {
                "two increasing probabilities")
   expect_error(plot_study_intercepts(list()), "must be an mlumr_fit")
 })
+
+# The x scale the built plot trains, and its breaks.
+.psi_x_scale <- function(p) {
+  b <- ggplot2::ggplot_build(p)
+  b$layout$panel_scales_x[[1L]]
+}
+
+test_that("each type of study-level variable gets its own axis", {
+  fit <- .psi_fit()
+  arms <- fit$layout$mu$study
+  studies <- unique(arms)
+  n <- length(studies)
+  named <- function(x) stats::setNames(x, studies)
+  # Numbers, double and integer: a continuous axis with numeric breaks.
+  for (x in list(2000 + 2.5 * seq_len(n), 2000L + seq_len(n))) {
+    p <- plot_study_intercepts(fit, by = named(x))
+    sc <- .psi_x_scale(p)
+    expect_true(inherits(sc, "ScaleContinuousPosition"))
+    expect_false(inherits(sc, c("ScaleContinuousDate",
+                                "ScaleContinuousDatetime")))
+    expect_true(is.numeric(sc$get_breaks()))
+    expect_equal(.psi_layer(p, "GeomPoint")$x,
+                 as.numeric(unname(named(x)[arms])))
+  }
+  # A date, from a column and from a named vector: a date axis whose labels
+  # are dates, and the class kept on the plotted values.
+  start <- as.Date("2004-03-01") + 400 * seq_len(n)
+  tab <- data.frame(trial = rep(studies, 2L), start = rep(start, 2L))
+  for (p in list(plot_study_intercepts(fit, by = "start", data = tab,
+                                       study = "trial"),
+                 plot_study_intercepts(fit, by = named(start)))) {
+    expect_s3_class(p$data$by, "Date")
+    expect_identical(p$data$by, unname(named(start)[arms]))
+    sc <- .psi_x_scale(p)
+    expect_true(inherits(sc, "ScaleContinuousDate"))
+    labels <- sc$get_labels()
+    expect_true(all(grepl("^[0-9]{4}", labels[!is.na(labels)])))
+  }
+  # A date-time in its own time zone: a date-time axis in that zone.
+  t0 <- as.POSIXct("2010-01-01 08:00:00", tz = "Asia/Tokyo")
+  when <- t0 + 86400 * 90 * seq_len(n)
+  p <- plot_study_intercepts(fit, by = named(when))
+  expect_s3_class(p$data$by, "POSIXct")
+  expect_identical(attr(p$data$by, "tzone"), "Asia/Tokyo")
+  sc <- .psi_x_scale(p)
+  expect_true(inherits(sc, "ScaleContinuousDatetime"))
+  expect_identical(sc$timezone, "Asia/Tokyo")
+  # A factor and an ordered factor: a discrete axis in the order of the
+  # levels; a character vector: sorted; a logical: FALSE then TRUE.
+  lv <- c("late", "middle", "early")
+  era <- factor(rep(lv, length.out = n), levels = lv)
+  for (x in list(era, factor(era, ordered = TRUE))) {
+    sc <- .psi_x_scale(plot_study_intercepts(fit, by = named(x)))
+    expect_true(inherits(sc, "ScaleDiscretePosition"))
+    expect_identical(sc$get_limits(), lv)
+  }
+  sc <- .psi_x_scale(plot_study_intercepts(fit,
+                                           by = named(as.character(era))))
+  expect_true(inherits(sc, "ScaleDiscretePosition"))
+  expect_identical(sc$get_limits(), sort(lv))
+  flag <- rep(c(TRUE, FALSE), length.out = n)
+  sc <- .psi_x_scale(plot_study_intercepts(fit, by = named(flag)))
+  expect_identical(sc$get_limits(), c("FALSE", "TRUE"))
+  # A difftime, read in its units, and a number with a units attribute.
+  gap <- as.difftime(30 * seq_len(n), units = "days")
+  p <- plot_study_intercepts(fit, by = named(gap))
+  expect_true(inherits(.psi_x_scale(p), "ScaleContinuousPosition"))
+  expect_equal(p$data$by, 30 * match(arms, studies))
+  expect_identical(p$labels$x, "Study-level variable (days)")
+  dose <- structure(10 * seq_len(n), units = "mg")
+  p <- plot_study_intercepts(fit, by = named(dose))
+  expect_identical(p$labels$x, "Study-level variable (mg)")
+  expect_equal(p$data$by, 10 * match(arms, studies))
+  # A class the plot does not draw is refused by name.
+  expect_error(plot_study_intercepts(fit, by = named(structure(
+    seq_len(n), class = "units"
+  ))), "of class \"units\", which the plot does not draw")
+  expect_error(plot_study_intercepts(fit, by = named(complex(n))),
+               "of class \"complex\"")
+})
+
+test_that("missing values leave their studies off, naming them", {
+  fit <- .psi_fit()
+  arms <- fit$layout$mu$study
+  studies <- unique(arms)
+  year <- stats::setNames(2000 + seq_along(studies), studies)
+  year[c(2L, 4L)] <- NA
+  expect_warning(
+    p <- plot_study_intercepts(fit, by = year),
+    sprintf("missing for study %s, %s, which the plot leaves off",
+            studies[2L], studies[4L])
+  )
+  expect_false(any(p$data$study %in% studies[c(2L, 4L)]))
+  expect_identical(nrow(.psi_layer(p, "GeomPoint")),
+                   sum(!arms %in% studies[c(2L, 4L)]))
+  year[] <- NA
+  expect_error(plot_study_intercepts(fit, by = year),
+               "missing for every study")
+  # Within a study the variable must not vary, missing or not.
+  tab <- data.frame(trial = rep(studies, each = 2L),
+                    year = rep(2000 + seq_along(studies), each = 2L))
+  tab$year[c(2L, 6L)] <- c(1999, NA)
+  expect_error(plot_study_intercepts(fit, by = "year", data = tab,
+                                     study = "trial"),
+               sprintf("more than one value within study %s, %s",
+                       studies[1L], studies[3L]))
+})

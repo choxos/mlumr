@@ -67,10 +67,22 @@ refused there.
 (\code{c(S1 = 2004, S2 = 2011, ...)}), or the name of a column of \code{data}, a
 data frame with one or more rows per study (the patient or aggregate
 rows as the user holds them, for example), whose study column is named
-by \code{study}; the column must take one value within each study. The
-combined data of a fit keep only the columns the model reads, so the
-variable is read from the user's data rather than from the fit. Without
-\code{by} the studies are placed in the order of the data.
+by \code{study}; the column must take one value within each study, or the
+plot is refused naming the studies where it varies. The combined data of
+a fit keep only the columns the model reads, so the variable is read from
+the user's data rather than from the fit. Without \code{by} the studies are
+placed in the order of the data.
+
+The variable keeps its type. A number (double or integer) gives a
+continuous axis, and so does a \code{difftime}, read in its own units, which
+join the axis label, and a number carrying a \code{units} attribute without a
+class, whose units join the label. A \code{Date} gives a date axis and a
+\code{POSIXct} a date-time axis in its own time zone. A factor, ordered or
+not, gives a discrete axis in the order of its levels; a character vector
+a discrete axis in sorted order; a logical one with \code{FALSE} before
+\code{TRUE}. Any other class, such as a number of class \code{"units"}, is refused
+by name. A study whose value is missing is left off the plot, with a
+warning naming it; a variable missing for every study is refused.
 }
 \examples{
 \dontrun{
