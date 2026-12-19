@@ -49,7 +49,10 @@
   i1 <- cl$z[[1L]][[lv[[1L]]]]
   i2 <- cl$z[[2L]][[lv[[2L]]]]
   rho <- cl$rho
-  j <- cl$j
+  # The table covariates by name among `covs`, the generator's dimensions:
+  # `cl$j` indexes the model's covariates, which differ when a categorical
+  # group's indicators come before a table covariate.
+  j <- match(cl$covs, covs)
   sd2 <- sqrt((1 - rho) * (1 + rho))
   n1 <- .unit_nodes(20L, 30L, 8L)
   n2 <- .unit_nodes(10L, 20L, 4L)
@@ -127,6 +130,16 @@
     }
   }
   out
+}
+
+
+#' Can the law of a cell be computed: a finite correlation and table bounds
+#' that are numbers
+#' @noRd
+.cell_law_defined <- function(cl, cell) {
+  lv <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))[[cell]]
+  bounds <- c(cl$z[[1L]][[lv[[1L]]]], cl$z[[2L]][[lv[[2L]]]])
+  is.finite(cl$rho) && !anyNA(bounds)
 }
 
 
@@ -208,8 +221,12 @@
     # A cell of probability zero holds no patient and no point; any other
     # cell is judged, one whose probability is not a number included.
     for (cell in which(!cl$log_pi %in% -Inf)) {
-      law <- tryCatch(.cell_law(cl, cell, st, row, dcovs),
-                      error = function(e) NULL)
+      # A cell whose correlation or table bounds are not numbers has no law
+      # to compute: not finite. Any other failure of the law is an error of
+      # the check, raised as such, never a verdict.
+      law <- if (.cell_law_defined(cl, cell)) {
+        .cell_law(cl, cell, st, row, dcovs)
+      }
       share_z <- .share_z(cl$q[[cell]], pi[[cell]], big_n)
       for (v in dcovs) {
         x <- X1[cell, , v]
@@ -220,7 +237,11 @@
         dm <- mean(x2)
         ds <- sqrt(mean((x2 - dm)^2))
         tol <- 1e-8 * max(1, abs(g$mean))
-        errs <- switch(
+        # A point that is not a finite number (NaN, NA, Inf or -Inf) cannot
+        # be judged by any comparison: its error is not finite, on the grid
+        # it belongs to, before any equality or cumulative probability.
+        bad <- c(grid = !all(is.finite(x)), res = !all(is.finite(c(x, x2))))
+        errs <- if (all(bad)) c(grid = NaN, res = NaN) else switch(
           g$type,
           constant = c(grid = if (all(abs(x - g$mean) <= tol)) 0 else Inf,
                        res = if (all(abs(x2 - g$mean) <= tol)) 0 else Inf),
@@ -243,6 +264,7 @@
                                   abs(gs - ds) / (.grid_budget$sd * g$sd))))
           }
         )
+        errs[bad] <- NaN
         out[[length(out) + 1L]] <- data.frame(
           agd_row = k, study = as.character(agd[[".study"]])[[k]],
           treatment = as.character(agd[[".trt"]])[[k]], node = node,

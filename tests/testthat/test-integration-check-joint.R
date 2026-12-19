@@ -338,3 +338,103 @@ test_that("a declared group in a joint arm is judged on its level code", {
   expect_equal(g$sd_target, rep(sqrt(0.69), 4L), tolerance = 1e-6)
   expect_true(all(g$grid_error <= 1))
 })
+
+# A two-treatment joint arm, tables on `x` and `b`, a declared group `g`,
+# its covariates in the order `covs`.
+.cj_ordered_arm <- function(covs) {
+  rows <- data.frame(
+    trt = "B", sub = c(NA, "x < 0", "x >= 0", "b == 0", "b == 1"),
+    n = c(200, 100, 100, 120, 80), r = c(60, 20, 40, 30, 30),
+    x_mean = c(0, NA, NA, NA, NA), x_sd = c(1, NA, NA, NA, NA),
+    b_mean = c(0.4, NA, NA, NA, NA), g2_mean = c(0.3, NA, NA, NA, NA),
+    g3_mean = c(0.3, NA, NA, NA, NA)
+  )
+  types <- c(x = "continuous", b = "binary", g2 = "binary", g3 = "binary")
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = paste0(covs, "_mean"),
+                 cov_sds = ifelse(covs == "x", "x_sd", NA),
+                 cov_types = unname(types[covs]), subgroup = "sub",
+                 subgroup_method = "joint")
+  d <- .cc_ipd_frame(200, 2027)
+  d$trt <- "A"
+  cor <- .cc_cor(TRUE)[c("x", "b", "g"), c("x", "b", "g")]
+  suppressWarnings(do.call(add_integration, c(list(
+    combine_data(set_ipd(d, "trt", "y", covs), agd), n_int = 64L,
+    verbose = FALSE, cor = cor, cor_adjust = "none"
+  ), .cc_distr(TRUE))))
+}
+
+test_that("the table covariates are found by name in every order", {
+  orders <- list(c("x", "b", "g2", "g3"), c("x", "g2", "g3", "b"),
+                 c("b", "x", "g2", "g3"), c("b", "g2", "g3", "x"),
+                 c("g2", "g3", "x", "b"), c("g2", "g3", "b", "x"),
+                 c("g2", "x", "g3", "b"), c("x", "g3", "b", "g2"))
+  # The laws of the cells do not depend on the order; the points may, as
+  # the construction gives the dimensions their Sobol columns in order, and
+  # the cells' labels follow the order of the tables, so the cells are
+  # matched by their probabilities, which differ.
+  key <- function(cells) {
+    cells <- cells[order(cells$probability, cells$covariate),
+                   c("covariate", "rho", "mean_target", "sd_target",
+                     "probability", "probability_error", "reported_share",
+                     "share_z")]
+    rownames(cells) <- NULL
+    cells
+  }
+  ref <- NULL
+  for (covs in orders) {
+    info <- paste(covs, collapse = ",")
+    ck <- suppressWarnings(do.call(check_integration, c(
+      list(.cj_ordered_arm(covs), verbose = FALSE), .cc_distr(TRUE)
+    )))
+    expect_false(anyNA(ck$cells$mean_target), info = info)
+    expect_identical(ck$verdict$cell_moments, "close", info = info)
+    expect_identical(ck$verdict$cell_resolution, "stable", info = info)
+    if (is.null(ref)) ref <- key(ck$cells) else
+      expect_equal(key(ck$cells), ref, tolerance = 1e-12, info = info)
+  }
+})
+
+test_that("a point that is not a finite number is not finite in every kind", {
+  lat3 <- matrix(c(1, 0.3, 0.2, 0.3, 1, 0.1, 0.2, 0.1, 1), 3)
+  kinds <- list(
+    table_continuous = list(d = .cj_data(lat3, x3 = TRUE), v = "x1"),
+    table_binary = list(d = .cj_data(lat3, x3 = TRUE), v = "x2"),
+    further_continuous = list(d = .cj_data(lat3, x3 = TRUE), v = "x3"),
+    further_constant = list(
+      d = .cj_data(lat3, x3 = TRUE,
+                   agd = .cj_agd(x3 = TRUE, x3_mean = 0.5, x3_sd = NA),
+                   x3_distr = distr(stats::qnorm, mean = x3_mean, sd = 0)),
+      v = "x3"
+    ),
+    group_level = list(
+      d = list(dat = .cj_ordered_arm(c("x", "b", "g2", "g3")),
+               ds = .cc_distr(TRUE)),
+      v = "g2"
+    )
+  )
+  for (nm in names(kinds)) {
+    for (val in list(NaN, NA_real_, Inf, -Inf)) {
+      info <- paste(nm, val)
+      d <- kinds[[nm]]$d
+      d$dat$joint_cells[[1L]]$X[1L, 2L, kinds[[nm]]$v] <- val
+      expect_warning(
+        ck <- do.call(check_integration, c(list(d$dat, verbose = FALSE),
+                                           d$ds)),
+        "`cell_moments`.*not a number", info = info
+      )
+      expect_identical(ck$verdict$cell_moments, "not finite", info = info)
+    }
+  }
+})
+
+test_that("a failure of a cell's law is an error, never a verdict", {
+  d <- .cj_data(matrix(c(1, 0.3, 0.3, 1), 2))
+  local_mocked_bindings(.cell_law = function(...) stop("law failed"))
+  expect_error(suppressWarnings(do.call(check_integration, c(
+    list(d$dat, verbose = FALSE), d$ds
+  ))), "law failed")
+  # A cell whose correlation is not a number has no law: not finite.
+  d$dat$joint_cells[[1L]]$rho <- NaN
+  expect_false(.cell_law_defined(d$dat$joint_cells[[1L]], 1L))
+})
