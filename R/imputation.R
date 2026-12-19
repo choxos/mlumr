@@ -1019,8 +1019,11 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
 #' pooled on its own scale; a row pooled over arms (`pool = "treatment"`) is
 #' linear in its pair rows on that scale, so pooling it equals deriving it
 #' from the pooled pairs. Attributes that are the same in every imputation
-#' are kept; a number that differs is averaged and named in `mi$averaged`;
-#' anything else that differs (the arm summaries and outcome models of each
+#' are kept. Where they differ: an estimate (the dispersion `phi`) is
+#' averaged and named in `mi$averaged`; a count (`n_boot`, the bootstrap
+#' resamples kept) is kept as one integer per imputation and named in
+#' `mi$per_imputation`; an RMST horizon is refused, its rows being of
+#' different estimands; anything else that differs (the arm summaries and outcome models of each
 #' imputation) is `NULL` and named in `mi$unpooled`, and every imputation's
 #' table is kept in the `imputations` attribute.
 #' @param results The m tables.
@@ -1128,12 +1131,29 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
                          error = function(e) FALSE)
     isTRUE(all_same)
   }
+  per_imputation <- character()
   for (nm in setdiff(names(attributes(first)), skip)) {
     vals <- lapply(results, attr, nm)
     if (all(vapply(vals, identical, logical(1), vals[[1L]]))) next
     if (all(vapply(vals, same_fits, logical(1), vals[[1L]]))) next
-    if (all(vapply(vals, function(v) is.numeric(v) && length(v) == 1L,
-                   logical(1)))) {
+    if (nm %in% .bench_mi_counts) {
+      # A count (bootstrap resamples kept, which can differ where a resample
+      # fails to fit in one imputation) is not averaged: one per imputation.
+      attr(out, nm) <- vapply(vals, function(v) {
+        if (length(v) == 1L) as.integer(v) else NA_integer_
+      }, integer(1))
+      per_imputation <- c(per_imputation, nm)
+    } else if (identical(nm, "rmst_horizon")) {
+      # The horizon labels the estimand of the RMST rows: rows to different
+      # horizons are not one quantity, so there is nothing to pool.
+      stop(sprintf(paste0(
+        "The RMST horizon differs between imputations (%s), so their RMST ",
+        "rows are not of one estimand; give `rmst_horizon`."
+      ), paste(vapply(vals, function(v) format(v, digits = 4L), ""),
+               collapse = ", ")), call. = FALSE)
+    } else if (nm %in% .bench_mi_estimates && all(vapply(vals, function(v) {
+      is.numeric(v) && length(v) == 1L
+    }, logical(1)))) {
       attr(out, nm) <- mean(vapply(vals, as.numeric, numeric(1)))
       averaged <- c(averaged, nm)
     } else {
@@ -1150,11 +1170,17 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
                         total = rows$total, df = rows$df,
                         lambda = rows$lambda, fmi = fmi, lower = rows$lower,
                         upper = rows$upper, stringsAsFactors = FALSE),
-    averaged = averaged, unpooled = unpooled
+    averaged = averaged, per_imputation = per_imputation,
+    unpooled = unpooled
   )
   attr(out, "imputations") <- results
   out
 }
+
+# Attributes of a benchmark table that are counts, kept one per imputation
+# when they differ, and those that are estimates, averaged when they differ.
+.bench_mi_counts <- c("n_boot", "n_boot_requested")
+.bench_mi_estimates <- "phi"
 
 
 #' Rubin's rules for one scalar estimate

@@ -1131,10 +1131,11 @@ print.mlumr_stc_network <- function(x, ...) {
   if (identical(attr(x, "family"), "survival")) {
     cat(sprintf(paste0(
       "Family: %s, distribution: %s, baseline shapes: %s, RMST to t = %.4g.\n",
-      "Standard errors from %d bootstrap resamples.\n"
+      "Standard errors from %s.\n"
     ), .family_label("survival"), attr(x, "distribution"),
     if (identical(attr(x, "aux_by"), "none")) "one per pair of arms" else
-      "one per arm", attr(x, "rmst_horizon"), attr(x, "n_boot")))
+      "one per arm", attr(x, "rmst_horizon"),
+    .bench_boot_count(attr(x, "n_boot"))))
   } else {
     cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
                 attr(x, "link")))
@@ -1197,6 +1198,16 @@ summary.mlumr_stc_network <- function(object, ...) {
     print(round(stats::coef(attr(object, "models")[[arm]]), 4))
   }
   invisible(object)
+}
+
+#' The bootstrap resamples kept, one count or one per imputation
+#' @noRd
+.bench_boot_count <- function(n) {
+  if (length(unique(n)) == 1L) {
+    return(sprintf("%d bootstrap resamples", n[[1L]]))
+  }
+  sprintf(paste("%d to %d bootstrap resamples (the fewest and the most of",
+                "%d imputations)"), min(n), max(n), length(n))
 }
 
 #' The line of a benchmark pooled over imputations

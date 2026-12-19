@@ -246,6 +246,37 @@ test_that("a row missing in some imputations is missing in the pool", {
   expect_length(attr(pooled, "imputations"), 3L)
 })
 
+test_that("bootstrap counts are kept per imputation, not averaged", {
+  one <- suppressWarnings(stc(.sim_survival_several("three"),
+                              population = "S2", n_boot = 3L, seed = 2026L))
+  fewer <- one
+  attr(fewer, "n_boot") <- 2L
+  # Imputations whose resamples failed to fit in different numbers: the
+  # counts stay integers, one per imputation, and print as their range.
+  pooled <- .rubin_pool_table(list(fewer, one), 0.95)
+  expect_identical(attr(pooled, "n_boot"), c(2L, 3L))
+  expect_identical(attr(pooled, "mi")$per_imputation, "n_boot")
+  expect_false("n_boot" %in% attr(pooled, "mi")$averaged)
+  shown <- utils::capture.output(print(pooled))
+  expect_true(any(grepl(paste0("Standard errors from 2 to 3 bootstrap ",
+                               "resamples \\(the fewest and the most of 2 ",
+                               "imputations\\)"), shown)))
+  expect_no_error(utils::capture.output(summary(pooled)))
+  # Equal counts print as before.
+  same <- .rubin_pool_table(list(one, one), 0.95)
+  expect_identical(attr(same, "n_boot"), attr(one, "n_boot"))
+  expect_identical(
+    grep("bootstrap", utils::capture.output(print(same)), value = TRUE),
+    grep("bootstrap", utils::capture.output(print(one)), value = TRUE)
+  )
+  expect_no_error(utils::capture.output(summary(same)))
+  # RMST rows to different horizons are not one estimand.
+  later <- one
+  attr(later, "rmst_horizon") <- attr(one, "rmst_horizon") + 1
+  expect_error(.rubin_pool_table(list(one, later), 0.95),
+               "The RMST horizon differs between imputations", fixed = TRUE)
+})
+
 test_that("derived rows are pooled where they are linear, ratios on the log", {
   dat <- .sim_several("binomial")$data
   mi <- .bim_mi(dat, c(0, 0.2, -0.1))
