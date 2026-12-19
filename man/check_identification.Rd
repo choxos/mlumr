@@ -247,7 +247,10 @@ of the shared prognostic factor assumption and are not marked.
 Where aggregate rows alone inform a group's own slopes, the two-treatment
 geometry is computed on them: the rows' declared means centered within
 their intercept and divided by the IPD covariate SDs, leaving out
-intercepts with one row. With one aggregate intercept this is the
+intercepts with one row. Data without patient-level data are judged the
+same way, with the covariate SDs of the population their aggregate rows
+describe together (see "Aggregate data alone" in \code{\link[=mlumr]{mlumr()}}) in place of
+the IPD SDs. With one aggregate intercept this is the
 two-treatment design, and the row count, distinct rows less one per
 intercept against the number of slopes, is the \code{K + 1} rule. The flags
 apply to the normal identity link only, as above.

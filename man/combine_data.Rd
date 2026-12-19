@@ -54,12 +54,14 @@ several sources (pass lists), several treatments in one source (with a
 reconstructed arms, aggregate data alone, or patient-level data alone. The
 data functions accept it. \code{\link[=mlumr]{mlumr()}} fits it for the binomial, normal,
 poisson, negbinomial and survival families when it has two or more
-treatments and both patient-level and aggregate data, and \code{\link[=naive]{naive()}} and
+treatments and aggregate data, with or without patient-level data
+(survival data without patient-level data excepted), and \code{\link[=naive]{naive()}} and
 \code{\link[=stc]{stc()}} compare its arms for the same families when it has two or more
-treatments (aggregate data alone and patient-level data alone included).
-The other fitting functions, \code{\link[=mlumr]{mlumr()}} for aggregate data alone or
-patient-level data alone, and all three for one treatment, refuse it by
-name. Each reconstructed survival curve is one arm (\code{\link[=set_agd_surv]{set_agd_surv()}}).
+treatments (\code{\link[=naive]{naive()}} for aggregate data alone and patient-level data
+alone too, \code{\link[=stc]{stc()}} for patient-level data alone too). The other fitting
+functions, \code{\link[=mlumr]{mlumr()}} for patient-level data alone or survival data
+without it, \code{\link[=stc]{stc()}} for aggregate data alone, and all three for one
+treatment, refuse it by name. Each reconstructed survival curve is one arm (\code{\link[=set_agd_surv]{set_agd_surv()}}).
 
 The packaging decides the shape. Several studies of one treatment inside
 one source (a \code{study} column with several labels) still give two-treatment

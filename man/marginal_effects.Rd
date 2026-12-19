@@ -227,7 +227,10 @@ With \code{standardize_by = "residual"} the divisor is the residual SD \code{sig
 alone, the SD of the outcome among patients with the same covariates (a
 conditional SMD); it is never smaller in magnitude than the pooled one.
 Under the log link the means and the variance are on the outcome scale.
-The SMD is computed in R from the posterior draws, for the fit's own
+A fit without patient-level data does not estimate \code{sigma} (the
+aggregate rows' likelihood reads their means and standard errors only),
+so it refuses the SMD by name. The SMD is computed in R from the
+posterior draws, for the fit's own
 populations and for \code{newdata} alike; \code{effect = "all"} does not include it,
 and \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} do not report it.
 

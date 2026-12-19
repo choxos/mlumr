@@ -49,8 +49,9 @@ mlumr(
 \code{\link[=add_integration]{add_integration()}}): one patient-level source with one treatment and
 one aggregate source with another, or, for the binomial, normal,
 poisson and negbinomial families, data with more than two treatments or
-studies that hold both patient-level and aggregate data (see "Several
-treatments or studies" below).}
+studies that hold aggregate data, with or without patient-level data
+(see "Several treatments or studies" and "Aggregate data alone"
+below).}
 
 \item{model}{Model type: \code{"spfa"} (shared prognostic factor assumption) or
 \code{"relaxed"} (treatment-specific coefficients). Default \code{"spfa"} for
@@ -488,8 +489,9 @@ heterogeneity are included.
 \strong{Several treatments or studies.} Data with more than two treatments or
 studies (built by \code{\link[=combine_data]{combine_data()}} from several sources) are fitted for
 the binomial, normal, poisson, negbinomial and survival families; data
-with one treatment, aggregate data with no patient-level data and
-patient-level data with no aggregate data are refused. \code{intercepts} sets how the intercepts are
+with one treatment, patient-level data with no aggregate data, and
+survival data with no patient-level data are refused (see "Aggregate data
+alone" below). \code{intercepts} sets how the intercepts are
 shared between studies, and \code{model}, \code{relax} and \code{slope_class} how the
 slopes are shared between treatments. The fit keeps the Stan program's
 names: \code{mu[a]} is intercept \code{a}, \code{beta[s,c]} the slope of covariate \code{c}
@@ -509,6 +511,46 @@ means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{
 \code{\link[=calculate_loo]{calculate_loo()}}, \code{\link[=calculate_waic]{calculate_waic()}} and \code{\link[=compare_models]{compare_models()}}, \code{\link[=bayes_R2]{bayes_R2()}},
 \code{\link[=loo_R2]{loo_R2()}}, \code{\link[=prior_sensitivity]{prior_sensitivity()}}, \code{\link[=integration_sensitivity]{integration_sensitivity()}} and
 \code{\link[=plot_prior_posterior]{plot_prior_posterior()}}.
+
+\strong{Aggregate data alone.} Data of the second shape that hold aggregate
+sources only are fitted for the binomial, normal, poisson and negbinomial
+families, under the same identification table as data with patients: a
+slope the rows identify fits, one they do not identify is refused, and
+one they do not establish fits with a warning (\code{\link[=check_identification]{check_identification()}}
+reports the table before fitting). A study of one row is absorbed by its
+intercept under \code{intercepts = "study"} and \code{"hierarchical"}, so the
+slopes are identified by rows within a study (strata or subgroup rows)
+or, under \code{intercepts = "treatment"}, by the differences between the
+studies of a treatment. A slope informed between studies only is the
+association between the studies' outcomes and their covariate
+distributions: it is the patient-level effect of the covariate only under
+the model's assumption that the patient-level model holds in every
+study, and differences between the studies that the covariates do not
+capture enter it. The fit says so in a message naming those slopes.
+
+What patients set otherwise, the rows set here. The automatic covariate
+center is the mean of the rows' declared means weighted by their patients
+(person-time for count fits), \verb{sum_k w_k m_k / sum_k w_k}, the center with
+patients less the patients' terms. The covariate SDs that \code{autoscale}
+divides by are those of the population the rows describe together, the
+mixture of their integration points with the same weights,
+\verb{sqrt(sum_k w_k (s_k^2 + (m_k - xbar)^2) / sum_k w_k)} for rows of point
+means \code{m_k} and point variances \code{s_k^2}. The outcome SD that the normal
+family's default priors are multiples of is the SD of the rows' patients
+stacked, computed from their summaries: with \verb{s_k = se_k sqrt(n_k)},
+\verb{sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))}; a prior
+that needs it is refused when a row has no \code{outcome_n}. A normal fit
+without patients does not estimate the residual SD \code{sigma}, since the
+rows' likelihood reads their means and standard errors only: \code{sigma}
+follows its prior, the fit says so, and \code{effect = "smd"} is refused.
+\code{\link[=bayes_R2]{bayes_R2()}} and \code{\link[=loo_R2]{loo_R2()}}, defined on patients' outcomes, are refused;
+\code{\link[=calculate_loo]{calculate_loo()}} and \code{\link[=calculate_waic]{calculate_waic()}} take every unit but
+\code{"aggregate"}, which would hold all the data; \code{\link[=stc]{stc()}} is refused and
+\code{\link[=naive]{naive()}} compares the arms unadjusted. Survival data whose every arm is
+reconstructed are refused: their slopes rest on what the reconstructed
+arms identify, which a survival fit does not yet check. A model with no
+covariates is not available: every data function and Stan program needs
+at least one covariate.
 
 \strong{Survival data of several treatments or studies.} Each reconstructed
 curve is one arm, weighted in its study population by its

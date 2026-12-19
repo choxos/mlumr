@@ -946,7 +946,10 @@ predict.mlumr_fit <- function(object,
 #' alone, the SD of the outcome among patients with the same covariates (a
 #' conditional SMD); it is never smaller in magnitude than the pooled one.
 #' Under the log link the means and the variance are on the outcome scale.
-#' The SMD is computed in R from the posterior draws, for the fit's own
+#' A fit without patient-level data does not estimate `sigma` (the
+#' aggregate rows' likelihood reads their means and standard errors only),
+#' so it refuses the SMD by name. The SMD is computed in R from the
+#' posterior draws, for the fit's own
 #' populations and for `newdata` alike; `effect = "all"` does not include it,
 #' and [naive()] and [stc()] do not report it.
 #'
@@ -1139,6 +1142,14 @@ marginal_effects <- function(object,
         !identical(object$family %||% "binomial", "normal")) {
     stop("`effect = \"smd\"` is defined for the normal family only; this fit's ",
          "family is \"", object$family %||% "binomial", "\".", call. = FALSE)
+  }
+  if (identical(effect, "smd") && .is_network_data(object$data) &&
+        is.null(object$data$ipd)) {
+    stop("`effect = \"smd\"` divides by an outcome SD built on the residual ",
+         "SD `sigma`, and a fit without patient-level data does not estimate ",
+         "`sigma`: the aggregate rows' likelihood reads their means and ",
+         "standard errors only, so `sigma` follows its prior. Use ",
+         "`effect = \"md\"`.", call. = FALSE)
   }
 
   # `at_time` means nothing without a time axis or for an integral to a horizon.

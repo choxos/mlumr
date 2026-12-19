@@ -17,7 +17,8 @@ recommended for regression coefficients (see Details).}
 For \code{prior_beta} and \code{prior_beta_comparator}, \code{FALSE} (the default)
 takes the prior as written, in the coefficient's own units. Let
 \code{k = 1 / sd(x)}, or \code{sd(y) / sd(x)} for a normal model with the identity
-link, with both SDs taken from the patient-level data. With \code{"scale"},
+link, with both SDs taken from the patient-level data, or from the
+aggregate rows for data without it (see \code{\link[=mlumr]{mlumr()}}). With \code{"scale"},
 \code{mean} is the link-scale effect per original covariate unit (in outcome
 units for the normal identity link) and the prior scale is \code{k * sd}.
 With \code{"standardized"}, \code{mean} and \code{sd} describe the effect per SD of the
@@ -62,7 +63,9 @@ outcome SD, \code{sd(y)}: \code{normal(0, 10 * sd(y))} for the intercepts,
 \code{normal(0, 2.5 * sd(y))} for the coefficients (identity link) and a
 half-normal with scale \code{2.5 * sd(y)} for the residual SD (either link), and
 an autoscaled coefficient prior has scale \code{sd * sd(y) / sd(x)} (see
-\code{autoscale}). A prior written out by the user is used as given.
+\code{autoscale}). A prior written out by the user is used as given. For data
+without patient-level data, \code{sd(y)} and \code{sd(x)} are those of the patients
+the aggregate rows describe (see "Aggregate data alone" in \code{\link[=mlumr]{mlumr()}}).
 \code{\link[=prior_summary]{prior_summary()}} prints the locations and scales the model used. Run
 \code{\link[=prior_sensitivity]{prior_sensitivity()}} for the relaxed model, whose \code{beta_comparator} is
 identified only by the aggregate likelihood.

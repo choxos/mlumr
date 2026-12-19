@@ -126,7 +126,10 @@
 #' Where aggregate rows alone inform a group's own slopes, the two-treatment
 #' geometry is computed on them: the rows' declared means centered within
 #' their intercept and divided by the IPD covariate SDs, leaving out
-#' intercepts with one row. With one aggregate intercept this is the
+#' intercepts with one row. Data without patient-level data are judged the
+#' same way, with the covariate SDs of the population their aggregate rows
+#' describe together (see "Aggregate data alone" in [mlumr()]) in place of
+#' the IPD SDs. With one aggregate intercept this is the
 #' two-treatment design, and the row count, distinct rows less one per
 #' intercept against the number of slopes, is the `K + 1` rule. The flags
 #' apply to the normal identity link only, as above.
@@ -1024,8 +1027,7 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   first <- match(grid, grid)
   x <- if (linear) realized else declared[first, , drop = FALSE]
   dimnames(x) <- dimnames(declared)
-  ref_sd <- apply(as.matrix(data$ipd$data[, data$covariates, drop = FALSE]),
-                  2L, stats::sd)
+  ref_sd <- .reference_covariate_sds(data)
   list(x = x, declared = declared, realized = realized, key = key,
        linear = linear, n_int = dim(x_int)[[2L]],
        remedy = .merged_remedy(declared, realized, ref_sd))
@@ -1313,7 +1315,9 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
     matrix(x_int[k, , ], n_int, length(covs))
   })
   points <- do.call(rbind, c(list(matrix(0, 0L, length(covs))), sets))
-  x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]), points)
+  x <- rbind(if (length(layout$mu_ipd)) {
+    as.matrix(data$ipd$data[, covs, drop = FALSE])
+  }, points)
   storage.mode(x) <- "double"
   mu <- c(layout$mu_ipd, rep(mu_agd[keep], vapply(sets, nrow, integer(1))))
   z <- .spread_design(x, mu, layout$slope_of_mu[mu], layout$slope_map,

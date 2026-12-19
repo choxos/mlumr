@@ -31,11 +31,12 @@
                       stringsAsFactors = FALSE))
   }
   pops <- object$layout$populations
+  patients <- any(pops$type == "ipd")
   choices <- sprintf(paste0(
-    "Name the target with `population`: a study population (%s), \".ipd\" ",
-    "(every patient-level study), \".agd\" (every aggregate study) or ",
-    "\".all\"%s."
+    "Name the target with `population`: a study population (%s), %s",
+    "\".agd\" (every aggregate study) or \".all\"%s."
   ), paste(pops$label, collapse = ", "),
+  if (patients) "\".ipd\" (every patient-level study), " else "",
   if (newdata_ok) "; or give `newdata`" else "")
   if (!chosen) {
     if (nrow(pops) == 1L) {
@@ -54,6 +55,11 @@
     stop(sprintf(paste0("A study is labeled %s, which is also a selector of ",
                         "`population`; relabel the study."),
                  paste(dQuote(clash, FALSE), collapse = ", ")), call. = FALSE)
+  }
+  if (!patients && ".ipd" %in% population) {
+    stop("`population = \".ipd\"` selects every patient-level study, and ",
+         "this fit has none: every study is aggregate. ", choices,
+         call. = FALSE)
   }
   pick <- lapply(population, function(p) {
     switch(p,

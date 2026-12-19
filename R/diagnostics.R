@@ -797,7 +797,8 @@ print.mlumr_dic <- function(x, ...) {
 #'   treatment or hierarchical intercepts with two or more studies of every
 #'   treatment; under hierarchical intercepts each study's intercepts are
 #'   integrated over the between-study distribution (see the note on such
-#'   data).
+#'   data). A fit without patients refuses `"aggregate"`, whose one unit
+#'   would hold all of its data.
 #' @param ... Further arguments passed to [loo::loo()]; `r_eff` is computed
 #'   from the fit's chains.
 #' @param survival_unit Deprecated; use `unit`.
@@ -1224,6 +1225,12 @@ calculate_loo <- function(object,
   log_lik <- extract_log_lik(view)
   n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
   n_agd <- ncol(log_lik) - n_ipd
+  if (identical(unit, "aggregate") && n_ipd == 0L) {
+    stop("`unit = \"aggregate\"` sums every aggregate term into one unit, ",
+         "and this fit has no patients, so that unit is all of its data: ",
+         "leaving it out leaves the prior. Use `unit = \"observation\"`, ",
+         "`\"arm\"` or `\"study\"`.", call. = FALSE)
+  }
   if (identical(unit, "study")) {
     study <- .study_columns(view, n_ipd, n_agd)
     groups <- lapply(sort(unique(study)), function(s) which(study == s))
@@ -1426,7 +1433,8 @@ calculate_waic <- function(object,
 #' from this one by a term of order `1 / n`.
 #'
 #' Only the index patients enter: the aggregate rows have no patient-level
-#' outcomes, so both functions say so in a message, and only the index
+#' outcomes, so both functions say so in a message (and refuse a fit
+#' without patients by name), and only the index
 #' intercept, the index slopes and the patients' pointwise log likelihood
 #' (`log_lik_ipd`) are read.
 #'
@@ -1606,6 +1614,12 @@ rstantools::loo_R2
   if (!family %in% c("binomial", "normal", "poisson", "negbinomial")) {
     stop("R squared is defined for the binomial, normal, poisson and ",
          "negbinomial families, not \"", family, "\".", call. = FALSE)
+  }
+  if (.is_network_data(object$data) && is.null(object$data$ipd)) {
+    stop("R squared is defined on the outcomes of patients, and this fit ",
+         "has no patient-level data: an aggregate row reports a summary of ",
+         "its patients, not their outcomes, so the variance the fit explains ",
+         "among patients cannot be formed.", call. = FALSE)
   }
   sd <- object$stan_data
   y <- sd$y_ipd

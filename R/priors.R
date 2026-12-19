@@ -21,7 +21,9 @@
 #' `normal(0, 2.5 * sd(y))` for the coefficients (identity link) and a
 #' half-normal with scale `2.5 * sd(y)` for the residual SD (either link), and
 #' an autoscaled coefficient prior has scale `sd * sd(y) / sd(x)` (see
-#' `autoscale`). A prior written out by the user is used as given.
+#' `autoscale`). A prior written out by the user is used as given. For data
+#' without patient-level data, `sd(y)` and `sd(x)` are those of the patients
+#' the aggregate rows describe (see "Aggregate data alone" in [mlumr()]).
 #' [prior_summary()] prints the locations and scales the model used. Run
 #' [prior_sensitivity()] for the relaxed model, whose `beta_comparator` is
 #' identified only by the aggregate likelihood.
@@ -34,7 +36,8 @@
 #'   For `prior_beta` and `prior_beta_comparator`, `FALSE` (the default)
 #'   takes the prior as written, in the coefficient's own units. Let
 #'   `k = 1 / sd(x)`, or `sd(y) / sd(x)` for a normal model with the identity
-#'   link, with both SDs taken from the patient-level data. With `"scale"`,
+#'   link, with both SDs taken from the patient-level data, or from the
+#'   aggregate rows for data without it (see [mlumr()]). With `"scale"`,
 #'   `mean` is the link-scale effect per original covariate unit (in outcome
 #'   units for the normal identity link) and the prior scale is `k * sd`.
 #'   With `"standardized"`, `mean` and `sd` describe the effect per SD of the
@@ -432,6 +435,17 @@ validate_prior <- function(prior, param_name = "parameter") {
 #' @return A list with `sd_x` (one per covariate) and `sd_y`.
 #' @noRd
 .prior_reference_sds <- function(data, family, link) {
+  if (is.null(data$ipd)) {
+    # Without patients: the population the aggregate rows describe together.
+    sd_x <- .reference_covariate_sds(data, family)
+    sd_x[!is.finite(sd_x)] <- 0
+    sd_y <- if (family == "normal" && identical(link, "identity")) {
+      .agd_outcome_sd(data)
+    } else {
+      1
+    }
+    return(list(sd_x = sd_x, sd_y = sd_y))
+  }
   ipd_data <- data$ipd$data
   sd_x <- apply(as.matrix(ipd_data[, data$covariates]), 2, stats::sd)
   sd_x[!is.finite(sd_x)] <- 0
@@ -567,7 +581,9 @@ is_single_prior <- function(x) {
 #' @return The prior as the model uses it.
 #' @noRd
 .outcome_scaled_prior <- function(prior, sd_y = 1) {
-  if (sd_y == 1 || !.on_outcome_scale(prior)) return(prior)
+  if (!.on_outcome_scale(prior)) return(prior)
+  .require_outcome_unit(sd_y)
+  if (sd_y == 1) return(prior)
   prior$mean <- prior[["mean"]] * sd_y
   prior$sd <- prior[["sd"]] * sd_y
   if (identical(prior$distribution, "exponential")) {
@@ -687,6 +703,7 @@ stan_prior_fields_beta <- function(prior, n_cov, sd_x = NULL,
   # outcome SD. So does the location, except under "scale", whose mean is the
   # effect per original covariate unit as the user wrote it.
   on_y <- vapply(prior_list, .on_outcome_scale, logical(1)) | autos
+  if (any(on_y)) .require_outcome_unit(sd_y)
   y_scale <- ifelse(on_y, sd_y, 1)
   means <- ifelse(modes == "scale", means, means * y_scale)
   sds <- sds * y_scale
