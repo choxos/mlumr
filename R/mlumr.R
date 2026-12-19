@@ -2814,6 +2814,66 @@ mlumr <- function(data,
          rep("the shared baseline", length(g)))
 }
 
+#' The survival rows of data of the second shape, by shape group and by
+#' intercept
+#'
+#' Patient-level rows, then the reconstructed patients, as
+#' `.survival_stan_data_by_group()` sends them. Read by it and by
+#' [make_knots()], so that both place knots on the same rows.
+#' @param groups `.survival_shape_groups()` of the layout.
+#' @return A list: `parts` (the rows of each shape group, named by its
+#'   label) and `by_mu` (the rows of each intercept, named by
+#'   `.layout_mu_labels()`).
+#' @noRd
+.survival_group_rows <- function(data, layout, groups) {
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  cols <- c(".time", ".start_time", ".delay_time", ".status")
+  agd_arm <- match(pseudo[[".arm"]], data$agd$data[[".arm"]])
+  rows <- rbind(ipd[cols], pseudo[cols])
+  g_rows <- c(groups$of_mu[layout$mu_ipd],
+              groups$of_mu[layout$mu_agd][agd_arm])
+  parts <- split(rows, factor(g_rows, levels = seq_len(groups$n)))
+  names(parts) <- groups$label
+  mu_rows <- c(layout$mu_ipd, layout$mu_agd[agd_arm])
+  by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
+  names(by_mu) <- .layout_mu_labels(layout)
+  list(parts = parts, by_mu = by_mu)
+}
+
+#' The flexible bases of data of the second shape
+#'
+#' One basis shared by every arm, whose intercepts must overlap on some
+#' column, or one per shape group: matched knots, or the knots given. Stops
+#' when the basis has fewer than two coefficients. Read by
+#' `.survival_stan_data_by_group()` and [make_knots()].
+#' @param rows `.survival_group_rows()`.
+#' @return A list of basis specs, one per shape group.
+#' @noRd
+.survival_group_basis_specs <- function(data, groups, rows, n_knots,
+                                        knots, degree) {
+  specs <- if (groups$n == 1L) {
+    # One baseline: the intercepts must overlap on some column.
+    list(.shared_basis(data, data$ipd$data, data$agd$pseudo_ipd, knots,
+                       n_knots, degree, parts = rows$by_mu))
+  } else if (is.null(knots)) {
+    .matched_group_bases(rows$parts, n_knots, degree,
+                         .shape_group_words(groups))
+  } else {
+    .user_group_bases(knots, rows$parts, degree)
+  }
+  n_scoef <- specs[[1L]]$n_scoef
+  if (n_scoef < 2L) {
+    stop("Baseline basis has < 2 coefficients, so the random-walk smoothing ",
+         "prior has no increments to smooth. A degree-", specs[[1L]]$degree,
+         " basis needs at least one internal knot for that; use ",
+         "`n_knots >= 1`, or `distribution = \"exponential\"` if a single ",
+         "constant hazard is what you want. Got n_scoef = ", n_scoef, ".",
+         call. = FALSE)
+  }
+  specs
+}
+
 #' The survival grids and baselines of data of the second shape
 #'
 #' The second half of `.build_stan_data_survival()` for data of the second
@@ -2840,20 +2900,11 @@ mlumr <- function(data,
                                          rmst_horizon, n_rmst_grid, prior_aux,
                                          prior_aux2, prior_smooth, groups,
                                          layout) {
-  ipd <- data$ipd$data
-  pseudo <- data$agd$pseudo_ipd
-  cols <- c(".time", ".start_time", ".delay_time", ".status")
-  g_ipd <- groups$of_mu[layout$mu_ipd]
-  g_agd <- groups$of_mu[layout$mu_agd][stan_data$agd_arm]
-  rows <- rbind(ipd[cols], pseudo[cols])
-  parts <- split(rows, factor(c(g_ipd, g_agd), levels = seq_len(groups$n)))
-  names(parts) <- groups$label
+  split_rows <- .survival_group_rows(data, layout, groups)
+  parts <- split_rows$parts
   words <- .shape_group_words(groups)
 
   followup <- vapply(parts, function(p) max(p[[".time"]]), numeric(1))
-  mu_rows <- c(layout$mu_ipd, layout$mu_agd[stan_data$agd_arm])
-  by_mu <- split(rows, factor(mu_rows, levels = seq_len(layout$n_mu)))
-  names(by_mu) <- .layout_mu_labels(layout)
   followup_arm <- .survival_arm_followup(data)
   mu_of_arm <- integer(length(followup_arm))
   mu_of_arm[c(layout$arm_ipd, layout$arm_agd)] <- c(layout$mu_ipd,
@@ -2877,25 +2928,13 @@ mlumr <- function(data,
     return(.survival_aux_prior_fields(stan_data, surv_info, prior_aux,
                                       prior_aux2))
   }
-  degree <- surv_info$mspline_degree
-  specs <- if (groups$n == 1L) {
-    # One baseline: the intercepts must overlap on some column.
-    list(.shared_basis(data, ipd, pseudo, knots, n_knots, degree,
-                       parts = by_mu))
-  } else if (is.null(knots)) {
-    .matched_group_bases(parts, n_knots, degree, words)
-  } else {
-    .user_group_bases(knots, parts, degree)
-  }
+  specs <- .survival_group_basis_specs(data, groups, split_rows, n_knots,
+                                       knots, surv_info$mspline_degree)
   n_scoef <- specs[[1L]]$n_scoef
-  if (n_scoef < 2L) {
-    stop("Baseline basis has < 2 coefficients, so the random-walk smoothing ",
-         "prior has no increments to smooth. A degree-", specs[[1L]]$degree,
-         " basis needs at least one internal knot for that; use ",
-         "`n_knots >= 1`, or `distribution = \"exponential\"` if a single ",
-         "constant hazard is what you want. Got n_scoef = ", n_scoef, ".",
-         call. = FALSE)
-  }
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  g_ipd <- groups$of_mu[layout$mu_ipd]
+  g_agd <- groups$of_mu[layout$mu_agd][stan_data$agd_arm]
   upper <- vapply(specs, function(s) s$boundary[2], numeric(1))
   past <- upper < max(pred_times)
   covered <- max(pred_times) <= horizon && all(horizon_warned[past])

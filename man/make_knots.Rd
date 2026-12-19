@@ -4,7 +4,15 @@
 \alias{make_knots}
 \title{Choose M-spline knots for a flexible-baseline survival model}
 \usage{
-make_knots(data, n_knots = 7, type = c("quantile", "equal"))
+make_knots(
+  data,
+  n_knots = 7,
+  type = c("quantile", "equal"),
+  aux_by = NULL,
+  distribution = c("mspline", "pexp"),
+  mspline_degree = NULL,
+  intercepts = NULL
+)
 }
 \arguments{
 \item{data}{An \code{mlumr_data} object (survival family) from \code{\link[=combine_data]{combine_data()}}.}
@@ -16,11 +24,25 @@ the number of events.}
 
 \item{type}{Internal-knot placement: \code{"quantile"} (default, at quantiles of
 the pooled event times) or \code{"equal"} (evenly spaced between the boundaries).}
+
+\item{aux_by, distribution, mspline_degree, intercepts}{For data with more
+than two treatments or studies: the baseline grouping, the flexible
+baseline and the intercepts of the planned fit, as in \code{\link[=mlumr]{mlumr()}}, with
+its defaults. \code{aux_by = NULL} means \code{".study"} and \code{intercepts = NULL}
+means \code{"study"}; \code{distribution} is \code{"mspline"} (default) or \code{"pexp"},
+which sets the spline degree (3 or 0), and \code{mspline_degree}, when
+given, must agree with it, as in \code{\link[=mlumr]{mlumr()}}. The intercepts decide which
+arms must share a spline column under one baseline. For two-treatment
+data they are not used and must be left at their defaults.}
 }
 \value{
 A list with \code{internal} (internal knot locations), \code{boundary} (lower
 and upper boundary knots) and \code{n_knots} (the realized number of internal
-knots after dropping any that coincide with the boundaries).
+knots after dropping any that coincide with the boundaries). For data
+with more than two treatments or studies and a baseline per study or
+treatment, a list of such knots named by the shape groups (the study
+labels under \code{aux_by = ".study"}, the treatment labels under \code{".trt"}),
+the form the \code{knots} argument of \code{\link[=mlumr]{mlumr()}} takes.
 }
 \description{
 Place boundary and internal knots for the M-spline baseline hazard used by
@@ -36,6 +58,18 @@ evaluated on the basis. The upper boundary knot is the maximum observed time
 across both data sources. The M-spline basis is normalized so that the
 baseline cumulative hazard equals 1 at the upper boundary; the hazard scale
 is carried by the model intercepts.
+
+For data with more than two treatments or studies the knots are those
+\code{\link[=mlumr]{mlumr()}} places for the same data and arguments, so passing the result as
+\code{knots} gives the same fit. With \code{aux_by = "none"} one set of knots is
+placed over the times of every arm. With a baseline per study or
+treatment each shape group gets knots over its own arms' times
+(patient-level rows and reconstructed patients), and the number of
+internal knots is reduced, with a message, until every group realizes the
+same number of spline coefficients, which happens when tied event times
+collapse quantile knots in some groups only. With \code{type = "equal"} each
+group's knots are evenly spaced over its own follow-up, which \code{\link[=mlumr]{mlumr()}}
+does not place itself.
 }
 \examples{
 \dontrun{
