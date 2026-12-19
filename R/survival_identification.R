@@ -318,8 +318,14 @@
 #' coefficients and some at others, so it is not established (`NA`); when
 #' nothing varies, or the covariates are collinear within the groups, it
 #' is not identified (`FALSE`). On a flexible baseline a coefficient of a
-#' basis function sees only the rows followed past the function's start,
-#' so the rule applies to each coefficient over those rows. The design is
+#' basis function is identified at first order only by the rows followed
+#' past the function's start; rows that end before it still inform it
+#' through the normalization of the spline coefficients (a softmax), whose
+#' dependence on the covariate is, at zero coefficients, the covariate times
+#' a constant that the slope absorbs, so variation among those rows alone
+#' leaves it not established. A refusal is decided over every row, as the
+#' softmax couples every coefficient to every row, and only on an alias the
+#' stored values confirm exactly (`.exact_design_alias()`). The design is
 #' scaled by the covariates' SDs, so the verdict does not depend on their
 #' units, the order of the rows or the reference treatment.
 #' @param data An `mlumr_data` object of survival data with integration
@@ -397,14 +403,20 @@
     "prior_aux_reg"
   arm_names <- sprintf("%s, %s", rows$arms$study, rows$arms$treatment)
   out <- lapply(seq_along(covs), function(p) {
-    # Per coefficient: identified at first order, or beyond it only (the
-    # points of reconstructed arms), or not separated, which is a verdict
-    # of not identified only when the stored values confirm it exactly.
+    # Per coefficient: identified at first order by the rows that reach it;
+    # beyond first order by the points of reconstructed arms that reach it
+    # (`second`), or, for a spline coefficient, through the normalization
+    # of the spline coefficients by rows that do not reach it
+    # (`normalization`); otherwise not identified, but only when the stored
+    # values confirm the alias exactly over every row (the softmax couples
+    # each spline coefficient to every row), else close to an alias.
     kind <- vapply(starts, function(s) {
       if (separates(design(s, "first"), p)) return("first")
       d <- design(s, "points")
       if (separates(d, p)) return("second")
-      .exact_design_alias(d, p)
+      every <- design(0, "points")
+      if (s > 0 && separates(every, p)) return("normalization")
+      .exact_design_alias(every, p)
     }, character(1))
     verdict <- ifelse(kind == "first", TRUE,
                       ifelse(kind %in% c("flat", "collinear"), FALSE, NA))
@@ -413,58 +425,77 @@
     }, logical(1)))
     identified <- if (any(verdict %in% FALSE)) FALSE else
       if (anyNA(verdict)) NA else TRUE
-    reason <- NA_character_
-    # The coefficients the verdict comes from, when not all of them.
-    worst <- if (isFALSE(identified)) verdict %in% FALSE else is.na(verdict)
-    later <- if (any(worst) && !all(worst)) {
+    # The coefficients a sentence is about, when not all of them.
+    which_of <- function(hit, phrase) {
+      if (all(hit)) return("")
       sprintf(paste(" on the %d of its %d spline coefficients whose basis",
-                    "functions start at time %s or later, past the",
-                    "follow-up of the rows that vary in it"),
-              sum(worst), length(starts),
-              format(signif(min(starts[worst]), 4L)))
-    } else {
-      ""
+                    "functions start at time %s or later%s"),
+              sum(hit), length(starts), format(signif(min(starts[hit]), 4L)),
+              phrase)
     }
+    tail <- sprintf(paste(
+      "mlumr() fits it with a warning; check how the coefficient and the",
+      "transported treatment effect change under other priors (`%s`)."
+    ), prior)
+    reason <- NA_character_
     if (isFALSE(identified)) {
-      reason <- if ("flat" %in% kind[worst]) {
+      # Exact over every row, so the whole row of coefficients.
+      reason <- if ("flat" %in% kind) {
         sprintf(paste0("`%s` takes one value within every baseline shape ",
                        "group (aux_by = \"%s\"), over the patients and the ",
-                       "integration points of reconstructed arms alike%s, ",
+                       "integration points of reconstructed arms alike, ",
                        "so its shape coefficient is aliased with the group ",
-                       "shapes"), covs[[p]], aux_by, later)
+                       "shapes"), covs[[p]], aux_by)
       } else {
         sprintf(paste0("`%s` is collinear with the other covariates of ",
                        "`aux_regression` within the baseline shape groups ",
-                       "(aux_by = \"%s\")%s, exactly on the stored values, ",
+                       "(aux_by = \"%s\"), exactly on the stored values, ",
                        "so their shape coefficients are aliased with one ",
-                       "another"), covs[[p]], aux_by, later)
+                       "another"), covs[[p]], aux_by)
       }
-    } else if (is.na(identified) && "weak" %in% kind[worst]) {
-      reason <- sprintf(paste(
-        "The rows nearly fail to separate the shape coefficient of `%s`",
-        "within the baseline shape groups (aux_by = \"%s\")%s; their design",
-        "is close to an alias, which the stored values do not confirm",
-        "exactly. mlumr() fits it with a warning; check how the coefficient",
-        "and the transported treatment effect change under other priors",
-        "(`%s`)."
-      ), covs[[p]], aux_by, later, prior)
     } else if (is.na(identified)) {
-      spread <- vapply(seq_len(n_agd), function(a) {
-        nrow(pts[[a]]) > 1L && any(pts[[a]][, p] != pts[[a]][1L, p])
-      }, logical(1))
-      arms <- unique(arm_names[rows$arm_agd[spread]])
-      reason <- sprintf(paste(
-        "`%s` varies within its baseline shape group (aux_by = \"%s\")",
-        "only over the integration points of reconstructed arms (%s)%s. At",
-        "zero shape coefficients such an arm's shape moves with its",
-        "covariate distribution only through the arm's mean, which the",
-        "group's shape absorbs, so beyond that the coefficient is informed",
-        "only by the spread of the shape over the arm's points, which is",
-        "nothing at zero coefficients and holds only as far as the baseline",
-        "distribution does. mlumr() fits it with a warning; check how the",
-        "coefficient and the transported treatment effect change under",
-        "other priors (`%s`)."
-      ), covs[[p]], aux_by, paste(arms, collapse = "; "), later, prior)
+      said <- character(0)
+      if (any(kind == "second")) {
+        spread <- vapply(seq_len(n_agd), function(a) {
+          nrow(pts[[a]]) > 1L && any(pts[[a]][, p] != pts[[a]][1L, p])
+        }, logical(1))
+        arms <- unique(arm_names[rows$arm_agd[spread]])
+        said <- c(said, sprintf(paste(
+          "`%s` varies within its baseline shape group (aux_by = \"%s\")",
+          "only over the integration points of reconstructed arms (%s)%s.",
+          "At zero shape coefficients such an arm's shape moves with its",
+          "covariate distribution only through the arm's mean, which the",
+          "group's shape absorbs, so beyond that the coefficient is",
+          "informed only by the spread of the shape over the arm's points,",
+          "which is nothing at zero coefficients and holds only as far as",
+          "the baseline distribution does."
+        ), covs[[p]], aux_by, paste(arms, collapse = "; "),
+        which_of(kind == "second", "")))
+      }
+      if (any(kind == "normalization")) {
+        said <- c(said, sprintf(paste(
+          "`%s` varies within its baseline shape group (aux_by = \"%s\")",
+          "only among rows that end before the start of the basis",
+          "function%s, which therefore inform the coefficient only through",
+          "the normalization of the spline coefficients: at zero shape",
+          "coefficients that dependence is the covariate times a constant,",
+          "which the slope of the covariate absorbs, so the coefficient is",
+          "informed only beyond first order. Its sign is then weakly",
+          "informed, and its posterior may have two modes of opposite sign;",
+          "a baseline shape per group through `aux_by` in place of the",
+          "regression on this covariate, or dropping the covariate from",
+          "`aux_regression`, avoids it."
+        ), covs[[p]], aux_by, which_of(kind == "normalization", "")))
+      }
+      if (any(kind == "weak")) {
+        said <- c(said, sprintf(paste(
+          "The rows nearly fail to separate the shape coefficient of `%s`",
+          "within the baseline shape groups (aux_by = \"%s\")%s; their",
+          "design is close to an alias, which the stored values do not",
+          "confirm exactly."
+        ), covs[[p]], aux_by, which_of(kind == "weak", "")))
+      }
+      reason <- paste(c(said, tail), collapse = " ")
     }
     data.frame(
       covariate = covs[[p]],

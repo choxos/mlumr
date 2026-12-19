@@ -507,8 +507,10 @@
 #'   nowhere, or collinear with the other covariates within the groups,
 #'   exactly on the stored values, it is refused. A design only close to
 #'   such an alias is not established, and the fit warns. On a flexible
-#'   baseline a coefficient of a basis function sees only the rows followed
-#'   past the function's start.
+#'   baseline a coefficient of a basis function is identified by the rows
+#'   followed past the function's start; rows that end before it inform it
+#'   only through the normalization of the spline coefficients, which
+#'   leaves it not established.
 #'   [check_identification()] of the fit reports each verdict. Refused also:
 #'   the exponential distributions, which have
 #'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names

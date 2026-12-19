@@ -92,10 +92,12 @@
 .ssi_info <- function(theta, units, L, zcols, knots = NULL, n_grid = 200L,
                       h = 1e-5) {
   basis <- function(t) {
-    list(M = splines2::mSpline(t, knots = knots$internal, degree = 3L,
+    list(M = splines2::mSpline(t, knots = knots$internal,
+                               degree = knots$degree %||% 3L,
                                Boundary.knots = knots$boundary,
                                intercept = TRUE),
-         I = splines2::iSpline(t, knots = knots$internal, degree = 3L,
+         I = splines2::iSpline(t, knots = knots$internal,
+                               degree = knots$degree %||% 3L,
                                Boundary.knots = knots$boundary,
                                intercept = TRUE))
   }
@@ -223,7 +225,9 @@
 .ssi_ranks <- function(dat, aux_by, dist, zcol = 1L, knots = NULL,
                        n_draws = 3L) {
   u <- .ssi_units(dat, aux_by)
-  J <- if (dist == "mspline") length(knots$internal) + 4L
+  J <- if (dist == "mspline") {
+    length(knots$internal) + (knots$degree %||% 3L) + 1L
+  }
   L <- .ssi_layout(u$n_mu, length(dat$covariates), u$n_group, length(zcol),
                    dist, J)
   withr::local_seed(2026)
@@ -303,6 +307,39 @@
                  cov_types = c("continuous", "continuous"), study = "study")
   })
   dat <- suppressMessages(combine_data(list(ipd), unname(agd)))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}
+
+# Survival data of one shape group (aux_by = "none") for a flexible
+# baseline: treatment A in S1, whose `n_early` patients are followed to
+# before `knot` and vary in x1, and whose `n_late` patients, followed past
+# it, have x1 = 0; B and C reconstructed over 5 with every point at x1 = 0.
+.ssi_early_only <- function(n_early = 40L, n_late = 40L, knot = 2) {
+  withr::local_seed(2026)
+  ipd <- data.frame(
+    trt = "A", study = "S1",
+    time = c(stats::runif(n_early, 0.1, 0.95 * knot),
+             stats::runif(n_late, knot + 0.5, 5)),
+    status = 1L,
+    x1 = c(stats::rnorm(n_early), rep(0, n_late)),
+    x2 = stats::rnorm(n_early + n_late)
+  )
+  ipd <- set_ipd(ipd, "trt", covariates = c("x1", "x2"), family = "survival",
+                 time = "time", status = "status", study = "study")
+  agd <- lapply(c("S2", "S3"), function(s) {
+    d <- data.frame(trt = if (s == "S2") "B" else "C", study = s,
+                    time = stats::runif(30, 0.1, 5), status = 1L,
+                    x1_mean = 0, x1_sd = 0, x2_mean = 0, x2_sd = 1)
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  })
+  dat <- suppressMessages(combine_data(list(ipd), agd))
   suppressWarnings(add_integration(
     dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
     x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),

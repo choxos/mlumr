@@ -230,9 +230,11 @@
   values; a design only close to such an alias is not established. A
   survival slope is likewise refused only on an exact alias. The ranks are
   taken within the shape groups, so a covariate's offset and units do not
-  change a verdict. On a flexible baseline each
-  spline coefficient is judged on the rows followed past the start of its
-  basis function. `check_identification()` of the fit reports each
+  change a verdict. On a flexible baseline each spline coefficient is
+  identified by the rows followed past the start of its basis function;
+  rows that end before it inform it only through the normalization of the
+  spline coefficients, which leaves it not established, never refused.
+  `check_identification()` of the fit reports each
   verdict, and for a fit to imputed data it compares each imputation's
   whole identification, the shape verdicts and the verdicts `mlumr()` acted
   on included, and warns naming the imputations and what differs.

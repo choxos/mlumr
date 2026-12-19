@@ -264,3 +264,31 @@ test_that("the spline rule reads the one basis a shape regression shares", {
            rep(kn$boundary[[2L]], 4L))
   expect_identical(spec$starts, aug[seq_len(length(kn$internal) + 4L)][-1L])
 })
+
+test_that("variation before a basis function informs it through the softmax", {
+  skip_on_cran()
+  dat <- .ssi_early_only()
+  knots <- list(internal = 2, boundary = c(0, 5))
+  for (dist in c("pexp", "mspline")) {
+    info <- mlumr:::.survival_distribution_info(dist)
+    spec <- mlumr:::.shape_regression_spec(dat, "x1", info, knots = knots)
+    layout <- mlumr:::.layout_skeleton(dat, model = "spfa")
+    v <- mlumr:::.survival_shape_regression_identification(dat, layout, spec,
+                                                           "none")
+    # Not refused: the later coefficients change the earlier hazard
+    # through the normalization of the spline coefficients.
+    expect_true(is.na(v$identified), info = dist)
+    expect_match(v$reason, "normalization of the spline coefficients",
+                 info = dist)
+    # The profile of such a coefficient is nearly symmetric in its sign.
+    expect_match(v$reason, paste("Its sign is then weakly informed, and its",
+                                 "posterior may have two modes of opposite",
+                                 "sign"), info = dist)
+    expect_match(v$reason, "dropping the covariate from `aux_regression`",
+                 fixed = TRUE, info = dist)
+    degree <- if (dist == "pexp") 0L else 3L
+    ranks <- .ssi_ranks(dat, "none", "mspline",
+                        knots = c(knots, list(degree = degree)))
+    expect_rank_agrees(v, ranks, length(spec$starts))
+  }
+})
