@@ -179,3 +179,18 @@ test_that("cell probabilities that miss the declared margins are named", {
   bad <- .cj_check(d)
   expect_identical(bad$verdict$cell_probabilities, "review")
 })
+
+test_that("a joint arm of data with several studies is judged by its study", {
+  src <- readLines(test_path("test-subgroup-joint-readers.R"))
+  i <- grep("^.jr_network_raw <- function", src)
+  j <- grep("^.jr_network <- function", src)
+  eval(parse(text = src[i:(j + 3L)]))
+  dat <- .jr_network()
+  ck <- suppressWarnings(check_integration(dat, verbose = FALSE))
+  expect_identical(unique(ck$cells$study), "S3")
+  expect_identical(unique(ck$cells$treatment), "C")
+  expect_identical(sort(unique(ck$cells$node)), 1:3)
+  expect_identical(ck$verdict$cell_moments, "close")
+  # The record row is judged as a drawn row of its study.
+  expect_true(2L %in% ck$rows$agd_row)
+})
