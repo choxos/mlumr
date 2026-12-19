@@ -142,6 +142,42 @@ test_that("several treatments standardize to the joint arm's population", {
                    "adjusted")
 })
 
+test_that("a population of a joint cohort and an ordinary row weighs both", {
+  # Study S3 holds the joint arm C (200 patients) and the ordinary arm D
+  # (150): the population is C's cells at 200 times their shares and D's
+  # points at 150 over their number.
+  rows <- data.frame(
+    trt = c(rep("C", 5L), "D"), study = "S3",
+    sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1", NA),
+    n = c(200, 100, 100, 120, 80, 150), r = c(60, 20, 40, 30, 30, 50),
+    x1_mean = c(0, NA, NA, NA, NA, 0.5), x1_sd = c(1, NA, NA, NA, NA, 1),
+    x2_mean = c(0.4, NA, NA, NA, NA, 0.3)
+  )
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+                 cov_types = c("continuous", "binary"), subgroup = "sub",
+                 subgroup_method = "joint", study = "study")
+  dat <- .bj_points(combine_data(
+    list(.bj_ipd("A", "S1"), .bj_ipd("B", "S2", n = 250L, seed = 2027)), agd
+  ))
+  res <- suppressMessages(stc(dat, population = "S3"))
+  cells <- .bj_cells(dat)
+  d_points <- dat$integration_points[2L, , ]
+  q_of <- function(fit) {
+    b <- stats::coef(fit)
+    pc <- stats::plogis(drop(cbind(1, cells$x[, c("x1", "x2")]) %*% b))
+    pd <- stats::plogis(drop(cbind(1, d_points[, c("x1", "x2")]) %*% b))
+    (200 * sum(cells$w * pc) + 150 * mean(pd)) / 350
+  }
+  models <- attr(res, "models")
+  expect_equal(
+    res$estimate[res$variable == "lor[S1 (A) vs S2 (B), S3]"],
+    stats::qlogis(q_of(models[["S1 (A)"]])) -
+      stats::qlogis(q_of(models[["S2 (B)"]])),
+    tolerance = 1e-12
+  )
+})
+
 test_that("independent splits give the benchmark of the arm without the law", {
   # Latent correlation 0 and margins equal to the declared ones: the
   # reported shares are the declared cell probabilities, and the cells are
