@@ -106,10 +106,15 @@ test_that("aux_regression is refused where it has no meaning", {
          msg = "one set of knots")
   refuse(aux_regression = ~ x1, prior_aux_reg = prior_exponential(1),
          msg = "does not support exponential")
+  # Constant over the patients, the covariate varies only over the points
+  # of the reconstructed arms: not established, so the fit warns and stores
+  # the verdict.
   flat <- dat
   flat$ipd$data$x2 <- 1
-  expect_error(.surv_several_fit(flat, aux_regression = ~ x2),
-               "constant within every arm")
+  fit <- .surv_several_fit(flat, aux_regression = ~ x2)
+  expect_true(is.na(fit$shape_identification$identified))
+  expect_match(fit$shape_identification$reason,
+               "only over the integration points of reconstructed arms")
   expect_error(naive(dat, aux_regression = ~ x1), "fits no covariates")
   expect_error(stc(dat, aux_regression = ~ .study, n_boot = 0),
                "cannot hold `.study`")

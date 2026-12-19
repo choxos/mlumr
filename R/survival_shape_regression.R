@@ -27,7 +27,7 @@
 #'   model's covariates).
 #' @noRd
 .resolve_aux_regression <- function(aux_regression, data, surv_info,
-                                    knots = NULL) {
+                                    knots = NULL, check_ipd = TRUE) {
   if (is.null(aux_regression)) return(NULL)
   if (!inherits(aux_regression, "formula") || length(aux_regression) != 2L) {
     stop("`aux_regression` must be a one-sided formula naming covariates of ",
@@ -81,7 +81,10 @@
     any(tapply(ipd[[v]], arm, function(x) length(unique(x)) > 1L),
         na.rm = TRUE)
   }, logical(1))
-  if (!all(varies)) {
+  # stc() fits the shape regression to the patients alone; mlumr() reads
+  # the identification of the coefficients over every arm instead
+  # (`.survival_shape_regression_identification()`).
+  if (check_ipd && !all(varies)) {
     stop("`aux_regression` needs each covariate to vary within some arm of ",
          "the patient-level data, where the shape's dependence on it is ",
          "seen: ", paste0("`", labels[!varies], "`", collapse = ", "),
