@@ -210,6 +210,27 @@
   flexible baseline can absorb. The new argument `aux_by` gives the shape
   groups for data.
 
+* Feature: `mlumr()` builds the identification table of a survival fit with
+  more than two treatments or studies, as it does for the other families,
+  and stores it: a slope the arms' locations leave aliased stops the fit,
+  and a slope they leave free warns with the reason
+  `check_identification()` gives. The warning that named the slope groups
+  seen only through reconstructed curves is replaced by it. `print()` and
+  `summary()` show the stored table in place of "not assessed", and the
+  printed verdicts say what `mlumr()` does with each.
+
+* Feature: `mlumr()` checks the identification of the `aux_regression`
+  coefficients over every arm. A coefficient is identified when its
+  covariate varies within a shape group of `aux_by` over the patients or
+  the means of the reconstructed arms; it is not established, with a
+  warning, when only the integration points of reconstructed arms vary
+  within a group, since at zero coefficients an arm's shape moves only with
+  its mean; and the fit stops when the covariate varies nowhere within a
+  group or is collinear with the others there. On a flexible baseline each
+  spline coefficient is judged on the rows followed past the start of its
+  basis function. `check_identification()` of the fit reports each
+  verdict.
+
 * Improvement: When knots given by hand leave a spline column without data
   in a study, the refusal of `mlumr()` and `stc()` names the study and the
   knot interval that column spans and asks for that knot to be moved or

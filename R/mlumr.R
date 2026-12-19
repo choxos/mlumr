@@ -469,9 +469,17 @@
 #'   so. One set of coefficients serves every intercept. A patient's shape is
 #'   read from the patient's covariates, and an aggregate arm's
 #'   pseudo-individual averages its likelihood over the arm's integration
-#'   points, each with its own shape; the coefficients are learned mostly
-#'   from the patients, so each covariate must vary within some arm of the
-#'   patient-level data. Refused: the exponential distributions, which have
+#'   points, each with its own shape. A coefficient is identified when its
+#'   covariate varies within a shape group of `aux_by` over the patients or
+#'   the means of the reconstructed arms: within an arm of patients, or
+#'   between the arms of the group. Varying only over the points of
+#'   reconstructed arms, it is not established, since at zero coefficients
+#'   an arm's shape moves only with its mean, and the fit warns; varying
+#'   nowhere, or collinear with the other covariates within the groups, it
+#'   is refused. On a flexible baseline a coefficient of a basis function
+#'   sees only the rows followed past the function's start.
+#'   [check_identification()] of the fit reports each verdict. Refused also:
+#'   the exponential distributions, which have
 #'   no shape; `.trt` and `.study`, which `aux_by` sets; interactions; names
 #'   that are not covariates of the model; `knots` given by study or group.
 #'   Under proportional hazards the marginal hazards of two arms are then
@@ -550,10 +558,12 @@
 #' under hierarchical intercepts with `aux_by = ".study"` the readers use
 #' the studies as fitted (`study_effect = "observed"`) when `study_effect`
 #' is not given, and say so; `aux_by = ".trt"` or `"none"` gives typical
-#' and new studies. [check_identification()] does not assess
-#' survival data: reconstructed curves identify model-dependent
-#' combinations of the slopes, so a relaxed fit warns when a slope group is
-#' seen only through such curves. These fits store the curves of every
+#' and new studies. As for the other families the fit builds the
+#' identification table of [check_identification()] and stores it: a slope
+#' the arms' locations leave aliased stops the fit, and one they leave free
+#' is not established (a reconstructed curve informs it beyond its
+#' location, model-dependently), and the fit warns about it. These
+#' fits store the curves of every
 #' intercept in every population at every prediction time, and a message
 #' gives their size before sampling when it passes 500 MB; fewer
 #' `pred_times` make them smaller.
@@ -954,7 +964,30 @@ mlumr <- function(data,
                                 knots = knots)
     invisible(.resolve_aux_strata(aux_by))   # fail on a bad value before fitting
     .validate_survival_studies(data, aux_by, layout)
-    aux_reg <- .resolve_aux_regression(aux_regression, data, surv_info, knots)
+    aux_reg <- .resolve_aux_regression(aux_regression, data, surv_info, knots,
+                                       check_ipd = FALSE)
+    # The identification check_identification() reports, built once: the
+    # slopes of the second shape and the shape regression coefficients.
+    # Either stops on what the data do not identify and warns on what they
+    # do not establish.
+    if (network) {
+      layout$identification <- .identification_table(
+        data, layout, NULL, aux_by = aux_by,
+        baseline = .survival_baseline_kind(surv_info)
+      )
+      .stop_unidentified(layout$identification)
+      .warn_not_established(layout$identification)
+    }
+    layout$shape_regression <- .survival_shape_regression_identification(
+      data, layout,
+      .shape_regression_spec(data, aux_reg$covariates, surv_info, knots,
+                             n_knots),
+      aux_by
+    )
+    if (!is.null(layout$shape_regression)) {
+      .stop_unidentified_shape_regression(layout$shape_regression)
+      .warn_not_established(layout$shape_regression)
+    }
     aux_reg_priors <- .resolve_aux_reg_priors(aux_reg, surv_info,
                                               prior_aux_reg,
                                               prior_aux_reg_smooth)
@@ -1037,9 +1070,6 @@ mlumr <- function(data,
   # Weak identifiability of `beta_comparator` in relaxed models. It is informed
   # only by the aggregate likelihood, so the note differs by what that
   # likelihood actually is. The second shape has the identification table.
-  if (model == "relaxed" && network && family == "survival") {
-    .warn_curve_only_slopes(layout)
-  }
   if (model == "relaxed" && !network) {
     n_cov_check <- data$n_covariates
     # The remedy depends on whether a comparator prior is already set.
@@ -1062,7 +1092,9 @@ mlumr <- function(data,
                "determined. Inspect their posterior and run ",
                "prior_sensitivity() with `prior_beta_comparator_scales`; ",
                "`prior_beta_comparator` regularizes them and ",
-               "model = \"spfa\" avoids them."),
+               "model = \"spfa\" avoids them. The comparator's one ",
+               "reconstructed arm gives one location profile for its K + 1 ",
+               "parameters; see check_identification()."),
         n_cov_check
       ), call. = FALSE)
     } else if (family == "normal" && link_info$link == "identity") {
@@ -2324,35 +2356,6 @@ mlumr <- function(data,
     out <- c(out, .survival_group_bases(stan_data))
   }
   out
-}
-
-#' Warn about relaxed survival slopes that only reconstructed curves inform
-#'
-#' The survival counterpart, for data of the second shape, of the warning
-#' on the comparator coefficients of a relaxed two-treatment survival fit:
-#' a slope group with no patients is informed only through its reconstructed
-#' curves, which identify model-dependent combinations of its slopes.
-#' @param layout The `mlumr_layout` of a relaxed fit.
-#' @noRd
-.warn_curve_only_slopes <- function(layout) {
-  with_patients <- unique(layout$slope_of_mu[layout$mu_ipd])
-  curve_only <- setdiff(seq_len(layout$n_slope), with_patients)
-  relaxed <- vapply(curve_only, function(g) {
-    any(layout$slope_map[g, ] != layout$slope_map[with_patients[1L], ])
-  }, logical(1))
-  curve_only <- curve_only[relaxed]
-  if (!length(curve_only)) return(invisible(FALSE))
-  fmt <- paste0(
-    "Relaxed survival model: the slopes of group%s %s are informed only ",
-    "through reconstructed survival curves, which may leave some directions ",
-    "weakly determined. Inspect their posterior and run prior_sensitivity() ",
-    "with `prior_beta_scales`; `prior_beta` regularizes them, and ",
-    "`slope_class`, `relax` or model = \"spfa\" share them."
-  )
-  warning(sprintf(fmt, if (length(curve_only) > 1L) "s" else "",
-                  paste0("'", layout$groups$label[curve_only], "'",
-                         collapse = ", ")), call. = FALSE)
-  invisible(TRUE)
 }
 
 #' Refuse a reconstructed survival arm without pseudo-individuals

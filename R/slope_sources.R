@@ -68,7 +68,8 @@
 #' The report for a fit of the second shape, or a fit to imputed data
 #' @noRd
 .slope_sources_fit <- function(x, verbose, fixed_args, reference,
-                               aux_by = NULL, baseline = NULL) {
+                               aux_by = NULL, baseline = NULL,
+                               shape_regression = NULL) {
   given <- names(fixed_args)[!vapply(fixed_args, is.null, logical(1))]
   if (length(given)) {
     stop(sprintf("%s %s determined by the fitted object and cannot be ",
@@ -78,10 +79,12 @@
   fits <- if (inherits(x, "mlumr_mi_fit")) x$fits else list(x)
   first <- fits[[1L]]
   layout <- first$layout
-  out <- .slope_sources(first$data, layout, first$link, aux_by, baseline)
+  out <- .slope_sources(first$data, layout, first$link, aux_by, baseline,
+                        shape_regression)
   if (length(fits) > 1L) {
     same <- vapply(fits[-1L], function(f) {
-      other <- .slope_sources(f$data, f$layout, f$link, aux_by, baseline)
+      other <- .slope_sources(f$data, f$layout, f$link, aux_by, baseline,
+                              shape_regression)
       identical(other[c("parameters", "sources")],
                 out[c("parameters", "sources")])
     }, logical(1))
@@ -121,14 +124,16 @@
 #' @param aux_by For survival data, the `aux_by` of the fit or of the
 #'   planned fit.
 #' @param baseline For a survival fit, `.identification_baseline()`.
+#' @param shape_regression For a survival fit with a shape regression,
+#'   `.fit_shape_regression()`.
 #' @return A list: `shape`, `model`, `intercepts`, and the tables
 #'   `parameters`, `sources` and `geometry` documented in
 #'   [check_identification()]; for survival data also `family`, `aux_by`,
-#'   `shapes` (`.survival_shapes()`) and, once there is a shape regression,
-#'   `shape_regression`.
+#'   `shapes` (`.survival_shapes()`) and `shape_regression`
+#'   (`.survival_shape_regression_identification()`, `NULL` without one).
 #' @noRd
 .slope_sources <- function(data, layout, link, aux_by = NULL,
-                           baseline = NULL) {
+                           baseline = NULL, shape_regression = NULL) {
   design <- .identification_design(data, layout, link)
   params <- .identification_table(data, layout, link, design, aux_by,
                                   baseline)
@@ -183,7 +188,7 @@
     out$baseline <- baseline
     out$shapes <- .survival_shapes(data, layout, aux_by, baseline)
     out$shape_regression <- .survival_shape_regression_identification(
-      data, layout
+      data, layout, shape_regression, aux_by
     )
   }
   out
@@ -503,7 +508,10 @@
   params <- x$parameters
   src <- x$sources
   survival <- identical(x$family, "survival")
-  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+  if (survival) {
+    .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+    .print_shape_regression_identification(x$shape_regression)
+  }
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
@@ -538,19 +546,17 @@
     cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
         sep = "\n")
     if (isFALSE(p$identified)) {
-      # mlumr() reads the table of survival data only for its warning.
-      cat(strwrap(if (survival) {
-        sprintf("NOT IDENTIFIED: %s", p$reason)
+      # A survival reason is sentences, another family's a clause.
+      cat(strwrap(sprintf(if (survival) {
+        "NOT IDENTIFIED: %s mlumr() refuses this layout."
       } else {
-        sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.", p$reason)
-      }, width = 78, indent = 2, exdent = 4), sep = "\n")
+        "NOT IDENTIFIED: %s; mlumr() refuses this layout."
+      }, p$reason), width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (is.na(p$identified)) {
-      cat(strwrap(if (survival) {
-        sprintf("NOT ESTABLISHED: %s", p$reason)
-      } else {
-        sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
-                p$reason)
-      }, width = 78, indent = 2, exdent = 4), sep = "\n")
+      cat(strwrap(sprintf(
+        "NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
+        p$reason
+      ), width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (isTRUE(p$caution)) {
       alone <- c("aggregate rows" = "the means of aggregate rows",
                  "aggregate row variances" = "the variances of aggregate rows",

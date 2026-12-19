@@ -233,17 +233,15 @@ test_that("raw AFT draw columns are not named tr_* when the label is not TR", {
 test_that("the scalar label covers all three survival cases", {
   lab <- function(...) mlumr:::.surv_scalar_label(fake_surv_fit(...))
 
-  # PH always carries a time: t -> 0 when the shapes are shared, the first
-  # prediction time when they differ.
+  # PH is a hazard ratio whatever the shapes; its times come from
+  # `at_time` (.surv_hr_times()), and the label carries none.
   expect_equal(lab("weibull", 1L)$label, "HR")
-  expect_equal(lab("weibull", 1L)$at_time, 0)
-  expect_equal(lab("weibull", 2L)$at_time, 2)
-  # An exponential has no shape, so aux_by cannot change it.
-  expect_equal(lab("exponential", 2L)$at_time, 0)
+  expect_equal(lab("weibull", 2L)$label, "HR")
+  expect_equal(lab("exponential", 2L)$label, "HR")
+  expect_named(lab("weibull", 2L), "label")
 
   # AFT with shared shapes under SPFA is a genuine time ratio.
   expect_equal(lab("lognormal", 1L)$label, "TR")
-  expect_true(is.na(lab("lognormal", 1L)$at_time))
   # Differing shapes: no acceleration factor exists at all.
   expect_equal(lab("lognormal", 2L)$label, "EXP_DELTA_ETA")
   # RELAXED with shared shapes: coefficients differ by treatment, so the

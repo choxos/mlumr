@@ -486,9 +486,17 @@ of knots over all the times, whatever \code{aux_by} is, and a message says
 so. One set of coefficients serves every intercept. A patient's shape is
 read from the patient's covariates, and an aggregate arm's
 pseudo-individual averages its likelihood over the arm's integration
-points, each with its own shape; the coefficients are learned mostly
-from the patients, so each covariate must vary within some arm of the
-patient-level data. Refused: the exponential distributions, which have
+points, each with its own shape. A coefficient is identified when its
+covariate varies within a shape group of \code{aux_by} over the patients or
+the means of the reconstructed arms: within an arm of patients, or
+between the arms of the group. Varying only over the points of
+reconstructed arms, it is not established, since at zero coefficients
+an arm's shape moves only with its mean, and the fit warns; varying
+nowhere, or collinear with the other covariates within the groups, it
+is refused. On a flexible baseline a coefficient of a basis function
+sees only the rows followed past the function's start.
+\code{\link[=check_identification]{check_identification()}} of the fit reports each verdict. Refused also:
+the exponential distributions, which have
 no shape; \code{.trt} and \code{.study}, which \code{aux_by} sets; interactions; names
 that are not covariates of the model; \code{knots} given by study or group.
 Under proportional hazards the marginal hazards of two arms are then
@@ -578,10 +586,12 @@ study has a shape only when the studies of its treatment share one, so
 under hierarchical intercepts with \code{aux_by = ".study"} the readers use
 the studies as fitted (\code{study_effect = "observed"}) when \code{study_effect}
 is not given, and say so; \code{aux_by = ".trt"} or \code{"none"} gives typical
-and new studies. \code{\link[=check_identification]{check_identification()}} does not assess
-survival data: reconstructed curves identify model-dependent
-combinations of the slopes, so a relaxed fit warns when a slope group is
-seen only through such curves. These fits store the curves of every
+and new studies. As for the other families the fit builds the
+identification table of \code{\link[=check_identification]{check_identification()}} and stores it: a slope
+the arms' locations leave aliased stops the fit, and one they leave free
+is not established (a reconstructed curve informs it beyond its
+location, model-dependently), and the fit warns about it. These
+fits store the curves of every
 intercept in every population at every prediction time, and a message
 gives their size before sampling when it passes 500 MB; fewer
 \code{pred_times} make them smaller.
