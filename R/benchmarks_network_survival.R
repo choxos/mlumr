@@ -293,7 +293,8 @@
   anc_scale <- if (!is.null(anc)) {
     .stc_aux_scale(data$ipd$data, data$covariates[anc])
   }
-  dist <- .stc_survival_distribution(distribution, mspline_degree)
+  dist <- .stc_survival_distribution(distribution, mspline_degree,
+                                     regressed = !is.null(anc))
   info <- .survival_distribution_info(distribution)
   .z_from_conf_level(conf_level)
   setup <- .bench_setup(data, pool, weights, "survival")

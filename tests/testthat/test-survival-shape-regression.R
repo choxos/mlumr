@@ -894,3 +894,143 @@ test_that("an interval row with a large increment keeps the flexible fit's curva
   # every standard deviation of its grid.
   expect_false(is.null(tryCatch(chol((H + t(H)) / 2), error = function(e) NULL)))
 })
+
+# The model stc()'s engine maximizes under a shape regression is the model
+# the Stan programs sample: the log likelihood of one arm's patients (every
+# censoring status, delayed entry), at three parameter values, against the
+# program's survivor and density functions (the package's R mirror of
+# them) at the same values. The correspondence of flexsurv's parameters to
+# the programs' linear predictor `eta` and shapes, per row: `eta` is the log
+# scale of weibullPH (the "weibull" a shape regression fits) and of the AFT
+# Weibull ("weibull-aft"), the log rate of the Gompertz, the meanlog of the
+# lognormal, the log scale of the log-logistic, minus the log rate of the
+# gamma and the mu of the generalized gamma, whose k is 1 / Q^2. The
+# shapes are the group's times exp(z' gamma), z the shape covariate
+# centered at the rows' mean and divided by its scale.
+.reg_stan_parameters <- function(dist_fs, p) {
+  switch(
+    dist_fs,
+    weibullPH = list(eta = log(p$scale), aux = p$shape, aux2 = 1),
+    weibull = list(eta = log(p$scale), aux = p$shape, aux2 = 1),
+    gompertz = list(eta = log(p$rate), aux = p$shape, aux2 = 1),
+    lnorm = list(eta = p$meanlog, aux = p$sdlog, aux2 = 1),
+    llogis = list(eta = log(p$scale), aux = p$shape, aux2 = 1),
+    gamma = list(eta = -log(p$rate), aux = p$shape, aux2 = 1),
+    gengamma = list(eta = p$mu, aux = p$sigma, aux2 = 1 / p$Q^2)
+  )
+}
+
+# The program's log likelihood of the rows from their log survival and log
+# density functions: an event, a right-censored time, a left-censored time
+# (the event between entry and the time) and an interval, each conditional
+# on survival to entry.
+.reg_program_loglik <- function(obs, log_surv, log_dens) {
+  lt <- log_surv(obs$.time)
+  lst <- ifelse(obs$.start_time > 0, log_surv(pmax(obs$.start_time, 1e-300)), 0)
+  ldl <- ifelse(obs$.delay_time > 0, log_surv(pmax(obs$.delay_time, 1e-300)), 0)
+  interval <- ifelse(obs$.status == 2, ldl + log(-expm1(lt - ldl)),
+                     lst + log(-expm1(lt - lst)))
+  ll <- ifelse(obs$.status == 0, lt,
+               ifelse(obs$.status == 1, log_dens(obs$.time), interval))
+  sum(ll - ldl)
+}
+
+test_that("stc() maximizes the model mlumr() samples under a shape regression", {
+  skip_if_not_installed("flexsurv")
+  # One arm of 120 patients, every censoring status and delayed entry.
+  withr::local_seed(2026)
+  n <- 120
+  X <- cbind(x1 = stats::rnorm(n), x2 = stats::rbinom(n, 1, 0.4))
+  t <- stats::rweibull(n, 1.3, 2)
+  status <- sample(0:3, n, replace = TRUE, prob = c(0.3, 0.4, 0.1, 0.2))
+  start <- ifelse(status == 3L, 0.5 * t, 0)
+  delay <- ifelse(stats::runif(n) < 0.3,
+                  0.4 * ifelse(status == 3L, start, t), 0)
+  a <- list(obs = data.frame(.time = t, .status = status,
+                             .start_time = start, .delay_time = delay))
+  center <- colMeans(X)
+  spread <- apply(X, 2L, stats::sd)
+  z <- (X[, 1L] - center[1L]) / 0.8
+  codes <- c(weibull = 2L, gompertz = 3L, "weibull-aft" = 5L, lognormal = 6L,
+             loglogistic = 7L, gamma = 8L, gengamma = 9L)
+  for (d in names(codes)) {
+    dist_fs <- mlumr:::.stc_survival_distribution(d, NULL,
+                                                  regressed = TRUE)$dist_fs
+    model <- mlumr:::.surv_model_parametric(dist_fs)
+    fit <- mlumr:::.surv_ml_fit_anc(a$obs, X, model, 1L, aux_sd = 1,
+                                    aux_scale = 0.8)
+    def <- flexsurv::flexsurv.dists[[dist_fs]]
+    nb <- model$n_base
+    withr::local_seed(2026)
+    for (k in 1:3) {
+      theta <- fit$par +
+        if (k > 1L) stats::rnorm(length(fit$par), sd = 0.2) else 0
+      # mlumr()'s Gompertz shape is positive; a negative fitted shape is
+      # outside its family, which stc() reports, so the values compared
+      # keep it positive.
+      if (dist_fs == "gompertz") theta[1L] <- abs(theta[1L])
+      base <- theta[seq_len(nb)]
+      beta <- theta[nb + seq_len(ncol(X))]
+      g <- theta[nb + ncol(X) + seq_along(model$anc)]
+      lp <- drop(sweep(sweep(X, 2L, center), 2L, spread, "/") %*% beta)
+      la <- outer(z, g)
+      p <- stats::setNames(lapply(seq_along(def$pars), function(j) {
+        v <- def$inv.transforms[[j]](base[j] + if (j == model$lp_base) lp else 0)
+        m <- match(j, model$anc)
+        if (!is.na(m)) v <- v * exp(model$anc_power[m] * la[, m])
+        v
+      }), def$pars)
+      s <- .reg_stan_parameters(dist_fs, p)
+      want <- .reg_program_loglik(
+        a$obs,
+        function(t) mlumr:::.r_log_surv(codes[[d]], t, s$eta, s$aux, s$aux2),
+        function(t) {
+          mlumr:::.r_log_density(codes[[d]], t, s$eta, s$aux, s$aux2)
+        }
+      )
+      expect_equal(-fit$negloglik(theta), want, tolerance = 1e-8,
+                   info = paste(d, k))
+    }
+  }
+  # The flexible baselines: the programs' h(t) = exp(eta) M(t)' s and
+  # H(t) = exp(eta) I(t)' s with s = softmax(lscoef + [0, z' B]), against
+  # the engine's log coefficients and shifts (eta = lp + log sum exp(base)).
+  for (degree in c(3L, 0L)) {
+    events <- a$obs$.time[a$obs$.status == 1]
+    spec <- mlumr:::.build_mspline_basis(
+      mlumr:::.knots_from_times(a$obs$.time, events, 3L), degree
+    )
+    model <- mlumr:::.surv_model_spline(spec, 0.6)
+    fit <- mlumr:::.surv_ml_fit_anc(a$obs, X, model, 1L, aux_sd = 0.7,
+                                    aux_scale = 0.8)
+    nb <- model$n_base
+    withr::local_seed(2026)
+    for (k in 1:3) {
+      theta <- fit$par +
+        if (k > 1L) stats::rnorm(length(fit$par), sd = 0.2) else 0
+      base <- model$offset + drop(model$map %*% theta[seq_len(nb)])
+      beta <- theta[nb + seq_len(ncol(X))]
+      g <- theta[nb + ncol(X) + seq_len(nb - 1L)]
+      B <- mlumr:::.surv_anc_la_steps(model, g, 1L, 0.7)
+      lp <- drop(sweep(sweep(X, 2L, center), 2L, spread, "/") %*% beta)
+      lse <- function(v) max(v) + log(sum(exp(v - max(v))))
+      eta <- lp + lse(base)
+      S <- t(apply(cbind(0, outer(z, B[1L, ])), 1L, function(f) {
+        e <- exp(base + f - max(base + f))
+        e / sum(e)
+      }))
+      ib <- function(t) mlumr:::.eval_basis(spec, t, integral = TRUE)
+      mb <- function(t) mlumr:::.eval_basis(spec, t)
+      want <- .reg_program_loglik(
+        a$obs,
+        function(t) -exp(eta) * rowSums(ib(t) * S),
+        function(t) {
+          eta + log(rowSums(mb(t) * S)) - exp(eta) * rowSums(ib(t) * S)
+        }
+      )
+      penalty <- sum(theta[2:nb]^2) / 2 + sum(g^2) / 2
+      expect_equal(-fit$negloglik(theta) + penalty, want, tolerance = 1e-8,
+                   info = paste("spline", degree, k))
+    }
+  }
+})

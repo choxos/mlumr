@@ -164,7 +164,17 @@ lognormal \code{sdlog} and the generalized gamma \code{sigma} that is
 \code{flexsurv::flexsurvreg()}'s \code{anc} model; for the Gompertz shape and the
 generalized gamma \code{Q} it is \code{\link[=mlumr]{mlumr()}}'s model (a factor on the Gompertz
 shape, and \verb{log k} linear for \code{Q = 1 / sqrt(k)}), which flexsurv's
-\code{anc}, linear on those parameters' own scale, is not. A flexible
+\code{anc}, linear on those parameters' own scale, is not. Where the linear
+predictor sits matters once the shape varies: for the proportional
+hazards families (\code{"weibull"}, \code{"gompertz"}) it is the log of the
+hazard scale, so \verb{H(t) = exp(eta) H0(t)} with the regressed shape inside
+\code{H0} (the \code{"weibull"} is then fitted as flexsurv's \code{weibullPH}, not its
+accelerated failure time \code{weibull}, whose regressed shape would also
+multiply the linear predictor); for the accelerated failure time
+families (\code{"weibull-aft"}, \code{"lognormal"}, \code{"loglogistic"}, \code{"gamma"},
+\code{"gengamma"}) it is the location of log time, and the regressed shape
+or scale acts on \verb{log t - eta}. Both are the models \code{\link[=mlumr]{mlumr()}} samples
+under the same name. A flexible
 baseline puts every arm on one set of knots and adds \verb{z' B} to its
 log-ratio coefficients, each covariate's row of \code{B} a random walk whose
 standardized steps carry a standard normal penalty. Its SD, one for

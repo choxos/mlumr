@@ -179,7 +179,17 @@
 #'   `flexsurv::flexsurvreg()`'s `anc` model; for the Gompertz shape and the
 #'   generalized gamma `Q` it is [mlumr()]'s model (a factor on the Gompertz
 #'   shape, and `log k` linear for `Q = 1 / sqrt(k)`), which flexsurv's
-#'   `anc`, linear on those parameters' own scale, is not. A flexible
+#'   `anc`, linear on those parameters' own scale, is not. Where the linear
+#'   predictor sits matters once the shape varies: for the proportional
+#'   hazards families (`"weibull"`, `"gompertz"`) it is the log of the
+#'   hazard scale, so `H(t) = exp(eta) H0(t)` with the regressed shape inside
+#'   `H0` (the `"weibull"` is then fitted as flexsurv's `weibullPH`, not its
+#'   accelerated failure time `weibull`, whose regressed shape would also
+#'   multiply the linear predictor); for the accelerated failure time
+#'   families (`"weibull-aft"`, `"lognormal"`, `"loglogistic"`, `"gamma"`,
+#'   `"gengamma"`) it is the location of log time, and the regressed shape
+#'   or scale acts on `log t - eta`. Both are the models [mlumr()] samples
+#'   under the same name. A flexible
 #'   baseline puts every arm on one set of knots and adds `z' B` to its
 #'   log-ratio coefficients, each covariate's row of `B` a random walk whose
 #'   standardized steps carry a standard normal penalty. Its SD, one for
@@ -1813,7 +1823,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
   ipd <- data$ipd$data
   pseudo <- data$agd$pseudo_ipd
   cov_names <- data$covariates
-  dist <- .stc_survival_distribution(distribution, mspline_degree)
+  dist <- .stc_survival_distribution(distribution, mspline_degree,
+                                     regressed = !is.null(aux_reg))
   flexible <- dist$flexible
   approximated <- FALSE
   dist_fit <- distribution
@@ -2023,7 +2034,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 #' @return A list of `flexible` and `dist_fs`, the flexsurv name of a
 #'   parametric distribution.
 #' @noRd
-.stc_survival_distribution <- function(distribution, mspline_degree) {
+.stc_survival_distribution <- function(distribution, mspline_degree,
+                                       regressed = FALSE) {
   valid_distributions <- c("exponential", "weibull", "gompertz",
                            "exponential-aft", "weibull-aft", "lognormal",
                            "loglogistic", "gamma", "gengamma",
@@ -2046,7 +2058,8 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
          "mlumr() or naive().", call. = FALSE)
   }
   list(flexible = flexible,
-       dist_fs = if (flexible) NULL else .stc_flexsurv_dist(distribution))
+       dist_fs = if (flexible) NULL else
+         .stc_flexsurv_dist(distribution, regressed))
 }
 
 #' Require events in both arms before a parametric survival STC
@@ -2381,8 +2394,19 @@ stc <- function(data, link = NULL, conf_level = 0.95, distribution = "weibull",
 }
 
 #' Map an mlumr survival distribution to a flexsurv distribution name
+#'
+#' flexsurv's `weibull` is the accelerated failure time Weibull, the
+#' parameterization of `"weibull-aft"`: `H(t) = exp(shape (log t - eta))`,
+#' `eta` the log scale. Without a shape regression it is also the
+#' proportional hazards Weibull of `"weibull"`, whose `exp(shape log t +
+#' eta)` it gives with `eta_PH = -shape eta_AFT`. With a shape that depends
+#' on covariates that equivalence is lost, `shape(x) eta(x)` not being
+#' linear in `x`, so under a shape regression (`regressed`) `"weibull"` is
+#' fitted as flexsurv's `weibullPH`, `H(t) = scale t^shape` with the linear
+#' predictor on `log(scale)`, the model mlumr() samples.
 #' @noRd
-.stc_flexsurv_dist <- function(distribution) {
+.stc_flexsurv_dist <- function(distribution, regressed = FALSE) {
+  if (regressed && identical(distribution, "weibull")) return("weibullPH")
   switch(distribution,
     exponential = "exp", "exponential-aft" = "exp",
     weibull = "weibull", "weibull-aft" = "weibull",
