@@ -596,11 +596,8 @@ summary.mlumr_fit <- function(object, ...) {
               sprintf("%s: %s", colnames(map)[j], groups)))
     cat("Identification:\n")
     if (is.null(layout$identification)) {
-      # Survival: the reconstructed curves are not rows whose means
-      # identify slopes.
-      cat("not assessed: reconstructed survival curves identify",
-          "model-dependent\ncombinations of the slopes. Inspect the slope",
-          "posterior and run prior_sensitivity().\n\n")
+      # A survival fit made before mlumr() stored the table.
+      cat("not stored with this fit; check_identification() computes it.\n\n")
     } else {
       ident <- layout$identification[
         , c("parameter", "label", "covariate", "n_ipd", "n_agd", "identified")
@@ -608,8 +605,14 @@ summary.mlumr_fit <- function(object, ...) {
       ident$label[is.na(ident$label)] <- "all groups"
       print(ident, row.names = FALSE)
       if (anyNA(ident$identified)) {
-        cat(paste("identified NA: the row means do not establish the slope,",
-                  "and no alias in the likelihood is demonstrated.\n"))
+        cat(if (identical(family, "survival")) {
+          paste("identified NA: the arms' locations do not establish the",
+                "slope, and no alias\nin the likelihood is demonstrated;",
+                "mlumr() fitted it with a warning.\n")
+        } else {
+          paste("identified NA: the row means do not establish the slope,",
+                "and no alias in the likelihood is demonstrated.\n")
+        })
       }
       if (identical(family, "ordered")) {
         cat("The table reads each aggregate row as one mean.\n\n")
@@ -733,6 +736,11 @@ contrast the treatments in",
     out <- .summary_columns(rows, keep)
     out$covariate <- covs[as.integer(sub("^.*\\[([0-9]+)\\]$", "\\1",
                                          out$variable))]
+    # The verdict mlumr() stored, on fits made since it stores one.
+    sr <- x$layout$shape_regression
+    if (!is.null(sr)) {
+      out$identified <- sr$identified[match(out$covariate, sr$covariate)]
+    }
     print(out, row.names = FALSE)
   }
   invisible(TRUE)

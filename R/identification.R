@@ -319,9 +319,11 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   baseline <- .identification_baseline(x)
   if (.is_network_fit(x)) {
     fixed <- c(list(link = link, agd_likelihood = agd_likelihood), layout_args)
-    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline))
+    return(.slope_sources_fit(x, verbose, fixed, reference, aux_by, baseline,
+                              .fit_shape_regression(x)))
   }
   .require_classic_shape(x, "check_identification")
+  shape_regression <- .fit_shape_regression(x)
   if (inherits(x, "mlumr_data") && identical(x$family, "survival")) {
     .refuse_survival_link_args(link, agd_likelihood)
   } else if (inherits(x, "mlumr_data")) {
@@ -394,7 +396,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   )
   if (family == "survival") {
     out <- .survival_classic_identification(data, if (is_fit) x$layout,
-                                            aux_by, out, baseline)
+                                            aux_by, out, baseline,
+                                            shape_regression)
   }
   if (verbose) .print_identification(out, covs, rows)
   invisible(out)
@@ -675,7 +678,10 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
               paste(covs, collapse = ", ")))
   needed <- if (survival) "Arms needed" else "Rows needed"
   cat(sprintf("%s (K + 1): %d\n", needed, x$n_rows_needed))
-  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+  if (survival) {
+    .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+    .print_shape_regression_identification(x$shape_regression)
+  }
   cat(sprintf("Spectral dimension:  %.2f of %d (eff_dim)\n", x$eff_dim, x$n_cov))
   cat(sprintf("Balance (cond_inv):  %.4f\n", x$cond_inv))
   cat(sprintf("Spread (IPD SDs):    %.4g\n\n", x$spread))
@@ -906,6 +912,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   })
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
+  # Read by `.stop_unidentified()`, whose survival reasons are sentences.
+  if (identical(data$family, "survival")) attr(out, "survival") <- TRUE
   out
 }
 
@@ -1473,6 +1481,12 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
   what <- ifelse(is.na(bad$label),
                  sprintf("shared slope of %s", bad$covariate),
                  sprintf("group '%s', covariate %s", bad$label, bad$covariate))
+  if (isTRUE(attr(table, "survival"))) {
+    # A survival reason is sentences that name their own ways out.
+    stop(paste0("The data do not identify these slopes. ",
+                paste(sprintf("%s: %s", .upper_first(what), bad$reason),
+                      collapse = " ")), call. = FALSE)
+  }
   fmt <- paste0(
     "The data do not identify these slopes: %s. Share them (model = ",
     "\"spfa\"), share them within classes (`slope_class`), relax fewer ",
