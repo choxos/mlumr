@@ -40,7 +40,9 @@ points. Larger values cost more sampling time.}
 \item{cor}{Correlation matrix for covariates, on the covariate scale, or a
 latent Gaussian-copula matrix under \code{cor_adjust = "none"}. If \code{NULL} (the
 default) it is estimated from the IPD; see the correlation-transport note
-and the correlation mapping in Details.}
+and the correlation mapping in Details. With a group declared by
+\code{\link[=categorical]{categorical()}} it is named by row and column, and the group takes one
+row and column under its own name, not those of its indicators.}
 
 \item{cor_adjust}{The scale of the correlation: \code{"spearman"}, \code{"pearson"},
 or \code{"none"}. With \code{cor = NULL} it is the scale the IPD correlation is
@@ -51,14 +53,20 @@ needs a supplied \code{cor}.}
 
 \item{verbose}{Logical; if \code{FALSE}, suppresses progress messages.}
 
-\item{...}{Distribution specifications for each covariate using \code{\link[=distr]{distr()}}}
+\item{...}{Distribution specifications for each covariate using \code{\link[=distr]{distr()}},
+and the indicator covariates of a categorical variable declared as one
+group with \code{\link[=categorical]{categorical()}}, such as
+\code{stage = categorical(stage2 = stage2_prop, stage3 = stage3_prop)}.}
 
 \item{by_study}{For data with more treatments, studies or sources (see
 \code{\link[=combine_data]{combine_data()}}): a list named by aggregate study label, each element a
 named list of \code{\link[=distr]{distr()}} specifications that replace those in \code{...} for
 that study. Covariates it does not name keep the specification in
-\code{...}. Refused for two-treatment data, which take one specification in
-\code{...}.}
+\code{...}. A study may give a \code{\link[=categorical]{categorical()}} call for a group declared in
+\code{...}, with the same levels, \code{ordered} and \code{reference}, to change its
+level probabilities; a \code{\link[=distr]{distr()}} of an indicator of a declared group is
+refused. Refused for two-treatment data, which take one specification
+in \code{...}.}
 
 \item{cor_mapping}{How a covariate-scale correlation becomes the
 correlation of the Gaussian copula: \code{"exact"} (the default) inverts the
@@ -78,8 +86,10 @@ a nonzero correlation in \code{cor}. A margin given for a continuous
 covariate is ignored on the Spearman scale and must be Gaussian
 (\code{\link[stats:qnorm]{stats::qnorm()}}) on the Pearson scale. For data with more treatments,
 studies or sources and \code{cor} a list named by aggregate study, it may
-also be a list of such lists named by study. Refused under
-\code{cor_mapping = "legacy"}.}
+also be a list of such lists named by study. For a group declared with
+\code{\link[=categorical]{categorical()}}, its source margin is a \code{categorical()} call with
+constant probabilities under the group's name; a nominal group needs
+none. Refused under \code{cor_mapping = "legacy"}.}
 
 \item{cor_repair}{\code{"none"} (the default) or \code{"regularize"}, under
 \code{cor_mapping = "exact"}: whether a pair estimated at a bound from a
@@ -303,17 +313,29 @@ has the opposite sign.
 the covariates, but each column of the points comes from its own
 \code{\link[=distr]{distr()}} call, so margins declared separately carry no joint
 constraint. The indicator columns of one categorical variable (\code{g2} and
-\code{g3} for a variable with three levels, say) are drawn as two binary
-covariates, so a point can have both equal to 1, which no patient can,
-and the share of points with neither need not be the share of the third
-level that the declared proportions imply. A column that is a function
-of another, such as \code{x2} declared for \code{x^2}, is drawn from its own margin
-and does not equal that function at the points. The moments, the
-correlations and the verdicts of \code{\link[=check_integration]{check_integration()}} can look right
-while the points hold such profiles, and more points do not remove them.
-When the covariates include such columns, inspect the points: with
-\code{\link[=unnest_integration]{unnest_integration()}} for two-treatment data, or in
-\code{integration_points} (aggregate row by point by covariate).
+\code{g3} for a variable with three levels, say) declared as two binary
+covariates are drawn as two margins, so a point can have both equal to
+1, which no patient can, and the share of points with neither need not
+be the share of the third level that the declared proportions imply.
+Declare them as one group with \code{\link[=categorical]{categorical()}} instead, as in
+\code{g = categorical(g2 = g2_prop, g3 = g3_prop)}: every point then holds
+one level and the indicators are derived from it. The group takes one
+dimension of the generator and one row and column of the copula matrix,
+named by the group; an ordered group (\code{ordered = TRUE}) is one latent
+score cut at its cumulative probabilities, each within \verb{1 / (2 n_int)}
+of its declaration, and a nominal group (\code{ordered = FALSE}) is drawn
+independently of the other covariates. See \code{\link[=categorical]{categorical()}}. A declared
+group is refused under \code{construction = "legacy"} and
+\code{cor_mapping = "legacy"}.
+
+A column that is a function of another, such as \code{x2} declared for \code{x^2},
+is drawn from its own margin and does not equal that function at the
+points. The moments, the correlations and the verdicts of
+\code{\link[=check_integration]{check_integration()}} can look right while the points hold such
+profiles, and more points do not remove them. When the covariates include
+such columns, inspect the points: with \code{\link[=unnest_integration]{unnest_integration()}} for
+two-treatment data, or in \code{integration_points} (aggregate row by point by
+covariate).
 
 \strong{The stored specification.} For data of either shape the specification
 of every aggregate study is stored in \code{integration_specs}, so the points
@@ -336,7 +358,13 @@ specification stored by an earlier version has no \code{cor_mapping} and is
 rebuilt as legacy, and one with no \code{construction} is rebuilt under the
 legacy construction. For two-treatment data every study has the one
 specification, which is also kept in \code{int_cor}, \code{int_copula_cor} and
-\code{int_cor_adjust}. The \code{\link[=distr]{distr()}} calls are stored read on the lower tail
+\code{int_cor_adjust}. With groups declared by \code{\link[=categorical]{categorical()}}, each study's
+entry also holds \code{categorical}, the declarations by value (for each group
+its \code{name}, \code{indicators}, \code{ordered} and \code{reference}); \code{ds} then holds a
+group's level code under its name (the listed probabilities in one
+argument, \code{prob}), and \code{cor}, \code{copula_cor} and \code{construction$order} run
+over the generator's dimensions, a group in place of its indicators. The
+\code{\link[=distr]{distr()}} calls are stored read on the lower tail
 as above and without the environment they were written in: an argument
 that reads no column of the aggregate data is stored as its value, and an
 argument that reads a column keeps its expression with the values of the

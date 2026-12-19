@@ -25,7 +25,8 @@ set_agd(
   rate_row_weights = c("patients", "exposure"),
   subgroup_method = c("primary", "joint"),
   categories = NULL,
-  ordered_counts = c("exclusive", "inclusive")
+  ordered_counts = c("exclusive", "inclusive"),
+  subgroup_categorical = NULL
 )
 }
 \arguments{
@@ -155,6 +156,13 @@ row); this is needed for every treatment projected to the population,
 not only for the one observed in it. Where follow-up differs by a
 covariate, finer rows or a \code{newdata} target are the remedy. Within a row
 nothing changes: its likelihood reads its events and its person-time.}
+
+\item{subgroup_categorical}{Names of categorical groups that
+\code{\link[=add_integration]{add_integration()}} declares with \code{\link[=categorical]{categorical()}} over their indicator
+covariates, by whose levels a table of \code{subgroup} splits (see "Tables by
+the levels of a categorical variable" below). \code{NULL} (the default)
+declares none. These groups are covariates; the categories of an
+ordered outcome are given in \code{categories}.}
 }
 \value{
 An object of class \code{mlumr_agd}. As for \code{\link[=set_ipd]{set_ipd()}}, treatment and
@@ -235,11 +243,42 @@ and \code{"grade < 2"}, count the same patients and events); and more than one
 overall row. Every row of a
 table arm needs \code{outcome_n}, and with \code{follow_up} the rows of an arm share
 one follow-up time. Not supported: a second table in the
-likelihood, a table of a nominal variable (text values, or levels given
-as indicator columns), tables of several variables, \code{\link[=set_strata]{set_strata()}} on an
+likelihood, a table of a nominal variable given by text values outside a
+group of \code{subgroup_categorical}, tables of several variables,
+\code{\link[=set_strata]{set_strata()}} on an
 arm with tables,
 \code{agd_likelihood = "binomial_exact"} in \code{\link[=mlumr]{mlumr()}} with tables, and
 survival aggregate data (\code{\link[=set_agd_surv]{set_agd_surv()}}).
+
+\strong{Tables by the levels of a categorical variable.} A categorical
+variable enters the model as indicator covariates, which
+\code{\link[=add_integration]{add_integration()}} declares as one group with \code{\link[=categorical]{categorical()}}. A table
+with one row per level names the group in \code{subgroup_categorical} and its
+levels in the conditions: \verb{"stage == \\"stage2\\""}, or a set of levels,
+\verb{"stage \%in\% c(\\"stage2\\", \\"stage3\\")"}, each level named by its
+indicator and the reference level by the \code{reference_label} of
+\code{\link[=categorical]{categorical()}} (\code{"reference"} by default). The rows of a table may not
+share a level here. Two tables of one group in one arm (one row per
+level and a cumulative split, say) must agree on the patients and events
+(for a normal outcome the sums of the outcomes and their squares, and any
+exposures) of every set of levels both determine, or the first set that
+disagrees is refused; when one refines the other the finer table carries
+all the information, and a message says which table the likelihood fits
+(one per arm, so no patient is counted twice); \code{\link[=add_integration]{add_integration()}} refuses the table when it
+gets no \code{\link[=categorical]{categorical()}} of that name, when a condition names a level the
+group does not have, or when the rows do not hold every level of positive
+probability. For an ordered group a row's levels must be a contiguous
+range in the declared order (one row per level, or cumulative splits):
+the row is a band of the group's latent score, and its points come from
+the conditional inversion on that band, the other covariates given the
+band as for a cut covariate. A nominal group is independent of the other
+covariates, so a row may hold any set of its levels: its points hold a
+level drawn from the declared probabilities renormalized over the set,
+and the other covariates are those of the arm. A table on a group cannot
+be one of the two tables of \code{subgroup_method = "joint"}. A table on one
+indicator, \code{"stage3 == 0"} and \code{"stage3 == 1"}, is read as the set of
+levels it holds: always for a nominal group, and for an ordered group
+when that indicator's level is first or last in the order.
 
 \strong{Two tables of one cohort.} \code{subgroup_method = "joint"} declares that
 each arm with tables reports one cohort's events overall and by two
@@ -335,9 +374,11 @@ rows. Ordered data are always data of the second shape in
 \code{\link[=combine_data]{combine_data()}}, which checks that every boundary between adjacent
 categories is reported by some source; a category between the first and
 the last that no source has a patient in is named in a message. These
-categories are those of the outcome; categorical covariates are declared
-elsewhere. Subgroup tables
-and \code{\link[=set_strata]{set_strata()}} do not take ordered rows yet.
+categories are those of the outcome; a categorical covariate, entered as
+indicator covariates, is declared as a group with \code{\link[=categorical]{categorical()}} in
+\code{\link[=add_integration]{add_integration()}}, which ordered rows take like any other. Subgroup
+tables (a table by the levels of a categorical group included) and
+\code{\link[=set_strata]{set_strata()}} do not take ordered rows yet.
 
 \strong{Strata.} A row whose patients are known in whole counts per covariate
 profile can be given as those profiles with \code{\link[=set_strata]{set_strata()}}, in every

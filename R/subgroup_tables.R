@@ -13,14 +13,20 @@
 #' Accepted: a level `x == v` of a binary or ordered covariate; a cut
 #' `x < c`, `x <= c`, `x > c` or `x >= c`, the covariate on either side; and
 #' a band, a lower and an upper cut of one covariate joined by `&`. A level
-#' is the closed interval `[v, v]`.
+#' is the closed interval `[v, v]`. A condition on the levels of a
+#' categorical group (`set_agd(subgroup_categorical = )`), `g == "a"` or
+#' `g %in% c("a", "b")`, is read by `.categorical_level_parse()`.
 #' @param text One condition.
 #' @return A list: `cov`, `lo`, `hi`, `lo_closed`, `hi_closed` and
-#'   `equality`; or a character string saying why `text` is refused.
+#'   `equality`; for a condition on the levels of a group, `categorical`
+#'   (`TRUE`) and `levels` (the level names) too; or a character string
+#'   saying why `text` is refused.
 #' @noRd
 .subgroup_interval <- function(text) {
   expr <- tryCatch(str2lang(text), error = function(e) NULL)
   if (is.null(expr)) return("it cannot be parsed")
+  lv <- .categorical_level_parse(expr)
+  if (!is.null(lv)) return(lv)
   bare <- function(e) {
     while (is.call(e) && identical(e[[1L]], as.name("("))) e <- e[[2L]]
     e
@@ -196,8 +202,10 @@
                               treatment, study, outcome_n, outcome_r,
                               outcome_mean, outcome_se, outcome_E, cov_means,
                               cov_sds, cov_names, cov_types,
-                              follow_up = NULL, method = "primary") {
+                              follow_up = NULL, method = "primary",
+                              categorical = NULL) {
   joint <- identical(method, "joint")
+  categorical <- .check_subgroup_categorical(categorical, cov_names)
   if (joint) .check_joint_family(family, follow_up)
   one_column <- function(x, name) {
     if (!is.null(x) && (!is.character(x) || length(x) != 1L || is.na(x))) {
@@ -257,6 +265,34 @@
   for (k in which(!is.na(cond))) {
     v <- .subgroup_interval(cond[[k]])
     where <- sprintf("The condition `%s` of row %d", cond[[k]], k)
+    # The levels of a categorical group declared in add_integration().
+    if (is.list(v) && isTRUE(v$categorical)) {
+      if (!v$cov %in% categorical) {
+        stop(sprintf(paste0(
+          "%s names levels of `%s` by text: tables of a nominal variable ",
+          "are not supported, unless it is a categorical group whose ",
+          "indicators add_integration() declares with categorical() and ",
+          "which `subgroup_categorical` lists."
+        ), where, v$cov), call. = FALSE)
+      }
+      if (joint) {
+        stop(sprintf(paste0(
+          "%s splits by the levels of the categorical group `%s`, and the ",
+          "arm is declared `subgroup_method = \"joint\"`. The joint law of a ",
+          "split against a split of several levels is not available in this ",
+          "release; give `subgroup_method = \"primary\"`."
+        ), where, v$cov), call. = FALSE)
+      }
+      iv[[k]] <- v
+      if (is.na(tab[[k]])) tab[[k]] <- v$cov
+      next
+    }
+    if (is.list(v) && v$cov %in% categorical) {
+      stop(sprintf(paste0(
+        "%s cuts `%s`, a categorical group: its rows name its levels, such ",
+        "as `%s == \"a\"` or `%s %%in%% c(\"a\", \"b\")`."
+      ), where, v$cov, v$cov, v$cov), call. = FALSE)
+    }
     if (is.character(v)) {
       stop(sprintf("%s is refused: %s.", where, v), call. = FALSE)
     }
@@ -265,7 +301,11 @@
                           "model (%s). A table splits the patients by one ",
                           "covariate the model adjusts for; a variable ",
                           "outside the model or a nominal variable is not ",
-                          "supported."),
+                          "supported. For a categorical variable entered as ",
+                          "indicators, a table by its levels names the group ",
+                          "declared with categorical() in add_integration() ",
+                          "in `subgroup_categorical` and its levels in the ",
+                          "conditions, such as `stage == \"stage2\"`."),
                    where, v$cov, paste(cov_names, collapse = ", ")),
            call. = FALSE)
     }
@@ -347,8 +387,12 @@
                      t, label, paste0("`", covs_t, "`", collapse = " and ")),
              call. = FALSE)
       }
-      gap <- .subgroup_partition_gap(iv[tr], cond[tr],
-                                     levels = types[[covs_t]] != "binary")
+      gap <- if (isTRUE(iv[[tr[[1L]]]]$categorical)) {
+        .categorical_level_overlap(iv[tr], cond[tr])
+      } else {
+        .subgroup_partition_gap(iv[tr], cond[tr],
+                                levels = types[[covs_t]] != "binary")
+      }
       if (!is.null(gap)) {
         hint <- if (is.null(subgroup_table) && length(tr) > 2L) {
           paste0(" Two tables of one covariate need `subgroup_table` to ",
@@ -370,6 +414,10 @@
     .check_subgroup_totals(
       list(n = n, r = r, E = E, ybar = ybar, se = se), rows, overall,
       in_table, tab, iv, tol, family, label
+    )
+    .check_categorical_table_pairs(
+      list(n = n, r = r, E = E, ybar = ybar, se = se), in_table, tab, iv,
+      tol, family, label, if (!joint) fitted[rows[[1L]]]
     )
     if (joint) {
       .check_joint_totals(n, r, overall, in_table, tab, tol, label)
@@ -551,7 +599,11 @@
 .check_subgroup_nesting <- function(v, in_table, tab, iv, tol, family,
                                     label) {
   cov_of <- vapply(iv[in_table], `[[`, character(1), "cov")
-  for (cv in unique(cov_of)) {
+  # Tables of the levels of a categorical group do not cut a line; their
+  # levels are known only in add_integration().
+  level_rows <- vapply(iv[in_table], function(x) isTRUE(x$categorical),
+                       logical(1))
+  for (cv in unique(cov_of[!level_rows])) {
     tables <- unique(tab[in_table][cov_of == cv])
     if (length(tables) < 2L) next
     pts <- do.call(rbind, lapply(tables, function(t) {
@@ -662,13 +714,18 @@
 #' @param copula_cor The copula correlation of the row's study.
 #' @param where The row named for messages.
 #' @param construction `"ranked"` or `"legacy"`.
+#' @param groups The declared categorical groups (`categorical()`), whose
+#'   level codes are among `cov_names`.
 #' @return The uniforms, `[n_int, n_cov]`, with attribute `share`, the
 #'   probability of the condition under the arm's distribution, and `cov`.
 #' @noRd
 .subgroup_row_uniforms <- function(text, row, ds, cov_names, n_int,
                                    copula_cor, where,
-                                   construction = "legacy") {
-  iv <- .subgroup_interval(text)
+                                   construction = "legacy",
+                                   groups = list()) {
+  # A condition on an indicator of a categorical group is a condition on
+  # the group's level code.
+  iv <- .categorical_condition(.subgroup_interval(text), groups, where)
   j <- match(iv$cov, cov_names)
   d <- ds[[iv$cov]]
   type <- do.call(get_distribution_type,
@@ -877,10 +934,18 @@
 #'
 #' By construction; a failure is an internal error.
 #' @noRd
-.check_subgroup_points <- function(X, agd, skip, where) {
+.check_subgroup_points <- function(X, agd, skip, where, groups = list()) {
   rows <- setdiff(.subgroup_rows(agd), skip)
   for (k in rows) {
-    iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
+    iv <- .categorical_condition(.subgroup_interval(agd[[".subgroup"]][[k]]),
+                                 groups, where[[k]])
+    if (isTRUE(iv$nominal)) {
+      if (!all(X[k, , iv$cov] %in% iv$codes)) {
+        stop(sprintf("Internal error: points of %s break its condition.",
+                     where[[k]]), call. = FALSE)
+      }
+      next
+    }
     if (!all(.subgroup_in_interval(X[k, , iv$cov], iv))) {
       stop(sprintf("Internal error: points of %s break its condition.",
                    where[[k]]), call. = FALSE)
@@ -925,16 +990,22 @@
       iv <- lapply(st[[".subgroup"]], .subgroup_interval)
       cov <- iv[[1L]]$cov
       d <- (ds %||% ds_by_study[[s[[".study"]][[1L]]]])[[cov]]
-      ends <- vapply(iv, function(v) {
-        .subgroup_latent_ends(v, d, row) %||% c(NA_real_, NA_real_)
-      }, numeric(2))
-      .check_subgroup_coverage(ends, d, row, cov, t, label)
-      type <- do.call(get_distribution_type,
-                      c(stats::setNames(list(d), cov), list(data = row)))
-      if (type != "continuous") {
-        bounds[[t]] <- .subgroup_latent_bounds(st, ends, t, cov)
+      if (isTRUE(iv[[1L]]$categorical)) {
+        # A table by the levels of a group: each row's probability is the
+        # mass of its levels, and the rows must hold every level.
+        P <- .categorical_table_shares(iv, d, row, cov, t, label)
+      } else {
+        ends <- vapply(iv, function(v) {
+          .subgroup_latent_ends(v, d, row) %||% c(NA_real_, NA_real_)
+        }, numeric(2))
+        .check_subgroup_coverage(ends, d, row, cov, t, label)
+        type <- do.call(get_distribution_type,
+                        c(stats::setNames(list(d), cov), list(data = row)))
+        if (type != "continuous") {
+          bounds[[t]] <- .subgroup_latent_bounds(st, ends, t, cov)
+        }
+        P <- ends[2L, ] - ends[1L, ]
       }
-      P <- ends[2L, ] - ends[1L, ]
       P[is.na(P)] <- 0
       n <- as.numeric(st[[".n"]])
       N <- sum(n)

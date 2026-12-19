@@ -36,10 +36,17 @@
     !fixed
   }, logical(nrow(agd)))
   out <- matrix(out, nrow(agd), length(covs), dimnames = list(NULL, covs))
-  # A row of a binary table holds one level of its covariate.
+  # A row of a binary table holds one level of its covariate. A row on the
+  # levels of a categorical group fixes the indicators of the levels it
+  # does not hold, and every indicator when it holds one level.
   for (k in .subgroup_rows(agd)) {
     iv <- .subgroup_interval(agd[[".subgroup"]][[k]])
-    if (iv$equality) out[k, iv$cov] <- FALSE
+    fixed <- .categorical_row_fixed(iv, agd, data)
+    if (!is.null(fixed)) {
+      out[k, intersect(fixed, covs)] <- FALSE
+    } else if (iv$equality) {
+      out[k, iv$cov] <- FALSE
+    }
   }
   st <- data$agd$strata
   for (k in unique(st$.row)) {

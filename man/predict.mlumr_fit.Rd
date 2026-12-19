@@ -65,7 +65,9 @@ column. Refit with \code{pred_times} containing the exact times to avoid the
 approximation.}
 
 \item{newdata}{Optional data frame of covariate profiles defining an arbitrary
-\strong{target population}. When supplied, per-treatment absolute predictions are
+\strong{target population} (each row a patient, holding at most one indicator
+at 1 of each group declared with \code{\link[=categorical]{categorical()}} in \code{\link[=add_integration]{add_integration()}},
+or it is refused). When supplied, per-treatment absolute predictions are
 standardized to this population by g-computation (averaging model-based
 predictions over the rows at each posterior draw), and \code{population} is
 ignored. Supports \code{type = "response"}/\code{"link"} (binomial/normal/count) and
