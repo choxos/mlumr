@@ -318,6 +318,18 @@
 .loo_refit_estimate <- function(ll_h, chain_h, ll_f, chain_f, tol = 0.02,
                                 bridge_tol = 0.05, k_max = 0.7) {
   lme <- function(x) .log_sum_exp(x) - log(length(x))
+  # A likelihood that is zero at every draw of the posterior without the
+  # unit: its mean is zero and the log predictive density minus infinity, a
+  # result at this number of draws, not a failure.
+  if (length(ll_h) && all(ll_h == -Inf)) {
+    return(list(elpd = -Inf, mcse = NA_real_, method = "mean",
+                reason = "", k = NA_real_, n_eff = NA_real_, mean = -Inf,
+                mean_mcse = NA_real_, mean_k = NA_real_, chain_spread = NA_real_,
+                bridge = NA_real_, bridge_mcse = NA_real_, bridge_k = NA_real_,
+                bridge_converged = NA, bridge_iterations = NA_integer_,
+                bridge_change = NA_real_, overlap = NA_real_,
+                ess_refit = NA_real_, ess_full = NA_real_, all_zero = TRUE))
+  }
   reff <- function(x, ch) {
     r <- loo::relative_eff(matrix(exp(x - max(x)), ncol = 1L), chain_id = ch)
     if (!is.finite(r)) 1 else r
@@ -423,7 +435,7 @@
        chain_spread = spread, bridge = bridge, bridge_mcse = mcse_bridge,
        bridge_k = k_bridge, bridge_converged = converged,
        bridge_iterations = iterations, bridge_change = change,
-       overlap = overlap, ess_refit = ess_h, ess_full = ess_f)
+       overlap = overlap, ess_refit = ess_h, ess_full = ess_f, all_zero = FALSE)
 }
 
 
@@ -474,7 +486,8 @@
                 mean_k = NA_real_, chain_spread = NA_real_, bridge = NA_real_,
                 bridge_mcse = NA_real_, bridge_k = NA_real_,
                 bridge_converged = NA, bridge_iterations = NA_integer_,
-                bridge_change = NA_real_, overlap = NA_real_, ess_refit = NA_real_,
+                bridge_change = NA_real_, all_zero = NA, overlap = NA_real_,
+                ess_refit = NA_real_,
                 ess_full = NA_real_, identity = NA_real_, seconds = NA_real_)
     fail <- function(why) {
       row$result <- paste("not refitted:", why)
@@ -536,7 +549,8 @@
             keys <- c("method", "elpd", "mcse", "k", "mean", "mean_mcse",
                       "mean_k", "chain_spread", "bridge", "bridge_mcse",
                       "bridge_k", "bridge_converged", "bridge_iterations",
-                      "bridge_change", "overlap", "ess_refit", "ess_full")
+                      "bridge_change", "all_zero", "overlap", "ess_refit",
+                      "ess_full")
             row[keys] <- e[keys]
             row$n_eff <- e$n_eff
             if (is.na(e$method)) fail(e$reason) else row

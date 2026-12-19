@@ -376,7 +376,20 @@ print.mlumr_dic <- function(x, ...) {
 #' Fit the rows with the plain binomial (`agd_likelihood = NULL`), or with
 #' `"binomial_exact"` for rows given as strata; or use [calculate_waic()] or
 #' [calculate_dic()], which read the full posterior and so do not estimate
-#' leave-one-out prediction for these rows; or refit without the row.
+#' leave-one-out prediction for these rows; or score them exactly with
+#' `moment_match = list(refit = "flagged")` or unit numbers. A refit asked
+#' for in this way scores every unit that holds such a row by sampling the
+#' posterior without it (see the note on moment matching): importance
+#' sampling is never used for those units, whatever their Pareto k, and the
+#' patients keep their PSIS terms. The refit is on request, not by default,
+#' because it samples the model once per such unit. Over the refit's draws
+#' a zero likelihood is a value of the plain mean, not a failure. If the
+#' likelihood is zero at every draw, the unit's log predictive density is
+#' minus infinity at that number of draws, and so are the totals; the
+#' message says so, and the refit record marks it (`all_zero`). If such a
+#' unit's refit gives no estimate (its chains fail their checks, or neither
+#' the plain mean nor the bridge passes), the call stops naming it: there
+#' is no importance sampling estimate to fall back on.
 #'
 #' **Data with more than two treatments or studies.** Every patient of every
 #' patient-level study, and every aggregate row, has a stored term, which
@@ -848,7 +861,9 @@ calculate_loo <- function(object,
   settings <- .moment_match_settings(moment_match)
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
   .refuse_ordered_scores(object, unit, settings, "calculate_loo")
-  .refuse_zero_support_loo(object, "calculate_loo()")
+  # Units whose likelihood can be zero are scored by a refit when one is
+  # asked for; importance sampling is never used for them.
+  if (!.refit_requested(settings)) .refuse_zero_support_loo(object, "calculate_loo()")
   if (!is.null(object$joint_pool)) {
     if (!is.null(settings)) {
       stop("Moment matching moves the draws of one program fit; a fit pooled ",
@@ -1053,8 +1068,18 @@ calculate_loo <- function(object,
     "(agd_likelihood = NULL), or with agd_likelihood = \"binomial_exact\" ",
     "for rows given as strata; use WAIC or DIC, which read the full ",
     "posterior and so do not estimate leave-one-out prediction for these ",
-    "rows; or refit without the row."
+    "rows; or score each unit that holds such a row by a refit without it, ",
+    "moment_match = list(refit = \"flagged\"), which samples the model once ",
+    "per such unit."
   ), caller, label, name, .zero_support_where(name)), call. = FALSE)
+}
+
+
+#' Whether a refit was asked for in the settings of `moment_match`
+#' @noRd
+.refit_requested <- function(settings) {
+  r <- settings[["refit"]]
+  !is.null(settings) && !is.null(r) && !identical(r, "none")
 }
 
 #' Warn that WAIC of such a fit is not a leave-one-out estimate for its rows
@@ -2035,7 +2060,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
   )
   .assert_same_shape(models, model_names)
   .assert_same_arm_readings(models, model_names)
-  if (criterion == "loo") {
+  if (criterion == "loo" && !.refit_requested(.moment_match_settings(moment_match))) {
     for (k in seq_along(models)) {
       .refuse_zero_support_loo(models[[k]], "compare_models()",
                                model_names[[k]])

@@ -87,7 +87,20 @@ and the Pareto k, read on the full posterior's draws, does not flag it.
 Fit the rows with the plain binomial (\code{agd_likelihood = NULL}), or with
 \code{"binomial_exact"} for rows given as strata; or use \code{\link[=calculate_waic]{calculate_waic()}} or
 \code{\link[=calculate_dic]{calculate_dic()}}, which read the full posterior and so do not estimate
-leave-one-out prediction for these rows; or refit without the row.
+leave-one-out prediction for these rows; or score them exactly with
+\code{moment_match = list(refit = "flagged")} or unit numbers. A refit asked
+for in this way scores every unit that holds such a row by sampling the
+posterior without it (see the note on moment matching): importance
+sampling is never used for those units, whatever their Pareto k, and the
+patients keep their PSIS terms. The refit is on request, not by default,
+because it samples the model once per such unit. Over the refit's draws
+a zero likelihood is a value of the plain mean, not a failure. If the
+likelihood is zero at every draw, the unit's log predictive density is
+minus infinity at that number of draws, and so are the totals; the
+message says so, and the refit record marks it (\code{all_zero}). If such a
+unit's refit gives no estimate (its chains fail their checks, or neither
+the plain mean nor the bridge passes), the call stops naming it: there
+is no importance sampling estimate to fall back on.
 
 \strong{Data with more than two treatments or studies.} Every patient of every
 patient-level study, and every aggregate row, has a stored term, which

@@ -132,14 +132,17 @@
     ), paste(named[named > ncol(log_lik)], collapse = ", "), unit,
     ncol(log_lik)), call. = FALSE)
   }
-  if (!length(high) && !length(named)) {
+  units <- .log_lik_units(object, unit)
+  # Units whose likelihood can be zero are never importance sampled: they
+  # are scored by a refit without them.
+  zero <- .zero_support_units(object, units$groups)
+  if (!length(high) && !length(named) && !length(zero)) {
     message(sprintf(paste0(
       "Moment matching: no unit has a Pareto k above %s, so the PSIS-LOO ",
       "result is returned as it is."
     ), format(signif(threshold, 3))))
     return(loo0)
   }
-  units <- .log_lik_units(object, unit)
   engine <- .loo_mm_stan_engine(object, units$log_lik)
   engine$chain_id <- chain_id
   integrated <- identical(unit, "study") && .integrates_study(object)
@@ -158,21 +161,33 @@
   }
   # Units named for a refit are matched too, so that their chains start
   # from moved draws.
-  out <- .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold,
-                     also = named)
+  matched <- setdiff(union(high, named), zero)
+  out <- if (length(matched)) {
+    .loo_mm_run(loo0, engine, groups, r_eff, settings, threshold,
+                also = setdiff(named, zero), skip = zero)
+  } else {
+    loo0
+  }
   maps <- attr(out, "mm_maps")
   attr(out, "mm_maps") <- NULL
+  if (length(zero)) {
+    out$moment_match <- .loo_mm_zero_rows(out$moment_match, zero,
+                                          loo0$diagnostics$pareto_k[zero])
+  }
   view <- .tieagg_diagnostic_view(object)
   n_ipd <- length(.ordered_log_lik_columns(view$draws, "ipd"))
   labels <- .loo_unit_labels(view, unit, units$groups, n_ipd,
                              ncol(units$log_lik) - n_ipd)
   sole <- .loo_sole_informers(object, units$groups, integrated)
   out$moment_match <- .loo_mm_frame(out$moment_match, labels, sole, threshold)
-  refit <- .loo_refit_which(settings[["refit"]], out$moment_match)
+  out$moment_match$status[out$moment_match$unit %in% zero] <- "zero support"
+  refit <- sort(union(.loo_refit_which(settings[["refit"]], out$moment_match),
+                      zero))
   if (length(refit)) {
     out <- .loo_refit_units(object, out, engine, units$groups, maps, refit,
                             integrated, settings, labels)
   }
+  .loo_refuse_unrefitted_zero(out, zero, labels)
   .loo_mm_finish(out, loo0, threshold, labels, sole, settings,
                  hierarchical = isTRUE(as.logical(object$stan_data$hierarchical)) &&
                    !integrated)
@@ -233,6 +248,14 @@
     ), paste(sprintf("%s (%s)", refit$label[done],
                      ifelse(refit$method[done] == "mean", "plain mean", "bridge")),
              collapse = "; "))
+  }
+  zero <- done & !is.na(refit$all_zero %||% NA) & (refit$all_zero %||% FALSE)
+  if (any(zero)) {
+    out <- c(out, sprintf(paste0(
+      "The likelihood of %s is zero at every draw of the posterior without ",
+      "it, so its log predictive density is minus infinity at this number of ",
+      "draws, and so are the totals."
+    ), .and_list(refit$label[zero])))
   }
   if (any(!done)) {
     out <- c(out, sprintf(paste0(
@@ -404,8 +427,9 @@ print.mlumr_psis_loo <- function(x, ...) {
 #'   `moment_match` of the matched units' diagnostics.
 #' @noRd
 .loo_mm_run <- function(loo0, engine, groups, r_eff, settings, threshold,
-                        also = integer(0)) {
-  moved <- sort(union(which(loo0$diagnostics$pareto_k > threshold), also))
+                        also = integer(0), skip = integer(0)) {
+  moved <- setdiff(sort(union(which(loo0$diagnostics$pareto_k > threshold), also)),
+                   skip)
   upars <- engine$unconstrain(engine$draws)
   lp0 <- engine$lp %||% engine$log_prob(upars)
   coords <- engine$coords %||% .loo_mm_plain_coords(upars, engine$draws)
@@ -1513,4 +1537,66 @@ print.mlumr_psis_loo <- function(x, ...) {
     "samples without them."
   )), collapse = "\n"), "\n", sep = "")
   invisible(st)
+}
+
+#' The units whose likelihood can be zero at some draws
+#'
+#' For a fit whose aggregate rows are read by a likelihood that is zero on
+#' part of the parameter space (`.zero_support_likelihood()`), every unit
+#' that holds an aggregate row; a patient's likelihood is never zero.
+#' @param groups The units' columns, from `.log_lik_units()`.
+#' @return The unit numbers, possibly none.
+#' @noRd
+.zero_support_units <- function(object, groups) {
+  if (is.null(.zero_support_likelihood(object))) return(integer(0))
+  n_ipd <- as.integer(object$stan_data$n_ipd %||% 0L)
+  which(vapply(groups, function(g) any(g > n_ipd), logical(1)))
+}
+
+
+#' Rows of `moment_match` for units scored by a refit without matching
+#'
+#' Every column of matching is missing for them; `k_before` is their PSIS k.
+#' @noRd
+.loo_mm_zero_rows <- function(mm, zero, k_before) {
+  cols <- c("unit", "k_before", "k", "k_moved", "k_split", "k_split_best",
+            "split_used", "stop", "steps", "failed_candidates", "n_eff",
+            "n_eff_numerator", "mcse_delta", "shift_max", "shift_at",
+            "log_scale_max", "log_scale_at", "resid_mean_max", "resid_mean_at",
+            "resid_log_sd_max", "resid_log_sd_at")
+  if (is.data.frame(mm) && nrow(mm)) cols <- names(mm)
+  rows <- as.data.frame(stats::setNames(lapply(cols, function(cl) {
+    rep(if (cl %in% c("steps", "stop") || endsWith(cl, "_at")) NA_character_
+        else if (cl == "split_used") NA else NA_real_, length(zero))
+  }), cols))
+  rows$unit <- as.integer(zero)
+  rows$k_before <- k_before
+  rows$steps <- ""
+  rows$stop <- "not matched: its likelihood can be zero"
+  rows$failed_candidates <- 0L
+  if (!is.data.frame(mm) || !nrow(mm)) return(rows)
+  out <- rbind(mm, rows)
+  out[order(out$unit), , drop = FALSE]
+}
+
+
+#' Stop when a unit whose likelihood can be zero was not refitted
+#'
+#' Such a unit has no importance sampling estimate to fall back on.
+#' @noRd
+.loo_refuse_unrefitted_zero <- function(out, zero, labels) {
+  if (!length(zero)) return(invisible())
+  rf <- out$refit
+  done <- rf$unit[rf$result == "refitted"]
+  left <- setdiff(zero, done)
+  if (!length(left)) return(invisible())
+  why <- rf$result[match(left, rf$unit)]
+  stop(sprintf(paste0(
+    "calculate_loo() cannot score %s: its aggregate rows can have likelihood ",
+    "zero, so importance sampling is not used for it, and its refit without ",
+    "it did not give an estimate (%s). Raise moment_match$refit_iter or ",
+    "refit_adapt_delta, or fit the rows with a likelihood that is never ",
+    "zero."
+  ), .and_list(labels[left]), paste(sub("^not refitted: ", "", why),
+                                    collapse = "; ")), call. = FALSE)
 }
