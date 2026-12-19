@@ -111,6 +111,14 @@
       zz <- pmin(pmax(outer(mu, s * gh$x, `+`), -37), 8.2)
       x <- matrix(eval_distr(d, stats::pnorm(as.vector(zz)), row),
                   nrow(zz))
+      # A covariate declared constant through a continuous quantile function
+      # (an SD of zero) is a constant in every cell, judged by equality as a
+      # table covariate constant in the cell is; its moments by quadrature
+      # would leave an SD of rounding.
+      if (max(x) - min(x) <= 1e-12 * max(1, abs(x[[1L]]))) {
+        out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
+        next
+      }
       m1 <- drop(x %*% gh$w)
       m2 <- drop(x^2 %*% gh$w)
       m <- sum(w * m1)
@@ -134,6 +142,23 @@
 }
 
 
+#' A cell's reported share against its probability, in standard errors
+#'
+#' The reported share of a cohort of `N` patients is a count over `N`, so it
+#' departs from the cell probability `p` by sampling alone: the difference is
+#' standardized by the multinomial standard error `sqrt(p (1 - p) / N)` of a
+#' share at that size. A probability of zero or one has no spread and is
+#' judged by equality (`Inf` when unequal); an input that is not a number
+#' gives `NaN`.
+#' @noRd
+.share_z <- function(q, p, N) {
+  if (!all(is.finite(c(q, p, N))) || N <= 0) return(NaN)
+  se <- sqrt(p * (1 - p) / N)
+  if (se <= 0) return(if (abs(q - p) <= 1e-12) 0 else Inf)
+  (q - p) / se
+}
+
+
 #' Judge the cells of the joint arms of one data set
 #'
 #' @param data The data checked; `doubled` the same data rebuilt at twice
@@ -145,7 +170,8 @@
 #'   `covariate`, `mean_current`, `mean_doubled`, `mean_target`,
 #'   `sd_current`, `sd_doubled`, `sd_target` (the cell's law), `grid_error`,
 #'   `resolution_error`, `probability`, `probability_error`,
-#'   `reported_share`, `share_error`.
+#'   `reported_share`, `share_z` (`.share_z()`) and `share_error`, its
+#'   absolute value over 3. An error that is not a number is kept as `NaN`.
 #' @noRd
 .joint_cell_table <- function(data, doubled, node = NA_integer_) {
   agd <- data$agd$data
@@ -168,17 +194,21 @@
       stats::pnorm(zz[[2L]]) - stats::pnorm(zz[[1L]])
     }, 0)
     pi <- exp(cl$log_pi)
-    prob_err <- max(abs(sum(pi) - 1), abs(pi[[1L]] + pi[[2L]] - margin[[1L]]),
-                    abs(pi[[1L]] + pi[[3L]] - margin[[2L]]),
-                    cl$pi_check[["abs_dev"]], na.rm = TRUE) / 1e-8
-    for (cell in which(is.finite(cl$log_pi))) {
-      law <- .cell_law(cl, cell, st, row, covs)
-      share_err <- abs(cl$q[[cell]] - pi[[cell]]) /
-        (.grid_budget$mean * sqrt(pi[[cell]] * (1 - pi[[cell]])))
+    prob_err <- .max_or_nan(c(abs(sum(pi) - 1),
+                              abs(pi[[1L]] + pi[[2L]] - margin[[1L]]),
+                              abs(pi[[1L]] + pi[[3L]] - margin[[2L]]),
+                              cl$pi_check[["abs_dev"]])) / 1e-8
+    big_n <- agd[[".n"]][[k]]
+    # A cell of probability zero holds no patient and no point; any other
+    # cell is judged, one whose probability is not a number included.
+    for (cell in which(!cl$log_pi %in% -Inf)) {
+      law <- tryCatch(.cell_law(cl, cell, st, row, covs),
+                      error = function(e) NULL)
+      share_z <- .share_z(cl$q[[cell]], pi[[cell]], big_n)
       for (v in covs) {
         x <- cl$X[cell, , v]
         x2 <- cl2$X[cell, , v]
-        g <- law[[v]]
+        g <- law[[v]] %||% list(type = "continuous", mean = NaN, sd = NaN)
         gm <- mean(x)
         gs <- sqrt(mean((x - gm)^2))
         dm <- mean(x2)
@@ -196,12 +226,16 @@
             c(grid = max(abs(emp - g$cdf)) * 2 * n_int,
               res = max(abs(emp - emp2)) / (0.75 / n_int))
           },
-          continuous = c(
-            grid = max(abs(gm - g$mean) / (.grid_budget$mean * g$sd),
-                       abs(gs - g$sd) / (.grid_budget$sd * g$sd)),
-            res = max(abs(gm - dm) / (.grid_budget$mean * g$sd),
-                      abs(gs - ds) / (.grid_budget$sd * g$sd))
-          )
+          continuous = if (!isTRUE(g$sd > 0)) {
+            # A law whose SD is not positive or not a number has no scale
+            # to judge by: not finite, never dropped.
+            c(grid = NaN, res = NaN)
+          } else {
+            c(grid = .max_or_nan(c(abs(gm - g$mean) / (.grid_budget$mean * g$sd),
+                                   abs(gs - g$sd) / (.grid_budget$sd * g$sd))),
+              res = .max_or_nan(c(abs(gm - dm) / (.grid_budget$mean * g$sd),
+                                  abs(gs - ds) / (.grid_budget$sd * g$sd))))
+          }
         )
         out[[length(out) + 1L]] <- data.frame(
           agd_row = k, study = as.character(agd[[".study"]])[[k]],
@@ -212,7 +246,8 @@
           grid_error = unname(errs[["grid"]]),
           resolution_error = unname(errs[["res"]]),
           probability = pi[[cell]], probability_error = prob_err,
-          reported_share = cl$q[[cell]], share_error = share_err,
+          reported_share = cl$q[[cell]], share_z = share_z,
+          share_error = abs(share_z) / 3,
           stringsAsFactors = FALSE
         )
       }
@@ -253,16 +288,11 @@
           nodes$node[[k]])
     }))
   }
-  max_known <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
   verdict <- list(
-    cell_moments = .moment_verdict(max_known(cells$grid_error), 1 + 1e-9,
-                                   "close"),
-    cell_resolution = .moment_verdict(max_known(cells$resolution_error),
-                                      1 + 1e-9, "stable"),
-    cell_probabilities = .moment_verdict(max_known(cells$probability_error),
-                                         1 + 1e-9, "close"),
-    cell_shares = .moment_verdict(max_known(cells$share_error), 1 + 1e-9,
-                                  "close")
+    cell_moments = .error_verdict(cells$grid_error, "close"),
+    cell_resolution = .error_verdict(cells$resolution_error, "stable"),
+    cell_probabilities = .error_verdict(cells$probability_error, "close"),
+    cell_shares = .error_verdict(cells$share_error, "close")
   )
   num <- vapply(cells, is.double, logical(1))
   cells[num] <- lapply(cells[num], round, 6L)
@@ -270,37 +300,78 @@
 }
 
 
-#' Add the cells of joint arms to a check's result and print them
+#' Add the cells of joint arms to a check's result
+#'
+#' With `rows` (data of the second shape), each arm's record row reads
+#' `points` `"joint cells"` and gains the verdicts of its own cells
+#' (`cell_moments`, `cell_resolution`, `cell_probabilities`, `cell_shares`;
+#' `NA` on other rows), which enter its `worst` and its `status`.
 #' @noRd
-.with_joint_cell_checks <- function(out, data, verbose) {
+.with_joint_cell_checks <- function(out, data) {
   jc <- .joint_cell_checks(data)
   if (is.null(jc)) return(out)
   out$verdict <- c(out$verdict, jc$verdict)
   out$cells <- jc$cells
-  if (verbose) {
-    worst <- function(col) {
-      v <- jc$cells[[col]]
-      if (all(is.na(v))) NA_real_ else max(v, na.rm = TRUE)
-    }
-    arms <- unique(jc$cells[, c("study", "treatment")])
-    cat(sprintf("Joint arms: %d, %s; four cells each%s.\n", nrow(arms),
-                paste(sprintf("%s (%s)", arms$study, arms$treatment),
-                      collapse = ", "),
-                if (any(!is.na(jc$cells$node))) {
-                  ", judged at the three nodes of an estimated correlation"
-                } else {
-                  ""
-                }))
-    fmt <- paste0(
-      "  cell points against their laws: largest error %.3f (%s)\n",
-      "  cell points between the two grids: %.3f (%s)\n",
-      "  cell probabilities against the declared margins: %.3g (%s)\n",
-      "  reported shares against the cell probabilities: %.3f (%s)\n"
-    )
-    cat(sprintf(fmt, worst("grid_error"), jc$verdict$cell_moments,
-                worst("resolution_error"), jc$verdict$cell_resolution,
-                worst("probability_error"), jc$verdict$cell_probabilities,
-                worst("share_error"), jc$verdict$cell_shares))
-  }
+  if (!is.null(out$rows)) out$rows <- .rows_with_cells(out$rows, jc$cells)
   out
+}
+
+
+#' Fold the verdicts of each joint arm's cells into its record row
+#' @noRd
+.rows_with_cells <- function(rows, cells) {
+  cols <- c(cell_moments = "grid_error", cell_resolution = "resolution_error",
+            cell_probabilities = "probability_error",
+            cell_shares = "share_error")
+  passes <- c(cell_moments = "close", cell_resolution = "stable",
+              cell_probabilities = "close", cell_shares = "close")
+  for (nm in names(cols)) rows[[nm]] <- NA_character_
+  verdict_cols <- setdiff(names(rows), c("agd_row", "input_row", "study",
+                                         "treatment", "points", "worst",
+                                         "status"))
+  for (r in unique(cells$agd_row)) {
+    i <- which(rows$agd_row == r)
+    cr <- cells[cells$agd_row == r, , drop = FALSE]
+    for (nm in names(cols)) {
+      v <- .error_verdict(cr[[cols[[nm]]]], passes[[nm]])
+      rows[[nm]][i] <- if (v == "stable") "close" else v
+    }
+    rows$points[i] <- "joint cells"
+    rows$worst[i] <- .max_or_nan(c(rows$worst[i], unlist(lapply(
+      cols, function(col) .max_or_nan(cr[[col]])
+    ))))
+    rows$status[i] <- .row_status(unlist(rows[i, verdict_cols]))
+  }
+  rows
+}
+
+
+#' Print the summary of the cells of joint arms
+#' @noRd
+.print_joint_cells <- function(out) {
+  cells <- out$cells
+  if (is.null(cells)) return(invisible())
+  worst <- function(col) .max_or_nan(cells[[col]])
+  arms <- unique(cells[, c("study", "treatment")])
+  cat(sprintf("Joint arms: %d, %s; four cells each%s.\n", nrow(arms),
+              paste(sprintf("%s (%s)", arms$study, arms$treatment),
+                    collapse = ", "),
+              if (any(!is.na(cells$node))) {
+                ", judged at the three nodes of an estimated correlation"
+              } else {
+                ""
+              }))
+  fmt <- paste0(
+    "  cell points against their laws: largest error %.3f (%s)\n",
+    "  cell points between the two grids: %.3f (%s)\n",
+    "  cell probabilities against the declared margins: %.3g (%s)\n",
+    "  reported shares against the cell probabilities, in units of three\n",
+    "  standard errors of a share at the cohort's size: %.3f (%s)\n"
+  )
+  v <- out$verdict
+  cat(sprintf(fmt, worst("grid_error"), v$cell_moments,
+              worst("resolution_error"), v$cell_resolution,
+              worst("probability_error"), v$cell_probabilities,
+              worst("share_error"), v$cell_shares))
+  invisible()
 }

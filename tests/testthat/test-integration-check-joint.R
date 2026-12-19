@@ -2,7 +2,8 @@
 # each cell judged as a row, by its law, its probability and reported share,
 # and at twice n_int.
 
-.cj_agd <- function(n2 = c(120, 80), x2_mean = 0.4, x3 = FALSE) {
+.cj_agd <- function(n2 = c(120, 80), x2_mean = 0.4, x3 = FALSE, x3_mean = 0.5,
+                    x3_sd = 2) {
   rows <- data.frame(
     trt = "B", sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
     n = c(200, 100, 100, n2), r = c(60, 20, 40, 30, 30),
@@ -13,10 +14,10 @@
   sds <- c("x1_sd", NA)
   types <- c("continuous", "binary")
   if (x3) {
-    rows$x3_mean <- c(0.5, NA, NA, NA, NA)
-    rows$x3_sd <- c(2, NA, NA, NA, NA)
+    rows$x3_mean <- c(x3_mean, NA, NA, NA, NA)
+    rows$x3_sd <- c(x3_sd, NA, NA, NA, NA)
     covs <- c(covs, "x3")
-    sds <- c(sds, "x3_sd")
+    sds <- c(sds, if (is.na(x3_sd)) NA else "x3_sd")
     types <- c(types, "continuous")
   }
   set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
@@ -37,10 +38,12 @@
   set_ipd(df, "trt", "y", covs)
 }
 
-.cj_data <- function(cor, n_int = 64L, x3 = FALSE, agd = .cj_agd(x3 = x3)) {
+.cj_data <- function(cor, n_int = 64L, x3 = FALSE, agd = .cj_agd(x3 = x3),
+                     x3_distr = distr(stats::qnorm, mean = x3_mean,
+                                      sd = x3_sd)) {
   ds <- list(x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
              x2 = distr(qbern, prob = x2_mean))
-  if (x3) ds$x3 <- distr(stats::qnorm, mean = x3_mean, sd = x3_sd)
+  if (x3) ds$x3 <- x3_distr
   dat <- suppressWarnings(do.call(add_integration, c(
     list(combine_data(.cj_ipd(x3), agd), n_int = n_int, verbose = FALSE,
          cor = cor, cor_adjust = if (is.null(cor)) "spearman" else "none"),
@@ -119,12 +122,13 @@ test_that("a coarse grid and inconsistent shares are named", {
   # The doubled grid's cells differ from the coarse grid's.
   expect_gt(max(coarse$cells$resolution_error), 1)
   expect_identical(coarse$verdict$cell_resolution, "review")
-  # The second table reports 150 of 200 patients at x2 == 0, against a
+  # The second table reports 170 of 200 patients at x2 == 0, against a
   # declared prevalence of x2 of 0.4: the reported shares depart from the
-  # cell probabilities.
+  # cell probabilities by more than 3 standard errors of a share of 200.
   off <- .cj_check(.cj_data(matrix(c(1, 0.3, 0.3, 1), 2),
-                            agd = .cj_agd(n2 = c(150, 50))))
+                            agd = .cj_agd(n2 = c(170, 30))))
   expect_identical(off$verdict$cell_shares, "review")
+  expect_gt(max(abs(off$cells$share_z)), 3)
   printed <- capture.output(.cj_check(.cj_data(matrix(c(1, 0.3, 0.3, 1), 2)),
                                       verbose = TRUE))
   expect_true(any(grepl("^Joint arms: 1, AgD_Study \\(B\\); four cells each",
@@ -191,6 +195,105 @@ test_that("a joint arm of data with several studies is judged by its study", {
   expect_identical(unique(ck$cells$treatment), "C")
   expect_identical(sort(unique(ck$cells$node)), 1:3)
   expect_identical(ck$verdict$cell_moments, "close")
-  # The record row is judged as a drawn row of its study.
-  expect_true(2L %in% ck$rows$agd_row)
+  # The record row is judged as a row of its study and by its own cells.
+  arm <- ck$rows[ck$rows$agd_row == 2L, ]
+  expect_identical(arm$points, "joint cells")
+  expect_identical(arm$cell_moments, "close")
+  expect_true(all(is.na(ck$rows$cell_moments[ck$rows$agd_row != 2L])))
+  # A cell point that is not a number fails the arm's row loudly, and a
+  # drawn row's point that is not a number fails that row.
+  # (The arm's cells are rebuilt at the nodes of its estimated correlation,
+  # so the cell table is altered directly.)
+  cells <- ck$cells
+  cells$grid_error[[1L]] <- NaN
+  rows <- .rows_with_cells(ck$rows, cells)
+  expect_identical(rows$status[rows$agd_row == 2L], "not finite")
+  expect_identical(rows$cell_moments[rows$agd_row == 2L], "not finite")
+  expect_true(is.nan(rows$worst[rows$agd_row == 2L]))
+  expect_warning(.warn_not_finite(list(verdict = ck$verdict, rows = rows)),
+                 "aggregate rows 2\\)")
+  bad <- dat
+  bad$integration_points[1L, 1L, "x1"] <- NaN
+  expect_warning(ck <- check_integration(bad, verbose = FALSE),
+                 "aggregate rows 1\\b")
+  expect_identical(ck$rows$status[ck$rows$agd_row == 1L], "not finite")
+  expect_identical(ck$verdict$resolution, "not finite")
+  out <- suppressWarnings(capture.output(check_integration(bad)))
+  expect_true(any(grepl("1 not finite", out, fixed = TRUE)))
+})
+
+test_that("a further covariate declared constant is judged by equality", {
+  lat <- matrix(c(1, 0.3, 0.2, 0.3, 1, 0.1, 0.2, 0.1, 1), 3)
+  for (c3 in c(0, 3.7, 1 / 3, 123.456)) {
+    d <- .cj_data(lat, x3 = TRUE,
+                  agd = .cj_agd(x3 = TRUE, x3_mean = c3, x3_sd = NA),
+                  x3_distr = distr(stats::qnorm, mean = x3_mean, sd = 0))
+    ck <- .cj_check(d)
+    x3 <- ck$cells[ck$cells$covariate == "x3", ]
+    info <- paste("constant", c3)
+    expect_identical(nrow(x3), 4L, info = info)
+    expect_true(all(x3$sd_target == 0), info = info)
+    expect_equal(x3$mean_target, rep(c3, 4L), tolerance = 1e-6, info = info)
+    expect_true(all(x3$grid_error == 0 & x3$resolution_error == 0),
+                info = info)
+    expect_identical(ck$verdict$cell_moments, "close", info = info)
+    # A point off the constant is beyond every budget.
+    d$dat$joint_cells[[1L]]$X[1L, 1L, "x3"] <- c3 + 1e-3
+    expect_identical(.cj_check(d)$verdict$cell_moments, "review", info = info)
+  }
+})
+
+test_that("reported shares are judged on the sampling scale of the cohort", {
+  # The second table reports 82 of 200 patients at x2 == 1 against a declared
+  # prevalence of 0.4: well within the sampling spread of a share of 200,
+  # though beyond the mean budget at a prevalence's SD.
+  d <- .cj_data(matrix(c(1, 0.3, 0.3, 1), 2), agd = .cj_agd(n2 = c(118, 82)))
+  ck <- .cj_check(d)
+  cl <- d$dat$joint_cells[[1L]]
+  p <- exp(cl$log_pi)
+  z <- (cl$q - p) / sqrt(p * (1 - p) / 200)
+  for (cell in names(p)) {
+    at <- ck$cells[ck$cells$cell == cell, ]
+    expect_equal(unique(at$share_z), round(z[[cell]], 6), tolerance = 1e-12,
+                 info = cell)
+    expect_equal(unique(at$share_error), round(abs(z[[cell]]) / 3, 6),
+                 tolerance = 1e-12, info = cell)
+  }
+  expect_identical(ck$verdict$cell_shares, "close")
+  expect_gt(max(abs(cl$q - p) / (0.01 * sqrt(p * (1 - p)))), 1)
+  # A probability of zero or one has no spread: equality.
+  expect_identical(.share_z(0.2, 0.2, 100), 0)
+  expect_identical(.share_z(0, 0, 100), 0)
+  expect_identical(.share_z(0.1, 0, 100), Inf)
+  expect_true(is.nan(.share_z(NaN, 0.2, 100)))
+})
+
+test_that("an error that is not a number is never left out", {
+  expect_true(is.nan(.max_or_nan(c(0.5, NA, NaN))))
+  expect_identical(.max_or_nan(c(0.5, NA)), 0.5)
+  expect_identical(.max_or_nan(c(NA_real_, NA_real_)), NA_real_)
+  expect_identical(.max_or_nan(c(0.5, Inf)), Inf)
+  expect_identical(.error_verdict(c(0.2, NaN), "close"), "not finite")
+  expect_identical(.error_verdict(c(0.2, NA), "close"), "close")
+  expect_identical(.error_verdict(NA_real_, "close"), "unavailable")
+  expect_identical(.error_verdict(Inf, "close"), "review")
+  d <- .cj_data(matrix(c(1, 0.3, 0.3, 1), 2))
+  moments <- d
+  moments$dat$joint_cells[[1L]]$X[2L, 3L, "x1"] <- NaN
+  expect_warning(
+    ck <- do.call(check_integration, c(list(moments$dat, verbose = FALSE),
+                                       moments$ds)),
+    "`cell_moments`.*not a number"
+  )
+  expect_identical(ck$verdict$cell_moments, "not finite")
+  expect_true(any(is.nan(ck$cells$grid_error)))
+  probs <- d
+  probs$dat$joint_cells[[1L]]$log_pi[[2L]] <- NaN
+  expect_warning(
+    ck <- do.call(check_integration, c(list(probs$dat, verbose = FALSE),
+                                       probs$ds)),
+    "`cell_probabilities`.*not a number"
+  )
+  expect_identical(ck$verdict$cell_probabilities, "not finite")
+  expect_identical(ck$verdict$cell_shares, "not finite")
 })

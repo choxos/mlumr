@@ -23,7 +23,8 @@
 # aggregate rows of S2 (two of A), S4 (one of B) and S5 (one of C, or with
 # `subgroup` a subgroup table of C by x2).
 .cp_network <- function(strata = integer(0), declare = TRUE, ipd = TRUE,
-                        by_study = NULL, subgroup = FALSE) {
+                        by_study = NULL, subgroup = FALSE, joint = FALSE,
+                        cor = NULL) {
   withr::local_seed(2026)
   ipd_list <- lapply(list(c("A", "S1", 0), c("B", "S3", 0.4)), function(s) {
     n <- 80
@@ -52,16 +53,30 @@
   if (length(strata)) {
     agd <- suppressWarnings(set_strata(agd, .cp_strata(strata, rows$n)))
   }
+  # With `joint`, a joint arm of C in study S6, tables by x1 and by x2.
+  joint_arm <- if (joint) {
+    set_agd(data.frame(trt = "C", study = "S6",
+                       sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+                       n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+                       x1_mean = c(0, NA, NA, NA, NA),
+                       x1_sd = c(1, NA, NA, NA, NA),
+                       x2_mean = c(0.4, NA, NA, NA, NA)),
+            "trt", study = "study", outcome_n = "n", outcome_r = "r",
+            cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
+            cov_types = c("continuous", "binary"), subgroup = "sub",
+            subgroup_method = "joint")
+  }
   dat <- suppressMessages(combine_data(ipd = if (ipd) ipd_list,
-                                       agd = list(agd)))
+                                       agd = c(list(agd), if (joint) list(joint_arm))))
   args <- list(dat, n_int = 32L, verbose = FALSE)
   if (declare) args <- c(args, .cp_distr)
   if (!is.null(by_study)) args$by_study <- by_study
+  if (!is.null(cor)) args$cor <- cor
   suppressWarnings(do.call(add_integration, args))
 }
 
 # Two-treatment data: patients of A, two aggregate rows of B.
-.cp_two <- function(strata = integer(0), declare = TRUE) {
+.cp_two <- function(strata = integer(0), declare = TRUE, joint = FALSE) {
   withr::local_seed(2026)
   x1 <- stats::rnorm(80)
   ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(80, 1, 0.4), x1 = x1,
@@ -69,9 +84,19 @@
                  "trt", "y", c("x1", "x2"))
   rows <- data.frame(trt = "B", n = c(60, 90), r = c(20, 30),
                      x1_mean = c(0.2, -0.1), x1_sd = 0.9, x2_mean = c(0.5, 0.4))
+  if (joint) {
+    rows <- data.frame(
+      trt = "B", sub = c(NA, "x1 < 0", "x1 >= 0", "x2 == 0", "x2 == 1"),
+      n = c(120, 60, 60, 72, 48), r = c(40, 15, 25, 30, 10),
+      x1_mean = c(0, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+      x2_mean = c(0.4, NA, NA, NA, NA)
+    )
+  }
   agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
                  cov_means = c("x1_mean", "x2_mean"), cov_sds = c("x1_sd", NA),
-                 cov_types = c("continuous", "binary"))
+                 cov_types = c("continuous", "binary"),
+                 subgroup = if (joint) "sub",
+                 subgroup_method = if (joint) "joint" else "primary")
   if (length(strata)) {
     agd <- suppressWarnings(set_strata(agd, .cp_strata(strata, rows$n)))
   }
@@ -93,7 +118,11 @@
   subgroup_rows = list(subgroup = TRUE),
   subgroup_rows_and_strata = list(subgroup = TRUE, strata = 1L),
   no_patient_level_source = list(ipd = FALSE),
-  no_patient_level_source_and_strata = list(ipd = FALSE, strata = 3L)
+  no_patient_level_source_and_strata = list(ipd = FALSE, strata = 3L),
+  joint_arm = list(joint = TRUE),
+  joint_arm_and_strata = list(joint = TRUE, strata = c(1L, 3L)),
+  joint_arm_without_patient_level_source = list(joint = TRUE, ipd = FALSE,
+                                                cor = diag(2))
 )
 
 # Run `expr`, naming the path in any error.
@@ -103,7 +132,8 @@
   })
 }
 
-.cp_statuses <- c("close", "review", "unavailable", "given as strata")
+.cp_statuses <- c("close", "review", "unavailable", "given as strata",
+                  "not finite")
 .cp_drawn_only <- c("resolution", "target_moments", "target_correlation",
                     "resolution_correlation")
 
@@ -138,8 +168,21 @@ test_that("every way a row reaches its points is checked in the second shape", {
                                               "partial")), info = nm)
     is_strata <- rows$agd_row %in% strata
     expect_identical(rows$points == "given as strata", is_strata, info = nm)
+    joint <- as.integer(unique(ck$cells$agd_row))
     expect_identical(rows$points == "drawn given a subgroup",
-                     rows$agd_row %in% sub, info = nm)
+                     rows$agd_row %in% sub & !rows$agd_row %in% joint,
+                     info = nm)
+    expect_identical(rows$points == "joint cells", rows$agd_row %in% joint,
+                     info = nm)
+    if (length(joint)) {
+      for (v in c("cell_moments", "cell_resolution", "cell_probabilities",
+                  "cell_shares")) {
+        on <- rows$agd_row %in% joint
+        expect_true(all(rows[[v]][on] %in% .cp_statuses), info = paste(nm, v))
+        expect_true(all(is.na(rows[[v]][!on])), info = paste(nm, v))
+      }
+    }
+    expect_false(any(rows$status == "not finite"), info = nm)
     # Rows given as strata: nothing drawn is judged, their declarations are.
     for (v in .cp_drawn_only) {
       expect_true(all(rows[[v]][is_strata] == "given as strata"),
@@ -154,8 +197,9 @@ test_that("every way a row reaches its points is checked in the second shape", {
     }, logical(1))
     expect_true(all(rows$declaration[declared_strata] != "unavailable"),
                 info = nm)
-    # Drawn rows outside subgroup tables are judged on every count.
-    drawn <- rows$points == "drawn"
+    # Drawn rows outside subgroup tables, and the record rows of joint arms,
+    # are judged on every count.
+    drawn <- rows$points %in% c("drawn", "joint cells")
     for (v in c("resolution", "target_moments", "declaration")) {
       expect_true(all(rows[[v]][drawn] %in% c("close", "review")),
                   info = paste(nm, v))
@@ -188,6 +232,7 @@ test_that("every way a row reaches its points is checked in the second shape", {
 
 test_that("every way a row reaches its points is checked in two-treatment data", {
   paths <- list(drawn = list(), one_row_strata = list(strata = 1L),
+                joint_arm = list(joint = TRUE),
                 every_row_strata_declared = list(strata = 1:2),
                 every_row_strata_undeclared = list(strata = 1:2,
                                                    declare = FALSE))
@@ -197,6 +242,8 @@ test_that("every way a row reaches its points is checked in two-treatment data",
     if (!is.null(dat$integration_specs)) args <- c(args, .cp_distr)
     ck <- .cp_run(suppressWarnings(do.call(check_integration, args)), nm)
     expect_true(is.list(ck$verdict) && length(ck$verdict) > 0L, info = nm)
+    expect_false("not finite" %in% unlist(ck$verdict), info = nm)
+    expect_identical(!is.null(ck$cells), isTRUE(paths[[nm]]$joint), info = nm)
     un <- .cp_run(unnest_integration(dat), nm)
     expect_identical(nrow(un), nrow(dat$agd$data) * dat$n_int, info = nm)
   }
