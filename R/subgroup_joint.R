@@ -1703,7 +1703,7 @@
   data <- args[["data"]]
   if (is.null(args[["seed"]])) args$seed <- .resolve_mlumr_seed(NULL)$value
   verbose <- args[["verbose"]] %||% TRUE
-  fits <- lapply(seq_len(nrow(nodes)), function(k) {
+  fits <- .resolution_quietly(lapply(seq_len(nrow(nodes)), function(k) {
     mlumr_message(sprintf(paste0(
       "Joint law: fit %d of 3, latent correlation of `%s` and `%s` at %s ",
       "(weight %s)"
@@ -1713,8 +1713,10 @@
     a <- args
     a$data <- .joint_node_data(data, nodes, k)
     do.call(mlumr, a)
-  })
-  .joint_pool_fits(fits, nodes, data)
+  }))
+  out <- .joint_pool_fits(fits, nodes, data)
+  .resolution_message(out, verbose = verbose)
+  out
 }
 
 #' Pool the fits at the three nodes

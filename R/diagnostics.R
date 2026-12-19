@@ -2374,7 +2374,11 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' @export
 check_diagnostics <- function(fit) {
 
-  if (inherits(fit, "mlumr_mi_fit")) return(.mi_check_diagnostics(fit))
+  if (inherits(fit, "mlumr_mi_fit")) {
+    out <- .mi_check_diagnostics(.resolution_quiet_parts(fit))
+    .resolution_message(fit)
+    return(out)
+  }
   .validate_mlumr_fit_object(fit)
   if (!is.null(fit$joint_pool)) {
     # A fit pooled over the nodes of an estimated correlation: the node
@@ -2389,7 +2393,10 @@ check_diagnostics <- function(fit) {
     format(signif(nodes$rho[[k]], 4L))))
     node <- fit$joint_pool$fits[[k]]
     node$joint_pool <- NULL
-    return(check_diagnostics(node))
+    node$resolution_part <- TRUE
+    out <- check_diagnostics(node)
+    .resolution_message(fit)
+    return(out)
   }
   diag <- fit$diagnostics %||% list()
   sampling_args <- fit$sampling_args %||% list()
@@ -2528,6 +2535,7 @@ check_diagnostics <- function(fit) {
   # Binary aggregate rows read in part of the posterior by a repair or an
   # incomplete law (check_binomial2()).
   .warn_flagged_rows(fit)
+  .resolution_message(fit)
   invisible(NULL)
 }
 

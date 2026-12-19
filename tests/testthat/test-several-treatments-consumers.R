@@ -36,6 +36,14 @@
   check_diagnostics = function(fit) check_diagnostics(fit),
   check_binomial2 = function(fit) check_binomial2(fit),
   check_identification = function(fit) check_identification(fit),
+  # The program is replaced by functions of the Stan data: a mocked fit's
+  # draws are not the program's.
+  check_resolution = function(fit) {
+    if (!requireNamespace("loo", quietly = TRUE)) return(invisible(NULL))
+    testthat::local_mocked_bindings(.resolution_stan_engine = .rc_engine(),
+                                    .package = "mlumr")
+    check_resolution(.consumer_draws(fit), min_ess = 0)
+  },
   calculate_dic = function(fit) calculate_dic(.consumer_draws(fit)),
   calculate_loo = function(fit) {
     suppressWarnings(calculate_loo(.consumer_draws(fit)))
@@ -127,6 +135,7 @@
   "print.mlumr_ranks", "plot.mlumr_rank_probs", "plot.mlumr_ranks",
   "print.mlumr_agd_surv", "print.mlumr_binomial2_check", "print.mlumr_data",
   "print.mlumr_dic", "print.mlumr_fitted_rate", "print.mlumr_psis_loo",
+  "print.mlumr_resolution",
   "print.mlumr_imputations", "print.mlumr_mi_data", "print.mlumr_mi_ipd",
   "print.mlumr_naive", "print.mlumr_naive_network",
   "print.mlumr_population_comparison", "print.mlumr_stc",

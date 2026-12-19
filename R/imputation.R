@@ -474,14 +474,14 @@ print.mlumr_mi_data <- function(x, ...) {
       args[["prior_beta_comparator"]]
     )
   }
-  fits <- .mi_lapply(seq_len(data$m), function(k) {
+  fits <- .resolution_quietly(.mi_lapply(seq_len(data$m), function(k) {
     mlumr_message(sprintf("Imputation %d of %d", k, data$m), verbose = verbose)
     args$data <- data$imputations[[k]]
     do.call(mlumr, args)
   }, messages = FALSE, fail = paste0(
     "The fit to imputation %d of %d failed, so no result is returned: ",
     "leaving an imputation out would change the mixture. "
-  ))
+  )))
   n_draws <- vapply(fits, function(f) nrow(f$draws), numeric(1))
   if (length(unique(n_draws)) > 1L) {
     stop("The fits returned different numbers of posterior draws (",
@@ -490,11 +490,13 @@ print.mlumr_mi_data <- function(x, ...) {
          "`$fits` shows which chains did not return.", call. = FALSE)
   }
   first <- fits[[1L]]
-  structure(list(fits = fits, m = length(fits), family = first$family,
-                 model = first$model, link = first$link,
-                 likelihood = first$likelihood, engine = first$engine,
-                 seed = first$sampling_args[["seed"]]),
-            class = "mlumr_mi_fit")
+  out <- structure(list(fits = fits, m = length(fits), family = first$family,
+                        model = first$model, link = first$link,
+                        likelihood = first$likelihood, engine = first$engine,
+                        seed = first$sampling_args[["seed"]]),
+                   class = "mlumr_mi_fit")
+  .resolution_message(out, verbose = verbose)
+  out
 }
 
 
@@ -771,6 +773,7 @@ print.mlumr_mi_fit <- function(x, ...) {
   cat("===================================\n\n")
   .print_subgroup_left_out(x$fits[[1L]]$data)
   .print_joint_correlation(x)
+  .print_resolution_record(x)
   .print_rate_row_table(.fit_rate_row_table(x$fits[[1L]]))
   cat("Model:", x$model, "\n")
   cat("Family:", x$family, "\n")
@@ -864,6 +867,7 @@ summary.mlumr_mi_fit <- function(object, probs = c(0.025, 0.5, 0.975), ...) {
   cat("===========================================\n\n")
   .print_subgroup_left_out(object$fits[[1L]]$data)
   .print_joint_correlation(object)
+  .print_resolution_record(object)
   .print_rate_row_table(.fit_rate_row_table(object$fits[[1L]]))
   cat(sprintf("%s model, %s family, %s link; %d imputations\n",
               object$model, object$family, object$link, object$m))
