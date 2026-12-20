@@ -636,3 +636,127 @@ test_that("strata standing for 10^8 patients cost what their profiles cost", {
   e <- mlumr:::.weighted_pair_effect(g, x, w, rep("r", length(x)), "location")
   expect_equal(e$n, sum(as.numeric(w)))
 })
+
+# The rank permutations as they were drawn before memory was bounded: every
+# block of up to 1000 permutations held as a patients by permutations matrix.
+.ni_block_permutations <- function(g, x, src, n_perm, seed) {
+  parts <- lapply(sort(unique(src)), function(s) {
+    i <- src == s
+    xr <- rank(x[i])
+    tt <- table(xr)
+    n <- sum(i)
+    list(g = g[i], x = xr, ties = 1 - sum(tt^3 - tt) / (n^3 - n))
+  })
+  observed <- sum(vapply(parts, function(p) {
+    mlumr:::.independence_kw(p$x, p$g, p$ties)
+  }, 0))
+  tol <- 1e-9 * max(1, observed)
+  block <- function(part, m) {
+    n <- length(part$x)
+    idx <- vapply(seq_len(m), function(b) sample.int(n), integer(n))
+    xs <- matrix(part$x[idx], nrow = n)
+    G <- outer(part$g, sort(unique(part$g)), `==`) * 1
+    sums <- crossprod(G, xs)
+    (12 / (n * (n + 1)) * colSums(sums^2 / colSums(G)) - 3 * (n + 1)) /
+      part$ties
+  }
+  count <- mlumr:::.with_local_seed(seed, {
+    hits <- 0L
+    done <- 0L
+    while (done < n_perm) {
+      m <- min(1000L, n_perm - done)
+      t_b <- numeric(m)
+      for (p in parts) t_b <- t_b + block(p, m)
+      hits <- hits + sum(t_b >= observed - tol)
+      done <- done + m
+    }
+    hits
+  })
+  (1 + count) / (n_perm + 1)
+}
+
+test_that("rank permutations give the p value of the block matrices", {
+  withr::local_seed(1)
+  n <- 400
+  g <- c(rep(2, 12), sample(0:1, n - 12, TRUE))
+  x <- round(stats::rnorm(n) + 0.2 * (g == 2), 1)
+  src <- rep(c("A", "B"), each = 200)
+  r <- mlumr:::.independence_pair(g, x, src, "continuous", 7, 2999,
+                                  asymptotic = FALSE)
+  expect_identical(r$null, "permutation")
+  expect_identical(r$p_value, .ni_block_permutations(g, x, src, 2999, 7))
+})
+
+test_that("a rare level in a large source takes the conditional reference", {
+  withr::local_seed(2026)
+  n <- 3000
+  levels_of <- list(
+    two_others = c(rep(2, 15), rep(0:1, length.out = n - 15)),
+    one_other = c(rep(1, 15), rep(0, n - 15)),
+    two_rare = c(rep(2, 8), rep(3, 12), rep(0:1, length.out = n - 20))
+  )
+  for (case in names(levels_of)) {
+    g <- levels_of[[case]]
+    x <- round(stats::rnorm(n) + 0.5 * (g >= 2), 1)
+    cond <- mlumr:::.independence_pair(g, x, rep("S", n), "continuous", 2026,
+                                       9999)
+    perm <- mlumr:::.independence_pair(g, x, rep("S", n), "continuous", 2026,
+                                       9999, asymptotic = FALSE)
+    expect_identical(cond$null, "conditional", label = case)
+    expect_identical(perm$null, "permutation", label = case)
+    se <- sqrt(2 * perm$p_value * (1 - perm$p_value) / 9999)
+    expect_lt(abs(cond$p_value - perm$p_value), 4 * se + 0.002, label = case)
+  }
+  # The reference adds over sources: one large source with a rare level and
+  # one without (its part is chi-square).
+  src <- rep(c("A", "B"), c(1500, 1500))
+  g <- c(rep(2, 15), rep(0:1, length.out = 1485), rep(0:2, length.out = 1500))
+  x <- stats::rnorm(n) + 0.15 * (g == 2)
+  cond <- mlumr:::.independence_pair(g, x, src, "continuous", 2026, 9999)
+  perm <- mlumr:::.independence_pair(g, x, src, "continuous", 2026, 9999,
+                                     asymptotic = FALSE)
+  expect_identical(cond$null, "conditional")
+  se <- sqrt(2 * perm$p_value * (1 - perm$p_value) / 9999)
+  expect_lt(abs(cond$p_value - perm$p_value), 4 * se + 0.002)
+})
+
+test_that("a source of 10^6 patients with a rare level costs little", {
+  n <- 1e6
+  withr::local_seed(2026)
+  g <- c(rep(2, 15), rep(0:1, length.out = n - 15))
+  x <- stats::rnorm(n) + 1.5 * (g == 2)
+  invisible(gc(reset = TRUE))
+  base <- sum(gc()[, 2])
+  setTimeLimit(elapsed = 60, transient = TRUE)
+  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+  r <- mlumr:::.independence_pair(g, x, rep("S", n), "continuous", 2026, 9999)
+  setTimeLimit(elapsed = Inf)
+  used <- gc()
+  peak <- sum(used[, ncol(used)]) - base
+  expect_identical(r$null, "conditional")
+  expect_lt(r$p_value, 0.01)
+  # The data are 16 Mb; the old blocks of 1000 permutations held 12 Gb.
+  expect_lt(peak, 500)
+})
+
+test_that("with one other level the conditional reference is exact", {
+  # Twelve patients, a rare level of three: the reference permutes only the
+  # rare level's positions, so it estimates the exact permutation p value,
+  # here listed over all choose(12, 3) positions.
+  g <- c(1, 1, 1, rep(0, 9))
+  x <- c(9.5, 11, 3, 1, 2, 4, 5, 6, 7, 8, 10, 12)
+  r <- rank(x)
+  tt <- table(r)
+  ties <- 1 - sum(tt^3 - tt) / (12^3 - 12)
+  observed <- mlumr:::.independence_kw(r, g, ties)
+  pos <- utils::combn(12, 3)
+  all_t <- apply(pos, 2, function(p) {
+    gp <- rep(0, 12)
+    gp[p] <- 1
+    mlumr:::.independence_kw(r, gp, ties)
+  })
+  exact <- mean(all_t >= observed - 1e-9)
+  part <- list(list(g = g, x = r, ties = ties))
+  p <- mlumr:::.conditional_rank_p(part, observed, 1e-9, 2026, 99999)
+  expect_lt(abs(p - exact), 4 * sqrt(exact * (1 - exact) / 99999) + 1e-4)
+})

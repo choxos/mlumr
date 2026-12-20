@@ -90,9 +90,21 @@
 #'   expected count of every source at least 5) and `sum_s (L_s - 1)` for a
 #'   rank statistic (every level of every source at least 20 patients).
 #'   `asymptotic = FALSE` uses permutations instead.
+#' * Conditional: a rank statistic in which some source has more than 1,000
+#'   patients but a level of fewer than 20. The statistic of a source splits
+#'   into the part of its rare levels (the largest level is never rare) and
+#'   the between-level part of its other levels about their own mean; the
+#'   rare levels' ranks are drawn by permutation, and given them the other
+#'   part is referred to the chi-square distribution with one less degree of
+#'   freedom than the other levels, scaled by the variance of the remaining
+#'   ranks. With a single other level the reference is exact permutation.
+#'   `n_perm` draws, and `(1 + #{T_b >= T}) / (n_perm + 1)`; each draw costs
+#'   the size of the rare levels, not of the source. `asymptotic = FALSE`
+#'   uses permutations instead.
 #' * Permutation: otherwise, `n_perm` random tables with the source's
 #'   margins (a table statistic) or permutations of the ranks (a rank
-#'   statistic), and `(1 + #{T_b >= T}) / (n_perm + 1)`.
+#'   statistic, one at a time, keeping only the rank sums of the levels), and
+#'   `(1 + #{T_b >= T}) / (n_perm + 1)`.
 #'
 #' The `null` column says which was used. The p values are adjusted by
 #' Holm's method over all the rows (pairs and statistics).
@@ -119,7 +131,7 @@
 #'   pair and statistic: `group`, `covariate`, `kind` (`"discrete"` or
 #'   `"continuous"`), `test` (`"table"`, `"location"` or `"spread"`),
 #'   `statistic`, `p_value`, `p_adjusted` (Holm), `null` (`"exact"`,
-#'   `"asymptotic"` or `"permutation"`), `effect`, `effect_measure`
+#'   `"asymptotic"`, `"conditional"` or `"permutation"`), `effect`, `effect_measure`
 #'   (`"cramer_v"` or `"epsilon_squared"`), `strata_effect` (the effect size
 #'   on the strata of the rows given as strata, `NA` without them), `n`
 #'   (patients in the informative sources),
@@ -572,6 +584,62 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 }
 
 
+#' The conditional reference of a rank statistic with rare levels
+#'
+#' The tie-corrected Kruskal and Wallis statistic of a source is
+#' `(N - 1) B / SST`, with `B` the between-level sum of squares of the ranks
+#' and `SST` their total sum of squares. Split the levels into rare ones
+#' (fewer than `.independence_min_level` patients; the largest level is never
+#' rare) and the others. `B` is the rare levels' part, the part of the other
+#' levels pooled against the mean, and `Q`, the between-level sum of squares
+#' among the other levels about their own mean. Given the ranks the rare
+#' levels draw, the other levels split the remaining ranks at random, and `Q`
+#' scaled by the variance of the remaining ranks is referred to the
+#' chi-square distribution with one less degree of freedom than they have
+#' levels, the reference of a large source. The rare levels' ranks are drawn
+#' by permutation (only their positions, so each draw costs the size of the
+#' rare levels, not of the source) and `Q` by a chi-square draw; with one
+#' level besides the rare ones there is no `Q`, and the reference is exact
+#' permutation. The sources add.
+#' @return The p value, `(1 + #{T_b >= T}) / (n_perm + 1)`.
+#' @noRd
+.conditional_rank_p <- function(parts, observed, tol, seed, n_perm) {
+  pre <- lapply(parts, function(p) {
+    nj <- table(p$g)
+    rare <- nj < .independence_min_level
+    rare[which.max(nj)] <- FALSE
+    dev <- p$x - mean(p$x)
+    list(n = length(p$x), dev = dev, sst = sum(dev^2),
+         ns = as.integer(nj[rare]), nb = length(p$x) - sum(nj[rare]),
+         df = sum(!rare) - 1L)
+  })
+  .with_local_seed(seed, {
+    total <- numeric(n_perm)
+    for (q in pre) {
+      k <- sum(q$ns)
+      part_t <- numeric(n_perm)
+      rem <- rep(q$sst, n_perm)
+      if (k > 0L) {
+        lev <- rep(seq_along(q$ns), q$ns)
+        hash <- k <= q$n / 2
+        for (b in seq_len(n_perm)) {
+          d <- q$dev[sample.int(q$n, k, useHash = hash)]
+          sj <- rowsum(d, lev, reorder = TRUE)
+          s_all <- sum(d)
+          part_t[b] <- sum(sj^2 / q$ns) + s_all^2 / q$nb
+          rem[b] <- q$sst - sum(d^2) - s_all^2 / q$nb
+        }
+      }
+      if (q$df > 0L) {
+        part_t <- part_t + rem / (q$nb - 1) * stats::rchisq(n_perm, q$df)
+      }
+      total <- total + (q$n - 1) / q$sst * part_t
+    }
+    (1 + sum(total >= observed - tol)) / (n_perm + 1)
+  })
+}
+
+
 #' The association test of one nominal group with one covariate
 #'
 #' @param g The group's level code by patient; `x` the covariate; `src` the
@@ -663,20 +731,29 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
       }, numeric(1)))
       p_value <- stats::pchisq(observed, df, lower.tail = FALSE)
       null <- "asymptotic"
+    } else if (asymptotic && kind == "continuous" &&
+                 max(n_src) > .independence_max_rank_exact) {
+      # A large source with a rare level: its rare levels by permutation, the
+      # others by the chi-square reference (`.conditional_rank_p()`).
+      p_value <- .conditional_rank_p(parts, observed, tol, seed, n_perm)
+      null <- "conditional"
     } else {
-      # Random permutations within each source, in blocks. A table statistic
-      # draws the tables with the source's margins directly (as a permutation
-      # would give them); a rank statistic permutes the ranks.
+      # Random permutations within each source, in blocks of 1000 that fix the
+      # order of the draws. A table statistic draws the tables with the
+      # source's margins directly (as a permutation would give them); a rank
+      # statistic permutes the ranks one permutation at a time and keeps only
+      # the rank sums of the levels, so its memory grows with the source, not
+      # with the permutations.
       stat_block <- function(k, m) {
         part <- parts[[k]]
         if (kind == "continuous") {
           n <- length(part$x)
-          idx <- vapply(seq_len(m), function(b) sample.int(n), integer(n))
-          xs <- matrix(part$x[idx], nrow = n)
-          G <- outer(part$g, sort(unique(part$g)), `==`) * 1
-          sums <- crossprod(G, xs)
-          (12 / (n * (n + 1)) * colSums(sums^2 / colSums(G)) - 3 * (n + 1)) /
-            part$ties
+          gi <- match(part$g, sort(unique(part$g)))
+          nj <- tabulate(gi)
+          vapply(seq_len(m), function(b) {
+            sums <- rowsum(part$x[sample.int(n)], gi, reorder = TRUE)
+            (12 / (n * (n + 1)) * sum(sums^2 / nj) - 3 * (n + 1)) / part$ties
+          }, numeric(1))
         } else {
           st <- tabs[[k]]
           drawn <- stats::r2dtable(m, st$rs, st$cs)

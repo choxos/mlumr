@@ -26,7 +26,7 @@ A data frame of class \code{"mlumr_nominal_independence"}, one row per
 pair and statistic: \code{group}, \code{covariate}, \code{kind} (\code{"discrete"} or
 \code{"continuous"}), \code{test} (\code{"table"}, \code{"location"} or \code{"spread"}),
 \code{statistic}, \code{p_value}, \code{p_adjusted} (Holm), \code{null} (\code{"exact"},
-\code{"asymptotic"} or \code{"permutation"}), \code{effect}, \code{effect_measure}
+\code{"asymptotic"}, \code{"conditional"} or \code{"permutation"}), \code{effect}, \code{effect_measure}
 (\code{"cramer_v"} or \code{"epsilon_squared"}), \code{strata_effect} (the effect size
 on the strata of the rows given as strata, \code{NA} without them), \code{n}
 (patients in the informative sources),
@@ -107,9 +107,21 @@ with \code{sum_s (r_s - 1)(L_s - 1)} degrees of freedom for a table (every
 expected count of every source at least 5) and \code{sum_s (L_s - 1)} for a
 rank statistic (every level of every source at least 20 patients).
 \code{asymptotic = FALSE} uses permutations instead.
+\item Conditional: a rank statistic in which some source has more than 1,000
+patients but a level of fewer than 20. The statistic of a source splits
+into the part of its rare levels (the largest level is never rare) and
+the between-level part of its other levels about their own mean; the
+rare levels' ranks are drawn by permutation, and given them the other
+part is referred to the chi-square distribution with one less degree of
+freedom than the other levels, scaled by the variance of the remaining
+ranks. With a single other level the reference is exact permutation.
+\code{n_perm} draws, and \verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}; each draw costs
+the size of the rare levels, not of the source. \code{asymptotic = FALSE}
+uses permutations instead.
 \item Permutation: otherwise, \code{n_perm} random tables with the source's
 margins (a table statistic) or permutations of the ranks (a rank
-statistic), and \verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}.
+statistic, one at a time, keeping only the rank sums of the levels), and
+\verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}.
 }
 
 The \code{null} column says which was used. The p values are adjusted by
