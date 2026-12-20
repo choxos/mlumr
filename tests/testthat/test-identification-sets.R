@@ -221,3 +221,60 @@ test_that("a joint arm reports one number per cell", {
   expect_identical(sum(dat$joint_cells[[as.character(r[[1L]])]]$q > 0), 4L)
   expect_identical(nrow(.deficient_sets(dat, lay)), 0L)
 })
+
+test_that("before integration rows at different follow-up times are two units", {
+  # Count patients, and two binary rows of C's intercept with one declared
+  # proportion of a binary covariate at follow-up times 1 and 3: two
+  # numbers for C's intercept and slope, before integration as after.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    z = stats::rbinom(2L * n, 1L, 0.4),
+                    y = stats::rpois(2L * n, 2), E = 1)
+  agd <- data.frame(trt = "C", study = "S3", z_mean = 0.4, n = 100L,
+                    r = c(30L, 55L), fu = c(1, 3))
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd, "trt", "y", "z", family = "poisson", study = "study",
+            exposure = "E"),
+    set_agd(agd, "trt", family = "binomial", outcome_n = "n",
+            outcome_r = "r", cov_means = "z_mean", cov_types = "binary",
+            study = "study", follow_up = "fu")
+  ))
+  lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study")
+  expect_identical(nrow(.deficient_sets(dat, lay)), 0L)
+  after <- suppressWarnings(suppressMessages(add_integration(
+    dat, n_int = 16L, verbose = FALSE, z = distr(qbern, prob = z_mean)
+  )))
+  expect_identical(nrow(.deficient_sets(after, lay)), 0L)
+  # At one follow-up time the two rows are one unit, one number short.
+  one <- dat
+  one$agd$data$.follow_up <- 1
+  sets <- .deficient_sets(one, lay)
+  expect_identical(c(sets$observables, sets$nuisance_rank,
+                     sets$deficiency), c(1L, 1L, 1L))
+})
+
+test_that("before integration distinct strata are two units", {
+  # Two Poisson rows of C's intercept, strata of one mean and SD but
+  # different profiles: two numbers for C's intercept and slope.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    x = stats::rnorm(2L * n), y = stats::rpois(2L * n, 2),
+                    E = 1)
+  agd <- data.frame(trt = "C", study = "S3", x_mean = 0, x_sd = sqrt(10 / 9),
+                    n = 10L, r = c(12L, 20L), E = 10)
+  a <- set_agd(agd, "trt", family = "poisson", outcome_n = "n",
+               outcome_r = "r", outcome_E = "E", cov_means = "x_mean",
+               cov_sds = "x_sd", study = "study")
+  a <- set_strata(a, data.frame(row = c(1, 1, 2, 2), x = c(-1, 1, -2, 0.5),
+                                count = c(5, 5, 2, 8)))
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd, "trt", "y", "x", family = "poisson", study = "study",
+            exposure = "E"), a
+  ))
+  lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study")
+  expect_identical(nrow(.deficient_sets(dat, lay)), 0L)
+})

@@ -108,8 +108,11 @@
     units <- .ordered_units(data, layout)
     kept <- .ordered_peel(units, set_of_mu, layout$mu_ipd)
   } else {
+    # Rows are one unit only when their likelihoods agree: their points
+    # and, for binary rows paired with counts, their follow-up times, or
+    # before integration their declared law and follow-up times.
     key <- if (points) .agd_row_keys(data, x_int) else
-      .agd_declared_keys(data)
+      .agd_declared_row_keys(data)
     key <- key[seq_len(nrow(agd))]
     mu <- layout$mu_agd
     id <- paste(mu, key, sep = "\n")
