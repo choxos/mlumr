@@ -279,3 +279,100 @@ test_that("rank certificates are lower bounds with a stated margin", {
   one <- cbind(diag(2), c(1e9, 2e9))
   expect_identical(.verdict_rank(one, 1:2), 2L)
 })
+
+test_that("before integration distinct strata of one declared mean and SD stay apart", {
+  # Two Poisson rows of C's intercept, strata at (-1, 1) with counts (5, 5)
+  # and at (-2, 0.5) with counts (2, 8): mean 0 and SD sqrt(10 / 9) both,
+  # but their mean rates are different functions of the slope away from
+  # zero, so the slope is not an exact alias before integration or after.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    x = stats::rnorm(2L * n), y = stats::rpois(2L * n, 2),
+                    E = 1)
+  agd <- data.frame(trt = "C", study = "S3", x_mean = 0, x_sd = sqrt(10 / 9),
+                    n = 10L, r = c(12L, 20L), E = 10)
+  a <- set_agd(agd, "trt", family = "poisson", outcome_n = "n",
+               outcome_r = "r", outcome_E = "E", cov_means = "x_mean",
+               cov_sds = "x_sd", study = "study")
+  a <- set_strata(a, data.frame(row = c(1, 1, 2, 2), x = c(-1, 1, -2, 0.5),
+                                count = c(5, 5, 2, 8)))
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd, "trt", "y", "x", family = "poisson", study = "study",
+            exposure = "E"), a
+  ))
+  lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study")
+  keys <- .agd_declared_row_keys(dat)
+  expect_false(identical(keys[[1L]], keys[[2L]]))
+  before <- .identification_table(dat, lay, NULL)
+  expect_true(is.na(before$identified[before$label %in% "C"]))
+  after <- .identification_table(suppressWarnings(suppressMessages(
+    add_integration(dat, n_int = 16L, verbose = FALSE,
+                    x = distr(stats::qnorm, mean = x_mean, sd = x_sd))
+  )), lay, NULL)
+  expect_identical(after$identified[after$label %in% "C"],
+                   before$identified[before$label %in% "C"])
+})
+
+test_that("before integration binary rows at different follow-up times stay apart", {
+  # Count patients, and two binary rows of C's intercept with one declared
+  # proportion of a binary covariate at follow-up times 1 and 3.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    z = stats::rbinom(2L * n, 1L, 0.4),
+                    y = stats::rpois(2L * n, 2), E = 1)
+  agd <- data.frame(trt = "C", study = "S3", z_mean = 0.4, n = 100L,
+                    r = c(30L, 55L), fu = c(1, 3))
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd, "trt", "y", "z", family = "poisson", study = "study",
+            exposure = "E"),
+    set_agd(agd, "trt", family = "binomial", outcome_n = "n",
+            outcome_r = "r", cov_means = "z_mean", cov_types = "binary",
+            study = "study", follow_up = "fu")
+  ))
+  keys <- .agd_declared_row_keys(dat)
+  expect_false(identical(keys[[1L]], keys[[2L]]))
+  # A row whose covariate cannot vary is keyed without its time.
+  fixed <- dat
+  fixed$agd$data$z_mean <- 1
+  keys <- .agd_declared_row_keys(fixed)
+  expect_identical(keys[[1L]], keys[[2L]])
+  lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study")
+  tab <- .identification_table(dat, lay, NULL)
+  expect_true(is.na(tab$identified[tab$label %in% "C"]))
+})
+
+test_that("before integration the strata, not the declared spread, give the points", {
+  # C's three rows are strata on which z equals x: their declared means and
+  # SDs allow x and z to vary apart, but at every patient of the strata the
+  # two slopes enter only as their sum, an exact alias.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    x = stats::rnorm(2L * n), z = stats::rnorm(2L * n),
+                    y = stats::rpois(2L * n, 2), E = 1)
+  st <- data.frame(row = rep(1:3, each = 2L),
+                   x = c(-1, 1, -0.5, 1.5, 0, 2), count = 5)
+  st$z <- st$x
+  m <- as.numeric(tapply(st$x, st$row, mean))
+  s <- as.numeric(tapply(st$x, st$row, stats::sd))
+  agd <- data.frame(trt = "C", study = "S3", x_mean = m, x_sd = s,
+                    z_mean = m, z_sd = s, n = 10L, r = c(12L, 20L, 25L),
+                    E = 10)
+  a <- set_agd(agd, "trt", family = "poisson", outcome_n = "n",
+               outcome_r = "r", outcome_E = "E",
+               cov_means = c("x_mean", "z_mean"),
+               cov_sds = c("x_sd", "z_sd"), study = "study")
+  dat <- suppressMessages(combine_data(
+    set_ipd(ipd, "trt", "y", c("x", "z"), family = "poisson",
+            study = "study", exposure = "E"),
+    set_strata(a, st)
+  ))
+  lay <- .layout_skeleton(dat, model = "relaxed", intercepts = "study")
+  tab <- .identification_table(dat, lay, NULL)
+  expect_false(any(tab$identified[tab$label %in% "C"]))
+})

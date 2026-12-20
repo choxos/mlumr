@@ -439,6 +439,7 @@
   x_int <- data$integration_points
   points <- length(dim(x_int)) == 3L
   counts <- if (points) .grid_counts(data, x_int)
+  strata <- data$agd$strata
   row_pts <- lapply(seq_len(n_agd), function(r) {
     if (points) {
       x <- matrix(x_int[r, , ], dim(x_int)[[2L]], length(covs))
@@ -448,6 +449,14 @@
         counts[r, ]
       }
       return(list(x = x[w > 0, , drop = FALSE], w = w[w > 0]))
+    }
+    # Before integration a row given as strata is its strata, each profile
+    # with its count, as the grid will be.
+    if (!is.null(strata) && r %in% strata$.row) {
+      sk <- strata[strata$.row == r, , drop = FALSE]
+      x <- as.matrix(sk[, covs, drop = FALSE])
+      storage.mode(x) <- "double"
+      return(list(x = x, w = as.numeric(sk$.count)))
     }
     m <- as.numeric(declared[r, ])
     vary <- .agd_row_spread(data, NULL)[r, ]
@@ -503,7 +512,8 @@
   } else if (!identity && !.agd_rows_read_spread(
     .agd_row_likelihood(data, layout$agd_likelihood)
   )) {
-    key <- .agd_row_keys(data, if (points) x_int else .pseudo_grid(row_pts))
+    key <- if (points) .agd_row_keys(data, x_int) else
+      .agd_declared_row_keys(data)
     for (a in setdiff(unique(layout$mu_agd), layout$mu_ipd)) {
       in_a <- layout$mu_agd == a
       if (length(unique(key[in_a])) == 1L) keep[in_a[ar]] <- FALSE
@@ -518,24 +528,6 @@
   list(cert = .true_certificates(zero, point_all, layout, n_set, scale_sd),
        alias = .exact_alias_test(alias_rows, layout, n_set, scale_sd),
        identity = identity)
-}
-
-#' The declared points of the rows as an integration grid
-#'
-#' Rows with fewer points repeat their first, so every row has as many; the
-#' repeats leave the span and the keys of rows of one declared distribution
-#' alike.
-#' @noRd
-.pseudo_grid <- function(row_pts) {
-  n <- max(vapply(row_pts, function(r) nrow(r$x), integer(1)))
-  k <- ncol(row_pts[[1L]]$x)
-  out <- array(0, c(length(row_pts), n, k))
-  for (r in seq_along(row_pts)) {
-    x <- row_pts[[r]]$x
-    x <- x[c(seq_len(nrow(x)), rep(1L, n - nrow(x))), , drop = FALSE]
-    out[r, , ] <- x
-  }
-  out
 }
 
 #' A slope verdict checked against its certificates
