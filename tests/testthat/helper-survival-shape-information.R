@@ -103,14 +103,29 @@
   }
   info <- matrix(0, L$p, L$p)
   for (u in units) {
-    uu <- seq(log(u$tau * 1e-4), log(u$tau), length.out = n_grid)
+    # A unit that enters late (`entry`) is observed on (entry, tau], with
+    # density f / S(entry), as the program's likelihood subtracts the
+    # cumulative hazard at entry.
+    e <- u$entry %||% 0
+    be <- if (e > 0 && L$dist == "mspline") basis(e)
+    logs <- function(th) {
+      out <- .ssi_unit_logs(th, u, L, zcols, tt, bt, bs)
+      if (e > 0) {
+        at_e <- .ssi_unit_logs(th, utils::modifyList(u, list(tau = e)), L,
+                               zcols, e, be, be)
+        out$lf <- out$lf - at_e$ls
+        out$ls <- out$ls - at_e$ls
+      }
+      out
+    }
+    uu <- seq(log(max(e, u$tau * 1e-4)), log(u$tau), length.out = n_grid)
     tt <- exp(uu)
     du <- uu[[2L]] - uu[[1L]]
     wq <- rep(du, n_grid)
     wq[c(1L, n_grid)] <- du / 2
     bt <- if (L$dist == "mspline") basis(tt)
     bs <- if (L$dist == "mspline") basis(u$tau)
-    base <- .ssi_unit_logs(theta, u, L, zcols, tt, bt, bs)
+    base <- logs(theta)
     sf <- matrix(0, n_grid, L$p)
     s_s <- numeric(L$p)
     for (j in seq_len(L$p)) {
@@ -118,8 +133,8 @@
       dn <- theta
       up[[j]] <- up[[j]] + h
       dn[[j]] <- dn[[j]] - h
-      a <- .ssi_unit_logs(up, u, L, zcols, tt, bt, bs)
-      b <- .ssi_unit_logs(dn, u, L, zcols, tt, bt, bs)
+      a <- logs(up)
+      b <- logs(dn)
       sf[, j] <- (a$lf - b$lf) / (2 * h)
       s_s[[j]] <- (a$ls - b$ls) / (2 * h)
     }
@@ -208,13 +223,16 @@
   patients <- lapply(seq_len(nrow(ipd)), function(i) {
     list(X = matrix(as.numeric(ipd[i, covs]) - center, 1L),
          mu = rows$arm_ipd[[i]], group = group[[rows$arm_ipd[[i]]]],
-         tau = ipd$.time[[i]], weight = 1)
+         tau = ipd$.time[[i]], entry = ipd$.delay_time[[i]] %||% 0,
+         weight = 1)
   })
   arms <- lapply(seq_len(dim(pts)[[1L]]), function(a) {
     arm <- dat$agd$data$.arm[[a]]
     list(X = sweep(matrix(pts[a, , ], dim(pts)[[2L]]), 2L, center),
          mu = rows$arm_agd[[a]], group = group[[rows$arm_agd[[a]]]],
-         tau = max(pseudo$.time[pseudo$.arm == arm]), weight = 30)
+         tau = max(pseudo$.time[pseudo$.arm == arm]),
+         entry = min(pseudo$.delay_time[pseudo$.arm == arm] %||% 0),
+         weight = 30)
   })
   list(units = c(patients, arms), n_mu = nrow(rows$arms),
        n_group = max(group))
@@ -336,6 +354,107 @@
                     x1_mean = 0, x1_sd = 0, x2_mean = 0, x2_sd = 1)
     set_agd_surv(d, "trt", time = "time", status = "status",
                  cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  })
+  dat <- suppressMessages(combine_data(list(ipd), agd))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}
+
+# One shape group (aux_by = "none"): treatment A in S1, whose `n_vary`
+# patients vary in x1 and enter at `entry` (exiting between `entry` + 0.3
+# and 5), and whose `n_rest` patients have x1 = 0 and are followed from 0
+# over the whole support; B and C reconstructed over 5, every point at
+# x1 = 0 unless `arm_sd` > 0, when B's points vary and its reconstructed
+# patients enter at `arm_entry`.
+.ssi_entry_data <- function(entry, n_vary = 40L, n_rest = 40L, arm_sd = 0,
+                            arm_entry = 0) {
+  withr::local_seed(2026)
+  ipd <- data.frame(
+    trt = "A", study = "S1",
+    time = c(stats::runif(n_vary, entry + 0.3, 5),
+             stats::runif(n_rest, 0.1, 5)),
+    status = 1L, entry = c(rep(entry, n_vary), rep(0, n_rest)),
+    x1 = c(if (arm_sd > 0) rep(0, n_vary) else stats::rnorm(n_vary),
+           rep(0, n_rest)),
+    x2 = stats::rnorm(n_vary + n_rest)
+  )
+  # x1 constant over the patients is the point of the arm case.
+  ipd <- suppressWarnings(set_ipd(
+    ipd, "trt", covariates = c("x1", "x2"), family = "survival",
+    time = "time", status = "status", entry_time = "entry", study = "study"
+  ))
+  agd <- lapply(c("S2", "S3"), function(s) {
+    varies <- s == "S2" && arm_sd > 0
+    start <- if (varies) arm_entry else 0
+    d <- data.frame(trt = if (s == "S2") "B" else "C", study = s,
+                    time = stats::runif(30, start + 0.3, 5), status = 1L,
+                    entry = start, x1_mean = 0,
+                    x1_sd = if (varies) arm_sd else 0, x2_mean = 0,
+                    x2_sd = 1)
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 entry_time = "entry", cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  })
+  dat <- suppressMessages(combine_data(list(ipd), agd))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}
+
+# The shape coefficients the expected information identifies one at a
+# time at zero coefficients and slopes: each profiled over every other
+# parameter, the other shape coefficients included.
+.ssi_known_at_zero <- function(dat, aux_by, dist, zcol = 1L, knots = NULL,
+                               tol = 1e-7) {
+  u <- .ssi_units(dat, aux_by)
+  J <- if (dist == "mspline") {
+    length(knots$internal) + (knots$degree %||% 3L) + 1L
+  }
+  L <- .ssi_layout(u$n_mu, length(dat$covariates), u$n_group, length(zcol),
+                   dist, J)
+  th <- numeric(L$p)
+  th[L$mu] <- -1.5
+  th[L$shape] <- if (dist == "mspline") 0 else log(1.1)
+  info <- .ssi_info(th, u$units, L, zcol, knots)
+  sum(vapply(L$gamma, function(j) {
+    n <- setdiff(seq_len(nrow(info)), j)
+    s <- info[j, j] - info[j, n, drop = FALSE] %*%
+      MASS::ginv(info[n, n, drop = FALSE]) %*% info[n, j, drop = FALSE]
+    # Relative to the largest information of any parameter, so that a
+    # coefficient with no information at all (rounding only) is not known.
+    s > tol * max(diag(info))
+  }, logical(1)))
+}
+
+# As .ssi_entry_data(), with two sets of varying patients: 40 followed from
+# 0 to before time 0.9 and 40 entering at 2.5, beside 40 at x1 = 0 followed
+# over the whole support.
+.ssi_two_window_data <- function() {
+  withr::local_seed(2026)
+  ipd <- data.frame(
+    trt = "A", study = "S1",
+    time = c(stats::runif(40, 0.2, 0.9), stats::runif(40, 2.8, 5),
+             stats::runif(40, 0.1, 5)),
+    status = 1L, entry = c(rep(0, 40), rep(2.5, 40), rep(0, 40)),
+    x1 = c(stats::rnorm(80), rep(0, 40)), x2 = stats::rnorm(120)
+  )
+  ipd <- set_ipd(ipd, "trt", covariates = c("x1", "x2"), family = "survival",
+                 time = "time", status = "status", entry_time = "entry",
+                 study = "study")
+  agd <- lapply(c("S2", "S3"), function(s) {
+    d <- data.frame(trt = if (s == "S2") "B" else "C", study = s,
+                    time = stats::runif(30, 0.3, 5), status = 1L, entry = 0,
+                    x1_mean = 0, x1_sd = 0, x2_mean = 0, x2_sd = 1)
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 entry_time = "entry", cov_means = c("x1_mean", "x2_mean"),
                  cov_sds = c("x1_sd", "x2_sd"),
                  cov_types = c("continuous", "continuous"), study = "study")
   })

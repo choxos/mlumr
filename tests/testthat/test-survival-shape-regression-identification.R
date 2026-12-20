@@ -292,3 +292,86 @@ test_that("variation before a basis function informs it through the softmax", {
     expect_rank_agrees(v, ranks, length(spec$starts))
   }
 })
+
+test_that("a delayed entry reaches a basis function only over its support", {
+  skip_on_cran()
+  knots <- list(internal = c(1, 2), boundary = c(0, 5))
+  # pexp pieces (0, 1] (the reference), (1, 2] and (2, 5]; the M-spline's
+  # reference function covers (0, 1]. The varying patients enter before,
+  # inside and after the second piece. Entering at 1 or later they miss the
+  # reference function, so a shift common to the coefficients they reach
+  # is absorbed by the slope through the softmax: no coefficient alone is
+  # identified at first order, only differences between them.
+  cases <- list(pexp = c(0.5, 1.5, 2.5), mspline = c(0.5, 1, 2.5))
+  for (dist in names(cases)) {
+    info <- mlumr:::.survival_distribution_info(dist)
+    kn <- c(knots, list(degree = info$mspline_degree))
+    for (entry in cases[[dist]]) {
+      dat <- .ssi_entry_data(entry)
+      label <- paste(dist, entry)
+      spec <- mlumr:::.shape_regression_spec(dat, "x1", info, knots = knots)
+      layout <- mlumr:::.layout_skeleton(dat, model = "spfa")
+      v <- mlumr:::.survival_shape_regression_identification(dat, layout,
+                                                             spec, "none")
+      expect_identical(v$n_identified,
+                       .ssi_known_at_zero(dat, "none", "mspline",
+                                          knots = kn), info = label)
+      ranks <- .ssi_ranks(dat, "none", "mspline", knots = kn)
+      if (entry < 1) {
+        expect_true(v$identified, info = label)
+        expect_identical(ranks[[1L]], v$n_coef, info = label)
+      } else {
+        expect_true(is.na(v$identified), info = label)
+        expect_identical(v$n_identified, 0L, info = label)
+        expect_match(v$reason, "reference basis function", fixed = TRUE,
+                     info = label)
+        # Information beyond first order at generic values.
+        expect_lt(ranks[[1L]], v$n_coef)
+        expect_identical(max(ranks[-1L]), v$n_coef, info = label)
+      }
+    }
+  }
+})
+
+test_that("a reconstructed arm entering late reaches only later pieces", {
+  dat <- .ssi_entry_data(0, arm_sd = 1, arm_entry = 2.5)
+  info <- mlumr:::.survival_distribution_info("pexp")
+  spec <- mlumr:::.shape_regression_spec(
+    dat, "x1", info, knots = list(internal = c(1, 2), boundary = c(0, 5))
+  )
+  v <- mlumr:::.survival_shape_regression_identification(
+    dat, mlumr:::.layout_skeleton(dat, model = "spfa"), spec, "none"
+  )
+  # The arm's points reach (2, 5] but not the reference piece, so even
+  # their spread leaves a shift common to what they reach to the slope:
+  # both coefficients are informed only through the normalization.
+  expect_true(is.na(v$identified))
+  expect_identical(v$n_identified, 0L)
+  expect_identical(v$n_identified,
+                   .ssi_known_at_zero(dat, "none", "mspline",
+                                      knots = list(internal = c(1, 2),
+                                                   boundary = c(0, 5),
+                                                   degree = 0L)))
+  expect_match(v$reason, "normalization of the spline coefficients")
+})
+
+test_that("a late entry does not reach the pieces before it", {
+  skip_on_cran()
+  # Early patients reach the reference piece alone, which fixes the slope;
+  # late ones enter at 2.5 and reach (2, 5] alone, which identifies its
+  # coefficient. No varying patient is at risk over (1, 2]; read from the
+  # exit time alone, the late ones would seem to be.
+  dat <- .ssi_two_window_data()
+  knots <- list(internal = c(1, 2), boundary = c(0, 5))
+  spec <- mlumr:::.shape_regression_spec(
+    dat, "x1", mlumr:::.survival_distribution_info("pexp"), knots = knots
+  )
+  v <- mlumr:::.survival_shape_regression_identification(
+    dat, mlumr:::.layout_skeleton(dat, model = "spfa"), spec, "none"
+  )
+  kn <- c(knots, list(degree = 0L))
+  expect_true(is.na(v$identified))
+  expect_identical(v$n_identified, 1L)
+  expect_identical(v$n_identified,
+                   .ssi_known_at_zero(dat, "none", "mspline", knots = kn))
+})

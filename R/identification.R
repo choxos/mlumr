@@ -357,7 +357,8 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
       baseline = baseline,
       shapes = .survival_shapes(x$data, x$layout, aux_by, baseline),
       shape_regression = .survival_shape_regression_identification(
-        x$data, x$layout, shape_regression, aux_by
+        x$data, x$layout %||% .layout_skeleton(x$data, model = x$model),
+        shape_regression, aux_by
       )
     )
     if (verbose) {
