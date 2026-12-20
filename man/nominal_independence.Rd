@@ -119,8 +119,9 @@ ranks. With a single other level the reference is exact permutation.
 the size of the rare levels, not of the source. \code{asymptotic = FALSE}
 uses permutations instead.
 \item Permutation: otherwise, \code{n_perm} random tables with the source's
-margins (a table statistic) or permutations of the ranks (a rank
-statistic, one at a time, keeping only the rank sums of the levels), and
+margins (a table statistic, at most 10^6 cells of tables held at once)
+or permutations of the ranks (a rank statistic, one at a time, keeping
+only the rank sums of the levels), and
 \verb{(1 + #\{T_b >= T\}) / (n_perm + 1)}.
 }
 

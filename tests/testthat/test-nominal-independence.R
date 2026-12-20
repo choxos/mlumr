@@ -760,3 +760,66 @@ test_that("with one other level the conditional reference is exact", {
   p <- mlumr:::.conditional_rank_p(part, observed, 1e-9, 2026, 99999)
   expect_lt(abs(p - exact), 4 * sqrt(exact * (1 - exact) / 99999) + 1e-4)
 })
+
+# The table permutations as they were drawn before memory was bounded: every
+# block of up to 1000 tables held at once.
+.ni_table_blocks <- function(g, x, src, n_perm, seed) {
+  tabs <- lapply(sort(unique(src)), function(s) {
+    i <- src == s
+    mlumr:::.source_table(list(g = g[i], x = x[i]), "discrete")
+  })
+  observed <- sum(vapply(sort(unique(src)), function(s) {
+    i <- src == s
+    mlumr:::.independence_pearson(x[i], g[i])
+  }, 0))
+  tol <- 1e-9 * max(1, observed)
+  count <- mlumr:::.with_local_seed(seed, {
+    hits <- 0L
+    done <- 0L
+    while (done < n_perm) {
+      m <- min(1000L, n_perm - done)
+      t_b <- numeric(m)
+      for (st in tabs) {
+        drawn <- stats::r2dtable(m, st$rs, st$cs)
+        t_b <- t_b + st$stat(matrix(unlist(drawn, use.names = FALSE),
+                                    nrow = m, byrow = TRUE))
+      }
+      hits <- hits + sum(t_b >= observed - tol)
+      done <- done + m
+    }
+    hits
+  })
+  (1 + count) / (n_perm + 1)
+}
+
+test_that("table permutations in sub-blocks give the p value of whole blocks", {
+  # 500 values against 3 levels: 1,500 cells a table, so a block of 1000
+  # tables is drawn in sub-blocks of 666.
+  withr::local_seed(2026)
+  n <- 3000
+  g <- rep(0:2, length.out = n)
+  x <- sample.int(500, n, TRUE) + 40L * g
+  src <- rep(c("A", "B"), each = n / 2)
+  r <- mlumr:::.independence_pair(g, x, src, "discrete", 7, 1999)
+  expect_identical(r$null, "permutation")
+  expect_identical(r$p_value, .ni_table_blocks(g, x, src, 1999, 7))
+})
+
+test_that("a discrete covariate of many values keeps few tables in memory", {
+  # 10,000 distinct values against 3 levels: 30,000 cells a table; the old
+  # block of 1000 tables held over 1 Gb.
+  n <- 1e4
+  withr::local_seed(2026)
+  g <- rep(0:2, length.out = n)
+  x <- sample.int(n)
+  invisible(gc(reset = TRUE))
+  base <- sum(gc()[, 2])
+  setTimeLimit(elapsed = 60, transient = TRUE)
+  on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+  r <- mlumr:::.independence_pair(g, x, rep("S", n), "discrete", 2026, 1999)
+  setTimeLimit(elapsed = Inf)
+  used <- gc()
+  peak <- sum(used[, ncol(used)]) - base
+  expect_identical(r$null, "permutation")
+  expect_lt(peak, 300)
+})

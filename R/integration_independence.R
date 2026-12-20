@@ -102,8 +102,9 @@
 #'   the size of the rare levels, not of the source. `asymptotic = FALSE`
 #'   uses permutations instead.
 #' * Permutation: otherwise, `n_perm` random tables with the source's
-#'   margins (a table statistic) or permutations of the ranks (a rank
-#'   statistic, one at a time, keeping only the rank sums of the levels), and
+#'   margins (a table statistic, at most 10^6 cells of tables held at once)
+#'   or permutations of the ranks (a rank statistic, one at a time, keeping
+#'   only the rank sums of the levels), and
 #'   `(1 + #{T_b >= T}) / (n_perm + 1)`.
 #'
 #' The `null` column says which was used. The p values are adjusted by
@@ -353,6 +354,9 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
 #' @rdname dot-independence_max_tables
 #' @noRd
 .independence_max_rank_exact <- 1000L
+#' The most cells of the random tables held at once by the permutations
+#' @noRd
+.independence_max_block_cells <- 1e6
 
 
 #' When the chi-square reference is used
@@ -755,10 +759,23 @@ nominal_independence <- function(data, seed = 2026, n_perm = 9999,
             (12 / (n * (n + 1)) * sum(sums^2 / nj) - 3 * (n + 1)) / part$ties
           }, numeric(1))
         } else {
+          # The tables in sub-blocks of at most
+          # `.independence_max_block_cells` cells: r2dtable() draws them in
+          # sequence, so the draws do not depend on the width.
           st <- tabs[[k]]
-          drawn <- stats::r2dtable(m, st$rs, st$cs)
-          st$stat(matrix(unlist(drawn, use.names = FALSE), nrow = m,
-                         byrow = TRUE))
+          cells <- length(st$rs) * length(st$cs)
+          w <- max(1L, min(m, floor(.independence_max_block_cells / cells)))
+          out <- numeric(m)
+          done <- 0L
+          while (done < m) {
+            j <- min(w, m - done)
+            drawn <- stats::r2dtable(j, st$rs, st$cs)
+            out[done + seq_len(j)] <-
+              st$stat(matrix(unlist(drawn, use.names = FALSE), nrow = j,
+                             byrow = TRUE))
+            done <- done + j
+          }
+          out
         }
       }
       count <- .with_local_seed(seed, {
