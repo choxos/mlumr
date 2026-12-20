@@ -308,7 +308,8 @@
 #' or `NA` for the crude rows, and attributes `vcov`, `weights` (when
 #' pooled), `arms`, `models` (the fitted GLM of each modeled arm),
 #' `separation`, `phi`, `family`, `link` and `conf_level`. Multiply
-#' imputed data of this shape are refused; call `stc()` on each imputation.
+#' imputed data of this shape are pooled by Rubin's rules (see the section
+#' on multiple imputation).
 #'
 #' Survival data of this shape give the effects [marginal_effects()]
 #' reports for a fit of the same data with the same `distribution` and
@@ -496,6 +497,8 @@
 #' `$mi$pooled` has the pooling table and `$imputations` the `m` results.
 #' For survival every imputation's bootstrap uses the same `seed`; when `seed`
 #' is `NULL`, one is drawn from the session's random number stream.
+#' Data with more than two treatments or studies give a table, pooled row
+#' by row with its total covariance as [naive()] describes.
 #'
 #' An arm declared with `subgroup_method = "joint"` in [set_agd()] is
 #' refused: `stc()` has no joint law of two tables. Declare the arm with

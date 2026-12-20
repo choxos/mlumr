@@ -23,24 +23,6 @@
   invisible(TRUE)
 }
 
-#' Refuse multiply imputed data of the second shape in naive() and stc()
-#'
-#' Rubin's rules in [.rubin_pool()] pool the scalar fields of a two-treatment
-#' result; a table of contrasts with its covariance is not pooled.
-#' @param data One imputation.
-#' @noRd
-.refuse_imputed_network <- function(data, what) {
-  if (.is_network_data(data)) {
-    stop(sprintf(paste0(
-      "%s() does not take multiply imputed data of several treatments or ",
-      "studies: its result is a table of contrasts, which is not pooled ",
-      "across imputations. Call it on one imputation, ",
-      "`data$imputations[[k]]`."
-    ), what), call. = FALSE)
-  }
-  invisible(TRUE)
-}
-
 #' Arms, populations, pooling weights and effects of a benchmark
 #'
 #' The layout of a fit with one intercept per arm gives the arms (as the
@@ -460,6 +442,9 @@
                       shown(estimate + z * se))
   out$adjustment <- get("adjustment", character(1))
   out$note <- get("note", character(1))
+  # The estimates on the scale of `vcov` (the log of a ratio), which
+  # multiple imputation pools.
+  attr(out, "estimate_vcov_scale") <- estimate
   weight_table <- if (setup$pooled) {
     data.frame(treatment = units$treatment, study = units$study,
                weight = setup$w, stringsAsFactors = FALSE)
@@ -1041,6 +1026,7 @@ print.mlumr_naive_network <- function(x, ...) {
   cat("Naive Unadjusted Comparison of Arms\n")
   cat("===================================\n\n")
   .print_left_out_lines(attr(x, "left_out"))
+  .print_bench_mi(x)
   cat(sprintf("Family: %s.\n", .family_label(attr(x, "family"))))
   if (identical(attr(x, "family"), "survival")) {
     cat(sprintf(paste0(
@@ -1085,9 +1071,12 @@ print.mlumr_naive_network <- function(x, ...) {
 #' @noRd
 summary.mlumr_naive_network <- function(object, ...) {
   print(object)
-  cat("\nArms:\n")
-  print(attr(object, "arms"), row.names = FALSE, digits = 4)
-  if (identical(attr(object, "family"), "ordered")) {
+  if (!is.null(attr(object, "arms"))) {
+    cat("\nArms:\n")
+    print(attr(object, "arms"), row.names = FALSE, digits = 4)
+  }
+  if (identical(attr(object, "family"), "ordered") &&
+        !is.null(attr(object, "exceedance"))) {
     cat("\nExceedance of each arm at each cut (the interval is Clopper-Pearson",
         "of the arm's pooled\ncounts; the standard error is that of the",
         "contrasts):\n")
@@ -1138,13 +1127,15 @@ print.mlumr_stc_network <- function(x, ...) {
   cat("Simulated Treatment Comparison of Arms (G-computation)\n")
   cat("======================================================\n\n")
   .print_left_out_lines(attr(x, "left_out"))
+  .print_bench_mi(x)
   if (identical(attr(x, "family"), "survival")) {
     cat(sprintf(paste0(
       "Family: %s, distribution: %s, baseline shapes: %s, RMST to t = %.4g.\n",
-      "Standard errors from %d bootstrap resamples.\n"
+      "Standard errors from %s.\n"
     ), .family_label("survival"), attr(x, "distribution"),
     if (identical(attr(x, "aux_by"), "none")) "one per pair of arms" else
-      "one per arm", attr(x, "rmst_horizon"), attr(x, "n_boot")))
+      "one per arm", attr(x, "rmst_horizon"),
+    .bench_boot_count(attr(x, "n_boot"))))
   } else {
     cat(sprintf("Family: %s, link: %s.\n", .family_label(attr(x, "family")),
                 attr(x, "link")))
@@ -1190,8 +1181,10 @@ print.mlumr_stc_network <- function(x, ...) {
 #' @noRd
 summary.mlumr_stc_network <- function(object, ...) {
   print(object)
-  cat("\nArms:\n")
-  print(attr(object, "arms"), row.names = FALSE)
+  if (!is.null(attr(object, "arms"))) {
+    cat("\nArms:\n")
+    print(attr(object, "arms"), row.names = FALSE)
+  }
   phi <- attr(object, "phi")
   if (!is.null(phi)) {
     cat(if (is.na(phi)) {
@@ -1205,6 +1198,39 @@ summary.mlumr_stc_network <- function(object, ...) {
     print(round(stats::coef(attr(object, "models")[[arm]]), 4))
   }
   invisible(object)
+}
+
+#' The bootstrap resamples kept, one count or one per imputation
+#' @noRd
+.bench_boot_count <- function(n) {
+  if (length(unique(n)) == 1L) {
+    return(sprintf("%d bootstrap resamples", n[[1L]]))
+  }
+  sprintf(paste("%d to %d bootstrap resamples (the fewest and the most of",
+                "%d imputations)"), min(n), max(n), length(n))
+}
+
+#' The line of a benchmark pooled over imputations
+#' @noRd
+.print_bench_mi <- function(x) {
+  mi <- attr(x, "mi")
+  if (is.null(mi)) return(invisible(x))
+  cat(sprintf(paste0(
+    "Pooled over %d imputations by Rubin's rules: each row's interval uses ",
+    "the t distribution\nwith its own degrees of freedom (attr(x, \"mi\")",
+    "$pooled); `vcov` is the total covariance.\n"
+  ), mi$m))
+  if (any(!is.na(x$estimate) & is.na(x$se))) {
+    cat("Rows with an estimate but no SE in some imputation give the pooled",
+        "estimate only; their\nbetween-imputation variance",
+        "(attr(x, \"mi\")$pooled$between) is not a standard error.\n")
+  }
+  if (length(mi$unpooled)) {
+    cat("Differing between imputations and not pooled:",
+        paste(mi$unpooled, collapse = ", "), "(see attr(x, \"imputations\")).\n")
+  }
+  cat("\n")
+  invisible(x)
 }
 
 #' The table of a several-treatment benchmark, with the pooling weights

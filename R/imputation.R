@@ -103,8 +103,8 @@
 #' imputation for the interactions of a relaxed fit. R squared of imputed
 #' data would need a pooling rule of its own. A function that refuses data
 #' of this shape refuses imputed data of it in the same words, before
-#' anything is computed, and [naive()] and [stc()] refuse imputed data of
-#' this shape.
+#' anything is computed. [naive()] and [stc()] pool their table of
+#' contrasts over the imputations, row by row with its total covariance.
 #'
 #' @param ... Data frames, one per completed data set; or one list of them;
 #'   or one `mids` object from the mice package, whose completed data sets are
@@ -976,7 +976,6 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
   data <- args[["data"]]
   what <- if (identical(fun, stc)) "stc" else "naive"
   .require_classic_shape(data$imputations[[1L]], what)
-  .refuse_imputed_network(data$imputations[[1L]], what)
   conf_level <- args[["conf_level"]] %||% 0.95
   .z_from_conf_level(conf_level)
   if (identical(fun, stc) && data$family == "survival" && is.null(args[["seed"]])) {
@@ -988,10 +987,203 @@ loo_R2.mlumr_mi_fit <- function(object, ...) {
     args$data <- data$imputations[[k]]
     do.call(fun, args)
   })
+  if (.is_network_data(data$imputations[[1L]])) {
+    out <- .rubin_pool_table(results, conf_level)
+    attr(out, "data") <- data
+    return(out)
+  }
   out <- .rubin_pool(results, conf_level)
   out$data <- data
   out
 }
+
+#' Pool m tables of naive() or stc() for data of the second shape
+#'
+#' Rubin's rules for the vector of rows with its covariance. Each row is
+#' pooled on the scale of the table's `vcov`, the scale [.rubin_pool()] pools
+#' the same measure on with two treatments: the log of a ratio (`RR`, `HR`,
+#' `RMSTR`, `TR`), the effect itself otherwise. With `Q_k` the rows of
+#' imputation k and `U_k` its `vcov`, the pooled rows are `Qbar = mean(Q_k)`,
+#' and their covariance is the total `T = W + (1 + 1 / m) B`, with
+#' `W = mean(U_k)` and `B` the covariance of the `Q_k` across imputations.
+#' `W` is positive semidefinite and so is `B` (of rank at most `m - 1`), so
+#' `T` is. Each row's interval is that of [.rubin_rules()] for the row alone:
+#' the t distribution with its own Rubin degrees of freedom, the two-treatment
+#' reference; the joint covariance carries no degrees of freedom. A ratio is
+#' shown as the exponential of the pooled log, and a risk difference is
+#' bounded to `[-1, 1]`, as one table shows them.
+#'
+#' A row that is `NA` in some imputations is `NA` in the pooled table, with
+#' the note of the first imputation that lacks it: pooling the imputations
+#' that have it would average over the ones whose data could give it.
+#'
+#' Every row of the table is pooled after it is derived in each imputation,
+#' so a nonlinear row (a ratio, a risk difference of standardized risks) is
+#' pooled on its own scale; a row pooled over arms (`pool = "treatment"`) is
+#' linear in its pair rows on that scale, so pooling it equals deriving it
+#' from the pooled pairs. Attributes that are the same in every imputation
+#' are kept. Where they differ: an estimate (the dispersion `phi`) is
+#' averaged and named in `mi$averaged`; a count (`n_boot`, the bootstrap
+#' resamples kept) is kept as one integer per imputation and named in
+#' `mi$per_imputation`; an RMST horizon is refused, its rows being of
+#' different estimands; anything else that differs (the arm summaries and outcome models of each
+#' imputation) is `NULL` and named in `mi$unpooled`, and every imputation's
+#' table is kept in the `imputations` attribute.
+#' @param results The m tables.
+#' @return The pooled table, with `vcov` the total covariance and `mi` a list
+#'   of `m`, `pooled` (per row: the estimate on the pooled scale, `within`,
+#'   `between`, `total`, `df`, `lambda` (`(1 + 1 / m) B / T`), `fmi` (the
+#'   fraction of missing information, `(r + 2 / (df + 3)) / (r + 1)` with
+#'   `r = (1 + 1 / m) B / W`), `lower` and `upper`), `averaged` and
+#'   `unpooled`.
+#' @noRd
+.rubin_pool_table <- function(results, conf_level) {
+  m <- length(results)
+  first <- results[[1L]]
+  vars <- first$variable
+  if (!all(vapply(results, function(r) identical(r$variable, vars),
+                  logical(1)))) {
+    stop("The imputations give tables with different rows, which cannot be ",
+         "pooled row by row.", call. = FALSE)
+  }
+  n <- length(vars)
+  eff <- tolower(first$effect)
+  ratio <- eff %in% .bench_ratio_effects
+  bounded <- eff %in% c("rd", "rd_category")
+  on_scale <- function(r) {
+    if (!is.null(attr(r, "estimate_vcov_scale"))) {
+      return(attr(r, "estimate_vcov_scale"))
+    }
+    e <- r$estimate
+    e[ratio] <- log(e[ratio])
+    e
+  }
+  q <- matrix(unlist(lapply(results, on_scale)), m, n, byrow = TRUE)
+  vcovs <- lapply(results, attr, "vcov")
+  rows <- do.call(rbind, lapply(seq_len(n), function(j) {
+    .rubin_rules(q[, j], vapply(vcovs, function(v) v[j, j], numeric(1)),
+                 conf_level)
+  }))
+  # Three states of a row in an imputation: an estimate with its variance,
+  # an estimate without a variance (survival stc() with `n_boot = 0`, an
+  # unknown dispersion), or no estimate. A row is pooled when every
+  # imputation gives an estimate; its variance, interval, degrees of freedom
+  # and fraction of missing information need every imputation's variance.
+  no_est <- is.na(rows$estimate)
+  no_var <- is.na(rows$total)
+  # The mean over the imputations, as the first plus the mean of the
+  # differences from it, so it is the first exactly where they agree.
+  w <- vcovs[[1L]] + Reduce(`+`, lapply(vcovs, function(v) {
+    v - vcovs[[1L]]
+  })) / m
+  b <- if (m > 1L) stats::cov(q) else matrix(0, n, n)
+  # A row whose estimate is the same infinite number in every imputation
+  # has no spread.
+  b[!is.finite(b) & !no_var[row(b)] & !no_var[col(b)]] <- 0
+  total <- w + (1 + 1 / m) * b
+  total[no_var, ] <- NA_real_
+  total[, no_var] <- NA_real_
+  dimnames(total) <- list(vars, vars)
+  r <- (1 + 1 / m) * rows$between / rows$within
+  fmi <- ifelse(no_var, NA_real_,
+                ifelse(rows$between == 0, 0,
+                       ifelse(rows$within == 0, 1,
+                              (r + 2 / (rows$df + 3)) / (r + 1))))
+  out <- first
+  shown <- function(x) ifelse(ratio, exp(x), x)
+  out$estimate <- ifelse(no_est, NA_real_, shown(rows$estimate))
+  out$se <- sqrt(rows$total)
+  out$lower <- ifelse(bounded, pmax(rows$lower, -1), shown(rows$lower))
+  out$upper <- ifelse(bounded, pmin(rows$upper, 1), shown(rows$upper))
+  # Rows some imputation cannot give (and others can): the estimate is
+  # missing in some imputation, not only its variance.
+  lacking <- which(no_est & !vapply(seq_len(n), function(j) {
+    all(is.na(q[, j]))
+  }, logical(1)))
+  for (j in lacking) {
+    k <- which(is.na(q[, j]))[[1L]]
+    out$adjustment[[j]] <- "not available"
+    out$note[[j]] <- sprintf("not available in imputation %d: %s", k,
+                             results[[k]]$note[[j]])
+  }
+  # Columns other than the pooled ones that differ between imputations.
+  unpooled <- averaged <- character()
+  for (col in setdiff(names(first), c("estimate", "se", "lower", "upper",
+                                      "adjustment", "note"))) {
+    vals <- lapply(results, `[[`, col)
+    if (!all(vapply(vals, identical, logical(1), vals[[1L]]))) {
+      out[[col]] <- NA
+      unpooled <- c(unpooled, col)
+    }
+  }
+  skip <- c("names", "row.names", "class", "vcov", "estimate_vcov_scale")
+  # Two lists of fitted models are the same where they differ only in the
+  # environments of their functions, or where every model has the same
+  # coefficients and covariance (a formula's environment always differs).
+  same_fit <- function(x, y) {
+    identical(stats::coef(x), stats::coef(y)) &&
+      identical(stats::vcov(x), stats::vcov(y))
+  }
+  same_fits <- function(a, b) {
+    if (identical(a, b, ignore.environment = TRUE)) return(TRUE)
+    if (!is.list(a) || !is.list(b) || length(a) != length(b) ||
+          !identical(names(a), names(b))) {
+      return(FALSE)
+    }
+    all_same <- tryCatch(all(mapply(same_fit, a, b)),
+                         error = function(e) FALSE)
+    isTRUE(all_same)
+  }
+  per_imputation <- character()
+  for (nm in setdiff(names(attributes(first)), skip)) {
+    vals <- lapply(results, attr, nm)
+    if (all(vapply(vals, identical, logical(1), vals[[1L]]))) next
+    if (all(vapply(vals, same_fits, logical(1), vals[[1L]]))) next
+    if (nm %in% .bench_mi_counts) {
+      # A count (bootstrap resamples kept, which can differ where a resample
+      # fails to fit in one imputation) is not averaged: one per imputation.
+      attr(out, nm) <- vapply(vals, function(v) {
+        if (length(v) == 1L) as.integer(v) else NA_integer_
+      }, integer(1))
+      per_imputation <- c(per_imputation, nm)
+    } else if (identical(nm, "rmst_horizon")) {
+      # The horizon labels the estimand of the RMST rows: rows to different
+      # horizons are not one quantity, so there is nothing to pool.
+      stop(sprintf(paste0(
+        "The RMST horizon differs between imputations (%s), so their RMST ",
+        "rows are not of one estimand; give `rmst_horizon`."
+      ), paste(vapply(vals, function(v) format(v, digits = 4L), ""),
+               collapse = ", ")), call. = FALSE)
+    } else if (nm %in% .bench_mi_estimates && all(vapply(vals, function(v) {
+      is.numeric(v) && length(v) == 1L
+    }, logical(1)))) {
+      attr(out, nm) <- mean(vapply(vals, as.numeric, numeric(1)))
+      averaged <- c(averaged, nm)
+    } else {
+      attr(out, nm) <- NULL
+      unpooled <- c(unpooled, nm)
+    }
+  }
+  attr(out, "vcov") <- total
+  attr(out, "estimate_vcov_scale") <- ifelse(no_est, NA_real_, rows$estimate)
+  attr(out, "mi") <- list(
+    m = m,
+    pooled = data.frame(variable = vars, estimate = rows$estimate,
+                        within = rows$within, between = rows$between,
+                        total = rows$total, df = rows$df,
+                        lambda = rows$lambda, fmi = fmi, lower = rows$lower,
+                        upper = rows$upper, stringsAsFactors = FALSE),
+    averaged = averaged, per_imputation = per_imputation,
+    unpooled = unpooled
+  )
+  attr(out, "imputations") <- results
+  out
+}
+
+# Attributes of a benchmark table that are counts, kept one per imputation
+# when they differ, and those that are estimates, averaged when they differ.
+.bench_mi_counts <- c("n_boot", "n_boot_requested")
+.bench_mi_estimates <- "phi"
 
 
 #' Rubin's rules for one scalar estimate
