@@ -375,3 +375,22 @@ test_that("a late entry does not reach the pieces before it", {
   expect_identical(v$n_identified,
                    .ssi_known_at_zero(dat, "none", "mspline", knots = kn))
 })
+
+test_that("every fitted slope can absorb a shape coefficient", {
+  skip_on_cran()
+  # aux_regression = ~ x1 alone: the slope of x2, not in the regression,
+  # takes the shift the coefficient of the second piece would make.
+  dat <- .ssi_absorbed_data()
+  knots <- list(internal = 2, boundary = c(0, 5))
+  spec <- mlumr:::.shape_regression_spec(
+    dat, "x1", mlumr:::.survival_distribution_info("pexp"), knots = knots
+  )
+  v <- mlumr:::.survival_shape_regression_identification(
+    dat, mlumr:::.layout_skeleton(dat, model = "spfa"), spec, "none"
+  )
+  kn <- c(knots, list(degree = 0L))
+  expect_identical(v$n_identified, 0L)
+  expect_identical(v$n_identified,
+                   .ssi_known_at_zero(dat, "none", "mspline", knots = kn))
+  expect_true(is.na(v$identified))
+})

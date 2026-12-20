@@ -457,23 +457,43 @@
     mu_ipd <- layout$mu_ipd
     mu_agd <- layout$mu_agd
     n_mu <- max(c(mu_ipd, mu_agd))
-    slope_map <- layout$slope_of_mu %||% rep(1L, n_mu)
-    slope_of <- function(mu) slope_map[mu]
+    # Every fitted slope is a nuisance column, not only those of the
+    # covariates of `aux_regression`: another covariate's slope can absorb
+    # the shift a coefficient would make. The slope parameter of each
+    # covariate in each row's slope group comes from the slope map.
+    all_covs <- data$covariates
+    slope_group <- layout$slope_of_mu %||% rep(1L, n_mu)
+    slope_par <- layout$slope_map %||%
+      matrix(seq_along(all_covs), 1L, length(all_covs))
+    x_ipd_all <- matrix(as.numeric(as.matrix(ipd[, all_covs, drop = FALSE])),
+                        ncol = length(all_covs))
+    pts_all <- lapply(seq_len(n_agd), function(a) {
+      m <- matrix(x_int[a, , ], n_int, length(all_covs))
+      m[pw[a, ] > 0, , drop = FALSE]
+    })
+    means_all <- matrix(vapply(seq_len(n_agd), function(a) {
+      m <- pts_all[[a]]
+      w <- pw[a, pw[a, ] > 0]
+      vapply(seq_along(all_covs), function(c) {
+        v <- m[, c]
+        if (all(v == v[[1L]])) v[[1L]] else sum(v * w) / sum(w)
+      }, numeric(1))
+    }, numeric(length(all_covs))), ncol = length(all_covs), byrow = TRUE)
     pair_known <- function(use) {
-      n_pts <- vapply(pts, nrow, integer(1))
+      n_pts <- vapply(pts_all, nrow, integer(1))
       take <- switch(use, ipd = integer(0), first = seq_len(n_agd),
                      points = rep(seq_len(n_agd), n_pts))
-      x <- rbind(x_ipd, switch(use, ipd = NULL, first = means,
-                               points = do.call(rbind, pts)))
+      x <- rbind(x_ipd_all, switch(use, ipd = NULL, first = means_all,
+                                   points = do.call(rbind, pts_all)))
       g <- c(g_ipd, g_agd[take])
       mu <- c(mu_ipd, mu_agd[take])
       reach <- rbind(reach_ipd, reach_agd[take, , drop = FALSE])
       xs <- .within_group_design(x, g)$x
       n_k <- length(coefs)
       n_g <- max(arm_group)
-      n_s <- max(slope_map)
-      n_c <- ncol(x)
-      cols <- c(n_mu, n_g * n_k, n_c * n_s, n_c * n_k)
+      n_b <- max(slope_par)
+      n_c <- length(j)
+      cols <- c(n_mu, n_g * n_k, n_b, n_c * n_k)
       off <- cumsum(c(0L, cols))
       blocks <- lapply(0:n_k, function(b) {
         r <- which(reach[, b + 1L])
@@ -482,10 +502,14 @@
         i <- seq_along(r)
         m[cbind(i, mu[r])] <- 1
         if (b > 0L) m[cbind(i, off[[2L]] + (g[r] - 1L) * n_k + b)] <- 1
-        for (c in seq_len(n_c)) {
-          beta_col <- off[[3L]] + (c - 1L) * n_s + slope_of(mu[r])
-          m[cbind(i, beta_col)] <- xs[r, c]
-          if (b > 0L) m[i, off[[4L]] + (c - 1L) * n_k + b] <- xs[r, c]
+        for (q in seq_along(all_covs)) {
+          beta_col <- off[[3L]] + slope_par[cbind(slope_group[mu[r]], q)]
+          m[cbind(i, beta_col)] <- xs[r, q]
+        }
+        if (b > 0L) {
+          for (c in seq_len(n_c)) {
+            m[i, off[[4L]] + (c - 1L) * n_k + b] <- xs[r, j[[c]]]
+          }
         }
         m
       })

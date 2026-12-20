@@ -465,3 +465,38 @@
     x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
   ))
 }
+
+# One shape group: 40 patients followed from 0 to before time 1.8 and 40
+# entering at 2.5, both varying in x1; x2 is 0 for the early patients and
+# x1 for the late ones; the reconstructed arms' points are all 0. With one
+# internal knot at 2, the late patients reach only the second piece, where
+# the slope of x2 absorbs the shift of the shape coefficient of x1.
+.ssi_absorbed_data <- function() {
+  withr::local_seed(2026)
+  x1 <- stats::rnorm(80)
+  late <- rep(c(FALSE, TRUE), each = 40)
+  ipd <- data.frame(
+    trt = "A", study = "S1",
+    time = ifelse(late, stats::runif(80, 2.8, 5), stats::runif(80, 0.2, 1.8)),
+    status = 1L, entry = ifelse(late, 2.5, 0), x1 = x1,
+    x2 = ifelse(late, x1, 0)
+  )
+  ipd <- set_ipd(ipd, "trt", covariates = c("x1", "x2"), family = "survival",
+                 time = "time", status = "status", entry_time = "entry",
+                 study = "study")
+  agd <- lapply(c("S2", "S3"), function(s) {
+    d <- data.frame(trt = if (s == "S2") "B" else "C", study = s,
+                    time = stats::runif(30, 0.3, 5), status = 1L, entry = 0,
+                    x1_mean = 0, x1_sd = 0, x2_mean = 0, x2_sd = 0)
+    set_agd_surv(d, "trt", time = "time", status = "status",
+                 entry_time = "entry", cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), study = "study")
+  })
+  dat <- suppressMessages(combine_data(list(ipd), agd))
+  suppressWarnings(add_integration(
+    dat, n_int = 8L, verbose = FALSE, cor = diag(2), cor_adjust = "none",
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
+  ))
+}
