@@ -438,3 +438,32 @@ test_that("a failure of a cell's law is an error, never a verdict", {
   d$dat$joint_cells[[1L]]$rho <- NaN
   expect_false(.cell_law_defined(d$dat$joint_cells[[1L]], 1L))
 })
+
+test_that("impossible profiles in a joint arm's cell points are refused", {
+  # With level codes 0, 1 and 2, (g2, g3) = (2, 0) collapses to the code of
+  # (0, 1); the cells' stored indicators are what the likelihood reads.
+  for (network in c(FALSE, TRUE)) {
+    info <- if (network) "several studies" else "two treatments"
+    dat <- .cj_group_data(TRUE, .cc_cor(TRUE), network)
+    X <- dat$joint_cells[[1L]]$X
+    hit <- which(X[1L, , "g2"] == 0 & X[1L, , "g3"] == 1)[[1L]]
+    dat$joint_cells[[1L]]$X[1L, hit, c("g2", "g3")] <- c(2, 0)
+    check <- function() {
+      suppressWarnings(if (network) {
+        check_integration(dat, verbose = FALSE)
+      } else {
+        do.call(check_integration, c(list(dat, verbose = FALSE),
+                                     .cc_distr(TRUE)))
+      })
+    }
+    expect_error(check(), paste0(
+      "cell points of joint arm .* hold impossible profiles of the ",
+      "categorical group `g` \\(g2, g3\\): .* of the mass of cell 11"
+    ), info = info)
+  }
+  # A cell of probability zero holds no patient: its points weigh nothing.
+  cl <- list(X = array(0, c(4L, 8L, 1L)),
+             log_pi = c(`11` = log(0.5), `10` = -Inf, `01` = log(0.5),
+                        `00` = NaN))
+  expect_identical(.cell_weights(cl)[, 1L], c(1, 0, 1, 1) / 8)
+})

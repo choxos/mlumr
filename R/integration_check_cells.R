@@ -133,6 +133,17 @@
 }
 
 
+#' Weights of a joint arm's cell points: `1 / n_int` in a cell of positive
+#' probability (or one whose probability is not a number), 0 in a cell of
+#' probability zero, which holds no patient
+#' @noRd
+.cell_weights <- function(cl) {
+  n <- dim(cl$X)[[2L]]
+  held <- !cl$log_pi %in% -Inf
+  matrix(rep(held / n, n), length(held), n)
+}
+
+
 #' Can the law of a cell be computed: a finite correlation and table bounds
 #' that are numbers
 #' @noRd
@@ -204,8 +215,17 @@
     # judged on its level code, as the rows are.
     groups <- .spec_groups(st)
     dcovs <- .spec_draw_names(st, covs)
-    X1 <- .collapse_points(cl$X, groups)
-    X2 <- .collapse_points(cl2$X, groups)
+    # The cells' stored indicators are what the likelihood reads, so every
+    # point of a cell of positive probability must hold one level of each
+    # group before the collapse, which cannot see an impossible profile.
+    arm <- .subgroup_arm_label(agd[[".study"]][[k]], agd[[".trt"]][[k]])
+    X1 <- .collapse_checked(cl$X, groups,
+                            sprintf("The cell points of joint arm %s", arm),
+                            .cell_weights(cl), unit = "cell",
+                            labels = names(cl$log_pi))
+    X2 <- .collapse_checked(cl2$X, groups, sprintf(
+      "The cell points of joint arm %s at twice n_int", arm
+    ), .cell_weights(cl2), unit = "cell", labels = names(cl2$log_pi))
     # The cell probabilities against the declared margins: the two tables'
     # level probabilities from the declared distributions, and one in all.
     margin <- vapply(1:2, function(t) {
