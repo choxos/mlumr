@@ -30,7 +30,8 @@
   layout <- .build_layout(data, model = model, intercepts = mc$intercepts,
                           slope_class = mc$slope_class, relax = mc$relax,
                           link = args$link,
-                          agd_likelihood = args$agd_likelihood)
+                          agd_likelihood = args$agd_likelihood,
+                          cutpoints = args$cutpoints)
   likelihoods <- .resolve_likelihoods(data, args$link, args$agd_likelihood,
                                       verbose = FALSE)
   family <- likelihoods$family
@@ -52,6 +53,9 @@
     prior_smooth <- args$prior_smooth %||% default_prior_smooth()
   } else if (identical(family, "negbinomial")) {
     prior_aux <- args$prior_aux %||% default_prior_dispersion()
+  } else if (identical(family, "ordered")) {
+    # The gap prior as fitted: NULL is the anchored conditional Dirichlet.
+    prior_aux <- args$prior_aux
   }
   optimization <- .resolve_optimization(args$optimization)
   prepared <- .mlumr_build_stan_data(
@@ -66,7 +70,7 @@
     aux_by = args$aux_by, model = layout$model, center = center_used,
     qr = FALSE, optimization = optimization %in% c("all", "reuse"),
     layout = layout, prior_trt = prior_trt, prior_het = prior_het,
-    likelihoods = likelihoods
+    likelihoods = likelihoods, cutpoints = args$cutpoints %||% "shared"
   )
   stan_data <- prepared$stan_data
   if (identical(family, "survival")) {
@@ -81,7 +85,7 @@
 #' The families whose Stan data `.resolution_stan_data()` rebuilds
 #' @noRd
 .resolution_families <- c("binomial", "normal", "poisson", "negbinomial",
-                          "survival")
+                          "survival", "ordered")
 
 
 #' Refuse a fit of a family the builder does not know
@@ -1136,6 +1140,8 @@ check_resolution <- function(fit, factor = 2, effects = list(),
     stop("`fit` must be an mlumr_fit or an mlumr_mi_fit object.",
          call. = FALSE)
   }
+  # Its watched estimands are read by predict() and marginal_effects().
+  .refuse_ordered_fit(fit, "check_resolution")
   .resolution_check_number(factor, "factor", lower = 1, open = TRUE)
   .resolution_check_number(tolerance, "tolerance", lower = 0, open = TRUE)
   .validate_flag(refit, "refit")

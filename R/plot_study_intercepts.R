@@ -24,7 +24,8 @@
 #'
 #' With `scale = "response"` every number is mapped by the inverse link: the
 #' probability, mean or rate at the covariate profile the fit is centered
-#' at. The map is increasing, so medians and quantiles map onto medians and
+#' at; for an ordered fit, whose first cut point is 0, the probability of at
+#' least the second category. The map is increasing, so medians and quantiles map onto medians and
 #' quantiles. Survival fits have no response scale without a time and are
 #' refused there.
 #'
@@ -156,6 +157,8 @@ plot_study_intercepts <- function(fit, by = NULL, data = NULL, study = "study",
   } else {
     sprintf("Study intercept (%s, %s)",
             switch(fit$family, binomial = "probability", normal = "mean",
+                   ordered = paste("probability of at least",
+                                   fit$categories[[2L]]),
                    "rate"), center)
   }
   p <- ggplot2::ggplot(arms, ggplot2::aes(x = .data$by, y = .data$median,

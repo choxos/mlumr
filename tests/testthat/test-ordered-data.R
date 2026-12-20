@@ -357,16 +357,17 @@ test_that("each further ordered refusal names its reason", {
                "ordered factor with levels `severe` <.*differ from `categories`")
 })
 
-test_that("the fitting functions refuse ordered data by name", {
+test_that("the functions that do not fit ordered data yet refuse it by name", {
   ipd <- set_ipd(.ord_ipd(), "trt", "y", "x", family = "ordered",
                  study = "study", categories = .ord_cats)
   dat <- combine_data(ipd, .ord_set_agd(.ord_agd_frame(c(10, NA, 12, 8))))
-  for (f in c("mlumr", "check_identification")) {
+  for (f in "check_identification") {
     expect_error(do.call(f, list(dat)),
                  paste0(f, "\\(\\) does not take ordered categorical outcomes yet"))
   }
-  expect_output(print(dat),
-                "mlumr\\(\\) does not take ordered categorical outcomes yet")
+  expect_output(print(dat), "survival and ordered families \\(see `intercepts`")
+  expect_no_match(paste(capture.output(print(dat)), collapse = "\n"),
+                  "not take ordered categorical outcomes yet")
 })
 
 test_that("an ordered row's counts and mask are compared row by row in scoring", {

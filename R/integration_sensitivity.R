@@ -147,6 +147,7 @@
 integration_sensitivity <- function(fit, cor = NULL, cor_scale = c(0, 0.5),
                                     probs = c(0.025, 0.5, 0.975),
                                     verbose = TRUE, ..., estimand = list()) {
+  .refuse_ordered_fit(fit, "integration_sensitivity")
   .refit_full_names(sys.call(), sys.function(), names(list(...)),
                     "integration_sensitivity", parent.frame())
   .refuse_imputed(fit, "integration_sensitivity")

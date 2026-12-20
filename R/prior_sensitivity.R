@@ -146,6 +146,7 @@ prior_sensitivity <- function(fit,
                               prior_trt_scales = NULL,
                               prior_het_scales = NULL,
                               estimand = list()) {
+  .refuse_ordered_fit(fit, "prior_sensitivity")
   .refit_full_names(sys.call(), sys.function(), names(list(...)),
                     "prior_sensitivity", parent.frame())
   .refuse_imputed(fit, "prior_sensitivity")
