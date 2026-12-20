@@ -60,12 +60,9 @@
   # profile is an error, at the points that carry mass), and are collapsed
   # to the group's dimension.
   groups <- .data_groups(data)
-  if (length(groups)) {
-    .check_categorical_points(data$integration_points, groups,
+  X_orig <- .collapse_checked(data$integration_points, groups,
                               "The integration points",
                               .point_weights(data$integration_counts))
-  }
-  X_orig <- .collapse_points(data$integration_points, groups)
   covs <- dimnames(X_orig)[[3L]]
   n_agd <- dim(X_orig)[[1L]]
   n_int_orig <- data$n_int
@@ -85,7 +82,9 @@
   ))$data
   specs_used <- doubled$integration_specs %||%
     list(studies = list(list(rows = seq_len(n_agd), ds = NULL)))
-  X_double <- .collapse_points(doubled$integration_points, groups)
+  X_double <- .collapse_checked(doubled$integration_points, groups,
+                                "The points of the doubled grid",
+                                .point_weights(doubled$integration_counts))
   stats_double <- .int_stats(X_double, covs, n_agd,
                              doubled$integration_counts)
   rel_diff_mean <- abs(stats_orig$mean - stats_double$mean) /

@@ -1302,6 +1302,8 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   }
   groups <- decl$groups %||% list()
   ds_dots <- if (length(groups)) decl$ds else dots
+  # Checked above, before the declarations are compared, so that points
+  # drawn without the declaration are named for what they hold.
   X_orig <- .collapse_points(X_orig, groups)
   cov_names <- dimnames(X_orig)[[3]]
   n_agd <- dim(X_orig)[1]
@@ -1350,7 +1352,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                       construction = construction, ...)
     }
   ))
-  X_double <- .collapse_points(data_doubled$integration_points, groups)
+  X_double <- .collapse_checked(data_doubled$integration_points, groups,
+                                "The points of the doubled grid",
+                                .point_weights(data_doubled$integration_counts))
   stats_double <- .int_stats(X_double, cov_names, n_agd,
                              data_doubled$integration_counts)
 

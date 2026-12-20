@@ -164,12 +164,38 @@
 #' The points of a study in the dimensions of its specification
 #'
 #' Points over the model's covariates with each declared categorical group
-#' of the study collapsed to its level code (`.collapse_points()`), unless
+#' of the study collapsed to its level code (`.collapse_checked()`), unless
 #' they are in those dimensions already.
 #' @noRd
 .judged_points <- function(X, st) {
   groups <- .spec_groups(st)
   if (!length(groups) || all(names(groups) %in% dimnames(X)[[3L]])) return(X)
+  .collapse_checked(X, groups, "The integration points")
+}
+
+
+#' Collapse points to the generator's dimensions, refusing impossible
+#' profiles first
+#'
+#' `.collapse_points()` maps each group's indicators to a level code by a
+#' weighted sum, which loses information: `(g2, g3) = (2, 0)` and `(0, 1)`
+#' give the same code. So the points are checked to hold one level of each
+#' group at every point that carries mass (`.check_categorical_points()`)
+#' before they are collapsed; every reader that collapses points calls this.
+#' A point whose indicators are not all finite numbers is left to the
+#' readers' own handling of points that are not finite: its code is not a
+#' number either, and its error reads "not finite".
+#' @param weights Point weights `[rows, n_int]`, or `NULL` for equal weights.
+#' @noRd
+.collapse_checked <- function(X, groups, what, weights = NULL) {
+  if (!length(groups)) return(X)
+  if (is.null(weights)) {
+    weights <- matrix(1 / dim(X)[[2L]], dim(X)[[1L]], dim(X)[[2L]])
+  }
+  ind <- unlist(lapply(groups, `[[`, "indicators"))
+  finite <- apply(is.finite(X[, , ind, drop = FALSE]), c(1L, 2L), all)
+  weights[!finite] <- 0
+  .check_categorical_points(X, groups, what, weights)
   .collapse_points(X, groups)
 }
 

@@ -99,3 +99,35 @@ test_that("a group's resolution is its cumulative probabilities in both shapes",
   expect_identical(ck$rows$resolution[[1L]], "close")
   expect_identical(one$verdict$resolution, "stable")
 })
+
+test_that("points are checked for impossible profiles before any collapse", {
+  # With level codes 0, 1 and 2, (g2, g3) = (2, 0) collapses to the code of
+  # (0, 1): the collapse alone cannot see it.
+  net <- .cc_network(TRUE)
+  groups <- .data_groups(net)
+  X <- net$integration_points
+  hit <- which(X[1L, , "g2"] == 0 & X[1L, , "g3"] == 1)[[1L]]
+  X[1L, hit, c("g2", "g3")] <- c(2, 0)
+  expect_identical(unname(.collapse_points(X, groups)[1L, hit, "g"]), 2)
+  expect_error(.collapse_checked(X, groups, "These points"),
+               "impossible profiles of the categorical group `g`")
+  expect_error(.judged_points(X, net$integration_specs$studies[[1L]]),
+               "impossible profiles of the categorical group `g`")
+  odd <- net
+  odd$integration_points <- X
+  expect_error(suppressWarnings(check_integration(odd, verbose = FALSE)),
+               "impossible profiles of the categorical group `g`")
+  # A point that is not a finite number is not an impossible profile: its
+  # code is not a number.
+  Y <- net$integration_points
+  Y[1L, 2L, "g2"] <- NaN
+  expect_true(is.nan(.collapse_checked(Y, groups, "These points")[1L, 2L, "g"]))
+  # The doubled grid is checked too.
+  local_mocked_bindings(.regenerate_integration = function(data, ...) {
+    d <- data
+    d$integration_points <- X
+    list(data = d)
+  })
+  expect_error(suppressWarnings(check_integration(net, verbose = FALSE)),
+               "The points of the doubled grid hold impossible profiles")
+})
