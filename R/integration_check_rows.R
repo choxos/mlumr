@@ -168,8 +168,8 @@
   # A margin with no spread on either grid (a constant) is judged by
   # equality: 0 when the grids agree, beyond every budget when not. An
   # error that is not a number stays `NaN`.
-  tol <- 1e-8 * pmax(1, abs(stats_double$mean))
-  constant_res <- !binary & is.finite(scale_res) & scale_res == 0
+  tol <- .spread_floor(stats_double$mean)
+  constant_res <- !binary & is.finite(scale_res) & scale_res <= tol
   res_ratio <- ifelse(
     binary,
     d_mean / (0.75 / n_int_orig),

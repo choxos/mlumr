@@ -78,8 +78,10 @@
     discrete <- unname(get_distribution_type(d, data = row)) != "continuous"
     if (v %in% j) {
       x <- eval_distr(d, stats::pnorm(if (v == j[[1L]]) Z1 else Z2), row)
-      m <- sum(w * x)
-      if (max(x) - min(x) <= 1e-12 * max(1, abs(m))) {
+      # Averaged about a value of its own, so that rounding of the weights'
+      # sum does not move a mean far from zero.
+      m <- x[[1L]] + sum(w * (x - x[[1L]]))
+      if (max(x) - min(x) <= .spread_floor(m)) {
         out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
         next
       }
@@ -119,12 +121,14 @@
       # A covariate declared constant through a continuous quantile function
       # (an SD of zero) is a constant in every cell, judged by equality as a
       # table covariate constant in the cell is; its moments by quadrature
-      # would leave an SD of rounding.
-      if (max(x) - min(x) <= 1e-12 * max(1, abs(x[[1L]]))) {
+      # would leave an SD of rounding. The spread is compared with the
+      # rounding at the location (`.spread_floor()`), never a multiple of the
+      # location, which a real spread at a far location falls below.
+      if (max(x) - min(x) <= .spread_floor(x[[1L]])) {
         out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
         next
       }
-      m <- sum(w * drop(x %*% gh$w))
+      m <- x[[1L]] + sum(w * drop((x - x[[1L]]) %*% gh$w))
       out[[covs[[v]]]] <- list(type = "continuous", mean = m,
                                sd = sqrt(sum(w * drop((x - m)^2 %*% gh$w))))
     }
@@ -313,7 +317,8 @@
         gs <- sqrt(mean((x - gm)^2))
         dm <- mean(x2)
         ds <- sqrt(mean((x2 - dm)^2))
-        tol <- 1e-8 * max(1, abs(g$mean))
+        # A constant is judged to the rounding at its value.
+        tol <- if (is.finite(g$mean)) .spread_floor(g$mean) else 0
         # A point that is not a finite number (NaN, NA, Inf or -Inf) cannot
         # be judged by any comparison: its error is not finite, on the grid
         # it belongs to, before any equality or cumulative probability.

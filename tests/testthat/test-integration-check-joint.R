@@ -568,3 +568,28 @@ test_that("variances in a cell keep a covariate's spread at a far location", {
   expect_equal(x1$sd_target, rep(sqrt(1 - 2 / pi), 4L), tolerance = 1e-6)
   expect_identical(ck$verdict$cell_moments, "close")
 })
+
+test_that("a spread at a far location is not taken for a constant in a cell", {
+  # SD 1 at a mean of 1e14: a real spread of some 45 units of rounding,
+  # below 1e-12 times the mean. Its target keeps the spread, and points with
+  # the spread removed are named.
+  d <- .cj_data(diag(3), x3 = TRUE,
+                agd = .cj_agd(x3 = TRUE, x3_mean = 1e14, x3_sd = 1))
+  ck <- .cj_check(d)
+  x3 <- ck$cells[ck$cells$covariate == "x3", ]
+  expect_equal(x3$sd_target, rep(1, 4L), tolerance = 0.01)
+  expect_true(all(x3$grid_error < 1))
+  flat <- d
+  for (nm in names(flat$dat$joint_cells)) {
+    flat$dat$joint_cells[[nm]]$X[, , "x3"] <- 1e14
+  }
+  ck <- .cj_check(flat)
+  expect_true(all(ck$cells$grid_error[ck$cells$covariate == "x3"] > 1))
+  expect_identical(ck$verdict$cell_moments, "review")
+  # A table covariate at that location: a half normal in each cell.
+  d <- .cj_count_data(diag(2), 64L, x1_mean = 1e14)
+  ck <- .cj_check(d)
+  x1 <- ck$cells[ck$cells$covariate == "x1", ]
+  expect_equal(x1$sd_target, rep(sqrt(1 - 2 / pi), 4L), tolerance = 0.01)
+  expect_identical(ck$verdict$cell_moments, "close")
+})
