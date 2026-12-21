@@ -190,6 +190,9 @@
 #' arm's covariate summaries into every row of the arm, and decides which
 #' rows the likelihood fits.
 #' @param method `"primary"` or `"joint"` (`subgroup_method` of set_agd()).
+#' @param counts,categories For ordered rows, the category counts
+#'   (`.ordered_agd_counts()`) and the category labels; the row totals are
+#'   then the sizes.
 #' @return A list: `data` (the data, summaries filled), `keep` (rows kept as
 #'   aggregate rows), `condition` (each row's condition, `NA` for rows
 #'   without one), `rows` (one row per row of a table arm: `.study`,
@@ -203,7 +206,8 @@
                               outcome_mean, outcome_se, outcome_E, cov_means,
                               cov_sds, cov_names, cov_types,
                               follow_up = NULL, method = "primary",
-                              categorical = NULL) {
+                              categorical = NULL, counts = NULL,
+                              categories = NULL) {
   joint <- identical(method, "joint")
   categorical <- .check_subgroup_categorical(categorical, cov_names)
   if (joint) .check_joint_family(family, follow_up)
@@ -340,8 +344,13 @@
            call. = FALSE)
     }
   }
-  n <- if (!is.null(outcome_n)) as.numeric(data[[outcome_n]])
-  r <- if (!is.null(outcome_r)) as.numeric(data[[outcome_r]])
+  ordered <- identical(family, "ordered")
+  n <- if (ordered) {
+    rowSums(counts, na.rm = TRUE)
+  } else if (!is.null(outcome_n)) {
+    as.numeric(data[[outcome_n]])
+  }
+  r <- if (!ordered && !is.null(outcome_r)) as.numeric(data[[outcome_r]])
   E <- if (!is.null(outcome_E)) as.numeric(data[[outcome_E]])
   ybar <- if (!is.null(outcome_mean)) as.numeric(data[[outcome_mean]])
   se <- if (!is.null(outcome_se)) as.numeric(data[[outcome_se]])
@@ -411,14 +420,14 @@
     if (!joint) {
       fitted[rows] <- .subgroup_fitted_table(tables, subgroup_primary, label)
     }
-    .check_subgroup_totals(
-      list(n = n, r = r, E = E, ybar = ybar, se = se), rows, overall,
-      in_table, tab, iv, tol, family, label
-    )
-    .check_categorical_table_pairs(
-      list(n = n, r = r, E = E, ybar = ybar, se = se), in_table, tab, iv,
-      tol, family, label, if (!joint) fitted[rows[[1L]]]
-    )
+    v <- list(n = n, r = r, E = E, ybar = ybar, se = se,
+              groups = if (ordered) {
+                .ordered_common_groups(counts, rows, categories)
+              })
+    .check_subgroup_totals(v, rows, overall, in_table, tab, iv, tol, family,
+                           label)
+    .check_categorical_table_pairs(v, in_table, tab, iv, tol, family, label,
+                                   if (!joint) fitted[rows[[1L]]])
     if (joint) {
       .check_joint_totals(n, r, overall, in_table, tab, tol, label)
       cohorts[[a]] <- .joint_cohort_record(rows, overall, in_table, tab, iv,
@@ -482,13 +491,16 @@
 #' the largest total less the smallest is at most `tol`, the patients and
 #' the events each on their own. Tables of one covariate must nest:
 #' the patients, events and (for binary rows) non-events below each cut
-#' cannot fall as the cut rises. Exposures agree within their rounding, and
+#' cannot fall as the cut rises. Ordered rows are compared by the patients of
+#' each group of categories every row of the arm reports
+#' (`.ordered_common_groups()`). Exposures agree within their rounding, and
 #' for normal rows the sum of the outcomes and of their squares, which every
 #' partition of the cohort shares, agree within the rounding of the reported
 #' means and standard errors. The last two are checked between every two
 #' units with the same patients, since the outcomes of patients one table
 #' lost are unknown.
-#' @param v The outcome columns as numbers: `n`, `r`, `E`, `ybar`, `se`.
+#' @param v The outcome columns as numbers: `n`, `r`, `E`, `ybar`, `se`, and
+#'   `groups` for ordered rows.
 #' @noRd
 .check_subgroup_totals <- function(v, rows, overall, in_table, tab, iv, tol,
                                    family, label) {
@@ -498,10 +510,9 @@
                list(name = sprintf("table `%s`", t),
                     rows = in_table[tab[in_table] == t])
              }))
-  sum_of <- function(x, r) if (is.null(x)) NA_real_ else sum(x[r])
-  for (what in c("n", "r")) {
-    if (what == "r" && family == "normal") next
-    tot <- vapply(units, function(u) sum_of(v[[what]], u$rows), numeric(1))
+  counted <- .subgroup_counts(v, family)
+  for (what in names(counted)) {
+    tot <- vapply(units, function(u) sum(counted[[what]][u$rows]), numeric(1))
     lo <- which.min(tot)
     hi <- which.max(tot)
     if (tot[[hi]] - tot[[lo]] > tol) {
@@ -510,11 +521,12 @@
       stop(sprintf(paste0("In arm %s, %s counts %s %s and %s counts %s. ",
                           "The rows of a table split the arm's patients, ",
                           "so every table and the overall row count the ",
-                          "same patients and events (`subgroup_tolerance` ",
+                          "same patients and %s (`subgroup_tolerance` ",
                           "= %s)."),
                    label, units[[pair[[1L]]]]$name, .fmt_cut(tot[[pair[[1L]]]]),
-                   if (what == "n") "patients" else "events",
-                   units[[pair[[2L]]]]$name, .fmt_cut(tot[[pair[[2L]]]]),
+                   what, units[[pair[[2L]]]]$name,
+                   .fmt_cut(tot[[pair[[2L]]]]),
+                   if (family == "ordered") "categories" else "events",
                    .fmt_cut(tol)), call. = FALSE)
     }
   }
@@ -522,7 +534,7 @@
     for (i in seq_len(j - 1L)) {
       ref <- units[[i]]
       u <- units[[j]]
-      same_n <- sum_of(v$n, ref$rows) == sum_of(v$n, u$rows)
+      same_n <- sum(v$n[ref$rows]) == sum(v$n[u$rows])
       if (same_n && !is.null(v$E)) {
         allow <- sum(.rounding_allowance(v$E[c(ref$rows, u$rows)])) + 1e-9
         if (abs(sum(v$E[ref$rows]) - sum(v$E[u$rows])) > allow) {
@@ -603,6 +615,7 @@
   # levels are known only in add_integration().
   level_rows <- vapply(iv[in_table], function(x) isTRUE(x$categorical),
                        logical(1))
+  counts <- .subgroup_counts(v, family, nonevents = TRUE)
   for (cv in unique(cov_of[!level_rows])) {
     tables <- unique(tab[in_table][cov_of == cv])
     if (length(tables) < 2L) next
@@ -615,17 +628,12 @@
         table = t,
         cut = vapply(iv[b], `[[`, numeric(1), "hi"),
         closed = vapply(iv[b], `[[`, logical(1), "hi_closed"),
-        n = cumsum(v$n[tr])[-length(tr)],
-        r = if (is.null(v$r)) NA_real_ else cumsum(v$r[tr])[-length(tr)],
-        stringsAsFactors = FALSE
+        lapply(counts, function(x) cumsum(x[tr])[-length(tr)]),
+        check.names = FALSE, stringsAsFactors = FALSE
       )
     }))
     if (is.null(pts)) next
-    pts$m <- pts$n - pts$r
     pts <- pts[order(pts$cut, pts$closed), , drop = FALSE]
-    counts <- c(n = "patients", r = "events", m = "non-events")
-    counts <- counts[switch(family, binomial = c("n", "r", "m"),
-                            poisson = , negbinomial = c("n", "r"), "n")]
     for (i in seq_len(nrow(pts) - 1L)) {
       a <- pts[i, ]
       b <- pts[i + 1L, ]
@@ -637,14 +645,59 @@
                               "not nest: %s counts %s %s below %s and %s ",
                               "counts %s below %s."),
                        label, a$table, b$table, cv, a$table,
-                       .fmt_cut(a[[f]]), counts[[f]],
-                       .fmt_cut(a$cut), b$table, .fmt_cut(b[[f]]),
+                       .fmt_cut(a[[f]]), f, .fmt_cut(a$cut), b$table, .fmt_cut(b[[f]]),
                        .fmt_cut(b$cut)), call. = FALSE)
         }
       }
     }
   }
   invisible(TRUE)
+}
+
+#' The counts the subgroup checks compare, named as messages call them
+#'
+#' Patients; events for binary and count rows, with the non-events of binary
+#' rows where `nonevents`; and for ordered rows the patients of each group of
+#' categories that every row of the arm reports.
+#' @param v The outcome columns (`.check_subgroup_totals()`).
+#' @noRd
+.subgroup_counts <- function(v, family, nonevents = FALSE) {
+  c(list(patients = v$n),
+    if (family %in% c("binomial", "poisson", "negbinomial")) {
+      list(events = v$r)
+    },
+    if (nonevents && family == "binomial") {
+      list("non-events" = v$n - v$r)
+    },
+    if (family == "ordered") v$groups)
+}
+
+#' The groups of categories every row of an arm reports
+#'
+#' Rows of one arm may merge different neighboring categories. They are
+#' compared on the finest groups all of them count: those split at the
+#' boundaries every row reports.
+#' @param counts The category counts, `NA` where a category is merged into
+#'   the one below it.
+#' @param rows The arm's rows.
+#' @return A list of counts, one element per group, named "patients in ...",
+#'   each with one value per row of `counts` (`NA` outside `rows`); `NULL`
+#'   when the rows share no boundary.
+#' @noRd
+.ordered_common_groups <- function(counts, rows, categories) {
+  starts <- which(colSums(is.na(counts[rows, , drop = FALSE])) == 0)
+  if (length(starts) < 2L) return(NULL)
+  of <- findInterval(seq_along(categories), starts)
+  out <- lapply(seq_along(starts), function(g) {
+    x <- rep(NA_real_, nrow(counts))
+    x[rows] <- rowSums(counts[rows, of == g, drop = FALSE], na.rm = TRUE)
+    x
+  })
+  names(out) <- vapply(seq_along(starts), function(g) {
+    paste("patients in", paste0("`", categories[of == g], "`",
+                                collapse = " or "))
+  }, character(1))
+  out
 }
 
 #' Give every row of a table arm the arm's covariate summaries
@@ -985,6 +1038,8 @@
     s <- slot[arm_slot == a, , drop = FALSE]
     label <- .subgroup_arm_label(s[[".study"]][[1L]], s[[".trt"]][[1L]])
     bounds <- list()
+    counted <- .subgroup_slot_counts(s, data$agd,
+                                     data$agd$family %||% data$family)
     for (t in unique(s[[".subgroup_table"]])) {
       st <- s[s[[".subgroup_table"]] == t, , drop = FALSE]
       iv <- lapply(st[[".subgroup"]], .subgroup_interval)
@@ -1002,7 +1057,10 @@
         type <- do.call(get_distribution_type,
                         c(stats::setNames(list(d), cov), list(data = row)))
         if (type != "continuous") {
-          bounds[[t]] <- .subgroup_latent_bounds(st, ends, t, cov)
+          bounds[[t]] <- .subgroup_latent_bounds(
+            lapply(counted, `[`, which(s[[".subgroup_table"]] == t)),
+            st[[".subgroup"]], ends, t, cov
+          )
         }
         P <- ends[2L, ] - ends[1L, ]
       }
@@ -1019,8 +1077,8 @@
                             label, t, .agd_row_text(st, which(big)),
                             st[[".subgroup"]][big], P[big], (n / N)[big]))
     }
-    .check_subgroup_latent_nesting(bounds, data$agd$family %||% data$family,
-                                   s[[".subgroup_tolerance"]][[1L]], label)
+    .check_subgroup_latent_nesting(bounds, s[[".subgroup_tolerance"]][[1L]],
+                                   label)
   }
   if (length(off)) {
     warning(paste0(
@@ -1102,24 +1160,43 @@
 #' The boundaries between the rows of one table on the latent scale
 #'
 #' Each boundary is the upper end of a row (`.subgroup_latent_ends()`), the
-#' rows ordered by their lower ends, with the patients, events and
-#' non-events of the rows up to it. The rows of a table do not overlap, so
+#' rows ordered by their lower ends, with each count (`.subgroup_counts()`)
+#' of the rows up to it. The rows of a table do not overlap, so
 #' two rows share a lower end only when one holds nothing; such a row has
 #' no latent interval (`NA` ends), is left out here, and the share warning
 #' names it when it counts patients.
+#' @param counts The counts of the table's rows.
+#' @param condition Their conditions.
 #' @return A data frame, `NULL` for a table of fewer than two rows that
 #'   hold something.
 #' @noRd
-.subgroup_latent_bounds <- function(st, ends, table, cov) {
+.subgroup_latent_bounds <- function(counts, condition, ends, table, cov) {
   held <- which(!is.na(ends[1L, ]))
   o <- held[order(ends[1L, held])]
   if (length(o) < 2L) return(NULL)
-  n <- cumsum(as.numeric(st[[".n"]][o]))
-  r <- if (is.null(st[[".r"]])) NA_real_ else cumsum(as.numeric(st[[".r"]][o]))
   b <- -length(o)
-  data.frame(table = table, cov = cov, condition = st[[".subgroup"]][o][b],
-             at = ends[2L, o][b], n = n[b], r = r[b], m = (n - r)[b],
-             stringsAsFactors = FALSE)
+  data.frame(table = table, cov = cov, condition = condition[o][b],
+             at = ends[2L, o][b], lapply(counts, function(x) cumsum(x[o])[b]),
+             check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+#' The counts of the stored rows of one arm's tables
+#'
+#' `.subgroup_counts()` of rows of `agd$subgroups`.
+#' @param s The rows.
+#' @param agd The aggregate data (`data$agd`).
+#' @param family The family of the rows.
+#' @noRd
+.subgroup_slot_counts <- function(s, agd, family) {
+  v <- list(n = as.numeric(s[[".n"]]),
+            r = if (!is.null(s[[".r"]])) as.numeric(s[[".r"]]))
+  if (identical(family, "ordered")) {
+    v$groups <- .ordered_common_groups(
+      .ordered_row_counts(s, length(agd$categories)), seq_len(nrow(s)),
+      agd$categories
+    )
+  }
+  .subgroup_counts(v, family, nonevents = TRUE)
 }
 
 #' Tables of one covariate nest where their boundaries meet
@@ -1132,12 +1209,10 @@
 #' both within `tol`.
 #' @param bounds A list of `.subgroup_latent_bounds()`, one per table.
 #' @noRd
-.check_subgroup_latent_nesting <- function(bounds, family, tol, label) {
+.check_subgroup_latent_nesting <- function(bounds, tol, label) {
   b <- do.call(rbind, bounds)
   if (is.null(b)) return(invisible(TRUE))
-  counts <- c(n = "patients", r = "events", m = "non-events")
-  counts <- counts[switch(family, binomial = c("n", "r", "m"),
-                          poisson = , negbinomial = c("n", "r"), "n")]
+  counts <- setdiff(names(b), c("table", "cov", "condition", "at"))
   for (cv in unique(b$cov)) {
     p <- b[b$cov == cv, , drop = FALSE]
     if (length(unique(p$table)) < 2L) next
@@ -1147,7 +1222,7 @@
       z <- p[i + 1L, ]
       if (a$table == z$table) next
       tie <- z$at - a$at <= 1e-10
-      for (f in names(counts)) {
+      for (f in counts) {
         d <- z[[f]] - a[[f]]
         if (!(tie && abs(d) > tol) && !(d < -tol)) next
         stop(sprintf(paste0(
@@ -1155,7 +1230,7 @@
           "counts %s %s up to its row `%s`, and table `%s` counts %s up to ",
           "its row `%s`. %s (`subgroup_tolerance` = %s)."
         ), label, a$table, z$table, cv, a$table, .fmt_cut(a[[f]]),
-        counts[[f]], a$condition, z$table, .fmt_cut(z[[f]]), z$condition,
+        f, a$condition, z$table, .fmt_cut(z[[f]]), z$condition,
         if (tie) {
           paste0("Under the distribution of `", cv, "` given to ",
                  "add_integration() the two hold the same patients, so ",

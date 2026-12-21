@@ -379,9 +379,11 @@ categories is reported by some source; a category between the first and
 the last that no source has a patient in is named in a message. These
 categories are those of the outcome; a categorical covariate, entered as
 indicator covariates, is declared as a group with \code{\link[=categorical]{categorical()}} in
-\code{\link[=add_integration]{add_integration()}}, which ordered rows take like any other. Subgroup
-tables (a table by the levels of a categorical group included) and
-\code{\link[=set_strata]{set_strata()}} do not take ordered rows yet.
+\code{\link[=add_integration]{add_integration()}}, which ordered rows take like any other. Rows of
+subgroup tables (a table by the levels of a categorical group included,
+\code{subgroup_method = "primary"} only) and rows given to \code{\link[=set_strata]{set_strata()}} may be
+ordered. The tables and the overall row of an arm are compared on the
+patients of each group of categories that all of its rows report.
 
 \strong{Strata.} A row whose patients are known in whole counts per covariate
 profile can be given as those profiles with \code{\link[=set_strata]{set_strata()}}, in every

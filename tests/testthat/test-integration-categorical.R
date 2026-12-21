@@ -1170,24 +1170,6 @@ test_that("ordered outcome rows take a categorical covariate group", {
   expect_lte(abs(mean(X[1, , "g3"]) - 0.3), 1 / 64)
 })
 
-test_that("a table by a group's levels on ordered rows keeps the ordered refusal", {
-  cats <- c("none", "mild", "severe")
-  rows <- data.frame(trt = "B", study = "S2",
-                     sub = c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"'),
-                     c1 = c(40, 16, 12, 12), c2 = c(30, 12, 9, 9),
-                     c3 = c(30, 12, 9, 9), x_mean = c(0, NA, NA, NA),
-                     x_sd = c(1, NA, NA, NA), g2_mean = c(0.3, NA, NA, NA),
-                     g3_mean = c(0.3, NA, NA, NA))
-  expect_error(
-    set_agd(rows, "trt", family = "ordered", outcome_r = c("c1", "c2", "c3"),
-            categories = cats, cov_means = c("x_mean", "g2_mean", "g3_mean"),
-            cov_sds = c("x_sd", NA, NA), study = "study", subgroup = "sub",
-            subgroup_categorical = "g"),
-    "Subgroup tables (`subgroup`) do not take ordered rows yet.",
-    fixed = TRUE
-  )
-})
-
 # Every path by which data reach a stored specification with a declared
 # group. Each builder returns integrated data (or imputed data); the same
 # invariants are asserted on all of them, so that a path added later meets
