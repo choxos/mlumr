@@ -333,8 +333,7 @@ declared distribution.
 \code{\link[=naive]{naive()}} reads such an arm through its overall row, the cohort's crude
 outcome, and \code{\link[=stc]{stc()}} standardizes over its reported cohort, as the fit's
 population estimands do (see the sections on joint arms in their help).
-\code{\link[=check_integration]{check_integration()}} has no joint law of two tables and refuses such
-data, naming \code{subgroup_method = "primary"}.
+\code{\link[=check_integration]{check_integration()}} judges the points of each of its cells.
 
 \code{\link[=naive]{naive()}} and \code{\link[=stc]{stc()}} need the points of \code{\link[=add_integration]{add_integration()}}, which
 completes the checks of each table, and read the fitted table's rows as

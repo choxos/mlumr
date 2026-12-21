@@ -813,8 +813,7 @@ set_ipd <- function(data, treatment, outcome = NULL, covariates,
 #' [naive()] reads such an arm through its overall row, the cohort's crude
 #' outcome, and [stc()] standardizes over its reported cohort, as the fit's
 #' population estimands do (see the sections on joint arms in their help).
-#' [check_integration()] has no joint law of two tables and refuses such
-#' data, naming `subgroup_method = "primary"`.
+#' [check_integration()] judges the points of each of its cells.
 #'
 #' [naive()] and [stc()] need the points of [add_integration()], which
 #' completes the checks of each table, and read the fitted table's rows as
