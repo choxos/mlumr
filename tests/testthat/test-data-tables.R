@@ -352,7 +352,7 @@ test_that("data with patient-level data alone are refused, saying why", {
                "every study here has patient-level data", fixed = TRUE)
   out <- capture.output(print(dat))
   expect_false(any(grepl("use add_integration()", out, fixed = TRUE)))
-  expect_true(any(grepl("both patient-level and aggregate data", out,
+  expect_true(any(grepl("two or more treatments and aggregate data", out,
                         fixed = TRUE)))
   # The checks that need no aggregate rows take them.
   expect_no_error(capture.output(check_identification(dat, model = "spfa")))
@@ -397,11 +397,10 @@ test_that("check_identification() takes the second shape, survival included", {
   expect_error(.require_classic_shape(.tables_three_treatments(),
                                       "a_function_not_taking_it"),
                paste("mlumr() takes those with two or more treatments and",
-                     "both patient-level and aggregate data, in the",
+                     "aggregate data, in the",
                      "binomial, normal, poisson, negbinomial, survival and",
                      "ordered families; check_identification() those with two",
-                     "or more treatments and patient-level data, and naive()",
-                     "and",
+                     "or more treatments, and naive() and",
                      "stc() those with two or more treatments, in the",
                      "binomial, normal, poisson, negbinomial, survival and",
                      "ordered families."),

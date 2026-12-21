@@ -595,12 +595,12 @@
 #' [plot_prior_posterior()].
 #'
 #' **Aggregate data alone.** Data of the second shape that hold aggregate
-#' sources only are fitted for the binomial, normal, poisson and negbinomial
-#' families, under the same identification table as data with patients: a
-#' slope the rows identify fits, one they do not identify is refused, and
-#' one they do not establish fits with a warning ([check_identification()]
-#' reports the table before fitting). Survival and ordered data with no
-#' patient-level data are refused. A study of one row is absorbed by its
+#' sources only are fitted for the binomial, normal, poisson, negbinomial and
+#' survival families, under the same identification table as data with
+#' patients: a slope the rows identify fits, one they do not identify is
+#' refused, and one they do not establish fits with a warning ([check_identification()]
+#' reports the table before fitting). Ordered data with no patient-level
+#' data are refused. A study of one row is absorbed by its
 #' intercept under `intercepts = "study"` and `"hierarchical"`, so the
 #' slopes are identified by rows within a study (strata or subgroup rows)
 #' or, under `intercepts = "treatment"`, by the differences between the
@@ -634,9 +634,15 @@
 #' [calculate_loo()] and [calculate_waic()] take every unit but
 #' `"aggregate"`, which would hold all the data; [naive()] compares the arms
 #' unadjusted and [stc()] gives the contrasts observed within a study and
-#' the crude ones, having no arm to model. Survival data whose every arm is
-#' reconstructed are refused: their slopes rest on what the reconstructed
-#' arms identify, which a survival fit does not yet check. A model with no
+#' the crude ones, having no arm to model. With survival data every arm is a
+#' reconstructed curve, which counts as one row for the slopes: under study
+#' or hierarchical intercepts nothing but the shape of the curves informs a
+#' slope, and the fit warns. If the covariate distribution of every curve is
+#' also symmetric, as a normal one is, a slope and its negative fit the curves
+#' equally well, and the fit is refused unless `allow_unidentified` names
+#' `"mirror"`. The SDs of `prior_aux_reg` and
+#' `prior_aux_reg_smooth` are then the covariate SDs above, and
+#' `aux_regression` is judged on the arms' means and points. A model with no
 #' covariates is not available: every data function and Stan program needs
 #' at least one covariate.
 #'
@@ -973,14 +979,6 @@ mlumr <- function(data,
          "data. Each slope would rest on the aggregate rows' category ",
          "counts alone, and the ordered fit does not yet read the ",
          "identification table of check_identification() for these data.",
-         call. = FALSE)
-  }
-  if (no_patients && identical(data$family, "survival")) {
-    stop("mlumr() does not yet fit survival data without patient-level ",
-         "data. With every arm reconstructed, each slope rests on what the ",
-         "arms' curves and covariate distributions identify, and a survival ",
-         "fit does not yet read the identification table of ",
-         "check_identification(), which reports it for these data.",
          call. = FALSE)
   }
   if (network && identical(intercepts, "hierarchical")) {

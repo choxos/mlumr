@@ -131,10 +131,9 @@
     "than two sources, or any layout other than one patient-level source ",
     "with one treatment and one aggregate source with another. The data ",
     "functions accept such data. mlumr() takes those with two or more ",
-    "treatments and both patient-level and aggregate data, in the %s ",
-    "families; check_identification() those with two or more treatments and ",
-    "patient-level data, and naive() and stc() those with two or more ",
-    "treatments, in the %s families. ",
+    "treatments and aggregate data, in the %s families; ",
+    "check_identification() those with two or more treatments, and naive() ",
+    "and stc() those with two or more treatments, in the %s families. ",
     "Here, family: %s; treatments: %d; sources: %d; studies: %d; arms: %d."
   )
   stop(sprintf(msg, what, .second_shape_family_text("mlumr"),
@@ -604,7 +603,7 @@
     return(invisible(x))
   }
   cat("\nmlumr() fits data of this shape with two or more treatments and",
-      "both patient-level and aggregate data,\nfor the",
+      "aggregate data,\nfor the",
       .second_shape_family_text("mlumr"), "families (see `intercepts` in",
       "?mlumr);\n")
   cat("naive() and stc() compare its arms for the",

@@ -170,7 +170,7 @@
     t <- stats::rexp(m, 0.3)
     list(time = pmin(t, tau), status = as.integer(t < tau))
   }
-  frames <- lapply(seq_len(nrow(ipd)), function(a) {
+  frames <- lapply(seq_len(NROW(ipd)), function(a) {
     r <- ipd[a, ]
     tt <- draw(n, ipd_tau)
     x1 <- r$x1_mean + r$x1_sd * stats::rnorm(n)
@@ -178,10 +178,13 @@
     data.frame(trt = r$trt, study = r$study, time = tt$time,
                status = tt$status, x1 = x1, x2 = x2)
   })
-  # One source per patient-level study, which may hold several arms.
-  frames <- split(do.call(rbind, frames),
-                  factor(ipd$study[rep(seq_len(nrow(ipd)), each = n)],
-                         levels = unique(ipd$study)))
+  # One source per patient-level study, which may hold several arms; none
+  # when `ipd` is NULL.
+  if (length(frames)) {
+    frames <- split(do.call(rbind, frames),
+                    factor(ipd$study[rep(seq_len(nrow(ipd)), each = n)],
+                           levels = unique(ipd$study)))
+  }
   # A covariate constant over the patients is the point of some designs.
   ipd_obj <- lapply(unname(frames), function(d) {
     suppressWarnings(set_ipd(d, "trt", covariates = c("x1", "x2"),
@@ -200,7 +203,7 @@
                  cov_sds = c("x1_sd", "x2_sd"),
                  cov_types = c("continuous", "continuous"), study = "study")
   })
-  dat <- suppressMessages(combine_data(ipd_obj, agd_obj))
+  dat <- suppressMessages(combine_data(if (length(ipd_obj)) ipd_obj, agd_obj))
   suppressWarnings(add_integration(
     dat, n_int = n_int, verbose = FALSE, cor = diag(2), cor_adjust = "none",
     x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
@@ -210,17 +213,19 @@
 
 # The units of `dat` for .ssi_info(): each patient followed to its own time,
 # each reconstructed arm to its last time, the arms' shape groups those of
-# the package, the covariates centered at the patients' means.
+# the package, the covariates centered at the patients' means (without
+# patients, at the points').
 .ssi_units <- function(dat, aux_by) {
   layout <- mlumr:::.layout_skeleton(dat, model = "spfa")
   rows <- mlumr:::.layout_rows(dat)
   group <- mlumr:::.survival_arm_shape_group(dat, layout, aux_by)
   covs <- dat$covariates
   ipd <- dat$ipd$data
-  center <- colMeans(as.matrix(ipd[, covs]))
   pts <- dat$integration_points
+  center <- if (is.null(ipd)) apply(pts, 3L, mean) else
+    colMeans(as.matrix(ipd[, covs]))
   pseudo <- dat$agd$pseudo_ipd
-  patients <- lapply(seq_len(nrow(ipd)), function(i) {
+  patients <- lapply(seq_len(NROW(ipd)), function(i) {
     list(X = matrix(as.numeric(ipd[i, covs]) - center, 1L),
          mu = rows$arm_ipd[[i]], group = group[[rows$arm_ipd[[i]]]],
          tau = ipd$.time[[i]], entry = ipd$.delay_time[[i]] %||% 0,

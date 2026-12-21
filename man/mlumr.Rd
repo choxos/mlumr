@@ -627,12 +627,12 @@ means and contrasts at given covariate profiles), \code{\link[=posterior_ranks]{
 \code{\link[=plot_prior_posterior]{plot_prior_posterior()}}.
 
 \strong{Aggregate data alone.} Data of the second shape that hold aggregate
-sources only are fitted for the binomial, normal, poisson and negbinomial
-families, under the same identification table as data with patients: a
-slope the rows identify fits, one they do not identify is refused, and
-one they do not establish fits with a warning (\code{\link[=check_identification]{check_identification()}}
-reports the table before fitting). Survival and ordered data with no
-patient-level data are refused. A study of one row is absorbed by its
+sources only are fitted for the binomial, normal, poisson, negbinomial and
+survival families, under the same identification table as data with
+patients: a slope the rows identify fits, one they do not identify is
+refused, and one they do not establish fits with a warning (\code{\link[=check_identification]{check_identification()}}
+reports the table before fitting). Ordered data with no patient-level
+data are refused. A study of one row is absorbed by its
 intercept under \code{intercepts = "study"} and \code{"hierarchical"}, so the
 slopes are identified by rows within a study (strata or subgroup rows)
 or, under \code{intercepts = "treatment"}, by the differences between the
@@ -666,9 +666,15 @@ follows its prior, the fit says so, and \code{effect = "smd"} is refused.
 \code{\link[=calculate_loo]{calculate_loo()}} and \code{\link[=calculate_waic]{calculate_waic()}} take every unit but
 \code{"aggregate"}, which would hold all the data; \code{\link[=naive]{naive()}} compares the arms
 unadjusted and \code{\link[=stc]{stc()}} gives the contrasts observed within a study and
-the crude ones, having no arm to model. Survival data whose every arm is
-reconstructed are refused: their slopes rest on what the reconstructed
-arms identify, which a survival fit does not yet check. A model with no
+the crude ones, having no arm to model. With survival data every arm is a
+reconstructed curve, which counts as one row for the slopes: under study
+or hierarchical intercepts nothing but the shape of the curves informs a
+slope, and the fit warns. If the covariate distribution of every curve is
+also symmetric, as a normal one is, a slope and its negative fit the curves
+equally well, and the fit is refused unless \code{allow_unidentified} names
+\code{"mirror"}. The SDs of \code{prior_aux_reg} and
+\code{prior_aux_reg_smooth} are then the covariate SDs above, and
+\code{aux_regression} is judged on the arms' means and points. A model with no
 covariates is not available: every data function and Stan program needs
 at least one covariate.
 

@@ -150,28 +150,40 @@
   )
 }
 
-# Survival data of the second shape whose every arm is reconstructed: six
-# studies, two of each treatment, Weibull times (seed 2026).
-.agd_only_survival <- function(n_int = 8L) {
-  withr::local_seed(2026)
-  trt <- rep(c("A", "B", "C"), 2L)
+# Survival data of the second shape whose every arm is reconstructed, from
+# the Weibull proportional hazards model of shape 1.2 with the intercepts
+# and slopes of `.agd_only_mu` and `.agd_only_beta` (seed 2026): `per_trt`
+# studies of each of A, B and C with `n` patients (recycled over the
+# studies), two normal covariates whose study means are not collinear, independent censoring at rate 0.1.
+.agd_only_survival <- function(n_int = 8L, n = c(40L, 60L, 80L), per_trt = 2L,
+                               seed = 2026, sd = 1) {
+  withr::local_seed(seed)
+  trt <- rep(c("A", "B", "C"), per_trt)
+  shift1 <- rep_len(c(-0.6, 0.2, 0.7, 0.5, -0.7, -0.1), length(trt))
+  shift2 <- rep_len(c(0.4, 0.6, -0.5, 0.1, -0.2, -0.6, -0.7), length(trt))
+  sizes <- rep_len(n, length(trt))
   agd <- lapply(seq_along(trt), function(a) {
-    m <- 60L
-    x1 <- stats::rnorm(m, 0.2 * a - 0.6, 1)
-    eta <- -0.5 + 0.4 * x1
-    t_event <- (-log(stats::runif(m)) / exp(eta))^(1 / 1.2)
-    cens <- stats::rexp(m, 0.1)
+    n <- sizes[[a]]
+    x1 <- shift1[[a]] + sd * stats::rnorm(n)
+    x2 <- shift2[[a]] + 0.8 * sd * stats::rnorm(n)
+    eta <- .agd_only_mu[[trt[[a]]]] + .agd_only_beta[["x1"]] * x1 +
+      .agd_only_beta[["x2"]] * x2
+    t_event <- (-log(stats::runif(n)) / exp(eta))^(1 / 1.2)
+    cens <- stats::rexp(n, 0.1)
     d <- data.frame(trt = trt[[a]], study = paste0("S", a),
                     time = pmin(t_event, cens),
                     status = as.integer(t_event <= cens),
-                    x1_mean = mean(x1), x1_sd = stats::sd(x1))
+                    x1_mean = mean(x1), x1_sd = stats::sd(x1),
+                    x2_mean = mean(x2), x2_sd = stats::sd(x2))
     d$arm <- paste0(d$study, d$trt)
     set_agd_surv(d, "trt", arm = "arm", time = "time", status = "status",
-                 cov_means = "x1_mean", cov_sds = "x1_sd", study = "study")
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"), study = "study")
   })
   dat <- suppressMessages(combine_data(agd = agd))
   suppressWarnings(add_integration(
     dat, n_int = n_int, verbose = FALSE,
-    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd)
+    x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+    x2 = distr(stats::qnorm, mean = x2_mean, sd = x2_sd)
   ))
 }

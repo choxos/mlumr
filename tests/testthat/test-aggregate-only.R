@@ -203,12 +203,21 @@ test_that("a one-way subgroup table enters the reference as its arm", {
 })
 
 test_that("the weights of the rows' reference are the center's, by family", {
-  for (family in c("binomial", "normal", "poisson", "negbinomial")) {
-    sim <- .agd_only_sim(family, n_int = 8L)
+  for (family in c("binomial", "normal", "poisson", "negbinomial",
+                   "survival")) {
+    survival <- family == "survival"
+    sim <- if (survival) {
+      list(data = .agd_only_survival())
+    } else {
+      .agd_only_sim(family, n = c(300L, 400L, 500L), n_int = 8L)
+    }
     env <- new.env()
     local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                           .package = "mlumr")
-    .agd_only_fit(sim$data, model = "spfa", intercepts = "treatment")
+    do.call(.agd_only_fit, c(
+      list(sim$data, model = "spfa", intercepts = "treatment"),
+      if (survival) list(distribution = "weibull", aux_by = "none")
+    ))
     sd <- env$stan_data
     expect_identical(
       .agd_reference_weights(sim$data, family),
@@ -350,15 +359,109 @@ test_that("the residual SD of a normal fit without patients follows its prior", 
   expect_false(any(grepl("follows its prior", out$messages, fixed = TRUE)))
 })
 
-test_that("survival data without patients are refused by name", {
+test_that("survival data without patients fit under every baseline", {
   dat <- .agd_only_survival()
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
+  layouts <- list(c("treatment", ".trt"), c("treatment", "none"),
+                  c("study", ".study"), c("study", ".trt"),
+                  c("hierarchical", ".study"))
+  for (dist in c("exponential", "weibull", "lognormal", "gengamma",
+                 "mspline", "pexp")) {
+    for (l in layouts) {
+      what <- paste(dist, l[[1L]], l[[2L]])
+      env$stan_data <- NULL
+      out <- .agd_only_fit(dat, model = "spfa", intercepts = l[[1L]],
+                           aux_by = l[[2L]], distribution = dist,
+                           prior_het = if (l[[1L]] == "hierarchical")
+                             prior_normal(0, 0.5),
+                           allow_unidentified = if (l[[1L]] != "treatment")
+                             "mirror" else character())
+      sd <- env$stan_data
+      expect_identical(sd$n_ipd, 0L, label = what)
+      expect_identical(dim(sd$ipd_time), 0L, label = what)
+      expect_identical(sum(sd$agd_row_weight), 360, label = what)
+      # The table decides: between the studies of a treatment the arms
+      # identify the slopes; under an intercept per arm nothing but the
+      # curves' shapes informs them, and the fit warns. These arms' normal
+      # covariates also give a slope and its negative the same likelihood.
+      tab <- out$fit$layout$identification
+      warned <- any(grepl("Their locations cannot separate", out$warnings,
+                          fixed = TRUE))
+      if (l[[1L]] == "treatment") {
+        expect_true(all(tab$identified), label = what)
+        expect_false(warned, label = what)
+      } else {
+        expect_true(all(is.na(tab$identified)), label = what)
+        expect_true(warned, label = what)
+      }
+    }
+  }
+  # The center weighs the arms by their pseudo-individuals.
+  agd <- dat$agd$data
+  w <- rep(c(40, 60, 80), 2) / 360
+  expect_equal(unname(sd$cov_center),
+               c(sum(w * agd$x1_mean), sum(w * agd$x2_mean)),
+               tolerance = 1e-14)
+  for (intercepts in c("study", "hierarchical")) {
+    expect_error(.agd_only_fit(dat, model = "spfa", intercepts = intercepts,
+                               aux_by = ".trt", distribution = "weibull",
+                               prior_het = if (intercepts == "hierarchical")
+                                 prior_normal(0, 0.5)),
+                 "exact mirror image", label = intercepts)
+  }
+  # A shape per study needs an intercept per study, with or without patients.
   expect_error(.agd_only_fit(dat, model = "spfa", intercepts = "treatment",
-                             distribution = "weibull", aux_by = ".trt"),
-               "does not yet fit survival data without patient-level data")
+                             distribution = "weibull"),
+               "its baseline shape cannot differ by study")
+})
+
+test_that("a survival slope no arm informs is refused without patients", {
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  # Every arm's covariates take one value, which its intercept absorbs.
+  expect_error(.agd_only_fit(.agd_only_survival(sd = 0), model = "spfa",
+                             intercepts = "study", distribution = "weibull"),
+               "do not identify these slopes")
   expect_null(env$calls)
+})
+
+test_that("shape regression reads arms alone, in the arms' covariate SDs", {
+  dat <- .agd_only_survival()
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  for (dist in c("weibull", "gengamma", "mspline", "pexp")) {
+    for (aux_by in c(".trt", "none")) {
+      what <- paste(dist, aux_by)
+      out <- .agd_only_fit(dat, model = "spfa", intercepts = "treatment",
+                           distribution = dist, aux_by = aux_by,
+                           aux_regression = ~ x1)
+      expect_true(out$fit$shape_identification$identified, label = what)
+      expect_identical(out$fit$shape_identification$basis,
+                       "aggregate arm means", label = what)
+      expect_equal(as.vector(env$stan_data$aux_cov_sd),
+                   unname(.agd_pooled_covariate_sds(dat, "survival")["x1"]),
+                   tolerance = 1e-14, label = what)
+      printed <- utils::capture.output(prior_summary(out$fit))
+      expect_true(any(grepl("one covariate SD of the covariate", printed)),
+                  label = what)
+      expect_false(any(grepl("IPD SD", printed)), label = what)
+    }
+  }
+  # An arm alone in its shape group leaves only the spread of its points.
+  out <- .agd_only_fit(dat, model = "spfa", intercepts = "study",
+                       distribution = "weibull", aux_regression = ~ x1,
+                       allow_unidentified = "mirror")
+  expect_true(is.na(out$fit$shape_identification$identified))
+  expect_true(any(grepl("only over the integration points of reconstructed",
+                        out$warnings, fixed = TRUE)))
+  # stc() fits the shape regression to patients.
+  expect_error(stc(dat, population = "S1", distribution = "weibull",
+                   aux_regression = ~ x1),
+               "these data have none: every arm is a reconstructed curve")
 })
 
 # ---- functions that read such a fit ------------------------------------------
@@ -416,6 +519,131 @@ test_that("the reading functions work on a fit without patients", {
     expect_s3_class(plot(predict(fit, population = "S1")), "ggplot")
     expect_s3_class(plot_prior_posterior(fit), "ggplot")
   }
+})
+
+test_that("the reading functions work on a survival fit without patients", {
+  dat <- .agd_only_survival()
+  env <- new.env()
+  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
+                        .package = "mlumr")
+  nd <- data.frame(x1 = c(-0.5, 0, 0.5), x2 = c(0.2, 0, -0.2))
+  cases <- list(
+    list(distribution = "weibull", aux_by = ".trt"),
+    list(distribution = "gengamma", aux_by = "none", aux_regression = ~ x1),
+    list(distribution = "mspline", aux_by = "none", aux_regression = ~ x1)
+  )
+  for (args in cases) {
+    what <- paste(args$distribution, args$aux_by, length(args))
+    fit <- do.call(.agd_only_fit, c(
+      list(dat, model = "spfa", intercepts = "treatment"), args
+    ))$fit
+    fit <- .reg_draws(fit, n_draws = 20L)
+    quiet <- function(e) suppressWarnings(suppressMessages(e))
+    expect_output(print(fit), "ML-UMR", info = what)
+    expect_output(quiet(summary(fit)))
+    expect_output(prior_summary(fit), "Priors for ML-UMR Fit")
+    expect_type(check_identification(fit, verbose = FALSE), "list")
+    expect_no_error(quiet(check_diagnostics(fit)))
+    for (type in c("survival", "hazard", "cumhaz", "rmst", "median")) {
+      for (pop in c("S2", ".agd", ".all")) {
+        expect_s3_class(quiet(predict(fit, type = type, population = pop)),
+                        "mlumr_prediction")
+      }
+      p <- quiet(predict(fit, type = type, newdata = nd))
+      expect_s3_class(p, "mlumr_prediction")
+      if (type != "median") expect_false(anyNA(p$mean), label = what)
+    }
+    # The mean over an arm's points equals the program's population value.
+    rows <- .target_rows(fit, 2L)
+    unit <- .network_units(fit)[1L, ]
+    r <- .surv_rows_estimands(fit, .unit_intercept(fit, unit),
+                              .group_slopes(fit, unit$group),
+                              .surv_unit_group(fit, unit), rows)
+    ref <- .surv_program_estimands(fit, unit$mu, 2L)
+    expect_equal(r$rmst, ref$rmst, tolerance = 1e-8, label = what)
+    expect_equal(exp(r$log_s), ref$s, tolerance = 1e-8, label = what,
+                 ignore_attr = TRUE)
+    expect_error(predict(fit, population = ".ipd"),
+                 "this fit has none: every study is aggregate")
+    for (effect in c("rmstd", "rmstr", "chr")) {
+      expect_s3_class(quiet(marginal_effects(fit, population = "S2",
+                                             effect = effect)),
+                      "mlumr_marginal_effects")
+    }
+    expect_s3_class(quiet(marginal_effects(fit, newdata = nd,
+                                           effect = "rmstd")),
+                    "mlumr_marginal_effects")
+    expect_s3_class(quiet(conditional_effects(fit, newdata = nd[1, ])),
+                    "mlumr_conditional_effects")
+    expect_s3_class(quiet(conditional_predict(fit, newdata = nd[1, ])),
+                    "data.frame")
+    expect_s3_class(quiet(posterior_ranks(fit, population = "S1",
+                                          type = "rmst",
+                                          lower_better = FALSE)),
+                    "mlumr_ranks")
+    # One observation is one pseudo-individual.
+    for (unit in c("observation", "arm", "study")) {
+      loo <- quiet(calculate_loo(fit, unit = unit))
+      expect_identical(nrow(loo$pointwise),
+                       switch(unit, observation = 360L, 6L), label = what)
+      expect_s3_class(quiet(calculate_waic(fit, unit = unit)), "waic")
+    }
+    expect_error(calculate_loo(fit, unit = "aggregate"),
+                 "that unit is all of its data")
+    expect_error(calculate_waic(fit, unit = "aggregate"),
+                 "that unit is all of its data")
+    expect_s3_class(quiet(calculate_dic(fit)), "mlumr_dic")
+    expect_error(bayes_R2(fit), "not defined for survival fits")
+    expect_s3_class(plot(quiet(predict(fit, population = "S1",
+                                       type = "survival"))) + geom_km(dat),
+                    "ggplot")
+  }
+  # Refits stay without patients and on the same prior scales.
+  before <- env$stan_data
+  ps <- suppressWarnings(suppressMessages(prior_sensitivity(
+    fit, prior_beta_scales = c(1, 2), estimand = list(population = "S1"),
+    verbose = FALSE
+  )))
+  expect_s3_class(ps, "data.frame")
+  isens <- suppressWarnings(suppressMessages(integration_sensitivity(
+    fit, cor_scale = 0.5, estimand = list(population = "S1"),
+    verbose = FALSE
+  )))
+  expect_s3_class(isens, "data.frame")
+  expect_identical(env$stan_data$n_ipd, 0L)
+  expect_identical(env$stan_data$aux_cov_sd, before$aux_cov_sd)
+  # Hierarchical intercepts: a typical, average or new study of a treatment.
+  hier <- .reg_draws(.agd_only_fit(
+    dat, model = "spfa", intercepts = "hierarchical", aux_by = ".trt",
+    prior_het = prior_normal(0, 1), distribution = "weibull",
+    allow_unidentified = "mirror"
+  )$fit, n_draws = 20L)
+  for (effect in c("typical", "mean", "new", "observed")) {
+    p <- suppressWarnings(suppressMessages(predict(
+      hier, population = "S1", type = "rmst", study_effect = effect
+    )))
+    expect_false(anyNA(p$mean), label = effect)
+  }
+  # A shape per study: the default reads the studies as fitted.
+  study <- .reg_draws(.agd_only_fit(
+    dat, model = "spfa", intercepts = "study", aux_by = ".study",
+    distribution = "weibull", allow_unidentified = "mirror"
+  )$fit, n_draws = 20L)
+  p <- suppressWarnings(suppressMessages(predict(study, population = "S1",
+                                                 type = "rmst")))
+  expect_identical(nrow(p), 6L)
+  # The data's own readers.
+  points <- suppressWarnings(check_integration(dat, verbose = FALSE))
+  expect_identical(points$rows$study, paste0("S", 1:6))
+  expect_equal(points$marginals$mean_declared,
+               c(t(as.matrix(dat$agd$data[c("x1_mean", "x2_mean")]))),
+               tolerance = 1e-5)
+  expect_s3_class(naive(dat), "mlumr_naive_network")
+  res <- suppressWarnings(stc(dat, population = "S1",
+                              distribution = "weibull"))
+  expect_false(any(res$adjustment == "adjusted"))
+  expect_true(any(grepl("No row is adjusted",
+                        utils::capture.output(print(res)), fixed = TRUE)))
 })
 
 test_that("baseline calibration and refits read a fit without patients", {
