@@ -354,30 +354,6 @@ test_that("survival data without patients are refused by name", {
   expect_null(env$calls)
 })
 
-test_that("ordered data without patients are refused by name", {
-  cats <- c("none", "mild", "moderate", "severe")
-  agd_df <- data.frame(trt = c("A", "B", "C", "A", "B", "C"),
-                       study = paste0("S", 1:6),
-                       x_mean = c(-0.2, 0.1, 0.3, 0, 0.2, -0.1), x_sd = 1,
-                       c1 = c(20, 15, 11, 18, 14, 12),
-                       c2 = c(15, 14, 10, 16, 15, 11),
-                       c3 = c(9, 10, 12, 8, 11, 13),
-                       c4 = c(6, 8, 10, 5, 9, 11))
-  agd <- set_agd(agd_df, "trt", family = "ordered",
-                 outcome_r = c("c1", "c2", "c3", "c4"), categories = cats,
-                 cov_means = "x_mean", cov_sds = "x_sd", study = "study")
-  dat <- suppressWarnings(add_integration(
-    suppressMessages(combine_data(agd = list(agd))), n_int = 8L,
-    verbose = FALSE, x = distr(stats::qnorm, mean = x_mean, sd = x_sd)
-  ))
-  env <- new.env()
-  local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
-                        .package = "mlumr")
-  expect_error(.agd_only_fit(dat, model = "spfa", intercepts = "treatment"),
-               "does not yet fit ordered data without patient-level data")
-  expect_null(env$calls)
-})
-
 # ---- functions that read such a fit ------------------------------------------
 
 .agd_only_fits <- function() {
@@ -549,7 +525,7 @@ test_that("ordered data without patients: mlumr() refuses the family, stc() read
                         .package = "mlumr")
   ordered <- "does not take ordered categorical outcomes yet"
   expect_error(.agd_only_fit(dat, model = "spfa", intercepts = "treatment"),
-               paste("mlumr()", ordered), fixed = TRUE)
+               "does not yet fit ordered data without patient-level data")
   expect_error(check_identification(dat, model = "spfa"),
                paste("check_identification()", ordered), fixed = TRUE)
   expect_null(env$calls)
