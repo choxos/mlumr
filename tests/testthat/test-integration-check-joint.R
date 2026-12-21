@@ -552,3 +552,19 @@ test_that("a count table covariate has exact cumulative probabilities", {
     expect_equal(law$x2$cdf, want, tolerance = 1e-8, info = cell)
   }
 })
+
+test_that("variances in a cell keep a covariate's spread at a far location", {
+  # A further covariate of mean 1e9 and SD 1, independent of the tables.
+  d <- .cj_data(diag(3), x3 = TRUE,
+                agd = .cj_agd(x3 = TRUE, x3_mean = 1e9, x3_sd = 1))
+  ck <- .cj_check(d)
+  x3 <- ck$cells[ck$cells$covariate == "x3", ]
+  expect_equal(x3$sd_target, rep(1, 4L), tolerance = 1e-8)
+  # A table covariate of mean 1e9 and SD 1 split at its mean: a half normal
+  # in each cell.
+  d <- .cj_count_data(diag(2), 64L, x1_mean = 1e9)
+  ck <- .cj_check(d)
+  x1 <- ck$cells[ck$cells$covariate == "x1", ]
+  expect_equal(x1$sd_target, rep(sqrt(1 - 2 / pi), 4L), tolerance = 1e-6)
+  expect_identical(ck$verdict$cell_moments, "close")
+})

@@ -43,7 +43,10 @@
 #' s)`, exactly. An integer-valued table covariate is a step function of its
 #' score, which no fixed quadrature integrates to the accuracy of the
 #' budgets: its cumulative probabilities are bivariate normal probabilities
-#' (`.cell_table_levels()`).
+#' (`.cell_table_levels()`). Every variance is a mean of squared deviations
+#' from the mean, never a raw second moment less the squared mean, which
+#' loses the variance of a covariate whose location is large against its
+#' spread.
 #' @return A list by covariate: `type` (`"continuous"`, `"discrete"` or
 #'   `"constant"`), `mean`, `sd`, and for a discrete one `levels` and `cdf`.
 #' @noRd
@@ -87,7 +90,7 @@
         )
       } else {
         out[[covs[[v]]]] <- list(type = "continuous", mean = m,
-                                 sd = sqrt(max(0, sum(w * x^2) - m^2)))
+                                 sd = sqrt(sum(w * (x - m)^2)))
       }
       next
     }
@@ -121,11 +124,9 @@
         out[[covs[[v]]]] <- list(type = "constant", mean = x[[1L]], sd = 0)
         next
       }
-      m1 <- drop(x %*% gh$w)
-      m2 <- drop(x^2 %*% gh$w)
-      m <- sum(w * m1)
+      m <- sum(w * drop(x %*% gh$w))
       out[[covs[[v]]]] <- list(type = "continuous", mean = m,
-                               sd = sqrt(max(0, sum(w * m2) - m^2)))
+                               sd = sqrt(sum(w * drop((x - m)^2 %*% gh$w))))
     }
   }
   out
