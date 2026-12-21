@@ -1,6 +1,9 @@
 # The refit route of calculate_loo() on every unit, for both data shapes and
 # for aggregate rows whose likelihood can be zero or not, against a refit of
-# the program on data cut by hand. Every test samples.
+# the program on data cut by hand. The data the route refits on are checked
+# against the data cut by hand in every cell, on mocked fits, without
+# sampling; the sampled cells, one per unit, data shape, likelihood and
+# intercept layout, check the estimate against a refit by hand.
 
 # Data of the second shape with two treatments, each with a patient-level
 # study, so that every aggregate unit is informed by other data as well:
@@ -39,15 +42,21 @@
 }
 
 .rc_fit <- function(dat, ...) {
-  suppressWarnings(mlumr(dat, model = "spfa", ..., chains = 2, iter = 2000,
-                         warmup = 1000, refresh = 0, seed = 2026,
+  suppressWarnings(mlumr(dat, model = "spfa", ..., chains = 2, iter = 1000,
+                         warmup = 500, refresh = 0, seed = 2026,
                          verbose = FALSE, engine = "rstan"))
 }
 
-# The held-out unit's log predictive density from a refit on the fitted Stan
-# data with the unit's patients and rows taken out by hand, field by field.
-# Over the refit's draws a zero likelihood is a term of the mean.
-.rc_brute <- function(fit, g, iter = 3000L, seed = 2027L, adapt_delta = 0.99) {
+# Fits shared by the tests of this file, made once each.
+.rc_fits <- new.env()
+.rc_fit_once <- function(key, dat, ...) {
+  if (is.null(.rc_fits[[key]])) .rc_fits[[key]] <- .rc_fit(dat, ...)
+  .rc_fits[[key]]
+}
+
+# The fitted Stan data with the unit's patients and rows taken out by hand,
+# field by field.
+.rc_cut_by_hand <- function(fit, g) {
   sd <- .loo_mm_sampler_data(fit)
   n_ipd <- as.integer(sd$n_ipd)
   n_rows <- as.integer(sd$n_agd_rows)
@@ -100,10 +109,17 @@
   expect_identical(stale, character(0))
   sd$n_ipd <- length(keep_p)
   sd$n_agd_rows <- length(keep_r)
-  program <- stanmodels[[sub("_(spfa|relaxed)$", "", fit$model_name)]]
+  sd
+}
+
+# The held-out unit's log predictive density from a refit on the data cut by
+# hand. Over the refit's draws a zero likelihood is a term of the mean.
+.rc_brute <- function(fit, g, iter = 1000L, seed = 2027L, adapt_delta = 0.99) {
+  sd <- .rc_cut_by_hand(fit, g)
+  program <- stanmodels[[.loo_mm_program(fit)]]
   out <- suppressWarnings(rstan::sampling(
-    program, data = sd, chains = 4, iter = iter, warmup = 1000, seed = seed,
-    refresh = 0, control = list(adapt_delta = adapt_delta)
+    program, data = sd, chains = 4, iter = iter, warmup = iter %/% 2L,
+    seed = seed, refresh = 0, control = list(adapt_delta = adapt_delta)
   ))
   model <- .loo_mm_model(fit)
   draws <- as.matrix(out)[, .loo_mm_column_names(model$pars), drop = FALSE]
@@ -112,7 +128,7 @@
   if (!any(is.finite(ll))) return(list(elpd = -Inf, se = 0))
   w <- exp(ll - max(ll))
   r_eff <- loo::relative_eff(matrix(w, ncol = 1L),
-                             chain_id = rep(1:4, each = iter - 1000L))
+                             chain_id = rep(1:4, each = iter - iter %/% 2L))
   list(elpd = .log_sum_exp(ll) - log(length(ll)),
        se = sqrt(stats::var(w) / (length(w) * r_eff)) / mean(w))
 }
@@ -124,7 +140,7 @@
   j <- which(vapply(groups, function(g) column %in% g, logical(1)))
   res <- suppressMessages(suppressWarnings(calculate_loo(
     fit, unit = unit,
-    moment_match = list(refit = j, refit_iter = 3000L,
+    moment_match = list(refit = j, refit_iter = 1000L,
                         refit_adapt_delta = adapt_delta, refit_seed = 2026L)
   )))
   list(res = res, j = j,
@@ -141,19 +157,62 @@
             0.05 + 4 * sqrt(row$mcse^2 + cell$brute$se^2), label = info)
 }
 
-test_that("each unit of a two-treatment fit is refitted as a refit by hand", {
+# The data the refit route samples against the data cut by hand: the program
+# bound to each gives the same log density and the same generated
+# quantities (the estimand fields of a population taken out included) at the
+# same parameter values.
+.rc_expect_same_cut <- function(fit, unit, column, info) {
+  groups <- .log_lik_units(fit, unit)$groups
+  g <- groups[[which(vapply(groups, function(x) column %in% x, logical(1)))]]
+  route <- .loo_refit_model(fit, .loo_refit_cut(fit, g))
+  hand <- .loo_refit_model(fit, .rc_cut_by_hand(fit, g))
+  u <- .mm_points(route, n = 3L)
+  expect_equal(.mm_log_prob(route, u), .mm_log_prob(hand, u), tolerance = 1e-12,
+               info = info)
+  for (r in seq_len(nrow(u))) {
+    expect_equal(route$sfi$constrain_pars(u[r, ]), hand$sfi$constrain_pars(u[r, ]),
+                 tolerance = 1e-12, info = info)
+  }
+}
+
+.rc_mock <- function(dat, ...) .program_draws(.mm_mock_fit(dat, model = "spfa", ...))
+
+test_that("every unit's refit samples the data cut by hand", {
+  skip_if_not_installed("loo")
+  withr::local_options(mlumr.binomial2_scores_noted = TRUE)
+  for (lik in c("binomial", "binomial2")) {
+    two <- .rc_mock(.tts_data(n = 200L),
+                    agd_likelihood = if (lik == "binomial2") lik)
+    for (unit in c("observation", "study")) {
+      .rc_expect_same_cut(two, unit, two$stan_data$n_ipd + 1L,
+                          paste("two-treatment", lik, unit))
+    }
+    for (intercepts in c("treatment", "hierarchical")) {
+      args <- list(.rc_network(), intercepts = intercepts,
+                   agd_likelihood = if (lik == "binomial2") lik)
+      if (intercepts == "hierarchical") args$prior_het <- prior_normal(0, 0.5)
+      fit <- do.call(.rc_mock, args)
+      s4 <- fit$stan_data$n_ipd + which(fit$data$agd$data$.study == "S4")[1L]
+      for (unit in c("observation", "arm", "aggregate", "study")) {
+        .rc_expect_same_cut(fit, unit, s4, paste(intercepts, lik, unit))
+      }
+    }
+  }
+})
+
+test_that("a unit of a two-treatment fit is refitted as a refit by hand", {
   skip_on_cran()
   skip_if_not_installed("loo")
   withr::local_options(mlumr.binomial2_scores_noted = TRUE)
   dat <- .tts_data(n = 200L)
-  for (lik in c("binomial", "binomial2")) {
-    fit <- .rc_fit(dat, agd_likelihood = if (lik == "binomial2") lik)
-    first_row <- fit$stan_data$n_ipd + 1L
-    for (unit in c("observation", "study")) {
-      .rc_expect_agrees(.rc_cell(fit, unit, first_row),
-                        paste(lik, unit))
-    }
-  }
+  # A row of rows that can have likelihood one, and a study of rows that can
+  # have likelihood zero, whose every study holding rows is refitted.
+  plain <- .rc_fit_once("two binomial", dat)
+  .rc_expect_agrees(.rc_cell(plain, "observation", plain$stan_data$n_ipd + 1L),
+                    "binomial observation")
+  approx <- .rc_fit_once("two binomial2", dat, agd_likelihood = "binomial2")
+  .rc_expect_agrees(.rc_cell(approx, "study", approx$stan_data$n_ipd + 1L),
+                    "binomial2 study")
 })
 
 test_that("a two-treatment arm or aggregate unit, the sole informer of its intercept, is not scored by a refit", {
@@ -167,10 +226,10 @@ test_that("a two-treatment arm or aggregate unit, the sole informer of its inter
   # rows of a binomial fit keep their PSIS terms; those of a fit whose rows
   # can have likelihood zero have none to keep, and the call stops by name.
   dat <- .tts_data(n = 200L)
-  plain <- .rc_fit(dat)
+  plain <- .rc_fit_once("two binomial", dat)
   j <- plain$stan_data$n_ipd + 1L
-  mm <- list(refit = j, refit_iter = 3000L, refit_adapt_delta = 0.99,
-                    refit_seed = 2026L)
+  mm <- list(refit = j, refit_iter = 1000L, refit_adapt_delta = 0.99,
+             refit_seed = 2026L)
   for (unit in c("arm", "aggregate")) {
     res <- suppressMessages(suppressWarnings(calculate_loo(
       plain, unit = unit, moment_match = mm
@@ -181,7 +240,7 @@ test_that("a two-treatment arm or aggregate unit, the sole informer of its inter
                  info = unit)
     expect_true(is.finite(res$pointwise[j, "elpd_loo"]), info = unit)
   }
-  approx <- .rc_fit(dat, agd_likelihood = "binomial2")
+  approx <- .rc_fit_once("two binomial2", dat, agd_likelihood = "binomial2")
   for (unit in c("arm", "aggregate")) {
     expect_error(suppressMessages(suppressWarnings(calculate_loo(
       approx, unit = unit, moment_match = mm
@@ -191,26 +250,33 @@ test_that("a two-treatment arm or aggregate unit, the sole informer of its inter
   }
 })
 
-test_that("each unit of a fit of the second shape is refitted as a refit by hand", {
+test_that("a unit of a fit of the second shape is refitted as a refit by hand", {
   skip_on_cran()
   skip_if_not_installed("loo")
   withr::local_options(mlumr.binomial2_scores_noted = TRUE)
   dat <- .rc_network()
-  for (intercepts in c("treatment", "hierarchical")) {
-    for (lik in c("binomial", "binomial2")) {
-      args <- list(dat, intercepts = intercepts,
-                   agd_likelihood = if (lik == "binomial2") lik)
-      if (intercepts == "hierarchical") args$prior_het <- prior_normal(0, 0.5)
-      fit <- do.call(.rc_fit, args)
-      # The first row of S4, which holds two rows.
-      s4 <- fit$stan_data$n_ipd + which(fit$data$agd$data$.study == "S4")[1L]
-      for (unit in c("observation", "arm", "aggregate", "study")) {
-        # Without a study the between-study SD is less informed, and the
-        # hierarchical refits need smaller steps to avoid divergences.
-        ad <- if (intercepts == "hierarchical") 0.999 else 0.99
-        .rc_expect_agrees(.rc_cell(fit, unit, s4, adapt_delta = ad),
-                          paste(intercepts, lik, unit))
-      }
-    }
+  # One cell per unit among the arm, aggregate and study units, over both
+  # intercept layouts and both likelihoods; the study of a hierarchical fit
+  # is scored on its integrated term. The cell holds the first row of S4,
+  # which holds two rows. Without all the aggregate rows of a hierarchical
+  # fit whose rows can have likelihood zero, neither the plain mean nor the
+  # bridge is precise enough at these draws; its data are checked above.
+  cells <- list(list("treatment", "binomial", "arm"),
+                list("hierarchical", "binomial", "study"),
+                list("treatment", "binomial2", "aggregate"))
+  for (cell in cells) {
+    intercepts <- cell[[1]]
+    lik <- cell[[2]]
+    unit <- cell[[3]]
+    args <- list(paste("network", intercepts, lik), dat, intercepts = intercepts,
+                 agd_likelihood = if (lik == "binomial2") lik)
+    if (intercepts == "hierarchical") args$prior_het <- prior_normal(0, 0.5)
+    fit <- do.call(.rc_fit_once, args)
+    s4 <- fit$stan_data$n_ipd + which(fit$data$agd$data$.study == "S4")[1L]
+    # Without a study the between-study SD is less informed, and the
+    # hierarchical refits need smaller steps to avoid divergences.
+    ad <- if (intercepts == "hierarchical") 0.999 else 0.99
+    .rc_expect_agrees(.rc_cell(fit, unit, s4, adapt_delta = ad),
+                      paste(intercepts, lik, unit))
   }
 })

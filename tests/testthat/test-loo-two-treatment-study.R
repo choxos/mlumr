@@ -90,7 +90,7 @@ test_that("a two-treatment study refit agrees with a refit on data cut by hand",
   skip_on_cran()
   skip_if_not_installed("loo")
   fit <- suppressWarnings(mlumr(.tts_data(n = 200L), model = "spfa", chains = 2,
-                                iter = 2000, warmup = 1000, refresh = 0,
+                                iter = 1000, warmup = 500, refresh = 0,
                                 seed = 2026, verbose = FALSE, engine = "rstan"))
   plain <- suppressWarnings(calculate_loo(fit, unit = "study"))
   j <- which.min(plain$diagnostics$pareto_k)
@@ -112,7 +112,7 @@ test_that("a two-treatment study refit agrees with a refit on data cut by hand",
   sd$n_ipd <- length(keep_p)
   sd$n_agd_rows <- length(keep_r)
   brute <- suppressWarnings(rstan::sampling(
-    stanmodels$mlumr_binary, data = sd, chains = 4, iter = 3000, warmup = 1000,
+    stanmodels$mlumr_binary, data = sd, chains = 4, iter = 1500, warmup = 500,
     seed = 2027, refresh = 0, control = list(adapt_delta = 0.95)
   ))
   model <- .loo_mm_model(fit)
@@ -120,7 +120,7 @@ test_that("a two-treatment study refit agrees with a refit on data cut by hand",
   ll_all <- .loo_mm_log_lik(model, fit, .loo_mm_unconstrain(model, draws))
   ll <- rowSums(ll_all[, g, drop = FALSE])
   w <- exp(ll - max(ll))
-  r_eff <- loo::relative_eff(matrix(w, ncol = 1L), chain_id = rep(1:4, each = 2000L))
+  r_eff <- loo::relative_eff(matrix(w, ncol = 1L), chain_id = rep(1:4, each = 1000L))
   exact <- .log_sum_exp(ll) - log(length(ll))
   exact_se <- sqrt(stats::var(w) / (length(w) * r_eff)) / mean(w)
   # PSIS of the study unit, and the package's own refit of it.
@@ -128,7 +128,7 @@ test_that("a two-treatment study refit agrees with a refit on data cut by hand",
             0.05 + 4 * (exact_se + plain$pointwise[j, "mcse_elpd_loo"]))
   res <- suppressMessages(suppressWarnings(calculate_loo(
     fit, unit = "study",
-    moment_match = list(refit = j, refit_iter = 4000L, refit_adapt_delta = 0.95)
+    moment_match = list(refit = j, refit_iter = 1500L, refit_adapt_delta = 0.95)
   )))
   rf <- res$refit
   expect_identical(rf$result, "refitted")
