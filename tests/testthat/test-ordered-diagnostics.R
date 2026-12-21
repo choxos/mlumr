@@ -286,6 +286,11 @@ test_that("a primary subgroup table of ordered rows is fitted, the rest kept", {
     x = distr(stats::qnorm, mean = x_mean, sd = x_sd),
     z = distr(stats::qbinom, size = 1, prob = z_mean), cor = diag(2)
   )))
+  # The checks at add_integration() read the category counts of the tables.
+  expect_named(
+    .subgroup_slot_counts(dat$agd$subgroups, dat$agd, "ordered"),
+    c("patients", paste0("patients in `", .om_cats, "`"))
+  )
   fit <- .om_gq_fit(dat, model = "spfa")
   sd <- fit$stan_data
   expect_equal(unname(sd$r_agd), rbind(c(26, 14, 7, 3), c(14, 16, 13, 7)))

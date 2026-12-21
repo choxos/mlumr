@@ -75,10 +75,9 @@ fit.
 \strong{What it cannot show.} The check is not a test that treatments shift
 every cut point alike. A row of two groups with an intercept of its own
 has no direction left and is not assessed (\code{flag} is \code{NA}). A small
-change of the spacing is found with low probability: with 300 patients
-and one aggregate row of 300, four categories and a middle cut point
-moved by 0.25 on the logit scale, about 15\% of rows are flagged, and about
-80\% when it is moved by 0.5. A flagged row can also reflect slopes or a
+change of the spacing is found with low probability in rows of a few
+hundred patients, so an unflagged row does not show that the cut points
+are shared. A flagged row can also reflect slopes or a
 covariate distribution that do not hold in the row. Where the data allow
 it, refit with \code{cutpoints = "treatment"} and compare the estimands.
 

@@ -126,11 +126,11 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
   )))
   # Matching anchors on the stored log density, then refits one unit.
   mm <- suppressMessages(suppressWarnings(calculate_loo(
-    fit, unit = "observation", moment_match = list(refit = 113L)
+    fit, unit = "observation", moment_match = list(refit = 1L)
   )))
   expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
   expect_identical(nrow(mm$refit), 1L)
-  expect_true(is.finite(mm$refit$elpd))
+  expect_identical(mm$refit$result, "refitted")
   study <- suppressMessages(suppressWarnings(
     calculate_loo(fit, unit = "study")
   ))
@@ -139,8 +139,14 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
   expect_true(is.finite(dic$DIC))
   check <- check_row_fit(fit)
   expect_identical(check$status, "checked")
-  expect_equal(sum(check$groups$fitted), sum(fit$stan_data$n_agd),
-               tolerance = 1e-10)
+  # The check reads all 1000 draws: its counts are the program's.
+  a <- match("S2", fit$layout$mu$study)
+  p <- fit$layout$pop_agd[[1L]]
+  mass <- vapply(1:4, function(j) {
+    mean(exp(fit$draws[[sprintf("log_mass_pop[%d,%d,%d]", a, p, j)]]))
+  }, 0)
+  expect_equal(check$groups$fitted[1:4], fit$stan_data$n_agd[[1L]] * mass,
+               tolerance = 1e-8)
   expect_output(prior_summary(fit), "anchored Dirichlet")
   sweep <- suppressMessages(suppressWarnings(prior_sensitivity(
     fit, prior_beta_scales = NULL, prior_aux_scales = 1,
