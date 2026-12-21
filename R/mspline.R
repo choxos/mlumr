@@ -83,9 +83,12 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
     stop("`n_knots` must be an integer in [0, 50]", call. = FALSE)
   }
 
-  # The shape regression's own checks, as mlumr() makes them.
+  # The shape regression's own checks, as mlumr() makes them; mlumr()
+  # judges the coefficients' identification over every arm, not within the
+  # patient-level arms.
   aux_reg <- .resolve_aux_regression(
-    aux_regression, data, .survival_distribution_info(match.arg(distribution))
+    aux_regression, data, .survival_distribution_info(match.arg(distribution)),
+    check_ipd = FALSE
   )
   if (.is_network_data(data)) {
     return(.network_knots(data, n_knots, type, aux_by,
@@ -382,6 +385,23 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
   requested
 }
 
+#' The knots of one basis over every arm's times
+#'
+#' The given knots, validated, or make_knots() on the rows of every study,
+#' which it reads for two-treatment data alone. Read by `.shared_basis()`
+#' and by the identification of a shape regression, which share this set.
+#' @noRd
+.shared_knot_set <- function(ipd, pseudo, knots, n_knots) {
+  if (!is.null(knots)) {
+    return(.validate_user_knots(knots, max(c(ipd[[".time"]],
+                                             pseudo[[".time"]])), "shared"))
+  }
+  .knots_from_times(c(ipd[[".time"]], pseudo[[".time"]]),
+                    c(ipd[[".time"]][ipd[[".status"]] == 1],
+                      pseudo[[".time"]][pseudo[[".status"]] == 1]),
+                    n_knots)
+}
+
 #' One M-spline basis shared by the index and comparator studies
 #'
 #' Pooled knots (or the knots given), checked for support on the pooled data
@@ -401,18 +421,8 @@ make_knots <- function(data, n_knots = 7, type = c("quantile", "equal"),
 .shared_basis <- function(data, ipd, pseudo, knots, n_knots, degree,
                           parts = NULL) {
   observed_max <- max(c(ipd[[".time"]], pseudo[[".time"]]))
-  knots_i <- if (is.null(knots)) {
-    # make_knots() on the rows of every study, which it reads for
-    # two-treatment data alone.
-    all_times <- c(ipd[[".time"]], pseudo[[".time"]])
-    .knots_from_times(all_times,
-                      c(ipd[[".time"]][ipd[[".status"]] == 1],
-                        pseudo[[".time"]][pseudo[[".status"]] == 1]),
-                      n_knots)
-  } else {
-    .validate_user_knots(knots, observed_max, "shared")
-  }
-  spec <- .build_mspline_basis(knots_i, degree)
+  spec <- .build_mspline_basis(.shared_knot_set(ipd, pseudo, knots, n_knots),
+                               degree)
   # The shared basis needs the same support check: a boundary far past
   # the data leaves unsupported columns.
   .assert_basis_support(spec, observed_max, "shared",

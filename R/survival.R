@@ -599,11 +599,10 @@ print.mlumr_agd_surv <- function(x, ...) {
 }
 
 
-#' Label and evaluation time for the scalar survival treatment effect
+#' Label for the scalar survival treatment effect
 #'
-#' `delta_*` is a marginal log hazard ratio under proportional hazards (at
-#' `t -> 0` when the shapes are shared, otherwise at the first prediction
-#' time), a log time ratio for a shared-shape SPFA AFT fit, and otherwise a
+#' `delta_*` is a marginal log hazard ratio under proportional hazards, a
+#' log time ratio for a shared-shape SPFA AFT fit, and otherwise a
 #' location contrast that is not a time ratio: with different shapes there is no
 #' constant acceleration factor, and in a relaxed fit the covariate term does
 #' not cancel. [marginal_effects()] and [prior_sensitivity()] both read this.
@@ -611,21 +610,19 @@ print.mlumr_agd_surv <- function(x, ...) {
 #' @param object An `mlumr_fit` (survival family).
 #' @param log_scale `TRUE` for the log-scale name (as stored in `delta_*`),
 #'   `FALSE` for the natural-scale name [marginal_effects()] reports.
-#' @return A list with `label` and `at_time` (`NA` when the measure has no
-#'   evaluation time).
+#' @return A list with `label`. The times of a hazard ratio come from
+#'   `at_time` and the fit's shapes (`.surv_hr_times()`), not from here.
 #' @noRd
 .surv_scalar_label <- function(object, log_scale = FALSE) {
   is_ph <- isTRUE(object$surv_info$is_ph)
   differs <- .marginal_shapes_differ(object)
   relaxed <- identical(object$model %||% "spfa", "relaxed")
   if (is_ph) {
-    list(label = if (log_scale) "LOG_HR" else "HR",
-         at_time = if (differs) object$pred_times[1] else 0)
+    list(label = if (log_scale) "LOG_HR" else "HR")
   } else if (differs || relaxed) {
-    list(label = if (log_scale) "DELTA_ETA" else "EXP_DELTA_ETA",
-         at_time = NA_real_)
+    list(label = if (log_scale) "DELTA_ETA" else "EXP_DELTA_ETA")
   } else {
-    list(label = if (log_scale) "LOG_TR" else "TR", at_time = NA_real_)
+    list(label = if (log_scale) "LOG_TR" else "TR")
   }
 }
 

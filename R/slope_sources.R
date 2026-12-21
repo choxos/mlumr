@@ -65,6 +65,66 @@
   invisible(out)
 }
 
+#' Which imputations' identification differs from the first's, and in what
+#'
+#' The whole verdict of each imputation is compared: the report of
+#' `.slope_sources()` (slopes, sources and their roles, geometry, shape
+#' groups, baseline kind, shape regression verdicts and whatever else it
+#' carries) and the tables the fit stored, from which mlumr() stopped or
+#' warned. Only the fields named in `exclude` are left out, so a field
+#' added later is compared without being listed here. The fields of the
+#' report that hold no verdict are those computed after this comparison.
+#' @param verdicts One `.slope_sources()` result per imputation.
+#' @param fits The fits, one per imputation.
+#' @param exclude Names left out of the comparison.
+#' @return A list: `imputations` (those that differ from the first) and
+#'   `fields` (the names of the fields that differ, in the order of the
+#'   first imputation's verdict).
+#' @noRd
+.imputations_differ <- function(verdicts, fits, exclude = character(0)) {
+  whole <- function(k) {
+    v <- verdicts[[k]]
+    v$stored <- list(slopes = fits[[k]]$layout$identification,
+                     shape_regression = fits[[k]]$shape_identification)
+    v[setdiff(names(v), exclude)]
+  }
+  first <- whole(1L)
+  fields <- character(0)
+  imputations <- integer(0)
+  for (k in seq_along(verdicts)[-1L]) {
+    other <- whole(k)
+    keys <- union(names(first), names(other))
+    hit <- keys[!vapply(keys, function(n) {
+      identical(first[[n]], other[[n]])
+    }, logical(1))]
+    if (length(hit)) {
+      imputations <- c(imputations, k)
+      fields <- union(fields, hit)
+    }
+  }
+  list(imputations = imputations, fields = fields)
+}
+
+#' The sentence naming the imputations whose identification differs
+#' @noRd
+.imputations_differ_text <- function(differ) {
+  words <- c(parameters = "the slope verdicts", sources = "the slope sources",
+             geometry = "the geometry of the aggregate rows",
+             shapes = "the baseline shape groups",
+             baseline = "the baseline kind",
+             shape_regression = "the shape regression verdicts",
+             stored = "the verdicts mlumr() acted on")
+  fields <- differ$fields %||% character(0)
+  named <- ifelse(fields %in% names(words), words[fields],
+                  sprintf("`%s`", fields))
+  sprintf(paste("The identification of imputation%s %s differs from the",
+                "first%s; the first is shown. check_identification() on",
+                "`fit$fits[[k]]` shows imputation k."),
+          if (length(differ$imputations) > 1L) "s" else "",
+          paste(differ$imputations, collapse = ", "),
+          if (length(named)) paste(" in", .and_list(unique(named))) else "")
+}
+
 #' The report for a fit of the second shape, or a fit to imputed data
 #' @noRd
 .slope_sources_fit <- function(x, verbose, fixed_args, reference,
@@ -78,14 +138,18 @@
   fits <- if (inherits(x, "mlumr_mi_fit")) x$fits else list(x)
   first <- fits[[1L]]
   layout <- first$layout
-  out <- .slope_sources(first$data, layout, first$link, aux_by, baseline)
+  verdicts <- lapply(fits, function(f) {
+    .slope_sources(f$data, f$layout, f$link, aux_by, baseline,
+                   .fit_shape_regression(f))
+  })
+  out <- verdicts[[1L]]
   if (length(fits) > 1L) {
-    same <- vapply(fits[-1L], function(f) {
-      other <- .slope_sources(f$data, f$layout, f$link, aux_by, baseline)
-      identical(other[c("parameters", "sources")],
-                out[c("parameters", "sources")])
-    }, logical(1))
-    out$imputations_differing <- which(!same) + 1L
+    differ <- .imputations_differ(verdicts, fits)
+    out$imputations_differing <- differ$imputations
+    out$imputations_differ_in <- differ$fields
+    if (length(differ$imputations)) {
+      warning(.imputations_differ_text(differ), call. = FALSE)
+    }
   }
   if (identical(layout$model, "relaxed")) {
     out$reference <- .slope_reference(first$data, reference)
@@ -121,14 +185,16 @@
 #' @param aux_by For survival data, the `aux_by` of the fit or of the
 #'   planned fit.
 #' @param baseline For a survival fit, `.identification_baseline()`.
+#' @param shape_regression For a survival fit with a shape regression,
+#'   `.fit_shape_regression()`.
 #' @return A list: `shape`, `model`, `intercepts`, and the tables
 #'   `parameters`, `sources` and `geometry` documented in
 #'   [check_identification()]; for survival data also `family`, `aux_by`,
-#'   `shapes` (`.survival_shapes()`) and, once there is a shape regression,
-#'   `shape_regression`.
+#'   `shapes` (`.survival_shapes()`) and `shape_regression`
+#'   (`.survival_shape_regression_identification()`, `NULL` without one).
 #' @noRd
 .slope_sources <- function(data, layout, link, aux_by = NULL,
-                           baseline = NULL) {
+                           baseline = NULL, shape_regression = NULL) {
   design <- .identification_design(data, layout, link)
   params <- .identification_table(data, layout, link, design, aux_by,
                                   baseline)
@@ -183,7 +249,7 @@
     out$baseline <- baseline
     out$shapes <- .survival_shapes(data, layout, aux_by, baseline)
     out$shape_regression <- .survival_shape_regression_identification(
-      data, layout
+      data, layout, shape_regression, aux_by
     )
   }
   out
@@ -503,7 +569,10 @@
   params <- x$parameters
   src <- x$sources
   survival <- identical(x$family, "survival")
-  if (survival) .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+  if (survival) {
+    .print_survival_shapes(x$shapes, x$aux_by, x$baseline)
+    .print_shape_regression_identification(x$shape_regression)
+  }
   for (i in seq_len(nrow(params))) {
     p <- params[i, ]
     s <- src[src$parameter == p$parameter, , drop = FALSE]
@@ -538,19 +607,17 @@
     cat(strwrap(paste0(head, "; ", said, "."), width = 78, exdent = 4),
         sep = "\n")
     if (isFALSE(p$identified)) {
-      # mlumr() reads the table of survival data only for its warning.
-      cat(strwrap(if (survival) {
-        sprintf("NOT IDENTIFIED: %s", p$reason)
+      # A survival reason is sentences, another family's a clause.
+      cat(strwrap(sprintf(if (survival) {
+        "NOT IDENTIFIED: %s mlumr() refuses this layout."
       } else {
-        sprintf("NOT IDENTIFIED: %s; mlumr() refuses this layout.", p$reason)
-      }, width = 78, indent = 2, exdent = 4), sep = "\n")
+        "NOT IDENTIFIED: %s; mlumr() refuses this layout."
+      }, p$reason), width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (is.na(p$identified)) {
-      cat(strwrap(if (survival) {
-        sprintf("NOT ESTABLISHED: %s", p$reason)
-      } else {
-        sprintf("NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
-                p$reason)
-      }, width = 78, indent = 2, exdent = 4), sep = "\n")
+      cat(strwrap(sprintf(
+        "NOT ESTABLISHED: %s mlumr() fits this layout with a warning.",
+        p$reason
+      ), width = 78, indent = 2, exdent = 4), sep = "\n")
     } else if (isTRUE(p$caution)) {
       alone <- c("aggregate rows" = "the means of aggregate rows",
                  "aggregate row variances" = "the variances of aggregate rows",
@@ -595,10 +662,11 @@
                 g$eff_dim, g$cond_inv, g$spread, g$verdict))
   }
   if (length(x$imputations_differing)) {
-    cat(strwrap(sprintf(paste("\nThe identification of imputation(s) %s",
-                              "differs from the first, which is shown."),
-                        paste(x$imputations_differing, collapse = ", ")),
-                width = 78), sep = "\n")
+    cat("\n")
+    cat(strwrap(.imputations_differ_text(list(
+      imputations = x$imputations_differing,
+      fields = x$imputations_differ_in
+    )), width = 78), sep = "\n")
   }
   if (!is.null(x$interactions)) {
     tab <- x$interactions

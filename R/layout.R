@@ -91,8 +91,8 @@
 #'       differences to report. One for relaxed two-treatment data; none
 #'       otherwise.}
 #'     \item{`identification`}{The table of `.identification_table()` for the
-#'       second shape; `NULL` for two-treatment data and for survival data,
-#'       whose table [check_identification()] reports.}
+#'       second shape; `NULL` for two-treatment data, and here for survival
+#'       data, whose table [mlumr()] adds once it knows the distribution.}
 #'     \item{`agd_likelihood`}{The argument, when given.}
 #'   }
 #' @noRd
@@ -108,10 +108,8 @@
   if (identical(data$family, "ordered")) {
     .check_ordered_layout(data, layout, cutpoints %||% "shared")
   }
-  # For survival data check_identification() reports this table, in which
-  # a slope the arms' locations leave free is not established rather than
-  # refused; mlumr() warns about the slope groups that reconstructed curves
-  # alone inform instead.
+  # The survival table reads the baseline kind and `aux_by`, so mlumr()
+  # builds it once it has resolved the distribution.
   if (identical(layout$shape, "network") &&
         !identical(data$family, "survival")) {
     layout$identification <- .identification_table(data, layout, link)

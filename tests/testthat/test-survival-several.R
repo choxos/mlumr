@@ -211,7 +211,7 @@ test_that("relaxed survival fits name the slopes seen only through curves", {
   expect_warning(
     suppressMessages(.several_fit(dat, model = "relaxed", relax = "x1",
                                   distribution = "weibull")),
-    "informed only through reconstructed survival curves"
+    "Beyond its location a curve informs the slopes only through the spread"
   )
 })
 

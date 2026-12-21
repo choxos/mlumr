@@ -46,9 +46,16 @@
         !identical(inner$data$family, "survival")) {
     return(NULL)
   }
-  info <- .survival_distribution_info(inner$distribution)
-  if (identical(info$kind, "flexible")) return("flexible")
-  if (info$n_aux == 0L) "none" else "parametric"
+  .survival_baseline_kind(.survival_distribution_info(inner$distribution))
+}
+
+#' The baseline kind of a survival distribution
+#' @param surv_info `.survival_distribution_info()`.
+#' @return `"none"`, `"parametric"` or `"flexible"`.
+#' @noRd
+.survival_baseline_kind <- function(surv_info) {
+  if (identical(surv_info$kind, "flexible")) return("flexible")
+  if ((surv_info$n_aux %||% 0L) == 0L) "none" else "parametric"
 }
 
 #' What a group's shape, estimated from reconstructed arms alone, takes from
@@ -254,25 +261,524 @@
   ), slope, from)
 }
 
-#' Identification of the shape regression coefficients (not checked yet)
+#' The shape regression a survival check reads
 #'
-#' The hook for the shape regression of survival fits. A shape coefficient
-#' needs its covariate to vary within an arm of patient-level data whose
-#' shape group uses it: a reconstructed curve has one covariate
-#' distribution, so at zero coefficients its shape moves with that
-#' distribution only through the arm's mean, which the group's shape
-#' absorbs, as an arm's intercept absorbs its location. Today there is no
-#' shape regression, so nothing is checked and the result is `NULL`; once
-#' there is, this returns one row per shape coefficient with its verdict,
-#' and [check_identification()] reports it as `shape_regression`.
-#' @param data An `mlumr_data` object of survival data.
+#' From [mlumr()] (the resolved covariates, `surv_info`, `knots` and
+#' `n_knots` as given) or from a fit (`.fit_shape_regression()`): the
+#' covariates, whether the generalized gamma's second shape is regressed
+#' too, and for a flexible baseline the support of the basis function of
+#' each spline coefficient on the one set of knots every arm shares.
+#' @return A list with `covariates`, `kind`, `second` and, for a flexible
+#'   baseline, `starts` and `ends` (the support of each coefficient's basis
+#'   function, the reference function excluded); `NULL` without
+#'   covariates.
+#' @noRd
+.shape_regression_spec <- function(data, covariates, surv_info, knots = NULL,
+                                   n_knots = 7L) {
+  if (!length(covariates)) return(NULL)
+  out <- list(covariates = covariates, kind = surv_info$kind,
+              second = identical(surv_info$dist_code, 9L))
+  if (identical(surv_info$kind, "flexible")) {
+    k <- .shared_knot_set(data$ipd$data, data$agd$pseudo_ipd, knots, n_knots)
+    degree <- surv_info$mspline_degree
+    aug <- c(rep(k$boundary[[1L]], degree + 1L), k$internal,
+             rep(k$boundary[[2L]], degree + 1L))
+    n_scoef <- length(k$internal) + degree + 1L
+    out$starts <- aug[seq_len(n_scoef)][-1L]
+    out$ends <- aug[seq_len(n_scoef) + degree + 1L][-1L]
+    # The reference basis function, whose coefficient the softmax fixes.
+    out$reference <- c(aug[[1L]], aug[[degree + 2L]])
+  }
+  out
+}
+
+#' The shape regression of a fit, for its check
+#' @noRd
+.fit_shape_regression <- function(x) {
+  inner <- if (inherits(x, "mlumr_mi_fit")) x$fits[[1L]] else x
+  if (!inherits(inner, "mlumr_fit") || !.has_aux_regression(inner)) {
+    return(NULL)
+  }
+  sc <- inner$surv_controls
+  .shape_regression_spec(inner$data,
+                         inner$data$covariates[inner$stan_data$aux_cov],
+                         inner$surv_info, sc$knots, sc$n_knots %||% 7L)
+}
+
+#' Identification of the shape regression coefficients
+#'
+#' With `aux_regression` a group's shape is its own times
+#' `exp(z' beta_aux)`, one coefficient vector for every group. At zero
+#' coefficients the score of a coefficient is the covariate times the
+#' score of the shape: for a patient, the patient's value; for a
+#' reconstructed arm, whose points share the linear predictor there, the
+#' mean of its points. The group's shape absorbs a constant, so a
+#' coefficient is identified when the design of the patients and of the
+#' arms' means, centered within the shape groups, separates its covariate
+#' (the slope rule with shape groups in place of intercepts): within an
+#' arm of patients, between the arms of a group, or between the means of
+#' reconstructed arms of a group. When only the points of reconstructed
+#' arms vary within a group, the coefficient has no information at zero
+#' coefficients and some at others, so it is not established (`NA`); when
+#' nothing varies, or the covariates are collinear within the groups, it
+#' is not identified (`FALSE`). On a flexible baseline a coefficient of a
+#' basis function is identified at first order only by rows at risk over
+#' its support (their interval from entry to exit meets it, so that the
+#' integrated basis differs between entry and exit) and over the reference
+#' function's, or by the slope those rows fix: each (row, basis function)
+#' pair is a row of a design whose columns are the intercepts, the shape
+#' groups' spline coefficients, the slopes and the shape coefficients, since
+#' a shift common to the functions a row reaches is absorbed by the
+#' intercept and the slope. Rows that reach the function alone, or not at
+#' all, still inform it
+#' through the normalization of the spline coefficients (a softmax), whose
+#' dependence on the covariate is, at zero coefficients, the covariate times
+#' a constant that the slope absorbs, so variation among those rows alone
+#' leaves it not established. A refusal is decided over every row, as the
+#' softmax couples every coefficient to every row, and only on an alias the
+#' stored values confirm exactly (`.exact_design_alias()`). The design is
+#' scaled by the covariates' SDs, so the verdict does not depend on their
+#' units, the order of the rows or the reference treatment.
+#' @param data An `mlumr_data` object of survival data with integration
+#'   points.
 #' @param layout Its `mlumr_layout`.
-#' @param aux_regression The shape regression of the fit, or `NULL`.
-#' @return `NULL`.
+#' @param spec `.shape_regression_spec()`, or `NULL`.
+#' @param aux_by The `aux_by` of the fit.
+#' @return `NULL` without a shape regression; else one row per covariate:
+#'   `covariate`, `parameters` (the Stan names), `n_coef`, `n_identified`,
+#'   `identified` (`TRUE`, `FALSE` or `NA`), `basis` (`"patient-level"`,
+#'   `"aggregate arm means"` or `"none"`) and `reason`.
 #' @noRd
 .survival_shape_regression_identification <- function(data, layout,
-                                                      aux_regression = NULL) {
-  NULL
+                                                      spec = NULL,
+                                                      aux_by = ".study") {
+  if (is.null(spec)) return(NULL)
+  covs <- spec$covariates
+  j <- match(covs, data$covariates)
+  rows <- .layout_rows(data)
+  arm_group <- .survival_arm_shape_group(data, layout, aux_by)
+  ipd <- data$ipd$data
+  x_ipd <- matrix(as.numeric(as.matrix(ipd[, covs, drop = FALSE])),
+                  ncol = length(covs))
+  g_ipd <- arm_group[rows$arm_ipd]
+  # The risk interval (entry, exit] of each patient: the program subtracts
+  # the integrated basis at entry from that at exit.
+  t_ipd <- as.numeric(ipd[[".time"]])
+  e_ipd <- as.numeric(ipd[[".delay_time"]] %||% rep(0, nrow(ipd)))
+  e_ipd[is.na(e_ipd)] <- 0
+  x_int <- data$integration_points
+  n_agd <- dim(x_int)[[1L]]
+  n_int <- dim(x_int)[[2L]]
+  pw <- .point_weights(data$integration_counts) %||%
+    matrix(1 / n_int, n_agd, n_int)
+  pts <- lapply(seq_len(n_agd), function(a) {
+    m <- matrix(x_int[a, , j], n_int, length(j))
+    m[pw[a, ] > 0, , drop = FALSE]
+  })
+  # An arm's mean, exactly its points' value when they all share one.
+  means <- matrix(vapply(seq_len(n_agd), function(a) {
+    m <- matrix(x_int[a, , j], n_int, length(j))
+    vapply(seq_along(j), function(c) {
+      v <- m[pw[a, ] > 0, c]
+      if (all(v == v[[1L]])) v[[1L]] else sum(m[, c] * pw[a, ])
+    }, numeric(1))
+  }, numeric(length(j))), ncol = length(j), byrow = TRUE)
+  g_agd <- arm_group[rows$arm_agd]
+  pseudo <- data$agd$pseudo_ipd
+  e_pseudo <- as.numeric(pseudo[[".delay_time"]] %||% rep(0, nrow(pseudo)))
+  e_pseudo[is.na(e_pseudo)] <- 0
+  arm_of_pseudo <- split(seq_len(nrow(pseudo)), pseudo[[".arm"]])
+  starts <- spec$starts %||% 0
+  ends <- spec$ends %||% Inf
+  # Does a risk interval (entry, exit] meet the support of basis k, where
+  # the integrated basis differs between entry and exit? Coefficient 0
+  # stands for every row.
+  at_risk <- function(entry, exit, k) {
+    if (k == 0L) return(rep(TRUE, length(exit)))
+    entry < ends[[k]] & exit > starts[[k]]
+  }
+  # A reconstructed arm reaches basis k when one of its patients does.
+  agd_at_risk <- function(k) {
+    vapply(data$agd$data[[".arm"]], function(a) {
+      i <- arm_of_pseudo[[as.character(a)]]
+      any(at_risk(e_pseudo[i], pseudo[[".time"]][i], k))
+    }, logical(1))
+  }
+
+  # The rows at risk over basis k (every row for k = 0): patients and arm
+  # means (`first`), the patients alone (`ipd`), or patients and the points
+  # of the arms (`points`), as stored and as `.within_group_design()`
+  # centers and scales them within the shape groups.
+  design <- function(k, use = c("first", "points", "ipd")) {
+    use <- match.arg(use)
+    ki <- at_risk(e_ipd, t_ipd, k)
+    ka <- if (use == "ipd") rep(FALSE, n_agd) else agd_at_risk(k)
+    x <- rbind(x_ipd[ki, , drop = FALSE],
+               if (use == "first") means[ka, , drop = FALSE] else
+                 do.call(rbind, c(list(matrix(0, 0L, length(j))), pts[ka])))
+    g_rows <- if (use == "first") {
+      g_agd[ka]
+    } else {
+      rep(g_agd[ka], vapply(pts[ka], nrow, integer(1)))
+    }
+    c(list(raw = x, g = c(g_ipd[ki], g_rows)),
+      .within_group_design(x, c(g_ipd[ki], g_rows)))
+  }
+  separates <- function(d, p) {
+    if (!nrow(d$x)) return(FALSE)
+    .design_rank(d$x, d$tol) -
+      .design_rank(d$x[, -p, drop = FALSE], d$tol) == 1L
+  }
+  coefs <- if (is.null(spec$starts)) 0L else seq_along(starts)
+  # A flexible baseline at zero coefficients: a row at risk over the basis
+  # functions S (the reference one included when reached) sees the log
+  # hazard of each moved by its covariate times that function's
+  # coefficient (0 for the reference), up to a shift common to S that the
+  # intercept and the slope of the covariate absorb, the denominator of
+  # the softmax included. So each (row, basis function) pair is one row of
+  # a design with the intercepts, each shape group's spline coefficients,
+  # each slope group's slope and the shape coefficients as columns, and a
+  # coefficient is identified at first order when its column is estimable.
+  pair_known <- NULL
+  if (identical(spec$kind, "flexible")) {
+    ref <- spec$reference
+    reach_of <- function(entry, exit) {
+      cbind(entry < ref[[2L]] & exit > ref[[1L]],
+            vapply(coefs, function(k) at_risk(entry, exit, k),
+                   logical(length(exit))))
+    }
+    reach_ipd <- matrix(reach_of(e_ipd, t_ipd), nrow = length(t_ipd))
+    reach_agd <- t(vapply(data$agd$data[[".arm"]], function(a) {
+      i <- arm_of_pseudo[[as.character(a)]]
+      colSums(matrix(reach_of(e_pseudo[i], pseudo[[".time"]][i]),
+                     nrow = length(i))) > 0
+    }, logical(length(coefs) + 1L)))
+    reach_agd <- matrix(reach_agd, nrow = n_agd)
+    mu_ipd <- layout$mu_ipd
+    mu_agd <- layout$mu_agd
+    n_mu <- max(c(mu_ipd, mu_agd))
+    # Every fitted slope is a nuisance column, not only those of the
+    # covariates of `aux_regression`: another covariate's slope can absorb
+    # the shift a coefficient would make. The slope parameter of each
+    # covariate in each row's slope group comes from the slope map.
+    all_covs <- data$covariates
+    slope_group <- layout$slope_of_mu %||% rep(1L, n_mu)
+    slope_par <- layout$slope_map %||%
+      matrix(seq_along(all_covs), 1L, length(all_covs))
+    x_ipd_all <- matrix(as.numeric(as.matrix(ipd[, all_covs, drop = FALSE])),
+                        ncol = length(all_covs))
+    pts_all <- lapply(seq_len(n_agd), function(a) {
+      m <- matrix(x_int[a, , ], n_int, length(all_covs))
+      m[pw[a, ] > 0, , drop = FALSE]
+    })
+    means_all <- matrix(vapply(seq_len(n_agd), function(a) {
+      m <- pts_all[[a]]
+      w <- pw[a, pw[a, ] > 0]
+      vapply(seq_along(all_covs), function(c) {
+        v <- m[, c]
+        if (all(v == v[[1L]])) v[[1L]] else sum(v * w) / sum(w)
+      }, numeric(1))
+    }, numeric(length(all_covs))), ncol = length(all_covs), byrow = TRUE)
+    pair_known <- function(use) {
+      n_pts <- vapply(pts_all, nrow, integer(1))
+      take <- switch(use, ipd = integer(0), first = seq_len(n_agd),
+                     points = rep(seq_len(n_agd), n_pts))
+      x <- rbind(x_ipd_all, switch(use, ipd = NULL, first = means_all,
+                                   points = do.call(rbind, pts_all)))
+      g <- c(g_ipd, g_agd[take])
+      mu <- c(mu_ipd, mu_agd[take])
+      reach <- rbind(reach_ipd, reach_agd[take, , drop = FALSE])
+      xs <- .within_group_design(x, g)$x
+      n_k <- length(coefs)
+      n_g <- max(arm_group)
+      n_b <- max(slope_par)
+      n_c <- length(j)
+      cols <- c(n_mu, n_g * n_k, n_b, n_c * n_k)
+      off <- cumsum(c(0L, cols))
+      blocks <- lapply(0:n_k, function(b) {
+        r <- which(reach[, b + 1L])
+        m <- matrix(0, length(r), sum(cols))
+        if (!length(r)) return(m)
+        i <- seq_along(r)
+        m[cbind(i, mu[r])] <- 1
+        if (b > 0L) m[cbind(i, off[[2L]] + (g[r] - 1L) * n_k + b)] <- 1
+        for (q in seq_along(all_covs)) {
+          beta_col <- off[[3L]] + slope_par[cbind(slope_group[mu[r]], q)]
+          m[cbind(i, beta_col)] <- xs[r, q]
+        }
+        if (b > 0L) {
+          for (c in seq_len(n_c)) {
+            m[i, off[[4L]] + (c - 1L) * n_k + b] <- xs[r, j[[c]]]
+          }
+        }
+        m
+      })
+      a <- do.call(rbind, blocks)
+      gamma <- off[[4L]] + seq_len(n_c * n_k)
+      if (!nrow(a)) return(matrix(FALSE, n_c, n_k))
+      pad <- max(0L, ncol(a) - nrow(a))
+      s <- svd(rbind(a, matrix(0, pad, ncol(a))), nu = 0L, nv = ncol(a))
+      tol <- max(dim(a)) * .Machine$double.eps * max(c(s$d, 0))
+      null <- s$v[, c(s$d, rep(0, ncol(a) - length(s$d)))[seq_len(ncol(a))] <=
+                    tol, drop = FALSE]
+      known <- if (ncol(null)) {
+        apply(abs(null[gamma, , drop = FALSE]), 1L, max) < 1e-6
+      } else {
+        rep(TRUE, length(gamma))
+      }
+      matrix(known, n_c, n_k, byrow = TRUE)
+    }
+    known_first <- pair_known("first")
+    known_points <- pair_known("points")
+    known_ipd <- pair_known("ipd")
+  }
+  prior <- if (identical(spec$kind, "flexible")) "prior_aux_reg_smooth" else
+    "prior_aux_reg"
+  arm_names <- sprintf("%s, %s", rows$arms$study, rows$arms$treatment)
+  out <- lapply(seq_along(covs), function(p) {
+    # Per coefficient: identified at first order by the rows that reach it;
+    # beyond first order by the points of reconstructed arms that reach it
+    # (`second`), or, for a spline coefficient, through the normalization
+    # of the spline coefficients by rows that do not reach it
+    # (`normalization`); otherwise not identified, but only when the stored
+    # values confirm the alias exactly over every row (the softmax couples
+    # each spline coefficient to every row), else close to an alias.
+    kind <- vapply(coefs, function(k) {
+      if (k > 0L) {
+        if (known_first[p, k]) return("first")
+        if (known_points[p, k]) return("second")
+      } else {
+        if (separates(design(k, "first"), p)) return("first")
+        if (separates(design(k, "points"), p)) return("second")
+      }
+      every <- design(0L, "points")
+      if (k > 0L && separates(every, p)) return("normalization")
+      .exact_design_alias(every, p)
+    }, character(1))
+    verdict <- ifelse(kind == "first", TRUE,
+                      ifelse(kind %in% c("flat", "collinear"), FALSE, NA))
+    by_ipd <- all(vapply(coefs[verdict %in% TRUE], function(k) {
+      if (k > 0L) known_ipd[p, k] else separates(design(k, "ipd"), p)
+    }, logical(1)))
+    identified <- if (any(verdict %in% FALSE)) FALSE else
+      if (anyNA(verdict)) NA else TRUE
+    # The coefficients a sentence is about, when not all of them.
+    which_of <- function(hit, phrase) {
+      if (all(hit)) return("")
+      span <- sprintf("%s to %s", format(signif(starts[hit], 4L)),
+                      format(signif(ends[hit], 4L)))
+      sprintf(paste(" on the %d of its %d spline coefficients whose basis",
+                    "functions cover times %s%s"),
+              sum(hit), length(starts), .and_list(span), phrase)
+    }
+    tail <- sprintf(paste(
+      "mlumr() fits it with a warning; check how the coefficient and the",
+      "transported treatment effect change under other priors (`%s`)."
+    ), prior)
+    reason <- NA_character_
+    if (isFALSE(identified)) {
+      # Exact over every row, so the whole row of coefficients.
+      reason <- if ("flat" %in% kind) {
+        sprintf(paste0("`%s` takes one value within every baseline shape ",
+                       "group (aux_by = \"%s\"), over the patients and the ",
+                       "integration points of reconstructed arms alike, ",
+                       "so its shape coefficient is aliased with the group ",
+                       "shapes"), covs[[p]], aux_by)
+      } else {
+        sprintf(paste0("`%s` is collinear with the other covariates of ",
+                       "`aux_regression` within the baseline shape groups ",
+                       "(aux_by = \"%s\"), exactly on the stored values, ",
+                       "so their shape coefficients are aliased with one ",
+                       "another"), covs[[p]], aux_by)
+      }
+    } else if (is.na(identified)) {
+      said <- character(0)
+      if (any(kind == "second")) {
+        spread <- vapply(seq_len(n_agd), function(a) {
+          nrow(pts[[a]]) > 1L && any(pts[[a]][, p] != pts[[a]][1L, p])
+        }, logical(1))
+        arms <- unique(arm_names[rows$arm_agd[spread]])
+        said <- c(said, sprintf(paste(
+          "`%s` varies within its baseline shape group (aux_by = \"%s\")",
+          "only over the integration points of reconstructed arms (%s)%s.",
+          "At zero shape coefficients such an arm's shape moves with its",
+          "covariate distribution only through the arm's mean, which the",
+          "group's shape absorbs, so beyond that the coefficient is",
+          "informed only by the spread of the shape over the arm's points,",
+          "which is nothing at zero coefficients and holds only as far as",
+          "the baseline distribution does."
+        ), covs[[p]], aux_by, paste(arms, collapse = "; "),
+        which_of(kind == "second", "")))
+      }
+      if (any(kind == "normalization")) {
+        said <- c(said, sprintf(paste(
+          "`%s` varies within its baseline shape group (aux_by = \"%s\")",
+          "only among rows whose intervals from entry to exit do not reach",
+          "both the basis function%s and the reference basis function",
+          "(times %s to %s). At zero shape coefficients such rows inform at",
+          "most differences between the coefficients of the basis functions",
+          "they reach, as a shift common to those coefficients is absorbed",
+          "by the slope of the covariate through the normalization of the",
+          "spline coefficients, so the coefficient is informed only beyond",
+          "first order. Its sign is then weakly",
+          "informed, and its posterior may have two modes of opposite sign;",
+          "a baseline shape per group through `aux_by` in place of the",
+          "regression on this covariate, or dropping the covariate from",
+          "`aux_regression`, avoids it."
+        ), covs[[p]], aux_by, which_of(kind == "normalization", ""),
+        format(signif(spec$reference[[1L]], 4L)),
+        format(signif(spec$reference[[2L]], 4L))))
+      }
+      if (any(kind == "weak")) {
+        said <- c(said, sprintf(paste(
+          "The rows nearly fail to separate the shape coefficient of `%s`",
+          "within the baseline shape groups (aux_by = \"%s\")%s; their",
+          "design is close to an alias, which the stored values do not",
+          "confirm exactly."
+        ), covs[[p]], aux_by, which_of(kind == "weak", "")))
+      }
+      reason <- paste(c(said, tail), collapse = " ")
+    }
+    data.frame(
+      covariate = covs[[p]],
+      parameters = if (identical(spec$kind, "flexible")) {
+        sprintf("beta_aux[%d,1:%d]", p, length(starts))
+      } else if (isTRUE(spec$second)) {
+        sprintf("beta_aux[%d] and beta_aux2[%d]", p, p)
+      } else {
+        sprintf("beta_aux[%d]", p)
+      },
+      n_coef = length(starts) * (1L + isTRUE(spec$second)),
+      n_identified = sum(verdict %in% TRUE) * (1L + isTRUE(spec$second)),
+      identified = identified,
+      basis = if (!any(verdict %in% TRUE)) "none" else
+        if (by_ipd) "patient-level" else "aggregate arm means",
+      reason = reason, stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, out)
+  rownames(out) <- NULL
+  out
+}
+
+#' A design centered and scaled within groups, for its rank
+#'
+#' Each column is centered within each group, to exactly 0 where the
+#' group's stored values are all equal, and scaled by the root mean square
+#' of its centered values, so that the rank depends neither on a
+#' covariate's offset nor on its units. The tolerance is relative to the
+#' largest singular value of that design.
+#' @param x The stored rows.
+#' @param g The group of each row.
+#' @return A list: `x` (the design), `scale` (each column's scale, 1 for a
+#'   column that is 0) and `tol`.
+#' @noRd
+.within_group_design <- function(x, g) {
+  for (a in unique(g)) {
+    in_a <- g == a
+    for (c in seq_len(ncol(x))) {
+      v <- x[in_a, c]
+      x[in_a, c] <- if (all(v == v[[1L]])) 0 else v - mean(v)
+    }
+  }
+  scale <- if (nrow(x)) sqrt(colMeans(x^2)) else rep(1, ncol(x))
+  scale[!is.finite(scale) | scale == 0] <- 1
+  x <- sweep(x, 2L, scale, "/")
+  tol <- max(dim(x)) * .Machine$double.eps *
+    max(c(.design_singular_values(x), 0))
+  list(x = x, scale = scale, tol = tol)
+}
+
+#' Is a column that the numerical rank does not separate aliased exactly?
+#'
+#' The numerical rank only proposes that column `p` of a within-group
+#' design (`.within_group_design()`, with its stored rows `raw` and groups
+#' `g`) is not separated. The proposal is confirmed on the stored values:
+#' the column takes one stored value within every group (`"flat"`), or the
+#' null direction of the design nearest to the column's axis, in rational
+#' weights (`.rational_weights()`), gives every row of a group exactly the
+#' same value, by error-free arithmetic (`"collinear"`). Otherwise the
+#' design is only close to an alias (`"weak"`).
+#' @param d A design with `raw`, `g`, `x`, `scale` and `tol`.
+#' @return `"flat"`, `"collinear"` or `"weak"`.
+#' @noRd
+.exact_design_alias <- function(d, p) {
+  raw <- d$raw
+  if (all(tapply(raw[, p], d$g, function(v) all(v == v[[1L]])))) {
+    return("flat")
+  }
+  x <- d$x
+  pad <- max(0L, ncol(x) - nrow(x))
+  s <- svd(rbind(x, matrix(0, pad, ncol(x))), nu = 0L, nv = ncol(x))
+  null <- s$v[, s$d <= d$tol, drop = FALSE]
+  if (!ncol(null)) return("weak")
+  v <- drop(null %*% null[p, ])
+  if (abs(v[[p]]) <= 1e-12) return("weak")
+  w <- .rational_weights(v / d$scale, p)
+  if (is.null(w)) return("weak")
+  for (a in unique(d$g)) {
+    idx <- which(d$g == a)
+    ref <- .eft_products(raw[idx[[1L]], ], w)
+    for (i in idx[-1L]) {
+      row <- .eft_products(raw[i, ], w)
+      # Outside the range of the exact arithmetic: not confirmed.
+      if (is.null(ref) || is.null(row)) return("weak")
+      if (!isTRUE(.exact_sum_is_zero(c(row, -ref)))) return("weak")
+    }
+  }
+  "collinear"
+}
+
+#' Is a survival slope that the table finds aliased aliased exactly?
+#'
+#' The point system of the likelihood: each patient, and each point of
+#' each reconstructed arm, spread into the slope parameters of its slope
+#' group, centered within its intercept (`.within_group_design()`). The
+#' alias the numerical rank proposes stands only if `.exact_design_alias()`
+#' confirms it on the stored values.
+#' @param p The slope parameter.
+#' @return `TRUE` when confirmed.
+#' @noRd
+.survival_slope_alias_exact <- function(data, layout, p) {
+  covs <- data$covariates
+  x_int <- data$integration_points
+  n_agd <- length(layout$mu_agd)
+  pts <- if (n_agd && length(dim(x_int)) == 3L) {
+    n_int <- dim(x_int)[[2L]]
+    pw <- .point_weights(data$integration_counts) %||%
+      matrix(1 / n_int, n_agd, n_int)
+    lapply(seq_len(n_agd), function(k) {
+      m <- matrix(x_int[k, , ], n_int, length(covs))
+      m[pw[k, ] > 0, , drop = FALSE]
+    })
+  } else {
+    list()
+  }
+  x <- rbind(as.matrix(data$ipd$data[, covs, drop = FALSE]),
+             do.call(rbind, c(list(matrix(0, 0L, length(covs))), pts)))
+  storage.mode(x) <- "double"
+  mu <- c(layout$mu_ipd,
+          rep(layout$mu_agd[seq_along(pts)], vapply(pts, nrow, integer(1))))
+  group <- layout$slope_of_mu[mu]
+  raw <- matrix(0, nrow(x), layout$n_slope_par)
+  for (c in seq_along(covs)) {
+    raw[cbind(seq_len(nrow(x)), layout$slope_map[group, c])] <- x[, c]
+  }
+  d <- c(list(raw = raw, g = mu), .within_group_design(raw, mu))
+  .exact_design_alias(d, p) != "weak"
+}
+
+#' Stop when a shape regression coefficient is not identified
+#' @noRd
+.stop_unidentified_shape_regression <- function(table) {
+  bad <- table[table$identified %in% FALSE, , drop = FALSE]
+  if (!nrow(bad)) return(invisible(TRUE))
+  stop(sprintf(paste0(
+    "The data do not identify the shape regression coefficients of %s: %s. ",
+    "Drop the covariate from `aux_regression`, or choose an `aux_by` whose ",
+    "shape groups hold patients or arms that differ in it."
+  ), .name_list(bad$covariate), paste(bad$reason, collapse = "; ")),
+  call. = FALSE)
 }
 
 #' The survival parts of the two-treatment check
@@ -282,14 +788,16 @@
 #' distinct point sets, and at most the rank of their centered means plus
 #' one), the shape groups (`shapes`), the comparator arms (`arms`, study and
 #' treatment of each), `aux_by`, `baseline` (`.identification_baseline()`),
-#' and the shape regression check when there is one. Two-treatment survival
+#' and the shape regression check of a fit that has one (`shape_regression`,
+#' from `.fit_shape_regression()`). Two-treatment survival
 #' data hold one comparator arm, so `location_rank` is 1 and `flagged`
 #' `TRUE` whenever there is a covariate.
 #' @param layout The layout of a fit, or `NULL` for data.
 #' @param out The two-treatment result so far.
 #' @noRd
 .survival_classic_identification <- function(data, layout, aux_by, out,
-                                             baseline = NULL) {
+                                             baseline = NULL,
+                                             shape_regression = NULL) {
   if (is.null(layout)) {
     .validate_survival_studies(data, aux_by)
     layout <- .layout_skeleton(data, model = "relaxed")
@@ -307,8 +815,9 @@
   out$aux_by <- aux_by
   out$baseline <- baseline
   out$shapes <- .survival_shapes(data, layout, aux_by, baseline)
-  out$shape_regression <- .survival_shape_regression_identification(data,
-                                                                    layout)
+  out$shape_regression <- .survival_shape_regression_identification(
+    data, layout, shape_regression, aux_by
+  )
   out
 }
 
@@ -339,7 +848,8 @@
   shape, paste(
     "Share the slopes (model = \"spfa\"), add comparator arms whose",
     "covariate distributions differ (curves of subgroups or of other",
-    "studies), or drop a covariate."
+    "studies), or drop a covariate. mlumr() fits a relaxed model on these",
+    "data with a warning."
   ))
 }
 
@@ -368,6 +878,31 @@
     }
     cat(strwrap(sprintf("%s: %s%s", s$label, s$arms, note), width = 76,
                 indent = 2, exdent = 4), sep = "\n")
+  }
+  invisible()
+}
+
+#' Print the identification of the shape regression coefficients
+#' @param table `.survival_shape_regression_identification()`, or `NULL`.
+#' @noRd
+.print_shape_regression_identification <- function(table) {
+  if (is.null(table)) return(invisible())
+  cat("Shape regression:\n")
+  for (i in seq_len(nrow(table))) {
+    r <- table[i, ]
+    head <- sprintf("%s (%s): %d of %d coefficient(s) identified, %s",
+                    r$covariate, r$parameters, r$n_identified, r$n_coef,
+                    if (identical(r$basis, "none")) "by no row" else
+                      sprintf("by the %s rows", r$basis))
+    cat(strwrap(head, width = 76, indent = 2, exdent = 4), sep = "\n")
+    if (isFALSE(r$identified)) {
+      cat(strwrap(sprintf(paste("NOT IDENTIFIED: %s; mlumr() refuses this",
+                                "shape regression."), r$reason),
+                  width = 76, indent = 4, exdent = 6), sep = "\n")
+    } else if (is.na(r$identified)) {
+      cat(strwrap(sprintf("NOT ESTABLISHED: %s", r$reason), width = 76,
+                  indent = 4, exdent = 6), sep = "\n")
+    }
   }
   invisible()
 }
