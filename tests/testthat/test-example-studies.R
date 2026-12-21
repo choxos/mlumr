@@ -71,3 +71,41 @@ test_that("the myeloma studies set up as survival data", {
   )))
   expect_setequal(dat$treatments$treatment, c("Len", "Thal"))
 })
+
+test_that("the caries studies reproduce their reports and set up as counts", {
+  arm <- interaction(caries_studies_ipd$study, caries_studies_ipd$treatment,
+                     drop = TRUE)
+  reported <- data.frame(
+    n = c(950, 963, 379, 387, 362), mean = c(1.44, 1.22, 2.14, 2.16, 1.94),
+    sd = c(2, 1.86, 2.55, 2.52, 2.47),
+    row.names = c("Fogels 1988.F1000", "Fogels 1988.F1450", "Reed 1973.F250",
+                  "Reed 1973.F500", "Reed 1973.F1000")
+  )[levels(arm), ]
+  dmft <- split(caries_studies_ipd$dmft, arm)
+  expect_equal(unname(lengths(dmft)), reported$n)
+  expect_lt(max(abs(vapply(dmft, mean, 0) - reported$mean)), 0.0051)
+  expect_lt(max(abs(vapply(dmft, sd, 0) - reported$sd)), 0.0051)
+
+  a <- caries_studies_agd
+  expect_equal(a$r, round(a$dmft_mean * a$n))
+  expect_false(any(c(a$study, caries_studies_ipd$study) == "Di Maggio 1980"))
+
+  for (family in c("poisson", "negbinomial")) {
+    dat <- suppressMessages(suppressWarnings(combine_data(
+      set_ipd(caries_studies_ipd, treatment = "treatment", outcome = "dmft",
+              covariates = c("age", "baseline"), family = family,
+              exposure = "years", study = "study"),
+      set_agd(a, treatment = "treatment", family = family, outcome_n = "n",
+              outcome_r = "r", outcome_E = "E",
+              cov_means = c("age_mean", "baseline_mean"),
+              cov_sds = c("age_sd", "baseline_sd"), study = "study")
+    )))
+    dat <- suppressMessages(suppressWarnings(add_integration(
+      dat, n_int = 16,
+      age = distr(qnorm, mean = age_mean, sd = age_sd),
+      baseline = distr(qgamma, mean = baseline_mean, sd = baseline_sd)
+    )))
+    expect_setequal(dat$treatments$treatment,
+                    paste0("F", c(250, 500, 1000, 1450, 1700, 2400)))
+  }
+})

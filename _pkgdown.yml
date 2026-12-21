@@ -185,6 +185,8 @@ reference:
   - shoulder_agd
   - caries_ipd
   - caries_agd
+  - caries_studies_ipd
+  - caries_studies_agd
   - ndmm_ipd
   - ndmm_agd
   - ndmm_agd_covs

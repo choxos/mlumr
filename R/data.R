@@ -403,3 +403,127 @@
 #'   \code{gender_prop} (a proportion), \code{log_cfu_mean}/\code{log_cfu_sd}).
 #' @source Simulated; see \code{\link{caries_ipd}} for the modeling basis.
 "caries_agd"
+
+#' Fluoride toothpaste trials: simulated patients of two studies (count)
+#'
+#' Simulated children of the fluoride arms of Reed 1973 and Fogels 1988, two
+#' trials of fluoride toothpastes, for count analyses of several treatments;
+#' pair with \code{\link{caries_studies_agd}}. No row is a real patient: each
+#' arm is simulated to reproduce the summaries reported for it.
+#'
+#' @format A data frame with 3041 rows and 7 columns:
+#' \describe{
+#'   \item{study, treatment}{study and treatment labels; the treatment is the
+#'     fluoride concentration band, named by its lower ppm label (\code{F250},
+#'     \code{F500}, \code{F1000}, \code{F1450}; see
+#'     \code{\link{caries_studies_agd}})}
+#'   \item{subject}{row identifier}
+#'   \item{dmft}{count of new decayed, missing and filled permanent teeth over
+#'     the follow-up (the DMFT increment)}
+#'   \item{years}{follow-up in years, the exposure of the count}
+#'   \item{age}{age at baseline in years}
+#'   \item{baseline}{decayed, missing and filled permanent tooth surfaces
+#'     (DMFS) at baseline}
+#' }
+#'
+#' @details The arms are Reed 1973 at 250 ppm (379 children), 500 ppm (387) and
+#'   1000 ppm (362), followed for 2 years, and Fogels 1988 at 1000 ppm (950) and
+#'   1500 ppm (963), followed for 3 years.
+#'
+#'   \strong{How they are simulated.} In each arm the ages follow a beta
+#'   distribution on the reported age range and the baseline surfaces a rounded
+#'   gamma distribution, with the arm's mean and SD and a correlation of 0.4. The
+#'   counts are negative binomial, with a log rate per year that rises with age
+#'   (rate ratio 1.05 per year of age) and with the baseline surfaces (1.04 per
+#'   surface) by the same amount in every arm; the intercept and the dispersion
+#'   of each arm come from its reported mean and SD of the increment. The counts
+#'   are then moved by single units until the arm has the reported number of
+#'   children, mean and SD of the increment to rounding. The SD of age in Reed
+#'   1973 is not reported and is derived as for
+#'   \code{\link{caries_studies_agd}}. The correlation, the two rate ratios and
+#'   the negative binomial shape are choices of this example, not findings of the
+#'   trials. In this one sample a negative binomial regression with an intercept
+#'   per arm estimates rate ratios of 1.04 per year of age and 1.04 per surface.
+#'
+#'   The trials are randomized, and Reed 1973 has a placebo arm. It is dropped
+#'   here only for illustration; see \code{\link{caries_studies_agd}}.
+#'
+#' @source Simulated with seed 2026 from the summaries of the two trials in
+#'   Walsh T, Worthington HV, Glenny AM, Marinho VC, Jeroncic A (2019). Fluoride
+#'   toothpastes of different concentrations for preventing dental caries.
+#'   \emph{Cochrane Database of Systematic Reviews}, Issue 3, CD007868,
+#'   \doi{10.1002/14651858.CD007868.pub3}. See
+#'   \code{data-raw/prepare_caries_studies.R}.
+"caries_studies_ipd"
+
+#' Fluoride toothpaste trials: aggregate data of 51 studies (count)
+#'
+#' Arm-level summaries of the increment of decayed, missing and filled permanent
+#' teeth (DMFT) in children and adolescents using fluoride toothpastes of
+#' different concentrations, for count analyses of several treatments; pair with
+#' \code{\link{caries_studies_ipd}}.
+#'
+#' @format A data frame with 63 rows, one per arm, and 19 columns:
+#' \describe{
+#'   \item{study}{study label}
+#'   \item{treatment, band}{fluoride concentration band, short label and range:
+#'     \code{F250} (250 ppm, 2 arms), \code{F500} (440 to 550 ppm, 1),
+#'     \code{F1000} (1000 to 1250 ppm, 47), \code{F1450} (1450 to 1500 ppm, 6),
+#'     \code{F1700} (1700 to 2200 ppm, 2) and \code{F2400} (2400 to 2800 ppm, 5)}
+#'   \item{n}{number of children}
+#'   \item{r}{total count of new affected teeth, \code{dmft_mean * n} rounded to
+#'     a whole number}
+#'   \item{E}{exposure in child-years, \code{n * years}}
+#'   \item{years}{time at which the increment was measured, in years}
+#'   \item{dmft_mean, dmft_sd}{reported mean and SD of the increment}
+#'   \item{dmft_sd_from}{\code{"derived"} where the SD was not reported by the
+#'     trial and was derived by the authors of the source}
+#'   \item{age_mean, age_sd}{mean and SD of age at baseline}
+#'   \item{baseline_mean, baseline_sd}{mean and SD of the decayed, (missing) and
+#'     filled permanent surfaces at baseline}
+#'   \item{baseline_index}{\code{"DMFS"}, or \code{"DFS"} where only the index
+#'     without missing surfaces is reported}
+#'   \item{age_mean_from, age_sd_from, baseline_mean_from, baseline_sd_from}{
+#'     whether the value is reported or derived; see Details}
+#' }
+#'
+#' @details \strong{An increment as a count.} A trial reports the mean change in
+#'   the number of affected teeth per child. The total over an arm is read as a
+#'   count, the mean times the number of children, rounded. Many trials report a
+#'   net increment, from which apparent reversals are subtracted, so the
+#'   increment of a child can be negative, which a count cannot; the arm totals
+#'   are all positive, and the reading is an approximation. Di Maggio 1980 is left
+#'   out because the SD of its increment (0.21 for a mean of 1.95 in 22 children)
+#'   is too small for a count. Some trials count decayed and filled teeth only.
+#'   The numbers of Marks 1994 are adjusted means with one common SD.
+#'
+#'   \strong{Derived covariate summaries.} The \code{_from} columns mark them.
+#'   \itemize{
+#'     \item A mean age that is not reported is the middle of the reported age
+#'       range (\code{"range"}).
+#'     \item An SD of age that is not reported is the width of the range times
+#'       0.29, the mean ratio of SD to width over the groups that report both;
+#'       the children of Slack 1967 and Held 1968b, without a range, are taken to
+#'       span one year.
+#'     \item An SD of the baseline surfaces is computed from the standard error
+#'       where that is reported, and otherwise predicted from the mean by a
+#'       regression of log SD on log mean over the groups that report one.
+#'     \item Cahen 1982 reports the baseline of its placebo group only, which
+#'       stands for its fluoride arm (\code{"placebo group"}).
+#'   }
+#'   Groups of one study in the same band are pooled into one arm, as in the
+#'   source.
+#'
+#'   \strong{No control arms.} The trials are randomized and most have a placebo
+#'   arm. The placebo arms are dropped here only for illustration, so that the
+#'   data pose the problem of evidence without a control arm. An analysis of
+#'   these trials for a decision would keep them.
+#'
+#' @source Extracted from the analyses and the characteristics of studies in
+#'   Walsh T, Worthington HV, Glenny AM, Marinho VC, Jeroncic A (2019). Fluoride
+#'   toothpastes of different concentrations for preventing dental caries.
+#'   \emph{Cochrane Database of Systematic Reviews}, Issue 3, CD007868,
+#'   \doi{10.1002/14651858.CD007868.pub3}. See
+#'   \code{data-raw/prepare_caries_studies.R}, which holds every extracted
+#'   number.
+"caries_studies_agd"
