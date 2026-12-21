@@ -277,6 +277,21 @@
 #' lower-dimensional set). Under `intercepts = "study"` each arm has its own
 #' intercept, which absorbs its location.
 #'
+#' An arm gives its location only through the times it reports, and the
+#' baseline shape is estimated from the same reports. An arm whose
+#' pseudo-individuals are all censored at one time reports one number,
+#' whatever its size, so two such arms do not determine an intercept, a
+#' slope and a shape. The check therefore counts the distinct reports (one
+#' covariate profile or arm at one time, status and entry) against the
+#' intercepts, shapes and slopes they inform, and a slope the count leaves
+#' out is not established. It also sets aside a shape group that reports
+#' nothing but survival to one time: under an accelerated failure time
+#' distribution the scale of the baseline and the slopes can then grow
+#' together at an unchanged likelihood, however many patients there are. A
+#' shape group counts as one unknown, fewer than a generalized gamma or a
+#' flexible baseline has, so with those a slope the check calls identified
+#' can still rest on too few reported times.
+#'
 #' Away from zero slopes a curve carries more than its location: the mixture
 #' depends on the whole law of \eqn{x^\top \beta_g} over the arm's points,
 #' so a slope the locations leave free is reported as not established
@@ -1180,6 +1195,16 @@ check_identification <- function(x, verbose = TRUE, link = NULL, model = NULL,
       } else {
         ""
       })
+    }
+    # A curve informs only what its reported times can: too few of them for
+    # the unknowns and the slope is not established.
+    if (isTRUE(identified) && identical(data$family, "survival") &&
+          .survival_reports_short(data, layout, design, p,
+                                  aux_by %||% ".study", baseline)) {
+      identified <- NA
+      reason <- .few_reports_reason(.slope_words(
+        covs[[j]], if (one_label) rownames(map)[groups[[1L]]]
+      ))
     }
     if (!is.null(sys)) {
       checked <- .certified_verdict(sys, p, identified, reason,

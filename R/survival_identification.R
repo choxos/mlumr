@@ -729,6 +729,153 @@
   "collinear"
 }
 
+#' Do the reported times leave too few numbers for a survival slope?
+#'
+#' The design rank judges a slope as if every curve gave its location. A
+#' curve gives numbers only at the times it reports: an arm censored at one
+#' time gives one, whatever its size, and a baseline shape or another slope
+#' can use it up. The likelihood depends on the parameters through the
+#' distinct reports alone (one covariate profile or arm at one time, status
+#' and entry), so its information has at most their number of dimensions, at
+#' every value of the parameters. A patient, or an arm without covariate
+#' spread, gives one linear predictor; a second report of it gives the
+#' shape, which is then counted as known. The intercepts, shapes and slopes
+#' are matched to numbers of the intercepts they enter, one each; a slope
+#' that some largest matching leaves out cannot be claimed.
+#'
+#' An intercept all of whose reports say only that the event came after (or
+#' before) one time gives the survival at that time alone. Under an
+#' accelerated failure time distribution that is a function of
+#' `(log(t) - eta) / sigma`, so `sigma` can grow with the slopes and
+#' `log(t) - mu` at an unchanged likelihood, however many patients there
+#' are. The check does not know the distribution of data, so unless the
+#' other intercepts can settle the shape, such an intercept is set aside:
+#' the rows of the others must separate the slope.
+#'
+#' A shape group counts as one unknown, a lower bound for the distributions
+#' with more (the generalized gamma and the flexible baselines). The counts
+#' are of stored values, with no tolerance and no draw.
+#' @param design From `.identification_design()`.
+#' @param p The slope parameter.
+#' @param aux_by,baseline As for `.identification_table()`.
+#' @return `TRUE` when the slope cannot be claimed.
+#' @noRd
+.survival_reports_short <- function(data, layout, design, p, aux_by,
+                                    baseline = NULL) {
+  covs <- data$covariates
+  text <- function(d) {
+    do.call(paste, c(lapply(unname(as.list(d)), function(v) {
+      sprintf("%.17g", as.numeric(v) + 0)
+    }), sep = "\r"))
+  }
+  ipd <- data$ipd$data
+  pseudo <- data$agd$pseudo_ipd
+  agd <- data$agd$data
+  arm <- match(pseudo$.arm, agd$.arm)
+  spread <- .agd_row_spread(data)
+  x_int <- data$integration_points
+  # One key per covariate law: a patient's and a constant arm's its value.
+  law <- if (is.null(x_int)) .agd_declared_row_keys(data) else
+    .agd_row_keys(data)
+  flat <- !apply(spread, 1L, any)
+  if (!is.null(x_int) && any(flat)) {
+    law[flat] <- text(as.data.frame(matrix(x_int[flat, 1L, ],
+                                           ncol = length(covs))))
+  }
+  columns <- c(".time", ".start_time", ".delay_time", ".status")
+  obs <- unique(data.frame(
+    mu = c(layout$mu_ipd, layout$mu_agd[arm]),
+    law = c(if (length(ipd)) text(ipd[covs]), law[arm]),
+    flat = c(rep(TRUE, length(layout$mu_ipd)), flat[arm]),
+    rbind(ipd[columns], pseudo[columns])
+  ))
+  again <- duplicated(obs[c("mu", "law")])
+  n <- tabulate(obs$mu[!(obs$flat & again)], layout$n_mu)
+  # Which intercepts' numbers each unknown enters.
+  slopes <- vapply(seq_len(layout$n_slope_par), function(q) {
+    seq_len(layout$n_mu) %in% design$mu[design$z[, q] != 0]
+  }, logical(layout$n_mu))
+  slopes <- matrix(slopes, layout$n_mu)
+  for (r in seq_along(layout$mu_agd)) {
+    a <- layout$mu_agd[[r]]
+    slopes[a, layout$slope_map[layout$slope_of_mu[[a]], spread[r, ]]] <- TRUE
+  }
+  enters <- cbind(slopes, diag(layout$n_mu) == 1)
+  claims <- function(enters, n, q) {
+    .match_reports(enters, n) > .match_reports(enters[, -q, drop = FALSE], n)
+  }
+  if (identical(baseline, "none")) return(!claims(enters, n, p))
+  of_mu <- .survival_shape_groups(data, layout, aux_by)$of_mu
+  known <- of_mu[obs$mu[obs$flat & again]]
+  free <- setdiff(of_mu, known)
+  enters <- cbind(enters, outer(of_mu, free, "=="))
+  one_time <- vapply(seq_len(layout$n_mu), function(a) {
+    d <- obs[obs$mu == a, ]
+    all(d$.status %in% c(0, 2)) && all(d$.delay_time == 0) &&
+      length(unique(d$.time)) == 1L
+  }, logical(1))
+  loose <- of_mu %in% free & one_time
+  if (any(loose)) {
+    others <- replace(n, loose, 0L)
+    settled <- vapply(seq_along(free), function(s) {
+      claims(enters, others, ncol(enters) - length(free) + s)
+    }, logical(1))
+    loose <- loose & !of_mu %in% free[settled]
+  }
+  if (any(loose)) {
+    rest <- design$z[!loose[design$mu], , drop = FALSE]
+    if (!nrow(rest) || !.identified_on(rest, p, design$tol) ||
+          !.column_separated(rest, p)) {
+      return(TRUE)
+    }
+    n[loose] <- 0L
+  }
+  !claims(enters, n, p)
+}
+
+#' The reason of a slope the reported times cannot settle
+#' @param slope From `.slope_words()`.
+#' @noRd
+.few_reports_reason <- function(slope) {
+  sprintf(paste(
+    "The arms' locations separate %s, but they report too few distinct times",
+    "to settle it together with the intercepts, the baseline shape and the",
+    "other slopes; check how the slope and the transported treatment effect",
+    "change under other priors."
+  ), slope)
+}
+
+#' The size of a largest matching of unknowns to reports
+#' @param enters Logical, intercepts by unknowns.
+#' @param n The reports of each intercept.
+#' @noRd
+.match_reports <- function(enters, n) {
+  held <- rep(list(integer(0)), length(n))
+  place <- function(q) {
+    for (a in which(enters[, q] & !seen)) {
+      if (seen[[a]]) next
+      seen[[a]] <<- TRUE
+      if (length(held[[a]]) < n[[a]]) {
+        held[[a]] <<- c(held[[a]], q)
+        return(TRUE)
+      }
+      for (other in held[[a]]) {
+        if (place(other)) {
+          held[[a]] <<- c(setdiff(held[[a]], other), q)
+          return(TRUE)
+        }
+      }
+    }
+    FALSE
+  }
+  size <- 0L
+  for (q in seq_len(ncol(enters))) {
+    seen <- logical(length(n))
+    size <- size + place(q)
+  }
+  size
+}
+
 #' Is a survival slope that the table finds aliased aliased exactly?
 #'
 #' The point system of the likelihood: each patient, and each point of
