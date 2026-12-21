@@ -126,7 +126,7 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
   )))
   # Matching anchors on the stored log density, then refits one unit.
   mm <- suppressMessages(suppressWarnings(calculate_loo(
-    fit, unit = "aggregate", moment_match = list(refit = 113L)
+    fit, unit = "observation", moment_match = list(refit = 113L)
   )))
   expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
   expect_identical(nrow(mm$refit), 1L)
