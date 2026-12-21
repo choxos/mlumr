@@ -614,10 +614,15 @@ test_that("a declared categorical group enters the reference by its level masses
     }
   }
   # Under study intercepts only the table of S1 informs the slopes of its
-  # indicators, within the study.
+  # indicators, within the study. Its levels separate them at zero slopes,
+  # but the `x` slope its rows leave free moves with them elsewhere (under
+  # the logit link the shift of a level depends on the spread of the linear
+  # predictor within it), so they are not established.
   tab <- check_identification(.agd_only_categorical(TRUE, TRUE),
                               model = "spfa", intercepts = "study",
                               verbose = FALSE)
   g <- tab$parameters[tab$parameters$covariate %in% c("g2", "g3"), ]
-  expect_true(all(g$identified))
+  expect_true(all(is.na(g$identified)))
+  expect_true(all(grepl("separate the `g[23]` slope for group shared at zero",
+                        g$reason)))
 })
