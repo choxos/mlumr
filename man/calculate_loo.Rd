@@ -29,7 +29,8 @@ study's patients and aggregate rows held out as one unit), under
 treatment or hierarchical intercepts with two or more studies of every
 treatment; under hierarchical intercepts each study's intercepts are
 integrated over the between-study distribution (see the note on such
-data).}
+data). A fit without patients refuses \code{"aggregate"}, whose one unit
+would hold all of its data.}
 
 \item{...}{Further arguments passed to \code{\link[loo:loo]{loo::loo()}}; \code{r_eff} is computed
 from the fit's chains.}

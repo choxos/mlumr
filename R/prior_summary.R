@@ -62,6 +62,13 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   # Intercepts; a fit of the second shape names them by its intercept mode.
   network <- .is_network_data(object$data)
   intercepts <- if (network) object$layout$intercepts
+  # The outcome SD that scales the normal defaults: the patients', or without
+  # patients that of the aggregate rows' patients.
+  outcome_sd_source <- if (network && is.null(object$data$ipd)) {
+    "outcome SD of the aggregate rows"
+  } else {
+    "IPD outcome SD"
+  }
   cat(switch(intercepts %||% "classic",
     classic = "Intercepts (mu_index, mu_comparator):\n",
     study = "Intercepts (mu, one per study arm):\n",
@@ -71,7 +78,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
   cat("  ", .format_prior(priors$intercept, digits = digits), "\n", sep = "")
   .print_default_tag(priors$intercept)
   .print_outcome_scaled(priors$intercept, priors$intercept_resolved,
-                        priors$outcome_sd, digits)
+                        priors$outcome_sd, digits, outcome_sd_source)
   cat("\n")
 
   # The priors of hierarchical intercepts.
@@ -80,7 +87,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("  ", .format_prior(priors$trt, digits = digits), "\n", sep = "")
     .print_default_tag(priors$trt)
     .print_outcome_scaled(priors$trt, priors$trt_resolved, priors$outcome_sd,
-                          digits)
+                          digits, outcome_sd_source)
     cat("\n")
   }
   if (!is.null(priors$het)) {
@@ -96,14 +103,15 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     } else {
       "Regression coefficients (beta):"
     },
-    priors$beta_resolved, priors$beta, digits
+    priors$beta_resolved, priors$beta, digits, outcome_sd_source
   )
 
   # The relaxed model's comparator coefficients can carry their own prior.
   if (!is.null(priors$beta_comparator_resolved)) {
     .print_beta_prior_block(
       "Comparator regression coefficients (beta_comparator):",
-      priors$beta_comparator_resolved, priors$beta_comparator, digits
+      priors$beta_comparator_resolved, priors$beta_comparator, digits,
+      outcome_sd_source
     )
     if (!isTRUE(priors$beta_comparator_resolved$user_specified)) {
       cat("  (not set; reuses the `beta` prior above)\n\n")
@@ -117,7 +125,7 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
     cat("  ", .format_prior(priors$sigma, digits = digits), "\n", sep = "")
     .print_default_tag(priors$sigma)
     .print_outcome_scaled(priors$sigma, priors$sigma_resolved,
-                          priors$outcome_sd, digits)
+                          priors$outcome_sd, digits, outcome_sd_source)
     cat("\n")
   }
 
@@ -234,14 +242,16 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
 #' Prints nothing when the model used the prior as written.
 #' @param user,resolved The prior as passed and as used.
 #' @param sd_y The IPD outcome SD the default was multiplied by.
+#' @param source What `sd_y` is, as the sentence names it.
 #' @noRd
-.print_outcome_scaled <- function(user, resolved, sd_y, digits) {
+.print_outcome_scaled <- function(user, resolved, sd_y, digits,
+                                  source = "IPD outcome SD") {
   if (is.null(resolved) || is.null(sd_y) ||
         isTRUE(all.equal(resolved$sd, user$sd))) {
     return(invisible())
   }
   cat("  used as ", .format_prior(resolved, digits = digits),
-      ", the default times the IPD outcome SD (",
+      ", the default times the ", source, " (",
       format(sd_y, digits = digits), ")\n", sep = "")
   invisible()
 }
@@ -263,7 +273,8 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
 #' `user_prior` is what the caller passed, used for the fallback on older fits
 #' that carry no resolved struct and for the package-default tag.
 #' @noRd
-.print_beta_prior_block <- function(heading, resolved, user_prior, digits) {
+.print_beta_prior_block <- function(heading, resolved, user_prior, digits,
+                                    source = "IPD outcome SD") {
   cat(heading, "\n", sep = "")
   if (is.null(resolved)) {
     # Fallback for older fits: just print the user-specified prior.
@@ -315,9 +326,9 @@ prior_summary.mlumr_fit <- function(object, digits = 3, ...) {
       }
     }
     if (!is.null(sd_y)) {
-      cat(sprintf(paste0("  (sd_y = %s is the IPD outcome SD; the identity ",
+      cat(sprintf(paste0("  (sd_y = %s is the %s; the identity ",
                          "link puts\n   the coefficients in outcome units)\n"),
-                  format(sd_y, digits = digits)))
+                  format(sd_y, digits = digits), source))
     }
   }
   .print_default_tag(user_prior)

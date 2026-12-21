@@ -20,6 +20,8 @@
 .check_normal_residual_variation <- function(data, link = "identity",
                                              center = TRUE, design = NULL) {
   ipd <- data$ipd$data
+  # Without patients there is no patient-level design to fit exactly.
+  if (is.null(ipd)) return(invisible(FALSE))
   y <- suppressWarnings(as.numeric(ipd[[".outcome"]]))
   X <- as.matrix(ipd[, data$covariates, drop = FALSE])
   if (!length(y) || !all(is.finite(y)) || !all(is.finite(X))) {
@@ -72,8 +74,10 @@
 #'   [add_integration()]): one patient-level source with one treatment and
 #'   one aggregate source with another, or, for the binomial, normal,
 #'   poisson, negbinomial, survival and ordered families, data with more
-#'   than two treatments or studies that hold both patient-level and
-#'   aggregate data (see "Several treatments or studies" below).
+#'   than two treatments or studies that hold aggregate data; the binomial,
+#'   normal, poisson and negbinomial families also take such data without
+#'   patient-level data (see "Several treatments or studies" and "Aggregate
+#'   data alone" below).
 #' @param model Model type: `"spfa"` (shared prognostic factor assumption) or
 #'   `"relaxed"` (treatment-specific coefficients). Default `"spfa"` for
 #'   two-treatment data; data with more than two treatments or studies have
@@ -554,9 +558,9 @@
 #' **Several treatments or studies.** Data with more than two treatments or
 #' studies (built by [combine_data()] from several sources) are fitted for
 #' the binomial, normal, poisson, negbinomial, survival and ordered
-#' families; data with one treatment, aggregate data with no patient-level
-#' data and patient-level data with no aggregate data are refused.
-#' `intercepts` sets how the intercepts are
+#' families; data with one treatment, patient-level data with no aggregate
+#' data, and survival or ordered data with no patient-level data are refused
+#' (see "Aggregate data alone" below). `intercepts` sets how the intercepts are
 #' shared between studies, and `model`, `relax` and `slope_class` how the
 #' slopes are shared between treatments. The fit keeps the Stan program's
 #' names: `mu[a]` is intercept `a`, `beta[s,c]` the slope of covariate `c`
@@ -576,6 +580,52 @@
 #' [calculate_loo()], [calculate_waic()] and [compare_models()], [bayes_R2()],
 #' [loo_R2()], [prior_sensitivity()], [integration_sensitivity()] and
 #' [plot_prior_posterior()].
+#'
+#' **Aggregate data alone.** Data of the second shape that hold aggregate
+#' sources only are fitted for the binomial, normal, poisson and negbinomial
+#' families, under the same identification table as data with patients: a
+#' slope the rows identify fits, one they do not identify is refused, and
+#' one they do not establish fits with a warning ([check_identification()]
+#' reports the table before fitting). Survival and ordered data with no
+#' patient-level data are refused. A study of one row is absorbed by its
+#' intercept under `intercepts = "study"` and `"hierarchical"`, so the
+#' slopes are identified by rows within a study (strata or subgroup rows)
+#' or, under `intercepts = "treatment"`, by the differences between the
+#' studies of a treatment. A slope informed between studies only is the
+#' association between the studies' outcomes and their covariate
+#' distributions: it is the patient-level effect of the covariate only under
+#' the model's assumption that the patient-level model holds in every
+#' study, and differences between the studies that the covariates do not
+#' capture enter it. The fit says so in a message naming those slopes.
+#'
+#' What patients set otherwise, the rows set here. The automatic covariate
+#' center is the mean of the rows' declared means weighted by their patients
+#' (person-time for count fits), `sum_k w_k m_k / sum_k w_k`, the center with
+#' patients less the patients' terms. The covariate SDs that `autoscale`
+#' divides by are those of the population the rows describe together, the
+#' mixture of their declared laws with the same weights,
+#' `sqrt(sum_k w_k (s_k^2 + (m_k - xbar)^2) / sum_k w_k)` with `m_k` and
+#' `s_k^2` the mean and variance of row `k`'s law, taken at the midpoints of
+#' 4096 equal-probability bins of its quantile function (its strata, for a
+#' row given as strata; the declared level mass, exactly, for an indicator
+#' of a group declared with [categorical()]). They do not depend on the integration points, so
+#' every refit at other points has the same priors. The outcome SD that the normal
+#' family's default priors are multiples of is the SD of the rows' patients
+#' stacked, computed from their summaries: with `s_k = se_k sqrt(n_k)`,
+#' `sqrt((sum (n_k - 1) s_k^2 + sum n_k (y_k - ybar)^2) / (N - 1))`; a prior
+#' that needs it is refused when a row has no `outcome_n`. A normal fit
+#' without patients does not estimate the residual SD `sigma`, since the
+#' rows' likelihood reads their means and standard errors only: `sigma`
+#' follows its prior, the fit says so, and `effect = "smd"` is refused.
+#' [bayes_R2()] and [loo_R2()], defined on patients' outcomes, are refused;
+#' [calculate_loo()] and [calculate_waic()] take every unit but
+#' `"aggregate"`, which would hold all the data; [naive()] compares the arms
+#' unadjusted and [stc()] gives the contrasts observed within a study and
+#' the crude ones, having no arm to model. Survival data whose every arm is
+#' reconstructed are refused: their slopes rest on what the reconstructed
+#' arms identify, which a survival fit does not yet check. A model with no
+#' covariates is not available: every data function and Stan program needs
+#' at least one covariate.
 #'
 #' **Survival data of several treatments or studies.** Each reconstructed
 #' curve is one arm, weighted in its study population by its
@@ -899,10 +949,21 @@ mlumr <- function(data,
   # The profile the covariates are centered at, when one is given; the fit
   # records `center` as it was given.
   center_used <- .resolve_center(center, data$covariates)
-  if (network && is.null(data$ipd)) {
-    stop("mlumr() does not yet fit aggregate data alone: the covariate ",
-         "center, the scale of the default priors and the slopes rest on ",
-         "patient-level data, which these data do not have.", call. = FALSE)
+  no_patients <- network && is.null(data$ipd)
+  if (no_patients && identical(data$family, "ordered")) {
+    stop("mlumr() does not yet fit ordered data without patient-level ",
+         "data. Each slope would rest on the aggregate rows' category ",
+         "counts alone, and the ordered fit does not yet read the ",
+         "identification table of check_identification() for these data.",
+         call. = FALSE)
+  }
+  if (no_patients && identical(data$family, "survival")) {
+    stop("mlumr() does not yet fit survival data without patient-level ",
+         "data. With every arm reconstructed, each slope rests on what the ",
+         "arms' curves and covariate distributions identify, and a survival ",
+         "fit does not yet read the identification table of ",
+         "check_identification(), which reports it for these data.",
+         call. = FALSE)
   }
   if (network && identical(intercepts, "hierarchical")) {
     prior_trt <- .validate_hierarchical_priors(prior_trt, prior_het)
@@ -1243,6 +1304,19 @@ mlumr <- function(data,
         ), call. = FALSE)
       }
     }
+  }
+
+  if (network) {
+    .message_between_study_slopes(data, layout, link_info$link, verbose)
+  }
+  if (no_patients && family == "normal") {
+    mlumr_message(
+      "The residual SD `sigma` follows its prior (`prior_sigma`): with no ",
+      "patients, the likelihood reads each normal aggregate row's mean and ",
+      "standard error only, which do not depend on it. The means and their ",
+      "contrasts do not depend on `sigma`; `effect = \"smd\"` does and is ",
+      "refused.", verbose = verbose
+    )
   }
 
   prepared <- .mlumr_build_stan_data(
@@ -1680,12 +1754,28 @@ mlumr <- function(data,
   # The likelihood of each side: the family's own unless the data pair two.
   ipd_side <- likelihoods$ipd %||% family
   agd_side <- likelihoods$agd %||% family
-  X_ipd <- as.matrix(ipd_data[, data$covariates])
+  # Data without patients have none of their rows; see
+  # `.aggregate_only_stan_fields()`.
+  no_patients <- is.null(ipd_data)
+  ipd_outcome <- if (no_patients) numeric(0) else ipd_data[[".outcome"]]
+  X_ipd <- if (no_patients) {
+    matrix(numeric(0), 0L, data$n_covariates,
+           dimnames = list(NULL, data$covariates))
+  } else {
+    as.matrix(ipd_data[, data$covariates])
+  }
 
   # The normal family's intercepts and coefficients (identity link) and its
   # residual SD (either link) are in the outcome's units, so the package
-  # defaults are read in units of the IPD outcome SD there.
-  sd_y <- if (family == "normal") .outcome_sd(ipd_data[[".outcome"]]) else 1
+  # defaults are read in units of the IPD outcome SD there, and without
+  # patients in units of the outcome SD of the aggregate rows' patients.
+  sd_y <- if (family != "normal") {
+    1
+  } else if (no_patients) {
+    .agd_outcome_sd(data)
+  } else {
+    .outcome_sd(ipd_data[[".outcome"]])
+  }
   # Both coefficient blocks use the IPD SDs as the autoscaling reference.
   ref <- .prior_reference_sds(data, family, link_info$link)
   sd_y_eta <- ref$sd_y
@@ -1719,7 +1809,7 @@ mlumr <- function(data,
   }
 
   stan_data <- list(
-    n_ipd = nrow(ipd_data),
+    n_ipd = if (no_patients) 0L else nrow(ipd_data),
     n_cov = data$n_covariates,
     X_ipd = X_ipd,
     n_agd_rows = nrow(agd_data),
@@ -1745,7 +1835,7 @@ mlumr <- function(data,
     # Binary patients with Poisson AgD rows: the binary program on the log
     # hazard, with each patient's follow-up time as an offset under the
     # complementary log-log link.
-    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
+    stan_data$y_ipd <- .as_count_integer(ipd_outcome)
     stan_data$n_agd <- array(integer(0))
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     stan_data$agd_family <- 3L
@@ -1755,7 +1845,7 @@ mlumr <- function(data,
     stan_data$follow_up_ipd <- array(as.numeric(ipd_data[[".follow_up"]]))
     stan_data$link <- 3L
   } else if (family == "binomial") {
-    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
+    stan_data$y_ipd <- .as_count_integer(ipd_outcome)
     stan_data$n_agd <- array(.as_count_integer(agd_data[[".n"]]))
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     # The binomial AgD likelihood at the averaged probability (or the
@@ -1786,7 +1876,7 @@ mlumr <- function(data,
     stan_data$prior_sigma_dist <- sigma_fields$dist
     stan_data$prior_sigma_df <- sigma_fields$df
   } else if (.is_count_family(ipd_side)) {
-    stan_data$y_ipd <- .as_count_integer(ipd_data[[".outcome"]])
+    stan_data$y_ipd <- .as_count_integer(ipd_outcome)
     stan_data$E_ipd <- as.numeric(ipd_data[[".exposure"]])
     stan_data$r_agd <- array(.as_count_integer(agd_data[[".r"]]))
     # One program fits both count families, and binary AgD rows by a
@@ -1849,6 +1939,8 @@ mlumr <- function(data,
                                                    aux_reg_priors))
   }
 
+  if (no_patients) stan_data <- .aggregate_only_stan_fields(stan_data)
+
   # The binary, normal and count programs read the strata of aggregate rows.
   if (family != "survival") {
     stan_data <- c(stan_data, .strata_stan_fields(data))
@@ -1900,7 +1992,24 @@ mlumr <- function(data,
        prior_intercept = prior_intercept,
        prior_sigma = prior_sigma,
        prior_trt = prior_trt,
+       # NA when no prior needed an outcome unit the data could not give.
        sd_y = sd_y)
+}
+
+#' Patient-level fields of the Stan data of a fit without patients
+#'
+#' Every per-patient field is sent as an empty array with its dimension, as
+#' rstan reads a bare empty vector as a scalar. Nothing else changes.
+#' @param stan_data The Stan data so far.
+#' @noRd
+.aggregate_only_stan_fields <- function(stan_data) {
+  per_patient <- c("y_ipd", "E_ipd", "follow_up_ipd", "ipd_time",
+                   "ipd_start_time", "ipd_delay_time", "ipd_status")
+  present <- intersect(per_patient, names(stan_data))
+  stan_data[present] <- lapply(stan_data[present], function(v) {
+    as.array(if (is.integer(v)) integer(0) else as.numeric(v))
+  })
+  stan_data
 }
 
 #' Population weights of the normal aggregate rows (`agd_weight`)
@@ -2143,7 +2252,11 @@ mlumr <- function(data,
     # not depend on how the evidence was tabulated, and count patients by
     # person-time when the aggregate side is person-time.
     w <- .center_weights(stan_data, family, n_agd_rows)
-    if (is.null(w$ipd)) {
+    if (n_ipd_rows == 0L) {
+      # Without patients the center is the aggregate rows' alone.
+      ipd_total <- stats::setNames(numeric(n_cov), colnames(X_ipd))
+      ipd_weight <- 0
+    } else if (is.null(w$ipd)) {
       ipd_total <- n_ipd_rows * colMeans(X_ipd)
       ipd_weight <- n_ipd_rows
     } else {
