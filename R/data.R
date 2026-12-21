@@ -527,3 +527,129 @@
 #'   \code{data-raw/prepare_caries_studies.R}, which holds every extracted
 #'   number.
 "caries_studies_agd"
+
+#' Chronic low back pain trials: simulated patients of two trials (continuous)
+#'
+#' Simulated patients of the active arms of two randomized trials in chronic
+#' non-specific low back pain, Saper 2017 (yoga or a self-care book) and Vibe
+#' Fersum 2013 (manual therapy with exercise or cognitive functional therapy), for
+#' unanchored analyses of a continuous outcome with several treatments; pair with
+#' \code{\link{pain_studies_agd}}. The patients are simulated, not real: only the
+#' arm-level summaries come from the trials.
+#'
+#' @format A data frame with 285 rows and 7 columns:
+#' \describe{
+#'   \item{study}{study label}
+#'   \item{treatment}{\code{Exercise} (Saper 2017, 127 patients),
+#'     \code{Education} (Saper 2017, 64), \code{Manual} (Vibe Fersum 2013, 43) or
+#'     \code{Psychological} (Vibe Fersum 2013, 51)}
+#'   \item{subject}{row number, used as patient identifier}
+#'   \item{pain}{pain intensity at follow-up, 0 (none) to 100 (worst): at 12
+#'     weeks in Saper 2017 and 3 months in Vibe Fersum 2013}
+#'   \item{baseline}{pain intensity at baseline, 0 to 100}
+#'   \item{female}{1 for women, 0 for men}
+#'   \item{age}{age, years}
+#' }
+#'
+#' @details Each simulated arm has the trial's number of patients and number of
+#'   women, and its means and SDs of pain at follow-up, baseline pain and age, up
+#'   to rounding. Baseline pain follows a beta distribution on 0 to 100 and age
+#'   one on 18 to 65.
+#'
+#'   What the trials do not report is assumed: a correlation of 0.1 between each
+#'   two of baseline pain, sex and age, and, for pain at follow-up, slopes of 0.4
+#'   per point of baseline pain, 2 points for women and 0.1 points per year of age,
+#'   the same in every arm. The residual is normal and is made uncorrelated with
+#'   the three covariates within each arm. Pain is then cut at 0 and 100. More than
+#'   a quarter of the \code{Psychological} arm lies at 0, so its slope on baseline
+#'   pain in the sample is lower (0.32). Slopes estimated from these data say
+#'   nothing about patients with back pain.
+#'
+#' @source Simulated with seed 2026 from the summaries in
+#'   Saper RB, Lemaster C, Delitto A, et al. (2017). Yoga, physical therapy, or
+#'   education for chronic low back pain: a randomized noninferiority trial.
+#'   \emph{Annals of Internal Medicine}, 167(2), 85-94, \doi{10.7326/M16-2579},
+#'   and Vibe Fersum K, O'Sullivan P, Skouen JS, Smith A, Kvale A (2013). Efficacy
+#'   of classification-based cognitive functional therapy in patients with
+#'   non-specific chronic low back pain: a randomized controlled trial.
+#'   \emph{European Journal of Pain}, 17(6), 916-928,
+#'   \doi{10.1002/j.1532-2149.2012.00252.x}. See
+#'   \code{data-raw/prepare_pain_studies.R}.
+"pain_studies_ipd"
+
+#' Chronic low back pain trials: aggregate data of 12 trials (continuous)
+#'
+#' Arm-level summaries of pain intensity after conservative treatments of chronic
+#' non-specific low back pain, for analyses of a continuous outcome with several
+#' treatments; pair with \code{\link{pain_studies_ipd}}.
+#'
+#' @format A data frame with 15 rows, one per arm, and 16 columns:
+#' \describe{
+#'   \item{study}{study label}
+#'   \item{treatment}{class of treatment: \code{Exercise} (4 arms),
+#'     \code{Manual} (4), \code{Education} (3), \code{Psychological} (2) or
+#'     \code{Multidisciplinary} (2)}
+#'   \item{therapy}{what the patients of the arm received}
+#'   \item{week}{weeks from baseline to the measurement}
+#'   \item{n}{number of patients behind the mean at follow-up}
+#'   \item{pain_mean, pain_sd, pain_se}{mean pain intensity at follow-up on a scale
+#'     of 0 to 100, its SD and its standard error}
+#'   \item{baseline_mean, baseline_sd}{mean and SD of pain intensity at baseline}
+#'   \item{female_mean}{proportion of women}
+#'   \item{age_mean, age_sd}{mean and SD of age, years}
+#'   \item{pain_sd_from, baseline_sd_from}{\code{"reported"}, or
+#'     \code{"confidence interval"} where the SD is derived from one}
+#'   \item{age_from}{\code{"reported"}, or \code{"median and quartiles"} where the
+#'     mean and SD of age are derived from them}
+#' }
+#'
+#' @details \strong{Choice of trials.} The trials were found through a network
+#'   meta-analysis (Belavy and others, 2026), and every number was then read in
+#'   the report of the trial itself. A trial is included if it has at least 30
+#'   patients per arm, measured pain on a numeric or visual analog scale 4 to 13
+#'   weeks after baseline, reports the mean at follow-up with an SD or a confidence
+#'   interval and the baseline pain, age and sex of its patients, and can be read
+#'   without a subscription. The last condition removes many large trials: this is
+#'   an example, not a summary of the evidence on these treatments.
+#'
+#'   \strong{Derived values.} Ratings on a scale of 0 to 10 are multiplied by 10.
+#'   Groups of one class within a trial are pooled into one arm (Areeudomwong 2019,
+#'   Geisser 2005, Schulz 2019). \code{pain_se} is \code{pain_sd / sqrt(n)}. Where a
+#'   trial gives a 95\% confidence interval and no SD, the SD is half the width of
+#'   the interval over the t quantile, times \code{sqrt(n)}. For Sorensen 2010, the
+#'   mean age is the mean of the median and the two quartiles, and the SD is the
+#'   distance between the quartiles over 1.35.
+#'
+#'   \strong{Points to know.} The covariates describe the patients in the baseline
+#'   table of the trial, sometimes a few more than the \code{n} behind the mean.
+#'   The visit of Sorensen 2010 took place 2 to 4 months after baseline;
+#'   \code{week} is the middle. For Areeudomwong 2019 the visit at the end of the
+#'   4-week program is used, because the report does not say from when its later
+#'   three-month visit counts. Of Smeets 2006 only the combined treatment is
+#'   included, because the mean and SD of the others are not reported; its
+#'   \code{n} comes from another table of the report. Toelle 2019 averages current,
+#'   worst and average pain; Smeets 2006 measured current pain.
+#'
+#'   \strong{No control arms.} The trials are randomized. Arms of usual care, sham
+#'   treatment, waiting lists and conventional physiotherapy are dropped here only
+#'   for illustration, so that the data pose the problem of evidence without a
+#'   control arm. An analysis of these trials for a decision would keep them.
+#'
+#' @source The reports of the trials: Areeudomwong 2019
+#'   (\doi{10.21315/mjms2019.26.6.8}), Brodsky 2019
+#'   (\doi{10.1177/2164956119846055}), Dougherty 2014
+#'   (\doi{10.1177/2151458514544956}), Geisser 2005
+#'   (\doi{10.1097/01.ajp.0000135237.89834.23}), Kamioka 2011
+#'   (\doi{10.1007/s12199-010-0170-1}), Kogure 2015
+#'   (\doi{10.1371/journal.pone.0144325}), Petrozzi 2019
+#'   (\doi{10.1186/s12998-019-0277-4}), Rutledge 2018
+#'   (\doi{10.1097/AJP.0000000000000555}), Schulz 2019
+#'   (\doi{10.1186/s12998-019-0243-1}), Smeets 2006
+#'   (\doi{10.1186/1471-2474-7-5}), Sorensen 2010
+#'   (\doi{10.1186/1471-2474-11-212}) and Toelle 2019
+#'   (\doi{10.1038/s41746-019-0109-x}). They were found through
+#'   Belavy DL, Saueressig T, Arora NK, et al. (2026). Conservative treatments for
+#'   chronic non-specific low back pain: time course network meta-analysis.
+#'   \emph{BMJ Medicine}, 5(1), e001908, \doi{10.1136/bmjmed-2025-001908}. See
+#'   \code{data-raw/prepare_pain_studies.R}, which holds every number as typed.
+"pain_studies_agd"

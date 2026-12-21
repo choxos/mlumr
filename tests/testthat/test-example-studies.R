@@ -122,3 +122,50 @@ test_that("the caries studies reproduce their reports and set up as counts", {
                     paste0("F", c(250, 500, 1000, 1450, 1700, 2400)))
   }
 })
+
+test_that("the back pain trials reproduce their reports and set up as means", {
+  arm <- interaction(pain_studies_ipd$study, pain_studies_ipd$treatment,
+                     drop = TRUE)
+  reported <- data.frame(
+    n = c(64, 127, 43, 51), women = c(42, 72, 21, 27),
+    mean = c(56, 53, 38, 17), sd = c(22, 21, 19, 17),
+    base = c(70, 71, 53, 49), base_sd = c(14, 15, 19, 20),
+    row.names = c("Saper 2017.Education", "Saper 2017.Exercise",
+                  "Vibe Fersum 2013.Manual", "Vibe Fersum 2013.Psychological")
+  )[levels(arm), ]
+  pain <- split(pain_studies_ipd$pain, arm)
+  baseline <- split(pain_studies_ipd$baseline, arm)
+  expect_equal(unname(lengths(pain)), reported$n)
+  expect_equal(as.vector(tapply(pain_studies_ipd$female, arm, sum)),
+               reported$women)
+  expect_lt(max(abs(vapply(pain, mean, 0) - reported$mean)), 0.05)
+  expect_lt(max(abs(vapply(pain, sd, 0) - reported$sd)), 0.05)
+  expect_lt(max(abs(vapply(baseline, mean, 0) - reported$base)), 0.05)
+  expect_lt(max(abs(vapply(baseline, sd, 0) - reported$base_sd)), 0.05)
+  expect_true(all(pain_studies_ipd$pain >= 0 & pain_studies_ipd$pain <= 100))
+
+  a <- pain_studies_agd
+  expect_lt(max(abs(a$pain_se - a$pain_sd / sqrt(a$n))), 0.005)
+  schulz <- a[a$study == "Schulz 2019" & a$treatment == "Manual", ]
+  expect_equal(schulz$pain_mean + c(-1, 1) * qt(0.975, 79) * schulz$pain_se,
+               c(24.3, 32.8), tolerance = 0.002)
+
+  dat <- suppressMessages(suppressWarnings(combine_data(
+    set_ipd(pain_studies_ipd, treatment = "treatment", outcome = "pain",
+            covariates = c("baseline", "female"), family = "normal",
+            study = "study"),
+    set_agd(a, treatment = "treatment", family = "normal", outcome_n = "n",
+            outcome_mean = "pain_mean", outcome_se = "pain_se",
+            cov_means = c("baseline_mean", "female_mean"),
+            cov_sds = c("baseline_sd", NA),
+            cov_types = c("continuous", "binary"), study = "study")
+  )))
+  dat <- suppressMessages(suppressWarnings(add_integration(
+    dat, n_int = 16,
+    baseline = distr(qnorm, mean = baseline_mean, sd = baseline_sd),
+    female = distr(qbern, prob = female_mean)
+  )))
+  expect_setequal(dat$treatments$treatment,
+                  c("Exercise", "Education", "Manual", "Psychological",
+                    "Multidisciplinary"))
+})

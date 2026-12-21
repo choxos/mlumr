@@ -183,6 +183,8 @@ reference:
   - psoriasis_studies_agd
   - shoulder_ipd
   - shoulder_agd
+  - pain_studies_ipd
+  - pain_studies_agd
   - caries_ipd
   - caries_agd
   - caries_studies_ipd
