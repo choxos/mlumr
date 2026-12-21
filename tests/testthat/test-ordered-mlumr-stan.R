@@ -150,7 +150,7 @@ test_that("a sampled ordered fit runs matching, refits, studies and the sweep", 
   expect_output(prior_summary(fit), "anchored Dirichlet")
   sweep <- suppressMessages(suppressWarnings(prior_sensitivity(
     fit, prior_beta_scales = NULL, prior_aux_scales = 1,
-    estimand = list(population = "S1", pool = "treatment", weights = "n"),
+    estimand = list(population = "S1"),
     verbose = FALSE
   )))
   expect_identical(unique(sweep$prior), "aux")
