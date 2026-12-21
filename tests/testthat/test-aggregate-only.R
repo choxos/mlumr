@@ -285,7 +285,14 @@ test_that("a slope the table does not establish fits with its warning", {
   env <- new.env()
   local_mocked_bindings(.mlumr_fit_backend = .several_backend(env),
                         .package = "mlumr")
-  out <- .agd_only_fit(sim$data, model = "relaxed", intercepts = "treatment")
+  # Each treatment's two rows report two numbers for its two slopes and its
+  # intercept: a set short at every value, refused unless allowed.
+  expect_error(.agd_only_fit(sim$data, model = "relaxed",
+                             intercepts = "treatment"),
+               "not identified as a set")
+  expect_null(env$calls)
+  out <- .agd_only_fit(sim$data, model = "relaxed", intercepts = "treatment",
+                       allow_unidentified = "set")
   tab <- out$fit$layout$identification
   expect_true(all(is.na(tab$identified)))
   expect_true(all(vapply(tab$reason, function(r) {
