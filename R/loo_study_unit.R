@@ -611,8 +611,11 @@
 #'   in its location (Prekopa). With delayed entry, `-log S(entry)` is convex;
 #'   the term stays concave under proportional hazards, where it is
 #'   `-exp(eta) (H(t) - H(entry))`, and is not shown concave otherwise.
+#' * Ordered patients: a category is an interval of a latent variable with a
+#'   log-concave error (logistic, normal, extreme value), as above.
 #' Not qualifying, with integrands of two modes found for each (see the
-#' tests): binomial rows at averaged probabilities under every link (one
+#' tests): ordered rows, whose groups are averaged probabilities; binomial
+#' rows at averaged probabilities under every link (one
 #' row or several, plain or as strata), so the binary rows of the count
 #' program too; normal rows under the log link, whose likelihood tends to a
 #' positive constant as `mu` falls; survival pseudo-individuals, each the
@@ -638,7 +641,9 @@
   # Patients alone, then rows by their code: Poisson and negative binomial
   # rows, and exact rows under logit; any other family or code is not shown
   # concave.
-  if (!family %in% c("binomial", "poisson", "negbinomial")) return(FALSE)
+  if (!family %in% c("binomial", "poisson", "negbinomial", "ordered")) {
+    return(FALSE)
+  }
   if (!isTRUE(sd$n_agd_rows > 0)) return(TRUE)
   code <- as.integer(sd$agd_family %||% NA_integer_)
   if (isTRUE(code %in% c(3L, 4L))) return(TRUE)
@@ -659,6 +664,7 @@
 #'   `r log pbar + (n - r) log(1 - pbar)` is `pbar'` times
 #'   `r / pbar - (n - r) / (1 - pbar)`, which changes sign once, at
 #'   `pbar = r / n`;
+#' * an arm of one ordered row of two reported groups, which is such a row;
 #' * normal rows under the log link: every term is a quadratic in
 #'   `u = exp(mu)` with a negative leading coefficient, so their sum is, and
 #'   `mu` is a monotone transform of `u`.
@@ -695,6 +701,11 @@
     tabulate(arm_of_col[n_ipd + sd$joint_row], n_mu) > 0L
   } else {
     rep(FALSE, n_mu)
+  }
+  if (identical(family, "ordered")) {
+    # Rows whose groups are more than a dichotomy, one count per arm.
+    split <- tabulate(sd$mu_agd[rowSums(sd$reported) > 2L], n_mu) > 0L
+    return(rows == 0L | (rows == 1L & !split))
   }
   (rows == 0L | (plain & rows == 1L)) & !joint
 }

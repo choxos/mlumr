@@ -278,7 +278,8 @@ extract_log_lik <- function(object) {
 #' the criterion is the study intercepts, and `pD` counts them as far as the
 #' between-study distribution leaves them free. `pD = 0.5 * Var(D)` reads the
 #' draws of `D` only, so it needs no plug-in estimate and does not depend on
-#' how the parameters are written; this is why fits with study, treatment and
+#' how the parameters are written (for an ordered fit, by its cut points or by
+#' the gaps between them); this is why fits with study, treatment and
 #' hierarchical intercepts, or with different slope groups, are on one
 #' footing when they score the same data. Under hierarchical intercepts this
 #' is conditional DIC, on the realized intercepts: it describes how well a
@@ -299,7 +300,6 @@ extract_log_lik <- function(object) {
 #' dic_relaxed <- calculate_dic(fit_relaxed)
 #' }
 calculate_dic <- function(object) {
-  .refuse_ordered_fit(object, "calculate_dic")
   .refuse_imputed(object, "calculate_dic")
   .refuse_joint_pooled(object, "calculate_dic")
   .note_binomial2_scores(list(object))
@@ -634,7 +634,9 @@ print.mlumr_dic <- function(x, ...) {
 #' the arms), of a study effect under hierarchical intercepts, of a
 #' treatment's mean intercept or the between-study SD there, or every
 #' patient of a normal fit's residual SD or of a negative binomial
-#' dispersion. This is read from the layout the program reads, for every
+#' dispersion, or, in an ordered fit, every patient and aggregate row with
+#' patients in a reported group next to a cut point of a set (`cutpoints`).
+#' This is read from the layout the program reads, for every
 #' `unit`; under `unit = "study"` with hierarchical intercepts a study's
 #' intercepts are integrated, so its study effects are not counted. The
 #' Pareto k cannot see it: the importance weights are judged on draws that,
@@ -864,7 +866,6 @@ calculate_loo <- function(object,
   }
   settings <- .moment_match_settings(moment_match)
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
-  .refuse_ordered_scores(object, unit, settings, "calculate_loo")
   # A study unit that no estimator can score is refused for that reason
   # first. Units whose likelihood can be zero are then scored by a refit
   # when one is asked for; importance sampling is never used for them.
@@ -1529,7 +1530,6 @@ calculate_waic <- function(object,
          "Install with install.packages('loo').", call. = FALSE)
   }
   unit <- .resolve_loo_unit(unit, survival_unit, missing(unit))
-  .refuse_ordered_scores(object, unit, NULL, "calculate_waic")
   .note_binomial2_scores(list(object))
   if (identical(unit, "study")) {
     .stop_study_unit(object, "calculate_waic()")
@@ -2635,7 +2635,9 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
 #' see the same verdict. It also says whether the resolution of the fit's
 #' integration points has been checked, as described under the status line
-#' in [check_resolution()].
+#' in [check_resolution()]. With ordered aggregate rows it warns about those
+#' whose category counts the fit does not reproduce, as [check_row_fit()]
+#' describes.
 #'
 #' @param fit An `mlumr_fit` object, or an `mlumr_mi_fit` (see
 #'   [imputations()]), whose fits are each checked, with every warning naming
@@ -2645,7 +2647,7 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #'   `chains` (returned), `chains_requested`, `divergent`, `max_treedepth`,
 #'   `max_rhat`, `min_ess_bulk` and `min_ess_tail`. A count the backend did
 #'   not supply is `NA`.
-#' @seealso [mlumr()], [prior_sensitivity()].
+#' @seealso [mlumr()], [prior_sensitivity()], [check_row_fit()].
 #' @export
 check_diagnostics <- function(fit) {
 
@@ -2810,6 +2812,8 @@ check_diagnostics <- function(fit) {
   # Binary aggregate rows read in part of the posterior by a repair or an
   # incomplete law (check_binomial2()).
   .warn_flagged_rows(fit)
+  # Ordered aggregate rows whose category pattern the fit does not give.
+  .warn_row_fit(fit)
   .resolution_message(fit)
   invisible(NULL)
 }

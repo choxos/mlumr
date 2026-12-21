@@ -16,8 +16,7 @@
 #
 # Every probability is computed per point on the log scale by a form that
 # keeps its relative accuracy, and points are averaged on the log scale
-# afterwards; averaged tails are never subtracted. Nothing here is wired into
-# a fit yet.
+# afterwards; averaged tails are never subtracted.
 
 # Links -------------------------------------------------------------------
 

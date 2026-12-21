@@ -940,7 +940,6 @@ predict.mlumr_mi_fit <- function(object,
 #' @rdname imputations
 #' @export
 prior_summary.mlumr_mi_fit <- function(object, digits = 3, ...) {
-  .refuse_ordered_fit(object, "prior_summary")
   # Compared as printed: the stored metadata also holds each imputation's
   # covariate spread, which an autoscaled prior follows.
   shown <- lapply(object$fits, function(f) {

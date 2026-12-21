@@ -115,3 +115,38 @@ test_that("a sampled ordered fit scores each patient and row as R/ordered.R", {
     }
   }
 })
+
+test_that("a sampled ordered fit runs matching, refits, studies and the sweep", {
+  skip_on_cran()
+  skip_if_not_installed("loo")
+  fit <- suppressMessages(suppressWarnings(mlumr(
+    .om_data(), model = "spfa", intercepts = "hierarchical",
+    prior_het = prior_normal(0, 0.5), chains = 2, iter = 1000, warmup = 500,
+    seed = 2026, refresh = 0, verbose = FALSE
+  )))
+  # Matching anchors on the stored log density, then refits one unit.
+  mm <- suppressMessages(suppressWarnings(calculate_loo(
+    fit, unit = "aggregate", moment_match = list(refit = 113L)
+  )))
+  expect_true(is.finite(mm$estimates["elpd_loo", "Estimate"]))
+  expect_identical(nrow(mm$refit), 1L)
+  expect_true(is.finite(mm$refit$elpd))
+  study <- suppressMessages(suppressWarnings(
+    calculate_loo(fit, unit = "study")
+  ))
+  expect_true(all(is.finite(study$pointwise[, "elpd_loo"])))
+  dic <- suppressMessages(suppressWarnings(calculate_dic(fit)))
+  expect_true(is.finite(dic$DIC))
+  check <- check_row_fit(fit)
+  expect_identical(check$status, "checked")
+  expect_equal(sum(check$groups$fitted), sum(fit$stan_data$n_agd),
+               tolerance = 1e-10)
+  expect_output(prior_summary(fit), "anchored Dirichlet")
+  sweep <- suppressMessages(suppressWarnings(prior_sensitivity(
+    fit, prior_beta_scales = NULL, prior_aux_scales = 1,
+    estimand = list(population = "S1", pool = "treatment", weights = "n"),
+    verbose = FALSE
+  )))
+  expect_identical(unique(sweep$prior), "aux")
+  expect_true(all(is.finite(sweep$mean)))
+})

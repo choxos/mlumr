@@ -13,7 +13,8 @@ prior_sensitivity(
   ...,
   prior_trt_scales = NULL,
   prior_het_scales = NULL,
-  estimand = list()
+  estimand = list(),
+  prior_aux_scales = NULL
 )
 }
 \arguments{
@@ -27,7 +28,7 @@ Default \code{c(0.5, 1, 2.5, 5, 10)}. For a normal identity-link fit whose
 units of the IPD outcome SD, as the fit's own prior is (see
 \code{\link[=prior_normal]{prior_normal()}}). The intercept and \code{sigma} priors are held at the
 fit's own. \code{NULL} sweeps no coefficient prior, which is allowed when
-\code{prior_trt_scales} or \code{prior_het_scales} is given.}
+\code{prior_trt_scales}, \code{prior_het_scales} or \code{prior_aux_scales} is given.}
 
 \item{prior_beta_comparator_scales}{(Relaxed fits only.) Numeric vector of
 scales for \code{prior_beta_comparator}, paired elementwise with
@@ -67,6 +68,12 @@ so that \code{effect = "hr"} with no \code{at_time} between arms of different
 baseline shapes stops at once. Refused for a two-treatment fit of
 another family, which is summarized by its effects in both
 populations.}
+
+\item{prior_aux_scales}{For a fit of ordered categorical outcomes with
+three or more categories only: numeric vector of scales for the prior of
+the gaps between its cut points (\code{prior_aux} of \code{\link[=mlumr]{mlumr()}}), which acts
+most where a category holds few patients. \code{NULL} (default) holds the
+prior at the fit's own. Refused for any other fit.}
 }
 \value{
 A data frame with one row per (prior scale, summarized parameter)
@@ -84,7 +91,7 @@ the cumulative hazard ratio and, where it has a default time, the
 hazard ratio, on the natural scale), one block per refit.
 For a fit to data with more than two treatments or studies the data
 frame has one block of rows per refit, in the order described in
-Details, and columns \code{prior} (\code{"beta"}, \code{"trt"} or \code{"het"}, the prior
+Details, and columns \code{prior} (\code{"beta"}, \code{"trt"}, \code{"het"} or \code{"aux"}, the prior
 swept), \code{scale}, and then the columns of the summary
 \code{\link[=marginal_effects]{marginal_effects()}} returns with the arguments in \code{estimand}
 (\code{variable}, \code{effect}, \code{treatment_a}, \code{study_a}, \code{treatment_b},
@@ -134,7 +141,8 @@ treatments or studies (see \code{\link[=mlumr]{mlumr()}}) the layout of the fit 
 \code{relax}, \code{slope_class}) and every prior are replayed. Each prior swept is
 swept on its own, with the others at the fit's own: one refit per scale in
 \code{prior_beta_scales} (\code{prior_beta} for the slopes of every group), then one
-per scale in \code{prior_trt_scales}, then one per scale in \code{prior_het_scales}.
+per scale in \code{prior_trt_scales}, then one per scale in \code{prior_het_scales},
+then one per scale in \code{prior_aux_scales}.
 The scale of a normal, Student t or Cauchy \code{prior_beta} or \code{prior_trt} is
 its \code{sd}, its location and degrees of freedom kept; for a Student t or
 Cauchy prior that is its scale parameter, not its standard deviation; a default
@@ -148,6 +156,16 @@ on a positive parameter such as \code{tau} is truncated at zero, so with a
 location other than zero its \code{sd} is not the SD of the prior used. Each
 refit is summarized by the rows \code{\link[=marginal_effects]{marginal_effects()}} gives for it with the
 arguments in \code{estimand}.
+
+\strong{Ordered categorical outcomes.} \code{prior_aux_scales} sweeps the prior of
+the gaps between the cut points, on the linear predictor scale. A fit with
+an independent \code{prior_aux} keeps its family, as \code{prior_het} does. The
+default, the anchored conditional Dirichlet, has no scale to vary, so its
+sweep replaces it by independent half normal priors on the gaps at each
+scale, \code{prior_aux = prior_normal(0, scale)}. No row of that sweep repeats
+the fit's own prior: compare its blocks with \code{\link[=marginal_effects]{marginal_effects()}} of the
+fit too. A small scale pulls neighboring cut points together, which makes
+the categories between them rare; a large one favors wide categories.
 }
 \examples{
 \dontrun{

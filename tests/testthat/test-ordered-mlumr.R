@@ -1,7 +1,7 @@
 # mlumr() on ordered categorical data: the Stan data it sends the ordered
 # program, the family's default priors, the cut point sets, the check of the
-# intercepts and cut points, what the fit stores, and the functions that do
-# not read ordered fits yet. The backend is mocked; the program binds the
+# intercepts and cut points, and what the fit stores. Its diagnostics are in
+# test-ordered-diagnostics.R. The backend is mocked; the program binds the
 # data it is sent (.program_variable_names()).
 
 .om_layouts <- list(
@@ -315,37 +315,6 @@ test_that("an ordered fit prints its categories and cut points", {
   expect_false(any(grepl("as one mean", full, fixed = TRUE)))
 })
 
-test_that("the functions that do not read ordered fits yet refuse them by name", {
-  skip_if_not_installed("rstan")
-  fit <- .om_fit(.om_data(), model = "spfa")$fit
-  calls <- list(
-    fitted_rate = function() fitted_rate(fit),
-    bayes_R2 = function() bayes_R2(fit),
-    loo_R2 = function() loo_R2(fit),
-    loo_predictive_metric = function() loo::loo_predictive_metric(fit),
-    calculate_dic = function() calculate_dic(fit),
-    integration_sensitivity = function() integration_sensitivity(fit),
-    prior_sensitivity = function() prior_sensitivity(fit),
-    plot_prior_posterior = function() plot_prior_posterior(fit),
-    prior_summary = function() prior_summary(fit),
-    check_binomial2 = function() check_binomial2(fit)
-  )
-  for (nm in names(calls)) {
-    expect_error(calls[[nm]](),
-                 paste0("^", nm, "\\(\\) does not read fits of ordered ",
-                        "categorical outcomes yet\\.$"),
-                 label = nm)
-  }
-  expect_error(calculate_loo(fit, unit = "study"),
-               "calculate_loo\\(\\) does not read fits of ordered.*by study")
-  expect_error(calculate_waic(fit, unit = "study"),
-               "calculate_waic\\(\\) does not read fits of ordered.*by study")
-  expect_error(calculate_loo(fit, moment_match = TRUE),
-               "calculate_loo\\(\\) does not moment match fits of ordered")
-  expect_error(compare_models(fit, fit),
-               "calculate_dic\\(\\) does not read fits of ordered")
-})
-
 test_that("the observation, arm and aggregate scores sum the program's terms", {
   skip_if_not_installed("rstan")
   skip_if_not_installed("loo")
@@ -431,23 +400,6 @@ test_that("an ordered fit takes a declared categorical group, ordered or nominal
   }
 })
 
-test_that("a table by the levels of a group on ordered rows is refused by name", {
-  fr <- .om_group_frames()
-  rows <- fr$agd[c(1L, 1L, 1L, 1L), ]
-  rows$sub <- c(NA, 'g == "reference"', 'g == "g2"', 'g == "g3"')
-  rows[2:4, c("x_mean", "x_sd", "g2_mean", "g3_mean")] <- NA
-  rows[2:4, paste0("c", 1:4)] <- c(10, 6, 4, 2, 5, 4, 3, 3, 3, 1, 2, 1)
-  expect_error(
-    set_agd(rows, "trt", family = "ordered", outcome_r = paste0("c", 1:4),
-            categories = .om_cats,
-            cov_means = c("x_mean", "g2_mean", "g3_mean"),
-            cov_sds = c("x_sd", NA, NA), study = "study", subgroup = "sub",
-            subgroup_categorical = "g"),
-    "Subgroup tables (`subgroup`) do not take ordered rows yet.",
-    fixed = TRUE
-  )
-})
-
 test_that("multiply imputed ordered data are fitted imputation by imputation", {
   skip_if_not_installed("rstan")
   frame <- function(k, trt, study, n) {
@@ -482,8 +434,7 @@ test_that("multiply imputed ordered data are fitted imputation by imputation", {
   expect_identical(fit$fits[[2L]]$cutpoints, "treatment")
   expect_output(print(fit), "Cut points")
   expect_s3_class(predict(fit, population = "S1"), "mlumr_prediction")
-  expect_error(prior_summary(fit),
-               "^prior_summary\\(\\) does not read fits of ordered")
+  expect_output(prior_summary(fit), "one set per treatment.*anchored Dirichlet")
 })
 
 test_that("the resolution check rebuilds an ordered fit's Stan data", {

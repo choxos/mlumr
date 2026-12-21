@@ -28,6 +28,13 @@ Print a human-readable summary of every prior that was used to fit an
 \code{\link[=mlumr]{mlumr()}} model, including the effective per-coefficient scales after
 autoscaling. Mirrors the spirit of \code{rstanarm::prior_summary()}.
 }
+\details{
+A fit of ordered categorical outcomes with three or more categories adds
+the prior of the gaps between its cut points (\code{prior_aux} of \code{\link[=mlumr]{mlumr()}}):
+the default anchored conditional Dirichlet, with the linear predictor it is
+anchored at, or the independent priors given. It also says where the
+default intercept prior is centered.
+}
 \examples{
 \dontrun{
 fit <- mlumr(dat)
