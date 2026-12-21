@@ -465,7 +465,9 @@
       sd <- if (identical(data$agd$cov_info[[cv]][["type"]], "binary")) {
         0.5
       } else {
-        as.numeric(agd[[paste0(cv, "_sd")]][[r]])
+        # A continuous covariate given without an SD has no SD column;
+        # its SD is unreported, as a missing value is.
+        .agd_summary(agd, cv, "_sd", r)
       }
       if (!is.finite(sd) || sd <= 0) sd <- 1
       m + sd * (seq_along(m) == j)

@@ -376,3 +376,39 @@ test_that("before integration the strata, not the declared spread, give the poin
   tab <- .identification_table(dat, lay, NULL)
   expect_false(any(tab$identified[tab$label %in% "C"]))
 })
+
+test_that("before integration a covariate without an SD column may vary", {
+  # set_agd() accepts a continuous covariate without `cov_sds` and stores
+  # no SD column. Until add_integration() declares its law, the
+  # certificate reads that SD as unreported, as it reads a missing value:
+  # the covariate may vary in every row, like one of a reported SD.
+  set.seed(2026)
+  n <- 40L
+  ipd <- data.frame(trt = rep(c("A", "B"), each = n),
+                    study = rep(c("S1", "S2"), each = n),
+                    x = stats::rnorm(2L * n), z = stats::rnorm(2L * n),
+                    y = stats::rpois(2L * n, 2), E = 1)
+  agd <- data.frame(trt = "C", study = "S3", x_mean = c(0, 1, 1),
+                    x_sd = c(0, 0, 1), z_mean = c(0, 1, 1), z_sd = 1,
+                    n = 100L, r = 40L, E = 100)
+  build <- function(z_sd) {
+    a <- set_agd(agd, "trt", family = "poisson", outcome_n = "n",
+                 outcome_r = "r", outcome_E = "E",
+                 cov_means = c("x_mean", "z_mean"), cov_sds = c("x_sd", z_sd),
+                 cov_types = c("continuous", "continuous"), study = "study")
+    suppressMessages(combine_data(
+      set_ipd(ipd, "trt", "y", c("x", "z"), family = "poisson",
+              study = "study", exposure = "E"),
+      a
+    ))
+  }
+  absent <- build(NA)
+  expect_false("z_sd" %in% names(absent$agd$data))
+  got <- .ic_c(absent)
+  want <- .ic_c(build("z_sd"))
+  expect_identical(got$identified, want$identified)
+  expect_identical(got$reason, want$reason)
+  expect_no_error(suppressWarnings(suppressMessages(
+    check_identification(absent, model = "relaxed", intercepts = "treatment")
+  )))
+})
