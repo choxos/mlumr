@@ -358,6 +358,45 @@ test_that("check_integration() judges level masses and refuses impossible points
   )
 })
 
+test_that("check_integration() says a nominal group is drawn independently", {
+  report <- function(dat, ...) {
+    paste(utils::capture.output(suppressWarnings(
+      check_integration(dat, x = .cat_x(), ..., verbose = TRUE)
+    )), collapse = " ")
+  }
+  nominal <- function() {
+    categorical(g2 = g2_mean, g3 = g3_mean, ordered = FALSE)
+  }
+  out <- report(.cat_integrate(g = nominal()), g = nominal())
+  expect_match(out, "`g` is nominal .* drawn independently of the other")
+  expect_match(out, "nominal_independence()", fixed = TRUE)
+  expect_no_match(out, "cor_adjust")
+  # A latent matrix the user declares keeps its own sentence.
+  ordered <- function() categorical(g2 = g2_mean, g3 = g3_mean)
+  out <- report(.cat_integrate(g = ordered(), cor = .cat_latent(0.3),
+                               cor_adjust = "none"), g = ordered())
+  expect_match(out, "`cor_adjust = \"none\"` declares a latent")
+  expect_no_match(out, "nominal")
+})
+
+test_that("a bound of two exclusive indicators names categorical() first", {
+  separate <- function(ipd) {
+    .cat_integrate(.cat_data(ipd), g2 = distr(qbern, prob = g2_mean),
+                   g3 = distr(qbern, prob = g3_mean))
+  }
+  ipd <- .cat_ipd_frame()
+  expect_error(separate(ipd), paste0(
+    "Remedies: the two are never 1 together; .*categorical\\(\\), listing ",
+    "`g2`, `g3`.*otherwise, `cor_repair = \"regularize\"`"
+  ))
+  # Nested indicators (an empty cell elsewhere) are not levels of one
+  # variable, nor are two that leave no row at 0.
+  nested <- transform(ipd, g2 = pmax(g2, g3))
+  expect_error(separate(nested), "Remedies: `cor_repair")
+  complement <- transform(ipd, g2 = 1 - g3)
+  expect_error(separate(complement), "Remedies: `cor_repair")
+})
+
 test_that("a group's declared levels are judged against the reported means", {
   expect_warning(
     loud <- add_integration(

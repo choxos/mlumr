@@ -1691,7 +1691,17 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
             "converges slowly as\nn_int grows; a larger n_int is the",
             "remedy for a pair outside the budget.\n")
       }
-      if (latent_target) {
+      nominal <- .nominal_groups(groups)
+      if (latent_target && length(nominal) &&
+            length(setdiff(cov_names, nominal)) < 2L) {
+        # Every pair holds a nominal group: "none" is stored, not declared.
+        cat(sprintf(paste0(
+          "Target correlation: not compared. %s %s nominal ",
+          "(`ordered = FALSE`) and drawn independently of the other ",
+          "covariates.\nnominal_independence() measures the association this ",
+          "sets aside in the patient-level data.\n"
+        ), .name_list(nominal), if (length(nominal) > 1L) "are" else "is"))
+      } else if (latent_target) {
         cat("Target correlation: not compared. `cor_adjust = \"none\"` declares",
             "a latent Gaussian-copula matrix, which the realized covariate-scale",
             "correlation does not estimate.\n")
