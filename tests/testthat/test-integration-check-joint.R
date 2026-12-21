@@ -467,3 +467,88 @@ test_that("impossible profiles in a joint arm's cell points are refused", {
                         `00` = NaN))
   expect_identical(.cell_weights(cl)[, 1L], c(1, 0, 1, 1) / 8)
 })
+
+# A joint arm whose second table splits a count covariate `x2`, binomial of
+# size 3, at `x2 >= 1`; `x1_mean` sets the location of `x1`, the first
+# table splitting it at that location.
+.cj_count_data <- function(cor, n_int, x1_mean = 0) {
+  withr::local_seed(2026)
+  n <- 300
+  x1 <- stats::rnorm(n, x1_mean)
+  ipd <- set_ipd(data.frame(trt = "A", y = stats::rbinom(n, 1, 0.4), x1 = x1,
+                            x2 = stats::rbinom(n, 3, 0.4)),
+                 "trt", "y", c("x1", "x2"))
+  rows <- data.frame(
+    trt = "B", sub = c(NA, sprintf(c("x1 < %s", "x1 >= %s"), x1_mean),
+                       "x2 < 1", "x2 >= 1"),
+    n = c(200, 100, 100, 43, 157), r = c(60, 20, 40, 15, 45),
+    x1_mean = c(x1_mean, NA, NA, NA, NA), x1_sd = c(1, NA, NA, NA, NA),
+    x2_mean = c(1.2, NA, NA, NA, NA), x2_sd = c(sqrt(0.72), NA, NA, NA, NA)
+  )
+  agd <- set_agd(rows, "trt", outcome_n = "n", outcome_r = "r",
+                 cov_means = c("x1_mean", "x2_mean"),
+                 cov_sds = c("x1_sd", "x2_sd"),
+                 cov_types = c("continuous", "continuous"), subgroup = "sub",
+                 subgroup_method = "joint")
+  ds <- list(x1 = distr(stats::qnorm, mean = x1_mean, sd = x1_sd),
+             x2 = distr(stats::qbinom, size = 3, prob = 0.4))
+  dat <- suppressWarnings(do.call(add_integration, c(
+    list(combine_data(ipd, agd), n_int = n_int, verbose = FALSE, cor = cor,
+         cor_adjust = "none"),
+    ds
+  )))
+  list(dat = dat, ds = ds)
+}
+
+test_that("a count table covariate has exact cumulative probabilities", {
+  # Independent tables: in the cells of `x2 >= 1` the law of x2 is its
+  # margin given x2 >= 1, whatever the grid, so a fine grid is close.
+  d <- .cj_count_data(diag(2), 512L)
+  ck <- .cj_check(d)
+  pk <- stats::dbinom(1:3, 3, 0.4) / stats::pbinom(0, 3, 0.4,
+                                                   lower.tail = FALSE)
+  x2 <- ck$cells[ck$cells$covariate == "x2" & ck$cells$cell %in% c("11", "01"), ]
+  expect_equal(x2$mean_target, rep(sum(1:3 * pk), 2L), tolerance = 1e-6)
+  expect_equal(x2$sd_target, rep(sqrt(sum((1:3 - sum(1:3 * pk))^2 * pk)), 2L),
+               tolerance = 1e-6)
+  expect_true(all(x2$grid_error < 1))
+  expect_identical(ck$verdict$cell_moments, "close")
+  cl <- d$dat$joint_cells[[1L]]
+  row <- as.list(d$dat$agd$data[cl$row, , drop = FALSE])
+  law <- .cell_law(cl, 3L, d$dat$integration_specs$studies[[1L]], row,
+                   c("x1", "x2"))
+  expect_equal(law$x2$cdf, cumsum(c(0, pk[1:2])), tolerance = 1e-10)
+  # Correlated tables: each cumulative probability against a direct
+  # integral over the first score of a smooth integrand.
+  d <- .cj_count_data(matrix(c(1, 0.5, 0.5, 1), 2L), 64L)
+  cl <- d$dat$joint_cells[[1L]]
+  row <- as.list(d$dat$agd$data[cl$row, , drop = FALSE])
+  rho <- cl$rho
+  s <- sqrt(1 - rho^2)
+  t_k <- stats::qnorm(stats::pbinom(0:2, 3, 0.4))
+  for (cell in 1:4) {
+    lv <- list(c(1L, 1L), c(1L, 2L), c(2L, 1L), c(2L, 2L))[[cell]]
+    i1 <- cl$z[[1L]][[lv[[1L]]]]
+    i2 <- cl$z[[2L]][[lv[[2L]]]]
+    law <- .cell_law(cl, cell, d$dat$integration_specs$studies[[1L]], row,
+                     c("x1", "x2"))
+    if (identical(law$x2$type, "constant")) next
+    f <- function(z) {
+      stats::dnorm(z) * (stats::pnorm((i2[[2L]] - rho * z) / s) -
+                           stats::pnorm((i2[[1L]] - rho * z) / s))
+    }
+    p_cell <- stats::integrate(f, i1[[1L]], i1[[2L]], rel.tol = 1e-12)$value
+    # Within the cell, x2 <= k is z2 <= t_k: the second score's band.
+    g <- function(z, t) {
+      hi <- pmin(i2[[2L]], t)
+      stats::dnorm(z) * pmax(stats::pnorm((hi - rho * z) / s) -
+                               stats::pnorm((i2[[1L]] - rho * z) / s), 0)
+    }
+    want <- vapply(t_k, function(t) {
+      if (t <= i2[[1L]]) return(0)
+      stats::integrate(g, i1[[1L]], i1[[2L]], t = t, rel.tol = 1e-12)$value /
+        p_cell
+    }, 0)
+    expect_equal(law$x2$cdf, want, tolerance = 1e-8, info = cell)
+  }
+})

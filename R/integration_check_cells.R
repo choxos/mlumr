@@ -40,7 +40,10 @@
 #' of its truncated law (`.trunc_norm_q()`); a continuous other covariate by
 #' Gauss Hermite in `e_k`; an integer-valued other covariate through its
 #' cumulative probabilities, `P(X <= x | z1, z2) = pnorm((qnorm(F(x)) - m) /
-#' s)`, exactly.
+#' s)`, exactly. An integer-valued table covariate is a step function of its
+#' score, which no fixed quadrature integrates to the accuracy of the
+#' budgets: its cumulative probabilities are bivariate normal probabilities
+#' (`.cell_table_levels()`).
 #' @return A list by covariate: `type` (`"continuous"`, `"discrete"` or
 #'   `"constant"`), `mean`, `sd`, and for a discrete one `levels` and `cdf`.
 #' @noRd
@@ -78,10 +81,10 @@
         next
       }
       if (discrete) {
-        lvl <- sort(unique(x))
-        cdf <- vapply(lvl, function(a) sum(w[x <= a]), 0)
-        out[[covs[[v]]]] <- list(type = "discrete", levels = lvl, cdf = cdf,
-                                 mean = m, sd = sqrt(max(0, sum(w * x^2) - m^2)))
+        first <- v == j[[1L]]
+        out[[covs[[v]]]] <- .cell_table_levels(
+          d, row, if (first) i1 else i2, if (first) i2 else i1, rho
+        )
       } else {
         out[[covs[[v]]]] <- list(type = "continuous", mean = m,
                                  sd = sqrt(max(0, sum(w * x^2) - m^2)))
@@ -103,11 +106,7 @@
         if (s < 1e-12) sum(w * (mu <= t)) else
           sum(w * stats::pnorm((t - mu) / s))
       }, 0)
-      surv <- 1 - cdf
-      m <- lt$lo + sum(surv)
-      v2 <- sum((2 * (lt$k - lt$lo) + 1) * surv) - sum(surv)^2
-      out[[covs[[v]]]] <- list(type = "discrete", levels = lt$k, cdf = cdf,
-                               mean = m, sd = sqrt(max(0, v2)))
+      out[[covs[[v]]]] <- .discrete_law(lt, cdf)
     } else {
       # Scores kept within [-37, 8.2], where the quantile functions are
       # read; the outer Hermite nodes there carry weights below 1e-20.
@@ -130,6 +129,63 @@
     }
   }
   out
+}
+
+
+#' The law of an integer-valued table covariate in one cell of a joint arm
+#'
+#' The covariate is `X = F^-1(Phi(Z))` for its table's score `Z`, so
+#' `X <= k` is `Z <= t_k`, `t_k = qnorm(P(X <= k))`, at every level `k` of
+#' the declared margin (`.distr_level_tail()`). In the cell `Z` lies in `iz`
+#' and the other table's score in `io`, each a half line, so
+#' `P(X <= k | cell)` is the probability of `Z in iz`, `Z <= t_k` and the
+#' other score in `io` over the cell's probability: an orthant, or the
+#' difference of two, of the bivariate normal law at the latent correlation
+#' (`.log_orthant()`), exactly rather than by quadrature over the steps of
+#' `X`.
+#' @param d The covariate's declared distribution; `row` its row.
+#' @param iz,io The latent intervals of the covariate's table and the other
+#'   table in the cell.
+#' @param rho The latent correlation of the two scores.
+#' @return As an entry of `.cell_law()`, of type `"discrete"`.
+#' @noRd
+.cell_table_levels <- function(d, row, iz, io, rho) {
+  lt <- .distr_level_tail(d, row)
+  if (!length(lt$k)) return(list(type = "constant", mean = lt$lo, sd = 0))
+  so <- .joint_side(io)
+  orth <- function(sign, at) {
+    exp(.log_orthant(at, so[["at"]], sign * so[["sign"]] * rho))
+  }
+  sz <- .joint_side(iz)
+  p_cell <- orth(sz[["sign"]], sz[["at"]])
+  thr <- stats::qnorm(lt$upper, lower.tail = FALSE)
+  joint <- vapply(thr, function(t) {
+    if (iz[[1L]] == -Inf) {
+      orth(1, min(iz[[2L]], t))
+    } else if (t <= iz[[1L]]) {
+      0
+    } else {
+      p_cell - orth(-1, -t)
+    }
+  }, 0)
+  .discrete_law(lt, pmin(pmax(joint / p_cell, 0), 1))
+}
+
+
+#' Moments of an integer-valued law from its cumulative probabilities
+#'
+#' @param lt The levels of the margin (`.distr_level_tail()`): `lo` and `k`,
+#'   the levels below the upper end of the support, which `k + 1` closes.
+#' @param cdf `P(X <= k)` at each level of `k`.
+#' @return A list: `type` `"discrete"`, `levels` (`k`), `cdf`, `mean` and
+#'   `sd`, the latter a mean of squared deviations from the mean.
+#' @noRd
+.discrete_law <- function(lt, cdf) {
+  vals <- c(lt$k, lt$k[[length(lt$k)]] + 1)
+  p <- pmax(diff(c(0, cdf, 1)), 0)
+  m <- sum(p * vals)
+  list(type = "discrete", levels = lt$k, cdf = cdf, mean = m,
+       sd = sqrt(sum(p * (vals - m)^2)))
 }
 
 
