@@ -27,7 +27,7 @@ Phillippo et al., 2020) to fully unanchored evidence.
 - Bayesian ML-UMR models fitted with [Stan](https://mc-stan.org/): the shared
   prognostic factor assumption (SPFA) model and the relaxed model, which
   estimates effect modification.
-- Binary, continuous, count and time-to-event outcomes.
+- Binary, continuous, count, ordered categorical and time-to-event outcomes.
 - Two treatments, or several treatments and studies in one model.
 - Population adjustment by quasi-Monte Carlo integration over each aggregate
   population, with covariate dependence through a Gaussian copula.
@@ -112,6 +112,7 @@ naive(dat)
 | Binary | `binomial` | logit, probit, cloglog |
 | Continuous | `normal` | identity, log |
 | Count | `poisson`, `negbinomial` | log, with exposure |
+| Ordered categorical | `ordered` | logit, probit, cloglog |
 | Time to event | `survival` | parametric (exponential, Weibull, Gompertz, lognormal, log-logistic, gamma, generalized gamma) or flexible (M-spline, piecewise exponential) baselines |
 
 For survival outcomes the aggregate arms are reconstructed from published
@@ -128,7 +129,7 @@ hazard ratio.
 | Covariate adjustment | Joint model | Joint model | Outcome regression | None |
 | Effect modification | Assumed absent | Estimated | Not captured | Not applicable |
 | Uncertainty | Posterior | Posterior | Delta method or bootstrap | Delta method |
-| Target population | Any | Any | Comparator | Observed populations |
+| Target population | Any | Any | Comparator, or any study population with several treatments | Observed populations |
 
 ML-UMR is intended for fully unanchored comparisons, where the treatments of
 interest come from single-arm studies. When randomized trials share a common

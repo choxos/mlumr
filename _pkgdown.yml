@@ -129,18 +129,22 @@ reference:
   - prior_sensitivity
   - default_prior_intercept
   - default_prior_beta
+  - default_prior_trt
   - default_prior_sigma
   - default_prior_aux
   - default_prior_dispersion
   - default_prior_smooth
+  - default_prior_aux_reg
+  - default_prior_aux_reg_smooth
 - title: Treatment effects and predictions
-  desc: Population-standardized effects and absolute predictions in either population.
+  desc: Population-standardized effects and absolute predictions in any target population, and treatment ranks.
   contents:
   - marginal_effects
   - conditional_effects
   - predict.mlumr_fit
   - conditional_predict
   - posterior_ranks
+  - posterior_rank_probs
 - title: Frequentist benchmarks
   desc: Unadjusted (naive) and simulated-treatment-comparison (STC) reference estimators.
   contents:
