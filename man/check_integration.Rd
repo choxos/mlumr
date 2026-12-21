@@ -70,9 +70,27 @@ its budget: the mean error over 0.01 SD and the SD error over 0.02 SD,
 or for a binary or count margin the largest error of a cumulative
 probability over \verb{1 / (2 n_int)}), \code{declaration_error} (the declared
 distribution's departure from the row's reported mean and SD, in the
-same units) and \code{resolution_error} (the difference between the two
-grids in the same units; for a binary margin over \verb{3 / (4 n_int)}, the
-sum of the two grids' rounding). A value at or below 1 is within budget.
+same units) and \code{resolution_error} (the difference between the grid
+at \code{n_int} and the grid at \verb{2 n_int}: for a continuous or count margin
+\verb{max(|m_1 - m_2| / (0.01 s), |s_1 - s_2| / (0.02 s))}, with \code{m} and \code{s}
+the grids' means and SDs and \code{s} the declared SD; for a binary margin
+\verb{|p_1 - p_2| / (3 / (4 n_int))}; for a categorical group the largest
+difference of a cumulative level probability over \verb{3 / (4 n_int)}). A
+value at or below 1 is within budget.
+
+The printed resolution line is the largest \code{resolution_error} over the
+margins it can judge. Under the ranked construction a binary or
+categorical margin is held to within \verb{1 / (2 n_int)} of its declared
+masses at \code{n_int} and \verb{1 / (4 n_int)} at \verb{2 n_int}, so its difference
+is within \verb{3 / (4 n_int)} by construction and its \code{resolution_error}
+stays near one fraction of the budget whatever \code{n_int} is (a
+prevalence of 0.4 gives 0.667 at 64, 256 and 1024 points): it does not
+measure resolution. Those margins are left out of the line, which says
+so, and their level masses are judged against the declarations by the
+grid line; their \code{resolution_error} is still reported. When every
+margin is binary or categorical the line says that resolution is not
+measured and \code{verdict$resolution} is \code{"unavailable"}. Under the legacy
+construction no bound holds and every margin is read.
 \code{verdict} holds \code{resolution}, \code{target_moments} (the grid against the
 declared distributions) and \code{declaration} (the declared distributions
 against the reported summaries) from these, and, with two or more

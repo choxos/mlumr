@@ -2406,7 +2406,9 @@ compare_models <- function(..., criterion = c("dic", "loo", "waic"),
 #' that names it, as does one with draws that are not finite; other
 #' quantities without a diagnostic are counted in a message.
 #' [mlumr()] runs this check after sampling; call it again on a stored fit to
-#' see the same verdict.
+#' see the same verdict. It also says whether the resolution of the fit's
+#' integration points has been checked, as described under the status line
+#' in [check_resolution()].
 #'
 #' @param fit An `mlumr_fit` object, or an `mlumr_mi_fit` (see
 #'   [imputations()]), whose fits are each checked, with every warning naming

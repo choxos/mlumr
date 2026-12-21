@@ -568,6 +568,115 @@
 }
 
 
+#' The label of one estimand, from its row of an effect or prediction table
+#'
+#' The one place a label of an estimand row is composed. The text columns of
+#' the row in their order (the effect, the treatments, the studies, the
+#' contrast, the population, the study effect), then the times: `at_time`
+#' as "at t = x", `horizon` as "to t = x", `time` as "t = x". A field that is
+#' missing or empty is left out, never written as `NA`; the columns in `drop`
+#' are left out. Alone, a row that names a `contrast` drops its parts
+#' (`treatment_a`, `study_a`, `treatment_b`, `study_b`), which the contrast
+#' says; a table's labels are composed by `.estimand_labels()`, which keeps
+#' a part wherever it is needed to tell rows apart.
+#' @param row A one-row data frame or a named list.
+#' @param drop The columns left out; `NULL` for the default above.
+#' @param show Numeric columns written as "name value" (an identifier such
+#'   as a covariate profile's number), after the text columns.
+#' @return One string, empty when the row has no field to show.
+#' @noRd
+.estimand_label <- function(row, drop = NULL, show = character(0)) {
+  row <- as.list(row)
+  if (is.null(drop)) {
+    drop <- "variable"
+    if (!is.null(row$contrast) && !is.na(row$contrast)) {
+      drop <- c(drop, .estimand_contrast_parts)
+    }
+  }
+  times <- c(at_time = "at t = %s", horizon = "to t = %s", time = "t = %s")
+  shown <- character(0)
+  for (nm in setdiff(names(row), drop)) {
+    v <- row[[nm]]
+    if (length(v) != 1L || is.na(v)) next
+    if (nm %in% names(times) && is.numeric(v)) {
+      shown <- c(shown, sprintf(times[[nm]], format(v)))
+    } else if (nm %in% show) {
+      shown <- c(shown, sprintf("%s %s", nm, format(v)))
+    } else if (!is.numeric(v)) {
+      v <- as.character(v)
+      if (nzchar(v)) shown <- c(shown, v)
+    }
+  }
+  paste(shown, collapse = ", ")
+}
+
+
+#' The columns of a contrast row that its `contrast` text says
+#' @noRd
+.estimand_contrast_parts <- c("treatment_a", "study_a", "treatment_b",
+                              "study_b")
+
+
+#' The labels of the rows of an effect or prediction table
+#'
+#' Each row's label by `.estimand_label()`. The parts of a contrast are left
+#' out while the labels stay distinct; where two rows would share a label, a
+#' part that varies between them is put back, part by part, and then a
+#' numeric identifier that varies between them (a covariate profile's
+#' number; never a summary such as `mean` or a quantile), until the labels
+#' tell the rows apart. Rows that still share a label keep the program's
+#' `variable` name as a last resort.
+#' @param tab A data frame, one row per estimand.
+#' @return A character vector, one label per row.
+#' @noRd
+.estimand_labels <- function(tab) {
+  tab <- as.data.frame(tab, stringsAsFactors = FALSE)
+  if (!nrow(tab)) return(character(0))
+  drop <- "variable"
+  if ("contrast" %in% names(tab)) {
+    drop <- c(drop, intersect(.estimand_contrast_parts, names(tab)))
+  }
+  show <- character(0)
+  make <- function(drop) {
+    vapply(seq_len(nrow(tab)), function(i) {
+      .estimand_label(tab[i, , drop = FALSE], drop = drop, show = show)
+    }, "")
+  }
+  lab <- make(drop)
+  repeat {
+    dup <- lab %in% lab[duplicated(lab)]
+    if (!any(dup)) return(lab)
+    varies <- Filter(function(p) {
+      any(tapply(as.character(tab[[p]][dup]), lab[dup], function(v) {
+        length(unique(v)) > 1L
+      }))
+    }, intersect(drop, .estimand_contrast_parts))
+    if (length(varies)) {
+      drop <- setdiff(drop, varies[[1L]])
+    } else {
+      summary_col <- paste0("^(mean|sd|median|se|mcse|rhat|ess.*|n_eff|",
+                            "q[0-9.]+|[0-9.]+%|lower|upper|p_.*)$")
+      ids <- names(tab)[vapply(tab, is.numeric, logical(1)) &
+                          !grepl(summary_col, names(tab), ignore.case = TRUE)]
+      ids <- setdiff(ids, c(show, "at_time", "horizon", "time"))
+      ids <- Filter(function(nm) {
+        any(tapply(tab[[nm]][dup], lab[dup], function(v) {
+          length(unique(v)) > 1L
+        }))
+      }, ids)
+      if (!length(ids)) break
+      show <- c(show, ids[[1L]])
+    }
+    lab <- make(drop)
+  }
+  dup <- lab %in% lab[duplicated(lab)]
+  if ("variable" %in% names(tab)) {
+    lab[dup] <- paste(lab[dup], as.character(tab$variable[dup]), sep = ", ")
+  }
+  lab
+}
+
+
 #' Draws of a reader as a matrix of draws by estimand, with labels
 #' @noRd
 .resolution_read_draws <- function(d, s) {
@@ -576,17 +685,12 @@
   numeric_col <- vapply(d, is.numeric, logical(1))
   keys <- union(intersect(names(d), names(s)), names(d)[!numeric_col])
   vals <- setdiff(names(d)[numeric_col], keys)
-  label_of <- function(row) {
-    paste(vapply(names(row), function(k) format(row[[k]]), ""),
-          collapse = ", ")
-  }
   if (!length(keys)) {
     m <- as.matrix(d[vals])
     lab <- vals
-    chr <- names(s)[!vapply(s, is.numeric, logical(1))]
-    chr <- setdiff(chr, "variable")
-    if (nrow(s) == length(vals) && length(chr)) {
-      lab <- apply(s[chr], 1L, paste, collapse = ", ")
+    if (nrow(s) == length(vals)) {
+      lab <- .estimand_labels(s)
+      lab[!nzchar(lab)] <- vals[!nzchar(lab)]
     }
     return(list(draws = unname(m), labels = unname(lab)))
   }
@@ -602,9 +706,10 @@
          "of draws.", call. = FALSE)
   }
   m <- do.call(cbind, per)
+  keys_lab <- .estimand_labels(groups)
   lab <- unlist(lapply(seq_len(nrow(groups)), function(g) {
-    key <- label_of(groups[g, , drop = FALSE])
-    if (length(vals) == 1L) key else paste(key, vals, sep = ", ")
+    if (length(vals) == 1L) keys_lab[[g]] else
+      paste(keys_lab[[g]], vals, sep = ", ")
   }))
   list(draws = unname(m), labels = lab)
 }
@@ -1058,6 +1163,24 @@
 #' arguments and seed, and checked again, until the verdict is within
 #' tolerance or the next refit would exceed `max_n_int`. The last fit is
 #' returned in `$fit`, and each round in `$history`.
+#'
+#' **The status line.** After fitting, `mlumr()` says in one message line
+#' whether the resolution of the fit's integration points has been checked,
+#' and `check_diagnostics()` says it beside its own lines. No check is run
+#' to say it. A fit that has not been checked says "The resolution of the
+#' integration points (n_int = N) has not been checked; check_resolution(fit)
+#' checks it.": call `check_resolution(fit)`, or `check_resolution(fit,
+#' refit = TRUE)` to refit until it passes. A fit returned by
+#' `check_resolution()` carries the result in `$resolution`, which `print()`
+#' and `summary()` show: checked within tolerance at its own `n_int`, it says
+#' nothing; beyond tolerance or not assessed, it says "was checked: beyond
+#' tolerance" (or "not assessed") and the check's `advice` says what to do. A
+#' fit without aggregate rows, or whose rows are all strata, says nothing.
+#' The line follows `verbose` as the fit's other messages do:
+#' `mlumr(verbose = FALSE)` does not say it, on every path (a fit to imputed
+#' data and a pooled fit say it once for the whole), and refits read only
+#' for their estimates never do; `check_diagnostics()`, whose lines do not
+#' read `verbose`, always says it.
 #'
 #' The check binds the fit's Stan program to its data, as moment matching in
 #' [calculate_loo()] does, so a fit made by another version of mlumr, or

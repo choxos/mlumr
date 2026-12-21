@@ -419,7 +419,9 @@
 #' @param engine Stan backend: `"rstan"` (default) or `"cmdstanr"`. If `NULL`,
 #'   uses the engine set by [mlumr_engine()]. See [mlumr_engine()] for setup.
 #' @param verbose Logical; if `FALSE`, suppresses mlumr progress messages
-#'   and notes.
+#'   and notes, among them the line saying whether the resolution of the
+#'   integration points has been checked (see the status line in
+#'   [check_resolution()]).
 #'   Stan sampler progress is still controlled by `refresh`.
 #' @param agd_likelihood The likelihood of binary aggregate rows. `NULL`
 #'   (the default) is the binomial at the event probability averaged over

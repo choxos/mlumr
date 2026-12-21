@@ -145,6 +145,23 @@ arguments and seed, and checked again, until the verdict is within
 tolerance or the next refit would exceed \code{max_n_int}. The last fit is
 returned in \verb{$fit}, and each round in \verb{$history}.
 
+\strong{The status line.} After fitting, \code{mlumr()} says in one message line
+whether the resolution of the fit's integration points has been checked,
+and \code{check_diagnostics()} says it beside its own lines. No check is run
+to say it. A fit that has not been checked says "The resolution of the
+integration points (n_int = N) has not been checked; check_resolution(fit)
+checks it.": call \code{check_resolution(fit)}, or \code{check_resolution(fit, refit = TRUE)} to refit until it passes. A fit returned by
+\code{check_resolution()} carries the result in \verb{$resolution}, which \code{print()}
+and \code{summary()} show: checked within tolerance at its own \code{n_int}, it says
+nothing; beyond tolerance or not assessed, it says "was checked: beyond
+tolerance" (or "not assessed") and the check's \code{advice} says what to do. A
+fit without aggregate rows, or whose rows are all strata, says nothing.
+The line follows \code{verbose} as the fit's other messages do:
+\code{mlumr(verbose = FALSE)} does not say it, on every path (a fit to imputed
+data and a pooled fit say it once for the whole), and refits read only
+for their estimates never do; \code{check_diagnostics()}, whose lines do not
+read \code{verbose}, always says it.
+
 The check binds the fit's Stan program to its data, as moment matching in
 \code{\link[=calculate_loo]{calculate_loo()}} does, so a fit made by another version of mlumr, or
 without the draws of every parameter or \code{lp__}, is refused. A fit whose
