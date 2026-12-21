@@ -1762,6 +1762,7 @@ loo_R2.mlumr_fit <- function(object, ..., summary = TRUE,
 loo_predictive_metric.mlumr_fit <- function(x, ...,
                                             metric = c("mae", "rmse", "mse", "acc",
                                                        "balanced_acc")) {
+  .refuse_ordered_fit(x, "loo_predictive_metric")
   if (!requireNamespace("loo", quietly = TRUE)) {
     stop("The 'loo' package is required for loo_predictive_metric(). ",
          "Install with install.packages('loo').", call. = FALSE)
