@@ -159,7 +159,11 @@ correlations against a target do not apply and read \code{"given as strata"};
 its declarations against the summaries it reports are judged when its
 study declares distributions, and its realized correlations, weighted by
 the counts, are reported. Data whose rows are all given as strata are
-checked in the same way, whether or not distributions were declared;
-\code{cor} is refused for them, as no point is drawn at any correlation. Arms declared with
-\code{subgroup_method = "joint"} are refused, as for two-treatment data.
+checked in the same way, whether or not distributions were declared. Arms
+declared with \code{subgroup_method = "joint"} are refused, as for
+two-treatment data.
+
+In either shape, \code{cor} is refused for data whose rows are all given as
+strata, whether or not distributions were declared, as no point is drawn
+at any correlation.
 }

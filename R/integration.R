@@ -388,6 +388,7 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   if (inherits(data, "mlumr_data")) {
     # Rows given as strata take their strata as points (set_strata()).
     if (!...length() && .all_rows_stratified(data)) {
+      .refuse_cor_all_strata(data, cor)
       return(.strata_grid(data, verbose))
     }
     n_int <- .strata_n_int(data, n_int, verbose)
@@ -1251,9 +1252,13 @@ unnest_integration <- function(data) {
 #' its declarations against the summaries it reports are judged when its
 #' study declares distributions, and its realized correlations, weighted by
 #' the counts, are reported. Data whose rows are all given as strata are
-#' checked in the same way, whether or not distributions were declared;
-#' `cor` is refused for them, as no point is drawn at any correlation. Arms declared with
-#' `subgroup_method = "joint"` are refused, as for two-treatment data.
+#' checked in the same way, whether or not distributions were declared. Arms
+#' declared with `subgroup_method = "joint"` are refused, as for
+#' two-treatment data.
+#'
+#' In either shape, `cor` is refused for data whose rows are all given as
+#' strata, whether or not distributions were declared, as no point is drawn
+#' at any correlation.
 #' @export
 check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                               check_joint = TRUE, verbose = TRUE,
@@ -1269,6 +1274,9 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   if (!data$has_integration) {
     stop("No integration points found. Use add_integration() first.", call. = FALSE)
   }
+  # Checked on the rows themselves, not on whether specifications were
+  # stored: rows given as strata are never drawn, declared or not.
+  .refuse_cor_all_strata(data, cor)
   if (.is_network_data(data)) {
     return(.check_integration_studies(data, list(...), cor, cor_adjust,
                                       check_joint, verbose, cor_mapping,

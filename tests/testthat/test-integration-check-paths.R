@@ -212,3 +212,22 @@ test_that("data whose rows are all strata take no correlation to check at", {
                         out, fixed = TRUE)))
   expect_true(any(grepl("4 given as strata", out, fixed = TRUE)))
 })
+
+test_that("a correlation is refused for all-strata data with declarations", {
+  msg <- "given as strata, so no points are drawn at any correlation"
+  dat <- .cp_network(strata = 1:4, declare = TRUE)
+  expect_false(is.null(dat$integration_specs))
+  expect_error(check_integration(dat, verbose = FALSE, cor = diag(2)), msg)
+  expect_error(check_integration(dat, verbose = FALSE,
+                                 cor = list(S2 = diag(2))), msg)
+  for (declare in c(TRUE, FALSE)) {
+    two <- .cp_two(strata = 1:2, declare = declare)
+    args <- list(two, verbose = FALSE, cor = diag(2))
+    if (declare) args <- c(args, .cp_distr)
+    expect_error(do.call(check_integration, args), msg, info = declare)
+  }
+  raw <- .cp_two(strata = 1:2, declare = FALSE)
+  raw$has_integration <- FALSE
+  expect_error(add_integration(raw, n_int = 32L, cor = diag(2),
+                               verbose = FALSE), msg)
+})

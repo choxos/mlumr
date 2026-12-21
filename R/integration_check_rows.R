@@ -49,11 +49,6 @@
     stop("These data store no integration specification to rebuild the ",
          "points from. Rerun add_integration().", call. = FALSE)
   }
-  if (strata_only && !is.null(cor)) {
-    stop("Every aggregate row of these data is given as strata, so no ",
-         "points are drawn at any correlation; `cor` has nothing to change.",
-         call. = FALSE)
-  }
   agd <- data$agd$data
   # A declared categorical group is judged on its level code, as for
   # two-treatment data: the points must hold one level each (an impossible
