@@ -88,7 +88,7 @@ data {
   // IPD contributes individual observations.
   int<lower=0> n_ipd;
   vector[n_ipd] y_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates
 
   // AgD contributes a mean and its standard error per arm or reported

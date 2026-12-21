@@ -346,7 +346,8 @@ network_data <- function(seed, dist, arms, model = "spfa",
                         study = study_of_arm[match(seq_len(n_mu), mu_of_arm)])
   draw_rows <- function(n, shift) {
     X <- matrix(stats::rnorm(n * n_cov, shift), n, n_cov)
-    t_event <- stats::rweibull(n, 1.3, exp(0.5 - 0.3 * X[, 1]))
+    prognostic <- if (n_cov > 0L) X[, 1] else 0
+    t_event <- stats::rweibull(n, 1.3, exp(0.5 - 0.3 * prognostic))
     cens <- stats::rexp(n, 0.15)
     time <- pmin(t_event, cens)
     status <- as.integer(t_event <= cens)
@@ -702,7 +703,7 @@ for (i in seq_len(n_early)) {
   cases[[registry$specs[[i]]$id]] <- two_treatment_case(registry$specs[[i]], i)
 }
 
-for (s in network_specs) {
+network_case <- function(s) {
   args <- s[setdiff(names(s), "id")]
   flexible <- !is.null(s$baseline)
   if (flexible) args$dist <- NA_integer_
@@ -717,11 +718,11 @@ for (s in network_specs) {
     stopifnot(all(0:3 %in% sd$agd_status), entered)
   }
   pts <- case_points(sd, spec)
-  cases[[s$id]] <- list(id = s$id, group = "networks", stem = stem,
-                        model = s$model %||% "spfa",
-                        distribution = distribution, fixture = list(),
-                        fit = args, data = sd, points = pts$points,
-                        scale = pts$scale)
+  cases[[s$id]] <<- list(id = s$id, group = "networks", stem = stem,
+                         model = s$model %||% "spfa",
+                         distribution = distribution, fixture = list(),
+                         fit = args, data = sd, points = pts$points,
+                         scale = pts$scale)
   moved <- pts$scale[pts$scale != 1]
   cat(sprintf("%-46s %-32s n_ipd=%3d n_agd=%3d rows=%d mu=%d groups=%d%s\n",
               s$id, stem, sd$n_ipd, sd$n_agd, sd$n_agd_rows,
@@ -731,6 +732,7 @@ for (s in network_specs) {
                                                           collapse = ", "))
               else ""))
 }
+for (s in network_specs) network_case(s)
 
 # ---- extremes after the networks ---------------------------------------------
 
@@ -985,6 +987,33 @@ for (s in mlumr_reg_specs) {
               s$id, cap$program, sd$n_ipd, sd$n_agd, sd$n_agd_rows, sd$n_mu,
               sd$n_aux_group, sd$n_aux_cov))
 }
+
+# ---- models without covariates -----------------------------------------------
+
+# No covariate, so no slope parameter: the design is its intercept columns and
+# every slope group is empty. Each likelihood family of both programs with
+# patients and with aggregate arms alone, two empty slope groups, and
+# hierarchical intercepts. Registered last, so that every case above keeps
+# its seed.
+no_covariate_specs <- list(
+  list(id = "net_exponential_no_covariates", dist = 1L, arms = three),
+  list(id = "net_weibull_no_covariates_relaxed", dist = 2L, arms = two_arm,
+       model = "relaxed", mixed = TRUE),
+  list(id = "net_lognormal_no_covariates_no_ipd", dist = 6L, arms = no_ipd),
+  list(id = "net_gengamma_no_covariates", dist = 9L, arms = three,
+       aux_by = "trt"),
+  list(id = "net_gengamma_no_covariates_no_ipd", dist = 9L, arms = no_ipd,
+       aux_by = "none"),
+  list(id = "net_weibull_no_covariates_hierarchical", dist = 2L,
+       arms = replicated, intercepts = "hierarchical", aux_by = "trt"),
+  list(id = "net_mspline_no_covariates", baseline = "mspline",
+       arms = two_arm, mixed = TRUE),
+  list(id = "net_pexp_no_covariates_no_ipd", baseline = "pexp", arms = no_ipd,
+       model = "relaxed", aux_by = "none"),
+  list(id = "net_mspline_no_covariates_hierarchical", baseline = "mspline",
+       arms = replicated, intercepts = "hierarchical", aux_by = "trt")
+)
+for (s in no_covariate_specs) network_case(c(s, list(n_cov = 0L)))
 
 root <- normalizePath(file.path(parity_dir, "..", ".."))
 git <- function(...) {

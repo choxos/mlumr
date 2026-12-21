@@ -17,7 +17,8 @@
 #   empty extreme category, rows given as strata with points of weight 0,
 #   populations of several rows of unequal size, a fixture without patients,
 #   rows whose points lie far apart on the linear predictor, the anchored
-#   Dirichlet gap prior and the three half families.
+#   Dirichlet gap prior, the three half families, and models without
+#   covariates.
 # * "net": the nine studies of build-layout-cases.R, with the layout from
 #   .build_layout(), the design from .mlumr_qr_design() and the layout fields
 #   from .layout_stan_fields(): slopes relaxed for one covariate, slope
@@ -485,6 +486,34 @@ net_case("net_hier_partial_relax_qr_logit", "logit", "relaxed", 3L,
 net_case("net_hier_class_treatment_cuts_probit", "probit", "relaxed", 5L,
          slope_class = slope_class_k, intercepts = "hierarchical",
          het_dist = 2L, cut_per_treatment = TRUE)
+
+# ---- models without covariates --------------------------------------------------
+
+# No covariate, so no slope parameter: every design is its intercept columns
+# and every slope group is empty. Built last, so that every case above keeps
+# its seed.
+hand_case("c3_no_covariates_logit", list(
+  K = 2L, trt_of_mu = 1:2, relaxed = FALSE, n_cov = 0L,
+  ipd_mu = rep(1L, 40L), agd_mu = c(2L, 2L), masks = c("full", "terminal"),
+  n_cat = 3L, link = "logit"
+))
+hand_case("c4_no_covariates_treatment_cuts_probit", list(
+  K = 3L, trt_of_mu = 1:3, relaxed = TRUE, n_cov = 0L,
+  ipd_mu = rep(1:2, c(30L, 25L)), agd_mu = c(2L, 3L, 3L),
+  masks = c("full", "merged_middle", "dichotomized"), n_cat = 4L,
+  link = "probit", cut_per_treatment = TRUE
+))
+hand_case("c3_no_covariates_no_patients_cloglog", list(
+  K = 3L, trt_of_mu = 1:3, relaxed = FALSE, n_cov = 0L, ipd_mu = integer(0),
+  agd_mu = c(1L, 2L, 3L, 3L), masks = c("full", "full", "terminal", "full"),
+  n_cat = 3L, link = "cloglog"
+))
+hand_case("c4_no_covariates_hierarchical_logit", list(
+  K = 3L, trt_of_mu = c(1L, 1L, 2L, 2L, 3L), relaxed = FALSE, n_cov = 0L,
+  ipd_mu = rep(c(1L, 3L), c(30L, 25L)), agd_mu = c(2L, 4L, 5L),
+  masks = c("full", "consecutive", "full"), n_cat = 4L, link = "logit",
+  het_dist = 1L, cut_per_treatment = TRUE
+))
 
 dir.create(dirname(out_file), recursive = TRUE, showWarnings = FALSE)
 saveRDS(built$cases, out_file)

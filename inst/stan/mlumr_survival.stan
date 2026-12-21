@@ -120,7 +120,7 @@ functions {
 data {
   // Individual patient data.
   int<lower=0> n_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates (generated quantities)
   vector<lower=0>[n_ipd] ipd_time;
   vector<lower=0>[n_ipd] ipd_start_time;   // interval-censoring lower bound (else 0)

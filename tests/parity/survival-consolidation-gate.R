@@ -1375,6 +1375,13 @@ define_mutations <- function() {
          reject = c(weibull_spfa_study = "estimands",
                     net_weibull_spfa_study = "estimands"),
          covers = "layout: effects")
+  # A phantom slope in the populations' predictor of a model without
+  # covariates, which moves every prediction there.
+  mutate(lay, "phantom_slope_no_covariates",
+         "vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];",
+         "vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]] + (n_cov == 0 ? 0.1 : 0);",
+         reject = c(net_exponential_no_covariates = "estimands",
+                    net_gengamma_no_covariates_no_ipd = "estimands"))
   # Shape regression. The aggregate rows' shapes with the coefficients'
   # sign reversed; the patients' shapes at their groups'; the second
   # shape's regression on the first shape's coefficients; the integration
@@ -1598,6 +1605,13 @@ define_mutations <- function() {
          reject = c(mspline_spfa_study = "log_prob",
                     net_mspline_hierarchical = "log_prob"),
          covers = "layout (spline): smoothing prior")
+  # A phantom slope in the populations' predictor of a model without
+  # covariates, which moves every prediction there.
+  mutate(flex, "phantom_slope_no_covariates",
+         "vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]];",
+         "vector[n_pt[p]] eta = mu[a] + X * beta[slope_of_mu[a]] + (n_cov == 0 ? 0.1 : 0);",
+         reject = c(net_mspline_no_covariates = "estimands",
+                    net_pexp_no_covariates_no_ipd = "estimands"))
   # Shape regression: the aggregate rows' coefficients with the sign of
   # the regression reversed; the patients' shift dropped; the random walk of
   # the coefficients dropped; the integration points' covariates moved off

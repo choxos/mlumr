@@ -859,6 +859,50 @@ for (f in strata_families) {
   end_family()
 }
 
+# ---- Models without covariates ----------------------------------------------
+
+# No covariate, so no slope parameter: every design is its intercept columns
+# and every slope group is empty. Patients of one intercept and of two (the
+# two forms of the fused GLM), two empty slope groups, aggregate rows alone,
+# hierarchical intercepts with and without patients, and the QR form. Built
+# after every other case, whose seeds they leave as they were.
+no_covariate_cases <- function(link) {
+  add <- function(shape, ...) {
+    build_layout(paste0("no_covariates_", shape, "_", link),
+                 list(link = link, n_cov = 0L, ...))
+  }
+  hierarchical <- function(d) {
+    fields <- hierarchical_fields(3L, c(1L, 1L, 2L, 2L, 3L),
+                                  het_dist = length(cases) %% 3L)
+    d[names(fields)] <- fields
+    d
+  }
+  add("one_intercept", K = 2L, trt_of_mu = 1:2, relaxed = FALSE,
+      ipd_mu = rep(1L, 40L), agd_mu = c(2L, 2L))
+  add("two_intercepts", K = 3L, trt_of_mu = 1:3, relaxed = FALSE,
+      ipd_mu = rep(1:2, c(30L, 20L)), agd_mu = c(2L, 3L, 3L))
+  add("relaxed", K = 3L, trt_of_mu = 1:3, relaxed = TRUE,
+      ipd_mu = rep(1:2, c(30L, 20L)), agd_mu = c(2L, 3L, 3L))
+  add("qr", K = 3L, trt_of_mu = 1:3, relaxed = FALSE, qr = TRUE,
+      ipd_mu = rep(1:2, c(30L, 20L)), agd_mu = c(2L, 3L, 3L))
+  add("aggregate_only", K = 3L, trt_of_mu = 1:3, relaxed = FALSE,
+      ipd_mu = integer(0), agd_mu = c(1L, 1L, 2L, 3L, 3L))
+  add("hierarchical", K = 3L, trt_of_mu = c(1L, 1L, 2L, 2L, 3L),
+      relaxed = FALSE, ipd_mu = rep(c(1L, 3L), c(30L, 20L)),
+      agd_mu = c(2L, 4L, 5L), edit = hierarchical)
+  add("hierarchical_aggregate_only", K = 3L,
+      trt_of_mu = c(1L, 1L, 2L, 2L, 3L), relaxed = FALSE,
+      ipd_mu = integer(0), agd_mu = 1:5, edit = hierarchical)
+}
+no_covariate_links <- list(binomial = c("logit", "probit"), binomial2 = "logit",
+                           normal = c("identity", "log"), poisson = "log",
+                           negbinomial = "log")
+for (f in names(no_covariate_links)) {
+  start_family(f)
+  for (l in no_covariate_links[[f]]) no_covariate_cases(l)
+  end_family()
+}
+
 # The fixtures cannot carry a row the exact likelihood refuses, so the
 # refusal is asserted here through the public route: binary data whose row
 # has no strata and whose declared covariates vary, drawn on a grid that

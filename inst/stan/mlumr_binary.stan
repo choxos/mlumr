@@ -72,7 +72,7 @@ data {
   // IPD contributes individual Bernoulli observations.
   int<lower=0> n_ipd;
   array[n_ipd] int<lower=0,upper=1> y_ipd;
-  int<lower=1> n_cov;
+  int<lower=0> n_cov;
   matrix[n_ipd, n_cov] X_ipd;            // centered covariates
 
   // AgD contributes binomial summaries, one row per arm or reported subgroup.

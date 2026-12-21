@@ -39,7 +39,7 @@
     if (sum(used) != n_slope_par)
       reject("Every slope parameter must be used by a slope group.");
     for (s in 1:n_slope) {
-      slope_start[s] = coef_of_slope[s, 1];
+      slope_start[s] = n_cov > 0 ? coef_of_slope[s, 1] : 0;
       for (c in 2:n_cov) {
         if (coef_of_slope[s, c] != coef_of_slope[s, 1] + c - 1)
           slope_start[s] = 0;
