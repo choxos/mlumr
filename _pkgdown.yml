@@ -173,11 +173,14 @@ reference:
   - plot_study_intercepts
 - title: Example datasets
   desc: >
-    Bundled index IPD and comparator AgD for the worked examples, one pair per
-    outcome family (binary, continuous, count, survival).
+    Bundled IPD and AgD for the worked examples: one pair of arms per outcome
+    family (binary, continuous, count, survival), and the `_studies_` datasets,
+    which hold several studies and treatments.
   contents:
   - psoriasis_ipd
   - psoriasis_agd
+  - psoriasis_studies_ipd
+  - psoriasis_studies_agd
   - shoulder_ipd
   - shoulder_agd
   - caries_ipd
@@ -185,3 +188,6 @@ reference:
   - ndmm_ipd
   - ndmm_agd
   - ndmm_agd_covs
+  - ndmm_studies_ipd
+  - ndmm_studies_agd
+  - ndmm_studies_agd_covs

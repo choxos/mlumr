@@ -1,9 +1,10 @@
 # Example datasets bundled with mlumr.
 #
 # The psoriasis and ndmm datasets are subsets of datasets distributed by the
-# multinma package (GPL-3), trimmed to exactly the arms and columns used in
-# mlumr's binary and survival vignettes and re-exposed so the examples are
-# self-contained (see data-raw/prepare_multinma_subsets.R). The shoulder and
+# multinma package (GPL-3), trimmed to the arms and columns used in mlumr's
+# vignettes (one pair of arms, and every study without its control arm) and
+# re-exposed so the examples are self-contained (see
+# data-raw/prepare_multinma_subsets.R). The shoulder and
 # caries datasets (further below) are synthetic. Provenance and original trial
 # sources are in each @source. Note: multinma's psoriasis/ndmm individual patient
 # data are themselves simulated / reconstructed (not real patient records).
@@ -118,6 +119,134 @@
 #'   (GPL-3; Phillippo, \emph{multinma}, 2024), subset to the columns used in the
 #'   survival vignette. See \code{\link{ndmm_ipd}} for trial sources.
 "ndmm_agd_covs"
+
+#' Plaque psoriasis: patients of four studies (binary, ordered)
+#'
+#' Individual patient data of every active arm of IXORA-S, UNCOVER-1, UNCOVER-2
+#' and UNCOVER-3, for analyses of several treatments; pair with
+#' \code{\link{psoriasis_studies_agd}}.
+#'
+#' @format A data frame with 3327 rows and 10 columns:
+#' \describe{
+#'   \item{study, treatment}{study and treatment labels; the treatments are
+#'     etanercept (\code{ETN}), ixekizumab every two or four weeks
+#'     (\code{IXE_Q2W}, \code{IXE_Q4W}) and ustekinumab (\code{UST})}
+#'   \item{subject}{row identifier}
+#'   \item{pasi75, pasi90, pasi100}{binary PASI 75, PASI 90 and PASI 100
+#'     response indicators; a PASI 100 responder is also a PASI 90 and a
+#'     PASI 75 responder, so the three give one ordered outcome}
+#'   \item{age, bsa, weight, prevsys}{patient covariates (age in years,
+#'     body-surface area in percent, weight in kg, and previous systemic
+#'     treatment as a 1/0 indicator)}
+#' }
+#'
+#' @details The arms are:
+#'   \tabular{lrrrr}{
+#'     study \tab ETN \tab IXE_Q2W \tab IXE_Q4W \tab UST \cr
+#'     IXORA-S \tab \tab 118 \tab \tab 142 \cr
+#'     UNCOVER-1 \tab \tab 433 \tab 432 \tab \cr
+#'     UNCOVER-2 \tab 357 \tab 350 \tab 347 \tab \cr
+#'     UNCOVER-3 \tab 382 \tab 384 \tab 382 \tab
+#'   }
+#'
+#'   The source trials are randomized, and all but IXORA-S and CLEAR have a
+#'   placebo arm. The placebo arms are dropped here only for illustration, so
+#'   that the data pose the problem of evidence without a control arm. An
+#'   analysis of these trials for a decision would keep them.
+#'
+#'   \code{weight} is missing for 4 rows, as it is in the multinma source.
+#'   \code{\link{set_ipd}} drops incomplete rows with a warning.
+#'
+#' @source The arms other than placebo of \code{multinma::plaque_psoriasis_ipd}
+#'   (GPL-3; Phillippo, \emph{multinma}, 2024, \doi{10.5281/zenodo.3904454}),
+#'   subset to the columns above. multinma provides \emph{simulated} patients
+#'   resembling those of the trials. See
+#'   \code{data-raw/prepare_multinma_subsets.R}.
+"psoriasis_studies_ipd"
+
+#' Plaque psoriasis: aggregate data of five studies (binary, ordered)
+#'
+#' Arm-level summaries of every active arm of CLEAR, ERASURE, FEATURE, FIXTURE
+#' and JUNCTURE, for analyses of several treatments; pair with
+#' \code{\link{psoriasis_studies_ipd}}.
+#'
+#' @format A data frame with 11 rows, one per arm, and 15 columns:
+#' \describe{
+#'   \item{study, treatment}{study and treatment labels; the treatments are
+#'     etanercept (\code{ETN}), secukinumab 150 mg and 300 mg
+#'     (\code{SEC_150}, \code{SEC_300}) and ustekinumab (\code{UST})}
+#'   \item{pasi75_r, pasi90_r, pasi100_r}{numbers of PASI 75, PASI 90 and
+#'     PASI 100 responders; each count includes the responders at the higher
+#'     levels}
+#'   \item{pasi75_n, pasi90_n, pasi100_n}{the denominators, equal within a row}
+#'   \item{age_mean, age_sd, bsa_mean, bsa_sd, weight_mean, weight_sd}{means and
+#'     standard deviations of age, body-surface area (percent) and weight}
+#'   \item{prevsys_prop}{proportion with previous systemic treatment}
+#' }
+#' @details The placebo arms of the randomized source trials are dropped only
+#'   for illustration; see \code{\link{psoriasis_studies_ipd}}.
+#' @source The arms other than placebo of \code{multinma::plaque_psoriasis_agd}
+#'   (GPL-3; Phillippo, \emph{multinma}, 2024, \doi{10.5281/zenodo.3904454}),
+#'   subset to the columns above. See
+#'   \code{data-raw/prepare_multinma_subsets.R}.
+"psoriasis_studies_agd"
+
+#' Newly diagnosed multiple myeloma: patients of three studies (survival)
+#'
+#' Individual patient data of the lenalidomide arms of Attal 2012, McCarthy 2012
+#' and Palumbo 2014, for analyses of several studies; pair with
+#' \code{\link{ndmm_studies_agd}} and \code{\link{ndmm_studies_agd_covs}}.
+#'
+#' @format A data frame with 664 rows (Attal2012 307, McCarthy2012 231,
+#'   Palumbo2014 126) and 9 columns:
+#' \describe{
+#'   \item{study, treatment}{study and treatment labels}
+#'   \item{subject}{row identifier}
+#'   \item{age, iss_stage3, response_cr_vgpr, male}{patient covariates}
+#'   \item{eventtime, status}{progression-free survival time and event
+#'     indicator (1 = event, 0 = censored)}
+#' }
+#' @details The source trials are randomized and each has a placebo arm. The
+#'   placebo arms are dropped here only for illustration, so that the data pose
+#'   the problem of evidence without a control arm. An analysis of these trials
+#'   for a decision would keep them.
+#' @source The lenalidomide arms of \code{multinma::ndmm_ipd} (GPL-3; Phillippo,
+#'   \emph{multinma}, 2024, \doi{10.5281/zenodo.3904454}), subset to the columns
+#'   above. multinma provides \emph{simulated} patients, constructed to resemble
+#'   the data of Leahy and Walsh (2019, \doi{10.1002/jrsm.1372}). See
+#'   \code{data-raw/prepare_multinma_subsets.R}.
+"ndmm_studies_ipd"
+
+#' Newly diagnosed multiple myeloma: pseudo-IPD of two studies (survival)
+#'
+#' Reconstructed Kaplan-Meier pseudo-IPD of the active arms of Jackson 2019
+#' (lenalidomide) and Morgan 2012 (thalidomide); pair with
+#' \code{\link{ndmm_studies_ipd}} and \code{\link{ndmm_studies_agd_covs}}.
+#'
+#' @format A data frame with 1545 rows (Jackson2019 1137, Morgan2012 408) and 5
+#'   columns: \code{study}, \code{treatment}, \code{subject}, \code{eventtime},
+#'   \code{status}.
+#' @details The placebo arms of the randomized source trials are dropped only
+#'   for illustration; see \code{\link{ndmm_studies_ipd}}.
+#' @source The arms other than placebo of \code{multinma::ndmm_agd} (GPL-3;
+#'   Phillippo, \emph{multinma}, 2024, \doi{10.5281/zenodo.3904454}); event and
+#'   censoring times reconstructed from published Kaplan-Meier curves. See
+#'   \code{data-raw/prepare_multinma_subsets.R}.
+"ndmm_studies_agd"
+
+#' Newly diagnosed multiple myeloma: covariate summaries of two studies
+#'
+#' Published covariate summaries of the active arms of Jackson 2019
+#' (lenalidomide) and Morgan 2012 (thalidomide), one row per arm of
+#' \code{\link{ndmm_studies_agd}}.
+#'
+#' @format A data frame with 2 rows and 7 columns: \code{study},
+#'   \code{treatment}, \code{age_mean} / \code{age_sd}, and the proportions
+#'   \code{iss_stage3_prop}, \code{response_cr_vgpr_prop}, \code{male_prop}.
+#' @source The rows other than placebo of \code{multinma::ndmm_agd_covs} (GPL-3;
+#'   Phillippo, \emph{multinma}, 2024, \doi{10.5281/zenodo.3904454}), subset to
+#'   the columns above. See \code{data-raw/prepare_multinma_subsets.R}.
+"ndmm_studies_agd_covs"
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
-# Subset multinma's example datasets to ONLY the arms and columns used in mlumr's
-# binary (psoriasis) and survival (ndmm) vignettes, and bundle them as mlumr data.
+# Subset multinma's example datasets to the arms and columns used in mlumr's
+# binary (psoriasis) and survival (ndmm) vignettes, and bundle them as mlumr data:
+# one pair of arms per outcome, and every study without its control arm.
 # These are verbatim SUBSETS of GPL-3 multinma data; mlumr is GPL-3. multinma is a
 # dev-time data source here (Suggests), not used at run time by the shipped data.
 #
@@ -54,6 +55,7 @@ tidy <- function(df, study_col, trt_col, subject = FALSE) {
 # ---- binary vignette: UNCOVER-2 ixekizumab Q4W vs FIXTURE secukinumab 300 mg --
 # Unanchored MAIC ESS 203.2 / 345 (58.9%).
 pi <- e$plaque_psoriasis_ipd
+pi$prevsys <- as.integer(pi$prevsys)  # logical in recent multinma
 psoriasis_ipd <- tidy(
   pi[pi$studyc == "UNCOVER-2" & pi$trtc == "IXE_Q4W",
      c("studyc", "trtc", "pasi75", "age", "bsa", "weight", "prevsys")],
@@ -96,15 +98,54 @@ names(ndmm_agd_covs)[match(c("iss_stage3", "response_cr_vgpr", "male"),
                            names(ndmm_agd_covs))] <-
   c("iss_stage3_prop", "response_cr_vgpr_prop", "male_prop")
 
+# ---- every study, without the control arms -----------------------------------
+# All the studies of both networks, every arm except placebo, for the analyses
+# of several treatments. Dropping the control arms of randomized trials is only
+# for illustration: it poses the problem of single-arm evidence.
+psoriasis_studies_ipd <- tidy(
+  pi[pi$trtc != "PBO",
+     c("studyc", "trtc", "pasi75", "pasi90", "pasi100",
+       "age", "bsa", "weight", "prevsys")],
+  "studyc", "trtc", subject = TRUE)
+
+psoriasis_studies_agd <- tidy(
+  pa[pa$trtc != "PBO",
+     c("studyc", "trtc", "pasi75_r", "pasi75_n", "pasi90_r", "pasi90_n",
+       "pasi100_r", "pasi100_n", "age_mean", "age_sd", "bsa_mean", "bsa_sd",
+       "weight_mean", "weight_sd", "prevsys")],
+  "studyc", "trtc")
+names(psoriasis_studies_agd)[names(psoriasis_studies_agd) == "prevsys"] <-
+  "prevsys_prop"
+psoriasis_studies_agd$prevsys_prop <- psoriasis_studies_agd$prevsys_prop / 100
+
+ndmm_studies_ipd <- tidy(
+  ni[ni$trtf != "Pbo",
+     c("studyf", "trtf", "age", "iss_stage3", "response_cr_vgpr", "male",
+       "eventtime", "status")],
+  "studyf", "trtf", subject = TRUE)
+
+ndmm_studies_agd <- tidy(
+  na_[na_$trtf != "Pbo", c("studyf", "trtf", "eventtime", "status")],
+  "studyf", "trtf", subject = TRUE)
+
+ndmm_studies_agd_covs <- tidy(
+  nc[nc$trtf != "Pbo",
+     c("studyf", "trtf", "age_mean", "age_sd", "iss_stage3",
+       "response_cr_vgpr", "male")],
+  "studyf", "trtf")
+names(ndmm_studies_agd_covs) <- names(ndmm_agd_covs)
+
 dir.create("data", showWarnings = FALSE)
-objs <- c("psoriasis_ipd", "psoriasis_agd", "ndmm_ipd", "ndmm_agd", "ndmm_agd_covs")
+objs <- c("psoriasis_ipd", "psoriasis_agd", "ndmm_ipd", "ndmm_agd", "ndmm_agd_covs",
+          "psoriasis_studies_ipd", "psoriasis_studies_agd",
+          "ndmm_studies_ipd", "ndmm_studies_agd", "ndmm_studies_agd_covs")
 for (nm in objs)
   save(list = nm, file = file.path("data", paste0(nm, ".rda")), compress = "xz")
 
 cat("=== bundled multinma subsets (rows x cols) ===\n")
 for (nm in objs) {
   o <- get(nm)
-  cat(sprintf("  %-15s %3d x %2d   cols: %s\n", nm, nrow(o), ncol(o),
+  cat(sprintf("  %-22s %4d x %2d   cols: %s\n", nm, nrow(o), ncol(o),
               paste(names(o), collapse = ", ")))
 }
 print(tools::checkRdaFiles(file.path("data", paste0(objs, ".rda"))))
