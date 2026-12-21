@@ -1192,8 +1192,10 @@ test_that("a table by a group's levels on ordered rows keeps the ordered refusal
 # group. Each builder returns integrated data (or imputed data); the same
 # invariants are asserted on all of them, so that a path added later meets
 # them too.
-.cat_paths <- function() {
-  g <- function(...) categorical(g2 = g2_mean, g3 = g3_mean, ...)
+.cat_paths <- function(ordered = TRUE) {
+  g <- function(ordered_group = ordered) {
+    categorical(g2 = g2_mean, g3 = g3_mean, ordered = ordered_group)
+  }
   strata3 <- function(rows) {
     data.frame(row = rep(rows, each = 3), x = rep(c(-0.5, 0, 0.5), length(rows)),
                g2 = rep(c(0, 1, 0), length(rows)),
@@ -1269,11 +1271,12 @@ test_that("a table by a group's levels on ordered rows keeps the ordered refusal
   list(
     "two treatments, drawn rows" = function() .cat_integrate(g = g()),
     "two treatments, nominal group" = function() {
-      .cat_integrate(g = g(ordered = FALSE))
+      .cat_integrate(g = g(FALSE))
     },
     "two treatments, the group alone" = alone,
     "two treatments, supplied correlation" = function() {
-      .cat_integrate(g = g(), cor = .cat_latent(0.3), cor_adjust = "none")
+      .cat_integrate(g = g(), cor = .cat_latent(if (ordered) 0.3 else 0),
+                     cor_adjust = "none")
     },
     "two treatments, one row given as strata" = function() {
       .cat_integrate(.cat_strata_data(), g = g())
@@ -1289,11 +1292,13 @@ test_that("a table by a group's levels on ordered rows keeps the ordered refusal
     "two treatments, joint arm" = joint,
     "several studies, estimated correlation" = function() net(g = g()),
     "several studies, by_study" = function() {
-      net(g = g(), by_study = list(S4 = list(g = categorical(g2 = 0.1,
-                                                             g3 = 0.6))))
+      net(g = g(), by_study = list(S4 = list(g = categorical(
+        g2 = 0.1, g3 = 0.6, ordered = ordered
+      ))))
     },
     "several studies, supplied correlation" = function() {
-      net(g = g(), cor = .cat_latent(0.3), cor_adjust = "none")
+      net(g = g(), cor = .cat_latent(if (ordered) 0.3 else 0),
+          cor_adjust = "none")
     },
     "several studies, no patient-level data" = function() {
       agd <- set_agd(data.frame(trt = c("C", "B"), study = c("S3", "S4"),
@@ -1369,6 +1374,40 @@ test_that("every path to a stored specification keeps the declaration", {
       }
     } else {
       check(d, label)
+    }
+  }
+})
+
+
+test_that("the three readers of the association table agree on every path", {
+  paths <- .cat_paths(ordered = FALSE)
+  for (label in names(paths)) {
+    d <- suppressWarnings(suppressMessages(paths[[label]]()))
+    each <- if (inherits(d, "mlumr_mi_data")) d$imputations else list(d)
+    for (one in each) {
+      stored <- one$integration_specs$independence
+      read <- nominal_independence(one)
+      expect_identical(stored, read,
+                       label = sprintf("%s: stored and read", label))
+      # No patients, or no covariate beside the group: no pair to test.
+      if (is.null(one$ipd$data) || !nrow(one$ipd$data) ||
+            identical(one$covariates, c("g2", "g3"))) {
+        expect_null(stored, label = sprintf("%s: no table", label))
+        next
+      }
+      expect_s3_class(stored, "mlumr_nominal_independence")
+      # check_integration() takes two-treatment data without a joint arm.
+      two <- !mlumr:::.is_network_data(one) &&
+        !label %in% c("two treatments, joint arm",
+                      "two treatments, the group alone")
+      if (two) {
+        dots <- list(x = .cat_x(), g = categorical(g2 = g2_mean, g3 = g3_mean,
+                                                   ordered = FALSE))
+        ci <- suppressWarnings(do.call(check_integration,
+                                       c(list(one, verbose = FALSE), dots)))
+        expect_identical(ci$nominal_independence, stored,
+                         label = sprintf("%s: check_integration()", label))
+      }
     }
   }
 })

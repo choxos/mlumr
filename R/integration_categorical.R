@@ -88,8 +88,17 @@
 #' score would order the levels, and an arbitrary order changes the implied
 #' associations. A supplied `cor` that correlates a nominal group with
 #' another covariate is refused; with `cor = NULL` its association in the
-#' patient-level data is set aside, with a message. A nominal factor of two
-#' levels is one binary covariate and needs no declaration.
+#' patient-level data is set aside, with a message that gives its strongest
+#' association there. [add_integration()] and [check_integration()] test
+#' each nominal group against every other covariate in the patient-level
+#' data ([nominal_independence()]) and warn when the association is clear
+#' (Holm-adjusted p at or below 0.01) and some aggregate row draws its
+#' points: those points then hold independent what the patients do not, and
+#' a table by the group would ascribe to the group what belongs to the other
+#' covariate. A row given as strata ([set_strata()]) integrates over its own
+#' joint profiles instead. An insignificant test in a
+#' small source is weak reassurance. A nominal factor of two levels is one
+#' binary covariate and needs no declaration.
 #'
 #' **Patient-level data.** The indicators of a declared group must be 0 or 1
 #' and mutually exclusive in every patient row of every study; two
@@ -1041,16 +1050,19 @@ print.mlumr_categorical <- function(x, ...) {
 
 #' Set aside the association of a nominal group, with a message
 #' @noRd
-.message_nominal_set_aside <- function(nominal, verbose, where = "") {
+.message_nominal_set_aside <- function(nominal, verbose, where = "",
+                                       independence = NULL) {
   if (!length(nominal)) return(invisible(NULL))
   mlumr_message(sprintf(paste0(
     "%s declared with `ordered = FALSE`%s: a nominal factor is integrated ",
     "as independent of the other covariates, because one latent score would ",
     "order its levels and an arbitrary order changes the implied ",
     "associations. Its association with them in the patient-level data is ",
-    "set aside."
+    "set aside%s."
   ), paste(sprintf("`%s`", nominal), collapse = ", "),
-  if (nzchar(where)) where else ""), verbose = verbose)
+  if (nzchar(where)) where else "",
+  paste(vapply(nominal, function(g) .independence_summary(independence, g),
+               character(1)), collapse = "")), verbose = verbose)
 }
 
 
@@ -1067,9 +1079,6 @@ print.mlumr_categorical <- function(x, ...) {
   nominal <- .nominal_groups(decl$groups)
   keep <- setdiff(draw, nominal)
   if (!is.null(cor)) cor <- .categorical_cor(cor, draw, decl$groups)
-  if (is.null(cor) && length(keep) && length(draw) > 1L) {
-    .message_nominal_set_aside(nominal, verbose)
-  }
   args <- copula_args
   if (is.list(args$margins)) {
     args$margins <- args$margins[setdiff(names(args$margins), nominal)]

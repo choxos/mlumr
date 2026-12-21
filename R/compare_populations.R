@@ -218,7 +218,10 @@
 #' declared group whose indicators are compared, the share of each level (the
 #' reference under the group's `reference_label`), from the patients of a
 #' patient-level study and from the points at their masses of an aggregate
-#' one, which equal the declared probabilities.
+#' one, which equal the declared probabilities. With a nominal group, the
+#' attribute `nominal_independence` holds the table of
+#' [nominal_independence()] stored by [add_integration()], and the print
+#' method shows the pairs with a clear association.
 #'
 #' **What each measure depends on.** The Euclidean distance and the SMDs
 #' depend for an aggregate study on its declared margins only, not on the
@@ -392,6 +395,7 @@ compare_populations <- function(data,
   levels <- .categorical_level_shares(studies, .data_groups(data), covariates)
   .mlumr_result(out, "mlumr_population_comparison", method = method,
                 category_levels = levels,
+                nominal_independence = data$integration_specs$independence,
                 covariates = covariates, pooled_sd = pooled_sd,
                 pooling = pooling, max_abs_smd = max_abs_smd,
                 no_patient_shares = shareless,
@@ -1009,6 +1013,7 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
           paste(unknown, collapse = ", "), "): the percentage counts ",
           "patients.\n", sep = "")
     }
+    .print_nominal_association(attr(x, "nominal_independence"))
     return(invisible(x))
   }
   if (method == "smd") {
@@ -1033,6 +1038,7 @@ print.mlumr_population_comparison <- function(x, digits = 2, ...) {
       paste(sprintf("%s %s", names(attr(x, "pooled_sd")),
                     format(attr(x, "pooled_sd"), digits = 3)),
             collapse = ", "), "\n", sep = "")
+  .print_nominal_association(attr(x, "nominal_independence"))
   invisible(x)
 }
 

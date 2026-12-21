@@ -447,7 +447,6 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   }
   .suggest_categorical(data$ipd$data, intersect(cov_names, data$covariates),
                        verbose)
-
   cor_info <- if (length(groups)) {
     .categorical_resolve_cor(data_cor, decl, cor, cor_adjust, ds, verbose,
                              copula_args)
@@ -499,6 +498,14 @@ add_integration <- function(data, n_int = NULL, cor = NULL,
   }
   data$integration_specs <- .two_treatment_integration_specs(
     data$agd$data, ds, n_int, cor_info, source, construction, groups
+  )
+  # A nominal group is integrated as independent of the others: how far the
+  # patient-level data agree, read from the stored specification as
+  # nominal_independence() and check_integration() read it.
+  data <- .store_nominal_independence(
+    data, verbose,
+    set_aside = is.null(cor) && n_cov > 1L &&
+      length(setdiff(cov_names, .nominal_groups(groups))) > 0L
   )
   data <- .attach_joint_cells(data)
   data <- .apply_strata(data)
@@ -1166,6 +1173,9 @@ unnest_integration <- function(data) {
 #'   `check_joint = TRUE` and two or more covariates it also holds
 #'   `correlations`, the pairwise correlations per AgD row on both grids, and
 #'   `correlation_pairs`, which counts the pairs measured and names the rest.
+#'   With a nominal categorical group and patient-level data, the result
+#'   also holds `nominal_independence`, the table of [nominal_independence()],
+#'   and a warning names each clear association.
 #'   Rows are given by `agd_row`, their index in `data$agd$data`; for data
 #'   with subgroup tables ([set_agd()]) an `input_row` column beside each
 #'   `agd_row` gives the row's position in the data as given, which the
@@ -1594,6 +1604,26 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
     if (!is.null(implied)) pairs$unresolved <- unresolved
     out$correlation_pairs <- pairs
   }
+  # A nominal group is integrated as independent of the others: how far the
+  # patient-level data agree (nominal_independence()).
+  if (length(.nominal_groups(groups))) {
+    independence <- .data_independence(data)
+    .warn_nominal_association(independence)
+    out$nominal_independence <- independence
+    if (verbose && !is.null(independence)) {
+      tested <- independence[!is.na(independence$effect), , drop = FALSE]
+      if (nrow(tested)) {
+        cat("Nominal groups against the other covariates in the patient-level",
+            "data:\n", paste(sprintf("  %s ~ %s%s: %s%s\n", tested$group,
+                                     tested$covariate,
+                                     ifelse(tested$test == "table", "",
+                                            sprintf(" (%s)", tested$test)),
+                                     .independence_effect_text(tested),
+                                     .independence_strata_text(tested)),
+                             collapse = ""), sep = "")
+      }
+    }
+  }
   # Data with subgroup tables: each table's rows also by their positions in
   # the data as given.
   if (!is.null(agd[[".input_row"]])) {
@@ -1868,6 +1898,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
   exact <- mapping == "exact"
   ipd_draw <- .categorical_ipd(data$ipd$data, groups)
   .suggest_categorical(data$ipd$data, intersect(draw, covs), verbose)
+  set_aside <- FALSE
   if (exact) {
     margins_by_study <- .check_cor_margins(
       .categorical_cor_margins(copula_args$margins, groups), keep,
@@ -1941,7 +1972,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
         mlumr_message("Computing the within-study correlation of the ",
                       "patient-level studies...", verbose = verbose)
         sources <- .ipd_cor_sources(ipd_draw, keep, TRUE)
-        .message_nominal_set_aside(.nominal_groups(groups), verbose)
+        set_aside <- TRUE
       }
       cor_s <- NULL
     } else {
@@ -2035,6 +2066,7 @@ check_integration <- function(data, ..., cor = NULL, cor_adjust = NULL,
                                      copula_cor = NULL, cor_adjust = NULL)
   data$integration_specs <- .integration_specs(n_int, construction, draw,
                                                studies)
+  data <- .store_nominal_independence(data, verbose, set_aside)
   data <- .attach_joint_cells(data)
   .warn_integration_accuracy(data, construction)
   mlumr_message(sprintf("Added %d integration points for each of %d aggregate studies",

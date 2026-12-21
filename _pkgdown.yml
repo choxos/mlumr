@@ -96,6 +96,7 @@ reference:
   - summary.mlumr_data
   - add_integration
   - check_integration
+  - nominal_independence
   - integration_sensitivity
   - compare_populations
   - check_identification
